@@ -449,7 +449,7 @@ Steps 4–10 also verify [REQ-STOR-262](../../sdd/spec/storage.md#req-stor-262-i
 5. Serve a healthy body whose first byte arrives within five seconds but whose complete stream takes longer. Verify complete bytes. Separately, verify one `429` followed by success recovers, while repeated `429` remains an error.
 6. Leave the skipped copy absent and delete an already-synced healthy file locally. Run ordinary and final sync. Independently verify the skipped object remains and the healthy file is absent from R2. <!-- @impl: entrypoint.sh::bisync_with_r2 -->
 7. Rebuild with `rebuilt`; trigger **Sync now**. Have the fixture edit to `edited during repair` once the first PUT starts, then release it within the five-second repair budget. Independently read back `rebuilt` before another cycle. <!-- @impl: image/r2-restore-quarantine.mjs::repair -->
-8. Wait for **Sync now** to re-enable, then trigger it again. Independently read back `edited during repair` after the second PUT. A save acknowledgement is not proof of repair. If the fixture cannot enforce the timing, record BLOCKED.
+8. Once **Sync now** re-enables, trigger it again. Verify the second PUT sends `If-Match` with the first PUT’s acknowledged ETag. Independently read back `edited during repair`. Record BLOCKED if the fixture cannot verify timing or the condition.
 9. In a separate disposable case with one omitted key, lift its read fault without rewriting or rebuilding it. Stop, then Start into a fresh bootstrap. Verify original bytes and no restore warning. Confirm ordinary bisync saves a fresh edit.
 10. Change the remote ETag before repair. Verify both versions survive and the unavailable-file warning remains. Separately, fail replay on another object and verify no omission becomes active.
 

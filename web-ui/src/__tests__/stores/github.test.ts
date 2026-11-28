@@ -74,6 +74,27 @@ describe('Dashboard GitHub listing freshness', () => {
     expect(getCachedOwnedRepoCounts({ ...account, source: 'app' })).toBeUndefined();
   });
 
+  it.each(['counts', 'repositories'])('clears cached counts when credential rejection is reported by %s', async endpoint => {
+    const account = { login: 'owner', source: 'oauth' } as const;
+    const counts = { private: 8, public: 3, total: 11 };
+    vi.mocked(getGithubOwnedRepoCounts).mockResolvedValueOnce({ login: 'owner', counts });
+    repos.mockResolvedValueOnce({ repos: [], page: 1, hasMore: false });
+    await githubStore.loadStatus();
+    await refreshOwnedRepoCounts(account);
+    expect(getCachedOwnedRepoCounts(account)).toEqual(counts);
+    const rejected = Object.assign(new ApiError('GitHub rejected the credential', 409, 'Conflict'), { code: 'GITHUB_CREDENTIAL_REJECTED' });
+    if (endpoint === 'counts') {
+      vi.mocked(getGithubOwnedRepoCounts).mockRejectedValueOnce(rejected);
+      await refreshOwnedRepoCounts(account);
+    } else {
+      repos.mockRejectedValueOnce(rejected);
+      await vi.advanceTimersByTimeAsync(300_000);
+      await githubStore.loadStatus();
+    }
+    expect(getCachedOwnedRepoCounts(account)).toBeUndefined();
+    expect(githubStore.connected).toBe(true);
+  });
+
   it('REQ-GITHUB-332: retries a transient first-page failure to a confirmed empty list', async () => {
     repos.mockRejectedValueOnce(new ApiError('GitHub unavailable', 503, 'Service Unavailable'))
       .mockResolvedValueOnce({ repos: [], page: 1, hasMore: false });

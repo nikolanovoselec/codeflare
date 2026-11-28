@@ -88,6 +88,10 @@ const Layout: Component<LayoutProps> = (props) => {
     return warning?.id === sessionStore.activeSessionId ? warning?.message : undefined;
   };
   const clearVibeStartErrorFor = (id: string) => setVibeStartError(current => current?.id === id ? undefined : current);
+  const reportVibeStartError = (id: string, error: unknown) => {
+    const message = error instanceof Error ? error.message : 'This Start could not be confirmed.';
+    if (message !== sessionStore.error) setVibeStartError({ id, message });
+  };
   const migrationRetry = createMigrationRetry();
   const [isSettingsOpen, setIsSettingsOpen] = createSignal(false);
   const [cloudflareReturn, setCloudflareReturn] = createSignal<CloudflareReturnOutcome>();
@@ -1136,7 +1140,10 @@ const Layout: Component<LayoutProps> = (props) => {
     if (updateHistory) writeSessionHistoryPath(id, 'push');
     if (shouldStart) {
       void (surface ? sessionStore.startSession(id, surface) : sessionStore.startSession(id))
-        .then(outcome => { if (outcome === 'cancelled') clearStartup?.(); }, () => clearStartup?.());
+        .then(outcome => { if (outcome === 'cancelled') clearStartup?.(); }, error => {
+          clearStartup?.();
+          if (surface === 'chat') reportVibeStartError(id, error);
+        });
     } else if (surface && session.status === 'running') {
       const handoff = piWeb();
       if (handoff) handoff.select(surface);
@@ -1186,6 +1193,7 @@ const Layout: Component<LayoutProps> = (props) => {
       if (outcome === 'cancelled') clearStartup();
     } catch (err) {
       clearStartup();
+      if (surface === 'chat') reportVibeStartError(id, err);
       logger.error('Failed to start session:', err);
     }
   };
@@ -1258,10 +1266,7 @@ const Layout: Component<LayoutProps> = (props) => {
     : sessionWorkspaceMode()?.value) === 'chat';
   const createVibeSessionFromMenu = (name: string) => {
     setVibeStartError(undefined);
-    void handleCreateSession(name, 'pi', undefined, 'chat', true, undefined, (id, error) => {
-      const message = error instanceof Error ? error.message : 'This Start could not be confirmed.';
-      if (message !== sessionStore.error) setVibeStartError({ id, message });
-    });
+    void handleCreateSession(name, 'pi', undefined, 'chat', true, undefined, reportVibeStartError);
   };
   const handleOpenMultiView = () => {
     if (vibeMode()) return;

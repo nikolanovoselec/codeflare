@@ -58,11 +58,16 @@ export function getCachedOwnedRepoCounts(account: CountsAccount) {
 export async function refreshOwnedRepoCounts(account: CountsAccount) {
   const generation = ++countsGeneration;
   const key = countsKey(account);
-  let result: Awaited<ReturnType<typeof githubApi.getGithubOwnedRepoCounts>> | undefined;
-  try { result = await githubApi.getGithubOwnedRepoCounts(); } catch { /* Keep the last confirmed data. */ }
-  if (generation !== countsGeneration) return;
-  if (result?.counts && result.login.toLowerCase() === account.login.toLowerCase()) {
-    setOwnedCounts({ key, counts: result.counts });
+  try {
+    const result = await githubApi.getGithubOwnedRepoCounts();
+    if (generation === countsGeneration && result.counts && result.login.toLowerCase() === account.login.toLowerCase()) {
+      setOwnedCounts({ key, counts: result.counts });
+    }
+  } catch (error) {
+    if (generation === countsGeneration && error instanceof ApiError && error.code === 'GITHUB_CREDENTIAL_REJECTED') {
+      resetOwnedCounts();
+    }
+    // Other failures keep the last confirmed data for the same connection.
   }
 }
 
@@ -149,14 +154,14 @@ export const githubStore = {
     } catch (err) {
       if (generation !== repoGeneration) return;
       const code = err instanceof ApiError ? err.code : undefined;
-      if (code === 'NOT_CONNECTED' || !silent) {
-        batch(() => {
-          if (code === 'NOT_CONNECTED') resetOwnedCounts();
+      batch(() => {
+        if (code === 'NOT_CONNECTED' || code === 'GITHUB_CREDENTIAL_REJECTED') resetOwnedCounts();
+        if (code === 'NOT_CONNECTED' || !silent) {
           setState({ error: err instanceof Error ? err.message : String(err), repoErrorCode: code,
             initialRepoFailure: !silent && code !== 'NOT_CONNECTED' && state.page === 0
               && (!(err instanceof ApiError) || err.status === 0 || err.status === 429 || err.status >= 500) });
-        });
-      }
+        }
+      });
     } finally {
       if (generation === repoGeneration) {
         loadingFirstPage = false;
@@ -190,7 +195,7 @@ export const githubStore = {
       if (generation !== repoGeneration) return;
       const code = err instanceof ApiError ? err.code : undefined;
       batch(() => {
-        if (code === 'NOT_CONNECTED') resetOwnedCounts();
+        if (code === 'NOT_CONNECTED' || code === 'GITHUB_CREDENTIAL_REJECTED') resetOwnedCounts();
         setState({ error: err instanceof Error ? err.message : String(err), repoErrorCode: code, loadingMore: false });
       });
     }

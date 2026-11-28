@@ -131,6 +131,9 @@ app.get('/owned-repo-counts', reposRateLimiter, async (c) => {
       },
       redirect: 'error', signal: AbortSignal.timeout(8_000),
     });
+    if (upstream.status === 401) {
+      return c.json({ error: 'GitHub rejected the credential.', code: 'GITHUB_CREDENTIAL_REJECTED' }, 409);
+    }
     if (!upstream.ok) return unavailable();
     const profile = OwnedRepoProfile.safeParse(await upstream.json());
     if (!profile.success || profile.data.login.toLowerCase() !== connection.login.toLowerCase()) return unavailable();
@@ -179,7 +182,8 @@ app.get('/repos', reposRateLimiter, async (c) => {
     return c.json({ error: 'Failed to reach GitHub', code: 'UPSTREAM_ERROR' }, 502);
   }
   if (!upstream.ok) {
-    return c.json({ error: 'GitHub repo list failed', code: 'UPSTREAM_ERROR' }, 502);
+    return c.json({ error: 'GitHub repo list failed',
+      code: upstream.status === 401 ? 'GITHUB_CREDENTIAL_REJECTED' : 'UPSTREAM_ERROR' }, 502);
   }
 
   const raw = (await upstream.json()) as GithubRepoApiResponse[];

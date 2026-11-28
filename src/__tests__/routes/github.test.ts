@@ -156,6 +156,21 @@ describe('GitHub Details owned repository counts', () => {
     });
     expect(upstream).toEqual(['/login/oauth/access_token', '/user/repos', '/user']);
   });
+  it.each([
+    ['/owned-repo-counts', 401, 409, { code: 'GITHUB_CREDENTIAL_REJECTED' }],
+    ['/owned-repo-counts', 503, 200, { counts: null }],
+    ['/repos', 401, 502, { code: 'GITHUB_CREDENTIAL_REJECTED' }],
+    ['/repos', 503, 502, { code: 'UPSTREAM_ERROR' }],
+  ] as const)('distinguishes credential rejection from transient failure for %s (%s)', async (path, upstream, status, expected) => {
+    mockKV._set(KEY, { githubToken: 'test-token', githubTokenSource: 'oauth', githubLogin: 'octocat' } satisfies DeployKeys);
+    mockFetch.mockResolvedValueOnce(new Response(null, { status: upstream }));
+    const app = createTestApp({});
+    const response = await app.request(`/api/github${path}`);
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject(expected);
+    expect(await (await app.request('/api/github/status')).json()).toMatchObject({ connected: true, login: 'octocat' });
+  });
+
   it('returns only account-owned totals from the authenticated profile', async () => {
     mockKV._set(KEY, { githubToken: 'test-token', githubTokenSource: 'oauth', githubLogin: 'octocat' } satisfies DeployKeys);
     mockFetch.mockResolvedValueOnce(ok({ login: 'Octocat', public_repos: 3, owned_private_repos: 2, total_private_repos: 90 }));

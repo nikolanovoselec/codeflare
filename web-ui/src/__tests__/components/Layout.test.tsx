@@ -3350,7 +3350,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       await waitFor(() => expect(returned).toBeEnabled());
     });
 
-    it.each(['settled', 'session limit', 'refresh fails before rejection', 'refresh fails after rejection', 'retry fails'])('opens Pi Chat directly from the Vibe menu and handles %s', async outcome => {
+    it.each(['settled', 'session limit', 'refresh fails before rejection', 'refresh fails after rejection', 'retry fails', 'retry unconfirmed'])('opens Pi Chat directly from the Vibe menu and handles %s', async outcome => {
       navigationRendering.realHeader = true;
       navigationRendering.realTerminalArea = true;
       const id = 'abcdef0123456789';
@@ -3417,15 +3417,19 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
           if (outcome === 'refresh fails after rejection') failRefresh();
           expect(screen.getByText(startWarning)).toBeVisible();
           expect(window.location.pathname).toBe(`/app/session/${next.id}`);
-          if (outcome === 'retry fails') {
+          if (outcome.startsWith('retry ')) {
+            const definitive = outcome === 'retry fails';
+            const retryMessage = definitive ? 'Start refused.' : 'A newer Start replaced this request.';
             vi.mocked(sessionStore.startSession).mockImplementationOnce(async () => {
-              mockSessionError = 'Start refused.';
-              bumpSessionStoreVersion();
-              throw new Error(mockSessionError);
+              if (definitive) {
+                mockSessionError = retryMessage;
+                bumpSessionStoreVersion();
+              }
+              throw new Error(retryMessage);
             });
             fireEvent.click(screen.getByTestId('session-switcher'));
             fireEvent.click(screen.getByTestId(`session-card-${next.id}`));
-            expect(await screen.findByText('Start refused.')).toBeVisible();
+            expect(await screen.findByText(retryMessage)).toBeVisible();
             expect(screen.queryByText(startWarning)).not.toBeInTheDocument();
             expect(window.location.pathname).toBe(`/app/session/${next.id}`);
             expect(sessionStore.startSession).toHaveBeenLastCalledWith(next.id, 'chat');
@@ -3436,7 +3440,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
           }
         }
         expect(sessionStore.createSession).toHaveBeenCalledTimes(1);
-        expect(sessionStore.startSession).toHaveBeenCalledTimes(outcome === 'retry fails' ? 2 : 1);
+        expect(sessionStore.startSession).toHaveBeenCalledTimes(outcome.startsWith('retry ') ? 2 : 1);
       } finally {
         finish();
         vi.mocked(sessionStore.isAtSessionLimit).mockReturnValue(false);

@@ -1066,6 +1066,26 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     } finally { counts.mockRestore(); }
   });
 
+  it.each(['valid timestamp', 'invalid timestamp'])('keeps initial counts loading when the first repository page arrives (%s)', async kind => {
+    (githubStore as any)._setEnabled(true);
+    (githubStore as any)._setLogin('octocat');
+    const snapshot = { login: 'octocat', counts: { private: 8, public: 3, total: 11 } };
+    let settle!: (value: typeof snapshot) => void;
+    const counts = vi.spyOn(githubApi, 'getGithubOwnedRepoCounts').mockReturnValue(new Promise(resolve => { settle = resolve; }));
+    try {
+      render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
+      const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
+      expect(await details.findByText('Loading owned repository counts…')).toBeVisible();
+      githubFixture._setRepos([kind === 'valid timestamp' ? newestRepo : { ...newestRepo, updated_at: 'unknown' }]);
+      githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
+      expect(details.getByText('Loading owned repository counts…')).toBeVisible();
+      expect(details.queryByText('Repository shortcuts unavailable.')).not.toBeInTheDocument();
+      expect(details.queryByRole('button', { name: 'Clone into a session: team/newest' })).not.toBeInTheDocument();
+      settle(snapshot);
+      expect(await details.findByText('11', { exact: true })).toBeVisible();
+    } finally { counts.mockRestore(); }
+  });
+
   it.each(['counts', 'shortcuts'])('keeps cached GitHub %s visible while Dashboard refreshes', async kind => {
     (githubStore as any)._setEnabled(true);
     (githubStore as any)._setLogin('octocat');

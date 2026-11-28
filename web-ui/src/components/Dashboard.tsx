@@ -85,12 +85,22 @@ const Dashboard: Component<DashboardProps> = (props) => {
     return vibe() && githubStore.enabled && githubStore.connected && githubStore.repoErrorCode !== 'NOT_CONNECTED'
       && login && (source === 'oauth' || source === 'app') ? { login, source } : undefined;
   });
-  const [ownedRepoCounts] = createResource(countAccount, refreshOwnedRepoCounts);
+  const recentRepos = createMemo(() => githubStore.repos
+    .map(repo => ({ repo, updated: Date.parse(repo.updated_at) }))
+    .filter(item => Number.isFinite(item.updated))
+    .sort((a, b) => b.updated - a.updated)
+    .slice(0, 3).map(({ repo }) => repo));
+  const [hasCachedShortcuts, setHasCachedShortcuts] = createSignal(false);
+  const [ownedRepoCounts] = createResource(countAccount, account => {
+    setHasCachedShortcuts(githubStore.page > 0 && recentRepos().length > 0);
+    return refreshOwnedRepoCounts(account);
+  });
   const cachedCounts = () => {
     const account = countAccount();
     return account && getCachedOwnedRepoCounts(account);
   };
-  const countsLoading = () => !!countAccount() && ownedRepoCounts.loading && !cachedCounts() && githubStore.page === 0;
+  const countsLoading = () => !!countAccount() && ownedRepoCounts.loading && !cachedCounts()
+    && !(hasCachedShortcuts() && recentRepos().length > 0);
   const runningCloneTargets = () => sessionStore.sessions.some(session => isSessionCloneTarget(session) && isPiWebSession(session));
   const [repoClonePicker, setRepoClonePicker] = createSignal<{ repo: GithubRepo; anchor: HTMLButtonElement }>();
   const [retryingRepos, setRetryingRepos] = createSignal(false);
@@ -109,11 +119,6 @@ const Dashboard: Component<DashboardProps> = (props) => {
     const counts = cachedCounts();
     return knownEmptyRepos() && !Object.values(counts ?? {}).some(value => value != null && value > 0) ? undefined : counts;
   };
-  const recentRepos = createMemo(() => githubStore.repos
-    .map(repo => ({ repo, updated: Date.parse(repo.updated_at) }))
-    .filter(item => Number.isFinite(item.updated))
-    .sort((a, b) => b.updated - a.updated)
-    .slice(0, 3).map(({ repo }) => repo));
   createEffect(() => {
     const selected = repoClonePicker();
     if (selected && (!vibe() || !githubStore.connected || visibleRepoCounts() || !recentRepos().includes(selected.repo))) {
