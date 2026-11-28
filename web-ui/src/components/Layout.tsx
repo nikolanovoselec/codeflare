@@ -82,7 +82,12 @@ const Layout: Component<LayoutProps> = (props) => {
   const openBrowserIdeWindow = createBrowserIdeWindowOpener();
   const usageWarning = () => getUsageWarningLevel();
   const [terminalError, setTerminalError] = createSignal<string | null>(null);
-  const [vibeStartError, setVibeStartError] = createSignal<string | null>(null);
+  const [vibeStartError, setVibeStartError] = createSignal<{ id: string; message: string }>();
+  const activeVibeStartError = () => {
+    const warning = vibeStartError();
+    return warning?.id === sessionStore.activeSessionId ? warning?.message : undefined;
+  };
+  const clearVibeStartErrorFor = (id: string) => setVibeStartError(current => current?.id === id ? undefined : current);
   const migrationRetry = createMigrationRetry();
   const [isSettingsOpen, setIsSettingsOpen] = createSignal(false);
   const [cloudflareReturn, setCloudflareReturn] = createSignal<CloudflareReturnOutcome>();
@@ -1090,6 +1095,7 @@ const Layout: Component<LayoutProps> = (props) => {
     if (!session) return;
     const { shouldStart = false, updateHistory = true, explicitVscodeOpen = false } = options;
     if (shouldStart && shutdownBlocksSelection(session)) return;
+    if (shouldStart) clearVibeStartErrorFor(id);
     setPreferredOpen(undefined);
     if (!explicitVscodeOpen && session.workspace !== 'vscode') {
       rememberOpenChat();
@@ -1162,6 +1168,7 @@ const Layout: Component<LayoutProps> = (props) => {
   const handleStartSession = async (id: string, selectedSurface?: PiSurface) => {
     const session = sessionStore.sessions.find((candidate) => candidate.id === id);
     if (!session || shutdownBlocksSelection(session)) return;
+    clearVibeStartErrorFor(id);
     const eligible = modeAvailable() && isPiWebSession(session);
     const surface = eligible ? selectedSurface ?? sessionStore.preferences.defaultPiSurface : undefined;
     const clearStartup = selectStartupSurface(session, surface);
@@ -1204,7 +1211,8 @@ const Layout: Component<LayoutProps> = (props) => {
   };
 
   const [launchingVibe, setLaunchingVibe] = createSignal(false);
-  const createAndStartSession = async (name: string, agentType?: AgentType, tabConfig?: TabConfig[], selectedSurface?: PiSurface, implicitAgent = false, repo?: string) => {
+  const createAndStartSession = async (name: string, agentType?: AgentType, tabConfig?: TabConfig[], selectedSurface?: PiSurface,
+    implicitAgent = false, repo?: string, onStartError?: (id: string, error: unknown) => void) => {
     const surface = modeAvailable() ? selectedSurface : undefined;
     if (repo && surface !== 'chat') return;
     const session = surface
@@ -1234,24 +1242,25 @@ const Layout: Component<LayoutProps> = (props) => {
       if (outcome === 'cancelled') clearStartup();
     } catch (error) {
       clearStartup();
-      throw error;
+      if (!onStartError) throw error;
+      onStartError(session.id, error);
     }
   };
 
-  const handleCreateSession: typeof createAndStartSession = async (name, agent, tabs, surface, implicitAgent, repo) => {
+  const handleCreateSession: typeof createAndStartSession = async (name, agent, tabs, surface, implicitAgent, repo, onStartError) => {
     if (implicitAgent && launchingVibe()) return;
     if (implicitAgent) setLaunchingVibe(true);
-    try { await createAndStartSession(name, agent, tabs, surface, implicitAgent, repo); }
+    try { await createAndStartSession(name, agent, tabs, surface, implicitAgent, repo, onStartError); }
     finally { if (implicitAgent) setLaunchingVibe(false); }
   };
 
   const vibeMode = () => (showDashboard() ? dashboardWorkspaceMode()?.value
     : sessionWorkspaceMode()?.value) === 'chat';
   const createVibeSessionFromMenu = (name: string) => {
-    setVibeStartError(null);
-    void handleCreateSession(name, 'pi', undefined, 'chat', true).catch(error => {
+    setVibeStartError(undefined);
+    void handleCreateSession(name, 'pi', undefined, 'chat', true, undefined, (id, error) => {
       const message = error instanceof Error ? error.message : 'This Start could not be confirmed.';
-      if (message !== sessionStore.error) setVibeStartError(message);
+      if (message !== sessionStore.error) setVibeStartError({ id, message });
     });
   };
   const handleOpenMultiView = () => {
@@ -1405,8 +1414,8 @@ const Layout: Component<LayoutProps> = (props) => {
   };
 
   const handleDismissError = () => {
-    if (vibeStartError()) {
-      setVibeStartError(null);
+    if (activeVibeStartError()) {
+      setVibeStartError(undefined);
       return;
     }
     sessionStore.clearError();
@@ -1604,7 +1613,7 @@ const Layout: Component<LayoutProps> = (props) => {
             onStopSession={handleStopSession}
             onDeleteSession={handleDeleteSession}
             onTerminalError={setTerminalError}
-            error={vibeStartError() || sessionStore.error || terminalError()}
+            error={activeVibeStartError() || sessionStore.error || terminalError()}
             onDismissError={handleDismissError}
             viewState={viewState()}
             userName={props.userName}

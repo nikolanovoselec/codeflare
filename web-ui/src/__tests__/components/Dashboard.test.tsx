@@ -6,7 +6,7 @@ import Dashboard from '../../components/Dashboard';
 import { createMigrationRetry, MigrationRetryNotice } from '../../components/MigrationRetryNotice';
 import { sessionStore } from '../../stores/session';
 import { storageStore } from '../../stores/storage';
-import { githubStore } from '../../stores/github';
+import { _resetForTests as resetGithubCache, githubStore } from '../../stores/github';
 import * as storageApi from '../../api/storage';
 import * as githubApi from '../../api/github';
 import type { GithubRepo } from '../../api/github';
@@ -70,7 +70,8 @@ const initialRepoPage = vi.hoisted(() => ({ page: 0, hasMore: false, loading: fa
 // Controllable GitHub enablement for the right-column face logic. `enabled` is a real
 // reactive signal so a test can flip it DURING mount (e.g. from inside loadStatus) and
 // watch the GitHub face appear — proving the deadlock fix end-to-end, not just the call.
-vi.mock('../../stores/github', async () => {
+vi.mock('../../stores/github', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../stores/github')>();
   const { createSignal } = await vi.importActual<typeof import('solid-js')>('solid-js');
   const [enabled, setEnabled] = createSignal(false);
   const [login, setLogin] = createSignal<string>();
@@ -78,6 +79,7 @@ vi.mock('../../stores/github', async () => {
   const [repos, setRepos] = createSignal<GithubRepo[]>([]);
   const [repoPage, setRepoPage] = createSignal(initialRepoPage);
   return {
+    ...actual,
     githubStore: {
       get enabled() { return enabled(); },
       get connected() { return !!login(); },
@@ -363,6 +365,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     cleanup();
     disposeMigrationRetry();
     vi.useRealTimers();
+    resetGithubCache();
     (githubStore as any)._setEnabled(false);
     (sessionStore as any)._setEnterpriseMode(false);
     (sessionStore as any)._setSessionMode('advanced');
@@ -1060,6 +1063,33 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       expect(details.getByText('NOTHING TO SHOW.')).toBeVisible();
       expect(details.getByText('GO BUILD SOMETHING.')).toBeVisible();
       expect(details.queryByText('Public repos', { exact: true })).not.toBeInTheDocument();
+    } finally { counts.mockRestore(); }
+  });
+
+  it.each(['counts', 'shortcuts'])('keeps cached GitHub %s visible while Dashboard refreshes', async kind => {
+    (githubStore as any)._setEnabled(true);
+    (githubStore as any)._setLogin('octocat');
+    githubFixture._setRepos([newestRepo]);
+    githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
+    const snapshot = (total: number) => ({ login: 'octocat', counts: { private: total - 3, public: 3, total } });
+    let settle!: (value: ReturnType<typeof snapshot>) => void;
+    const refreshing = new Promise<ReturnType<typeof snapshot>>(resolve => { settle = resolve; });
+    const counts = vi.spyOn(githubApi, 'getGithubOwnedRepoCounts')
+      .mockResolvedValueOnce(kind === 'counts' ? snapshot(11) : { counts: null })
+      .mockReturnValueOnce(refreshing);
+    const mount = () => render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
+    const current = () => within(screen.getByRole('region', { name: 'GitHub Details' }));
+    try {
+      const first = mount();
+      if (kind === 'counts') await current().findByText('11', { exact: true });
+      else await current().findByRole('link', { name: 'team/newest' });
+      first.unmount();
+      mount();
+      if (kind === 'counts') expect(current().getByText('11', { exact: true })).toBeVisible();
+      else expect(current().getByRole('link', { name: 'team/newest' })).toBeVisible();
+      expect(current().queryByText(/loading .*repositor/i)).not.toBeInTheDocument();
+      settle(snapshot(12));
+      expect(await current().findByText('12', { exact: true })).toBeVisible();
     } finally { counts.mockRestore(); }
   });
 

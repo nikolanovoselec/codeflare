@@ -31,8 +31,8 @@ import { terminalWorkspaceStore } from '../stores/terminal-workspace';
 import { isSessionCardVisible, isSessionCloneTarget, isShutdownInProgress, sessionCardStatus } from '../lib/session-presentation';
 import { createTerminalViewportClass } from '../lib/mobile';
 import { measureHeaderActions, measureProfileMenu } from '../lib/header-fit';
-import { githubStore } from '../stores/github';
-import { getGithubOwnedRepoCounts, type GithubRepo } from '../api/github';
+import { getCachedOwnedRepoCounts, githubStore, refreshOwnedRepoCounts } from '../stores/github';
+import type { GithubRepo } from '../api/github';
 import { formatRepoAge } from '../lib/format';
 import { consumeGithubConnectReturn } from '../lib/github-connect-return';
 import { getBrowserTimezone, syncBrowserTimezone } from '../lib/timezone-sync';
@@ -80,19 +80,17 @@ const Dashboard: Component<DashboardProps> = (props) => {
   const sessionCreateDisabled = () => props.launchingVibe || !sessionStore.r2Ready || isAtUsageQuota()
     || sessionStore.preseedUpgrading || (sessionStore.managedReleaseStatus === 'upgrading' && !sessionStore.preseedUpgradeFailed)
     || sessionStore.managedReleaseStatus === 'update_pending' || Boolean(migrationStatus());
-  const countAccount = () => vibe() && githubStore.enabled && githubStore.connected
-    && (githubStore.source === 'oauth' || githubStore.source === 'app') ? githubStore.login : undefined;
-  const [ownedRepoCounts] = createResource(countAccount, async login => {
-    try {
-      const result = await getGithubOwnedRepoCounts();
-      return result.counts && result.login.toLowerCase() === login.toLowerCase() ? { login, counts: result.counts } : undefined;
-    } catch { return undefined; }
+  const countAccount = createMemo(() => {
+    const { login, source } = githubStore;
+    return vibe() && githubStore.enabled && githubStore.connected && githubStore.repoErrorCode !== 'NOT_CONNECTED'
+      && login && (source === 'oauth' || source === 'app') ? { login, source } : undefined;
   });
-  const countsForAccount = () => {
-    const result = ownedRepoCounts();
-    return result && result.login === countAccount() && !ownedRepoCounts.loading ? result.counts : undefined;
+  const [ownedRepoCounts] = createResource(countAccount, refreshOwnedRepoCounts);
+  const cachedCounts = () => {
+    const account = countAccount();
+    return account && getCachedOwnedRepoCounts(account);
   };
-  const countsLoading = () => !!countAccount() && ownedRepoCounts.loading;
+  const countsLoading = () => !!countAccount() && ownedRepoCounts.loading && !cachedCounts() && githubStore.page === 0;
   const runningCloneTargets = () => sessionStore.sessions.some(session => isSessionCloneTarget(session) && isPiWebSession(session));
   const [repoClonePicker, setRepoClonePicker] = createSignal<{ repo: GithubRepo; anchor: HTMLButtonElement }>();
   const [retryingRepos, setRetryingRepos] = createSignal(false);
@@ -108,7 +106,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
   const knownEmptyRepos = () => githubStore.page > 0 && !githubStore.loading && !githubStore.error
     && !githubStore.hasMore && githubStore.repos.length === 0;
   const visibleRepoCounts = () => {
-    const counts = countsForAccount();
+    const counts = cachedCounts();
     return knownEmptyRepos() && !Object.values(counts ?? {}).some(value => value != null && value > 0) ? undefined : counts;
   };
   const recentRepos = createMemo(() => githubStore.repos

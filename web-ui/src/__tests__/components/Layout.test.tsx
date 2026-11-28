@@ -3350,7 +3350,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       await waitFor(() => expect(returned).toBeEnabled());
     });
 
-    it.each(['settled', 'session limit', 'refresh fails before rejection', 'refresh fails after rejection'])('opens Pi Chat directly from the Vibe menu and handles %s', async outcome => {
+    it.each(['settled', 'session limit', 'refresh fails before rejection', 'refresh fails after rejection', 'retry fails'])('opens Pi Chat directly from the Vibe menu and handles %s', async outcome => {
       navigationRendering.realHeader = true;
       navigationRendering.realTerminalArea = true;
       const id = 'abcdef0123456789';
@@ -3417,12 +3417,26 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
           if (outcome === 'refresh fails after rejection') failRefresh();
           expect(screen.getByText(startWarning)).toBeVisible();
           expect(window.location.pathname).toBe(`/app/session/${next.id}`);
-          fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-          expect(screen.queryByText(startWarning)).not.toBeInTheDocument();
-          expect(screen.getByText(refreshError)).toBeVisible();
+          if (outcome === 'retry fails') {
+            vi.mocked(sessionStore.startSession).mockImplementationOnce(async () => {
+              mockSessionError = 'Start refused.';
+              bumpSessionStoreVersion();
+              throw new Error(mockSessionError);
+            });
+            fireEvent.click(screen.getByTestId('session-switcher'));
+            fireEvent.click(screen.getByTestId(`session-card-${next.id}`));
+            expect(await screen.findByText('Start refused.')).toBeVisible();
+            expect(screen.queryByText(startWarning)).not.toBeInTheDocument();
+            expect(window.location.pathname).toBe(`/app/session/${next.id}`);
+            expect(sessionStore.startSession).toHaveBeenLastCalledWith(next.id, 'chat');
+          } else {
+            fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+            expect(screen.queryByText(startWarning)).not.toBeInTheDocument();
+            expect(screen.getByText(refreshError)).toBeVisible();
+          }
         }
         expect(sessionStore.createSession).toHaveBeenCalledTimes(1);
-        expect(sessionStore.startSession).toHaveBeenCalledTimes(1);
+        expect(sessionStore.startSession).toHaveBeenCalledTimes(outcome === 'retry fails' ? 2 : 1);
       } finally {
         finish();
         vi.mocked(sessionStore.isAtSessionLimit).mockReturnValue(false);

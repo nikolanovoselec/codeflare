@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/fetch-helper';
-import { getGithubRepos, getGithubStatus } from '../../api/github';
+import { getGithubOwnedRepoCounts, getGithubRepos, getGithubStatus } from '../../api/github';
 import type { GithubRepo } from '../../api/github';
-import { _resetForTests, githubStore } from '../../stores/github';
+import { _resetForTests, getCachedOwnedRepoCounts, githubStore, refreshOwnedRepoCounts } from '../../stores/github';
 
-vi.mock('../../api/github', () => ({ getGithubRepos: vi.fn(), getGithubStatus: vi.fn(), disconnectGithub: vi.fn() }));
+vi.mock('../../api/github', () => ({ getGithubOwnedRepoCounts: vi.fn(), getGithubRepos: vi.fn(), getGithubStatus: vi.fn(), disconnectGithub: vi.fn() }));
 
 const repo = (full_name: string): GithubRepo => ({
   full_name, name: full_name.split('/')[1], owner: full_name.split('/')[0],
@@ -50,6 +50,28 @@ describe('Dashboard GitHub listing freshness', () => {
     expect(githubStore.repos.map(row => row.full_name)).toEqual(['owner/old']);
     await githubStore.loadRepos();
     expect(githubStore.repos.map(row => row.full_name)).toEqual(['owner/reloaded']);
+  });
+
+  it('keeps confirmed counts through refresh failure but drops them and late results on a connection change', async () => {
+    const counts = { private: 8, public: 3, total: 11 };
+    const account = { login: 'owner', source: 'oauth' } as const;
+    const countsApi = vi.mocked(getGithubOwnedRepoCounts);
+    let settle!: (value: { login: string; counts: typeof counts }) => void;
+    const late = new Promise<{ login: string; counts: typeof counts }>(resolve => { settle = resolve; });
+    countsApi.mockResolvedValueOnce({ login: 'owner', counts })
+      .mockRejectedValueOnce(new Error('GitHub unavailable')).mockReturnValueOnce(late);
+    repos.mockResolvedValue({ repos: [], page: 1, hasMore: false });
+    await githubStore.loadStatus();
+    await refreshOwnedRepoCounts(account);
+    await refreshOwnedRepoCounts(account);
+    expect(getCachedOwnedRepoCounts(account)).toEqual(counts);
+    const refreshing = refreshOwnedRepoCounts(account);
+    status.mockResolvedValueOnce({ enabled: true, connected: true, login: 'owner', source: 'app' });
+    await githubStore.loadStatus();
+    settle({ login: 'owner', counts });
+    await refreshing;
+    expect(getCachedOwnedRepoCounts(account)).toBeUndefined();
+    expect(getCachedOwnedRepoCounts({ ...account, source: 'app' })).toBeUndefined();
   });
 
   it('REQ-GITHUB-332: retries a transient first-page failure to a confirmed empty list', async () => {

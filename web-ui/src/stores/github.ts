@@ -1,3 +1,4 @@
+import { batch, createSignal } from 'solid-js';
 import { createStore, produce } from 'solid-js/store';
 import { ApiError } from '../api/fetch-helper';
 import * as githubApi from '../api/github';
@@ -40,8 +41,39 @@ let repoGeneration = 0;
 let statusGeneration = 0;
 let loadingFirstPage = false;
 
+interface CountsAccount {
+  login: string;
+  source: 'oauth' | 'app';
+}
+type OwnedCounts = NonNullable<Awaited<ReturnType<typeof githubApi.getGithubOwnedRepoCounts>>['counts']>;
+const [ownedCounts, setOwnedCounts] = createSignal<{ key: string; counts: OwnedCounts }>();
+let countsGeneration = 0;
+const countsKey = (account: CountsAccount) => `${account.source}:${account.login.toLowerCase()}`;
+
+export function getCachedOwnedRepoCounts(account: CountsAccount) {
+  const cached = ownedCounts();
+  return cached?.key === countsKey(account) ? cached.counts : undefined;
+}
+
+export async function refreshOwnedRepoCounts(account: CountsAccount) {
+  const generation = ++countsGeneration;
+  const key = countsKey(account);
+  let result: Awaited<ReturnType<typeof githubApi.getGithubOwnedRepoCounts>> | undefined;
+  try { result = await githubApi.getGithubOwnedRepoCounts(); } catch { /* Keep the last confirmed data. */ }
+  if (generation !== countsGeneration) return;
+  if (result?.counts && result.login.toLowerCase() === account.login.toLowerCase()) {
+    setOwnedCounts({ key, counts: result.counts });
+  }
+}
+
+function resetOwnedCounts() {
+  countsGeneration++;
+  setOwnedCounts(undefined);
+}
+
 function resetRepos() {
   repoGeneration++;
+  resetOwnedCounts();
   lastRepoAttemptAt = undefined;
   loadingFirstPage = false;
   setState({ repos: [], page: 0, hasMore: false, loading: false, loadingMore: false, searchQuery: '', error: null, repoErrorCode: undefined, initialRepoFailure: false });
@@ -86,10 +118,12 @@ export const githubStore = {
     try {
       const status = await githubApi.getGithubStatus();
       if (generation !== statusGeneration) return;
-      const previous = state.status;
-      if (previous?.enabled !== status.enabled || previous?.connected !== status.connected
-        || previous?.login !== status.login || previous?.source !== status.source) resetRepos();
-      setState({ status, statusLoaded: true });
+      batch(() => {
+        const previous = state.status;
+        if (previous?.enabled !== status.enabled || previous?.connected !== status.connected
+          || previous?.login !== status.login || previous?.source !== status.source) resetRepos();
+        setState({ status, statusLoaded: true });
+      });
       if (status.enabled && status.connected && !loadingFirstPage && !state.loadingMore && state.page <= 1
         && state.repoErrorCode !== 'NOT_CONNECTED'
         && (lastRepoAttemptAt === undefined || Date.now() - lastRepoAttemptAt >= DASHBOARD_LIST_FRESHNESS_MS)) {
@@ -116,9 +150,12 @@ export const githubStore = {
       if (generation !== repoGeneration) return;
       const code = err instanceof ApiError ? err.code : undefined;
       if (code === 'NOT_CONNECTED' || !silent) {
-        setState({ error: err instanceof Error ? err.message : String(err), repoErrorCode: code,
-          initialRepoFailure: !silent && code !== 'NOT_CONNECTED' && state.page === 0
-            && (!(err instanceof ApiError) || err.status === 0 || err.status === 429 || err.status >= 500) });
+        batch(() => {
+          if (code === 'NOT_CONNECTED') resetOwnedCounts();
+          setState({ error: err instanceof Error ? err.message : String(err), repoErrorCode: code,
+            initialRepoFailure: !silent && code !== 'NOT_CONNECTED' && state.page === 0
+              && (!(err instanceof ApiError) || err.status === 0 || err.status === 429 || err.status >= 500) });
+        });
       }
     } finally {
       if (generation === repoGeneration) {
@@ -151,11 +188,11 @@ export const githubStore = {
       }));
     } catch (err) {
       if (generation !== repoGeneration) return;
-      setState(produce((s) => {
-        s.error = err instanceof Error ? err.message : String(err);
-        s.repoErrorCode = err instanceof ApiError ? err.code : undefined;
-        s.loadingMore = false;
-      }));
+      const code = err instanceof ApiError ? err.code : undefined;
+      batch(() => {
+        if (code === 'NOT_CONNECTED') resetOwnedCounts();
+        setState({ error: err instanceof Error ? err.message : String(err), repoErrorCode: code, loadingMore: false });
+      });
     }
   },
 
@@ -163,8 +200,10 @@ export const githubStore = {
     try {
       await githubApi.disconnectGithub();
       statusGeneration++;
-      resetRepos();
-      setState('status', state.status ? { ...state.status, connected: false, login: undefined, source: undefined } : null);
+      batch(() => {
+        resetRepos();
+        setState('status', state.status ? { ...state.status, connected: false, login: undefined, source: undefined } : null);
+      });
     } catch (err) {
       setState('error', err instanceof Error ? err.message : String(err));
     }

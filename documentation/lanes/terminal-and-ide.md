@@ -62,7 +62,9 @@ Herdr image settings manage mobile layout, mouse capture, browser-owned clipboar
 
 In **Vibe**, **New Session** starts Pi Chat directly from Dashboard or the open session’s menu, without an agent picker. In **Code**, the session menu keeps the agent picker. See [REQ-AGENT-279](../../sdd/spec/agents.md#req-agent-279-direct-vibe-session-launch).
 
-Another direct launch stays locked until the first Start settles or you stop it. Existing creation limits still apply. If the in-session menu cannot confirm Start, Vibe shows a warning without creating another session or retrying automatically.
+Another direct launch stays locked until the first Start settles or you stop it. Existing creation limits still apply.
+
+If Start from the session menu is unconfirmed, Vibe keeps the created session and shows a warning without retrying. Dismiss reveals any refresh error. Starting that session again clears the old warning ([REQ-AGENT-279 AC5–6](../../sdd/spec/agents.md#req-agent-279-direct-vibe-session-launch)). <!-- @impl: web-ui/src/components/Layout.tsx::activeVibeStartError -->
 
 When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi directly when Pi is allowed; otherwise it keeps the filtered agent picker ([REQ-IDE-048](../../sdd/spec/browser-ide.md#req-ide-048-default-workspace-and-dashboard-owned-vs-code-sessions)).
 
@@ -419,6 +421,8 @@ For [saved Code recovery](../../sdd/spec/github.md#req-github-322-clone-launch-r
 The [Layout regression](../../web-ui/src/__tests__/components/Layout.test.tsx) holds Start pending in an automated fixture. Its Back → Forward case checks the clone URL and **Preparing Chat…** after Forward, then releases Start as failed and checks `/app/` after settlement. Cancellation is a separate fixture case.
 
 For [REQ-GITHUB-330 AC4](../../sdd/spec/github.md#req-github-330-workspace-mode-clone-destinations), the automated newer-route case uses `history.pushState` to change the URL without switching away from the active clone. It then releases Start as failed, waits for that clone’s Dashboard card to become visible, and checks that the newer URL remains. No hosted fault fixture is established. Mark hosted failure cases unexercised unless an authorized fixture can preserve the active clone and observe Start settlement without reloading or switching sessions.
+
+For [REQ-GITHUB-335](../../sdd/spec/github.md#req-github-335-quiet-vibe-github-details-refresh), return to Vibe Dashboard after counts or shortcuts have loaded. Delay the refresh in an authorized fixture. The previous data stays visible without a loading message until the update arrives.
 
 Compare the GitHub and Storage card bounds, surface color, border, corner radius, and padding in the same viewport, using Storage Usage as the reference. Repeat the comparison with a successfully loaded empty list and no positive owned count. The black labels then read **NOTHING TO SHOW.** and **GO BUILD SOMETHING.** on two lines. Leave and return to Dashboard and check that both lines still appear once the empty list is confirmed.
 

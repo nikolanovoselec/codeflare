@@ -896,7 +896,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Acceptance Criteria:**
 
-1. Once the owned-count request settles unavailable, GitHub Details shows up to three loaded accessible repositories with valid update timestamps, newest first, with their relative update ages. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: shows the three latest valid repository shortcuts with their relative ages and no Start Chat action) -->
+1. When owned counts are unavailable, GitHub Details shows up to three loaded accessible repositories with valid update timestamps, newest first, with their relative update ages. Cached shortcuts remain visible during background refresh under [REQ-GITHUB-335](#req-github-335-quiet-vibe-github-details-refresh). <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: shows the three latest valid repository shortcuts with their relative ages and no Start Chat action) -->
 2. A repository link opens that repository on GitHub without starting a session. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: shows the three latest valid repository shortcuts with their relative ages and no Start Chat action) -->
 3. With no eligible running Pi session, the repository age control creates a fresh Vibe Chat session with that repository selected for cloning. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-GITHUB-327: the age control starts a fresh Vibe session with the selected clone target) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
 4. With an eligible Pi session running, the age control opens the existing Clone picker. <!-- @impl: web-ui/src/components/github/ClonePicker.tsx::ClonePicker --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: the age action offers live and new sessions and clones into the selected live session) -->
@@ -916,6 +916,30 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 **Dependencies:** [REQ-GITHUB-321](#req-github-321-vibe-dashboard-browser-disclosure), [REQ-GITHUB-004](#req-github-004-clone-a-repository-into-a-session), [REQ-AGENT-275](agents.md#req-agent-275-classic-pi-chat-startup)
 
 **Verification:** Automated: [Dashboard](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [Layout](../../web-ui/src/__tests__/components/Layout.test.tsx); Manual: [Vibe drawer and clone acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
+
+**Status:** Planned
+
+---
+
+### REQ-GITHUB-335: Quiet Vibe GitHub Details refresh
+
+**Intent:** Keep the GitHub card readable while its data refreshes after returning to Dashboard.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Returning to Vibe Dashboard shows cached counts, shortcuts, or the confirmed empty state for the current connection without a loading flash. Fresh verified data updates the card in place. <!-- @impl: web-ui/src/components/Dashboard.tsx::countsLoading --> <!-- @impl: web-ui/src/stores/github.ts::refreshOwnedRepoCounts --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (keeps cached GitHub %s visible while Dashboard refreshes) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-327: retries an unavailable list after Dashboard return and restores both empty lines) -->
+2. A failed background refresh retains the last verified data for the same connection. <!-- @impl: web-ui/src/stores/github.ts::refreshOwnedRepoCounts --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (keeps confirmed counts through refresh failure but drops them and late results on a connection change) -->
+3. A connection change clears cached data and prevents old responses from replacing the new connection’s data. <!-- @impl: web-ui/src/stores/github.ts::resetRepos --> <!-- @impl: web-ui/src/stores/github.ts::refreshOwnedRepoCounts --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (keeps confirmed counts through refresh failure but drops them and late results on a connection change) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (clears previous repo counts while a different connected account loads) -->
+
+**Constraints:** Cache is in memory only. Repository list freshness follows [REQ-GITHUB-002](#req-github-002-github-panel-and-repository-listing). Without cached data, the initial loading and reconnection states remain available.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-GITHUB-327](#req-github-327-vibe-repository-shortcuts), [REQ-GITHUB-332](#req-github-332-vibe-repository-list-recovery)
+
+**Verification:** Automated: [Dashboard](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [GitHub store](../../web-ui/src/__tests__/stores/github.test.ts)
 
 **Status:** Planned
 

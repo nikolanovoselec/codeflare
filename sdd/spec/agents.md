@@ -1233,6 +1233,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 3. The Code session menu can still open its agent picker and explicitly create a session during a pending Vibe launch. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens an explicitly created workspace from the Code picker while Vibe is pending) -->
 4. A direct Vibe launch leaves the last explicitly selected agent unchanged. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (preserves the last explicitly chosen agent when Vibe launches Pi) -->
 5. If an in-session Vibe launch cannot confirm Start, report it without creating another session or automatically retrying. <!-- @impl: web-ui/src/components/Layout.tsx::createVibeSessionFromMenu --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens Pi Chat directly from the Vibe menu and handles %s) -->
+6. The warning takes precedence over a refresh error for that session. Dismissing it leaves the refresh error visible; starting that session again clears the old warning. <!-- @impl: web-ui/src/components/Layout.tsx::activeVibeStartError --> <!-- @impl: web-ui/src/components/Layout.tsx::handleDismissError --> <!-- @impl: web-ui/src/components/Layout.tsx::clearVibeStartErrorFor --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens Pi Chat directly from the Vibe menu and handles %s) -->
 
 **Constraints:** None.
 
