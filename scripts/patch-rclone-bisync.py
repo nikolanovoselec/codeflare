@@ -266,11 +266,17 @@ func (o *Object) codeflareRestoreGet(ctx context.Context, req *s3.GetObjectInput
 		}
 		status := getHTTPStatusCode(err)
 		if response, ok := errors.AsType[*smithyhttp.ResponseError](err); ok && response.Response.Header.Get("X-Codeflare-Restore-Blocked") == "1" { break }
-		retryable := status == http.StatusInternalServerError || status == http.StatusServiceUnavailable
+		unavailable := status == http.StatusInternalServerError || status == http.StatusServiceUnavailable
 		timedOut := status <= 0 && context.Cause(readCtx) == codeflareRestoreTimeout
-		if !retryable && !timedOut { break }
-		if !timedOut && attempt == 0 && readCtx.Err() == nil { continue }
-		if ctx.Err() == nil && o.etag != "" {
+		if (unavailable || status == http.StatusTooManyRequests) && attempt == 0 && readCtx.Err() == nil {
+			select {
+			case <-time.After(100 * time.Millisecond):
+				continue
+			case <-readCtx.Done():
+				// Use the last observed status. Exhausted throttling is not a skip.
+			}
+		}
+		if (unavailable || timedOut) && ctx.Err() == nil && o.etag != "" {
 			line, marshalErr := json.Marshal(struct { Key string `json:"key"`; ETag string `json:"etag"` }{o.Remote(), o.etag})
 			if marshalErr == nil {
 				if file, openErr := os.OpenFile(report, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0600); openErr == nil {
@@ -289,8 +295,22 @@ func (o *Object) codeflareRestoreGet(ctx context.Context, req *s3.GetObjectInput
 
 // Open an object for read
 func (o *Object) Open'''),
-            ("fs/operations/copy.go", '\t\tc.removeFailedCopy(ctx, newDst)\n\t\treturn nil, err\n', '\t\t// A conditional repair may have raced another writer: do not delete from R2 on failed readback.\n\t\tif os.Getenv("CODEFLARE_RCLONE_RESTORE_REPAIR") != "1" { c.removeFailedCopy(ctx, newDst) }\n\t\treturn nil, err\n'),
+            ("fs/operations/copy.go", '\t\tc.removeFailedCopy(ctx, newDst)\n\t\treturn nil, err\n', '\t\t// A conditional repair may have raced another writer: do not delete from R2 on failed readback.\n\t\tif os.Getenv("CODEFLARE_RCLONE_RESTORE_REPAIR") == "" { c.removeFailedCopy(ctx, newDst) }\n\t\treturn nil, err\n'),
             ("fs/operations/copy.go", '\t"io"\n', '\t"io"\n\t"os"\n'),
+            ("backend/s3/s3.go", '''	// Check metadata keys and values are valid''', '''	if os.Getenv("CODEFLARE_RCLONE_RESTORE_REPAIR") != "" && (ui.req.IfMatch == nil || deref(ui.req.IfMatch) == "") {
+		return ui, fmt.Errorf("restore repair requires a conditional upload")
+	}
+	// Check metadata keys and values are valid'''),
+            ("backend/s3/s3.go", '''	// Only record versionID if we are using --s3-versions or --s3-version-at''', '''	// Persist the acknowledgement from our own PUT before a later readback
+	// can fail or observe another writer. Never derive a new fence from HEAD.
+	if receipt := os.Getenv("CODEFLARE_RCLONE_RESTORE_REPAIR"); receipt != "" && ui.req.IfMatch != nil {
+		if gotETag == "" { return fmt.Errorf("conditional repair returned no object identity") }
+		tmp := receipt + ".tmp"
+		if err := os.WriteFile(tmp, []byte(gotETag), 0600); err != nil { return err }
+		if err := os.Rename(tmp, receipt); err != nil { return err }
+	}
+	// Only record versionID if we are using --s3-versions or --s3-version-at'''),
+            ("backend/s3/s3.go", '\tif o.fs.ci.UseServerModTime && (o.fs.opt.NoHead || gotETag == "" || head.ETag == nil', '\tif (o.fs.ci.UseServerModTime || os.Getenv("CODEFLARE_RCLONE_RESTORE_REPAIR") != "") && (o.fs.opt.NoHead || gotETag == "" || head.ETag == nil'),
             ("backend/s3/s3.go", 'func (f *Fs) headObject(ctx context.Context, req *s3.HeadObjectInput)', '''// Only the exact-path Hermes transfer opts in to reading plain empty objects.
 const codeflareHermesEmptyRead = "X-Codeflare-Hermes-Empty-Read"
 

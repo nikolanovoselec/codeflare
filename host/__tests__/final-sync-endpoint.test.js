@@ -276,7 +276,7 @@ function cleanupSyncFixtures() {
 
 describe('REQ-SESSION-043: authenticated final sync observes the launch outcome', () => {
   for (const { name, marker, ready, daemon = ready, runtime = true, diskBlocked, diskBlockedDuringReadiness,
-    diskBlockedDuringDrain, diskBlockedAfterDispatch, pendingSync, transcriptUnconfirmed, status, reason } of [
+    diskBlockedDuringDrain, diskBlockedAfterDispatch, pendingSync, transcriptUnconfirmed, restoreUnavailable, status, reason } of [
     { name: 'disabled after request', marker: 'sessionaaa1:7\n', status: 409, reason: 'hermes-disabled-at-startup' },
     { name: 'disabled without merge runtime', marker: 'sessionaaa1:7\n', runtime: false, status: 409, reason: 'hermes-disabled-at-startup' },
     { name: 'disabled with blocked disk', marker: 'sessionaaa1:7\n', diskBlocked: true, status: 409, reason: 'hermes-disabled-at-startup' },
@@ -291,6 +291,7 @@ describe('REQ-SESSION-043: authenticated final sync observes the launch outcome'
     { name: 'opened without merge runtime', ready: true, runtime: false, status: 503, reason: 'hermes-merge-unavailable' },
     { name: 'opened with blocked disk', ready: true, diskBlocked: true, status: 409, reason: 'disk-space-blocked' },
     { name: 'opened before daemon readiness', ready: true, status: 200 },
+    { name: 'successful Hermes save still produces a snapshot with a workspace restore omission', ready: true, restoreUnavailable: true, status: 200 },
     { name: 'Hermes save cannot certify an unconfirmed Chat writer', ready: true, transcriptUnconfirmed: true,
       status: 503, reason: 'pi-transcript-unconfirmed' },
   ]) it(name, async () => {
@@ -306,7 +307,9 @@ describe('REQ-SESSION-043: authenticated final sync observes the launch outcome'
     let drainedAt;
     let retiredAt;
     let snapshotProduced = false;
+    const restorePath = `${runtimeFixture}/sync/restore-quarantine.json`;
     try {
+      if (restoreUnavailable) writeFileSync(restorePath, '{"unavailable":1}');
       if (diskBlocked) {
         writeFileSync(diskPath, 'blocked');
         if (marker) writeFileSync(disabledPath, marker);
@@ -356,13 +359,14 @@ describe('REQ-SESSION-043: authenticated final sync observes the launch outcome'
         assert.equal(drainedAt, status === 200 || pendingSync || diskBlockedDuringDrain || diskBlockedAfterDispatch || transcriptUnconfirmed ? TRIGGER + 2_000 : undefined);
         if (drainedAt !== undefined) assert.equal(retiredAt, drainedAt, 'managed Chat release must be attempted before the native drain and fresh sync');
         assert.equal(snapshotProduced, status === 200);
+        if (restoreUnavailable) assert.ok(existsSync(restorePath));
         assert.equal(signalAt, diskBlockedDuringDrain ? undefined : drainedAt);
         if (diskBlocked) assert.equal(now, TRIGGER, 'known disk blockers must not wait for startup');
         if (diskBlockedDuringReadiness) assert.equal(now, TRIGGER + 1_000, 'refuse at the next readiness check');
         if (reason === 'hermes-save-not-started') assert.ok(now < TRIGGER + 120_000, 'refuse before the Worker aborts');
       });
     } finally {
-      for (const file of [disabledPath, readyPath, diskPath, PID_FILE]) rmSync(file, { force: true });
+      for (const file of [disabledPath, readyPath, diskPath, PID_FILE, restorePath]) rmSync(file, { force: true });
       for (const [key, value] of Object.entries(old)) {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;

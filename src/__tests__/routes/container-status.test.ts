@@ -339,6 +339,21 @@ describe('Container Status Routes', () => {
       });
     });
 
+    it('shows an isolated restore warning without failing a ready terminal', async () => {
+      const app = createStatusApp();
+      testState.container!.getState.mockResolvedValue({ status: 'running' });
+      testState.container!.fetch.mockImplementation(async (request: Request) => Response.json(
+        request.url.endsWith('/sessions') ? [] : { syncStatus: 'success', prewarmReady: true,
+          restoreWarning: 'Workspace restored with 1 unavailable file.' },
+      ));
+      const ready = await app.request(`/container/startup-status${sessionQuery}`);
+      expect(await ready.json()).toMatchObject({ stage: 'ready',
+        message: 'Container ready (workspace restore incomplete)', details: {
+          syncStatus: 'failed', syncError: 'Workspace restored with 1 unavailable file.', terminalServerOk: true,
+        },
+      });
+    });
+
     it('returns ready stage when on-demand sync is in progress (terminal server already up)', async () => {
       const app = createStatusApp();
       testState.container!.getState.mockResolvedValue({ status: 'running' });

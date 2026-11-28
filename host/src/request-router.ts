@@ -16,7 +16,7 @@ import type { PiWebProxy } from './pi-web-proxy.js';
 import { ownerInference, OperatorInferenceRefusal, type OperatorInferenceOwner,
   type OperatorInferenceOwnerResolver } from './operator-inference.js';
 import { emitRaw, type RawLogContext } from './operator-raw-logging.js';
-import { getSyncStatus, getSystemMetrics, collectWorkspaceRepos, isWorkspaceInventoryReady, getRepositoryRestoreStatus, getRepositoryRestoreRepos } from './metrics.js';
+import { getRestoreWarning, getSyncStatus, getSystemMetrics, collectWorkspaceRepos, isWorkspaceInventoryReady, getRepositoryRestoreStatus, getRepositoryRestoreRepos } from './metrics.js';
 import { evaluateFinalSync } from './final-sync.js';
 import type { PiMemoryShutdown } from './pi-memory-shutdown.js';
 import type { createHermesShutdownService } from './hermes-shutdown-service.js';
@@ -502,7 +502,7 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
         cpu: sysMetrics.cpu,
         memory: sysMetrics.mem,
         disk: sysMetrics.hdd,
-        syncStatus: syncInfo.status,
+        syncStatus: syncInfo.status === 'success' && getRestoreWarning() ? 'failed' : syncInfo.status,
         terminalReady: terminalServiceReady,
         editorReady,
         editorReadyError: editorReadyTimedOut,
@@ -543,6 +543,7 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
           uptime: Math.floor((Date.now() - deps.serverStartTime) / 1000),
           syncStatus: syncInfo.status,
           syncError: syncInfo.error,
+          restoreWarning: getRestoreWarning(),
           userPath: syncInfo.userPath,
           prewarmReady,
           initFlagObserved,

@@ -1254,14 +1254,13 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Acceptance Criteria:**
 
 1. In a fresh browser, the stock navigation pins Chat and Files only on both desktop and phone. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions -->
-2. Reopening Chat does not overwrite previously saved browser navigation choices; Vibe displays the fixed tabs in [REQ-AGENT-289 AC3](#req-agent-289-embedded-chat-chrome). <!-- @manual: documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (seeds stock navigation only when no browser preference exists (%s)) -->
+2. Vibe preserves saved navigation and sidebar choices while displaying the fixed tabs in [REQ-AGENT-289 AC3](#req-agent-289-embedded-chat-chrome). Without a saved panel preference, the Sessions sidebar starts closed and can be reopened. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (seeds stock navigation only when no browser preference exists (%s)) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (starts with the Sessions sidebar closed unless the browser has saved a choice) -->
 3. The stock Chat footer shows token and context usage without the USD display. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 4. Chat hides SYSTEM transcript rows from both live and saved history without changing the saved transcript. <!-- @manual: documentation/lanes/terminal-and-ide.md#verify-system-rows-are-hidden-in-chat -->
 5. Embedded Chat hides the stock Refresh and Actions controls on desktop and mobile without hiding direct tab and Sessions navigation. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 6. In the Codeflare theme, the session-start summary, composer, model label, and footer token and context counters match the regular message body font size. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 7. In the Codeflare theme, the beginning-of-session summary has space above it. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-8. The Sessions sidebar defaults to closed when no browser panel preference exists. Reopening respects the browser’s saved choice and leaves the sidebar toggle available. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (starts with the Sessions sidebar closed unless the browser has saved a choice) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
 **Constraints:** No stock Pi Web patch or change to the required Terminal plugin.
 
@@ -1453,7 +1452,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 6. In Chat, the focused prompt outline follows the active Codeflare accent, including changes while Chat stays open. The unfocused border is unchanged. <!-- @impl: web-ui/src/components/PiWebChat.tsx::updatePromptAccent --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (updates the retained Stock Chat document when the shell accent changes) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-accent-preferences -->
 
-7. With the Codeflare theme active, Files’ Highlighted preview uses distinct colors for TOML sections, strings, numbers, and plain text. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::--pi-syntax-keyword = #58a6ff --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+7. With the Codeflare theme active, Files’ Highlighted preview uses distinct colors for TOML sections, strings, numbers, and plain text. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::--pi-syntax-keyword = #58a6ff --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 
 **Constraints:** Use stock Pi Web theme support without locking subsequent theme choices.
 

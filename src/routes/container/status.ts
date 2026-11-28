@@ -46,7 +46,10 @@ function buildReadyResponse(
 ): StartupResponse {
   response.stage = 'ready';
   response.progress = 100;
-  if (syncStatus === 'syncing') {
+  if (healthData.restoreWarning && syncStatus === 'success') {
+    response.message = 'Container ready (workspace restore incomplete)';
+    response.details.syncError = healthData.restoreWarning;
+  } else if (syncStatus === 'syncing') {
     response.message = 'Container ready (sync in progress)';
   } else if (syncStatus === 'success') {
     response.message = 'Container ready (R2 sync complete)';
@@ -59,7 +62,7 @@ function buildReadyResponse(
     if (syncStatus === 'failed' && healthData.syncError) response.details.syncError = healthData.syncError;
   }
   response.details.containerStatus = containerStatus;
-  response.details.syncStatus = syncStatus;
+  response.details.syncStatus = healthData.restoreWarning && syncStatus === 'success' ? 'failed' : syncStatus;
   response.details.healthServerOk = true;
   response.details.terminalServerOk = terminalServerOk;
   if (healthData.editorReady !== undefined) response.details.editorReady = healthData.editorReady;

@@ -725,7 +725,8 @@ async function verifyStockTranscriptControls(child, origin) {
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, theme];
     })()`);
     const colors = await until('Highlighted TOML renders section, string, and number tokens', () => page(`(() => {
-      const preview = (${filesContent})?.querySelector('pi-web-highlighted-code')?.shadowRoot;
+      const renderer = (${filesContent})?.querySelector('pi-web-content-renderer');
+      const preview = renderer?.shadowRoot?.querySelector('pi-web-highlighted-code')?.shadowRoot;
       const tokens = ['.hljs-section', '.hljs-string', '.hljs-number'].map(selector => preview?.querySelector(selector));
       if (!tokens.every(token => token?.checkVisibility())) return null;
       return [getComputedStyle(preview.querySelector('code')).color, ...tokens.map(token => getComputedStyle(token).color)];

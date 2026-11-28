@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-11-28: Isolated R2 restore failures
 
-- [Workspace restore](storage.md#req-stor-004-initial-sync-restores-files-on-container-start) bounds an unreadable ordinary object’s GET and reports it unavailable. A rebuilt local file may repair only the remote version that failed restore; a missing copy never deletes it.
+- [Workspace restore](storage.md#req-stor-262-isolated-unreadable-r2-objects) bounds an unreadable ordinary object’s GET and reports it unavailable. A rebuilt local file may repair only the remote version that failed restore; a missing copy never deletes it.
 
 ## 2026-11-28: Final shutdown status
 

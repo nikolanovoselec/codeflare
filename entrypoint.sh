@@ -868,7 +868,11 @@ compose_rclone_filters() {
             cat "$MANAGED_RESOURCE_FILTER_FILE" || exit 1
             cat "$RECOVERY_FILTER_FILE" || exit 1
         fi
-        if [ -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-quarantine.json" ]; then
+        if [ "$phase" = bootstrap ]; then
+            if [ -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-candidate.json" ]; then
+                restore_quarantine candidate-filters || exit 1
+            fi
+        elif [ -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-quarantine.json" ]; then
             restore_quarantine filters || exit 1
         fi
         for ((rule_index=1; rule_index<${#RCLONE_FILTERS[@]}; rule_index+=2)); do
@@ -1054,6 +1058,7 @@ persist_pi_hermes_memory() {
 source /opt/codeflare/scripts/rclone-conflict-cleanup.sh
 
 initial_sync_from_r2() {
+    rm -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-candidate.json" || return 1
     compose_rclone_filters bootstrap || return 1
     local SYNC_TIMEOUT=120  # 2 minutes max for initial sync
     # REQ-STOR-017 / AD90: use checksums when R2 exposes usable hashes. Under SSE-C,
@@ -1105,8 +1110,17 @@ initial_sync_from_r2() {
     else
         SYNC_RESULT=$?
     fi
+    if [ -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-candidate.json" ]; then
+        if [ "$SYNC_RESULT" -eq 0 ]; then
+            restore_quarantine activate || return 1
+        else
+            # A failed replay does not establish a baseline, even on timeout.
+            rm -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-candidate.json"
+            return 1
+        fi
+    fi
     if [ $SYNC_RESULT -eq 0 ]; then
-        echo "[entrypoint] Step 1 complete: User data restored from R2"
+        echo "[entrypoint] Step 1 complete: R2 restore settled"
         return 0
     elif [ $SYNC_RESULT -eq 124 ]; then
         SYNC_ERROR="rclone sync timed out after ${SYNC_TIMEOUT}s"
@@ -1366,7 +1380,6 @@ establish_bisync_baseline() {
             rm -f "$BASELINE_OUTPUT"
             echo "[entrypoint] Step 2 complete: Bisync baseline established" | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log
             touch "$CODEFLARE_RUNTIME_ROOT/sync/bisync-initialized"
-            rm -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-rebaseline" || return 1
             hermes_result=0
             persist_pi_hermes_memory || hermes_result=65
             if [ "$hermes_result" -ne 0 ]; then
@@ -1457,18 +1470,6 @@ bisync_with_r2() {
         echo "[sync] Sync blocked by disk space; explicit recovery is required"
         return 1
     fi
-    if [ -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-quarantine.json" ]; then
-        local policy_file=""
-        if [ "${MANAGED_RESOURCE_POLICY:-mutable}" != mutable ]; then
-            prepare_managed_resource_filter || return 1
-            policy_file="$USER_HOME/.codeflare/managed-paths.json"
-        fi
-        restore_quarantine repair "$policy_file" >> "$CODEFLARE_RUNTIME_ROOT/sync/sync.log" || return 1
-    fi
-    if [ -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-rebaseline" ]; then
-        establish_bisync_baseline || return $?
-        return 0
-    fi
     compose_rclone_filters || return 1
     local verbose_flag="${1-}"  # Quiet by default; preserve optional explicit caller verbosity.
     local verbose_args=()
@@ -1545,6 +1546,18 @@ bisync_with_r2() {
         return 0
     fi
     return $RESULT
+}
+
+# A repair is optional and runs only after the ordinary save is acknowledged.
+# The final shell drain and archive sync never enter this path.
+repair_unavailable_restore_files() {
+    [ -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-quarantine.json" ] || return 0
+    local policy_file=""
+    if [ "${MANAGED_RESOURCE_POLICY:-mutable}" != mutable ]; then
+        prepare_managed_resource_filter || return 1
+        policy_file="$USER_HOME/.codeflare/managed-paths.json"
+    fi
+    restore_quarantine repair "$policy_file" >> "$CODEFLARE_RUNTIME_ROOT/sync/sync.log"
 }
 
 # Compact cold session captures as a serial extension of an already-successful
@@ -1748,6 +1761,7 @@ start_sync_daemon() {
             CONSECUTIVE_FAILURES=0
             echo "[sync-daemon] $(date '+%Y-%m-%d %H:%M:%S') Bisync completed successfully" | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log
             update_sync_status "success" "null"
+            repair_unavailable_restore_files || echo "[sync] Conditional repair deferred" >&2
             run_vault_session_compaction_after_sync "$BISYNC_CYCLE_TRIGGER"
         elif [ "$SYNC_RESULT" -eq 65 ]; then
             CONSECUTIVE_FAILURES=0
@@ -1766,6 +1780,7 @@ start_sync_daemon() {
                     CONSECUTIVE_FAILURES=0
                     echo "[sync-daemon] $(date '+%Y-%m-%d %H:%M:%S') Recovery bisync succeeded" | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log
                     update_sync_status "success" "null"
+                    repair_unavailable_restore_files || echo "[sync] Conditional repair deferred" >&2
                     run_vault_session_compaction_after_sync "$BISYNC_CYCLE_TRIGGER"
                     # Clear in-flight before continue so the next
                     # iteration's trap classifies signals correctly
@@ -2607,12 +2622,7 @@ update_sync_status() {
     # polls it to tell the bisync it just triggered apart from a prior one: it
     # waits for a syncing->success transition whose ts is newer than its trigger
     # (REQ-SESSION-011 AC3). Monotonic because every status write re-stamps it.
-    local status="$1" error_val="$2" unavailable
-    if [ "$status" = success ] && [ -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-quarantine.json" ]; then
-        unavailable=$(restore_quarantine count) || return 1
-        status=failed
-        error_val="Workspace restored with $unavailable unavailable file(s)."
-    fi
+    local status="$1" error_val="$2"
     if [ "$error_val" = "null" ]; then
         jq -n --arg status "$status" --arg userPath "$USER_HOME" \
             '{status: $status, error: null, userPath: $userPath, ts: (now * 1000 | floor)}' > $CODEFLARE_RUNTIME_ROOT/sync/sync-status.json

@@ -535,7 +535,7 @@ For the 200% text check, double the computed `html` font size in browser DevTool
 
 During active shutdown, verify both surfaces block selection. While a subtitle is visible, verify dimmed metrics stay readable. At default size, show white uppercase monospace, one word per row on padded black: **Memory consolidation pending** while queued or saving, and **Consolidating memory** during the merge. The text breathes unless reduced motion is preferred. The Dashboard has no sweeping light. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard -->
 
-During final teardown, verify **Shutting down** uses the same subtitle style and remains until Stop shows the gray status dot or Delete removes the card. A stopped card has no subtitle. Without usable readings, teardown shows placeholders; a stopped card may omit metrics. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard -->
+During final teardown, verify **Shutting down** uses the same subtitle style and remains until Stop shows the gray status dot or Delete removes the card. A settled stopped card with no shutdown phase has no subtitle. Without usable readings, teardown shows placeholders; a settled card may omit metrics. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard -->
 
 On both surfaces, an order-valid response may supply readings for the same container generation. A late fallback cannot replace a sample from a later read and keeps values for fields it omits. <!-- @impl: web-ui/src/stores/session.ts::applyMetricsUpdate -->
 

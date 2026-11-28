@@ -11,7 +11,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import type { Logger, SyncStatus, SystemMetrics, CachedDiskMetrics } from './types.js';
-import { SYNC_STATUS_FILE } from './runtime-paths.js';
+import { RESTORE_QUARANTINE_FILE, SYNC_STATUS_FILE } from './runtime-paths.js';
 import { parseWorkspaceRepo, type WorkspaceRepo } from './git-clone.js';
 
 const execFileAsync = promisify(execFile);
@@ -167,6 +167,18 @@ export function getSyncStatus(): SyncStatus {
     return JSON.parse(data) as SyncStatus;
   } catch {
     return { status: 'pending', error: null, userPath: null };
+  }
+}
+
+/** A restore omission is independent of whether the current save succeeded. */
+export function getRestoreWarning(): string | undefined {
+  try {
+    const { unavailable } = JSON.parse(fs.readFileSync(RESTORE_QUARANTINE_FILE, 'utf8'));
+    if (Number.isSafeInteger(unavailable) && unavailable > 0 && unavailable <= 16) {
+      return `Workspace restored with ${unavailable} unavailable ${unavailable === 1 ? 'file' : 'files'}.`;
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return 'Workspace restore status unavailable.';
   }
 }
 

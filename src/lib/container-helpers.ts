@@ -82,6 +82,7 @@ export interface HealthData {
   status?: string;
   syncStatus?: string;
   syncError?: string | null;
+  restoreWarning?: string;
   userPath?: string;
   prewarmReady?: boolean;
   initFlagObserved?: boolean;

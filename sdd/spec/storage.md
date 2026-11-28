@@ -143,7 +143,7 @@ R2 persistence, rclone bisync, quotas, and file browser.
 **Constraints:**
 
 - Disk-exhausted sync waits for [explicit recovery](#req-stor-041-disk-space-recovery).
-- Repair of an unreadable object and readmission to the baseline require the version fence in [REQ-STOR-004 AC9](#req-stor-004-initial-sync-restores-files-on-container-start).
+- Repair of an unreadable object and readmission to the baseline require the version fence in [REQ-STOR-262](#req-stor-262-isolated-unreadable-r2-objects).
 
 **Priority:** P0
 
@@ -171,14 +171,12 @@ R2 persistence, rclone bisync, quotas, and file browser.
 6. Known per-session ephemeral agent-state files are statically excluded from all sync operations, including Codex plugin/general caches and SQLite WAL/SHM companions, Copilot SQLite temporary files, Claude workflow/daemon caches, code-server logs, and desktop Trash. <!-- @impl: entrypoint.sh::RCLONE_FILTERS_COMMON --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (statically excludes ephemeral caches, repo graphify-out, and R2 secrets in both modes (REQ-STOR-004 AC6 / REQ-AGENT-026 AC1)) -->
 7. The bisync daemon starts unconditionally after the baseline phase, even if all baseline attempts fail; a dead daemon would mean zero sync for the entire session, and the daemon already has its own recovery path (vanishing-file recovery plus resync fallback). <!-- @test: host/__tests__/entrypoint-storage-restart.test.js (REQ-STOR-004 AC7: exhausted ordinary baseline failure still starts a live sync daemon) --> <!-- @impl: entrypoint.sh::start_sync_daemon --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (entrypoint.sh vault boot behavior (real) / REQ-MEM-004 (vault R2 sync + idempotent init) / REQ-VAULT-007 (preseeded plugs)) -->
 
-8. For an ordinary R2 object, initial restore waits at most five seconds total for the GET to start transferring, with at most one retry for `500` or `503`. An active transfer keeps running. Restore can skip an isolated failure only after verifying the other paths under the existing overall deadline; list, authentication, encryption, and managed-policy failures remain errors. Report skipped files as unavailable, not as a successful full sync. <!-- @impl: entrypoint.sh::initial_sync_from_r2 --> <!-- @impl: scripts/patch-rclone-bisync.py::codeflareRestoreGet --> <!-- @impl: image/r2-restore-quarantine.mjs::admit --> <!-- @impl: src/routes/container/status.ts::buildReadyResponse --> <!-- @test: scripts/ci/rclone-hermes-empty_test.go (TestCodeflareRestoreGetBudget) --> <!-- @test: host/__tests__/r2-restore-quarantine.test.js (REQ-STOR-004: unsafe, policy-owned, and conflicting identities never enter degraded restore) --> <!-- @test: host/__tests__/r2-restore-quarantine.test.js (REQ-STOR-004: bootstrap still restores healthy siblings and never excuses another transfer failure) --> <!-- @manual: documentation/lanes/storage-and-sync.md#req-stor-004-startup-restore-acceptance -->
-9. Keep skipped exact keys out of baseline, periodic, recovery and final bisync until reconciled. A missing local file never issues a remote delete. A newly rebuilt nonempty regular file may replace only the previously observed remote ETag; a failed precondition preserves both sides. After successful repair, establish a new baseline before resuming ordinary bisync for the key. <!-- @impl: entrypoint.sh::compose_rclone_filters --> <!-- @impl: entrypoint.sh::bisync_with_r2 --> <!-- @impl: image/r2-restore-quarantine.mjs::repair --> <!-- @test: host/__tests__/r2-restore-quarantine.test.js (REQ-STOR-004: excludes just the unreadable key and never deletes a missing or unsafe local copy) --> <!-- @test: host/__tests__/r2-restore-quarantine.test.js (REQ-STOR-045: rebuilt content repairs only the recorded object version) -->
 
 **Notes:** The per-agent file enumeration is documented in [Configuration](../../documentation/lanes/configuration.md). The full per-path inventory is documented in [Storage and Sync](../../documentation/lanes/storage-and-sync.md#whats-synced-vs-excluded-req-stor-011).
 
 **Constraints:**
 
-- Set the bisync-initialized marker even on baseline timeout; shutdown still attempts final sync. Quarantined paths remain excluded, and an unresolved omission is not a successful full-sync receipt.
+- Set the bisync-initialized marker even on baseline timeout; shutdown still attempts final sync. Isolated unreadable objects follow [REQ-STOR-262](#req-stor-262-isolated-unreadable-r2-objects).
 - Managed Classic Pi restores the exact current session’s transcript binding and scoped Chat history membership through normal home sync. The membership record grants no access to a missing or invalid transcript. <!-- @impl: entrypoint.sh::RCLONE_FILTERS_COMMON --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-004: Classic Chat history sync admits only the selected session membership record) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualifyHistory) -->
 
 **Priority:** P0
@@ -186,6 +184,33 @@ R2 persistence, rclone bisync, quotas, and file browser.
 **Dependencies:** [REQ-STOR-001](#req-stor-001-dedicated-per-user-r2-bucket)
 
 **Verification:** Automated: [entrypoint-managed-curation.test.js](../../host/__tests__/entrypoint-managed-curation.test.js), [entrypoint-vault-boot.test.js](../../host/__tests__/entrypoint-vault-boot.test.js), [entrypoint-hooks-merge.test.js](../../host/__tests__/entrypoint-hooks-merge.test.js), [entrypoint-vanished-file-recovery.test.js](../../host/__tests__/entrypoint-vanished-file-recovery.test.js), [entrypoint-rclone-filters.test.js](../../host/__tests__/entrypoint-rclone-filters.test.js), [entrypoint-storage-restart.test.js](../../host/__tests__/entrypoint-storage-restart.test.js); Manual: [startup restore acceptance](../../documentation/lanes/storage-and-sync.md#req-stor-004-startup-restore-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-STOR-262: Isolated unreadable R2 objects
+
+**Intent:** Restore healthy files and protect an unavailable remote copy without blocking workspace startup.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. For ordinary objects, bootstrap allows five seconds total for a GET to start transferring, with at most one retry. Starting a healthy stream releases the first-byte timer. <!-- @impl: scripts/patch-rclone-bisync.py::codeflareRestoreGet --> <!-- @test: scripts/ci/rclone-hermes-empty_test.go (TestCodeflareRestoreGetBudget) -->
+2. Omit isolated objects only if replay restores the other paths within the existing overall deadline. A failed replay never activates exclusions. Listing, throttling, authentication, encryption and managed-policy failures remain errors. <!-- @impl: entrypoint.sh::initial_sync_from_r2 --> <!-- @test: host/__tests__/r2-restore-quarantine.test.js (REQ-STOR-004: bootstrap still restores healthy siblings and never excuses another transfer failure) -->
+3. Startup reports unavailable files separately from the save result. A successful save can still qualify for Hermes consolidation under the existing snapshot checks. <!-- @impl: src/routes/container/status.ts::buildReadyResponse --> <!-- @impl: host/src/metrics.ts::getRestoreWarning --> <!-- @test: src/__tests__/routes/container-status.test.ts (shows an isolated restore warning without failing a ready terminal) --> <!-- @test: host/__tests__/final-sync-endpoint.test.js (successful Hermes save still produces a snapshot with a workspace restore omission) -->
+4. Exclude skipped exact keys from bisync for the container's lifetime. A missing local copy never deletes the remote object. The next successful restore can re-admit the object without changing the live container's deletion history. <!-- @impl: entrypoint.sh::compose_rclone_filters --> <!-- @test: host/__tests__/r2-restore-quarantine.test.js (REQ-STOR-004: excludes just the unreadable key and never deletes a missing or unsafe local copy) --> <!-- @manual: documentation/lanes/storage-and-sync.md#req-stor-004-startup-restore-acceptance -->
+5. A rebuilt nonempty regular file may replace only the failed remote version or this repair's last acknowledged replacement. A local edit during repair stays eligible; a competing remote write is preserved. <!-- @impl: image/r2-restore-quarantine.mjs::repair --> <!-- @test: scripts/ci/rclone-hermes-empty_test.go (TestCodeflareConditionalRestoreRepair) --> <!-- @test: host/__tests__/r2-restore-quarantine.test.js (a local edit made during repair syncs against our own PUT identity, never a rival’s) -->
+6. Optional repair has a bounded budget and runs after normal save acknowledgement. It does not rebuild the baseline or consume the final shell drain's budget. <!-- @impl: entrypoint.sh::repair_unavailable_restore_files --> <!-- @test: host/__tests__/r2-restore-quarantine.test.js (quarantine preserves incremental deletes and saves healthy files and Hermes before optional repair) -->
+
+**Constraints:** Managed paths, control files, and separately transferred Hermes data remain outside this recovery path.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-STOR-004](#req-stor-004-initial-sync-restores-files-on-container-start)
+
+**Verification:** Automated: [Restore and save checks](../../host/__tests__/r2-restore-quarantine.test.js), [Packaged S3 behavior](../../scripts/ci/rclone-hermes-empty_test.go); Manual: [Startup restore acceptance](../../documentation/lanes/storage-and-sync.md#req-stor-004-startup-restore-acceptance)
 
 **Status:** Implemented
 
@@ -1323,7 +1348,7 @@ R2 persistence, rclone bisync, quotas, and file browser.
 1. Initial restore materializes admitted nonempty additions and detected changes. Under SSE-C, a same-size change requires a differing modification time; Governed Mode retains checksum comparison. <!-- @impl: entrypoint.sh::initial_sync_from_r2 --> <!-- @test: host/__tests__/entrypoint-governed-sync.test.js (materializes exact remote bytes for added, removed, same-size changed, and different-size changed files) -->
 2. Within the admitted nonempty file scope, initial restore removes local paths absent from R2. <!-- @impl: entrypoint.sh::initial_sync_from_r2 --> <!-- @test: host/__tests__/entrypoint-governed-sync.test.js (materializes exact remote bytes for added, removed, same-size changed, and different-size changed files) -->
 
-**Constraints:** Governed Mode retains checksum comparison; SSE-C does not use `--size-only`.
+**Constraints:** Governed Mode retains checksum comparison; SSE-C does not use `--size-only`. The only isolated unreadable-object exception is [REQ-STOR-262](#req-stor-262-isolated-unreadable-r2-objects).
 
 **Priority:** P0
 

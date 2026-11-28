@@ -10,12 +10,13 @@ import { fileURLToPath } from 'node:url';
 const helper = fileURLToPath(new URL('../../image/r2-restore-quarantine.mjs', import.meta.url));
 const entrypoint = readFileSync(new URL('../../entrypoint.sh', import.meta.url), 'utf8');
 const etag = '"00000000000000000000000000000001"';
+const replacementTag = '"00000000000000000000000000000003"';
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'restore-quarantine-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const home = join(root, 'home');
-  const state = join(root, 'state');
+  const state = join(root, 'sync');
   const stored = join(root, 'object');
   mkdirSync(join(home, 'workspace'), { recursive: true });
   mkdirSync(state);
@@ -29,13 +30,16 @@ const remote = JSON.parse(fs.readFileSync(${JSON.stringify(stored)}, 'utf8'));
 if (args[0] !== 'copyto' || args[2] !== 'r2:fixture/' + remote.key) process.exit(3);
 if (args[args.indexOf('--header-upload') + 1] !== 'If-Match: ' + remote.etag) process.exit(1);
 remote.body = fs.readFileSync(args[1], 'utf8');
+remote.etag = ${JSON.stringify(replacementTag)};
+if (process.env.CF_TEST_EDIT) fs.writeFileSync(process.env.CF_TEST_EDIT, 'edited during upload');
 fs.writeFileSync(${JSON.stringify(stored)}, JSON.stringify(remote));
+if (process.env.CODEFLARE_RCLONE_RESTORE_REPAIR) fs.writeFileSync(process.env.CODEFLARE_RCLONE_RESTORE_REPAIR, remote.etag);
 `, { mode: 0o700 });
   const key = 'workspace/cache [1]*.json';
   const setRemote = (body, tag = etag) => writeFileSync(stored, JSON.stringify({ key, etag: tag, body }));
   const body = () => JSON.parse(readFileSync(stored, 'utf8')).body;
-  const command = action => execFileSync(process.execPath, [helper, action, state, home, 'fixture', join(root, 'rclone.conf')], {
-    encoding: 'utf8', env: { ...process.env, PATH: `${root}:${process.env.PATH}` }, stdio: ['ignore', 'pipe', 'pipe'],
+  const command = (action, env = {}) => execFileSync(process.execPath, [helper, action, state, home, 'fixture', join(root, 'rclone.conf')], {
+    encoding: 'utf8', env: { ...process.env, PATH: `${root}:${process.env.PATH}`, ...env }, stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
   const report = (entries = [{ key, etag }]) => writeFileSync(join(state, 'restore-skipped.jsonl'), entries.map(row => JSON.stringify(row)).join('\n') + '\n');
   return { root, home, state, key, setRemote, body, command, report };
@@ -46,6 +50,8 @@ test('REQ-STOR-004: excludes just the unreadable key and never deletes a missing
   f.setRemote('unreadable');
   f.report();
   assert.equal(f.command('admit'), '1');
+  assert.equal(f.command('filters'), '');
+  f.command('activate');
   assert.equal(f.command('filters'), '- /workspace/cache \\[1\\]\\*.json');
   assert.equal(f.command('repair'), '0');
   symlinkSync('/etc/passwd', join(f.home, f.key));
@@ -58,6 +64,7 @@ test('REQ-STOR-045: rebuilt content repairs only the recorded object version', t
   f.setRemote('unreadable');
   f.report();
   f.command('admit');
+  f.command('activate');
   writeFileSync(join(f.home, f.key), 'regenerated');
   f.setRemote('other session', '"00000000000000000000000000000002"');
   assert.equal(f.command('repair'), '0');
@@ -66,7 +73,30 @@ test('REQ-STOR-045: rebuilt content repairs only the recorded object version', t
   f.setRemote('unreadable');
   assert.equal(f.command('repair'), '1');
   assert.equal(f.body(), 'regenerated');
-  assert.equal(f.command('filters'), '');
+  assert.equal(f.command('count'), '0');
+  assert.notEqual(f.command('filters'), '', 'ordinary bisync waits for a fresh baseline on the next restore');
+  assert.equal(f.command('repair'), '0', 'unchanged rebuilt bytes are already synced');
+});
+
+test('a local edit made during repair syncs against our own PUT identity, never a rival’s', t => {
+  const f = fixture(t);
+  f.setRemote('unreadable');
+  f.report();
+  f.command('admit');
+  f.command('activate');
+  const local = join(f.home, f.key);
+  writeFileSync(local, 'regenerated');
+  assert.equal(f.command('repair', { CF_TEST_EDIT: local }), '1');
+  assert.equal(f.body(), 'regenerated');
+  assert.equal(f.command('count'), '1');
+  f.setRemote('newer remote', '"00000000000000000000000000000004"');
+  assert.equal(f.command('repair'), '0');
+  assert.equal(f.body(), 'newer remote');
+  assert.equal(readFileSync(local, 'utf8'), 'edited during upload');
+  f.setRemote('regenerated', replacementTag);
+  assert.equal(f.command('repair'), '1');
+  assert.equal(f.body(), 'edited during upload');
+  assert.equal(f.command('count'), '0');
 });
 
 test('REQ-STOR-004: bootstrap still restores healthy siblings and never excuses another transfer failure', t => {
@@ -93,11 +123,51 @@ if (process.env.EXTRA_FAILURE === '1') process.exit(1);
     ...process.env, PATH: `${f.root}:${process.env.PATH}`, HELPER: helper, USER_HOME: f.home, EXTRA_FAILURE: extraFailure,
     CODEFLARE_RUNTIME_ROOT: join(f.root, 'runtime'), R2_BUCKET_NAME: 'fixture', RCLONE_CONFIG: 'fixture', MANAGED_RESOURCE_POLICY: 'mutable',
   } });
-  assert.match(run(), /User data restored from R2/);
+  assert.match(run(), /R2 restore settled/);
   assert.equal(readFileSync(join(f.home, 'workspace/healthy.txt'), 'utf8'), 'fully restored');
   unlinkSync(join(sync, 'restore-quarantine.json'));
   assert.throws(() => run('1'));
+  assert.throws(() => readFileSync(join(sync, 'restore-quarantine.json')), { code: 'ENOENT' });
+  assert.throws(() => readFileSync(join(sync, 'restore-candidate.json')), { code: 'ENOENT' });
   assert.match(readFileSync(join(sync, 'effective-bootstrap.filter'), 'utf8'), /cache/);
+});
+
+test('quarantine preserves incremental deletes and saves healthy files and Hermes before optional repair', t => {
+  const f = fixture(t);
+  writeFileSync(join(f.state, 'restore-quarantine.json'), '{}');
+  const healthy = join(f.root, 'remote-healthy');
+  const deleted = join(f.root, 'remote-deleted');
+  const saved = join(f.root, 'hermes-saved');
+  writeFileSync(deleted, 'previously synced');
+  const slice = (start, end) => entrypoint.slice(entrypoint.indexOf(start), entrypoint.indexOf(end, entrypoint.indexOf(start)));
+  execFileSync('bash', ['-euo', 'pipefail', '-c', `
+${slice('bisync_with_r2() {', '# Compact cold session')}
+${slice('update_sync_status() {', '# Configure tab auto-start')}
+compose_rclone_filters() { RCLONE_EFFECTIVE_FILTERS=(); }
+cleanup_main_transcripts() { :; }
+cleanup_remote_pi_transcript_conflicts() { :; }
+cleanup_rclone_conflicts() { return "$3"; }
+record_sync_disk_failure() { :; }
+repair_hook_exec_bits() { :; }
+persist_pi_hermes_memory() { printf 'saved' > "$SAVED"; }
+restore_quarantine() { return 1; }
+rclone() {
+    [ "$1" = bisync ] || return 1
+    for arg in "$@"; do [ "$arg" != --resync ] || return 1; done
+    printf 'healthy edit' > "$HEALTHY"
+    rm "$DELETED"
+}
+update_sync_status syncing null
+bisync_with_r2
+update_sync_status success null
+`], { stdio: ['ignore', 'pipe', 'pipe'], env: {
+    ...process.env, USER_HOME: f.home, SYNC_RUNTIME_DIR: f.state, CODEFLARE_RUNTIME_ROOT: f.root,
+    R2_BUCKET_NAME: 'fixture', RCLONE_CONFIG: 'fixture', HEALTHY: healthy, DELETED: deleted, SAVED: saved,
+  } });
+  assert.equal(readFileSync(healthy, 'utf8'), 'healthy edit');
+  assert.throws(() => readFileSync(deleted), { code: 'ENOENT' });
+  assert.equal(readFileSync(saved, 'utf8'), 'saved');
+  assert.equal(JSON.parse(readFileSync(join(f.root, 'sync/sync-status.json'), 'utf8')).status, 'success');
 });
 
 test('REQ-STOR-004: unsafe, policy-owned, and conflicting identities never enter degraded restore', t => {
