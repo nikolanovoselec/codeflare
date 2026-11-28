@@ -1247,8 +1247,10 @@ const Layout: Component<LayoutProps> = (props) => {
   const vibeMode = () => (showDashboard() ? dashboardWorkspaceMode()?.value
     : sessionWorkspaceMode()?.value) === 'chat';
   const createVibeSessionFromMenu = (name: string) => {
-    void handleCreateSession(name, 'pi', undefined, 'chat', true).catch(() => {
-      // The session store already reports launch errors.
+    void handleCreateSession(name, 'pi', undefined, 'chat', true).catch(error => {
+      if (!sessionStore.error) {
+        setTerminalError(error instanceof Error ? error.message : 'This Start could not be confirmed.');
+      }
     });
   };
   const handleOpenMultiView = () => {

@@ -3348,10 +3348,11 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       await waitFor(() => expect(returned).toBeEnabled());
     });
 
-    it.each([false, true])('starts Pi Chat directly from the in-session Vibe menu unless at the session limit (%s)', async atLimit => {
+    it.each(['settled', 'session limit', 'unconfirmed'])('opens Pi Chat directly from the Vibe menu and handles %s', async outcome => {
       navigationRendering.realHeader = true;
+      navigationRendering.realTerminalArea = true;
       const id = 'abcdef0123456789';
-      const next = createMockSession({ id: 'fedcba9876543210', status: 'stopped', workspace: 'terminal', terminalMode: 'classic', agentType: 'pi', generation: 0 }) as SessionWithStatus;
+      const next = createMockSession({ id: 'fedcba9876543210', name: 'Pi #2', status: 'stopped', workspace: 'terminal', terminalMode: 'classic', agentType: 'pi', generation: 0 }) as SessionWithStatus;
       mockSessions = [createMockSession({ id, name: 'Pi #1', workspace: 'terminal', terminalMode: 'classic', agentType: 'pi', generation: 7 })];
       mockPreferences = { defaultPiSurface: 'chat', lastAgentType: 'bash' };
       window.history.replaceState(null, '', `/app/session/${id}`);
@@ -3363,8 +3364,12 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         bumpSessionStoreVersion();
         return next;
       });
+      const atLimit = outcome === 'session limit';
+      const startWarning = 'This Start could not be confirmed.';
+      let finish!: (error?: Error) => void;
+      const start = new Promise<void>((resolve, reject) => { finish = error => error ? reject(error) : resolve(); });
       vi.mocked(sessionStore.isAtSessionLimit).mockReturnValue(atLimit);
-      if (!atLimit) vi.mocked(sessionStore.startSession).mockResolvedValueOnce(undefined);
+      if (!atLimit) vi.mocked(sessionStore.startSession).mockReturnValueOnce(start);
       try {
         render(() => <Layout />);
         await screen.findByRole('button', { name: 'Workspace mode: Vibe Mode' });
@@ -3381,8 +3386,26 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         expect(screen.queryByTestId('csd-agent-bash')).not.toBeInTheDocument();
         expect(sessionStore.createSession).toHaveBeenCalledWith('Pi #2', 'pi', undefined, undefined, 'chat');
         await waitFor(() => expect(sessionStore.startSession).toHaveBeenCalledWith(next.id, 'chat', true));
+        expect(window.location.pathname).toBe(`/app/session/${next.id}`);
+        expect(screen.getByTestId('session-switcher-name')).toHaveTextContent(next.name);
         expect(sessionStore.updatePreferences).not.toHaveBeenCalledWith({ lastAgentType: 'pi' });
+
+        fireEvent.click(screen.getByTestId('session-switcher'));
+        const pending = screen.getByRole('button', { name: 'New Session' });
+        expect(pending).toBeDisabled();
+        fireEvent.click(pending);
+        if (outcome === 'unconfirmed') {
+          finish(new Error(startWarning));
+          expect(await screen.findByText(startWarning)).toBeVisible();
+          expect(window.location.pathname).toBe(`/app/session/${next.id}`);
+        } else {
+          finish();
+        }
+        await waitFor(() => expect(pending).toBeEnabled());
+        expect(sessionStore.createSession).toHaveBeenCalledTimes(1);
+        expect(sessionStore.startSession).toHaveBeenCalledTimes(1);
       } finally {
+        finish();
         vi.mocked(sessionStore.isAtSessionLimit).mockReturnValue(false);
         vi.mocked(sessionStore.createSession).mockReset();
         vi.unstubAllGlobals();

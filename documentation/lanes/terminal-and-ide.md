@@ -382,7 +382,7 @@ Use an authorized running Enterprise workspace with the mode selector, VS Code, 
 
 Narrow the viewport and verify VS Code, then Operators, then Vault enter Profile as needed. Check each moved action remains reachable. See [Operators](../../sdd/spec/operators.md#req-operator-040-owned-activity-control-presentation) and [Vault](../../sdd/spec/vault.md#req-vault-033-vault-button-availability-and-opening).
 
-On Dashboard, open Profile after Operators moves into it. Verify the Operators and Usage icons have equal dimensions and their labels start at the same horizontal position.
+In both Dashboard and workspace headers, open Profile after Operators moves into it. Verify Operators and Usage have equally sized icons and aligned label starts ([REQ-OPERATOR-040](../../sdd/spec/operators.md#req-operator-040-owned-activity-control-presentation)).
 
 For [REQ-AUTH-016 AC4 and AC7](../../sdd/spec/authentication.md#req-auth-016-header-user-dropdown), open Profile in both headers above 640 CSS px. Measure from the Profile button’s bottom edge: without email, 60px anchors the menu and 59px uses the bottom sheet. With email, add the rendered label height and gap to both thresholds. Use a long address near 640px and resize with the menu open: the black label stays above the actions, and a short viewport uses the bottom sheet. Repeat both threshold cases between 640px and 641px, using browser zoom if needed. Confirm `matchMedia('(640px < width < 641px)').matches` before counting each result. Check the rendered placement, not just the menu class.
 

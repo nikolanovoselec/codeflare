@@ -139,14 +139,23 @@ MANAGED_RESOURCE_FILTER_FILE="$SYNC_RUNTIME_DIR/managed.filter"
 RECOVERY_FILTER_FILE="$SYNC_RUNTIME_DIR/recovery.filter"
 : > "$RECOVERY_FILTER_FILE"
 RCLONE_FILTERS=()
-if [ "$EXTRA_FAILURE" = save ]; then bisync_with_r2; else initial_sync_from_r2; fi`;
+case "$EXTRA_FAILURE" in
+  save|save-quarantined) bisync_with_r2 ;;
+  *) initial_sync_from_r2 ;;
+esac`;
   writeFileSync(join(f.root, 'rclone'), `#!${process.execPath}
 const fs = require('node:fs');
+const assert = require('node:assert/strict');
 const args = process.argv.slice(2);
-const rules = fs.readFileSync(args[args.indexOf('--filter-from') + 1], 'utf8');
+const filterIndex = args.indexOf('--filter-from');
+assert.ok(filterIndex > 0 && args.lastIndexOf('--filter-from') === filterIndex && !args.includes('--filter'));
+const rules = fs.readFileSync(args[filterIndex + 1], 'utf8');
 const remote = JSON.parse(fs.readFileSync(${JSON.stringify(f.stored)}, 'utf8'));
 const local = process.env.USER_HOME + '/' + remote.key;
-const excluded = rules.includes('cache');
+const excluded = process.env.EXTRA_FAILURE === 'save-quarantined' || process.env.CODEFLARE_RCLONE_RESTORE_REPORT?.endsWith('.replay');
+// This fixture has no other policy rules. Require the exact rclone wire format
+// before simulating bytes; this also rules out exclusions of the healthy sibling.
+assert.equal(rules, excluded ? ${JSON.stringify('- /workspace/cache \\[1\\]\\*.json\n')} : '');
 if (args[0] === 'bisync') {
   if (!excluded) {
     remote.body = fs.readFileSync(local, 'utf8');
@@ -169,7 +178,7 @@ if (args[0] === 'bisync') {
   const omitted = JSON.parse(readFileSync(join(sync, 'restore-quarantine.json'), 'utf8'));
   assert.deepEqual(omitted.rows.map(row => row.key), [f.key]);
   assert.throws(() => readFileSync(local), { code: 'ENOENT' });
-  run('save');
+  run('save-quarantined');
   assert.equal(f.body(), 'original bytes');
 
   assert.match(run('clean'), /R2 restore settled/);
@@ -183,7 +192,7 @@ if (args[0] === 'bisync') {
   assert.throws(() => run('1'));
   assert.throws(() => readFileSync(join(sync, 'restore-quarantine.json')), { code: 'ENOENT' });
   assert.throws(() => readFileSync(join(sync, 'restore-candidate.json')), { code: 'ENOENT' });
-  assert.match(readFileSync(join(sync, 'effective-bootstrap.filter'), 'utf8'), /cache/);
+  assert.equal(readFileSync(join(sync, 'effective-bootstrap.filter'), 'utf8'), '- /workspace/cache \\[1\\]\\*.json\n');
 });
 
 test('quarantine preserves incremental deletes and saves healthy files and Hermes before optional repair', t => {

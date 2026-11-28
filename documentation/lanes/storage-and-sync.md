@@ -448,8 +448,8 @@ Steps 4–9 also verify [REQ-STOR-262](../../sdd/spec/storage.md#req-stor-262-is
 4. Return repeated `500` or `503` for one ordinary fixture object while a sibling serves normally. The failing GET gets at most two attempts in five seconds, the sibling restores, and startup reports one unavailable file.
 5. Serve a healthy body whose first byte arrives within five seconds but whose complete stream takes longer. Verify complete bytes. Separately, verify one `429` followed by success recovers, while repeated `429` remains an error.
 6. Leave the skipped copy absent and delete an already-synced healthy file locally. Run ordinary and final sync. Independently verify the skipped object remains and the healthy file is absent from R2. <!-- @impl: entrypoint.sh::bisync_with_r2 -->
-7. Rebuild the local copy with `rebuilt`, then change it to `edited during repair` during conditional upload. After the next ordinary save and repair, independently read R2 and verify it contains `edited during repair`. <!-- @impl: image/r2-restore-quarantine.mjs::repair -->
-8. Lift the read fault on a separate quarantined key without rewriting it or rebuilding locally. Restart; verify the original bytes restore and the warning clears. Make a fresh edit; verify ordinary bisync writes it without conditional repair.
+7. Rebuild with `rebuilt`. After staging but before the conditional PUT acknowledges, change it to `edited during repair`. Independently read R2: expect `rebuilt` after the first repair and `edited during repair` after the next. <!-- @impl: image/r2-restore-quarantine.mjs::repair -->
+8. In a separate disposable case with one omitted key, lift its read fault without rewriting or rebuilding it. Stop, then Start into a fresh bootstrap. Verify original bytes and no restore warning. Confirm ordinary bisync saves a fresh edit.
 9. Change the remote ETag before repair. Verify both versions survive and the unavailable-file warning remains. Separately, fail replay on another object and verify no omission becomes active.
 
 ### REQ-STOR-005 final persistence acceptance

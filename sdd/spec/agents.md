@@ -1228,10 +1228,11 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Acceptance Criteria:**
 
-1. In Vibe, Dashboard and the in-session menu start eligible Pi Chat directly from New Session. Neither shows an agent picker. Existing creation limits still apply. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (starts Pi Chat directly in Vibe unless the session limit is reached (%s)) --> <!-- @impl: web-ui/src/components/SessionDropdown.tsx::handleNewSession --> <!-- @impl: web-ui/src/components/Layout.tsx::createVibeSessionFromMenu --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (starts Pi Chat directly from the in-session Vibe menu unless at the session limit (%s)) -->
-2. Dashboard New Session stays locked while a direct Vibe launch is pending, even across navigation. Completion or Stop releases the lock, subject to existing creation limits. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/stores/session.ts::startSession --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps New Session locked after Dashboard return until a Vibe launch %s) --> <!-- @test: web-ui/src/__tests__/stores/session.test.ts (settles a cancelled Start without publishing Ready when Stop takes over) -->
+1. In Vibe, Dashboard and the in-session menu start eligible Pi Chat directly from New Session. Neither shows an agent picker. Existing creation limits still apply. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (starts Pi Chat directly in Vibe unless the session limit is reached (%s)) --> <!-- @impl: web-ui/src/components/SessionDropdown.tsx::handleNewSession --> <!-- @impl: web-ui/src/components/Layout.tsx::createVibeSessionFromMenu --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens Pi Chat directly from the Vibe menu and handles %s) -->
+2. Dashboard and the in-session Vibe menu keep New Session locked while a direct Vibe launch is pending, even across navigation. Completion or Stop releases the lock, subject to existing creation limits. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/stores/session.ts::startSession --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps New Session locked after Dashboard return until a Vibe launch %s) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens Pi Chat directly from the Vibe menu and handles %s) --> <!-- @test: web-ui/src/__tests__/stores/session.test.ts (settles a cancelled Start without publishing Ready when Stop takes over) -->
 3. The Code session menu can still open its agent picker and explicitly create a session during a pending Vibe launch. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens an explicitly created workspace from the Code picker while Vibe is pending) -->
 4. A direct Vibe launch leaves the last explicitly selected agent unchanged. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (preserves the last explicitly chosen agent when Vibe launches Pi) -->
+5. If an in-session Vibe launch cannot confirm Start, report it without creating another session or automatically retrying. <!-- @impl: web-ui/src/components/Layout.tsx::createVibeSessionFromMenu --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens Pi Chat directly from the Vibe menu and handles %s) -->
 
 **Constraints:** None.
 
@@ -1504,7 +1505,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
 
-**Verification:** Automated: [Stock browser style check](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Planned
 
