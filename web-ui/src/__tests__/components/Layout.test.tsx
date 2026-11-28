@@ -3348,18 +3348,61 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       await waitFor(() => expect(returned).toBeEnabled());
     });
 
-    it('opens an explicitly created workspace from the picker while Vibe is pending', async () => {
+    it.each([false, true])('starts Pi Chat directly from the in-session Vibe menu unless at the session limit (%s)', async atLimit => {
       navigationRendering.realHeader = true;
+      const id = 'abcdef0123456789';
+      const next = createMockSession({ id: 'fedcba9876543210', status: 'stopped', workspace: 'terminal', terminalMode: 'classic', agentType: 'pi', generation: 0 }) as SessionWithStatus;
+      mockSessions = [createMockSession({ id, name: 'Pi #1', workspace: 'terminal', terminalMode: 'classic', agentType: 'pi', generation: 7 })];
+      mockPreferences = { defaultPiSurface: 'chat', lastAgentType: 'bash' };
+      window.history.replaceState(null, '', `/app/session/${id}`);
+      vi.stubGlobal('fetch', async (url: string) => url.includes('/_switch?generation=7')
+        ? Response.json({ phase: 'active', surface: 'chat', chatUrl: `/api/pi-web/${id}/g/7/a/00000000-0000-4000-8000-000000000001/?view=chat` })
+        : Response.json({}));
+      vi.mocked(sessionStore.createSession).mockImplementationOnce(async () => {
+        mockSessions = [...mockSessions, next];
+        bumpSessionStoreVersion();
+        return next;
+      });
+      vi.mocked(sessionStore.isAtSessionLimit).mockReturnValue(atLimit);
+      if (!atLimit) vi.mocked(sessionStore.startSession).mockResolvedValueOnce(undefined);
+      try {
+        render(() => <Layout />);
+        await screen.findByRole('button', { name: 'Workspace mode: Vibe Mode' });
+        fireEvent.click(screen.getByTestId('session-switcher'));
+        const create = screen.getByRole('button', { name: 'New Session' });
+        if (atLimit) {
+          expect(create).toBeDisabled();
+          fireEvent.click(create);
+          expect(sessionStore.createSession).not.toHaveBeenCalled();
+          expect(screen.queryByTestId('csd-agent-bash')).not.toBeInTheDocument();
+          return;
+        }
+        fireEvent.click(create);
+        expect(screen.queryByTestId('csd-agent-bash')).not.toBeInTheDocument();
+        expect(sessionStore.createSession).toHaveBeenCalledWith('Pi #2', 'pi', undefined, undefined, 'chat');
+        await waitFor(() => expect(sessionStore.startSession).toHaveBeenCalledWith(next.id, 'chat', true));
+        expect(sessionStore.updatePreferences).not.toHaveBeenCalledWith({ lastAgentType: 'pi' });
+      } finally {
+        vi.mocked(sessionStore.isAtSessionLimit).mockReturnValue(false);
+        vi.mocked(sessionStore.createSession).mockReset();
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('opens an explicitly created workspace from the Code picker while Vibe is pending', async () => {
+      navigationRendering.realHeader = true;
+      const code = createMockSession({ id: 'bbbbbbbbbbbbbbbb', status: 'running', workspace: 'terminal', agentType: 'bash' });
+      mockSessions = [code];
       const sessions = [
         createMockSession({ id: 'abcdef0123456789', status: 'initializing', workspace: 'terminal', agentType: 'pi' }),
         createMockSession({ id: 'fedcba9876543210', status: 'initializing', workspace: 'terminal', agentType: 'bash' }),
       ] as SessionWithStatus[];
       vi.mocked(sessionStore.createSession).mockImplementationOnce(async () => {
-        mockSessions = [sessions[0]];
+        mockSessions = [code, sessions[0]];
         bumpSessionStoreVersion();
         return sessions[0];
       }).mockImplementationOnce(async () => {
-        mockSessions = sessions;
+        mockSessions = [code, ...sessions];
         bumpSessionStoreVersion();
         return sessions[1];
       });
@@ -3371,6 +3414,9 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       try {
         await waitFor(() => expect(window.location.pathname).toBe(`/app/session/${sessions[0].id}`));
         fireEvent.click(await screen.findByTestId('session-switcher'));
+        fireEvent.click(screen.getByTestId(`session-card-${code.id}`));
+        await waitFor(() => expect(window.location.pathname).toBe(`/app/session/${code.id}`));
+        fireEvent.click(screen.getByTestId('session-switcher'));
         fireEvent.click(screen.getByRole('button', { name: 'New Session' }));
         fireEvent.click(await screen.findByTestId('csd-agent-bash'));
         await waitFor(() => expect(window.location.pathname).toBe(`/app/session/${sessions[1].id}`));

@@ -2944,6 +2944,7 @@ Relocated to [the Dispatcher application specification](https://github.com/nikol
 **Constraints:**
 
 - Profile shows Operators only on overflow. Eligible workspace utilities overflow in the order VS Code, Operators, Vault and return in reverse. <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (moves VS Code, Operators, then Vault into Profile and restores them in reverse order) --> <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (REQ-OPERATOR-040: keeps Operators in the header but not in the Enterprise account menu) -->
+- In Profile, the Operators icon and label align with the Usage row. <!-- @impl: web-ui/src/components/OperatorActivityButton.tsx::renderTrigger --> <!-- @manual: documentation/lanes/terminal-and-ide.md#workspace-header-acceptance -->
 - The control is enterprise-only. Route authorization remains under [REQ-OPERATOR-049 AC1](#req-operator-049-operators-management-interface).
 
 **Priority:** P0

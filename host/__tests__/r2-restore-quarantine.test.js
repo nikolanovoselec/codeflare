@@ -44,7 +44,7 @@ if (process.env.CODEFLARE_RCLONE_RESTORE_REPAIR) fs.writeFileSync(process.env.CO
     encoding: 'utf8', env: { ...process.env, PATH: `${root}:${process.env.PATH}`, ...env }, stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
   const report = (entries = [{ key, etag }]) => writeFileSync(join(state, 'restore-skipped.jsonl'), entries.map(row => JSON.stringify(row)).join('\n') + '\n');
-  return { root, home, state, key, setRemote, body, command, report };
+  return { root, home, state, stored, key, setRemote, body, command, report };
 }
 
 test('REQ-STOR-004: excludes just the unreadable key and never deletes a missing or unsafe local copy', t => {
@@ -119,23 +119,45 @@ test('a stalled first repair leaves the next eligible key a turn', { timeout: 15
 
 test('REQ-STOR-004: bootstrap still restores healthy siblings and never excuses another transfer failure', t => {
   const f = fixture(t);
+  f.setRemote('original bytes');
   f.report();
   mkdirSync(join(f.root, 'runtime/sync'), { recursive: true });
   const sync = join(f.root, 'runtime/sync');
   const slice = (start, end) => entrypoint.slice(entrypoint.indexOf(start), entrypoint.indexOf(end, entrypoint.indexOf(start)));
-  const shell = `${slice('restore_quarantine() {', 'transfer_pi_hermes_memory() {')}
+  const shell = `${slice('prepare_managed_resource_filter() {', 'transfer_pi_hermes_memory() {')}
 ${slice('initial_sync_from_r2() {', '# Entries in ~/.claude/hooks/')}
+${slice('bisync_with_r2() {', '# A repair is optional')}
 restore_quarantine() { node "$HELPER" "$1" "$CODEFLARE_RUNTIME_ROOT/sync" "$USER_HOME"; }
 cleanup_rclone_conflicts() { return "$3"; }
+cleanup_main_transcripts() { :; }
+cleanup_remote_pi_transcript_conflicts() { :; }
+record_sync_disk_failure() { :; }
+repair_hook_exec_bits() { :; }
+persist_pi_hermes_memory() { :; }
+SYNC_RUNTIME_DIR="$CODEFLARE_RUNTIME_ROOT/sync"
+MANAGED_RESOURCE_FILTER_FILE="$SYNC_RUNTIME_DIR/managed.filter"
+RECOVERY_FILTER_FILE="$SYNC_RUNTIME_DIR/recovery.filter"
+: > "$RECOVERY_FILTER_FILE"
 RCLONE_FILTERS=()
-initial_sync_from_r2`;
+if [ "$EXTRA_FAILURE" = save ]; then bisync_with_r2; else initial_sync_from_r2; fi`;
   writeFileSync(join(f.root, 'rclone'), `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 const rules = fs.readFileSync(args[args.indexOf('--filter-from') + 1], 'utf8');
-if (process.env.EXTRA_FAILURE !== 'clean' && !rules.includes('cache')) { fs.copyFileSync(${JSON.stringify(join(f.state, 'restore-skipped.jsonl'))}, process.env.CODEFLARE_RCLONE_RESTORE_REPORT); process.exit(1); }
-fs.writeFileSync(process.env.USER_HOME + '/workspace/healthy.txt', 'fully restored');
-if (process.env.EXTRA_FAILURE === '1') process.exit(1);
+const remote = JSON.parse(fs.readFileSync(${JSON.stringify(f.stored)}, 'utf8'));
+const local = process.env.USER_HOME + '/' + remote.key;
+const excluded = rules.includes('cache');
+if (args[0] === 'bisync') {
+  if (!excluded) {
+    remote.body = fs.readFileSync(local, 'utf8');
+    fs.writeFileSync(${JSON.stringify(f.stored)}, JSON.stringify(remote));
+  }
+} else if (args[0] === 'sync') {
+  if (process.env.EXTRA_FAILURE === 'clean' && !excluded) fs.writeFileSync(local, remote.body);
+  else if (!excluded) { fs.copyFileSync(${JSON.stringify(join(f.state, 'restore-skipped.jsonl'))}, process.env.CODEFLARE_RCLONE_RESTORE_REPORT); process.exit(1); }
+  fs.writeFileSync(process.env.USER_HOME + '/workspace/healthy.txt', 'fully restored');
+  if (process.env.EXTRA_FAILURE === '1') process.exit(1);
+} else process.exit(3);
 `, { mode: 0o700 });
   const run = (extraFailure = '0') => execFileSync('bash', ['-euo', 'pipefail', '-c', shell], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: {
     ...process.env, PATH: `${f.root}:${process.env.PATH}`, HELPER: helper, USER_HOME: f.home, EXTRA_FAILURE: extraFailure,
@@ -143,8 +165,21 @@ if (process.env.EXTRA_FAILURE === '1') process.exit(1);
   } });
   assert.match(run(), /R2 restore settled/);
   assert.equal(readFileSync(join(f.home, 'workspace/healthy.txt'), 'utf8'), 'fully restored');
+  const local = join(f.home, f.key);
+  const omitted = JSON.parse(readFileSync(join(sync, 'restore-quarantine.json'), 'utf8'));
+  assert.deepEqual(omitted.rows.map(row => row.key), [f.key]);
+  assert.throws(() => readFileSync(local), { code: 'ENOENT' });
+  run('save');
+  assert.equal(f.body(), 'original bytes');
+
   assert.match(run('clean'), /R2 restore settled/);
+  assert.equal(readFileSync(local, 'utf8'), 'original bytes');
+  assert.equal(f.body(), 'original bytes');
   assert.throws(() => readFileSync(join(sync, 'restore-quarantine.json')), { code: 'ENOENT' });
+  writeFileSync(local, 'ordinary edit after restore');
+  run('save');
+  assert.equal(f.body(), 'ordinary edit after restore');
+
   assert.throws(() => run('1'));
   assert.throws(() => readFileSync(join(sync, 'restore-quarantine.json')), { code: 'ENOENT' });
   assert.throws(() => readFileSync(join(sync, 'restore-candidate.json')), { code: 'ENOENT' });

@@ -1,7 +1,7 @@
 import { Component, Show, createSignal, createMemo, createEffect, onCleanup } from 'solid-js';
 import { mdiChevronDown, mdiLayersTripleOutline } from '@mdi/js';
 import Icon from './Icon';
-import SessionDropdown from './SessionDropdown';
+import SessionDropdown, { type VibeSessionLaunch } from './SessionDropdown';
 import type { SessionWithStatus, SessionStatus, AgentType, TabConfig } from '../types';
 import { createTerminalViewportClass, isMobile } from '../lib/mobile';
 import { setSessionDropdownPolling } from '../stores/session-polling';
@@ -25,6 +25,7 @@ interface SessionSwitcherProps {
   onStopSession: (id: string) => void;
   onDeleteSession: (id: string) => void;
   onCreateSession: (name: string, agentType?: AgentType, tabConfig?: TabConfig[]) => void;
+  vibeLaunch?: VibeSessionLaunch;
   disableMultiView?: boolean;
   onOpenMultiView?: () => void;
   onCloseMultiView?: () => void;
@@ -100,6 +101,7 @@ const SessionSwitcher: Component<SessionSwitcherProps> = (props) => {
         onStopSession={props.onStopSession}
         onDeleteSession={props.onDeleteSession}
         onCreateSession={props.onCreateSession}
+        vibeLaunch={props.vibeLaunch}
         onClose={handleClose}
         isMobileView={isMobile()}
         multiView={props.disableMultiView ? undefined : {

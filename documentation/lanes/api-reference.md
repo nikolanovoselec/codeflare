@@ -146,7 +146,7 @@ A successful stop ends Container vCPU, provisioned-memory, and local-disk meteri
 | `ready` | 100 | Terminal workspace: terminal service and PTY pre-warm are ready. VS Code workspace: `editorReady` is true; `terminalServerOk` may remain false because no host PTY is created. |
 | `error` | 0 | Initial sync failed in VS Code or before the terminal sessions endpoint responds; editor warming timed out; or the startup-status handler failed |
 
-A terminal may report `mounting` or `ready` despite failed sync once its sessions endpoint responds. `details.restoreWarning` can accompany any `details.syncStatus`; it reports omitted files separately from `details.syncError`. Readiness does not certify a complete restore ([REQ-STOR-262](../../sdd/spec/storage.md#req-stor-262-isolated-unreadable-r2-objects)). <!-- @impl: src/routes/container/status.ts::buildReadyResponse -->
+A terminal may report `mounting` or `ready` despite failed sync once its sessions endpoint responds. `details.restoreWarning` can accompany any `details.syncStatus`; it reports omitted files separately from `details.syncError`. Readiness does not certify a complete restore ([REQ-STOR-262](../../sdd/spec/storage.md#req-stor-262-isolated-unreadable-r2-objects)). <!-- @impl: src/routes/container/status.ts::app -->
 
 These are endpoint observations, not persisted lifecycle states. `details` identifies container, sync, host, terminal, editor (`editorReady`), and metric observations when available. A VS Code editor timeout returns retry guidance and persists `editorReadyError` for dashboard actions ([REQ-IDE-049](../../sdd/spec/browser-ide.md#req-ide-049-dashboard-vs-code-startup-and-recovery)).
 

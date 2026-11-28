@@ -140,7 +140,7 @@ const OperatorActivityButton: Component<Props> = props => {
       <button ref={trigger} type="button" class={props.inProfile ? 'header-user-dropdown-item operator-activity-trigger' : 'header-icon-button operator-activity-trigger'}
         classList={{ 'session-switcher--mobile': props.compact && !props.inProfile }}
         aria-label="Operator activity" aria-expanded={open()} onClick={toggle}>
-        <Icon path={mdiDeveloperBoard} size={22} />
+        <Icon path={mdiDeveloperBoard} size={props.inProfile ? 16 : 22} />
         <Show when={props.inProfile}><span>Operators</span></Show>
         <Show when={unread() > 0}><span class="operator-activity-badge">{unread()}</span></Show>
       </button>

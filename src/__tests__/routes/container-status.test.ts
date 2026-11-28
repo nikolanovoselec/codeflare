@@ -350,7 +350,8 @@ describe('Container Status Routes', () => {
       const ready = await app.request(`/container/startup-status${sessionQuery}`);
       const result = await ready.json();
       expect(result).toMatchObject({ stage: 'ready', details: { syncStatus, restoreWarning, terminalServerOk: true } });
-      expect(result.details.syncError ?? null).toBe(syncError);
+      if (syncError === null) expect(result).not.toHaveProperty('details.syncError');
+      else expect(result).toHaveProperty('details.syncError', syncError);
     });
 
     it('returns ready stage when on-demand sync is in progress (terminal server already up)', async () => {

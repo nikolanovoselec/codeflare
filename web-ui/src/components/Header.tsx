@@ -26,6 +26,7 @@ import { getGravatarUrl, gravatarExists } from '../lib/gravatar';
 import { isMobile, isTouchDevice } from '../lib/mobile';
 import { measureHeaderActions, measureProfileMenu, type OverflowHeaderAction } from '../lib/header-fit';
 import type { SessionWithStatus, AgentType, TabConfig } from '../types';
+import type { VibeSessionLaunch } from './SessionDropdown';
 import '../styles/header.css';
 
 interface HeaderProps {
@@ -44,6 +45,7 @@ interface HeaderProps {
   onStopSession: (id: string) => void;
   onDeleteSession: (id: string) => void;
   onCreateSession: (name: string, agentType?: AgentType, tabConfig?: TabConfig[]) => void;
+  vibeLaunch?: VibeSessionLaunch;
   disableMultiView?: boolean;
   onOpenMultiView?: () => void;
   onCloseMultiView?: () => void;
@@ -181,6 +183,7 @@ const Header: Component<HeaderProps> = (props) => {
         onStopSession={props.onStopSession}
         onDeleteSession={props.onDeleteSession}
         onCreateSession={props.onCreateSession}
+        vibeLaunch={props.vibeLaunch}
         disableMultiView={props.disableMultiView}
         onOpenMultiView={props.onOpenMultiView}
         onCloseMultiView={props.onCloseMultiView}

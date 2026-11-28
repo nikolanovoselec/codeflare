@@ -236,6 +236,19 @@ describe('Frontend-Backend Contract Tests', () => {
         expect(status.stage).toBe(stage);
       });
 
+      it.each(['success', 'failed'])('preserves the restore warning separately from %s sync', async syncStatus => {
+        const syncError = syncStatus === 'failed' ? 'Save failed' : null;
+        const restoreWarning = 'Workspace restored with 1 unavailable file.';
+        const details = { bucketName: 'my-bucket', container: 'container-abc', path: '/workspace', syncStatus, syncError, restoreWarning };
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          text: () => Promise.resolve(JSON.stringify({ stage: 'ready', progress: 100, message: 'Ready', details })),
+        });
+
+        expect((await getStartupStatus('session01234')).details).toEqual(details);
+      });
+
       it('should reject invalid stage values', async () => {
         const response = {
           stage: 'invalid-stage',

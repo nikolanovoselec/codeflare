@@ -309,6 +309,7 @@ export const StartupStatusResponseSchema = z.object({
     containerStatus: z.string().optional(),
     syncStatus: z.enum(['pending', 'syncing', 'success', 'failed', 'skipped']).optional(),
     syncError: z.string().nullable().optional(),
+    restoreWarning: z.string().optional(),
     healthServerOk: z.boolean().optional(),
     terminalServerOk: z.boolean().optional(),
     repositoryRestore: z.enum(['pending', 'restoring', 'complete', 'issues']).optional(),

@@ -1228,9 +1228,9 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Acceptance Criteria:**
 
-1. In Vibe, New Session starts an eligible Pi Chat without showing the agent picker. Existing creation limits still apply. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (starts Pi Chat directly in Vibe unless the session limit is reached (%s)) -->
+1. In Vibe, Dashboard and the in-session menu start eligible Pi Chat directly from New Session. Neither shows an agent picker. Existing creation limits still apply. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (starts Pi Chat directly in Vibe unless the session limit is reached (%s)) --> <!-- @impl: web-ui/src/components/SessionDropdown.tsx::handleNewSession --> <!-- @impl: web-ui/src/components/Layout.tsx::createVibeSessionFromMenu --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (starts Pi Chat directly from the in-session Vibe menu unless at the session limit (%s)) -->
 2. Dashboard New Session stays locked while a direct Vibe launch is pending, even across navigation. Completion or Stop releases the lock, subject to existing creation limits. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/stores/session.ts::startSession --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps New Session locked after Dashboard return until a Vibe launch %s) --> <!-- @test: web-ui/src/__tests__/stores/session.test.ts (settles a cancelled Start without publishing Ready when Stop takes over) -->
-3. The workspace picker can still create a session explicitly during a pending Vibe launch. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens an explicitly created workspace from the picker while Vibe is pending) -->
+3. The Code session menu can still open its agent picker and explicitly create a session during a pending Vibe launch. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens an explicitly created workspace from the Code picker while Vibe is pending) -->
 4. A direct Vibe launch leaves the last explicitly selected agent unchanged. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (preserves the last explicitly chosen agent when Vibe launches Pi) -->
 
 **Constraints:** None.
@@ -1283,6 +1283,8 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 1. Without a saved preference, the Sessions sidebar starts closed and can be opened with its toggle. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 2. A fresh Chat frame on the same browser origin respects the saved sidebar choice. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (starts with the Sessions sidebar closed unless the browser has saved a choice) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+
+**Constraints:** None.
 
 **Priority:** P1
 
@@ -1494,7 +1496,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Acceptance Criteria:**
 
-1. In the Codeflare theme, slash completions, the attachment-source menu, and the model and reasoning dialogs use 20%-transparent backgrounds without fading their text or icons. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.attach-source-panel --> <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::modal-surface --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkPopupSurface) -->
+1. In the Codeflare theme, slash completions, the attachment-source menu, and the model and reasoning dialogs use 20%-transparent backgrounds without fading their text or icons. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.attach-source-panel --> <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::modal-surface --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkPopupSurface) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
 **Constraints:** The ordinary Chat base and other themes do not change.
 

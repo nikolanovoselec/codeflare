@@ -24,6 +24,11 @@ const STATUS_ORDER: Record<SessionStatus, number> = {
   error: 5,
 };
 
+export interface VibeSessionLaunch {
+  disabled: boolean;
+  create: (name: string) => void;
+}
+
 interface SessionDropdownProps {
   isOpen: boolean;
   sessions: SessionWithStatus[];
@@ -32,6 +37,7 @@ interface SessionDropdownProps {
   onStopSession: (id: string) => void;
   onDeleteSession: (id: string) => void;
   onCreateSession: (name: string, agentType?: AgentType, tabConfig?: TabConfig[]) => void;
+  vibeLaunch?: VibeSessionLaunch;
   onClose: () => void;
   isMobileView: boolean;
   multiView?: {
@@ -169,6 +175,17 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
     props.onClose();
   };
 
+  const handleNewSession = () => {
+    const vibe = props.vibeLaunch;
+    if (!vibe) {
+      setShowCreateDialog(!showCreateDialog());
+    } else if (!vibe.disabled) {
+      setShowCreateDialog(false);
+      props.onClose();
+      vibe.create(generateSessionName('pi', props.sessions));
+    }
+  };
+
   return (
     <Show when={props.isOpen}>
       <div class="session-dropdown__backdrop" onClick={props.onClose} />
@@ -181,9 +198,9 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
           ref={setCreateBtnRef}
           class="session-dropdown__new-session"
           data-testid="session-dropdown-new"
-          disabled={sessionStore.preseedUpgrading || sessionStore.preseedUpgradeFailed || sessionStore.managedReleaseStatus === 'upgrading' || sessionStore.managedReleaseStatus === 'update_pending'}
+          disabled={props.vibeLaunch?.disabled || sessionStore.preseedUpgrading || sessionStore.preseedUpgradeFailed || sessionStore.managedReleaseStatus === 'upgrading' || sessionStore.managedReleaseStatus === 'update_pending'}
           aria-label={sessionStore.managedReleaseStatus === 'update_pending' ? 'Session environment update pending until session stops' : sessionStore.preseedUpgrading || sessionStore.managedReleaseStatus === 'upgrading' ? 'Updating session environment' : 'New Session'}
-          onClick={() => setShowCreateDialog(!showCreateDialog())}
+          onClick={handleNewSession}
         >
           <Icon path={mdiPlus} size={16} />
           <span>{sessionStore.managedReleaseStatus === 'update_pending' ? 'Update pending' : sessionStore.preseedUpgrading || sessionStore.managedReleaseStatus === 'upgrading' ? 'Updating' : 'New Session'}</span>
@@ -237,7 +254,7 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
       </div>
 
       <CreateSessionDialog
-        isOpen={showCreateDialog()}
+        isOpen={showCreateDialog() && !props.vibeLaunch}
         onClose={() => setShowCreateDialog(false)}
         onSelect={handleAgentSelect}
         anchorRef={createBtnRef()}

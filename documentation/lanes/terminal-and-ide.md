@@ -60,7 +60,9 @@ Herdr image settings manage mobile layout, mouse capture, browser-owned clipboar
 
 [REQ-AGENT-275](../../sdd/spec/agents.md#req-agent-275-classic-pi-chat-startup) covers startup and frame recovery.
 
-In **Vibe**, Dashboard **New Session** starts Pi Chat directly. Returning to Dashboard does not unlock another direct launch until the first Start settles or you stop it. Existing creation limits still apply. See [REQ-AGENT-279](../../sdd/spec/agents.md#req-agent-279-direct-vibe-session-launch).
+In **Vibe**, **New Session** starts Pi Chat directly from Dashboard or the open session’s menu, without an agent picker. In **Code**, the session menu keeps the agent picker. See [REQ-AGENT-279](../../sdd/spec/agents.md#req-agent-279-direct-vibe-session-launch).
+
+Another direct launch stays locked until the first Start settles or you stop it. Existing creation limits still apply.
 
 When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi directly when Pi is allowed; otherwise it keeps the filtered agent picker ([REQ-IDE-048](../../sdd/spec/browser-ide.md#req-ide-048-default-workspace-and-dashboard-owned-vs-code-sessions)).
 
@@ -201,7 +203,8 @@ Use these checks for the handoff header in [REQ-AGENT-272](../../sdd/spec/agents
 - Check that the sidebar omits Projects, its divider, and the stock title and mark. On mobile, check that the context header omits project, workspace, and machine identity ([REQ-AGENT-289 AC1–2](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome), [REQ-AGENT-290](../../sdd/spec/agents.md#req-agent-290-embedded-mobile-workspace-context)).
 - In a fresh browser, verify the Sessions sidebar starts closed and opens with the toggle. Reload Codeflare on the same origin without clearing preferences; reopen Vibe and verify the sidebar stays open ([REQ-AGENT-296](../../sdd/spec/agents.md#req-agent-296-vibe-sessions-sidebar-preference)).
 - Verify Chat, Files, Sessions, and New session remain usable.
-- With Codeflare active, open slash commands, model, reasoning, and touch attachment menus over text. Check 20% transparency on their backgrounds, with opaque labels and icons and unchanged Chat translucency ([REQ-AGENT-297](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
+- With Codeflare active, open slash commands, model, reasoning, and touch attachment menus over text. In DevTools, verify popup `background-color` alpha is `0.8` and panel, label, and icon opacity is `1` ([REQ-AGENT-297](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
+- Confirm the Chat base still has alpha `0.2`. Switch to a stock theme and compare the same overlays with that stock theme outside Codeflare; their backgrounds should match.
 - Verify Vibe hides the navigation hamburger at every width and does not expose pin controls.
 - Open Vibe with previously saved unpinned or collapsed tabs. Verify Chat and Files stay available, the hamburger takes no space or keyboard focus, and opening Sessions through the picker does not bring it back.
 - The [stock browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs) compares the stored values before and after ([REQ-AGENT-289 AC3](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome)).
@@ -377,7 +380,9 @@ At 390px verify the icon-only dropdown sits before Profile and opens the same ch
 
 Use an authorized running Enterprise workspace with the mode selector, VS Code, Vault, and the sleep countdown visible.
 
-Narrow the viewport and verify VS Code, then Operators, then Vault enter Profile as needed. Open Profile and check each moved action remains reachable. See [Operators](../../sdd/spec/operators.md#req-operator-040-owned-activity-control-presentation) and [Vault](../../sdd/spec/vault.md#req-vault-033-vault-button-availability-and-opening).
+Narrow the viewport and verify VS Code, then Operators, then Vault enter Profile as needed. Check each moved action remains reachable. See [Operators](../../sdd/spec/operators.md#req-operator-040-owned-activity-control-presentation) and [Vault](../../sdd/spec/vault.md#req-vault-033-vault-button-availability-and-opening).
+
+On Dashboard, open Profile after Operators moves into it. Verify the Operators and Usage icons have equal dimensions and their labels start at the same horizontal position.
 
 For [REQ-AUTH-016 AC4 and AC7](../../sdd/spec/authentication.md#req-auth-016-header-user-dropdown), open Profile in both headers above 640 CSS px. Measure from the Profile button’s bottom edge: without email, 60px anchors the menu and 59px uses the bottom sheet. With email, add the rendered label height and gap to both thresholds. Use a long address near 640px and resize with the menu open: the black label stays above the actions, and a short viewport uses the bottom sheet. Repeat both threshold cases between 640px and 641px, using browser zoom if needed. Confirm `matchMedia('(640px < width < 641px)').matches` before counting each result. Check the rendered placement, not just the menu class.
 

@@ -309,7 +309,7 @@ The [Hermes merge worker](../../sdd/spec/memory.md#req-mem-044-consolidate-herme
 
 R2 uploads do not auto-fan-out to running containers. The user clicks Sync-now to propagate a freshly uploaded file immediately, or waits for the next 15-minute cycle. The upload-side fire-and-forget trigger was removed: bursting many files at once (e.g., 20-file drag-drop) otherwise enumerated KV and fan-out RPC per file, blowing Worker subrequest budget for a feature that the manual button + cadence already cover.
 
-**Daemon-side mechanism.** The host's authenticated `/internal/bisync-trigger` endpoint sends SIGUSR2 for explicit cloud Sync now requests, authorizing disk-space recovery. Ordinary triggers use SIGUSR1 and final drain uses SIGURG; neither clears that block. All three traps toggle the existing coalescing flags: `BISYNC_REQUESTED=1` (interrupt the current `sleep 900`) or `BISYNC_RERUN_REQUESTED=1` (queue exactly one rerun after the current cycle, if a bisync is mid-flight). Signals during one cycle coalesce to one rerun. Final sync does not schedule optional object repair. See [REQ-STOR-015](../../sdd/spec/storage.md#req-stor-015-explicit-sync-trigger-from-ui) AC5.
+**Daemon-side mechanism.** The host's authenticated `/internal/bisync-trigger` endpoint sends SIGUSR2 for explicit cloud Sync now requests, authorizing disk-space recovery. Ordinary triggers use SIGUSR1 and final drain uses SIGURG; neither clears that block. All three traps toggle the existing coalescing flags: `BISYNC_REQUESTED=1` (interrupt the current `sleep 900`) or `BISYNC_RERUN_REQUESTED=1` (queue exactly one rerun after the current cycle, if a bisync is mid-flight). Signals during one cycle coalesce to one rerun. Final sync does not schedule optional object repair ([REQ-STOR-262 AC6](../../sdd/spec/storage.md#req-stor-262-isolated-unreadable-r2-objects)). See [REQ-STOR-015 AC5](../../sdd/spec/storage.md#req-stor-015-explicit-sync-trigger-from-ui) for coalescing.
 
 **Fan-out concurrency.** The eight-request cap bounds overlap, not the total Worker subrequests in a large fan-out. The concurrency fixture checks peak overlap and completion of every result in its 20-session case, not the platform subrequest limit. R2 provides atomic per-object writes, and bisync resolves ordered conflicts with `--conflict-resolve newer`, but Codeflare does not serialize different running containers that edit the same path. Equal or racing mtimes can temporarily diverge or select one writer; later cadence or resync converges only where timestamps establish an order. Manual fan-out uses the same bounded concurrent mode as the periodic daemon and therefore shares, rather than eliminates, that race. Git remains the preferred source-code authority. See [AD56](../decisions/README.md#ad56-15-minute-bisync-cadence-with-manual-triggers).
 
@@ -440,7 +440,7 @@ Record the exact build, requirement/AC, synthetic fixture identity, nonsecret di
 
 ### REQ-STOR-004 startup restore acceptance
 
-Steps 4–8 also verify [REQ-STOR-262](../../sdd/spec/storage.md#req-stor-262-isolated-unreadable-r2-objects).
+Steps 4–9 also verify [REQ-STOR-262](../../sdd/spec/storage.md#req-stor-262-isolated-unreadable-r2-objects).
 
 1. Prepare an admitted nonempty R2 fixture file absent from a fresh disposable container. Use an approved bucket-scoped transport control to delay restore after terminal-listener readiness; do not stall a shared endpoint.
 2. Start normally. Observe listener, restore and subsequent startup events. Release the response and compare restored bytes. PASS requires post-restore configuration and agent usability to wait for successful restore; listener readiness alone is insufficient.
@@ -448,8 +448,9 @@ Steps 4–8 also verify [REQ-STOR-262](../../sdd/spec/storage.md#req-stor-262-is
 4. Return repeated `500` or `503` for one ordinary fixture object while a sibling serves normally. The failing GET gets at most two attempts in five seconds, the sibling restores, and startup reports one unavailable file.
 5. Serve a healthy body whose first byte arrives within five seconds but whose complete stream takes longer. Verify complete bytes. Separately, verify one `429` followed by success recovers, while repeated `429` remains an error.
 6. Leave the skipped copy absent and delete an already-synced healthy file locally. Run ordinary and final sync. Independently verify the skipped object remains and the healthy file is absent from R2. <!-- @impl: entrypoint.sh::bisync_with_r2 -->
-7. Rebuild the local copy and edit it during conditional upload. Compare remote bytes after the next ordinary save and repair. Restart, then verify normal bisync handles a fresh edit. <!-- @impl: image/r2-restore-quarantine.mjs::repair -->
-8. Change the remote ETag before repair. Verify both versions survive and the unavailable-file warning remains. Separately, fail replay on another object and verify no omission becomes active.
+7. Rebuild the local copy with `rebuilt`, then change it to `edited during repair` during conditional upload. After the next ordinary save and repair, independently read R2 and verify it contains `edited during repair`. <!-- @impl: image/r2-restore-quarantine.mjs::repair -->
+8. Lift the read fault on a separate quarantined key without rewriting it or rebuilding locally. Restart; verify the original bytes restore and the warning clears. Make a fresh edit; verify ordinary bisync writes it without conditional repair.
+9. Change the remote ETag before repair. Verify both versions survive and the unavailable-file warning remains. Separately, fail replay on another object and verify no omission becomes active.
 
 ### REQ-STOR-005 final persistence acceptance
 

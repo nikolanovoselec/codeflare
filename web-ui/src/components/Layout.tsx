@@ -11,7 +11,7 @@ import SettingsPanel from './SettingsPanel';
 import StoragePanel from './StoragePanel';
 import SplashCursor from './SplashCursor';
 import '../styles/layout.css';
-import { sessionStore, getUsageWarningLevel, getDismissedQuotaLevel, setDismissedQuotaLevel } from '../stores/session';
+import { sessionStore, isAtUsageQuota, getUsageWarningLevel, getDismissedQuotaLevel, setDismissedQuotaLevel } from '../stores/session';
 import { isStartingChatClone } from '../stores/clone-attempts';
 import { storageStore } from '../stores/storage';
 import { terminalStore, reconnectDisconnectedTerminals, reconnectOnVisibilityReturn, scheduleDisconnect, cancelScheduledDisconnect } from '../stores/terminal';
@@ -1246,6 +1246,11 @@ const Layout: Component<LayoutProps> = (props) => {
 
   const vibeMode = () => (showDashboard() ? dashboardWorkspaceMode()?.value
     : sessionWorkspaceMode()?.value) === 'chat';
+  const createVibeSessionFromMenu = (name: string) => {
+    void handleCreateSession(name, 'pi', undefined, 'chat', true).catch(() => {
+      // The session store already reports launch errors.
+    });
+  };
   const handleOpenMultiView = () => {
     if (vibeMode()) return;
     if (!terminalWorkspaceStore.openMultiView(
@@ -1465,6 +1470,11 @@ const Layout: Component<LayoutProps> = (props) => {
             onStopSession={id => batch(() => { keepDashboardOwnership('replace'); void handleStopSession(id); })}
             onDeleteSession={id => batch(() => { keepDashboardOwnership('replace'); void handleDeleteSession(id); })}
             onCreateSession={handleCreateSession}
+            vibeLaunch={vibeMode() ? {
+              disabled: launchingVibe() || !sessionStore.r2Ready || isAtUsageQuota() || sessionStore.isAtSessionLimit()
+                || sessionStore.bucketMigrating || !!sessionStore.bucketMigrationHaltedAt,
+              create: createVibeSessionFromMenu,
+            } : undefined}
             onOpenMultiView={handleOpenMultiView}
             disableMultiView={vibeMode()}
             onCloseMultiView={handleCloseMultiView}
