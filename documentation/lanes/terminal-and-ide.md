@@ -62,7 +62,7 @@ Herdr image settings manage mobile layout, mouse capture, browser-owned clipboar
 
 In **Vibe**, **New Session** starts Pi Chat directly from Dashboard or the open session’s menu, without an agent picker. In **Code**, the session menu keeps the agent picker. See [REQ-AGENT-279](../../sdd/spec/agents.md#req-agent-279-direct-vibe-session-launch).
 
-Another direct launch stays locked until the first Start settles or you stop it. Existing creation limits still apply.
+Another direct launch stays locked until the first Start settles or you stop it. Existing creation limits still apply. If the in-session menu cannot confirm Start, Vibe shows a warning without creating another session or retrying automatically.
 
 When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi directly when Pi is allowed; otherwise it keeps the filtered agent picker ([REQ-IDE-048](../../sdd/spec/browser-ide.md#req-ide-048-default-workspace-and-dashboard-owned-vs-code-sessions)).
 

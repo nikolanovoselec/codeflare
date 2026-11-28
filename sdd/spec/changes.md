@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-11-29: Session menu and Profile alignment
 
-- [New Session in Vibe](agents.md#req-agent-279-direct-vibe-session-launch) starts Pi Chat directly from the session menu. Code keeps the agent picker.
+- [New Session in Vibe](agents.md#req-agent-279-direct-vibe-session-launch) starts Pi Chat directly from the session menu. If Start cannot be confirmed, Vibe warns without retrying or creating another session. Code keeps the agent picker.
 - The [Operators and Usage rows](operators.md#req-operator-040-owned-activity-control-presentation) align in Profile.
 
 ## 2026-11-28: Readable Chat menus

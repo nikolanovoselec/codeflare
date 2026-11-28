@@ -180,6 +180,7 @@ const vaultPrewarmProof = {
 let mockSessions: any[] = [];
 let mockRepositoryNotices: Record<string, { status: 'restoring' | 'complete' | 'issues'; repo?: string; repos?: string[]; outcome?: 'cloned' | 'exists' | 'failed' | 'tracking-unconfirmed' }> = {};
 let mockMigrationHalt: string | null = null;
+let mockSessionError: string | null = null;
 let mockActiveSessionId: string | null = null;
 let mockPhone = false;
 let mockFreshChatStart: { id: string; generation: number } | undefined;
@@ -208,7 +209,7 @@ vi.mock('../../stores/session', () => ({
     get activeSessionId() { readSessionStoreVersion(); return mockActiveSessionId; },
     get freshChatStart() { readSessionStoreVersion(); return mockFreshChatStart; },
     get saasMode() { readSessionStoreVersion(); return mockSaasMode; },
-    get error() { return null; },
+    get error() { readSessionStoreVersion(); return mockSessionError; },
     get loading() { return false; },
     r2Ready: true,
     allowedAgents: ['bash', 'pi'],
@@ -342,6 +343,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     navigationRendering.realDashboard = false;
     vaultRendering.realLifecycle = false;
     mockMigrationHalt = null;
+    mockSessionError = null;
     retryMigration.mockReset();
     mockSessions = [];
     mockRepositoryNotices = {};
@@ -3348,7 +3350,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       await waitFor(() => expect(returned).toBeEnabled());
     });
 
-    it.each(['settled', 'session limit', 'unconfirmed'])('opens Pi Chat directly from the Vibe menu and handles %s', async outcome => {
+    it.each(['settled', 'session limit', 'refresh fails before rejection', 'refresh fails after rejection'])('opens Pi Chat directly from the Vibe menu and handles %s', async outcome => {
       navigationRendering.realHeader = true;
       navigationRendering.realTerminalArea = true;
       const id = 'abcdef0123456789';
@@ -3390,18 +3392,35 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         expect(screen.getByTestId('session-switcher-name')).toHaveTextContent(next.name);
         expect(sessionStore.updatePreferences).not.toHaveBeenCalledWith({ lastAgentType: 'pi' });
 
-        fireEvent.click(screen.getByTestId('session-switcher'));
-        const pending = screen.getByRole('button', { name: 'New Session' });
-        expect(pending).toBeDisabled();
-        fireEvent.click(pending);
-        if (outcome === 'unconfirmed') {
+        if (outcome === 'settled') {
+          // The new session has no Vibe header until a later generation is observed.
+          // Reopen the confirmed Vibe workspace while the new Start is pending.
+          fireEvent.click(screen.getByTestId('session-switcher'));
+          fireEvent.click(screen.getByTestId(`session-card-${id}`));
+          await waitFor(() => expect(window.location.pathname).toBe(`/app/session/${id}`));
+          await screen.findByRole('button', { name: 'Workspace mode: Vibe Mode' });
+          fireEvent.click(screen.getByTestId('session-switcher'));
+          const pending = screen.getByRole('button', { name: 'New Session' });
+          expect(pending).toBeDisabled();
+          fireEvent.click(pending);
+          finish();
+          await waitFor(() => expect(pending).toBeEnabled());
+        } else {
+          const refreshError = 'Could not refresh sessions.';
+          const failRefresh = () => {
+            mockSessionError = refreshError;
+            bumpSessionStoreVersion();
+          };
+          if (outcome === 'refresh fails before rejection') failRefresh();
           finish(new Error(startWarning));
           expect(await screen.findByText(startWarning)).toBeVisible();
+          if (outcome === 'refresh fails after rejection') failRefresh();
+          expect(screen.getByText(startWarning)).toBeVisible();
           expect(window.location.pathname).toBe(`/app/session/${next.id}`);
-        } else {
-          finish();
+          fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+          expect(screen.queryByText(startWarning)).not.toBeInTheDocument();
+          expect(screen.getByText(refreshError)).toBeVisible();
         }
-        await waitFor(() => expect(pending).toBeEnabled());
         expect(sessionStore.createSession).toHaveBeenCalledTimes(1);
         expect(sessionStore.startSession).toHaveBeenCalledTimes(1);
       } finally {

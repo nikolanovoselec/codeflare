@@ -82,6 +82,7 @@ const Layout: Component<LayoutProps> = (props) => {
   const openBrowserIdeWindow = createBrowserIdeWindowOpener();
   const usageWarning = () => getUsageWarningLevel();
   const [terminalError, setTerminalError] = createSignal<string | null>(null);
+  const [vibeStartError, setVibeStartError] = createSignal<string | null>(null);
   const migrationRetry = createMigrationRetry();
   const [isSettingsOpen, setIsSettingsOpen] = createSignal(false);
   const [cloudflareReturn, setCloudflareReturn] = createSignal<CloudflareReturnOutcome>();
@@ -1247,10 +1248,10 @@ const Layout: Component<LayoutProps> = (props) => {
   const vibeMode = () => (showDashboard() ? dashboardWorkspaceMode()?.value
     : sessionWorkspaceMode()?.value) === 'chat';
   const createVibeSessionFromMenu = (name: string) => {
+    setVibeStartError(null);
     void handleCreateSession(name, 'pi', undefined, 'chat', true).catch(error => {
-      if (!sessionStore.error) {
-        setTerminalError(error instanceof Error ? error.message : 'This Start could not be confirmed.');
-      }
+      const message = error instanceof Error ? error.message : 'This Start could not be confirmed.';
+      if (message !== sessionStore.error) setVibeStartError(message);
     });
   };
   const handleOpenMultiView = () => {
@@ -1404,6 +1405,10 @@ const Layout: Component<LayoutProps> = (props) => {
   };
 
   const handleDismissError = () => {
+    if (vibeStartError()) {
+      setVibeStartError(null);
+      return;
+    }
     sessionStore.clearError();
     setTerminalError(null);
   };
@@ -1599,7 +1604,7 @@ const Layout: Component<LayoutProps> = (props) => {
             onStopSession={handleStopSession}
             onDeleteSession={handleDeleteSession}
             onTerminalError={setTerminalError}
-            error={sessionStore.error || terminalError()}
+            error={vibeStartError() || sessionStore.error || terminalError()}
             onDismissError={handleDismissError}
             viewState={viewState()}
             userName={props.userName}
