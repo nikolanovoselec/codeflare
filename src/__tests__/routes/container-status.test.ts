@@ -335,7 +335,7 @@ describe('Container Status Routes', () => {
       expect(ready.status).toBe(200);
       expect(await ready.json()).toMatchObject({
         stage: 'ready', progress: 100,
-        details: { syncStatus: 'failed', healthServerOk: true, terminalServerOk: true },
+        details: { syncStatus: 'failed', syncError: 'R2 bucket not accessible', healthServerOk: true, terminalServerOk: true },
       });
     });
 

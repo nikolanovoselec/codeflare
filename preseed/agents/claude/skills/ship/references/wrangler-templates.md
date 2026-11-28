@@ -30,7 +30,14 @@ compatibility_date = "YYYY-MM-01"
 directory = "./public"
 ```
 
-If HTML files are in the project root, move them to a `public/` directory before deploying.
+If HTML files are in the project root, move them to a `public/` directory before deploying. Ensure `index.html` and every referenced local asset are inside it. Don't add a Worker entry point for a purely static site.
+
+## Direct deployment recovery
+
+1. Keep the approved product, account, project, hostname and audience. Check the actual upload and binding, not just list access. A CLI guard, rejected bearer header, and write denial are different failures. Follow `deploy-credentials`: use the bearer form supported by the current managed transport. If it rejects a generic placeholder, check whether this session supports direct requests with its configured `CLOUDFLARE_API_TOKEN` before calling authentication unavailable. Where native tools don't cover the operation, use `mcp-portals` to discover a managed operation and inspect its schema. Never print, replace or extract credentials, or bypass a local guard.
+2. For a static Workers site when Wrangler cannot run, use Cloudflare's [Workers Assets direct upload](https://developers.cloudflare.com/workers/static-assets/direct-upload/) if the approved transport supports it. Make the manifest from the dedicated public directory, start an upload session for the exact Worker, send the requested file bodies, then finalize the release with the upload-completion token as documented. Never expose that temporary token or send local files to an arbitrary service. For projects that need a build, use the verified artifact from approved CI or tooling; don't deploy source or a hand-written substitute for an unbuilt app.
+3. For a Worker with code, use the existing release artifact and the documented module upload format; the `main_module` must match the uploaded module part exactly. Never assume a portal that lists scripts accepts multipart uploads. If a write result is uncertain, read the exact script/version or domain binding before any retry. Never replay blindly or create a second service because a response was lost.
+4. After confirming the intended release, ensure the approved [Workers Custom Domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) points to that Worker. Check for conflicts again before attaching and never enable takeover. Verify the binding and serve the expected page and asset at that hostname. Keep an existing Pages site on Pages; do not substitute a preview URL or switch hosting products to get a success.
 
 ## Workers with KV Binding
 
@@ -44,7 +51,7 @@ binding = "MY_KV"
 id = "create-via-wrangler-kv-namespace-create"
 ```
 
-Create the namespace first — the agent should run this automatically when `$CLOUDFLARE_API_TOKEN` is set:
+If the project needs KV and provisioning is authorized, create the namespace in the verified management account:
 ```bash
 npx -y wrangler kv namespace create MY_KV
 ```
@@ -62,7 +69,7 @@ binding = "MY_BUCKET"
 bucket_name = "my-bucket"
 ```
 
-Create the bucket first — the agent should run this automatically when `$CLOUDFLARE_API_TOKEN` is set:
+If the project needs R2 and provisioning is authorized, create the bucket in the verified management account:
 ```bash
 npx -y wrangler r2 bucket create my-bucket
 ```
@@ -80,7 +87,7 @@ database_name = "my-database"
 database_id = "create-via-wrangler-d1-create"
 ```
 
-Create the database first — the agent should run this automatically when `$CLOUDFLARE_API_TOKEN` is set:
+If the project needs D1 and provisioning is authorized, create the database in the verified management account:
 ```bash
 npx -y wrangler d1 create my-database
 ```

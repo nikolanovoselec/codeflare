@@ -2,6 +2,11 @@ package s3
 
 import (
 	"context"
+	"bytes"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"time"
 	"encoding/base64"
 	"io"
 	"net/http"
@@ -12,6 +17,64 @@ import (
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/config/configmap"
 )
+
+func TestCodeflareRestoreGetBudget(t *testing.T) {
+	backend, err := fs.Find("s3")
+	if err != nil { t.Fatal(err) }
+	for _, tc := range []struct { name string; status, requests int; stall, stream, policy, skipped bool }{
+		{"isolated 503", 503, 2, false, false, false, true},
+		{"stalled response", 200, 1, true, false, false, true},
+		{"healthy body", 200, 1, false, true, false, false},
+		{"protected policy", 503, 1, false, false, true, false},
+		{"invalid credentials", 403, 1, false, false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const identity = `"12345678901234567890123456789012"`
+			journal := filepath.Join(t.TempDir(), "restore-skipped.jsonl")
+			t.Setenv("CODEFLARE_RCLONE_RESTORE_REPORT", journal)
+			var gets atomic.Int32
+			peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("ETag", identity)
+				w.Header().Set("Last-Modified", "Sun, 22 Nov 2026 13:00:00 GMT")
+				if r.Method == http.MethodHead { w.Header().Set("Content-Length", "2"); return }
+				gets.Add(1)
+				if tc.stall { <-r.Context().Done(); return }
+				if tc.policy { w.Header().Set("X-Codeflare-Restore-Blocked", "1") }
+				if tc.stream {
+					w.Header().Set("Content-Length", "2")
+					_, _ = io.WriteString(w, "a")
+					w.(http.Flusher).Flush()
+					time.Sleep(5200 * time.Millisecond)
+					_, _ = io.WriteString(w, "b")
+					return
+				}
+				w.WriteHeader(tc.status)
+			}))
+			defer peer.Close()
+			ctx := context.Background()
+			cfg := fs.ConfigMap(backend.Prefix, backend.Options, "fixture", configmap.Simple{
+				"provider":"Cloudflare", "endpoint":peer.URL, "force_path_style":"true", "no_check_bucket":"true",
+				"access_key_id":"fixture", "secret_access_key":"fixture",
+			})
+			remote, err := backend.NewFs(ctx, "fixture", "bucket", cfg)
+			if err != nil { t.Fatal(err) }
+			obj, err := remote.NewObject(ctx, "cache [1].json")
+			if err != nil { t.Fatal(err) }
+			start := time.Now()
+			body, err := obj.Open(ctx)
+			if tc.stream {
+				if err != nil { t.Fatal(err) }
+				defer body.Close()
+				if data, err := io.ReadAll(body); err != nil || string(data) != "ab" { t.Fatalf("healthy stream failed: %q %v", data, err) }
+			} else if err == nil || time.Since(start) > 6*time.Second { t.Fatalf("unbounded or successful failed request: %v", err) }
+			if int(gets.Load()) != tc.requests { t.Fatalf("GETs: got %d, want %d", gets.Load(), tc.requests) }
+			data, err := os.ReadFile(journal)
+			if tc.skipped {
+				if err != nil || !bytes.Contains(data, []byte(`"key":"cache [1].json"`)) || !bytes.Contains(data, []byte(`12345678901234567890123456789012`)) { t.Fatalf("missing failed object identity: %q %v", data, err) }
+			} else if !os.IsNotExist(err) { t.Fatalf("unexpected skipped identity: %s %v", data, err) }
+		})
+	}
+}
 
 // Strict egress reattaches SSE-C unless the scoped fallback opts out. The
 // provider rejects SSE-C on a plain object; only verified empty reads can pass.

@@ -238,6 +238,7 @@ jobs:
             host:
               - *shared
               - 'image/impeccable-engine*.json'
+              - 'image/r2-restore-quarantine.mjs'
               - 'scripts/patch-impeccable-engine.py'
               - 'scripts/impeccable-launcher.mjs'
               - 'scripts/update-impeccable-skill.mjs'

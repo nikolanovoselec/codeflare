@@ -292,10 +292,15 @@ function runImageWarmFixture(omitPackage = '', wrongLocalPath = false, omitHando
       writeFileSync(source, `export const name: string = ${JSON.stringify(name)};\n`);
       return { source, name };
     });
+    const hermesSource = join(npmRoot, 'node_modules/pi-hermes-memory/src/index.ts');
+    mkdirSync(dirname(hermesSource), { recursive: true });
+    writeFileSync(hermesSource, 'export const name: string = "pi-hermes-memory";\n');
     writeJson(join(npmRoot, 'package.json'), piPackage);
     mkdirSync(join(npmRoot, 'node_modules/.bin'), { recursive: true });
+    mkdirSync(join(directory, 'bin'));
     const pi = join(npmRoot, 'fixture-pi.mjs');
     symlinkSync(pi, join(npmRoot, 'node_modules/.bin/pi'));
+    symlinkSync(pi, join(directory, 'bin/pi'));
     // Compile actual fixture TypeScript rather than manufacturing marker files.
     // Real Pi/JITI loading remains covered by the deployment image build.
     writeFileSync(pi, `#!/usr/bin/env node
@@ -310,6 +315,15 @@ if (!args.includes('--list-models') || args.includes('-p') || args.includes('--p
   process.exit(9);
 }
 const sources = args.flatMap((arg, i) => arg === '--extension' ? [args[i + 1]] : []);
+const hermes = ${JSON.stringify(hermesSource)};
+if (sources.includes(hermes)) throw new Error('Hermes must load through the managed adapter');
+if (process.env.CODEFLARE_HERMES_PERSISTENCE === 'new') {
+  if (readFileSync(join(process.env.CODEFLARE_RUNTIME_ROOT, 'sync/hermes-ready'), 'utf8') !== 'direct:' + process.env.SESSION_ID + '\\n') {
+    throw new Error('Hermes requires verified synthetic admission');
+  }
+  if (process.argv[1] !== ${JSON.stringify(join(directory, 'bin/pi'))}) throw new Error('Hermes must warm through the shipped CLI');
+  sources.push(hermes);
+}
 const retainedHelperUrl = ${JSON.stringify(pathToFileURL(helperSource).href)};
 for (let source of sources) {
   if (process.env.WRONG_LOCAL_PATH === '1' && source === process.env.FIXTURE_LOCAL_SOURCE) source = process.env.WRONG_LOCAL_SOURCE;
@@ -332,16 +346,17 @@ for (let source of sources) {
 }
 `);
     chmodSync(pi, 0o755);
-    const start = dockerfile.indexOf('RUN mkdir -p /opt/codeflare/jiti-warm-tmp');
+    const start = dockerfile.indexOf('RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp');
     assert.notEqual(start, -1, 'image warm sequence missing');
     const end = dockerfile.indexOf('\n\n', start);
-    const command = dockerfile.slice(start + 4, end === -1 ? undefined : end)
-      .replaceAll('/opt/codeflare', imageRoot).replaceAll('/home/user', home);
+    const command = dockerfile.slice(start + 'RUN --network=none '.length, end === -1 ? undefined : end)
+      .replaceAll('/opt/codeflare', imageRoot).replaceAll('/home/user', home)
+      .replaceAll('/usr/local/bin/pi', join(directory, 'bin/pi'));
     const result = spawnSync('bash', ['-e', '-c', command], {
       encoding: 'utf8', timeout: 30_000,
       env: { ...process.env, OPENAI_API_KEY: 'fixture-not-a-real-key', FIXTURE_LOCAL_SOURCE: join(home, '.pi/agent/extensions/local.ts'), OMIT_PACKAGE: omitPackage, WRONG_LOCAL_PATH: wrongLocalPath ? '1' : '0', WRONG_LOCAL_SOURCE: localSource, OMIT_HANDOFF_CACHE: omitHandoffCache ? '1' : '0' },
     });
-    return { directory, imageRoot, result, localRuntimeSource: join(home, '.pi/agent/extensions/local.ts'), handoffSource, sources: [...sources, { source: localSource, name: 'local' }, { source: secondLocalSource, name: 'second' }, { source: handoffSource, name: 'handoff-extension' }] };
+    return { directory, imageRoot, result, hermesSource, localRuntimeSource: join(home, '.pi/agent/extensions/local.ts'), handoffSource, sources: [...sources, { source: localSource, name: 'local' }, { source: secondLocalSource, name: 'second' }, { source: handoffSource, name: 'handoff-extension' }] };
   } catch (error) {
     rmSync(directory, { recursive: true, force: true });
     throw error;
@@ -361,6 +376,15 @@ describe('REQ-AGENT-111/REQ-AGENT-056/REQ-AGENT-133/REQ-AGENT-152/REQ-AGENT-210:
         const compiled = await import(pathToFileURL(artifact).href);
         assert.equal(compiled.name, name);
       }
+    } finally { rmSync(fixture.directory, { recursive: true, force: true }); }
+  });
+
+  it('REQ-AGENT-210: warms the admitted Hermes dependency at its installed path through the shipped CLI', async () => {
+    const fixture = runImageWarmFixture();
+    try {
+      assert.equal(fixture.result.status, 0, fixture.result.stderr);
+      const artifact = resolveCachePath(fixture.hermesSource, join(fixture.imageRoot, 'jiti-cache'));
+      assert.equal((await import(pathToFileURL(artifact).href)).name, 'pi-hermes-memory');
     } finally { rmSync(fixture.directory, { recursive: true, force: true }); }
   });
 

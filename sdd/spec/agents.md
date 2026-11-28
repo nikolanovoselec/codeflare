@@ -297,7 +297,7 @@ These compatibility anchors resolve dated changelog references to retired review
 1. Image construction prepares both managed extensions for startup and fails when either required startup cache is absent. <!-- @impl: Dockerfile::subagents_source --> <!-- @impl: Dockerfile::mcp_source --> <!-- @impl: scripts/verify-pi-lockstep.mjs::warmAndVerifyJitiEntrypoints --> <!-- @test: host/__tests__/pi-lockstep.test.js (declares, warms, and re-verifies each locked package entrypoint) --> <!-- @test: host/__tests__/pi-lockstep.test.js (REQ-AGENT-152/REQ-AGENT-210: rejects missing managed startup caches) -->
 
 2. Image construction rejects missing path-correct caches for local TypeScript extensions, Open TUI, the RPIV trio, and the Pi Web handoff extension at its installed path. The native JavaScript web-access entrypoint follows AC4's required native-import evidence. <!-- @impl: Dockerfile::advisor_source --> <!-- @impl: Dockerfile::open_tui_source --> <!-- @impl: Dockerfile::web_source --> <!-- @impl: scripts/verify-pi-lockstep.mjs::warmAndVerifyJitiEntrypoints --> <!-- @test: host/__tests__/pi-lockstep.test.js (rejects a local cache warmed at the wrong path despite a matching basename) --> <!-- @test: host/__tests__/pi-lockstep.test.js (REQ-AGENT-152/REQ-AGENT-210: rejects missing managed startup caches) --> <!-- @test: host/__tests__/pi-lockstep.test.js (rejects a missing cache for the installed Pi Web handoff extension) -->
-3. A second fresh warm-up process must report a JITI cache hit for every TypeScript entrypoint and no cache misses, including imported dependencies; construction fails without that evidence or when either process reports an extension-load error, even with exit code zero. <!-- @impl: scripts/verify-pi-lockstep.mjs::warmAndVerifyJitiEntrypoints --> <!-- @test: host/__tests__/jiti-warm-reuse.test.js (REQ-AGENT-210: image extension cache reuse) -->
+3. Image warming and fresh replay use the shipped Pi launcher when present. Replay must hit every managed TypeScript entrypoint and admitted Hermes without dependency misses. An extension-load error in either pass fails the build even with exit code zero. <!-- @impl: Dockerfile::hermes_source --> <!-- @impl: scripts/verify-pi-lockstep.mjs::warmAndVerifyJitiEntrypoints --> <!-- @test: host/__tests__/jiti-warm-reuse.test.js (REQ-AGENT-210: image extension cache reuse) --> <!-- @test: host/__tests__/pi-lockstep.test.js (REQ-AGENT-210: warms the admitted Hermes dependency at its installed path through the shipped CLI) -->
 4. Native JavaScript entrypoints and declared helper dependencies are warmed without requiring a JITI artifact; their native import must be observed. <!-- @impl: Dockerfile::context_source --> <!-- @impl: scripts/verify-pi-lockstep.mjs::warmAndVerifyJitiEntrypoints --> <!-- @test: host/__tests__/jiti-warm-reuse.test.js (warms native JavaScript without requiring a nonexistent JITI artifact) -->
 5. Managed extension dependency compatibility survives image construction, startup updates and repair without changing unrelated package metadata. <!-- @impl: scripts/patch-rpiv-host-peers.mjs::patchRpivHostPeers --> <!-- @impl: scripts/ci/smoke-openvscode-sidebar-image.mjs::verifyRpivExtensionStartup --> <!-- @impl: entrypoint.sh::update_pi_and_codex_when_fast_start_disabled --> <!-- @impl: scripts/verify-rpiv-host-peers.mjs::verifyRpivExtensionStartup --> <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @test: host/__tests__/rpiv-host-peers.test.js (REQ-AGENT-210: RPIV declares host TypeBox as a wildcard peer without changing other package contracts) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-210: Fast Start updates cannot restore conflicting RPIV host dependencies) -->
 
@@ -360,9 +360,9 @@ These compatibility anchors resolve dated changelog references to retired review
 3. Image construction fails when the required path-correct Todo Loop cache artifact is missing. <!-- @impl: Dockerfile::todo_loop_hit --> <!-- @impl: scripts/verify-pi-lockstep.mjs::verifyJitiCacheArtifact --> <!-- @test: host/__tests__/pi-lockstep.test.js (rejects a missing @dumbmice/pi-todo-loop entrypoint artifact and accepts the expected artifact) --> <!-- @manual: Inspect an authorized controlled build with the expected Todo Loop cache artifact omitted or replaced. -->
 4. Todo Loop reads the current session's RPIV `todo` list without modifying it. <!-- @manual: Compare the task list before and after an authorized disposable continuation. -->
 5. After explicit resume, the loop can request another turn after a successful reply with open tasks and stops requesting turns when none remain. <!-- @manual: documentation/lanes/container.md#agent-packaged-runtime-acceptance -->
-6. `/todoloop` reports and controls the loop; `todo_loop_block` waits for a person or already-started work with a reason. <!-- @manual: In an authorized disposable candidate-image Pi session, observe continuation with an open RPIV todo list, no continuation with a cleared list, and status/pause/resume and the stock block tool with work still open. -->
+6. `/loop` and `/todoloop` report and control the same session loop without prompting the model. If Todo Loop is unavailable, `/loop` says so. Both serving modes register the alias. `todo_loop_block` waits for a person or already-started work with a reason. <!-- @impl: preseed/agents/pi/extensions/loop-command.ts::registerLoopCommand --> <!-- @impl: preseed/agents/pi/manifest.json::extensions/loop-command.ts --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) --> <!-- @manual: documentation/lanes/container.md#agent-packaged-runtime-acceptance -->
 
-7. Each new or reopened Pi session starts with Todo Loop paused. Automatic continuation requires an explicit `/todoloop resume` in that running session. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) --> <!-- @manual: documentation/lanes/container.md#agent-packaged-runtime-acceptance -->
+7. Each new or reopened Pi session starts with Todo Loop paused. Automatic continuation requires explicit `/loop resume` or `/todoloop resume` in that running session. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) --> <!-- @manual: documentation/lanes/container.md#agent-packaged-runtime-acceptance -->
 
 **Constraints:**
 
@@ -1261,6 +1261,8 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 6. In the Codeflare theme, the session-start summary, composer, model label, and footer token and context counters match the regular message body font size. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 7. In the Codeflare theme, the beginning-of-session summary has space above it. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
+8. The Sessions sidebar defaults to closed when no browser panel preference exists. Reopening respects the browser’s saved choice and leaves the sidebar toggle available. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (starts with the Sessions sidebar closed unless the browser has saved a choice) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+
 **Constraints:** No stock Pi Web patch or change to the required Terminal plugin.
 
 **Priority:** P1
@@ -1451,13 +1453,15 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 6. In Chat, the focused prompt outline follows the active Codeflare accent, including changes while Chat stays open. The unfocused border is unchanged. <!-- @impl: web-ui/src/components/PiWebChat.tsx::updatePromptAccent --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (updates the retained Stock Chat document when the shell accent changes) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-accent-preferences -->
 
+7. With the Codeflare theme active, Files’ Highlighted preview uses distinct colors for TOML sections, strings, numbers, and plain text. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::--pi-syntax-keyword = #58a6ff --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+
 **Constraints:** Use stock Pi Web theme support without locking subsequent theme choices.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-AGENT-274](#req-agent-274-stock-pi-chat-controls)
 
-**Verification:** Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout), [Prompt focus accent](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
+**Verification:** Automated: [Stock preview rendering](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout), [Prompt focus accent](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
 
 **Status:** Planned
 
@@ -4222,25 +4226,27 @@ None.
 
 ### REQ-AGENT-295: Guided first project delivery
 
-**Intent:** A first-time builder can turn a plain-language idea into a usable project and publish it without handling Git or deployment mechanics.
+**Intent:** Guide a user from a new project or requested release to the agreed result without requiring them to handle Git or deployment mechanics.
 
 **Applies To:** Agent
 
 **Acceptance Criteria:**
 
-1. Guide unresolved project requirements and naming through the available structured questionnaire, with a grounded recommendation for each question. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 1: Agree on the brief --> <!-- @manual: Beginner ship workflow -->
-2. When authorized to publish a new repository, use the selected project name or infer one from requirements, create it privately, and choose an alternative slug automatically on a confirmed collision without touching the conflicting repository. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 4: Push to private GitHub --> <!-- @manual: Beginner ship workflow -->
-3. Include a professional README describing actual features and supported setup, test, and delivery instructions in the first push. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 4: Push to private GitHub --> <!-- @manual: Beginner ship workflow -->
-4. For new or changed interfaces, use Codeflare's design routing and the applicable project design system, with Impeccable for critique and bounded finishing when available. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 3: Build and check the project --> <!-- @manual: Beginner ship workflow -->
-5. Report a live deployment only after verifying the authorized target and intended release at its actual URL. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 6: Verify and hand off --> <!-- @manual: Beginner ship workflow -->
-6. For a Cloudflare website, offer the user's eligible connected domains and a recommended available subdomain through the questionnaire. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 2: Choose the website address --> <!-- @manual: Beginner ship workflow -->
-7. Deploy automatically to the approved hostname through the connected Cloudflare deployment path without taking over an unrelated hostname or silently choosing another. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 5: Deploy the agreed release --> <!-- @manual: Beginner ship workflow -->
+1. Guide unresolved project requirements and naming through the available structured questionnaire, with a grounded recommendation for each question. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 1: Agree on the brief --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
+2. When authorized to publish a new repository, use the selected project name or infer one from requirements, create it privately, and choose an alternative slug automatically on a confirmed collision without touching the conflicting repository. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 4: Push to private GitHub --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
+3. Include a professional README describing actual features and supported setup, test, and delivery instructions in the first push. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 4: Push to private GitHub --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
+4. For new or changed interfaces, use Codeflare's design routing and the applicable project design system, with Impeccable for critique and bounded finishing when available. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 3: Build and check the project --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
+5. Report a live deployment only after verifying the authorized target and intended release at its actual URL. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 6: Verify and hand off --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
+6. For a Cloudflare website, offer the user's eligible connected domains and a recommended available subdomain through the questionnaire. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 2: Choose the website address --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
+7. Deploy automatically to the approved hostname through the connected Cloudflare deployment path without taking over an unrelated hostname or silently choosing another. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 5: Deploy the agreed release --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
 
 **Constraints:**
 
+- Load `ship` before design or coding for new projects. For existing work, use it only for requested delivery and keep the repository’s established workflow. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::Engineering --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
+- Agree on GitHub and website delivery separately before a new build; continue approved steps across specialist handoffs, optional deferrals, or a blocked destination. Do not reopen settled decisions. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 1: Agree on the brief --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
 - Private source does not imply a private deployment; publication does not authorize deployment, credential changes, or deletion beyond the approved scope.
-- Default to direct Cloudflare deployment; set up Actions deployment workflows or repository deployment secrets only on request. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 5: Deploy the agreed release --> <!-- @manual: Beginner ship workflow -->
-- For requested Actions setup, ask whether a suitable deployment token is available when access is not verified; recommend direct deployment if it is unavailable or uncertain. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 5: Deploy the agreed release --> <!-- @manual: Beginner ship workflow -->
+- Default to direct Cloudflare deployment; set up Actions deployment workflows or repository deployment secrets only on request. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 5: Deploy the agreed release --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
+- For requested Actions setup, ask whether a suitable deployment token is available when access is not verified; recommend direct deployment if it is unavailable or uncertain. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 5: Deploy the agreed release --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
 
 **Priority:** P1
 

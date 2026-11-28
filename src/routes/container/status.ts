@@ -56,6 +56,7 @@ function buildReadyResponse(
     response.details.syncError = syncError;
   } else {
     response.message = 'Container ready';
+    if (syncStatus === 'failed' && healthData.syncError) response.details.syncError = healthData.syncError;
   }
   response.details.containerStatus = containerStatus;
   response.details.syncStatus = syncStatus;

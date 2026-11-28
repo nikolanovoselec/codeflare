@@ -110,7 +110,7 @@ function s3PolicyError(status: 403 | 503, code: string, requestId: string): Resp
   const message = status === 403 ? 'Access Denied' : 'Managed resource policy is unavailable';
   return new Response(`<?xml version="1.0" encoding="UTF-8"?><Error><Code>${code}</Code><Message>${message}</Message><RequestId>${requestId}</RequestId></Error>`, {
     status,
-    headers: { 'Content-Type': 'application/xml', 'x-amz-request-id': requestId },
+    headers: { 'Content-Type': 'application/xml', 'x-amz-request-id': requestId, 'X-Codeflare-Restore-Blocked': '1' },
   });
 }
 

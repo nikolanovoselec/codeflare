@@ -143,6 +143,7 @@ R2 persistence, rclone bisync, quotas, and file browser.
 **Constraints:**
 
 - Disk-exhausted sync waits for [explicit recovery](#req-stor-041-disk-space-recovery).
+- Repair of an unreadable object and readmission to the baseline require the version fence in [REQ-STOR-004 AC9](#req-stor-004-initial-sync-restores-files-on-container-start).
 
 **Priority:** P0
 
@@ -170,11 +171,14 @@ R2 persistence, rclone bisync, quotas, and file browser.
 6. Known per-session ephemeral agent-state files are statically excluded from all sync operations, including Codex plugin/general caches and SQLite WAL/SHM companions, Copilot SQLite temporary files, Claude workflow/daemon caches, code-server logs, and desktop Trash. <!-- @impl: entrypoint.sh::RCLONE_FILTERS_COMMON --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (statically excludes ephemeral caches, repo graphify-out, and R2 secrets in both modes (REQ-STOR-004 AC6 / REQ-AGENT-026 AC1)) -->
 7. The bisync daemon starts unconditionally after the baseline phase, even if all baseline attempts fail; a dead daemon would mean zero sync for the entire session, and the daemon already has its own recovery path (vanishing-file recovery plus resync fallback). <!-- @test: host/__tests__/entrypoint-storage-restart.test.js (REQ-STOR-004 AC7: exhausted ordinary baseline failure still starts a live sync daemon) --> <!-- @impl: entrypoint.sh::start_sync_daemon --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (entrypoint.sh vault boot behavior (real) / REQ-MEM-004 (vault R2 sync + idempotent init) / REQ-VAULT-007 (preseeded plugs)) -->
 
+8. For an ordinary R2 object, initial restore waits at most five seconds total for the GET to start transferring, with at most one retry for `500` or `503`. An active transfer keeps running. Restore can skip an isolated failure only after verifying the other paths under the existing overall deadline; list, authentication, encryption, and managed-policy failures remain errors. Report skipped files as unavailable, not as a successful full sync. <!-- @impl: entrypoint.sh::initial_sync_from_r2 --> <!-- @impl: scripts/patch-rclone-bisync.py::codeflareRestoreGet --> <!-- @impl: image/r2-restore-quarantine.mjs::admit --> <!-- @impl: src/routes/container/status.ts::buildReadyResponse --> <!-- @test: scripts/ci/rclone-hermes-empty_test.go (TestCodeflareRestoreGetBudget) --> <!-- @test: host/__tests__/r2-restore-quarantine.test.js (REQ-STOR-004: unsafe, policy-owned, and conflicting identities never enter degraded restore) --> <!-- @test: host/__tests__/r2-restore-quarantine.test.js (REQ-STOR-004: bootstrap still restores healthy siblings and never excuses another transfer failure) --> <!-- @manual: documentation/lanes/storage-and-sync.md#req-stor-004-startup-restore-acceptance -->
+9. Keep skipped exact keys out of baseline, periodic, recovery and final bisync until reconciled. A missing local file never issues a remote delete. A newly rebuilt nonempty regular file may replace only the previously observed remote ETag; a failed precondition preserves both sides. After successful repair, establish a new baseline before resuming ordinary bisync for the key. <!-- @impl: entrypoint.sh::compose_rclone_filters --> <!-- @impl: entrypoint.sh::bisync_with_r2 --> <!-- @impl: image/r2-restore-quarantine.mjs::repair --> <!-- @test: host/__tests__/r2-restore-quarantine.test.js (REQ-STOR-004: excludes just the unreadable key and never deletes a missing or unsafe local copy) --> <!-- @test: host/__tests__/r2-restore-quarantine.test.js (REQ-STOR-045: rebuilt content repairs only the recorded object version) -->
+
 **Notes:** The per-agent file enumeration is documented in [Configuration](../../documentation/lanes/configuration.md). The full per-path inventory is documented in [Storage and Sync](../../documentation/lanes/storage-and-sync.md#whats-synced-vs-excluded-req-stor-011).
 
 **Constraints:**
 
-- Set the bisync-initialized marker even on timeout; shutdown still attempts final sync.
+- Set the bisync-initialized marker even on baseline timeout; shutdown still attempts final sync. Quarantined paths remain excluded, and an unresolved omission is not a successful full-sync receipt.
 - Managed Classic Pi restores the exact current session’s transcript binding and scoped Chat history membership through normal home sync. The membership record grants no access to a missing or invalid transcript. <!-- @impl: entrypoint.sh::RCLONE_FILTERS_COMMON --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-004: Classic Chat history sync admits only the selected session membership record) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualifyHistory) -->
 
 **Priority:** P0

@@ -848,6 +848,11 @@ try {
 NODE
 }
 
+restore_quarantine() {
+    node /opt/codeflare/scripts/r2-restore-quarantine.mjs "$1" "$CODEFLARE_RUNTIME_ROOT/sync" \
+        "$USER_HOME" "$R2_BUCKET_NAME" "$RCLONE_CONFIG" "${2:-}"
+}
+
 # Compose one flag family: rclone groups --filter ahead of --filter-from,
 # regardless of argv order. Never mix the two for a protected transfer.
 compose_rclone_filters() {
@@ -862,6 +867,9 @@ compose_rclone_filters() {
         if [ "$phase" != "bootstrap" ]; then
             cat "$MANAGED_RESOURCE_FILTER_FILE" || exit 1
             cat "$RECOVERY_FILTER_FILE" || exit 1
+        fi
+        if [ -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-quarantine.json" ]; then
+            restore_quarantine filters || exit 1
         fi
         for ((rule_index=1; rule_index<${#RCLONE_FILTERS[@]}; rule_index+=2)); do
             printf '%s\n' "${RCLONE_FILTERS[rule_index]}" || exit 1
@@ -1060,22 +1068,38 @@ initial_sync_from_r2() {
     echo "[entrypoint] Step 1: One-way sync R2 → local (max ${SYNC_TIMEOUT}s, compare ${COMPARE_LABEL})..." | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log
 
     local SYNC_DEADLINE=$((SECONDS + SYNC_TIMEOUT))
-    if timeout $SYNC_TIMEOUT rclone sync "r2:$R2_BUCKET_NAME/" "$USER_HOME/" \
-        --config "$RCLONE_CONFIG" \
-        "${RCLONE_EFFECTIVE_FILTERS[@]}" \
-        --fast-list \
-        "${COMPARE_FLAGS[@]}" \
-        --min-size 1B \
-        --multi-thread-streams 4 \
-        --transfers 32 \
-        --checkers 32 \
-        --contimeout 10s \
-        --timeout 30s \
-        --stats 30s --stats-one-line 2>&1 | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log; then
-        SYNC_RESULT=0
-    else
-        SYNC_RESULT=$?
-    fi
+    local report="$CODEFLARE_RUNTIME_ROOT/sync/restore-skipped.jsonl" policy_file="" pass
+    for pass in first replay; do
+        local remaining=$((SYNC_DEADLINE - SECONDS))
+        if [ "$remaining" -le 0 ]; then SYNC_RESULT=124; break; fi
+        local report_path="$report"
+        if [ "$pass" = replay ]; then report_path="$report.replay"; fi
+        if CODEFLARE_RCLONE_RESTORE_REPORT="$report_path" timeout "$remaining" rclone sync "r2:$R2_BUCKET_NAME/" "$USER_HOME/" \
+            --config "$RCLONE_CONFIG" \
+            "${RCLONE_EFFECTIVE_FILTERS[@]}" \
+            --fast-list \
+            "${COMPARE_FLAGS[@]}" \
+            --min-size 1B \
+            --multi-thread-streams 0 \
+            --retries 1 --low-level-retries 1 \
+            --transfers 32 --checkers 32 \
+            --contimeout 10s --timeout 30s \
+            --stats 30s --stats-one-line 2>&1 | tee -a "$CODEFLARE_RUNTIME_ROOT/sync/sync.log"; then
+            SYNC_RESULT=0
+            break
+        else
+            SYNC_RESULT=$?
+        fi
+        [ "$pass" = first ] && [ -s "$report" ] && [ "$SYNC_RESULT" -ne 124 ] || break
+        # Never accept a partial restore without separately verifying every
+        # non-quarantined path and the existing managed policy.
+        if [ "${MANAGED_RESOURCE_POLICY:-mutable}" != mutable ]; then
+            prepare_managed_resource_filter || break
+            policy_file="$USER_HOME/.codeflare/managed-paths.json"
+        fi
+        restore_quarantine admit "$policy_file" >> "$CODEFLARE_RUNTIME_ROOT/sync/sync.log" || break
+        compose_rclone_filters bootstrap || break
+    done
     if cleanup_rclone_conflicts "$USER_HOME/" "r2:$R2_BUCKET_NAME/" "$SYNC_RESULT" "$((SYNC_DEADLINE - SECONDS))" >> "$CODEFLARE_RUNTIME_ROOT/sync/sync.log" 2>&1; then
         SYNC_RESULT=0
     else
@@ -1341,7 +1365,8 @@ establish_bisync_baseline() {
         if [ $SYNC_RESULT -eq 0 ]; then
             rm -f "$BASELINE_OUTPUT"
             echo "[entrypoint] Step 2 complete: Bisync baseline established" | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log
-            touch $CODEFLARE_RUNTIME_ROOT/sync/bisync-initialized
+            touch "$CODEFLARE_RUNTIME_ROOT/sync/bisync-initialized"
+            rm -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-rebaseline" || return 1
             hermes_result=0
             persist_pi_hermes_memory || hermes_result=65
             if [ "$hermes_result" -ne 0 ]; then
@@ -1431,6 +1456,18 @@ bisync_with_r2() {
     if [ "${BISYNC_DISK_BLOCKED:-0}" = "1" ] || [ -f "$CODEFLARE_RUNTIME_ROOT/sync/disk-space-blocked" ]; then
         echo "[sync] Sync blocked by disk space; explicit recovery is required"
         return 1
+    fi
+    if [ -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-quarantine.json" ]; then
+        local policy_file=""
+        if [ "${MANAGED_RESOURCE_POLICY:-mutable}" != mutable ]; then
+            prepare_managed_resource_filter || return 1
+            policy_file="$USER_HOME/.codeflare/managed-paths.json"
+        fi
+        restore_quarantine repair "$policy_file" >> "$CODEFLARE_RUNTIME_ROOT/sync/sync.log" || return 1
+    fi
+    if [ -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-rebaseline" ]; then
+        establish_bisync_baseline || return $?
+        return 0
     fi
     compose_rclone_filters || return 1
     local verbose_flag="${1-}"  # Quiet by default; preserve optional explicit caller verbosity.
@@ -2570,12 +2607,17 @@ update_sync_status() {
     # polls it to tell the bisync it just triggered apart from a prior one: it
     # waits for a syncing->success transition whose ts is newer than its trigger
     # (REQ-SESSION-011 AC3). Monotonic because every status write re-stamps it.
-    local error_val="$2"
+    local status="$1" error_val="$2" unavailable
+    if [ "$status" = success ] && [ -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-quarantine.json" ]; then
+        unavailable=$(restore_quarantine count) || return 1
+        status=failed
+        error_val="Workspace restored with $unavailable unavailable file(s)."
+    fi
     if [ "$error_val" = "null" ]; then
-        jq -n --arg status "$1" --arg userPath "$USER_HOME" \
+        jq -n --arg status "$status" --arg userPath "$USER_HOME" \
             '{status: $status, error: null, userPath: $userPath, ts: (now * 1000 | floor)}' > $CODEFLARE_RUNTIME_ROOT/sync/sync-status.json
     else
-        jq -n --arg status "$1" --arg error "$error_val" --arg userPath "$USER_HOME" \
+        jq -n --arg status "$status" --arg error "$error_val" --arg userPath "$USER_HOME" \
             '{status: $status, error: $error, userPath: $userPath, ts: (now * 1000 | floor)}' > $CODEFLARE_RUNTIME_ROOT/sync/sync-status.json
     fi
 }

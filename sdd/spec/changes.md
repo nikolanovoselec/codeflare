@@ -4,6 +4,22 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-11-28: Isolated R2 restore failures
+
+- [Workspace restore](storage.md#req-stor-004-initial-sync-restores-files-on-container-start) bounds an unreadable ordinary object’s GET and reports it unavailable. A rebuilt local file may repair only the remote version that failed restore; a missing copy never deletes it.
+
+## 2026-11-28: Final shutdown status
+
+- [Session cards](session-lifecycle.md#req-session-045-shutdown-card-presentation) show **Shutting down** during final teardown, until Stop settles or Delete removes the card.
+
+## 2026-11-28: Managed extension startup cache
+
+- [Image warming](agents.md#req-agent-210-managed-extension-startup-preparation) uses the shipped Pi launcher where installed and verifies cache reuse for the admitted Hermes import.
+
+## 2026-11-28: Shorter Todo Loop command
+
+- [`/loop`](agents.md#req-agent-111-native-todo-loop-workflow-in-pi-sessions) controls the same Todo Loop as `/todoloop`. New sessions still start paused.
+
 ## 2026-11-28: Bulk package and Vibe updates
 
 - Interactive Pi 1.7.0 and Smart Compact 10.9.0 replace the prior pair. [Codex prompt caching](agents.md#req-agent-238-native-codex-prompt-prefix-compatibility) now uses the upstream fix without the temporary patch.
@@ -17,6 +33,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-11-28: Vibe navigation and startup
 
+- The [Sessions sidebar](agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults) starts closed unless the browser has a saved panel preference.
+- The [Codeflare theme](agents.md#req-agent-288-codeflare-chat-theme) restores syntax colors in Files’ Highlighted preview without changing the translucent background.
 - Vibe always exposes [Chat and Files](agents.md#req-agent-289-embedded-chat-chrome) without the stock menu. [MultiView](terminal.md#req-term-012-multiview-virtual-session-workspace) remains available in Code only.
 - The [Vibe startup screen](agents.md#req-agent-275-classic-pi-chat-startup) waits for Open, even when document preload finishes while the browser is away; recovery stays in the same conversation, with up to two retries for a failed writer start and up to two for each separate frame outage. During a switch, [Code stays visible until Vibe is ready](agents.md#req-agent-280-attachment-gated-workspace-reveal), except for a native startup question or exhausted frame retries after confirmed writer transfer. An unconfirmed startup switch waits for fresh Host status before retrying.
 

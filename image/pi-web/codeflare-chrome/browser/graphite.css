@@ -5,10 +5,10 @@
   --pi-thinking: var(--pi-muted);
   --pi-tool: var(--pi-muted);
   --pi-syntax-comment: var(--pi-muted);
-  --pi-syntax-keyword: var(--pi-text);
-  --pi-syntax-string: var(--pi-text-secondary);
-  --pi-syntax-number: var(--pi-text-secondary);
-  --pi-syntax-title: var(--pi-text);
+  --pi-syntax-keyword: #58a6ff;
+  --pi-syntax-string: var(--pi-success);
+  --pi-syntax-number: var(--pi-warning);
+  --pi-syntax-title: var(--pi-syntax-keyword);
   --pi-syntax-deletion: var(--pi-danger);
   --pi-chat-conversation-bg: transparent;
   --pi-chat-conversation-border: var(--pi-border-muted);

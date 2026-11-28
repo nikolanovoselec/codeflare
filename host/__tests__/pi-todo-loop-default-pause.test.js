@@ -35,10 +35,14 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
   }
   const agentDir = join(home, '.pi', 'agent');
   const npmDir = join(agentDir, 'npm');
+  const extensionDir = join(agentDir, 'extensions');
+  const alias = join(repo, 'preseed/agents/pi/extensions/loop-command.ts');
   const cwd = join(home, 'workspace');
   const sessions = join(home, 'sessions');
   mkdirSync(npmDir, { recursive: true });
+  mkdirSync(extensionDir);
   mkdirSync(cwd);
+  if (existsSync(alias)) cpSync(alias, join(extensionDir, 'loop-command.ts'));
   // Same resolver path as a restored profile: settings are synced, npm modules are image-owned.
   symlinkSync(imageModules, join(npmDir, 'node_modules'), 'dir');
   writeFileSync(join(agentDir, 'settings.json'), JSON.stringify({
@@ -81,9 +85,11 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
     };
     await session.bindExtensions({ mode, uiContext: { notify: (message) => notifications.push(message) } });
   }
-  async function status(session, mode) {
+  async function status(session, mode, command = '/todoloop status') {
     notifications.length = 0;
-    await session.prompt('/todoloop status');
+    const before = replies;
+    await session.prompt(command);
+    assert.equal(replies, before, 'control commands do not send a model prompt');
     assert.equal(notifications.length, 1, 'one registered command must report status once');
     assert.match(notifications[0], new RegExp(`^todo-loop ${mode}(?:[ (]|\\n)`));
     assert.match(notifications[0], /asked to continue: \d+ of 1/);
@@ -100,14 +106,14 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
   try {
     await bind(runtime.session, 'interactive');
     runtime.session.sessionManager.appendCustomEntry('rpiv-todo-state', taskList);
-    await status(runtime.session, 'PAUSED');
+    await status(runtime.session, 'PAUSED', '/loop status');
     await prompt(runtime.session, 1);
     await runtime.session.prompt('/todoloop reset');
     await status(runtime.session, 'PAUSED');
-    await runtime.session.prompt('/todoloop resume');
+    await runtime.session.prompt('/loop resume');
     await status(runtime.session, 'active');
     await prompt(runtime.session, 2);
-    await runtime.session.prompt('/todoloop pause');
+    await runtime.session.prompt('/loop pause');
     await status(runtime.session, 'PAUSED');
     await runtime.session.prompt('/todoloop resume');
     originalSessionFile = runtime.session.sessionFile;
@@ -133,11 +139,28 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
   const embedded = await createRuntime(SessionManager.open(originalSessionFile, sessions));
   try {
     await bind(embedded.session, 'rpc');
-    await status(embedded.session, 'PAUSED');
+    await status(embedded.session, 'PAUSED', '/loop status');
     assert.match(notifications[0], /tasks open: 1 of 1/);
     await prompt(embedded.session, 1);
+    await embedded.session.prompt('/loop resume');
+    await status(embedded.session, 'active');
+    await embedded.session.prompt('/todoloop pause');
+    await status(embedded.session, 'PAUSED', '/loop status');
   } finally {
     await embedded.dispose();
+  }
+
+  writeFileSync(join(agentDir, 'settings.json'), JSON.stringify({ packages: [] }));
+  const standalone = await createRuntime(SessionManager.inMemory(cwd));
+  try {
+    await bind(standalone.session, 'interactive');
+    notifications.length = 0;
+    const before = replies;
+    await standalone.session.prompt('/loop resume');
+    assert.equal(replies, before, 'an unavailable loop never sends a model prompt');
+    assert.match(notifications[0], /Todo Loop is not available/);
+  } finally {
+    await standalone.dispose();
   }
 });
 

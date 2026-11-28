@@ -944,8 +944,10 @@ COPY scripts/merge-pi-mcp-portals.mjs /opt/codeflare/merge-pi-mcp-portals.mjs
 #   misses (including dependencies) in a second fresh Pi process. Native JS uses
 #   Node's compile cache; require its native-import trace, not a JITI artifact.
 #   Verify exact local path hashes before deleting the temporary warm home.
+# - An empty build-only store exercises the admitted Hermes import through its
+#   managed adapter, not as a second top-level extension.
 COPY --chmod=0444 image/pi-web/handoff-extension.ts image/pi-web/classic-session-state.mjs /opt/codeflare/pi-web/
-RUN mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent && \
+RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent && \
     ln -s /opt/codeflare/pi-agent/npm /home/user/.pi/agent/npm && \
     cp -r /opt/codeflare/pi-agent/extensions /home/user/.pi/agent/extensions && \
     PI_WARM_PACKAGES="$(node -e 'const d=require("/opt/codeflare/pi-agent/npm/package.json").dependencies;process.stdout.write(JSON.stringify({packages:Object.entries(d).map(([n,v])=>n==="pi-open-tui"?{source:`npm:${n}@${v}`,extensions:[]}:`npm:${n}@${v}`)}))')" && \
@@ -964,12 +966,27 @@ RUN mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent && \
     web_source="/opt/codeflare/pi-agent/npm/node_modules/pi-web-access/dist/index.js" && \
     smart_compact_source="/opt/codeflare/pi-agent/npm/node_modules/pi-smart-compact/dist/index.js" && \
     context_source="/opt/codeflare/pi-agent/npm/node_modules/context-mode/pi/index.js" && \
+    hermes_source="/opt/codeflare/pi-agent/npm/node_modules/pi-hermes-memory/src/index.ts" && \
+    pi_warm=/opt/codeflare/pi-agent/npm/node_modules/.bin/pi && \
+    if [ -x /usr/local/bin/pi ]; then pi_warm=/usr/local/bin/pi; fi && \
+    hermes_session=hermeswarmer && \
+    hermes_store="/home/user/Vault/Memory/Sessions/$hermes_session" && \
+    hermes_cache=/home/user/.cache/pi-hermes-memory && \
+    hermes_run=/opt/codeflare/jiti-warm-tmp/run && \
+    mkdir -p /home/user/.cache && mkdir /home/user/Vault "$hermes_cache" && \
+    mkdir -p "$hermes_store/global" "$hermes_store/Projects/workspace" "$hermes_cache/owners" "$hermes_cache/consolidation-locks" "$hermes_run/sync" && \
+    touch "$hermes_store/global/USER.md" "$hermes_store/global/MEMORY.md" "$hermes_store/global/failures.md" "$hermes_store/Projects/workspace/MEMORY.md" && \
+    ln -s "$hermes_store/Projects" /home/user/.pi/agent/hermes-project-memory && \
+    printf '%s\n' "$hermes_session" > "$hermes_store/session-id" && \
+    printf 'direct:%s\n' "$hermes_session" > "$hermes_run/sync/hermes-ready" && \
+    printf '{"memoryMode":"policy-only","lazyInitialization":true,"memoryDir":"%s/global","projectsMemoryDir":"hermes-project-memory"}\n' "$hermes_store" > /home/user/.pi/agent/hermes-memory-config.json && \
     TMPDIR=/opt/codeflare/jiti-warm-tmp HOME=/home/user PI_CODING_AGENT_DIR=/home/user/.pi/agent PI_OFFLINE=1 PI_SKIP_VERSION_CHECK=1 \
+      SESSION_ID="$hermes_session" CODEFLARE_RUNTIME_ROOT="$hermes_run" CODEFLARE_HERMES_PERSISTENCE=new \
       node /opt/codeflare/scripts/verify-pi-lockstep.mjs --warm-jiti-entrypoints \
-      /opt/codeflare/pi-agent/npm/node_modules/.bin/pi /opt/codeflare/jiti-warm-tmp/jiti "$todo_loop_source" "$goal_source" "$plan_source" "$open_tui_source" "$evaluate_source" "$codex_fast_source" "$subagents_source" "$mcp_source" \
+      "$pi_warm" /opt/codeflare/jiti-warm-tmp/jiti "$todo_loop_source" "$goal_source" "$plan_source" "$open_tui_source" "$evaluate_source" "$codex_fast_source" "$subagents_source" "$mcp_source" \
       "$advisor_source" "$ask_user_source" "$todo_source" "$web_source" "$smart_compact_source" "$context_source" /home/user/.pi/agent/extensions/*.ts \
       /opt/codeflare/pi-web/handoff-extension.ts \
-      --dependencies /home/user/.pi/agent/extensions/transcript-trim/engine.mjs && \
+      --dependencies /home/user/.pi/agent/extensions/transcript-trim/engine.mjs "$hermes_source" && \
     mv /opt/codeflare/jiti-warm-tmp/jiti /opt/codeflare/jiti-cache && \
     test -n "$(ls -A /opt/codeflare/jiti-cache)" && \
     for ext in /home/user/.pi/agent/extensions/*.ts /opt/codeflare/pi-web/handoff-extension.ts; do \
@@ -983,8 +1000,8 @@ RUN mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent && \
     codex_fast_hit="$(node /opt/codeflare/scripts/verify-pi-lockstep.mjs --verify-jiti-cache "$codex_fast_source" /opt/codeflare/jiti-cache)" && \
     subagents_hit="$(node /opt/codeflare/scripts/verify-pi-lockstep.mjs --verify-jiti-cache "$subagents_source" /opt/codeflare/jiti-cache)" && \
     mcp_hit="$(node /opt/codeflare/scripts/verify-pi-lockstep.mjs --verify-jiti-cache "$mcp_source" /opt/codeflare/jiti-cache)" && \
-    rm -rf /opt/codeflare/jiti-warm-tmp /home/user/.pi && \
-    echo "[Dockerfile] JITI cache reuse verified: local extensions and all managed TypeScript packages; context-mode imports natively"
+    rm -rf /opt/codeflare/jiti-warm-tmp /home/user/.pi /home/user/Vault "$hermes_cache" && \
+    echo "[Dockerfile] JITI cache reuse verified: local extensions, managed TypeScript packages, and admitted Hermes; context-mode imports natively"
 
 # Pre-initialize OpenCode's SQLite database to skip Goose migrations on first launch.
 # OpenCode stores its DB at ~/.local/share/opencode/opencode.db (XDG data dir) and runs
@@ -1084,6 +1101,7 @@ RUN --network=none chmod 0755 /opt/codeflare/pi-web && \
 
 # Copy entrypoint script and its phase-oriented Vault compaction helper.
 COPY entrypoint.sh /entrypoint.sh
+COPY --chmod=0444 image/r2-restore-quarantine.mjs /opt/codeflare/scripts/
 COPY --chmod=0555 scripts/restore-operator-attachments.mjs scripts/materialize-operator-inputs.mjs /opt/codeflare/scripts/
 # Host-only fixed packet script and its adjacent evidence module; never sourced from a candidate checkout.
 COPY --chmod=0555 preseed/agents/claude/skills/review-scope/scripts/build-review-packet.mjs preseed/agents/claude/skills/review-scope/scripts/lane-evidence.mjs /opt/codeflare/operator-approved-packet/

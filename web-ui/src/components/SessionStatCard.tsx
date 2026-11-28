@@ -35,7 +35,7 @@ const shutdownLabels: Record<ShutdownPhase, string> = {
   queued: 'Memory consolidation pending',
   saving: 'Memory consolidation pending',
   consolidating: 'Consolidating memory',
-  finishing: '',
+  finishing: 'Shutting down',
   'memory-not-merged': 'Memory consolidation failed',
 };
 
@@ -207,15 +207,13 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
         </button>
       </div>
 
-      <Show when={shutdownInProgress() || memoryNotMerged()}>
-        <div class="session-stat-card__shutdown-notice" role="status" aria-label={shutdownLabel() || 'Shutting down'}>
-          <Show when={shutdownLabel()} fallback={<span class="session-stat-card__announcement">Shutting down</span>}>
-            {label => <For each={label().split(' ')}>{word => (
-              <span class="session-stat-card__subtitle-word"><span>{word}</span></span>
-            )}</For>}
-          </Show>
+      <Show when={shutdownLabel()}>{label => (
+        <div class="session-stat-card__shutdown-notice" role="status" aria-label={label()}>
+          <For each={label().split(' ')}>{word => (
+            <span class="session-stat-card__subtitle-word"><span>{word}</span></span>
+          )}</For>
         </div>
-      </Show>
+      )}</Show>
 
       <div class="session-stat-card__body">
         <Show when={shutdownInProgress() || memoryNotMerged() || cardStatus() === 'running' || metrics()}>

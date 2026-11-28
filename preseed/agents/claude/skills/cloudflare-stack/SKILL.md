@@ -6,7 +6,7 @@ version: 1.1.0
 
 # Cloudflare Stack: Build for Deployment
 
-This skill ensures that every new project built in Codeflare uses a technology stack that is compatible with Cloudflare Workers, so the user can deploy it with `/ship` when ready.
+Use this as the architecture and build reference for a new Cloudflare-compatible project. `ship` owns the user’s brief and delivery from the first request. If you arrived here first on a new website or app, load `ship` before asking questions or writing code.
 
 ## Target Audience
 
@@ -18,9 +18,7 @@ This skill applies whenever the user wants to **build something new from scratch
 
 ## Step 1: Discovery — Understand What the User Wants
 
-Before writing any code, have a short conversation to understand the user's idea. This is critical because it allows you to **steer requirements toward what is achievable on Cloudflare** before the user gets attached to an approach that cannot be deployed.
-
-**Use the AskUserQuestion tool to present discovery questions with predefined options.** This is faster and easier for non-technical users than typing. Adapt questions to context — skip ones the user already answered. Ask up to 4 questions at a time.
+Reuse the brief and delivery choice from `ship`; do not start another interview. If a missing requirement changes what can be built, add just that question to Ship’s questionnaire before coding.
 
 Example discovery questions (adapt the options to match what the user described):
 
@@ -29,7 +27,7 @@ Example discovery questions (adapt the options to match what the user described)
 3. **"Should it save data between visits?"** — Options: "No, just show content", "Yes, user accounts", "Yes, form submissions or uploads"
 4. **"What is the vibe?"** — Options: "Simple & clean", "Fun & colorful", "Professional & polished"
 
-The user can always pick "Other" and type a custom answer. Use the answers to shape the tech decisions and scope.
+Use the questionnaire’s built-in custom answer. Use the answers to shape the technical decisions and scope.
 
 **While listening, mentally map their requirements to Cloudflare capabilities.** If something they describe would traditionally need unsupported tech, **steer the conversation now** — before building:
 
@@ -38,11 +36,7 @@ The user can always pick "Other" and type a custom answer. Use the answers to sh
 - User: "I want to run Python scripts on my site" → Check current Python Workers package/runtime support and explain any constraints. Preserve a requested Python implementation; propose an explicitly approved container only when a full runtime is needed. Do not silently replace the user's language or features.
 - User: "I want an online store with payments" → "I can build a product showcase with a checkout flow. For payments, we'll connect to Stripe which handles all the money stuff securely." (Stripe works great with Workers.)
 
-**Summarize back before building:**
-
-"So you want [summary]. It will [key features]. Sound right?"
-
-Wait for confirmation. Then build.
+Use the agreed first-release brief as the build target. Don't request a second approval unless a new decision changes it.
 
 **Key principle:** Never tell the user "that's not possible." Instead, find the closest achievable version and present it positively. Shape the requirements during discovery so the project is always buildable and deployable.
 
@@ -173,26 +167,15 @@ Example: If the user wants to build a meme site, create `~/workspace/meme-site/`
   wrangler.toml        (created by /ship)
 ```
 
-## Step 3: After Building — Ask About Publishing
+## Step 3: Resume Ship
 
-Once the project is built, use `ship` for any requested publication or deployment. If the delivery choice is unresolved, use its questionnaire to recommend and distinguish keeping the project local, saving it to private GitHub, and putting it online. Do not ask again if the choice is already clear.
-
-For an authorized Cloudflare deployment, `ship` uses the connected integration directly by default. GitHub Actions deployment setup is opt-in; required checks still apply. For local-only work, explain where the files are saved and how to download them through Storage.
-
-## How the Skills Work Together
-
-1. User describes their idea → **Step 1: Discovery** — understand requirements, steer toward Cloudflare-achievable scope
-2. Agent confirms requirements with user → **Step 2: Build** — using Cloudflare-compatible technologies
-3. **Step 3: Delivery** — carry forward the user's choice or resolve it with `ship`.
-4. If deployment is authorized → **`ship`** deploys through the connected Cloudflare integration by default and verifies the agreed URL.
-
-This skill owns the entire pre-build and build phase. `/ship` owns the infrastructure and deployment phase — including automatically creating D1 databases, R2 buckets, and KV namespaces when the project uses them. If the user has connected their Cloudflare account in Settings > Push & Deploy, `/ship` provisions these resources without any manual steps.
+After implementing the agreed first release, resume `ship` at its build checks. Continue to the approved GitHub push or deployment without asking about publication again. Authorize and verify any required bindings through Ship’s deployment phase.
 
 ## Communication Style
 
 - Never mention "Cloudflare compatibility" or "tech stack" to the user — they do not need to know why you chose HTML over Django.
 - Just build what they asked for using the right technologies.
-- If the user specifically requests an incompatible technology (e.g., "build me a Django app"), explain gently: "I'll build this as a web app that we can easily put online. I'll use [technology] which will give you the same result and can be deployed with a single command."
+- If the requested technology does not fit the target, explain which requirement conflicts and ask before changing either the stack or the target.
 - Focus on what the project DOES, not what technology it uses.
-- The post-build question should feel natural, not like a tech setup — "Want to put it online?" not "Want to configure CI/CD?"
+- Explain the outcome in plain language. Don't turn a progress update into a new setup interview.
 

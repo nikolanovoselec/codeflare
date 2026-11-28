@@ -442,7 +442,9 @@ Record the exact build, requirement/AC, synthetic fixture identity, nonsecret di
 
 1. Prepare an admitted nonempty R2 fixture file absent from a fresh disposable container. Use an approved bucket-scoped transport control to delay restore after terminal-listener readiness; do not stall a shared endpoint.
 2. Start normally. Observe listener, restore and subsequent startup events. Release the response and compare restored bytes. PASS requires post-restore configuration and agent usability to wait for successful restore; listener readiness alone is insufficient.
-3. In a separate stalled-restore case, measure from restore-start to its terminal outcome. PASS requires the existing 120-second transfer bound, recorded timeout and subsequent startup progress; distinguish event-reporting overhead from transfer duration. Indefinite blocking or wrong restored bytes fails.
+3. In a separate stalled-listing case, confirm the existing 120-second overall bound, recorded timeout, and subsequent startup progress. A listing failure is not a degraded restore of isolated files.
+4. Return repeated `503` for one ordinary fixture object while a sibling serves normally. Verify the failing GET gets at most two attempts within five seconds, the sibling restores, and startup reports one unavailable file. For a slow healthy body, send its first byte within the budget and verify the complete stream arrives even if it takes longer.
+5. With the skipped local copy absent, run ordinary and final sync and verify the exact remote object remains. Repeat with a rebuilt local copy; verify a successful conditional replacement and a fresh baseline. In a separate case, change the remote ETag first: sync must preserve both versions and continue reporting the file unavailable. <!-- @impl: entrypoint.sh::bisync_with_r2 --> <!-- @impl: image/r2-restore-quarantine.mjs::repair -->
 
 ### REQ-STOR-005 final persistence acceptance
 

@@ -87,6 +87,27 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     } finally { localStorage.removeItem(key); }
   });
 
+  it('starts with the Sessions sidebar closed unless the browser has saved a choice', () => {
+    // The pinned stock client reads this storage contract before mounting its panels.
+    const key = 'pi-web:panel-collapse:v1';
+    localStorage.removeItem(key);
+    const open = () => render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} onCancel={() => {}} />);
+    try {
+      const fresh = open();
+      expect(chatFrame()).toBeVisible();
+      expect(JSON.parse(localStorage.getItem(key) ?? 'null')).toEqual({
+        version: 1, navigationPanelCollapsed: true, workspacePanelCollapsed: false,
+      });
+      fresh.unmount();
+
+      const saved = '{"version":1,"navigationPanelCollapsed":false,"workspacePanelCollapsed":true}';
+      localStorage.setItem(key, saved);
+      open();
+      expect(chatFrame()).toBeVisible();
+      expect(localStorage.getItem(key)).toBe(saved);
+    } finally { localStorage.removeItem(key); }
+  });
+
   it('updates the retained Stock Chat document when the shell accent changes', async () => {
     const style = document.documentElement.style;
     const original = style.getPropertyValue('--color-accent');

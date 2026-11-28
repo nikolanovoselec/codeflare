@@ -163,7 +163,8 @@ it.each(['Stop', 'Delete'] as const)('REQ-SESSION-043: accepted %s advances both
   await vi.advanceTimersByTimeAsync(SESSION_POLL_TRANSITION_MS);
   expect(cards()).toHaveLength(2);
   for (const view of cards()) {
-    expect(view.getByRole('status', { name: 'Shutting down' })).toHaveTextContent(/^Shutting down$/);
+    const label = within(view.getByRole('status', { name: 'Shutting down' }));
+    for (const word of ['Shutting', 'down']) expect(label.getByText(word, { exact: true })).toBeVisible();
     expect(view.queryByRole('status', { name: /consolidat/i })).not.toBeInTheDocument();
     expect(view.queryByText(/Last known metrics|Metrics unavailable/)).not.toBeInTheDocument();
     for (const metric of ['7%', '1.2G', '3.1G']) expect(view.getByText(metric)).toBeVisible();
@@ -175,10 +176,14 @@ it.each(['Stop', 'Delete'] as const)('REQ-SESSION-043: accepted %s advances both
     expect(cards()).toHaveLength(2);
     for (const view of cards()) {
       expect(view.getByRole('status', { name: 'STOPPED' })).toBeVisible();
-      expect(view.queryByRole('status', { name: /consolidat/i })).not.toBeInTheDocument();
+      expect(view.queryByRole('status', { name: /consolidat|shutting down/i })).not.toBeInTheDocument();
       expect(view.queryByText(/Last known metrics|Metrics unavailable/)).not.toBeInTheDocument();
     }
   } else {
+    polled = { ...polled, status: 'stopped', lifecycle: 'stopped', revision: 14 };
+    await vi.advanceTimersByTimeAsync(SESSION_POLL_TRANSITION_MS);
+    expect(cards()).toHaveLength(2);
+    for (const view of cards()) expect(view.getByRole('status', { name: 'Shutting down' })).toBeVisible();
     catalog = polled = undefined;
     await vi.advanceTimersByTimeAsync(SESSION_POLL_TRANSITION_MS * 3);
     expect(screen.queryAllByTestId(`session-stat-card-${id}`)).toHaveLength(0);
@@ -645,7 +650,8 @@ it('REQ-SESSION-043: renders durable shutdown phases on the card without inventi
 
   project('stopped', 13, 'finishing');
   await sessionStore.refreshSessionStatuses();
-  expect(card().getByRole('status', { name: 'Shutting down' })).toHaveTextContent(/^Shutting down$/);
+  const label = within(card().getByRole('status', { name: 'Shutting down' }));
+  for (const word of ['Shutting', 'down']) expect(label.getByText(word, { exact: true })).toBeVisible();
   expect(card().queryByText(/Last known metrics|Metrics unavailable/)).not.toBeInTheDocument();
   expect(card().queryByRole('button', { name: /activate session/i })).not.toBeInTheDocument();
   expect(card().queryByRole('status', { name: /^stopped$/i })).not.toBeInTheDocument();
@@ -777,7 +783,10 @@ it('REQ-SESSION-043: an accepted Delete retains the card through merge failure a
     await Promise.all([served, sessionStore.refreshSessionStatuses()]);
     onBatchRequest = undefined;
     expect(sessionStore.statusUnavailable).toBe(false);
-    if (misses < 3) expect(card().queryByRole('button', { name: /activate session/i })).not.toBeInTheDocument();
+    if (misses < 3) {
+      expect(card().getByRole('status', { name: 'Shutting down' })).toBeVisible();
+      expect(card().queryByRole('button', { name: /activate session/i })).not.toBeInTheDocument();
+    }
   }
   expect(sessionStore.sessions.some(session => session.id === id)).toBe(false);
   expect(sessionStore.activeSessionId).toBeNull();

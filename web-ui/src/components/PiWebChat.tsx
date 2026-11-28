@@ -87,6 +87,14 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
     }
   } catch { /* Stock also tolerates unavailable browser storage. */ }
 
+  // Pi Web reads the Sessions sidebar separately from its Chat and Files tabs.
+  try {
+    const key = 'pi-web:panel-collapse:v1';
+    if (localStorage.getItem(key) === null) {
+      localStorage.setItem(key, JSON.stringify({ version: 1, navigationPanelCollapsed: true, workspacePanelCollapsed: false }));
+    }
+  } catch { /* Stock also tolerates unavailable browser storage. */ }
+
   let observer: MutationObserver | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopCompactWatch: (() => void) | undefined;

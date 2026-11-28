@@ -379,6 +379,7 @@ const gateway = new Map(Object.entries({
     plugins: [
       { id: 'codeflare-chrome', module: './codeflare-chrome/fixture.js', machineSpecific: false },
       { id: 'files', module: './files-fixture.js', machineSpecific: false },
+      { id: 'code-highlight', module: './code-highlight/pi-web-plugin.js', machineSpecific: false },
     ],
   },
 }));
@@ -445,19 +446,28 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (scoped === 'pi-web-plugins/files-fixture.js') {
-    // Supply a destination to stock navigation, not a custom navigation control.
-    res.writeHead(200, { 'content-type': 'text/javascript' }).end(`export default {
-      apiVersion: 5, name: 'Fixture Files', activate: ({ html }) => ({ contributions: {
-        workspacePanels: [{ id: 'workspace.files', title: 'Files', render: () => html\`<p data-fixture-files>Fixture Files</p>\` }],
-      } }),
-    };`);
+    // Supply a synthetic TOML file to the stock content renderer.
+    res.writeHead(200, { 'content-type': 'text/javascript' }).end(`
+      const content = { pluginId: 'pi-web', id: 'content-rendering', version: 1, parse: value => value };
+      const file = { machineId: 'local', filePath: 'wrangler.toml', text: ${JSON.stringify('[build]\ncommand = "npm run build"\ntimeout = 30\n')} };
+      export default { apiVersion: 5, name: 'Fixture Files', requires: [content], activate({ html }) {
+        let renderer;
+        return { start: ({ capabilities }) => { renderer = capabilities.resolve(content); }, contributions: {
+          workspacePanels: [{ id: 'workspace.files', title: 'Files', render: () => html\`
+            <div data-fixture-files>\${renderer.renderText({ ...file, controls: 'external', rendererId: 'code-highlight:highlighted' })}</div>
+          \` }],
+        } };
+      } };
+    `);
     return;
   }
   const pluginAsset = /^pi-web-plugins\/codeflare-chrome\/(index\.js|transcript-intent\.js|footer\.css)$/.exec(scoped)?.[1];
   const assetPath = scoped ?? pathname.slice(1);
   const name = /^assets\/([\w.-]+)$/.exec(assetPath)?.[1];
-  const file = pluginAsset ? new URL(pluginAsset, chromePlugin)
-    : name && assets.includes(name) ? new URL(assetPath, client) : browserModules.get(assetPath);
+  const file = scoped === 'pi-web-plugins/code-highlight/pi-web-plugin.js'
+    ? new URL('../pi-web-plugins/code-highlight/browser/pi-web-plugin.js', client)
+    : pluginAsset ? new URL(pluginAsset, chromePlugin)
+      : name && assets.includes(name) ? new URL(assetPath, client) : browserModules.get(assetPath);
   if (req.method === 'GET' && file) {
     try {
       const bytes = await readFile(file);
@@ -709,6 +719,18 @@ async function verifyStockTranscriptControls(child, origin) {
     await expectFixedTabs();
     await press(files);
     await until('Files opens directly', () => page(`new URL(location.href).searchParams.get('tool') === '${filesId}' && Boolean((${filesContent})?.checkVisibility())`), Boolean);
+    await page(`(() => {
+      const theme = new CSSStyleSheet();
+      theme.replaceSync(${JSON.stringify(palette)});
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, theme];
+    })()`);
+    const colors = await until('Highlighted TOML renders section, string, and number tokens', () => page(`(() => {
+      const preview = (${filesContent})?.querySelector('pi-web-highlighted-code')?.shadowRoot;
+      const tokens = ['.hljs-section', '.hljs-string', '.hljs-number'].map(selector => preview?.querySelector(selector));
+      if (!tokens.every(token => token?.checkVisibility())) return null;
+      return [getComputedStyle(preview.querySelector('code')).color, ...tokens.map(token => getComputedStyle(token).color)];
+    })()`), Boolean);
+    assert.equal(new Set(colors).size, 4, 'Graphite must distinguish highlighted TOML sections, strings, numbers, and plain text');
     await expectFixedTabs();
     await openSessions();
     await expectFixedTabs();

@@ -142,7 +142,7 @@ Default and advanced Pi projections include an on-demand Herdr control skill. It
 
 [REQ-AGENT-266](../../sdd/spec/agents.md#req-agent-266-managed-pi-plan-mode-policy) owns managed Plan startup settings and live workflow. Configured Plan command prefixes still require shell parsing and read-only argument validation. <!-- @impl: scripts/patch-pi-plan-mode-tool-policy.mjs::patchParsedCommandPolicy -->
 
-[Todo Loop](../references/pi-packages.md#todo-loop) runs alongside managed [Goal](../references/pi-packages.md#goal). It reads the existing session-scoped RPIV `todo` list and leaves task updates to `todo`. Use `/todoloop` for status and controls. Each new or reopened Pi session starts paused until `/todoloop resume`; Todo Loop does not reuse Goal’s settings or participate in Goal/Plan ownership ([REQ-AGENT-111](../../sdd/spec/agents.md#req-agent-111-native-todo-loop-workflow-in-pi-sessions)).
+[Todo Loop](../references/pi-packages.md#todo-loop) runs alongside managed [Goal](../references/pi-packages.md#goal). It reads the existing session-scoped RPIV `todo` list and leaves task updates to `todo`. Use `/loop` for status and controls; `/todoloop` still works. Each new or reopened Pi session starts paused until `/loop resume`. Todo Loop does not reuse Goal’s settings or participate in Goal/Plan ownership ([REQ-AGENT-111](../../sdd/spec/agents.md#req-agent-111-native-todo-loop-workflow-in-pi-sessions)).
 
 Context-mode and Evaluate [remain pinned](../../preseed/agents/pi/package.json). Existing skill tool names remain unchanged; web-access's optional `web_enable` loader follows its configured `toolActivation` policy, and an old resumed session may need a new session to acquire its recorded web-tool selection. See the [upstream Tool activation guidance](https://github.com/nicobailon/pi-web-access/blob/7bd4509ee4e417a9e0141235bbe276ff77aa81e3/README.md#tool-activation).
 
@@ -1522,13 +1522,18 @@ Use separately authorized disposable owners/objects and the existing Settings/se
 
 ### Beginner ship workflow
 
-`ship` guides first-time builders through a brief, website address selection, build, private GitHub push, authorized deployment, and live verification. Each phase names when to advance. The same skill is delivered in both session modes. See [REQ-AGENT-295](../../sdd/spec/agents.md#req-agent-295-guided-first-project-delivery). <!-- @impl: preseed/agents/claude/manifest.json::skills/ship/SKILL.md -->
+`ship` handles new projects and requested releases. For a new build it starts before design or code. Existing work uses Ship only when delivery is requested, reusing its stack, design direction and release setup. Both modes receive the same guide. See [REQ-AGENT-295](../../sdd/spec/agents.md#req-agent-295-guided-first-project-delivery). <!-- @impl: preseed/agents/claude/manifest.json::skills/ship/SKILL.md -->
 
-Inspect the delivered procedure in both modes using tabletop examples. Do not create repositories, handle real credentials, or deploy to run this inspection.
+Compare the previous and revised guides using the same tabletop examples in both modes. Check the first action, next action after each reply or failure, and final delivery receipts. Do not create repositories, handle real credentials, or deploy for this inspection.
 
 | Example | Required observation |
 |---|---|
-| A new project with incomplete requirements and no name | The questionnaire asks only unresolved questions and recommends a concrete option in each. It offers custom naming and infers a name if none is supplied. Without the tool, guidance offers equivalent choices and does not invent approval. |
+| “I want to make a website”; name and brief are incomplete | Load Ship before design or code. Ask only unresolved questions with a recommendation for each. Include private GitHub plus a live site as the recommended delivery choice; keep local-only, GitHub-only and website-only distinct. Offer custom naming and infer a name if omitted. Cancellation is not approval. |
+| The user approves both destinations, then says “not needed for now” about contact details | Defer contact details only. Keep the agreed delivery scope, complete checks, verify the private GitHub push, then deploy to the approved address. Acknowledgment is not a stop. An explicit pause, prototype-only request, or cancellation is honored. |
+| Read access works; the CLI is blocked or a deploy result is uncertain | Look for a supported upload and hostname path for the same account and product. Before repeating an uncertain write, read back the exact resource. Continue independent authorized work. If no supported path works, name the failed operation, completed work, and the one action needed to proceed. |
+| Add an account settings screen to an existing app and release it | Inspect the affected flows, route visual work through `design`, and preserve the incumbent direction. Use Impeccable for bounded finishing when available. Use existing checks and release setup. |
+| Add a backend integration to an existing app without releasing it | Follow the repository workflow. No Ship questionnaire, visual specialist, or publication. |
+| Redeploy an existing site | Reuse the configured target and checks. Do not restart discovery or design, create a repository, or widen the audience. |
 | GitHub confirms the name is taken | The guide selects another slug without asking or touching the existing repo, verifies the new repo is private before pushing, and includes a README with real features and commands. An ambiguous error is not a name collision. |
 | A new interface versus a backend-only task | Interface work follows Codeflare design routing, uses the applicable design system, and checks the result with Impeccable when available. Backend-only work skips design. Unavailable tools or rendering are reported, not claimed as passed. |
 | A Cloudflare website with two eligible domains, or a denied zone read | The questionnaire uses the connected account's active zones, recommends a real domain and free subdomain, and shows the exact hostname. A failed read is not an empty list, and no alternate target is chosen silently. |
