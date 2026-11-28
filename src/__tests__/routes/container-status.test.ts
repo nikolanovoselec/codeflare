@@ -339,19 +339,18 @@ describe('Container Status Routes', () => {
       });
     });
 
-    it('shows an isolated restore warning without failing a ready terminal', async () => {
+    it.each(['success', 'failed'])('shows a restore warning independently of %s sync', async syncStatus => {
       const app = createStatusApp();
       testState.container!.getState.mockResolvedValue({ status: 'running' });
+      const restoreWarning = 'Workspace restored with 1 unavailable file.';
+      const syncError = syncStatus === 'failed' ? 'Save failed' : null;
       testState.container!.fetch.mockImplementation(async (request: Request) => Response.json(
-        request.url.endsWith('/sessions') ? [] : { syncStatus: 'success', prewarmReady: true,
-          restoreWarning: 'Workspace restored with 1 unavailable file.' },
+        request.url.endsWith('/sessions') ? [] : { syncStatus, syncError, prewarmReady: true, restoreWarning },
       ));
       const ready = await app.request(`/container/startup-status${sessionQuery}`);
-      expect(await ready.json()).toMatchObject({ stage: 'ready',
-        message: 'Container ready (workspace restore incomplete)', details: {
-          syncStatus: 'failed', syncError: 'Workspace restored with 1 unavailable file.', terminalServerOk: true,
-        },
-      });
+      const result = await ready.json();
+      expect(result).toMatchObject({ stage: 'ready', details: { syncStatus, restoreWarning, terminalServerOk: true } });
+      expect(result.details.syncError ?? null).toBe(syncError);
     });
 
     it('returns ready stage when on-demand sync is in progress (terminal server already up)', async () => {

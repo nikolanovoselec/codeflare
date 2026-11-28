@@ -95,6 +95,40 @@ try {
   await composer.updateComplete;
   const editor = composer.shadowRoot;
   const attach = editor.querySelector('[data-composer-action="attach"]');
+  const checkPopupSurface = (name, panel, foreground, expected) => {
+    const style = getComputedStyle(panel);
+    if (!panel.checkVisibility() || style.backgroundColor !== expected || style.opacity !== '1'
+        || getComputedStyle(foreground).opacity !== '1') {
+      throw Error(name + ': expected a visible 80%-opaque background with opaque content, got ' + style.backgroundColor);
+    }
+  };
+  const applyTheme = element => {
+    const shadow = element.shadowRoot;
+    shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, theme];
+  };
+  const autocomplete = editor.querySelector('autocomplete-menu');
+  autocomplete.items = [{ kind: 'command', insertText: '/help', detail: 'builtin' }];
+  await autocomplete.updateComplete;
+  applyTheme(autocomplete);
+  const completions = autocomplete.shadowRoot.querySelector('.menu');
+  if (!completions.matches(':popover-open')) completions.showPopover();
+  checkPopupSurface('Slash commands', completions, completions.querySelector('strong'), 'rgba(34, 34, 34, 0.8)');
+  completions.hidePopover();
+  const attachments = editor.querySelector('#attach-source-panel');
+  attachments.showPopover();
+  checkPopupSurface('Attachment sources', attachments, attachments.querySelector('button'), 'rgba(34, 34, 34, 0.8)');
+  attachments.hidePopover();
+  for (const [tag, name] of [['model-picker', 'Model picker'], ['command-picker', 'Reasoning picker']]) {
+    const picker = document.body.appendChild(document.createElement(tag));
+    picker.title = name;
+    picker.options = [];
+    await picker.updateComplete;
+    const modal = picker.shadowRoot.querySelector('modal-surface');
+    await modal.updateComplete;
+    applyTheme(modal);
+    checkPopupSurface(name, modal.shadowRoot.querySelector('.surface'), picker.shadowRoot.querySelector('header'), 'rgba(24, 24, 24, 0.8)');
+    picker.remove();
+  }
   const dimensions = element => [element.getBoundingClientRect().width, element.getBoundingClientRect().height];
   const verifySize = (target, reference) => {
     const [width, height] = dimensions(target);

@@ -1058,7 +1058,8 @@ persist_pi_hermes_memory() {
 source /opt/codeflare/scripts/rclone-conflict-cleanup.sh
 
 initial_sync_from_r2() {
-    rm -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-candidate.json" || return 1
+    local restore_dir="$CODEFLARE_RUNTIME_ROOT/sync"
+    rm -f "$restore_dir/restore-candidate.json" "$restore_dir/restore-skipped.jsonl" "$restore_dir/restore-skipped.jsonl.replay" || return 1
     compose_rclone_filters bootstrap || return 1
     local SYNC_TIMEOUT=120  # 2 minutes max for initial sync
     # REQ-STOR-017 / AD90: use checksums when R2 exposes usable hashes. Under SSE-C,
@@ -1073,7 +1074,7 @@ initial_sync_from_r2() {
     echo "[entrypoint] Step 1: One-way sync R2 → local (max ${SYNC_TIMEOUT}s, compare ${COMPARE_LABEL})..." | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log
 
     local SYNC_DEADLINE=$((SECONDS + SYNC_TIMEOUT))
-    local report="$CODEFLARE_RUNTIME_ROOT/sync/restore-skipped.jsonl" policy_file="" pass
+    local report="$restore_dir/restore-skipped.jsonl" policy_file="" pass
     for pass in first replay; do
         local remaining=$((SYNC_DEADLINE - SECONDS))
         if [ "$remaining" -le 0 ]; then SYNC_RESULT=124; break; fi
@@ -1118,6 +1119,8 @@ initial_sync_from_r2() {
             rm -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-candidate.json"
             return 1
         fi
+    elif [ "$SYNC_RESULT" -eq 0 ]; then
+        rm -f "$restore_dir/restore-quarantine.json" || return 1
     fi
     if [ $SYNC_RESULT -eq 0 ]; then
         echo "[entrypoint] Step 1 complete: R2 restore settled"
@@ -1643,6 +1646,7 @@ run_vault_session_compaction_after_sync() {
 #
 # The host /internal/bisync-trigger sends SIGUSR1 for ordinary triggers or
 # SIGUSR2 for explicit disk-space recovery to the protected sync-daemon.pid.
+# The awaited final drain uses SIGURG and never schedules optional repair.
 # The trap toggles BISYNC_REQUESTED
 # (interrupts the idle sleep) or BISYNC_RERUN_REQUESTED (queues exactly
 # one rerun after the current cycle), depending on whether a bisync is
@@ -1681,11 +1685,13 @@ start_sync_daemon() {
                 fi
             }
             BISYNC_RECOVERY_REQUESTED=0
+            BISYNC_FINAL_REQUESTED=0
             trap 'request_bisync' USR1
+            trap 'BISYNC_FINAL_REQUESTED=1; request_bisync' URG
             trap 'BISYNC_RECOVERY_REQUESTED=1; request_bisync' USR2
             CONSECUTIVE_FAILURES=0
             TRAP_INSTALLED=1
-            # Publish from the daemon only after both handlers can receive a signal.
+            # Publish from the daemon only after all wake handlers are installed.
             printf '%s\n' "$BASHPID" > "$SYNC_RUNTIME_DIR/sync-daemon.pid.tmp"
             mv -f "$SYNC_RUNTIME_DIR/sync-daemon.pid.tmp" "$SYNC_RUNTIME_DIR/sync-daemon.pid"
         fi
@@ -1726,6 +1732,10 @@ start_sync_daemon() {
         BISYNC_RERUN_REQUESTED=0
 
         BISYNC_IN_FLIGHT=1
+        if [ "$BISYNC_FINAL_REQUESTED" = 1 ]; then
+            BISYNC_CYCLE_TRIGGER=final
+            BISYNC_FINAL_REQUESTED=0
+        fi
 
         if [ "$BISYNC_RECOVERY_REQUESTED" = "1" ]; then
             # Only the authenticated, user-driven Sync now endpoint requests recovery.
@@ -1761,7 +1771,9 @@ start_sync_daemon() {
             CONSECUTIVE_FAILURES=0
             echo "[sync-daemon] $(date '+%Y-%m-%d %H:%M:%S') Bisync completed successfully" | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log
             update_sync_status "success" "null"
-            repair_unavailable_restore_files || echo "[sync] Conditional repair deferred" >&2
+            if [ "$BISYNC_CYCLE_TRIGGER" != final ] && [ "$BISYNC_FINAL_REQUESTED" = 0 ]; then
+                repair_unavailable_restore_files || echo "[sync] Conditional repair deferred" >&2
+            fi
             run_vault_session_compaction_after_sync "$BISYNC_CYCLE_TRIGGER"
         elif [ "$SYNC_RESULT" -eq 65 ]; then
             CONSECUTIVE_FAILURES=0
@@ -1780,7 +1792,9 @@ start_sync_daemon() {
                     CONSECUTIVE_FAILURES=0
                     echo "[sync-daemon] $(date '+%Y-%m-%d %H:%M:%S') Recovery bisync succeeded" | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log
                     update_sync_status "success" "null"
-                    repair_unavailable_restore_files || echo "[sync] Conditional repair deferred" >&2
+                    if [ "$BISYNC_CYCLE_TRIGGER" != final ] && [ "$BISYNC_FINAL_REQUESTED" = 0 ]; then
+                        repair_unavailable_restore_files || echo "[sync] Conditional repair deferred" >&2
+                    fi
                     run_vault_session_compaction_after_sync "$BISYNC_CYCLE_TRIGGER"
                     # Clear in-flight before continue so the next
                     # iteration's trap classifies signals correctly

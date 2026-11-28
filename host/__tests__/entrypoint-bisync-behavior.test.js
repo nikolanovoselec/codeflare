@@ -105,6 +105,7 @@ function buildHarness({
   listingPresent = false,
   recordSleepDurations = false,
   recordCompaction = false,
+  observeRepair = false,
   realRecovery = false,
 }) {
   const runtimeRoot = join(dirname(logFile), 'runtime');
@@ -211,14 +212,21 @@ cleanup_old_transcripts() { : ; }
 ${recordCompaction ? `${extractTopLevelFunction('run_vault_session_compaction_after_sync')}
 run_daily_vault_session_compaction() { printf 'DAILY_COMPACTION\\n' >> "${logFile}"; }`
     : 'run_vault_session_compaction_after_sync() { : ; }'}
+${observeRepair ? `${extractTopLevelFunction('update_sync_status')}
+repair_unavailable_restore_files() {
+  jq -r '.status' "$SYNC_RUNTIME_DIR/sync-status.json" >> "${logFile}.repair"
+  command sleep 0.25
+  echo done >> "${logFile}.repair"
+}` : `
 update_sync_status() {
   echo "STATUS status=$1 err=$2" >> "${logFile}"
-}
+}`}
 # A minimal R2_BUCKET_NAME is referenced by the listing-glob block.
 R2_BUCKET_NAME=test-bucket
 CODEFLARE_RUNTIME_ROOT='${runtimeRoot}'
 SYNC_RUNTIME_DIR='${runtimeRoot}/sync'
 HOME='${runtimeRoot}/home'
+USER_HOME="$HOME"
 mkdir -p "$HOME" "$SYNC_RUNTIME_DIR/rclone"
 touch "$SYNC_RUNTIME_DIR/last-bisync-output.txt"
 ${realRecovery ? `${extractTopLevelFunction('prepare_managed_resource_filter')}
@@ -393,12 +401,12 @@ describe('entrypoint.sh bisync daemon behavior (real) / REQ-STOR-002 (file persi
     const pidFile = join(h.dir, 'runtime/sync/sync-daemon.pid');
     try {
       assert.match(await waitFor(h.logFile, s => s.includes('INSTALLING_TRAPS')), /INSTALLING_TRAPS/);
-      assert.equal(existsSync(pidFile), false, 'the PID must not be visible before the daemon installs both traps');
+      assert.equal(existsSync(pidFile), false, 'the PID must not be visible before the daemon installs its wake handlers');
       writeFileSync(join(h.dir, 'runtime/home/release-traps'), '');
       const deadline = Date.now() + 2_000;
       while (!existsSync(pidFile) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
       assert.equal(Number(readFileSync(pidFile, 'utf8')), pid);
-      process.kill(pid, 'SIGUSR1');
+      process.kill(pid, 'SIGURG');
       assert.match(await waitFor(h.logFile, s => s.includes('BISYNC_CALLED')), /BISYNC_CALLED/);
     } finally {
       killHarness(h.child, pid);
@@ -441,6 +449,32 @@ describe('entrypoint.sh bisync daemon behavior (real) / REQ-STOR-002 (file persi
   });
 
   // REQ-MEM-004 AC4: SIGUSR1 trigger (Sync-now button).
+  it('ordinary sync acknowledges before repair and a final-sync wake skips repair', async () => {
+    const { child, logFile, dir } = spawnHarness({ daemonBody, observeRepair: true });
+    const pid = await readDaemonPid(child);
+    const sync = join(dir, 'runtime/sync');
+    const status = () => JSON.parse(readFileSync(join(sync, 'sync-status.json'), 'utf8'));
+    try {
+      assert.match(await waitFor(join(sync, 'sync-daemon.pid'), text => !!text), /^\d+\s*$/);
+      writeFileSync(join(sync, 'restore-quarantine.json'), '{}');
+      process.kill(pid, 'SIGUSR1');
+      const repair = await waitFor(`${logFile}.repair`, text => text.includes('done'));
+      assert.equal(repair, 'success\ndone\n');
+      const previous = status().ts;
+      process.kill(pid, 'SIGURG');
+      const logs = await waitFor(logFile, text => text.includes('BISYNC_CALLED n=2'));
+      assert.match(logs, /BISYNC_CALLED n=2/);
+      const observation = await waitFor(join(sync, 'sync-status.json'), text => {
+        try { const entry = JSON.parse(text); return entry.status === 'success' && entry.ts > previous; } catch { return false; }
+      });
+      assert.equal(JSON.parse(observation).status, 'success');
+      await new Promise(resolve => setTimeout(resolve, 100));
+      assert.equal(readFileSync(`${logFile}.repair`, 'utf8'), repair);
+    } finally {
+      killHarness(child, pid);
+    }
+  });
+
   it('SIGUSR1 interrupts the cadence sleep and triggers bisync immediately (REQ-STOR-003 AC2 / REQ-STOR-015 AC5 / REQ-MEM-004 AC4: SIGUSR1 trigger)', async () => {
     // REQ-STOR-003 AC2: sleep is interruptible by an external signal
     // Use sleep 10 in the patched daemon to make the test deterministic:

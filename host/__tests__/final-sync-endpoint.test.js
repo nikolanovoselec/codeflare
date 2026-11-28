@@ -84,7 +84,7 @@ describe('REQ-SESSION-011 AC2/AC3: evaluateFinalSync completion detection (behav
 
   it('full sequence: in-flight syncing + in-flight success are skipped, then our run is accepted', () => {
     // Replays the exact race the reviewer flagged: a cadence bisync is mid-flight
-    // when the trigger fires, so its SIGUSR1 is coalesced into a deferred rerun.
+    // when the trigger fires, so its SIGURG is coalesced into a deferred rerun.
     // The in-flight run must never satisfy the endpoint; only our rerun does.
     let runStartedTs = -1;
     const feed = (s) => {
@@ -206,13 +206,13 @@ async function startProductionStatusDaemon() {
       printf '{"status":"%s","ts":%s}\\n' "$1" "$now" > ${STATUS_TEMP_FILE}
       mv ${STATUS_TEMP_FILE} ${STATUS_FILE}
     }
-    on_usr1() {
-      printf 'SIGUSR1\\n'
+    on_final() {
+      printf 'SIGURG\\n'
       sleep 0.02
       write_status syncing
       (sleep 0.65; write_status success) &
     }
-    trap on_usr1 USR1
+    trap on_final URG
     printf 'READY\\n'
     while :; do sleep 0.05; done
   `;
@@ -410,7 +410,7 @@ describe('REQ-SESSION-011 AC2: final-sync HTTP boundary (behavioral)', () => {
     }
   });
 
-  it('REQ-SESSION-011 AC2: the production adapter reads the PID, delivers SIGUSR1, reads status, and returns 200', { timeout: 7_000 }, async () => {
+  it('REQ-SESSION-011 AC2: the production adapter reads the PID, delivers SIGURG, reads status, and returns 200', { timeout: 7_000 }, async () => {
     cleanupSyncFixtures();
     const savedToken = process.env.CONTAINER_AUTH_TOKEN;
     const realNow = Date.now;
@@ -425,7 +425,7 @@ describe('REQ-SESSION-011 AC2: final-sync HTTP boundary (behavioral)', () => {
       const response = await withRouter({}, postFinalSync);
 
       assert.equal(readFileSync(PID_FILE, 'utf8'), String(daemon.child.pid));
-      assert.match(daemon.output(), /(?:^|\n)SIGUSR1\n/);
+      assert.match(daemon.output(), /(?:^|\n)SIGURG\n/);
       assert.equal(JSON.parse(readFileSync(STATUS_FILE, 'utf8')).status, 'success');
       assert.equal(response.status, 200);
       assert.deepEqual(response.body, { synced: true });

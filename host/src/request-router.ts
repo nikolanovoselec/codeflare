@@ -502,7 +502,7 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
         cpu: sysMetrics.cpu,
         memory: sysMetrics.mem,
         disk: sysMetrics.hdd,
-        syncStatus: syncInfo.status === 'success' && getRestoreWarning() ? 'failed' : syncInfo.status,
+        syncStatus: syncInfo.status,
         terminalReady: terminalServiceReady,
         editorReady,
         editorReadyError: editorReadyTimedOut,
@@ -901,7 +901,7 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
       return;
     }
 
-    // Awaited final sync (REQ-SESSION-011 AC2). Triggers a fresh bisync (SIGUSR1
+    // Awaited final sync (REQ-SESSION-011 AC2). Triggers a fresh bisync (SIGURG
     // to the daemon, the same proven path as /internal/bisync-trigger) and BLOCKS
     // until that bisync reaches a terminal status, so the Durable Object can drain
     // the workspace to R2 while the container is still fully alive instead of
@@ -912,7 +912,7 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
     // wait for a `syncing` transition stamped at/after the trigger (our run
     // started), then for that run's `success`/`failed` transition (newer ts). The
     // two-phase wait ignores a bisync that was already in flight when we
-    // triggered - the daemon coalesces our SIGUSR1 into a rerun whose `syncing`
+    // triggered - the daemon coalesces our SIGURG into a rerun whose `syncing`
     // ts lands after our trigger.
     if (pathname === '/internal/final-sync' && method === 'POST') {
       const mergeSave = req.headers['x-codeflare-hermes-merge'] === '1';
@@ -947,7 +947,7 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
         signalDaemon: () => {
           const pid = Number(fs.readFileSync(SYNC_DAEMON_PID_FILE, 'utf8').trim());
           if (!Number.isFinite(pid) || pid <= 0) throw new Error('invalid daemon PID');
-          process.kill(pid, 'SIGUSR1');
+          process.kill(pid, 'SIGURG');
         },
         poll: (delayMs: number) => new Promise<void>((resolve) => setTimeout(resolve, delayMs)),
       };

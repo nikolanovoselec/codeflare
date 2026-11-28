@@ -48,7 +48,6 @@ function buildReadyResponse(
   response.progress = 100;
   if (healthData.restoreWarning && syncStatus === 'success') {
     response.message = 'Container ready (workspace restore incomplete)';
-    response.details.syncError = healthData.restoreWarning;
   } else if (syncStatus === 'syncing') {
     response.message = 'Container ready (sync in progress)';
   } else if (syncStatus === 'success') {
@@ -62,7 +61,7 @@ function buildReadyResponse(
     if (syncStatus === 'failed' && healthData.syncError) response.details.syncError = healthData.syncError;
   }
   response.details.containerStatus = containerStatus;
-  response.details.syncStatus = healthData.restoreWarning && syncStatus === 'success' ? 'failed' : syncStatus;
+  response.details.syncStatus = syncStatus;
   response.details.healthServerOk = true;
   response.details.terminalServerOk = terminalServerOk;
   if (healthData.editorReady !== undefined) response.details.editorReady = healthData.editorReady;
@@ -183,6 +182,7 @@ app.get('/startup-status', async (c) => {
       containerStatus?: string;
       syncStatus?: string;
       syncError?: string | null;
+      restoreWarning?: string;
       healthServerOk?: boolean;
       terminalServerOk?: boolean;
       editorReady?: boolean;
@@ -281,6 +281,8 @@ app.get('/startup-status', async (c) => {
       response.details.healthServerOk = false;
       return c.json(response);
     }
+
+    if (healthData.restoreWarning) response.details.restoreWarning = healthData.restoreWarning;
 
     if (healthData.startupPolicyError === 'failed' || healthData.startupPolicyError === 'timeout') {
       response.stage = 'error';

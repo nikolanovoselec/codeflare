@@ -144,6 +144,7 @@ export interface HealthResponse {
   readonly uptime: number;
   readonly syncStatus: string;
   readonly syncError: string | null;
+  readonly restoreWarning?: string;
   readonly userPath: string | null;
   readonly prewarmReady: boolean;
   readonly initFlagObserved: boolean;

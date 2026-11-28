@@ -1,7 +1,7 @@
 /**
  * Completion detection for the awaited final sync (REQ-SESSION-011 AC2/AC3).
  *
- * The host endpoint POST /internal/final-sync triggers a fresh bisync (SIGUSR1
+ * The host endpoint POST /internal/final-sync triggers a fresh bisync (SIGURG
  * to the sync daemon) and must block until THAT run finishes, ignoring any
  * bisync already in flight when the trigger arrived. It distinguishes the two
  * purely by the sync-status record's monotonic `ts`, in two phases:
@@ -29,7 +29,7 @@
  * Durable Object falls through to stop best-effort - the data still synced.
  *
  * Pure and synchronous so it is unit-testable without spawning the daemon; the
- * endpoint owns the file read, the SIGUSR1, the poll interval and the timeout.
+ * endpoint owns the file read, the SIGURG, the poll interval and the timeout.
  */
 
 interface SyncStatusRecord {

@@ -72,8 +72,9 @@ function repair(rows) {
   const policy = currentPolicy();
   const deadline = performance.now() + 5000;
   let repaired = 0;
-  for (const row of rows) {
-    if (performance.now() >= deadline) break;
+  let next = 0;
+  while (next < rows.length && performance.now() < deadline) {
+    const row = rows[next++];
     const path = resolve(home, row.key);
     let fd, scratch;
     try {
@@ -112,7 +113,7 @@ function repair(rows) {
       if (scratch) rmSync(scratch, { recursive: true, force: true });
     }
   }
-  if (rows.length) save(state, rows);
+  if (rows.length) save(state, [...rows.slice(next), ...rows.slice(0, next)]);
   // Keep these keys out of ordinary bisync for this container. A fresh restore
   // can re-admit them without rewriting an existing deletion history.
   return repaired;

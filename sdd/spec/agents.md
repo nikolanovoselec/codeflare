@@ -1254,13 +1254,12 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Acceptance Criteria:**
 
 1. In a fresh browser, the stock navigation pins Chat and Files only on both desktop and phone. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions -->
-2. Vibe preserves saved navigation and sidebar choices while displaying the fixed tabs in [REQ-AGENT-289 AC3](#req-agent-289-embedded-chat-chrome). Without a saved panel preference, the Sessions sidebar starts closed and can be reopened. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (seeds stock navigation only when no browser preference exists (%s)) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (starts with the Sessions sidebar closed unless the browser has saved a choice) -->
+2. Vibe preserves saved browser navigation choices while displaying the fixed tabs in [REQ-AGENT-289 AC3](#req-agent-289-embedded-chat-chrome). <!-- @manual: documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (seeds stock navigation only when no browser preference exists (%s)) -->
 3. The stock Chat footer shows token and context usage without the USD display. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 4. Chat hides SYSTEM transcript rows from both live and saved history without changing the saved transcript. <!-- @manual: documentation/lanes/terminal-and-ide.md#verify-system-rows-are-hidden-in-chat -->
 5. Embedded Chat hides the stock Refresh and Actions controls on desktop and mobile without hiding direct tab and Sessions navigation. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 6. In the Codeflare theme, the session-start summary, composer, model label, and footer token and context counters match the regular message body font size. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 7. In the Codeflare theme, the beginning-of-session summary has space above it. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-
 
 **Constraints:** No stock Pi Web patch or change to the required Terminal plugin.
 
@@ -1269,6 +1268,27 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Dependencies:** [REQ-AGENT-274](#req-agent-274-stock-pi-chat-controls)
 
 **Verification:** Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout), [Stock controls](../../documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions), [SYSTEM row visibility](../../documentation/lanes/terminal-and-ide.md#verify-system-rows-are-hidden-in-chat)
+
+**Status:** Planned
+
+---
+
+### REQ-AGENT-296: Vibe Sessions sidebar preference
+
+**Intent:** Keep the first Vibe view clear without overriding a user's sidebar choice.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Without a saved preference, the Sessions sidebar starts closed and can be opened with its toggle. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+2. A fresh Chat frame on the same browser origin respects the saved sidebar choice. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (starts with the Sessions sidebar closed unless the browser has saved a choice) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-282](#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)
+
+**Verification:** Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Planned
 
@@ -1461,6 +1481,28 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Dependencies:** [REQ-AGENT-274](#req-agent-274-stock-pi-chat-controls)
 
 **Verification:** Automated: [Stock preview rendering](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout), [Prompt focus accent](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
+
+**Status:** Planned
+
+---
+
+### REQ-AGENT-297: Readable Chat overlays
+
+**Intent:** Keep floating menus legible over the translucent Codeflare Chat.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. In the Codeflare theme, slash completions, the attachment-source menu, and the model and reasoning dialogs use 20%-transparent backgrounds without fading their text or icons. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.attach-source-panel --> <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::modal-surface --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkPopupSurface) -->
+
+**Constraints:** The ordinary Chat base and other themes do not change.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
+
+**Verification:** Automated: [Stock browser style check](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Planned
 

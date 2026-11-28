@@ -144,9 +144,9 @@ A successful stop ends Container vCPU, provisioned-memory, and local-disk meteri
 | `verifying` | 85 | Initial sync completed but the host service is not ready |
 | `mounting` | 90 | Terminal workspace: the backend terminal service is registered but PTY pre-warm is incomplete, so visible clients remain disconnected until `ready`. VS Code workspace: code-server is still preparing. |
 | `ready` | 100 | Terminal workspace: terminal service and PTY pre-warm are ready. VS Code workspace: `editorReady` is true; `terminalServerOk` may remain false because no host PTY is created. |
-| `error` | 0 | Initial sync failed before terminal readiness or in VS Code, the editor warming timed out, or the startup-status handler failed |
+| `error` | 0 | Initial sync failed in VS Code or before the terminal sessions endpoint responds; editor warming timed out; or the startup-status handler failed |
 
-A prewarmed terminal can be `ready` with `details.syncStatus: failed` and `details.syncError`. An isolated restore omission can also coexist with a ready editor after the rest of restore succeeds. Readiness does not certify that every file was restored. <!-- @impl: src/routes/container/status.ts::buildReadyResponse -->
+A terminal may report `mounting` or `ready` despite failed sync once its sessions endpoint responds. `details.restoreWarning` can accompany any `details.syncStatus`; it reports omitted files separately from `details.syncError`. Readiness does not certify a complete restore ([REQ-STOR-262](../../sdd/spec/storage.md#req-stor-262-isolated-unreadable-r2-objects)). <!-- @impl: src/routes/container/status.ts::buildReadyResponse -->
 
 These are endpoint observations, not persisted lifecycle states. `details` identifies container, sync, host, terminal, editor (`editorReady`), and metric observations when available. A VS Code editor timeout returns retry guidance and persists `editorReadyError` for dashboard actions ([REQ-IDE-049](../../sdd/spec/browser-ide.md#req-ide-049-dashboard-vs-code-startup-and-recovery)).
 
@@ -1295,6 +1295,7 @@ Anonymous GET `/health` returns only `{ "status": "healthy" }` before protected 
 | `sessions` | Current host terminal-session count |
 | `uptime` | Host process uptime in seconds |
 | `syncStatus` / `syncError` / `userPath` | Current synchronization observation and local user path |
+| `restoreWarning` | Optional warning about files omitted during restore; independent of the sync result |
 | `prewarmReady` | Whether agent prewarm reached readiness |
 | `initFlagObserved` | Whether the container init-complete flag was observed |
 | `terminalServiceReady` | Whether the terminal service is ready |

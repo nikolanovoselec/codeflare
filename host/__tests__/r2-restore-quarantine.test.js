@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, symlinkSync, unlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, symlinkSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,6 +26,7 @@ function fixture(t) {
   writeFileSync(peer, `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
+if (process.env.CF_TEST_STALL && args[2].endsWith('/slow.json')) { setInterval(() => {}, 1000); } else {
 const remote = JSON.parse(fs.readFileSync(${JSON.stringify(stored)}, 'utf8'));
 if (args[0] !== 'copyto' || args[2] !== 'r2:fixture/' + remote.key) process.exit(3);
 if (args[args.indexOf('--header-upload') + 1] !== 'If-Match: ' + remote.etag) process.exit(1);
@@ -34,6 +35,7 @@ remote.etag = ${JSON.stringify(replacementTag)};
 if (process.env.CF_TEST_EDIT) fs.writeFileSync(process.env.CF_TEST_EDIT, 'edited during upload');
 fs.writeFileSync(${JSON.stringify(stored)}, JSON.stringify(remote));
 if (process.env.CODEFLARE_RCLONE_RESTORE_REPAIR) fs.writeFileSync(process.env.CODEFLARE_RCLONE_RESTORE_REPAIR, remote.etag);
+}
 `, { mode: 0o700 });
   const key = 'workspace/cache [1]*.json';
   const setRemote = (body, tag = etag) => writeFileSync(stored, JSON.stringify({ key, etag: tag, body }));
@@ -99,6 +101,22 @@ test('a local edit made during repair syncs against our own PUT identity, never 
   assert.equal(f.command('count'), '0');
 });
 
+test('a stalled first repair leaves the next eligible key a turn', { timeout: 15000 }, t => {
+  const f = fixture(t);
+  f.setRemote('unreadable');
+  f.report([{ key: 'workspace/slow.json', etag }, { key: f.key, etag }]);
+  f.command('admit');
+  f.command('activate');
+  writeFileSync(join(f.home, 'workspace/slow.json'), 'slow');
+  writeFileSync(join(f.home, f.key), 'rebuilt');
+  const start = performance.now();
+  assert.equal(f.command('repair', { CF_TEST_STALL: '1' }), '0');
+  assert.ok(performance.now() - start < 6500, 'a stalled upload must not exceed the cycle budget');
+  assert.equal(f.body(), 'unreadable');
+  assert.equal(f.command('repair', { CF_TEST_STALL: '1' }), '1');
+  assert.equal(f.body(), 'rebuilt');
+});
+
 test('REQ-STOR-004: bootstrap still restores healthy siblings and never excuses another transfer failure', t => {
   const f = fixture(t);
   f.report();
@@ -115,7 +133,7 @@ initial_sync_from_r2`;
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 const rules = fs.readFileSync(args[args.indexOf('--filter-from') + 1], 'utf8');
-if (!rules.includes('cache')) { fs.copyFileSync(${JSON.stringify(join(f.state, 'restore-skipped.jsonl'))}, process.env.CODEFLARE_RCLONE_RESTORE_REPORT); process.exit(1); }
+if (process.env.EXTRA_FAILURE !== 'clean' && !rules.includes('cache')) { fs.copyFileSync(${JSON.stringify(join(f.state, 'restore-skipped.jsonl'))}, process.env.CODEFLARE_RCLONE_RESTORE_REPORT); process.exit(1); }
 fs.writeFileSync(process.env.USER_HOME + '/workspace/healthy.txt', 'fully restored');
 if (process.env.EXTRA_FAILURE === '1') process.exit(1);
 `, { mode: 0o700 });
@@ -125,7 +143,8 @@ if (process.env.EXTRA_FAILURE === '1') process.exit(1);
   } });
   assert.match(run(), /R2 restore settled/);
   assert.equal(readFileSync(join(f.home, 'workspace/healthy.txt'), 'utf8'), 'fully restored');
-  unlinkSync(join(sync, 'restore-quarantine.json'));
+  assert.match(run('clean'), /R2 restore settled/);
+  assert.throws(() => readFileSync(join(sync, 'restore-quarantine.json')), { code: 'ENOENT' });
   assert.throws(() => run('1'));
   assert.throws(() => readFileSync(join(sync, 'restore-quarantine.json')), { code: 'ENOENT' });
   assert.throws(() => readFileSync(join(sync, 'restore-candidate.json')), { code: 'ENOENT' });

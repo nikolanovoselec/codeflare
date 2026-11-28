@@ -38,6 +38,10 @@ export function mapStartupDetailsToProgress(status: StartupStatusResponse): Init
       status: syncStatusIndicator,
     });
 
+    if (status.details.restoreWarning) {
+      details.push({ key: 'Workspace restore', value: status.details.restoreWarning, status: 'error' });
+    }
+
     // Terminal status - dynamic
     const terminalServerOk = status.details.terminalServerOk;
     let terminalValue = 'Starting';

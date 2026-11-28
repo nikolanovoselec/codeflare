@@ -54,6 +54,16 @@
   --pi-terminal-selection: #484848;
 }
 
+/* Floating controls need a stronger background without dimming their contents. */
+:host(modal-surface) .surface {
+  background-color: #181818cc;
+}
+
+:host(autocomplete-menu) .menu,
+:host(prompt-editor) .attach-source-panel {
+  background-color: #222222cc;
+}
+
 /* The shell paints the translucent base once, over the parent gradient. */
 html, body {
   background: transparent;

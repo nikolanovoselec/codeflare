@@ -385,6 +385,7 @@ export interface StartupStatusResponse {
     containerStatus?: string;
     syncStatus?: string;
     syncError?: string | null;
+    restoreWarning?: string;
     healthServerOk?: boolean;
     terminalServerOk?: boolean;
     repositoryRestore?: RepositoryRestoreStatus;

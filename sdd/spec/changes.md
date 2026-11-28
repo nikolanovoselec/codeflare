@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-11-28: Readable Chat menus
+
+- [Floating Chat controls](agents.md#req-agent-297-readable-chat-overlays) use 20% transparency without changing the translucent conversation background.
+
 ## 2026-11-28: Isolated R2 restore failures
 
 - [Workspace restore](storage.md#req-stor-262-isolated-unreadable-r2-objects) bounds an unreadable ordinary object’s GET and reports it unavailable. A rebuilt local file may repair only the remote version that failed restore; a missing copy never deletes it.
