@@ -84,7 +84,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
     const { login, source } = githubStore;
     return vibe() && githubStore.enabled && githubStore.connected && githubStore.repoErrorCode !== 'NOT_CONNECTED'
       && login && (source === 'oauth' || source === 'app') ? { login, source } : undefined;
-  });
+  }, undefined, { equals: (previous, current) => previous?.login === current?.login && previous?.source === current?.source });
   const recentRepos = createMemo(() => githubStore.repos
     .map(repo => ({ repo, updated: Date.parse(repo.updated_at) }))
     .filter(item => Number.isFinite(item.updated))

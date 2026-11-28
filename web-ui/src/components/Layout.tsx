@@ -82,15 +82,20 @@ const Layout: Component<LayoutProps> = (props) => {
   const openBrowserIdeWindow = createBrowserIdeWindowOpener();
   const usageWarning = () => getUsageWarningLevel();
   const [terminalError, setTerminalError] = createSignal<string | null>(null);
-  const [vibeStartError, setVibeStartError] = createSignal<{ id: string; message: string }>();
+  const [vibeStartErrors, setVibeStartErrors] = createSignal<ReadonlyMap<string, string>>(new Map());
   const activeVibeStartError = () => {
-    const warning = vibeStartError();
-    return warning?.id === sessionStore.activeSessionId ? warning?.message : undefined;
+    const id = sessionStore.activeSessionId;
+    return id ? vibeStartErrors().get(id) : undefined;
   };
-  const clearVibeStartErrorFor = (id: string) => setVibeStartError(current => current?.id === id ? undefined : current);
+  const clearVibeStartErrorFor = (id: string) => setVibeStartErrors(current => {
+    if (!current.has(id)) return current;
+    const next = new Map(current);
+    next.delete(id);
+    return next;
+  });
   const reportVibeStartError = (id: string, error: unknown) => {
     const message = error instanceof Error ? error.message : 'This Start could not be confirmed.';
-    if (message !== sessionStore.error) setVibeStartError({ id, message });
+    if (message !== sessionStore.error) setVibeStartErrors(current => new Map(current).set(id, message));
   };
   const migrationRetry = createMigrationRetry();
   const [isSettingsOpen, setIsSettingsOpen] = createSignal(false);
@@ -1265,7 +1270,6 @@ const Layout: Component<LayoutProps> = (props) => {
   const vibeMode = () => (showDashboard() ? dashboardWorkspaceMode()?.value
     : sessionWorkspaceMode()?.value) === 'chat';
   const createVibeSessionFromMenu = (name: string) => {
-    setVibeStartError(undefined);
     void handleCreateSession(name, 'pi', undefined, 'chat', true, undefined, reportVibeStartError);
   };
   const handleOpenMultiView = () => {
@@ -1419,8 +1423,9 @@ const Layout: Component<LayoutProps> = (props) => {
   };
 
   const handleDismissError = () => {
-    if (activeVibeStartError()) {
-      setVibeStartError(undefined);
+    const id = sessionStore.activeSessionId;
+    if (id && activeVibeStartError()) {
+      clearVibeStartErrorFor(id);
       return;
     }
     sessionStore.clearError();

@@ -25,15 +25,22 @@ describe('Dashboard GitHub listing freshness', () => {
   afterEach(() => vi.useRealTimers());
 
   it('REQ-GITHUB-002 AC7: reuses fresh repositories and quietly refreshes stale results without clearing search', async () => {
+    let finishRefresh!: (page: Awaited<ReturnType<typeof getGithubRepos>>) => void;
+    const pendingPage = new Promise<Awaited<ReturnType<typeof getGithubRepos>>>(resolve => { finishRefresh = resolve; });
     repos.mockResolvedValueOnce({ repos: [repo('owner/original')], page: 1, hasMore: false })
-      .mockResolvedValueOnce({ repos: [repo('owner/original'), repo('owner/new-repo')], page: 1, hasMore: false });
+      .mockReturnValueOnce(pendingPage);
     await githubStore.loadStatus();
     githubStore.setSearchQuery('owner/');
     await vi.advanceTimersByTimeAsync(299_999);
     await githubStore.loadStatus();
     expect(githubStore.filteredRepos.map(row => row.full_name)).toEqual(['owner/original']);
     await vi.advanceTimersByTimeAsync(1);
-    await githubStore.loadStatus();
+    const refresh = githubStore.loadStatus();
+    await Promise.resolve();
+    expect(githubStore.filteredRepos.map(row => row.full_name)).toEqual(['owner/original']);
+    expect(githubStore.loading).toBe(false);
+    finishRefresh({ repos: [repo('owner/original'), repo('owner/new-repo')], page: 1, hasMore: false });
+    await refresh;
     expect(githubStore.searchQuery).toBe('owner/');
     expect(githubStore.filteredRepos.map(row => row.full_name)).toEqual(['owner/original', 'owner/new-repo']);
   });
@@ -82,7 +89,8 @@ describe('Dashboard GitHub listing freshness', () => {
     await githubStore.loadStatus();
     await refreshOwnedRepoCounts(account);
     expect(getCachedOwnedRepoCounts(account)).toEqual(counts);
-    const rejected = Object.assign(new ApiError('GitHub rejected the credential', 409, 'Conflict'), { code: 'GITHUB_CREDENTIAL_REJECTED' });
+    const rejected = Object.assign(new ApiError('GitHub rejected the credential', endpoint === 'counts' ? 409 : 502,
+      endpoint === 'counts' ? 'Conflict' : 'Bad Gateway'), { code: 'GITHUB_CREDENTIAL_REJECTED' });
     if (endpoint === 'counts') {
       vi.mocked(getGithubOwnedRepoCounts).mockRejectedValueOnce(rejected);
       await refreshOwnedRepoCounts(account);
@@ -93,6 +101,15 @@ describe('Dashboard GitHub listing freshness', () => {
     }
     expect(getCachedOwnedRepoCounts(account)).toBeUndefined();
     expect(githubStore.connected).toBe(true);
+  });
+
+  it('does not offer automatic first-page retry for a rejected GitHub credential', async () => {
+    repos.mockRejectedValueOnce(Object.assign(new ApiError('GitHub repo list failed', 502, 'Bad Gateway'),
+      { code: 'GITHUB_CREDENTIAL_REJECTED' }));
+    await githubStore.loadStatus();
+    expect(githubStore.connected).toBe(true);
+    expect(githubStore.repoErrorCode).toBe('GITHUB_CREDENTIAL_REJECTED');
+    expect(githubStore.canRetryInitialRepos).toBe(false);
   });
 
   it('REQ-GITHUB-332: retries a transient first-page failure to a confirmed empty list', async () => {

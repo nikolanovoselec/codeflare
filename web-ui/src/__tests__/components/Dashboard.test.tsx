@@ -1092,11 +1092,13 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     githubFixture._setRepos([newestRepo]);
     githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
     const snapshot = (total: number) => ({ login: 'octocat', counts: { private: total - 3, public: 3, total } });
-    let settle!: (value: ReturnType<typeof snapshot>) => void;
-    const refreshing = new Promise<ReturnType<typeof snapshot>>(resolve => { settle = resolve; });
-    const counts = vi.spyOn(githubApi, 'getGithubOwnedRepoCounts')
-      .mockResolvedValueOnce(kind === 'counts' ? snapshot(11) : { counts: null })
-      .mockReturnValueOnce(refreshing);
+    let settleCounts!: (value: ReturnType<typeof snapshot>) => void;
+    const refreshing = new Promise<ReturnType<typeof snapshot>>(resolve => { settleCounts = resolve; });
+    const counts = vi.spyOn(githubApi, 'getGithubOwnedRepoCounts').mockResolvedValue({ counts: null });
+    const updatedRepo = { ...newestRepo, name: 'updated', full_name: 'team/updated' };
+    let settleList!: () => void;
+    const refreshingList = new Promise<void>(resolve => { settleList = resolve; });
+    if (kind === 'counts') counts.mockResolvedValueOnce(snapshot(11)).mockReturnValueOnce(refreshing);
     const mount = () => render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
     const current = () => within(screen.getByRole('region', { name: 'GitHub Details' }));
     try {
@@ -1104,12 +1106,24 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       if (kind === 'counts') await current().findByText('11', { exact: true });
       else await current().findByRole('link', { name: 'team/newest' });
       first.unmount();
+      if (kind === 'shortcuts') {
+        vi.mocked(githubStore.loadStatus).mockImplementationOnce(async () => {
+          await refreshingList;
+          githubFixture._setRepos([updatedRepo]);
+        });
+      }
       mount();
       if (kind === 'counts') expect(current().getByText('11', { exact: true })).toBeVisible();
       else expect(current().getByRole('link', { name: 'team/newest' })).toBeVisible();
       expect(current().queryByText(/loading .*repositor/i)).not.toBeInTheDocument();
-      settle(snapshot(12));
-      expect(await current().findByText('12', { exact: true })).toBeVisible();
+      if (kind === 'counts') {
+        settleCounts(snapshot(12));
+        expect(await current().findByText('12', { exact: true })).toBeVisible();
+      } else {
+        settleList();
+        expect(await current().findByRole('link', { name: 'team/updated' })).toBeVisible();
+        expect(current().queryByRole('link', { name: 'team/newest' })).not.toBeInTheDocument();
+      }
     } finally { counts.mockRestore(); }
   });
 

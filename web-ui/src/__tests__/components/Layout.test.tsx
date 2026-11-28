@@ -3420,17 +3420,18 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
           if (outcome.startsWith('retry ')) {
             const definitive = outcome === 'retry fails';
             const retryMessage = definitive ? 'Start refused.' : 'A newer Start replaced this request.';
-            vi.mocked(sessionStore.startSession).mockImplementationOnce(async () => {
-              if (definitive) {
-                mockSessionError = retryMessage;
-                bumpSessionStoreVersion();
-              }
-              throw new Error(retryMessage);
-            });
+            let rejectRetry!: (error: Error) => void;
+            vi.mocked(sessionStore.startSession).mockReturnValueOnce(new Promise<void>((_, reject) => { rejectRetry = reject; }));
             fireEvent.click(screen.getByTestId('session-switcher'));
             fireEvent.click(screen.getByTestId(`session-card-${next.id}`));
-            expect(await screen.findByText(retryMessage)).toBeVisible();
+            expect(sessionStore.startSession).toHaveBeenLastCalledWith(next.id, 'chat');
             expect(screen.queryByText(startWarning)).not.toBeInTheDocument();
+            if (definitive) {
+              mockSessionError = retryMessage;
+              bumpSessionStoreVersion();
+            }
+            rejectRetry(new Error(retryMessage));
+            expect(await screen.findByText(retryMessage)).toBeVisible();
             expect(window.location.pathname).toBe(`/app/session/${next.id}`);
             expect(sessionStore.startSession).toHaveBeenLastCalledWith(next.id, 'chat');
           } else {
@@ -3447,6 +3448,40 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         vi.mocked(sessionStore.createSession).mockReset();
         vi.unstubAllGlobals();
       }
+    });
+
+    it('keeps each Vibe Start warning with its own session when starts settle out of order', async () => {
+      navigationRendering.realHeader = true;
+      navigationRendering.realTerminalArea = true;
+      const ids = ['abcdef0123456789', 'fedcba9876543210'];
+      mockSessions = ids.map((id, index) => createMockSession({ id, name: `Pi #${index + 1}`,
+        status: 'stopped', workspace: 'terminal', terminalMode: 'classic', agentType: 'pi', generation: 0 }));
+      mockPreferences = { defaultPiSurface: 'chat' };
+      const failStart: Array<(error: Error) => void> = [];
+      for (let i = 0; i < ids.length; i++) {
+        vi.mocked(sessionStore.startSession).mockReturnValueOnce(new Promise<void>((_, reject) => { failStart.push(reject); }));
+      }
+      render(() => <Layout />);
+      const selectFromMenu = (id: string) => {
+        fireEvent.click(screen.getByTestId('session-switcher'));
+        fireEvent.click(screen.getByTestId(`session-card-${id}`));
+      };
+      fireEvent.click(await screen.findByRole('button', { name: 'Return to session' }));
+      await waitFor(() => expect(window.location.pathname).toBe(`/app/session/${ids[0]}`));
+      selectFromMenu(ids[1]);
+      await waitFor(() => expect(window.location.pathname).toBe(`/app/session/${ids[1]}`));
+      failStart[1](new Error('Second Start unconfirmed.'));
+      expect(await screen.findByText('Second Start unconfirmed.')).toBeVisible();
+      failStart[0](new Error('First Start unconfirmed.'));
+      await Promise.resolve();
+      expect(screen.getByText('Second Start unconfirmed.')).toBeVisible();
+      expect(screen.queryByText('First Start unconfirmed.')).not.toBeInTheDocument();
+      // A later status observation can make the first session selectable without a Start.
+      mockSessions = [{ ...mockSessions[0], status: 'running', generation: 1 }, mockSessions[1]];
+      bumpSessionStoreVersion();
+      selectFromMenu(ids[0]);
+      expect(await screen.findByText('First Start unconfirmed.')).toBeVisible();
+      expect(screen.queryByText('Second Start unconfirmed.')).not.toBeInTheDocument();
     });
 
     it('opens an explicitly created workspace from the Code picker while Vibe is pending', async () => {

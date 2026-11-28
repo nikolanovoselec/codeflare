@@ -158,7 +158,7 @@ export const githubStore = {
         if (code === 'NOT_CONNECTED' || code === 'GITHUB_CREDENTIAL_REJECTED') resetOwnedCounts();
         if (code === 'NOT_CONNECTED' || !silent) {
           setState({ error: err instanceof Error ? err.message : String(err), repoErrorCode: code,
-            initialRepoFailure: !silent && code !== 'NOT_CONNECTED' && state.page === 0
+            initialRepoFailure: !silent && code !== 'NOT_CONNECTED' && code !== 'GITHUB_CREDENTIAL_REJECTED' && state.page === 0
               && (!(err instanceof ApiError) || err.status === 0 || err.status === 429 || err.status >= 500) });
         }
       });
