@@ -80,7 +80,7 @@ vi.mock('../../lib/vault-cache', () => ({
 
 // Import after mocks
 import { sessionStore } from '../../stores/session';
-import { beginVibeStartWarning, getVibeStartWarning } from '../../stores/vibe-start-warnings';
+import { beginVibeStartWarning, clearVibeStartWarning, getVibeStartWarning } from '../../stores/vibe-start-warnings';
 import { cloneAttempt, setCloneAttempt } from '../../stores/clone-attempts';
 import { applyMetricsUpdate, getUsageState } from '../../stores/session';
 import * as api from '../../api/client';
@@ -1631,6 +1631,56 @@ describe('Session Store', () => {
       expect(sessionStore.sessions.filter(session => session.name === 'hello')).toEqual([
         expect.objectContaining({ id, status: 'running' }),
       ]);
+    });
+
+    it.each(['confirmed', 'unconfirmed'])('replaces a saved clone warning when picker Retry Start is %s', async outcome => {
+      const id = 'abcdef0137654210';
+      const repo = { full_name: 'octocat/retry-warning', name: 'retry-warning', owner: 'octocat', private: false,
+        visibility: 'public' as const, default_branch: 'main', updated_at: '2026-01-01T00:00:00Z' };
+      const session = { id, name: repo.name, workspace: 'terminal' as const, agentType: 'pi' as const,
+        status: 'stopped' as const, lifecycle: 'stopped' as const, generation: 0, revision: 1,
+        createdAt: '2026-01-01T00:00:00Z', lastAccessedAt: '2026-01-01T00:00:00Z' };
+      const oldWarning = 'Previous Start was not confirmed.';
+      const retryWarning = 'Retry outcome could not be confirmed.';
+      mockGetSessions.mockResolvedValue([session]);
+      await sessionStore.loadSessions();
+      setCloneAttempt(repo.full_name, { phase: 'failed', sessionId: id }, 'chat');
+      beginVibeStartWarning(id)(oldWarning);
+      try {
+        mockGetSessions.mockResolvedValueOnce([]);
+        await sessionStore.loadSessions();
+        expect(sessionStore.sessions.some(row => row.id === id)).toBe(false);
+        await sessionStore.loadSessions();
+        expect(getVibeStartWarning(id)).toBe(oldWarning);
+
+        let settle!: () => void;
+        vi.mocked(api.startSession).mockImplementationOnce((_id, _progress, ready, fail) => {
+          settle = () => outcome === 'confirmed' ? ready(1, 2) : fail(retryWarning, 'SESSION_START_UNCONFIRMED');
+          return () => {};
+        });
+        const [open, setOpen] = createSignal(true);
+        render(() => createComponent(Show, {
+          get when() { return open(); },
+          get children() { return createComponent(ClonePicker, { repo, vibeOnly: true, onClose: () => setOpen(false) }); },
+        }));
+        fireEvent.click(screen.getByRole('button', { name: 'Retry Start' }));
+        expect(getVibeStartWarning(id)).toBeUndefined();
+        settle();
+        await vi.advanceTimersByTimeAsync(0);
+        if (outcome === 'confirmed') {
+          expect(sessionStore.sessions.find(row => row.id === id)?.status).toBe('running');
+          expect(getVibeStartWarning(id)).toBeUndefined();
+        } else {
+          expect(getVibeStartWarning(id)).toBe(retryWarning);
+          expect(screen.getByRole('button', { name: 'Retry Start' })).toBeEnabled();
+        }
+      } finally {
+        cleanup();
+        clearVibeStartWarning(id);
+        setCloneAttempt(repo.full_name, undefined, 'chat');
+        sessionStore.dismissInitProgressForSession(id);
+        sessionStore._resetStartupGuards();
+      }
     });
 
     it('retires recovery when the catalog alone confirms Running', async () => {

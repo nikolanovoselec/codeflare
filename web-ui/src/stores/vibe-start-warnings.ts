@@ -16,3 +16,16 @@ export function beginVibeStartWarning(id: string) {
     }
   };
 }
+
+export async function withVibeStartWarning<T>(id: string, start: () => Promise<T>, reportedError: () => string | null): Promise<T> {
+  const finish = beginVibeStartWarning(id);
+  try {
+    const result = await start();
+    finish();
+    return result;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'This Start could not be confirmed.';
+    finish(message === reportedError() ? undefined : message);
+    throw error;
+  }
+}

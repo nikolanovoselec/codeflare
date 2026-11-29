@@ -64,7 +64,9 @@ In **Vibe**, **New Session** starts Pi Chat directly from Dashboard or the open 
 
 Another direct launch stays locked until the first Start settles or you stop it. Existing creation limits still apply.
 
-If Start from the session menu is unconfirmed, Vibe keeps the created session and shows a warning without retrying. Dismiss reveals any refresh error. Starting it again clears the old warning and reports the retry if unconfirmed ([REQ-AGENT-279 AC5–7](../../sdd/spec/agents.md#req-agent-279-direct-vibe-session-launch)). <!-- @impl: web-ui/src/components/Layout.tsx::activeVibeStartError -->
+If Start from the session menu is unconfirmed, Vibe keeps the created session and shows a warning without retrying. Dismiss reveals any refresh error. Starting it again clears the old warning and reports an unconfirmed Vibe retry ([REQ-AGENT-279](../../sdd/spec/agents.md#req-agent-279-direct-vibe-session-launch)). <!-- @impl: web-ui/src/components/Layout.tsx::activeVibeStartError -->
+
+If the session temporarily disappears from the list, its warning reappears when you reopen it without starting it again. Confirmed deletion clears the warning. <!-- @impl: web-ui/src/stores/session.ts::removeConfirmedSession -->
 
 When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi directly when Pi is allowed; otherwise it keeps the filtered agent picker ([REQ-IDE-048](../../sdd/spec/browser-ide.md#req-ide-048-default-workspace-and-dashboard-owned-vs-code-sessions)).
 

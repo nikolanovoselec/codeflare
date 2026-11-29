@@ -8,7 +8,7 @@ import { cloneIntoSession, type CloneIntoSessionResult } from '../api/github';
 import type { ManagedReleaseProgress } from '../api/client';
 import { terminalStore } from './terminal';
 import { cloneAttempt, forgetCloneAttempt, setCloneAttempt } from './clone-attempts';
-import { clearVibeStartWarning } from './vibe-start-warnings';
+import { clearVibeStartWarning, withVibeStartWarning } from './vibe-start-warnings';
 import { logger } from '../lib/logger';
 import { applyOrderedProjection, isSessionCardVisible, isSessionCloneTarget, isShutdownInProgress, sessionCardStatus, type BackendLifecycle } from '../lib/session-presentation';
 import { cleanupSessionVaultCache, sweepOrphanVaultCaches } from '../lib/vault-cache';
@@ -749,8 +749,13 @@ function canRetryCloneStart(id: string): boolean {
 
 async function retryCloneStart(id: string, surface?: 'chat'): Promise<boolean> {
   if (!canRetryCloneStart(id)) return false;
-  if (surface === 'chat') setActiveSession(id);
-  return startSession(id, surface).then(result => result !== 'cancelled', () => false);
+  if (surface !== 'chat') clearVibeStartWarning(id);
+  const start = () => {
+    if (surface === 'chat') setActiveSession(id);
+    return startSession(id, surface);
+  };
+  return (surface === 'chat' ? withVibeStartWarning(id, start, () => state.error) : start())
+    .then(result => result !== 'cancelled', () => false);
 }
 
 async function renameSession(id: string, name: string): Promise<void> {

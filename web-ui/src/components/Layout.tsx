@@ -13,7 +13,7 @@ import SplashCursor from './SplashCursor';
 import '../styles/layout.css';
 import { sessionStore, isAtUsageQuota, getUsageWarningLevel, getDismissedQuotaLevel, setDismissedQuotaLevel } from '../stores/session';
 import { isStartingChatClone } from '../stores/clone-attempts';
-import { beginVibeStartWarning, clearVibeStartWarning, getVibeStartWarning } from '../stores/vibe-start-warnings';
+import { clearVibeStartWarning, getVibeStartWarning, withVibeStartWarning } from '../stores/vibe-start-warnings';
 import { storageStore } from '../stores/storage';
 import { terminalStore, reconnectDisconnectedTerminals, reconnectOnVisibilityReturn, scheduleDisconnect, cancelScheduledDisconnect } from '../stores/terminal';
 import { terminalWorkspaceStore } from '../stores/terminal-workspace';
@@ -87,18 +87,10 @@ const Layout: Component<LayoutProps> = (props) => {
     const session = sessionStore.getActiveSession();
     return session ? getVibeStartWarning(session.id) : undefined;
   };
-  const startWithVibeWarning = async (id: string, surface?: PiSurface, freshChat = false, warn = surface === 'chat') => {
-    const finishWarning = warn ? beginVibeStartWarning(id) : undefined;
-    try {
-      const result = await (freshChat ? sessionStore.startSession(id, 'chat', true)
-        : surface ? sessionStore.startSession(id, surface) : sessionStore.startSession(id));
-      finishWarning?.();
-      return result;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'This Start could not be confirmed.';
-      finishWarning?.(message === sessionStore.error ? undefined : message);
-      throw error;
-    }
+  const startWithVibeWarning = (id: string, surface?: PiSurface, freshChat = false, warn = surface === 'chat') => {
+    const start = () => freshChat ? sessionStore.startSession(id, 'chat', true)
+      : surface ? sessionStore.startSession(id, surface) : sessionStore.startSession(id);
+    return warn ? withVibeStartWarning(id, start, () => sessionStore.error) : start();
   };
   const migrationRetry = createMigrationRetry();
   const [isSettingsOpen, setIsSettingsOpen] = createSignal(false);
