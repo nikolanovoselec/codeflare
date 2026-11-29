@@ -105,20 +105,41 @@ export function patchPiWebManualAnswerHandoff(source) {
   // Stock records the select outcome and the follow-up input in separate updates.
   // Animate their shared transcript space, not the transcript or its scroll policy.
   const methods = `codeflareMeasureDialogHandoff(changed) {
-      if (changed.has('sessionId') || changed.has('machineId')) {
+      if (changed.has('sessionId') || changed.has('machineId')
+          || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        this.codeflareManualAnswer = undefined;
         this.codeflareDialogHandoff?.cancel();
         return;
       }
-      if ((!changed.has('pendingDialogs') && !changed.has('closedDialogs'))
-          || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      if (!changed.has('pendingDialogs') && !changed.has('closedDialogs')) return;
       const prior = changed.get('pendingDialogs')?.[0];
       const next = this.pendingDialogs[0];
       const last = this.closedDialogs.at(-1);
-      const answeredChoice = last?.reason === 'answered' && last.dialog.kind === 'select';
-      const closing = answeredChoice && prior?.dialogId === last.dialog.dialogId && prior.dialogId !== next?.dialogId;
-      const opening = answeredChoice && next?.kind === 'input' && changed.has('pendingDialogs') && prior?.dialogId !== next.dialogId;
+      const options = prior?.options;
+      const closing = last?.reason === 'answered' && prior?.kind === 'select' && options?.length > 1
+        && prior.dialogId === last.dialog.dialogId && prior.dialogId !== next?.dialogId
+        && options.at(-1) === options.length + '. Type something.' && last.answer === options.at(-1);
+      const separator = '\\n\\n';
+      if (closing) {
+        // The RPC questionnaire repeats its question and numbered choices in the input title.
+        const question = prior.title.split(/\\n\\n--- \\d+\\. /, 1)[0];
+        this.codeflareManualAnswer = { id: prior.dialogId,
+          prefix: question + separator + options.slice(0, -1).join('\\n') + separator };
+      }
+      let opening = false;
+      const manual = this.codeflareManualAnswer;
+      if (manual && next && changed.has('pendingDialogs') && next.dialogId !== prior?.dialogId) {
+        opening = next.kind === 'input' && next.title.startsWith(manual.prefix)
+          && next.title.slice(manual.prefix.length) === 'Type your answer:';
+        this.codeflareManualAnswer = undefined;
+      } else if (manual && !this.closedDialogs.some(outcome => outcome.dialog.dialogId === manual.id)) {
+        this.codeflareManualAnswer = undefined;
+      }
+      const removed = changed.get('closedDialogs')?.some(outcome =>
+        !this.closedDialogs.some(current => current.dialog.dialogId === outcome.dialog.dialogId));
+      const retarget = removed && this.codeflareDialogHandoff;
       const region = this.renderRoot.querySelector('.codeflare-dialog-region');
-      if ((!closing && !opening) || !region?.animate) return;
+      if ((!closing && !opening && !retarget) || !region?.animate) return;
       return { region, height: region.getBoundingClientRect().height, opening };
     }
     async codeflareAnimateDialogHandoff(handoff) {
@@ -146,7 +167,7 @@ export function patchPiWebManualAnswerHandoff(source) {
     }
     `;
   return replaceReviewed(source, [
-    [render, '${this.pendingDialogs.length || this.closedDialogs.length ? o`<div class="codeflare-dialog-region" style="display: flow-root">${this.renderExtensionDialogs()}</div>` : null}'],
+    [render, '<div class="codeflare-dialog-region" style="display: flow-root">${this.renderExtensionDialogs()}</div>'],
     [`getOpenForm:e=>this.renderRoot.querySelector(e===\`dialog\`?\`${selector}\`:e===\`ask\`?\`.chat ask-user-card.open-question-card\`:\`.chat ask-user-card.open-question-card, ${selector}\`)`,
       `getOpenForm:e=>this.renderRoot.querySelector(e===\`dialog\`?\`.chat extension-dialog-card.open-dialog-card\`:e===\`ask\`?\`.chat ask-user-card.open-question-card\`:\`.chat ask-user-card.open-question-card, .chat extension-dialog-card.open-dialog-card\`)`],
     [before, `${methods}update(e){this.codeflarePendingHandoff=this.codeflareMeasureDialogHandoff(e);let t=e.get(\`messageStart\`),n=e.has(\`sessionId\`)`],

@@ -202,9 +202,12 @@ try {
   async function verifyManualAnswerHandoff() {
     const view = document.body.appendChild(document.createElement('chat-view'));
     view.style.cssText = 'display: block; width: 360px; height: 380px';
-    const choices = { dialogId: 'handoff-choices', kind: 'select', title: 'Choose',
-      options: [...Array.from({ length: 7 }, (_, i) => 'Choice ' + i), 'Type something'] };
+    const options = Array.from({ length: 7 }, (_, i) => (i + 1) + '. Choice ' + i + ' — Details');
+    const other = '8. Type something.';
+    const choices = { dialogId: 'handoff-choices', kind: 'select', title: 'Choose', options: [...options, other] };
+    const retained = { dialog: { ...choices, dialogId: 'earlier-choices' }, reason: 'answered', answer: options[0] };
     try {
+      view.closedDialogs = [retained];
       view.pendingDialogs = [choices];
       await view.updateComplete;
       const scroller = view.shadowRoot.querySelector('.chat');
@@ -229,16 +232,44 @@ try {
         }
         return to;
       };
-      view.closedDialogs = [{ dialog: choices, reason: 'answered', answer: 'Type something' }];
+      const summary = { dialog: choices, reason: 'answered', answer: other };
+      view.closedDialogs = [retained, summary];
       view.pendingDialogs = [];
       const summarized = await sample(expanded, -1, 'Closing choices');
-      view.pendingDialogs = [{ dialogId: 'handoff-input', kind: 'input', title: 'Type your answer:' }];
+      view.pendingDialogs = [{ dialogId: 'handoff-input', kind: 'input', title: [choices.title, options.join('\\n'), 'Type your answer:'].join('\\n\\n') }];
       await view.updateComplete;
       await open().updateComplete;
       const input = open().shadowRoot.querySelector('input[name="dialog-answer"]');
       input.focus({ preventScroll: true });
       if (open().shadowRoot.activeElement !== input) throw Error('Manual answer must accept focus during the handoff');
       await sample(summarized, 1, 'Opening manual answer');
+      view.pendingDialogs = [];
+      await view.updateComplete;
+      view.pendingDialogs = [{ dialogId: 'unrelated', kind: 'input', title: 'Unrelated input ' + 'long text '.repeat(180) }];
+      await view.updateComplete;
+      await open().updateComplete;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (Math.abs(open().getBoundingClientRect().top - scroller.getBoundingClientRect().top) > 2) {
+        throw Error('An unrelated tall input must retain stock reveal at its heading');
+      }
+
+      view.pendingDialogs = [choices];
+      await view.updateComplete;
+      await open().updateComplete;
+      view.closedDialogs = [retained, summary];
+      view.pendingDialogs = [];
+      await view.updateComplete;
+      const sizeAnimation = () => scroller.getAnimations({ subtree: true }).find(animation =>
+        animation.effect?.getKeyframes().some(frame => frame.height));
+      await new Promise(requestAnimationFrame);
+      const active = sizeAnimation();
+      if (!active) throw Error('Expected a choice handoff before dismissing a summary');
+      active.pause();
+      active.currentTime = 150;
+      const beforeDismiss = scroller.scrollHeight;
+      view.closedDialogs = [summary];
+      const settled = await sample(beforeDismiss, -1, 'Dismissing a summary during handoff');
+      if (active.playState !== 'idle' || settled >= summarized - 8) throw Error('Handoff must settle without the dismissed summary');
     } finally {
       view.remove();
     }
