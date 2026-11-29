@@ -1489,6 +1489,9 @@ jobs:
               ;;
           esac
           npm ci --no-audit --no-fund --silent
+          if [ "$PKG" = '@narumitw/pi-plan-mode' ]; then
+            node --test host/__tests__/pi-plan-mode-policy-patch.test.js
+          fi
           if [ "$PKG" = 'pi-mcp-adapter' ]; then
             (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
             # Qualify this regenerated candidate before artifacts/commit/push.
