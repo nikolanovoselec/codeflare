@@ -424,11 +424,15 @@ For [REQ-GITHUB-330 AC4](../../sdd/spec/github.md#req-github-330-workspace-mode-
 
 For [REQ-GITHUB-335](../../sdd/spec/github.md#req-github-335-quiet-vibe-github-details-refresh), return with verified counts. In an authorized fixture, hold the pending `/api/github/owned-repo-counts` response. Verify the old counts remain without loading text; release different counts and verify the update.
 
-For shortcuts, cache the first page and let its five-minute freshness expire. On return, keep owned counts unavailable (`{"counts":null}`) and hold `/api/github/repos?page=1` pending. Verify old shortcuts remain without loading text; release a changed list and verify its shortcuts.
+For shortcuts, use a separate fixture with no cached counts. Return `{"counts":null}` and a nonempty page one. Confirm the shortcuts are visible before leaving Dashboard, then let the five-minute freshness interval expire.
+
+On return, keep owned counts unavailable and hold `/api/github/repos?page=1` pending. Verify old shortcuts remain without loading text; release a changed list and verify its shortcuts.
 
 Compare the GitHub and Storage card bounds, surface color, border, corner radius, and padding in the same viewport, using Storage Usage as the reference. Repeat the comparison with a successfully loaded empty list and no positive owned count. The black labels then read **NOTHING TO SHOW.** and **GO BUILD SOMETHING.** on two lines. Leave and return to Dashboard and check that both lines still appear once the empty list is confirmed.
 
 For [REQ-GITHUB-332](../../sdd/spec/github.md#req-github-332-vibe-repository-list-recovery), use an authorized browser fixture with unavailable counts and no loaded shortcuts. Return `503 GITHUB_REFRESH_UNAVAILABLE` on the first list request and an empty success on the next. Stay on Dashboard without reloading or clicking. Verify the centered **CONNECTION TO GITHUB** and **FAILED. RETRYING.** lines give way to the empty copy. Mark this browser check unexercised if the fixture is unavailable. In a separate case, start watching `/api/github/repos` in Network before returning `409 NOT_CONNECTED`. Verify the GitHub connection action appears. Keep Dashboard open for ten seconds after the response and confirm no automatic retry occurs before using the connection action.
+
+With no verified counts or shortcuts, return `502 GITHUB_CREDENTIAL_REJECTED` for the initial list. Expect **Repository shortcuts unavailable.**, without reconnect or empty-account copy. Stay on Dashboard for ten seconds and verify no timed list retry.
 
 After restore, check that the clone directory is the Git checkout root, its `origin` matches the selected `owner/repo`, and its checked-out branch matches the known default. A selected repo or a clone request alone does not pass. Record any case without the required fixture or authorization as unexercised.
 

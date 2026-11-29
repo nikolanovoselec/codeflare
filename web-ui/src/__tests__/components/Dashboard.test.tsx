@@ -1106,7 +1106,9 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       if (kind === 'counts') await current().findByText('11', { exact: true });
       else await current().findByRole('link', { name: 'team/newest' });
       first.unmount();
-      if (kind === 'shortcuts') {
+      if (kind === 'counts') {
+        githubFixture._setRepoPage({ ...initialRepoPage, page: 1, error: 'GitHub temporarily unavailable', repoErrorCode: 'UPSTREAM_ERROR' });
+      } else {
         vi.mocked(githubStore.loadStatus).mockImplementationOnce(async () => {
           await refreshingList;
           githubFixture._setRepos([updatedRepo]);
@@ -1117,6 +1119,10 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       else expect(current().getByRole('link', { name: 'team/newest' })).toBeVisible();
       expect(current().queryByText(/loading .*repositor/i)).not.toBeInTheDocument();
       if (kind === 'counts') {
+        // Quiet list refresh clears its transient error without changing the account.
+        githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
+        expect(current().getByText('11', { exact: true })).toBeVisible();
+        expect(current().queryByText(/loading .*repositor/i)).not.toBeInTheDocument();
         settleCounts(snapshot(12));
         expect(await current().findByText('12', { exact: true })).toBeVisible();
       } else {

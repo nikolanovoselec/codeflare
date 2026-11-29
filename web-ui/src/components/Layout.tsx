@@ -95,7 +95,9 @@ const Layout: Component<LayoutProps> = (props) => {
   });
   const reportVibeStartError = (id: string, error: unknown) => {
     const message = error instanceof Error ? error.message : 'This Start could not be confirmed.';
-    if (message !== sessionStore.error) setVibeStartErrors(current => new Map(current).set(id, message));
+    if (message !== sessionStore.error && sessionStore.sessions.some(session => session.id === id)) {
+      setVibeStartErrors(current => new Map(current).set(id, message));
+    }
   };
   const migrationRetry = createMigrationRetry();
   const [isSettingsOpen, setIsSettingsOpen] = createSignal(false);
@@ -210,6 +212,13 @@ const Layout: Component<LayoutProps> = (props) => {
   createEffect(() => {
     const entries = retainedChats();
     const sessions = sessionStore.sessions;
+    setVibeStartErrors(current => {
+      let retained: Map<string, string> | undefined;
+      for (const id of current.keys()) {
+        if (!sessions.some(session => session.id === id)) (retained ??= new Map(current)).delete(id);
+      }
+      return retained ?? current;
+    });
     for (const [id, { generation }] of chatRecovery) {
       if (!sessions.some(session => session.id === id && session.generation === generation)) chatRecovery.delete(id);
     }
