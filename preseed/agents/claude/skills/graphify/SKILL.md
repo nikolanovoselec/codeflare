@@ -34,9 +34,11 @@ For semantic updates, a partly read document is incomplete: keep it queued until
 
 Upstream Pi project installation uses `.pi/skills/graphify/`; user installation remains `~/.pi/agent/skills/graphify/`. Neither that path correction nor upstream compact hooks authorize reinstalling or replacing Codeflare-managed skills/hooks. Preserve `GRAPHIFY_NO_AUTO_REFRESH=1` and the external-provider prohibition.
 
-## Graphify 0.9.122 compatibility
+## Graphify 0.9.123 compatibility
 
-The [0.9.122 release](https://github.com/Graphify-Labs/graphify/blob/v0.9.122/CHANGELOG.md) advances the AST cache schema to 58. The next explicitly authorized refresh can re-extract sources and change edges, IDs, and counts. Do not clear caches, refresh graphs, or change the managed tool surface to adopt the pin.
+[Graphify 0.9.123](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.123) advances the AST cache schema from 58 to 59. The next explicitly authorized refresh may re-extract TypeScript, C++, and Bash sources and change graph edges or counts. The upgrade itself does not authorize a refresh, and `GRAPHIFY_NO_AUTO_REFRESH=1` and the managed tool surface remain unchanged.
+
+Existing flat semantic cache entries remain readable; new entries are sharded by hash prefix. Keep using Graphify's cache helpers. Do not clear or manually migrate caches or rewrite stored graphs to adopt the pin.
 
 ## Quick Reference
 
