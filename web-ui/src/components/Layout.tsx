@@ -1498,6 +1498,7 @@ const Layout: Component<LayoutProps> = (props) => {
 
         {/* Middle section - main content */}
         <div class="layout-middle" classList={{ 'layout-middle--chat-expanding': !!activeChatPanelSize()?.expanding }}
+          data-chat-compact={activeChatPanelSize()?.compactHeight === undefined ? undefined : ''}
           style={{ '--chat-compact-height': activeChatPanelSize()?.compactHeight === undefined
             ? undefined : `${activeChatPanelSize()?.compactHeight}px` }}>
           {/* Main content */}

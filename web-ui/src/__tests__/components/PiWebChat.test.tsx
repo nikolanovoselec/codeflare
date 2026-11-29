@@ -320,6 +320,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view></conversation-layout></main>';
       const chat = Object.assign(shell.querySelector<HTMLElement>('chat-view')!, { historyReady: true, messageTotal: 0, messages: [] });
       let composerHeight = 100;
+      let availableFrameHeight = Infinity;
       for (const slot of ['composer', 'status'] as const) {
         const control = chat.parentElement!.appendChild(doc.createElement('div'));
         control.slot = slot;
@@ -327,8 +328,8 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       }
       // Model only the relevant flex geometry: the keyboard margin takes space
       // inside the outer cap, and only the stock history can flex down to zero.
-      Object.defineProperty(frame, 'offsetHeight', { get: () => Math.max(0,
-        parseFloat(panel.style.maxHeight || '560') - parseFloat(region.style.marginBlockEnd)) });
+      Object.defineProperty(frame, 'offsetHeight', { get: () => Math.min(availableFrameHeight, Math.max(0,
+        parseFloat(panel.style.maxHeight || '560') - parseFloat(region.style.marginBlockEnd))) });
       Object.defineProperty(chat, 'offsetHeight', { get: () => Math.max(0, frame.offsetHeight - composerHeight - 60) });
       Object.defineProperty(frame, 'contentDocument', { value: doc });
       fireEvent.load(frame);
@@ -342,6 +343,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       }
 
       if (!tablet) {
+        availableFrameHeight = 150;
         composerHeight = 80;
         shell.appendChild(doc.createElement('div'));
         await Promise.resolve();

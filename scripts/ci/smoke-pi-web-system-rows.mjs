@@ -448,12 +448,14 @@ try {
       }
       workspace.style.setProperty('--chat-keyboard-inset', '360px');
       middle.style.setProperty('--chat-compact-height', '200px');
+      middle.setAttribute('data-chat-compact', '');
       const emptyFrame = frame.getBoundingClientRect();
-      if (emptyFrame.height !== 200 || emptyFrame.bottom > 484) {
-        throw Error('Tablet keyboard fit must preserve usable empty Chat compaction');
+      if (emptyFrame.height !== 200 || Math.abs(emptyFrame.bottom - 484) > 1 || header.getBoundingClientRect().bottom !== emptyFrame.top) {
+        throw Error('Compact tablet Chat and its header must sit together just above the keyboard');
       }
       // With no valid compact measurement, use the same fit as populated Chat.
       middle.style.removeProperty('--chat-compact-height');
+      middle.removeAttribute('data-chat-compact');
       const fittedHeader = header.getBoundingClientRect();
       const fittedFrame = frame.getBoundingClientRect();
       if (Math.abs(fittedHeader.top - fullHeader.top / 2) > 1 || fittedHeader.bottom !== fittedFrame.top ||

@@ -121,6 +121,11 @@
   flex: 0 0 max(var(--chat-keyboard-inset), calc(var(--chat-keyboard-gutter) + var(--chat-keyboard-safe-area)));
 }
 
+/* Put spare space above the attached header and empty Chat, not below it. */
+.layout-workspace--chat[data-chat-keyboard='open']:has(> .layout-middle[data-chat-compact]) > header {
+  margin-block-start: auto;
+}
+
 .layout-workspace--chat[data-chat-keyboard='open'] > .layout-middle {
   flex: 1 1 0;
   max-block-size: var(--chat-compact-height, min(1200px, 100cqb));

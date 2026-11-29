@@ -235,7 +235,7 @@ Use these checks for the handoff header in [REQ-AGENT-272](../../sdd/spec/agents
 - Send the first message. Verify Chat grows up and down without replacing the frame or losing composer focus. On phones, confirm the same header stays at the top.
 - Open a saved populated conversation and verify it starts full-size. Enable reduced motion and verify empty Chat expands instantly after the first message.
 - Open Files and return before sending a message; confirm Files gets the full panel. An early native question remains reachable without typing a message. For failed navigation, use the silent recovery check above.
-- On a phone, tap the composer in ready empty Chat, type without sending, and dismiss and reopen the keyboard. The composer stays reachable and history stays collapsed until you send the first message ([REQ-AGENT-287 AC5](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
+- On a phone, type without sending, then close and reopen the keyboard. History stays collapsed while the controls fit. Otherwise, Chat uses normal sizing without reloading ([REQ-AGENT-287 AC5](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
 - On mobile, switch between Chat and Files. The selected tab keeps its background shade but has no underline ([REQ-AGENT-289 AC9](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome)).
 - In Samsung Browser, lock then unlock the phone with Chat open, once empty and once populated. Check that the same frame visibly refits without a reload or another handoff ([REQ-AGENT-287 AC6](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
 - Save a different theme with **Use in this browser**, reload Codeflare, and reopen Chat. Verify the new choice is still selected and active ([REQ-AGENT-288 AC3](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
@@ -245,11 +245,11 @@ The [Chat wrapper tests](../../web-ui/src/__tests__/components/PiWebChat.test.ts
 
 #### Check tablet Chat keyboard fit
 
-For [REQ-AGENT-292](../../sdd/spec/agents.md#req-agent-292-tablet-chat-keyboard-fit), use Samsung Browser on a physical tablet. Record the keyboard-closed frame bounds, then focus the prompt. With the keyboard open, verify that the header stays attached and the top gutter halves without losing safe-area clearance. In populated Chat, verify that history uses the available space up to the frame height cap.
+For [REQ-AGENT-292](../../sdd/spec/agents.md#req-agent-292-tablet-chat-keyboard-fit), use Samsung Browser on a physical tablet. Record the keyboard-closed frame bounds, then focus the prompt. With the keyboard open, verify that the header stays attached. In populated Chat, verify that the top gutter halves without losing safe-area clearance and that history uses the available space up to the frame height cap.
 
 For the empty-Chat comparison, keep the same ready, empty conversation with no dialog. In both viewports, keep a coarse pointer and a width above 640 CSS pixels, and confirm the workspace has `data-chat-keyboard="open"`. In browser inspection, compare the composer and status slots’ combined `offsetHeight` with the iframe’s `offsetHeight` minus the `chat-view` element’s `offsetHeight`. Both slot heights must be positive.
 
-- **Compact:** When the controls fit, verify that `.layout-middle` has `--chat-compact-height` set and both controls are reachable without blank history.
+- **Compact:** When the controls fit, verify that `.layout-middle` has `--chat-compact-height` set and the header and compact Chat sit together just above the keyboard without blank history.
 - **Set up capture:** In remote DevTools, add a non-pausing logpoint on the final `compact(...)` call in `watchCompactHistory` in `PiWebChat.tsx`. Log `[remaining, composerHeight, statusHeight]` before the call changes the cap.
 - **Trigger fallback:** Constrain the viewport, for example with split-screen. Look for a sample with two positive control heights whose sum exceeds `remaining`. Confirm the cap clears while tablet fit stays active and the controls remain reachable.
 - **Record the result:** If you cannot capture the shortfall and observe the resulting fallback, mark the case unexercised. An unset cap alone is not a pass.

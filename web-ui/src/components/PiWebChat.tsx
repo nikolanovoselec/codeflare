@@ -160,14 +160,16 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
         if (complete) { stopSampling(); dom.disconnect(); layout?.disconnect(); }
         return;
       }
-      const remaining = frame.offsetHeight - chat.offsetHeight;
+      const frameHeight = frame.offsetHeight;
+      const historyHeight = chat.offsetHeight;
+      const remaining = frameHeight - historyHeight;
       const parts = controls(chat);
       const composerHeight = parts.find(part => part.slot === 'composer')?.offsetHeight ?? 0;
       const statusHeight = parts.find(part => part.slot === 'status')?.offsetHeight ?? 0;
       // Add the keyboard margin back to the outer cap. Keep the previous
       // measurement only while the keyboard leaves too little room to remeasure.
       const inset = props.keyboardInset;
-      const height = inset > 0 && measuredCompactHeight !== undefined && frame.offsetHeight < measuredCompactHeight
+      const height = inset > 0 && historyHeight === 0 && measuredCompactHeight !== undefined && frameHeight < measuredCompactHeight
         ? measuredCompactHeight : remaining;
       measuredCompactHeight = composerHeight > 0 && statusHeight > 0 && height >= composerHeight + statusHeight
         ? height : undefined;
