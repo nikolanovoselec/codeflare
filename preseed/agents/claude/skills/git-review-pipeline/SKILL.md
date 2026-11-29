@@ -33,7 +33,7 @@ Wait for every required headless lane and required exact-head CI result. Publish
 
 CI failure or timeout requires FINDING `Exact-head CI` and PROPOSED FIX `CI_RESULT failure` or `CI_RESULT timeout`. A clean successful round may keep the table empty.
 
-Use the cheapest independent check of evidence, scope, and impact. Judge validity separately from usefulness: accept the smallest material correction and defer valid low-impact findings when another review cycle costs more than the fix delivers. Briefly explain the decision. A severity label or blocked verdict is not proof. If a material risk remains unverified, report the gap without publishing the final triage table.
+Use the cheapest independent check of evidence, scope, and impact. Judge validity separately from usefulness: accept the smallest material correction and defer valid low-impact findings when another review cycle costs more than the fix delivers. Briefly explain the decision. A severity label or blocked verdict is not proof. If a material risk remains unverified, report the gap without publishing the final triage table. Start that reply with "Review evidence gap:" followed by the missing evidence.
 
 Make no mutation in the triage turn. The Stop hook inspects only transcript bytes after the current SessionStart offset, revalidates the exact identity, writes completion, and emits the separate FIX reminder. Root applies accepted changes only in FIX.
 

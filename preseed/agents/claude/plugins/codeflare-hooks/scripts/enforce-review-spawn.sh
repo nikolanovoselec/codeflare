@@ -195,7 +195,19 @@ if (ciRequired) {
   }
 }
 const completionIndex = Math.max(ciIndex, ...results.map((result) => result.index));
-const triage = entries.slice(completionIndex + 1).find((entry) => {
+const replies = entries.slice(completionIndex + 1).filter((entry) => entry?.message?.role === 'assistant');
+const last = replies.at(-1)?.message?.content;
+const gapReport = Array.isArray(last)
+  && !last.some((part) => part?.type === 'tool_use' || part?.type === 'toolCall')
+  && (() => {
+    const text = last.filter((part) => part?.type === 'text').map((part) => part.text).join('\n').trim();
+    return /^Review evidence gap:[ \t]+\S/.test(text) && !text.includes(triageHeader);
+  })();
+if (gapReport) {
+  process.stdout.write(JSON.stringify({ state: 'evidence-gap' }));
+  process.exit(0);
+}
+const triage = replies.find((entry) => {
   const content = entry?.message?.content;
   if (entry?.message?.role !== 'assistant' || !Array.isArray(content)) return false;
   const hasTool = content.some((part) => part?.type === 'tool_use' || part?.type === 'toolCall');
@@ -215,7 +227,7 @@ NODE
 ) || exit 0
 STATE=$(printf '%s' "$ANALYSIS" | jq -r '.state // "none"' 2>/dev/null)
 if [ "$STATE" = "awaiting-triage" ]; then
-  printf '%s\n' 'Review evidence is terminal. Before FIX, publish the canonical triage table with columns FINDING, VALIDITY, PROPOSED FIX, PROPORTIONALITY, and MINIMAL DECISION. Verify evidence and scope, judge each finding separately from its proposed fix, reject unsupported or overengineered proposals, prefer the smallest correction reusing existing machinery, make the cheapest independent check, defer valid low-impact findings when another review cycle costs more than the fix delivers. Briefly justify the decision. If a material risk remains unverified, report the gap without publishing the final triage table. Reviewer severity or a blocked verdict is not proof. Make no mutation and end the turn.' >&2
+  printf '%s\n' 'Review evidence is terminal. Before FIX, publish the canonical triage table with columns FINDING, VALIDITY, PROPOSED FIX, PROPORTIONALITY, and MINIMAL DECISION. Verify evidence and scope, judge each finding separately from its proposed fix, reject unsupported or overengineered proposals, prefer the smallest correction reusing existing machinery, make the cheapest independent check, defer valid low-impact findings when another review cycle costs more than the fix delivers. Briefly justify the decision. If a material risk remains unverified, report the gap without publishing the final triage table. Start that reply with "Review evidence gap:" followed by the missing evidence. Reviewer severity or a blocked verdict is not proof. Make no mutation and end the turn.' >&2
   exit 2
 fi
 if [ "$STATE" = "failed" ]; then
