@@ -279,13 +279,13 @@ Provider qualification is specific to the exact model, transport, policy and sav
 
 Use the exact packaged image in an authorized disposable Enterprise Integration session. Record the image digest and session generation. Confirm the platform CA was mounted at Host launch.
 
-Identify the original PTY process spawned by Host by checking its parent PID and terminal. Inspect only its initial exec environment, not the interactive shell’s current exports or a descendant’s environment:
+Confirm that the PTY process is still running the original executable launched by Host and has not performed an intervening `exec`. Parent PID and terminal identify lineage, but a same-PID `exec` can replace the environment without changing either. Only after confirming the original launch, inspect these variables from its initial exec environment:
 
 ```sh
 grep -zE '^(NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|REQUESTS_CA_BUNDLE)=' "/proc/$pty_pid/environ" | tr '\000' '\n'
 ```
 
-`NODE_EXTRA_CA_CERTS` must point to the mounted CA; `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` must point to the system bundle. Record whether `$CODEFLARE_RUNTIME_ROOT/services/init-complete` existed at observation. If the original environment or the early timing cannot be observed, leave early inheritance unverified.
+`NODE_EXTRA_CA_CERTS` must point to the mounted CA; `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` must point to the system bundle. Record whether `$CODEFLARE_RUNTIME_ROOT/services/init-complete` existed at observation. If the original launch cannot be confirmed, an intervening `exec` cannot be ruled out, or early timing cannot be observed, leave early inheritance unverified.
 
 After system trust setup, confirm the CA is in the system bundle. Use Node's `https` client and Python's `urllib.request` independently from the PTY against the approved intercepted HTTPS route. Both must connect with normal hostname and chain verification and reach the expected interceptor. If the readiness gate prevents observing a PTY before the init-complete marker appears, report early inheritance as unobserved. Stand-in launch tests and post-readiness success do not establish early PTY acceptance ([REQ-ENTERPRISE-005 AC2](../../sdd/spec/models-and-routing.md#req-enterprise-005-container-side-enterprise-routing-ca-trust--constant-base-urls)).
 
