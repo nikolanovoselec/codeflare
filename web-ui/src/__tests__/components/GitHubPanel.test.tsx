@@ -138,10 +138,11 @@ describe('GitHubPanel Component', () => {
     }
   });
 
-  it.each(['sign-in link', 'already signed in', 'sign-in link with tier chooser', 'escape'])('handles the configured corporate sign-in flow (%s)', async (action) => {
+  it.each(['sign-in link', 'already signed in', 'sign-in link with tier chooser', 'escape', 'connected resume', 'connected cancel', 'connected disconnect'])('handles the configured corporate sign-in flow (%s)', async (action) => {
     const url = 'https://github.com/example-org';
     sessionStore.setEnterpriseMode(action !== 'sign-in link with tier chooser');
-    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: false, signInUrl: url });
+    const connected = action.startsWith('connected ');
+    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected, login: connected ? 'octocat' : undefined, signInUrl: url });
     const originalLocation = window.location;
     const mockLocation = { href: '', search: '', pathname: '/app/' };
     const prototype = HTMLDialogElement.prototype;
@@ -159,7 +160,7 @@ describe('GitHubPanel Component', () => {
           event.currentTarget.hidden = true;
         }
       }}><GitHubPanel /></div>);
-      const connect = await screen.findByRole('button', { name: 'Connect GitHub' });
+      const connect = await screen.findByRole('button', { name: connected ? 'Manage GitHub connection' : 'Connect GitHub' });
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       fireEvent.click(connect);
       const modal = screen.getByRole<HTMLDialogElement>('dialog', { name: 'Corporate GitHub sign-in' });
@@ -178,7 +179,22 @@ describe('GitHubPanel Component', () => {
         expect(mockLocation.href).toBe('');
         return;
       }
-      if (action === 'sign-in link' || action === 'sign-in link with tier chooser') {
+      if (action === 'connected cancel' || action === 'connected disconnect') {
+        expect(mockDisconnectGithub).not.toHaveBeenCalled();
+        expect(screen.getByText('octocat')).toBeVisible();
+        fireEvent.click(dialog.getByRole('button', { name: action === 'connected cancel' ? 'Cancel' : 'Disconnect GitHub' }));
+        expect(screen.queryByRole('dialog', { name: 'Corporate GitHub sign-in' })).not.toBeInTheDocument();
+        expect(mockLocation.href).toBe('');
+        if (action === 'connected cancel') {
+          expect(mockDisconnectGithub).not.toHaveBeenCalled();
+          expect(connect).toBeVisible();
+        } else {
+          expect(await screen.findByRole('button', { name: 'Connect GitHub' })).toBeVisible();
+          expect(mockDisconnectGithub).toHaveBeenCalled();
+        }
+        return;
+      }
+      if (action === 'sign-in link' || action === 'sign-in link with tier chooser' || action === 'connected resume') {
         link.addEventListener('click', (event) => event.preventDefault(), { once: true });
         fireEvent.click(link);
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -194,6 +210,7 @@ describe('GitHubPanel Component', () => {
       } else {
         expect(mockLocation.href).toBe('/api/github/connect');
       }
+      expect(mockDisconnectGithub).not.toHaveBeenCalled();
     } finally {
       for (const [name, descriptor] of Object.entries(originals)) {
         if (descriptor) Object.defineProperty(prototype, name, descriptor);

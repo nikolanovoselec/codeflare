@@ -1,6 +1,7 @@
 import { Component, Show } from 'solid-js';
 import { mdiGithub, mdiSync, mdiConnection, mdiMagnify } from '@mdi/js';
 import Icon from '../Icon';
+import ConnectCard from './ConnectCard';
 import IconButton from '../ui/IconButton';
 import { githubStore } from '../../stores/github';
 
@@ -14,8 +15,8 @@ interface ConnectedHeaderProps {
 }
 
 // Shows the connected login (linking out to the user's GitHub page), a Refresh
-// control that reloads the repo list, and an icon Disconnect control. Disconnect
-// calls the store action (POSTs /api/github/disconnect, flips to not-connected).
+// control that reloads the repo list, and a plug for configured corporate
+// sign-in or direct disconnect when corporate sign-in is not configured.
 const ConnectedHeader: Component<ConnectedHeaderProps> = (props) => {
   return (
     <div class="github-connected-header" data-testid="github-connected-header">
@@ -58,12 +59,14 @@ const ConnectedHeader: Component<ConnectedHeaderProps> = (props) => {
           spinning={githubStore.loading}
           testId="github-refresh-btn"
         />
-        <IconButton
-          icon={mdiConnection}
-          label="Disconnect GitHub"
-          onClick={() => void githubStore.disconnect()}
-          testId="github-disconnect-btn"
-        />
+        <Show when={githubStore.status?.signInUrl} fallback={
+          <IconButton
+            icon={mdiConnection}
+            label="Disconnect GitHub"
+            onClick={() => void githubStore.disconnect()}
+            testId="github-disconnect-btn"
+          />
+        }><ConnectCard connected /></Show>
       </div>
     </div>
   );

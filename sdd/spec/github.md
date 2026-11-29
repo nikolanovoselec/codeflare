@@ -126,6 +126,8 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 2. Escape dismisses the sign-in overlay without closing the Vibe browser drawer or starting authorization. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) --> <!-- @manual: documentation/lanes/configuration.md#corporate-github-sign-in-escape-acceptance -->
 
+3. With corporate sign-in configured, the connected Dashboard plug opens the overlay without disconnecting. Disconnection remains an explicit action. Without a configured URL, the plug still disconnects directly. <!-- @impl: web-ui/src/components/github/ConnectedHeader.tsx::ConnectedHeader --> <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (clicking Disconnect calls the API and flips to the not-connected state) -->
+
 **Constraints:** The sign-in step does not verify login or change OAuth authorization.
 
 **Priority:** P1

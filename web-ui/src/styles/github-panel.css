@@ -77,8 +77,10 @@
 
 .github-sign-in-dialog {
   box-sizing: border-box;
-  inline-size: min(28rem, calc(100% - 2rem));
-  padding: var(--space-4);
+  inline-size: min(32rem, calc(100% - 2rem));
+  max-block-size: calc(100% - 2rem);
+  overflow: auto;
+  padding: var(--space-5);
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-lg);
   background: var(--color-bg-elevated);
@@ -87,7 +89,32 @@
 
 .github-sign-in-dialog::backdrop { background: rgb(0 0 0 / 55%); }
 .github-sign-in-dialog h2 { margin-block-start: 0; }
-.github-sign-in-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.github-sign-in-dialog p { color: var(--color-text-secondary); }
+.github-sign-in-actions { display: grid; gap: var(--space-2); }
+.github-sign-in-actions .github-connect-btn {
+  min-block-size: 44px;
+  justify-content: center;
+  text-align: center;
+  text-decoration: none;
+  border-color: var(--color-border-strong);
+}
+.github-sign-in-actions .github-sign-in-primary {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+.github-sign-in-actions .github-sign-in-primary:hover { background: var(--color-accent-hover); }
+.github-sign-in-disconnect {
+  justify-self: center;
+  min-block-size: 44px;
+  padding: var(--space-2) var(--space-4);
+  color: var(--color-text-secondary);
+  background: transparent;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.github-connected-sign-in { display: flex; }
 
 /* ── Connected header ── */
 .github-connected-header {

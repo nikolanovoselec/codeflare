@@ -1,6 +1,6 @@
 import { Component, Show, createSignal } from 'solid-js';
 import { Portal } from 'solid-js/web';
-import { mdiGithub } from '@mdi/js';
+import { mdiConnection, mdiGithub } from '@mdi/js';
 import Icon from '../Icon';
 import TierChooserDialog from '../connect/TierChooserDialog';
 import { githubConnectUrl } from '../../api/github';
@@ -13,9 +13,9 @@ import { githubStore } from '../../stores/github';
 // /app/?github=connected). In non-enterprise modes the button opens a tier
 // chooser (a popover on desktop, a bottom sheet on mobile — the "+ New Session"
 // pattern); picking a level connects with ?tier=. Enterprise uses an admin-
-// configured provider receives the existing bare URL. An optional corporate
+// configured provider and receives the existing bare URL. An optional corporate
 // sign-in step comes before either flow; no OAuth state is minted until Connect.
-const ConnectCard: Component<{ compact?: boolean }> = props => {
+const ConnectCard: Component<{ compact?: boolean; connected?: boolean }> = props => {
   const [dialogOpen, setDialogOpen] = createSignal(false);
   const [tier, setTier] = createSignal<ScopeTier>('recommended');
   const [btnRef, setBtnRef] = createSignal<HTMLButtonElement>();
@@ -57,21 +57,24 @@ const ConnectCard: Component<{ compact?: boolean }> = props => {
   };
 
   return (
-    <div class={props.compact ? undefined : 'github-connect-card'} data-testid={props.compact ? undefined : 'github-connect-card'}>
-      <Show when={!props.compact}>
+    <div class={props.connected ? 'github-connected-sign-in' : props.compact ? undefined : 'github-connect-card'}
+      data-testid={props.connected || props.compact ? undefined : 'github-connect-card'}>
+      <Show when={!props.compact && !props.connected}>
         <Icon path={mdiGithub} size={32} class="github-connect-icon" />
         <p class="github-connect-text">Connect your GitHub account to browse your repositories.</p>
       </Show>
       <button
         type="button"
         ref={setBtnRef}
-        class="github-connect-btn"
-        data-testid={props.compact ? undefined : 'github-connect-btn'}
+        class={props.connected ? 'icon-button' : 'github-connect-btn'}
+        aria-label={props.connected ? 'Manage GitHub connection' : undefined}
+        title={props.connected ? 'Manage GitHub connection' : undefined}
+        data-testid={props.connected || props.compact ? undefined : 'github-connect-btn'}
         data-href={githubConnectUrl()}
         onClick={onButtonClick}
       >
-        <Icon path={mdiGithub} size={16} />
-        <span>{props.compact ? 'Click here to login with GitHub' : 'Connect GitHub'}</span>
+        <Icon path={props.connected ? mdiConnection : mdiGithub} size={16} />
+        <Show when={!props.connected}><span>{props.compact ? 'Click here to login with GitHub' : 'Connect GitHub'}</span></Show>
       </button>
       <Show when={githubStore.status?.signInUrl}>
         {(url) => (
@@ -82,14 +85,21 @@ const ConnectCard: Component<{ compact?: boolean }> = props => {
             }}
           >
             <h2>Corporate GitHub sign-in</h2>
-            <p>If you’re not signed in to corporate GitHub, open the sign-in page in a new tab. Then return here and click Connect GitHub again.</p>
+            <p>Open your organization’s GitHub sign-in page in a new tab. When you’re done, return to Codeflare and use {props.connected ? 'the plug button' : 'Connect GitHub'} again.</p>
             <div class="github-sign-in-actions">
-              <a class="github-connect-btn" href={url()} target="_blank" rel="noopener noreferrer" onClick={() => {
+              <a class="github-connect-btn github-sign-in-primary" href={url()} target="_blank" rel="noopener noreferrer" onClick={() => {
                 openedSignInUrl = url();
                 signInDialog?.close();
-              }}>Open corporate sign-in</a>
+              }}>Open corporate sign-in <span aria-hidden="true">↗</span></a>
               <button type="button" class="github-connect-btn" onClick={() => { signInDialog?.close(); continueConnect(); }}>Already signed in? Continue</button>
               <button type="button" class="github-connect-btn" onClick={() => signInDialog?.close()}>Cancel</button>
+              <Show when={props.connected}>
+                <button type="button" class="github-sign-in-disconnect" onClick={() => {
+                  signInDialog?.close();
+                  openedSignInUrl = undefined;
+                  void githubStore.disconnect();
+                }}>Disconnect GitHub</button>
+              </Show>
             </div>
           </dialog>
         )}
