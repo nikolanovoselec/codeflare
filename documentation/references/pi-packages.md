@@ -152,9 +152,7 @@ Plan's exact-version transform resolves helper availability and configured polic
 
 Startup attempts to replace `pi-plan-mode.json` atomically; [startup warns and continues on failure](../../sdd/spec/agents.md#req-agent-266-managed-pi-plan-mode-policy). On successful application, the managed frozen policy excludes generic questions, arbitrary context execution, MCP, delegation, task mutation, and advisor. <!-- @impl: entrypoint.sh::configure_pi_plan_mode -->
 
-In the [currently pinned Plan release](../../host/__fixtures__/narumitw-pi-plan-mode-0.60.1.tgz), `/plan save` remains session-local; pathless export uses `PLAN.md`.
-
-The prepared `0.61.0` candidate disables new and restored draft writes. Completion still takes Markdown as an argument; exporting a file remains an explicit user action ([REQ-AGENT-266 AC3](../../sdd/spec/agents.md#req-agent-266-managed-pi-plan-mode-policy)). <!-- @impl: scripts/patch-pi-plan-mode-tool-policy.mjs::patchReadOnlyDraftPolicy -->
+The [pinned Plan Mode 0.61.0 release](../../host/__fixtures__/narumitw-pi-plan-mode-0.61.0.tgz) is read-only in Codeflare: new and restored draft writes are disabled. Completion takes Markdown as an argument. File export remains an explicit user action; pathless export uses `PLAN.md` ([REQ-AGENT-266 AC3](../../sdd/spec/agents.md#req-agent-266-managed-pi-plan-mode-policy)). <!-- @impl: scripts/patch-pi-plan-mode-tool-policy.mjs::patchReadOnlyDraftPolicy -->
 
 <a id="mcp-extension-and-consult-llm"></a>
 ## MCP adapter and consult-llm
