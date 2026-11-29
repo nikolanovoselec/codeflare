@@ -262,7 +262,8 @@ The existing CI `pi-prompt` lane runs [scripts/verify-bedrock-pi-prompt-cache.mj
 **Gateway model display acceptance.** These checks do not require a live inference request.
 
 - Before selecting, record each expected pair from `~/.pi/agent/models.json`: `codeflare-gateway` is the provider, and the corresponding published model entry’s `id` is the routing ID.
-- **Code:** Confirm the picker shows the category-prefixed name and the Codeflare status line shows only the repository. Select a route; compare its `model_change` entry in the current JSONL under `~/.pi/agent/sessions/` with the recorded pair ([REQ-ENTERPRISE-082](../../sdd/spec/models-and-routing.md#req-enterprise-082-pi-gateway-model-display)).
+- **Code:** Use an already-persisted conversation. Confirm the picker shows the category-prefixed name and the Codeflare status line shows only the repository ([REQ-ENTERPRISE-082](../../sdd/spec/models-and-routing.md#req-enterprise-082-pi-gateway-model-display)).
+- Select a different route. Compare the new `model_change` entry’s `provider` and `modelId` in that conversation’s JSONL under `~/.pi/agent/sessions/` with the recorded pair.
 - **Vibe:** Compare one native and one dynamic route in **Enabled** and **All models** with their Administration names. Search by name ([REQ-ENTERPRISE-324](../../sdd/spec/models-and-routing.md#req-enterprise-324-vibe-gateway-route-names)). <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker -->
 - Pin one route as default and select a different route for this session. In the browser Network panel, compare the `/defaults` and `/model` POSTs’ `provider` and `modelId` with the respective recorded pairs.
 - Reopen the picker and confirm the star still marks the pinned route.

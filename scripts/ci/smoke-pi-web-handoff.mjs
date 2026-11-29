@@ -264,10 +264,14 @@ async function main() {
         apiKey: 'local-fixture-not-a-secret', models: [{ id: MODEL }] },
     } }));
 
+    let cancellationCheck;
     await test('REQ-AGENT-294: SDK cancellation skips inference and retains queued context',
-      () => verifyCancelledGoalReminder(cwd, agentDir));
+      () => { cancellationCheck = verifyCancelledGoalReminder(cwd, agentDir); return cancellationCheck; });
+    // node:test reports callback failures without rejecting the test() promise.
+    await cancellationCheck;
     await test('REQ-AGENT-294: CLI cancellation skips inference and retains queued context',
-      () => verifyCancelledGoalReminderCli(home, options));
+      () => { cancellationCheck = verifyCancelledGoalReminderCli(home, options); return cancellationCheck; });
+    await cancellationCheck;
 
     const confirmTitle = 'Resume the Pi handoff smoke transcript?';
     const confirmed = join(agentDir, 'startup-confirmed');
