@@ -1633,7 +1633,9 @@ describe('Session Store', () => {
       ]);
     });
 
-    it.each(['confirmed', 'unconfirmed'])('replaces a saved clone warning when picker Retry Start is %s', async outcome => {
+    it.each(['confirmed', 'unconfirmed', 'unconfirmed in Code'])('replaces a saved clone warning when picker Retry Start is %s', async outcome => {
+      const vibeOnly = outcome !== 'unconfirmed in Code';
+      const surface = vibeOnly ? 'chat' : undefined;
       const id = 'abcdef0137654210';
       const repo = { full_name: 'octocat/retry-warning', name: 'retry-warning', owner: 'octocat', private: false,
         visibility: 'public' as const, default_branch: 'main', updated_at: '2026-01-01T00:00:00Z' };
@@ -1644,7 +1646,7 @@ describe('Session Store', () => {
       const retryWarning = 'Retry outcome could not be confirmed.';
       mockGetSessions.mockResolvedValue([session]);
       await sessionStore.loadSessions();
-      setCloneAttempt(repo.full_name, { phase: 'failed', sessionId: id }, 'chat');
+      setCloneAttempt(repo.full_name, { phase: 'failed', sessionId: id }, surface);
       beginVibeStartWarning(id)(oldWarning);
       try {
         mockGetSessions.mockResolvedValueOnce([]);
@@ -1660,8 +1662,9 @@ describe('Session Store', () => {
         });
         const [open, setOpen] = createSignal(true);
         render(() => createComponent(Show, {
+          keyed: true,
           get when() { return open(); },
-          get children() { return createComponent(ClonePicker, { repo, vibeOnly: true, onClose: () => setOpen(false) }); },
+          get children() { return createComponent(ClonePicker, { repo, vibeOnly, onClose: () => setOpen(false) }); },
         }));
         fireEvent.click(screen.getByRole('button', { name: 'Retry Start' }));
         expect(getVibeStartWarning(id)).toBeUndefined();
@@ -1671,13 +1674,13 @@ describe('Session Store', () => {
           expect(sessionStore.sessions.find(row => row.id === id)?.status).toBe('running');
           expect(getVibeStartWarning(id)).toBeUndefined();
         } else {
-          expect(getVibeStartWarning(id)).toBe(retryWarning);
+          expect(getVibeStartWarning(id)).toBe(vibeOnly ? retryWarning : undefined);
           expect(screen.getByRole('button', { name: 'Retry Start' })).toBeEnabled();
         }
       } finally {
         cleanup();
         clearVibeStartWarning(id);
-        setCloneAttempt(repo.full_name, undefined, 'chat');
+        setCloneAttempt(repo.full_name, undefined, surface);
         sessionStore.dismissInitProgressForSession(id);
         sessionStore._resetStartupGuards();
       }
