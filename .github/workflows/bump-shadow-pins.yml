@@ -13,6 +13,7 @@ name: Bump Shadow Pins
 #   consult-llm-mcp, and chrome-devtools-mcp
 # - uv versioned GitHub archive + authoritative SHA-256 digest
 # - browser-run-mcp: @modelcontextprotocol/sdk manifest + lock pin
+# - Pi Web: read-only candidate preflight for the reviewed client patch
 # - pi-extensions: dependencies in preseed/agents/pi/package.json except context-mode
 #   and the Pi runtime agent (the @juicesharp rpiv family, @dumbmice/pi-todo-loop, @narumitw/pi-goal,
 #   @narumitw/pi-plan-mode, pi-open-tui, pi-web-access, pi-mcp-adapter, pi-hermes-memory,
@@ -67,6 +68,44 @@ permissions:
   contents: read
 
 jobs:
+  pi-web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Resolve the newest Pi Web release past the cooldown
+        id: cooldown
+        uses: $/.github/actions/npm-cooldown-version
+        with:
+          package: '@jmfederico/pi-web'
+      - name: Check the candidate with the production client preparer
+        env:
+          CANDIDATE: ${{ steps.cooldown.outputs.version }}
+        run: |
+          set -euo pipefail
+          current=$(node -p 'require("./image/pi-web/package.json").dependencies["@jmfederico/pi-web"]')
+          if [ -z "$CANDIDATE" ]; then
+            echo 'No Pi Web release past the cooldown.'
+            exit 0
+          fi
+          decision=$(node scripts/ci/semver-forward.mjs "$current" "$CANDIDATE")
+          case "$decision" in
+            skip) echo 'No newer eligible Pi Web release.'; exit 0 ;;
+            upgrade) ;;
+            *) exit 2 ;;
+          esac
+          cd image/pi-web
+          npm pkg set "dependencies.@jmfederico/pi-web=$CANDIDATE"
+          node ../../scripts/regenerate-npm-package-lock.mjs .
+          npm ci --ignore-scripts --omit=dev --omit=peer --no-audit --no-fund
+          node prepare-client.mjs
+
   context-mode:
     runs-on: ubuntu-24.04
     # Without this every job inherits the 360-minute ceiling. These jobs curl
