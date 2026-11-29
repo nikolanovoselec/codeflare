@@ -201,12 +201,13 @@ try {
   await verifyQuestionnaireEntrance();
   async function verifyManualAnswerHandoff() {
     const view = document.body.appendChild(document.createElement('chat-view'));
-    view.style.cssText = 'display: block; width: 360px; height: 380px';
-    const options = Array.from({ length: 7 }, (_, i) => (i + 1) + '. Choice ' + i + ' — Details');
+    view.style.cssText = 'width: 360px; height: 380px';
+    const previewLabel = 'Candidate\\nwith details';
+    const options = Array.from({ length: 7 }, (_, i) => (i + 1) + '. ' + (i === 0 ? previewLabel : 'Choice ' + i) + ' — Details');
     const other = '8. Type something.';
     const question = 'Choose a candidate\\n\\n--- 1. Details in the question ---';
     const choices = { dialogId: 'handoff-choices', kind: 'select',
-      title: question + '\\n\\n--- 1. Candidate preview ---\\nPreview details', options: [...options, other] };
+      title: question + '\\n\\n--- 1. ' + previewLabel + ' preview ---\\nPreview details', options: [...options, other] };
     const retained = { dialog: { ...choices, dialogId: 'earlier-choices' }, reason: 'answered', answer: options[0] };
     try {
       view.closedDialogs = [retained];

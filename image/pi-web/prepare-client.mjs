@@ -131,7 +131,7 @@ export function patchPiWebManualAnswerHandoff(source) {
         if (next.kind === 'input' && next.title.endsWith(manual.suffix)) {
           const question = next.title.slice(0, -manual.suffix.length);
           opening = manual.selectTitle === question || (manual.selectTitle.startsWith(question)
-            && /^\\n\\n--- \\d+\\. [^\\n]+ preview ---\\n/.test(manual.selectTitle.slice(question.length)));
+            && /^\\n\\n--- \\d+\\. .+? preview ---\\n/s.test(manual.selectTitle.slice(question.length)));
         }
         this.codeflareManualAnswer = undefined;
       } else if (manual && !this.closedDialogs.some(outcome => outcome.dialog.dialogId === manual.id)) {
