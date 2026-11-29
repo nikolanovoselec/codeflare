@@ -52,7 +52,8 @@ function deferred() {
 // unless an unsettled waitUntil task still owns execution. Assert D1/runtime
 // outcomes, not implementation calls or promise-registration counts.
 async function fixture(initial: 'stopped' | 'starting' | 'running' | 'stopping' | 'unreachable' = 'running', generation = ref.generation,
-  hermesFinalSyncStatus?: number, enterprise: boolean | 'onboarding' | 'saas' = false) {
+  hermesFinalSyncStatus?: number, enterprise: boolean | 'onboarding' | 'saas' = false,
+  existingStore?: 'pre-baseline' | 'baseline-capable') {
   const kv = createMockKV();
   const key = `session:${ref.bucket}:${ref.sessionId}`;
   kv._set(key, { id: ref.sessionId, userId: ref.bucket, name: 'Retained workspace',
@@ -95,7 +96,7 @@ async function fixture(initial: 'stopped' | 'starting' | 'running' | 'stopping' 
     ...(enterprise === 'onboarding' && { ONBOARDING_LANDING_PAGE: 'active' }),
     ...(enterprise === 'saas' && { SAAS_MODE: 'active' }),
     CONTAINER: { idFromName: (name: string) => ({ toString: () => name }),
-      ...(hermesFinalSyncStatus !== undefined && { get: () => ({ admitHermesStore: async () => 'new',
+      ...(hermesFinalSyncStatus !== undefined && { get: () => ({ admitHermesStore: async () => existingStore ? 'existing' : 'new',
         putHermesObject: async (bucket: string, writer: { sessionId: string; generation: number }, request: Request) => {
           if (bucket !== ref.bucket || writer.sessionId !== ref.sessionId || writer.generation !== generation + 1) {
             return new Response(null, { status: 403 });
@@ -116,7 +117,8 @@ async function fixture(initial: 'stopped' | 'starting' | 'running' | 'stopping' 
   const protectedWork = new Set<Promise<unknown>>();
   const workFailures: unknown[] = [];
   const storage = new Map<string, unknown>([['lifecycleGeneration', generation]]);
-  if (enterprise && initial === 'running') storage.set('hermes:direct-layout', true);
+  if (existingStore || (enterprise && initial === 'running')) storage.set('hermes:direct-layout', true);
+  if (existingStore === 'baseline-capable') storage.set('hermes:writer-generation', generation);
   const schedules = new Map<string, unknown>();
   const handlers = new Map<string, { fetch(request: Request): Promise<Response> }>();
   const requestOutbound = async (request: Request) => {
@@ -435,6 +437,19 @@ describe('REQ-SESSION-008: startup configuration uses the admitted run and bucke
     await instance.startSession(execution);
     expect(f.launchEnv()).toMatchObject({ SESSION_MODE: 'advanced', SYNC_MODE: 'none', CODEFLARE_HERMES_PERSISTENCE: 'new', CODEFLARE_HERMES_CONSOLIDATION: 'active' });
     expect(await f.read()).toMatchObject({ lifecycleState: 'running', lifecycleGeneration: execution.generation });
+    expect(await (await f.coordinator()).canQueueHermesShutdown(execution)).toBe(true);
+  });
+
+  it.each(['pre-baseline', 'baseline-capable'] as const)('REQ-SESSION-043: existing-store relaunch authorizes save-only teardown only for pre-baseline stores (%s)', async existingStore => {
+    const f = await fixture('stopped', ref.generation, 200, 'saas', existingStore);
+    f.configureStart();
+    const instance = await f.coordinator();
+    const execution = { ...ref, generation: ref.generation + 1 };
+    expect((await configureLaunch(instance, ref.generation, false, 'advanced')).headers.get('X-Codeflare-Start-Claim'))
+      .toBe(String(execution.generation));
+    await instance.startSession(execution);
+    expect(f.launchEnv()).toMatchObject({ CODEFLARE_HERMES_PERSISTENCE: 'existing', CODEFLARE_HERMES_CONSOLIDATION: 'active' });
+    expect(f.launchEnv()?.CODEFLARE_HERMES_PRE_BASELINE_STORE).toBe(existingStore === 'pre-baseline' ? '1' : undefined);
     expect(await (await f.coordinator()).canQueueHermesShutdown(execution)).toBe(true);
   });
 
