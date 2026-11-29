@@ -87,11 +87,21 @@ describe('TipsRotator (DashboardCard)', () => {
 describe('Dashboard tip rotation', () => {
   it.each([false, true])('shows device-appropriate copy within 50–80 characters (touch=%s)', touch => {
     vi.mocked(isTouchDevice).mockReturnValueOnce(touch);
-    const tips = filterTips().map(tip => tip.text);
+    const tips = filterTips({ vibe: true, vault: true }).map(tip => tip.text);
     expect(tips).toContain('Switch between Vibe and Code without losing your conversation.');
     expect(tips.some(tip => tip.includes('Home Screen'))).toBe(touch);
     expect(tips.some(tip => tip.includes('terminal tiling'))).toBe(!touch);
     expect(tips.every(tip => tip.length >= 50 && tip.length <= 80)).toBe(true);
+  });
+
+  it('offers Vibe and Vault tips only when their features are available', () => {
+    const available = (vibe: boolean, vault: boolean) => filterTips({ vibe, vault }).map(tip => tip.text);
+    const switchTip = 'Switch between Vibe and Code without losing your conversation.';
+    const vaultTip = 'Open Vault from your workspace menu to revisit notes and decisions.';
+    expect(available(false, true)).not.toContain(switchTip);
+    expect(available(false, true)).toContain(vaultTip);
+    expect(available(true, false)).toContain(switchTip);
+    expect(available(true, false)).not.toContain(vaultTip);
   });
 
   it('shuffles the eligible tips without dropping or duplicating them', () => {

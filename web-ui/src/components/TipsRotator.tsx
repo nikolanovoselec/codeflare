@@ -9,9 +9,15 @@ import { loadSettings } from '../lib/settings';
 import type { SessionWithStatus } from '../types';
 import '../styles/dashboard-card.css';
 
+interface TipAvailability {
+  vibe?: boolean;
+  vault?: boolean;
+}
+
 interface Tip {
   text: string;
   category: 'mobile' | 'desktop' | 'general';
+  requires?: keyof TipAvailability;
 }
 
 const ALL_TIPS: Tip[] = [
@@ -26,10 +32,10 @@ const ALL_TIPS: Tip[] = [
   { text: 'Drag files into the Storage panel to upload them from your desktop.', category: 'desktop' },
   { text: 'Use the terminal tiling button to view multiple terminals side by side.', category: 'desktop' },
   // General
-  { text: 'Go from idea to something you can share in minutes. Start in Vibe.', category: 'general' },
-  { text: 'Switch between Vibe and Code without losing your conversation.', category: 'general' },
+  { text: 'Go from idea to something you can share in minutes. Start in Vibe.', category: 'general', requires: 'vibe' },
+  { text: 'Switch between Vibe and Code without losing your conversation.', category: 'general', requires: 'vibe' },
   { text: 'Tell your agent what you want to build. It’ll guide you from start to finish.', category: 'general' },
-  { text: 'Open Files in Vibe to browse your workspace without leaving your conversation.', category: 'general' },
+  { text: 'Open Files in Vibe to browse your workspace without leaving your conversation.', category: 'general', requires: 'vibe' },
   { text: 'Attach a screenshot and ask your agent to explain what’s on screen.', category: 'general' },
   { text: 'Open VS Code from your session card to edit and run code in your browser.', category: 'general' },
   { text: 'Clone a GitHub repo into a running session or start a new one with it.', category: 'general' },
@@ -47,7 +53,7 @@ const ALL_TIPS: Tip[] = [
   { text: 'Ask your agent what you were working on to pick up where you left off.', category: 'general' },
   { text: 'Ask your agent to save key decisions in your Vault so you can find them later.', category: 'general' },
   { text: 'Your agent builds a knowledge graph of your Vault and work across projects.', category: 'general' },
-  { text: 'Open Vault from your workspace menu to revisit notes and decisions.', category: 'general' },
+  { text: 'Open Vault from your workspace menu to revisit notes and decisions.', category: 'general', requires: 'vault' },
   { text: 'Your agent’s settings carry over across sessions and devices.', category: 'general' },
   { text: 'Close the tab while work runs. Reopen the session to pick up where you left off.', category: 'general' },
   { text: 'In Settings, set your idle timeout to anywhere from 1 to 12 hours.', category: 'general' },
@@ -64,26 +70,27 @@ function shuffle<T>(arr: T[]): T[] {
   return result;
 }
 
-export function filterTips(): Tip[] {
+export function filterTips(availability: TipAvailability = {}): Tip[] {
   const device = isTouchDevice() ? 'mobile' : 'desktop';
-  return shuffle(ALL_TIPS.filter(tip => tip.category === 'general' || tip.category === device));
+  return shuffle(ALL_TIPS.filter(tip => (tip.category === 'general' || tip.category === device)
+    && (!tip.requires || availability[tip.requires])));
 }
 
 const ROTATION_INTERVAL_MS = 15_000;
 
-interface DashboardCardProps {
+interface DashboardCardProps extends TipAvailability {
   sessions?: SessionWithStatus[];
 }
 
-const TipsCard: Component = () => {
-  const tips = filterTips();
+const TipsCard: Component<TipAvailability> = (props) => {
+  const tips = createMemo(() => filterTips({ vibe: props.vibe, vault: props.vault }));
   const [index, setIndex] = createSignal(0);
 
-  const currentText = createMemo(() => tips[index()]?.text ?? '');
+  const currentText = createMemo(() => tips()[index() % tips().length]?.text ?? '');
   const displayText = useScrambleText(currentText);
 
   const advance = () => {
-    setIndex((i) => (i + 1) % tips.length);
+    setIndex((i) => (i + 1) % tips().length);
   };
 
   const timer = setInterval(advance, ROTATION_INTERVAL_MS);
@@ -181,7 +188,7 @@ const DashboardCard: Component<DashboardCardProps> = (props) => {
   const showTips = loadSettings().showTips !== false;
 
   if (showTips) {
-    return <TipsCard />;
+    return <TipsCard vibe={props.vibe} vault={props.vault} />;
   }
   return <WelcomeCard sessions={props.sessions} />;
 };

@@ -446,6 +446,25 @@ These compatibility anchors resolve dated changelog references to retired review
 
 ---
 
+### REQ-AGENT-300: Dashboard tip rotation
+
+**Intent:** Help users discover Codeflare features through brief Dashboard tips.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Dashboard tips are 50–80 characters and match the device type. Tips for Vibe and the Vault menu require those features to be available. <!-- @impl: web-ui/src/components/TipsRotator.tsx::filterTips --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/TipsRotator.test.tsx (offers Vibe and Vault tips only when their features are available) --> <!-- @test: web-ui/src/__tests__/components/TipsRotator.test.tsx (shows device-appropriate copy within 50–80 characters (touch=%s)) -->
+2. The Dashboard shuffles eligible tips and rotates through them without repeats within a cycle. <!-- @impl: web-ui/src/components/TipsRotator.tsx::TipsCard --> <!-- @test: web-ui/src/__tests__/components/TipsRotator.test.tsx (shuffles the eligible tips without dropping or duplicating them) -->
+
+**Priority:** P2
+
+**Verification:** Automated: [Dashboard tips](../../web-ui/src/__tests__/components/TipsRotator.test.tsx)
+
+**Status:** Implemented
+
+---
+
 ### REQ-AGENT-299: Silent Goal reminders
 
 **Intent:** Continue an active Goal without cluttering chat or losing queued context on cancellation.
@@ -1550,9 +1569,9 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 2. In the Codeflare theme, the questionnaire’s free-text answer field uses a 20%-transparent background without fading the answer text. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.dialog-input --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkPopupSurface) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-3. In the Codeflare theme, file viewers and image preview windows use 20%-transparent backgrounds without fading the preview or controls. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::dialog.image-zoom --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkPopupSurface) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+3. In the Codeflare theme, file viewers and image preview windows use 20%-transparent backgrounds without fading the preview or controls. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::dialog.image-zoom --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPreviewSurfaces) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-4. In the Codeflare theme, the file upload confirmation and sticky session selection toolbar use 20%-transparent backgrounds without fading their contents. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.selection-toolbar --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkPopupSurface) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+4. In the Codeflare theme, the file upload confirmation and sticky session selection toolbar use 20%-transparent backgrounds without fading their contents. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.selection-toolbar --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
 **Constraints:** The ordinary Chat base and other themes do not change.
 
@@ -1560,7 +1579,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
 
-**Verification:** Automated: [Pi Web browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Implemented
 

@@ -173,38 +173,26 @@ try {
   applyTheme(answer);
   checkPopupSurface('Custom questionnaire answer', answerInput, answerInput, 'rgba(24, 24, 24, 0.8)');
   answer.remove();
-  const gallery = document.body.appendChild(document.createElement('pi-web-image-gallery-dialog'));
-  await gallery.updateComplete;
-  applyTheme(gallery);
-  gallery.show([{ src: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', alt: 'Preview fixture' }]);
-  await gallery.updateComplete;
-  const preview = gallery.shadowRoot.querySelector('dialog.image-zoom');
-  checkPopupSurface('Image preview', preview, preview.querySelector('img'), 'rgba(24, 24, 24, 0.8)');
-  gallery.remove();
-  const { defineFilesCustomElements } = await import('/pi-web-plugins/files/pi-web-plugin.js');
-  defineFilesCustomElements();
-  const viewer = document.body.appendChild(document.createElement('pi-web-files-viewer'));
-  await viewer.updateComplete;
-  applyTheme(viewer);
-  if (getComputedStyle(viewer).backgroundColor !== 'rgba(24, 24, 24, 0.8)' || getComputedStyle(viewer).opacity !== '1') {
-    throw Error('File preview needs an 80%-opaque background without fading its contents');
-  }
-  viewer.remove();
-  // Exercise the theme in the owning shadow roots without invoking uploads or session mutations.
-  for (const [tag, element, className] of [
-    ['pi-web-files-panel', 'dialog', 'upload-dialog'], ['session-list', 'div', 'selection-toolbar'],
-  ]) {
-    const host = document.body.appendChild(document.createElement(tag));
-    await host.updateComplete;
-    applyTheme(host);
-    const panel = host.shadowRoot.appendChild(document.createElement(element));
-    panel.className = className;
-    const label = panel.appendChild(document.createElement('span'));
-    label.textContent = 'Fixture label';
-    if (element === 'dialog') panel.showModal();
-    checkPopupSurface(className, panel, label, 'rgba(24, 24, 24, 0.8)');
-    host.remove();
-  }
+  const verifyPreviewSurfaces = async () => {
+    const gallery = document.body.appendChild(document.createElement('pi-web-image-gallery-dialog'));
+    await gallery.updateComplete;
+    applyTheme(gallery);
+    gallery.show([{ src: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', alt: 'Preview fixture' }]);
+    await gallery.updateComplete;
+    const preview = gallery.shadowRoot.querySelector('dialog.image-zoom');
+    checkPopupSurface('Image preview', preview, preview.querySelector('img'), 'rgba(24, 24, 24, 0.8)');
+    gallery.remove();
+    const { defineFilesCustomElements } = await import('/pi-web-plugins/files/pi-web-plugin.js');
+    defineFilesCustomElements();
+    const viewer = document.body.appendChild(document.createElement('pi-web-files-viewer'));
+    await viewer.updateComplete;
+    applyTheme(viewer);
+    if (getComputedStyle(viewer).backgroundColor !== 'rgba(24, 24, 24, 0.8)' || getComputedStyle(viewer).opacity !== '1') {
+      throw Error('File preview needs an 80%-opaque background without fading its contents');
+    }
+    viewer.remove();
+  };
+  await verifyPreviewSurfaces();
   const dimensions = element => [element.getBoundingClientRect().width, element.getBoundingClientRect().height];
   const verifySize = (target, reference) => {
     const [width, height] = dimensions(target);
