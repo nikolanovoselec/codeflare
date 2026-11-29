@@ -140,6 +140,32 @@ async function waitFor(label, probe, timeout = 30_000) {
   throw new Error(`Timed out: ${label}`, { cause: lastError });
 }
 
+async function verifyCancelledGoalReminder(cwd, agentDir) {
+  const { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } =
+    await import(pathToFileURL(join(PI_PACKAGE_DIR, 'dist/index.js')).href);
+  const settingsManager = SettingsManager.inMemory({ defaultProvider: PROVIDER, defaultModel: MODEL });
+  const resourceLoader = new DefaultResourceLoader({ cwd, agentDir, settingsManager,
+    extensionFactories: [pi => pi.on('before_agent_start', (event, ctx) => {
+      if (event.messageType === 'custom' && event.message.customType === 'codeflare-goal-reminder') ctx.abort();
+    })],
+  });
+  await resourceLoader.reload();
+  const { session } = await createAgentSession({ cwd, agentDir, settingsManager, resourceLoader,
+    sessionManager: SessionManager.inMemory(cwd), tools: [] });
+  try {
+    await session.bindExtensions({ mode: 'rpc', abortHandler: () => { void session.abort(); } });
+    let providerCalls = 0;
+    const stream = session.agent.streamFunction;
+    session.agent.streamFunction = (...args) => { providerCalls++; return stream(...args); };
+    await session.sendCustomMessage({ customType: 'codeflare-goal-reminder', content: 'Cancelled Goal reminder', display: false },
+      { triggerTurn: true, deliverAs: 'followUp' });
+    assert.equal(providerCalls, 0, 'a rejected Goal reminder must not invoke the provider');
+    await session.prompt(TURNS[0][0]);
+    assert.equal(providerCalls, 1, 'the next unrelated prompt still invokes the provider');
+    assert.deepEqual(visible(session.messages), expected([TURNS[0]]));
+  } finally { await session.dispose(); }
+}
+
 async function main() {
   const pin = (await readJson(join(WEB_ROOT, 'package.json'))).dependencies[WEB_PACKAGE];
   const installed = await readJson(join(WEB_DIST, '..', 'package.json'));
@@ -178,6 +204,8 @@ async function main() {
       [PROVIDER]: { api: 'openai-completions', baseUrl: `http://127.0.0.1:${modelPort}/v1`,
         apiKey: 'local-fixture-not-a-secret', models: [{ id: MODEL }] },
     } }));
+
+    await verifyCancelledGoalReminder(cwd, agentDir);
 
     const confirmTitle = 'Resume the Pi handoff smoke transcript?';
     const confirmed = join(agentDir, 'startup-confirmed');

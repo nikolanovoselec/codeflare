@@ -4,6 +4,12 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-11-29: Vibe readability and quiet Goal reminders
+
+- [Vibe model selection](models-and-routing.md#req-enterprise-324-vibe-gateway-route-names) shows configured Gateway names without changing routing IDs.
+- [Goal reminders](agents.md#req-agent-294-managed-goal-continuation-safety) wake the agent without posting to chat. Cancelled reminders do not invoke a model.
+- [Custom questionnaire answers](agents.md#req-agent-297-readable-chat-overlays) stay readable over chat, and [user bubbles](agents.md#req-agent-298-stable-user-messages-during-tool-updates) keep their text layout when tool updates arrive.
+
 ## 2026-11-29: Session menu and Profile alignment
 
 - [New Session in Vibe](agents.md#req-agent-279-direct-vibe-session-launch) starts Pi Chat directly from the session menu. If Start cannot be confirmed, Vibe warns without retrying or creating another session. Code keeps the agent picker.

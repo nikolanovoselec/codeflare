@@ -433,7 +433,7 @@ These compatibility anchors resolve dated changelog references to retired review
 3. The blocker accepts only a runtime-verified count of five: four completed automatic stalls plus a stalled report from the current owned automatic run. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressTools --> <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressRuntime --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/129: terminal blocker tool rejects retired and unearned attempt counts) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293 AC3/AC4: blocker requires four completed stalls and an evidenced automatic fifth (${origin})) -->
 4. At the 25-minute stall deadline, Goal aborts only the matching in-flight Goal run, including during provider retry backoff. Unrelated runs and their retries can continue. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressRuntime --> <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressLifecycle --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293 AC3: an in-flight automatic run is aborted at the stalled deadline without a lifecycle event) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293 AC5: the stalled deadline aborts an owned provider retry in backoff) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293 AC3: a stall expires while an unrelated run is busy without aborting it) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293 AC5: the stalled deadline leaves an unrelated custom provider retry alone) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC2: retryable agent_end at the stall deadline aborts before native retry) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC2: a queued Goal prompt takes over a custom-triggered run before stall expiry) -->
 5. Startup sets the stalled-run limit to five in valid Goal settings. <!-- @impl: entrypoint.sh::configure_pi_goal_defaults --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: repairs disabled or legacy stall safety even when cadence is already correct) -->
-6. An automatic reminder wakes the active Goal without adding a visible chat message. A cancelled reminder cannot restart it. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenReminderRuntime --> <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenReminderLifecycle --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294: an automatic reminder wakes Goal without a visible user message) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294: a dispatched reminder cannot restart Goal after pause) -->
+6. An automatic reminder wakes the active Goal without adding a visible chat message. A cancelled reminder cannot restart it. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenReminderRuntime --> <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenReminderLifecycle --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294: an automatic reminder wakes Goal without a visible user message) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294: a dispatched reminder cannot restart Goal after pause) --> <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: scripts/ci/smoke-pi-web-handoff.mjs (verifyCancelledGoalReminder) -->
 
 **Constraints:** None.
 
@@ -1019,7 +1019,6 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 5. On phones, the keyboard inset does not collapse the empty Chat composer. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps an empty Chat usable when the visual viewport shrinks (tablet: %s)) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 6. Returning to a live Chat after screen lock refits the existing frame to the visible viewport without reopening the conversation. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (refits the existing Chat frame on %s without a viewport resize event) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 7. If an empty Chat measurement would clip the composer or status controls, Chat uses its normal size rather than collapsing or reloading. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) -->
-8. When a live update gives an already rendered user message its saved ID, unchanged text keeps its formatted layout as tool activity appears. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebUserText --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyUserMessageDoesNotFlashSource) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
 **Constraints:**
 
@@ -1033,6 +1032,28 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Dependencies:** [REQ-AGENT-280](#req-agent-280-attachment-gated-workspace-reveal)
 
 **Verification:** Automated: [Chat sizing fallback](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+
+**Status:** Planned
+
+---
+
+### REQ-AGENT-298: Stable user messages during tool updates
+
+**Intent:** Keep displayed user text steady as new tool activity arrives.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. When a live update gives an already rendered user message its saved ID, unchanged text keeps its formatted layout as tool activity appears. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebUserText --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyUserMessageDoesNotFlashSource) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+
+**Constraints:** None.
+
+**Priority:** P1
+
+**Dependencies:** None.
+
+**Verification:** Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Planned
 
@@ -1511,7 +1532,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
 
-**Verification:** Automated: [Pinned Pi Web browser coverage](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Planned
 

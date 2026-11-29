@@ -1171,7 +1171,9 @@ jobs:
           CODEFLARE_PI_WEB_SMOKE_ROOT: ${{ github.workspace }}/image/pi-web
           CODEFLARE_PI_WEB_SMOKE_PI_PACKAGE: ${{ github.workspace }}/preseed/agents/pi/node_modules/@earendil-works/pi-coding-agent
           CODEFLARE_PI_WEB_SMOKE_CLI: ${{ github.workspace }}/preseed/agents/pi/node_modules/.bin/pi
-        run: node scripts/ci/smoke-pi-web-handoff.mjs
+        run: |
+          node scripts/patch-pi-native-model-display.mjs "$CODEFLARE_PI_WEB_SMOKE_PI_PACKAGE"
+          node scripts/ci/smoke-pi-web-handoff.mjs
 
       - name: Qualify the shipped Classic Pi launcher
         if: matrix.lane == 'services'

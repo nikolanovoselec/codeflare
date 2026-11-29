@@ -1628,9 +1628,9 @@ Setup and Administration configuration remains in [Setup](setup.md); tier behavi
 
 **Acceptance Criteria:**
 
-1. Code shows published gateway model names. Both Vibe picker tabs show the configured Administration names for native and dynamic AI Gateway routes. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker --> <!-- @test: preseed/agents/pi/test/enterprise-model-display.test.mjs (REQ-ENTERPRISE-082: Pi native model display) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
+1. Code shows published gateway model names. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: preseed/agents/pi/test/enterprise-model-display.test.mjs (REQ-ENTERPRISE-082: Pi native model display) -->
 2. Pi's model-thinking settings display those same published gateway names. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: preseed/agents/pi/test/enterprise-model-display.test.mjs (REQ-ENTERPRISE-082: Pi native model display) -->
-3. Selecting or saving a named gateway model retains its provider/model routing identity, including opaque native IDs. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker --> <!-- @test: preseed/agents/pi/test/enterprise-model-display.test.mjs (REQ-ENTERPRISE-082: Pi native model display) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
+3. Selecting or saving a named gateway model retains its provider/model routing identity, including opaque native IDs. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: preseed/agents/pi/test/enterprise-model-display.test.mjs (REQ-ENTERPRISE-082: Pi native model display) -->
 4. Startup publishes `Dynamic Route - <route name>` and `Native Route - <native label>` without changing IDs; a trimmed user label takes precedence over the native model fallback. <!-- @impl: entrypoint.sh::PI_MODELS_JSON --> <!-- @test: host/__tests__/entrypoint-enterprise-pi-models.test.js (REQ-ENTERPRISE-058: complete enterprise Pi startup publication) --> <!-- @test: host/__tests__/entrypoint-enterprise-pi-models.test.js (REQ-ENTERPRISE-082: publishes a native ${scenario} without changing its handle) --> <!-- @test: host/__tests__/entrypoint-enterprise-pi-models.test.js (REQ-ENTERPRISE-082: an unowned native-shaped Dynamic route retains its published kind and identity) -->
 5. Model-command status messages use the published gateway name. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: preseed/agents/pi/test/enterprise-model-display.test.mjs (REQ-ENTERPRISE-082: Pi native model display) -->
 6. Picker selection, including saving the default, confirms the published gateway name. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: preseed/agents/pi/test/enterprise-model-display.test.mjs (REQ-ENTERPRISE-082: Pi native model display) -->
@@ -1642,7 +1642,30 @@ Setup and Administration configuration remains in [Setup](setup.md); tier behavi
 
 **Dependencies:** [REQ-ENTERPRISE-058](#req-enterprise-058-native-model-container-publication)
 
-**Verification:** Automated: [Code picker](../../preseed/agents/pi/test/enterprise-model-display.test.mjs), [Vibe picker](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Model publication](../../host/__tests__/entrypoint-enterprise-pi-models.test.js), [Status line](../../src/__tests__/lib/local-statusline-repo.test.ts); Manual: [Gateway model display acceptance](../../documentation/lanes/models-and-routing.md#gateway-model-display-acceptance)
+**Verification:** Automated: [Code picker](../../preseed/agents/pi/test/enterprise-model-display.test.mjs), [Model publication](../../host/__tests__/entrypoint-enterprise-pi-models.test.js), [Status line](../../src/__tests__/lib/local-statusline-repo.test.ts); Manual: [Gateway model display acceptance](../../documentation/lanes/models-and-routing.md#gateway-model-display-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-ENTERPRISE-324: Vibe Gateway route names
+
+**Intent:** Identify routes in Vibe by the names configured in Administration.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Both Vibe model picker tabs show the configured names for native and dynamic routes without category prefixes. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
+2. Selecting a route or pinning it as default keeps its original provider and model ID. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
+
+**Constraints:** Unrelated providers retain their existing labels.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-ENTERPRISE-082](#req-enterprise-082-pi-gateway-model-display)
+
+**Verification:** Automated: [Vibe picker](../../scripts/ci/smoke-pi-web-system-rows.mjs)
 
 **Status:** Implemented
 
