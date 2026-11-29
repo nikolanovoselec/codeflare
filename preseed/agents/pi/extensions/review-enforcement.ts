@@ -405,7 +405,7 @@ function sendLaunchMessage(pi: ReviewPi, ctx: ReviewContext, input: LaunchMessag
       "- prefer the smallest correction that reuses existing machinery",
       "- make the cheapest independent check of evidence, scope, and impact; reviewer severity or a blocked verdict is not proof",
       "- accept the smallest useful fix for a material issue or required evidence gap; defer valid low-impact findings when another review cycle costs more than the fix delivers",
-      "- give a brief reason for the decision; mark unverified material risks unresolved, not rejected", "",
+      "- give a brief reason for the decision. If a material risk remains unverified, report the gap without publishing the final triage table.", "",
       "Make no file or Git changes in the triage turn. End the turn immediately.",
     ].join("\n"));
   }

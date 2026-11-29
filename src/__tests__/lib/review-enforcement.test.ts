@@ -504,7 +504,8 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(app.sent[0]?.content).toContain('reject unsupported or overengineered proposals');
     expect(app.sent[0]?.content).toContain('prefer the smallest correction that reuses existing machinery');
     expect(app.sent[0]?.content).toContain('cheapest independent check');
-    expect(app.sent[0]?.content).toContain('defer valid low-impact findings');
+    expect(app.sent[0]?.content).toContain('defer valid low-impact findings when another review cycle costs more than the fix delivers');
+    expect(app.sent[0]?.content).toContain('report the gap without publishing the final triage table');
   }
 
   it('ignores protected-base delivery in a repository without SDD', async () => {

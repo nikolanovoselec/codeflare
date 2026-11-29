@@ -215,7 +215,7 @@ NODE
 ) || exit 0
 STATE=$(printf '%s' "$ANALYSIS" | jq -r '.state // "none"' 2>/dev/null)
 if [ "$STATE" = "awaiting-triage" ]; then
-  printf '%s\n' 'Review evidence is terminal. Before FIX, publish the canonical triage table with columns FINDING, VALIDITY, PROPOSED FIX, PROPORTIONALITY, and MINIMAL DECISION. Verify evidence and scope, judge each finding separately from its proposed fix, reject unsupported or overengineered proposals, prefer the smallest correction reusing existing machinery, make the cheapest independent check, defer valid low-impact findings when another review cycle costs more than the fix delivers, and mark unverified material risks unresolved. Briefly justify the decision. Reviewer severity or a blocked verdict is not proof. Make no mutation and end the turn.' >&2
+  printf '%s\n' 'Review evidence is terminal. Before FIX, publish the canonical triage table with columns FINDING, VALIDITY, PROPOSED FIX, PROPORTIONALITY, and MINIMAL DECISION. Verify evidence and scope, judge each finding separately from its proposed fix, reject unsupported or overengineered proposals, prefer the smallest correction reusing existing machinery, make the cheapest independent check, defer valid low-impact findings when another review cycle costs more than the fix delivers. Briefly justify the decision. If a material risk remains unverified, report the gap without publishing the final triage table. Reviewer severity or a blocked verdict is not proof. Make no mutation and end the turn.' >&2
   exit 2
 fi
 if [ "$STATE" = "failed" ]; then

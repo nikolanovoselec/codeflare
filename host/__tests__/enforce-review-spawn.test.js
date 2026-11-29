@@ -309,7 +309,8 @@ describe('Claude current-round completion enforcement', () => {
     assert.match(result.stderr, /publish the canonical triage table/);
     assert.match(result.stderr, /reject unsupported or overengineered proposals/);
     assert.match(result.stderr, /cheapest independent check/);
-    assert.match(result.stderr, /defer valid low-impact findings/);
+    assert.match(result.stderr, /defer valid low-impact findings when another review cycle costs more than the fix delivers/);
+    assert.match(result.stderr, /report the gap without publishing the final triage table/);
     assert.notEqual(markerStatus(fx), 'complete');
   });
 
