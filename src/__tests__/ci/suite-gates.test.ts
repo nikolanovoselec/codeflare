@@ -5,6 +5,7 @@
 //
 // REQ-OPS-003: PR checks run lint, test, typecheck and security audit.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, matchesGlob, relative, resolve } from 'node:path';
@@ -1190,31 +1191,55 @@ esac
     const planBranch = apply.match(/if \[ "\$PKG" = '@narumitw\/pi-plan-mode' \]; then\n([\s\S]*?)\nfi/)?.[1];
     expect(planBranch).toBeDefined();
 
-    const fixture = join(work, 'plan-mode-preflight');
-    const fakeBin = join(fixture, 'bin');
-    const calls = join(fixture, 'calls.log');
-    mkdirSync(join(fixture, 'preseed/agents/pi'), { recursive: true });
-    mkdirSync(fakeBin);
-    writeFileSync(join(fakeBin, 'npm'), '#!/bin/sh\nexit 0\n');
-    writeFileSync(join(fakeBin, 'node'), '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$PLAN_CALLS"\n');
-    chmodSync(join(fakeBin, 'npm'), 0o755);
-    chmodSync(join(fakeBin, 'node'), 0o755);
+    const version = '0.61.0';
+    const archiveName = `narumitw-pi-plan-mode-${version}.tgz`;
+    const archive = readFileSync(join(REPO, 'host/__fixtures__', archiveName));
+    const integrity = `sha512-${createHash('sha512').update(archive).digest('base64')}`;
+    for (const scenario of ['match', 'wrong version', 'wrong integrity', 'missing archive']) {
+      const fixture = mkdtempSync(join(work, 'plan-mode-preflight-'));
+      const fakeBin = join(fixture, 'bin');
+      const preseed = join(fixture, 'preseed/agents/pi');
+      const installed = join(preseed, 'node_modules/@narumitw/pi-plan-mode');
+      mkdirSync(preseed, { recursive: true });
+      mkdirSync(fakeBin);
+      mkdirSync(join(fixture, 'scripts'));
+      mkdirSync(join(fixture, 'host/__fixtures__'), { recursive: true });
+      if (scenario !== 'missing archive') writeFileSync(join(fixture, 'host/__fixtures__', archiveName), archive);
+      writeFileSync(join(preseed, 'package-lock.json'), JSON.stringify({ packages: {
+        'node_modules/@narumitw/pi-plan-mode': {
+          version: scenario === 'wrong version' ? '0.60.1' : version,
+          integrity: scenario === 'wrong integrity' ? 'sha512-unreviewed' : integrity,
+        },
+      } }));
+      writeFileSync(join(fakeBin, 'npm'), `#!/bin/sh
+set -eu
+[ "$1" = ci ]
+mkdir -p node_modules/@narumitw/pi-plan-mode
+touch node_modules/@narumitw/pi-plan-mode/installed
+`, { mode: 0o755 });
+      writeFileSync(join(fixture, 'scripts/patch-pi-plan-mode-tool-policy.mjs'), `
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const [version, root] = process.argv.slice(2);
+readFileSync(join(root, 'installed'));
+writeFileSync(join(root, 'prepared'), version);
+`);
 
-    const executed = spawnSync('bash', ['-c', planBranch ?? 'exit 1'], {
-      cwd: fixture,
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
-        LAT: '0.55.1',
-        PLAN_CALLS: calls,
-      },
-    });
-
-    expect(executed.status, executed.stderr).toBe(0);
-    expect(readFileSync(calls, 'utf8').trim()).toBe(
-      'scripts/patch-pi-plan-mode-tool-policy.mjs 0.55.1 preseed/agents/pi/node_modules/@narumitw/pi-plan-mode',
-    );
+      const executed = spawnSync('bash', ['-e', '-c', planBranch ?? 'exit 1'], {
+        cwd: fixture,
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${fakeBin}:${dirname(process.execPath)}:${process.env.PATH ?? ''}`, LAT: version },
+      });
+      if (scenario === 'match') {
+        expect(executed.status, executed.stderr).toBe(0);
+        expect(readFileSync(join(installed, 'prepared'), 'utf8')).toBe(version);
+      } else {
+        expect(executed.status, scenario).toBe(1);
+        expect(executed.stderr).toContain(scenario === 'missing archive'
+          ? archiveName : 'Locked Plan Mode candidate does not match the reviewed archive');
+        expect(existsSync(installed), scenario).toBe(false);
+      }
+    }
   });
 
   it('executes the configured workflow step through the updater boundary', () => {
