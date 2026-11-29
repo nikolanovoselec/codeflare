@@ -363,7 +363,7 @@ A failed save in the protected Hermes path retains the session. For the same gen
 
 After a confirmed save, consolidation has a separate 20-minute budget. Native teardown reuses the save rather than draining twice. Explicit Kill stays available, bypasses the queue, and does not save or merge unsynced files. [REQ-SESSION-043](../../sdd/spec/session-lifecycle.md#req-session-043-queued-graceful-shutdown-and-memory-recovery) <!-- @impl: src/container/hermes-shutdown.ts::mergeAfterFinalSave --> <!-- @impl: src/container/index.ts::saveAndMergeHermes -->
 
-A proven pre-baseline non-Enterprise store with a confirmed save and absent baseline may finish Stop or Delete after native exit, without merge or Retry. Missing provenance or an unreadable baseline does not qualify. See [private Hermes shutdown Host API](api-reference.md#private-hermes-shutdown-host-api).
+On an older running Host, a proven pre-baseline non-Enterprise store with a confirmed save and absent baseline may finish Stop or Delete after native exit, without merge or Retry. Relaunch on the updated Host enables [normal consolidation](vault.md#hermes-shutdown-storage-acceptance). See [private Hermes shutdown Host API](api-reference.md#private-hermes-shutdown-host-api).
 
 Without an authorized model, the Host still checks the exact saved delta. A verified no-op permits Delete after confirmed exit. A nonempty change stays pending without publication or completion of Delete. <!-- @impl: src/container/index.ts::runHermesMerge --> <!-- @impl: host/src/hermes-shutdown-merge.ts::runHermesShutdownMerge -->
 

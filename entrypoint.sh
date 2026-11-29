@@ -928,7 +928,8 @@ transfer_pi_hermes_memory() {
             elif [ "$direction" = upload ] && [ -e "$USER_HOME/$baseline" ]; then
                 return 1  # A filter veto must not hide an authoritative local baseline.
             elif [ "$direction" = restore ] && { [ -e "$USER_HOME/$baseline" ] || [ -L "$USER_HOME/$baseline" ]; }; then
-                return 1  # Never infer from a stale local baseline after a replacement restore.
+                # Only a verified, not-yet-uploaded legacy baseline may survive R2 absence.
+                configure_pi_hermes_memory "$USER_HOME" check-legacy-baseline || return 1
             fi
             [ "$(printf '%s\n' "$listed" | LC_ALL=C sort)" = "$expected" ] || return 1
             [ "$deadline" -gt "$SECONDS" ] || return 1
@@ -1039,6 +1040,10 @@ persist_pi_hermes_memory() {
         "new:direct:$SESSION_ID"|"existing:direct:$SESSION_ID")
             configure_pi_hermes_memory "$USER_HOME" check-direct || return 1
             transfer_pi_hermes_memory upload direct "$((SECONDS + 30))" || return 1
+            if { [ "${ENTERPRISE_MODE:-}" = active ] || [ "${CODEFLARE_HERMES_CONSOLIDATION:-}" = active ]; } &&
+                [ -f "$USER_HOME/Vault/Memory/Sessions/$SESSION_ID/baseline.json" ]; then
+                rm -f -- "$USER_HOME/Vault/Memory/Sessions/$SESSION_ID/.legacy-baseline-pending" || return 1
+            fi
             local verified="$CODEFLARE_RUNTIME_ROOT/sync/hermes-restore-verified"
             if [ -f "$verified" ]; then
                 mv -f -- "$verified" "$CODEFLARE_RUNTIME_ROOT/sync/hermes-restore-synced" || return 1
@@ -3512,6 +3517,7 @@ vault = home / 'Vault/Memory'
 evidence = vault / 'Sessions' / session
 marker = evidence / 'session-id'
 baseline = evidence / 'baseline.json'
+legacy_pending = evidence / '.legacy-baseline-pending'
 consolidation_enabled = (os.environ.get('ENTERPRISE_MODE') == 'active'
                          or os.environ.get('CODEFLARE_HERMES_CONSOLIDATION') == 'active')
 checkpoint = evidence / 'checkpoint.json'
@@ -3524,6 +3530,10 @@ project = agent / 'hermes-project-memory'
 consolidation = agent / 'pi-hermes-memory/.consolidation-locks'
 paths = {'USER.md': 'global/USER.md', 'MEMORY.md': 'global/MEMORY.md', 'failures.md': 'global/failures.md',
          'Projects/workspace/MEMORY.md': 'Projects/workspace/MEMORY.md'}
+legacy_import = (persistence == 'existing' and consolidation_enabled
+                 and os.environ.get('ENTERPRISE_MODE') != 'active'
+                 and os.environ.get('CODEFLARE_HERMES_PRE_BASELINE_STORE') == '1')
+empty_baseline = {rel: '' for rel in paths.values()}
 
 def kind(path, predicate, required=False):
     try:
@@ -3953,6 +3963,14 @@ try:
     if phase == 'check-direct' and layout == 'direct':
         check_direct(True)
         sys.exit(0)
+    if phase == 'check-legacy-baseline' and layout == 'direct':
+        if not legacy_import:
+            raise ValueError('unproven legacy baseline')
+        check_direct(True)
+        if (read(legacy_pending).encode() != encode({'session': session})
+                or read(baseline).encode() != encode(empty_baseline)):
+            raise ValueError('unverified pending legacy baseline')
+        sys.exit(0)
     if phase == 'receipt' and layout == 'direct':
         if merged_snapshot_matches() is True:
             print('matched')
@@ -3996,11 +4014,10 @@ try:
             replace_text(ready.with_name('hermes-restore-synced'), receipt + '\n', ready.parent)
     legacy_marker = ready.with_name('hermes-legacy-baseline-absent')
     legacy_marker.unlink(missing_ok=True)
-    if (layout == 'direct' and persistence == 'existing' and consolidation_enabled
-            and os.environ.get('ENTERPRISE_MODE') != 'active'
-            and os.environ.get('CODEFLARE_HERMES_PRE_BASELINE_STORE') == '1' and not os.path.lexists(baseline)):
-        # Import the saved legacy entries through the ordinary shutdown merge.
-        atomic(baseline, {rel: '' for rel in paths.values()}, evidence)
+    if layout == 'direct' and legacy_import and not os.path.lexists(baseline):
+        # Record provenance before creating the baseline so an interrupted upload can resume.
+        atomic(legacy_pending, {'session': session}, evidence)
+        atomic(baseline, empty_baseline, evidence)
     ready.write_text(f'{layout}:{session}\n', encoding='utf-8')
     print('[entrypoint] Hermes memory prepared (' + layout + ')')
 except (OSError, ValueError) as error:

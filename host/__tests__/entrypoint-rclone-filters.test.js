@@ -30,6 +30,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configureSmartCompact } from '../../preseed/agents/pi/extensions/00-smart-compact-config.ts';
+import { createHermesMergeStorage, runHermesShutdownMerge } from '../src/hermes-shutdown-merge.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ENTRYPOINT = resolve(__dirname, '../../entrypoint.sh');
@@ -937,6 +938,51 @@ describe('REQ-MEM-035 AC2 / REQ-MEM-041 AC2: session Markdown sync', () => {
       'Projects/workspace/MEMORY.md': 'Workspace facts', 'session-id': `${id}\n`,
     })) fx.put(fx.remote, `${prefix}/${relative}`, contents);
   }
+
+  it('REQ-SESSION-043: legacy import survives a warm restart and merges after a confirmed save', async t => {
+    const fx = persistenceFixture(t, { policy: 'mutable', hermes: 'existing', consolidation: true });
+    const store = 'Vault/Memory/Sessions/abc12345';
+    const baseline = `${store}/baseline.json`;
+    const legacy = 'Legacy fact';
+    const shared = 'Unrelated shared fact';
+    initializeRemote(fx, 'abc12345', legacy);
+    fx.put(fx.remote, 'Vault/Memory/MEMORY.md', shared);
+    const restore = 'export CODEFLARE_HERMES_PRE_BASELINE_STORE=1; restore_hermes';
+    fx.run(`export CODEFLARE_HERMES_GENERATION=7; ${restore}`);
+    assert.equal(existsSync(join(fx.home, baseline)), true);
+    assert.equal(existsSync(join(fx.remote, baseline)), false);
+    // Keep the same home but restart with a fresh runtime directory.
+    rmSync(join(fx.runtime, 'sync'), { recursive: true });
+    mkdirSync(join(fx.runtime, 'sync/rclone'), { recursive: true });
+    fx.put(fx.runtime, 'sync/recovery.filter', '');
+    const provisional = readFileSync(join(fx.home, baseline));
+    fx.put(fx.home, baseline, 'Unrecognized local baseline');
+    fx.run(`export CODEFLARE_HERMES_GENERATION=8; ${restore}`, false);
+    assert.equal(readFileSync(join(fx.home, baseline), 'utf8'), 'Unrecognized local baseline');
+    assert.equal(existsSync(join(fx.remote, baseline)), false);
+    fx.put(fx.home, baseline, provisional);
+    fx.run(`export CODEFLARE_HERMES_GENERATION=8; ${restore}; persist_pi_hermes_memory`);
+
+    const { createHermesShutdownRuntime } = await import('../dist/hermes-shutdown-runtime.js');
+    const configFile = join(fx.runtime, 'merge-rclone.conf');
+    writeFileSync(configFile, `[r2]\ntype = alias\nremote = ${dirname(fx.remote)}\n`);
+    const owner = 'remote', sessionId = 'abc12345', generation = 8;
+    const runtime = createHermesShutdownRuntime({ HOME: fx.home, SESSION_MODE: 'advanced', SESSION_ID: sessionId,
+      CODEFLARE_HERMES_CONSOLIDATION: 'active', CODEFLARE_HERMES_GENERATION: String(generation),
+      R2_BUCKET_NAME: owner, RCLONE_CONFIG: configFile }, join(fx.runtime, 'sync'));
+    const signal = new AbortController().signal;
+    const snapshotId = await runtime.saved(signal);
+    assert.match(snapshotId, /^[0-9a-f]{64}$/);
+    const result = await runHermesShutdownMerge({
+      source: { owner, sessionId, generation, intent: 'stop-8', snapshotId },
+      storage: createHermesMergeStorage({ bucket: owner, configFile, home: fx.home }),
+      signal, deadline: Date.now() + 20_000,
+      infer: ({ masters, changes }) => Object.fromEntries(Object.entries(masters).map(([file, master]) =>
+        [file, Buffer.from([master, ...changes[file]].filter(Boolean).join('\n§\n'))])),
+    });
+    assert.equal(result.status, 'merged');
+    assert.equal(readFileSync(join(fx.remote, 'Vault/Memory/MEMORY.md'), 'utf8'), `${shared}\n§\n${legacy}`);
+  });
 
   for (const [scenario, provenance, priorBaseline] of [
     ['proven legacy', true, null],
