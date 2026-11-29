@@ -92,7 +92,7 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
   let publishDelayedAudit: (() => void) | undefined;
   const cleanup = raceMonitor ? { reached: gate<void>(undefined), resume: gate<void>(undefined) } : undefined;
 
-  function processFixture(label: string, initiallyRunning: boolean, hasSnapshot: boolean, directGeneration: boolean, idle: boolean, legacyBaselineAbsent: boolean) {
+  function processFixture(label: string, initiallyRunning: boolean, hasSnapshot: boolean, directGeneration: boolean, idle: boolean, legacyBaselineAbsent: boolean, legacyStore: boolean) {
     let running = initiallyRunning;
     // Model exit confirmation independently of the running hint. The fixture
     // uses awaited native destroy as its source of positive exit evidence.
@@ -191,7 +191,7 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
         return Response.json({ error: `Unexpected fixture Host path ${path}` }, { status: 404 });
       } }),
     };
-    return { native, monitorExit, directGeneration, idle, get token() { return token; }, save, exit, merge, retryResult, retryDestroy, get mergeRequest() { return mergeRequest; } };
+    return { native, monitorExit, directGeneration, idle, legacyStore, get token() { return token; }, save, exit, merge, retryResult, retryDestroy, get mergeRequest() { return mergeRequest; } };
   }
 
   const idFromName = (name: string) => ({ toString: () => name, equals: (id: DurableObjectId) => id.toString() === name });
@@ -203,6 +203,7 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
         ['bucketName', address.slice(0, first)], ['_sessionId', address.slice(first + 1)],
         ['lifecycleGeneration', 1], ['containerAuthToken', process.token], ['workspaceSyncEnabled', workspaceSyncEnabled],
         ['sessionMode', 'advanced'], ['hermes:direct-layout', true],
+        ...(process.legacyStore ? [['hermes:pre-baseline-store', true] as const] : []),
         ...(process.idle ? [['sleepAfter', '15m'] as const] : []),
         ...(process.directGeneration ? [['hermes:direct-generation', 1] as const] : []),
         ...(process.directGeneration && !preRolloutRetry ? [['hermes:writer-generation', 1] as const] : []),
@@ -322,8 +323,8 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
   const app = (bucketName = owner) => createTestApp({ bucketName, mockKV: envOverrides.KV,
     envOverrides, routes: [{ path: '/api/sessions', handler: lifecycle }, { path: '/api/sessions', handler: crud }] });
   const path = (id: string) => `/api/sessions/${id}`;
-  async function create(id: string, { bucket = owner, running = true, holdMerge = false, hasSnapshot = true, directGeneration = true, personalProviders = true, idle = false, legacyBaselineAbsent = false }: {
-    bucket?: string; running?: boolean; holdMerge?: boolean; hasSnapshot?: boolean; directGeneration?: boolean; personalProviders?: boolean; idle?: boolean; legacyBaselineAbsent?: boolean;
+  async function create(id: string, { bucket = owner, running = true, holdMerge = false, hasSnapshot = true, directGeneration = true, personalProviders = true, idle = false, legacyBaselineAbsent = false, legacyStore = false }: {
+    bucket?: string; running?: boolean; holdMerge?: boolean; hasSnapshot?: boolean; directGeneration?: boolean; personalProviders?: boolean; idle?: boolean; legacyBaselineAbsent?: boolean; legacyStore?: boolean;
   } = {}) {
     await envOverrides.KV!.put(getRegimeStateKey(bucket), JSON.stringify({ status: 'ready', regime: 'plain', generation: 1 }));
     await envOverrides.KV!.put('r2token:test@example.com', JSON.stringify({ bucketName: bucket, accessKeyId: 'fixture-key', secretAccessKey: 'fixture-secret' }));
@@ -337,7 +338,7 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
       await repository.start(bucket, id, stamp);
       await repository.project(bucket, id, 1, 0, { lifecycleState: 'running', observedAt: stamp });
     }
-    const process = processFixture(bucket === owner ? id : `other:${id}`, running, hasSnapshot, directGeneration, idle, legacyBaselineAbsent);
+    const process = processFixture(bucket === owner ? id : `other:${id}`, running, hasSnapshot, directGeneration, idle, legacyBaselineAbsent, legacyStore);
     if (!holdMerge) process.merge.release('skipped');
     processes.set(`${bucket}-${id}`, process);
     if (!retained.has(bucket)) retained.set(bucket, {});
@@ -1269,10 +1270,21 @@ it.each(['skipped', 'pending'] as const)('REQ-SESSION-043: Delete uses the Host 
 
 it.each(['onboarding', 'saas'] as const)('REQ-SESSION-043: Delete completes after saving a relaunched legacy store with no baseline (%s)', async mode => {
   const f = rig(mode);
-  const A = await f.create(a, { hasSnapshot: false, legacyBaselineAbsent: true });
+  const A = await f.create(a, { hasSnapshot: false, legacyBaselineAbsent: true, legacyStore: true });
   await expectAccepted(f.remove(a));
   A.save.release('saved'); A.exit.release();
   await vi.waitFor(async () => expect((await f.app().request(f.path(a))).status).toBe(404));
+  expect(f.trace).not.toContain(`${a}:merge`);
+});
+
+it('REQ-SESSION-043: a save-only response cannot delete a baseline-capable store', async () => {
+  const f = rig('saas');
+  const A = await f.create(a, { hasSnapshot: false, legacyBaselineAbsent: true });
+  await expectAccepted(f.remove(a));
+  A.save.release('saved'); A.exit.release();
+  await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
+    status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: true,
+  }));
   expect(f.trace).not.toContain(`${a}:merge`);
 });
 

@@ -3997,7 +3997,8 @@ try:
     legacy_marker = ready.with_name('hermes-legacy-baseline-absent')
     legacy_marker.unlink(missing_ok=True)
     if (layout == 'direct' and persistence == 'existing' and consolidation_enabled
-            and os.environ.get('ENTERPRISE_MODE') != 'active' and not os.path.lexists(baseline)):
+            and os.environ.get('ENTERPRISE_MODE') != 'active'
+            and os.environ.get('CODEFLARE_HERMES_PRE_BASELINE_STORE') == '1' and not os.path.lexists(baseline)):
         replace_text(legacy_marker, f'{session}:{generation}\n', ready.parent)
     ready.write_text(f'{layout}:{session}\n', encoding='utf-8')
     print('[entrypoint] Hermes memory prepared (' + layout + ')')

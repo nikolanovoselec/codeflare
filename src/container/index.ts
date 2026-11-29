@@ -125,6 +125,7 @@ const HERMES_WRITER_GENERATION_KEY = 'hermes:writer-generation';
 const SHUTDOWN_QUEUE_OWNER = 'shutdown:queue-owner';
 const SHUTDOWN_QUEUE_ALARM_MS = 15_000;
 const HERMES_DIRECT_LAYOUT_KEY = 'hermes:direct-layout';
+const HERMES_PRE_BASELINE_STORE_KEY = 'hermes:pre-baseline-store';
 const HERMES_SETTLED_GENERATION_KEY = 'hermes:settled-generation';
 const HERMES_RETRY_GENERATION_KEY = 'hermes:retry-generation';
 const HERMES_MASTER_ADAPTER = '022e0ccae29f5235e4931829802e5656432111efe83f4c0c07b2cf22f1ca6a75'; // v196
@@ -1688,20 +1689,28 @@ export class container extends Container<Env> implements ContainerEnvState {
       } else if (this._sessionMode === 'advanced') {
         const budget = CONTAINER_POLL_BUDGET_MS;
         const deadline = Date.now() + budget;
+        let hadDirectLayout = false;
         const disposition = uploadReady ? await raceBudget((async () => {
-          const hadDirectLayout = (await this.ctx.storage.get<boolean>(HERMES_DIRECT_LAYOUT_KEY)) === true;
+          hadDirectLayout = (await this.ctx.storage.get<boolean>(HERMES_DIRECT_LAYOUT_KEY)) === true;
           return getBucketOwnerStub(this.env, bucket).admitHermesStore(bucket, { sessionId, generation },
             this._remoteCurationActive, deadline, hadDirectLayout);
         })(), budget).catch(() => null) : null;
         const direct = disposition === 'new' || disposition === 'existing';
+        let preBaselineStore = false;
         if (direct) {
-          await this.ctx.storage.put(HERMES_DIRECT_LAYOUT_KEY, true);
-          await this.ctx.storage.put({ [HERMES_DIRECT_GENERATION_KEY]: generation, [HERMES_WRITER_GENERATION_KEY]: generation });
+          if (disposition === 'existing' && hadDirectLayout && !isEnterpriseMode(this.env) && !mergedSnapshot) {
+            const established = await this.ctx.storage.get<boolean>(HERMES_PRE_BASELINE_STORE_KEY);
+            // Before this rollout, only Enterprise recorded direct writer generations.
+            preBaselineStore = established ?? (await this.ctx.storage.get<number>(HERMES_WRITER_GENERATION_KEY) === undefined);
+          }
+          await this.ctx.storage.put({ [HERMES_DIRECT_LAYOUT_KEY]: true, [HERMES_DIRECT_GENERATION_KEY]: generation,
+            [HERMES_WRITER_GENERATION_KEY]: generation, [HERMES_PRE_BASELINE_STORE_KEY]: preBaselineStore });
           this.hermesDirectGeneration = generation;
         }
         this.envVars = { ...this.envVars, CODEFLARE_HERMES_PERSISTENCE: disposition ?? 'deferred',
           CODEFLARE_HERMES_GENERATION: String(generation),
           CODEFLARE_HERMES_CONSOLIDATION: 'active',
+          ...(preBaselineStore ? { CODEFLARE_HERMES_PRE_BASELINE_STORE: '1' } : {}),
           ...(direct ? { CODEFLARE_HERMES_UPLOAD_ENDPOINT: `https://${HERMES_UPLOAD_HOST}` } : {}),
           ...(disposition === 'existing' && mergedSnapshot && snapshotPattern.test(mergedSnapshot)
             ? { CODEFLARE_HERMES_MERGED_SNAPSHOT: mergedSnapshot } : {}),
@@ -1868,12 +1877,16 @@ export class container extends Container<Env> implements ContainerEnvState {
           const pending = () => transitionShutdown(repository, input, intent, 'saving', job => ({
             ...job, phase: 'finishing-pending', snapshotId, deadline: undefined,
           }));
-          if (!snapshotId && legacyBaselineAbsent === generation && !isEnterpriseMode(this.env)) {
+          if (!snapshotId && legacyBaselineAbsent === generation && !isEnterpriseMode(this.env)
+              && await this.ctx.storage.get<boolean>(HERMES_PRE_BASELINE_STORE_KEY) === true) {
             await transitionShutdown(repository, input, intent, 'saving', job => ({ ...job, phase: 'finishing', deadline: undefined }));
             return;
           }
           if (!snapshotId || !snapshotPattern.test(snapshotId)) { await pending(); return; }
           await assertCurrent('saving');
+          if (!isEnterpriseMode(this.env) && await this.ctx.storage.get<boolean>(HERMES_PRE_BASELINE_STORE_KEY) === true) {
+            await this.ctx.storage.put(HERMES_PRE_BASELINE_STORE_KEY, false);
+          }
           signal.throwIfAborted();
           if (!await transitionShutdown(repository, input, intent, 'saving', job => ({
             ...job, phase: 'consolidating', snapshotId, deadline,

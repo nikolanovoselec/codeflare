@@ -114,34 +114,46 @@ for (const model of ['team-default', 'cf-native-12345678-1234-4321-8432-12345678
   });
 }
 
-test('REQ-ENTERPRISE-100: native policy uses the saved Pi default via the existing provider', async t => {
-  const f = await fixture(t, { drain: false });
-  let endpoint, saved;
-  const output = await mergeAfterFinalSave({
-    signal: AbortSignal.timeout(5000), finalSyncBudgetMs: 4000, assertCurrent: async () => {},
-    forwardExisting: async request => {
-      assert.equal(new URL(request.url).pathname, '/internal/final-sync');
-      saved = await f.save();
-      return Response.json({ synced: true });
-    },
-    merge: ({ signal }) => runHermesShutdownInference({ sdkRoot, agentDir: f.agentDir, allowPersonalPiProviders: true,
-    gateway: route, input: saved, signal,
-    send: async (request, init) => {
-      const wire = new Request(request, init);
-      endpoint = wire.url;
-      assert.equal(f.foreground.exitCode, 0);
-      assert.equal(wire.url, 'https://api.openai.com/v1/responses');
-      assert.equal(wire.headers.get('authorization'), 'Bearer synthetic-user-key');
-      const payload = await wire.json();
-      assert.equal(payload.model, nativeModel);
-      assert.ok(!payload.tools?.length);
-      assert.match(JSON.stringify(payload.input), /final fixture delta/);
-      return nativeCompletion(nativeModel, 'candidate from native Pi');
-    },
-  }),
+for (const gateway of [route, undefined]) {
+  test(`native shutdown uses the exact saved Pi model (Gateway configured: ${!!gateway})`, async t => {
+    const f = await fixture(t, { drain: false });
+    let endpoint, saved;
+    const output = await mergeAfterFinalSave({
+      signal: AbortSignal.timeout(5000), finalSyncBudgetMs: 4000, assertCurrent: async () => {},
+      forwardExisting: async request => {
+        assert.equal(new URL(request.url).pathname, '/internal/final-sync');
+        saved = await f.save();
+        return Response.json({ synced: true });
+      },
+      merge: ({ signal }) => runHermesShutdownInference({ sdkRoot, agentDir: f.agentDir, allowPersonalPiProviders: true,
+      gateway, input: saved, signal,
+      send: async (request, init) => {
+        const wire = new Request(request, init);
+        endpoint = wire.url;
+        assert.equal(f.foreground.exitCode, 0);
+        assert.equal(wire.url, 'https://api.openai.com/v1/responses');
+        assert.equal(wire.headers.get('authorization'), 'Bearer synthetic-user-key');
+        const payload = await wire.json();
+        assert.equal(payload.model, nativeModel);
+        assert.ok(!payload.tools?.length);
+        assert.match(JSON.stringify(payload.input), /final fixture delta/);
+        return nativeCompletion(nativeModel, 'candidate from native Pi');
+      },
+    }),
+    });
+    assert.equal(endpoint, 'https://api.openai.com/v1/responses');
+    assert.equal(output, 'candidate from native Pi');
   });
-  assert.equal(endpoint, 'https://api.openai.com/v1/responses');
-  assert.equal(output, 'candidate from native Pi');
+}
+
+test('REQ-SESSION-043: unavailable personal default does not dispatch a substitute', async t => {
+  const f = await fixture(t);
+  await writeFile(join(f.agentDir, 'settings.json'), JSON.stringify({ defaultProvider: 'openai', defaultModel: 'no-such-fixture-model' }));
+  let dispatched = false;
+  await assert.rejects(runHermesShutdownInference({ sdkRoot, agentDir: f.agentDir, allowPersonalPiProviders: true,
+    input: f.saved, signal: AbortSignal.timeout(5000), send: async () => { dispatched = true; throw new Error('Unexpected dispatch'); },
+  }), /shutdown model unavailable/);
+  assert.equal(dispatched, false);
 });
 
 test('REQ-ENTERPRISE-100: failed, unconfirmed or superseded saves do not dispatch a merge', async () => {

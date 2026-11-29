@@ -18,12 +18,13 @@ import { once } from 'node:events';
 import { spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
+import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const runtimeFixture = mkdtempSync('/tmp/codeflare-final-sync-');
 process.env.CODEFLARE_RUNTIME_ROOT = runtimeFixture;
 const { evaluateFinalSync } = await import('../dist/final-sync.js');
 const { createRequestHandler, FINAL_SYNC_INTERNAL_TIMEOUT_MS } = await import('../dist/request-router.js');
+const { createHermesShutdownRuntime } = await import('../dist/hermes-shutdown-runtime.js');
 const { SYNC_DAEMON_PID_FILE, SYNC_STATUS_FILE } = await import('../dist/runtime-paths.js');
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -276,7 +277,7 @@ function cleanupSyncFixtures() {
 
 describe('REQ-SESSION-043: authenticated final sync observes the launch outcome', () => {
   for (const { name, marker, ready, daemon = ready, runtime = true, diskBlocked, diskBlockedDuringReadiness,
-    diskBlockedDuringDrain, diskBlockedAfterDispatch, pendingSync, transcriptUnconfirmed, restoreUnavailable, advancedOutsideEnterprise, status, reason } of [
+    diskBlockedDuringDrain, diskBlockedAfterDispatch, pendingSync, transcriptUnconfirmed, restoreUnavailable, advancedOutsideEnterprise, legacyCase, status, reason } of [
     { name: 'disabled after request', marker: 'sessionaaa1:7\n', status: 409, reason: 'hermes-disabled-at-startup' },
     { name: 'disabled without merge runtime', marker: 'sessionaaa1:7\n', runtime: false, status: 409, reason: 'hermes-disabled-at-startup' },
     { name: 'disabled with blocked disk', marker: 'sessionaaa1:7\n', diskBlocked: true, status: 409, reason: 'hermes-disabled-at-startup' },
@@ -291,6 +292,8 @@ describe('REQ-SESSION-043: authenticated final sync observes the launch outcome'
     { name: 'opened without merge runtime', ready: true, runtime: false, status: 503, reason: 'hermes-merge-unavailable' },
     { name: 'opened with blocked disk', ready: true, diskBlocked: true, status: 409, reason: 'disk-space-blocked' },
     { name: 'opened before daemon readiness', ready: true, status: 200 },
+    ...['proven', 'no-provenance', 'wrong-generation', 'missing-marker', 'invalid-baseline', 'enterprise'].map(legacyCase =>
+      ({ name: `save-only acknowledgement requires legacy provenance (${legacyCase})`, ready: true, status: 200, legacyCase })),
     { name: 'an enrolled Advanced launch outside Enterprise saves a snapshot', ready: true, advancedOutsideEnterprise: true, status: 200 },
     { name: 'successful Hermes save still produces a snapshot with a workspace restore omission', ready: true, restoreUnavailable: true, status: 200 },
     { name: 'Hermes save cannot certify an unconfirmed Chat writer', ready: true, transcriptUnconfirmed: true,
@@ -300,6 +303,13 @@ describe('REQ-SESSION-043: authenticated final sync observes the launch outcome'
       CODEFLARE_HERMES_GENERATION: '7', CODEFLARE_HERMES_PERSISTENCE: 'new', SESSION_MODE: 'advanced',
       ENTERPRISE_MODE: advancedOutsideEnterprise ? 'inactive' : 'active',
       CODEFLARE_HERMES_CONSOLIDATION: advancedOutsideEnterprise ? 'active' : '' };
+    const legacyHome = legacyCase && mkdtempSync(join(runtimeFixture, 'legacy-save-'));
+    if (legacyHome) Object.assign(settings, {
+      HOME: legacyHome, R2_BUCKET_NAME: 'fixture', RCLONE_CONFIG: '/dev/null',
+      CODEFLARE_HERMES_PERSISTENCE: 'existing', CODEFLARE_HERMES_CONSOLIDATION: 'active',
+      CODEFLARE_HERMES_PRE_BASELINE_STORE: legacyCase === 'no-provenance' ? '' : '1',
+      ENTERPRISE_MODE: legacyCase === 'enterprise' ? 'active' : 'inactive',
+    });
     const old = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
     Object.assign(process.env, settings);
     const disabledPath = `${runtimeFixture}/sync/hermes-disabled-at-startup`;
@@ -311,14 +321,26 @@ describe('REQ-SESSION-043: authenticated final sync observes the launch outcome'
     let retiredAt;
     let snapshotProduced = false;
     const restorePath = `${runtimeFixture}/sync/restore-quarantine.json`;
+    const legacyMarker = join(dirname(PID_FILE), 'hermes-legacy-baseline-absent');
     try {
+      if (legacyHome) {
+        const store = join(legacyHome, 'Vault/Memory/Sessions/sessionaaa1');
+        for (const key of ['global/USER.md', 'global/MEMORY.md', 'global/failures.md', 'Projects/workspace/MEMORY.md']) {
+          const path = join(store, key);
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(path, 'Saved fact');
+        }
+        if (legacyCase === 'invalid-baseline') writeFileSync(join(store, 'baseline.json'), 'invalid');
+        if (legacyCase !== 'missing-marker') writeFileSync(legacyMarker, `sessionaaa1:${legacyCase === 'wrong-generation' ? 6 : 7}\n`);
+      }
       if (restoreUnavailable) writeFileSync(restorePath, '{"unavailable":1}');
       if (diskBlocked) {
         writeFileSync(diskPath, 'blocked');
         if (marker) writeFileSync(disabledPath, marker);
         if (ready) writeFileSync(readyPath, 'direct:sessionaaa1\n');
       }
-      await withRouter({ hermesShutdown: runtime ? { saved: async () => { snapshotProduced = true; return 'a'.repeat(64); } } : undefined,
+      await withRouter({ hermesShutdown: legacyCase ? createHermesShutdownRuntime(process.env, dirname(PID_FILE))
+        : runtime ? { saved: async () => { snapshotProduced = true; return 'a'.repeat(64); } } : undefined,
         prepareTranscriptSync: async () => {
           retiredAt = now;
           if (transcriptUnconfirmed) throw new Error('writer release unavailable');
@@ -358,10 +380,12 @@ describe('REQ-SESSION-043: authenticated final sync observes the launch outcome'
         else if (reason) assert.deepEqual(response.body, { synced: false, reason,
           ...(reason === 'disk-space-blocked' && !diskBlockedAfterDispatch ? { syncDispatched: false } : {}),
         });
+        else if (legacyCase) assert.deepEqual(response.body, { synced: true,
+          ...(legacyCase === 'proven' && { reason: 'hermes-legacy-baseline-absent', generation: 7 }) });
         else assert.deepEqual(response.body, { synced: true, snapshotId: 'a'.repeat(64) });
         assert.equal(drainedAt, status === 200 || pendingSync || diskBlockedDuringDrain || diskBlockedAfterDispatch || transcriptUnconfirmed ? TRIGGER + 2_000 : undefined);
         if (drainedAt !== undefined) assert.equal(retiredAt, drainedAt, 'managed Chat release must be attempted before the native drain and fresh sync');
-        assert.equal(snapshotProduced, status === 200);
+        if (!legacyCase) assert.equal(snapshotProduced, status === 200);
         if (restoreUnavailable) assert.ok(existsSync(restorePath));
         assert.equal(signalAt, diskBlockedDuringDrain ? undefined : drainedAt);
         if (diskBlocked) assert.equal(now, TRIGGER, 'known disk blockers must not wait for startup');
@@ -369,7 +393,8 @@ describe('REQ-SESSION-043: authenticated final sync observes the launch outcome'
         if (reason === 'hermes-save-not-started') assert.ok(now < TRIGGER + 120_000, 'refuse before the Worker aborts');
       });
     } finally {
-      for (const file of [disabledPath, readyPath, diskPath, PID_FILE, restorePath]) rmSync(file, { force: true });
+      for (const file of [disabledPath, readyPath, diskPath, PID_FILE, restorePath, legacyMarker]) rmSync(file, { force: true });
+      if (legacyHome) rmSync(legacyHome, { recursive: true, force: true });
       for (const [key, value] of Object.entries(old)) {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;

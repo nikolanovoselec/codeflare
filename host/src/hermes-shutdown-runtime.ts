@@ -44,7 +44,7 @@ export function createHermesShutdownRuntime(env: NodeJS.ProcessEnv, syncRuntimeD
         // Only a complete restored non-Enterprise legacy store with a confirmed
         // absent baseline can retain the old save-only shutdown behavior.
         if (error.code === 'ENOENT' && env.ENTERPRISE_MODE !== 'active'
-            && env.CODEFLARE_HERMES_PERSISTENCE === 'existing'
+            && env.CODEFLARE_HERMES_PERSISTENCE === 'existing' && env.CODEFLARE_HERMES_PRE_BASELINE_STORE === '1'
             && await readFile(join(syncRuntimeDir, 'hermes-legacy-baseline-absent'), { encoding: 'utf8', signal }) === `${sessionId}:${generation}\n`) return null;
         throw error;
       });
