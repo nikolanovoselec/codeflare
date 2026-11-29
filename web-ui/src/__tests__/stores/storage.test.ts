@@ -976,12 +976,17 @@ describe('Storage Store', () => {
       });
     });
 
-    it('should set error on failure', async () => {
-      mockGetStats.mockRejectedValue(new Error('Stats unavailable'));
-
+    it('REQ-STOR-018 AC7: a stats transport failure does not hide the current folder', async () => {
+      const file = { key: 'Uploads/example.txt', size: 1, lastModified: '2026-11-20T12:00:00Z' };
+      const stats = { totalFiles: 42, totalFolders: 5, totalSizeBytes: 1048576 };
+      mockBrowseStorage.mockResolvedValueOnce({ objects: [file], prefixes: [], isTruncated: false });
+      mockGetStats.mockResolvedValueOnce(stats).mockRejectedValueOnce(new TypeError('Failed to fetch'));
       await storageStore.fetchStats();
-
-      expect(storageStore.error).toBe('Stats unavailable');
+      await storageStore.navigateTo('Uploads/');
+      await storageStore.fetchStats();
+      expect(storageStore.error).toBeNull();
+      expect(storageStore.objects).toEqual([file]);
+      expect(storageStore.stats).toEqual(stats);
     });
 
     it('should have null stats initially', () => {
