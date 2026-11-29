@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { createInterface } from 'node:readline';
+import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -58,7 +59,11 @@ const modelServer = createServer(async (req, res) => {
     for await (const chunk of req) raw += chunk;
     const { model, messages } = JSON.parse(raw);
     const userText = messages.filter(({ role }) => role === 'user').map(({ content }) => text(content)).join('\n');
-    const turn = TURNS.find(([input]) => userText.includes(input));
+    const latest = TURNS.reduce((position, turn) => {
+      const index = userText.lastIndexOf(turn[0]);
+      return index > position.index ? { index, turn } : position;
+    }, { index: -1 });
+    const turn = latest.turn;
     queuedGoalContextSent += userText.split(queuedGoalContext).length - 1;
     if (req.method !== 'POST' || req.url !== '/v1/chat/completions' || model !== MODEL || !turn) {
       res.writeHead(400, { 'content-type': 'application/json' }).end('{"error":"Unexpected smoke model request"}');
@@ -259,8 +264,10 @@ async function main() {
         apiKey: 'local-fixture-not-a-secret', models: [{ id: MODEL }] },
     } }));
 
-    await verifyCancelledGoalReminder(cwd, agentDir);
-    await verifyCancelledGoalReminderCli(home, options);
+    await test('REQ-AGENT-294: SDK cancellation skips inference and retains queued context',
+      () => verifyCancelledGoalReminder(cwd, agentDir));
+    await test('REQ-AGENT-294: CLI cancellation skips inference and retains queued context',
+      () => verifyCancelledGoalReminderCli(home, options));
 
     const confirmTitle = 'Resume the Pi handoff smoke transcript?';
     const confirmed = join(agentDir, 'startup-confirmed');

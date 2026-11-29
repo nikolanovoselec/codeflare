@@ -261,8 +261,11 @@ The existing CI `pi-prompt` lane runs [scripts/verify-bedrock-pi-prompt-cache.mj
 <a id="gateway-model-display-acceptance"></a>
 **Gateway model display acceptance.** These checks do not require a live inference request.
 
-- **Code:** Confirm the native picker shows the published category-prefixed name and the Codeflare status line shows only the repository. Select a route and check the session's `model_change` entry for the original provider and model ID ([REQ-ENTERPRISE-082](../../sdd/spec/models-and-routing.md#req-enterprise-082-pi-gateway-model-display)).
-- **Vibe:** Compare one native and one dynamic route in **Enabled** and **All models** with their Administration names. Find a route by name, pin it as default, then select a different route for this session. In the browser Network panel, check that the `/defaults` and `/model` POSTs carry the respective original `provider` and `modelId`. Reopen the picker and confirm the star still marks the pinned route ([REQ-ENTERPRISE-324](../../sdd/spec/models-and-routing.md#req-enterprise-324-vibe-gateway-route-names)). <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker -->
+- Before selecting, record each expected pair from `~/.pi/agent/models.json`: `codeflare-gateway` is the provider, and the corresponding published model entry’s `id` is the routing ID.
+- **Code:** Confirm the picker shows the category-prefixed name and the Codeflare status line shows only the repository. Select a route; compare its `model_change` entry in the current JSONL under `~/.pi/agent/sessions/` with the recorded pair ([REQ-ENTERPRISE-082](../../sdd/spec/models-and-routing.md#req-enterprise-082-pi-gateway-model-display)).
+- **Vibe:** Compare one native and one dynamic route in **Enabled** and **All models** with their Administration names. Search by name ([REQ-ENTERPRISE-324](../../sdd/spec/models-and-routing.md#req-enterprise-324-vibe-gateway-route-names)). <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker -->
+- Pin one route as default and select a different route for this session. In the browser Network panel, compare the `/defaults` and `/model` POSTs’ `provider` and `modelId` with the respective recorded pairs.
+- Reopen the picker and confirm the star still marks the pinned route.
 
 <a id="live-evidence-not-synthetic-capability-claims"></a>
 <a id="cherry-pick--reimplementation-contract"></a>
