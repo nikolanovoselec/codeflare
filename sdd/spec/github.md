@@ -124,7 +124,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 1. Dashboard Connect offers corporate sign-in only when configured. The sign-in link opens in a new tab, leaving the Dashboard intact. The next Connect click or explicit Continue resumes the usual flow, including the tier chooser outside Enterprise. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) -->
 
-2. Escape dismisses the sign-in overlay without closing the Vibe browser drawer or starting authorization. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) -->
+2. Escape dismisses the sign-in overlay without closing the Vibe browser drawer or starting authorization. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) --> <!-- @manual: documentation/lanes/configuration.md#corporate-github-sign-in-escape-acceptance -->
 
 **Constraints:** The sign-in step does not verify login or change OAuth authorization.
 
@@ -132,7 +132,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Dependencies:** [REQ-GITHUB-002](#req-github-002-github-panel-and-repository-listing), [REQ-GITHUB-337](#req-github-337-corporate-github-sign-in-configuration)
 
-**Verification:** Automated: [GitHub panel tests](../../web-ui/src/__tests__/components/GitHubPanel.test.tsx)
+**Verification:** Automated: [GitHub panel tests](../../web-ui/src/__tests__/components/GitHubPanel.test.tsx); Manual: [Native Escape in the Vibe drawer](../../documentation/lanes/configuration.md#corporate-github-sign-in-escape-acceptance)
 
 **Status:** Implemented
 
