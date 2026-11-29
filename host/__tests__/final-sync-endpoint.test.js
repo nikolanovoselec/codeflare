@@ -199,7 +199,7 @@ function finalSyncHarness(statuses, pollAdvanceMs = 1, signalError = false) {
   };
 }
 
-async function startProductionStatusDaemon() {
+async function startProductionStatusDaemon(terminalStatus) {
   const script = `
     write_status() {
       now=$(date +%s%3N)
@@ -210,13 +210,13 @@ async function startProductionStatusDaemon() {
       printf 'SIGURG\\n'
       sleep 0.02
       write_status syncing
-      (sleep 0.65; write_status success) &
+      (sleep 0.65; write_status "$1") &
     }
-    trap on_final URG
+    trap 'on_final "$1"' URG
     printf 'READY\\n'
     while :; do sleep 0.05; done
   `;
-  const child = spawn('bash', ['-c', script], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn('bash', ['-c', script, 'status-daemon', terminalStatus], { stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   let stderr = '';
   child.stdout.on('data', (chunk) => { output += chunk; });
@@ -410,14 +410,17 @@ describe('REQ-SESSION-011 AC2: final-sync HTTP boundary (behavioral)', () => {
     }
   });
 
-  it('REQ-SESSION-011 AC2: the production adapter reads the PID, delivers SIGURG, reads status, and returns 200', { timeout: 7_000 }, async () => {
+  for (const [terminalStatus, expected] of [
+    ['success', { status: 200, body: { synced: true } }],
+    ['failed', { status: 500, body: { synced: false, reason: 'bisync-failed' } }],
+  ]) it(`REQ-SESSION-011 AC2: the production adapter returns ${expected.status} for daemon status ${terminalStatus}`, { timeout: 7_000 }, async () => {
     cleanupSyncFixtures();
     const savedToken = process.env.CONTAINER_AUTH_TOKEN;
     const realNow = Date.now;
     let daemon;
     process.env.CONTAINER_AUTH_TOKEN = 'final-sync-test-token';
     try {
-      daemon = await startProductionStatusDaemon();
+      daemon = await startProductionStatusDaemon(terminalStatus);
       const failFastAt = realNow() + 3_000;
       // Fail fast if the production path stops observing the daemon status instead
       // of waiting for its 125-second internal deadline.
@@ -426,9 +429,8 @@ describe('REQ-SESSION-011 AC2: final-sync HTTP boundary (behavioral)', () => {
 
       assert.equal(readFileSync(PID_FILE, 'utf8'), String(daemon.child.pid));
       assert.match(daemon.output(), /(?:^|\n)SIGURG\n/);
-      assert.equal(JSON.parse(readFileSync(STATUS_FILE, 'utf8')).status, 'success');
-      assert.equal(response.status, 200);
-      assert.deepEqual(response.body, { synced: true });
+      assert.equal(JSON.parse(readFileSync(STATUS_FILE, 'utf8')).status, terminalStatus);
+      assert.deepEqual(response, expected);
     } finally {
       Date.now = realNow;
       if (savedToken === undefined) delete process.env.CONTAINER_AUTH_TOKEN;
