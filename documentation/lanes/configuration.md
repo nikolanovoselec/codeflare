@@ -255,7 +255,7 @@ Connect uses the provider selected in Setup KV before deploy environment configu
 In the Dashboard, use **Connect GitHub** or the plug beside a connected account. Open corporate sign-in in a new tab, then return and use the same control again. If already signed in, choose **Already signed in? Continue**. Use **Disconnect GitHub** to remove the current connection. Codeflare neither detects GitHub’s 404 nor changes the OAuth flow ([REQ-GITHUB-336](../../sdd/spec/github.md#req-github-336-dashboard-corporate-github-sign-in)). <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard -->
 
 <a id="corporate-github-sign-in-escape-acceptance"></a>
-**Corporate GitHub sign-in Escape acceptance.** With a sign-in URL configured, open the GitHub and Storage drawer in Vibe. Enable **Preserve log** in the browser Network panel. Tab to **Connect GitHub** (disconnected) or **Manage GitHub connection** (connected), then press Enter.
+**Corporate GitHub sign-in Escape acceptance.** With a sign-in URL configured, open the GitHub and Storage drawer in Vibe. Enable **Preserve log** in the browser Network panel. Test both account states. Clear the Network log, tab to **Connect GitHub** (disconnected) or **Manage GitHub connection** (connected), then press Enter and confirm the sign-in dialog opens.
 
 Press Escape. The dialog closes, the drawer remains open, and focus returns to the opener. Verify no request to `/api/github/connect` or `/api/github/disconnect`. Repeat on mobile, tablet, and desktop with a keyboard. The component test checks event handling; this checks native dismissal ([REQ-GITHUB-336 AC2](../../sdd/spec/github.md#req-github-336-dashboard-corporate-github-sign-in)).
 

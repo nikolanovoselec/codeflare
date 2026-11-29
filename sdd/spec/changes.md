@@ -7,6 +7,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 ## 2026-11-29: Corporate GitHub sign-in
 
 - [Dashboard Connect](github.md#req-github-336-dashboard-corporate-github-sign-in) can open a configured corporate GitHub sign-in page in a new tab before starting the existing authorization flow.
+- The [connected GitHub plug](github.md#req-github-336-dashboard-corporate-github-sign-in) opens configured sign-in without disconnecting; Disconnect is a separate action.
+- [Storage Browser](storage.md#req-stor-018-file-browser-pagination-is-append-only-and-recoverable) keeps the current folder visible when background statistics fail.
 
 ## 2026-11-29: Vibe readability and quiet Goal reminders
 

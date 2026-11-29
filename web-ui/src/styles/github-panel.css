@@ -80,7 +80,7 @@
   inline-size: min(32rem, calc(100% - 2rem));
   max-block-size: calc(100% - 2rem);
   overflow: auto;
-  padding: var(--space-5);
+  padding: var(--space-6);
   border: 1px solid var(--color-border-default);
   border-radius: var(--radius-lg);
   background: var(--color-bg-elevated);
@@ -103,7 +103,10 @@
   border-color: var(--color-accent);
   color: var(--color-accent-contrast);
 }
-.github-sign-in-actions .github-sign-in-primary:hover { background: var(--color-accent-hover); }
+.github-sign-in-actions .github-sign-in-primary:hover {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: 2px;
+}
 .github-sign-in-disconnect {
   justify-self: center;
   min-block-size: 44px;
