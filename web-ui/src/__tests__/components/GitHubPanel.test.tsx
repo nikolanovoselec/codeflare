@@ -205,6 +205,7 @@ describe('GitHubPanel Component', () => {
         fireEvent.click(dialog.getByRole('button', { name: 'Already signed in? Continue' }));
       }
       if (usesTierChooser) {
+        expect(screen.queryByRole('dialog', { name: 'Corporate GitHub sign-in' })).not.toBeInTheDocument();
         expect(mockLocation.href).toBe('');
         fireEvent.click(screen.getByTestId('github-tier-advanced'));
         expect(mockLocation.href).toBe('/api/github/connect?tier=advanced');
