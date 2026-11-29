@@ -990,10 +990,15 @@ describe('Storage Store', () => {
         expect(storageStore.stats).toBeNull();
         mockBrowseStorage.mockClear();
 
-        // Reach the freshness boundary so an accidental return-refresh call cannot no-op.
-        await vi.advanceTimersByTimeAsync(300_000);
-
+        await vi.advanceTimersByTimeAsync(30_000);
         expect(storageStore.stats).toEqual(stats);
+
+        const laterStats = { ...stats, totalFiles: 43 };
+        mockGetStats.mockResolvedValue(laterStats);
+        // Reach the freshness boundary so an accidental return-refresh call cannot no-op.
+        await vi.advanceTimersByTimeAsync(270_000);
+
+        expect(storageStore.stats).toEqual(laterStats);
         expect(mockBrowseStorage).not.toHaveBeenCalled();
         expect(screen.getByText('example.txt')).toBeVisible();
       } finally {
