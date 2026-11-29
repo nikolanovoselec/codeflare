@@ -320,6 +320,7 @@ import { getUsageWarningLevel, getDismissedQuotaLevel, setDismissedQuotaLevel } 
 import { terminalWorkspaceStore } from '../../stores/terminal-workspace';
 import App from '../../App';
 import { sessionStore } from '../../stores/session';
+import { clearVibeStartWarning } from '../../stores/vibe-start-warnings';
 import Layout, { clearPrewarmingVaultStatus } from '../../components/Layout';
 
 // Helper to create a mock session
@@ -345,6 +346,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     mockMigrationHalt = null;
     mockSessionError = null;
     retryMigration.mockReset();
+    for (const session of mockSessions) clearVibeStartWarning(session.id);
     mockSessions = [];
     mockRepositoryNotices = {};
     mockActiveSessionId = null;
@@ -3482,6 +3484,40 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       selectFromMenu(ids[0]);
       expect(await screen.findByText('First Start unconfirmed.')).toBeVisible();
       expect(screen.queryByText('Second Start unconfirmed.')).not.toBeInTheDocument();
+    });
+
+    it.each(['before', 'during'])('keeps an unconfirmed Start that settles %s a temporary catalog omission', async timing => {
+      navigationRendering.realHeader = true;
+      navigationRendering.realTerminalArea = true;
+      const id = 'abcdef0123456789';
+      const session = createMockSession({ id, name: 'Pi #1', status: 'stopped', workspace: 'terminal',
+        terminalMode: 'classic', agentType: 'pi', generation: 0 });
+      mockSessions = [session];
+      mockPreferences = { defaultPiSurface: 'chat' };
+      let rejectStart!: (error: Error) => void;
+      vi.mocked(sessionStore.startSession).mockReturnValueOnce(new Promise<void>((_, reject) => { rejectStart = reject; }));
+      render(() => <Layout />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Return to session' }));
+      await waitFor(() => expect(sessionStore.startSession).toHaveBeenCalledWith(id, 'chat'));
+      const message = 'This Start could not be confirmed.';
+      if (timing === 'before') {
+        rejectStart(new Error(message));
+        expect(await screen.findByText(message)).toBeVisible();
+      }
+      mockSessions = [];
+      bumpSessionStoreVersion();
+      if (timing === 'during') {
+        rejectStart(new Error(message));
+        await Promise.resolve();
+      }
+      expect(screen.queryByText(message)).not.toBeInTheDocument();
+      mockSessions = [{ ...session, status: 'running', generation: 1 }];
+      bumpSessionStoreVersion();
+      if (window.location.pathname !== `/app/session/${id}`) {
+        fireEvent.click(await screen.findByRole('button', { name: 'Return to session' }));
+      }
+      expect(await screen.findByText(message)).toBeVisible();
+      expect(sessionStore.startSession).toHaveBeenCalledTimes(1);
     });
 
     it('opens an explicitly created workspace from the Code picker while Vibe is pending', async () => {

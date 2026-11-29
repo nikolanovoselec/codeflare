@@ -80,6 +80,7 @@ vi.mock('../../lib/vault-cache', () => ({
 
 // Import after mocks
 import { sessionStore } from '../../stores/session';
+import { beginVibeStartWarning, getVibeStartWarning } from '../../stores/vibe-start-warnings';
 import { cloneAttempt, setCloneAttempt } from '../../stores/clone-attempts';
 import { applyMetricsUpdate, getUsageState } from '../../stores/session';
 import * as api from '../../api/client';
@@ -1781,6 +1782,20 @@ describe('Session Store', () => {
       await sessionStore.deleteSession('session-1');
 
       expect(sessionStore.sessions.some((s) => s.id === 'session-1')).toBe(false);
+    });
+
+    it.each(['before', 'after'])('ignores unconfirmed Start results reported %s confirmed deletion', async timing => {
+      const id = 'session-1';
+      const finishWarning = beginVibeStartWarning(id);
+      const warning = 'This Start could not be confirmed.';
+      if (timing === 'before') {
+        finishWarning(warning);
+        expect(getVibeStartWarning(id)).toBe(warning);
+      }
+      mockDeleteSession.mockResolvedValue(undefined);
+      await sessionStore.deleteSession(id);
+      if (timing === 'after') finishWarning(warning);
+      expect(getVibeStartWarning(id)).toBeUndefined();
     });
 
     it('should clear active session if deleted', async () => {

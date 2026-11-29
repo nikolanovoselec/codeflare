@@ -8,6 +8,7 @@ import { cloneIntoSession, type CloneIntoSessionResult } from '../api/github';
 import type { ManagedReleaseProgress } from '../api/client';
 import { terminalStore } from './terminal';
 import { cloneAttempt, forgetCloneAttempt, setCloneAttempt } from './clone-attempts';
+import { clearVibeStartWarning } from './vibe-start-warnings';
 import { logger } from '../lib/logger';
 import { applyOrderedProjection, isSessionCardVisible, isSessionCloneTarget, isShutdownInProgress, sessionCardStatus, type BackendLifecycle } from '../lib/session-presentation';
 import { cleanupSessionVaultCache, sweepOrphanVaultCaches } from '../lib/vault-cache';
@@ -771,6 +772,7 @@ function removeConfirmedSession(id: string, confirmedDelete = false): void {
   // Ordinary catalog omissions hide Retry Start but do not erase saved clone recovery.
   const deleted = confirmedDelete || (session && (session.pendingDelete || hasAcceptedDelete(session)));
   if (deleted) {
+    clearVibeStartWarning(id);
     forgetCloneAttempt(id);
     startupCleanups.get(id)?.();
     startupCleanups.delete(id);

@@ -424,9 +424,9 @@ For [REQ-GITHUB-330 AC4](../../sdd/spec/github.md#req-github-330-workspace-mode-
 
 For [REQ-GITHUB-335](../../sdd/spec/github.md#req-github-335-quiet-vibe-github-details-refresh), return with verified counts. In an authorized fixture, hold the pending `/api/github/owned-repo-counts` response. Verify the old counts remain without loading text; release different counts and verify the update.
 
-For shortcuts, use a separate fixture with no cached counts. Return `{"counts":null}` and a nonempty page one. Confirm the shortcuts are visible before leaving Dashboard, then let the five-minute freshness interval expire.
+For shortcuts, use a separate fixture with no cached counts. Return `{"counts":null}` and a first page with at least one valid `updated_at`. Confirm its shortcut is visible before leaving Dashboard, then let the five-minute freshness interval expire.
 
-On return, keep owned counts unavailable and hold `/api/github/repos?page=1` pending. Verify old shortcuts remain without loading text; release a changed list and verify its shortcuts.
+On return, keep owned counts unavailable and hold `/api/github/repos?page=1` pending. Verify old shortcuts remain without loading text. Release a list with a differently named repository and valid `updated_at`; verify the new shortcut.
 
 Compare the GitHub and Storage card bounds, surface color, border, corner radius, and padding in the same viewport, using Storage Usage as the reference. Repeat the comparison with a successfully loaded empty list and no positive owned count. The black labels then read **NOTHING TO SHOW.** and **GO BUILD SOMETHING.** on two lines. Leave and return to Dashboard and check that both lines still appear once the empty list is confirmed.
 

@@ -13,6 +13,7 @@ import SplashCursor from './SplashCursor';
 import '../styles/layout.css';
 import { sessionStore, isAtUsageQuota, getUsageWarningLevel, getDismissedQuotaLevel, setDismissedQuotaLevel } from '../stores/session';
 import { isStartingChatClone } from '../stores/clone-attempts';
+import { beginVibeStartWarning, clearVibeStartWarning, getVibeStartWarning } from '../stores/vibe-start-warnings';
 import { storageStore } from '../stores/storage';
 import { terminalStore, reconnectDisconnectedTerminals, reconnectOnVisibilityReturn, scheduleDisconnect, cancelScheduledDisconnect } from '../stores/terminal';
 import { terminalWorkspaceStore } from '../stores/terminal-workspace';
@@ -82,21 +83,21 @@ const Layout: Component<LayoutProps> = (props) => {
   const openBrowserIdeWindow = createBrowserIdeWindowOpener();
   const usageWarning = () => getUsageWarningLevel();
   const [terminalError, setTerminalError] = createSignal<string | null>(null);
-  const [vibeStartErrors, setVibeStartErrors] = createSignal<ReadonlyMap<string, string>>(new Map());
   const activeVibeStartError = () => {
-    const id = sessionStore.activeSessionId;
-    return id ? vibeStartErrors().get(id) : undefined;
+    const session = sessionStore.getActiveSession();
+    return session ? getVibeStartWarning(session.id) : undefined;
   };
-  const clearVibeStartErrorFor = (id: string) => setVibeStartErrors(current => {
-    if (!current.has(id)) return current;
-    const next = new Map(current);
-    next.delete(id);
-    return next;
-  });
-  const reportVibeStartError = (id: string, error: unknown) => {
-    const message = error instanceof Error ? error.message : 'This Start could not be confirmed.';
-    if (message !== sessionStore.error && sessionStore.sessions.some(session => session.id === id)) {
-      setVibeStartErrors(current => new Map(current).set(id, message));
+  const startWithVibeWarning = async (id: string, surface?: PiSurface, freshChat = false, warn = surface === 'chat') => {
+    const finishWarning = warn ? beginVibeStartWarning(id) : undefined;
+    try {
+      const result = await (freshChat ? sessionStore.startSession(id, 'chat', true)
+        : surface ? sessionStore.startSession(id, surface) : sessionStore.startSession(id));
+      finishWarning?.();
+      return result;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'This Start could not be confirmed.';
+      finishWarning?.(message === sessionStore.error ? undefined : message);
+      throw error;
     }
   };
   const migrationRetry = createMigrationRetry();
@@ -212,13 +213,6 @@ const Layout: Component<LayoutProps> = (props) => {
   createEffect(() => {
     const entries = retainedChats();
     const sessions = sessionStore.sessions;
-    setVibeStartErrors(current => {
-      let retained: Map<string, string> | undefined;
-      for (const id of current.keys()) {
-        if (!sessions.some(session => session.id === id)) (retained ??= new Map(current)).delete(id);
-      }
-      return retained ?? current;
-    });
     for (const [id, { generation }] of chatRecovery) {
       if (!sessions.some(session => session.id === id && session.generation === generation)) chatRecovery.delete(id);
     }
@@ -1113,7 +1107,7 @@ const Layout: Component<LayoutProps> = (props) => {
     if (!session) return;
     const { shouldStart = false, updateHistory = true, explicitVscodeOpen = false } = options;
     if (shouldStart && shutdownBlocksSelection(session)) return;
-    if (shouldStart) clearVibeStartErrorFor(id);
+    if (shouldStart) clearVibeStartWarning(id);
     setPreferredOpen(undefined);
     if (!explicitVscodeOpen && session.workspace !== 'vscode') {
       rememberOpenChat();
@@ -1153,11 +1147,8 @@ const Layout: Component<LayoutProps> = (props) => {
     });
     if (updateHistory) writeSessionHistoryPath(id, 'push');
     if (shouldStart) {
-      void (surface ? sessionStore.startSession(id, surface) : sessionStore.startSession(id))
-        .then(outcome => { if (outcome === 'cancelled') clearStartup?.(); }, error => {
-          clearStartup?.();
-          if (surface === 'chat') reportVibeStartError(id, error);
-        });
+      void startWithVibeWarning(id, surface)
+        .then(outcome => { if (outcome === 'cancelled') clearStartup?.(); }, () => clearStartup?.());
     } else if (surface && session.status === 'running') {
       const handoff = piWeb();
       if (handoff) handoff.select(surface);
@@ -1189,7 +1180,7 @@ const Layout: Component<LayoutProps> = (props) => {
   const handleStartSession = async (id: string, selectedSurface?: PiSurface) => {
     const session = sessionStore.sessions.find((candidate) => candidate.id === id);
     if (!session || shutdownBlocksSelection(session)) return;
-    clearVibeStartErrorFor(id);
+    clearVibeStartWarning(id);
     const eligible = modeAvailable() && isPiWebSession(session);
     const surface = eligible ? selectedSurface ?? sessionStore.preferences.defaultPiSurface : undefined;
     const clearStartup = selectStartupSurface(session, surface);
@@ -1203,11 +1194,10 @@ const Layout: Component<LayoutProps> = (props) => {
       writeSessionHistoryPath(id, 'push');
     }
     try {
-      const outcome = await (surface ? sessionStore.startSession(id, surface) : sessionStore.startSession(id));
+      const outcome = await startWithVibeWarning(id, surface);
       if (outcome === 'cancelled') clearStartup();
     } catch (err) {
       clearStartup();
-      if (surface === 'chat') reportVibeStartError(id, err);
       logger.error('Failed to start session:', err);
     }
   };
@@ -1234,7 +1224,7 @@ const Layout: Component<LayoutProps> = (props) => {
 
   const [launchingVibe, setLaunchingVibe] = createSignal(false);
   const createAndStartSession = async (name: string, agentType?: AgentType, tabConfig?: TabConfig[], selectedSurface?: PiSurface,
-    implicitAgent = false, repo?: string, onStartError?: (id: string, error: unknown) => void) => {
+    implicitAgent = false, repo?: string, warnOnStartError = false) => {
     const surface = modeAvailable() ? selectedSurface : undefined;
     if (repo && surface !== 'chat') return;
     const session = surface
@@ -1258,28 +1248,26 @@ const Layout: Component<LayoutProps> = (props) => {
       sessionStore.updatePreferences({ lastAgentType: agentType });
     }
     try {
-      const outcome = await (initialSurface === 'chat' && session.generation === 0
-        ? sessionStore.startSession(session.id, 'chat', true)
-        : initialSurface ? sessionStore.startSession(session.id, initialSurface) : sessionStore.startSession(session.id));
+      const freshChat = initialSurface === 'chat' && session.generation === 0;
+      const outcome = await startWithVibeWarning(session.id, initialSurface, freshChat, warnOnStartError);
       if (outcome === 'cancelled') clearStartup();
     } catch (error) {
       clearStartup();
-      if (!onStartError) throw error;
-      onStartError(session.id, error);
+      if (!warnOnStartError) throw error;
     }
   };
 
-  const handleCreateSession: typeof createAndStartSession = async (name, agent, tabs, surface, implicitAgent, repo, onStartError) => {
+  const handleCreateSession: typeof createAndStartSession = async (name, agent, tabs, surface, implicitAgent, repo, warnOnStartError) => {
     if (implicitAgent && launchingVibe()) return;
     if (implicitAgent) setLaunchingVibe(true);
-    try { await createAndStartSession(name, agent, tabs, surface, implicitAgent, repo, onStartError); }
+    try { await createAndStartSession(name, agent, tabs, surface, implicitAgent, repo, warnOnStartError); }
     finally { if (implicitAgent) setLaunchingVibe(false); }
   };
 
   const vibeMode = () => (showDashboard() ? dashboardWorkspaceMode()?.value
     : sessionWorkspaceMode()?.value) === 'chat';
   const createVibeSessionFromMenu = (name: string) => {
-    void handleCreateSession(name, 'pi', undefined, 'chat', true, undefined, reportVibeStartError);
+    void handleCreateSession(name, 'pi', undefined, 'chat', true, undefined, true);
   };
   const handleOpenMultiView = () => {
     if (vibeMode()) return;
@@ -1434,7 +1422,7 @@ const Layout: Component<LayoutProps> = (props) => {
   const handleDismissError = () => {
     const id = sessionStore.activeSessionId;
     if (id && activeVibeStartError()) {
-      clearVibeStartErrorFor(id);
+      clearVibeStartWarning(id);
       return;
     }
     sessionStore.clearError();
