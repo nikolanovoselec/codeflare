@@ -50,6 +50,8 @@ export function patchPiWebDialogDismissal(source) {
   const tick = 'this.dismissSeconds<=0&&this.dismissClosed(e)';
   const collapse = `this.dismissSeconds<=0&&this.codeflareCollapseAnsweredDialog(e)`;
   const boundary = 'dismissClosed(e){this.keepVisible(),this.onDismiss?.(e.dialog.dialogId)}';
+  const keepVisible = 'this.autoDismissCancelled=!0,this.stopDismissTimer()}syncDismissTimer()';
+  const cancelCollapse = 'this.autoDismissCancelled=!0,this.stopDismissTimer(),this.codeflareDialogCollapse?.cancel()}syncDismissTimer()';
   const withCollapse = `${boundary}
     async codeflareCollapseAnsweredDialog(outcome) {
       this.stopDismissTimer();
@@ -64,15 +66,17 @@ export function patchPiWebDialogDismissal(source) {
         { height: height + 'px', marginBottom, overflow: 'hidden', opacity: 1 },
         { height: '0px', marginBottom: '0px', overflow: 'hidden', opacity: 0 },
       ], { duration: 1000, easing: 'ease-out', fill: 'forwards' });
+      this.codeflareDialogCollapse = animation;
       try {
         await animation.finished.catch(() => {});
         if (this.isConnected && this.outcome?.dialog.dialogId === outcome.dialog.dialogId
             && !this.autoDismissCancelled) this.dismissClosed(outcome);
       } finally {
+        if (this.codeflareDialogCollapse === animation) this.codeflareDialogCollapse = undefined;
         animation.cancel();
       }
     }`;
-  return replaceReviewed(source, [[tick, collapse], [boundary, withCollapse]]);
+  return replaceReviewed(source, [[tick, collapse], [boundary, withCollapse], [keepVisible, cancelCollapse]]);
 }
 
 const source = readFileSync(path, 'utf8');

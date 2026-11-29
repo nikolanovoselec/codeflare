@@ -17,6 +17,12 @@
   display: none;
 }
 
+/* Vibe keeps session selection and New session, not stock session management. */
+:host(session-list) .action-menu-toggle,
+:host(session-list) h2.ui-toolbar > .ui-toolbar-group > :not(.start-session-button) {
+  display: none;
+}
+
 /* v1.202611.5 has one machine and one project in the embedded workspace.
    The final context item is always the independently usable Sessions picker. */
 :host(app-navigation-panel) header > machine-switcher,

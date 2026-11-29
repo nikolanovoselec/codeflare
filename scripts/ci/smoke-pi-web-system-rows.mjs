@@ -460,7 +460,27 @@ try {
     if (card.isConnected || !intermediate) throw Error('Questionnaire timeout must remove the result and collapse its occupied space gradually');
     flow.remove();
   }
-  await verifyQuestionnaireCollapse();
+  async function verifyQuestionnaireCollapseCancellation() {
+    const card = document.body.appendChild(document.createElement('extension-dialog-card'));
+    card.outcome = { dialog: { dialogId: 'retained-questionnaire', kind: 'input', title: 'Type your answer:' },
+      reason: 'answered', answer: 'Fixture answer' };
+    card.onDismiss = () => card.remove();
+    await card.updateComplete;
+    const deadline = performance.now() + 13_000;
+    while (card.isConnected && getComputedStyle(card).opacity === '1' && performance.now() < deadline) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+    const keep = card.shadowRoot.querySelector('.auto-dismiss button');
+    if (!card.isConnected || !keep || getComputedStyle(card).opacity === '1') throw Error('Expected an active questionnaire collapse');
+    keep.click();
+    await card.updateComplete;
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    if (getComputedStyle(card).opacity !== '1') throw Error('Keep visible must stop the fade immediately');
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    if (!card.isConnected || !card.checkVisibility()) throw Error('Keep visible must retain the result past the collapse deadline');
+    card.remove();
+  }
+  await Promise.all([verifyQuestionnaireCollapse(), verifyQuestionnaireCollapseCancellation()]);
   result = 'pass';
 } catch (error) {
   result = 'fail: ' + String(error).slice(0, 500);
@@ -771,6 +791,17 @@ async function verifyStockTranscriptControls(child, origin) {
     assert.deepEqual({ url: current.url, selected: current.selected, row: current.current, ids: current.ids, pending: current.pending },
       { url: app(bound), selected: bound, row: bound, ids, pending: false }, `${label} must leave takeover to the parent attachment`);
   }
+
+  await until('Vibe session list offers only conversation navigation and New session', () => page(`(() => {
+    const list = ${list};
+    const start = list?.querySelector('${plus}');
+    if (!start?.checkVisibility() || !list.querySelector('[aria-current="true"][data-session-id]')?.checkVisibility()) return false;
+    const actions = start.parentElement;
+    const overflow = [...list.querySelectorAll('.action-menu-toggle')];
+    return actions.querySelector('.cleanup-entry') !== null && overflow.length > 0
+      && [...actions.children].filter(control => control.checkVisibility()).every(control => control === start)
+      && overflow.every(control => !control.checkVisibility());
+  })()`), Boolean);
 
   await click(plus);
   await verifyIntent('trusted pointer on stock +', { generation, cwd, action: 'new' });

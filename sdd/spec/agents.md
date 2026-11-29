@@ -1385,6 +1385,8 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 6. Attach files matches Send and Stop in both button and icon size. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 7. The embedded header hides only the empty-session `(no messages)` title. The Sessions picker and its accessible label remain available, and real titles appear when stock provides them, even when the text equals the placeholder. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::hideEmptySessionTitle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
+8. Vibe hides per-session overflow buttons, bulk selection, counts, and cleanup. The Sessions title, session navigation, and New session remain available. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.action-menu-toggle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+
 **Constraints:** Chat, Files, Sessions, New session, and the sidebar toggle remain available. No change to stock Pi Web, writer admission, or transcript persistence.
 
 **Priority:** P2
@@ -1577,9 +1579,12 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 4. In the Codeflare theme, the file upload confirmation and sticky session selection toolbar use 20%-transparent backgrounds without fading their contents. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.selection-toolbar --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-5. When an answered questionnaire auto-dismisses in Vibe, its visible card fades and collapses over one second before removal. Reduced motion dismisses it immediately. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebDialogDismissal --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireCollapse) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+5. When an answered questionnaire auto-dismisses in Vibe, its visible card fades and collapses before removal. Reduced motion dismisses it immediately. Keep visible or revealing the answer stops an active collapse. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebDialogDismissal --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireCollapse) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireCollapseCancellation) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-**Constraints:** The ordinary Chat base and other themes’ colors do not change. Questionnaire countdown and manual dismissal are unchanged.
+**Constraints:**
+
+- Overlay background changes apply only to the Codeflare theme and leave the ordinary Chat base unchanged.
+- Questionnaire dismissal motion applies across Vibe themes. Countdown and manual dismissal are unchanged.
 
 **Priority:** P1
 
