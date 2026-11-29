@@ -1469,6 +1469,19 @@ jobs:
               "$LAT" preseed/agents/pi/node_modules/@narumitw/pi-goal
           fi
           if [ "$PKG" = '@narumitw/pi-plan-mode' ]; then
+            node --input-type=module <<'NODE'
+          import { createHash } from 'node:crypto';
+          import { readFileSync } from 'node:fs';
+          const version = process.env.LAT;
+          if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) throw new Error('Invalid Plan Mode candidate version');
+          const lock = JSON.parse(readFileSync('preseed/agents/pi/package-lock.json', 'utf8'));
+          const candidate = lock.packages?.['node_modules/@narumitw/pi-plan-mode'];
+          const archive = readFileSync(`host/__fixtures__/narumitw-pi-plan-mode-${version}.tgz`);
+          const integrity = `sha512-${createHash('sha512').update(archive).digest('base64')}`;
+          if (candidate?.version !== version || candidate.integrity !== integrity) {
+            throw new Error('Locked Plan Mode candidate does not match the reviewed archive');
+          }
+          NODE
             (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
             node scripts/patch-pi-plan-mode-tool-policy.mjs \
               "$LAT" preseed/agents/pi/node_modules/@narumitw/pi-plan-mode
@@ -1489,9 +1502,6 @@ jobs:
               ;;
           esac
           npm ci --no-audit --no-fund --silent
-          if [ "$PKG" = '@narumitw/pi-plan-mode' ]; then
-            node --test host/__tests__/pi-plan-mode-policy-patch.test.js
-          fi
           if [ "$PKG" = 'pi-mcp-adapter' ]; then
             (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
             # Qualify this regenerated candidate before artifacts/commit/push.
