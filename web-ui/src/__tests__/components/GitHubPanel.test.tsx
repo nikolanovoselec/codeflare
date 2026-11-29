@@ -138,9 +138,10 @@ describe('GitHubPanel Component', () => {
     }
   });
 
-  it.each(['sign-in link', 'already signed in', 'sign-in link with tier chooser', 'escape', 'connected resume', 'connected cancel', 'connected disconnect'])('handles the configured corporate sign-in flow (%s)', async (action) => {
+  it.each(['sign-in link', 'already signed in', 'sign-in link with tier chooser', 'continue with tier chooser', 'escape', 'connected resume', 'connected cancel', 'connected disconnect'])('handles the configured corporate sign-in flow (%s)', async (action) => {
     const url = 'https://github.com/example-org';
-    sessionStore.setEnterpriseMode(action !== 'sign-in link with tier chooser');
+    const usesTierChooser = action.endsWith('with tier chooser');
+    sessionStore.setEnterpriseMode(!usesTierChooser);
     const connected = action.startsWith('connected ');
     mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected, login: connected ? 'octocat' : undefined, signInUrl: url });
     const originalLocation = window.location;
@@ -203,7 +204,7 @@ describe('GitHubPanel Component', () => {
       } else {
         fireEvent.click(dialog.getByRole('button', { name: 'Already signed in? Continue' }));
       }
-      if (action === 'sign-in link with tier chooser') {
+      if (usesTierChooser) {
         expect(mockLocation.href).toBe('');
         fireEvent.click(screen.getByTestId('github-tier-advanced'));
         expect(mockLocation.href).toBe('/api/github/connect?tier=advanced');
