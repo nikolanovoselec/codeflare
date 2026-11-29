@@ -1502,13 +1502,15 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 1. In the Codeflare theme, slash completions, the attachment-source menu, and the model and reasoning dialogs use 20%-transparent backgrounds without fading their text or icons. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.attach-source-panel --> <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::modal-surface --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkPopupSurface) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
+2. In the Codeflare theme, the questionnaire’s free-text answer field uses a 20%-transparent background without fading the answer text. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.dialog-input --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkPopupSurface) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+
 **Constraints:** The ordinary Chat base and other themes do not change.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
 
-**Verification:** Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Automated: [Pinned Pi Web browser coverage](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Planned
 

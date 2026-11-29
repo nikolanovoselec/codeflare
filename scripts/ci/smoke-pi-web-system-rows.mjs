@@ -129,6 +129,15 @@ try {
     checkPopupSurface(name, modal.shadowRoot.querySelector('.surface'), picker.shadowRoot.querySelector('header'), 'rgba(24, 24, 24, 0.8)');
     picker.remove();
   }
+  // REQ-AGENT-297: stock renders a native input dialog for a custom questionnaire answer.
+  const answer = document.body.appendChild(document.createElement('extension-dialog-card'));
+  answer.dialog = { dialogId: 'custom-questionnaire-answer', kind: 'input', title: 'Type your answer:' };
+  await answer.updateComplete;
+  const answerInput = answer.shadowRoot.querySelector('input[name="dialog-answer"]');
+  answerInput.focus();
+  applyTheme(answer);
+  checkPopupSurface('Custom questionnaire answer', answerInput, answerInput, 'rgba(24, 24, 24, 0.8)');
+  answer.remove();
   const dimensions = element => [element.getBoundingClientRect().width, element.getBoundingClientRect().height];
   const verifySize = (target, reference) => {
     const [width, height] = dimensions(target);

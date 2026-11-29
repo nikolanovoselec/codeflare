@@ -55,7 +55,8 @@
 }
 
 /* Floating controls need a stronger background without dimming their contents. */
-:host(modal-surface) .surface {
+:host(modal-surface) .surface,
+:host(extension-dialog-card) .dialog-input {
   background-color: #181818cc;
 }
 
