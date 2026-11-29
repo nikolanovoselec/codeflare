@@ -48,6 +48,8 @@ async function close(server) {
 }
 
 // The only model endpoint is a loopback SSE fixture. No Pi events or session files are mocked.
+const queuedGoalContext = 'Queued context survives a rejected reminder.';
+let queuedGoalContextSent = 0;
 let modelRequests = 0;
 const modelServer = createServer(async (req, res) => {
   modelRequests++;
@@ -55,8 +57,9 @@ const modelServer = createServer(async (req, res) => {
     let raw = '';
     for await (const chunk of req) raw += chunk;
     const { model, messages } = JSON.parse(raw);
-    const prompt = messages.findLast(({ role }) => role === 'user');
-    const turn = TURNS.find(([input]) => input === text(prompt.content));
+    const userText = messages.filter(({ role }) => role === 'user').map(({ content }) => text(content)).join('\n');
+    const turn = TURNS.find(([input]) => userText.includes(input));
+    queuedGoalContextSent += userText.split(queuedGoalContext).length - 1;
     if (req.method !== 'POST' || req.url !== '/v1/chat/completions' || model !== MODEL || !turn) {
       res.writeHead(400, { 'content-type': 'application/json' }).end('{"error":"Unexpected smoke model request"}');
       return;
@@ -157,13 +160,64 @@ async function verifyCancelledGoalReminder(cwd, agentDir) {
     let providerCalls = 0;
     const stream = session.agent.streamFunction;
     session.agent.streamFunction = (...args) => { providerCalls++; return stream(...args); };
+    const deliveredBefore = queuedGoalContextSent;
+    await session.sendCustomMessage({ customType: 'goal-smoke-context', content: queuedGoalContext, display: false },
+      { deliverAs: 'nextTurn' });
     await session.sendCustomMessage({ customType: 'codeflare-goal-reminder', content: 'Cancelled Goal reminder', display: false },
       { triggerTurn: true, deliverAs: 'followUp' });
     assert.equal(providerCalls, 0, 'a rejected Goal reminder must not invoke the provider');
     await session.prompt(TURNS[0][0]);
     assert.equal(providerCalls, 1, 'the next unrelated prompt still invokes the provider');
+    assert.equal(queuedGoalContextSent - deliveredBefore, 1, 'the next SDK prompt delivers pending context exactly once');
     assert.deepEqual(visible(session.messages), expected([TURNS[0]]));
   } finally { await session.dispose(); }
+}
+
+async function verifyCancelledGoalReminderCli(home, options) {
+  const fixture = join(home, 'goal-cancellation-fixture.mjs');
+  await writeFile(fixture, `export default function (pi) {
+    pi.on('before_agent_start', (event, ctx) => {
+      if (event.messageType === 'custom' && event.message.customType === 'codeflare-goal-reminder') ctx.abort();
+    });
+    pi.registerCommand('goal-cancellation-fixture', { description: 'Exercise cancellation', handler: () => {
+      pi.sendMessage({ customType: 'goal-smoke-context', content: ${JSON.stringify(queuedGoalContext)}, display: false }, { deliverAs: 'nextTurn' });
+      pi.sendMessage({ customType: 'codeflare-goal-reminder', content: 'Cancelled Goal reminder', display: false }, { triggerTurn: true, deliverAs: 'followUp' });
+    } });
+  }`);
+  const native = launch(PI, ['--mode', 'rpc', '--no-session', '--extension', fixture], options, true);
+  const lines = createInterface({ input: native.child.stdout });
+  const send = (message) => native.child.stdin.write(`${JSON.stringify({ type: 'prompt', message })}\n`);
+  const callsBefore = modelRequests;
+  const deliveredBefore = queuedGoalContextSent;
+  const exercise = async () => {
+    let settled = 0;
+    send('/goal-cancellation-fixture');
+    for await (const line of lines) {
+      const event = JSON.parse(line);
+      if (event.type !== 'agent_settled') continue;
+      if (++settled === 1) {
+        assert.equal(event.aborted, true);
+        assert.equal(modelRequests, callsBefore, 'the CLI must not send a cancelled reminder to the provider');
+        send(TURNS[0][0]);
+      } else {
+        assert.equal(event.aborted, false);
+        assert.equal(modelRequests - callsBefore, 1);
+        assert.equal(queuedGoalContextSent - deliveredBefore, 1, 'the next CLI prompt delivers pending context exactly once');
+        return;
+      }
+    }
+    throw new Error('CLI exited before both runs settled');
+  };
+  try {
+    await Promise.race([exercise(), delay(15_000, undefined, { ref: false }).then(() => {
+      throw new Error('native Pi cancellation timed out');
+    })]);
+  } catch (error) {
+    throw new Error(`Native Pi cancellation failed: ${native.log()}`, { cause: error });
+  } finally {
+    lines.close();
+    await native.stop();
+  }
 }
 
 async function main() {
@@ -206,6 +260,7 @@ async function main() {
     } }));
 
     await verifyCancelledGoalReminder(cwd, agentDir);
+    await verifyCancelledGoalReminderCli(home, options);
 
     const confirmTitle = 'Resume the Pi handoff smoke transcript?';
     const confirmed = join(agentDir, 'startup-confirmed');

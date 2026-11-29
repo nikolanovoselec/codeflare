@@ -722,7 +722,7 @@ describe('entrypoint production helpers', () => {
       writeFileSync(join(source, 'package.json'), JSON.stringify({ name: '@earendil-works/pi-coding-agent', version, type: 'module' }));
       const displayPaths = ['dist/modes/interactive/components/model-selector.js',
         'dist/modes/interactive/components/settings-selector.js', 'dist/modes/interactive/interactive-mode.js',
-        `dist/bundle/chunks/${displayChunks[version]}`];
+        `dist/bundle/chunks/${displayChunks[version]}`, ...(version === '1.7.0' ? ['dist/core/agent-session.js'] : [])];
       const codexArtifacts = [
         [aiSource, 'dist/api/openai-codex-responses.js'],
         [source, 'dist/bundle/chunks/openai-codex-responses-B54DADY4.js'],

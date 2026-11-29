@@ -11,14 +11,23 @@ const label = 'model.provider === "codeflare-gateway" ? (model.name || model.id)
 const bundledLabel = 'model.provider==="codeflare-gateway"?(model.name||model.id):model.id';
 const abortBeforePrompt = [
   'try {\n            await this.agent.prompt(messages);',
-  'try {\n            if (this._agentRunAbortRequested) return;\n            await this.agent.prompt(messages);',
+  'try {\n            if (this._agentRunAbortRequested) return;\n            messages.splice(messages[0]?.role === "system" ? 2 : 1, 0, ...this._pendingNextTurnMessages.splice(0));\n            await this.agent.prompt(messages);',
 ];
 const bundledAbortBeforePrompt = [
   'try{for(await this.agent.prompt(messages);!this._agentRunAbortRequested;)',
-  'try{if(this._agentRunAbortRequested)return;for(await this.agent.prompt(messages);!this._agentRunAbortRequested;)',
+  'try{if(this._agentRunAbortRequested)return;messages.splice(messages[0]?.role==="system"?2:1,0,...this._pendingNextTurnMessages.splice(0));for(await this.agent.prompt(messages);!this._agentRunAbortRequested;)',
+];
+// Keep the original message order, but drain the queue only once startup is accepted.
+const prepareNextTurn = [
+  'messages.push(...this._pendingNextTurnMessages);\n        this._pendingNextTurnMessages = [];',
+  '// Queued nextTurn messages are consumed at accepted startup.',
+];
+const bundledPrepareNextTurn = [
+  'messages.push(...this._pendingNextTurnMessages),this._pendingNextTurnMessages=[];',
+  '/* queued nextTurn messages are consumed at accepted startup */',
 ];
 const files = (bundle, needsStartupAbort) => [
-  ...(needsStartupAbort ? [['dist/core/agent-session.js', [abortBeforePrompt]]] : []),
+  ...(needsStartupAbort ? [['dist/core/agent-session.js', [abortBeforePrompt, prepareNextTurn]]] : []),
   ['dist/modes/interactive/components/model-selector.js', [
     [
     'const modelText = isSelected ? theme.fg("accent", item.id) : item.id;',
@@ -40,7 +49,7 @@ const files = (bundle, needsStartupAbort) => [
       `this.showStatus(persist ? \`Default model: \${model.provider}/\${${label}}\` : \`Model: \${${label}}\`);`],
   ]],
   [bundle, [
-    ...(needsStartupAbort ? [bundledAbortBeforePrompt] : []),
+    ...(needsStartupAbort ? [bundledAbortBeforePrompt, bundledPrepareNextTurn] : []),
     ['name=getDistinctModelName({id:item.id,name:item.model.name})',
       'name=item.provider==="codeflare-gateway"?void 0:getDistinctModelName({id:item.id,name:item.model.name})'],
     ['modelText=isSelected?theme.fg("accent",item.id):item.id',
