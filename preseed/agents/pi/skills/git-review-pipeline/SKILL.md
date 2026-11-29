@@ -32,7 +32,7 @@ Wait for every required reviewer and required exact-head CI result. CI success, 
 | FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |
 |---|---|---|---|---|
 
-A failed or timed-out CI result requires FINDING `Exact-head CI` and PROPOSED FIX `CI_RESULT failure` or `CI_RESULT timeout`. A clean successful round may keep the table empty. Judge finding validity separately from its proposed fix and reject oversized fixes with evidence.
+A failed or timed-out CI result requires FINDING `Exact-head CI` and PROPOSED FIX `CI_RESULT failure` or `CI_RESULT timeout`. A clean successful round may keep the table empty. Use the cheapest independent check of evidence, scope, and impact. Judge validity separately from usefulness: accept the smallest material correction, defer valid low-impact findings when another review cycle costs more than the fix delivers, and mark unverified material risks unresolved. Briefly explain the decision. A severity label or blocked verdict is not proof.
 
 Make no file or Git change in the triage turn. End the turn. Agent-end handling revalidates the identity, writes completion, and emits a separate FIX reminder. Apply only accepted decisions in FIX. Root alone mutates, commits, and pushes. When accepted file changes exist, root commits and pushes without renewed consent; never merge or create an empty/no-op commit.
 

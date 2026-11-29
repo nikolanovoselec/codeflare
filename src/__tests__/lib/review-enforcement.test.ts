@@ -495,12 +495,16 @@ describe('Pi marker-or-dialog review ingress', () => {
       head: input.head,
       requiredLanes: ['code-reviewer', 'spec-reviewer', 'doc-updater'],
     });
+    expect(app.sent[0]).toMatchObject({ display: false });
+    expect(app.notices).toEqual(hasUI ? ['Review plan sent · PR #42'] : []);
     expect(app.sent[0]?.content).toContain('Do not poll or retrieve in-flight results.');
     expect(app.sent[0]?.content).toContain('If a finished reviewer’s full findings are missing, activate `get_subagent_result` with `capability` if needed. Before triage, call it with the agent ID from that exact finished launch.');
     expect(app.sent[0]?.content).toContain('verify that it is evidence-backed and in scope');
     expect(app.sent[0]?.content).toContain('judge the finding separately from its proposed fix');
     expect(app.sent[0]?.content).toContain('reject unsupported or overengineered proposals');
     expect(app.sent[0]?.content).toContain('prefer the smallest correction that reuses existing machinery');
+    expect(app.sent[0]?.content).toContain('cheapest independent check');
+    expect(app.sent[0]?.content).toContain('defer valid low-impact findings');
   }
 
   it('ignores protected-base delivery in a repository without SDD', async () => {
@@ -1194,7 +1198,7 @@ describe('Pi marker-or-dialog review ingress', () => {
       await app.emit('agent_settled');
       expect(readCompletion(input.identity, { root }).status).not.toBe('complete');
       expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan']);
-      expect(app.notices).toEqual([expect.stringMatching(/FIX.+(?:unavailable|changed|save)/i)]);
+      expect(app.notices).toEqual(['Review plan sent · PR #42', expect.stringMatching(/FIX.+(?:unavailable|changed|save)/i)]);
       settling = false;
       if (scenario === 'unwritable marker') rmSync(markerDirectory);
       await app.emit('agent_settled');
@@ -1256,7 +1260,8 @@ describe('Pi marker-or-dialog review ingress', () => {
       const marker = readCompletion(input.identity, { root: join(input.home, '.codeflare/review-state/v1') });
       const fix = app.sent.find((message) => message.customType === 'pr-boundary-fix-follow-up');
       expect(marker.status).toBe('complete');
-      expect(fix).toBeDefined();
+      expect(fix).toMatchObject({ display: false, content: expect.stringContaining('Apply only accepted minimal decisions') });
+      expect(app.notices).toEqual(['Review plan sent · PR #42', 'Fix request sent · PR #42']);
     }
   });
 
@@ -1306,12 +1311,14 @@ describe('Pi marker-or-dialog review ingress', () => {
     const next = await app.emit('turn_end', boundaryEvent);
     expect(readCompletion(input.identity).status).toBe('complete');
     expect(next).toEqual({ continue: true, entries: [...entries,
-      expect.objectContaining({ type: 'custom_message', customType: 'pr-boundary-fix-follow-up',
+      expect.objectContaining({ type: 'custom_message', customType: 'pr-boundary-fix-follow-up', display: false,
+        content: expect.stringContaining('Apply only accepted minimal decisions'),
         details: expect.objectContaining({ head: input.head }) })] });
     expect(await app.emit('turn_end', boundaryEvent)).toBeUndefined();
     await app.emit('agent_end');
     await app.emit('agent_settled');
     expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan']);
+    expect(app.notices).toEqual(['Review plan sent · PR #42', 'Fix request sent · PR #42']);
   });
 
   it('keeps a fully terminal round until canonical triage arrives', async () => {

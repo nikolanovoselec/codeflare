@@ -31,7 +31,7 @@ Wait for every required headless lane and required exact-head CI result. Publish
 | FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |
 |---|---|---|---|---|
 
-CI failure or timeout requires FINDING `Exact-head CI` and PROPOSED FIX `CI_RESULT failure` or `CI_RESULT timeout`. A clean successful round may keep the table empty. Judge findings independently from proposed fixes and reject unsupported or oversized changes.
+CI failure or timeout requires FINDING `Exact-head CI` and PROPOSED FIX `CI_RESULT failure` or `CI_RESULT timeout`. A clean successful round may keep the table empty. Use the cheapest independent check of evidence, scope, and impact. Judge validity separately from usefulness: accept the smallest material correction, defer valid low-impact findings when another review cycle costs more than the fix delivers, and mark unverified material risks unresolved. Briefly explain the decision. A severity label or blocked verdict is not proof.
 
 Make no mutation in the triage turn. The Stop hook inspects only transcript bytes after the current SessionStart offset, revalidates the exact identity, writes completion, and emits the separate FIX reminder. Root applies accepted changes only in FIX.
 

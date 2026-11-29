@@ -344,7 +344,7 @@ type LaunchMessage = {
   roundLimitEvidence?: string[];
 };
 
-function sendLaunchMessage(pi: ReviewPi, input: LaunchMessage): void {
+function sendLaunchMessage(pi: ReviewPi, ctx: ReviewContext, input: LaunchMessage): void {
   activateRegisteredTools(pi, ["subagent"]);
   const sections: string[] = [];
   const order: string[] = [];
@@ -402,7 +402,10 @@ function sendLaunchMessage(pi: ReviewPi, input: LaunchMessage): void {
       "- verify that it is evidence-backed and in scope",
       "- judge the finding separately from its proposed fix",
       "- reject unsupported or overengineered proposals",
-      "- prefer the smallest correction that reuses existing machinery", "",
+      "- prefer the smallest correction that reuses existing machinery",
+      "- make the cheapest independent check of evidence, scope, and impact; reviewer severity or a blocked verdict is not proof",
+      "- accept the smallest useful fix for a material issue or required evidence gap; defer valid low-impact findings when another review cycle costs more than the fix delivers",
+      "- give a brief reason for the decision; mark unverified material risks unresolved, not rejected", "",
       "Make no file or Git changes in the triage turn. End the turn immediately.",
     ].join("\n"));
   }
@@ -418,7 +421,7 @@ function sendLaunchMessage(pi: ReviewPi, input: LaunchMessage): void {
       ...(input.roundLimitEvidence ?? []),
       ...sections.flatMap((section, index) => index === sections.length - 1 ? [section] : [section, ""]),
     ].join("\n"),
-    display: true,
+    display: false,
     details: {
       repo: input.repo,
       branch: input.pr.headRefName,
@@ -434,6 +437,7 @@ function sendLaunchMessage(pi: ReviewPi, input: LaunchMessage): void {
       ciEvent: input.ciEvent,
     },
   }, { deliverAs: "followUp", triggerTurn: true });
+  ctx.ui?.notify(`Review plan sent · PR #${input.pr.number}`, "info");
 }
 
 function sendEarlyTriageCorrectionFollowUp(
@@ -508,7 +512,7 @@ function fixFollowUp(round: ActiveRound) {
       "Apply only accepted minimal decisions from the preceding triage.",
       "Once complete, push the fixes automatically.",
     ].join("\n"),
-    display: true,
+    display: false,
     details: { head: round.identity.head, reviewRange: round.range, boundaryToolUseId: round.boundaryToolUseId },
   };
 }
@@ -703,7 +707,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         } catch {
           // Exact-head CI remains independent of completion persistence.
         }
-        if (ciEvent) sendLaunchMessage(pi, {
+        if (ciEvent) sendLaunchMessage(pi, ctx, {
           repo: refreshed.repo,
           pr: refreshed.pr,
           boundaryToolUseId,
@@ -727,7 +731,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         triageCorrectionDelivered: false,
         launchRejectionsDelivered: new Set(),
       };
-      sendLaunchMessage(pi, {
+      sendLaunchMessage(pi, ctx, {
         repo: round.repo,
         pr: round.pr,
         boundaryToolUseId,
@@ -914,8 +918,9 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     }
     activeRound = undefined;
     const message = fixFollowUp(round);
+    if (!boundary) pi.sendMessage(message, { deliverAs: "followUp", triggerTurn: true });
+    ctx.ui?.notify(`Fix request sent · PR #${round.pr.number}`, "info");
     if (boundary) return { entries: [...boundary.entries, { type: "custom_message", ...message }], continue: true };
-    pi.sendMessage(message, { deliverAs: "followUp", triggerTurn: true });
   };
 
   pi.on("turn_end", async (event, ctx) => {
