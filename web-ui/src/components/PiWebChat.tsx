@@ -164,10 +164,11 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
       const parts = controls(chat);
       const composerHeight = parts.find(part => part.slot === 'composer')?.offsetHeight ?? 0;
       const statusHeight = parts.find(part => part.slot === 'status')?.offsetHeight ?? 0;
-      // The keyboard margin sits inside the outer cap. Add it back and retain
-      // the last usable measurement while the iframe briefly has less space.
+      // Add the keyboard margin back to the outer cap. Keep the previous
+      // measurement only while the keyboard leaves too little room to remeasure.
       const inset = props.keyboardInset;
-      const height = Math.max(remaining, inset > 0 ? measuredCompactHeight ?? 0 : 0);
+      const height = inset > 0 && measuredCompactHeight !== undefined && frame.offsetHeight < measuredCompactHeight
+        ? measuredCompactHeight : remaining;
       measuredCompactHeight = composerHeight > 0 && statusHeight > 0 && height >= composerHeight + statusHeight
         ? height : undefined;
       compact(measuredCompactHeight === undefined ? undefined : measuredCompactHeight + inset);

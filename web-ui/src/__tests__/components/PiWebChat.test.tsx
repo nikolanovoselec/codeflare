@@ -318,17 +318,18 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       const app = doc.body.appendChild(doc.createElement('pi-web-app'));
       const shell = app.attachShadow({ mode: 'open' });
       shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view></conversation-layout></main>';
-      const chat = Object.assign(shell.querySelector('chat-view')!, { historyReady: true, messageTotal: 0, messages: [] });
-      for (const [slot, height] of [['composer', 100], ['status', 20]] as const) {
+      const chat = Object.assign(shell.querySelector<HTMLElement>('chat-view')!, { historyReady: true, messageTotal: 0, messages: [] });
+      let composerHeight = 100;
+      for (const slot of ['composer', 'status'] as const) {
         const control = chat.parentElement!.appendChild(doc.createElement('div'));
         control.slot = slot;
-        Object.defineProperty(control, 'offsetHeight', { value: height });
+        Object.defineProperty(control, 'offsetHeight', { get: () => slot === 'composer' ? composerHeight : 20 });
       }
       // Model only the relevant flex geometry: the keyboard margin takes space
       // inside the outer cap, and only the stock history can flex down to zero.
       Object.defineProperty(frame, 'offsetHeight', { get: () => Math.max(0,
         parseFloat(panel.style.maxHeight || '560') - parseFloat(region.style.marginBlockEnd)) });
-      Object.defineProperty(chat, 'offsetHeight', { get: () => Math.max(0, frame.offsetHeight - 160) });
+      Object.defineProperty(chat, 'offsetHeight', { get: () => Math.max(0, frame.offsetHeight - composerHeight - 60) });
       Object.defineProperty(frame, 'contentDocument', { value: doc });
       fireEvent.load(frame);
       expect(panel.style.maxHeight).toBe('160px');
@@ -337,6 +338,14 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
         viewport.height = window.innerHeight - inset;
         viewport.dispatchEvent(new Event('resize'));
         expect(frame.offsetHeight).toBe(160);
+        expect(chat.offsetHeight).toBe(0);
+      }
+
+      if (!tablet) {
+        composerHeight = 80;
+        shell.appendChild(doc.createElement('div'));
+        await Promise.resolve();
+        expect(frame.offsetHeight).toBe(140);
         expect(chat.offsetHeight).toBe(0);
       }
 
