@@ -81,7 +81,7 @@ jobs:
           node-version: '22'
       - name: Resolve the newest Pi Web release past the cooldown
         id: cooldown
-        uses: ./.github/actions/npm-cooldown-version
+        uses: $/.github/actions/npm-cooldown-version
         with:
           package: '@jmfederico/pi-web'
       - name: Check the candidate with the production client preparer
@@ -104,17 +104,7 @@ jobs:
           npm pkg set "dependencies.@jmfederico/pi-web=$COOLDOWN_VERSION"
           node ../../scripts/regenerate-npm-package-lock.mjs .
           npm ci --ignore-scripts --omit=dev --omit=peer --no-audit --no-fund
-          # Change only the expected version in this read-only runner checkout.
-          CURRENT="$current" node <<'NODE'
-          const { readFileSync, writeFileSync } = require('node:fs');
-          const file = 'prepare-client.mjs';
-          const source = readFileSync(file, 'utf8');
-          const guard = version => `manifest.version !== '${version}'`;
-          const expected = guard(process.env.CURRENT);
-          if (source.split(expected).length !== 2) throw new Error('Pi Web preparer version guard drift');
-          writeFileSync(file, source.replace(expected, guard(process.env.COOLDOWN_VERSION)));
-          NODE
-          node prepare-client.mjs
+          node ../../scripts/ci/prepare-pi-web-candidate.mjs "$current" "$COOLDOWN_VERSION"
 
   context-mode:
     runs-on: ubuntu-24.04

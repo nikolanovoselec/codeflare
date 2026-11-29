@@ -1,0 +1,44 @@
+// Offline REQ-OPS-020 check: exercise the shadow-pin preparer on the locked client.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const image = new URL('../../image/pi-web/', import.meta.url);
+const packagePath = 'node_modules/@jmfederico/pi-web';
+const stock = new URL(`${packagePath}/`, image);
+const manifest = JSON.parse(readFileSync(new URL('package.json', stock), 'utf8'));
+const [major, minor, patch] = manifest.version.split('.');
+const candidate = `${major}.${minor}.${BigInt(patch) + 1n}`;
+const assets = 'dist/client/assets';
+const [main] = readdirSync(new URL(`${assets}/`, stock)).filter(name => /^main-[\w-]+\.js$/.test(name));
+const pristine = readFileSync(new URL(`${assets}/${main}`, stock), 'utf8');
+const drifted = pristine.replace('function NN(e){', 'function NN(e, candidate){');
+assert.notEqual(drifted, pristine, 'the fixture must introduce actual source drift');
+const fixture = mkdtempSync(join(tmpdir(), 'pi-web-candidate-'));
+try {
+  const installed = join(fixture, packagePath);
+  mkdirSync(join(installed, assets), { recursive: true });
+  writeFileSync(join(installed, 'package.json'), JSON.stringify({ ...manifest, version: candidate }));
+  const bundle = join(installed, assets, main);
+  for (const [compatible, source] of [[true, pristine], [false, drifted]]) {
+    copyFileSync(new URL('prepare-client.mjs', image), join(fixture, 'prepare-client.mjs'));
+    writeFileSync(bundle, source);
+    const result = spawnSync(process.execPath, [fileURLToPath(new URL('./prepare-pi-web-candidate.mjs', import.meta.url)),
+      manifest.version, candidate], { cwd: fixture, encoding: 'utf8' });
+    if (result.error) throw result.error;
+    if (compatible) {
+      assert.equal(result.status, 0, result.stderr);
+      assert.notEqual(readFileSync(bundle, 'utf8'), source, 'the compatible client was actually patched');
+    } else {
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, /Pinned Pi Web client source drift/);
+      assert.equal(readFileSync(bundle, 'utf8'), source, 'reject drift without partially patching the client');
+    }
+  }
+  console.log('Pi Web candidate preflight accepted compatible source and refused patch drift');
+} finally {
+  rmSync(fixture, { recursive: true, force: true });
+}

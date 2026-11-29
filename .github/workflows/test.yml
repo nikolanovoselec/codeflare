@@ -189,6 +189,7 @@ jobs:
               - 'image/pi-web/**'
               - 'image/herdr/**'
               - 'scripts/ci/smoke-pi-web-*.mjs'
+              - 'scripts/ci/prepare-pi-web-candidate.mjs'
               - 'preseed/npm-tools/package.json'
               - 'scripts/qualify-pi-mcp.mjs'
               - 'host/__tests__/pi-mcp-stock.test.js'
@@ -1120,7 +1121,10 @@ jobs:
         working-directory: image/pi-web
         run: |
           npm ci --omit=dev --omit=peer --no-audit --no-fund
+          if [ "$PI_WEB_LANE" = services ]; then node ../../scripts/ci/smoke-pi-web-candidate.mjs; fi
           node prepare-client.mjs
+        env:
+          PI_WEB_LANE: ${{ matrix.lane }}
 
       - name: Qualify the locked Pi Web artifacts
         env:
