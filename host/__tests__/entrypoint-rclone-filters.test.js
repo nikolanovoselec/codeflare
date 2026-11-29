@@ -977,7 +977,10 @@ describe('REQ-MEM-035 AC2 / REQ-MEM-041 AC2: session Markdown sync', () => {
     assert.equal(readFileSync(join(fx.home, baseline), 'utf8'), 'Unrecognized local baseline');
     assert.equal(existsSync(join(fx.remote, baseline)), false);
     fx.put(fx.home, baseline, provisional);
+    const localMemory = join(fx.home, store, 'global/MEMORY.md');
+    rmSync(localMemory);
     fx.run(`export CODEFLARE_HERMES_GENERATION=8; ${restore}; persist_pi_hermes_memory`);
+    assert.equal(readFileSync(localMemory, 'utf8'), legacy);
 
     const { createHermesShutdownRuntime } = await import('../dist/hermes-shutdown-runtime.js');
     const configFile = join(fx.runtime, 'merge-rclone.conf');
@@ -1000,6 +1003,21 @@ describe('REQ-MEM-035 AC2 / REQ-MEM-041 AC2: session Markdown sync', () => {
     assert.equal(readFileSync(join(fx.remote, 'Vault/Memory/MEMORY.md'), 'utf8'), `${shared}\n§\n${legacy}`);
 
     // A confirmed upload retires the exception; later R2 disappearance must fail closed.
+    rmSync(join(fx.remote, baseline));
+    fx.run(`export CODEFLARE_HERMES_GENERATION=9; ${restore}`, false);
+    assert.deepEqual(readFileSync(join(fx.home, baseline)), provisional);
+  });
+
+  it('REQ-SESSION-043: restoring a saved legacy baseline retires pending recovery', t => {
+    const fx = persistenceFixture(t, { policy: 'mutable', hermes: 'existing', consolidation: true });
+    const baseline = 'Vault/Memory/Sessions/abc12345/baseline.json';
+    initializeRemote(fx, 'abc12345', 'Legacy fact');
+    const restore = 'export CODEFLARE_HERMES_PRE_BASELINE_STORE=1; restore_hermes';
+    fx.run(`export CODEFLARE_HERMES_GENERATION=7; ${restore}`);
+    const provisional = readFileSync(join(fx.home, baseline));
+    // Simulate an upload that reached R2 but was interrupted before local cleanup.
+    fx.put(fx.remote, baseline, provisional);
+    fx.run(`export CODEFLARE_HERMES_GENERATION=8; ${restore}`);
     rmSync(join(fx.remote, baseline));
     fx.run(`export CODEFLARE_HERMES_GENERATION=9; ${restore}`, false);
     assert.deepEqual(readFileSync(join(fx.home, baseline)), provisional);

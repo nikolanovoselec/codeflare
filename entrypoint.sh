@@ -986,7 +986,10 @@ transfer_pi_hermes_memory() {
         local copied
         copied=$(timeout "$((deadline - SECONDS))" rclone copy "$source" "$target" "${args[@]}" \
             --ignore-times --retries 1 --combined -) || return 1
-        [ "$(printf '%s\n' "$copied" | sed -n 's/^[+=*] //p' | LC_ALL=C sort)" = "$expected" ]
+        [ "$(printf '%s\n' "$copied" | sed -n 's/^[+=*] //p' | LC_ALL=C sort)" = "$expected" ] || return 1
+        if [ "$direction" = restore ] && [ -n "$baseline" ] && grep -Fxq -- "$baseline" <<< "$expected"; then
+            rm -f -- "$USER_HOME/$prefix/.legacy-baseline-pending" || return 1
+        fi
     )
 }
 
@@ -3975,7 +3978,8 @@ try:
     if phase == 'check-legacy-baseline' and layout == 'direct':
         if not legacy_import:
             raise ValueError('unproven legacy baseline')
-        check_direct(True)
+        # The complete R2 store is validated after copy; missing local files can be restored.
+        check_direct(False)
         if (read(legacy_pending).encode() != encode({'session': session})
                 or read(baseline).encode() != encode(empty_baseline)):
             raise ValueError('unverified pending legacy baseline')
