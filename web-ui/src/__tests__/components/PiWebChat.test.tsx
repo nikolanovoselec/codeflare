@@ -300,7 +300,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
-  it.each([false, true])('keeps an empty Chat usable when the visual viewport shrinks (tablet: %s)', tablet => {
+  it.each([false, true])('keeps an empty Chat usable when the visual viewport shrinks (tablet: %s)', async tablet => {
     const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0, scale: 1 });
     vi.stubGlobal('visualViewport', viewport);
     vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: tablet }));
@@ -333,14 +333,18 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       fireEvent.load(frame);
       expect(panel.style.maxHeight).toBe('160px');
 
-      viewport.height -= 260;
-      viewport.dispatchEvent(new Event('resize'));
-      expect(frame.offsetHeight).toBeGreaterThanOrEqual(160);
-      if (tablet) expect(panel.style.maxHeight).toBe('160px');
+      for (const inset of [260, 300, 0, 260]) {
+        viewport.height = window.innerHeight - inset;
+        viewport.dispatchEvent(new Event('resize'));
+        expect(frame.offsetHeight).toBe(160);
+        expect(chat.offsetHeight).toBe(0);
+      }
 
-      viewport.height = window.innerHeight;
-      viewport.dispatchEvent(new Event('resize'));
-      expect(panel.style.maxHeight).toBe('160px');
+      Object.assign(chat, { messageTotal: 1, messages: [{ role: 'user' }] });
+      shell.appendChild(doc.createElement('div'));
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('');
+      expect(chat.offsetHeight).toBeGreaterThan(0);
       expect(chatFrame()).toBe(frame);
     } finally { vi.unstubAllGlobals(); }
   });

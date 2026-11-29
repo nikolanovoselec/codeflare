@@ -383,7 +383,20 @@ try {
   await tabs.updateComplete;
   const tabsRoot = tabs.shadowRoot;
   tabsRoot.adoptedStyleSheets = [...tabsRoot.adoptedStyleSheets, sheet];
-  for (const title of ['Chat', 'Files']) if (!dimensions(tabsRoot.querySelector('[title="' + title + '"]'))[0]) throw Error(title + ' tab must remain visible');
+  async function verifyMobileTabSelection() {
+    for (const [id, title] of [['chat', 'Chat'], ['files:workspace.files', 'Files']]) {
+      tabs.selectedTab = id;
+      await tabs.updateComplete;
+      const selected = tabsRoot.querySelector('[title="' + title + '"][aria-pressed="true"]');
+      const other = tabsRoot.querySelector('.ui-tab[aria-pressed="false"]');
+      if (!dimensions(selected)[0] || !dimensions(other)[0]) throw Error('Both mobile tabs must remain visible');
+      const style = getComputedStyle(selected);
+      if (style.boxShadow !== 'none' || style.backgroundColor === getComputedStyle(other).backgroundColor) {
+        throw Error(title + ': selected tab must use shading without an underline');
+      }
+    }
+  }
+  await verifyMobileTabSelection();
   const live = line('system', 'text', 'fixture live SYSTEM');
   chat.messages = [...messages, live];
   await chat.updateComplete;

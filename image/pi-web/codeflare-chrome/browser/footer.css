@@ -31,6 +31,11 @@
   display: none;
 }
 
+/* The selected mobile tab already has a shaded background. */
+:host(app-mobile-main-tabs) .mobile-tabs .ui-tab[aria-pressed="true"] {
+  box-shadow: none;
+}
+
 /* Vibe keeps session selection and New session, not stock session management. */
 :host(session-list) .action-menu-toggle,
 :host(session-list) h2.ui-toolbar > .ui-toolbar-group > :not(.start-session-button) {

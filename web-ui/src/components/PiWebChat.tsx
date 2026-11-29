@@ -123,6 +123,7 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
     // Pi Web 1.202611.5 does not reflect historyReady on the DOM. Observe
     // rendered changes and sample only until the selected history is known.
     let checkedChat: StockHistory | null | undefined;
+    let measuredCompactHeight: number | undefined;
     const controls = (chat: StockHistory | null) => Array.from(chat?.parentElement?.children ?? [])
       .filter((part): part is HTMLElement => part instanceof (doc.defaultView?.HTMLElement ?? HTMLElement)
         && (part.slot === 'composer' || part.slot === 'status'));
@@ -136,6 +137,7 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
       if (complete || !frame.isConnected || frame.contentDocument !== doc) return;
       const chat = app.shadowRoot?.querySelector<StockHistory>('main.chat-view > conversation-layout > chat-view') ?? null;
       if (chat !== checkedChat) {
+        measuredCompactHeight = undefined;
         dom.disconnect();
         if (app.shadowRoot) dom.observe(app.shadowRoot, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
         if (chat?.shadowRoot) dom.observe(chat.shadowRoot, { subtree: true, childList: true });
@@ -158,18 +160,17 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
         if (complete) { stopSampling(); dom.disconnect(); layout?.disconnect(); }
         return;
       }
-      // The inset consumes space inside the outer cap. Measuring and capping
-      // again while inset would subtract it repeatedly, eventually clipping Chat.
-      if (props.keyboardInset > 0) {
-        compact();
-        return;
-      }
       const remaining = frame.offsetHeight - chat.offsetHeight;
       const parts = controls(chat);
       const composerHeight = parts.find(part => part.slot === 'composer')?.offsetHeight ?? 0;
       const statusHeight = parts.find(part => part.slot === 'status')?.offsetHeight ?? 0;
-      // Don't cap a pane whose controls are unmeasurable or wouldn't fit.
-      compact(composerHeight > 0 && statusHeight > 0 && remaining >= composerHeight + statusHeight ? remaining : undefined);
+      // The keyboard margin sits inside the outer cap. Add it back and retain
+      // the last usable measurement while the iframe briefly has less space.
+      const inset = props.keyboardInset;
+      const height = Math.max(remaining, inset > 0 ? measuredCompactHeight ?? 0 : 0);
+      measuredCompactHeight = composerHeight > 0 && statusHeight > 0 && height >= composerHeight + statusHeight
+        ? height : undefined;
+      compact(measuredCompactHeight === undefined ? undefined : measuredCompactHeight + inset);
     };
     if (app.shadowRoot) dom.observe(app.shadowRoot, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
     layout?.observe(frame);
