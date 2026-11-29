@@ -1,33 +1,49 @@
-// The pinned stock client carries name and id separately but prints id in both picker tabs.
+// Apply Codeflare's narrow UI fixes to the locked stock client at build time.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = new URL('./node_modules/@jmfederico/pi-web/', import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'));
 if (manifest.name !== '@jmfederico/pi-web' || manifest.version !== '1.202611.6') {
-  throw new Error('Review the model label patch against the new Pi Web artifact');
+  throw new Error('Review the client patches against the new Pi Web artifact');
 }
 const assets = new URL('dist/client/assets/', root);
 const mains = readdirSync(assets).filter(name => /^main-[\w-]+\.js$/.test(name));
 if (mains.length !== 1) throw new Error('Expected one pinned Pi Web main asset');
 const path = new URL(join(mains[0]), assets);
 const label = 'codeflarePickerModelLabel';
-const replacements = [
+const modelLabels = [
   ['function NN(e){', `function ${label}(e){return e.provider===\`codeflare-gateway\`&&(e.name??\`\`).replace(/^(?:Native|Dynamic) Route - /,\`\`)||e.id||\`\`}function NN(e){`],
   ['model:e.id}):e.id}</span>', `model:${label}(e)}):${label}(e)}</span>`],
   ['this.renderDefaultPin(n,e.name??e.id,e.enabled)', `this.renderDefaultPin(n,e.provider===\`codeflare-gateway\`?${label}(e):e.name??e.id,e.enabled)`],
   ['model:r}):r},description:n', `model:${label}(e)}):${label}(e)},description:n`],
   ['let t=e.model?.id??G.t(`noModel`),n=e.model?.provider', `let t=e.model?.provider===\`codeflare-gateway\`?${label}(e.model):e.model?.id??G.t(\`noModel\`),n=e.model?.provider`],
 ];
-export function patchPiWebModelPicker(source) {
+function replaceReviewed(source, replacements) {
   if (replacements.every(([, changed]) => source.split(changed).length === 2)) return source;
   for (const [original, changed] of replacements) {
     if (source.includes(changed) || source.split(original).length !== 2) {
-      throw new Error(`Pinned Pi Web model picker source drift: ${original}`);
+      throw new Error(`Pinned Pi Web client source drift: ${original}`);
     }
   }
   return replacements.reduce((result, [original, changed]) => result.replace(original, changed), source);
 }
+
+export function patchPiWebModelPicker(source) {
+  return replaceReviewed(source, modelLabels);
+}
+
+export function patchPiWebUserText(source) {
+  // On snapshot reconciliation a new entry ID changes intentKey. For already
+  // rendered, unchanged user text, refresh sanitized Markdown before painting
+  // rather than flashing the whitespace-preserving source. Preview work stays deferred.
+  const boundary = 'this.preserveDeferredLayout=this.content===void 0||this.replacing||!e.has(`text`))}connectedCallback()';
+  const next = 'this.preserveDeferredLayout=this.content===void 0||this.replacing||!e.has(`text`),'
+    + 'e.has(`intentKey`)&&this.content!==void 0&&this.text===this.displayedText&&this.closest(`article.msg.user`)&&'
+    + '(this.formatMarkdown(),this.phase===`preview`&&this.showMarkdown()))}connectedCallback()';
+  return replaceReviewed(source, [[boundary, next]]);
+}
+
 const source = readFileSync(path, 'utf8');
-const patched = patchPiWebModelPicker(source);
+const patched = patchPiWebUserText(patchPiWebModelPicker(source));
 if (patched !== source) writeFileSync(path, patched);

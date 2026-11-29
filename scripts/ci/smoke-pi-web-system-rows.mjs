@@ -62,6 +62,41 @@ try {
   check('section.group-msg.system', false);
   check('article.msg.user', true);
   check('article.msg.assistant', true);
+  await verifyUserMessageDoesNotFlashSource();
+  async function verifyUserMessageDoesNotFlashSource() {
+    const view = document.body.appendChild(document.createElement('chat-view'));
+    const user = line('user', 'text', 'Here is the file\\n\\n@.pi-web/attachments/example.png');
+    view.messages = [user];
+    view.messageTotal = 1;
+    const bubble = () => view.shadowRoot.querySelector('article.msg.user');
+    const text = () => bubble()?.querySelector('formatted-text');
+    try {
+      await view.updateComplete;
+      const untilMarkdown = async () => {
+        for (let i = 0; i < 20; i++) {
+          if (text().shadowRoot?.querySelectorAll('.enhanced-content p').length === 2) return;
+          await new Promise(requestAnimationFrame);
+        }
+        throw Error('The stock user message never rendered both paragraphs');
+      };
+      await untilMarkdown();
+      const before = bubble().getBoundingClientRect();
+      const paragraphTop = () => text().shadowRoot.querySelector('.enhanced-content p + p')?.getBoundingClientRect().top;
+      const baseline = paragraphTop();
+      // A persisted snapshot assigns the optimistic message its entry ID while
+      // appending the tool activity. Inspect the first update, not just the settled DOM.
+      view.messages = [{ ...user, entryId: 'persisted-user' },
+        { entryId: 'next-tool', role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'example.png' }] }];
+      view.messageTotal = 2;
+      await view.updateComplete;
+      await text().updateComplete;
+      const after = bubble().getBoundingClientRect();
+      if (!view.shadowRoot.querySelector('.event-group') || Math.abs(after.height - before.height) > 1
+          || !Number.isFinite(paragraphTop()) || Math.abs(paragraphTop() - baseline) > 1) {
+        throw Error('The saved user message must keep its paragraph layout when tool activity arrives');
+      }
+    } finally { view.remove(); }
+  }
   const theme = new CSSStyleSheet();
   theme.replaceSync(${JSON.stringify(palette).replaceAll('<', '\\u003c')});
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, theme];

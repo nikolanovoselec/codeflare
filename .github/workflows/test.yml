@@ -1120,7 +1120,7 @@ jobs:
         working-directory: image/pi-web
         run: |
           npm ci --omit=dev --omit=peer --no-audit --no-fund
-          node patch-model-picker.mjs
+          node prepare-client.mjs
 
       - name: Qualify the locked Pi Web artifacts
         env:
