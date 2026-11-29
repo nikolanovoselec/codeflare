@@ -899,7 +899,7 @@ The refresh fixtures cover a known expiry, stored rotation, and a missing or fai
 
 **Retry Start** keeps the original launch surface. Pending Stop, Kill, or temporary absence disables it. Confirmed Delete or accepted Running clears [saved recovery](../../sdd/spec/github.md#req-github-322-clone-launch-recovery). If Running, open the existing session from Dashboard. <!-- @impl: web-ui/src/components/github/ClonePicker.tsx::ClonePicker --> <!-- @impl: web-ui/src/stores/session.ts::retryCloneStart -->
 
-**Retry Start** clears the previous Start warning. If a Vibe retry is also unconfirmed, it shows the new warning ([REQ-AGENT-279 AC7](../../sdd/spec/agents.md#req-agent-279-direct-vibe-session-launch)).
+**Retry Start** clears that session’s previous Vibe Start warning. If a Vibe retry is also unconfirmed, it shows the new warning ([REQ-AGENT-279 AC7](../../sdd/spec/agents.md#req-agent-279-direct-vibe-session-launch)).
 
 ## Browser Run
 

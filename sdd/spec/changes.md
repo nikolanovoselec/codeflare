@@ -43,7 +43,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-11-28: Vibe navigation and startup
 
-- The [Sessions sidebar](agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults) starts closed unless the browser has a saved panel preference.
+- The [Sessions sidebar](agents.md#req-agent-296-vibe-sessions-sidebar-preference) starts closed unless the browser has a saved panel preference.
 - The [Codeflare theme](agents.md#req-agent-288-codeflare-chat-theme) restores syntax colors in Files’ Highlighted preview without changing the translucent background.
 - Vibe always exposes [Chat and Files](agents.md#req-agent-289-embedded-chat-chrome) without the stock menu. [MultiView](terminal.md#req-term-012-multiview-virtual-session-workspace) remains available in Code only.
 - The [Vibe startup screen](agents.md#req-agent-275-classic-pi-chat-startup) waits for Open, even when document preload finishes while the browser is away; recovery stays in the same conversation, with up to two retries for a failed writer start and up to two for each separate frame outage. During a switch, [Code stays visible until Vibe is ready](agents.md#req-agent-280-attachment-gated-workspace-reveal), except for a native startup question or exhausted frame retries after confirmed writer transfer. An unconfirmed startup switch waits for fresh Host status before retrying.
