@@ -52,6 +52,14 @@ export function patchPiWebDialogDismissal(source) {
   const boundary = 'dismissClosed(e){this.keepVisible(),this.onDismiss?.(e.dialog.dialogId)}';
   const keepVisible = 'this.autoDismissCancelled=!0,this.stopDismissTimer()}syncDismissTimer()';
   const cancelCollapse = 'this.autoDismissCancelled=!0,this.stopDismissTimer(),this.codeflareDialogCollapse?.cancel()}syncDismissTimer()';
+  const closedActions = '.closed-actions { display: flex; flex: 0 1 auto; min-width: 0; }';
+  const collapseStyles = `${closedActions}
+    :host([data-codeflare-collapsing]) {
+      position: relative; z-index: 1; overflow: clip; pointer-events: none;
+    }
+    :host([data-codeflare-collapsing]) :is(.closed-actions, .auto-dismiss) button {
+      pointer-events: auto;
+    }`;
   const withCollapse = `${boundary}
     async codeflareCollapseAnsweredDialog(outcome) {
       this.stopDismissTimer();
@@ -60,24 +68,29 @@ export function patchPiWebDialogDismissal(source) {
         this.dismissClosed(outcome);
         return;
       }
-      const height = this.getBoundingClientRect().height;
+      const height = this.getBoundingClientRect().height + 'px';
       const marginBottom = getComputedStyle(this).marginBottom;
-      // Pull the following content up without clipping the card's controls.
+      // Shrink the scrollable box, but allow the fading controls to paint outside it.
       const animation = this.animate([
-        { marginBottom, position: 'relative', zIndex: 1, opacity: 1 },
-        { marginBottom: -height + 'px', position: 'relative', zIndex: 1, opacity: 0 },
+        { height, marginBottom, overflowClipMargin: height, opacity: 1 },
+        { height: '0px', marginBottom: '0px', overflowClipMargin: height, opacity: 0 },
       ], { duration: 1000, easing: 'ease-out', fill: 'forwards' });
+      this.setAttribute('data-codeflare-collapsing', '');
       this.codeflareDialogCollapse = animation;
       try {
         await animation.finished.catch(() => {});
         if (this.isConnected && this.outcome?.dialog.dialogId === outcome.dialog.dialogId
             && !this.autoDismissCancelled) this.dismissClosed(outcome);
       } finally {
-        if (this.codeflareDialogCollapse === animation) this.codeflareDialogCollapse = undefined;
+        if (this.codeflareDialogCollapse === animation) {
+          this.codeflareDialogCollapse = undefined;
+          this.removeAttribute('data-codeflare-collapsing');
+        }
         animation.cancel();
       }
     }`;
-  return replaceReviewed(source, [[tick, collapse], [boundary, withCollapse], [keepVisible, cancelCollapse]]);
+  return replaceReviewed(source, [[tick, collapse], [boundary, withCollapse], [keepVisible, cancelCollapse],
+    [closedActions, collapseStyles]]);
 }
 
 const source = readFileSync(path, 'utf8');

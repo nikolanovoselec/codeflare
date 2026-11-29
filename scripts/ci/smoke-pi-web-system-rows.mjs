@@ -441,23 +441,27 @@ try {
   }
   async function verifyQuestionnaireCollapse() {
     const flow = document.body.appendChild(document.createElement('div'));
+    flow.style.cssText = 'height: 160px; overflow: auto; overflow-anchor: none';
+    const history = flow.appendChild(document.createElement('div'));
+    history.style.height = '320px';
     const card = flow.appendChild(document.createElement('extension-dialog-card'));
-    const following = flow.appendChild(document.createElement('p'));
-    following.textContent = 'Chat continues here';
     card.outcome = { dialog: { dialogId: 'answered-questionnaire', kind: 'input', title: 'Type your answer:' },
       reason: 'answered', answer: 'Fixture answer' };
     card.onDismiss = () => card.remove();
     await card.updateComplete;
-    const expanded = following.getBoundingClientRect().top;
-    const collapsed = flow.getBoundingClientRect().top;
+    flow.scrollTop = flow.scrollHeight;
+    const expanded = flow.scrollHeight;
+    const collapsed = history.offsetHeight;
     const deadline = performance.now() + 13_000;
     let intermediate = false;
     while (card.isConnected && performance.now() < deadline) {
       await new Promise(resolve => requestAnimationFrame(resolve));
-      const top = following.getBoundingClientRect().top;
-      if (card.isConnected && top < expanded - 2 && top > collapsed + 2) intermediate = true;
+      const extent = flow.scrollHeight;
+      if (card.isConnected && extent < expanded - 2 && extent > collapsed + 2) intermediate = true;
     }
-    if (card.isConnected || !intermediate) throw Error('Questionnaire timeout must remove the result and collapse its occupied space gradually');
+    if (card.isConnected || !intermediate || flow.scrollHeight !== collapsed) {
+      throw Error('A questionnaire at the transcript tail must shrink the scroll extent before removal');
+    }
     flow.remove();
   }
   await verifyQuestionnaireCollapse();
@@ -691,20 +695,32 @@ async function verifyStockTranscriptControls(child, origin) {
         reason: 'answered', answer: 'Fixture answer' };
       card.onDismiss = () => card.remove();
       await card.updateComplete;
+      const next = document.body.appendChild(document.createElement('extension-dialog-card'));
+      next.id = 'next-questionnaire';
+      next.dialog = { dialogId: next.id, kind: 'input', title: 'Next question' };
+      await next.updateComplete;
       card.scrollIntoView({ block: 'center' });
       const deadline = performance.now() + 13_000;
-      while (card.isConnected && Number(getComputedStyle(card).opacity) > 0.6 && performance.now() < deadline) {
+      while (card.isConnected && Number(getComputedStyle(card).opacity) > 0.35 && performance.now() < deadline) {
         await new Promise(resolve => requestAnimationFrame(resolve));
       }
       const keep = card.shadowRoot.querySelector('.auto-dismiss button');
-      if (!card.isConnected || !keep || Number(getComputedStyle(card).opacity) > 0.6) return null;
+      if (!card.isConnected || !keep || Number(getComputedStyle(card).opacity) > 0.35) return null;
       const rect = keep.getBoundingClientRect();
       const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
-      return keep.contains(card.shadowRoot.elementFromPoint(x, y)) ? { x, y } : null;
+      const input = next.shadowRoot.querySelector('input[name="dialog-answer"]');
+      const inputRect = input.getBoundingClientRect();
+      const nextX = inputRect.left + inputRect.width / 2, nextY = inputRect.top + 2;
+      const keepHit = keep.contains(card.shadowRoot.elementFromPoint(x, y));
+      const nextHit = document.elementFromPoint(nextX, nextY) === next
+        && next.shadowRoot.elementFromPoint(nextX, nextY) === input;
+      return { x, y, keepHit, nextHit };
     })()`);
-    assert.ok(point, 'Keep visible must be hit-testable during the collapse');
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, ...point });
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, ...point });
+    assert.ok(point?.keepHit, 'Keep visible must be hit-testable during the collapse');
+    assert.ok(point.nextHit, 'The next questionnaire input must be hit-testable during the collapse');
+    const { x, y } = point;
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, x, y });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, x, y });
     const retained = () => page(`(() => {
       const card = document.querySelector('#retained-questionnaire');
       return !!card?.checkVisibility() && getComputedStyle(card).opacity === '1'
@@ -713,7 +729,7 @@ async function verifyStockTranscriptControls(child, origin) {
     assert.equal(await retained(), true, 'Keep visible stops the active collapse immediately');
     await delay(1100);
     assert.equal(await retained(), true, 'The result remains after the collapse deadline');
-    await page("document.querySelector('#retained-questionnaire').remove()");
+    await page("document.querySelectorAll('#retained-questionnaire, #next-questionnaire').forEach(card => card.remove())");
   }
   await verifyQuestionnaireCollapseCancellation();
   const until = async (label, read, accepts) => {
