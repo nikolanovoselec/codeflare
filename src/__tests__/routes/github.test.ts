@@ -122,8 +122,10 @@ describe('REQ-GITHUB-002 / REQ-GITHUB-007: GET /api/github/status', () => {
     const url = 'https://github.com/example-org';
     await mockKV.put('setup:github_sign_in_url', url);
     expect(await (await app.request('/api/github/status')).json()).toMatchObject({ signInUrl: url });
-    await mockKV.put('setup:github_sign_in_url', 'https://evil.example/example-org');
-    expect(await (await app.request('/api/github/status')).json()).not.toHaveProperty('signInUrl');
+    for (const invalid of ['https://evil.example/example-org', `${url}?`, `${url}#`]) {
+      await mockKV.put('setup:github_sign_in_url', invalid);
+      expect(await (await app.request('/api/github/status')).json()).not.toHaveProperty('signInUrl');
+    }
   });
 
   it('REQ-GITHUB-002: reports connected with login + source when a token exists', async () => {

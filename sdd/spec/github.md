@@ -122,7 +122,9 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Acceptance Criteria:**
 
-1. Dashboard Connect offer a corporate sign-in overlay only when Administration configures a sign-in URL. Opening it preserves the Dashboard; the next Connect click or explicit Continue starts the usual OAuth flow. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (offers corporate sign-in only on click and then starts the normal flow (%s)) -->
+1. Dashboard Connect offers corporate sign-in only when configured. The sign-in link opens in a new tab, leaving the Dashboard intact. The next Connect click or explicit Continue resumes the usual flow, including the tier chooser outside Enterprise. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) -->
+
+2. Escape dismisses the sign-in overlay without closing the Vibe browser drawer or starting authorization. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) -->
 
 **Constraints:** The sign-in step does not verify login or change OAuth authorization.
 
@@ -144,9 +146,10 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Acceptance Criteria:**
 
-1. Administration saves or clears the optional URL. Only an HTTPS organization or SSO URL on the configured GitHub web host, without credentials, query, or fragment, may reach authenticated status. <!-- @impl: src/lib/github-token.ts::parseGithubSignInUrl --> <!-- @impl: src/routes/github.ts::app --> <!-- @test: src/__tests__/routes/admin-configuration-runs.test.ts (saves the corporate GitHub sign-in URL, preserves it on omission, and clears it when blank) --> <!-- @test: src/__tests__/routes/admin-configuration-runs.test.ts (rejects unsafe GitHub sign-in URL %s) --> <!-- @test: src/__tests__/routes/github.test.ts (publishes only a safe configured corporate GitHub sign-in URL) -->
+1. Administration saves or clears the optional URL; omitting it preserves the saved value. <!-- @impl: src/lib/admin-configuration.ts::executeConfigurationTask --> <!-- @test: src/__tests__/routes/admin-configuration-runs.test.ts (saves the corporate GitHub sign-in URL, preserves it on omission, and clears it when blank) -->
+2. Invalid URLs are rejected on save and omitted from authenticated status. <!-- @impl: src/lib/github-token.ts::parseGithubSignInUrl --> <!-- @impl: src/routes/github.ts::app --> <!-- @test: src/__tests__/routes/admin-configuration-runs.test.ts (rejects unsafe GitHub sign-in URL %s) --> <!-- @test: src/__tests__/routes/github.test.ts (publishes only a safe configured corporate GitHub sign-in URL) -->
 
-**Constraints:** Omitting the field preserves the saved URL.
+**Constraints:** Accept HTTPS on the configured GitHub web host, with a single organization-style slug or an `/orgs/<slug>/sso` or `/enterprises/<slug>/sso` path. Credentials, query delimiters, and fragment delimiters are not allowed.
 
 **Priority:** P1
 

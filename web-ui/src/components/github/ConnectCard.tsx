@@ -75,7 +75,12 @@ const ConnectCard: Component<{ compact?: boolean }> = props => {
       </button>
       <Show when={githubStore.status?.signInUrl}>
         {(url) => (
-          <dialog ref={signInDialog} class="github-sign-in-dialog" aria-label="Corporate GitHub sign-in">
+          <dialog ref={signInDialog} class="github-sign-in-dialog" aria-label="Corporate GitHub sign-in"
+            on:keydown={event => {
+              // Leave native Escape dismissal intact without closing the Vibe drawer.
+              if (event.key === 'Escape') event.stopPropagation();
+            }}
+          >
             <h2>Corporate GitHub sign-in</h2>
             <p>If you’re not signed in to corporate GitHub, open the sign-in page in a new tab. Then return here and click Connect GitHub again.</p>
             <div class="github-sign-in-actions">

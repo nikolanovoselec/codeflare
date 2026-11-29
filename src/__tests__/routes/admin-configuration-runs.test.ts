@@ -173,7 +173,7 @@ describe('configuration runs (REQ-SETUP-018)', () => {
     }
   });
 
-  it.each(['http://github.com/example', 'https://github.com@evil.example/org', 'https://github.com/login?return_to=elsewhere'])('rejects unsafe GitHub sign-in URL %s', async (signInUrl) => {
+  it.each(['http://github.com/example', 'https://github.com@evil.example/org', 'https://github.com/login?return_to=elsewhere', 'https://github.com/example?', 'https://github.com/example#'])('rejects unsafe GitHub sign-in URL %s', async (signInUrl) => {
     const { app } = createApp();
     const response = await post(app, { section: 'github', baseRevision: 0, values: { ...githubValues, signInUrl } });
     expect(response.status).toBe(400);

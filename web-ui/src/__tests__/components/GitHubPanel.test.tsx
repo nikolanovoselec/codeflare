@@ -138,9 +138,9 @@ describe('GitHubPanel Component', () => {
     }
   });
 
-  it.each(['sign-in link', 'already signed in'])('offers corporate sign-in only on click and then starts the normal flow (%s)', async (action) => {
+  it.each(['sign-in link', 'already signed in', 'sign-in link with tier chooser', 'escape'])('handles the configured corporate sign-in flow (%s)', async (action) => {
     const url = 'https://github.com/example-org';
-    sessionStore.setEnterpriseMode(true);
+    sessionStore.setEnterpriseMode(action !== 'sign-in link with tier chooser');
     mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: false, signInUrl: url });
     const originalLocation = window.location;
     const mockLocation = { href: '', search: '', pathname: '/app/' };
@@ -152,17 +152,33 @@ describe('GitHubPanel Component', () => {
     });
     Object.defineProperty(window, 'location', { value: mockLocation, writable: true });
     try {
-      render(() => <GitHubPanel />);
+      render(() => <div onKeyDown={event => {
+        // Match the Vibe drawer: an unhandled Escape hides the parent and cancels native dismissal.
+        if (event.key === 'Escape' && !event.defaultPrevented) {
+          event.preventDefault();
+          event.currentTarget.hidden = true;
+        }
+      }}><GitHubPanel /></div>);
       const connect = await screen.findByRole('button', { name: 'Connect GitHub' });
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       fireEvent.click(connect);
-      const dialog = within(screen.getByRole('dialog', { name: 'Corporate GitHub sign-in' }));
+      const modal = screen.getByRole<HTMLDialogElement>('dialog', { name: 'Corporate GitHub sign-in' });
+      const dialog = within(modal);
       expect(mockLocation.href).toBe('');
       const link = dialog.getByRole('link', { name: /Open corporate sign-in/ });
       expect(link).toHaveAttribute('href', url);
       expect(link).toHaveAttribute('target', '_blank');
       expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-      if (action === 'sign-in link') {
+      if (action === 'escape') {
+        // The DOM fixture does not implement Escape's native dialog default action.
+        expect(fireEvent.keyDown(dialog.getByRole('button', { name: 'Cancel' }), { key: 'Escape' })).toBe(true);
+        modal.close();
+        expect(screen.queryByRole('dialog', { name: 'Corporate GitHub sign-in' })).not.toBeInTheDocument();
+        expect(connect).toBeVisible();
+        expect(mockLocation.href).toBe('');
+        return;
+      }
+      if (action === 'sign-in link' || action === 'sign-in link with tier chooser') {
         link.addEventListener('click', (event) => event.preventDefault(), { once: true });
         fireEvent.click(link);
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -171,7 +187,13 @@ describe('GitHubPanel Component', () => {
       } else {
         fireEvent.click(dialog.getByRole('button', { name: 'Already signed in? Continue' }));
       }
-      expect(mockLocation.href).toBe('/api/github/connect');
+      if (action === 'sign-in link with tier chooser') {
+        expect(mockLocation.href).toBe('');
+        fireEvent.click(screen.getByTestId('github-tier-advanced'));
+        expect(mockLocation.href).toBe('/api/github/connect?tier=advanced');
+      } else {
+        expect(mockLocation.href).toBe('/api/github/connect');
+      }
     } finally {
       for (const [name, descriptor] of Object.entries(originals)) {
         if (descriptor) Object.defineProperty(prototype, name, descriptor);

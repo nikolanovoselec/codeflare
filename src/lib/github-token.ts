@@ -60,7 +60,7 @@ export function parseGithubSignInUrl(env: Env, value: string): string | undefine
   try {
     const url = new URL(value);
     if (url.protocol !== 'https:' || url.host !== webHost(env).toLowerCase()
-        || url.username || url.password || url.search || url.hash
+        || url.username || url.password || /[?#]/.test(url.href)
         || !/^\/(?:[a-z0-9][a-z0-9-]*|(?:orgs|enterprises)\/[a-z0-9][a-z0-9-]*\/sso)\/?$/i.test(url.pathname)) return;
     return url.href;
   } catch {

@@ -599,7 +599,7 @@ export async function validateConfigurationValues(
     values = normalizeValues(section, mode, parsed.data);
     if (section === 'github' && typeof values.signInUrl === 'string' && values.signInUrl) {
       const url = parseGithubSignInUrl(env, values.signInUrl);
-      if (!url) return { fieldErrors: { signInUrl: ['Enter an HTTPS organization or SSO URL on the configured GitHub host, without credentials, query, or fragment.'] } };
+      if (!url) return { fieldErrors: { signInUrl: ['Enter an HTTPS URL with an organization or SSO path on the configured GitHub host, without credentials, query, or fragment.'] } };
       values.signInUrl = url;
     }
     // Older clients omit this field while editing the other governance controls.
