@@ -277,9 +277,9 @@ Provider qualification is specific to the exact model, transport, policy and sav
 
 #### Enterprise PTY TLS acceptance
 
-Use the exact packaged image in an authorized disposable Enterprise Integration session. Record the image digest and session generation. Confirm the platform CA was mounted and trusted at Host launch. From the first Host-created PTY, check Node and Python trust settings without relying on shell startup files.
+Use the exact packaged image in an authorized disposable Enterprise Integration session. Record the image digest and session generation. Confirm the platform CA was mounted at Host launch. From the first Host-created PTY, verify that `NODE_EXTRA_CA_CERTS` points to the mounted CA and that `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` point to the system CA bundle, without relying on shell startup files. Record whether the init-complete marker (`$CODEFLARE_RUNTIME_ROOT/services/init-complete`) already existed.
 
-Use the deployment's approved intercepted HTTPS route to confirm hostname and certificate-chain verification succeeds. Keep TLS verification enabled. If the readiness gate prevents observing an early PTY, report that timing as unobserved. Stand-in launch tests and post-readiness success do not establish early PTY acceptance ([REQ-ENTERPRISE-005 AC2](../../sdd/spec/models-and-routing.md#req-enterprise-005-container-side-enterprise-routing-ca-trust--constant-base-urls)).
+After system trust setup, confirm the CA is in the system bundle. Use Node's `https` client and Python's `urllib.request` independently from the PTY against the approved intercepted HTTPS route. Both must connect with normal hostname and chain verification and reach the expected interceptor. If the readiness gate prevents observing a PTY before the init-complete marker appears, report early inheritance as unobserved. Stand-in launch tests and post-readiness success do not establish early PTY acceptance ([REQ-ENTERPRISE-005 AC2](../../sdd/spec/models-and-routing.md#req-enterprise-005-container-side-enterprise-routing-ca-trust--constant-base-urls)).
 
 <a id="authoritative-references"></a>
 <a id="evidence-and-references"></a>

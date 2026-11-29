@@ -483,7 +483,16 @@ describe('REQ-SESSION-011 AC2: final-sync HTTP boundary (behavioral)', () => {
       cleanup_rclone_conflicts() { return "$3"; }
       record_sync_disk_failure() { :; }
       repair_hook_exec_bits() { :; }
-      rclone() { [ "$1" = bisync ] || return 1; sleep 0.9; }
+      rclone() {
+        [ "$1" = bisync ] || return 1
+        local i
+        for ((i = 0; i < 100; i++)); do
+          [ ! -f "$USER_HOME/syncing-observed" ] || return 0
+          sleep 0.05
+        done
+        printf 'Router did not observe syncing\\n' >&2
+        return 1
+      }
       transfer_pi_hermes_memory() { printf 'unexpected Hermes upload\\n' >&2; return 1; }
       start_sync_daemon
       wait "$SYNC_DAEMON_PID"
@@ -499,8 +508,18 @@ describe('REQ-SESSION-011 AC2: final-sync HTTP boundary (behavioral)', () => {
       while (!existsSync(PID_FILE) && realNow() < startDeadline) await new Promise(r => setTimeout(r, 20));
       assert.ok(existsSync(PID_FILE), stderr);
       const failFastAt = realNow() + 4500;
-      Date.now = () => realNow() + (realNow() >= failFastAt ? FINAL_SYNC_INTERNAL_TIMEOUT_MS + 1 : 0);
-      const response = await withRouter({}, postFinalSync);
+      const response = await withRouter({ finalSync: {
+        now: () => realNow() + (realNow() >= failFastAt ? FINAL_SYNC_INTERNAL_TIMEOUT_MS + 1 : 0),
+        signalDaemon: () => process.kill(Number(readFileSync(PID_FILE, 'utf8')), 'SIGURG'),
+        readStatus: () => {
+          let status;
+          try { status = JSON.parse(readFileSync(STATUS_FILE, 'utf8')); }
+          catch { return {}; }
+          if (status.status === 'syncing') writeFileSync(resolve(home, 'syncing-observed'), '');
+          return status;
+        },
+        poll: delay => new Promise(r => setTimeout(r, delay)),
+      } }, postFinalSync);
       assert.deepEqual(response, { status: 500, body: { synced: false, reason: 'bisync-failed' } });
       const status = JSON.parse(readFileSync(STATUS_FILE, 'utf8'));
       assert.equal(status.status, 'failed');
@@ -510,7 +529,6 @@ describe('REQ-SESSION-011 AC2: final-sync HTTP boundary (behavioral)', () => {
       assert.doesNotMatch(stderr, /unexpected Hermes upload/);
       assert.deepEqual(readFileSync(checkpoint), predecessor);
     } finally {
-      Date.now = realNow;
       if (savedToken === undefined) delete process.env.CONTAINER_AUTH_TOKEN;
       else process.env.CONTAINER_AUTH_TOKEN = savedToken;
       if (child.pid && child.exitCode === null) {

@@ -306,7 +306,7 @@ export default function (pi: ExtensionAPI) {
 
 Herdr Chat is not part of the current delivery. The [launcher fixture](../../host/__tests__/herdr-launcher.test.js) withholds the primary pane, then accepts only the wrapper command in that pane. The fixture does not run the wrapper.
 
-The [packaged launcher fixture](../../scripts/ci/smoke-pi-web-launchers.mjs) observes a live wrapper in the Herdr primary pane and checks that native Pi does not start without a ticket. This case still needs an execution receipt; it does not simulate delayed readiness.
+The [packaged launcher fixture](../../scripts/ci/smoke-pi-web-launchers.mjs) observes a live wrapper in the Herdr primary pane and checks that native Pi does not start without a ticket. It does not simulate delayed readiness.
 
 The restore checks below apply only if Herdr handoff is enabled in a future release.
 
