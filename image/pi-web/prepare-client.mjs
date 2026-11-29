@@ -57,6 +57,9 @@ export function patchPiWebDialogDismissal(source) {
     :host([data-codeflare-collapsing]) {
       position: relative; z-index: 1; overflow: clip; pointer-events: none;
     }
+    :host([data-codeflare-collapsing]) .closed-card {
+      position: absolute; inset-inline: 0; inset-block-end: 0;
+    }
     :host([data-codeflare-collapsing]) :is(.closed-actions, .auto-dismiss) button {
       pointer-events: auto;
     }`;
@@ -70,7 +73,7 @@ export function patchPiWebDialogDismissal(source) {
       }
       const height = this.getBoundingClientRect().height + 'px';
       const marginBottom = getComputedStyle(this).marginBottom;
-      // Shrink the scrollable box, but allow the fading controls to paint outside it.
+      // Move the fading content with the receding bottom edge of the scrollable box.
       const animation = this.animate([
         { height, marginBottom, overflowClipMargin: height, opacity: 1 },
         { height: '0px', marginBottom: '0px', overflowClipMargin: height, opacity: 0 },

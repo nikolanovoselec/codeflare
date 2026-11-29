@@ -700,8 +700,21 @@ async function verifyStockTranscriptControls(child, origin) {
       next.dialog = { dialogId: next.id, kind: 'input', title: 'Next question' };
       await next.updateComplete;
       card.scrollIntoView({ block: 'center' });
+      const tailFlow = document.body.appendChild(document.createElement('div'));
+      tailFlow.id = 'questionnaire-tail';
+      tailFlow.style.cssText = 'position: fixed; top: 16px; right: 16px; width: 320px; height: 240px; overflow: auto; overflow-anchor: none; z-index: 10';
+      const history = tailFlow.appendChild(document.createElement('div'));
+      history.style.height = '320px';
+      const tail = tailFlow.appendChild(document.createElement('extension-dialog-card'));
+      tail.outcome = { ...card.outcome, dialog: { ...card.outcome.dialog, dialogId: 'tail-result' } };
+      tail.onDismiss = () => tail.remove();
+      await tail.updateComplete;
+      tailFlow.scrollTop = tailFlow.scrollHeight;
+      const expanded = tailFlow.scrollHeight;
+      const halfway = expanded - tail.getBoundingClientRect().height / 2;
       const deadline = performance.now() + 13_000;
-      while (card.isConnected && Number(getComputedStyle(card).opacity) > 0.35 && performance.now() < deadline) {
+      while (card.isConnected && tail.isConnected && (Number(getComputedStyle(card).opacity) > 0.35
+          || tailFlow.scrollHeight > halfway) && performance.now() < deadline) {
         await new Promise(resolve => requestAnimationFrame(resolve));
       }
       const keep = card.shadowRoot.querySelector('.auto-dismiss button');
@@ -714,22 +727,30 @@ async function verifyStockTranscriptControls(child, origin) {
       const keepHit = keep.contains(card.shadowRoot.elementFromPoint(x, y));
       const nextHit = document.elementFromPoint(nextX, nextY) === next
         && next.shadowRoot.elementFromPoint(nextX, nextY) === input;
-      return { x, y, keepHit, nextHit };
+      const tailKeep = tail.shadowRoot.querySelector('.auto-dismiss button');
+      if (!tail.isConnected || !tailKeep || tailFlow.scrollHeight > halfway) return null;
+      const tailRect = tailKeep.getBoundingClientRect();
+      const tailX = tailRect.left + tailRect.width / 2, tailY = tailRect.top + tailRect.height / 2;
+      const tailHit = document.elementFromPoint(tailX, tailY) === tail
+        && tailKeep.contains(tail.shadowRoot.elementFromPoint(tailX, tailY));
+      return { x, y, keepHit, nextHit, tailX, tailY, tailHit };
     })()`);
     assert.ok(point?.keepHit, 'Keep visible must be hit-testable during the collapse');
     assert.ok(point.nextHit, 'The next questionnaire input must be hit-testable during the collapse');
-    const { x, y } = point;
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, x, y });
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, x, y });
-    const retained = () => page(`(() => {
-      const card = document.querySelector('#retained-questionnaire');
+    assert.ok(point.tailHit, 'Keep visible must be hit-testable at the scrolled transcript tail');
+    for (const [x, y] of [[point.tailX, point.tailY], [point.x, point.y]]) {
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, x, y });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, x, y });
+    }
+    const retained = () => page(`['#retained-questionnaire', '#questionnaire-tail extension-dialog-card'].every(selector => {
+      const card = document.querySelector(selector);
       return !!card?.checkVisibility() && getComputedStyle(card).opacity === '1'
         && !card.shadowRoot.querySelector('.auto-dismiss');
-    })()`);
-    assert.equal(await retained(), true, 'Keep visible stops the active collapse immediately');
+    })`);
+    assert.equal(await retained(), true, 'Keep visible stops each active collapse immediately');
     await delay(1100);
-    assert.equal(await retained(), true, 'The result remains after the collapse deadline');
-    await page("document.querySelectorAll('#retained-questionnaire, #next-questionnaire').forEach(card => card.remove())");
+    assert.equal(await retained(), true, 'Both results remain after the collapse deadline');
+    await page("document.querySelectorAll('#retained-questionnaire, #next-questionnaire, #questionnaire-tail').forEach(element => element.remove())");
   }
   await verifyQuestionnaireCollapseCancellation();
   const until = async (label, read, accepts) => {
