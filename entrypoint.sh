@@ -3978,8 +3978,10 @@ try:
     if phase == 'check-legacy-baseline' and layout == 'direct':
         if not legacy_import:
             raise ValueError('unproven legacy baseline')
-        # The complete R2 store is validated after copy; missing local files can be restored.
+        # Missing local files can be restored, but never overwrite a different store.
         check_direct(False)
+        if kind(marker, stat.S_ISREG) and read(marker) != session + '\n':
+            raise ValueError('wrong Hermes store marker')
         if (read(legacy_pending).encode() != encode({'session': session})
                 or read(baseline).encode() != encode(empty_baseline)):
             raise ValueError('unverified pending legacy baseline')

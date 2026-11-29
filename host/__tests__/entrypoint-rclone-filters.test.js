@@ -978,6 +978,13 @@ describe('REQ-MEM-035 AC2 / REQ-MEM-041 AC2: session Markdown sync', () => {
     assert.equal(existsSync(join(fx.remote, baseline)), false);
     fx.put(fx.home, baseline, provisional);
     const localMemory = join(fx.home, store, 'global/MEMORY.md');
+    const localSession = join(fx.home, store, 'session-id');
+    writeFileSync(localSession, 'another123\n');
+    writeFileSync(localMemory, 'Conflicting local fact');
+    fx.run(`export CODEFLARE_HERMES_GENERATION=8; ${restore}`, false);
+    assert.equal(readFileSync(localSession, 'utf8'), 'another123\n');
+    assert.equal(readFileSync(localMemory, 'utf8'), 'Conflicting local fact');
+    writeFileSync(localSession, 'abc12345\n');
     rmSync(localMemory);
     fx.run(`export CODEFLARE_HERMES_GENERATION=8; ${restore}; persist_pi_hermes_memory`);
     assert.equal(readFileSync(localMemory, 'utf8'), legacy);
