@@ -156,7 +156,10 @@ function createExtensionHarness() {
       entries.push({ type: 'custom', customType, data: structuredClone(data) });
     },
     sendUserMessage: async (content, options) => { messages.push({ content, options }); },
-    sendMessage: (message) => { entries.push({ type: 'custom_message', ...message }); },
+    sendMessage: (message, options) => {
+      if (options?.triggerTurn) messages.push({ content: message.content, custom: { ...message, role: 'custom' }, options });
+      else entries.push({ type: 'custom_message', ...message });
+    },
     getAllTools: () => [...tools],
     getActiveTools: () => [...activeTools],
     setActiveTools: (tools) => { activeTools = [...tools]; },
@@ -193,8 +196,8 @@ function createExtensionHarness() {
     startSession: async () => {
       for (const listener of lifecycle.get('session_start') ?? []) await listener({}, ctx);
     },
-    runContext: async () => {
-      let event = { messages: [] };
+    runContext: async (messages = []) => {
+      let event = { messages: structuredClone(messages) };
       for (const listener of lifecycle.get('context') ?? []) {
         event = await listener(event, ctx) ?? event;
       }
@@ -229,10 +232,14 @@ async function createStallScenario(t, version, limits = {}, preferences = {}) {
   };
   const report = (stateValue, evidence = 'Completed objective fixture preparation; inspected the resulting artifact.', goalId = state()?.id) =>
     tool('goal_progress').execute('progress', { goal_id: goalId, state: stateValue, evidence }, undefined, undefined, harness.ctx);
-  const begin = async (prompt = harness.messages.shift()?.content) => {
+  const begin = async (input = harness.messages.shift()) => {
+    const message = typeof input === 'object' ? input.custom : undefined;
+    const prompt = typeof input === 'string' ? input : input?.content;
     assert.equal(typeof prompt, 'string', 'a queued Goal prompt is delivered');
-    await harness.dispatch('before_agent_start', { prompt, systemPrompt: '' });
+    const trigger = message ? { messageType: 'custom', message } : { messageType: 'user', prompt };
+    await harness.dispatch('before_agent_start', { ...trigger, systemPrompt: '' });
     await harness.dispatch('agent_start');
+    if (message) await harness.dispatch('message_start', { message });
   };
   const finish = async (text = 'External result is not available yet.', turns = 1, errorMessage, settle = true) => {
     const message = { role: 'assistant', content: [{ type: 'text', text }],
@@ -283,6 +290,44 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
         });
       }
     }
+
+    it('REQ-AGENT-294: an automatic reminder wakes Goal without a visible user message', async t => {
+      const s = await createStallScenario(t, version);
+      await s.begin();
+      await s.report('advanced');
+      await s.finish('Prepared the objective fixture.');
+      t.mock.timers.tick(300_000);
+      const reminder = s.harness.messages.shift();
+      assert.ok(reminder?.custom, 'dispatch an extension message, not visible user input');
+      assert.equal(reminder.custom.display, false);
+      assert.equal(reminder.options.triggerTurn, true);
+      await s.begin(reminder);
+      const context = await s.harness.runContext([reminder.custom]);
+      assert.ok(context.messages.some(message => message.content === reminder.content), 'Pi sends the hidden reminder to the model');
+      const result = await s.report('advanced', 'Verified the completed objective artifact.');
+      assert.doesNotMatch(result.content[0].text, /rejected/i);
+    });
+
+    it('REQ-AGENT-294: a dispatched reminder cannot restart Goal after pause', async t => {
+      const s = await createStallScenario(t, version);
+      await s.begin();
+      await s.report('advanced');
+      await s.finish();
+      t.mock.timers.tick(300_000);
+      const reminder = s.harness.messages.shift();
+      assert.ok(reminder?.custom);
+      await s.harness.commands.get('goal').handler('pause', s.harness.ctx);
+      const previousAborts = s.harness.aborts.length;
+      await s.begin(reminder);
+      assert.equal(s.harness.aborts.length, previousAborts + 1);
+      assert.equal(s.state().status, 'paused');
+      const unrelated = { role: 'custom', customType: 'external-notification', display: false, content: 'External task finished' };
+      await s.begin({ custom: unrelated, content: unrelated.content });
+      const context = await s.harness.runContext([unrelated, reminder.custom]);
+      assert.ok(context.messages.some(message => message.content === unrelated.content));
+      assert.ok(!context.messages.some(message => message.content === reminder.content), 'cancelled reminders cannot reach another run');
+      assert.equal(s.harness.aborts.length, previousAborts + 1, 'an unrelated custom run is not cancelled');
+    });
 
     it('REQ-AGENT-111/129/178: fifth paraphrased stalled automatic run blocks, cancels queued work and releases workflow', async t => {
       const s = await createStallScenario(t, version);
@@ -1028,9 +1073,14 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       s.harness.ctx.model = { provider: 'fixture', id: 'replacement', api: 'fixture-api' };
       await s.harness.dispatch('model_select');
       assert.equal(s.state().status, 'usage_limited');
-      const prompt = s.harness.messages.shift().content;
-      const consumed = await s.harness.dispatch('input', { source: 'extension', text: prompt });
-      assert.equal(consumed?.action, 'handled', 'queued retry is cancelled rather than transferred to another model');
+      const reminder = s.harness.messages.shift();
+      if (reminder.custom) {
+        await s.begin(reminder);
+        assert.deepEqual(s.harness.aborts, [Date.now()], 'a cancelled reminder cannot start a turn on another model');
+      } else {
+        const consumed = await s.harness.dispatch('input', { source: 'extension', text: reminder.content });
+        assert.equal(consumed?.action, 'handled', 'queued retry is cancelled rather than transferred to another model');
+      }
       t.mock.timers.tick(60 * 60_000);
       assert.equal(s.harness.messages.length, 0);
     });

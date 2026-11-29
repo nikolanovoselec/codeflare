@@ -65,13 +65,13 @@ const REVIEWED_0550 = {
   'src/goal-contract.ts': ['8add9c3b4715b09c79962e1aefe0279a9a83fabf3e4a998cef2fff2bc2f29d15'],
   'src/goal.ts': ['edfc9affd3b7b9492f31fea833a67590a97b51a94a68cf39e95908424cf4db3e', '12c9c560d54c1d455ecb69547454b356d2f3386acbe5c63920668e7f6bc8fbd0'],
   'src/index.ts': ['6ab0c01a44bf7bb78010c9d55713edbacb5a1bfbaa10d558835f906d589b6082'],
-  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898'],
+  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898', 'b6c28b62e4392d84878af4507fc06f9611b6b0c402b7b6f12b49b4c58704d536'],
   'src/markers.ts': ['cfd25799640ac51230c7f11740cb7d8dd955d7ef7c461e0d3ca9286a7968d837'],
   'src/menu.ts': ['5a64f4eb6c1bc1d2cc02956df30b3f5eeaf9cedafaf7265704c1c958758fede4'],
   'src/persistence.ts': ['a8133d3e0c045bc1f1e7e92e0f1a39d29354a0544929bbf087e6bd87599289eb', '7534d0c683a977707c11e47ab6c65fada16026160f50eb5507f4a82c7bf8de89'],
   'src/prompts.ts': ['9aec92ac4d8319dd1086a072271c75be8f638a0692fd8a03d10fda4b9337c88c', 'f32fec7ff2b06897024610b420064f007191732c7f7559a79212ced6063f1f93'],
   'src/run-protocol.ts': ['05a387d77f28502eca06213460fdb375614d784741a306b7e66a7fff9bd3bba3'],
-  'src/runtime.ts': ['4209576f004cf53acfd2921e61e3c2bdfc1239de02213e9389162b7ac570e108', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296'],
+  'src/runtime.ts': ['4209576f004cf53acfd2921e61e3c2bdfc1239de02213e9389162b7ac570e108', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01'],
   'src/safety.ts': ['e12c9fb224286697b4424c976a5c159c2a2bdca70feb34e756b208f92182b8e8', 'd08d3a99ac0b4e4e0c87c5c81eb30ea5df832632078a6ab6283aeb01a3a6ff5d', 'bbc3cf5eb62de385a45ba305234714ecaa6dc45388c4a5850c15f4afcc54934a'],
   'src/settings-ui.ts': ['f53f1bdd172677f94086e2337f70156fb32b96fdf5575bc990cb514aff6b46ca'],
   'src/settings.ts': ['13f44680f34aa5faf06e7fbb172afbed815d705dc225f57930435a4cb5a54dcd', 'fde069d225410345e89e6ec20ec0bf3a01294a76034f09a395d4823d8f8d8293'],
@@ -93,13 +93,13 @@ const REVIEWED_0555 = {
   'src/goal-contract.ts': ['8add9c3b4715b09c79962e1aefe0279a9a83fabf3e4a998cef2fff2bc2f29d15'],
   'src/goal.ts': ['edfc9affd3b7b9492f31fea833a67590a97b51a94a68cf39e95908424cf4db3e', '12c9c560d54c1d455ecb69547454b356d2f3386acbe5c63920668e7f6bc8fbd0'],
   'src/index.ts': ['6ab0c01a44bf7bb78010c9d55713edbacb5a1bfbaa10d558835f906d589b6082'],
-  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898'],
+  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898', 'b6c28b62e4392d84878af4507fc06f9611b6b0c402b7b6f12b49b4c58704d536'],
   'src/markers.ts': ['cfd25799640ac51230c7f11740cb7d8dd955d7ef7c461e0d3ca9286a7968d837'],
   'src/menu.ts': ['5a64f4eb6c1bc1d2cc02956df30b3f5eeaf9cedafaf7265704c1c958758fede4'],
   'src/persistence.ts': ['a8133d3e0c045bc1f1e7e92e0f1a39d29354a0544929bbf087e6bd87599289eb', '7534d0c683a977707c11e47ab6c65fada16026160f50eb5507f4a82c7bf8de89'],
   'src/prompts.ts': ['9aec92ac4d8319dd1086a072271c75be8f638a0692fd8a03d10fda4b9337c88c', 'f32fec7ff2b06897024610b420064f007191732c7f7559a79212ced6063f1f93'],
   'src/run-protocol.ts': ['05a387d77f28502eca06213460fdb375614d784741a306b7e66a7fff9bd3bba3'],
-  'src/runtime.ts': ['e4c63080a85a7059f906ce6342fe2b90eb2826d9afff0accb64b8d080f914fee', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296'],
+  'src/runtime.ts': ['e4c63080a85a7059f906ce6342fe2b90eb2826d9afff0accb64b8d080f914fee', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01'],
   'src/safety.ts': ['e12c9fb224286697b4424c976a5c159c2a2bdca70feb34e756b208f92182b8e8', 'bbc3cf5eb62de385a45ba305234714ecaa6dc45388c4a5850c15f4afcc54934a'],
   'src/settings-ui.ts': ['f53f1bdd172677f94086e2337f70156fb32b96fdf5575bc990cb514aff6b46ca'],
   'src/settings.ts': ['13f44680f34aa5faf06e7fbb172afbed815d705dc225f57930435a4cb5a54dcd', 'fde069d225410345e89e6ec20ec0bf3a01294a76034f09a395d4823d8f8d8293'],
@@ -1353,18 +1353,67 @@ export function patchPiGoalStatusSource(source) {
   return replaceOnce(source, formatters[0][0], compactFormatter, 'Goal status formatter');
 }
 
+const REMINDER_TYPE = 'codeflare-goal-reminder';
+
+function patchHiddenReminderRuntime(source) {
+  const delivery = `this.pi.sendMessage({ customType: "${REMINDER_TYPE}", content: intent.prompt, display: false }, { triggerTurn: true, deliverAs: "followUp" });`;
+  return source.includes(delivery) ? source : replaceOnce(source,
+    'this.pi.sendUserMessage(intent.prompt, { deliverAs: "followUp" });', delivery, 'hidden automatic Goal reminder');
+}
+
+function patchHiddenReminderLifecycle(source) {
+  const marker = 'CODEFLARE_GOAL_HIDDEN_REMINDER';
+  if (isCompleteMarkedPatch(source, marker, [REMINDER_TYPE, 'event.message.content !== delivery.prompt', 'message.content === claimedReminder'], 'hidden Goal reminder')) return source;
+  let patched = replaceOnce(source, '\tpi.on("message_start", (event, ctx) => {', `\tlet claimedReminder: string | undefined; // ${marker}
+\tpi.on("message_start", (event, ctx) => {`, 'Goal reminder state');
+  patched = replaceOnce(patched, '\t\tif (message.role === "custom") {\n\t\t\tif (Reflect.get(message, "customType") === GOAL_CONTRACT_MESSAGE_TYPE) return;',
+    `\t\tif (message.role === "custom") {
+\t\t\tif (Reflect.get(message, "customType") === "${REMINDER_TYPE}") return;
+\t\t\tif (Reflect.get(message, "customType") === GOAL_CONTRACT_MESSAGE_TYPE) return;`, 'keep reminders out of foreign follow-up accounting');
+  patched = replaceOnce(patched, 'event.messages.filter((message) => runtime.keepBudgetWrapUpMessage(message))',
+    `event.messages.filter((message) => runtime.keepBudgetWrapUpMessage(message) &&
+\t\t\t(message.role !== "custom" || message.customType !== "${REMINDER_TYPE}" || message.content === claimedReminder))`, 'only current owned reminder enters model context');
+  const start = patched.indexOf('\tpi.on("before_agent_start",');
+  const end = patched.indexOf('\tpi.on("agent_start",', start);
+  if (start < 0 || end < 0) throw new Error('Goal reminder lifecycle boundary drift');
+  const boundary = patched.slice(start, end);
+  const normalized = replaceOnce(boundary.replaceAll('event.prompt', 'prompt'),
+    '\t\tif (event.messageType === "custom") return;', `\t\tclaimedReminder = undefined;
+\t\tlet prompt: string;
+\t\tif (event.messageType === "custom") {
+\t\t\tif (event.message.customType !== "${REMINDER_TYPE}") return;
+\t\t\tconst delivery = runtime.continuationDelivery;
+\t\t\tconst goal = runtime.activeGoal;
+\t\t\tif (!delivery || event.message.content !== delivery.prompt ||
+\t\t\t\tgoal?.id !== delivery.goalId || goal.status !== "active" || !runtime.ownsWorkflow(goal)) {
+\t\t\t\tabortCurrentTurn(ctx);
+\t\t\t\treturn;
+\t\t\t}
+\t\t\tclaimedReminder = delivery.prompt;
+\t\t\truntime.unrelatedCustomRun = false;
+\t\t\tprompt = delivery.prompt;
+\t\t} else {
+\t\t\tprompt = event.prompt;
+\t\t}`, 'claim only the current hidden Goal delivery');
+  return patched.slice(0, start) + normalized + patched.slice(end);
+}
+
 // Pure source preparation is shared with the reviewed artifact-metadata step;
 // it never imports or executes the upstream package.
 export function preparePiGoalSources(originals) {
   // Retain the parent patch's unchanged security/layout anchors on repeat
   // preparation too; the progress marker is not a bypass for those checks.
   const progress = (source, prepare, transform) => transform(prepare(source));
+  const lifecycle = progress(originals.lifecycle, patchPiGoalLifecycleSource, patchProgressLifecycle);
+  const runtime = progress(originals.runtime, source => patchPiGoalStatusSource(patchPiGoalRuntimeSource(source)), patchProgressRuntime);
+  // The reviewed 0.55 lifecycle exposes the typed custom-run boundary.
+  const supportsHiddenReminder = lifecycle.includes('const continuationGoalId = continuation?.goalId;');
   return {
     commands: patchPiGoalCommandsSource(originals.commands),
     goal: patchPiGoalEntrypointSource(originals.goal),
-    lifecycle: progress(originals.lifecycle, patchPiGoalLifecycleSource, patchProgressLifecycle),
+    lifecycle: supportsHiddenReminder ? patchHiddenReminderLifecycle(lifecycle) : lifecycle,
     prompts: progress(originals.prompts, patchPiGoalPromptsSource, patchProgressPrompts),
-    runtime: progress(originals.runtime, source => patchPiGoalStatusSource(patchPiGoalRuntimeSource(source)), patchProgressRuntime),
+    runtime: supportsHiddenReminder ? patchHiddenReminderRuntime(runtime) : runtime,
     settings: progress(originals.settings, patchPiGoalSettingsSource, patchProgressSettings),
     toolPolicy: progress(originals.toolPolicy, patchPiGoalToolPolicySource, patchProgressToolPolicy),
     tools: patchProgressTools(originals.tools),

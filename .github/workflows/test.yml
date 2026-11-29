@@ -1116,9 +1116,11 @@ jobs:
         working-directory: preseed/agents/pi
         run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
 
-      - name: Install the locked stock pi-web artifact
+      - name: Prepare the locked pi-web artifact
         working-directory: image/pi-web
-        run: npm ci --omit=dev --omit=peer --no-audit --no-fund
+        run: |
+          npm ci --omit=dev --omit=peer --no-audit --no-fund
+          node patch-model-picker.mjs
 
       - name: Qualify the locked Pi Web artifacts
         env:

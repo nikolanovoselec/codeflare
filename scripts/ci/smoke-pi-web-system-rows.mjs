@@ -395,6 +395,11 @@ const [bound, savedPointer, savedKeyboard] = [
 ];
 const created = '2026-11-01T00:00:00.000Z';
 const ids = [bound, savedPointer, savedKeyboard];
+const gatewayModels = [
+  { provider: 'codeflare-gateway', id: 'cf-native-0001', name: 'Native Route - Approved native model' },
+  { provider: 'codeflare-gateway', id: 'dynamic-0002', name: 'Dynamic Route - Approved dynamic route' },
+];
+const modelWrites = [];
 const gateway = new Map(Object.entries({
   'api/config': { config: {}, effectiveConfig: {}, configSources: {}, enforcedSettings: {} },
   'api/machines': { machines: [{ id: 'local', name: 'Codeflare', kind: 'local', status: 'online', createdAt: created, updatedAt: created }] },
@@ -465,6 +470,26 @@ const server = createServer(async (req, res) => {
   }
   if (req.method === 'GET' && gateway.has(scoped)) {
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(gateway.get(scoped)));
+    return;
+  }
+  const modelSuffix = /^api\/machines\/local\/sessions\/([\w-]+)\/(models(?:\/catalog)?|model|defaults|thinking-levels)$/.exec(scoped);
+  if (modelSuffix && ids.includes(modelSuffix[1])) {
+    const [, sessionId, kind] = modelSuffix;
+    let payload = {};
+    if (req.method === 'POST' && (kind === 'model' || kind === 'defaults')) {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const { provider, modelId } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      modelWrites.push({ kind, provider, modelId });
+      payload = kind === 'defaults' ? { defaultProvider: provider, defaultModel: modelId } : {
+        sessionId, model: gatewayModels.find(model => model.id === modelId && model.provider === provider),
+        isStreaming: false, isCompacting: false, isBashRunning: false, pendingMessageCount: 0,
+        tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0,
+      };
+    } else if (kind === 'models') payload = { models: gatewayModels };
+    else if (kind === 'models/catalog') payload = { models: gatewayModels.map(model => ({ ...model, enabled: true })), scope: 'manual' };
+    else if (kind === 'thinking-levels') payload = { levels: ['off'] };
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
     return;
   }
   const snapshot = /^api\/machines\/local\/sessions\/([\w-]+)\/transcript-snapshot$/.exec(scoped)?.[1];
@@ -619,6 +644,7 @@ async function verifyStockTranscriptControls(child, origin) {
   await navigate(savedPointer);
   await verifyPassive('deep link to another conversation');
   await navigate(bound);
+  await verifyGatewayModelLabels(page, until);
   await page(`(() => {
     history.pushState(null, '', ${JSON.stringify(app(savedPointer))});
     history.pushState(null, '', ${JSON.stringify(app(bound))});
@@ -782,6 +808,46 @@ async function verifyStockTranscriptControls(child, origin) {
       .every(button => !button.checkVisibility() && button.getClientRects().length === 0);
   })()`), Boolean);
   await expectFixedTabs();
+}
+
+// REQ-ENTERPRISE-082: use the stock dialog and the real selection/default UI.
+async function verifyGatewayModelLabels(page, until) {
+  const app = "document.querySelector('pi-web-app')?.shadowRoot";
+  const dialog = `${app}?.querySelector('model-picker')?.shadowRoot`;
+  const button = `${app}?.querySelector('prompt-editor')?.shadowRoot?.querySelector('.select-model:not(:disabled)')`;
+  await until('model picker control', () => page(`Boolean(${button})`), Boolean);
+  await page(`${button}.click()`);
+  const rows = () => page(`Array.from(${dialog}?.querySelectorAll('.options button.ui-selection-option > span') ?? [], element => element.textContent.trim())`);
+  const expected = ['Approved native model', 'Approved dynamic route'];
+  assert.deepEqual(await until('enabled model rows', rows, value => value?.length === 2), expected);
+  await page(`Array.from(${dialog}.querySelectorAll('button')).find(button => button.textContent.trim() === 'All models').click()`);
+  assert.deepEqual(await until('all model rows', () => page(`Array.from(${dialog}?.querySelectorAll('.catalog-row .membership > span') ?? [], element => element.textContent.trim())`), value => value?.length === 2), expected);
+  await page(`(() => {
+    const root = ${dialog};
+    const input = root.querySelector('input.search');
+    input.value = 'Approved dynamic';
+    input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  })()`);
+  await until('search by configured route name', () => page(`Array.from(${dialog}?.querySelectorAll('.catalog-row') ?? [], row => row.getAttribute('data-model-value'))`),
+    value => value?.length === 1 && value[0] === 'codeflare-gateway/dynamic-0002');
+  await page(`${dialog}.querySelector('.catalog-row .default-pin').click()`);
+  await until('save original gateway default ID', () => modelWrites[0], Boolean);
+  await page(`(() => {
+    const root = ${dialog};
+    const input = root.querySelector('input.search');
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    Array.from(root.querySelectorAll('button')).find(button => button.textContent.trim() === 'Enabled').click();
+  })()`);
+  await until('enabled options restored', rows, value => value?.length === 2);
+  await page(`Array.from(${dialog}.querySelectorAll('.options button.ui-selection-option')).find(button => button.textContent.includes('Approved native model')).click()`);
+  await until('select original gateway model ID', () => modelWrites[1], Boolean);
+  await until('composer shows selected gateway name', () => page(`${button}?.textContent?.trim()`),
+    value => value?.includes('Approved native model') && !value.includes('cf-native-0001'));
+  assert.deepEqual(modelWrites, [
+    { kind: 'defaults', provider: 'codeflare-gateway', modelId: 'dynamic-0002' },
+    { kind: 'model', provider: 'codeflare-gateway', modelId: 'cf-native-0001' },
+  ]);
 }
 
 const profile = await mkdtemp(join(tmpdir(), 'pi-web-system-rows-'));
