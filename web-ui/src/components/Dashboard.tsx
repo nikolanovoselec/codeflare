@@ -668,7 +668,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
         <div class="dashboard-panel-body" classList={{ 'dashboard-panel-body--disclosure': vibe() }}>
           {/* Left Column */}
           <div class="dashboard-panel-left" data-testid="dashboard-panel-left">
-            <DashboardCard sessions={props.sessions} vibe={!!props.workspaceMode} vault={sessionStore.preferences.sessionMode === 'advanced'} />
+            <DashboardCard sessions={props.sessions} />
 
             <div class={`dashboard-new-session-wrapper ${multiViewWorkspace() ? 'dashboard-new-session-wrapper--with-multiview' : ''}`}
               style={{ 'padding-block-end': `${newSessionPadding()}px` }}>

@@ -1656,7 +1656,7 @@ Setup and Administration configuration remains in [Setup](setup.md); tier behavi
 
 **Acceptance Criteria:**
 
-1. Both Vibe model picker tabs show the published category-prefixed names for native and dynamic routes. Native names prefer the safe configured label and fall back to the opaque route handle when blank, never private target coordinates. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
+1. Both Vibe model picker tabs show the published category-prefixed names for native and dynamic routes. Startup uses the opaque route handle for a blank native display-map entry. The picker never exposes private target coordinates. <!-- @impl: entrypoint.sh::PI_MODELS_JSON --> <!-- @test: host/__tests__/entrypoint-enterprise-pi-models.test.js (REQ-ENTERPRISE-082: publishes a native ${scenario} without changing its handle) --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
 2. Selecting a route for the session preserves its original provider and model ID. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
 3. Pinning a route as default preserves its original provider and model ID. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
 

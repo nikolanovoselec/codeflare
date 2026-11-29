@@ -454,12 +454,16 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Acceptance Criteria:**
 
-1. Dashboard tips are 50–80 characters and match the device type. Tips for Vibe and the Vault menu require those features to be available. <!-- @impl: web-ui/src/components/TipsRotator.tsx::filterTips --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/TipsRotator.test.tsx (offers Vibe and Vault tips only when their features are available) --> <!-- @test: web-ui/src/__tests__/components/TipsRotator.test.tsx (shows device-appropriate copy within 50–80 characters (touch=%s)) -->
-2. The Dashboard shuffles eligible tips and rotates through them without repeats within a cycle. <!-- @impl: web-ui/src/components/TipsRotator.tsx::TipsCard --> <!-- @test: web-ui/src/__tests__/components/TipsRotator.test.tsx (shuffles the eligible tips without dropping or duplicating them) -->
+1. Dashboard tips are 50–80 characters and match the device type. <!-- @impl: web-ui/src/components/TipsRotator.tsx::filterTips -->
+2. The Dashboard shuffles eligible tips and rotates through them without repeats within a cycle. <!-- @impl: web-ui/src/components/TipsRotator.tsx::TipsCard -->
+
+**Constraints:** The tip pool assumes an administrator-configured Enterprise environment; eligibility is device-based, not feature-based.
 
 **Priority:** P2
 
-**Verification:** Automated: [Dashboard tips](../../web-ui/src/__tests__/components/TipsRotator.test.tsx)
+**Dependencies:** None.
+
+**Verification:** Manual: Inspect the Dashboard tip rotation on touch and non-touch devices.
 
 **Status:** Implemented
 
