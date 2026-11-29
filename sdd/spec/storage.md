@@ -729,7 +729,7 @@ R2 persistence, rclone bisync, quotas, and file browser.
 
 **Acceptance Criteria:**
 
-1. Periodic statistics updates do not reload the file list. <!-- @impl: web-ui/src/components/StorageBrowser.tsx::StorageBrowser --> <!-- @test: web-ui/src/__tests__/components/StorageBrowser.test.tsx (REQ-STOR-018 AC7: keeps periodic stats without periodically reloading the file list) -->
+1. Periodic statistics updates do not reload the file list. <!-- @impl: web-ui/src/components/StorageBrowser.tsx::StorageBrowser --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-056 AC1: periodic stats update without reloading the displayed folder) -->
 2. A failed statistics update does not hide the current file list. <!-- @impl: web-ui/src/stores/storage.ts::fetchStats --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018 AC7: a stats transport failure does not hide the current folder) -->
 
 **Constraints:** None.
@@ -738,7 +738,7 @@ R2 persistence, rclone bisync, quotas, and file browser.
 
 **Dependencies:** [REQ-STOR-018](#req-stor-018-file-browser-pagination-is-append-only-and-recoverable)
 
-**Verification:** Automated: [Storage Browser](../../web-ui/src/__tests__/components/StorageBrowser.test.tsx), [Storage store](../../web-ui/src/__tests__/stores/storage.test.ts)
+**Verification:** Automated: [Storage store](../../web-ui/src/__tests__/stores/storage.test.ts)
 
 **Status:** Implemented
 
