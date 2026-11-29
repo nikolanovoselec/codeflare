@@ -204,7 +204,9 @@ try {
     view.style.cssText = 'display: block; width: 360px; height: 380px';
     const options = Array.from({ length: 7 }, (_, i) => (i + 1) + '. Choice ' + i + ' — Details');
     const other = '8. Type something.';
-    const choices = { dialogId: 'handoff-choices', kind: 'select', title: 'Choose', options: [...options, other] };
+    const question = 'Choose a candidate\\n\\n--- 1. Details in the question ---';
+    const choices = { dialogId: 'handoff-choices', kind: 'select',
+      title: question + '\\n\\n--- 1. Candidate preview ---\\nPreview details', options: [...options, other] };
     const retained = { dialog: { ...choices, dialogId: 'earlier-choices' }, reason: 'answered', answer: options[0] };
     try {
       view.closedDialogs = [retained];
@@ -236,19 +238,30 @@ try {
       view.closedDialogs = [retained, summary];
       view.pendingDialogs = [];
       const summarized = await sample(expanded, -1, 'Closing choices');
-      view.pendingDialogs = [{ dialogId: 'handoff-input', kind: 'input', title: [choices.title, options.join('\\n'), 'Type your answer:'].join('\\n\\n') }];
+      view.pendingDialogs = [{ dialogId: 'handoff-input', kind: 'input', title: [question, options.join('\\n'), 'Type your answer:'].join('\\n\\n') }];
       await view.updateComplete;
       await open().updateComplete;
       const input = open().shadowRoot.querySelector('input[name="dialog-answer"]');
       input.focus({ preventScroll: true });
       if (open().shadowRoot.activeElement !== input) throw Error('Manual answer must accept focus during the handoff');
       await sample(summarized, 1, 'Opening manual answer');
-      view.pendingDialogs = [];
+      const freshChoices = { ...choices, dialogId: 'unrelated-predecessor' };
+      view.pendingDialogs = [freshChoices];
       await view.updateComplete;
+      await open().updateComplete;
+      const freshExpanded = scroller.scrollHeight;
+      view.closedDialogs = [retained, { ...summary, dialog: freshChoices }];
+      view.pendingDialogs = [];
+      await sample(freshExpanded, -1, 'Closing fresh choices before unrelated input');
+      const jumpEnd = view.shadowRoot.querySelector('.chat-jumps button:last-of-type');
+      jumpEnd.click();
+      await view.updateComplete;
+      if (!jumpEnd.classList.contains('following')) throw Error('Expected stock live-tail following before unrelated input');
       view.pendingDialogs = [{ dialogId: 'unrelated', kind: 'input', title: 'Unrelated input ' + 'long text '.repeat(180) }];
       await view.updateComplete;
       await open().updateComplete;
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      if (open().offsetHeight <= scroller.clientHeight) throw Error('Unrelated input must be taller than the viewport');
       if (Math.abs(open().getBoundingClientRect().top - scroller.getBoundingClientRect().top) > 2) {
         throw Error('An unrelated tall input must retain stock reveal at its heading');
       }

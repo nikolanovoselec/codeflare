@@ -121,16 +121,18 @@ export function patchPiWebManualAnswerHandoff(source) {
         && options.at(-1) === options.length + '. Type something.' && last.answer === options.at(-1);
       const separator = '\\n\\n';
       if (closing) {
-        // The RPC questionnaire repeats its question and numbered choices in the input title.
-        const question = prior.title.split(/\\n\\n--- \\d+\\. /, 1)[0];
-        this.codeflareManualAnswer = { id: prior.dialogId,
-          prefix: question + separator + options.slice(0, -1).join('\\n') + separator };
+        // Strip the known input suffix, not a delimiter that can occur inside the question.
+        this.codeflareManualAnswer = { id: prior.dialogId, selectTitle: prior.title,
+          suffix: separator + options.slice(0, -1).join('\\n') + separator + 'Type your answer:' };
       }
       let opening = false;
       const manual = this.codeflareManualAnswer;
       if (manual && next && changed.has('pendingDialogs') && next.dialogId !== prior?.dialogId) {
-        opening = next.kind === 'input' && next.title.startsWith(manual.prefix)
-          && next.title.slice(manual.prefix.length) === 'Type your answer:';
+        if (next.kind === 'input' && next.title.endsWith(manual.suffix)) {
+          const question = next.title.slice(0, -manual.suffix.length);
+          opening = manual.selectTitle === question || (manual.selectTitle.startsWith(question)
+            && /^\\n\\n--- \\d+\\. [^\\n]+ preview ---\\n/.test(manual.selectTitle.slice(question.length)));
+        }
         this.codeflareManualAnswer = undefined;
       } else if (manual && !this.closedDialogs.some(outcome => outcome.dialog.dialogId === manual.id)) {
         this.codeflareManualAnswer = undefined;
