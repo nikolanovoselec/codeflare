@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { it } from 'node:test';
+import { rootCertificates } from 'node:tls';
 
 // node-pty creates a separate session for its child. Stop the host first so it
 // cannot fork during cleanup, then collect and kill its owned descendants too.
@@ -36,6 +37,13 @@ it('REQ-TERM-033 AC2: real host prewarm waits for restored snapshot bytes and th
   const flag = join(runtime, 'services/init-complete');
   const launch = join(root, 'terminal-launch.json');
   const peer = join(root, 'terminal-peer.cjs');
+  const mountedCa = join(root, 'mounted-ca.pem');
+  const systemBundle = join(root, 'system-bundle.pem');
+  const trustEnv = {
+    NODE_EXTRA_CA_CERTS: mountedCa,
+    SSL_CERT_FILE: systemBundle,
+    REQUESTS_CA_BUNDLE: systemBundle,
+  };
   let child;
   let closed = Promise.resolve();
   let diagnostics = '';
@@ -79,13 +87,17 @@ it('REQ-TERM-033 AC2: real host prewarm waits for restored snapshot bytes and th
     join(home, '.cache'), join(home, '.local/state'), join(root, 'tmp')]) {
     mkdirSync(dir, { recursive: true });
   }
+  writeFileSync(mountedCa, rootCertificates[0]);
+  writeFileSync(systemBundle, rootCertificates[0]);
+  // A direct Node executable observes the real PTY launch without sourcing .bashrc.
   writeFileSync(peer, `
 const fs = require('node:fs');
 const path = require('node:path');
 const home = process.env.HOME;
 const snapshot = path.join(home, '.codeflare/herdr/sessions', 'cf-' + process.env.SESSION_ID, 'session.json');
 const receipt = { pid: process.pid, terminalId: process.env.TERMINAL_ID,
-  initObserved: fs.existsSync(process.env.CODEFLARE_INIT_FLAG_FILE) };
+  initObserved: fs.existsSync(process.env.CODEFLARE_INIT_FLAG_FILE),
+  trustEnv: Object.fromEntries(${JSON.stringify(Object.keys(trustEnv))}.map(key => [key, process.env[key]])) };
 try { receipt.bytes = fs.readFileSync(snapshot).toString('base64'); }
 catch (error) { receipt.error = error.code; }
 const destination = ${JSON.stringify(launch)};
@@ -102,6 +114,7 @@ setTimeout(() => process.exit(0), 15_000);
     stdio: ['ignore', 'pipe', 'pipe'],
     // Do not inherit credentials, NODE_OPTIONS, operator config, or user paths.
     env: {
+      ...trustEnv,
       PATH: '/usr/local/bin:/usr/bin:/bin',
       HOME: home,
       XDG_CONFIG_HOME: join(home, '.config'),
@@ -182,6 +195,7 @@ setTimeout(() => process.exit(0), 15_000);
   const receipt = JSON.parse(readFileSync(launch, 'utf8'));
   assert.equal(receipt.terminalId, '1');
   assert.equal(receipt.initObserved, true);
+  assert.deepEqual(receipt.trustEnv, trustEnv, 'REQ-ENTERPRISE-005 AC2: the real PTY inherits all three Host trust variables');
   assert.equal(receipt.error, undefined);
   assert.deepEqual(Buffer.from(receipt.bytes, 'base64'), restoredBytes);
   assertAlive();
