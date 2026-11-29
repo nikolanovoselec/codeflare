@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-11-29: Corporate GitHub sign-in
+
+- [Dashboard Connect](github.md#req-github-336-dashboard-corporate-github-sign-in) can open a configured corporate GitHub sign-in page in a new tab before starting the existing authorization flow.
+
 ## 2026-11-29: Vibe readability and quiet Goal reminders
 
 - [Vibe model selection](models-and-routing.md#req-enterprise-324-vibe-gateway-route-names) shows configured Gateway names without changing routing IDs.

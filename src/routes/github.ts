@@ -28,6 +28,7 @@ import {
   getGithubProvider,
   getGithubConnectionStatus,
   readGithubProfileGrant,
+  readGithubSignInUrl,
   resolveGithubToken,
   GITHUB_REFRESH_UNAVAILABLE,
   disconnectGithub,
@@ -104,9 +105,10 @@ function toRepoSummary(repo: GithubRepoApiResponse): RepoSummary {
 // GET /api/github/status — connection state (never the token).
 app.get('/status', async (c) => {
   if (!githubFeatureEnabled(c.env)) return c.json({ enabled: false, connected: false });
-  const status = await getGithubConnectionStatus(c.env, c.get('bucketName'));
-  const provider = await getGithubProvider(c.env);
-  return c.json({ enabled: true, configured: provider !== null, ...status });
+  const [status, provider, signInUrl] = await Promise.all([
+    getGithubConnectionStatus(c.env, c.get('bucketName')), getGithubProvider(c.env), readGithubSignInUrl(c.env),
+  ]);
+  return c.json({ enabled: true, configured: provider !== null, ...status, ...(signInUrl && { signInUrl }) });
 });
 
 const OwnedRepoProfile = z.object({

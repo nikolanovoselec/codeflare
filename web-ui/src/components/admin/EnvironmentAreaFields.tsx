@@ -88,6 +88,7 @@ const EnvironmentAreaFields: Component<Props> = (props) => {
     </Match>
     <Match when={props.section === 'github'}>
       <label class="admin-form-field"><span>Provider</span><select name="providerType" value={text(current().providerType) || 'app'}><option value="app">GitHub App</option><option value="oauth">OAuth App</option></select></label>
+      {field('signInUrl', 'Corporate GitHub sign-in URL (optional)', 'url')}
       {field('appClientId', 'GitHub App client ID')}{field('appReplacementSecret', 'Replacement App secret', 'password', '')}{field('oauthClientId', 'OAuth client ID')}{field('oauthReplacementSecret', 'Replacement OAuth secret', 'password', '')}
     </Match>
     <Match when={props.section === 'cloudflareConnection'}>{field('clientId', 'Cloudflare OAuth client ID')}{field('replacementSecret', 'Replacement client secret', 'password', '')}</Match>
@@ -146,7 +147,7 @@ export function environmentValues(section: ConfigurationSection, mode: Administr
       syncPolicyMode: checked(data, 'syncPolicyMode') ? 'include' : 'exclude',
     };
     case 'managedEnvironment': return checked(data, 'enabled') ? { enabled: true, repository: value(data, 'repository'), personalAccessToken: value(data, 'personalAccessToken'), publicKey: value(data, 'publicKey'), immutableResources: checked(data, 'immutableResources'), disableUserCreatedResources: checked(data, 'disableUserCreatedResources') } : { enabled: false };
-    case 'github': return { providerType: value(data, 'providerType'), appClientId: value(data, 'appClientId'), appReplacementSecret: value(data, 'appReplacementSecret'), oauthClientId: value(data, 'oauthClientId'), oauthReplacementSecret: value(data, 'oauthReplacementSecret') };
+    case 'github': return { providerType: value(data, 'providerType'), appClientId: value(data, 'appClientId'), appReplacementSecret: value(data, 'appReplacementSecret'), oauthClientId: value(data, 'oauthClientId'), oauthReplacementSecret: value(data, 'oauthReplacementSecret'), signInUrl: value(data, 'signInUrl') };
     case 'cloudflareConnection': return { clientId: value(data, 'clientId'), replacementSecret: value(data, 'replacementSecret') };
     case 'usageReports': return checked(data, 'enabled') ? { enabled: true, recipients: split(data.get('recipients')), day: Number(value(data, 'day')), hour: Number(value(data, 'hour')), timezone: value(data, 'timezone') } : { enabled: false };
   }

@@ -637,6 +637,7 @@ export const GithubStatusResponseSchema = z.object({
   connected: z.boolean(),
   login: z.string().optional(),
   source: z.union([z.literal('app'), z.literal('oauth'), z.literal('pat')]).optional(),
+  signInUrl: z.string().optional(),
 });
 
 // GET /api/cloudflare/status. `accounts` is surfaced only when connected without a

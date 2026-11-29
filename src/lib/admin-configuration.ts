@@ -9,6 +9,7 @@ import { ADMIN_CONFIGURATION_KEYS, SETUP_KEYS, getPreferencesKey, getUsageReport
 import { encryptAndStore, getOrImportKey } from './kv-crypto';
 import { isOnboardingLandingPageActive, isSaasModeActive, isSessionOidcMode } from './onboarding';
 import { isEnterpriseMode } from './subscription';
+import { parseGithubSignInUrl, readGithubSignInUrl } from './github-token';
 import { nextReportDelivery, normalizeReportSettings, type EnabledReportSettings, type ReportSettingsInput } from './usage-reports';
 import { handleCreateAccessApp } from '../routes/setup/access';
 import { handleConfigureCustomDomain } from '../routes/setup/custom-domain';
@@ -185,6 +186,7 @@ const sectionSchemas: Record<ConfigurationSection, z.ZodType<ConfigurationValues
     appReplacementSecret: replacementSecret,
     oauthClientId: z.string().trim().max(256),
     oauthReplacementSecret: replacementSecret,
+    signInUrl: z.string().trim().max(2048).optional(),
   }).strict(),
   cloudflareConnection: z.object({
     clientId: z.string().trim().max(256),
@@ -567,6 +569,7 @@ async function readCurrentConfigurationValues(
         providerType: (await env.KV.get(SETUP_KEYS.GITHUB_PROVIDER_TYPE)) ?? 'app',
         appClientId: (await env.KV.get(SETUP_KEYS.GITHUB_APP_CLIENT_ID)) ?? '',
         oauthClientId: (await env.KV.get(SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID)) ?? '',
+        signInUrl: (await readGithubSignInUrl(env)) ?? '',
       };
     case 'cloudflareConnection':
       return { clientId: (await env.KV.get(SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_ID)) ?? '' };
@@ -594,6 +597,11 @@ export async function validateConfigurationValues(
   let values: ConfigurationValues;
   try {
     values = normalizeValues(section, mode, parsed.data);
+    if (section === 'github' && typeof values.signInUrl === 'string' && values.signInUrl) {
+      const url = parseGithubSignInUrl(env, values.signInUrl);
+      if (!url) return { fieldErrors: { signInUrl: ['Enter an HTTPS organization or SSO URL on the configured GitHub host, without credentials, query, or fragment.'] } };
+      values.signInUrl = url;
+    }
     // Older clients omit this field while editing the other governance controls.
     // Omission preserves the saved mode; only absent storage selects Exclude.
     if (section === 'dataGovernance' && values.syncPolicyMode === undefined) {
@@ -1096,6 +1104,11 @@ export async function executeConfigurationTask(
         if (!key) throw new Error('Encryption key unavailable');
         if (appSecret) await encryptAndStore(env.KV, SETUP_KEYS.GITHUB_APP_CLIENT_SECRET, { secret: appSecret }, key);
         if (oauthSecret) await encryptAndStore(env.KV, SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET, { secret: oauthSecret }, key);
+      }
+      // Setup and older clients omit this field; only an explicit blank clears it.
+      if (typeof values.signInUrl === 'string') {
+        if (values.signInUrl) await env.KV.put(SETUP_KEYS.GITHUB_SIGN_IN_URL, values.signInUrl);
+        else await env.KV.delete(SETUP_KEYS.GITHUB_SIGN_IN_URL);
       }
       return;
     }

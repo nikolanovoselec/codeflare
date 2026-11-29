@@ -55,6 +55,24 @@ export function connectStateSecret(env: Env): string | null {
 function webHost(env: Env): string {
   return env.GITHUB_HOST?.trim() || 'github.com';
 }
+/** Browser-only sign-in entry point on the deployment's GitHub web host. */
+export function parseGithubSignInUrl(env: Env, value: string): string | undefined {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.host !== webHost(env).toLowerCase()
+        || url.username || url.password || url.search || url.hash
+        || !/^\/(?:[a-z0-9][a-z0-9-]*|(?:orgs|enterprises)\/[a-z0-9][a-z0-9-]*\/sso)\/?$/i.test(url.pathname)) return;
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function readGithubSignInUrl(env: Env): Promise<string | undefined> {
+  const value = await env.KV.get(SETUP_KEYS.GITHUB_SIGN_IN_URL);
+  return value ? parseGithubSignInUrl(env, value) : undefined;
+}
+
 function apiHost(env: Env): string {
   return env.GITHUB_API_HOST?.trim() || 'api.github.com';
 }

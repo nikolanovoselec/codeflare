@@ -270,6 +270,7 @@ export const SETUP_KEYS = {
   GITHUB_APP_CLIENT_ID: 'setup:github_app_client_id',
   GITHUB_APP_CLIENT_SECRET: 'setup:github_app_client_secret',
   GITHUB_OAUTH_CLIENT_ID: 'setup:github_oauth_client_id',
+  GITHUB_SIGN_IN_URL: 'setup:github_sign_in_url',
   GITHUB_OAUTH_CLIENT_SECRET: 'setup:github_oauth_client_secret',
   // Connect-to-Cloudflare OAuth client, admin-configured in the Setup wizard so a
   // user can authorize their OWN Cloudflare account (3-legged OAuth) instead of

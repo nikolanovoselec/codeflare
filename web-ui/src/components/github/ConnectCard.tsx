@@ -6,14 +6,15 @@ import TierChooserDialog from '../connect/TierChooserDialog';
 import { githubConnectUrl } from '../../api/github';
 import { GITHUB_TIERS, type ScopeTier } from '../../lib/token-scopes';
 import { sessionStore } from '../../stores/session';
+import { githubStore } from '../../stores/github';
 
 // The "Connect GitHub" affordance in the dashboard repo panel. Connect is a
 // top-level browser navigation (the Worker 302s to GitHub and returns to
 // /app/?github=connected). In non-enterprise modes the button opens a tier
 // chooser (a popover on desktop, a bottom sheet on mobile — the "+ New Session"
 // pattern); picking a level connects with ?tier=. Enterprise uses an admin-
-// configured GitHub App whose fixed permissions ignore the tier, so the button
-// connects directly with a bare URL and no dialog.
+// configured provider receives the existing bare URL. An optional corporate
+// sign-in step comes before either flow; no OAuth state is minted until Connect.
 const ConnectCard: Component<{ compact?: boolean }> = props => {
   const [dialogOpen, setDialogOpen] = createSignal(false);
   const [tier, setTier] = createSignal<ScopeTier>('recommended');
@@ -29,12 +30,24 @@ const ConnectCard: Component<{ compact?: boolean }> = props => {
     window.location.href = `${base}${sep}tier=${encodeURIComponent(t)}`;
   };
 
-  const onButtonClick = () => {
+  let signInDialog: HTMLDialogElement | undefined;
+  let openedSignInUrl: string | undefined;
+  const continueConnect = () => {
     if (sessionStore.enterpriseMode) {
       connect();
       return;
     }
     setDialogOpen(true);
+  };
+
+  const onButtonClick = () => {
+    const url = githubStore.status?.signInUrl;
+    if (url && url !== openedSignInUrl) {
+      signInDialog?.showModal();
+      return;
+    }
+    openedSignInUrl = undefined;
+    continueConnect();
   };
 
   const onPick = (t: ScopeTier) => {
@@ -60,6 +73,22 @@ const ConnectCard: Component<{ compact?: boolean }> = props => {
         <Icon path={mdiGithub} size={16} />
         <span>{props.compact ? 'Click here to login with GitHub' : 'Connect GitHub'}</span>
       </button>
+      <Show when={githubStore.status?.signInUrl}>
+        {(url) => (
+          <dialog ref={signInDialog} class="github-sign-in-dialog" aria-label="Corporate GitHub sign-in">
+            <h2>Corporate GitHub sign-in</h2>
+            <p>If you’re not signed in to corporate GitHub, open the sign-in page in a new tab. Then return here and click Connect GitHub again.</p>
+            <div class="github-sign-in-actions">
+              <a class="github-connect-btn" href={url()} target="_blank" rel="noopener noreferrer" onClick={() => {
+                openedSignInUrl = url();
+                signInDialog?.close();
+              }}>Open corporate sign-in</a>
+              <button type="button" class="github-connect-btn" onClick={() => { signInDialog?.close(); continueConnect(); }}>Already signed in? Continue</button>
+              <button type="button" class="github-connect-btn" onClick={() => signInDialog?.close()}>Cancel</button>
+            </div>
+          </dialog>
+        )}
+      </Show>
       {/* Portal escapes .dashboard-panel's backdrop-filter, which otherwise
           becomes the containing block for the dialog's position:fixed (mirrors
           how Dashboard.tsx mounts CreateSessionDialog — the "+ New Session"

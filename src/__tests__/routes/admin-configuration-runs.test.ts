@@ -159,6 +159,26 @@ describe('configuration runs (REQ-SETUP-018)', () => {
     });
   });
 
+  it('saves the corporate GitHub sign-in URL, preserves it on omission, and clears it when blank', async () => {
+    const { app } = createApp();
+    const endpoint = '/admin/configuration';
+    const url = 'https://github.com/example-org';
+    for (const [baseRevision, signInUrl, expected] of [[0, url, url], [1, undefined, url], [2, '', '']] as const) {
+      const response = await post(app, { section: 'github', baseRevision, values: { ...githubValues, signInUrl } });
+      expect(response.status).toBe(200);
+      expect(snapshots(await response.text()).at(-1).run.state).toBe('succeeded');
+      const saved = await app.request(endpoint);
+      expect(saved.status).toBe(200);
+      expect(await saved.json()).toMatchObject({ sections: { github: { signInUrl: expected } } });
+    }
+  });
+
+  it.each(['http://github.com/example', 'https://github.com@evil.example/org', 'https://github.com/login?return_to=elsewhere'])('rejects unsafe GitHub sign-in URL %s', async (signInUrl) => {
+    const { app } = createApp();
+    const response = await post(app, { section: 'github', baseRevision: 0, values: { ...githubValues, signInUrl } });
+    expect(response.status).toBe(400);
+  });
+
   it('streams sanitized snapshots, applies one section, increments revision once, and releases admission', async () => {
     const { app, kv } = createApp({ ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') });
     const secretMarker = 'must-never-enter-run-record';

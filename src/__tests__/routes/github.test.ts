@@ -117,6 +117,15 @@ describe('REQ-GITHUB-002 / REQ-GITHUB-007: GET /api/github/status', () => {
     expect(body.connected).toBe(false);
   });
 
+  it('publishes only a safe configured corporate GitHub sign-in URL', async () => {
+    const app = createTestApp(ENT);
+    const url = 'https://github.com/example-org';
+    await mockKV.put('setup:github_sign_in_url', url);
+    expect(await (await app.request('/api/github/status')).json()).toMatchObject({ signInUrl: url });
+    await mockKV.put('setup:github_sign_in_url', 'https://evil.example/example-org');
+    expect(await (await app.request('/api/github/status')).json()).not.toHaveProperty('signInUrl');
+  });
+
   it('REQ-GITHUB-002: reports connected with login + source when a token exists', async () => {
     mockKV._set(KEY, { githubToken: 'gho_status_private_canary', githubRefreshToken: 'ghr_status_private_canary', githubTokenSource: 'app', githubLogin: 'octo' } satisfies DeployKeys);
     const res = await createTestApp(ENT).request('/api/github/status');

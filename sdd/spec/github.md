@@ -114,6 +114,50 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 ---
 
+### REQ-GITHUB-336: Dashboard corporate GitHub sign-in
+
+**Intent:** Let users sign in to corporate GitHub before connecting their account.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Dashboard Connect offer a corporate sign-in overlay only when Administration configures a sign-in URL. Opening it preserves the Dashboard; the next Connect click or explicit Continue starts the usual OAuth flow. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (offers corporate sign-in only on click and then starts the normal flow (%s)) -->
+
+**Constraints:** The sign-in step does not verify login or change OAuth authorization.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-GITHUB-002](#req-github-002-github-panel-and-repository-listing), [REQ-GITHUB-337](#req-github-337-corporate-github-sign-in-configuration)
+
+**Verification:** Automated: [GitHub panel tests](../../web-ui/src/__tests__/components/GitHubPanel.test.tsx)
+
+**Status:** Implemented
+
+---
+
+### REQ-GITHUB-337: Corporate GitHub sign-in configuration
+
+**Intent:** Let administrators provide a trusted sign-in entry point for their deployment.
+
+**Applies To:** Admin
+
+**Acceptance Criteria:**
+
+1. Administration saves or clears the optional URL. Only an HTTPS organization or SSO URL on the configured GitHub web host, without credentials, query, or fragment, may reach authenticated status. <!-- @impl: src/lib/github-token.ts::parseGithubSignInUrl --> <!-- @impl: src/routes/github.ts::app --> <!-- @test: src/__tests__/routes/admin-configuration-runs.test.ts (saves the corporate GitHub sign-in URL, preserves it on omission, and clears it when blank) --> <!-- @test: src/__tests__/routes/admin-configuration-runs.test.ts (rejects unsafe GitHub sign-in URL %s) --> <!-- @test: src/__tests__/routes/github.test.ts (publishes only a safe configured corporate GitHub sign-in URL) -->
+
+**Constraints:** Omitting the field preserves the saved URL.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-GITHUB-008](#req-github-008-enterprise-github-provider-configuration-via-setup)
+
+**Verification:** Automated: [Configuration runs](../../src/__tests__/routes/admin-configuration-runs.test.ts), [GitHub status](../../src/__tests__/routes/github.test.ts)
+
+**Status:** Implemented
+
+---
+
 ### REQ-GITHUB-003: Enterprise egress-injected GitHub credentials
 
 **Intent:** In enterprise mode the agent's git/`gh`/API calls to GitHub are authenticated by injecting the user's token at the container egress boundary, so the real token never enters the container.

@@ -129,10 +129,55 @@ describe('GitHubPanel Component', () => {
       fireEvent.click(btn);
       // Connect fires immediately; the tier chooser is never mounted.
       expect(screen.queryByTestId('github-tier-dialog')).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: 'Corporate GitHub sign-in' })).not.toBeInTheDocument();
       expect(mockLocation.href).toBe('/api/github/connect');
 
       Object.defineProperty(window, 'location', { value: originalLocation, writable: true });
     } finally {
+      sessionStore.setEnterpriseMode(false);
+    }
+  });
+
+  it.each(['sign-in link', 'already signed in'])('offers corporate sign-in only on click and then starts the normal flow (%s)', async (action) => {
+    const url = 'https://github.com/example-org';
+    sessionStore.setEnterpriseMode(true);
+    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: false, signInUrl: url });
+    const originalLocation = window.location;
+    const mockLocation = { href: '', search: '', pathname: '/app/' };
+    const prototype = HTMLDialogElement.prototype;
+    const originals = Object.fromEntries(['showModal', 'close'].map(name => [name, Object.getOwnPropertyDescriptor(prototype, name)]));
+    Object.defineProperties(prototype, {
+      showModal: { configurable: true, value: function (this: HTMLDialogElement) { this.open = true; } },
+      close: { configurable: true, value: function (this: HTMLDialogElement) { this.open = false; } },
+    });
+    Object.defineProperty(window, 'location', { value: mockLocation, writable: true });
+    try {
+      render(() => <GitHubPanel />);
+      const connect = await screen.findByRole('button', { name: 'Connect GitHub' });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      fireEvent.click(connect);
+      const dialog = within(screen.getByRole('dialog', { name: 'Corporate GitHub sign-in' }));
+      expect(mockLocation.href).toBe('');
+      const link = dialog.getByRole('link', { name: /Open corporate sign-in/ });
+      expect(link).toHaveAttribute('href', url);
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      if (action === 'sign-in link') {
+        link.addEventListener('click', (event) => event.preventDefault(), { once: true });
+        fireEvent.click(link);
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(mockLocation.href).toBe('');
+        fireEvent.click(connect);
+      } else {
+        fireEvent.click(dialog.getByRole('button', { name: 'Already signed in? Continue' }));
+      }
+      expect(mockLocation.href).toBe('/api/github/connect');
+    } finally {
+      for (const [name, descriptor] of Object.entries(originals)) {
+        if (descriptor) Object.defineProperty(prototype, name, descriptor);
+        else Reflect.deleteProperty(prototype, name);
+      }
+      Object.defineProperty(window, 'location', { value: originalLocation, writable: true });
       sessionStore.setEnterpriseMode(false);
     }
   });

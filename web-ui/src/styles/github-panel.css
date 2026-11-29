@@ -75,6 +75,20 @@
   color: var(--color-accent);
 }
 
+.github-sign-in-dialog {
+  box-sizing: border-box;
+  inline-size: min(28rem, calc(100% - 2rem));
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-elevated);
+  color: var(--color-text-primary);
+}
+
+.github-sign-in-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.github-sign-in-dialog h2 { margin-block-start: 0; }
+.github-sign-in-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
 /* ── Connected header ── */
 .github-connected-header {
   display: flex;
