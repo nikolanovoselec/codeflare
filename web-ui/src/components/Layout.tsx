@@ -485,6 +485,7 @@ const Layout: Component<LayoutProps> = (props) => {
     const frame = shownChatStatus().frame;
     return frame && chatPanelSizes().get(frame);
   };
+  const activeChatCompactHeight = () => activeChatPanelSize()?.compactHeight;
   const reportChatPanelSize = (frame: ChatFrame, size?: ChatPanelSize) => setChatPanelSizes(current => {
     if (!size && !current.has(frame)) return current;
     const next = new Map(current);
@@ -1459,7 +1460,9 @@ const Layout: Component<LayoutProps> = (props) => {
 
       <div class="layout-workspace" classList={{ 'layout-workspace--chat': showOpenChatPanel() }}
         data-chat-keyboard={visibleChatKeyboardInset() > 0 ? 'open' : undefined}
-        style={{ '--chat-keyboard-inset': `${visibleChatKeyboardInset()}px` }}
+        data-chat-compact={activeChatCompactHeight() === undefined ? undefined : ''}
+        style={{ '--chat-keyboard-inset': `${visibleChatKeyboardInset()}px`,
+          '--chat-compact-height': activeChatCompactHeight() === undefined ? undefined : `${activeChatCompactHeight()}px` }}
         role={showOpenChatPanel() ? 'group' : undefined} aria-label={showOpenChatPanel() ? 'Vibe Chat' : undefined}>
         {/* Header - only shown when not on dashboard */}
         <Show when={!showDashboard()}>
@@ -1497,10 +1500,7 @@ const Layout: Component<LayoutProps> = (props) => {
         </Show>
 
         {/* Middle section - main content */}
-        <div class="layout-middle" classList={{ 'layout-middle--chat-expanding': !!activeChatPanelSize()?.expanding }}
-          data-chat-compact={activeChatPanelSize()?.compactHeight === undefined ? undefined : ''}
-          style={{ '--chat-compact-height': activeChatPanelSize()?.compactHeight === undefined
-            ? undefined : `${activeChatPanelSize()?.compactHeight}px` }}>
+        <div class="layout-middle" classList={{ 'layout-middle--chat-expanding': !!activeChatPanelSize()?.expanding }}>
           {/* Main content */}
           <TerminalArea
             workspaceMode={dashboardWorkspaceMode()}

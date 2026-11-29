@@ -410,8 +410,8 @@ try {
     const viewport = document.createElement('iframe');
     viewport.style.cssText = 'position:fixed;left:-3000px;top:0;border:0;width:' + width + 'px;height:844px';
     viewport.srcdoc = '<!doctype html><style>:root{--header-height:48px}' + layoutCss + '</style>' +
-      '<div class="layout"><div class="layout-workspace layout-workspace--chat"><header class="header">Codeflare</header>' +
-      '<div class="layout-middle" style="--chat-compact-height:200px"><iframe class="pi-web-chat__frame" title="Pi Chat"></iframe></div></div></div>';
+      '<div class="layout"><div class="layout-workspace layout-workspace--chat" data-chat-compact style="--chat-compact-height:200px"><header class="header">Codeflare</header>' +
+      '<div class="layout-middle"><iframe class="pi-web-chat__frame" title="Pi Chat"></iframe></div></div></div>';
     await new Promise(resolve => {
       viewport.addEventListener('load', resolve, { once: true });
       document.body.appendChild(viewport);
@@ -420,9 +420,11 @@ try {
     const header = doc.querySelector('header');
     const middle = doc.querySelector('.layout-middle');
     const frame = doc.querySelector('.pi-web-chat__frame');
+    const workspace = middle.parentElement;
     const compactHeader = header.getBoundingClientRect();
     const compactFrame = frame.getBoundingClientRect();
-    middle.style.removeProperty('--chat-compact-height');
+    workspace.style.removeProperty('--chat-compact-height');
+    workspace.removeAttribute('data-chat-compact');
     const fullHeader = header.getBoundingClientRect();
     const fullFrame = frame.getBoundingClientRect();
     const aligned = (head, chat) => head.left === chat.left && head.right === chat.right;
@@ -439,7 +441,6 @@ try {
       throw Error(width + ': above the phone breakpoint the header must stay with the centered frame');
     }
     if (width === 1024) {
-      const workspace = middle.parentElement;
       workspace.style.setProperty('--chat-keyboard-inset', '30px');
       workspace.setAttribute('data-chat-keyboard', 'open');
       const midwayTop = header.getBoundingClientRect().top;
@@ -447,15 +448,23 @@ try {
         throw Error('Tablet Chat must move progressively as the keyboard begins opening');
       }
       workspace.style.setProperty('--chat-keyboard-inset', '360px');
-      middle.style.setProperty('--chat-compact-height', '200px');
-      middle.setAttribute('data-chat-compact', '');
-      const emptyFrame = frame.getBoundingClientRect();
-      if (emptyFrame.height !== 200 || Math.abs(emptyFrame.bottom - 484) > 1 || header.getBoundingClientRect().bottom !== emptyFrame.top) {
-        throw Error('Compact tablet Chat and its header must sit together just above the keyboard');
+      workspace.style.setProperty('--chat-compact-height', '200px');
+      workspace.setAttribute('data-chat-compact', '');
+      for (const inset of [0, 30, 280, 320, 360, 320, 280, 30, 0]) {
+        if (inset > 0) workspace.setAttribute('data-chat-keyboard', 'open');
+        else workspace.removeAttribute('data-chat-keyboard');
+        workspace.style.setProperty('--chat-keyboard-inset', inset + 'px');
+        const emptyFrame = frame.getBoundingClientRect();
+        if (emptyFrame.height !== 200 || Math.abs(emptyFrame.bottom - Math.min(compactFrame.bottom, 844 - inset)) > 1 ||
+          header.getBoundingClientRect().bottom !== emptyFrame.top) {
+          throw Error('Compact tablet Chat must stay centered until the keyboard reaches it, then follow the keyboard: inset=' + inset);
+        }
       }
       // With no valid compact measurement, use the same fit as populated Chat.
-      middle.style.removeProperty('--chat-compact-height');
-      middle.removeAttribute('data-chat-compact');
+      workspace.setAttribute('data-chat-keyboard', 'open');
+      workspace.style.setProperty('--chat-keyboard-inset', '360px');
+      workspace.style.removeProperty('--chat-compact-height');
+      workspace.removeAttribute('data-chat-compact');
       const fittedHeader = header.getBoundingClientRect();
       const fittedFrame = frame.getBoundingClientRect();
       if (Math.abs(fittedHeader.top - fullHeader.top / 2) > 1 || fittedHeader.bottom !== fittedFrame.top ||

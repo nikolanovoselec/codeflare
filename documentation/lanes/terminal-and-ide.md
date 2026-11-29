@@ -249,7 +249,7 @@ For [REQ-AGENT-292](../../sdd/spec/agents.md#req-agent-292-tablet-chat-keyboard-
 
 For the empty-Chat comparison, keep the same ready, empty conversation with no dialog. In both viewports, keep a coarse pointer and a width above 640 CSS pixels, and confirm the workspace has `data-chat-keyboard="open"`. In browser inspection, compare the composer and status slots’ combined `offsetHeight` with the iframe’s `offsetHeight` minus the `chat-view` element’s `offsetHeight`. Both slot heights must be positive.
 
-- **Compact:** When the controls fit, verify that `.layout-middle` has `--chat-compact-height` set and the header and compact Chat sit together just above the keyboard without blank history.
+- **Compact:** When the controls fit, verify that the workspace sets `--chat-compact-height` and the header and compact Chat sit together just above the keyboard without blank history.
 - **Set up capture:** In remote DevTools, add a non-pausing logpoint on the final `compact(...)` call in `watchCompactHistory` in `PiWebChat.tsx`. Log `[remaining, composerHeight, statusHeight]` before the call changes the cap.
 - **Trigger fallback:** Constrain the viewport, for example with split-screen. Look for a sample with two positive control heights whose sum exceeds `remaining`. Confirm the cap clears while tablet fit stays active and the controls remain reachable.
 - **Record the result:** If you cannot capture the shortfall and observe the resulting fallback, mark the case unexercised. An unset cap alone is not a pass.
