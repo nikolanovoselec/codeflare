@@ -96,6 +96,65 @@ export function patchPiWebDialogDismissal(source) {
     [closedActions, collapseStyles]]);
 }
 
+export function patchPiWebManualAnswerHandoff(source) {
+  const render = '${this.renderExtensionDialogs()}';
+  const selector = '.chat > extension-dialog-card.open-dialog-card';
+  const before = 'update(e){let t=e.get(`messageStart`),n=e.has(`sessionId`)';
+  const after = 'super.update(e)}updated(e){e.has(`loadingMore`)';
+  const follow = 'openedForm:e.has(`pendingDialogs`)&&this.isNewOpenDialog(e.get(`pendingDialogs`))';
+  // Stock records the select outcome and the follow-up input in separate updates.
+  // Animate their shared transcript space, not the transcript or its scroll policy.
+  const methods = `codeflareMeasureDialogHandoff(changed) {
+      if (changed.has('sessionId') || changed.has('machineId')) {
+        this.codeflareDialogHandoff?.cancel();
+        return;
+      }
+      if ((!changed.has('pendingDialogs') && !changed.has('closedDialogs'))
+          || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const prior = changed.get('pendingDialogs')?.[0];
+      const next = this.pendingDialogs[0];
+      const last = this.closedDialogs.at(-1);
+      const answeredChoice = last?.reason === 'answered' && last.dialog.kind === 'select';
+      const closing = answeredChoice && prior?.dialogId === last.dialog.dialogId && prior.dialogId !== next?.dialogId;
+      const opening = answeredChoice && next?.kind === 'input' && changed.has('pendingDialogs') && prior?.dialogId !== next.dialogId;
+      const region = this.renderRoot.querySelector('.codeflare-dialog-region');
+      if ((!closing && !opening) || !region?.animate) return;
+      return { region, height: region.getBoundingClientRect().height, opening };
+    }
+    async codeflareAnimateDialogHandoff(handoff) {
+      const { region, height } = handoff;
+      const children = [...region.querySelectorAll('extension-dialog-card')];
+      const previous = this.codeflareDialogHandoff;
+      await Promise.all(children.map(child => child.updateComplete));
+      if (!region.isConnected || this.codeflarePendingHandoff !== handoff) return;
+      previous?.cancel();
+      const target = region.getBoundingClientRect().height;
+      if (Math.abs(target - height) < 1) return;
+      const animation = region.animate([
+        { height: height + 'px', overflow: 'clip' },
+        { height: target + 'px', overflow: 'clip' },
+      ], { duration: 360, easing: 'ease-out', fill: 'backwards' });
+      this.codeflareDialogHandoff = animation;
+      // Follow only when the stock controller is still following the live tail.
+      const resize = new ResizeObserver(() => this.scrollFlows.onContentLayoutChanged());
+      resize.observe(region);
+      try { await animation.finished; } catch { /* A newer handoff superseded this one. */ }
+      finally {
+        resize.disconnect();
+        if (this.codeflareDialogHandoff === animation) this.codeflareDialogHandoff = undefined;
+      }
+    }
+    `;
+  return replaceReviewed(source, [
+    [render, '${this.pendingDialogs.length || this.closedDialogs.length ? o`<div class="codeflare-dialog-region" style="display: flow-root">${this.renderExtensionDialogs()}</div>` : null}'],
+    [`getOpenForm:e=>this.renderRoot.querySelector(e===\`dialog\`?\`${selector}\`:e===\`ask\`?\`.chat ask-user-card.open-question-card\`:\`.chat ask-user-card.open-question-card, ${selector}\`)`,
+      `getOpenForm:e=>this.renderRoot.querySelector(e===\`dialog\`?\`.chat extension-dialog-card.open-dialog-card\`:e===\`ask\`?\`.chat ask-user-card.open-question-card\`:\`.chat ask-user-card.open-question-card, .chat extension-dialog-card.open-dialog-card\`)`],
+    [before, `${methods}update(e){this.codeflarePendingHandoff=this.codeflareMeasureDialogHandoff(e);let t=e.get(\`messageStart\`),n=e.has(\`sessionId\`)`],
+    [after, 'super.update(e)}updated(e){const handoff=this.codeflarePendingHandoff;if(handoff)void this.codeflareAnimateDialogHandoff(handoff);e.has(`loadingMore`)'],
+    [follow, follow.replace('openedForm:', 'openedForm:!handoff?.opening&&')],
+  ]);
+}
+
 const source = readFileSync(path, 'utf8');
-const patched = patchPiWebDialogDismissal(patchPiWebUserText(patchPiWebModelPicker(source)));
+const patched = patchPiWebManualAnswerHandoff(patchPiWebDialogDismissal(patchPiWebUserText(patchPiWebModelPicker(source))));
 if (patched !== source) writeFileSync(path, patched);

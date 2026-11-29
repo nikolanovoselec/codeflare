@@ -9,16 +9,17 @@
   display: none;
 }
 
-/* Fade in each question or free-text form without delaying layout or focus. */
+/* Reverse the dismissal fade without animating layout or delaying focus. */
 @media (prefers-reduced-motion: no-preference) {
   :host(extension-dialog-card) .open-card:not(:has(.dialog-input-form)),
+  :host(extension-dialog-card) .open-card:has(.dialog-input-form) .card-header,
   :host(extension-dialog-card) .dialog-input-form {
-    animation: codeflare-question-in 1s ease-out both;
+    animation: codeflare-question-in 1s ease-in both;
   }
 }
 
 @keyframes codeflare-question-in {
-  from { opacity: 0.25; }
+  from { opacity: 0; }
   to { opacity: 1; }
 }
 

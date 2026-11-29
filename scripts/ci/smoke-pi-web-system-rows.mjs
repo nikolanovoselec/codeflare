@@ -184,8 +184,12 @@ try {
       if (!animation) throw Error('Questionnaire entrance must fade in');
       animation.pause();
       animation.currentTime = 0;
-      if (Number(getComputedStyle(element).opacity) >= 1) throw Error('Entrance must start translucent');
+      if (getComputedStyle(element).opacity !== '0') throw Error('Entrance must start transparent');
+      animation.currentTime = 500;
+      const midpoint = Number(getComputedStyle(element).opacity);
+      if (midpoint < 0.30 || midpoint > 0.33) throw Error('Entrance must mirror the dismissal fade at half a second');
       animation.finish();
+      if (animation.currentTime !== 1000) throw Error('Entrance must match the one-second dismissal duration');
       if (getComputedStyle(element).opacity !== '1') throw Error('Entrance must end fully visible');
     };
     verifyFade(shadow.querySelector('.open-card'));
@@ -195,6 +199,51 @@ try {
     question.remove();
   }
   await verifyQuestionnaireEntrance();
+  async function verifyManualAnswerHandoff() {
+    const view = document.body.appendChild(document.createElement('chat-view'));
+    view.style.cssText = 'display: block; width: 360px; height: 380px';
+    const choices = { dialogId: 'handoff-choices', kind: 'select', title: 'Choose',
+      options: [...Array.from({ length: 7 }, (_, i) => 'Choice ' + i), 'Type something'] };
+    try {
+      view.pendingDialogs = [choices];
+      await view.updateComplete;
+      const scroller = view.shadowRoot.querySelector('.chat');
+      const history = document.createElement('div');
+      history.style.height = '600px';
+      scroller.prepend(history);
+      const open = () => scroller.querySelector('extension-dialog-card.open-dialog-card');
+      await open().updateComplete;
+      const expanded = scroller.scrollHeight;
+      const sample = async (from, direction, label) => {
+        await view.updateComplete;
+        await Promise.resolve();
+        const samples = [scroller.scrollHeight];
+        const deadline = performance.now() + 500;
+        do {
+          await new Promise(requestAnimationFrame);
+          samples.push(scroller.scrollHeight);
+        } while (performance.now() < deadline);
+        const to = samples.at(-1);
+        if (direction * (to - from) < 8 || !samples.some(value => value > Math.min(from, to) + 2 && value < Math.max(from, to) - 2)) {
+          throw Error(label + ' must animate actual transcript height: ' + samples.join(','));
+        }
+        return to;
+      };
+      view.closedDialogs = [{ dialog: choices, reason: 'answered', answer: 'Type something' }];
+      view.pendingDialogs = [];
+      const summarized = await sample(expanded, -1, 'Closing choices');
+      view.pendingDialogs = [{ dialogId: 'handoff-input', kind: 'input', title: 'Type your answer:' }];
+      await view.updateComplete;
+      await open().updateComplete;
+      const input = open().shadowRoot.querySelector('input[name="dialog-answer"]');
+      input.focus({ preventScroll: true });
+      if (open().shadowRoot.activeElement !== input) throw Error('Manual answer must accept focus during the handoff');
+      await sample(summarized, 1, 'Opening manual answer');
+    } finally {
+      view.remove();
+    }
+  }
+  await verifyManualAnswerHandoff();
   const verifyPreviewSurfaces = async () => {
     const gallery = document.body.appendChild(document.createElement('pi-web-image-gallery-dialog'));
     await gallery.updateComplete;

@@ -1581,10 +1581,11 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 5. When an answered questionnaire auto-dismisses in Vibe, its visible card fades and collapses before removal. Reduced motion dismisses it immediately. Keep visible or revealing the answer stops an active collapse. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebDialogDismissal --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireCollapse) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireCollapseCancellation) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-6. The Vibe questionnaire and custom-answer form fade in without delaying input. Reduced motion skips the fade. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::codeflare-question-in --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireEntrance) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+6. The Vibe questionnaire and custom-answer form reverse the one-second dismissal opacity fade without delaying input. Reduced motion skips the fade. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::codeflare-question-in --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireEntrance) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
 **Constraints:**
 
+- When an answered choice gives way to a custom-answer field in Vibe, the questionnaire region animates its height as the choice closes and as the input opens. The field remains focusable during the handoff. Reduced motion skips the height animation. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebManualAnswerHandoff --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyManualAnswerHandoff) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 - Overlay background changes apply only to the Codeflare theme and leave the ordinary Chat base unchanged.
 - Questionnaire motion applies across Vibe themes. Countdown and manual dismissal are unchanged.
 
