@@ -22,7 +22,15 @@ function harness(command, tabConfig, fastStart = undefined, mcpEnv = {}) {
 set -eu
 printf '%s\n' "$*" >> "$HERDR_TEST_LOG"
 if [ "$*" = "api snapshot" ]; then
-  printf '%s\n' '{"result":{"snapshot":{"focused_pane_id":"w1:p1"}}}'
+  snapshot_count=$(grep -c '^api snapshot$' "$HERDR_TEST_LOG")
+  if [ "$snapshot_count" -le "\${HERDR_TEST_DELAYED_SNAPSHOTS:-0}" ]; then
+    printf '%s\n' '{"result":{"snapshot":{}}}'
+  else
+    printf '%s\n' '{"result":{"snapshot":{"focused_pane_id":"w1:p1"}}}'
+  fi
+elif [ "$1 $2" = "pane run" ] && [ -n "\${HERDR_TEST_DELAYED_SNAPSHOTS:-}" ]; then
+  [ "$(grep -c '^api snapshot$' "$HERDR_TEST_LOG" || true)" -gt "$HERDR_TEST_DELAYED_SNAPSHOTS" ]
+  [ "$3" = w1:p1 ]
 elif [ "$1 $2" = "agent get" ] && [ -n "\${HERDR_TEST_AGENT:-}" ]; then
   printf '{"result":{"agent":{"agent":"%s"}}}\n' "$HERDR_TEST_AGENT"
 elif [ "$1 $2" = "pane process-info" ] && [ -n "\${HERDR_TEST_PROCESS:-}" ]; then
@@ -81,6 +89,17 @@ describe('Codeflare Herdr launcher', () => {
     assert.equal(result.status, 0, result.stderr);
     assert.ok(existsSync(join(runtime, 'herdr', 'abc12345', 'bootstrap.done')));
     assert.equal(calls.some(call => call.startsWith('pane run ') && /\bpi\b/.test(call)), false);
+  });
+
+  it('REQ-TERM-048 AC2: Chat-first waits for the primary pane without starting native Pi', () => {
+    const { result, calls, runtime } = harness('pi', undefined, undefined, {
+      CODEFLARE_PI_SURFACE: 'chat', CODEFLARE_PI_GENERATION: '7', HERDR_TEST_DELAYED_SNAPSHOTS: '2',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(existsSync(join(runtime, 'herdr', 'abc12345', 'bootstrap.done')));
+    assert.deepEqual(calls.filter(call => call.startsWith('pane run ')), [
+      'pane run w1:p1 codeflare-terminal-writer --tui-mode fullscreen',
+    ]);
   });
 
   it('REQ-AGENT-012: Herdr Codex launch honors Fast Start without changing tab configuration', () => {

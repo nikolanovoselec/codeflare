@@ -673,7 +673,7 @@ For `GET /api/user`, current workers return `allowedAgents`. During a rolling up
 | GET | `/api/admin/usage-report-deliveries` | Admin role | [REQ-SUB-027](../../sdd/spec/subscription.md#req-sub-027-monthly-organization-usage-reports) | Cursor-paginated scheduled and test provider-acceptance history |
 | PUT | `/api/users/max-users` | Admin role | [REQ-ENTERPRISE-308](../../sdd/spec/security.md#req-enterprise-308-enterprise-administration-route-boundary) AC1 (Enterprise denial) | Set `{ maxUsers }` to a nonnegative integer (source only; no dedicated capacity-write AC). <!-- @impl: src/routes/users.ts::app.put --> |
 
-For [corporate GitHub sign-in](../../sdd/spec/github.md#req-github-337-corporate-github-sign-in-configuration), configuration GET returns `sections.github.signInUrl` as a validated URL or `""`. GitHub previews and runs accept optional `values.signInUrl`; on apply, omission preserves the setting and `""` clears it.
+For [corporate GitHub sign-in](../../sdd/spec/github.md#req-github-337-corporate-github-sign-in-configuration), configuration GET returns `sections.github.signInUrl` as a validated URL or `""`. <!-- @impl: src/routes/admin/configuration.ts::app.get('/', --> GitHub previews and runs accept optional `values.signInUrl`; on apply, omission preserves the setting and `""` clears it.
 
 Saved portal registrations apply on a subsequent Standard or Advanced Pi startup; the admin PUT does not reconfigure a running session. [REQ-AGENT-228](../../sdd/spec/mcp.md#req-agent-228-owner-pi-mcp-configuration-and-discovery) AC1/AC3; see [MCP configuration and migration](mcp.md#client-configuration-and-migration). <!-- @impl: entrypoint.sh::configure_pi_mcp_portals -->
 

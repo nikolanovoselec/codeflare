@@ -262,7 +262,7 @@ The existing CI `pi-prompt` lane runs [scripts/verify-bedrock-pi-prompt-cache.mj
 **Gateway model display acceptance.** These checks do not require a live inference request.
 
 - Before selecting, record each expected pair from `~/.pi/agent/models.json`: `codeflare-gateway` is the provider, and the corresponding published model entry’s `id` is the routing ID.
-- **Code:** Use an already-persisted conversation. Confirm the picker shows the category-prefixed name and the Codeflare status line shows only the repository ([REQ-ENTERPRISE-082](../../sdd/spec/models-and-routing.md#req-enterprise-082-pi-gateway-model-display)).
+- **Code:** Resume a conversation with an existing session JSONL; selecting a model in an empty conversation does not create it. Confirm the picker shows the category-prefixed name and the Codeflare status line shows only the repository ([REQ-ENTERPRISE-082](../../sdd/spec/models-and-routing.md#req-enterprise-082-pi-gateway-model-display)).
 - Select a different route. Compare the new `model_change` entry’s `provider` and `modelId` in that conversation’s JSONL under `~/.pi/agent/sessions/` with the recorded pair.
 - **Vibe:** Compare one native and one dynamic route in **Enabled** and **All models** with their Administration names. Search by name ([REQ-ENTERPRISE-324](../../sdd/spec/models-and-routing.md#req-enterprise-324-vibe-gateway-route-names)). <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker -->
 - Pin one route as default and select a different route for this session. In the browser Network panel, compare the `/defaults` and `/model` POSTs’ `provider` and `modelId` with the respective recorded pairs.
@@ -274,6 +274,12 @@ The existing CI `pi-prompt` lane runs [scripts/verify-bedrock-pi-prompt-cache.mj
 ### Qualification boundaries
 
 Provider qualification is specific to the exact model, transport, policy and saved contract. Catalog definitions and synthetic serializer/parser checks do not certify live provider behavior, arbitrary prompts, every Dynamic branch, graduated reasoning or deployed application sessions. Use the existing Discover/Advanced verification and explicit Review/Save flow above when separately authorized; a successful check does not extend to unobserved backends.
+
+#### Enterprise PTY TLS acceptance
+
+Use the exact packaged image in an authorized disposable Enterprise Integration session. Record the image digest and session generation. Confirm the platform CA was mounted and trusted at Host launch. From the first Host-created PTY, check Node and Python trust settings without relying on shell startup files.
+
+Use the deployment's approved intercepted HTTPS route to confirm hostname and certificate-chain verification succeeds. Keep TLS verification enabled. If the readiness gate prevents observing an early PTY, report that timing as unobserved. Stand-in launch tests and post-readiness success do not establish early PTY acceptance ([REQ-ENTERPRISE-005 AC2](../../sdd/spec/models-and-routing.md#req-enterprise-005-container-side-enterprise-routing-ca-trust--constant-base-urls)).
 
 <a id="authoritative-references"></a>
 <a id="evidence-and-references"></a>

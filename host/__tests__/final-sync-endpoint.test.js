@@ -438,6 +438,89 @@ describe('REQ-SESSION-011 AC2: final-sync HTTP boundary (behavioral)', () => {
     }
   });
 
+  it('REQ-MEM-043 AC4: failed legacy checkpoint preserves its predecessor and fails final sync', { timeout: 12_000 }, async t => {
+    cleanupSyncFixtures();
+    const home = mkdtempSync(`${runtimeFixture}/legacy-hermes-`);
+    t.after(() => {
+      rmSync(resolve(dirname(PID_FILE), 'hermes-ready'), { force: true });
+      cleanupSyncFixtures();
+      rmSync(home, { recursive: true, force: true });
+    });
+    const sessionId = 'hermesfixture';
+    const checkpoint = resolve(home, 'Vault/Memory/Sessions', sessionId, 'checkpoint.json');
+    const working = resolve(home, '.cache/pi-hermes-memory/working/global/USER.md');
+    const adapter = resolve(home, '.pi/agent/extensions/hermes-memory-runtime.ts');
+    for (const path of [dirname(adapter), resolve(home, 'workspace'), resolve(home, 'Vault/Memory/Projects/workspace')]) {
+      mkdirSync(path, { recursive: true });
+    }
+    writeFileSync(adapter, readFileSync(new URL('../__fixtures__/pi-hermes-curation-v197.ts.txt', import.meta.url)));
+    for (const file of ['USER.md', 'MEMORY.md', 'failures.md', 'Projects/workspace/MEMORY.md']) {
+      writeFileSync(resolve(home, 'Vault/Memory', file), `Restored ${file}\n`);
+    }
+    const env = { ...process.env, HOME: home, USER_HOME: home, SYNC_RUNTIME_DIR: dirname(PID_FILE),
+      SESSION_ID: sessionId, SESSION_MODE: 'advanced', REMOTE_CURATION_ACTIVE: 'true',
+      CODEFLARE_HERMES_PERSISTENCE: 'legacy', CODEFLARE_HERMES_GENERATION: '1', ENTERPRISE_MODE: 'inactive',
+      PI_WARM_EXTENSIONS_DIR: resolve(repoRoot, 'preseed/agents/pi/extensions'), R2_BUCKET_NAME: 'fixture', RCLONE_CONFIG: '/dev/null' };
+    const cwd = resolve(home, 'workspace');
+    const configure = extractShellFunction('configure_pi_hermes_memory');
+    const run = (phase) => {
+      const result = spawnSync('bash', ['-c', `${configure}\nconfigure_pi_hermes_memory "$USER_HOME" ${phase}`], { cwd, env, encoding: 'utf8', timeout: 3000 });
+      assert.equal(result.status, 0, result.stderr);
+    };
+    run('prepare');
+    writeFileSync(working, 'First committed memory\n');
+    run('checkpoint');
+    const predecessor = readFileSync(checkpoint);
+    writeFileSync(working, 'Uncommitted memory\n');
+    writeFileSync(resolve(home, 'sitecustomize.py'), `import os\nfrom pathlib import Path\noriginal = os.fsync\ndef fail_once(fd):\n    if os.readlink('/proc/self/fd/' + str(fd)).endswith('/Vault/Memory/Sessions/${sessionId}'):\n        os.fsync = original\n        Path.home().joinpath('checkpoint-fault-fired').touch()\n        raise OSError('fixture directory flush failure')\n    original(fd)\nos.fsync = fail_once\n`);
+
+    // Keep production checkpoint, daemon status, and HTTP code end to end.
+    // Replace only remote I/O and unrelated housekeeping; no R2 credentials are needed.
+    const script = [configure, ...['persist_pi_hermes_memory', 'bisync_with_r2', 'update_sync_status', 'start_sync_daemon'].map(extractShellFunction), `
+      compose_rclone_filters() { RCLONE_EFFECTIVE_FILTERS=(); }
+      cleanup_main_transcripts() { :; }
+      cleanup_remote_pi_transcript_conflicts() { :; }
+      cleanup_rclone_conflicts() { return "$3"; }
+      record_sync_disk_failure() { :; }
+      repair_hook_exec_bits() { :; }
+      rclone() { [ "$1" = bisync ] || return 1; sleep 0.9; }
+      transfer_pi_hermes_memory() { printf 'unexpected Hermes upload\\n' >&2; return 1; }
+      start_sync_daemon
+      wait "$SYNC_DAEMON_PID"
+    `].join('\n');
+    const savedToken = process.env.CONTAINER_AUTH_TOKEN;
+    const realNow = Date.now;
+    process.env.CONTAINER_AUTH_TOKEN = 'final-sync-test-token';
+    const child = spawn('bash', ['-c', script], { cwd, env: { ...env, PYTHONPATH: home }, detached: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    try {
+      const startDeadline = realNow() + 3000;
+      while (!existsSync(PID_FILE) && realNow() < startDeadline) await new Promise(r => setTimeout(r, 20));
+      assert.ok(existsSync(PID_FILE), stderr);
+      const failFastAt = realNow() + 4500;
+      Date.now = () => realNow() + (realNow() >= failFastAt ? FINAL_SYNC_INTERNAL_TIMEOUT_MS + 1 : 0);
+      const response = await withRouter({}, postFinalSync);
+      assert.deepEqual(response, { status: 500, body: { synced: false, reason: 'bisync-failed' } });
+      const status = JSON.parse(readFileSync(STATUS_FILE, 'utf8'));
+      assert.equal(status.status, 'failed');
+      assert.match(status.error, /Hermes memory persistence is incomplete/);
+      assert.ok(existsSync(resolve(home, 'checkpoint-fault-fired')));
+      assert.match(stderr, /Hermes checkpoint refused: OSError/);
+      assert.doesNotMatch(stderr, /unexpected Hermes upload/);
+      assert.deepEqual(readFileSync(checkpoint), predecessor);
+    } finally {
+      Date.now = realNow;
+      if (savedToken === undefined) delete process.env.CONTAINER_AUTH_TOKEN;
+      else process.env.CONTAINER_AUTH_TOKEN = savedToken;
+      if (child.pid && child.exitCode === null) {
+        const exited = once(child, 'exit');
+        try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+        await exited;
+      }
+    }
+  });
+
   it('REQ-SESSION-011 AC2: maps failed to 500 and a nonterminal run to bounded 504', async () => {
     const savedToken = process.env.CONTAINER_AUTH_TOKEN;
     process.env.CONTAINER_AUTH_TOKEN = 'final-sync-test-token';

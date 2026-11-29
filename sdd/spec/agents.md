@@ -3981,7 +3981,7 @@ None.
 
 **Acceptance Criteria:**
 
-1. The main session can retrieve each completed reviewer’s full findings intact through the [pinned native result tool](https://unpkg.com/@gotgenes/pi-subagents@25.0.5/src/tools/get-result-tool.ts) for that exact launch, even when the notification shows only a preview. <!-- @test: host/__tests__/pi-subagents-notifications.test.js (REQ-AGENT-059 AC1: native retrieval delivers findings beyond the completion preview) -->
+1. The main session can retrieve each completed reviewer’s full findings intact through the [pinned native result tool](https://github.com/gotgenes/pi-packages/blob/a4dd5f7611a2d7687a50899e99be7bd727ddc2b0/packages/pi-subagents/src/tools/get-result-tool.ts#L60) for that exact launch, even when the notification shows only a preview. <!-- @impl: host/__fixtures__/pi-subagents-25.0.5-source.json::execute --> <!-- @test: host/__tests__/pi-subagents-notifications.test.js (REQ-AGENT-059 AC1: native retrieval delivers findings beyond the completion preview) -->
 
 **Constraints:**
 

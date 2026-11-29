@@ -177,25 +177,60 @@ test('REQ-AGENT-059 AC1: native retrieval delivers findings beyond the completio
 }, async t => {
   const h = await host(t);
   const result = `${'First verified finding.\n'.repeat(40)}Final finding: retain the original receipt.`;
-  const reviewer = record('reviewer-with-long-report', { type: 'doc-updater', result });
-  h.notifications.sendCompletion(reviewer);
-  const [preview] = h.nextModelMessages();
-  assert.equal(preview.details.id, reviewer.id);
-  assert.match(preview.content, /truncated, use get_subagent_result/);
-  assert.doesNotMatch(preview.content, /Final finding/);
-
   const { createJiti } = createRequire(import.meta.url)('jiti');
   const jiti = createJiti(import.meta.url, { fsCache: false });
-  const source = fileURLToPath(new URL('../../preseed/agents/pi/node_modules/@gotgenes/pi-subagents/src/tools/get-result-tool.ts', import.meta.url));
-  const { GetResultTool } = await jiti.import(source);
-  const finished = { ...reviewer, latestRun: { ...reviewer, markConsumed() {} } };
-  const tool = new GetResultTool({ getRecord: id => id === reviewer.id ? finished : undefined }, {
-    resolveAgentConfig: name => ({ name }),
-  }).toToolDefinition();
-  const report = await tool.execute('retrieve-review', { agent_id: preview.details.id }, new AbortController().signal);
-  assert.equal(report.details.agentId, reviewer.id);
-  assert.equal(report.details.status, 'completed');
-  assert.ok(report.content[0].text.includes(result), 'the parent receives the intact findings, not just the preview');
+  const root = new URL('../../preseed/agents/pi/node_modules/@gotgenes/pi-subagents/src/', import.meta.url);
+  const load = (path) => jiti.import(fileURLToPath(new URL(path, root)));
+  const source = fileURLToPath(new URL('tools/get-result-tool.ts', root));
+  assert.equal(readFileSync(source, 'utf8'), capture.sources['src/tools/get-result-tool.ts'],
+    'the source anchor must match the locked native result tool used by CI');
+  const { GetResultTool } = await load('tools/get-result-tool.ts');
+  const { SubagentManager } = await load('lifecycle/subagent-manager.ts');
+  const { ConcurrencyLimiter } = await load('lifecycle/concurrency-limiter.ts');
+  const registry = {
+    resolveType: (name) => name,
+    isValidType: (name) => name === 'doc-updater',
+    resolveAgentConfig: (name) => ({ name }),
+  };
+  let released = false;
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 1_800_000_000_000 });
+  const manager = new SubagentManager({
+    baseCwd: tmpdir(), registry, limiter: new ConcurrencyLimiter(() => 1),
+    getRetentionPolicy: () => ({ consumedSessionRetentionMinutes: 1, unconsumedSessionRetentionMinutes: 1 }),
+    // Only child inference and session I/O are synthetic. The real manager owns the record and release.
+    createSubagentSession: async () => ({
+      subscribe: () => () => {},
+      runTurnLoop: async () => ({ responseText: result, turnBudget: { phase: 'within', used: 1 } }),
+      getContextPercent: () => null,
+      dispose: async () => { released = true; },
+    }),
+    observer: {
+      onSubagentCreated() {}, onSubagentRunStarted() {},
+      onSubagentRunFinished: (reviewer) => h.notifications.sendCompletion(reviewer),
+    },
+  });
+  try {
+    const id = manager.spawn({ cwd: tmpdir(), systemPrompt: '', model: undefined }, 'doc-updater', 'Review the fixture', {
+      description: 'Review fixture', background: { kind: 'explicit', isBackground: true },
+    });
+    await manager.waitForAll();
+    const [preview] = h.nextModelMessages();
+    assert.equal(preview.details.id, id);
+    assert.match(preview.content, /truncated, use get_subagent_result/);
+    assert.doesNotMatch(preview.content, /Final finding/);
+    assert.equal(released, false);
+    t.mock.timers.tick(60_001);
+    assert.equal(released, true, 'the child session is released before collection');
+
+    const tool = new GetResultTool(manager, registry).toToolDefinition();
+    const report = await tool.execute('retrieve-review', { agent_id: preview.details.id }, new AbortController().signal);
+    assert.equal(report.details.agentId, id);
+    assert.equal(report.details.status, 'completed');
+    assert.ok(report.content[0].text.includes(result), 'the parent receives the intact findings, not just the preview');
+  } finally {
+    await manager.dispose();
+    t.mock.timers.reset();
+  }
 });
 
 test('Task118: result consumed by a tool in the same batch is not announced', async t => {
