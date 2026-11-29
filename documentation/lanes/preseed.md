@@ -1183,6 +1183,8 @@ Graphify shortest paths preserve calls/references direction, but structural `con
 
 Graphify extraction topology can change without changing the query wire format: authored workspace entry points take precedence, Rust builtins no longer create false hubs, and [Rust tuple/unit-struct constructor edges](https://github.com/Graphify-Labs/graphify/blob/e10df08877f8819a625a1afa38c3297a31fda296/graphify/extract.py#L8587-L8596) become `references` with `context: "constructor"`. Counts and callflow can change on a separately authorized refresh; an upgrade alone does not authorize rebuilding or normalizing stored graphs.
 
+[Graphify 0.9.123](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.123) advances the AST cache schema from 58 to 59. TypeScript, C++, and Bash sources may be re-extracted on the next explicitly authorized refresh. Existing flat semantic cache entries remain readable and new writes are sharded by hash prefix; no cache clearing, manual migration, or graph rebuild is needed to adopt the pin.
+
 ### Graph-first soft nudge ([REQ-AGENT-091](../../sdd/spec/agents.md#req-agent-091-advanced-session-graph-first-runtime-reminders) AC1)
 
 In advanced session mode, `graph-first-nudge.sh` gives a non-blocking reminder before grep-class tool calls when a repository graph exists. Current matchers cover native `Grep`/`Glob` and context-mode `ctx_search`/`ctx_batch`. The script still accepts the historical `ctx_batch_execute` envelope; that name is not registered as a current matcher. Prompt-aware first-turn memory remains owned by [REQ-MEM-013](../../sdd/spec/memory.md#req-mem-013-proactive-memory-injection-on-first-prompt); no prompt-independent graphify startup summary is installed.
