@@ -3999,7 +3999,8 @@ try:
     if (layout == 'direct' and persistence == 'existing' and consolidation_enabled
             and os.environ.get('ENTERPRISE_MODE') != 'active'
             and os.environ.get('CODEFLARE_HERMES_PRE_BASELINE_STORE') == '1' and not os.path.lexists(baseline)):
-        replace_text(legacy_marker, f'{session}:{generation}\n', ready.parent)
+        # Import the saved legacy entries through the ordinary shutdown merge.
+        atomic(baseline, {rel: '' for rel in paths.values()}, evidence)
     ready.write_text(f'{layout}:{session}\n', encoding='utf-8')
     print('[entrypoint] Hermes memory prepared (' + layout + ')')
 except (OSError, ValueError) as error:

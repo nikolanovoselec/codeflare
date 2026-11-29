@@ -938,17 +938,34 @@ describe('REQ-MEM-035 AC2 / REQ-MEM-041 AC2: session Markdown sync', () => {
     })) fx.put(fx.remote, `${prefix}/${relative}`, contents);
   }
 
-  it('REQ-SESSION-043: legacy restore records baseline absence without replacing saved memory', t => {
-    const fx = persistenceFixture(t, { policy: 'mutable', hermes: 'existing', consolidation: true });
-    const store = 'Vault/Memory/Sessions/abc12345';
-    initializeRemote(fx, 'abc12345', 'Legacy fact');
-    fx.run('export CODEFLARE_HERMES_GENERATION=7 CODEFLARE_HERMES_PRE_BASELINE_STORE=1; restore_hermes; persist_pi_hermes_memory');
-    assert.equal(readFileSync(join(fx.runtime, 'sync/hermes-legacy-baseline-absent'), 'utf8'), 'abc12345:7\n');
-    for (const path of [fx.home, fx.remote]) {
-      assert.equal(existsSync(join(path, store, 'baseline.json')), false);
-      assert.equal(readFileSync(join(path, store, 'global/MEMORY.md'), 'utf8'), 'Legacy fact');
-    }
-  });
+  for (const [scenario, provenance, priorBaseline] of [
+    ['proven legacy', true, null],
+    ['no provenance', false, null],
+    ['existing baseline', true, '{"global/USER.md":"Prior preference","global/MEMORY.md":"","global/failures.md":"","Projects/workspace/MEMORY.md":""}'],
+    ['corrupt baseline', true, 'not JSON'],
+  ]) {
+    it(`REQ-SESSION-043: restore preserves memory and seeds a baseline only for proven legacy (${scenario})`, t => {
+      const fx = persistenceFixture(t, { policy: 'mutable', hermes: 'existing', consolidation: true });
+      const store = 'Vault/Memory/Sessions/abc12345';
+      const baseline = `${store}/baseline.json`;
+      const memory = {
+        'global/USER.md': 'Original user preference', 'global/MEMORY.md': 'Legacy fact',
+        'global/failures.md': '', 'Projects/workspace/MEMORY.md': 'Workspace facts',
+      };
+      initializeRemote(fx, 'abc12345', memory['global/MEMORY.md']);
+      if (priorBaseline !== null) fx.put(fx.remote, baseline, priorBaseline);
+      fx.run(`export CODEFLARE_HERMES_GENERATION=7 CODEFLARE_HERMES_PRE_BASELINE_STORE=${provenance ? '1' : '0'}; restore_hermes; persist_pi_hermes_memory`);
+      for (const path of [fx.home, fx.remote]) {
+        if (priorBaseline !== null) assert.equal(readFileSync(join(path, baseline), 'utf8'), priorBaseline);
+        else if (!provenance) assert.equal(existsSync(join(path, baseline)), false);
+        else assert.deepEqual(JSON.parse(readFileSync(join(path, baseline), 'utf8')),
+          Object.fromEntries(Object.keys(memory).map(key => [key, ''])));
+        for (const [key, value] of Object.entries(memory)) {
+          assert.equal(readFileSync(join(path, store, key), 'utf8'), value);
+        }
+      }
+    });
+  }
 
   for (const syncPolicyMode of ['include', 'exclude']) {
     it(`round-trips cleared Markdown without transferring Hermes transient files (${syncPolicyMode})`, t => {
