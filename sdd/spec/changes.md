@@ -11,12 +11,12 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-11-29: Storage Browser resilience
 
-- [Storage Browser](storage.md#req-stor-018-file-browser-pagination-is-append-only-and-recoverable) keeps the current folder visible when background statistics fail.
+- [Storage Browser](storage.md#req-stor-056-background-statistics-preserve-the-file-listing) keeps the current folder visible when background statistics fail.
 
 ## 2026-11-29: Vibe readability and quiet Goal reminders
 
 - [Vibe model selection](models-and-routing.md#req-enterprise-324-vibe-gateway-route-names) shows configured Gateway names without changing routing IDs.
-- [Goal reminders](agents.md#req-agent-294-managed-goal-continuation-safety) wake the agent without posting to chat. Cancelled reminders do not invoke a model.
+- [Goal reminders](agents.md#req-agent-299-silent-goal-reminders) wake the agent without posting to chat. Cancelled reminders do not invoke a model.
 - [Custom questionnaire answers](agents.md#req-agent-297-readable-chat-overlays) stay readable over chat, and [user bubbles](agents.md#req-agent-298-stable-user-messages-during-tool-updates) keep their text layout when tool updates arrive.
 
 ## 2026-11-29: Session menu and Profile alignment

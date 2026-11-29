@@ -704,7 +704,7 @@ R2 persistence, rclone bisync, quotas, and file browser.
 4. A continuation response from a superseded browse cannot change the current listing, even after returning to the same prefix. <!-- @impl: web-ui/src/stores/storage.ts::loadMore --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018 AC4: ignores a continuation response from an older browse generation) -->
 5. A failed continuation preserves the rows already loaded. <!-- @impl: web-ui/src/stores/storage.ts::loadMore --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018: preserves rows on failure and retries the same continuation) -->
 6. Retrying a failed continuation reuses its continuation token. <!-- @impl: web-ui/src/stores/storage.ts::loadMore --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018: preserves rows on failure and retries the same continuation) -->
-7. On Dashboard or browser-tab visibility return, Storage reuses the current folder and quietly refreshes it at most once per five minutes. Automatic refresh never replaces paginated rows. Periodic statistics updates neither reload nor hide the file list on failure. <!-- @impl: web-ui/src/stores/storage.ts::fetchStats --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018 AC7: a stats transport failure does not hide the current folder) --> <!-- @impl: web-ui/src/stores/storage.ts::refreshListingOnReturn --> <!-- @impl: web-ui/src/components/StorageBrowser.tsx::StorageBrowser --> <!-- @test: web-ui/src/__tests__/components/StorageBrowser.test.tsx (REQ-STOR-018 AC7: keeps periodic stats without periodically reloading the file list) --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018 AC7: reuses fresh folder rows and quietly refreshes a stale return) --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018 AC7: keeps accumulated pages on return but manual reload replaces them) --> <!-- @impl: web-ui/src/components/Layout.tsx::handleVisibilityChange --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-STOR-018 AC7: visibility return preserves loaded pages while manual Reload replaces them) -->
+7. On Dashboard or browser-tab visibility return, Storage reuses the current folder and quietly refreshes it at most once per five minutes. Automatic refresh never replaces paginated rows. <!-- @impl: web-ui/src/stores/storage.ts::refreshListingOnReturn --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018 AC7: reuses fresh folder rows and quietly refreshes a stale return) --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018 AC7: keeps accumulated pages on return but manual reload replaces them) --> <!-- @impl: web-ui/src/components/Layout.tsx::handleVisibilityChange --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-STOR-018 AC7: visibility return preserves loaded pages while manual Reload replaces them) -->
 
 **Constraints:**
 
@@ -715,7 +715,30 @@ R2 persistence, rclone bisync, quotas, and file browser.
 
 **Dependencies:** [REQ-STOR-007](#req-stor-007-web-file-browser), [REQ-STOR-016](#req-stor-016-file-browser-presentation-and-traversal-safety)
 
-**Verification:** Automated: [FileList.test.tsx](../../web-ui/src/__tests__/components/FileList.test.tsx), [StorageBrowser.test.tsx](../../web-ui/src/__tests__/components/StorageBrowser.test.tsx), [storage.test.ts](../../web-ui/src/__tests__/stores/storage.test.ts), [Layout.test.tsx](../../web-ui/src/__tests__/components/Layout.test.tsx)
+**Verification:** Automated: [FileList.test.tsx](../../web-ui/src/__tests__/components/FileList.test.tsx), [storage.test.ts](../../web-ui/src/__tests__/stores/storage.test.ts), [Layout.test.tsx](../../web-ui/src/__tests__/components/Layout.test.tsx)
+
+**Status:** Implemented
+
+---
+
+### REQ-STOR-056: Background statistics preserve the file listing
+
+**Intent:** Keep a folder usable while quota statistics refresh in the background.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Periodic statistics updates do not reload the file list. <!-- @impl: web-ui/src/components/StorageBrowser.tsx::StorageBrowser --> <!-- @test: web-ui/src/__tests__/components/StorageBrowser.test.tsx (REQ-STOR-018 AC7: keeps periodic stats without periodically reloading the file list) -->
+2. A failed statistics update does not hide the current file list. <!-- @impl: web-ui/src/stores/storage.ts::fetchStats --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018 AC7: a stats transport failure does not hide the current folder) -->
+
+**Constraints:** None.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-STOR-018](#req-stor-018-file-browser-pagination-is-append-only-and-recoverable)
+
+**Verification:** Automated: [Storage Browser](../../web-ui/src/__tests__/components/StorageBrowser.test.tsx), [Storage store](../../web-ui/src/__tests__/stores/storage.test.ts)
 
 **Status:** Implemented
 

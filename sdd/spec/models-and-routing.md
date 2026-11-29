@@ -1628,7 +1628,7 @@ Setup and Administration configuration remains in [Setup](setup.md); tier behavi
 
 **Acceptance Criteria:**
 
-1. Code shows published gateway model names. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: preseed/agents/pi/test/enterprise-model-display.test.mjs (REQ-ENTERPRISE-082: Pi native model display) -->
+1. The Pi model picker in Code shows the published name for every Gateway model. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: preseed/agents/pi/test/enterprise-model-display.test.mjs (REQ-ENTERPRISE-082: Pi native model display) -->
 2. Pi's model-thinking settings display those same published gateway names. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: preseed/agents/pi/test/enterprise-model-display.test.mjs (REQ-ENTERPRISE-082: Pi native model display) -->
 3. Selecting or saving a named gateway model retains its provider/model routing identity, including opaque native IDs. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: preseed/agents/pi/test/enterprise-model-display.test.mjs (REQ-ENTERPRISE-082: Pi native model display) -->
 4. Startup publishes `Dynamic Route - <route name>` and `Native Route - <native label>` without changing IDs; a trimmed user label takes precedence over the native model fallback. <!-- @impl: entrypoint.sh::PI_MODELS_JSON --> <!-- @test: host/__tests__/entrypoint-enterprise-pi-models.test.js (REQ-ENTERPRISE-058: complete enterprise Pi startup publication) --> <!-- @test: host/__tests__/entrypoint-enterprise-pi-models.test.js (REQ-ENTERPRISE-082: publishes a native ${scenario} without changing its handle) --> <!-- @test: host/__tests__/entrypoint-enterprise-pi-models.test.js (REQ-ENTERPRISE-082: an unowned native-shaped Dynamic route retains its published kind and identity) -->
@@ -1657,7 +1657,8 @@ Setup and Administration configuration remains in [Setup](setup.md); tier behavi
 **Acceptance Criteria:**
 
 1. Both Vibe model picker tabs show the configured names for native and dynamic routes without category prefixes. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
-2. Selecting a route or pinning it as default keeps its original provider and model ID. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
+2. Selecting a route for the session preserves its original provider and model ID. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
+3. Pinning a route as default preserves its original provider and model ID. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
 
 **Constraints:** Unrelated providers retain their existing labels.
 

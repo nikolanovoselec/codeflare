@@ -89,16 +89,17 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Acceptance Criteria:**
 
-1. Connection-status inspection reports connection state, connected account login and credential source without exposing the token. <!-- @impl: src/routes/github.ts::app --> <!-- @test: src/__tests__/routes/github.test.ts (REQ-GITHUB-002: reports connected with login + source when a token exists) -->
+1. Connection-status inspection reports connection state, connected account login and credential source without exposing the token. Status omits an invalid corporate sign-in URL. <!-- @impl: src/routes/github.ts::app --> <!-- @test: src/__tests__/routes/github.test.ts (REQ-GITHUB-002: reports connected with login + source when a token exists) --> <!-- @test: src/__tests__/routes/github.test.ts (publishes only a safe configured corporate GitHub sign-in URL) -->
 2. The server fetches repository pages with the stored token, including accessible personal and organization repositories. The client filters loaded pages only; clear a zero-match filter to reveal Load more. The token never reaches the browser. <!-- @test: src/__tests__/routes/github.test.ts (REQ-GITHUB-002 AC2: lists accessible organization repositories across provider pages) --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-GITHUB-002 AC2: clearing zero matches restores Load more and appends organization rows inside the same panel) --> <!-- @impl: src/routes/github.ts::REPOS_PER_PAGE --> <!-- @test: src/__tests__/routes/github.test.ts (REQ-GITHUB-002: proxies the user repos with the stored token and never returns the token) -->
 3. GitHub and Storage share the dashboard's right-column panel area under [REQ-GITHUB-012](#req-github-012-responsive-github-and-storage-panel-allocation). The backend and no-tier dashboard gates belong to [REQ-GITHUB-007](#req-github-007-broaden-the-panel-gate-beyond-enterprise). <!-- @impl: web-ui/src/components/Dashboard.tsx::effectiveFace --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-002 AC5: flips one GitHub/storage face at a time on mobile) -->
-4. Not-connected shows a Connect GitHub action; connected shows the account, refresh, searchable repo list, and the connection control described in [REQ-GITHUB-336](#req-github-336-dashboard-corporate-github-sign-in). Controls must follow the [shared primitive contract](../../documentation/lanes/terminal-and-ide.md#github-and-storage-workspace). <!-- @impl: web-ui/src/components/github/ConnectedHeader.tsx::ConnectedHeader --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (GitHubPanel Component) -->
+4. Not-connected shows a Connect GitHub action; connected shows the account, refresh, searchable repo list, and the connection control described in [REQ-GITHUB-336](#req-github-336-dashboard-corporate-github-sign-in). <!-- @impl: web-ui/src/components/github/ConnectedHeader.tsx::ConnectedHeader --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (GitHubPanel Component) -->
 5. In the narrow Code Dashboard, the panel shows one flippable GitHub or storage face at a time. <!-- @impl: web-ui/src/components/Dashboard.tsx::effectiveFace --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-GITHUB-002 AC5: flips one GitHub/storage face at a time on mobile) -->
 6. The owner/login label and each repo name link to GitHub in a new tab; repo-name clicks do not trigger clone. <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (repo name links to the repo on GitHub in a new tab) --> <!-- @manual -->
 7. Dashboard returns reuse loaded repositories and search. The first page refreshes quietly at most once per five minutes on return, never replacing accumulated pages. Manual reload and connection changes bypass the window. <!-- @impl: web-ui/src/stores/github.ts::loadStatus --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (REQ-GITHUB-002 AC7: reuses fresh repositories and quietly refreshes stale results without clearing search) --> <!-- @test: web-ui/src/__tests__/stores/github.test.ts (REQ-GITHUB-002 AC7: preserves loaded pages until manual reload or account change) -->
 
 **Constraints:**
 
+- Panel controls follow the [shared control guidance](../../documentation/lanes/terminal-and-ide.md#github-and-storage-workspace), including the configured sign-in opener.
 - If no fresh grant is recovered, a temporary App refresh failure returns `503 GITHUB_REFRESH_UNAVAILABLE`, even if the grant reread fails. Never forward an expired token. <!-- @impl: src/lib/github-token.ts::resolveGithubToken --> <!-- @impl: src/routes/github.ts::app --> <!-- @test: src/__tests__/routes/github.test.ts (REQ-GITHUB-002: retries repositories after a transient App token refresh failure (%s)) -->
 - `/repos` and `/connect` are rate-limited; repo responses never include the token.
 - If a signed-in user has no usable GitHub credential, repository listing reports a GitHub connection error without redirecting the Dashboard to Codeflare sign-in. <!-- @impl: src/routes/github.ts::app --> <!-- @test: src/__tests__/routes/github.test.ts (REQ-GITHUB-002: reports a connection conflict for an expired App connection after switching to OAuth) --> <!-- @test: src/__tests__/routes/github.test.ts (REQ-GITHUB-002: rejects malformed App refresh JSON without forwarding a repository request) --> <!-- @test: web-ui/src/__tests__/api/fetch-helper-401-redirect.test.ts (REQ-GITHUB-002: reports the GitHub connection error without navigating away from the Dashboard) -->
@@ -122,12 +123,15 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Acceptance Criteria:**
 
-1. Dashboard Connect offers corporate sign-in only when configured. The sign-in link opens in a new tab, leaving the Dashboard intact. The next Connect click or explicit Continue resumes the usual flow, including the tier chooser outside Enterprise. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) -->
+1. Dashboard Connect offers corporate sign-in only when configured. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) -->
 
 2. Escape dismisses the sign-in overlay without closing the Vibe browser drawer or starting authorization. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) --> <!-- @manual: documentation/lanes/configuration.md#corporate-github-sign-in-escape-acceptance -->
 
-3. With corporate sign-in configured, the connected Dashboard plug initially opens the overlay without disconnecting. After opening the sign-in tab, the next press resumes authorization. <!-- @impl: web-ui/src/components/github/ConnectedHeader.tsx::ConnectedHeader --> <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) -->
+3. With corporate sign-in configured, the connected Dashboard plug initially opens the overlay without disconnecting. <!-- @impl: web-ui/src/components/github/ConnectedHeader.tsx::ConnectedHeader --> <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) -->
 4. With corporate sign-in configured, Disconnect is an explicit action in the overlay. Without a configured URL, the plug still disconnects directly. <!-- @impl: web-ui/src/components/github/ConnectedHeader.tsx::ConnectedHeader --> <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (clicking Disconnect calls the API and flips to the not-connected state) -->
+
+5. The sign-in link opens in a new tab, leaving the Dashboard intact. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) -->
+6. After opening the sign-in tab, pressing the opener again resumes authorization; Continue resumes it directly. The usual tier chooser remains available outside Enterprise. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) -->
 
 **Constraints:** The sign-in step does not verify login or change OAuth authorization.
 
@@ -150,15 +154,18 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 **Acceptance Criteria:**
 
 1. Administration saves or clears the optional URL; omitting it preserves the saved value. <!-- @impl: src/lib/admin-configuration.ts::executeConfigurationTask --> <!-- @test: src/__tests__/routes/admin-configuration-runs.test.ts (saves the corporate GitHub sign-in URL, preserves it on omission, and clears it when blank) -->
-2. Invalid URLs are rejected on save and omitted from authenticated status. <!-- @impl: src/lib/github-token.ts::parseGithubSignInUrl --> <!-- @impl: src/routes/github.ts::app --> <!-- @test: src/__tests__/routes/admin-configuration-runs.test.ts (rejects unsafe GitHub sign-in URL %s) --> <!-- @test: src/__tests__/routes/github.test.ts (publishes only a safe configured corporate GitHub sign-in URL) -->
+2. Invalid URLs are rejected on save. <!-- @impl: src/lib/github-token.ts::parseGithubSignInUrl --> <!-- @test: src/__tests__/routes/admin-configuration-runs.test.ts (rejects unsafe GitHub sign-in URL %s) -->
 
-**Constraints:** Accept HTTPS on the configured GitHub web host, with a single organization-style slug or an `/orgs/<slug>/sso` or `/enterprises/<slug>/sso` path. Credentials, query delimiters, and fragment delimiters are not allowed.
+**Constraints:**
+
+- Accept HTTPS on the configured GitHub web host, with a single organization-style slug or an `/orgs/<slug>/sso` or `/enterprises/<slug>/sso` path.
+- Reject credentials, query delimiters, and fragment delimiters.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-GITHUB-008](#req-github-008-enterprise-github-provider-configuration-via-setup)
 
-**Verification:** Automated: [Configuration runs](../../src/__tests__/routes/admin-configuration-runs.test.ts), [GitHub status](../../src/__tests__/routes/github.test.ts)
+**Verification:** Automated: [Configuration runs](../../src/__tests__/routes/admin-configuration-runs.test.ts)
 
 **Status:** Implemented
 
