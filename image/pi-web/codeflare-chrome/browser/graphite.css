@@ -56,8 +56,18 @@
 
 /* Floating controls need a stronger background without dimming their contents. */
 :host(modal-surface) .surface,
-:host(extension-dialog-card) .dialog-input {
+:host(extension-dialog-card) .dialog-input,
+:host(pi-web-image-gallery-dialog) dialog.image-zoom,
+:host(pi-web-files-viewer),
+:host(pi-web-files-viewer) .viewer-header,
+:host(pi-web-files-panel) dialog.upload-dialog,
+:host(session-list) .selection-toolbar {
   background-color: #181818cc;
+}
+
+/* Let the image stage show the preview's background rather than layering a second tint. */
+:host(pi-web-image-gallery-dialog) .image-gallery-stage {
+  background-color: transparent;
 }
 
 :host(autocomplete-menu) .menu,

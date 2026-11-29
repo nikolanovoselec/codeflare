@@ -660,6 +660,7 @@ const GithubRepoSchema = z.object({
   visibility: z.string(),
   default_branch: z.string(),
   updated_at: z.string(),
+  pushed_at: z.string().optional(),
 });
 
 // Paginated repo listing. Matches GET /api/github/repos?page=N.

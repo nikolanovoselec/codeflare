@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@solidjs/testing-library';
+import { isTouchDevice } from '../../lib/mobile';
 
 // Mock dependencies
 vi.mock('../../lib/mobile', () => ({
@@ -27,10 +28,6 @@ vi.mock('../../lib/settings', () => ({
 
 vi.mock('../../components/Icon', () => ({
   default: (props: any) => <svg data-testid="icon" data-path={props.path} />
-}));
-
-vi.mock('../../stores/session', () => ({
-  sessionStore: { saasMode: false },
 }));
 
 import DashboardCard, { filterTips } from '../../components/TipsRotator';
@@ -87,26 +84,28 @@ describe('TipsRotator (DashboardCard)', () => {
   });
 });
 
-describe('filterTips (mode-aware)', () => {
-  const hasText = (tips: { text: string }[], needle: string) =>
-    tips.some((t) => t.text.includes(needle));
-
-  it('hides plan tips but keeps personal Usage outside SaaS mode', () => {
-    const tips = filterTips(false);
-    expect(hasText(tips, 'Pro mode')).toBe(false);
-    expect(hasText(tips, 'Usage page')).toBe(true);
+describe('Dashboard tip rotation', () => {
+  it.each([false, true])('shows device-appropriate copy within 50–80 characters (touch=%s)', touch => {
+    vi.mocked(isTouchDevice).mockReturnValueOnce(touch);
+    const tips = filterTips().map(tip => tip.text);
+    expect(tips).toContain('Switch between Vibe and Code without losing your conversation.');
+    expect(tips.some(tip => tip.includes('Home Screen'))).toBe(touch);
+    expect(tips.some(tip => tip.includes('terminal tiling'))).toBe(!touch);
+    expect(tips.every(tip => tip.length >= 50 && tip.length <= 80)).toBe(true);
   });
 
-  it('keeps SaaS-only tips in SaaS mode', () => {
-    const tips = filterTips(true);
-    expect(hasText(tips, 'Pro mode')).toBe(true);
-    expect(hasText(tips, 'Usage page')).toBe(true);
-  });
-
-  it('includes the engine-capability tips in every mode (subagents, browser, knowledge graph)', () => {
-    const tips = filterTips(false);
-    expect(hasText(tips, 'delegate')).toBe(true);
-    expect(hasText(tips, 'browser')).toBe(true);
-    expect(hasText(tips, 'knowledge graph')).toBe(true);
+  it('shuffles the eligible tips without dropping or duplicating them', () => {
+    const random = vi.spyOn(Math, 'random');
+    try {
+      random.mockReturnValue(0);
+      const first = filterTips().map(tip => tip.text);
+      random.mockReturnValue(0.999);
+      const second = filterTips().map(tip => tip.text);
+      expect(first).not.toEqual(second);
+      expect(new Set(first)).toEqual(new Set(second));
+      expect(new Set(first).size).toBe(first.length);
+    } finally {
+      random.mockRestore();
+    }
   });
 });

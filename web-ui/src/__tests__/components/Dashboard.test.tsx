@@ -775,8 +775,8 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       if (url.href === countsUrl) return pendingCounts;
       throw new Error(`Unexpected request: ${url.pathname}${url.search}`);
     });
-    const repo = (name: string, updated_at: string): GithubRepo => ({
-      ...newestRepo, name, owner: 'octocat', full_name: `octocat/${name}`, updated_at,
+    const repo = (name: string, updated_at: string, pushed_at?: string): GithubRepo => ({
+      ...newestRepo, name, owner: 'octocat', full_name: `octocat/${name}`, updated_at, pushed_at,
     });
     try {
       render(() => <Dashboard {...defaultProps} userName={undefined} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
@@ -784,7 +784,9 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       expect(await details.findByText(/loading owned repository counts/i)).toBeVisible();
       expect(details.queryByText('NOTHING TO SHOW.')).not.toBeInTheDocument();
       githubFixture._setRepos([
-        repo('older', '2026-02-28T12:00:00Z'), repo('third', '2026-03-01T12:00:00Z'), newestRepo,
+        repo('older', '2026-03-04T11:58:00Z', '2026-02-28T12:00:00Z'),
+        repo('third', '2026-03-01T12:00:00Z', 'invalid push time'),
+        { ...newestRepo, updated_at: '2026-02-01T12:00:00Z', pushed_at: '2026-03-04T11:48:00Z' },
         repo('invalid', 'not a date'), repo('second', '2026-03-04T07:00:00Z'),
       ]);
       const repoLinks = () => details.getAllByRole('link').filter(link => link !== details.getByRole('link', { name: '@octocat' }));

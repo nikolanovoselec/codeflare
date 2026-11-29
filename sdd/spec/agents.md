@@ -1540,7 +1540,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 ### REQ-AGENT-297: Readable Chat overlays
 
-**Intent:** Keep floating menus legible over the translucent Codeflare Chat.
+**Intent:** Keep floating controls and previews legible over the translucent Codeflare Chat.
 
 **Applies To:** User
 
@@ -1550,15 +1550,19 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 2. In the Codeflare theme, the questionnaire’s free-text answer field uses a 20%-transparent background without fading the answer text. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.dialog-input --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkPopupSurface) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
+3. In the Codeflare theme, file viewers and image preview windows use 20%-transparent backgrounds without fading the preview or controls. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::dialog.image-zoom --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkPopupSurface) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+
+4. In the Codeflare theme, the file upload confirmation and sticky session selection toolbar use 20%-transparent backgrounds without fading their contents. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.selection-toolbar --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkPopupSurface) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+
 **Constraints:** The ordinary Chat base and other themes do not change.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
 
-**Verification:** Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Automated: [Pi Web browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
-**Status:** Planned
+**Status:** Implemented
 
 ---
 

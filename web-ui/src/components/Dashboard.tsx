@@ -86,10 +86,14 @@ const Dashboard: Component<DashboardProps> = (props) => {
       && login && (source === 'oauth' || source === 'app') ? { login, source } : undefined;
   }, undefined, { equals: (previous, current) => previous?.login === current?.login && previous?.source === current?.source });
   const recentRepos = createMemo(() => githubStore.repos
-    .map(repo => ({ repo, updated: Date.parse(repo.updated_at) }))
-    .filter(item => Number.isFinite(item.updated))
-    .sort((a, b) => b.updated - a.updated)
-    .slice(0, 3).map(({ repo }) => repo));
+    .map(repo => {
+      const pushed = repo.pushed_at ? Date.parse(repo.pushed_at) : NaN;
+      const timestamp = Number.isFinite(pushed) ? pushed : Date.parse(repo.updated_at);
+      return { repo, timestamp };
+    })
+    .filter(item => Number.isFinite(item.timestamp))
+    .sort((a, b) => b.timestamp - a.timestamp)
+    .slice(0, 3));
   const [hasCachedShortcuts, setHasCachedShortcuts] = createSignal(false);
   const [ownedRepoCounts] = createResource(countAccount, account => {
     setHasCachedShortcuts(githubStore.page > 0 && recentRepos().length > 0);
@@ -121,7 +125,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
   };
   createEffect(() => {
     const selected = repoClonePicker();
-    if (selected && (!vibe() || !githubStore.connected || visibleRepoCounts() || !recentRepos().includes(selected.repo))) {
+    if (selected && (!vibe() || !githubStore.connected || visibleRepoCounts() || !recentRepos().some(({ repo }) => repo === selected.repo))) {
       setRepoClonePicker(undefined);
     }
   });
@@ -853,7 +857,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                             </Show>
                           }>
                             <div class="stat-card__metrics">
-                              <For each={recentRepos()}>{repo => (
+                              <For each={recentRepos()}>{({ repo, timestamp }) => (
                                 <StatCardMetric label={
                                   <a class="stat-card__metric-label dashboard-github-card__repo" href={`https://github.com/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`}
                                     target="_blank" rel="noopener noreferrer" aria-label={repo.full_name} title={repo.full_name}>
@@ -873,7 +877,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                                       }
                                       try { await props.onCreateSession('pi', undefined, 'chat', true, repo.full_name); }
                                       catch { /* The session store reports launch errors. */ }
-                                    }}>{formatRepoAge(repo.updated_at, 'compact')}</button>
+                                    }}>{formatRepoAge(new Date(timestamp).toISOString(), 'compact')}</button>
                                 } />
                               )}</For>
                             </div>

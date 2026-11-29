@@ -173,6 +173,38 @@ try {
   applyTheme(answer);
   checkPopupSurface('Custom questionnaire answer', answerInput, answerInput, 'rgba(24, 24, 24, 0.8)');
   answer.remove();
+  const gallery = document.body.appendChild(document.createElement('pi-web-image-gallery-dialog'));
+  await gallery.updateComplete;
+  applyTheme(gallery);
+  gallery.show([{ src: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', alt: 'Preview fixture' }]);
+  await gallery.updateComplete;
+  const preview = gallery.shadowRoot.querySelector('dialog.image-zoom');
+  checkPopupSurface('Image preview', preview, preview.querySelector('img'), 'rgba(24, 24, 24, 0.8)');
+  gallery.remove();
+  const { defineFilesCustomElements } = await import('/pi-web-plugins/files/pi-web-plugin.js');
+  defineFilesCustomElements();
+  const viewer = document.body.appendChild(document.createElement('pi-web-files-viewer'));
+  await viewer.updateComplete;
+  applyTheme(viewer);
+  if (getComputedStyle(viewer).backgroundColor !== 'rgba(24, 24, 24, 0.8)' || getComputedStyle(viewer).opacity !== '1') {
+    throw Error('File preview needs an 80%-opaque background without fading its contents');
+  }
+  viewer.remove();
+  // Exercise the theme in the owning shadow roots without invoking uploads or session mutations.
+  for (const [tag, element, className] of [
+    ['pi-web-files-panel', 'dialog', 'upload-dialog'], ['session-list', 'div', 'selection-toolbar'],
+  ]) {
+    const host = document.body.appendChild(document.createElement(tag));
+    await host.updateComplete;
+    applyTheme(host);
+    const panel = host.shadowRoot.appendChild(document.createElement(element));
+    panel.className = className;
+    const label = panel.appendChild(document.createElement('span'));
+    label.textContent = 'Fixture label';
+    if (element === 'dialog') panel.showModal();
+    checkPopupSurface(className, panel, label, 'rgba(24, 24, 24, 0.8)');
+    host.remove();
+  }
   const dimensions = element => [element.getBoundingClientRect().width, element.getBoundingClientRect().height];
   const verifySize = (target, reference) => {
     const [width, height] = dimensions(target);
@@ -567,8 +599,9 @@ const server = createServer(async (req, res) => {
   const pluginAsset = /^pi-web-plugins\/codeflare-chrome\/(index\.js|transcript-intent\.js|footer\.css)$/.exec(scoped)?.[1];
   const assetPath = scoped ?? pathname.slice(1);
   const name = /^assets\/([\w.-]+)$/.exec(assetPath)?.[1];
-  const file = scoped === 'pi-web-plugins/code-highlight/pi-web-plugin.js'
-    ? new URL('../pi-web-plugins/code-highlight/browser/pi-web-plugin.js', client)
+  const stockPlugin = /^pi-web-plugins\/(code-highlight|files)\/pi-web-plugin\.js$/.exec(assetPath)?.[1];
+  const file = stockPlugin
+    ? new URL('../pi-web-plugins/' + stockPlugin + '/browser/pi-web-plugin.js', client)
     : pluginAsset ? new URL(pluginAsset, chromePlugin)
       : name && assets.includes(name) ? new URL(assetPath, client) : browserModules.get(assetPath);
   if (req.method === 'GET' && file) {
@@ -862,7 +895,7 @@ async function verifyGatewayModelLabels(page, until) {
   await until('model picker control', () => page(`Boolean(${button})`), Boolean);
   await page(`${button}.click()`);
   const rows = () => page(`Array.from(${dialog}?.querySelectorAll('.options button.ui-selection-option > span') ?? [], element => element.textContent.trim())`);
-  const expected = ['Approved native model', 'Approved dynamic route'];
+  const expected = ['Native Route - Approved native model', 'Dynamic Route - Approved dynamic route'];
   assert.deepEqual(await until('enabled model rows', rows, value => value?.length === 2), expected);
   await page(`Array.from(${dialog}.querySelectorAll('button')).find(button => button.textContent.trim() === 'All models').click()`);
   assert.deepEqual(await until('all model rows', () => page(`Array.from(${dialog}?.querySelectorAll('.catalog-row .membership > span') ?? [], element => element.textContent.trim())`), value => value?.length === 2), expected);
@@ -887,7 +920,7 @@ async function verifyGatewayModelLabels(page, until) {
   await page(`Array.from(${dialog}.querySelectorAll('.options button.ui-selection-option')).find(button => button.textContent.includes('Approved native model')).click()`);
   await until('select original gateway model ID', () => modelWrites[1], Boolean);
   await until('composer shows selected gateway name', () => page(`${button}?.textContent?.trim()`),
-    value => value?.includes('Approved native model') && !value.includes('cf-native-0001'));
+    value => value?.includes('Native Route - Approved native model') && !value.includes('cf-native-0001'));
   assert.deepEqual(modelWrites, [
     { kind: 'defaults', provider: 'codeflare-gateway', modelId: 'dynamic-0002' },
     { kind: 'model', provider: 'codeflare-gateway', modelId: 'cf-native-0001' },

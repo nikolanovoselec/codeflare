@@ -92,7 +92,7 @@ describe('GitHub API client', () => {
     });
 
     it('parses the paginated repos contract', async () => {
-      mockSuccessResponse({ repos: [REPO], page: 1, hasMore: true });
+      mockSuccessResponse({ repos: [{ ...REPO, pushed_at: '2026-01-02T00:00:00Z' }], page: 1, hasMore: true });
 
       const result = await getGithubRepos(1);
 
@@ -100,6 +100,7 @@ describe('GitHub API client', () => {
       expect(result.repos[0].full_name).toBe('octocat/hello');
       expect(result.repos[0].private).toBe(false);
       expect(result.repos[0].default_branch).toBe('main');
+      expect(result.repos[0].pushed_at).toBe('2026-01-02T00:00:00Z');
       expect(result.page).toBe(1);
       expect(result.hasMore).toBe(true);
     });

@@ -78,6 +78,7 @@ interface GithubRepoApiResponse {
   visibility?: string;
   default_branch?: string;
   updated_at?: string;
+  pushed_at?: string | null;
 }
 
 interface RepoSummary {
@@ -88,6 +89,7 @@ interface RepoSummary {
   visibility: string;
   default_branch: string;
   updated_at: string;
+  pushed_at?: string;
 }
 
 function toRepoSummary(repo: GithubRepoApiResponse): RepoSummary {
@@ -99,6 +101,7 @@ function toRepoSummary(repo: GithubRepoApiResponse): RepoSummary {
     visibility: repo.visibility ?? (repo.private ? 'private' : 'public'),
     default_branch: repo.default_branch ?? 'main',
     updated_at: repo.updated_at ?? '',
+    ...(typeof repo.pushed_at === 'string' && { pushed_at: repo.pushed_at }),
   };
 }
 

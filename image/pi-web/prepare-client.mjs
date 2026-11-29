@@ -13,7 +13,7 @@ if (mains.length !== 1) throw new Error('Expected one pinned Pi Web main asset')
 const path = new URL(join(mains[0]), assets);
 const label = 'codeflarePickerModelLabel';
 const modelLabels = [
-  ['function NN(e){', `function ${label}(e){return e.provider===\`codeflare-gateway\`&&(e.name??\`\`).replace(/^(?:Native|Dynamic) Route - /,\`\`)||e.id||\`\`}function NN(e){`],
+  ['function NN(e){', `function ${label}(e){return e.provider===\`codeflare-gateway\`&&e.name||e.id||\`\`}function NN(e){`],
   ['model:e.id}):e.id}</span>', `model:${label}(e)}):${label}(e)}</span>`],
   ['this.renderDefaultPin(n,e.name??e.id,e.enabled)', `this.renderDefaultPin(n,e.provider===\`codeflare-gateway\`?${label}(e):e.name??e.id,e.enabled)`],
   ['model:r}):r},description:n', `model:${label}(e)}):${label}(e)},description:n`],

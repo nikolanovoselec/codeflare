@@ -301,7 +301,7 @@ describe('REQ-GITHUB-002 / REQ-GITHUB-007: GET /api/github/repos', () => {
     mockKV._set(KEY, { githubToken: 'gho_secret_tok', githubTokenSource: 'app' } satisfies DeployKeys);
     mockFetch.mockResolvedValueOnce(
       ok([
-        { full_name: 'octo/repo', name: 'repo', owner: { login: 'octo' }, private: true, default_branch: 'main', updated_at: '2026-01-01T00:00:00Z' },
+        { full_name: 'octo/repo', name: 'repo', owner: { login: 'octo' }, private: true, default_branch: 'main', updated_at: '2026-01-01T00:00:00Z', pushed_at: '2026-01-02T00:00:00Z' },
       ]),
     );
 
@@ -311,7 +311,7 @@ describe('REQ-GITHUB-002 / REQ-GITHUB-007: GET /api/github/repos', () => {
     expect(body.page).toBe(1);
     expect(body.hasMore).toBe(false);
     expect(body.repos).toHaveLength(1);
-    expect(body.repos[0]).toMatchObject({ full_name: 'octo/repo', owner: 'octo', private: true, visibility: 'private', default_branch: 'main' });
+    expect(body.repos[0]).toMatchObject({ full_name: 'octo/repo', owner: 'octo', private: true, visibility: 'private', default_branch: 'main', pushed_at: '2026-01-02T00:00:00Z' });
 
     // upstream call carried the token + API version; response never leaks it
     const [, opts] = mockFetch.mock.calls[0];

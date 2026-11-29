@@ -76,6 +76,8 @@
 }
 
 .github-sign-in-dialog {
+  /* Restore native modal centering after the global margin reset. */
+  margin: auto;
   box-sizing: border-box;
   inline-size: min(32rem, calc(100% - 2rem));
   max-block-size: calc(100% - 2rem);
