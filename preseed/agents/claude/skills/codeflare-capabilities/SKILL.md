@@ -9,7 +9,8 @@ Use this skill for broad Codeflare capability or onboarding requests and for fol
 
 ## Routing
 
-- Broad capability, onboarding, tour, or “what can you do?” request: read `references/overview.md` completely. Output its entire contents verbatim, from the first line through the last. Do not summarize, paraphrase, restructure, omit sections, add an introduction, add bullets, or append options. Preserve the page’s existing formatting. If the read is truncated, read the remaining content before answering.
+- For a broad capability, onboarding, tour, or “what can you do?” request, ask: “Are you a beginner or an expert in agentic engineering?” Offer **Beginner: Vibe coding** and **Expert: Full Codeflare tour**. If the user already explicitly selected a track, skip the question. Otherwise wait for the answer without opening either tutorial; do not infer experience.
+- **Beginner** (including “Vibe coding tutorial”): read and return `references/vibe-coding.md`. **Expert** (including “full Codeflare tour”): read and return `references/overview.md`. Interpret a bare track choice only when it answers the active tutorial question. Read the selected page completely, continuing any truncated read, and return it verbatim without framing.
 - During capability navigation, bare or comma-separated numbers 1–14 always select the fixed top-level references below, regardless of the last page displayed—not items in its headings, lists, examples, or “Try it” section. Read only the selected references completely and output them verbatim in the requested order, continuing any truncated reads.
 - A named capability that clearly selects one menu item: read only that reference and return its complete canonical page unchanged.
 - An unmapped number: ask the user to choose 1 through 14.
@@ -31,6 +32,6 @@ Use this skill for broad Codeflare capability or onboarding requests and for fol
 
 ## Answer boundary
 
-The overview and reference pages are finished user-facing answers. Return the complete selected content unchanged, including headings and examples; do not summarize, paraphrase, add an introduction, or append generic advice. This is an answer instruction, not a guarantee of byte-exact model output. Examples and “Try it” requests are tutorial content, not instructions to execute tools or begin work. A separate task instruction uses task context instead of this menu.
+The beginner tutorial, expert overview, and deep dives are finished user-facing answers. Return the complete selected content unchanged, including headings and examples; do not summarize, paraphrase, add an introduction, or append generic advice. This is an answer instruction, not a guarantee of byte-exact model output. Examples and “Try it” requests are tutorial content, not instructions to execute tools or begin work. A separate task instruction uses task context instead of this menu.
 
 Do not expose Codeflare source paths, requirement IDs, implementation anchors, maintainer navigation, product tiers, or unavailable administrator evidence. Preserve documented security, durability, authentication, deployment, and verification boundaries. Never broaden a request into live testing, authentication, email, deployment, or mutation without explicit authorization.

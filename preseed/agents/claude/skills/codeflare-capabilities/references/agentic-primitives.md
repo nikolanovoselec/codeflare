@@ -4,6 +4,12 @@ You can return to an investigation with more than a transcript. I recover the de
 
 While the work runs, I keep its objective, plan, executable tasks, and independent investigations connected. You do not have to act as the memory and coordinator between every session and worker.
 
+## Pick up recent work, and keep what matters
+
+Hermes helps me recall recent work and constraints in supported sessions. On eligible graceful stops, Codeflare settles the writer and consolidates Hermes memory before saving it. Consolidation is not a complete transcript or a guarantee that unsaved work survives an interrupted stop.
+
+The Vault is the long-term record. Ask me to save a decision and its rationale there when it should remain useful beyond the current task.
+
 ## A knowledge base you can read without me
 
 The Vault is ordinary, Obsidian-compatible Markdown, opened through SilverBullet. Notes, plans, journal entries, inbox material, references, attachments, and session captures remain files you can browse, edit, and link yourself. Your knowledge does not have to live only inside a conversation interface.
@@ -30,7 +36,9 @@ You can ask: “Plan this change before coding. Keep the scope minimal, save it 
 
 Plan Mode is separate: it provides a read-only investigation workflow with its own structured questions and explicit handoff. I respect that mode's tool restrictions and export route rather than bypassing them to save files or change tasks.
 
-Todo tracks executable steps and dependencies. In Pi, stock Todo Loop can request another turn when a completed, tool-free reply leaves open tasks. It does not edit the list or grant execution authority. Use `/todoloop` to inspect or pause the loop; the agent can block with a reason while waiting for input or work it already started. Use `/goal` for a session-owned objective with its own progress and stop controls. Plan Mode remains a separate workflow with its own tool restrictions.
+Todo tracks executable steps and dependencies. In Pi, use `/loop` for status, `/loop resume` to continue through open tasks, and `/loop pause` to stop automatic continuation. Todo Loop starts paused and never edits the list itself. I can block it while waiting for input or work I already started.
+
+`/goal` holds the session’s objective and has its own progress and stop controls. Use both when useful: the goal describes the outcome, and the to-do list gives the loop concrete steps to continue. Pausing one is not a substitute for stopping the other. Neither authorizes work beyond your instructions.
 
 ## Bring in another judgment deliberately
 

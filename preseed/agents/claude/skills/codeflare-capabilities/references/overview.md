@@ -20,13 +20,15 @@ The same working environment supports operational tasks. With the required acces
 
 With Spec-Driven Development, I start from a legacy repository or a blank one. `/sdd init` draws on source, tests, configuration, documentation, architecture, and accessible project history to build a requirements baseline. I connect behavior to acceptance criteria, dependencies, decisions, and implementation. Unresolved intent becomes a visible question for you, rather than an assumption buried in new code.
 
-In Pi, I can first turn your request into a scoped implementation plan saved in your Vault, resolve material choices through structured questions, and prepare dependent TODOs for your approval. Saving a plan or preparing tasks does not authorize implementation. In Pi, use `/goal` for a session-owned objective or `/todoloop` for continuation driven by open tasks. Neither grants new authority.
+In Pi, I can first turn your request into a scoped implementation plan saved in your Vault, resolve material choices through structured questions, and prepare dependent TODOs for your approval. Saving a plan or preparing tasks does not authorize implementation. Use `/goal` for a session-owned objective and `/loop` to continue through open tasks. Goal says what to achieve; Todo Loop works through the task list. You can use them together or independently, and neither grants new authority.
 
 For subsequent changes, I use Test-Driven Development: establish the failing behavior, make the smallest coherent correction, and keep the requirement and operating guidance accurate.
 
 Independent reviewers can examine code, specifications, and documentation while CI checks the exact revision. I reconcile their findings before editing reviewed work. A proposed fix does not become necessary just because a reviewer suggested it; yesterday's green check does not certify today's commit.
 
 ## Stay close to the work
+
+Vibe is the conversation-first workspace for building in plain language. Code gives you direct access to files, terminals, and editors. In supported Classic Pi sessions, switching between Vibe and Code keeps the same conversation without running two writers.
 
 Browser VS Code gives you Explorer, search, source control, diffs, diagnostics, editors, integrated terminals, and supported Open VSX extensions. Native agent integrations bring conversation and editor context together where supported. You can inspect the actual files while I work, rather than relying on my description of a patch.
 
@@ -35,6 +37,8 @@ Classic terminals provide tabs and tiling. Herdr organizes shells and agents int
 ## Keep knowledge without keeping the machine
 
 Each user has a dedicated storage bucket. The Storage browser lets you navigate, preview, upload, and download files that map to ordinary paths in the session. Selected files synchronize between the working environment and storage; workspace synchronization is an explicit preference, not an assumption that every checkout is saved.
+
+Hermes provides short-term recall of recent work in supported sessions. On eligible graceful stops, Codeflare consolidates Hermes memory so useful context can carry forward. The Vault is the longer-term record for decisions and knowledge worth keeping.
 
 The Vault holds notes, plans, references, and session captures as Obsidian-compatible Markdown, editable through SilverBullet. Through supported memory capture, I preserve decisions, corrections, debugging discoveries, and source references. That cumulative record joins the active repository contribution in the Knowledge Graph.
 
