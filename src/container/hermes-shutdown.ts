@@ -10,7 +10,7 @@ export async function mergeAfterFinalSave<T>(input: {
   assertCurrent(): Promise<void>;
   forwardExisting(request: Request): Promise<Response>;
   startupDisabled?(generation: unknown): Promise<T>;
-  merge(attempt: { deadline: number; signal: AbortSignal; snapshotId?: string }): Promise<T>;
+  merge(attempt: { deadline: number; signal: AbortSignal; snapshotId?: string; legacyBaselineAbsent?: unknown }): Promise<T>;
 }): Promise<T> {
   const { signal } = input;
   signal.throwIfAborted();
@@ -35,7 +35,8 @@ export async function mergeAfterFinalSave<T>(input: {
   mergeSignal.throwIfAborted();
   const snapshotId = typeof receipt.snapshotId === 'string' && /^[0-9a-f]{64}$/.test(receipt.snapshotId)
     ? receipt.snapshotId : undefined;
-  return input.merge({ deadline, signal: mergeSignal, snapshotId });
+  return input.merge({ deadline, signal: mergeSignal, snapshotId,
+    legacyBaselineAbsent: receipt.reason === 'hermes-legacy-baseline-absent' ? receipt.generation : undefined });
 }
 
 export function verifiedHermesMerge(value: unknown, row: D1Session, snapshotId: string): boolean {

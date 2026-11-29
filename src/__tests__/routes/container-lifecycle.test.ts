@@ -13,6 +13,7 @@ function createMockContainer() {
   return {
     fetch: vi.fn().mockResolvedValue(new Response(JSON.stringify({ bucketName: null }), { status: 200 })),
     destroy: vi.fn().mockResolvedValue(undefined),
+    canQueueHermesShutdown: vi.fn().mockResolvedValue(false),
     stopSession: vi.fn(),
     getState: vi.fn().mockResolvedValue({ status: 'stopped' }),
     startSession: vi.fn().mockResolvedValue(undefined),

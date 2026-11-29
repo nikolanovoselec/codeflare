@@ -25,6 +25,7 @@ function createMockContainer(healthy = true) {
       return Promise.resolve(new Response('', { status: 200 }));
     }),
     destroy: vi.fn().mockResolvedValue(undefined),
+    canQueueHermesShutdown: vi.fn().mockResolvedValue(false),
     stopSession: vi.fn<(input: { bucket: string; sessionId: string; generation: number }) => Promise<void>>(),
   };
 }

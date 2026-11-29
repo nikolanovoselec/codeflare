@@ -92,7 +92,7 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
   let publishDelayedAudit: (() => void) | undefined;
   const cleanup = raceMonitor ? { reached: gate<void>(undefined), resume: gate<void>(undefined) } : undefined;
 
-  function processFixture(label: string, initiallyRunning: boolean, hasSnapshot: boolean, directGeneration: boolean, idle: boolean) {
+  function processFixture(label: string, initiallyRunning: boolean, hasSnapshot: boolean, directGeneration: boolean, idle: boolean, legacyBaselineAbsent: boolean) {
     let running = initiallyRunning;
     // Model exit confirmation independently of the running hint. The fixture
     // uses awaited native destroy as its source of positive exit evidence.
@@ -173,7 +173,7 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
           }
           trace.push(`${label}:saved`);
           expect(request.headers.get('x-codeflare-hermes-merge')).toBe(directGeneration && !disabledAtStartup ? '1' : null);
-          return Response.json({ synced: true, ...(hasSnapshot && { snapshotId }) });
+          return Response.json({ synced: true, ...(hasSnapshot && { snapshotId }), ...(legacyBaselineAbsent && { reason: 'hermes-legacy-baseline-absent', generation: 1 }) });
         }
         if (path === '/internal/hermes-merge') {
           const body = mergeRequest = await request.json() as typeof mergeRequest & {};
@@ -322,8 +322,8 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
   const app = (bucketName = owner) => createTestApp({ bucketName, mockKV: envOverrides.KV,
     envOverrides, routes: [{ path: '/api/sessions', handler: lifecycle }, { path: '/api/sessions', handler: crud }] });
   const path = (id: string) => `/api/sessions/${id}`;
-  async function create(id: string, { bucket = owner, running = true, holdMerge = false, hasSnapshot = true, directGeneration = true, personalProviders = true, idle = false }: {
-    bucket?: string; running?: boolean; holdMerge?: boolean; hasSnapshot?: boolean; directGeneration?: boolean; personalProviders?: boolean; idle?: boolean;
+  async function create(id: string, { bucket = owner, running = true, holdMerge = false, hasSnapshot = true, directGeneration = true, personalProviders = true, idle = false, legacyBaselineAbsent = false }: {
+    bucket?: string; running?: boolean; holdMerge?: boolean; hasSnapshot?: boolean; directGeneration?: boolean; personalProviders?: boolean; idle?: boolean; legacyBaselineAbsent?: boolean;
   } = {}) {
     await envOverrides.KV!.put(getRegimeStateKey(bucket), JSON.stringify({ status: 'ready', regime: 'plain', generation: 1 }));
     await envOverrides.KV!.put('r2token:test@example.com', JSON.stringify({ bucketName: bucket, accessKeyId: 'fixture-key', secretAccessKey: 'fixture-secret' }));
@@ -337,7 +337,7 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
       await repository.start(bucket, id, stamp);
       await repository.project(bucket, id, 1, 0, { lifecycleState: 'running', observedAt: stamp });
     }
-    const process = processFixture(bucket === owner ? id : `other:${id}`, running, hasSnapshot, directGeneration, idle);
+    const process = processFixture(bucket === owner ? id : `other:${id}`, running, hasSnapshot, directGeneration, idle, legacyBaselineAbsent);
     if (!holdMerge) process.merge.release('skipped');
     processes.set(`${bucket}-${id}`, process);
     if (!retained.has(bucket)) retained.set(bucket, {});
@@ -892,6 +892,10 @@ it.each([true, 'onboarding', 'saas'] as const)('REQ-SESSION-043: Retry launches 
   await expectAccepted(f.stop(a));
   await vi.waitFor(() => expect(f.trace).toContain(`${a}:merge`));
   const first = A.mergeRequest;
+  if (mode !== true) {
+    expect(first?.allowPersonalPiProviders).toBe(true);
+    expect(first).not.toHaveProperty('gateway');
+  }
   A.merge.release('pending');
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged' }));
   await expectAccepted(f.retry(a));
@@ -1261,6 +1265,15 @@ it.each(['skipped', 'pending'] as const)('REQ-SESSION-043: Delete uses the Host 
   else await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
     status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: true,
   }));
+});
+
+it.each(['onboarding', 'saas'] as const)('REQ-SESSION-043: Delete completes after saving a relaunched legacy store with no baseline (%s)', async mode => {
+  const f = rig(mode);
+  const A = await f.create(a, { hasSnapshot: false, legacyBaselineAbsent: true });
+  await expectAccepted(f.remove(a));
+  A.save.release('saved'); A.exit.release();
+  await vi.waitFor(async () => expect((await f.app().request(f.path(a))).status).toBe(404));
+  expect(f.trace).not.toContain(`${a}:merge`);
 });
 
 it('REQ-SESSION-043: stops a confirmed save without a trustworthy baseline but never infers a merge or deletes it', async () => {

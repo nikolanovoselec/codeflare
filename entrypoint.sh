@@ -3994,6 +3994,11 @@ try:
             replace_text(ready.with_name('hermes-restore-verified'), receipt + '\n', ready.parent)
         elif restored_replacement_matches(receipt):
             replace_text(ready.with_name('hermes-restore-synced'), receipt + '\n', ready.parent)
+    legacy_marker = ready.with_name('hermes-legacy-baseline-absent')
+    legacy_marker.unlink(missing_ok=True)
+    if (layout == 'direct' and persistence == 'existing' and consolidation_enabled
+            and os.environ.get('ENTERPRISE_MODE') != 'active' and not os.path.lexists(baseline)):
+        replace_text(legacy_marker, f'{session}:{generation}\n', ready.parent)
     ready.write_text(f'{layout}:{session}\n', encoding='utf-8')
     print('[entrypoint] Hermes memory prepared (' + layout + ')')
 except (OSError, ValueError) as error:

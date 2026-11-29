@@ -1203,7 +1203,7 @@ Claude's clone hook injects a directive that tells the agent to compare `graphif
 
 Pi keeps the internal follow-up out of chat and shows a short Graphify notification. The user still receives the actual consent choice when a build or refresh is possible.
 
-Fresh graphs produce an information message only. A stale graph opens with an explicit STALE warning before presenting choices; an unknown-freshness graph asks without the stale flag. Both offer existing-graph-as-is, Full repo AST-only update, or Full repo semantic refresh.
+Fresh graphs produce an information message only. Pi shows a short STALE notification before presenting choices for a stale graph; an unknown-freshness graph asks without the stale flag. Both offer existing-graph-as-is, Full repo AST-only update, or Full repo semantic refresh.
 
 Freshness plus on-disk existence are resolved at clone-event time via `exists`/`freshness` callbacks. The AST-only update uses the bounded upstream-update wrapper only after the user chooses it.
 

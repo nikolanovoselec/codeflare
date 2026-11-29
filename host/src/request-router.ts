@@ -1042,7 +1042,8 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
               }
             }
             res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ synced: true, ...(snapshotId ? { snapshotId } : {}) }));
+            res.end(JSON.stringify({ synced: true, ...(snapshotId === 'hermes-legacy-baseline-absent'
+              ? { reason: snapshotId, generation: Number(generation) } : snapshotId ? { snapshotId } : {}) }));
           }
           return;
         }

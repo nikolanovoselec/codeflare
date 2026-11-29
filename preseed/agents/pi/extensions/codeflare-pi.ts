@@ -45,6 +45,8 @@ type ExtensionAPI = ToolActivationPi & {
   ): void;
   on(event: string, handler: (event: any, ctx: ExtensionContext) => unknown): void;
   sendUserMessage(message: string, options?: { deliverAs?: string }): void;
+  sendMessage(message: { customType: string; content: string; display: boolean },
+    options: { deliverAs: "followUp"; triggerTurn: boolean }): void;
 };
 
 const CACHE_DIR = "/home/user/.cache/codeflare-hooks";
@@ -775,7 +777,8 @@ export default function (pi: ExtensionAPI) {
           content: notice ? `${notice}\n\n${directive}` : directive,
           display: false,
         }, { deliverAs: "followUp", triggerTurn: true });
-        ctx.ui.notify("Graphify · graph choice requested", "info");
+        const stale = decision.action.freshness === "stale";
+        ctx.ui.notify(stale ? "Graphify · STALE graph; choice requested" : "Graphify · graph choice requested", stale ? "warning" : "info");
       }
     }
 

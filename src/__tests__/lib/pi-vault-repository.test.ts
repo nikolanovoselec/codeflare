@@ -7,7 +7,9 @@ const paths = vi.hoisted(() => ({ home: '' }));
 vi.mock('node:fs', async (original) => {
   const fs = await original<typeof import('node:fs')>();
   const redirect = (path: any) => typeof path === 'string' && path.startsWith('/home/user/')
-    ? join(paths.home, path.slice('/home/user/'.length)) : path;
+    ? join(paths.home, path.slice('/home/user/'.length))
+    : typeof path === 'string' && path.startsWith('/tmp/codeflare-graphify-prompted-')
+      ? join(paths.home, path.slice('/tmp/'.length)) : path;
   return {
     ...fs,
     existsSync: (path: any) => fs.existsSync(redirect(path)),
@@ -74,6 +76,32 @@ async function query(cwd: string) {
     cwd, sessionManager: { getCwd: () => cwd },
   });
 }
+
+it.each(['missing', 'stale', 'fresh'] as const)('REQ-AGENT-025: clone triage keeps the directive hidden (%s)', graph => {
+  const target = join(root, 'cloned');
+  mkdirSync(join(target, '.git'), { recursive: true });
+  if (graph !== 'missing') {
+    mkdirSync(join(target, 'graphify-out'));
+    writeFileSync(join(target, 'graphify-out', 'graph.json'), JSON.stringify({ built_at_commit: graph === 'fresh' ? 'fixture graph result' : 'old' }));
+  }
+  const sendMessage = vi.fn();
+  const notify = vi.fn();
+  const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+  registerRuntime({ registerCommand() {}, on: handlers.set.bind(handlers), sendMessage } as never);
+  const event = { toolName: 'bash', input: { command: 'git clone https://example.test/repo.git cloned' }, content: [{ type: 'text', text: "Cloning into 'cloned'..." }] };
+  const ctx = { sessionManager: { getCwd: () => root, getSessionId: () => graph }, ui: { notify } };
+  handlers.get('tool_result')!(event, ctx);
+  handlers.get('tool_result')!(event, ctx);
+  if (graph === 'fresh') {
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith('Graphify · existing graph is up to date', 'info');
+  } else {
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ display: false, content: expect.stringContaining('ask the user') }),
+      { deliverAs: 'followUp', triggerTurn: true });
+    expect(notify).toHaveBeenCalledWith(graph === 'stale' ? 'Graphify · STALE graph; choice requested' : 'Graphify · graph choice requested', graph === 'stale' ? 'warning' : 'info');
+  }
+});
 
 describe('REQ-AGENT-245: active repository routing', () => {
   it.each(['absolute', 'relative', 'single-quoted'] as const)(

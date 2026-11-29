@@ -938,6 +938,18 @@ describe('REQ-MEM-035 AC2 / REQ-MEM-041 AC2: session Markdown sync', () => {
     })) fx.put(fx.remote, `${prefix}/${relative}`, contents);
   }
 
+  it('REQ-SESSION-043: legacy restore records baseline absence without replacing saved memory', t => {
+    const fx = persistenceFixture(t, { policy: 'mutable', hermes: 'existing', consolidation: true });
+    const store = 'Vault/Memory/Sessions/abc12345';
+    initializeRemote(fx, 'abc12345', 'Legacy fact');
+    fx.run('export CODEFLARE_HERMES_GENERATION=7; restore_hermes; persist_pi_hermes_memory');
+    assert.equal(readFileSync(join(fx.runtime, 'sync/hermes-legacy-baseline-absent'), 'utf8'), 'abc12345:7\n');
+    for (const path of [fx.home, fx.remote]) {
+      assert.equal(existsSync(join(path, store, 'baseline.json')), false);
+      assert.equal(readFileSync(join(path, store, 'global/MEMORY.md'), 'utf8'), 'Legacy fact');
+    }
+  });
+
   for (const syncPolicyMode of ['include', 'exclude']) {
     it(`round-trips cleared Markdown without transferring Hermes transient files (${syncPolicyMode})`, t => {
       const fx = persistenceFixture(t, { policy: 'mutable', syncPolicyMode, hermes: 'existing' });

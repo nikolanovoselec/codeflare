@@ -22,7 +22,7 @@ export function createHermesShutdownService(deps: {
       const value = await deps.identifySavedSnapshot(signal);
       signal.throwIfAborted();
       saved = value && hex.test(value) ? value : null;
-      return saved;
+      return value === 'hermes-legacy-baseline-absent' ? value : saved;
     },
     async merge(input: unknown, parent: AbortSignal): Promise<Result> {
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid Hermes merge request');

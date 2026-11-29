@@ -38,10 +38,17 @@ export function createHermesShutdownRuntime(env: NodeJS.ProcessEnv, syncRuntimeD
           return await handle.readFile({ signal });
         } finally { await handle.close(); }
       };
-      const baseline = parseHermesBaseline(await read('baseline.json'));
       const active = {} as Record<typeof HERMES_MERGE_FILES[number], Uint8Array>;
       for (const file of HERMES_MERGE_FILES) active[file] = await read(file);
-      return hermesSnapshotDigest(baseline, active);
+      const baseline = await read('baseline.json').catch(async (error: NodeJS.ErrnoException) => {
+        // Only a complete restored non-Enterprise legacy store with a confirmed
+        // absent baseline can retain the old save-only shutdown behavior.
+        if (error.code === 'ENOENT' && env.ENTERPRISE_MODE !== 'active'
+            && env.CODEFLARE_HERMES_PERSISTENCE === 'existing'
+            && await readFile(join(syncRuntimeDir, 'hermes-legacy-baseline-absent'), { encoding: 'utf8', signal }) === `${sessionId}:${generation}\n`) return null;
+        throw error;
+      });
+      return baseline === null ? 'hermes-legacy-baseline-absent' : hermesSnapshotDigest(parseHermesBaseline(baseline), active);
     },
     async run({ source, deadline, signal, allowPersonalPiProviders, gateway }) {
       const profile = retrySnapshot ? await mkdtemp(join(tmpdir(), 'hermes-retry-')) : agentDir;

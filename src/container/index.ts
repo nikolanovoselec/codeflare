@@ -1862,12 +1862,16 @@ export class container extends Container<Env> implements ContainerEnvState {
             ...job, phase: 'finishing', deadline: undefined, hermesDisabledAtStartup: true,
           }))) throw new Error('Hermes shutdown superseded');
         },
-        merge: async ({ deadline, signal, snapshotId }) => {
+        merge: async ({ deadline, signal, snapshotId, legacyBaselineAbsent }) => {
           confirmedSave = true;
           confirmedSnapshot = snapshotId;
           const pending = () => transitionShutdown(repository, input, intent, 'saving', job => ({
             ...job, phase: 'finishing-pending', snapshotId, deadline: undefined,
           }));
+          if (!snapshotId && legacyBaselineAbsent === generation && !isEnterpriseMode(this.env)) {
+            await transitionShutdown(repository, input, intent, 'saving', job => ({ ...job, phase: 'finishing', deadline: undefined }));
+            return;
+          }
           if (!snapshotId || !snapshotPattern.test(snapshotId)) { await pending(); return; }
           await assertCurrent('saving');
           signal.throwIfAborted();

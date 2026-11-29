@@ -69,6 +69,7 @@ describe('REQ-SESSION-006: User can stop, restart, and delete sessions', () => {
   function makeContainer() {
     return {
       destroy: vi.fn().mockResolvedValue(undefined),
+      canQueueHermesShutdown: vi.fn().mockResolvedValue(false),
       stopSession: vi.fn(),
       fetch: vi.fn().mockResolvedValue(new Response(JSON.stringify({ sessions: [] }), { status: 200 })),
       getState: vi.fn().mockResolvedValue({ status: 'running' }),
