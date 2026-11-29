@@ -956,6 +956,22 @@ describe('REQ-MEM-035 AC2 / REQ-MEM-041 AC2: session Markdown sync', () => {
     mkdirSync(join(fx.runtime, 'sync/rclone'), { recursive: true });
     fx.put(fx.runtime, 'sync/recovery.filter', '');
     const provisional = readFileSync(join(fx.home, baseline));
+    const pendingMarker = `${store}/.legacy-baseline-pending`;
+    const pending = readFileSync(join(fx.home, pendingMarker));
+    rmSync(join(fx.home, pendingMarker));
+    fx.run(`export CODEFLARE_HERMES_GENERATION=8; ${restore}`, false);
+    assert.deepEqual(readFileSync(join(fx.home, baseline)), provisional);
+    fx.put(fx.home, pendingMarker, pending);
+
+    const remoteBaseline = JSON.stringify({ ...JSON.parse(provisional.toString()), 'global/MEMORY.md': 'Saved baseline fact' });
+    fx.put(fx.remote, baseline, remoteBaseline);
+    fx.put(fx.runtime, 'sync/recovery.filter', `- /${baseline}\n`);
+    fx.run(`export CODEFLARE_HERMES_GENERATION=8; ${restore}`, false);
+    assert.equal(readFileSync(join(fx.remote, baseline), 'utf8'), remoteBaseline);
+    assert.deepEqual(readFileSync(join(fx.home, baseline)), provisional);
+    rmSync(join(fx.remote, baseline));
+    fx.put(fx.runtime, 'sync/recovery.filter', '');
+
     fx.put(fx.home, baseline, 'Unrecognized local baseline');
     fx.run(`export CODEFLARE_HERMES_GENERATION=8; ${restore}`, false);
     assert.equal(readFileSync(join(fx.home, baseline), 'utf8'), 'Unrecognized local baseline');
@@ -982,6 +998,11 @@ describe('REQ-MEM-035 AC2 / REQ-MEM-041 AC2: session Markdown sync', () => {
     });
     assert.equal(result.status, 'merged');
     assert.equal(readFileSync(join(fx.remote, 'Vault/Memory/MEMORY.md'), 'utf8'), `${shared}\n§\n${legacy}`);
+
+    // A confirmed upload retires the exception; later R2 disappearance must fail closed.
+    rmSync(join(fx.remote, baseline));
+    fx.run(`export CODEFLARE_HERMES_GENERATION=9; ${restore}`, false);
+    assert.deepEqual(readFileSync(join(fx.home, baseline)), provisional);
   });
 
   for (const [scenario, provenance, priorBaseline] of [

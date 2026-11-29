@@ -927,9 +927,18 @@ transfer_pi_hermes_memory() {
                 expected=$(printf '%s\n%s\n' "$required" "$baseline" | LC_ALL=C sort)
             elif [ "$direction" = upload ] && [ -e "$USER_HOME/$baseline" ]; then
                 return 1  # A filter veto must not hide an authoritative local baseline.
-            elif [ "$direction" = restore ] && { [ -e "$USER_HOME/$baseline" ] || [ -L "$USER_HOME/$baseline" ]; }; then
-                # Only a verified, not-yet-uploaded legacy baseline may survive R2 absence.
-                configure_pi_hermes_memory "$USER_HOME" check-legacy-baseline || return 1
+            elif [ "$direction" = restore ]; then
+                if [ "${CODEFLARE_HERMES_PRE_BASELINE_STORE:-}" = 1 ]; then
+                    # Check existence independently; the scoped transfer still honors every veto.
+                    local remote_baseline
+                    [ "$deadline" -gt "$SECONDS" ] || return 1
+                    remote_baseline=$(timeout "$((deadline - SECONDS))" rclone lsf "$source" --recursive --files-only \
+                        --include "/$baseline" --config "$RCLONE_CONFIG" --contimeout 5s --timeout 15s) || return 1
+                    [ -z "$remote_baseline" ] || return 1
+                fi
+                if [ -e "$USER_HOME/$baseline" ] || [ -L "$USER_HOME/$baseline" ]; then
+                    configure_pi_hermes_memory "$USER_HOME" check-legacy-baseline || return 1
+                fi
             fi
             [ "$(printf '%s\n' "$listed" | LC_ALL=C sort)" = "$expected" ] || return 1
             [ "$deadline" -gt "$SECONDS" ] || return 1
