@@ -1577,7 +1577,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 3. In the Codeflare theme, file viewers and image preview windows use 20%-transparent backgrounds without fading the preview or controls. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::dialog.image-zoom --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPreviewSurfaces) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-4. In the Codeflare theme, the file upload confirmation and sticky session selection toolbar use 20%-transparent backgrounds without fading their contents. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.selection-toolbar --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+4. In the Codeflare theme, the file upload confirmation uses a 20%-transparent background without fading its contents. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::dialog.upload-dialog --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
 5. When an answered questionnaire auto-dismisses in Vibe, its visible card fades and collapses before removal. Reduced motion dismisses it immediately. Keep visible or revealing the answer stops an active collapse. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebDialogDismissal --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireCollapse) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireCollapseCancellation) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 

@@ -222,6 +222,22 @@
   text-align: center;
 }
 
+.dashboard-github-card__connect {
+  inline-size: 100%;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.dashboard-github-card__connect:hover > span:last-child {
+  text-decoration: underline;
+}
+
+.dashboard-github-card__connect:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
 .dashboard-panel-right[data-layout="flip"] .panel-flip-back-btn,
 .dashboard-panel-right[data-layout="flip"] .github-flip-btn {
   display: flex;

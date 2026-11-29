@@ -460,27 +460,7 @@ try {
     if (card.isConnected || !intermediate) throw Error('Questionnaire timeout must remove the result and collapse its occupied space gradually');
     flow.remove();
   }
-  async function verifyQuestionnaireCollapseCancellation() {
-    const card = document.body.appendChild(document.createElement('extension-dialog-card'));
-    card.outcome = { dialog: { dialogId: 'retained-questionnaire', kind: 'input', title: 'Type your answer:' },
-      reason: 'answered', answer: 'Fixture answer' };
-    card.onDismiss = () => card.remove();
-    await card.updateComplete;
-    const deadline = performance.now() + 13_000;
-    while (card.isConnected && getComputedStyle(card).opacity === '1' && performance.now() < deadline) {
-      await new Promise(resolve => requestAnimationFrame(resolve));
-    }
-    const keep = card.shadowRoot.querySelector('.auto-dismiss button');
-    if (!card.isConnected || !keep || getComputedStyle(card).opacity === '1') throw Error('Expected an active questionnaire collapse');
-    keep.click();
-    await card.updateComplete;
-    await new Promise(resolve => requestAnimationFrame(resolve));
-    if (getComputedStyle(card).opacity !== '1') throw Error('Keep visible must stop the fade immediately');
-    await new Promise(resolve => setTimeout(resolve, 1100));
-    if (!card.isConnected || !card.checkVisibility()) throw Error('Keep visible must retain the result past the collapse deadline');
-    card.remove();
-  }
-  await Promise.all([verifyQuestionnaireCollapse(), verifyQuestionnaireCollapseCancellation()]);
+  await verifyQuestionnaireCollapse();
   result = 'pass';
 } catch (error) {
   result = 'fail: ' + String(error).slice(0, 500);
@@ -703,6 +683,39 @@ async function verifyStockTranscriptControls(child, origin) {
     if (exceptionDetails) throw Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     return result.value;
   };
+  async function verifyQuestionnaireCollapseCancellation() {
+    const point = await page(`(async () => {
+      const card = document.body.appendChild(document.createElement('extension-dialog-card'));
+      card.id = 'retained-questionnaire';
+      card.outcome = { dialog: { dialogId: card.id, kind: 'input', title: 'Type your answer:' },
+        reason: 'answered', answer: 'Fixture answer' };
+      card.onDismiss = () => card.remove();
+      await card.updateComplete;
+      card.scrollIntoView({ block: 'center' });
+      const deadline = performance.now() + 13_000;
+      while (card.isConnected && Number(getComputedStyle(card).opacity) > 0.6 && performance.now() < deadline) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+      }
+      const keep = card.shadowRoot.querySelector('.auto-dismiss button');
+      if (!card.isConnected || !keep || Number(getComputedStyle(card).opacity) > 0.6) return null;
+      const rect = keep.getBoundingClientRect();
+      const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+      return keep.contains(card.shadowRoot.elementFromPoint(x, y)) ? { x, y } : null;
+    })()`);
+    assert.ok(point, 'Keep visible must be hit-testable during the collapse');
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, ...point });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, ...point });
+    const retained = () => page(`(() => {
+      const card = document.querySelector('#retained-questionnaire');
+      return !!card?.checkVisibility() && getComputedStyle(card).opacity === '1'
+        && !card.shadowRoot.querySelector('.auto-dismiss');
+    })()`);
+    assert.equal(await retained(), true, 'Keep visible stops the active collapse immediately');
+    await delay(1100);
+    assert.equal(await retained(), true, 'The result remains after the collapse deadline');
+    await page("document.querySelector('#retained-questionnaire').remove()");
+  }
+  await verifyQuestionnaireCollapseCancellation();
   const until = async (label, read, accepts) => {
     const expires = Date.now() + 6000;
     let last;

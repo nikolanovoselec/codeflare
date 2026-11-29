@@ -756,7 +756,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       expect(profile).toHaveAttribute('target', '_blank');
       expect(details.queryByText('Connected', { exact: true })).not.toBeInTheDocument();
       expect(details.queryByRole('button', { name: 'Browse repositories' })).not.toBeInTheDocument();
-      expect(details.queryByRole('button', { name: 'Click here to login with GitHub' })).not.toBeInTheDocument();
+      expect(details.queryByRole('button', { name: 'NOT CONNECTED. CONNECT GITHUB.' })).not.toBeInTheDocument();
       await waitFor(() => expect(details.queryByText(/loading owned repository counts/i)).not.toBeInTheDocument());
       expect(details.queryByText(/^(?:Private repos|Public repos|Repos)$/)).not.toBeInTheDocument();
     } finally { counts.mockRestore(); }
@@ -953,10 +953,10 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     try {
       render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
       const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
-      expect(details.getByRole('button', { name: 'Click here to login with GitHub' })).toBeVisible();
+      expect(details.getByRole('button', { name: 'NOT CONNECTED. CONNECT GITHUB.' })).toBeVisible();
       await vi.advanceTimersByTimeAsync(5000);
       expect(details.queryByText('FAILED. RETRYING.')).not.toBeInTheDocument();
-      expect(details.getByRole('button', { name: 'Click here to login with GitHub' })).toBeVisible();
+      expect(details.getByRole('button', { name: 'NOT CONNECTED. CONNECT GITHUB.' })).toBeVisible();
     } finally { vi.useRealTimers(); }
   });
 
@@ -1156,7 +1156,10 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     (githubStore as any)._setEnabled(true);
     render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
     const details = screen.getByRole('region', { name: 'GitHub Details' });
-    fireEvent.click(within(details).getByRole('button', { name: 'Click here to login with GitHub' }));
+    const connect = within(details).getByRole('button', { name: 'NOT CONNECTED. CONNECT GITHUB.' });
+    expect(within(connect).getByText('NOT CONNECTED.', { exact: true })).toBeVisible();
+    expect(within(connect).getByText('CONNECT GITHUB.', { exact: true })).toBeVisible();
+    fireEvent.click(connect);
     expect(await screen.findByTestId('github-tier-dialog')).toBeVisible();
   });
 

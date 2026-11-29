@@ -62,9 +62,10 @@ export function patchPiWebDialogDismissal(source) {
       }
       const height = this.getBoundingClientRect().height;
       const marginBottom = getComputedStyle(this).marginBottom;
+      // Pull the following content up without clipping the card's controls.
       const animation = this.animate([
-        { height: height + 'px', marginBottom, overflow: 'hidden', opacity: 1 },
-        { height: '0px', marginBottom: '0px', overflow: 'hidden', opacity: 0 },
+        { marginBottom, position: 'relative', zIndex: 1, opacity: 1 },
+        { marginBottom: -height + 'px', position: 'relative', zIndex: 1, opacity: 0 },
       ], { duration: 1000, easing: 'ease-out', fill: 'forwards' });
       this.codeflareDialogCollapse = animation;
       try {

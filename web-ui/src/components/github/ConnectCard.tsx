@@ -66,15 +66,22 @@ const ConnectCard: Component<{ compact?: boolean; connected?: boolean }> = props
       <button
         type="button"
         ref={setBtnRef}
-        class={props.connected ? 'icon-button' : 'github-connect-btn'}
+        class={props.connected ? 'icon-button' : props.compact ? 'dashboard-github-card__empty dashboard-github-card__connect' : 'github-connect-btn'}
         aria-label={props.connected ? 'Manage GitHub connection' : undefined}
         title={props.connected ? 'Manage GitHub connection' : undefined}
         data-testid={props.connected || props.compact ? undefined : 'github-connect-btn'}
         data-href={githubConnectUrl()}
         onClick={onButtonClick}
       >
-        <Icon path={props.connected ? mdiConnection : mdiGithub} size={16} />
-        <Show when={!props.connected}><span>{props.compact ? 'Click here to login with GitHub' : 'Connect GitHub'}</span></Show>
+        <Show when={props.compact && !props.connected} fallback={
+          <>
+            <Icon path={props.connected ? mdiConnection : mdiGithub} size={16} />
+            <Show when={!props.connected}><span>Connect GitHub</span></Show>
+          </>
+        }>
+          <span>NOT CONNECTED.</span>
+          <span>CONNECT GITHUB.</span>
+        </Show>
       </button>
       <Show when={githubStore.status?.signInUrl}>
         {(url) => (
