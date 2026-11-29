@@ -1577,7 +1577,9 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 4. In the Codeflare theme, the file upload confirmation and sticky session selection toolbar use 20%-transparent backgrounds without fading their contents. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.selection-toolbar --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-**Constraints:** The ordinary Chat base and other themes do not change.
+5. When an answered questionnaire auto-dismisses in Vibe, its visible card fades and collapses over one second before removal. Reduced motion dismisses it immediately. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebDialogDismissal --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireCollapse) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+
+**Constraints:** The ordinary Chat base and other themes’ colors do not change. Questionnaire countdown and manual dismissal are unchanged.
 
 **Priority:** P1
 

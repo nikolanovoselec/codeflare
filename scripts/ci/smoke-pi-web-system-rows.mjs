@@ -439,6 +439,28 @@ try {
     }
     viewport.remove();
   }
+  async function verifyQuestionnaireCollapse() {
+    const flow = document.body.appendChild(document.createElement('div'));
+    const card = flow.appendChild(document.createElement('extension-dialog-card'));
+    const following = flow.appendChild(document.createElement('p'));
+    following.textContent = 'Chat continues here';
+    card.outcome = { dialog: { dialogId: 'answered-questionnaire', kind: 'input', title: 'Type your answer:' },
+      reason: 'answered', answer: 'Fixture answer' };
+    card.onDismiss = () => card.remove();
+    await card.updateComplete;
+    const expanded = following.getBoundingClientRect().top;
+    const collapsed = flow.getBoundingClientRect().top;
+    const deadline = performance.now() + 13_000;
+    let intermediate = false;
+    while (card.isConnected && performance.now() < deadline) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const top = following.getBoundingClientRect().top;
+      if (card.isConnected && top < expanded - 2 && top > collapsed + 2) intermediate = true;
+    }
+    if (card.isConnected || !intermediate) throw Error('Questionnaire timeout must remove the result and collapse its occupied space gradually');
+    flow.remove();
+  }
+  await verifyQuestionnaireCollapse();
   result = 'pass';
 } catch (error) {
   result = 'fail: ' + String(error).slice(0, 500);

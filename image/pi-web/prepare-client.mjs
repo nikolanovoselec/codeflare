@@ -44,6 +44,37 @@ export function patchPiWebUserText(source) {
   return replaceReviewed(source, [[boundary, next]]);
 }
 
+export function patchPiWebDialogDismissal(source) {
+  // Keep the stock countdown and manual controls. Collapse the card's layout
+  // space before the stock callback removes it, rather than fading it in place.
+  const tick = 'this.dismissSeconds<=0&&this.dismissClosed(e)';
+  const collapse = `this.dismissSeconds<=0&&this.codeflareCollapseAnsweredDialog(e)`;
+  const boundary = 'dismissClosed(e){this.keepVisible(),this.onDismiss?.(e.dialog.dialogId)}';
+  const withCollapse = `${boundary}
+    async codeflareCollapseAnsweredDialog(outcome) {
+      this.stopDismissTimer();
+      if (outcome.reason !== 'answered' || document.hidden
+          || matchMedia('(prefers-reduced-motion: reduce)').matches || !this.animate) {
+        this.dismissClosed(outcome);
+        return;
+      }
+      const height = this.getBoundingClientRect().height;
+      const marginBottom = getComputedStyle(this).marginBottom;
+      const animation = this.animate([
+        { height: height + 'px', marginBottom, overflow: 'hidden', opacity: 1 },
+        { height: '0px', marginBottom: '0px', overflow: 'hidden', opacity: 0 },
+      ], { duration: 1000, easing: 'ease-out', fill: 'forwards' });
+      try {
+        await animation.finished.catch(() => {});
+        if (this.isConnected && this.outcome?.dialog.dialogId === outcome.dialog.dialogId
+            && !this.autoDismissCancelled) this.dismissClosed(outcome);
+      } finally {
+        animation.cancel();
+      }
+    }`;
+  return replaceReviewed(source, [[tick, collapse], [boundary, withCollapse]]);
+}
+
 const source = readFileSync(path, 'utf8');
-const patched = patchPiWebUserText(patchPiWebModelPicker(source));
+const patched = patchPiWebDialogDismissal(patchPiWebUserText(patchPiWebModelPicker(source)));
 if (patched !== source) writeFileSync(path, patched);
