@@ -728,7 +728,8 @@ const governedPaths = [...governedRoots.map(root => `${root}managed/item`),
   '.pi/agent/extensions/synthetic-retired.ts'].sort();
 
 function persistenceFixture(t, { sessionMode = 'advanced', syncMode = 'full', syncPolicyMode = 'include', policy = 'immutable',
-  sessionId = 'abc12345', remote: sharedRemote, hermes = 'deferred', governed = [], enterprise = false } = {}) {
+  sessionId = 'abc12345', remote: sharedRemote, hermes = 'deferred', governed = [], enterprise = false,
+  consolidation = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'persistence-policy-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = join(root, 'home');
@@ -763,6 +764,7 @@ MANAGED_RESOURCE_PATHS_DIGEST=${digest}
 SESSION_ID=${JSON.stringify(sessionId)}
 SESSION_MODE=${sessionMode}
 export ENTERPRISE_MODE=${enterprise ? 'active' : 'inactive'}
+export CODEFLARE_HERMES_CONSOLIDATION=${consolidation ? 'active' : 'inactive'}
 CODEFLARE_HERMES_PERSISTENCE=${JSON.stringify(hermes)}
 PI_WARM_EXTENSIONS_DIR=${JSON.stringify(resolve(__dirname, '../../preseed/agents/pi/extensions'))}
 SYNC_MODE=${syncMode}
@@ -904,9 +906,9 @@ describe('REQ-MEM-035 AC2 / REQ-MEM-041 AC2: session Markdown sync', () => {
     }
   });
 
-  for (const syncPolicyMode of ['include', 'exclude']) {
-    it(`REQ-MEM-044: only scoped sync round-trips the owning baseline (${syncPolicyMode})`, t => {
-      const fx = persistenceFixture(t, { policy: 'mutable', syncPolicyMode, hermes: 'new', enterprise: true });
+  for (const [syncPolicyMode, enterprise] of [['include', true], ['exclude', true], ['include', false], ['exclude', false]]) {
+    it(`REQ-MEM-044: only scoped sync round-trips the owning baseline (${syncPolicyMode}; Enterprise: ${enterprise})`, t => {
+      const fx = persistenceFixture(t, { policy: 'mutable', syncPolicyMode, hermes: 'new', enterprise, consolidation: !enterprise });
       const baseline = 'Vault/Memory/Sessions/abc12345/baseline.json';
       const commit = 'Vault/Memory/Masters/current.json';
       fx.put(fx.remote, 'Vault/Memory/MEMORY.md', 'Baseline fact');

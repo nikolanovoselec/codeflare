@@ -52,7 +52,7 @@ function deferred() {
 // unless an unsettled waitUntil task still owns execution. Assert D1/runtime
 // outcomes, not implementation calls or promise-registration counts.
 async function fixture(initial: 'stopped' | 'starting' | 'running' | 'stopping' | 'unreachable' = 'running', generation = ref.generation,
-  hermesFinalSyncStatus?: number, enterprise = false) {
+  hermesFinalSyncStatus?: number, enterprise: boolean | 'onboarding' | 'saas' = false) {
   const kv = createMockKV();
   const key = `session:${ref.bucket}:${ref.sessionId}`;
   kv._set(key, { id: ref.sessionId, userId: ref.bucket, name: 'Retained workspace',
@@ -91,7 +91,9 @@ async function fixture(initial: 'stopped' | 'starting' | 'running' | 'stopping' 
   };
   const uploads = new Map<string, string>();
   const env = { USAGE_DB: db, KV: kv, R2_ACCOUNT_ID: 'test-account', R2_ENDPOINT: 'https://r2.test',
-    ...(enterprise && { ENTERPRISE_MODE: 'active' }),
+    ...(enterprise === true && { ENTERPRISE_MODE: 'active' }),
+    ...(enterprise === 'onboarding' && { ONBOARDING_LANDING_PAGE: 'active' }),
+    ...(enterprise === 'saas' && { SAAS_MODE: 'active' }),
     CONTAINER: { idFromName: (name: string) => ({ toString: () => name }),
       ...(hermesFinalSyncStatus !== undefined && { get: () => ({ admitHermesStore: async () => 'new',
         putHermesObject: async (bucket: string, writer: { sessionId: string; generation: number }, request: Request) => {
@@ -419,8 +421,8 @@ describe('REQ-SESSION-008: startup configuration uses the admitted run and bucke
     } finally { upstream.mockRestore(); }
   });
 
-  it('REQ-SESSION-043: relaunch enrolls a workspace-sync-off predecessor for Hermes shutdown', async () => {
-    const f = await fixture('running', ref.generation, 200, true);
+  it.each([true, 'onboarding', 'saas'] as const)('REQ-SESSION-043: relaunch enrolls a workspace-sync-off predecessor for Hermes shutdown (%s)', async mode => {
+    const f = await fixture('running', ref.generation, 200, mode);
     f.configureStart();
     const predecessor = await f.coordinator();
     expect(await predecessor.canQueueHermesShutdown(ref)).toBe(false);
@@ -431,7 +433,7 @@ describe('REQ-SESSION-008: startup configuration uses the admitted run and bucke
     expect((await configureLaunch(instance, ref.generation, false, 'advanced')).headers.get('X-Codeflare-Start-Claim'))
       .toBe(String(execution.generation));
     await instance.startSession(execution);
-    expect(f.launchEnv()).toMatchObject({ SESSION_MODE: 'advanced', SYNC_MODE: 'none', CODEFLARE_HERMES_PERSISTENCE: 'new' });
+    expect(f.launchEnv()).toMatchObject({ SESSION_MODE: 'advanced', SYNC_MODE: 'none', CODEFLARE_HERMES_PERSISTENCE: 'new', CODEFLARE_HERMES_CONSOLIDATION: 'active' });
     expect(await f.read()).toMatchObject({ lifecycleState: 'running', lifecycleGeneration: execution.generation });
     expect(await (await f.coordinator()).canQueueHermesShutdown(execution)).toBe(true);
   });

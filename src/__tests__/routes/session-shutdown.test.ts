@@ -79,7 +79,7 @@ async function expectAccepted(request: Response | Promise<Response>) {
   expect((await bounded(request)).ok).toBe(true);
 }
 
-function rig(enterprise = true, workspaceSyncEnabled = true, preRolloutRetry = false, holdRetryDestroy = false, raceMonitor: false | 'audit first' | 'exit first' | 'stale audit' | 'stale successful audit' = false) {
+function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEnabled = true, preRolloutRetry = false, holdRetryDestroy = false, raceMonitor: false | 'audit first' | 'exit first' | 'stale audit' | 'stale successful audit' = false) {
   const owner = `shutdown-${crypto.randomUUID()}`;
   const other = `shutdown-${crypto.randomUUID()}`;
   const states = new Map<string, { ready: Promise<void>; instance: SessionContainer; restoreExit: (evidence: object, withoutRetryMarker: boolean, failCleanup: boolean | 'settlement') => void }>();
@@ -172,7 +172,7 @@ function rig(enterprise = true, workspaceSyncEnabled = true, preRolloutRetry = f
             return Response.json({ synced: false, reason: disabledAtStartup || result === 'failed' ? 'bisync-failed' : 'unexpected' }, { status: 500 });
           }
           trace.push(`${label}:saved`);
-          expect(request.headers.get('x-codeflare-hermes-merge')).toBe(enterprise && directGeneration && !disabledAtStartup ? '1' : null);
+          expect(request.headers.get('x-codeflare-hermes-merge')).toBe(directGeneration && !disabledAtStartup ? '1' : null);
           return Response.json({ synced: true, ...(hasSnapshot && { snapshotId }) });
         }
         if (path === '/internal/hermes-merge') {
@@ -313,7 +313,9 @@ function rig(enterprise = true, workspaceSyncEnabled = true, preRolloutRetry = f
   const envOverrides: Partial<Env> = {
     USAGE_DB: db,
     R2_ACCOUNT_ID: 'fixture', R2_ENDPOINT: 'https://r2.shutdown.invalid',
-    ...(enterprise && { ENTERPRISE_MODE: 'active' }),
+    ...(enterprise === true && { ENTERPRISE_MODE: 'active' }),
+    ...(enterprise === 'onboarding' && { ONBOARDING_LANDING_PAGE: 'active' }),
+    ...(enterprise === 'saas' && { SAAS_MODE: 'active' }),
     KV: (poolEnv as unknown as Env).KV,
     CONTAINER: { idFromName, getByName, get: (id: DurableObjectId) => getByName(id.toString()) } as unknown as Env['CONTAINER'],
   };
@@ -882,8 +884,8 @@ it.each([true, false])('REQ-SESSION-043: failed headless acknowledgment reports 
   expect((await f.batch())[a]?.snapshotUnavailable).toBe(evicted ? true : undefined);
 });
 
-it('REQ-SESSION-043: Retry launches only the headless runtime with the same confirmed snapshot', async () => {
-  const f = rig();
+it.each([true, 'onboarding', 'saas'] as const)('REQ-SESSION-043: Retry launches only the headless runtime with the same confirmed snapshot (%s)', async mode => {
+  const f = rig(mode);
   const A = await f.create(a, { holdMerge: true });
   A.save.release('saved');
   A.exit.release();
@@ -1376,7 +1378,7 @@ it('REQ-SESSION-043: a Host that never responds reaches the merge observation de
 
 it('REQ-SESSION-011: non-Enterprise Stop retains the ordinary final-sync and exit lane', async () => {
   const f = rig(false);
-  const A = await f.create(a);
+  const A = await f.create(a, { directGeneration: false });
   A.save.release('saved'); A.exit.release();
   const result = await f.stop(a);
   expect(result.status).toBe(200);

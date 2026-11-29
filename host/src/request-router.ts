@@ -918,7 +918,8 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
       const mergeSave = req.headers['x-codeflare-hermes-merge'] === '1';
       const { SESSION_ID: sessionId, CODEFLARE_HERMES_GENERATION: generation, CODEFLARE_HERMES_PERSISTENCE: persistence } = process.env;
       if (mergeSave) {
-        if (process.env.ENTERPRISE_MODE !== 'active' || process.env.SESSION_MODE !== 'advanced'
+        if ((process.env.ENTERPRISE_MODE !== 'active' && process.env.CODEFLARE_HERMES_CONSOLIDATION !== 'active')
+            || process.env.SESSION_MODE !== 'advanced'
             || process.env.CODEFLARE_OPERATOR_SESSION || process.env.CODEFLARE_HERMES_RETRY_SNAPSHOT
             || (persistence !== 'new' && persistence !== 'existing')
             || !/^[a-z0-9]{8,24}$/.test(sessionId ?? '') || !/^[1-9][0-9]{0,15}$/.test(generation ?? '')

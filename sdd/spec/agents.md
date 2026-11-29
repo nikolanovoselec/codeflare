@@ -1581,10 +1581,12 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 5. When an answered questionnaire auto-dismisses in Vibe, its visible card fades and collapses before removal. Reduced motion dismisses it immediately. Keep visible or revealing the answer stops an active collapse. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebDialogDismissal --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireCollapse) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireCollapseCancellation) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
+6. The Vibe questionnaire and custom-answer form fade in without delaying input. Reduced motion skips the fade. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::codeflare-question-in --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireEntrance) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+
 **Constraints:**
 
 - Overlay background changes apply only to the Codeflare theme and leave the ordinary Chat base unchanged.
-- Questionnaire dismissal motion applies across Vibe themes. Countdown and manual dismissal are unchanged.
+- Questionnaire motion applies across Vibe themes. Countdown and manual dismissal are unchanged.
 
 **Priority:** P1
 
@@ -2553,7 +2555,7 @@ None.
 **Acceptance Criteria:**
 
 1. Advanced sessions triage actual `git clone` and `gh repo clone` operations after Bash or context-mode shell execution or batch calls; quoted and echoed examples do not trigger triage. <!-- @impl: preseed/agents/claude/plugins/graphify/scripts/graphify-clone-prompt.sh::COMMAND --> <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::isGitClone --> <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::shellCommandText --> <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::cloneTargetPath --> <!-- @manual: Exercise representative clone commands and inspect the resulting choice set. --> <!-- @test: src/__tests__/lib/graphify-native.test.ts (REQ-AGENT-025 AC1: clone target parser uses executable commands) --> <!-- @test: host/__tests__/entrypoint-graphify-hooks.test.js (REQ-AGENT-025 AC1: executable clone parsing, not quoted separators) -->
-2. Pi delivers clone triage natively as a follow-up in the same session after the clone tool call. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::graphifyClonePromptDecision --> <!-- @manual -->
+2. Pi delivers clone triage as a hidden native follow-up in the same session after the clone tool call. A short status replaces the injected prompt in chat; the actual consent choice remains available. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::graphifyClonePromptDecision --> <!-- @manual -->
 3. Clone triage resolves the destination from the tool's reported path before falling back to command parsing; unresolved shell variables never appear as destination paths. <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::cloneTargetPath --> <!-- @manual: Exercise representative clone outputs and inspect resolved destinations. -->
 4. When the cloned repository's graph is absent, the directive asks which graph action the user wants before any graph work, offering Full repo AST-only, Full repo semantic intent, or no graph action. <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::renderGraphifyCloneDirective --> <!-- @manual: Exercise a clone without graph output and inspect offered actions. -->
 5. When the cloned repository's graph exists, fresh graphs are used as-is; a stale graph opens the directive with an explicit STALE warning before the choices, while an unknown-freshness graph asks without the stale flag. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::existingGraphCloneNotice --> <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::renderGraphifyCloneDirective --> <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::graphifyClonePromptDecision --> <!-- @manual -->

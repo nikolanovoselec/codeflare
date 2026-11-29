@@ -182,28 +182,13 @@ function graphFreshness(repo: string): GraphFreshness {
   }
 }
 
-function existingGraphCloneNotice(repo: string): { message: string; level: "info" | "warning"; shouldPrompt: boolean } {
+function existingGraphCloneNotice(repo: string): string {
   const freshness = graphFreshness(repo);
   const identity = repoIdentity(repo);
   if (freshness.status === "stale" && freshness.built && freshness.head) {
-    return {
-      level: "warning",
-      shouldPrompt: true,
-      message: `Graphify graph already exists for ${identity}, but it is stale: graph built at ${freshness.built.slice(0, 12)}, repo HEAD is ${freshness.head.slice(0, 12)}.`,
-    };
+    return `Graphify graph already exists for ${identity}, but it is stale: graph built at ${freshness.built.slice(0, 12)}, repo HEAD is ${freshness.head.slice(0, 12)}.`;
   }
-  if (freshness.status === "fresh" && freshness.head) {
-    return {
-      level: "info",
-      shouldPrompt: false,
-      message: `Graphify graph already exists for ${identity} and is fresh at ${freshness.head.slice(0, 12)}. No graph update needed; use graphify_query/path/explain for structural questions.`,
-    };
-  }
-  return {
-    level: "warning",
-    shouldPrompt: true,
-    message: `Graphify graph already exists for ${identity}, but freshness could not be verified (${freshness.reason ?? "unknown reason"}).`,
-  };
+  return `Graphify graph already exists for ${identity}, but freshness could not be verified (${freshness.reason ?? "unknown reason"}).`;
 }
 
 function graphSummary(repo: string, compactPrompt = false): string | undefined {
@@ -780,15 +765,17 @@ export default function (pi: ExtensionAPI) {
 
     if (decision && !existsSync(decision.marker)) {
       writeFileSync(decision.marker, "1", "utf8");
-      if (decision.action.hasGraph) {
-        const notice = existingGraphCloneNotice(decision.repo);
-        if (notice.shouldPrompt) {
-          pi.sendUserMessage(`${notice.message}\n\n${renderGraphifyCloneDirective(decision.action)}`, { deliverAs: "followUp" });
-        } else {
-          ctx.ui.notify(notice.message, notice.level);
-        }
+      if (decision.action.freshness === "fresh") {
+        ctx.ui.notify("Graphify · existing graph is up to date", "info");
       } else {
-        pi.sendUserMessage(renderGraphifyCloneDirective(decision.action), { deliverAs: "followUp" });
+        const notice = decision.action.hasGraph ? existingGraphCloneNotice(decision.repo) : undefined;
+        const directive = renderGraphifyCloneDirective(decision.action);
+        pi.sendMessage({
+          customType: "graphify-clone-triage",
+          content: notice ? `${notice}\n\n${directive}` : directive,
+          display: false,
+        }, { deliverAs: "followUp", triggerTurn: true });
+        ctx.ui.notify("Graphify · graph choice requested", "info");
       }
     }
 

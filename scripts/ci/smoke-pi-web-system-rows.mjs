@@ -173,6 +173,28 @@ try {
   applyTheme(answer);
   checkPopupSurface('Custom questionnaire answer', answerInput, answerInput, 'rgba(24, 24, 24, 0.8)');
   answer.remove();
+  async function verifyQuestionnaireEntrance() {
+    const question = document.body.appendChild(document.createElement('extension-dialog-card'));
+    question.dialog = { dialogId: 'questionnaire-entrance', kind: 'select', title: 'Choose', options: ['Type something'] };
+    await question.updateComplete;
+    const shadow = question.shadowRoot;
+    shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
+    const verifyFade = element => {
+      const [animation] = element.getAnimations();
+      if (!animation) throw Error('Questionnaire entrance must fade in');
+      animation.pause();
+      animation.currentTime = 0;
+      if (Number(getComputedStyle(element).opacity) >= 1) throw Error('Entrance must start translucent');
+      animation.finish();
+      if (getComputedStyle(element).opacity !== '1') throw Error('Entrance must end fully visible');
+    };
+    verifyFade(shadow.querySelector('.open-card'));
+    question.dialog = { dialogId: 'questionnaire-free-text', kind: 'input', title: 'Type your answer:' };
+    await question.updateComplete;
+    verifyFade(shadow.querySelector('.dialog-input-form'));
+    question.remove();
+  }
+  await verifyQuestionnaireEntrance();
   const verifyPreviewSurfaces = async () => {
     const gallery = document.body.appendChild(document.createElement('pi-web-image-gallery-dialog'));
     await gallery.updateComplete;

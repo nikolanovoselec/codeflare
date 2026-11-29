@@ -408,7 +408,7 @@ if [ "${SESSION_MODE:-default}" = "advanced" ]; then
         --filter "+ /Vault/graphify-out/vault-extract-initialized"
         --filter "- Vault/graphify-out/**"
     )
-    if [ "${ENTERPRISE_MODE:-}" = active ]; then
+    if { [ "${ENTERPRISE_MODE:-}" = active ] || [ "${CODEFLARE_HERMES_CONSOLIDATION:-}" = active ]; }; then
         VAULT_FILTER+=(--filter "- /Vault/Memory/Masters/**" --filter "- /Vault/Memory/Masters")
         case "${CODEFLARE_HERMES_PERSISTENCE:-}" in
             new|existing) VAULT_FILTER+=(
@@ -906,7 +906,7 @@ transfer_pi_hermes_memory() {
             *) return 1 ;;
         esac
         local filter expected listed baseline= required
-        if [ "$layout" = direct ] && [ "${ENTERPRISE_MODE:-}" = active ]; then
+        if [ "$layout" = direct ] && { [ "${ENTERPRISE_MODE:-}" = active ] || [ "${CODEFLARE_HERMES_CONSOLIDATION:-}" = active ]; }; then
             baseline="$prefix/baseline.json"
         fi
         filter=$(mktemp "$CODEFLARE_RUNTIME_ROOT/sync/hermes-filter.XXXXXX") || return 1
@@ -1010,14 +1010,14 @@ prepare_pi_hermes_persistence() {
     layout=$(configure_pi_hermes_memory "$USER_HOME" layout) || return 1
     case "${CODEFLARE_HERMES_PERSISTENCE:-}:$layout" in
         new:direct)
-            if [ "${ENTERPRISE_MODE:-}" = active ]; then
+            if { [ "${ENTERPRISE_MODE:-}" = active ] || [ "${CODEFLARE_HERMES_CONSOLIDATION:-}" = active ]; }; then
                 restore_pi_hermes_masters "$HERMES_RESTORE_DEADLINE" || return 1
             fi ;;
         legacy:v196) ;;
         existing:direct|legacy:v197)
             configure_pi_hermes_memory "$USER_HOME" validate || return 1
             transfer_pi_hermes_memory restore "$layout" "$HERMES_RESTORE_DEADLINE" || return 1
-            if [ "$layout" = direct ] && [ "${ENTERPRISE_MODE:-}" = active ] && [ -n "${CODEFLARE_HERMES_MERGED_SNAPSHOT:-}" ]; then
+            if [ "$layout" = direct ] && { [ "${ENTERPRISE_MODE:-}" = active ] || [ "${CODEFLARE_HERMES_CONSOLIDATION:-}" = active ]; } && [ -n "${CODEFLARE_HERMES_MERGED_SNAPSHOT:-}" ]; then
                 local reseed
                 reseed=$(configure_pi_hermes_memory "$USER_HOME" receipt) || return 1
                 if [ "$reseed" = matched ]; then
@@ -3212,7 +3212,7 @@ export_enterprise_ca_environment() {
 
 # A retry only serves the existing private merge operation. No workspace
 # restore, bisync daemon, editor or terminal is started for this runtime.
-if [ "${ENTERPRISE_MODE:-}" = active ] && [ -n "${CODEFLARE_HERMES_RETRY_SNAPSHOT:-}" ]; then
+if { [ "${ENTERPRISE_MODE:-}" = active ] || [ "${CODEFLARE_HERMES_CONSOLIDATION:-}" = active ]; } && [ -n "${CODEFLARE_HERMES_RETRY_SNAPSHOT:-}" ]; then
     cd /app/host || exit 1
     if [ -f "$CF_CA_SRC" ]; then
         # Node's extra CA does not cover the rclone subprocess.
@@ -3512,7 +3512,8 @@ vault = home / 'Vault/Memory'
 evidence = vault / 'Sessions' / session
 marker = evidence / 'session-id'
 baseline = evidence / 'baseline.json'
-enterprise = os.environ.get('ENTERPRISE_MODE') == 'active'
+consolidation_enabled = (os.environ.get('ENTERPRISE_MODE') == 'active'
+                         or os.environ.get('CODEFLARE_HERMES_CONSOLIDATION') == 'active')
 checkpoint = evidence / 'checkpoint.json'
 cache = home / '.cache/pi-hermes-memory'
 work = cache / 'working'
@@ -3675,7 +3676,7 @@ def check_direct(required):
     for path in [marker, *(evidence / name for name in paths.values())]:
         if kind(path, stat.S_ISREG, required) and path.lstat().st_nlink != 1:
             raise ValueError('Hermes file is not independently owned')
-    if enterprise and kind(baseline, stat.S_ISREG) and baseline.lstat().st_nlink != 1:
+    if consolidation_enabled and kind(baseline, stat.S_ISREG) and baseline.lstat().st_nlink != 1:
         raise ValueError('Hermes baseline is not independently owned')
     if required and read(marker) != session + '\n':
         raise ValueError('wrong Hermes store marker')
@@ -3702,7 +3703,7 @@ def read_hermes_baseline():
 def merged_snapshot_matches():
     # None means the restored store cannot prove either equality or inequality.
     receipt = os.environ.get('CODEFLARE_HERMES_MERGED_SNAPSHOT', '')
-    if not enterprise or persistence != 'existing' or not re.fullmatch('[0-9a-f]{64}', receipt) or not kind(baseline, stat.S_ISREG):
+    if not consolidation_enabled or persistence != 'existing' or not re.fullmatch('[0-9a-f]{64}', receipt) or not kind(baseline, stat.S_ISREG):
         return None
     check_direct(True)
     try:
@@ -3724,7 +3725,7 @@ def read_seed(require_all=False):
     for name in paths:
         master = vault / name
         if kind(master, stat.S_ISREG, require_all):
-            if enterprise and master.stat().st_size > 4 * 1024 * 1024:
+            if consolidation_enabled and master.stat().st_size > 4 * 1024 * 1024:
                 raise ValueError('oversized Hermes master')
             seed[name] = read(master)
         else:
@@ -3805,7 +3806,7 @@ def prepare_direct_layout():
             else:
                 with os.fdopen(os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as output:
                     output.write(source[name].encode())
-        if enterprise:
+        if consolidation_enabled:
             saved_baseline = {rel: source[name] for name, rel in paths.items()}
             if reseed:
                 saved_baseline['_reseed'] = {
@@ -3929,7 +3930,7 @@ try:
         # managed legacy alias when authorization or restore has failed.
         if legacy_project_link():
             project.unlink()
-        if enterprise and not opened and persistence in ('new', 'existing') \
+        if consolidation_enabled and not opened and persistence in ('new', 'existing') \
                 and re.fullmatch('[a-z0-9]{8,24}', session) and re.fullmatch('[1-9][0-9]{0,15}', generation):
             replace_text(ready.with_name('hermes-disabled-at-startup'), f'{session}:{generation}\n', ready.parent)
         sys.exit(0)

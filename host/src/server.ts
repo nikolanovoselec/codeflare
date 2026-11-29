@@ -303,7 +303,8 @@ const operatorInference = !process.env.CODEFLARE_OPERATOR_SESSION
     agentDir: process.env.PI_CODING_AGENT_DIR ?? '/home/user/.pi/agent' })
   : null;
 
-const headlessHermesRetry = process.env.ENTERPRISE_MODE === 'active' && !!process.env.CODEFLARE_HERMES_RETRY_SNAPSHOT;
+const headlessHermesRetry = (process.env.ENTERPRISE_MODE === 'active' || process.env.CODEFLARE_HERMES_CONSOLIDATION === 'active')
+  && !!process.env.CODEFLARE_HERMES_RETRY_SNAPSHOT;
 if (headlessHermesRetry) sessionManager.quiesceForHermesMerge();
 let hermesShutdown: ReturnType<typeof createHermesShutdownRuntime>;
 try { hermesShutdown = createHermesShutdownRuntime(process.env, SYNC_RUNTIME_DIR); }

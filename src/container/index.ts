@@ -603,7 +603,6 @@ export class container extends Container<Env> implements ContainerEnvState {
 
   async enqueueHermesShutdown(input: ShutdownRequest): Promise<ShutdownAcceptance> {
     this.requireShutdownCoordinator(input.bucket);
-    if (!isEnterpriseMode(this.env)) return { accepted: false };
     await this.ctx.storage.put(SHUTDOWN_QUEUE_OWNER, input.bucket);
     // Arm recovery before committing acceptance. A crash between D1 acceptance
     // and the immediate kick must not require another browser request.
@@ -972,7 +971,8 @@ export class container extends Container<Env> implements ContainerEnvState {
     // After Delete, only positive native exit evidence joined to its teardown audit can settle a writer.
     const matchingStop = exitIntent !== undefined && audit.terminationIntentId === exitIntent;
     if (deleted && !matchingStop) return;
-    if (isEnterpriseMode(this.env)) {
+    if (isEnterpriseMode(this.env) || row?.shutdown
+      || await txn.get<number>(HERMES_WRITER_GENERATION_KEY) === generation) {
       if (row) {
         if (row.lifecycleGeneration !== generation) return;
         // A Retry launched before rollout may have no local generation marker.
@@ -1008,11 +1008,9 @@ export class container extends Container<Env> implements ContainerEnvState {
     const { sessionId, generation } = writer;
     if (!SESSION_ID_PATTERN.test(sessionId)
       || this.env.CONTAINER.idFromName(`${bucket}-${sessionId}`).toString() !== this.ctx.id.toString()) return false;
-    if (isEnterpriseMode(this.env)) {
-      const row = await new D1SessionRepository(this.env.USAGE_DB).getSession(bucket, sessionId);
-      if (row?.shutdown && (row.shutdown.phase !== 'merged' || mergeNeedsRetry(row.shutdown))
-        && (row.lifecycleGeneration === generation || row.shutdown.sourceGeneration === generation)) return false;
-    }
+    const row = await new D1SessionRepository(this.env.USAGE_DB).getSession(bucket, sessionId);
+    if (row?.shutdown && (row.shutdown.phase !== 'merged' || mergeNeedsRetry(row.shutdown))
+      && (row.lifecycleGeneration === generation || row.shutdown.sourceGeneration === generation)) return false;
     if (await this.ctx.storage.get<number>(HERMES_SETTLED_GENERATION_KEY) === generation) return true;
     const audit = await this.ctx.storage.get<{ outcome: string; sessionId: string; lifecycleGeneration: number }>(FINAL_SYNC_AUDIT_KEY);
     if (audit?.outcome !== 'completed' || audit.sessionId !== sessionId || audit.lifecycleGeneration !== generation) return false;
@@ -1258,7 +1256,7 @@ export class container extends Container<Env> implements ContainerEnvState {
   }
 
   private async workspaceFenced(): Promise<boolean> {
-    if (!isEnterpriseMode(this.env) || this.hermesDirectGeneration === undefined || !this._bucketName || !this._sessionId
+    if (this.hermesDirectGeneration === undefined || !this._bucketName || !this._sessionId
       || this._operatorContainerProfile) return false;
     if (this.hermesAttempt) return true;
     const row = await new D1SessionRepository(this.env.USAGE_DB).getSession(this._bucketName, this._sessionId);
@@ -1685,7 +1683,7 @@ export class container extends Container<Env> implements ContainerEnvState {
       if (retry) {
         await this.ctx.storage.put({ [HERMES_DIRECT_GENERATION_KEY]: generation, [HERMES_RETRY_GENERATION_KEY]: generation });
         this.hermesDirectGeneration = generation;
-        this.envVars = { ...this.envVars, CODEFLARE_HERMES_RETRY_SNAPSHOT: retry.snapshotId,
+        this.envVars = { ...this.envVars, CODEFLARE_HERMES_CONSOLIDATION: 'active', CODEFLARE_HERMES_RETRY_SNAPSHOT: retry.snapshotId,
           CODEFLARE_HERMES_RETRY_SOURCE_GENERATION: String(retry.sourceGeneration) };
       } else if (this._sessionMode === 'advanced') {
         const budget = CONTAINER_POLL_BUDGET_MS;
@@ -1698,15 +1696,14 @@ export class container extends Container<Env> implements ContainerEnvState {
         const direct = disposition === 'new' || disposition === 'existing';
         if (direct) {
           await this.ctx.storage.put(HERMES_DIRECT_LAYOUT_KEY, true);
-          if (isEnterpriseMode(this.env)) {
-            await this.ctx.storage.put({ [HERMES_DIRECT_GENERATION_KEY]: generation, [HERMES_WRITER_GENERATION_KEY]: generation });
-            this.hermesDirectGeneration = generation;
-          }
+          await this.ctx.storage.put({ [HERMES_DIRECT_GENERATION_KEY]: generation, [HERMES_WRITER_GENERATION_KEY]: generation });
+          this.hermesDirectGeneration = generation;
         }
         this.envVars = { ...this.envVars, CODEFLARE_HERMES_PERSISTENCE: disposition ?? 'deferred',
           CODEFLARE_HERMES_GENERATION: String(generation),
+          CODEFLARE_HERMES_CONSOLIDATION: 'active',
           ...(direct ? { CODEFLARE_HERMES_UPLOAD_ENDPOINT: `https://${HERMES_UPLOAD_HOST}` } : {}),
-          ...(disposition === 'existing' && isEnterpriseMode(this.env) && mergedSnapshot && snapshotPattern.test(mergedSnapshot)
+          ...(disposition === 'existing' && mergedSnapshot && snapshotPattern.test(mergedSnapshot)
             ? { CODEFLARE_HERMES_MERGED_SNAPSHOT: mergedSnapshot } : {}),
         };
       }
@@ -1797,7 +1794,7 @@ export class container extends Container<Env> implements ContainerEnvState {
   }
 
   async canQueueHermesShutdown(input: SessionStopRequest): Promise<boolean> {
-    return isEnterpriseMode(this.env) && !this._operatorPolicy && !this._operatorContainerProfile
+    return !this._operatorPolicy && !this._operatorContainerProfile
       && this._bucketName === input.bucket && this._sessionId === input.sessionId
       && this.hermesDirectGeneration === input.generation;
   }
@@ -2015,11 +2012,11 @@ export class container extends Container<Env> implements ContainerEnvState {
       const { groups, generation } = await getOrdinarySessionAuthority(this.interceptionHost,
         { bucket: row.ownerKey, sessionId: row.sessionId, email });
       if (generation !== row.lifecycleGeneration) throw new Error('Hermes owner generation changed');
-      return loadEnterpriseRouteConfig(this.env, groups, true);
+      return isEnterpriseMode(this.env) ? loadEnterpriseRouteConfig(this.env, groups, true) : undefined;
     });
-    const allowPersonalPiProviders = config.allowPersonalPiProviders === true;
-    const model = config.defaultRoute;
-    const gateway = model ? { model, reasoning: config.defaultReasoning || undefined,
+    const allowPersonalPiProviders = !config || config.allowPersonalPiProviders === true;
+    const model = config?.defaultRoute;
+    const gateway = config && model ? { model, reasoning: config.defaultReasoning || undefined,
       contextWindow: config.routeContextWindows[model] ?? DEFAULT_ROUTE_CONTEXT_WINDOW,
       reasoningLevels: config.routeReasoningLevels[model] } : undefined;
     // The Host verifies the saved delta even without a model. Only a nonempty
@@ -2046,8 +2043,7 @@ export class container extends Container<Env> implements ContainerEnvState {
   }
 
   private requireShutdownSession(input: SessionStopRequest): void {
-    if (!isEnterpriseMode(this.env)
-      || this.env.CONTAINER.idFromName(getContainerId(input.bucket, input.sessionId)).toString() !== this.ctx.id.toString()) {
+    if (this.env.CONTAINER.idFromName(getContainerId(input.bucket, input.sessionId)).toString() !== this.ctx.id.toString()) {
       throw new Error('Hermes shutdown session address mismatch');
     }
   }
@@ -2060,7 +2056,6 @@ export class container extends Container<Env> implements ContainerEnvState {
   }
 
   private async revokeHermesShutdown(input: SessionStopRequest): Promise<boolean> {
-    if (!isEnterpriseMode(this.env)) return false;
     const repository = new D1SessionRepository(this.env.USAGE_DB);
     for (;;) {
       const row = await repository.getSession(input.bucket, input.sessionId);

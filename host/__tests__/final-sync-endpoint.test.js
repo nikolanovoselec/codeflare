@@ -276,7 +276,7 @@ function cleanupSyncFixtures() {
 
 describe('REQ-SESSION-043: authenticated final sync observes the launch outcome', () => {
   for (const { name, marker, ready, daemon = ready, runtime = true, diskBlocked, diskBlockedDuringReadiness,
-    diskBlockedDuringDrain, diskBlockedAfterDispatch, pendingSync, transcriptUnconfirmed, restoreUnavailable, status, reason } of [
+    diskBlockedDuringDrain, diskBlockedAfterDispatch, pendingSync, transcriptUnconfirmed, restoreUnavailable, advancedOutsideEnterprise, status, reason } of [
     { name: 'disabled after request', marker: 'sessionaaa1:7\n', status: 409, reason: 'hermes-disabled-at-startup' },
     { name: 'disabled without merge runtime', marker: 'sessionaaa1:7\n', runtime: false, status: 409, reason: 'hermes-disabled-at-startup' },
     { name: 'disabled with blocked disk', marker: 'sessionaaa1:7\n', diskBlocked: true, status: 409, reason: 'hermes-disabled-at-startup' },
@@ -291,12 +291,15 @@ describe('REQ-SESSION-043: authenticated final sync observes the launch outcome'
     { name: 'opened without merge runtime', ready: true, runtime: false, status: 503, reason: 'hermes-merge-unavailable' },
     { name: 'opened with blocked disk', ready: true, diskBlocked: true, status: 409, reason: 'disk-space-blocked' },
     { name: 'opened before daemon readiness', ready: true, status: 200 },
+    { name: 'an enrolled Advanced launch outside Enterprise saves a snapshot', ready: true, advancedOutsideEnterprise: true, status: 200 },
     { name: 'successful Hermes save still produces a snapshot with a workspace restore omission', ready: true, restoreUnavailable: true, status: 200 },
     { name: 'Hermes save cannot certify an unconfirmed Chat writer', ready: true, transcriptUnconfirmed: true,
       status: 503, reason: 'pi-transcript-unconfirmed' },
   ]) it(name, async () => {
     const settings = { CONTAINER_AUTH_TOKEN: 'final-sync-test-token', SESSION_ID: 'sessionaaa1',
-      CODEFLARE_HERMES_GENERATION: '7', CODEFLARE_HERMES_PERSISTENCE: 'new', ENTERPRISE_MODE: 'active', SESSION_MODE: 'advanced' };
+      CODEFLARE_HERMES_GENERATION: '7', CODEFLARE_HERMES_PERSISTENCE: 'new', SESSION_MODE: 'advanced',
+      ENTERPRISE_MODE: advancedOutsideEnterprise ? 'inactive' : 'active',
+      CODEFLARE_HERMES_CONSOLIDATION: advancedOutsideEnterprise ? 'active' : '' };
     const old = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
     Object.assign(process.env, settings);
     const disabledPath = `${runtimeFixture}/sync/hermes-disabled-at-startup`;

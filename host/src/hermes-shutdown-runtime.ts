@@ -12,7 +12,7 @@ export function createHermesShutdownRuntime(env: NodeJS.ProcessEnv, syncRuntimeD
   const retrySnapshot = env.CODEFLARE_HERMES_RETRY_SNAPSHOT;
   const generation = Number(retrySnapshot ? env.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION ?? env.CODEFLARE_HERMES_GENERATION
     : env.CODEFLARE_HERMES_GENERATION);
-  if (env.ENTERPRISE_MODE !== 'active' || env.SESSION_MODE !== 'advanced' || env.CODEFLARE_OPERATOR_SESSION
+  if ((env.ENTERPRISE_MODE !== 'active' && env.CODEFLARE_HERMES_CONSOLIDATION !== 'active') || env.SESSION_MODE !== 'advanced' || env.CODEFLARE_OPERATOR_SESSION
     || !sessionId || !/^[a-z0-9]{8,24}$/.test(sessionId) || !Number.isSafeInteger(generation) || generation < 1
     || !owner || !configFile || !isAbsolute(configFile)) return;
   const home = env.HOME ?? '/home/user';

@@ -9,6 +9,19 @@
   display: none;
 }
 
+/* Fade in each question or free-text form without delaying layout or focus. */
+@media (prefers-reduced-motion: no-preference) {
+  :host(extension-dialog-card) .open-card:not(:has(.dialog-input-form)),
+  :host(extension-dialog-card) .dialog-input-form {
+    animation: codeflare-question-in 1s ease-out both;
+  }
+}
+
+@keyframes codeflare-question-in {
+  from { opacity: 0.25; }
+  to { opacity: 1; }
+}
+
 /* Vibe has fixed Chat and Files tabs and an independent Sessions picker. */
 :host(app-context-bar) .context-actions,
 :host(app-mobile-main-tabs) [data-navigation-trigger],
