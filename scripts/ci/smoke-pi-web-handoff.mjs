@@ -264,14 +264,21 @@ async function main() {
         apiKey: 'local-fixture-not-a-secret', models: [{ id: MODEL }] },
     } }));
 
-    let cancellationCheck;
-    await test('REQ-AGENT-294: SDK cancellation skips inference and retains queued context',
-      () => { cancellationCheck = verifyCancelledGoalReminder(cwd, agentDir); return cancellationCheck; });
-    // node:test reports callback failures without rejecting the test() promise.
-    await cancellationCheck;
-    await test('REQ-AGENT-294: CLI cancellation skips inference and retains queued context',
-      () => { cancellationCheck = verifyCancelledGoalReminderCli(home, options); return cancellationCheck; });
-    await cancellationCheck;
+    let sdkPassed = false;
+    let cliPassed = false;
+    // Register both before awaiting. Top-level node:test cases run serially.
+    await Promise.all([
+      test('REQ-AGENT-294: SDK cancellation skips inference and retains queued context', async () => {
+        await verifyCancelledGoalReminder(cwd, agentDir);
+        sdkPassed = true;
+      }),
+      test('REQ-AGENT-294: CLI cancellation skips inference and retains queued context', async () => {
+        await verifyCancelledGoalReminderCli(home, options);
+        cliPassed = true;
+      }),
+    ]);
+    // test() resolves even if the case fails or never starts.
+    assert.ok(sdkPassed && cliPassed, 'both Goal cancellation checks must pass before handoff');
 
     const confirmTitle = 'Resume the Pi handoff smoke transcript?';
     const confirmed = join(agentDir, 'startup-confirmed');
