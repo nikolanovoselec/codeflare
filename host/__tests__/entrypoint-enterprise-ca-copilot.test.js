@@ -149,7 +149,7 @@ describe('REQ-ENTERPRISE-005 AC2: terminal server CA inheritance', () => {
           'set -eo pipefail',
           'unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE REQUESTS_CA_BUNDLE',
           // Capture the server launch environment before shell setup can set trust.
-          'node() { test ! -e "$HOME/.bashrc" && printf "server-ca=%s|%s|%s\\n" "${NODE_EXTRA_CA_CERTS:-}" "${SSL_CERT_FILE:-}" "${REQUESTS_CA_BUNDLE:-}"; }',
+          `node() { test ! -e "$HOME/.bashrc" && bash -c 'printf "server-ca=%s|%s|%s\\n" "\${NODE_EXTRA_CA_CERTS:-}" "\${SSL_CERT_FILE:-}" "\${REQUESTS_CA_BUNDLE:-}"'; }`,
           launch,
           'wait "$TERMINAL_PID"',
         ].join('\n');

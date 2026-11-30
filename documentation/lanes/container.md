@@ -238,11 +238,11 @@ The [adapter fixture](../../host/__tests__/operator-pi.test.js#L114-L133) proves
 
 ### Workspace startup timing
 
-The entrypoint emits `[startup-timing]` records with elapsed seconds for R2 restore, post-restore configuration and policy, managed inventory, Hermes preparation, and workspace release. These timings contain no profile data. Workspace release is not browser readiness: correlate these records with the Host prewarm and Pi Web timings below and measure from the user's click through a usable Open. <!-- @impl: entrypoint.sh::run_managed_curation_startup --> <!-- @impl: entrypoint.sh::complete_managed_curation_startup -->
+Ordinary workspace startup logs `[startup-timing]` elapsed seconds for R2 restore, post-restore configuration and policy, managed inventory, Hermes preparation, and workspace release. Operator attachments and early failures do not traverse every phase. A timing record does not prove optional work ran or succeeded. These timings contain no profile data. Workspace release is not browser readiness: correlate these records with the Host prewarm and Pi Web timings below and measure from the user's click through a usable Open. <!-- @impl: entrypoint.sh::run_managed_curation_startup --> <!-- @impl: entrypoint.sh::complete_managed_curation_startup -->
 
 ### Stock pi-web and the native Pi writer
 
-Vibe can begin attaching to Chat once the restored Host starts admitting requests; it does not wait for the parked Terminal’s first output. The browser still waits for the confirmed Chat writer and the loaded transcript before enabling Open. <!-- @impl: src/routes/container/status.ts::app -->
+Vibe can begin attaching to Chat once the restored Host starts admitting requests; it does not wait for the parked Terminal’s first output. Browser Open separately requires writer confirmation and [Chat readiness](terminal-and-ide.md#choose-the-starting-writer), with the post-loader grace on older images. <!-- @impl: src/routes/container/status.ts::app -->
 
 For a stock Pi Web service boot failure ([REQ-AGENT-283 AC3](../../sdd/spec/agents.md#req-agent-283-initial-chat-service-recovery)), look for `[pi-web] service boot failed` in Host logs. The record names the failed preparation operation and elapsed time, with safe failure codes when available. It excludes restored profile data, process output, and private API bodies. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices -->
 
@@ -254,9 +254,9 @@ On successful service boot, `[pi-web] service boot timing` reports cumulative mi
 
 On successful writer confirmation, `[pi-web] Chat open timing` separates service wait, project/workspace setup, URL to admission, and admission to writer confirmation ([REQ-AGENT-283 AC6](../../sdd/spec/agents.md#req-agent-283-initial-chat-service-recovery)). Admission means the Host accepts the first qualifying startup request, not that the browser loaded the iframe. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime -->
 
-For the first admitted transcript snapshot on each Chat attachment, `[pi-web] initial transcript timing` reports milliseconds from arrival at the Host proxy to dispatch, receipt inside stock sessiond, stock response headers, and request completion or cancellation. A missing milestone is null. Host consumes the private receipt timestamp without forwarding it to the browser. Compare these milestones with the writer receipt and browser timings to isolate the wait. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy -->
+Without observed admission, the last two durations are null, not zero. The `handoff` leg’s [packaged smoke timing checks](../../scripts/ci/smoke-pi-web-host-handoff.mjs#L509-L519) verify the admitted case only. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime -->
 
-Without observed admission, the last two durations are null, not zero. The `handoff` leg’s [packaged smoke timing checks](../../scripts/ci/smoke-pi-web-host-handoff.mjs#L465-L473) verify the admitted case only. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime -->
+For the first admitted transcript snapshot on each Chat attachment, `[pi-web] initial transcript timing` reports milliseconds from arrival at the Host proxy to dispatch, receipt inside stock sessiond, stock response headers, and request completion or cancellation. A missing milestone is null. Host consumes the private receipt timestamp without forwarding it to the browser. Compare these milestones with the writer receipt and browser timings to isolate the wait. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy -->
 
 The Worker’s `Pi Web proxy timing` log separates authentication, session eligibility, and authorized dispatch through receipt of response headers. Timing data contains only fixed categories and rounded milliseconds ([REQ-AGENT-283 Constraints](../../sdd/spec/agents.md#req-agent-283-initial-chat-service-recovery)). <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest -->
 

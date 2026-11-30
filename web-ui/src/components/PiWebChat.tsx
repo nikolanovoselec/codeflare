@@ -264,9 +264,23 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
       update();
     }
     let transcriptReady = false;
+    let observedShell: ShadowRoot | null = null;
+    let observedChat: StockHistory | null = null;
     const check = () => {
       clearTimeout(timer);
       if (!frame.isConnected || frame.contentDocument !== doc) return;
+      if (reportsTranscriptReadiness) {
+        const shell = app.shadowRoot;
+        const chat = shell?.querySelector<StockHistory>('main.chat-view > conversation-layout > chat-view') ?? null;
+        if (shell !== observedShell || chat !== observedChat) {
+          observer?.disconnect();
+          observer?.observe(root, { attributes: true, attributeFilter: ['data-pi-web-loading'] });
+          if (shell) observer?.observe(shell, { subtree: true, childList: true });
+          if (chat) observer?.observe(chat, { attributes: true, attributeFilter: ['data-codeflare-history-ready'] });
+          observedShell = shell;
+          observedChat = chat;
+        }
+      }
       if (bootstrapPending()) {
         if (!reportsTranscriptReadiness || transcriptReady) props.onStartupReady?.(false);
         transcriptReady = false;

@@ -99,9 +99,10 @@ const Layout: Component<LayoutProps> = (props) => {
   const [showTilingOverlay, setShowTilingOverlay] = createSignal(false);
   const [viewState, setViewState] = createSignal<ViewState>('dashboard');
   const [startupSurface, setStartupSurface] = createSignal<{ id: string; surface: PiSurface; stoppedGeneration?: number }>();
+  const piSurfaceAllowed = () => sessionStore.allowedAgents?.includes('pi') ?? true;
   const selectStartupSurface = (session: SessionWithStatus, requestedSurface?: PiSurface) => {
     // Picker visibility limits choices, not the Host default for an existing Classic Pi workspace.
-    const surface = requestedSurface ?? (isPiWebSession(session) && (sessionStore.allowedAgents?.includes('pi') ?? true) ? 'terminal' : undefined);
+    const surface = requestedSurface ?? (isPiWebSession(session) && piSurfaceAllowed() ? 'terminal' : undefined);
     const selection = surface ? { id: session.id, surface, stoppedGeneration: sessionCardStatus(session) === 'stopped' ? session.generation : undefined } : undefined;
     setStartupSurface(selection);
     return () => setStartupSurface(current => current === selection ? undefined : current);
@@ -157,6 +158,7 @@ const Layout: Component<LayoutProps> = (props) => {
   const showDashboard = createMemo(() => viewState() === 'dashboard' || viewState() === 'collapsing');
 
   const piWebSession = () => {
+    if (!piSurfaceAllowed()) return undefined;
     if (!showTerminal()) {
       const terminal = retainedTerminal();
       const entries = retainedChats();
@@ -1067,6 +1069,9 @@ const Layout: Component<LayoutProps> = (props) => {
   const shutdownBlocksSelection = (session: SessionWithStatus) => isShutdownInProgress(session.shutdownPhase)
     || (session.shutdownPhase !== undefined && sessionStore.isMemoryRetryPending(session.id));
 
+  const savedStartSurface = (session: SessionWithStatus) => isPiWebSession(session)
+    && piSurfaceAllowed() ? session.piSurface : undefined;
+
   const openSessionWorkspace = (
     id: string,
     options: { shouldStart?: boolean; updateHistory?: boolean; explicitVscodeOpen?: boolean } = {},
@@ -1093,7 +1098,7 @@ const Layout: Component<LayoutProps> = (props) => {
       return;
     }
 
-    const surface = shouldStart && isPiWebSession(session) ? session.piSurface : undefined;
+    const surface = shouldStart ? savedStartSurface(session) : undefined;
     if (!shouldStart && isStartingChatClone(id)) {
       if (session.status !== 'running') chatCloneRoute = id;
       selectStartupSurface(session, 'chat');
@@ -1137,7 +1142,7 @@ const Layout: Component<LayoutProps> = (props) => {
     const session = sessionStore.sessions.find((candidate) => candidate.id === id);
     if (!session || shutdownBlocksSelection(session)) return;
     clearVibeStartWarning(id);
-    const surface = isPiWebSession(session) ? session.piSurface : undefined;
+    const surface = savedStartSurface(session);
     const clearStartup = selectStartupSurface(session, surface);
 
     if (session.workspace === 'vscode') {

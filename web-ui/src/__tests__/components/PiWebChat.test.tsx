@@ -162,6 +162,34 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it('enables Open on the same Chat frame when history arrives after the last retry deadline', async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    try {
+      const ready = vi.fn();
+      const exhausted = vi.fn();
+      render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active}
+        onCancel={() => {}} onStartupReady={ready} onFrameExhausted={exhausted} retryBudget={{ attempts: 2 }} />);
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument();
+      Object.defineProperty(doc, 'URL', { value: frame.src });
+      doc.documentElement.setAttribute('data-codeflare-transcript-readiness', '');
+      const shell = doc.body.appendChild(doc.createElement('pi-web-app')).attachShadow({ mode: 'open' });
+      shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view></conversation-layout></main>';
+      const chat = Object.assign(shell.querySelector('chat-view')!, { sessionId: new URL(frame.src).searchParams.get('session'), historyReady: false });
+      Object.defineProperty(frame, 'contentDocument', { value: doc });
+      fireEvent.load(frame);
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(exhausted).toHaveBeenCalled();
+      expect(ready).not.toHaveBeenCalledWith(true, expect.any(Function));
+      chat.historyReady = true;
+      chat.setAttribute('data-codeflare-history-ready', '');
+      await Promise.resolve();
+      expect(ready).toHaveBeenLastCalledWith(true, expect.any(Function));
+      expect(chatFrame()).toBe(frame);
+    } finally { hidden.mockRestore(); vi.useRealTimers(); }
+  });
+
   it('sizes late empty history before making the preloaded frame available to Open', async () => {
     vi.useFakeTimers();
     try {

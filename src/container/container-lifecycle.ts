@@ -682,7 +682,7 @@ export async function destroy(host: LifecycleHost, context?: LifecycleLogContext
   if (auditAuthToken && beforeNativeStop) {
     const token = auditAuthToken;
     try { await withinDeadline(() => beforeNativeStop(token)); }
-    catch { host.logger.warn('Could not record final Pi mode before Stop', diagnostic); }
+    catch { host.logger.warn('Could not record final Pi mode before Stop', { ...diagnostic }); }
   }
   assertCurrent();
   if (host.ctx.container?.running) {

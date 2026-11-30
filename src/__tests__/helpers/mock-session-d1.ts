@@ -106,7 +106,20 @@ export function createMockSessionD1(kv: MockKV): D1Database {
           }
           const session = await get(args[0], args[1]);
           if (!session) return { success: true, meta: { changes: 0 } };
-          if (sql.includes('SET boundary_activity_id=NULL')) {
+          if (sql.includes('SET pi_surface=?5')) {
+            const [,, generation, sequence, surface, intent] = args;
+            const canWrite = intent == null ? session.status === 'running' && !session.terminationIntentId
+              : session.status === 'stopping' && session.terminationIntentId === intent;
+            if (!canWrite || session.lifecycleGeneration !== generation || session.boundaryActivityId
+              || session.agentType !== 'pi' || session.workspace !== 'terminal' || session.terminalMode !== 'classic'
+              || (session.piSurfaceGeneration === generation && Number(sequence) <= Number(session.piSurfaceSequence))) {
+              return { success: true, meta: { changes: 0 } };
+            }
+            session.piSurface = surface;
+            session.piSurfaceGeneration = generation;
+            session.piSurfaceSequence = sequence;
+          }
+          else if (sql.includes('SET boundary_activity_id=NULL')) {
             const completing = sql.includes("lifecycle_state='running'");
             if (session.status !== (completing ? 'running' : 'stopping')
                 || session.boundaryActivityId !== args[3]

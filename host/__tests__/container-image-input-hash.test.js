@@ -110,6 +110,7 @@ describe('deployment container image input hash', () => {
       'transcript-retention.mjs',
       'scripts/compact-session-captures.mjs',
       'scripts/rclone-conflict-cleanup.sh',
+      'scripts/browser-run-attach.mjs',
       'scripts/merge-pi-mcp-portals.mjs',
       'scripts/qualify-pi-mcp.mjs',
       'host/__tests__/pi-mcp-stock.test.js',
@@ -211,10 +212,15 @@ describe('deployment container image input hash', () => {
     const cleanupTag = imageHashResult().tag;
     assert.notEqual(cleanupTag, materializerTag);
 
+    write('scripts/browser-run-attach.mjs', 'attach launcher change\n');
+    commit('attach launcher change');
+    const launcherTag = imageHashResult().tag;
+    assert.notEqual(launcherTag, cleanupTag);
+
     write('scripts/merge-pi-mcp-portals.mjs', 'portal configuration change\n');
     commit('portal configuration change');
     const portalTag = imageHashResult().tag;
-    assert.notEqual(portalTag, cleanupTag);
+    assert.notEqual(portalTag, launcherTag);
 
     let qualifierTag = portalTag;
     for (const file of [

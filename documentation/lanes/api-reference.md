@@ -146,11 +146,11 @@ A successful stop ends Container vCPU, provisioned-memory, and local-disk meteri
 | `syncing` | 30 | Initial sync is pending |
 | `syncing` | 45 | Initial sync is active |
 | `verifying` | 85 | Initial sync completed but the host service is not ready |
-| `mounting` | 90 | Terminal workspace: the backend terminal service is registered but PTY pre-warm is incomplete, so visible clients remain disconnected until `ready`. VS Code workspace: code-server is still preparing. |
-| `ready` | 100 | Terminal workspace: terminal service and PTY pre-warm are ready. VS Code workspace: `editorReady` is true; `terminalServerOk` may remain false because no host PTY is created. |
-| `error` | 0 | Initial sync failed in VS Code or before the terminal sessions endpoint responds; editor warming timed out; or the startup-status handler failed |
+| `mounting` | 90 | Code workspace: the Host admits terminal requests, but PTY prewarm is incomplete. VS Code workspace: code-server is still preparing. |
+| `ready` | 100 | Code: terminal admission and PTY prewarm are ready. Eligible Vibe: the Host admits requests, observed initialization, and completed or skipped restore. Browser Open additionally waits for Chat. VS Code workspace: `editorReady` is true; `terminalServerOk` may remain false because no host PTY is created. |
+| `error` | 0 | Initial sync failed in VS Code or before the Host admits terminal requests; editor warming timed out; or the startup-status handler failed |
 
-A terminal may report `mounting` or `ready` despite failed sync once its sessions endpoint responds. `details.restoreWarning` reports omitted files or unavailable restore status independently of `details.syncStatus` and `details.syncError`. Readiness does not certify a complete restore ([REQ-STOR-262](../../sdd/spec/storage.md#req-stor-262-isolated-unreadable-r2-objects)). <!-- @impl: src/routes/container/status.ts::app -->
+A terminal may report `mounting` or `ready` despite failed sync once its Host admits terminal requests. `details.restoreWarning` reports omitted files or unavailable restore status independently of `details.syncStatus` and `details.syncError`. Readiness does not certify a complete restore ([REQ-STOR-262](../../sdd/spec/storage.md#req-stor-262-isolated-unreadable-r2-objects)). <!-- @impl: src/routes/container/status.ts::app -->
 
 These are endpoint observations, not persisted lifecycle states. `details` identifies container, sync, host, terminal, editor (`editorReady`), and metric observations when available. A VS Code editor timeout returns retry guidance and persists `editorReadyError` for dashboard actions ([REQ-IDE-049](../../sdd/spec/browser-ide.md#req-ide-049-dashboard-vs-code-startup-and-recovery)).
 
@@ -162,9 +162,11 @@ Startup status may include `details.repositoryRestoreRepos`, a list of `owner/re
 
 ## Pi Chat handoff
 
-`POST /api/sessions` and `POST /api/container/start?sessionId=…` accept optional `surface: "chat" | "terminal"` only for eligible Classic Pi Terminal sessions. Herdr Start and creation use their ordinary paths without `surface`. Explicit creation resolves the Terminal workspace server-side; the regular default still applies without the field. Start binds the surface to the launch's generation, not a stored workspace selector. Use the handoff routes for an already running session. <!-- @impl: src/routes/session/crud.ts::app.post --> <!-- @impl: src/routes/container/lifecycle.ts::app.post -->
+`POST /api/sessions` accepts optional `surface: "chat" | "terminal"` for eligible Classic Pi Terminal sessions. An explicit surface selects Terminal as the workspace kind. Otherwise creation uses the default workspace and, for eligible Pi sessions, saves the Dashboard’s surface preference. <!-- @impl: src/routes/session/crud.ts::app.post -->
 
-Start accepts an empty request body. Without `surface`, eligible Classic Pi sessions start in Terminal. If malformed nonempty JSON reaches the Start handler, it returns `400 VALIDATION_ERROR` before claiming the session. <!-- @impl: src/routes/container/lifecycle.ts::app.post -->
+`POST /api/container/start?sessionId=…` uses the saved surface, with Code as the fallback for legacy rows. An optional `surface` remains accepted for compatible Classic Pi starts but does not override the saved choice. Herdr uses the ordinary path without this field. A running session changes mode only through the explicit handoff. <!-- @impl: src/routes/container/lifecycle.ts::app.post -->
+
+Start accepts an empty request body. Malformed nonempty JSON returns `400 VALIDATION_ERROR` before claiming the session. <!-- @impl: src/routes/container/lifecycle.ts::app.post -->
 
 Under [REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff), controls require the authenticated owner and current running generation. Mutations require the same origin and session CSRF protection. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest -->
 
