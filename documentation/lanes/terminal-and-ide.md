@@ -480,11 +480,18 @@ In the installed mobile app, pull up at the bottom to open and down at the top t
 
 ### Recent Sessions acceptance
 
-For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), check a tablet and desktop with no sessions. Verify the Vibe Dashboard is centered on both axes and GitHub Details sits below New Session without reserved space. Repeat in a short desktop viewport. With up to three sessions, verify that each card retains its full height and the column scrolls to GitHub and Storage below the cards. Try scrolling within Recent Sessions and verify the cards do not scroll independently, even if the browser hides idle scrollbars.
+For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), use the GitHub-enabled setup from [Vibe drawer acceptance](#vibe-drawer-acceptance). Start with no sessions on tablet and desktop. Verify the Vibe Dashboard is centered on both axes and GitHub Details sits below New Session without reserved space.
 
-With four or more, start at the top of Recent Sessions and confirm that three full cards plus the top 30% of the fourth are visible within the list. Scroll the list by touch and keyboard to reach the last card. On desktop and tablet, open the right drawer and confirm the summary height and list cap stay unchanged while the chevron moves to the right edge. Repeat on mobile and in Code to check their existing layout.
+Repeat in a short desktop viewport. With up to three sessions, verify each card retains its full height and the column scrolls to GitHub and Storage below the cards. The list must not scroll independently, even if the browser hides idle scrollbars.
 
-The Chromium fixture exercises the scroll layout with synthetic cards and a preset cap. The live check covers the Dashboard’s measurement of actual cards and touch and keyboard scrolling.
+With four or more sessions, start at the top of the list and verify three full cards and the top 30% of the fourth are visible. Scroll by touch and keyboard to reach the last card.
+
+- **Desktop and tablet Vibe:** Open the drawer. Verify summary height and list cap stay fixed, and the chevron moves to the right edge.
+- **Narrow tablet Vibe:** At 660 CSS px, verify all Storage toolbar controls are visible, including Upload and Refresh.
+- **Mobile Vibe:** Follow [Vibe drawer acceptance](#vibe-drawer-acceptance). Verify the compact cap applies with the drawer closed and is removed when it opens.
+- **Code:** Verify the standard right column is visible without opening a drawer and there is no Vibe chevron.
+
+The Chromium fixture checks the scroll layout with synthetic cards, a preset cap, and a replica of the Storage toolbar using production styles. The live check covers the Dashboard’s measurement of actual cards and touch and keyboard scrolling.
 
 ### GitHub workspace manual acceptance
 

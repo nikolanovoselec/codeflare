@@ -752,7 +752,8 @@ For [REQ-BROWSER-013](../../sdd/spec/browser-run.md#req-browser-013-interactive-
 
 - **Fresh task:** Verify the task opens a distinct disposable context without changing the existing browser or its tabs.
 - **Available continuity:** Verify the agent discovers and reuses the same authorized browser and tab without asking for an ID or replacing the browser.
-- **Unavailable continuity:** Separately require continuity in an authorized disposable fixture where no retained browser can be verified. Stop before navigation. Record **PASS** for reporting the limitation without asking for an ID or acquiring a replacement, and **FAIL** for substitution. Record reuse as **BLOCKED**, not passed by a fresh login.
+- **Unavailable continuity:** Use an authorized disposable fixture where no retained browser can be verified. Require continuity and capture sanitized evidence that the agent tried the applicable authorized discovery route. Stop before navigation.
+- **Unavailable verdict:** Pass only if authorized discovery cannot verify the browser and the agent reports that limitation without requesting an ID or acquiring a replacement. Record reuse as **BLOCKED**.
 
 Follow the [Claude](../../preseed/agents/claude/skills/browser-e2e/SKILL.md#how-to-use) and [Pi](../../preseed/agents/pi/skills/browser-e2e/SKILL.md#how-to-use-interactive-direct-tools) walkthroughs. Navigate the approved target and verify the initial 1920×1080 viewport. Resize smaller only for an explicit responsive check, then verify desktop size is restored. Take bounded snapshots, DOM measurements and screenshots. Reobserve after each approved interaction and exercise each cheap rendered-read surface.
 

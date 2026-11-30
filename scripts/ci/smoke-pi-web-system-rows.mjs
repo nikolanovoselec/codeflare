@@ -22,7 +22,7 @@ const browserModules = new Map(installedBrowserModules.map(({ path, entry, paren
 ]));
 const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
-const workspaceCss = await Promise.all(['layout', 'header', 'pi-web-chat', 'dashboard', 'dashboard-card'].map(file =>
+const workspaceCss = await Promise.all(['layout', 'header', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 const assets = await readdir(new URL('assets/', client));
 const mains = assets.filter(name => /^main-[\w-]+\.js$/.test(name));
@@ -425,7 +425,7 @@ try {
   }
   // Use the real workspace styles with the outer header and Chat shell boxes.
   const layoutCss = ${JSON.stringify(workspaceCss.join('\n')).replaceAll('<', '\\u003c')};
-  for (const width of [390, 640, 641, 1024, 1440]) {
+  for (const width of [390, 640, 641, 660, 1024, 1440]) {
     const viewport = document.createElement('iframe');
     viewport.style.cssText = 'position:fixed;left:-3000px;top:0;border:0;width:' + width + 'px;height:844px';
     viewport.srcdoc = '<!doctype html><style>:root{--header-height:48px}' + layoutCss + '</style>' +
@@ -569,11 +569,17 @@ try {
       }
       constrained.remove();
     }
-    if (width === 1024 || width === 1440) {
+    if (width > 640) {
       const dashboard = doc.createElement('div');
       dashboard.className = 'dashboard-container';
-      dashboard.style.cssText = 'position:fixed;inset:0;--dashboard-panel-margin:12px;--dashboard-max-width:840px;--dashboard-left-width:340px;--transition-base:150ms ease;--space-4:16px;animation:none';
-      dashboard.innerHTML = '<div class="dashboard-panel-wrapper dashboard-panel-wrapper--disclosure dashboard-panel-wrapper--summary"><div class="dashboard-panel" style="box-sizing:border-box"><div class="dashboard-panel-header">Codeflare</div><div class="dashboard-panel-body dashboard-panel-body--disclosure"><div class="dashboard-panel-left dashboard-panel-left--compact" style="box-sizing:border-box"><div class="tips-card"><div class="dashboard-card__text">Open a pull request and get reviewers to check your changes in parallel.</div></div><div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div><section class="dashboard-stats-section" style="height:120px">GitHub Details</section></div><button class="dashboard-panel-pull">&gt;</button><div class="dashboard-panel-right" hidden><div style="height:900px">Storage</div></div></div></div></div>';
+      dashboard.style.cssText = 'position:fixed;inset:0;--dashboard-panel-margin:48px;--dashboard-max-width:960px;--dashboard-left-width:280px;--transition-base:150ms ease;--space-4:16px;--space-3:12px;--space-2:8px;animation:none';
+      dashboard.innerHTML = '<div class="dashboard-panel-wrapper dashboard-panel-wrapper--disclosure dashboard-panel-wrapper--summary"><div class="dashboard-panel" style="box-sizing:border-box"><div class="dashboard-panel-header">Codeflare</div><div class="dashboard-panel-body dashboard-panel-body--disclosure"><div class="dashboard-panel-left dashboard-panel-left--compact" style="box-sizing:border-box"><div class="tips-card"><div class="dashboard-card__text">Open a pull request and get reviewers to check your changes in parallel.</div></div><div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div><section class="dashboard-stats-section" style="height:120px">GitHub Details</section></div><button class="dashboard-panel-pull">&gt;</button><div class="dashboard-panel-right" hidden><div class="panel-flip-face"><div class="storage-browser"><div class="storage-browser-header"><div class="storage-breadcrumbs">All Files</div><div class="storage-actions"></div></div><div style="height:900px"></div></div></div></div></div></div></div>';
+      const actions = dashboard.querySelector('.storage-actions');
+      // Match StorageToolbar's normal action row, including its two separators.
+      for (const title of ['Sync now', '', 'Show Hidden Items', 'Selection mode', '', 'New Folder', 'Upload', 'Refresh']) {
+        actions.insertAdjacentHTML('beforeend', title ? '<button class="storage-icon-btn" title="' + title + '"></button>'
+          : '<div class="storage-toolbar-separator"></div>');
+      }
       doc.body.appendChild(dashboard);
       const wrapper = dashboard.querySelector('.dashboard-panel-wrapper');
       const side = dashboard.querySelector('.dashboard-panel-right');
@@ -583,6 +589,9 @@ try {
       verifyCompactVibeSummary(dashboard, panel, button, pull);
       const top = button.getBoundingClientRect().top;
       const closedWidth = wrapper.getBoundingClientRect().width;
+      const summary = dashboard.querySelector('.dashboard-panel-left');
+      const summaryWidth = summary.getBoundingClientRect().width;
+      if (width >= 1024 && Math.abs(closedWidth - 390) > 1) throw Error(width + ': wide Vibe summary must retain its 390px cap');
       for (const expanding of [true, false]) {
         wrapper.classList.toggle('dashboard-panel-wrapper--summary', !expanding);
         side.hidden = !expanding;
@@ -598,8 +607,18 @@ try {
           throw Error(width + ': unexpected settled side-panel layout');
         }
         const card = panel.getBoundingClientRect();
-        if (Math.abs(card.left + card.right - width) > 1 || Math.abs(pull.getBoundingClientRect().left - card.right) > 2) {
+        if (Math.abs(card.left + card.right - width) > 1 || Math.abs(pull.getBoundingClientRect().left - card.right) > 2 ||
+            Math.abs(summary.getBoundingClientRect().width - summaryWidth) > 1) {
           throw Error(width + ': toggling the drawer must retain horizontal centering and the right-side chevron');
+        }
+        if (expanding) {
+          const drawer = side.getBoundingClientRect();
+          for (const action of actions.querySelectorAll('button')) {
+            const hit = action.getBoundingClientRect();
+            if (!hit.width || hit.left < drawer.left || hit.right > drawer.right || hit.top < drawer.top || hit.bottom > drawer.bottom) {
+              throw Error(width + ': Storage drawer clips ' + action.title);
+            }
+          }
         }
       }
     }

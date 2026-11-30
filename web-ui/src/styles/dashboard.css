@@ -534,11 +534,17 @@
   margin-inline-start: calc(-1 * var(--space-1));
 }
 @media (width > 640px) {
-  .dashboard-panel-wrapper--summary {
-    max-inline-size: 390px;
+  .dashboard-panel-wrapper--disclosure {
+    /* Leave 280px for the open browser column, even at the tablet breakpoint. */
+    --vibe-summary-width: min(390px, calc(100vw - 2 * var(--dashboard-panel-margin) - 280px));
   }
+  .dashboard-panel-wrapper--summary { max-inline-size: var(--vibe-summary-width); }
   .dashboard-panel-wrapper--disclosure > .dashboard-panel:not(.dashboard-panel--expanded) { height: auto; }
-  .dashboard-panel-wrapper--disclosure .dashboard-panel-left { inline-size: 390px; max-inline-size: 100%; }
+  .dashboard-panel-wrapper--disclosure .dashboard-panel-left {
+    /* Keep the summary width unchanged when the drawer opens, excluding the panel borders. */
+    inline-size: calc(var(--vibe-summary-width) - 2px);
+    max-inline-size: 100%;
+  }
   .dashboard-panel-left--compact > .dashboard-stats-section { margin-block-start: 0; }
   /* Size the centered card from the summary; the open browsers share its
      height without making the summary jump when the chevron is toggled. */
