@@ -428,7 +428,7 @@ try {
   for (const width of [390, 640, 641, 660, 797, 1024, 1440]) {
     const viewport = document.createElement('iframe');
     viewport.style.cssText = 'position:fixed;left:-3000px;top:0;border:0;width:' + width + 'px;height:844px';
-    viewport.srcdoc = '<!doctype html><style>:root{--header-height:48px}' + layoutCss + '</style>' +
+    viewport.srcdoc = '<!doctype html><style>:root{--header-height:48px;--color-border-default:#3f3f46}' + layoutCss + '</style>' +
       '<div class="layout"><div class="layout-workspace layout-workspace--chat" data-chat-compact style="--chat-compact-height:200px"><header class="header">Codeflare</header>' +
       '<div class="layout-middle"><iframe class="pi-web-chat__frame" title="Pi Chat"></iframe></div></div></div>';
     await new Promise(resolve => {
@@ -446,8 +446,10 @@ try {
     workspace.removeAttribute('data-chat-compact');
     const fullHeader = header.getBoundingClientRect();
     const fullFrame = frame.getBoundingClientRect();
-    if ((width === 1440 && frame.contentWindow.innerWidth !== 1198) || (width === 1024 && frame.contentWindow.innerWidth > 800)) {
-      throw Error(width + ': unexpected Pi Web viewport width for the Files layout');
+    const innerWidth = frame.contentWindow.innerWidth;
+    if ((width === 1440 && (fullFrame.width !== 1200 || innerWidth !== 1198)) ||
+        (width === 1024 && (fullFrame.width !== 800 || innerWidth !== 798))) {
+      throw Error(width + ': unexpected Pi Web frame/viewport widths: ' + fullFrame.width + '/' + innerWidth);
     }
     const aligned = (head, chat) => head.left === chat.left && head.right === chat.right;
     if (!aligned(compactHeader, compactFrame) || !aligned(fullHeader, fullFrame) || compactFrame.height !== 200 || fullFrame.height <= compactFrame.height) {

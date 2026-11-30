@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -173,6 +174,26 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
   } finally {
     await standalone.dispose();
   }
+});
+
+test('REQ-AGENT-302: blocking displays a short Loop notice with the reason', async (t) => {
+  const { home, pkg } = fixture(t);
+  const result = transform(pkg);
+  assert.equal(result.status, 0, result.stderr);
+  const { createJiti } = createRequire(join(modules, '@earendil-works/pi-coding-agent/package.json'))('jiti');
+  const load = createJiti(import.meta.url, { fsCache: false });
+  const register = await load.import(join(pkg, 'src/index.ts'), { default: true });
+  const tools = new Map();
+  const commands = new Map();
+  register({ on() {}, registerTool: tool => tools.set(tool.name, tool), registerCommand: (name, command) => commands.set(name, command) }, {
+    configPath: join(home, 'config.json'), killSwitchGlobal: join(home, 'loop-off'),
+  });
+  const notices = [];
+  const ctx = { cwd: home, sessionManager: { getBranch: () => [] }, ui: { notify: (text, level) => notices.push([text, level]) } };
+  await commands.get('todoloop').handler('resume', ctx);
+  notices.length = 0;
+  await tools.get('todo_loop_block').execute('fixture', { reason: 'Waiting for exact-head CI.' }, undefined, undefined, ctx);
+  assert.deepEqual(notices, [['loop: waiting: Waiting for exact-head CI.', 'info']]);
 });
 
 test('REQ-AGENT-111: Todo Loop transform fails closed on version, entrypoint or source drift', (t) => {

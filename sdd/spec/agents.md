@@ -366,7 +366,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Constraints:**
 
-- The upstream package is exact-pinned and SHA-512 integrity-locked. The version- and source-guarded transform changes only the initial pause and [review-wait guidance](#req-agent-302-todo-loop-review-waits). There is no fork or Goal compatibility bridge. <!-- @impl: preseed/agents/pi/package-lock.json::node_modules/@dumbmice/pi-todo-loop -->
+- The upstream package is exact-pinned and SHA-512 integrity-locked. The version- and source-guarded transform changes only the initial pause, [review-wait guidance and waiting notice](#req-agent-302-todo-loop-review-waits). There is no fork or Goal compatibility bridge. <!-- @impl: preseed/agents/pi/package-lock.json::node_modules/@dumbmice/pi-todo-loop -->
 - Todo Loop uses its stock settings behavior. It does not read `pi-goal.json` or inherit Goal's pacing, stalled-work limits, or tool-visibility policy. The registered Todo Loop tool follows normal capability discovery and activation, not a special bootstrap exception.
 - Lock-backed upgrades use the existing Pi-extension shadow-pin workflow.
 
@@ -393,6 +393,7 @@ These compatibility anchors resolve dated changelog references to retired review
 **Acceptance Criteria:**
 
 1. Continuations tell the agent to block once when waiting on PR reviewers or exact-head CI, then await a completion notification or a human reply. They tell it not to poll, relaunch work, or repeat status. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) -->
+2. Blocking the loop shows `loop: waiting: <reason>` without changing when the loop resumes. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-302: blocking displays a short Loop notice with the reason) -->
 
 **Constraints:** The prompt guides the agent; it does not orchestrate or poll background jobs.
 
@@ -1094,7 +1095,8 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Constraints:**
 
-- On desktop, the open Chat panel uses 80% of available width capped at 800 CSS px, except for the wide workspace in [REQ-AGENT-305](#req-agent-305-side-by-side-files-in-vibe). The frame uses 80% of height left after the header, capped at 1200 CSS px. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+- On desktop, the open Chat panel uses 80% of available width capped at 800 CSS px, except for the wide workspace in [REQ-AGENT-305](#req-agent-305-side-by-side-files-in-vibe). <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+- The desktop frame uses 80% of the height left after the header, capped at 1200 CSS px. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 - Outside phones, views up to 760px wide or 480px tall use 12px plus safe-area gutters instead of proportional sizing, subject to the wide workspace width above. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 - On phones, the single header spans the screen at the top, respecting the safe area; full-size Chat fills the remaining area without a border or rounding. <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--chat --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 - The composer stays operable, including with the mobile keyboard or browser zoom. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
@@ -1123,13 +1125,16 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 4. While the side pane is open, empty Chat uses the normal frame height so the preview is not squeezed to composer height. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 5. In narrower workspaces, Chat and Files switch the main view instead of appearing side by side. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-**Constraints:** The stock Files view does not gain write access. The Files tab and the pane chevron retain their separate stock actions.
+**Constraints:**
+
+- The stock Files view does not gain write access.
+- The Files tab and the pane chevron retain their separate stock actions.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-AGENT-274](#req-agent-274-stock-pi-chat-controls), [REQ-AGENT-287](#req-agent-287-empty-and-restored-vibe-layout)
 
-**Verification:** Automated: [Pinned Pi Web browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Chat wrapper sizing](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Planned
 
