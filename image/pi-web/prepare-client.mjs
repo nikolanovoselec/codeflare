@@ -179,5 +179,39 @@ export function patchPiWebManualAnswerHandoff(source) {
 }
 
 const source = readFileSync(path, 'utf8');
-const patched = patchPiWebManualAnswerHandoff(patchPiWebDialogDismissal(patchPiWebUserText(patchPiWebModelPicker(source))));
-if (patched !== source) writeFileSync(path, patched);
+// Empty history can become ready without changing any rendered rows. Let the
+// embedding layout observe the stock Lit property without polling indefinitely.
+const readiness = 'C({type:Boolean})],W.prototype,`historyReady`,void 0)';
+const reflectedReadiness = 'C({type:Boolean,reflect:!0,attribute:`data-codeflare-history-ready`})],W.prototype,`historyReady`,void 0)';
+const patched = replaceReviewed(
+  patchPiWebManualAnswerHandoff(patchPiWebDialogDismissal(patchPiWebUserText(patchPiWebModelPicker(source)))),
+  [[readiness, reflectedReadiness]],
+);
+const index = new URL('dist/client/index.html', root);
+const documentSource = readFileSync(index, 'utf8');
+const documentPatched = replaceReviewed(documentSource, [
+  ['<html lang="en" data-pi-web-loading>', '<html lang="en" data-pi-web-loading data-codeflare-transcript-readiness>'],
+]);
+const routes = new URL('dist/server/sessions/sessionRoutes.js', root);
+const routesSource = readFileSync(routes, 'utf8');
+const snapshotRoute = '    app.get(`${prefix}/sessions/:sessionId/transcript-snapshot`, async (request, reply) => {';
+// Host consumes this private timing header; no ID, path, or transcript data.
+const routesPatched = replaceReviewed(routesSource, [[snapshotRoute, snapshotRoute + `
+        if (process.env.CODEFLARE_PI_WEB_DAEMON === '1') {
+            reply.header('X-Codeflare-Stock-Transcript-Received', String(Math.round(performance.timeOrigin + performance.now())));
+        }`]]);
+
+const gateway = new URL('dist/server/sessiond/sessionProxyRoutes.js', root);
+const gatewaySource = readFileSync(gateway, 'utf8');
+const replyStatus = '            reply.code(upstream.statusCode);\n            if (cancellation !== undefined)';
+const gatewayPatched = replaceReviewed(gatewaySource, [[replyStatus, `            reply.code(upstream.statusCode);
+            const stockReceived = upstream.headers['x-codeflare-stock-transcript-received'];
+            if (process.env.CODEFLARE_PI_WEB_DAEMON === '1' && typeof stockReceived === 'string' && /^\\d{13}$/.test(stockReceived)) {
+                reply.header('X-Codeflare-Stock-Transcript-Received', stockReceived);
+            }
+            if (cancellation !== undefined)`]]);
+
+for (const [file, original, updated] of [[path, source, patched], [index, documentSource, documentPatched],
+  [routes, routesSource, routesPatched], [gateway, gatewaySource, gatewayPatched]]) {
+  if (updated !== original) writeFileSync(file, updated);
+}

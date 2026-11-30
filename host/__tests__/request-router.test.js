@@ -171,6 +171,17 @@ describe('request router seam (server.ts decomposition)', () => {
     assert.equal(recovered.body.editorReadyTimedOut, false);
   });
 
+  it('REQ-SESSION-017: startup health reports readiness without scanning repository inventory', async () => {
+    const path = '/health?inventory=defer';
+    const { status, body } = await getJson(port, path, { authorization: 'Bearer seam-test-token' });
+    assert.equal(status, 200);
+    assert.equal(body.prewarmReady, readinessState.prewarmReady);
+    assert.equal(body.terminalServiceReady, readinessState.terminalServiceReady);
+    assert.equal(typeof body.syncStatus, 'string');
+    assert.equal(Object.hasOwn(body, 'workspaceRepos'), false);
+    assert.deepEqual(await getJson(port, path), { status: 200, body: { status: 'healthy' } });
+  });
+
   it('REQ-SESSION-020: returns one authenticated consolidated runtime observation', async () => {
     const unauthenticated = await getJson(port, '/internal/runtime-observation');
     assert.equal(unauthenticated.status, 401);

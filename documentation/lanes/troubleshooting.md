@@ -665,7 +665,7 @@ Check container logs for `[entrypoint] WARNING: /etc/cloudflare/certs/cloudflare
 
 **Cause detail:**
 
-A running Node process can lack trust for the interception CA even when `curl` uses it through the system trust store. On older images, the terminal server started without the CA exports; a Pi process launched before `.bashrc` setup then kept the old environment. Current Enterprise startup passes the mounted CA settings to the terminal server before it launches. <!-- @impl: entrypoint.sh::export_enterprise_ca_environment -->
+A running Node process can lack trust for the interception CA even when `curl` uses it through the system trust store. On older images, the terminal server started without the CA exports; a Pi process launched before `.bashrc` setup then kept the old environment. Startup passes the mounted CA settings to the terminal server before it launches, in both Enterprise and OAuth-intercepted containers. This also covers Pi Web and its MCP children, which do not source `.bashrc`. <!-- @impl: entrypoint.sh::export_enterprise_ca_environment -->
 
 **Fix detail:**
 

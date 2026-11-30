@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const image = new URL('../../image/pi-web/', import.meta.url);
@@ -23,6 +23,10 @@ try {
   mkdirSync(join(installed, assets), { recursive: true });
   writeFileSync(join(installed, 'package.json'), JSON.stringify({ ...manifest, version: candidate }));
   const bundle = join(installed, assets, main);
+  for (const file of ['dist/client/index.html', 'dist/server/sessions/sessionRoutes.js', 'dist/server/sessiond/sessionProxyRoutes.js']) {
+    mkdirSync(dirname(join(installed, file)), { recursive: true });
+    copyFileSync(new URL(file, stock), join(installed, file));
+  }
   for (const [compatible, source] of [[true, pristine], [false, drifted]]) {
     copyFileSync(new URL('prepare-client.mjs', image), join(fixture, 'prepare-client.mjs'));
     writeFileSync(bundle, source);

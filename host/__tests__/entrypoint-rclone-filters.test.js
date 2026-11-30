@@ -841,6 +841,29 @@ describe('REQ-MEM-035 AC2 / REQ-MEM-041 AC2: session Markdown sync', () => {
     for (const [key, value] of Object.entries(entries)) assert.equal(readFileSync(join(root, key), 'utf8'), value);
   });
 
+  it('REQ-MEM-044: restores all four fixed masters within one scoped inventory request', t => {
+    const fx = persistenceFixture(t, { policy: 'mutable', hermes: 'new', enterprise: true });
+    const entries = { 'USER.md': 'Owner', 'MEMORY.md': '', 'failures.md': 'Failure', 'Projects/workspace/MEMORY.md': 'Project' };
+    for (const [key, value] of Object.entries(entries)) fx.put(fx.remote, `Vault/Memory/${key}`, value);
+    fx.put(fx.remote, 'Vault/Memory/Sessions/unrelated/USER.md', 'Not a master');
+    fx.run(`timeout() {
+      if [ "$2:$3" = rclone:lsf ]; then
+        [ "$4" = "r2:$R2_BUCKET_NAME/Vault/Memory/" ] || return 1
+        (set -C; : > "$SYNC_RUNTIME_DIR/master-inventory") || return 1
+      elif [ "$2:$3" = rclone:copyto ]; then
+        mktemp "$SYNC_RUNTIME_DIR/master-transfer.XXXXXX" >/dev/null || return 1
+        local opened=$((SECONDS + 4))
+        while [ "$(find "$SYNC_RUNTIME_DIR" -name 'master-transfer.*' -type f | wc -l)" -lt 4 ]; do
+          [ "$opened" -gt "$SECONDS" ] || return 1
+          sleep .05
+        done
+      fi
+      command timeout "$@"
+    }; restore_pi_hermes_masters "$((SECONDS + 20))" true`);
+    for (const [key, value] of Object.entries(entries)) assert.equal(readFileSync(join(fx.home, `Vault/Memory/${key}`), 'utf8'), value);
+    assert.equal(existsSync(join(fx.home, 'Vault/Memory/Sessions/unrelated/USER.md')), false);
+  });
+
   it('REQ-MEM-044: new sessions seed both copies from the fixed masters visible after a partial upload', t => {
     const fx = persistenceFixture(t, { policy: 'mutable', hermes: 'new', enterprise: true });
     const visible = { 'global/USER.md': 'New preference', 'global/MEMORY.md': 'Old fact',

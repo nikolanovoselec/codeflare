@@ -82,6 +82,9 @@ async function request(origin, path, expected = 200, body, headers = {}, timeout
   });
   const result = await response.text();
   assert.equal(response.status, expected, `${path}: ${result.slice(0, 400)}`);
+  if (headers['x-forwarded-host'] && path.includes('/transcript-snapshot?')) {
+    assert.equal(response.headers.has('x-codeflare-stock-transcript-received'), false, 'the browser must not receive internal timing stamps');
+  }
   return JSON.parse(result);
 }
 
@@ -200,9 +203,17 @@ async function qualify(ambiguous) {
   const startupLogs = [];
   const info = console.info;
   let packageListHoldMs;
+  let startedStockSessionLookup = false;
+  let checkedMetadataOverlap = false;
   console.info = (...args) => { startupLogs.push(args.join(' ')); info(...args); };
   globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.origin === stock && url.pathname === '/api/sessions' && !init?.method) startedStockSessionLookup = true;
     const response = await nativeFetch(input, init);
+    if (String(input) === `${stock}/api/projects` && !init?.method && !checkedMetadataOverlap && response.ok) {
+      checkedMetadataOverlap = true;
+      await until('transcript lookup starts before the project response is released', () => startedStockSessionLookup, 3000);
+    }
     if (String(input) === `${stock}/api/pi-packages` && response.ok && packageListHoldMs === undefined) {
       const holdStartedAt = performance.now();
       await delay(300);
@@ -344,6 +355,7 @@ export default function (pi) {
       return state.chatUrl;
     }, 35_000);
     const afterUrl = performance.now();
+    assert.ok(checkedMetadataOverlap, 'qualify parallel stock metadata reads before publishing the attachment');
     const { id, path } = runtime.binding;
     assert.equal((await request(stock, '/api/sessiond/health')).activeSessions, 0, 'service preparation must not acquire a writer');
     if (failedBinding) assert.deepEqual(identity(runtime.binding), failedBinding, 'retry preserves the original transcript');
@@ -366,7 +378,10 @@ export default function (pi) {
     }
     const app = await nativeFetch(deepLink, { headers: browserHeaders });
     assert.equal(app.status, 200);
-    const entry = (await app.text()).match(/<script[^>]+src="(\.\/assets\/[^"]+\.js)"/);
+    const html = await app.text();
+    assert.match(html, /<html\b[^>]*\bdata-codeflare-transcript-readiness\b/,
+      'the packaged iframe opts into exact transcript readiness');
+    const entry = html.match(/<script[^>]+src="(\.\/assets\/[^"]+\.js)"/);
     assert.ok(entry, 'stock HTML must retain its relative client entry');
     const asset = await nativeFetch(new URL(entry[1], deepLink), { headers: browserHeaders });
     assert.equal(asset.status, 200);
@@ -492,6 +507,9 @@ export default function (pi) {
     }
     verifyStockListenTimings();
     const chatTiming = timings('Chat open timing', ['serviceWaitMs', 'projectWorkspaceMs', 'frameAdmissionMs', 'writerReceiptMs']);
+    const snapshotTiming = timings('initial transcript timing', ['dispatchMs', 'stockReceivedMs', 'headersMs', 'finishedMs']);
+    assert.ok(snapshotTiming.dispatchMs <= snapshotTiming.stockReceivedMs, 'the stock route observes the request after Host dispatch');
+    assert.ok(snapshotTiming.stockReceivedMs <= snapshotTiming.headersMs && snapshotTiming.headersMs <= snapshotTiming.finishedMs);
     if (exerciseStartupWaits) {
       const within = (elapsedMs, lower, upper, phase) => {
         assert.ok(elapsedMs >= Math.floor(lower) && elapsedMs <= Math.ceil(upper),

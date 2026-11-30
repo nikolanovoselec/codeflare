@@ -132,7 +132,68 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     }
   });
 
-  it('waits five seconds after the stock loader disappears, not after iframe load', async () => {
+  it('enables Open on the exact loaded transcript without a fixed delay on capable images', async () => {
+    vi.useFakeTimers();
+    try {
+      const ready = vi.fn();
+      render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active}
+        onCancel={() => {}} onStartupReady={ready} />);
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument();
+      Object.defineProperty(doc, 'URL', { value: frame.src });
+      doc.documentElement.setAttribute('data-codeflare-transcript-readiness', '');
+      doc.documentElement.setAttribute('data-pi-web-loading', '');
+      const shell = doc.body.appendChild(doc.createElement('pi-web-app')).attachShadow({ mode: 'open' });
+      shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view></conversation-layout></main>';
+      const chat = Object.assign(shell.querySelector('chat-view')!, { historyReady: false, sessionId: 'not-this-conversation' });
+      Object.defineProperty(frame, 'contentDocument', { value: doc });
+      fireEvent.load(frame);
+      doc.documentElement.removeAttribute('data-pi-web-loading');
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(ready).not.toHaveBeenCalledWith(true, expect.any(Function));
+      chat.historyReady = true;
+      chat.setAttribute('data-codeflare-history-ready', '');
+      await vi.advanceTimersByTimeAsync(100);
+      expect(ready).not.toHaveBeenCalledWith(true, expect.any(Function));
+      chat.sessionId = new URL(frame.src).searchParams.get('session')!;
+      await vi.advanceTimersByTimeAsync(100);
+      expect(ready).toHaveBeenLastCalledWith(true, expect.any(Function));
+      expect(chatFrame()).toBe(frame);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('sizes late empty history before making the preloaded frame available to Open', async () => {
+    vi.useFakeTimers();
+    try {
+      let height: number | undefined;
+      const openSizes: Array<number | undefined> = [];
+      render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} onCancel={() => {}}
+        onPanelSize={size => { height = size?.compactHeight; }}
+        onStartupReady={ready => { if (ready) openSizes.push(height); }} />);
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument();
+      Object.defineProperty(doc, 'URL', { value: frame.src });
+      doc.documentElement.setAttribute('data-codeflare-transcript-readiness', '');
+      const app = doc.body.appendChild(doc.createElement('pi-web-app'));
+      Object.defineProperty(frame, 'contentDocument', { value: doc });
+      fireEvent.load(frame);
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(openSizes).toEqual([]);
+      // The app mounts its shadow root after the initial sizing sweep. No
+      // observed subtree or loader change can retrigger the old sizing watch.
+      const shell = app.attachShadow({ mode: 'open' });
+      shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view><div slot="composer"></div><div slot="status"></div></conversation-layout></main>';
+      const chat = Object.assign(shell.querySelector('chat-view')!, { sessionId: new URL(frame.src).searchParams.get('session'),
+        historyReady: true, messageTotal: 0, messages: [] });
+      for (const [part, value] of [[frame, 560], [chat, 400], [shell.querySelector('[slot="composer"]')!, 100],
+        [shell.querySelector('[slot="status"]')!, 20]] as const) Object.defineProperty(part, 'offsetHeight', { value });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(openSizes).toEqual([160]);
+      expect(chatFrame()).toBe(frame);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('waits five seconds after the stock loader disappears on legacy images', async () => {
     vi.useFakeTimers();
     try {
       const loaded = vi.fn();
@@ -274,6 +335,82 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       expect(chatFrame()).toBe(frame);
       expect(panel.style.maxHeight).toBe('');
     } finally { vi.useRealTimers(); }
+  });
+
+  it('compacts an empty history that becomes ready after startup sampling ends, without reloading', async () => {
+    vi.useFakeTimers();
+    try {
+      const [height, setHeight] = createSignal<number>();
+      render(() => <div aria-label="Workspace" role="group" style={{ 'max-height': height() === undefined ? undefined : `${height()}px` }}>
+        <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} onCancel={() => {}}
+          onPanelSize={size => setHeight(size?.compactHeight)} />
+      </div>);
+      const panel = screen.getByRole('group', { name: 'Workspace' });
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument();
+      Object.defineProperty(doc, 'URL', { value: frame.src });
+      const app = doc.body.appendChild(doc.createElement('pi-web-app'));
+      const shell = app.attachShadow({ mode: 'open' });
+      shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view><div slot="composer"></div><div slot="status"></div></conversation-layout></main>';
+      const chat = Object.assign(shell.querySelector('chat-view')!, { historyReady: false, messageTotal: 0, messages: [] });
+      for (const [part, value] of [[frame, 560], [chat, 400], [shell.querySelector('[slot="composer"]')!, 100],
+        [shell.querySelector('[slot="status"]')!, 20]] as const) Object.defineProperty(part, 'offsetHeight', { value });
+      Object.defineProperty(frame, 'contentDocument', { value: doc });
+      fireEvent.load(frame);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(panel.style.maxHeight).toBe('');
+      // The pinned embedded client reflects this late Lit property update.
+      chat.historyReady = true;
+      chat.setAttribute('data-codeflare-history-ready', '');
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('160px');
+      expect(chatFrame()).toBe(frame);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('compacts when composer and status finish layout after the empty history has mounted', async () => {
+    const resize = new Set<(element: Element) => void>();
+    vi.stubGlobal('ResizeObserver', class {
+      private targets = new Set<Element>();
+      constructor(notify: () => void) {
+        resize.add(element => { if (this.targets.has(element)) notify(); });
+      }
+      observe(element: Element) { this.targets.add(element); }
+      unobserve(element: Element) { this.targets.delete(element); }
+      disconnect() { this.targets.clear(); }
+    });
+    try {
+      const [height, setHeight] = createSignal<number>();
+      render(() => <div role="group" aria-label="Chat workspace" style={{ 'max-height': height() === undefined ? undefined : `${height()}px` }}>
+        <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} onCancel={() => {}}
+          onPanelSize={size => setHeight(size?.compactHeight)} />
+      </div>);
+      const panel = screen.getByRole('group', { name: 'Chat workspace' });
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument();
+      Object.defineProperty(doc, 'URL', { value: frame.src });
+      const shell = doc.body.appendChild(doc.createElement('pi-web-app')).attachShadow({ mode: 'open' });
+      shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view></conversation-layout></main>';
+      const chat = Object.assign(shell.querySelector('chat-view')!, { historyReady: true, messageTotal: 0, messages: [] });
+      Object.defineProperty(frame, 'offsetHeight', { value: 560 });
+      Object.defineProperty(chat, 'offsetHeight', { value: 400 });
+      Object.defineProperty(frame, 'contentDocument', { value: doc });
+      fireEvent.load(frame);
+      let measured = false;
+      const composer = doc.createElement('div');
+      const status = doc.createElement('div');
+      composer.slot = 'composer';
+      status.slot = 'status';
+      Object.defineProperty(composer, 'offsetHeight', { get: () => measured ? 100 : 0 });
+      Object.defineProperty(status, 'offsetHeight', { get: () => measured ? 20 : 0 });
+      chat.parentElement!.append(composer, status);
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('');
+      measured = true;
+      for (const notify of resize) notify(composer);
+      expect(panel.style.maxHeight).toBe('160px');
+      expect(chatFrame()).toBe(frame);
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it('fits tablet Chat outside the frame through keyboard open, close and reopen', () => {

@@ -1,4 +1,4 @@
-import type { AgentType, SessionWorkspace, TabConfig, TerminalMode } from '../types';
+import type { AgentType, PiSurface, SessionWorkspace, TabConfig, TerminalMode } from '../types';
 import { normalizeTrackedClones, type TrackedClone } from './clone-targets';
 import { mergeNeedsRetry, snapshotPattern, type SessionShutdown } from './session-shutdown';
 import type { SessionAuthority, AuthoritySession } from './session-authority';
@@ -11,6 +11,7 @@ export interface D1Session extends AuthoritySession {
   agentType?: AgentType;
   workspace: SessionWorkspace;
   terminalMode: TerminalMode;
+  piSurface?: PiSurface;
   tabConfig?: TabConfig[];
   clone?: { repo: string; ref?: string };
   clones?: TrackedClone[];
@@ -57,6 +58,7 @@ function fromRow(row: SessionRow): D1Session {
     createdAt: String(row.created_at), lastAccessedAt: String(row.last_accessed_at),
     agentType: optional(row.agent_type as string | null) as AgentType | undefined,
     workspace: row.workspace as SessionWorkspace, terminalMode: row.terminal_mode as TerminalMode,
+    ...(row.pi_surface === 'terminal' || row.pi_surface === 'chat' ? { piSurface: row.pi_surface } : {}),
     tabConfig: json<TabConfig[]>(row.tab_config_json as string | null),
     clone: json<{ repo: string; ref?: string }>(row.clone_json as string | null),
     clones: json<TrackedClone[]>(row.clones_json as string | null),
@@ -91,12 +93,13 @@ export class D1SessionRepository implements SessionAuthority {
     const result = await this.db.prepare(`INSERT INTO runtime_sessions
       (owner_key, session_id, name, created_at, last_accessed_at, agent_type, workspace, terminal_mode,
        tab_config_json, clone_json, clones_json, lifecycle_state, lifecycle_generation, response_revision,
-       observation_sequence, editor_ready, editor_ready_error, transitioned_at)
-      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'stopped', 0, 0, -1, 0, 0, ?4
+       observation_sequence, editor_ready, editor_ready_error, transitioned_at, pi_surface)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'stopped', 0, 0, -1, 0, 0, ?4, ?12
       WHERE EXISTS (SELECT 1 FROM session_cutover WHERE id=1 AND state='complete')`)
       .bind(session.ownerKey, session.sessionId, session.name, now, session.lastAccessedAt, session.agentType ?? null,
         session.workspace, session.terminalMode, session.tabConfig ? JSON.stringify(session.tabConfig) : null,
-        session.clone ? JSON.stringify(session.clone) : null, session.clones ? JSON.stringify(session.clones) : null).run();
+        session.clone ? JSON.stringify(session.clone) : null, session.clones ? JSON.stringify(session.clones) : null,
+        session.piSurface ?? null).run();
     if (result.meta.changes !== 1) throw new Error('Session admission is closed');
     return {
       ...session,
@@ -135,6 +138,20 @@ export class D1SessionRepository implements SessionAuthority {
       RETURNING *`).bind(ownerKey, sessionId, transitionedAt, expectedGeneration ?? null,
         ...(resume ? [JSON.stringify(resume)] : []), ...(uncertain ? [JSON.stringify(uncertain)] : mergedSnapshot ? [fixedMasterReceiptPrefix + mergedSnapshot] : [])).first<SessionRow>();
     return row ? fromRow(row) : null;
+  }
+
+  async recordPiSurface(owner: string, id: string, generation: number, sequence: number, surface: PiSurface,
+    terminationIntent?: string): Promise<boolean> {
+    if (!Number.isSafeInteger(generation) || generation < 1 || !Number.isSafeInteger(sequence) || sequence < 1) return false;
+    const result = await this.db.prepare(`UPDATE runtime_sessions
+      SET pi_surface=?5, pi_surface_generation=?3, pi_surface_sequence=?4, response_revision=response_revision+1
+      WHERE owner_key=?1 AND session_id=?2 AND lifecycle_generation=?3
+        AND ((lifecycle_state='running' AND termination_intent_id IS NULL AND ?6 IS NULL)
+          OR (lifecycle_state='stopping' AND termination_intent_id=?6)) AND boundary_activity_id IS NULL
+        AND agent_type='pi' AND workspace='terminal' AND terminal_mode='classic'
+        AND (pi_surface_generation < ?3 OR (pi_surface_generation=?3 AND pi_surface_sequence < ?4))`)
+      .bind(owner, id, generation, sequence, surface, terminationIntent ?? null).run();
+    return result.meta.changes === 1;
   }
 
   async beginShutdownRetry(session: D1Session, next: SessionShutdown): Promise<D1Session | null> {

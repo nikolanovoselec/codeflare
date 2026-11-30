@@ -64,6 +64,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
   const appPrefix = `${prefix}g/${runtime.generation}/`;
   const wss = new WebSocketServer({ noServer: true, maxPayload: maxBody });
   let closed = false;
+  let sampledSnapshotAttachment: string | undefined;
   const sockets = new Set<WebSocket>();
   runtime.onRevokeAttachment(() => {
     for (const socket of sockets) socket.terminate();
@@ -133,12 +134,13 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     let rejected = false;
     // The switch keeps running if the browser disconnects. Admission changes
     // synchronously; wait one microtask for an immediate validation failure.
-    void runtime.handoff.switchTo({ generation, target, requestId }).catch(() => { rejected = true; });
+    void runtime.handoff.switchWorkspace({ generation, target, requestId }).catch(() => { rejected = true; });
     await Promise.resolve();
     send(res, rejected ? 409 : 202, runtime.status());
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const receivedAt = performance.now();
     const url = route(req);
     const origin = publicOrigin(req);
     if (!url || !origin) { send(res, 409, { error: 'Pi workspace unavailable' }); return; }
@@ -180,6 +182,14 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     }
     const finish = runtime.handoff.admit('chat', kind);
     if (!finish) { send(res, 409, { error: 'Chat is releasing its conversation' }); return; }
+    const attachment = runtime.attachment;
+    const measureSnapshot = req.method === 'GET' && endpoint === 'transcript-snapshot'
+      && attachment !== undefined && sampledSnapshotAttachment !== attachment;
+    if (measureSnapshot) sampledSnapshotAttachment = attachment;
+    const elapsed = () => Math.round(performance.now() - receivedAt);
+    let snapshotDispatchMs: number | null = null;
+    let snapshotStockReceivedMs: number | null = null;
+    let snapshotHeadersMs: number | null = null;
     let dispatched = false;
     let upstreamSettled = false;
     try {
@@ -232,6 +242,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         runtime.beginChatAttachment();
       }
       dispatched = true;
+      if (measureSnapshot) snapshotDispatchMs = elapsed();
       // Node fetch can replace Host with the loopback authority. Stock checks
       // Host and Origin as a pair, so use Node HTTP with the verified public Host.
       const result = await new Promise<IncomingMessage>((resolve, reject) => {
@@ -244,6 +255,18 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         upstream.once('error', reject);
         upstream.end(body);
       });
+      if (measureSnapshot) {
+        snapshotHeadersMs = elapsed();
+        const stamp = result.headers['x-codeflare-stock-transcript-received'];
+        if (typeof stamp === 'string' && /^\d{13}$/.test(stamp)) {
+          const stockElapsed = Math.round(Number(stamp) - (performance.timeOrigin + receivedAt));
+          const dispatch = snapshotDispatchMs!;
+          // A millisecond of tolerance covers independent process-clock rounding.
+          if (stockElapsed >= dispatch - 1 && stockElapsed <= snapshotHeadersMs + 1) {
+            snapshotStockReceivedMs = Math.max(dispatch, Math.min(stockElapsed, snapshotHeadersMs));
+          }
+        }
+      }
       if (!result.statusCode) throw new Error('Missing stock Chat HTTP status');
       const headers: http.OutgoingHttpHeaders = { 'Cache-Control': 'no-store' };
       if (result.headers['content-type']) headers['content-type'] = result.headers['content-type'];
@@ -309,7 +332,12 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       if (dispatched && !upstreamSettled && !startup?.aborted && path.startsWith('/api/')) runtime.markWebRequestUnconfirmed();
       if (!res.headersSent) send(res, 503, { error: 'Chat service unavailable' });
       else res.destroy();
-    } finally { finish(); }
+    } finally {
+      finish();
+      if (measureSnapshot) console.info(`[pi-web] initial transcript timing ${JSON.stringify({
+        dispatchMs: snapshotDispatchMs, stockReceivedMs: snapshotStockReceivedMs, headersMs: snapshotHeadersMs, finishedMs: elapsed(),
+      })}`);
+    }
   }
 
   function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
@@ -351,7 +379,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
   }
 
   let closing: Promise<void> | undefined;
-  return { handle, upgrade, close() {
+  return { handle, upgrade, modeReceipt: runtime.handoff.modeReceipt, close() {
     closing ??= runtime.close().finally(() => {
       closed = true;
       wss.close();

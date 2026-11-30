@@ -33,6 +33,7 @@ import {
   ReasoningRouteInventorySchema,
 } from '../lib/schemas';
 import { mapStartupDetailsToProgress } from '../lib/status-mapper';
+import { stageOrder } from '../lib/stages';
 import { ApiError, baseFetch } from './fetch-helper';
 import { TargetDiscoveryResultSchema, type TargetDiscoveryResult } from '../lib/target-capability-contract';
 
@@ -441,11 +442,11 @@ export function retryBucketMigration(haltedAt: string): Promise<{ success: true 
 }
 
 // Get container startup status (polling endpoint)
-export async function getStartupStatus(sessionId: string): Promise<StartupStatusResponse> {
+export async function getStartupStatus(sessionId: string, signal?: AbortSignal): Promise<StartupStatusResponse> {
   if (!SESSION_ID_RE.test(sessionId)) {
     throw new ApiError('Invalid session ID format', 400, 'Bad Request');
   }
-  return fetchApi(`/container/startup-status?sessionId=${sessionId}`, {}, StartupStatusResponseSchema);
+  return fetchApi(`/container/startup-status?sessionId=${sessionId}`, signal ? { signal } : {}, StartupStatusResponseSchema);
 }
 
 // Start session with polling progress (replaces SSE)
@@ -522,12 +523,18 @@ export function startSession(
     // observed, a later timeout is a new failure.
     let ignorePriorEditorTimeout = options.retryEditorTimeout === true;
     let consecutiveErrors = 0;
+    let displayedStage: InitProgress['stage'] = 'creating';
+    let displayedProgress = 5;
+    let probing = false;
 
     const poll = async () => {
-      if (cancelled) return;
+      if (cancelled || probing) return;
+      probing = true;
 
       try {
-        const status = await getStartupStatus(id);
+        // Leave room for the two serial five-second Host probes on older images.
+        const signal = AbortSignal.any([claimRequest.signal, AbortSignal.timeout(15_000)]);
+        const status = await getStartupStatus(id, signal);
         if (cancelled) return;
         consecutiveErrors = 0;
         // If a different run now owns the session, let the dashboard reload
@@ -549,9 +556,16 @@ export function startSession(
           return;
         }
 
-        const progress = mapStartupDetailsToProgress(status);
-        progress.startedAt = startedAt;
-        onProgress(progress);
+        // A transient probe can lose sight of a healthy service. It does not
+        // undo the milestones this Start already reached.
+        if (status.stage === 'error' || (stageOrder[status.stage] >= stageOrder[displayedStage]
+          && status.progress >= displayedProgress)) {
+          const progress = mapStartupDetailsToProgress(status);
+          progress.startedAt = startedAt;
+          displayedStage = status.stage;
+          displayedProgress = status.progress;
+          onProgress(progress);
+        }
         if (cancelled) return;
 
         if (status.stage === 'ready' && generation !== undefined) {
@@ -579,6 +593,8 @@ export function startSession(
           }
           return;
         }
+      } finally {
+        probing = false;
       }
     };
 

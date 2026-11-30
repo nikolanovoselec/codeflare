@@ -507,14 +507,15 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
   });
 
   it.each([
-    ['chat', 'terminal', {}, 'chat'],
-    ['terminal', 'chat', {}, 'terminal'],
-    ['chat', 'chat', {}, undefined],
-    ['terminal', 'chat', { herdrEnabled: true }, undefined],
-    ['terminal', 'chat', { defaultWorkspace: 'vscode' }, undefined],
-    ['terminal', 'chat', { herdrEnabled: true }, undefined, true],
-    ['terminal', 'chat', { defaultWorkspace: 'vscode' }, undefined, true],
-  ] as const)('opens a running Pi workspace using preference %s from %s with settings %j', async (preferred, initial, settings, target, explicit?: boolean) => {
+    ['chat', 'terminal', {}, false],
+    ['terminal', 'chat', {}, false],
+    ['chat', 'chat', {}, false],
+    ['terminal', 'chat', {}, true],
+    ['terminal', 'chat', { herdrEnabled: true }, false],
+    ['terminal', 'chat', { defaultWorkspace: 'vscode' }, false],
+    ['terminal', 'chat', { herdrEnabled: true }, true],
+    ['terminal', 'chat', { defaultWorkspace: 'vscode' }, true],
+  ] as const)('reopens a running Pi in its current mode with Dashboard default %s from %s and settings %j', async (preferred, initial, settings, explicit) => {
     navigationRendering.realTerminalArea = true;
     const id = 'abcdef0123456789';
     const prefix = `/api/pi-web/${id}/`;
@@ -535,9 +536,43 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     try {
       render(() => <Layout />);
       fireEvent.click(await screen.findByRole('button', { name: explicit === true ? 'Open in Terminal' : 'Return to session' }));
-      if ((target ?? initial) === 'chat') await screen.findByTitle('Pi Chat');
+      if (initial === 'chat') await screen.findByTitle('Pi Chat');
       else await screen.findByTestId('workspace-content');
-      expect(requested).toEqual(target ? [target] : []);
+      expect(requested).toEqual([]);
+    } finally { cleanup(); vi.unstubAllGlobals(); }
+  });
+
+  it.each([
+    ['terminal', 'chat', 'Code Mode'],
+    ['chat', 'terminal', 'Vibe Mode'],
+  ] as const)('keeps a running %s session on a fresh page load with Dashboard default %s', async (surface, preferred, label) => {
+    navigationRendering.realTerminalArea = true;
+    const id = 'abcdef0123456789';
+    const prefix = `/api/pi-web/${id}/`;
+    const chatUrl = `${prefix}g/7/a/00000000-0000-4000-8000-000000000001/?session=saved-pi&view=chat`;
+    mockPreferences = { defaultPiSurface: preferred };
+    mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7, piSurface: surface })];
+    mockVisiblePanes = [{ sessionId: id, terminalId: '1' }];
+    window.history.replaceState(null, '', `/app/session/${id}`);
+    let confirm!: (response: Response) => void;
+    const status = new Promise<Response>(resolve => { confirm = resolve; });
+    const switchRequests: string[] = [];
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (input === `${prefix}_switch` && init?.method === 'POST') switchRequests.push(String(init.body));
+      return input === `${prefix}_switch?generation=7` ? status : Response.json({});
+    });
+    try {
+      render(() => <Layout />);
+      const mode = await screen.findByRole('button', { name: `Workspace mode: ${label}` });
+      expect(mode).toBeDisabled();
+      if (surface === 'terminal') {
+        expect(await screen.findByTestId('workspace-content')).toBeVisible();
+        expect(screen.queryByText('Checking Pi surface…')).not.toBeInTheDocument();
+      }
+      confirm(Response.json({ phase: 'active', surface, ...(surface === 'chat' && { chatUrl }) }));
+      await waitFor(() => expect(screen.getByRole('button', { name: `Workspace mode: ${label}` })).toBeEnabled());
+      if (surface === 'chat') await screen.findByTitle('Pi Chat');
+      expect(switchRequests).toEqual([]);
     } finally { cleanup(); vi.unstubAllGlobals(); }
   });
 
@@ -613,14 +648,44 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     } finally { cleanup(); vi.unstubAllGlobals(); vi.mocked(sessionStore.updatePreferences).mockReset(); }
   });
 
+  it('keeps Code startup visible while the Host has not identified a writer', async () => {
+    navigationRendering.realTerminalArea = true;
+    const id = 'abcdef0123456789';
+    mockPreferences = { defaultPiSurface: 'terminal' };
+    mockSessions = [createMockSession({ id, agentType: 'pi', workspace: 'terminal', terminalMode: 'classic', status: 'stopped', generation: 1 })];
+    const starting = vi.mocked(sessionStore.startSession);
+    const original = starting.getMockImplementation();
+    starting.mockImplementation(async () => {
+      mockSessions = [{ ...mockSessions[0], status: 'running', generation: 2 }];
+      bumpSessionStoreVersion();
+    });
+    vi.mocked(sessionStore.isSessionInitializing).mockImplementation(() => sessionStore.sessions[0]?.generation === 2);
+    vi.stubGlobal('fetch', async (input: string) => Response.json(input.endsWith('/_switch?generation=2')
+      ? { phase: 'opening', surface: null } : {}));
+    try {
+      render(() => <Layout />);
+      fireEvent.click(screen.getByRole('button', { name: 'Start session' }));
+      // Wait for status publication, not just the fetch invocation.
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(screen.getByRole('button', { name: 'Open workspace' })).toBeVisible();
+      expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
+    } finally {
+      cleanup();
+      vi.unstubAllGlobals();
+      vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
+      if (original) starting.mockImplementation(original);
+      else starting.mockReset();
+    }
+  });
+
   it('resumes a stopped recovery card in Vibe without observing the old writer or opening before attachment', async () => {
     navigationRendering.realTerminalArea = true;
     navigationRendering.realDashboard = true;
     const id = 'abcdef0123456789';
     const path = `/api/pi-web/${id}/_switch`;
     const chatUrl = `/api/pi-web/${id}/g/8/a/00000000-0000-4000-8000-000000000001/?session=saved-pi&view=chat`;
-    mockPreferences = { defaultPiSurface: 'chat' };
-    mockSessions = [createMockSession({ id, name: 'Saved Pi', agentType: 'pi', workspace: 'terminal',
+    mockPreferences = { defaultPiSurface: 'terminal' };
+    mockSessions = [createMockSession({ id, name: 'Saved Pi', agentType: 'pi', workspace: 'terminal', piSurface: 'chat',
       status: 'running', lifecycle: 'stopped', generation: 7, cardStoppedGeneration: 7, shutdownPhase: 'memory-not-merged' })];
     vi.mocked(sessionStore.isSessionInitializing).mockImplementation(() => {
       readSessionStoreVersion();
@@ -793,7 +858,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       const creating = scenario !== 'Resume';
       const generation = creating ? 1 : 2;
       const session: SessionWithStatus = { ...createMockSession(), id, workspace: 'terminal', terminalMode: 'classic', agentType: 'pi',
-        status: 'stopped', generation: generation - 1 };
+        status: 'stopped', generation: generation - 1, piSurface: 'chat' };
       mockPreferences = { defaultPiSurface: 'chat' };
       mockPhone = scenario !== 'desktop';
       mockSessions = creating ? [] : [session];
@@ -3140,19 +3205,19 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     });
 
     it.each([
-      ['saved Vibe default', { defaultPiSurface: 'chat' }, 'pi', 'classic', undefined, ['chat']],
-      ['saved Code default', { defaultPiSurface: 'terminal' }, 'pi', 'classic', undefined, ['terminal']],
-      ['explicit choice', { defaultPiSurface: 'chat' }, 'pi', 'classic', 'terminal', ['terminal']],
-      ['Herdr preference', { defaultPiSurface: 'chat', herdrEnabled: true }, 'pi', 'classic', undefined, []],
-      ['VS Code default', { defaultPiSurface: 'chat', defaultWorkspace: 'vscode' }, 'pi', 'classic', undefined, []],
-      ['stale explicit choice with Herdr', { herdrEnabled: true }, 'pi', 'classic', 'chat', []],
-      ['stale explicit choice with VS Code default', { defaultWorkspace: 'vscode' }, 'pi', 'classic', 'chat', []],
-      ['existing Herdr session', { defaultPiSurface: 'chat' }, 'pi', 'herdr', undefined, []],
-      ['non-Pi session', { defaultPiSurface: 'chat' }, 'bash', 'classic', undefined, []],
-    ] as const)('applies the eligible Pi surface at Dashboard Start: %s', async (_label, preferences, agentType, terminalMode, explicit, expected) => {
+      ['saved Vibe session despite Code default', { defaultPiSurface: 'terminal' }, 'pi', 'classic', undefined, ['chat'], 'chat'],
+      ['saved Code session despite Vibe default', { defaultPiSurface: 'chat' }, 'pi', 'classic', undefined, ['terminal'], 'terminal'],
+      ['legacy row ignores Dashboard choice', { defaultPiSurface: 'chat' }, 'pi', 'classic', 'terminal', [], undefined],
+      ['Herdr preference', { defaultPiSurface: 'chat', herdrEnabled: true }, 'pi', 'classic', undefined, [], undefined],
+      ['VS Code default', { defaultPiSurface: 'chat', defaultWorkspace: 'vscode' }, 'pi', 'classic', undefined, [], undefined],
+      ['stale explicit choice with Herdr', { herdrEnabled: true }, 'pi', 'classic', 'chat', [], undefined],
+      ['stale explicit choice with VS Code default', { defaultWorkspace: 'vscode' }, 'pi', 'classic', 'chat', [], undefined],
+      ['existing Herdr session', { defaultPiSurface: 'chat' }, 'pi', 'herdr', undefined, [], undefined],
+      ['non-Pi session', { defaultPiSurface: 'chat' }, 'bash', 'classic', undefined, [], undefined],
+    ] as const)('applies the eligible Pi surface at Dashboard Start: %s', async (_label, preferences, agentType, terminalMode, explicit, expected, piSurface = undefined) => {
       const { sessionStore } = await import('../../stores/session');
       const id = 'abcdef0123456789';
-      mockSessions = [createMockSession({ id, status: 'stopped', workspace: 'terminal', agentType, terminalMode })];
+      mockSessions = [createMockSession({ id, status: 'stopped', workspace: 'terminal', agentType, terminalMode, piSurface })];
       mockPreferences = preferences;
       vi.mocked(sessionStore.startSession).mockResolvedValue(undefined as never);
       render(() => <Layout />);

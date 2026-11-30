@@ -30,6 +30,21 @@ describe('REQ-IDE-048 AC1: immutable session workspace snapshot', () => {
     return { response, session: payload.session };
   }
 
+  it('applies the Dashboard mode only when creating each eligible Pi session', async () => {
+    mockKV._set('user-prefs:test-bucket', { defaultPiSurface: 'terminal' });
+    const original = await createSession({ agentType: 'pi' });
+    expect(original.response.status).toBe(201);
+    expect(original.session).toMatchObject({ piSurface: 'terminal' });
+
+    mockKV._set('user-prefs:test-bucket', { defaultPiSurface: 'chat' });
+    const newSession = await createSession({ agentType: 'pi' });
+    expect(newSession.response.status).toBe(201);
+    expect(newSession.session).toMatchObject({ piSurface: 'chat' });
+    const existing = await createApp().request(`/sessions/${original.session.id}`);
+    expect(existing.status).toBe(200);
+    expect(await existing.json()).toMatchObject({ session: { id: original.session.id, piSurface: 'terminal' } });
+  });
+
   it('rejects client-supplied workspace selectors', async () => {
     const response = await createApp().request('/sessions', {
       method: 'POST',

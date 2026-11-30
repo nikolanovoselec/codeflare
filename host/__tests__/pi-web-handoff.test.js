@@ -3,6 +3,19 @@ import { test } from 'node:test';
 import { createPiWebHandoff } from '../src/pi-web-handoff.ts';
 
 const generation = 7;
+
+test('records only confirmed explicit workspace switches and retains the receipt through retirement', async () => {
+  const { handoff } = fixture('terminal');
+  assert.equal(handoff.modeReceipt(), undefined);
+  await handoff.switchTo({ generation, requestId: 'internal', target: 'chat' });
+  assert.equal(handoff.modeReceipt(), undefined);
+  await handoff.switchWorkspace({ generation, requestId: 'no-op', target: 'chat' });
+  assert.equal(handoff.modeReceipt(), undefined);
+  assert.equal((await handoff.switchWorkspace({ generation, requestId: 'explicit', target: 'terminal' })).phase, 'complete');
+  assert.deepEqual(handoff.modeReceipt(), { generation, sequence: 1, surface: 'terminal' });
+  await handoff.retire('stop');
+  assert.deepEqual(handoff.modeReceipt(), { generation, sequence: 1, surface: 'terminal' });
+});
 const binding = Object.freeze({
   id: 'native-conversation',
   cwd: '/home/user/workspace',

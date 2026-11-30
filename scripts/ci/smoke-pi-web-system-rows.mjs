@@ -34,6 +34,12 @@ let result;
 try {
   await import('/assets/${mains[0]}');
   const chat = document.body.appendChild(document.createElement('chat-view'));
+  chat.historyReady = false;
+  await chat.updateComplete;
+  if (chat.hasAttribute('data-codeflare-history-ready')) throw Error('Unloaded history must not signal readiness');
+  chat.historyReady = true;
+  await chat.updateComplete;
+  if (!chat.hasAttribute('data-codeflare-history-ready')) throw Error('Ready empty history must notify the embedding layout');
   const line = (role, type, text) => ({ role, parts: [{ type, text }] });
   const messages = [line('user', 'text', 'fixture user'), line('assistant', 'text', 'fixture reply'),
     line('system', 'text', 'fixture saved SYSTEM'), line('system', 'thinking', 'fixture grouped SYSTEM')];
@@ -220,18 +226,29 @@ try {
       const open = () => scroller.querySelector('extension-dialog-card.open-dialog-card');
       await open().updateComplete;
       const expanded = scroller.scrollHeight;
-      const sample = async (from, direction, label) => {
+      const sizeAnimation = () => scroller.getAnimations({ subtree: true }).find(animation =>
+        animation.effect?.getKeyframes().some(frame => frame.height));
+      const sample = async (from, direction, label, previous) => {
         await view.updateComplete;
-        await Promise.resolve();
-        const samples = [scroller.scrollHeight];
-        const deadline = performance.now() + 500;
-        do {
-          await new Promise(requestAnimationFrame);
-          samples.push(scroller.scrollHeight);
-        } while (performance.now() < deadline);
-        const to = samples.at(-1);
-        if (direction * (to - from) < 8 || !samples.some(value => value > Math.min(from, to) + 2 && value < Math.max(from, to) - 2)) {
-          throw Error(label + ' must animate actual transcript height: ' + samples.join(','));
+        await Promise.all([...scroller.querySelectorAll('extension-dialog-card')].map(card => card.updateComplete));
+        // Sample the real browser layout, but seek the animation rather than
+        // depending on Chromium scheduling a frame inside a 360ms window.
+        const animation = sizeAnimation();
+        const duration = animation?.effect?.getComputedTiming().duration;
+        if (!animation || animation === previous || typeof duration !== 'number' || duration <= 0) {
+          throw Error(label + ' must start a transcript height animation: before=' + from
+            + ', actual=' + scroller.scrollHeight + ', reducedMotion=' + matchMedia('(prefers-reduced-motion: reduce)').matches);
+        }
+        animation.pause();
+        animation.currentTime = 0;
+        const start = scroller.scrollHeight;
+        animation.currentTime = duration / 2;
+        const midpoint = scroller.scrollHeight;
+        animation.finish();
+        const to = scroller.scrollHeight;
+        if (Math.abs(start - from) > 2 || direction * (to - from) < 8
+            || midpoint <= Math.min(start, to) + 2 || midpoint >= Math.max(start, to) - 2) {
+          throw Error(label + ' must animate actual transcript height: ' + [from, start, midpoint, to].join(','));
         }
         return to;
       };
@@ -273,16 +290,14 @@ try {
       view.closedDialogs = [retained, summary];
       view.pendingDialogs = [];
       await view.updateComplete;
-      const sizeAnimation = () => scroller.getAnimations({ subtree: true }).find(animation =>
-        animation.effect?.getKeyframes().some(frame => frame.height));
-      await new Promise(requestAnimationFrame);
+      await Promise.all([...scroller.querySelectorAll('extension-dialog-card')].map(card => card.updateComplete));
       const active = sizeAnimation();
       if (!active) throw Error('Expected a choice handoff before dismissing a summary');
       active.pause();
       active.currentTime = 150;
       const beforeDismiss = scroller.scrollHeight;
       view.closedDialogs = [summary];
-      const settled = await sample(beforeDismiss, -1, 'Dismissing a summary during handoff');
+      const settled = await sample(beforeDismiss, -1, 'Dismissing a summary during handoff', active);
       if (active.playState !== 'idle' || settled >= summarized - 8) throw Error('Handoff must settle without the dismissed summary');
     } finally {
       view.remove();

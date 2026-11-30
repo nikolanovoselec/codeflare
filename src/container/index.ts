@@ -33,7 +33,7 @@ import { Container } from '@cloudflare/containers';
 import { captureRawValue } from '../../host/src/operator-raw-logging';
 import { DispatcherSdkStorageError, handleDispatcherSdkCredentials, type DispatcherSdkCredentialResult, type SdkStorageScope, type SdkCredentialAuthority } from '../operators/dispatcher-sdk-storage';
 import { PiSurfaceSchema, type Env, type ManagedResourcePolicy, type PiSurface, type SessionWorkspace, type TabConfig, type TerminalMode, type UserPreferences } from '../types';
-import { isPiWebEligible, isPiWebPath, matchesPiWebGeneration, PI_WEB_GENERATION_HEADER, piWebAppPrefix, piWebSessionId } from './pi-web';
+import { isPiWebEligible, isPiWebPath, matchesPiWebGeneration, PI_WEB_GENERATION_HEADER, PI_MODE_RECEIPT_PATH, PiModeReceiptSchema, piWebAppPrefix, piWebSessionId } from './pi-web';
 import type { PiDefaultSource } from '../lib/personal-pi-policy';
 import { getContainerId, type OperatorLoggingContext, type PiWebReadAuthority } from '../lib/container-helpers';
 import { readBoundedResponse } from '../lib/bounded-stream';
@@ -1268,7 +1268,7 @@ export class container extends Container<Env> implements ContainerEnvState {
   /** Ordinary forwarding cannot invoke the private shutdown protocol. */
   async forwardExisting(request: Request, loggingContext?: OperatorLoggingContext): Promise<Response> {
     const path = new URL(request.url).pathname;
-    if (path === '/internal/hermes-merge' || path === '/internal/hermes-saved-snapshot' || request.headers.has('x-codeflare-hermes-merge')) {
+    if (path === PI_MODE_RECEIPT_PATH || path === '/internal/hermes-merge' || path === '/internal/hermes-saved-snapshot' || request.headers.has('x-codeflare-hermes-merge')) {
       return new Response(null, { status: 404 });
     }
     const canWrite = !['/health', '/activity', '/internal/runtime-observation'].includes(path)
@@ -1626,7 +1626,7 @@ export class container extends Container<Env> implements ContainerEnvState {
       // Own the launch before acknowledgement. It waits for this configuration
       // reservation to settle, but does not depend on its RPC caller returning.
       void this.launchSession({ bucket: bucketName, sessionId, generation: claimed.lifecycleGeneration }, {
-        surface: surface.data, mergedSnapshot: claimed.mergedSnapshotId,
+        surface: surface.data && (claimed.piSurface ?? 'terminal'), mergedSnapshot: claimed.mergedSnapshotId,
       }).catch(() => {
         this.logger.warn('Session start not confirmed', { sessionId, lifecycleGeneration: claimed.lifecycleGeneration });
       });
@@ -1794,13 +1794,15 @@ export class container extends Container<Env> implements ContainerEnvState {
   }
 
   private async destroyWithContext(context?: LifecycleLogContext, onNativeExit?: () => Promise<void>,
-    finalSave: PriorFinalSave = false, finalEventsAttempted = false): Promise<void> {
+    finalSave: PriorFinalSave = false, finalEventsAttempted = false,
+    beforeNativeStop?: (authToken: string) => Promise<void>): Promise<void> {
     if (this.sessionKillInFlight) {
       await this.sessionKillInFlight.completion;
       return;
     }
     await lifecycleDestroy(this.lifecycleHost, context, onNativeExit,
-      (this.sessionStartInFlight || this.sessionConfigurationInFlight) ? () => this.quiesceSessionStart() : undefined, finalSave, finalEventsAttempted);
+      (this.sessionStartInFlight || this.sessionConfigurationInFlight) ? () => this.quiesceSessionStart() : undefined,
+      finalSave, finalEventsAttempted, beforeNativeStop);
   }
 
   async canQueueHermesShutdown(input: SessionStopRequest): Promise<boolean> {
@@ -2162,7 +2164,22 @@ export class container extends Container<Env> implements ContainerEnvState {
           }), shutdownIntent === undefined || job?.hermesDisabledAtStartup ? false
             : job?.sourceGeneration !== undefined ? 'not-applicable'
             : job?.finalSaveConfirmed === true ? true : 'unconfirmed',
-          shutdownIntent !== undefined && owned.shutdown?.finalEventsAttempted === true);
+          shutdownIntent !== undefined && owned.shutdown?.finalEventsAttempted === true,
+          isPiWebEligible(owned) && job?.sourceGeneration === undefined ? async token => {
+            const port = this.ctx.container?.getTcpPort(8080);
+            if (!port) return;
+            const signal = AbortSignal.timeout(2000);
+            const response = await port.fetch(`http://localhost${PI_MODE_RECEIPT_PATH}`, {
+              headers: { Authorization: `Bearer ${token}` }, signal,
+            });
+            if (!response.ok) { await response.body?.cancel(); return; }
+            const value: unknown = JSON.parse(new TextDecoder().decode(await readBoundedResponse(response, 1024, 'Pi mode receipt', signal)));
+            const receipt = PiModeReceiptSchema.safeParse(value);
+            if (receipt.success && receipt.data.generation === input.generation && owned.terminationIntentId) {
+              await new D1SessionRepository(this.env.USAGE_DB).recordPiSurface(input.bucket, input.sessionId, input.generation,
+                receipt.data.sequence, receipt.data.surface, owned.terminationIntentId);
+            }
+          } : undefined);
         await this.recordHermesSettlement(input.sessionId, input.generation, owned);
       }, shutdownIntent)
     ).finally(() => {

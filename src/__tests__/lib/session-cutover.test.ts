@@ -3,6 +3,8 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import migration from '../../../migrations/usage/0002_runtime_sessions.sql?raw';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
+import surfaceMigration from '../../../migrations/usage/0006_session_pi_surface.sql?raw';
+// @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import completionMigration from '../../../migrations/usage/0003_complete_session_cutover.sql?raw';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import boundaryMigration from '../../../migrations/usage/0004_boundary_activity.sql?raw';
@@ -14,7 +16,7 @@ beforeAll(async () => {
   for (const statement of migration.split(';').map((part: string) => part.trim()).filter(Boolean)) {
     await db.prepare(statement).run();
   }
-  for (const statement of boundaryMigration.split(';').map((part: string) => part.trim()).filter(Boolean)) {
+  for (const statement of (boundaryMigration + '\n' + surfaceMigration).split(';').map((part: string) => part.trim()).filter(Boolean)) {
     await db.prepare(statement).run();
   }
 });

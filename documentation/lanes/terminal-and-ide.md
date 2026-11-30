@@ -90,8 +90,9 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - On a disposable account with no saved surface preference, start a stopped Classic Pi session from its card without choosing a mode.
 - Save **Vibe**, then set **VS Code** as the default workspace. Confirm the mode picker is hidden and restart the same stopped Classic Pi session, not a new VS Code session.
 - In both runs, verify **Loading Chat** never appears and **Open** reveals the already-mounted Terminal.
+- On one cold Code start and one cold Vibe start, record when the progress stages advance. A transient service read must not send the same Start back to an earlier stage. For Vibe, also record iframe creation, when the stock loader clears, when **Open** becomes available, and when the empty history compacts. These are different milestones; a slow history load must not require refreshing the page.
 - The [Layout regression](../../web-ui/src/__tests__/components/Layout.test.tsx) checks that the startup UI stays mounted while the first Host status is pending ([REQ-TERM-043 AC6](../../sdd/spec/terminal.md#req-term-043-visible-terminal-readiness-gating)). It uses a mock Terminal and does not track sockets.
-- On Chat-first Start and Resume, verify the stock frame loads behind the startup overlay. Once the Host confirms Chat and five seconds have passed since the stock loader disappeared, **Open** becomes available on a best-effort basis.
+- On Chat-first Start and Resume, verify the stock frame loads behind the startup overlay. On current images, **Open** becomes available when the Host confirms Chat and the matching conversation history has loaded, including for an empty conversation. Older images without transcript readiness reporting retain a five-second grace after the loader disappears.
 - After **Open** appears, wait over 25 seconds before clicking it. Verify it reveals the same frame without starting native Pi.
 - For [REQ-AGENT-291](../../sdd/spec/agents.md#req-agent-291-mobile-focus-on-new-chat-open), start a new empty Vibe session on both a physical iPhone (Safari) and Android phone (Chrome), with the keyboard closed.
 - Tap **Open** once. The OS keyboard should appear and typing should land in the retained stock composer without a second tap. DOM focus or desktop emulation does not verify the OS keyboard.
@@ -391,7 +392,7 @@ Try a tablet viewport such as 960px. In Vibe, open and close the Dashboard drawe
 
 Open the dropdown and verify **Vibe Mode** and **Code Mode**, with an accent-filled background only on the active choice and no “(Current)” suffix. With forced colors active, confirm the checkmark still distinguishes the active choice. In a running Pi workspace, switch modes and confirm the menu shows pending progress. When the destination activates, the menu closes and focus returns to its trigger.
 
-For [REQ-AGENT-276 AC2](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), select the other mode on Dashboard. Confirm Dashboard stays open and no session starts. Reload Dashboard and confirm the selected default persists.
+For [REQ-AGENT-276 AC2](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), select the other mode on Dashboard. Confirm Dashboard stays open and no session starts. Reload Dashboard and confirm the selected default persists. Reopen an already-running session in the other mode after a page reload: it must keep its current mode without requesting a handoff. Switch that session from its workspace header.
 
 At 390px verify the icon-only dropdown sits before Profile and opens the same choices. Separately, on desktop, narrow the Dashboard card until the text no longer fits; the icon should replace it, and the label should return when it fits again.
 

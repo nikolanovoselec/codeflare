@@ -492,6 +492,12 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
       }
     }
 
+    if (pathname === '/internal/pi-mode-receipt' && method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(deps.piWeb?.modeReceipt() ?? null));
+      return;
+    }
+
     // One authenticated runtime observation for the metrics projection. Keep the
     // existing /activity and /health endpoints for their established callers.
     if (pathname === '/internal/runtime-observation' && method === 'GET') {
@@ -526,6 +532,7 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
         editorReadyError: editorReadyTimedOut,
         ...inventoryFields,
         ...(hermesRestoredSnapshot ? { hermesRestoredSnapshot } : {}),
+        piModeReceipt: deps.piWeb?.modeReceipt(),
         observedAt: new Date().toISOString(),
       }));
       return;
@@ -547,7 +554,9 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
       // Worker can restore all of them when the session resumes. Omitted while
       // the startup restore is still in progress (see isWorkspaceInventoryReady)
       // so a partial workspace never prunes tracking on the session record.
-      const workspaceRepos = isWorkspaceInventoryReady()
+      // Startup only needs readiness; the metrics alarm owns inventory collection.
+      const deferInventory = new URLSearchParams(search ?? '').get('inventory') === 'defer';
+      const workspaceRepos = !deferInventory && isWorkspaceInventoryReady()
         ? await collectWorkspaceRepos(resolveWorkspaceRoot(process.env), log)
         : undefined;
       const { prewarmReady, initFlagObserved, terminalServiceReady, editorReady, editorReadyTimedOut, startupPolicyError } = deps.readiness();

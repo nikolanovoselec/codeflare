@@ -314,6 +314,7 @@ export interface Session {
   agentType?: AgentType;
   workspace?: SessionWorkspace;
   terminalMode?: TerminalMode;
+  piSurface?: PiSurface;
   editorReady?: boolean;
   editorReadyError?: boolean;
   tabConfig?: TabConfig[];

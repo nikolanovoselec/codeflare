@@ -314,6 +314,40 @@ describe('Container Status Routes', () => {
       expect(body.error).toBe('R2 bucket not accessible');
     });
 
+    it('reports restore progress until the Host opens terminal admission, even if the session list already responds', async () => {
+      const app = createStatusApp();
+      let health = { syncStatus: 'syncing', terminalServiceReady: false, prewarmReady: false };
+      testState.container!.fetch.mockImplementation(async (request: Request) =>
+        Response.json(request.url.endsWith('/sessions') ? [] : health));
+      const probe = async () => (await app.request(`/container/startup-status${sessionQuery}`)).json();
+      expect(await probe()).toMatchObject({ stage: 'syncing', details: { terminalServerOk: false } });
+      health = { ...health, syncStatus: 'success' };
+      expect(await probe()).toMatchObject({ stage: 'verifying', details: { terminalServerOk: false } });
+      health = { ...health, terminalServiceReady: true };
+      expect(await probe()).toMatchObject({ stage: 'mounting', details: { terminalServerOk: true } });
+      health = { ...health, prewarmReady: true };
+      expect(await probe()).toMatchObject({ stage: 'ready', details: { terminalServerOk: true } });
+    });
+
+    it('releases Vibe startup to the Chat attachment after restore without waiting for Terminal output', async () => {
+      const id = 'abcdef1234567890abcdef12';
+      const key = `session:test-bucket:${id}`;
+      const app = createStatusApp();
+      const session = { id, name: 'Pi', status: 'running', lifecycleGeneration: 1,
+        workspace: 'terminal', terminalMode: 'classic', agentType: 'pi', piSurface: 'chat' };
+      mockKV._set(key, session);
+      let health = { syncStatus: 'success', initFlagObserved: false, terminalServiceReady: true, prewarmReady: false };
+      testState.container!.fetch.mockImplementation(async () => Response.json(health));
+      const probe = async () => (await app.request(`/container/startup-status${sessionQuery}`)).json();
+      expect(await probe()).toMatchObject({ stage: 'mounting' });
+      health = { ...health, initFlagObserved: true, terminalServiceReady: false };
+      expect(await probe()).toMatchObject({ stage: 'verifying' });
+      health = { ...health, terminalServiceReady: true };
+      expect(await probe()).toMatchObject({ stage: 'ready', generation: 1 });
+      mockKV._set(key, { ...session, piSurface: 'terminal' });
+      expect(await probe()).toMatchObject({ stage: 'mounting' });
+    });
+
     it('REQ-SESSION-017 AC4: becomes ready after degraded prewarm while retaining failed sync status', async () => {
       const app = createStatusApp();
       testState.container!.getState.mockResolvedValue({ status: 'running' });

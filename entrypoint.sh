@@ -995,26 +995,52 @@ transfer_pi_hermes_memory() {
 
 restore_pi_hermes_masters() {
     (
-        local deadline="$1" require_all="${2:-false}" key listed target dir remote="r2:$R2_BUCKET_NAME/"
+        local deadline="$1" require_all="${2:-false}" key listed target dir remaining remote="r2:$R2_BUCKET_NAME/Vault/Memory/"
         local -a args=(--config "$RCLONE_CONFIG" --contimeout 5s --timeout 15s --retries 1)
+        local -a keys=(USER.md MEMORY.md failures.md Projects/workspace/MEMORY.md) includes=() transfers=()
+        local pid failed=0
+        local -A present=()
         for dir in Vault Vault/Memory Vault/Memory/Projects Vault/Memory/Projects/workspace; do
             [ ! -L "$USER_HOME/$dir" ] && mkdir -p -- "$USER_HOME/$dir" || return 1
         done
-        for key in USER.md MEMORY.md failures.md Projects/workspace/MEMORY.md; do
+        for key in "${keys[@]}"; do
             target="$USER_HOME/Vault/Memory/$key"
             [ ! -L "$target" ] && { [ ! -e "$target" ] || [ -f "$target" ]; } || return 1
-            [ "$deadline" -gt "$SECONDS" ] || return 1
-            listed=$(timeout "$((deadline - SECONDS))" rclone lsf "$remote" --recursive --files-only \
-                --include "/Vault/Memory/$key" "${args[@]}") || return 1
-            if [ -z "$listed" ]; then
-                [ "$require_all" = false ] && rm -f -- "$target" || return 1
-                continue
-            fi
-            [ "$listed" = "Vault/Memory/$key" ] && [ "$deadline" -gt "$SECONDS" ] || return 1
-            CODEFLARE_RCLONE_HERMES_EMPTY_READ=1 timeout "$((deadline - SECONDS))" rclone copyto \
-                "${remote}Vault/Memory/$key" "$target" --ignore-times "${args[@]}" || return 1
-            [ -f "$target" ] || return 1
+            includes+=(--include "/$key")
         done
+        remaining=$((deadline - SECONDS))
+        [ "$remaining" -gt 0 ] || return 1
+        listed=$(timeout "$remaining" rclone lsf "$remote" --recursive --files-only "${includes[@]}" "${args[@]}") || return 1
+        if [ -n "$listed" ]; then
+            while IFS= read -r key; do
+                case "$key" in USER.md|MEMORY.md|failures.md|Projects/workspace/MEMORY.md) ;; *) return 1 ;; esac
+                [ -z "${present[$key]:-}" ] || return 1
+                present[$key]=1
+            done <<< "$listed"
+        fi
+        [ "$require_all" = false ] || [ "${#present[@]}" -eq "${#keys[@]}" ] || return 1
+        for key in "${keys[@]}"; do
+            target="$USER_HOME/Vault/Memory/$key"
+            if [ -z "${present[$key]:-}" ]; then
+                rm -f -- "$target" || return 1
+            fi
+        done
+        for key in "${keys[@]}"; do
+            [ -n "${present[$key]:-}" ] || continue
+            target="$USER_HOME/Vault/Memory/$key"
+            (
+                remaining=$((deadline - SECONDS))
+                [ "$remaining" -gt 0 ] || exit 1
+                CODEFLARE_RCLONE_HERMES_EMPTY_READ=1 timeout "$remaining" rclone copyto \
+                    "$remote$key" "$target" --ignore-times "${args[@]}" && [ -f "$target" ]
+            ) &
+            transfers+=("$!")
+        done
+        # No writer may open while a transfer can still change a seed file.
+        for pid in "${transfers[@]}"; do
+            wait "$pid" || failed=1
+        done
+        return "$failed"
     )
 }
 
@@ -3244,8 +3270,9 @@ fi
 echo "[entrypoint] Starting terminal server on port 8080..."
 (
     cd /app/host || exit 1
-    # PTYs inherit the server's environment, even before restore and shell setup.
-    if [ "${ENTERPRISE_MODE:-}" = "active" ] && [ -f "$CF_CA_SRC" ]; then
+    # PTYs and Pi Web's non-shell children inherit this environment. The
+    # mounted CA is also used by OAuth interception outside Enterprise mode.
+    if [ -f "$CF_CA_SRC" ]; then
         export_enterprise_ca_environment
     fi
     HOME="$USER_HOME" TERMINAL_PORT=8080 \
@@ -5887,6 +5914,7 @@ fi
 )
 
 complete_managed_curation_startup() {
+    local phase_start=$SECONDS
     # REQ-STOR-017 / AD90: make image-baked Pi extension ownership authoritative BEFORE the
     # bisync baseline. Baked seed restores matching extension bytes; remote curation preserves
     # release-owned bytes while restoring their image-owned runtime companion. Placed before PTY
@@ -5897,6 +5925,8 @@ complete_managed_curation_startup() {
     # after early dependency warm-up; reselect only once delivery is settled.
     configure_pi_packages_and_review_inventory || \
         echo "[entrypoint] WARNING: Pi Review settings unavailable; Review is not ready"
+    printf '[startup-timing] managed-inventory elapsed_seconds=%s\n' "$((SECONDS - phase_start))" >&2
+    phase_start=$SECONDS
 
     # Verify and open Hermes only after ordinary restore and policy verification.
     if [ "${SESSION_MODE:-default}" = "advanced" ]; then
@@ -5910,12 +5940,16 @@ complete_managed_curation_startup() {
         fi
     fi
 
+    printf '[startup-timing] hermes-prepare elapsed_seconds=%s\n' "$((SECONDS - phase_start))" >&2
+    phase_start=$SECONDS
+
     # The terminal server has been polling this flag before spawning tab 1. Run
     # requested updates, prune restored transcripts, then release the agent PTY.
     if [ "${CODEFLARE_SESSION_WORKSPACE:-terminal}" = "vscode" ]; then
         restore_startup_repositories
     fi
     release_agent_pty_after_fast_start_updates
+    printf '[startup-timing] workspace-release elapsed_seconds=%s\n' "$((SECONDS - phase_start))" >&2
     if [ "${CODEFLARE_SESSION_WORKSPACE:-terminal}" != "vscode" ]; then
         restore_startup_repositories
     fi
@@ -6064,7 +6098,10 @@ run_managed_curation_startup() {
         run_operator_attachment_startup
         return
     fi
+    local phase_start=$SECONDS
     run_initial_r2_restore
+    printf '[startup-timing] r2-restore elapsed_seconds=%s\n' "$((SECONDS - phase_start))" >&2
+    phase_start=$SECONDS
     if ! prepare_managed_resource_filter; then
         if [ "${MANAGED_RESOURCE_POLICY:-mutable}" != mutable ] && [ -n "${CODEFLARE_POLICY_STATUS_FILE:-}" ]; then
             printf 'failed\n' > "$CODEFLARE_POLICY_STATUS_FILE"
@@ -6077,6 +6114,7 @@ run_managed_curation_startup() {
         printf 'verified\n' > "$CODEFLARE_POLICY_STATUS_FILE"
     fi
     run_post_restore_startup
+    printf '[startup-timing] post-restore-config elapsed_seconds=%s\n' "$((SECONDS - phase_start))" >&2
     complete_managed_curation_startup
 }
 run_managed_curation_startup

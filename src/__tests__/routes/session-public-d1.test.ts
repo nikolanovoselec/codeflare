@@ -16,6 +16,8 @@ import lifecycle from '../../routes/session/lifecycle';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import migration from '../../../migrations/usage/0002_runtime_sessions.sql?raw';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
+import surfaceMigration from '../../../migrations/usage/0006_session_pi_surface.sql?raw';
+// @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import completion from '../../../migrations/usage/0003_complete_session_cutover.sql?raw';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import boundary from '../../../migrations/usage/0004_boundary_activity.sql?raw';
@@ -43,7 +45,7 @@ const request = (application: ReturnType<typeof app>, path: string, method: stri
   application.request(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 beforeAll(async () => {
-  for (const source of [migration, completion, boundary]) {
+  for (const source of [migration, completion, boundary, surfaceMigration]) {
     for (const statement of source.split(';').map((part: string) => part.trim()).filter(Boolean)) await db.prepare(statement).run();
   }
 });

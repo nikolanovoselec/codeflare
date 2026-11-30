@@ -15,6 +15,7 @@ function row(ownerKey: string, session: Record<string, any>): Record<string, unk
     clones_json: session.clones ? JSON.stringify(session.clones) : null,
     lifecycle_state: session.status === 'initializing' ? 'starting' : (session.status ?? 'stopped'),
     lifecycle_generation: session.lifecycleGeneration ?? 0,
+    pi_surface: session.piSurface ?? null,
     response_revision: session.responseRevision ?? 0,
     observation_sequence: session.observationSequence ?? -1,
     hermes_merged_snapshot: session.mergedSnapshotId ? `fixed:${session.mergedSnapshotId}` : null,
@@ -90,7 +91,7 @@ export function createMockSessionD1(kv: MockKV): D1Database {
         },
         async run() {
           if (sql.includes('INSERT INTO runtime_sessions')) {
-            const session = { id: args[1], userId: args[0], name: args[2], createdAt: args[3], lastAccessedAt: args[4], agentType: args[5] ?? undefined, workspace: args[6], terminalMode: args[7], tabConfig: args[8] ? JSON.parse(String(args[8])) : undefined, clone: args[9] ? JSON.parse(String(args[9])) : undefined, clones: args[10] ? JSON.parse(String(args[10])) : undefined, status: 'stopped' };
+            const session = { id: args[1], userId: args[0], name: args[2], createdAt: args[3], lastAccessedAt: args[4], agentType: args[5] ?? undefined, workspace: args[6], terminalMode: args[7], tabConfig: args[8] ? JSON.parse(String(args[8])) : undefined, clone: args[9] ? JSON.parse(String(args[9])) : undefined, clones: args[10] ? JSON.parse(String(args[10])) : undefined, piSurface: args[11] ?? undefined, status: 'stopped' };
             await put(args[0], session); return { success: true, meta: { changes: 1 } };
           }
           if (sql.includes('DELETE FROM runtime_sessions')) {
