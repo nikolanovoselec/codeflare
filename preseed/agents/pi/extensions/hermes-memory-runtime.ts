@@ -87,7 +87,7 @@ function preparedLayout(home: string, agentDir: string): { owners: string; conso
   return { owners, consolidationLocks };
 }
 
-function workspaceMemoryApi(pi: ExtensionAPI, cwd: string): ExtensionAPI {
+function workspaceMemoryApi(pi: ExtensionAPI, cwd: string, startHandlers?: Array<(event: unknown, ctx: MemoryContext) => unknown>): ExtensionAPI {
   // Scope only Hermes's public callbacks. The actual session and every other
   // extension/tool retain their real cwd, including sessions opened in clones.
   const context = <T extends object>(ctx: T): T & { cwd: string } => Object.create(
@@ -97,8 +97,11 @@ function workspaceMemoryApi(pi: ExtensionAPI, cwd: string): ExtensionAPI {
   const on = pi.on as unknown as MemoryPi["on"];
   return {
     ...pi,
-    on: ((event: string, handler: (event: unknown, ctx: MemoryContext) => unknown) =>
-      on.call(pi, event, (value, ctx) => handler(value, context(ctx)))) as ExtensionAPI["on"],
+    on: ((event: string, handler: (event: unknown, ctx: MemoryContext) => unknown) => {
+      const scoped = (value: unknown, ctx: MemoryContext) => handler(value, context(ctx));
+      if (event === "session_start") startHandlers?.push(scoped);
+      return on.call(pi, event, scoped);
+    }) as ExtensionAPI["on"],
     registerTool(definition) {
       pi.registerTool({ ...definition, execute(id, params, signal, update, ctx) {
         return definition.execute(id, params, signal, update, context(ctx));
@@ -124,45 +127,59 @@ export default async function hermesMemoryRuntime(pi: ExtensionAPI): Promise<voi
   const agentDir = process.env.PI_CODING_AGENT_DIR || process.env.PI_AGENT_DIR || join(home, ".pi", "agent");
   const state = globalThis as typeof globalThis & { [OWNER_KEY]?: HermesOwnerRegistry };
   const registry = state[OWNER_KEY] ??= {};
-  if (registry.owner) return;
-  try {
-    const layout = preparedLayout(home, agentDir);
-    await attachHermesMemoryToForeground(registry, pi as unknown as MemoryPi, async () => {
-      // Dynamic file-URL imports key Jiti on the supplied path. Resolve the
-      // profile's node_modules symlink so the image and runtime share the key.
-      const entry = realpathSync(join(agentDir, "npm", "node_modules", "pi-hermes-memory", "src", "index.ts"));
-      // Qualify the installed binding before upstream can enter its optional
-      // ABI-repair path. Missing/incompatible images must not install at runtime.
-      const Database = createRequire(entry)("better-sqlite3");
-      const probe = new Database(":memory:");
-      probe.close();
-      const upstream = await import(pathToFileURL(entry).href);
-      if (typeof upstream.default !== "function") throw new Error("stock Hermes entrypoint is unavailable");
-      // The stock option keeps consolidation locks off the durable paths
-      // without a second alias in the agent directory.
-      process.env.PI_HERMES_CONSOLIDATION_LOCK_DIR = layout.consolidationLocks;
-      await upstream.default(workspaceMemoryApi(pi, join(home, "workspace")));
-      let receipt: string | undefined;
-      pi.on("session_start", (_event, ctx) => {
-        if (ctx.mode !== "tui" || childSession(ctx)) return;
-        mkdirSync(layout.owners, { recursive: true, mode: 0o700 });
-        if (realpathSync(layout.owners) !== resolve(layout.owners)) throw new Error("memory owner directory is unsafe");
-        receipt = join(layout.owners, `${process.pid}.json`);
-        const temporary = `${receipt}.${randomUUID()}.tmp`;
-        try {
-          writeFileSync(temporary, JSON.stringify({ pid: process.pid, startTime: processStartTime() }), { mode: 0o600, flag: "wx" });
-          renameSync(temporary, receipt);
-        } finally {
-          if (existsSync(temporary)) unlinkSync(temporary);
-        }
+  const attach = async (start?: { event: unknown; ctx: MemoryContext }) => {
+    if (registry.owner) return;
+    try {
+      const layout = preparedLayout(home, agentDir);
+      await attachHermesMemoryToForeground(registry, pi as unknown as MemoryPi, async () => {
+        // Dynamic file-URL imports key Jiti on the supplied path. Resolve the
+        // profile's node_modules symlink so the image and runtime share the key.
+        const entry = realpathSync(join(agentDir, "npm", "node_modules", "pi-hermes-memory", "src", "index.ts"));
+        // Qualify the installed binding before upstream can enter its optional
+        // ABI-repair path. Missing/incompatible images must not install at runtime.
+        const Database = createRequire(entry)("better-sqlite3");
+        const probe = new Database(":memory:");
+        probe.close();
+        const upstream = await import(pathToFileURL(entry).href);
+        if (typeof upstream.default !== "function") throw new Error("stock Hermes entrypoint is unavailable");
+        // The stock option keeps consolidation locks off the durable paths
+        // without a second alias in the agent directory.
+        process.env.PI_HERMES_CONSOLIDATION_LOCK_DIR = layout.consolidationLocks;
+        const startHandlers = start ? [] as Array<(event: unknown, ctx: MemoryContext) => unknown> : undefined;
+        await upstream.default(workspaceMemoryApi(pi, join(home, "workspace"), startHandlers));
+        // Pi snapshots startup handlers at dispatch; run those registered during this event once.
+        if (start && startHandlers) for (const handler of startHandlers) await handler(start.event, start.ctx);
+        if (start) return; // Web shutdown drains the session via the Host surface handoff, not SIGTERM.
+        let receipt: string | undefined;
+        pi.on("session_start", (_event, ctx) => {
+          if (ctx.mode !== "tui" || childSession(ctx)) return;
+          mkdirSync(layout.owners, { recursive: true, mode: 0o700 });
+          if (realpathSync(layout.owners) !== resolve(layout.owners)) throw new Error("memory owner directory is unsafe");
+          receipt = join(layout.owners, `${process.pid}.json`);
+          const temporary = `${receipt}.${randomUUID()}.tmp`;
+          try {
+            writeFileSync(temporary, JSON.stringify({ pid: process.pid, startTime: processStartTime() }), { mode: 0o600, flag: "wx" });
+            renameSync(temporary, receipt);
+          } finally {
+            if (existsSync(temporary)) unlinkSync(temporary);
+          }
+        });
+        pi.on("session_shutdown", () => {
+          if (receipt && existsSync(receipt)) unlinkSync(receipt);
+        });
       });
-      pi.on("session_shutdown", () => {
-        if (receipt && existsSync(receipt)) unlinkSync(receipt);
-      });
+    } catch {
+      // Do not echo malformed configuration or provider values into diagnostics.
+      // No fallback to an unexcluded store or runtime npm installation.
+      console.warn("[hermes-memory] Memory unavailable: configuration, cache paths or the installed package are not ready");
+    }
+  };
+  if (process.env.CODEFLARE_PI_WEB_DAEMON === "1") {
+    // Discovery can load factories for previews and helpers before a conversation is bound.
+    pi.on("session_start", (event, ctx) => {
+      if (ctx.mode === "rpc" && !childSession(ctx)) return attach({ event, ctx });
     });
-  } catch {
-    // Do not echo malformed configuration or provider values into diagnostics.
-    // No fallback to an unexcluded store or runtime npm installation.
-    console.warn("[hermes-memory] Memory unavailable: configuration, cache paths or the installed package are not ready");
+  } else {
+    await attach();
   }
 }

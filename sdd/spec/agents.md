@@ -471,7 +471,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 ### REQ-AGENT-299: Silent Goal reminders
 
-**Intent:** Continue an active Goal without cluttering chat or losing queued context on cancellation.
+**Intent:** Start and continue Goal without echoing internal instructions in chat or losing queued context.
 
 **Applies To:** User
 
@@ -481,6 +481,8 @@ These compatibility anchors resolve dated changelog references to retired review
 2. A cancelled reminder does not restart Goal. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenReminderLifecycle --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294: a dispatched reminder cannot restart Goal after pause) -->
 3. Cancelling an automatic reminder preserves queued context for the next turn. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: scripts/ci/smoke-pi-web-handoff.mjs (REQ-AGENT-294: SDK cancellation skips inference and retains queued context) --> <!-- @test: scripts/ci/smoke-pi-web-handoff.mjs (REQ-AGENT-294: CLI cancellation skips inference and retains queued context) -->
 4. A cancelled reminder does not start model inference. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: scripts/ci/smoke-pi-web-handoff.mjs (REQ-AGENT-294: SDK cancellation skips inference and retains queued context) --> <!-- @test: scripts/ci/smoke-pi-web-handoff.mjs (REQ-AGENT-294: CLI cancellation skips inference and retains queued context) -->
+5. Starting or explicitly resuming a Goal sends the full contract to the agent without adding it to visible chat. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenOwnedPromptRuntime --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: starting and resuming Goal deliver the full contract without echoing it in chat) -->
+6. Altered or stale internal Goal prompts cannot start work or replace ordinary input. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenOwnedPromptLifecycle --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: altered and stale hidden Goal prompts do not start work or replace ordinary input) -->
 
 **Constraints:** None.
 
@@ -5435,9 +5437,9 @@ None.
 **Acceptance Criteria:**
 
 1. Both Pi modes install the exact integrity-locked Smart Compact package once. <!-- @impl: entrypoint.sh::configure_pi_packages_and_review_inventory --> <!-- @test: host/__tests__/pi-settings-packages.test.js (Pi settings.json packages assembly (entrypoint.sh)) -->
-2. The provider-neutral preset uses Thorough mode, low summary thinking, at most four calls, a 240-second budget, and lost-detail monitoring. It retains approval and secret scrubbing, and does not write backups by default. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: src/__tests__/lib/pi-smart-compact-config.test.ts (REQ-AGENT-223: provider-neutral Smart Compact settings preparation) -->
-3. The managed preset enables automatic compaction using Smart Compact’s `background` strategy at 80% context, with no manual model-window override. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: src/__tests__/lib/pi-smart-compact-config.test.ts (REQ-AGENT-223: initializes an absent settings file with the full managed Thorough preset) -->
-4. The footer, additional memory, and agent tools default off; the preset enables context hygiene, artifact offload, and adaptive damage feedback. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: src/__tests__/lib/pi-smart-compact-config.test.ts (REQ-AGENT-223: provider-neutral Smart Compact settings preparation) -->
+2. The startup profile uses low summary and segmentation thinking, the package’s mode-based call limit, lost-detail monitoring, and secret scrubbing. It disables approval prompts and backups. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-223 AC1: enforces Smart Compact before Pi discovery and preserves unrelated settings) -->
+3. The startup profile enables settled automatic compaction at 80% of a 500,000-token context window. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-223 AC1: enforces Smart Compact before Pi discovery and preserves unrelated settings) -->
+4. The startup profile disables the footer, Smart Compact memory, and agent-tool loading while enabling context hygiene and adaptive damage feedback. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-223 AC1: enforces Smart Compact before Pi discovery and preserves unrelated settings) -->
 
 **Constraints:**
 
@@ -5447,7 +5449,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-076](#req-agent-076-pi-context-mode-enablement-and-tool-extension-defaults)
 
-**Verification:** Automated: [pi-settings-packages.test.js](../../host/__tests__/pi-settings-packages.test.js), [pi-smart-compact-config.test.ts](../../src/__tests__/lib/pi-smart-compact-config.test.ts)
+**Verification:** Automated: [pi-settings-packages.test.js](../../host/__tests__/pi-settings-packages.test.js), [pi-smart-compact-config.test.ts](../../src/__tests__/lib/pi-smart-compact-config.test.ts), [entrypoint-runtime-behavior.test.js](../../host/__tests__/entrypoint-runtime-behavior.test.js)
 
 **Status:** Implemented
 
@@ -5455,30 +5457,29 @@ None.
 
 ### REQ-AGENT-223: Pi Smart Compact settings preservation
 
-**Intent:** Preparation supplies absent defaults without overriding user-owned compaction preferences or unsafe settings.
+**Intent:** Startup applies the managed compaction profile while preserving unrelated settings; reload alone does not reset valid preferences.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. Before a session starts, preparation seeds the preset only when the entire `smartCompact` section and supported legacy `semanticCompact` alias are absent, preserving unrelated configuration. <!-- @impl: entrypoint.sh::configure_pi_smart_compact_defaults --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-223 AC1: seeds Smart Compact before Pi discovery and preserves explicit settings) --> <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: src/__tests__/lib/pi-smart-compact-config.test.ts (REQ-AGENT-223: provider-neutral Smart Compact settings preparation) -->
-2. Existing valid `smartCompact` preference values, including empty or partial user configuration, remain unchanged across reload and R2 restoration; absent a registration migration, preparation leaves the settings bytes unchanged. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: src/__tests__/lib/pi-smart-compact-config.test.ts (REQ-AGENT-223: provider-neutral Smart Compact settings preparation) --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip) -->
-3. An existing valid legacy `semanticCompact` section prevents seeding a competing `smartCompact` section and preserves its preference values across reload and R2 restoration; absent a registration migration, preparation leaves the settings bytes unchanged. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: src/__tests__/lib/pi-smart-compact-config.test.ts (REQ-AGENT-223: preserves semanticCompact-only %s byte-for-byte without inserting smartCompact across reloads) --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-011 / REQ-AGENT-223: preserves user Smart Compact preferences through rclone upload, restore, and startup (${sessionMode}/${syncMode}/${section})) -->
-4. Users may modify or disable automatic compaction; their settings sync through the existing Pi settings path. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip) -->
+1. After restore and before Pi discovery, container startup replaces the Smart Compact section, even if its value is invalid, with the managed profile and removes its legacy alias, preserving unrelated Pi settings. <!-- @impl: entrypoint.sh::configure_pi_smart_compact_defaults --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-223 AC1: enforces Smart Compact before Pi discovery and preserves unrelated settings) --> <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip) -->
+2. Pi extension reload alone does not overwrite an existing valid Smart Compact section. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: src/__tests__/lib/pi-smart-compact-config.test.ts (REQ-AGENT-223: provider-neutral Smart Compact settings preparation) -->
+3. Pi extension reload alone preserves a valid legacy `semanticCompact` section if present. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: src/__tests__/lib/pi-smart-compact-config.test.ts (REQ-AGENT-223: preserves semanticCompact-only %s byte-for-byte without inserting smartCompact across reloads) -->
+4. Smart Compact settings sync through the existing Pi settings path. <!-- @impl: entrypoint.sh::compose_rclone_filters --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip) -->
 5. Preparation respects the package settings lock without changing settings or an occupied lock. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: src/__tests__/lib/pi-smart-compact-config.test.ts (REQ-AGENT-223: provider-neutral Smart Compact settings preparation) -->
-6. Preparation leaves malformed settings untouched. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: src/__tests__/lib/pi-smart-compact-config.test.ts (REQ-AGENT-223: provider-neutral Smart Compact settings preparation) -->
+6. Preparation leaves malformed settings files untouched. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: src/__tests__/lib/pi-smart-compact-config.test.ts (REQ-AGENT-223: provider-neutral Smart Compact settings preparation) -->
 7. Startup replaces the known restored local registration with the managed Smart Compact npm registration before discovery. Preparation removes only that known local duplicate when the npm declaration exists. <!-- @impl: entrypoint.sh::configure_pi_packages_and_review_inventory --> <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-AGENT-222 AC1: restored local Smart Compact registration migration) --> <!-- @test: src/__tests__/lib/pi-smart-compact-config.test.ts (REQ-AGENT-223: provider-neutral Smart Compact settings preparation) -->
 
 **Constraints:**
 
-- No missing option is reapplied inside an existing valid section.
 - Registration repair preserves canonical package filters, unrelated settings, local-only installations, and package/memory files; it does not force a reload or prevent duplicates already selected for the current load.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-AGENT-222](#req-agent-222-pi-smart-compact-defaults)
 
-**Verification:** Automated: [entrypoint-rclone-filters.test.js](../../host/__tests__/entrypoint-rclone-filters.test.js), [pi-smart-compact-config.test.ts](../../src/__tests__/lib/pi-smart-compact-config.test.ts), [pi-settings-packages.test.js](../../host/__tests__/pi-settings-packages.test.js)
+**Verification:** Automated: [entrypoint-rclone-filters.test.js](../../host/__tests__/entrypoint-rclone-filters.test.js), [pi-smart-compact-config.test.ts](../../src/__tests__/lib/pi-smart-compact-config.test.ts), [pi-settings-packages.test.js](../../host/__tests__/pi-settings-packages.test.js), [entrypoint-runtime-behavior.test.js](../../host/__tests__/entrypoint-runtime-behavior.test.js)
 
 **Status:** Implemented
 

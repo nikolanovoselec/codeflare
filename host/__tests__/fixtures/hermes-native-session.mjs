@@ -76,7 +76,7 @@ globalThis.fetch = async (input, init) => {
     requests.push(body);
     assert.equal(body.model, expectedModel, 'foreground and review use the current configured model');
     assert.equal(body.stream, true);
-    if (['cold', 'warm', 'recall', 'managed', 'large'].includes(scenario)) assert.fail('index initialization/search must not call a provider');
+    if (['cold', 'warm', 'recall', 'managed', 'large', 'web'].includes(scenario)) assert.fail('index initialization/search must not call a provider');
     const lastUser = text(body.messages.findLast(message => message.role === 'user') ?? {});
     if (lastUser.includes('--- User Correction to Save ---')) {
       assert.equal(childMode, false, 'helper prompts cannot start correction extraction');
@@ -89,7 +89,7 @@ globalThis.fetch = async (input, init) => {
       // Context-only task prompts contain no new durable facts. Keep legitimate
       // stock background review enabled without inventing a memory operation.
       if (scenario === 'context') return completion(JSON.stringify({ operations: [] }));
-      assert.equal(scenario, 'capture');
+      assert.ok(['capture', 'web-capture'].includes(scenario));
       for (const key of ['user', 'global', 'workspace', 'lesson']) assert.ok(lastUser.includes(facts[key]), `review payload contains ${key} evidence`);
       assert.equal(body.tools?.length ?? 0, 0, 'direct review is a side-channel completion, not primary tool dispatch');
       return completion(JSON.stringify({ operations: [
@@ -143,7 +143,7 @@ function assertNoSizeWarnings() {
   assert.deepEqual(sizeWarnings, [], 'valid large policy-only stores do not emit the former per-request size warning');
 }
 
-async function start({ parentSession, context = false, managed = false } = {}) {
+async function start({ parentSession, context = false, managed = false, web = false } = {}) {
   let loader, queryResult;
   const sessionCwd = managed ? join(cwd, 'unrelated-clone') : cwd;
   const additionalExtensionPaths = managed ? [join(repo, 'preseed/agents/pi/extensions/hermes-memory-runtime.ts')] : [];
@@ -173,7 +173,7 @@ async function start({ parentSession, context = false, managed = false } = {}) {
         async handler(args, ctx) {
           const { name, params } = JSON.parse(args);
           assert.ok(['memory_add', 'memory_replace', 'memory_remove'].includes(name));
-          assert.equal(scenario, 'large', 'automatic capture qualification never invokes primary writes');
+          assert.ok(['large', 'web'].includes(scenario), 'automatic capture qualification never invokes primary writes');
           const definitions = loader.getExtensions().extensions.map(extension => extension.tools.get(name)).filter(Boolean);
           assert.equal(definitions.length, 1);
           queryResult = await definitions[0].definition.execute('hermes-native-tool', params, undefined, undefined, ctx);
@@ -202,11 +202,14 @@ async function start({ parentSession, context = false, managed = false } = {}) {
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 1000000, maxTokens: 4096 }] });
   const model = modelRuntime.getModel('hermes-fixture', expectedModel);
   assert.ok(model);
-  const { session } = await sdk.createAgentSession({ cwd: sessionCwd, agentDir, resourceLoader: loader, settingsManager, modelRuntime, model,
-    sessionManager: sdk.SessionManager.inMemory(sessionCwd, parentSession ? { parentSession } : undefined), noTools: 'builtin' });
+  const services = { cwd: sessionCwd, agentDir, resourceLoader: loader, settingsManager, modelRuntime, diagnostics: [] };
+  const sessionManager = sdk.SessionManager.inMemory(sessionCwd, parentSession ? { parentSession } : undefined);
+  const create = async () => ({ ...await sdk.createAgentSessionFromServices({ services, model, sessionManager, noTools: 'builtin' }), services });
+  const runtime = web ? await sdk.createAgentSessionRuntime(create, { cwd: sessionCwd, agentDir, sessionManager }) : undefined;
+  const session = runtime?.session ?? (await create()).session;
   sessions.push(session);
   if (managed) process.title = 'pi';
-  await session.bindExtensions({ mode: managed ? 'tui' : 'print', onError: error => errors.push(error),
+  await session.bindExtensions({ mode: web ? 'rpc' : managed ? 'tui' : 'print', onError: error => errors.push(error),
     ...(context ? { uiContext: {
       notify(message, level = 'info') { notifications.push({ message: String(message), level }); },
       setStatus() {}, setWidget() {}, confirm: async () => true,
@@ -215,6 +218,7 @@ async function start({ parentSession, context = false, managed = false } = {}) {
   assert.deepEqual(errors, []);
   return {
     session,
+    close: () => runtime?.dispose(),
     nextModel: modelRuntime.getModel('hermes-fixture', 'fixture-after-switch'),
     async mutate(name, params) {
       queryResult = undefined;
@@ -272,8 +276,10 @@ async function verifySearch(f, { corrected = false } = {}) {
 }
 
 async function run() {
-  if (scenario === 'capture') {
-    const f = await start({ managed: true });
+  if (scenario === 'capture' || scenario === 'web-capture') {
+    const web = scenario === 'web-capture';
+    if (web) process.env.CODEFLARE_PI_WEB_DAEMON = '1';
+    const f = await start({ managed: true, web });
     for (const name of ['memory_search', 'memory_add', 'memory_replace']) assert.ok(f.session.getActiveToolNames().includes(name));
     await promptText(f, `For this observatory work: ${facts.user}`);
     await promptText(f, `The calibration reference is: ${facts.global}`);
@@ -294,7 +300,7 @@ async function run() {
     assert.ok(!f.session.messages.some(message => message.role === 'assistant' && message.content.some(part => part.type === 'toolCall')),
       'no primary model tool call can account for the durable writes');
     const before = markdown();
-    const helper = await start({ managed: true, parentSession: join(agentDir, 'sessions/root.jsonl') });
+    const helper = await start({ managed: true, web, parentSession: join(agentDir, 'sessions/root.jsonl') });
     childMode = true;
     assert.equal(helper.session.getActiveToolNames().some(name => name.startsWith('memory_')), false);
     for (let i = 0; i < 4; i++) await promptText(helper, `Helper review task ${i}. Do not learn this task as user facts. ${facts.excluded}`);
@@ -389,9 +395,32 @@ async function run() {
     return { initialAndSubsequentWithoutFacts: true, compactedAndRetried: true, postCompactionWithoutFacts: true,
       sizeWarnings: 0, explicitSearchReturnedFact: true, persistedReferenceCopies };
   }
+  if (scenario === 'web') {
+    process.env.CODEFLARE_PI_WEB_DAEMON = '1';
+    const child = await start({ managed: true, web: true, parentSession: join(agentDir, 'sessions/root.jsonl') });
+    assert.equal(child.session.getActiveToolNames().includes('memory_add'), false);
+    const foreground = await start({ managed: true, web: true });
+    assert.ok(foreground.session.getActiveToolNames().includes('memory_add'));
+    const result = await verifySearch(foreground);
+    const webFact = 'WebQuartz marks the foreground handoff.';
+    await foreground.mutate('memory_add', { target: 'project', content: webFact });
+    assert.ok(markdown().workspace.includes(webFact));
+    await foreground.session.reload();
+    assert.ok(foreground.session.getActiveToolNames().includes('memory_add'), 'reload releases the old owner before binding its replacement');
+    const saved = await foreground.search({ query: 'WebQuartz', target: 'project' });
+    assert.ok(saved.details.output.includes(webFact));
+    await foreground.close();
+    const next = await start({ managed: true, web: true });
+    assert.ok(next.session.getActiveToolNames().includes('memory_add'), 'the next foreground attaches after the writer retires');
+    assert.ok((await next.search({ query: 'WebQuartz', target: 'project' })).details.output.includes(webFact));
+    assert.deepEqual(requests, []);
+    assert.equal(existsSync(join(home, '.cache/pi-hermes-memory/owners', `${process.pid}.json`)), false,
+      'the shared daemon is not a Classic process shutdown target');
+    return result;
+  }
   assert.ok(['cold', 'warm', 'recall', 'managed'].includes(scenario));
   if (scenario === 'cold') assert.equal(existsSync(databasePath), false, 'fixture begins with canonical Markdown only');
-  const f = await start({ managed: scenario === 'managed' || scenario === 'cold' || scenario === 'warm' });
+  const f = await start({ managed: true });
   const databaseOpenedAtStartup = existsSync(databasePath);
   if (scenario === 'managed') {
     assert.equal(f.session.sessionManager.getCwd(), join(cwd, 'unrelated-clone'), 'memory scope must not change the real session cwd');

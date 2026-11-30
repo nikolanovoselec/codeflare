@@ -291,6 +291,58 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       }
     }
 
+    it('REQ-AGENT-299: starting and resuming Goal deliver the full contract without echoing it in chat', async t => {
+      const s = await createStallScenario(t, version);
+      const initialId = s.state().id;
+      for (const goalId of [initialId, undefined]) {
+        if (goalId === undefined) {
+          await s.harness.commands.get('goal').handler('pause', s.harness.ctx);
+          await s.harness.commands.get('goal').handler('resume', s.harness.ctx);
+          assert.notEqual(s.state().id, initialId, 'explicit resume rotates Goal identity');
+        }
+        const delivery = s.harness.messages.shift();
+        assert.ok(delivery?.custom, 'the Goal contract is not submitted as user text');
+        assert.equal(delivery.custom.display, false);
+        assert.deepEqual(delivery.options, { triggerTurn: true, deliverAs: 'followUp' });
+        assert.equal(s.harness.messages.length, 0, 'dispatches exactly one turn');
+        assert.match(s.harness.statuses.get('goal'), /^goal - active/);
+        await s.begin(delivery);
+        const context = await s.harness.runContext([delivery.custom]);
+        const prompt = context.messages.find(message => message.content === delivery.content)?.content;
+        assert.ok(prompt, 'the generated contract reaches model context');
+        assert.match(prompt, /Finish the complete approved objective/);
+        assert.ok(prompt.includes(s.state().id));
+        assert.match(prompt, /goal_complete/);
+        assert.match(prompt, /goal_progress/);
+        assert.doesNotMatch((await s.report('advanced')).content[0].text, /rejected/i);
+        await s.finish();
+      }
+    });
+
+    it('REQ-AGENT-299: altered and stale hidden Goal prompts do not start work or replace ordinary input', async t => {
+      const s = await createStallScenario(t, version);
+      const delivery = s.harness.messages.shift();
+      assert.ok(delivery?.custom);
+      const altered = { ...delivery.custom, content: `Altered ${delivery.content}` };
+      let previousAborts = s.harness.aborts.length;
+      await s.begin({ custom: altered, content: altered.content });
+      assert.equal(s.harness.aborts.length, previousAborts + 1);
+      await s.begin(delivery);
+      assert.doesNotMatch((await s.report('advanced')).content[0].text, /rejected/i);
+      await s.finish();
+      await s.harness.commands.get('goal').handler('pause', s.harness.ctx);
+      previousAborts = s.harness.aborts.length;
+      await s.begin(delivery);
+      assert.equal(s.harness.aborts.length, previousAborts + 1);
+      assert.equal(s.state().status, 'paused');
+      const user = { role: 'user', content: [{ type: 'text', text: 'Please show the pending work.' }] };
+      await s.begin(user.content[0].text);
+      const context = await s.harness.runContext([altered, delivery.custom, user]);
+      assert.deepEqual(context.messages.filter(message => message.role === 'user'), [user]);
+      assert.ok(!context.messages.some(message => [delivery.content, altered.content].includes(message.content)));
+      assert.equal(s.harness.aborts.length, previousAborts + 1, 'ordinary input is not cancelled');
+    });
+
     it('REQ-AGENT-294: an automatic reminder wakes Goal without a visible user message', async t => {
       const s = await createStallScenario(t, version);
       await s.begin();
@@ -600,8 +652,10 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       await s.harness.commands.get('goal').handler('Finish the replacement objective', s.harness.ctx);
       const queued = s.harness.messages.shift();
       assert.equal(queued?.options.deliverAs, 'followUp');
-      await s.harness.dispatch('input', { source: 'extension', text: queued.content, streamingBehavior: 'followUp' });
-      await s.harness.dispatch('message_start', { message: { role: 'user', content: queued.content } });
+      assert.equal(queued.custom?.display, false, 'the queued Goal prompt stays hidden');
+      await s.harness.dispatch('message_start', { message: queued.custom });
+      const context = await s.harness.runContext([queued.custom]);
+      assert.ok(context.messages.some(message => message.content === queued.content));
       await s.report('stalled');
       const deadline = Date.now() + 1_500_000;
       t.mock.timers.tick(1_500_000);
@@ -726,33 +780,31 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
         const stopped = structuredClone(s.state());
         assert.equal(stopped.status, stoppedStatus);
         assert.equal(stopped.stalledRuns, 1);
-        let releaseDelivery;
-        const delivery = s.harness.api.sendUserMessage;
-        s.harness.api.sendUserMessage = async (content, options) => {
-          await new Promise(resolve => { releaseDelivery = resolve; });
-          await delivery(content, options);
+        // Observe the persisted state before the idle Pi dispatch can start a run.
+        const sendMessage = s.harness.api.sendMessage;
+        let atDispatch;
+        s.harness.api.sendMessage = (message, options) => {
+          if (options?.triggerTurn) atDispatch = structuredClone(s.state());
+          sendMessage(message, options);
         };
-        const resuming = s.harness.commands.get('goal').handler('resume', s.harness.ctx);
-        try {
-          assert.equal(s.state().status, 'active');
-          assert.notEqual(s.state().id, stopped.id);
-          assert.equal(s.state().stalledSince, undefined, 'expired deadline is gone before prompt delivery');
-          assert.equal(s.state().stalledRuns, undefined);
-          assert.equal(s.state().nextAutomaticAt, undefined);
-          assert.equal(s.state().toolFreeRepeatCount, 0);
-          assert.equal(s.state().automaticModelTurns, stopped.automaticModelTurns, 'finite epoch stays deferred');
-          assert.equal(s.state().safetyResetPending, true);
-          for (const field of ['text', 'tokensUsed', 'timeUsedSeconds', 'tokenBudget', 'iteration']) {
-            assert.equal(s.state()[field], stopped[field], `${field} survives resume`);
-          }
-          await s.harness.dispatch('input', { text: 'Review the resumed objective', source: 'user' });
-          await s.harness.runContext();
-          t.mock.timers.tick(1);
-          assert.equal(s.state().status, 'active', 'pre-prompt lifecycle and old timers cannot restore the expired deadline');
-        } finally {
-          releaseDelivery?.();
-          await resuming;
+        await s.harness.commands.get('goal').handler('resume', s.harness.ctx);
+        s.harness.api.sendMessage = sendMessage;
+        assert.ok(atDispatch, 'resume queues the hidden prompt');
+        assert.equal(atDispatch.status, 'active');
+        assert.notEqual(atDispatch.id, stopped.id);
+        assert.equal(atDispatch.stalledSince, undefined, 'expired deadline is gone before prompt delivery');
+        assert.equal(atDispatch.stalledRuns, undefined);
+        assert.equal(atDispatch.nextAutomaticAt, undefined);
+        assert.equal(atDispatch.toolFreeRepeatCount, 0);
+        assert.equal(atDispatch.automaticModelTurns, stopped.automaticModelTurns, 'finite epoch stays deferred');
+        assert.equal(atDispatch.safetyResetPending, true);
+        for (const field of ['text', 'tokensUsed', 'timeUsedSeconds', 'tokenBudget', 'iteration']) {
+          assert.equal(s.state()[field], stopped[field], `${field} survives resume`);
         }
+        await s.harness.dispatch('input', { text: 'Review the resumed objective', source: 'user' });
+        await s.harness.runContext();
+        t.mock.timers.tick(1);
+        assert.equal(s.state().status, 'active', 'pre-prompt lifecycle and old timers cannot restore the expired deadline');
         await s.begin();
         assert.equal(s.state().automaticModelTurns, 0, 'owned prompt commits the deferred finite epoch');
         await s.report('stalled', 'Fresh retry still awaits the external prerequisite.');
@@ -800,7 +852,7 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
     });
 
     for (const stoppedStatus of ['paused', 'blocked']) {
-      it(`REQ-AGENT-236 AC4: failed ${stoppedStatus} resume restores original history and remains stopped after reload`, async t => {
+      it(`REQ-AGENT-236 AC4: synchronous ${stoppedStatus} resume dispatch refusal preserves stopped history`, async t => {
         const s = await createStallScenario(t, version);
         await s.begin();
         await s.finish();
@@ -808,9 +860,13 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
         t.mock.timers.setTime(Date.now() + 26 * 60_000);
         if (stoppedStatus === 'blocked') await s.harness.runContext();
         const stopped = structuredClone(s.state());
-        s.harness.api.sendUserMessage = async () => { throw new Error('resume delivery unavailable'); };
+        const sendMessage = s.harness.api.sendMessage;
+        s.harness.api.sendMessage = (message, options) => {
+          if (options?.triggerTurn) throw new Error('resume delivery unavailable');
+          sendMessage(message, options);
+        };
         await s.harness.commands.get('goal').handler('resume', s.harness.ctx);
-        assert.deepEqual(s.state(), stopped, 'failed delivery restores the stopped instance without mutating its stall history');
+        assert.deepEqual(s.state(), stopped, 'synchronous dispatch refusal preserves the stopped instance and stall history');
         await s.harness.dispatch('session_shutdown');
         await s.harness.startSession();
         await s.harness.runContext();

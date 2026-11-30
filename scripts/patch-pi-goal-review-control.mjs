@@ -65,13 +65,13 @@ const REVIEWED_0550 = {
   'src/goal-contract.ts': ['8add9c3b4715b09c79962e1aefe0279a9a83fabf3e4a998cef2fff2bc2f29d15'],
   'src/goal.ts': ['edfc9affd3b7b9492f31fea833a67590a97b51a94a68cf39e95908424cf4db3e', '12c9c560d54c1d455ecb69547454b356d2f3386acbe5c63920668e7f6bc8fbd0'],
   'src/index.ts': ['6ab0c01a44bf7bb78010c9d55713edbacb5a1bfbaa10d558835f906d589b6082'],
-  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898', 'b6c28b62e4392d84878af4507fc06f9611b6b0c402b7b6f12b49b4c58704d536'],
+  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898', 'b6c28b62e4392d84878af4507fc06f9611b6b0c402b7b6f12b49b4c58704d536', '8983470c4579e3eb37b92dd46ff3c4ab9e4e979fd60f7a4a94a56e1ac2dae0bb'],
   'src/markers.ts': ['cfd25799640ac51230c7f11740cb7d8dd955d7ef7c461e0d3ca9286a7968d837'],
   'src/menu.ts': ['5a64f4eb6c1bc1d2cc02956df30b3f5eeaf9cedafaf7265704c1c958758fede4'],
   'src/persistence.ts': ['a8133d3e0c045bc1f1e7e92e0f1a39d29354a0544929bbf087e6bd87599289eb', '7534d0c683a977707c11e47ab6c65fada16026160f50eb5507f4a82c7bf8de89'],
   'src/prompts.ts': ['9aec92ac4d8319dd1086a072271c75be8f638a0692fd8a03d10fda4b9337c88c', 'f32fec7ff2b06897024610b420064f007191732c7f7559a79212ced6063f1f93'],
   'src/run-protocol.ts': ['05a387d77f28502eca06213460fdb375614d784741a306b7e66a7fff9bd3bba3'],
-  'src/runtime.ts': ['4209576f004cf53acfd2921e61e3c2bdfc1239de02213e9389162b7ac570e108', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01'],
+  'src/runtime.ts': ['4209576f004cf53acfd2921e61e3c2bdfc1239de02213e9389162b7ac570e108', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01', '300b60e53fe9b5e03464a63dd95aca2b434ddd9239d98149eec947acac05506f'],
   'src/safety.ts': ['e12c9fb224286697b4424c976a5c159c2a2bdca70feb34e756b208f92182b8e8', 'd08d3a99ac0b4e4e0c87c5c81eb30ea5df832632078a6ab6283aeb01a3a6ff5d', 'bbc3cf5eb62de385a45ba305234714ecaa6dc45388c4a5850c15f4afcc54934a'],
   'src/settings-ui.ts': ['f53f1bdd172677f94086e2337f70156fb32b96fdf5575bc990cb514aff6b46ca'],
   'src/settings.ts': ['13f44680f34aa5faf06e7fbb172afbed815d705dc225f57930435a4cb5a54dcd', 'fde069d225410345e89e6ec20ec0bf3a01294a76034f09a395d4823d8f8d8293'],
@@ -93,13 +93,13 @@ const REVIEWED_0555 = {
   'src/goal-contract.ts': ['8add9c3b4715b09c79962e1aefe0279a9a83fabf3e4a998cef2fff2bc2f29d15'],
   'src/goal.ts': ['edfc9affd3b7b9492f31fea833a67590a97b51a94a68cf39e95908424cf4db3e', '12c9c560d54c1d455ecb69547454b356d2f3386acbe5c63920668e7f6bc8fbd0'],
   'src/index.ts': ['6ab0c01a44bf7bb78010c9d55713edbacb5a1bfbaa10d558835f906d589b6082'],
-  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898', 'b6c28b62e4392d84878af4507fc06f9611b6b0c402b7b6f12b49b4c58704d536'],
+  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898', 'b6c28b62e4392d84878af4507fc06f9611b6b0c402b7b6f12b49b4c58704d536', '8983470c4579e3eb37b92dd46ff3c4ab9e4e979fd60f7a4a94a56e1ac2dae0bb'],
   'src/markers.ts': ['cfd25799640ac51230c7f11740cb7d8dd955d7ef7c461e0d3ca9286a7968d837'],
   'src/menu.ts': ['5a64f4eb6c1bc1d2cc02956df30b3f5eeaf9cedafaf7265704c1c958758fede4'],
   'src/persistence.ts': ['a8133d3e0c045bc1f1e7e92e0f1a39d29354a0544929bbf087e6bd87599289eb', '7534d0c683a977707c11e47ab6c65fada16026160f50eb5507f4a82c7bf8de89'],
   'src/prompts.ts': ['9aec92ac4d8319dd1086a072271c75be8f638a0692fd8a03d10fda4b9337c88c', 'f32fec7ff2b06897024610b420064f007191732c7f7559a79212ced6063f1f93'],
   'src/run-protocol.ts': ['05a387d77f28502eca06213460fdb375614d784741a306b7e66a7fff9bd3bba3'],
-  'src/runtime.ts': ['e4c63080a85a7059f906ce6342fe2b90eb2826d9afff0accb64b8d080f914fee', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01'],
+  'src/runtime.ts': ['e4c63080a85a7059f906ce6342fe2b90eb2826d9afff0accb64b8d080f914fee', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01', '300b60e53fe9b5e03464a63dd95aca2b434ddd9239d98149eec947acac05506f'],
   'src/safety.ts': ['e12c9fb224286697b4424c976a5c159c2a2bdca70feb34e756b208f92182b8e8', 'bbc3cf5eb62de385a45ba305234714ecaa6dc45388c4a5850c15f4afcc54934a'],
   'src/settings-ui.ts': ['f53f1bdd172677f94086e2337f70156fb32b96fdf5575bc990cb514aff6b46ca'],
   'src/settings.ts': ['13f44680f34aa5faf06e7fbb172afbed815d705dc225f57930435a4cb5a54dcd', 'fde069d225410345e89e6ec20ec0bf3a01294a76034f09a395d4823d8f8d8293'],
@@ -1354,11 +1354,28 @@ export function patchPiGoalStatusSource(source) {
 }
 
 const REMINDER_TYPE = 'codeflare-goal-reminder';
+const OWNED_PROMPT_TYPE = 'codeflare-goal-prompt';
 
 function patchHiddenReminderRuntime(source) {
   const delivery = `this.pi.sendMessage({ customType: "${REMINDER_TYPE}", content: intent.prompt, display: false }, { triggerTurn: true, deliverAs: "followUp" });`;
   return source.includes(delivery) ? source : replaceOnce(source,
     'this.pi.sendUserMessage(intent.prompt, { deliverAs: "followUp" });', delivery, 'hidden automatic Goal reminder');
+}
+
+function patchHiddenOwnedPromptRuntime(source) {
+  const delivery = `await pi.sendMessage({ customType: "${OWNED_PROMPT_TYPE}", content: prompt, display: false }, { triggerTurn: true, deliverAs: "followUp" });`;
+  const matcher = `canClaimHiddenGoalPrompt(ctx: StatusContext, prompt: unknown) {
+\t\tif (typeof prompt !== "string" || ctx.sessionManager !== this.workflowSession) return false;
+\t\tconst marker = extractGoalPromptMarker(prompt);
+\t\tconst pending = marker && this.pendingGoalPromptMarkers.get(marker);
+\t\treturn !!pending && pending.prompt === prompt &&
+\t\t\tpending.goalId === this.activeGoal?.id && this.ownsWorkflow();
+\t}`;
+  if (source.includes(delivery) && source.includes(matcher)) return source;
+  let patched = replaceOnce(source, 'await pi.sendUserMessage(prompt, { deliverAs: "followUp" });', delivery, 'hidden owned Goal prompt');
+  patched = replaceOnce(patched, '\tconsumeOwnedGoalPrompt(prompt: string) {',
+    `\t${matcher}\n\n\tconsumeOwnedGoalPrompt(prompt: string) {`, 'validate current hidden Goal prompt');
+  return patched;
 }
 
 function patchHiddenReminderLifecycle(source) {
@@ -1398,6 +1415,48 @@ function patchHiddenReminderLifecycle(source) {
   return patched.slice(0, start) + normalized + patched.slice(end);
 }
 
+function patchHiddenOwnedPromptLifecycle(source) {
+  const marker = 'CODEFLARE_GOAL_HIDDEN_PROMPT';
+  if (isCompleteMarkedPatch(source, marker, [OWNED_PROMPT_TYPE, 'runtime.canClaimHiddenGoalPrompt(ctx,',
+    'message.content === claimedGoalPrompt.prompt'], 'hidden owned Goal prompt')) return source;
+  let patched = replaceOnce(source, '\tlet sessionActive = true;', `\tlet sessionActive = true;
+\tlet claimedGoalPrompt: { prompt: string; goalId: string } | undefined; // ${marker}`, 'hidden Goal prompt state');
+  patched = replaceOnce(patched, '\t\tsessionActive = false;', '\t\tsessionActive = false;\n\t\tclaimedGoalPrompt = undefined;', 'clear hidden Goal prompt on shutdown');
+  // Pi may deliver a queued follow-up inside an existing run, without another
+  // before_agent_start. Route it through the existing owned message boundary.
+  const customMessage = '\t\tif (message.role === "custom") {\n\t\t\tif (Reflect.get(message, "customType") === "' + REMINDER_TYPE + '") return;';
+  patched = replaceOnce(patched, customMessage, `\t\tconst hiddenGoalPrompt = message.role === "custom" && Reflect.get(message, "customType") === "${OWNED_PROMPT_TYPE}";
+\t\tif (hiddenGoalPrompt && !runtime.canClaimHiddenGoalPrompt(ctx, message.content)) return;
+\t\tif (message.role === "custom" && !hiddenGoalPrompt) {
+\t\t\tif (Reflect.get(message, "customType") === "${REMINDER_TYPE}") return;`, 'recognize queued hidden Goal prompt');
+  patched = replaceOnce(patched, '\t\tif (message.role !== "user") return;', '\t\tif (message.role !== "user" && !hiddenGoalPrompt) return;', 'read queued Goal context');
+  patched = replaceOnce(patched, 'const queuedNonGoalInput = runtime.consumeQueuedNonGoalInput(prompt, !ownedPromptBoundary);',
+    'const queuedNonGoalInput = hiddenGoalPrompt ? undefined : runtime.consumeQueuedNonGoalInput(prompt, !ownedPromptBoundary);', 'preserve queued ordinary input');
+  patched = replaceOnce(patched, '\t\truntime.beginAgentRun(ownedPrompt.goalId, "manual");',
+    '\t\tif (hiddenGoalPrompt) claimedGoalPrompt = { prompt, goalId: ownedPrompt.goalId };\n\t\truntime.beginAgentRun(ownedPrompt.goalId, "manual");', 'claim queued Goal prompt');
+  patched = replaceOnce(patched, 'message.content === claimedReminder))', `message.content === claimedReminder) &&
+\t\t\t(message.role !== "custom" || message.customType !== "${OWNED_PROMPT_TYPE}" ||
+\t\t\t\t(claimedGoalPrompt && message.content === claimedGoalPrompt.prompt &&
+\t\t\t\t\truntime.activeGoal?.id === claimedGoalPrompt.goalId && runtime.ownsWorkflow())))`, 'retain only the currently owned hidden Goal prompt');
+  patched = replaceOnce(patched, '\t\tclaimedReminder = undefined;\n\t\tlet prompt: string;', `\t\tclaimedReminder = undefined;
+\t\tclaimedGoalPrompt = undefined;
+\t\tconst hiddenGoalPrompt = event.messageType === "custom" && event.message.customType === "${OWNED_PROMPT_TYPE}";
+\t\tlet prompt: string;`, 'reset claim at the next turn boundary');
+  patched = replaceOnce(patched, '\t\tif (event.messageType === "custom") {\n\t\t\tif (event.message.customType !==', `\t\tif (hiddenGoalPrompt) {
+\t\t\tif (typeof event.message.content !== "string" || !runtime.canClaimHiddenGoalPrompt(ctx, event.message.content)) {
+\t\t\t\tabortCurrentTurn(ctx);
+\t\t\t\treturn;
+\t\t\t}
+\t\t\tprompt = event.message.content;
+\t\t\truntime.unrelatedCustomRun = false;
+\t\t} else if (event.messageType === "custom") {
+\t\t\tif (event.message.customType !==`, 'claim only exact current Goal prompts before running');
+  patched = replaceOnce(patched, '\t\tconst goalPromptGoalId = goalPrompt?.goalId;', `\t\tconst goalPromptGoalId = goalPrompt?.goalId;
+\t\tif (hiddenGoalPrompt && goalPromptGoalId) claimedGoalPrompt = { prompt, goalId: goalPromptGoalId };`, 'retain Goal prompt for the owned turn and its retries');
+  patched = replaceOnce(patched, '\t\tconst queuedNonGoalInput = activeBudgetWrapUp', '\t\tconst queuedNonGoalInput = hiddenGoalPrompt || activeBudgetWrapUp', 'do not consume ordinary input for a hidden Goal prompt');
+  return patched;
+}
+
 // Pure source preparation is shared with the reviewed artifact-metadata step;
 // it never imports or executes the upstream package.
 export function preparePiGoalSources(originals) {
@@ -1407,13 +1466,13 @@ export function preparePiGoalSources(originals) {
   const lifecycle = progress(originals.lifecycle, patchPiGoalLifecycleSource, patchProgressLifecycle);
   const runtime = progress(originals.runtime, source => patchPiGoalStatusSource(patchPiGoalRuntimeSource(source)), patchProgressRuntime);
   // The reviewed 0.55 lifecycle exposes the typed custom-run boundary.
-  const supportsHiddenReminder = lifecycle.includes('const continuationGoalId = continuation?.goalId;');
+  const supportsHiddenGoalMessages = lifecycle.includes('const continuationGoalId = continuation?.goalId;');
   return {
     commands: patchPiGoalCommandsSource(originals.commands),
     goal: patchPiGoalEntrypointSource(originals.goal),
-    lifecycle: supportsHiddenReminder ? patchHiddenReminderLifecycle(lifecycle) : lifecycle,
+    lifecycle: supportsHiddenGoalMessages ? patchHiddenOwnedPromptLifecycle(patchHiddenReminderLifecycle(lifecycle)) : lifecycle,
     prompts: progress(originals.prompts, patchPiGoalPromptsSource, patchProgressPrompts),
-    runtime: supportsHiddenReminder ? patchHiddenReminderRuntime(runtime) : runtime,
+    runtime: supportsHiddenGoalMessages ? patchHiddenOwnedPromptRuntime(patchHiddenReminderRuntime(runtime)) : runtime,
     settings: progress(originals.settings, patchPiGoalSettingsSource, patchProgressSettings),
     toolPolicy: progress(originals.toolPolicy, patchPiGoalToolPolicySource, patchProgressToolPolicy),
     tools: patchProgressTools(originals.tools),
