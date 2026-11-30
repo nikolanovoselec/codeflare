@@ -103,6 +103,22 @@ it.each(['missing', 'stale', 'fresh'] as const)('REQ-AGENT-025: clone triage kee
   }
 });
 
+it('REQ-AGENT-245: shows a short startup notice and keeps graph details in model context', async () => {
+  const repo = join(root, 'workspace-with-an-existing-graph');
+  const graph = join(repo, 'graphify-out', 'graph.json');
+  mkdirSync(join(repo, '.git'), { recursive: true });
+  mkdirSync(dirname(graph));
+  writeFileSync(graph, JSON.stringify({ nodes: [{}], links: [], built_at_commit: 'fixture graph result' }));
+  const notifications: string[] = [];
+  const emit = runtime(notifications);
+
+  await emit(repo, 'session_start');
+  expect(notifications.filter(message => message.startsWith('Graphify'))).toEqual(['Graphify · repository graph available']);
+  const { systemPrompt } = await emit(repo, 'before_agent_start');
+  expect(systemPrompt).toContain(graph);
+  expect(systemPrompt).toContain('1 nodes, 0 links');
+});
+
 describe('REQ-AGENT-245: active repository routing', () => {
   it.each(['absolute', 'relative', 'single-quoted'] as const)(
     'REQ-AGENT-245 AC1: git -C selects the command repository (%s)', async form => {
