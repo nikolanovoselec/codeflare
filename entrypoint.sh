@@ -3686,13 +3686,11 @@ def load(path, checkpoint=False):
     return value
 
 def write_config(global_dir):
-    defaults = {'memoryCharLimit': 5000, 'userCharLimit': 5000, 'projectCharLimit': 5000,
+    config = {'memoryCharLimit': 5000, 'userCharLimit': 5000, 'projectCharLimit': 5000,
         'nudgeInterval': 10, 'nudgeToolCalls': 15, 'flushMinTurns': 1,
         'reviewEnabled': True, 'correctionDetection': True, 'flushOnCompact': True, 'flushOnShutdown': True,
         'memoryOverflowStrategy': 'reject', 'autoConsolidate': False,
         'consolidationChunking': True, 'sessionRetentionDays': 1}
-    for key, value in defaults.items():
-        config.setdefault(key, value)
     config.update({'memoryDir': str(global_dir), 'projectsMemoryDir': 'hermes-project-memory',
         'memoryMode': 'policy-only', 'lazyInitialization': True, 'skillsEnabled': False,
         'standingInstructionsEnabled': False, 'reviewRecentMessages': 20,
@@ -4035,8 +4033,7 @@ try:
     if phase != 'prepare':
         raise ValueError('unsupported Hermes preparation phase')
     direct_directory(agent)
-    config = json.loads(read(config_path)) if kind(config_path, stat.S_ISREG) else {}
-    if not isinstance(config, dict):
+    if kind(config_path, stat.S_ISREG) and not isinstance(json.loads(read(config_path)), dict):
         raise ValueError('memory configuration must be an object')
     if layout == 'direct':
         retirement, receipt_match = prepare_direct_layout()

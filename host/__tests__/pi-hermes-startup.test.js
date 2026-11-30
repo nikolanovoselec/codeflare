@@ -677,59 +677,31 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
     assert.deepEqual(readFileSync(join(fx.home, configFile)), settingsBytes, 'repeat startup must not rewrite settings');
   });
 
-  it('REQ-MEM-035: AC1/AC3 preserves supported provider overrides, unrelated config fields and Pi settings', t => {
+  it('REQ-MEM-035: AC3 regenerates managed Hermes settings without changing Pi preferences', t => {
     const fx = fixture(t);
-    const preferences = {
-      llmModelOverride: 'anthropic/claude-haiku-4-5',
-      llmThinkingOverride: 'off',
-      nudgeInterval: 12,
-      nudgeToolCalls: 18,
-      memoryPolicyStyle: 'compact',
-      memoryOverflowStrategy: 'reject',
-      autoConsolidate: false,
-      futureUserOption: { enabled: false, labels: ['keep', '用户'] },
-    };
+    succeeds(run(fx));
+    const expected = config(fx);
     put(join(fx.home, configFile), JSON.stringify({
-      ...preferences,
-      // Only managed safety/layout fields are replaced on legacy config.
-      memoryDir: join(fx.home, 'Vault/Memory'),
-      projectsMemoryDir: 'projects-memory',
-      memoryMode: 'legacy-inject',
-      lazyInitialization: false,
-      skillsEnabled: true,
-      standingInstructionsEnabled: true,
-      reviewRecentMessages: 0,
-      flushRecentMessages: 0,
-      sessionIndexExclude: [],
+      ...expected,
+      memoryDir: join(fx.home, 'Vault/Memory/Sessions/foreign123/global'),
+      llmModelOverride: 'anthropic/claude-haiku-4-5',
+      nudgeInterval: 12,
+      reviewEnabled: false,
+      correctionDetection: false,
+      flushOnCompact: false,
+      flushOnShutdown: false,
+      autoConsolidate: true,
+      consolidationChunking: false,
+      futureUserOption: true,
     }));
-    const settings = '{\n  "theme": "personal", "packages": ["npm:personal-package"], "future": false\n}\n';
+    const settings = '{"theme":"personal","packages":["npm:personal-package"]}\n';
     put(join(fx.home, '.pi/agent/settings.json'), settings);
     succeeds(run(fx));
-    assertDefaults(fx);
-    const written = config(fx);
-    for (const [key, value] of Object.entries(preferences)) assert.deepEqual(written[key], value, key);
-    assert.equal(readFileSync(join(fx.home, '.pi/agent/settings.json'), 'utf8'), settings);
-  });
-
-  for (const enabled of [false, true]) {
-    it(`REQ-MEM-035: AC3 preserves explicit consolidation chunking (${enabled}) across preparation`, t => {
-      const fx = fixture(t);
-      put(join(fx.home, configFile), JSON.stringify({ consolidationChunking: enabled }));
-      succeeds(run(fx));
-      assert.equal(config(fx).consolidationChunking, enabled);
-      const prepared = readFileSync(join(fx.home, configFile));
-      succeeds(run(fx));
-      assert.deepEqual(readFileSync(join(fx.home, configFile)), prepared);
-    });
-  }
-
-  it('REQ-MEM-035: explicit capture and flush opt-outs survive container preparation', t => {
-    const fx = fixture(t);
-    const optOut = { reviewEnabled: false, correctionDetection: false, flushOnCompact: false, flushOnShutdown: false };
-    put(join(fx.home, configFile), JSON.stringify(optOut));
-    succeeds(run(fx));
-    for (const [key, value] of Object.entries(optOut)) assert.equal(config(fx)[key], value);
+    assert.deepEqual(config(fx), expected);
+    assert.equal(config(fx).consolidationChunking, true);
+    assert.equal(config(fx).autoConsolidate, false);
     assertLayout(fx);
+    assert.equal(readFileSync(join(fx.home, '.pi/agent/settings.json'), 'utf8'), settings);
   });
 
   it('REQ-MEM-035: AC1 default mode neither initializes personal memory nor changes existing user state', t => {

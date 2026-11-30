@@ -86,13 +86,6 @@ async function fixture(t) {
   mkdirSync(join(home, 'workspace/unrelated-clone'), { recursive: true });
   for (const name of ['USER.md', 'MEMORY.md', 'failures.md']) put(join(memory, name), '');
   put(join(project, 'MEMORY.md'), '');
-  // Production policy/settings, except nudgeInterval accelerated from 10 to 3.
-  // Both flush paths OFF: they must not rescue a broken automatic review test.
-  put(join(agent, 'hermes-memory-config.json'), JSON.stringify({
-    reviewEnabled: true, reviewRecentMessages: 20, correctionDetection: true,
-    skillsEnabled: false, standingInstructionsEnabled: false, sessionIndexExclude: ['*'],
-    nudgeInterval: 3, flushRecentMessages: 20, flushOnCompact: false, flushOnShutdown: false,
-  }));
   const nonce = randomUUID().replaceAll('-', '');
   const facts = {
     user: `Observer${nonce} prefers SI units in reports.`,
@@ -120,6 +113,10 @@ async function fixture(t) {
       PATH: process.env.PATH, USER_HOME: home, SESSION_MODE: 'advanced', SESSION_ID: sessionId,
       CODEFLARE_RUNTIME_ROOT: runtimeRoot, CODEFLARE_HERMES_PERSISTENCE: 'new', PI_WARM_EXTENSIONS_DIR: warmExtensions,
     } });
+    // Accelerate review and disable shutdown/compact flush in this fixture only.
+    const configPath = join(agent, 'hermes-memory-config.json');
+    const managed = JSON.parse(readFileSync(configPath, 'utf8'));
+    put(configPath, JSON.stringify({ ...managed, nudgeInterval: 3, flushOnCompact: false, flushOnShutdown: false }));
     // An allowlisted child environment cannot inherit real provider credentials,
     // preload hooks, live Pi settings, or a production HOME.
     const stdout = await child(process.execPath, [worker, scenario, home, repo], { cwd: join(home, 'workspace'), env: {
