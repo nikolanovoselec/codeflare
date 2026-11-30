@@ -38,6 +38,7 @@ printf '%s' '${compressedFixture}' > "$output"
       chmodSync(curl, 0o755);
     }
     if (['hit', 'corrupt', 'incomplete'].includes(options.cache)) mkdirSync(join(cache, 'dists'), { recursive: true });
+    if (options.cache === 'hit') writeFileSync(join(cache, 'dists/InRelease'), signedRelease);
     if (!options.sourceMissing) writeFileSync(source, options.source ?? mirroredSource);
     const sudo = join(temp, 'sudo');
     writeFileSync(sudo, '#!/bin/sh\nexec "$@"\n');
@@ -119,6 +120,11 @@ if [[ "$command" == install ]]; then
   fi
   if [[ "$INSTALL_BROKEN" == 1 ]]; then echo 'bubblewrap unavailable' >&2; exit 100; fi
   [[ " $* " == *' bubblewrap apparmor '* ]] || exit 99
+  if [[ "$CACHE_KIND" == hit ]] && grep -q '^URIs: file:' "$source_file"; then
+    bundle=$(sed -n 's/^URIs: file://p' "$source_file")
+    # Simulate an acquisition method consuming a file from its local input.
+    rm -- "$bundle/dists/InRelease"
+  fi
   printf 'bubblewrap apparmor' > "$INSTALLED_MARKER"
 fi
 `);
@@ -189,13 +195,14 @@ describe('approved-packet sandbox package prerequisites', () => {
   }
 
   it('installs an authenticated cache hit with only file sources', () => {
-    withPackages({ cache: 'hit' }, ({ result, installed, updateSource, installSource, requests }) => {
+    withPackages({ cache: 'hit' }, ({ result, installed, updateSource, installSource, requests, cached }) => {
       assert.equal(result.status, 0, result.stderr);
       assert.equal(installed, 'bubblewrap apparmor');
       assert.deepEqual(requests, ['offline update', 'offline install']);
-      assert.match(updateSource, /^URIs: file:.*\/cache\/?$/m);
+      assert.match(updateSource, /^URIs: file:\/tmp\//m);
       assert.match(updateSource, /^Signed-By: \/usr\/share\/keyrings\/ubuntu-archive-keyring.gpg$/m);
       assert.equal(installSource, updateSource);
+      assert.equal(cached('dists/InRelease'), signedRelease);
     });
   });
 

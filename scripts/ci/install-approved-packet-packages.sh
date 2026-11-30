@@ -16,9 +16,13 @@ install_cached_packages() {
   [[ -z "$unexpected" ]] || return 1
   offline_dir=$(mktemp -d "$source_dir/offline.XXXXXXXX") || return
   chmod 755 "$offline_dir" || return
-  mkdir "$offline_dir/lists" "$offline_dir/archives" || return
+  mkdir "$offline_dir/lists" "$offline_dir/archives" "$offline_dir/repository" || return
+  # Keep published bytes untouched by APT's acquisition. The copy also puts
+  # restores and new bundles under the same path that _apt can traverse.
+  cp -R -- "$bundle/." "$offline_dir/repository/" || return
+  chmod -R a+rX "$offline_dir/repository" || return
   sed -E \
-    -e "s#https?://(archive|azure[.]archive|security)[.]ubuntu[.]com/ubuntu/?([[:space:]]|$)#file:$bundle\\2#g" \
+    -e "s#https?://(archive|azure[.]archive|security)[.]ubuntu[.]com/ubuntu/?([[:space:]]|$)#file:$offline_dir/repository\\2#g" \
     -e '/^Types:[[:space:]]/a Targets: Packages' \
     "$routed_source" > "$offline_dir/ubuntu.sources" || return
   if grep -Eiq '^[[:space:]]*URIs:[[:space:]].*(https?:|mirror|ftp:|cdrom:)' "$offline_dir/ubuntu.sources"; then return 1; fi
@@ -92,7 +96,7 @@ if [[ "${RUNNER_ENVIRONMENT:-}" == 'github-hosted' ]]; then
   # The runner's mirror+file route prioritizes azure.archive.ubuntu.com.
   # Use its official Ubuntu archive fallback directly, without changing the
   # image's suites, components or signature/keyring policy (including Signed-By).
-  source_dir=$(mktemp -d)
+  source_dir=$(mktemp -d /tmp/codeflare-sandbox-apt.XXXXXXXX)
   # APT owns its temporary lists and archive subdirectories after sudo.
   trap 'sudo rm -rf -- "$source_dir"' EXIT
   source_name=ubuntu.list

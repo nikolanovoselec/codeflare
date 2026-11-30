@@ -1371,7 +1371,7 @@ jobs:
           set -euo pipefail
           . /etc/os-release
           if [[ "$ID" == ubuntu && -n "${ImageVersion:-}" && -r /etc/apt/sources.list.d/ubuntu.sources ]]; then
-            printf 'key=host-sandbox-apt-v1-%s-%s-%s-%s\n' "$VERSION_CODENAME" "$(dpkg --print-architecture)" "$ImageVersion" "$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+            printf 'key=host-sandbox-apt-v2-%s-%s-%s-%s\n' "$VERSION_CODENAME" "$(dpkg --print-architecture)" "$ImageVersion" "$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Restore signed Ubuntu sandbox package repository
