@@ -34,8 +34,8 @@ Not a replacement for CI: keep deterministic, repeatable checks as scripted test
 
 ## How to use
 
-1. `navigate_page` to the deployed URL. For JS-heavy pages, let it settle (wait for network idle) before reading.
-2. `emulate` a mobile viewport (e.g. `390x844x3,mobile,touch`) when verifying responsive behavior — check mobile first.
+1. Follow the sibling `browser-run` skill for browser selection. Set and verify a **1920×1080** viewport before desktop checks. Use a smaller viewport only for explicit responsive checks, then restore 1920×1080.
+2. `navigate_page` to the deployed URL. For JS-heavy pages, let it settle before reading.
 3. `take_snapshot` to read the rendered accessibility tree, or `evaluate_script` to pull concrete facts from the live DOM (computed styles, element counts, `scrollWidth > clientWidth` for overflow, an image's `naturalWidth` to confirm it loaded).
 4. `take_screenshot` to judge anything visual — layout, spacing, clipping, on-brand feel.
 5. `click` / `fill` to walk a flow, re-observing after each step.
