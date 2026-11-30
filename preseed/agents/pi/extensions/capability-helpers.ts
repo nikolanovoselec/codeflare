@@ -55,7 +55,7 @@ const TOOL_ACTIVATION_GROUPS: Readonly<Record<string, readonly string[]>> = {
 const GOAL_STATE_ENTRY_TYPE = "goal-state";
 const PLAN_STATE_ENTRY_TYPE = "plan-mode-state";
 const INLINE_EDIT_RESULT_TOOL = "codeflare_submit_inline_result";
-const DISABLED_TOOL_NAMES = new Set(["goal_wait"]);
+const DISABLED_TOOL_NAMES = new Set(["goal_wait", "smart_compact"]);
 
 export function isToolDisabledByPolicy(name: string): boolean {
   return DISABLED_TOOL_NAMES.has(name);

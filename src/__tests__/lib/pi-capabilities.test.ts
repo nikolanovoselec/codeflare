@@ -457,6 +457,9 @@ it('REQ-AGENT-222 AC4: discovers and activates Smart Compact recall, save, and h
     await fixture.capability.execute('activate-smart-tool', { name });
     expect(fixture.pi.getActiveTools()).toContain(name);
   }
+  expect(identities(await fixture.search('tool:smart_compact'))).not.toContain('tool:smart_compact');
+  await expect(fixture.capability.execute('activate-compaction', { name: 'smart_compact' }))
+    .rejects.toThrow('smart_compact is disabled by Codeflare policy.');
   expect(fixture.pi.getActiveTools()).toEqual([...bootstrap, ...compactTools.slice(0, 3)]);
 });
 
