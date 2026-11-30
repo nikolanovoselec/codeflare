@@ -3241,7 +3241,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       const fetch = vi.fn(async (_input: string) => Response.json({}));
       vi.stubGlobal('fetch', fetch);
       vi.mocked(sessionStore.startSession).mockImplementationOnce(async () => {
-        mockSessions = [{ ...mockSessions[0], status: 'running', lifecycle: 'running', generation: 8 }];
+        mockSessions = [{ ...mockSessions[0], status: 'running', lifecycle: 'running', generation: 8, effectivePiSurface: 'terminal' }];
         bumpSessionStoreVersion();
       });
       try {
@@ -3251,15 +3251,22 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         expect(sessionStore.startSession).toHaveBeenCalledWith(id);
         expect(await screen.findByTestId('workspace-content')).toBeVisible();
         expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
+        cleanup();
+        mockActiveSessionId = null;
+        mockActiveWorkspace = { kind: 'dashboard' };
+        window.history.replaceState(null, '', `/app/session/${id}`);
+        render(() => <Layout />);
+        expect(await screen.findByTestId('workspace-content')).toBeVisible();
+        expect(screen.queryByText('Vibe is unavailable under the current workspace policy.')).not.toBeInTheDocument();
         expect(fetch.mock.calls.some(args => String(args[0]).includes('/api/pi-web/'))).toBe(false);
       } finally { cleanup(); vi.unstubAllGlobals(); }
     });
 
-    it('explains unavailable Vibe when reopening a running saved Chat after Pi is deactivated', async () => {
+    it('explains unavailable Vibe when reopening a running Chat after Pi is deactivated', async () => {
       navigationRendering.realTerminalArea = true;
       const id = 'abcdef0123456789';
       mockAllowedAgents = ['bash'];
-      mockSessions = [createMockSession({ id, status: 'running', workspace: 'terminal', agentType: 'pi', piSurface: 'chat', generation: 7 })];
+      mockSessions = [createMockSession({ id, status: 'running', workspace: 'terminal', agentType: 'pi', piSurface: 'chat', effectivePiSurface: 'chat', generation: 7 })];
       window.history.replaceState(null, '', `/app/session/${id}`);
       render(() => <Layout />);
       expect(await screen.findByText('Vibe is unavailable under the current workspace policy.')).toBeVisible();

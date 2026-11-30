@@ -75,6 +75,7 @@ app.get('/batch-status', async (c) => {
     generation: session.lifecycleGeneration,
     revision: session.responseRevision,
     piSurface: session.piSurface,
+    effectivePiSurface: session.effectivePiSurface,
     lastActiveAt: session.lifecycleState === 'running'
       ? (session.transitionedAt && (!session.lastInputAt || session.lastInputAt < session.transitionedAt)
         ? session.transitionedAt : (session.lastInputAt ?? session.lastActiveAt))

@@ -308,6 +308,20 @@ it.each([
   expect(claim.headers.get('X-Codeflare-Start-Claim')).toBe('8');
   await instance.startSession({ ...ref, generation: 8 });
   expect(f.launchEnv()?.CODEFLARE_PI_SURFACE).toBe(surface);
+  expect(await f.read()).toMatchObject({ piSurface: surface, effectivePiSurface: surface });
+});
+
+it('records ordinary Code for the launched generation without replacing the saved Vibe mode', async () => {
+  const f = await fixture('stopped', 6);
+  f.kv._set(f.key, { id: ref.sessionId, userId: ref.bucket, status: 'stopped', lifecycleGeneration: 6,
+    agentType: 'pi', workspace: 'terminal', terminalMode: 'classic', piSurface: 'chat' });
+  f.configureStart();
+  const instance = await f.coordinator();
+  expect((await configureLaunch(instance, 6)).headers.get('X-Codeflare-Start-Claim')).toBe('7');
+  await instance.startSession(ref);
+  expect(f.launchEnv()?.CODEFLARE_PI_SURFACE).toBeUndefined();
+  expect(await f.read()).toMatchObject({ lifecycleState: 'running', lifecycleGeneration: 7,
+    piSurface: 'chat', effectivePiSurface: 'terminal' });
 });
 
 describe('REQ-SESSION-018 AC4: pending Start cannot outlive its Stop', () => {

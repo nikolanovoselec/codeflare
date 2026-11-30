@@ -360,7 +360,7 @@ These compatibility anchors resolve dated changelog references to retired review
 3. Image construction fails when the required path-correct Todo Loop cache artifact is missing. <!-- @impl: Dockerfile::todo_loop_hit --> <!-- @impl: scripts/verify-pi-lockstep.mjs::verifyJitiCacheArtifact --> <!-- @test: host/__tests__/pi-lockstep.test.js (rejects a missing @dumbmice/pi-todo-loop entrypoint artifact and accepts the expected artifact) --> <!-- @manual: Inspect an authorized controlled build with the expected Todo Loop cache artifact omitted or replaced. -->
 4. Todo Loop reads the current session's RPIV `todo` list without modifying it. <!-- @manual: Compare the task list before and after an authorized disposable continuation. -->
 5. After explicit resume, the loop can request another turn after a successful reply with open tasks and stops requesting turns when none remain. <!-- @manual: documentation/lanes/container.md#agent-packaged-runtime-acceptance -->
-6. `/loop` and `/todoloop` report and control the same session loop without prompting the model. If Todo Loop is unavailable, `/loop` says so. Both serving modes register the alias. `todo_loop_block` waits for a person or already-started work with a reason. <!-- @impl: preseed/agents/pi/extensions/loop-command.ts::registerLoopCommand --> <!-- @impl: preseed/agents/pi/manifest.json::extensions/loop-command.ts --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) --> <!-- @manual: documentation/lanes/container.md#agent-packaged-runtime-acceptance --> Continuation guidance directs the agent to block once and await a completion or human reply when PR reviewers or CI are pending, without polling or repeating status. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause -->
+6. `/loop` and `/todoloop` report and control the same session loop without prompting the model. If Todo Loop is unavailable, `/loop` says so. Both serving modes register the alias. `todo_loop_block` waits for a person or already-started work with a reason. <!-- @impl: preseed/agents/pi/extensions/loop-command.ts::registerLoopCommand --> <!-- @impl: preseed/agents/pi/manifest.json::extensions/loop-command.ts --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) --> <!-- @manual: documentation/lanes/container.md#agent-packaged-runtime-acceptance -->
 
 7. Each new or reopened Pi session starts with Todo Loop paused. Automatic continuation requires explicit `/loop resume` or `/todoloop resume` in that running session. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) --> <!-- @manual: documentation/lanes/container.md#agent-packaged-runtime-acceptance -->
 
@@ -383,6 +383,26 @@ These compatibility anchors resolve dated changelog references to retired review
 <a id="req-agent-111-native-goal-workflow-in-pi-sessions"></a>
 <a id="req-agent-178-goal-and-plan-session-ownership"></a>
 <a id="req-agent-129-goal-continuation-settings-policy"></a>
+
+### REQ-AGENT-302: Todo Loop review waits
+
+**Intent:** Avoid repeated status turns during a background PR review.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Continuations tell the agent to block once when waiting on PR reviewers or exact-head CI, then await a completion notification or a human reply. They tell it not to poll, relaunch work, or repeat status. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) -->
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-111](#req-agent-111-native-todo-loop-workflow-in-pi-sessions)
+
+**Verification:** Automated: [Todo Loop runtime](../../host/__tests__/pi-todo-loop-default-pause.test.js)
+
+**Status:** Implemented
+
+---
 
 ### REQ-AGENT-293: Managed Goal alongside Todo Loop
 
@@ -1218,7 +1238,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Dependencies:** [REQ-AGENT-283](#req-agent-283-initial-chat-service-recovery)
 
-**Verification:** Automated: [Packaged Host handoff smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs).
+**Verification:** Automated: [Packaged Host handoff smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs)
 
 **Status:** Planned
 
@@ -1243,7 +1263,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Constraints:**
 
-- If Pi remains installed but Enterprise policy stops offering it, a stopped session uses ordinary Start. Reopening a running session saved in Vibe instead explains that Vibe is unavailable, without changing writers. <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (uses ordinary Start for a saved Pi session no longer selectable (%s)) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (explains unavailable Vibe when reopening a running saved Chat after Pi is deactivated) -->
+- [Enterprise Pi policy changes](#req-agent-303-session-surfaces-after-enterprise-pi-policy-changes) govern Start and Open when Pi is no longer offered.
 
 - The Code-mode agent picker offers Pi without Chat or Terminal overrides. <!-- @impl: web-ui/src/components/CreateSessionDialog.tsx::CreateSessionDialog --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (starts Pi from the agent picker without surface override buttons (Herdr: %s)) -->
 - Starting or opening from a card preserves the saved preference and workspace kind. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps saved preferences and workspace kind after a Dashboard card %s) -->
@@ -1255,6 +1275,27 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
 
 **Verification:** Automated: [Dashboard](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [Layout](../../web-ui/src/__tests__/components/Layout.test.tsx), [Preferences API](../../src/__tests__/routes/preferences.test.ts), [API client](../../web-ui/src/__tests__/api/client.test.ts), [Stop and Resume](../../src/__tests__/container/session-stop.test.ts), [D1 lifecycle](../../src/__tests__/lib/session-d1-lifecycle.test.ts)
+
+**Status:** Planned
+
+---
+
+### REQ-AGENT-303: Session surfaces after Enterprise Pi policy changes
+
+**Intent:** Keep a running workspace's mode consistent between browsers without overwriting its saved preference.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. If Pi remains installed but is no longer offered, ordinary Start opens a stopped Pi session in Code without replacing its saved Vibe preference. Reopening that generation in a fresh browser view still shows Code. <!-- @impl: src/container/index.ts::container --> <!-- @impl: src/lib/session-repository.ts::start --> <!-- @test: src/__tests__/container/session-stop.test.ts (records ordinary Code for the launched generation without replacing the saved Vibe mode) --> <!-- @test: src/__tests__/routes/session-public-d1.test.ts (projects the effective Pi surface separately from the saved preference in catalog and polling) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (uses ordinary Start for a saved Pi session no longer selectable (%s)) -->
+2. Reopening a generation already running Vibe when Pi is no longer offered shows that Vibe is unavailable without switching writers. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (explains unavailable Vibe when reopening a running Chat after Pi is deactivated) -->
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-276](#req-agent-276-vibe-and-code-workspace-preference)
+
+**Verification:** Automated: [Stop and Resume](../../src/__tests__/container/session-stop.test.ts), [Session projections](../../src/__tests__/routes/session-public-d1.test.ts), [Layout](../../web-ui/src/__tests__/components/Layout.test.tsx)
 
 **Status:** Planned
 

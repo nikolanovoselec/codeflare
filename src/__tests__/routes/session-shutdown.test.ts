@@ -9,6 +9,7 @@ import { createTestApp } from '../helpers/test-app';
 import migration from '../../../migrations/usage/0002_runtime_sessions.sql?raw';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import surfaceMigration from '../../../migrations/usage/0006_session_pi_surface.sql?raw';
+import effectiveSurfaceMigration from '../../../migrations/usage/0007_session_effective_pi_surface.sql?raw';
 // @ts-expect-error Vite raw-loader module used by the Workers test runtime.
 import completion from '../../../migrations/usage/0003_complete_session_cutover.sql?raw';
 // @ts-expect-error Vite raw-loader module used by the Workers test runtime.
@@ -51,7 +52,7 @@ const stamp = '2026-11-23T10:00:00.000Z';
 const gates: Array<() => void> = [];
 
 beforeAll(async () => {
-  for (const source of [migration, completion, boundary, shutdown, surfaceMigration]) {
+  for (const source of [migration, completion, boundary, shutdown, surfaceMigration, effectiveSurfaceMigration]) {
     for (const statement of source.split(';').map((part: string) => part.trim()).filter(Boolean)) await db.prepare(statement).run();
   }
 });

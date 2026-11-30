@@ -344,8 +344,10 @@ describe('Container Status Routes', () => {
       expect(await probe()).toMatchObject({ stage: 'verifying' });
       health = { ...health, terminalServiceReady: true };
       expect(await probe()).toMatchObject({ stage: 'ready', generation: 1 });
-      mockKV._set(key, { ...session, piSurface: 'terminal' });
+      mockKV._set(key, { ...session, effectivePiSurface: 'terminal' });
       expect(await probe()).toMatchObject({ stage: 'mounting' });
+      health = { ...health, prewarmReady: true };
+      expect(await probe()).toMatchObject({ stage: 'ready', generation: 1, details: { effectivePiSurface: 'terminal' } });
     });
 
     it('REQ-SESSION-017 AC4: becomes ready after degraded prewarm while retaining failed sync status', async () => {

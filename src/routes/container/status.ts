@@ -3,7 +3,7 @@
  * Handles GET /health, /startup-status
  */
 import { Hono } from 'hono';
-import { resolveSessionWorkspace, type Env } from '../../types';
+import { resolveSessionWorkspace, type Env, type PiSurface } from '../../types';
 import { getContainerContext, safeCheckContainerHealth, forwardExisting, type HealthData } from '../../lib/container-helpers';
 import { AuthVariables } from '../../middleware/auth';
 import { ContainerError, toError, toErrorMessage } from '../../lib/error-types';
@@ -184,6 +184,7 @@ app.get('/startup-status', async (c) => {
       syncStatus?: string;
       syncError?: string | null;
       restoreWarning?: string;
+      effectivePiSurface?: PiSurface;
       healthServerOk?: boolean;
       terminalServerOk?: boolean;
       editorReady?: boolean;
@@ -365,7 +366,7 @@ app.get('/startup-status', async (c) => {
       // Vibe's browser attachment has its own writer/history readiness gate.
       // Once the restored Host is admitting requests, the parked Terminal's
       // first output is not a dependency of that attachment.
-      const chatCanAttach = session?.piSurface === 'chat' && isPiWebEligible(session)
+      const chatCanAttach = session && (session.effectivePiSurface ?? session.piSurface) === 'chat' && isPiWebEligible(session)
         && healthData.terminalServiceReady === true && healthData.initFlagObserved === true
         && (syncStatus === 'success' || syncStatus === 'skipped');
       if (healthData.prewarmReady !== false || chatCanAttach) {
@@ -373,6 +374,7 @@ app.get('/startup-status', async (c) => {
         const confirmed = await ownsReady();
         if (!confirmed) return awaitStartClaim();
         response.revision = confirmed.responseRevision;
+        response.details.effectivePiSurface = confirmed.effectivePiSurface;
         return c.json(buildReadyResponse(response, syncStatus, healthData, cStatus));
       }
 

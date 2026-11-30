@@ -2287,7 +2287,8 @@ describe('Session Store', () => {
         createdAt: new Date().toISOString(), lastAccessedAt: new Date().toISOString(),
       }]);
       await sessionStore.loadSessions();
-      const ready = { stage: 'ready', progress: 100, message: 'Container ready' } as const;
+      const effectivePiSurface = surface ?? 'terminal';
+      const ready = { stage: 'ready', progress: 100, message: 'Container ready', effectivePiSurface } as const;
       let deliverReady!: () => void;
       vi.mocked(api.startSession).mockImplementation((_id, onProgress, onComplete) => {
         deliverReady = () => { onProgress(ready); onComplete(7, 12); };
@@ -2320,17 +2321,14 @@ describe('Session Store', () => {
         expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
         deliverReady();
         await starting;
-        if (surface === 'chat') {
-          const confirmed = () => sessionStore.sessions.find(session => session.id === id);
-          expect(confirmed()).toMatchObject({ generation: 7, lifecycle: 'running' });
-          expect(confirmed()?.revision).toBe(12);
-          expect(getPiWebStatus).toHaveBeenCalledWith(id, 7, expect.any(AbortSignal));
-          mockGetBatchSessionStatus.mockResolvedValueOnce({ statuses: {
-            [id]: { status: 'stopped', lifecycle: 'stopped', generation: 6, revision: 9, ptyActive: false },
-          } });
-          await sessionStore.refreshSessionStatuses();
-          expect(confirmed()).toMatchObject({ generation: 7, lifecycle: 'running' });
-        }
+        const confirmed = () => sessionStore.sessions.find(session => session.id === id);
+        expect(confirmed()).toMatchObject({ generation: 7, lifecycle: 'running', revision: 12, effectivePiSurface });
+        if (surface === 'chat') expect(getPiWebStatus).toHaveBeenCalledWith(id, 7, expect.any(AbortSignal));
+        mockGetBatchSessionStatus.mockResolvedValueOnce({ statuses: {
+          [id]: { status: 'stopped', lifecycle: 'stopped', generation: 6, revision: 9, ptyActive: false },
+        } });
+        await sessionStore.refreshSessionStatuses();
+        expect(confirmed()).toMatchObject({ generation: 7, lifecycle: 'running', effectivePiSurface });
         expect(screen.getByText('Ready to open', { selector: '.init-progress-stage-label' })).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Open' }));
         expect(screen.queryByTestId('init-progress')).not.toBeInTheDocument();

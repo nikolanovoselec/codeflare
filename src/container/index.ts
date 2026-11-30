@@ -1621,12 +1621,13 @@ export class container extends Container<Env> implements ContainerEnvState {
       // request for the previous generation cannot overwrite the winner's config.
       await this.ctx.storage.put(SESSION_LAUNCH_GENERATION_KEY, current.lifecycleGeneration + 1);
       if (this.sessionStopInFlight || this.sessionKillInFlight) return conflict();
-      const claimed = await repository.start(bucketName, sessionId, new Date().toISOString(), current.lifecycleGeneration, current.shutdown);
+      const piLaunch = isPiWebEligible(current) ? (surface.data ? 'saved' : 'terminal') : undefined;
+      const claimed = await repository.start(bucketName, sessionId, new Date().toISOString(), current.lifecycleGeneration, current.shutdown, piLaunch);
       if (!claimed) return conflict();
       // Own the launch before acknowledgement. It waits for this configuration
       // reservation to settle, but does not depend on its RPC caller returning.
       void this.launchSession({ bucket: bucketName, sessionId, generation: claimed.lifecycleGeneration }, {
-        surface: surface.data && (claimed.piSurface ?? 'terminal'), mergedSnapshot: claimed.mergedSnapshotId,
+        surface: surface.data && claimed.effectivePiSurface, mergedSnapshot: claimed.mergedSnapshotId,
       }).catch(() => {
         this.logger.warn('Session start not confirmed', { sessionId, lifecycleGeneration: claimed.lifecycleGeneration });
       });

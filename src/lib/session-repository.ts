@@ -12,6 +12,7 @@ export interface D1Session extends AuthoritySession {
   workspace: SessionWorkspace;
   terminalMode: TerminalMode;
   piSurface?: PiSurface;
+  effectivePiSurface?: PiSurface;
   tabConfig?: TabConfig[];
   clone?: { repo: string; ref?: string };
   clones?: TrackedClone[];
@@ -59,6 +60,7 @@ function fromRow(row: SessionRow): D1Session {
     agentType: optional(row.agent_type as string | null) as AgentType | undefined,
     workspace: row.workspace as SessionWorkspace, terminalMode: row.terminal_mode as TerminalMode,
     ...(row.pi_surface === 'terminal' || row.pi_surface === 'chat' ? { piSurface: row.pi_surface } : {}),
+    ...(row.effective_pi_surface === 'terminal' || row.effective_pi_surface === 'chat' ? { effectivePiSurface: row.effective_pi_surface } : {}),
     tabConfig: json<TabConfig[]>(row.tab_config_json as string | null),
     clone: json<{ repo: string; ref?: string }>(row.clone_json as string | null),
     clones: json<TrackedClone[]>(row.clones_json as string | null),
@@ -122,20 +124,22 @@ export class D1SessionRepository implements SessionAuthority {
     return result.results.map(fromRow);
   }
 
-  async start(ownerKey: string, sessionId: string, transitionedAt: string, expectedGeneration?: number, resume?: SessionShutdown): Promise<D1Session | null> {
+  async start(ownerKey: string, sessionId: string, transitionedAt: string, expectedGeneration?: number,
+    resume?: SessionShutdown, piLaunch?: 'saved' | 'terminal'): Promise<D1Session | null> {
     const mergedSnapshot = resume?.phase === 'merged' && resume.mergeVerified && !mergeNeedsRetry(resume) ? resume.snapshotId : undefined;
     const uncertain = resume?.phase === 'uncertain' ? { ...resume, resumed: true, delete: false } : null;
     const row = await this.db.prepare(`UPDATE runtime_sessions SET lifecycle_state='starting',
       lifecycle_generation=lifecycle_generation+1, response_revision=response_revision+1,
       observation_sequence=-1, editor_ready=0, editor_ready_error=0,
       cpu=NULL, memory=NULL, disk=NULL, metrics_observed_at=NULL,
-      transitioned_at=?3, lifecycle_reason=NULL${uncertain ? ', shutdown_json=?6' : resume ? ', shutdown_json=NULL, shutdown_order=NULL' : ''}${mergedSnapshot ? ', hermes_merged_snapshot=?6' : ''}
+      effective_pi_surface=CASE ?5 WHEN 'saved' THEN COALESCE(pi_surface, 'terminal') WHEN 'terminal' THEN 'terminal' END,
+      transitioned_at=?3, lifecycle_reason=NULL${uncertain ? ', shutdown_json=?7' : resume ? ', shutdown_json=NULL, shutdown_order=NULL' : ''}${mergedSnapshot ? ', hermes_merged_snapshot=?7' : ''}
       WHERE owner_key=?1 AND session_id=?2 AND lifecycle_state='stopped'
         AND (?4 IS NULL OR lifecycle_generation=?4)
         AND termination_intent_id IS NULL AND boundary_activity_id IS NULL
         AND EXISTS (SELECT 1 FROM session_cutover WHERE id=1 AND state='complete')
-        ${resume ? 'AND shutdown_json=?5' : ''}
-      RETURNING *`).bind(ownerKey, sessionId, transitionedAt, expectedGeneration ?? null,
+        ${resume ? 'AND shutdown_json=?6' : ''}
+      RETURNING *`).bind(ownerKey, sessionId, transitionedAt, expectedGeneration ?? null, piLaunch ?? null,
         ...(resume ? [JSON.stringify(resume)] : []), ...(uncertain ? [JSON.stringify(uncertain)] : mergedSnapshot ? [fixedMasterReceiptPrefix + mergedSnapshot] : [])).first<SessionRow>();
     return row ? fromRow(row) : null;
   }
@@ -144,7 +148,7 @@ export class D1SessionRepository implements SessionAuthority {
     terminationIntent?: string): Promise<boolean> {
     if (!Number.isSafeInteger(generation) || generation < 1 || !Number.isSafeInteger(sequence) || sequence < 1) return false;
     const result = await this.db.prepare(`UPDATE runtime_sessions
-      SET pi_surface=?5, pi_surface_generation=?3, pi_surface_sequence=?4, response_revision=response_revision+1
+      SET pi_surface=?5, effective_pi_surface=?5, pi_surface_generation=?3, pi_surface_sequence=?4, response_revision=response_revision+1
       WHERE owner_key=?1 AND session_id=?2 AND lifecycle_generation=?3
         AND ((lifecycle_state='running' AND termination_intent_id IS NULL AND ?6 IS NULL)
           OR (lifecycle_state='stopping' AND termination_intent_id=?6)) AND boundary_activity_id IS NULL
@@ -159,7 +163,7 @@ export class D1SessionRepository implements SessionAuthority {
       lifecycle_generation=lifecycle_generation+1, response_revision=response_revision+1,
       observation_sequence=-1, editor_ready=0, editor_ready_error=0,
       cpu=NULL, memory=NULL, disk=NULL, metrics_observed_at=NULL,
-      transitioned_at=?5, lifecycle_reason=NULL, shutdown_json=?6
+      transitioned_at=?5, lifecycle_reason=NULL, effective_pi_surface=NULL, shutdown_json=?6
       WHERE owner_key=?1 AND session_id=?2 AND lifecycle_generation=?3 AND shutdown_json=?4
         AND lifecycle_state='stopped' AND shutdown_order IS NOT NULL
         AND termination_intent_id IS NULL AND boundary_activity_id IS NULL
@@ -300,7 +304,7 @@ export class D1SessionRepository implements SessionAuthority {
   }
 
   async confirmStopped(ownerKey: string, sessionId: string, generation: number, intentId: string, observedAt: string): Promise<boolean> {
-    const result = await this.db.prepare(`UPDATE runtime_sessions SET lifecycle_state='stopped',
+    const result = await this.db.prepare(`UPDATE runtime_sessions SET lifecycle_state='stopped', effective_pi_surface=NULL,
       transitioned_at=?5, last_active_at=?5, response_revision=response_revision+1,
       unreachable_incident_id=NULL, unreachable_first_observed_at=NULL, unreachable_deadline_ms=NULL,
       termination_intent_id=NULL, termination_generation=NULL, termination_claimed_at=NULL,

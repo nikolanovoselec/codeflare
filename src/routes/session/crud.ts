@@ -86,7 +86,7 @@ function toWorkspaceApiSession(session: Session | D1Session) {
   } : session;
   return {
     ...toApiSession(normalized),
-    ...('sessionId' in session ? { ...shutdownProjection(session), lifecycle: session.lifecycleState, generation: session.lifecycleGeneration, revision: session.responseRevision, unreachableDeadlineMs: session.unreachableDeadlineMs, piSurface: session.piSurface } : {}),
+    ...('sessionId' in session ? { ...shutdownProjection(session), lifecycle: session.lifecycleState, generation: session.lifecycleGeneration, revision: session.responseRevision, unreachableDeadlineMs: session.unreachableDeadlineMs, piSurface: session.piSurface, effectivePiSurface: session.effectivePiSurface } : {}),
     workspace: resolveSessionWorkspace(normalized.workspace),
     terminalMode: resolveTerminalMode(normalized.terminalMode),
   };

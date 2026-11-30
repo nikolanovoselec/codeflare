@@ -398,6 +398,8 @@ Open the dropdown and verify **Vibe Mode** and **Code Mode**, with an accent-fil
 - For [REQ-AGENT-276 AC7](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), reopen a running session with the opposite mode after reload. It keeps the current mode without a handoff. Switch it from the workspace header.
 - For [REQ-AGENT-276 AC6](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), Stop the disposable session normally, change the Dashboard default, and Resume. It opens in its last confirmed workspace mode.
 
+When Enterprise policy stops offering an installed Pi, a stopped Vibe session resumes in Code and stays in Code after reload. Reopening a generation already running Vibe shows that Vibe is unavailable without switching writers. See [REQ-AGENT-303](../../sdd/spec/agents.md#req-agent-303-session-surfaces-after-enterprise-pi-policy-changes).
+
 At 390px verify the icon-only dropdown sits before Profile and opens the same choices. Separately, on desktop, narrow the Dashboard card until the text no longer fits; the icon should replace it, and the label should return when it fits again.
 
 Use an authorized running Enterprise workspace with the mode selector, VS Code, Vault, and the sleep countdown visible.

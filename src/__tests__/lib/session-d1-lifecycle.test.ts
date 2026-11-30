@@ -14,6 +14,7 @@ import shutdownMigration from '../../../migrations/usage/0005_session_shutdown.s
 
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import surfaceMigration from '../../../migrations/usage/0006_session_pi_surface.sql?raw';
+import effectiveSurfaceMigration from '../../../migrations/usage/0007_session_effective_pi_surface.sql?raw';
 
 const db = (env as unknown as { USAGE_DB: D1Database }).USAGE_DB;
 
@@ -36,7 +37,7 @@ async function createSession(owner = 'owner-a', sessionId = 'session01') {
 }
 
 beforeAll(async () => {
-  for (const sql of [migration, boundaryMigration, shutdownMigration, surfaceMigration]) {
+  for (const sql of [migration, boundaryMigration, shutdownMigration, surfaceMigration, effectiveSurfaceMigration]) {
     for (const statement of sql.split(';').map((part: string) => part.trim()).filter(Boolean)) {
       await db.prepare(statement).run();
     }
@@ -313,7 +314,7 @@ describe('REQ-SESSION-031: complete D1 session authority', () => {
     const now = '2027-01-01T00:00:00.000Z';
     await repository.create({ ownerKey: 'owner-a', sessionId: 'session01', name: 'Pi', createdAt: now,
       lastAccessedAt: now, agentType: 'pi', workspace: 'terminal', terminalMode: 'classic', piSurface: 'chat' });
-    expect(await repository.start('owner-a', 'session01', now, 0)).toMatchObject({ piSurface: 'chat', lifecycleGeneration: 1 });
+    expect(await repository.start('owner-a', 'session01', now, 0, undefined, 'terminal')).toMatchObject({ piSurface: 'chat', effectivePiSurface: 'terminal', lifecycleGeneration: 1 });
     await db.prepare("UPDATE runtime_sessions SET lifecycle_state='running' WHERE session_id='session01'").run();
     expect(await repository.recordPiSurface('owner-b', 'session01', 1, 1, 'terminal')).toBe(false);
     expect(await repository.recordPiSurface('owner-a', 'session01', 1, 2, 'terminal')).toBe(true);
@@ -324,10 +325,11 @@ describe('REQ-SESSION-031: complete D1 session authority', () => {
     expect(await repository.recordPiSurface('owner-a', 'session01', 1, 3, 'chat', 'stop-one')).toBe(true);
     expect(await repository.confirmStopped('owner-a', 'session01', 1, 'stop-one', now)).toBe(true);
     expect(await repository.recordPiSurface('owner-a', 'session01', 1, 4, 'terminal', 'stop-one')).toBe(false);
-    expect(await repository.start('owner-a', 'session01', now, 1)).toMatchObject({ piSurface: 'chat', lifecycleGeneration: 2 });
+    expect(await repository.start('owner-a', 'session01', now, 1, undefined, 'saved')).toMatchObject({ piSurface: 'chat', effectivePiSurface: 'chat', lifecycleGeneration: 2 });
     await db.prepare("UPDATE runtime_sessions SET lifecycle_state='running' WHERE session_id='session01'").run();
     expect(await repository.recordPiSurface('owner-a', 'session01', 1, 99, 'chat')).toBe(false);
-    expect(await repository.recordPiSurface('owner-a', 'session01', 2, 1, 'chat')).toBe(true);
+    expect(await repository.recordPiSurface('owner-a', 'session01', 2, 1, 'terminal')).toBe(true);
+    expect(await repository.getSession('owner-a', 'session01')).toMatchObject({ piSurface: 'terminal', effectivePiSurface: 'terminal', lifecycleGeneration: 2 });
   });
 
   it('rejects old generations and delayed or equal observation sequences', async () => {

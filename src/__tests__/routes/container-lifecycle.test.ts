@@ -273,6 +273,7 @@ describe('Container Lifecycle Routes', () => {
       { terminalMode: 'classic', surface: 'terminal', stored: undefined, body: '{"surface":"chat"}' },
       { terminalMode: 'classic', surface: 'terminal', stored: undefined, body: '{"surface":"terminal"}' },
       { terminalMode: 'classic', surface: 'terminal', stored: undefined, body: '' },
+      { terminalMode: 'classic', surface: 'chat', stored: 'chat', body: '' },
       { terminalMode: 'classic', surface: 'chat', stored: 'chat', body: '{"surface":"terminal"}' },
       { terminalMode: 'classic', surface: 'terminal', stored: 'terminal', body: '{"surface":"chat"}' },
     ] as const)('REQ-AGENT-272 AC1: forwards $terminalMode $surface with Start body $body', async ({ terminalMode, surface, body, stored = undefined }) => {

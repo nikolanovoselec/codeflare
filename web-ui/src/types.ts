@@ -315,6 +315,7 @@ export interface Session {
   workspace?: SessionWorkspace;
   terminalMode?: TerminalMode;
   piSurface?: PiSurface;
+  effectivePiSurface?: PiSurface;
   editorReady?: boolean;
   editorReadyError?: boolean;
   tabConfig?: TabConfig[];
@@ -362,6 +363,7 @@ interface InitProgressDetail {
 export type RepositoryRestoreStatus = 'pending' | 'restoring' | 'complete' | 'issues';
 
 export interface InitProgress {
+  effectivePiSurface?: PiSurface;
   repositoryRestore?: RepositoryRestoreStatus;
   repositoryRestoreRepos?: string[];
   stage: InitStage;
@@ -390,6 +392,7 @@ export interface StartupStatusResponse {
     restoreWarning?: string;
     healthServerOk?: boolean;
     terminalServerOk?: boolean;
+    effectivePiSurface?: PiSurface;
     repositoryRestore?: RepositoryRestoreStatus;
     repositoryRestoreRepos?: string[];
     editorReady?: boolean;

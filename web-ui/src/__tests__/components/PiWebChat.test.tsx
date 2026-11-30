@@ -189,7 +189,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       const chat = existing ?? mount();
       chat.historyReady = true;
       chat.setAttribute('data-codeflare-history-ready', '');
-      if (lateRoot) app.dispatchEvent(new Event('codeflare-transcript-readiness', { bubbles: true }));
+      if (lateRoot) chat.dispatchEvent(new Event('codeflare-transcript-readiness', { bubbles: true, composed: true }));
       await Promise.resolve();
       expect(ready).toHaveBeenLastCalledWith(true, expect.any(Function));
       expect(chatFrame()).toBe(frame);

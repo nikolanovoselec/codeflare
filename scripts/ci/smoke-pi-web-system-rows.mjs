@@ -33,7 +33,8 @@ const fixture = `<!doctype html><title>Pi Web SYSTEM rows</title>${importMap}<bo
 let result;
 try {
   await import('/assets/${mains[0]}');
-  const chat = document.body.appendChild(document.createElement('chat-view'));
+  const shell = document.body.appendChild(document.createElement('div')).attachShadow({ mode: 'open' });
+  const chat = shell.appendChild(document.createElement('chat-view'));
   chat.historyReady = false;
   await chat.updateComplete;
   if (chat.hasAttribute('data-codeflare-history-ready')) throw Error('Unloaded history must not signal readiness');

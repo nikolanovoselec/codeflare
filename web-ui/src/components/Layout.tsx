@@ -299,7 +299,7 @@ const Layout: Component<LayoutProps> = (props) => {
     return selection?.id === sessionStore.activeSessionId ? selection?.surface : undefined;
   };
   const awaitingChatStart = () => selectedStartupSurface() === 'chat';
-  const expectedPiSurface = () => selectedStartupSurface() ?? piWebSession()?.piSurface;
+  const expectedPiSurface = () => selectedStartupSurface() ?? piWebSession()?.effectivePiSurface ?? piWebSession()?.piSurface;
   const terminalIdForSession = (session: Pick<SessionWithStatus, 'id' | 'terminalMode'>) =>
     resolveTerminalMode(session.terminalMode) === 'herdr'
       ? '1'
@@ -440,13 +440,11 @@ const Layout: Component<LayoutProps> = (props) => {
       || (status && status.phase !== 'opening' && status.phase !== 'complete' && status.phase !== 'active'))));
     return { start, frame, blocked };
   });
-  const [ordinaryPiStart, setOrdinaryPiStart] = createSignal<{ id: string; generation?: number }>();
   const unavailableVibe = () => {
     const session = sessionStore.getActiveSession();
-    return !piSurfaceAllowed() && isPiWebSession(session) && session?.piSurface === 'chat'
-      && session.status === 'running'
-      && (session.lifecycle === undefined || session.lifecycle === 'running')
-      && !(ordinaryPiStart()?.id === session.id && ordinaryPiStart()?.generation === session.generation);
+    return !piSurfaceAllowed() && isPiWebSession(session)
+      && (session?.effectivePiSurface ?? session?.piSurface) === 'chat'
+      && session?.status === 'running' && (session.lifecycle === undefined || session.lifecycle === 'running');
   };
   const showPiWebPanel = createMemo(() => {
     if (unavailableVibe()) return true;
@@ -1078,12 +1076,8 @@ const Layout: Component<LayoutProps> = (props) => {
   const shutdownBlocksSelection = (session: SessionWithStatus) => isShutdownInProgress(session.shutdownPhase)
     || (session.shutdownPhase !== undefined && sessionStore.isMemoryRetryPending(session.id));
 
-  const savedStartSurface = (session: SessionWithStatus) => {
-    if (!isPiWebSession(session)) return undefined;
-    if (piSurfaceAllowed()) return session.piSurface;
-    if (session.generation !== undefined) setOrdinaryPiStart({ id: session.id, generation: session.generation + 1 });
-    return undefined;
-  };
+  const savedStartSurface = (session: SessionWithStatus) =>
+    isPiWebSession(session) && piSurfaceAllowed() ? session.piSurface : undefined;
 
   const openSessionWorkspace = (
     id: string,

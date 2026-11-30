@@ -338,6 +338,7 @@ async function refreshSessionStatusesOnce(forceManagedReleaseCheck: boolean): Pr
       if (idx !== -1) {
         if (session.cardMisses) setStateRaw('sessions', idx, 'cardMisses', undefined);
         if (remote.piSurface !== undefined) setStateRaw('sessions', idx, 'piSurface', remote.piSurface);
+        if (remote.generation !== undefined) setStateRaw('sessions', idx, 'effectivePiSurface', remote.effectivePiSurface);
         if (remote.lastActiveAt) setStateRaw('sessions', idx, 'lastActiveAt', remote.lastActiveAt);
         if (remote.lastStartedAt) setStateRaw('sessions', idx, 'lastStartedAt', remote.lastStartedAt);
         setStateRaw('sessions', idx, 'startupStage', remote.startupStage);

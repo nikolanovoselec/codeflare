@@ -15,6 +15,7 @@ function row(ownerKey: string, session: Record<string, any>): Record<string, unk
     clones_json: session.clones ? JSON.stringify(session.clones) : null,
     lifecycle_state: session.status === 'initializing' ? 'starting' : (session.status ?? 'stopped'),
     lifecycle_generation: session.lifecycleGeneration ?? 0,
+    effective_pi_surface: session.effectivePiSurface ?? null,
     pi_surface: session.piSurface ?? null,
     response_revision: session.responseRevision ?? 0,
     observation_sequence: session.observationSequence ?? -1,
@@ -73,6 +74,9 @@ export function createMockSessionD1(kv: MockKV): D1Database {
             if (!session || session.status !== 'stopped' || session.terminationIntentId || session.boundaryActivityId
                 || (args[3] != null && (session.lifecycleGeneration ?? 0) !== args[3])) return null;
             session.status = 'starting'; session.lifecycleGeneration = (session.lifecycleGeneration ?? 0) + 1;
+            if (sql.includes('effective_pi_surface=CASE')) {
+              session.effectivePiSurface = args[4] === 'saved' ? session.piSurface ?? 'terminal' : args[4] ?? undefined;
+            }
             session.observationSequence = -1; session.responseRevision = (session.responseRevision ?? 0) + 1;
             session.editorReady = false; session.editorReadyError = false;
             session.transitionedAt = args[2]; session.lifecycleReason = undefined;
@@ -116,6 +120,7 @@ export function createMockSessionD1(kv: MockKV): D1Database {
               return { success: true, meta: { changes: 0 } };
             }
             session.piSurface = surface;
+            session.effectivePiSurface = surface;
             session.piSurfaceGeneration = generation;
             session.piSurfaceSequence = sequence;
           }
@@ -172,7 +177,7 @@ export function createMockSessionD1(kv: MockKV): D1Database {
           else if (/SET\s+lifecycle_state='stopped'/.test(sql)) {
             if (session.status !== 'stopping' || session.terminationIntentId !== args[3]
               || (session.lifecycleGeneration ?? 0) !== args[2] || session.boundaryActivityId) return { success: true, meta: { changes: 0 } };
-            session.status = 'stopped'; session.lastActiveAt = args[4]; session.terminationIntentId = undefined; session.terminationGeneration = undefined;
+            session.status = 'stopped'; session.effectivePiSurface = undefined; session.lastActiveAt = args[4]; session.terminationIntentId = undefined; session.terminationGeneration = undefined;
             session.terminationClaimedAt = undefined; session.terminationSignalAcceptedAt = undefined;
             session.unreachableIncidentId = undefined; session.unreachableFirstObservedAt = undefined; session.unreachableDeadlineMs = undefined;
           }
