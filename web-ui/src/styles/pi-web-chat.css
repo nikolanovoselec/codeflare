@@ -92,6 +92,13 @@
   block-size: 100%;
 }
 
+@container chat-workspace (min-width: 1440px) {
+  /* Leave at least 1181px inside the bordered iframe for Pi Web's stock split. */
+  .layout-workspace--chat > :is(header, .layout-middle) {
+    inline-size: 1200px;
+  }
+}
+
 @container chat-workspace (max-width: 760px) or (max-height: 480px) {
   .layout-workspace--chat::before,
   .layout-workspace--chat::after {

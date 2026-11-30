@@ -91,7 +91,7 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
   try {
     const key = 'pi-web:panel-collapse:v1';
     if (localStorage.getItem(key) === null) {
-      localStorage.setItem(key, JSON.stringify({ version: 1, navigationPanelCollapsed: true, workspacePanelCollapsed: false }));
+      localStorage.setItem(key, JSON.stringify({ version: 1, navigationPanelCollapsed: true, workspacePanelCollapsed: true }));
     }
   } catch { /* Stock also tolerates unavailable browser storage. */ }
 
@@ -169,6 +169,12 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
       if (complete || chat.pendingDialogs?.length || chat.closedDialogs?.length) {
         compact(undefined, complete);
         if (complete) { stopSampling(); dom.disconnect(); layout?.disconnect(); }
+        return;
+      }
+      // Stock switches to two-column layout when its right pane is collapsed.
+      // Keep an open Files pane usable even before the first Chat message.
+      if (app.shadowRoot?.querySelector('.shell:not(.two-column-layout) > workspace-panel')) {
+        compact();
         return;
       }
       const frameHeight = frame.offsetHeight;

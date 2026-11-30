@@ -1212,7 +1212,7 @@ Claude's clone hook injects a directive that tells the agent to compare `graphif
 
 Pi keeps the internal follow-up out of chat and shows a short Graphify notification. The user still receives the actual consent choice when a build or refresh is possible.
 
-Fresh graphs produce an information message only. Pi shows a short STALE notification before presenting choices for a stale graph; an unknown-freshness graph asks without the stale flag. Both offer existing-graph-as-is, Full repo AST-only update, or Full repo semantic refresh.
+Fresh graphs produce an information message only. For a stale graph, Pi shows a brief STALE notification and asks whether to refresh without repeating graph paths or commit IDs. Unknown freshness asks without the stale flag. Both offer keeping the existing graph, Full repo AST-only update, or Full repo semantic refresh.
 
 Freshness plus on-disk existence are resolved at clone-event time via `exists`/`freshness` callbacks. The AST-only update uses the bounded upstream-update wrapper only after the user chooses it.
 
@@ -1225,6 +1225,8 @@ Executable argv parsing tolerates leading environment assignments (`BROWSER="" g
 ### Pi native graphify tools ([REQ-AGENT-023](../../sdd/spec/agents.md#req-agent-023-knowledge-graph-capability-graphify) AC2, AC4; [REQ-AGENT-245](../../sdd/spec/agents.md#req-agent-245-graphify-active-repository-and-fallback))
 
 Graphify deliberately uses first-party native Pi tools rather than routing through Pi's separately installed MCP adapter. Codeflare exposes `graphify_query`, `graphify_path`, and `graphify_explain` through `graphify-native.ts`; the extension shells the same upstream `graphify` CLI used by Claude's MCP server and passes the resolved `--graph` path explicitly.
+
+At startup, advanced Pi sessions show a one-line notice if the active repository has a graph. Pi supplies its path and any available counts to the model, not to the notification bar.
 
 Graph resolution is local-first: the cwd repo's `graphify-out/graph.json` wins,
 then the same-repo sentinel's graph, then `~/.graphify/global-graph.json`.

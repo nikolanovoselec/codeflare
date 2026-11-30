@@ -775,7 +775,7 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
           display: false,
         }, { deliverAs: "followUp", triggerTurn: true });
         const stale = decision.action.freshness === "stale";
-        ctx.ui.notify(stale ? "Graphify · STALE graph; choice requested" : "Graphify · graph choice requested", stale ? "warning" : "info");
+        ctx.ui.notify(stale ? "Graphify: STALE graph. Refresh?" : "Graphify · graph choice requested", stale ? "warning" : "info");
       }
     }
 

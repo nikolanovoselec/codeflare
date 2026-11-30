@@ -1084,8 +1084,8 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Acceptance Criteria:**
 
-1. A ready, empty Chat starts with the composer centered and no history space, even if its history becomes ready after early measurements. On capable images, size the preloaded empty frame before enabling Open. <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (sizes late empty history before making the preloaded frame available to Open) --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts an empty history that becomes ready after startup sampling ends, without reloading) -->
-2. The first visible message expands Chat from its center to its normal limits. Reduced motion skips the animation. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+1. A ready, empty Chat without an open side pane starts with the composer centered and no history space, even if its history becomes ready after early measurements. On capable images, size the preloaded empty frame before enabling Open. <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (sizes late empty history before making the preloaded frame available to Open) --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts an empty history that becomes ready after startup sampling ends, without reloading) -->
+2. The first visible message expands compact Chat from its center to its normal limits. Reduced motion skips the animation. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 3. A restored Chat with populated history opens at full size. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 4. On phones, compact Chat centers in the space below the top-edge session header. Expanding Chat does not move that header. <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--chat --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 5. On phones, opening or resizing the keyboard keeps ready empty Chat compact while its controls fit (AC7); focusing or typing without sending does not expand history. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps an empty Chat usable when the visual viewport shrinks (tablet: %s)) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
@@ -1094,8 +1094,8 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Constraints:**
 
-- On desktop, the open Chat panel uses 80% of available width and the frame uses 80% of height left after the header, capped at 800px wide and 1200px tall. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-- Outside phones, views up to 760px wide or 480px tall use 12px plus safe-area gutters instead of proportional sizing, retaining the same caps. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+- On desktop, the open Chat panel uses 80% of available width capped at 800 CSS px, except for the wide workspace in [REQ-AGENT-305](#req-agent-305-side-by-side-files-in-vibe). The frame uses 80% of height left after the header, capped at 1200 CSS px. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+- Outside phones, views up to 760px wide or 480px tall use 12px plus safe-area gutters instead of proportional sizing, subject to the wide workspace width above. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 - On phones, the single header spans the screen at the top, respecting the safe area; full-size Chat fills the remaining area without a border or rounding. <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--chat --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 - The composer stays operable, including with the mobile keyboard or browser zoom. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
@@ -1104,6 +1104,32 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Dependencies:** [REQ-AGENT-280](#req-agent-280-attachment-gated-workspace-reveal)
 
 **Verification:** Automated: [Chat sizing fallback](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+
+**Status:** Planned
+
+---
+
+### REQ-AGENT-305: Side-by-side Files in Vibe
+
+**Intent:** Let users inspect workspace files without leaving Chat on wide desktops.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. At workspace widths of 1440 CSS px or more, Files can appear to the right of Chat. <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--chat --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+2. The pane starts closed unless the browser has a saved Pi Web pane choice. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (starts with Sessions and Files panes closed unless the browser has saved a choice) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+3. Pi Web’s workspace chevron hides and restores the pane without reloading Chat. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+4. While the side pane is open, empty Chat uses the normal frame height so the preview is not squeezed to composer height. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+5. In narrower workspaces, Chat and Files switch the main view instead of appearing side by side. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+
+**Constraints:** The stock Files view does not gain write access. The Files tab and the pane chevron retain their separate stock actions.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-274](#req-agent-274-stock-pi-chat-controls), [REQ-AGENT-287](#req-agent-287-empty-and-restored-vibe-layout)
+
+**Verification:** Automated: [Pinned Pi Web browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Chat wrapper sizing](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Planned
 
@@ -1436,7 +1462,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Acceptance Criteria:**
 
 1. Without a saved preference, the Sessions sidebar starts closed and can be opened with its toggle. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-2. A fresh Chat frame on the same browser origin respects the saved sidebar choice. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (starts with the Sessions sidebar closed unless the browser has saved a choice) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+2. A fresh Chat frame on the same browser origin respects the saved sidebar choice. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (starts with Sessions and Files panes closed unless the browser has saved a choice) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
 **Constraints:** None.
 
@@ -2517,7 +2543,7 @@ None.
 
 1. Advanced mode tracks the active repository by walking up to the nearest Git checkout; a bare graph directory does not establish repository identity. Resolution understands command-local `cd ... &&` and `git -C ...` forms. <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-245 AC1: git -C selects the command repository (%s)) --> <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::effectivePathForCommand --> <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::updateActiveRepoFromPath --> <!-- @test: host/__tests__/graphify-active-repo.test.js (graphify-active-repo.sh / REQ-VAULT-004 (unified global graph merges vault + active repos)) -->
 2. Pi query tools prefer the session cwd repository graph, then an eligible same-repository sentinel graph, then the merged global graph. A different-repository sentinel cannot displace a known cwd repository. <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-245 AC2: a graphless known cwd repository rejects a foreign sentinel graph) --> <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::pickGraphSource --> <!-- @test: src/__tests__/lib/graphify-native.test.ts (pickGraphSource (REQ-AGENT-023)) -->
-3. At Pi session startup, an existing graph gets a one-line notice; graph paths and counts stay in model context. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::registerCodeflarePi --> <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-245: shows a short startup notice and keeps graph details in model context) -->
+3. When the active repository has a graph, advanced Pi sessions show a one-line startup notice; graph paths and counts stay in model context. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::registerCodeflarePi --> <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-245: shows a short startup notice and keeps graph details in model context) -->
 
 **Constraints:** Pi fails soft when no graph exists; this fallback never authorizes graph creation or refresh.
 
@@ -2671,7 +2697,7 @@ None.
 2. Pi delivers clone triage as a hidden native follow-up in the same session after the clone tool call. A short status replaces the injected prompt in chat; the actual consent choice remains available. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::graphifyClonePromptDecision --> <!-- @manual --> <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-025: clone triage keeps the directive hidden (%s)) -->
 3. Clone triage resolves the destination from the tool's reported path before falling back to command parsing; unresolved shell variables never appear as destination paths. <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::cloneTargetPath --> <!-- @manual: Exercise representative clone outputs and inspect resolved destinations. -->
 4. When the cloned repository's graph is absent, the directive asks which graph action the user wants before any graph work, offering Full repo AST-only, Full repo semantic intent, or no graph action. <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::renderGraphifyCloneDirective --> <!-- @manual: Exercise a clone without graph output and inspect offered actions. -->
-5. When the cloned repository's graph exists, fresh graphs are used as-is; a stale graph opens the directive with an explicit STALE warning before the choices, while an unknown-freshness graph asks without the stale flag. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::existingGraphCloneNotice --> <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::renderGraphifyCloneDirective --> <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::graphifyClonePromptDecision --> <!-- @manual -->
+5. Fresh clone graphs are used as-is. For a stale graph, show a short STALE warning and refresh question without paths or commit IDs. Unknown freshness asks without the stale flag. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::registerCodeflarePi --> <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::renderGraphifyCloneDirective --> <!-- @impl: preseed/agents/pi/extensions/graphify-helpers.ts::graphifyClonePromptDecision --> <!-- @test: src/__tests__/lib/pi-vault-repository.test.ts (REQ-AGENT-025: clone triage keeps the directive hidden (%s)) --> <!-- @manual -->
 6. The bounded upstream-update wrapper runs only after the user chooses AST-only, and Full semantic build/refresh must pass through graphify skill detection plus post-detection count confirmation before semantic subagents dispatch. <!-- @manual -->
 7. Clone-hook triage is idempotent per cloned directory per session; Pi suppresses follow-up prompts for failed clones, skipped or already-cloned targets, and durable PR-boundary review lanes. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::shouldHandleClonePrompt --> <!-- @manual -->
 

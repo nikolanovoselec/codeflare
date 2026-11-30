@@ -87,7 +87,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     } finally { localStorage.removeItem(key); }
   });
 
-  it('starts with the Sessions sidebar closed unless the browser has saved a choice', () => {
+  it('starts with Sessions and Files panes closed unless the browser has saved a choice', () => {
     // The pinned stock client reads this storage contract before mounting its panels.
     const key = 'pi-web:panel-collapse:v1';
     localStorage.removeItem(key);
@@ -96,11 +96,11 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       const fresh = open();
       expect(chatFrame()).toBeVisible();
       expect(JSON.parse(localStorage.getItem(key) ?? 'null')).toEqual({
-        version: 1, navigationPanelCollapsed: true, workspacePanelCollapsed: false,
+        version: 1, navigationPanelCollapsed: true, workspacePanelCollapsed: true,
       });
       fresh.unmount();
 
-      const saved = '{"version":1,"navigationPanelCollapsed":false,"workspacePanelCollapsed":true}';
+      const saved = '{"version":1,"navigationPanelCollapsed":false,"workspacePanelCollapsed":false}';
       localStorage.setItem(key, saved);
       open();
       expect(chatFrame()).toBeVisible();
@@ -337,6 +337,18 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       chat.historyReady = true;
       await vi.advanceTimersByTimeAsync(200);
       expect(panel.style.maxHeight).toBe('160px');
+
+      const split = doc.createElement('div');
+      split.className = 'shell';
+      shell.appendChild(split);
+      split.appendChild(shell.querySelector('main')!);
+      split.appendChild(doc.createElement('workspace-panel'));
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('');
+      split.classList.add('two-column-layout');
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('160px');
+      expect(chatFrame()).toBe(frame);
 
       // A foreground relayout briefly reports history almost as tall as the frame.
       // That cannot be a usable cap: it would clip even the existing composer.

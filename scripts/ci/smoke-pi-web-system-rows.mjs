@@ -446,6 +446,9 @@ try {
     workspace.removeAttribute('data-chat-compact');
     const fullHeader = header.getBoundingClientRect();
     const fullFrame = frame.getBoundingClientRect();
+    if ((width === 1440 && frame.contentWindow.innerWidth !== 1198) || (width === 1024 && frame.contentWindow.innerWidth > 800)) {
+      throw Error(width + ': unexpected Pi Web viewport width for the Files layout');
+    }
     const aligned = (head, chat) => head.left === chat.left && head.right === chat.right;
     if (!aligned(compactHeader, compactFrame) || !aligned(fullHeader, fullFrame) || compactFrame.height !== 200 || fullFrame.height <= compactFrame.height) {
       throw Error(width + ': expected aligned compact and full Chat sizing');
@@ -1055,6 +1058,11 @@ async function verifyStockTranscriptControls(child, origin) {
     assert.deepEqual(requests, [], `${label} must not send an intent or stock creation request`);
   };
 
+  // The wrapper seeds the Files pane closed before loading the stock frame.
+  // Leave the Sessions sidebar open here for the navigation assertions below.
+  await page(`localStorage.setItem('pi-web:panel-collapse:v1', JSON.stringify({
+    version: 1, navigationPanelCollapsed: false, workspacePanelCollapsed: true,
+  }))`);
   await navigate(savedPointer);
   await verifyPassive('deep link to another conversation');
   await navigate(bound);
@@ -1255,6 +1263,37 @@ async function verifyStockTranscriptControls(child, origin) {
       .every(button => !button.checkVisibility() && button.getClientRects().length === 0);
   })()`), Boolean);
   await expectFixedTabs();
+
+  // The iframe has 1198px of content width on a 1440px Vibe workspace.
+  await send('Emulation.setDeviceMetricsOverride', { width: 1198, height: 650, deviceScaleFactor: 1, mobile: false });
+  const workspacePanel = `${appRoot}?.querySelector('workspace-panel')`;
+  const split = () => page(`(() => {
+    const main = ${appRoot}?.querySelector('main.chat-view');
+    const files = ${filesContent};
+    const panel = ${workspacePanel};
+    return Boolean(main?.querySelector('conversation-layout')?.checkVisibility() && files?.checkVisibility() && panel?.checkVisibility()
+      && main.getBoundingClientRect().right <= panel.getBoundingClientRect().left);
+  })()`);
+  const collapseFiles = `${workspacePanel}?.shadowRoot?.querySelector('[data-panel-toggle="workspace"][aria-expanded="true"]')`;
+  const expandFiles = `${mobileTabs}?.querySelector('[data-panel-toggle="workspace"][aria-expanded="false"]')`;
+  const closed = () => page(`(() => {
+    const main = ${appRoot}?.querySelector('main.chat-view');
+    return Boolean(main?.checkVisibility() && !(${workspacePanel})?.checkVisibility() && (${expandFiles})?.checkVisibility());
+  })()`);
+  await until('stock honors the closed Files pane preference in Vibe', closed, Boolean);
+  const { loadedAt, selected } = await state();
+  await press(expandFiles);
+  await until('stock Files preview opens to the right of Chat', split, Boolean);
+  await press(collapseFiles);
+  await until('Chat remains visible with the Files pane closed', closed, Boolean);
+  await press(expandFiles);
+  await until('Files can reopen beside Chat', split, Boolean);
+  const reopened = await state();
+  assert.equal(reopened.loadedAt, loadedAt, 'toggling Files must not reload Chat');
+  assert.equal(reopened.selected, selected, 'toggling Files must keep the same conversation');
+  await send('Page.reload');
+  await until('the saved open Files pane is restored on reload', async () =>
+    (await state()).loadedAt !== loadedAt && await split(), Boolean);
 }
 
 // REQ-ENTERPRISE-082: use the stock dialog and the real selection/default UI.

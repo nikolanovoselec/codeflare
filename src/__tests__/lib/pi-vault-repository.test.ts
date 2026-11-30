@@ -99,7 +99,17 @@ it.each(['missing', 'stale', 'fresh'] as const)('REQ-AGENT-025: clone triage kee
     expect(sendMessage).toHaveBeenCalledTimes(1);
     expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ display: false, content: expect.stringContaining('ask the user') }),
       { deliverAs: 'followUp', triggerTurn: true });
-    expect(notify).toHaveBeenCalledWith(graph === 'stale' ? 'Graphify · STALE graph; choice requested' : 'Graphify · graph choice requested', graph === 'stale' ? 'warning' : 'info');
+    expect(notify.mock.calls).toEqual([
+      graph === 'stale' ? ['Graphify: STALE graph. Refresh?', 'warning'] : ['Graphify · graph choice requested', 'info'],
+    ]);
+    if (graph === 'stale') {
+      const [{ content }] = sendMessage.mock.calls[0]!;
+      expect(content).toContain('Graphify is stale. Refresh it?');
+      expect(content).toContain('Use the existing graph as-is');
+      expect(content).toContain('Full repo AST-only update');
+      expect(content).toContain('Full repo semantic refresh');
+      expect(content).toContain('Never run the AST update wrapper or a semantic refresh until the user has chosen');
+    }
   }
 });
 
@@ -117,6 +127,10 @@ it('REQ-AGENT-245: shows a short startup notice and keeps graph details in model
   const { systemPrompt } = await emit(repo, 'before_agent_start');
   expect(systemPrompt).toContain(graph);
   expect(systemPrompt).toContain('1 nodes, 0 links');
+  for (const message of notifications) {
+    expect(message).not.toContain(graph);
+    expect(message).not.toMatch(/\b(?:1 nodes?|0 links?)\b/);
+  }
 });
 
 describe('REQ-AGENT-245: active repository routing', () => {
