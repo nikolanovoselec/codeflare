@@ -132,8 +132,7 @@ A real-browser capability for advanced-mode agents, backed by Cloudflare Browser
 4. Advanced sessions in both supported agents receive the skills for the interactive and cheap-read Browser Run surfaces in [REQ-BROWSER-001](#req-browser-001-browser-run-as-a-webfetch-fallback-claude-code-via-chrome-devtools-mcp), [REQ-BROWSER-003](#req-browser-003-pi-native-browser-run-wrapper), [REQ-BROWSER-005](#req-browser-005-claude-browser-run-mcp-server-read-surface-parity), and [REQ-BROWSER-006](#req-browser-006-pi-interactive-browser-via-chrome-devtools-through-the-pi-mcp-adapter). <!-- @impl: scripts/agent-seed-core.mjs::compileAgentSeed --> <!-- @manual -->
 5. Both `browser-e2e` skills direct deterministic invariants to scripted CI rather than semantic verification. <!-- @impl: preseed/agents/claude/skills/browser-e2e/SKILL.md::How to use --> <!-- @manual -->
 6. Separately authorized interactive Browser Run and deployed `browser-e2e` workflows may navigate, interact, evaluate page scripts and verify rendered behavior through the credential-gated surface. <!-- @impl: preseed/agents/claude/skills/browser-e2e/SKILL.md::How to use --> <!-- @impl: preseed/agents/pi/skills/browser-e2e/SKILL.md::How to use (interactive direct tools) --> <!-- @manual -->
-7. New tasks use a disposable isolated browser context. When continuity is needed, the agent discovers and verifies an authorized existing browser without asking the user for a session ID. <!-- @impl: preseed/agents/claude/skills/browser-run/SKILL.md::Interactive discovery and recovery --> <!-- @impl: preseed/agents/pi/skills/browser-run/SKILL.md::Interactive preflight and recovery --> <!-- @manual: documentation/lanes/preseed.md#browser-semantic-observation -->
-8. Desktop checks start at a verified 1920×1080 viewport. Use smaller viewports only for explicit responsive checks, then restore the desktop size. <!-- @impl: preseed/agents/claude/skills/browser-e2e/SKILL.md::How to use --> <!-- @impl: preseed/agents/pi/skills/browser-e2e/SKILL.md::How to use (interactive direct tools) --> <!-- @manual: documentation/lanes/preseed.md#browser-semantic-observation -->
+7. Desktop checks start at a verified 1920×1080 viewport. Use smaller viewports only for explicit responsive checks, then restore the desktop size. <!-- @impl: preseed/agents/claude/skills/browser-e2e/SKILL.md::How to use --> <!-- @impl: preseed/agents/pi/skills/browser-e2e/SKILL.md::How to use (interactive direct tools) --> <!-- @manual: documentation/lanes/preseed.md#browser-semantic-observation -->
 
 **Constraints:**
 
@@ -428,3 +427,24 @@ Task #114 implementation candidate follows [RED CI40255590866](https://github.co
 **Status:** Implemented
 
 ---
+
+### REQ-BROWSER-013: Interactive browser selection
+
+**Intent:** Isolate new browser tasks and preserve authorized continuity when a task depends on existing state.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. New interactive tasks use a disposable isolated browser context. <!-- @impl: preseed/agents/claude/skills/browser-run/SKILL.md::Interactive discovery and recovery --> <!-- @impl: preseed/agents/pi/skills/browser-run/SKILL.md::Interactive preflight and recovery --> <!-- @manual: documentation/lanes/preseed.md#browser-semantic-observation -->
+2. For continuity, reuse an existing browser only after verifying it through an authorized route. If essential continuity cannot be verified, report it unavailable without replacing the browser. <!-- @impl: preseed/agents/claude/skills/browser-run/SKILL.md::Reattach to a specific Browser Run session --> <!-- @impl: preseed/agents/pi/skills/browser-run/SKILL.md::Reattach to a specific Browser Run session --> <!-- @manual: documentation/lanes/preseed.md#browser-semantic-observation -->
+
+**Constraints:** Never ask the user for a browser session ID. Fresh authorized login is separate from reconnecting and does not recover prior browser state.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-BROWSER-004](#req-browser-004-agent-semantic-e2e-via-browser-run), [REQ-BROWSER-012](#req-browser-012-managed-browser-attachment-authorization)
+
+**Verification:** Manual: [Browser semantic observation](../../documentation/lanes/preseed.md#browser-semantic-observation)
+
+**Status:** Planned

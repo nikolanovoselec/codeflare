@@ -292,22 +292,25 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
   });
 
   it.each([
-    { change: 'a newer mode', generation: GENERATION, sequence: 3 },
-    { change: 'a replacement generation', generation: GENERATION + 1, sequence: 0 },
-  ])('REQ-AGENT-276 AC8: refuses an already recorded receipt superseded by $change in flight', async ({ generation, sequence }) => {
+    { change: 'a newer mode', generation: GENERATION, sequence: 3, surface: 'chat' },
+    { change: 'a newer sequence for the same mode', generation: GENERATION, sequence: 4, surface: 'terminal' },
+    { change: 'a replacement generation', generation: GENERATION + 1, sequence: 0, surface: 'chat' },
+  ] as const)('REQ-AGENT-276 AC8: refuses an already recorded receipt superseded by $change in flight', async ({ generation, sequence, surface }) => {
     const receiptHeader = 'x-codeflare-pi-mode-receipt';
     putSession({ piSurface: 'terminal', effectivePiSurface: 'terminal', piSurfaceGeneration: GENERATION, piSurfaceSequence: 2 });
     switchStatus = { phase: 'complete', surface: 'terminal' };
     upstreamHeaders = { [receiptHeader]: JSON.stringify({ generation: GENERATION, sequence: 2, surface: 'terminal' }) };
-    beforeSwitchStatus = () => putSession({ lifecycleGeneration: generation, piSurface: 'chat', effectivePiSurface: 'chat',
+    beforeSwitchStatus = () => putSession({ lifecycleGeneration: generation, piSurface: surface, effectivePiSurface: surface,
       piSurfaceGeneration: generation, piSurfaceSequence: sequence });
 
     const response = await handlePiWebRequest(request(`${PREFIX}_switch?generation=${GENERATION}`), env);
     expect(response.status).toBe(409);
     expect(response.headers.has(receiptHeader)).toBe(false);
-    expect(await new D1SessionRepository(env.USAGE_DB).getSession(OWNER, SID)).toMatchObject({
-      lifecycleGeneration: generation, piSurface: 'chat', effectivePiSurface: 'chat', responseRevision: 0,
+    const session = await new D1SessionRepository(env.USAGE_DB).getSession(OWNER, SID);
+    expect(session).toMatchObject({
+      lifecycleGeneration: generation, piSurface: surface, effectivePiSurface: surface, responseRevision: 0,
     });
+    expect(session?.piSurfaceReceiptSequence).toBe(sequence || undefined);
   });
 
   it('REQ-AGENT-272 AC5: submits, reads, and cancels only the owned generation’s exact handoff request', async () => {
