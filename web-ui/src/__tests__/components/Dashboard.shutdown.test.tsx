@@ -31,6 +31,7 @@ let deleteResponse: Promise<Response> | undefined;
 let batchResponse: Promise<Response> | undefined;
 let onBatchRequest: (() => void) | undefined;
 let startupRevision: number | undefined;
+let startResponse: Promise<Response> | undefined;
 
 function project(status: Lifecycle, revision: number, shutdownPhase?: Phase, pendingDelete?: boolean, generation = 7) {
   catalog = polled = { status, lifecycle: status, generation, revision, shutdownPhase, pendingDelete };
@@ -75,7 +76,7 @@ beforeEach(async () => {
   catalog = polled = undefined;
   operations = [];
   startupRevision = undefined;
-  retryResponse = deleteResponse = batchResponse = onBatchRequest = undefined;
+  startResponse = retryResponse = deleteResponse = batchResponse = onBatchRequest = undefined;
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
     const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
@@ -89,7 +90,7 @@ beforeEach(async () => {
       return batchResponse ?? Response.json({ statuses: polled ? { [id]: polled } : {} });
     }
     if (url.searchParams.get('sessionId') === id) {
-      if (path === '/api/container/start' && method === 'POST') return Response.json({ generation: 7 });
+      if (path === '/api/container/start' && method === 'POST') return startResponse ?? Response.json({ generation: 7 });
       if (path === '/api/container/startup-status') return Response.json({ stage: 'ready', generation: 7, revision: startupRevision,
         progress: 100, message: 'Ready', details: { bucketName: 'test-bucket', container: 'container', path: '/workspace' } });
     }
@@ -206,7 +207,7 @@ it.each(['Stop', 'Delete'] as const)('REQ-SESSION-043: an open observer dropdown
   await vi.advanceTimersByTimeAsync(SESSION_POLL_TRANSITION_MS);
   expect(card().getByRole('status', { name: 'Memory consolidation pending' })).toBeVisible();
   project('stopping', 12, 'consolidating', action === 'Delete');
-  await vi.advanceTimersByTimeAsync(SESSION_POLL_TRANSITION_MS);
+  await vi.advanceTimersByTimeAsync(1_000);
   expect(card().getByRole('status', { name: 'Consolidating memory' })).toBeVisible();
   expect(card().queryByRole('button', { name: /activate session|resume session/i })).not.toBeInTheDocument();
 
@@ -808,6 +809,36 @@ it.each(['Dashboard', 'dropdown'] as const)('REQ-SESSION-043: %s recovery menu o
   await awaitCommand('deleteSession', () => fireEvent.click(menu.getByRole('button', { name: 'Delete without consolidating memory?' })));
   expect(operations).toEqual([`DELETE ${sessionPath}?discardMemory=7%3A12`]);
   expect(screen.queryByTestId(`session-stat-card-${id}`)).not.toBeInTheDocument();
+});
+
+it('REQ-SESSION-043: rejected recovery Delete leaves Resume tracking intact', async () => {
+  project('stopped', 12, 'memory-not-merged', false, 6);
+  await sessionStore.loadSessions();
+  let releaseStart!: (response: Response) => void;
+  startResponse = new Promise(resolve => { releaseStart = resolve; });
+  deleteResponse = Promise.resolve(Response.json({ error: 'Recovery state changed' }, { status: 409 }));
+  const resume = sessionStore.startSession(id);
+  await sessionStore.deleteSession(id, '6:12');
+  releaseStart(Response.json({ generation: 7 }));
+  await expect(resume).resolves.toBeUndefined();
+  expect(sessionStore.sessions.find(session => session.id === id)).toMatchObject({ status: 'running' });
+});
+
+it('REQ-SESSION-244: pending Retry accelerates the existing idle poll before acknowledgement', async () => {
+  project('stopped', 10, 'memory-not-merged');
+  await sessionStore.loadSessions();
+  vi.useFakeTimers();
+  renderDashboard();
+  sessionStore.startSessionListPolling();
+  await vi.advanceTimersByTimeAsync(0);
+  let releaseRetry!: (response: Response) => void;
+  retryResponse = new Promise(resolve => { releaseRetry = resolve; });
+  const pending = sessionStore.retryMemoryConsolidation(id);
+  project('stopping', 11, 'consolidating');
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(card().getByRole('status', { name: 'Consolidating memory' })).toBeVisible();
+  releaseRetry(accepted('queued'));
+  await pending;
 });
 
 it('REQ-SESSION-043: a settled Stop clears recovery controls and rejects older merge-failure evidence', async () => {

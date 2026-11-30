@@ -6,7 +6,7 @@ export function isShutdownInProgress(phase: ShutdownPhase | undefined): boolean 
   return phase !== undefined && phase !== 'memory-not-merged';
 }
 export function recoveryDeleteFence(session: SessionWithStatus | undefined): string | undefined {
-  if (session?.shutdownPhase === 'memory-not-merged' && session.lifecycle === 'stopped'
+  if (session?.shutdownPhase === 'memory-not-merged' && session.status === 'stopped' && session.lifecycle === 'stopped'
     && session.generation !== undefined && session.revision !== undefined) {
     return `${session.generation}:${session.revision}`;
   }

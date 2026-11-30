@@ -1206,10 +1206,14 @@ const Layout: Component<LayoutProps> = (props) => {
   };
 
   const handleDeleteSession = async (id: string, discardMemory?: string) => {
+    if (discardMemory !== undefined) {
+      await sessionStore.deleteSession(id, discardMemory);
+      return;
+    }
     forgetChat(id);
     if (retainedTerminal()?.pane.sessionId === id) clearRetainedTerminal();
     await batch(() => {
-      const deletion = sessionStore.deleteSession(id, discardMemory);
+      const deletion = sessionStore.deleteSession(id);
       setStartupSurface(current => current?.id === id ? undefined : current);
       return deletion;
     });
@@ -1486,7 +1490,10 @@ const Layout: Component<LayoutProps> = (props) => {
             activeSessionId={sessionStore.activeSessionId}
             onSelectSession={handleSelectSession}
             onStopSession={id => batch(() => { keepDashboardOwnership('replace'); void handleStopSession(id); })}
-            onDeleteSession={(id, discardMemory) => batch(() => { keepDashboardOwnership('replace'); void handleDeleteSession(id, discardMemory); })}
+            onDeleteSession={(id, discardMemory) => batch(() => {
+              if (discardMemory === undefined) keepDashboardOwnership('replace');
+              void handleDeleteSession(id, discardMemory);
+            })}
             onCreateSession={handleCreateSession}
             vibeLaunch={vibeMode() ? {
               disabled: launchingVibe() || !sessionStore.r2Ready || isAtUsageQuota() || sessionStore.isAtSessionLimit()

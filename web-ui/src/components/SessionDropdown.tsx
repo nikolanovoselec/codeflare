@@ -59,7 +59,8 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
   const menuSession = createMemo(() => visibleSessions().find((session) => session.id === menuState().session?.id));
   const recoveryDeleteToken = () => {
     const session = menuSession();
-    return session && !sessionStore.isMemoryRetryPending(session.id) ? recoveryDeleteFence(session) : undefined;
+    const fence = recoveryDeleteFence(session);
+    return fence && session && !sessionStore.isMemoryRetryPending(session.id) ? fence : undefined;
   };
   const menuStatus = () => { const session = menuSession(); return session && sessionCardStatus(session); };
   const [showCreateDialog, setShowCreateDialog] = createSignal(false);

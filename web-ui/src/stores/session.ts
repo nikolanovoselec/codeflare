@@ -54,6 +54,7 @@ import {
   sessionMissCounters,
   refreshSessionStatuses,
   refreshAfterShutdownAccepted,
+  rescheduleShutdownPolling,
   noteAcceptedDelete,
   hasAcceptedDelete,
   clearAcceptedDelete,
@@ -813,6 +814,17 @@ function removeConfirmedSession(id: string, confirmedDelete = false): void {
 }
 
 async function deleteSession(id: string, discardMemory?: string): Promise<void> {
+  if (discardMemory !== undefined) {
+    try {
+      await api.deleteSession(id, discardMemory);
+      clearFreshChatStart(id);
+      invalidateSessionStatusReads();
+      removeConfirmedSession(id, true);
+    } catch (err) {
+      setState('error', err instanceof Error ? err.message : 'Failed to delete session');
+    }
+    return;
+  }
   clearFreshChatStart(id);
   dismissRepositoryRestore(id);
   const attempted = state.sessions.find(session => session.id === id);
@@ -824,7 +836,7 @@ async function deleteSession(id: string, discardMemory?: string): Promise<void> 
       startupCleanup();
       startupCleanups.delete(id);
     }
-    if (await (discardMemory ? api.deleteSession(id, discardMemory) : api.deleteSession(id))) {
+    if (await api.deleteSession(id)) {
       const current = state.sessions.find(session => session.id === id);
       if (current && current.generation === generation) {
         noteAcceptedDelete(id, generation, revision);
@@ -1072,6 +1084,7 @@ async function retryMemoryConsolidation(id: string): Promise<void> {
     || session.snapshotUnavailable || isMemoryRetryPending(id)) return;
   const token = Symbol();
   setState('memoryRetryAttempts', id, { token, generation: session.generation, revision: session.revision });
+  rescheduleShutdownPolling();
   try {
     await api.retryMemoryConsolidation(id);
     refreshAfterShutdownAccepted();

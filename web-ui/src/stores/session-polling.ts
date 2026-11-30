@@ -443,6 +443,12 @@ function scheduleNextPoll(): void {
   }, observingShutdown ? 1_000 : transitioning() ? SESSION_POLL_TRANSITION_MS : SESSION_POLL_STABLE_MS);
 }
 
+/** A local Retry needs fast observation even before its acknowledgement arrives. */
+export function rescheduleShutdownPolling(): void {
+  // If a read owns the cadence, let its settlement choose the next delay.
+  if (sessionListPollTimeout !== null) scheduleNextPoll();
+}
+
 /** Replace the idle timer with a fresh read ordered after the command. */
 export function refreshAfterShutdownAccepted(): void {
   invalidateSessionStatusReads();
