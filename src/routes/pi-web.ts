@@ -206,11 +206,11 @@ export async function handlePiWebRequest(request: Request, env: Env): Promise<Re
             void response.body?.cancel().catch(() => {});
             return Response.json({ error: 'Pi web generation or mode changed' }, { status: 409 });
           }
-          const recorded = sequence === observedSequence
-            || await repository.recordPiSurface(bucketName, sessionId, generation, sequence, surface);
+          const recorded = sequence > observedSequence
+            && await repository.recordPiSurface(bucketName, sessionId, generation, sequence, surface);
           if (!recorded) {
-            // The monitor or another status read may have committed this same
-            // receipt. Do not acknowledge a superseded generation or mode.
+            // Recheck after the Host response even for a duplicate receipt:
+            // the generation or mode may have changed while it was in flight.
             const latest = await repository.getSession(bucketName, sessionId);
             if (latest?.lifecycleGeneration !== generation || latest.lifecycleState !== 'running'
               || latest.terminationIntentId || latest.boundaryActivityId

@@ -190,27 +190,31 @@ const patched = replaceReviewed(
   patchPiWebManualAnswerHandoff(patchPiWebDialogDismissal(patchPiWebUserText(patchPiWebModelPicker(source)))),
   [[readiness, reflectedReadiness], [updateHistory, notifyHistory]],
 );
+function patchPiWebStartupDocument(documentSource) {
+  const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));
+  if (entrypoints.length !== 1) throw new Error('Expected one pinned Pi Web document entry');
+  const [entrypoint] = entrypoints;
+  const documentEntry = `<script type="module" crossorigin src="./assets/${entrypoint}"></script>`;
+  const entrySource = readFileSync(new URL(entrypoint, assets), 'utf8');
+  const startupChunks = ['main', 'styles', 'vendor-editor-core', 'vendor-editor-languages'].map(prefix => {
+    const matches = assetNames.filter(name => new RegExp(`^${prefix}-[\\w-]+\\.js$`).test(name));
+    if (matches.length !== 1 || !entrySource.includes(`"./${matches[0]}"`)) {
+      throw new Error(`Pinned Pi Web startup chunk drift: ${prefix}`);
+    }
+    return matches[0];
+  });
+  // Start the stock entrypoint's own startup fetches with the document, not
+  // after the entrypoint's network round trip. These are static scoped reads.
+  const preloads = startupChunks.map(name => `<link rel="modulepreload" crossorigin href="./assets/${name}">`);
+  return replaceReviewed(documentSource, [
+    ['<html lang="en" data-pi-web-loading>', '<html lang="en" data-pi-web-loading data-codeflare-transcript-readiness>'],
+    [documentEntry, [...preloads, documentEntry].join('\n    ')],
+  ]);
+}
+
 const index = new URL('dist/client/index.html', root);
 const documentSource = readFileSync(index, 'utf8');
-const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));
-if (entrypoints.length !== 1) throw new Error('Expected one pinned Pi Web document entry');
-const [entrypoint] = entrypoints;
-const documentEntry = `<script type="module" crossorigin src="./assets/${entrypoint}"></script>`;
-const entrySource = readFileSync(new URL(entrypoint, assets), 'utf8');
-const startupChunks = ['main', 'styles', 'vendor-editor-core', 'vendor-editor-languages'].map(prefix => {
-  const matches = assetNames.filter(name => new RegExp(`^${prefix}-[\\w-]+\\.js$`).test(name));
-  if (matches.length !== 1 || !entrySource.includes(`"./${matches[0]}"`)) {
-    throw new Error(`Pinned Pi Web startup chunk drift: ${prefix}`);
-  }
-  return matches[0];
-});
-// Start the stock entrypoint's own startup fetches with the document, not
-// after the entrypoint's network round trip. These are static scoped reads.
-const preloads = startupChunks.map(name => `<link rel="modulepreload" crossorigin href="./assets/${name}">`);
-const documentPatched = replaceReviewed(documentSource, [
-  ['<html lang="en" data-pi-web-loading>', '<html lang="en" data-pi-web-loading data-codeflare-transcript-readiness>'],
-  [documentEntry, [...preloads, documentEntry].join('\n    ')],
-]);
+const documentPatched = patchPiWebStartupDocument(documentSource);
 const routes = new URL('dist/server/sessions/sessionRoutes.js', root);
 const routesSource = readFileSync(routes, 'utf8');
 const snapshotRoute = '    app.get(`${prefix}/sessions/:sessionId/transcript-snapshot`, async (request, reply) => {';

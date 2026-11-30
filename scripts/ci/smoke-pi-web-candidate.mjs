@@ -18,6 +18,14 @@ const [main] = assetNames.filter(name => /^main-[\w-]+\.js$/.test(name));
 const [entry] = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));
 const startupChunks = assetNames.filter(name => /^(?:main|styles|vendor-editor-core|vendor-editor-languages)-[\w-]+\.js$/.test(name)).sort();
 assert.equal(startupChunks.length, 4);
+function verifyStartupModulePreloads(html) {
+  const entryPosition = html.indexOf(`<script type="module" crossorigin src="./assets/${entry}"></script>`);
+  assert.ok(entryPosition >= 0);
+  const preloads = [...html.matchAll(/<link rel="modulepreload" crossorigin href="([^"]+)">/g)];
+  assert.deepEqual(preloads.map(match => match[1]).sort(), startupChunks.map(name => `./assets/${name}`));
+  assert.ok(preloads.every(match => match.index < entryPosition), 'the document can fetch its static startup chunks before executing the entrypoint');
+}
+
 const pristine = readFileSync(new URL(`${assets}/${main}`, stock), 'utf8');
 const drifted = pristine.replace('function NN(e){', 'function NN(e, candidate){');
 assert.notEqual(drifted, pristine, 'the fixture must introduce actual source drift');
@@ -42,11 +50,7 @@ try {
       assert.equal(result.status, 0, result.stderr);
       assert.notEqual(readFileSync(bundle, 'utf8'), source, 'the compatible client was actually patched');
       const html = readFileSync(join(installed, 'dist/client/index.html'), 'utf8');
-      const entryPosition = html.indexOf(`<script type="module" crossorigin src="./assets/${entry}"></script>`);
-      assert.ok(entryPosition >= 0);
-      const preloads = [...html.slice(0, entryPosition).matchAll(/<link rel="modulepreload" crossorigin href="\.\/assets\/([\w.-]+)">/g)]
-        .map(match => match[1]).sort();
-      assert.deepEqual(preloads, startupChunks, 'the document can fetch only the required static chunks before executing its entrypoint');
+      verifyStartupModulePreloads(html);
     } else {
       assert.equal(result.status, 1, result.stderr);
       assert.match(result.stderr, /Pinned Pi Web client source drift/);
