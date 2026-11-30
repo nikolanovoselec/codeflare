@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -8,6 +9,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const installer = join(root, 'scripts/ci/install-approved-packet-packages.sh');
+const compressedFixture = 'original Ubuntu Packages.xz fixture';
+const indexDigest = createHash('sha256').update(compressedFixture).digest('hex');
+const signedRelease = `Ubuntu InRelease fixture\nSHA256:\n ${indexDigest} ${compressedFixture.length} main/binary-amd64/Packages.xz\n-----BEGIN PGP SIGNATURE-----\n`;
 const mirroredSource = 'Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: noble noble-updates noble-security\nComponents: main restricted universe multiverse\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n';
 
 function withPackages(options, verify) {
@@ -19,8 +23,19 @@ function withPackages(options, verify) {
   const index = join(temp, 'archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages');
   try {
     if (options.cache === 'populate') {
-      writeFileSync(index, 'signed package index fixture\n');
-      writeFileSync(join(temp, 'archive.ubuntu.com_ubuntu_dists_noble_InRelease'), 'Ubuntu InRelease fixture\n');
+      writeFileSync(index, 'APT local index encoding\n');
+      writeFileSync(join(temp, 'archive.ubuntu.com_ubuntu_dists_noble_InRelease'), signedRelease);
+      const curl = join(temp, 'curl');
+      writeFileSync(curl, `#!/bin/bash
+set -eu
+for arg in "$@"; do
+  if [[ "$arg" == --output ]]; then capture=true; continue; fi
+  if [[ "\${capture:-}" == true ]]; then output="$arg"; capture=false; fi
+done
+[[ "\${!#}" == 'https://archive.ubuntu.com/ubuntu/dists/noble/main/binary-amd64/by-hash/SHA256/${indexDigest}' ]]
+printf '%s' '${compressedFixture}' > "$output"
+`);
+      chmodSync(curl, 0o755);
     }
     if (['hit', 'corrupt', 'incomplete'].includes(options.cache)) mkdirSync(join(cache, 'dists'), { recursive: true });
     if (!options.sourceMissing) writeFileSync(source, options.source ?? mirroredSource);
@@ -73,7 +88,10 @@ if [[ "$source_seen" == true ]]; then
     fi
     if [[ "$CACHE_KIND" == populate ]]; then
       bundle=$(sed -n 's/^URIs: file://p' "$source_file")
-      [[ -s "$bundle/dists/noble/InRelease" && -s "$bundle/dists/noble/main/binary-amd64/Packages" ]] || exit 100
+      [[ -s "$bundle/dists/noble/InRelease" && -s "$bundle/dists/noble/main/binary-amd64/Packages.xz" ]] || exit 100
+      if [[ "$(sha256sum "$bundle/dists/noble/main/binary-amd64/Packages.xz" | cut -d ' ' -f 1)" != '${indexDigest}' ]]; then
+        echo 'Hash Sum mismatch' >&2; exit 100
+      fi
       for pkg in bubblewrap apparmor libapparmor1; do [[ -s "$bundle/pool/main/$pkg.deb" ]] || exit 100; done
     fi
   else
@@ -188,9 +206,10 @@ describe('approved-packet sandbox package prerequisites', () => {
     withPackages({ cache: 'populate' }, ({ result, installed, requests, cached }) => {
       assert.equal(result.status, 0, result.stderr);
       assert.equal(installed, 'bubblewrap apparmor');
-      assert.deepEqual(requests, ['official update', 'offline update', 'offline install']);
-      assert.equal(cached('dists/noble/InRelease'), 'Ubuntu InRelease fixture\n');
-      assert.equal(cached('dists/noble/main/binary-amd64/Packages'), 'signed package index fixture\n');
+      assert.deepEqual(requests, ['official update', 'offline update', 'offline update', 'offline install']);
+      assert.match(result.stdout, /APT rejected a tampered Ubuntu package index before installation/);
+      assert.equal(cached('dists/noble/InRelease'), signedRelease);
+      assert.equal(cached('dists/noble/main/binary-amd64/Packages.xz'), compressedFixture);
       for (const pkg of ['bubblewrap', 'apparmor', 'libapparmor1']) assert.equal(cached(`pool/main/${pkg}.deb`), pkg);
     });
   });

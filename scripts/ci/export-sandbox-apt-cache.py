@@ -5,10 +5,13 @@ Do not export APT state. On restore, APT authenticates this repository again
 against the runner's own source configuration and keyring.
 """
 
+import hashlib
+import re
 import shlex
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
@@ -24,6 +27,25 @@ def archive_path(uri):
             or not path.is_relative_to("/ubuntu") or ".." in path.parts):
         raise ValueError("unexpected Ubuntu archive URI")
     return path.relative_to("/ubuntu")
+
+
+def export_index(uri, target, release, key):
+    metadata = release.read_text()
+    sha256 = metadata.split("\nSHA256:\n", 1)[1].split("\n-----BEGIN PGP SIGNATURE-----", 1)[0]
+    match = re.search(rf"^ ([0-9a-f]{{64}})\s+\d+\s+{re.escape(key)}\.xz$", sha256, re.MULTILINE)
+    if not match:
+        raise ValueError("Ubuntu Release does not advertise the compressed index")
+    digest = match[1]
+    # Fetch the immutable object selected by the authenticated Release, even
+    # if the mirror publishes a newer Packages.xz during export.
+    url = f"{uri.rsplit('/', 1)[0]}/by-hash/SHA256/{digest}"
+    subprocess.run([
+        "curl", "--fail", "--silent", "--show-error", "--connect-timeout", "5", "--max-time", "20",
+        "--output", str(target), url,
+    ], check=True, timeout=25)
+    with target.open("rb") as index:
+        if hashlib.file_digest(index, "sha256").hexdigest() != digest:
+            raise ValueError("Compressed Ubuntu index does not match the signed Release")
 
 
 def export_cache(bundle, archives, apt_options):
@@ -45,6 +67,7 @@ def export_cache(bundle, archives, apt_options):
     indexes = subprocess.check_output([
         *apt, "indextargets", "--format", "$(FILENAME)|$(URI)|$(METAKEY)", "Identifier: Packages",
     ], text=True)
+    downloads = []
     for line in indexes.splitlines():
         filename, uri, key = line.split("|", 2)
         index = Path(filename)
@@ -57,13 +80,14 @@ def export_cache(bundle, archives, apt_options):
         prefix, sep, suffix = index.name.rpartition(encoded_key)
         if not sep or (suffix and not suffix.startswith(".")):
             raise ValueError("unexpected APT list filename")
-        target = bundle / path
+        target = bundle / path.with_suffix(".xz")
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(index.with_name(f"{prefix}_InRelease"), bundle / "dists" / path.parts[1] / "InRelease")
-        # APT may recompress its local copy. The signed Release authenticates
-        # the original uncompressed Packages bytes, not APT's local encoding.
-        with target.open("wb") as out:
-            subprocess.run(["/usr/lib/apt/apt-helper", "cat-file", str(index)], stdout=out, check=True)
+        release = bundle / "dists" / path.parts[1] / "InRelease"
+        shutil.copyfile(index.with_name(f"{prefix}_InRelease"), release)
+        downloads.append((uri, target, release, key))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for pending in [pool.submit(export_index, *args) for args in downloads]:
+            pending.result()
 
 
 if __name__ == "__main__":

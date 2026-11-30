@@ -258,7 +258,7 @@ Correlate an approved retained high-severity rejection with **test** / **Aggrega
 
 The hosted sandbox qualification requires an exact-tree GitHub-hosted **Host tests** record. Inspect **Install and verify Graphify runtime and approved-packet sandbox in parallel** for successful official Ubuntu package installation, the bubblewrap version, kernel/AppArmor diagnostics, the final user/PID/network-isolated probe, and zero setup statuses. Custom-runner refusal and existing-profile nonreplacement controls are unchanged. A mock installer test or self-hosted success does not qualify the hosted probe.
 
-On a cold cache, verify shard 1 installs from the newly authenticated local repository and saves it. On a restored hit, verify the installer reports an offline install rather than acquisition from a remote mirror. APT rechecks the cached metadata and packages with the runner’s Ubuntu keyring. An unusable cache falls back to official Ubuntu sources; package installation and the sandbox probe remain required.
+For cold-cache qualification, require shard 1 to log APT’s rejection of the tampered index, report `Installed sandbox packages offline from newly verified Ubuntu repository`, and successfully save that repository. For reuse, require a cache restore, `Installed sandbox packages offline from restored Ubuntu repository`, and a passing sandbox probe on the same tree. A cache miss or online fallback may qualify the probe but does not qualify reuse; if no eligible restore record exists, reuse remains unverified.
 
 #### Workflow audit record inspection
 

@@ -7,7 +7,8 @@ install_packages() {
 }
 
 install_cached_packages() {
-  local bundle=$1 offline_dir unexpected
+  local bundle=$1 action=${2:-install} offline_dir unexpected
+  local options
   [[ -d "$bundle/dists" && "$source_name" == ubuntu.sources ]] || return 1
   # Cache entries are inputs, not trusted APT state. Rebuild sources from the
   # runner's configuration, and never allow the restored repo to select a key.
@@ -21,11 +22,34 @@ install_cached_packages() {
     -e '/^Types:[[:space:]]/a Targets: Packages' \
     "$routed_source" > "$offline_dir/ubuntu.sources" || return
   if grep -Eiq '^[[:space:]]*URIs:[[:space:]].*(https?:|mirror|ftp:|cdrom:)' "$offline_dir/ubuntu.sources"; then return 1; fi
-  install_packages "${apt_options[@]}" -o "Dir::Etc::sourcelist=$offline_dir/ubuntu.sources" \
-    -o "Dir::State::lists=$offline_dir/lists" -o "Dir::Cache::archives=$offline_dir/archives" \
-    -o 'Dir::Cache::pkgcache=' -o 'Dir::Cache::srcpkgcache=' \
-    -o 'Acquire::By-Hash=false' -o 'Acquire::Languages=none' -o 'Acquire::Check-Valid-Until=true' \
-    -o 'Acquire::AllowInsecureRepositories=false' -o 'APT::Get::AllowUnauthenticated=false'
+  options=("${apt_options[@]}" -o "Dir::Etc::sourcelist=$offline_dir/ubuntu.sources"
+    -o "Dir::State::lists=$offline_dir/lists" -o "Dir::Cache::archives=$offline_dir/archives"
+    -o 'Dir::Cache::pkgcache=' -o 'Dir::Cache::srcpkgcache='
+    -o 'Acquire::By-Hash=false' -o 'Acquire::CompressionTypes::Order::=xz'
+    -o 'Acquire::Languages=none' -o 'Acquire::Check-Valid-Until=true'
+    -o 'Acquire::AllowInsecureRepositories=false' -o 'APT::Get::AllowUnauthenticated=false')
+  if [[ "$action" == update ]]; then
+    sudo env LC_ALL=C apt-get "${options[@]}" update -qq -o APT::Update::Error-Mode=any
+  else
+    install_packages "${options[@]}"
+  fi
+}
+
+verify_cached_index_rejection() {
+  local bundle=$1 index output accepted=0
+  index=$(find "$bundle/dists" -type f -name Packages.xz -print -quit) || return
+  [[ -n "$index" ]] || return 1
+  cp -- "$index" "$source_dir/original-index.xz" || return
+  # Change a byte without altering file length, then ask real APT to update
+  # in fresh lists. A tampered index must never reach package installation.
+  printf '\000' | dd of="$index" bs=1 count=1 conv=notrunc status=none || return
+  output=$(install_cached_packages "$bundle" update 2>&1) && accepted=1
+  mv -- "$source_dir/original-index.xz" "$index" || return
+  if [[ "$accepted" == 1 || "$output" != *'Hash Sum mismatch'* ]]; then
+    echo 'APT did not verify rejection of the tampered Ubuntu index' >&2
+    return 1
+  fi
+  echo 'APT rejected a tampered Ubuntu package index before installation'
 }
 
 install_routed_packages() {
@@ -41,7 +65,7 @@ install_routed_packages() {
   archives=$(mktemp -d "$source_dir/archives.XXXXXXXX") || return
   chmod 755 "$bundle" "$archives" || return
   if python3 "$(dirname "${BASH_SOURCE[0]}")/export-sandbox-apt-cache.py" "$bundle" "$archives" "${options[@]}" &&
-     install_cached_packages "$bundle"; then
+     verify_cached_index_rejection "$bundle" && install_cached_packages "$bundle"; then
     echo 'Installed sandbox packages offline from newly verified Ubuntu repository'
     # Only publish a bundle after a real offline install accepted it.
     if [[ ! -e "$SANDBOX_APT_CACHE_DIR" ]]; then mv "$bundle" "$SANDBOX_APT_CACHE_DIR"; fi
