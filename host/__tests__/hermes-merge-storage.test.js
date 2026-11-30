@@ -37,7 +37,7 @@ function fixture(t) {
   const run = (id = source, infer = () => bytes(all('Published fact.'))) => runHermesShutdownMerge({
     source: id, deadline: Date.now() + 20_000, signal: new AbortController().signal, storage, infer,
   });
-  return { path, put, source, run, home };
+  return { path, put, source, run, home, configFile };
 }
 
 test('REQ-MEM-044: rclone pulls and writes only the four fixed master objects', async t => {
@@ -85,4 +85,20 @@ test('REQ-MEM-044: missing baseline or a different durable snapshot never reache
   assert.deepEqual(await f.run(f.source, infer), { status: 'pending' });
   assert.equal(attempted, false);
   assert.equal(readFileSync(f.path(master('global/MEMORY.md')), 'utf8'), 'Peer fact.');
+});
+
+
+test('REQ-MEM-044: Host correlates a safe failure diagnostic to the shutdown intent', async t => {
+  const { createHermesShutdownRuntime } = await import('../dist/hermes-shutdown-runtime.js');
+  const f = fixture(t);
+  f.put(prefix + 'baseline.json', 'private malformed fixture');
+  const diagnostics = [];
+  const runtime = createHermesShutdownRuntime({ ...process.env, HOME: f.home, SESSION_ID: session, R2_BUCKET_NAME: bucket,
+    RCLONE_CONFIG: f.configFile, SESSION_MODE: 'advanced', CODEFLARE_OPERATOR_SESSION: '', CODEFLARE_HERMES_CONSOLIDATION: 'active',
+    CODEFLARE_HERMES_GENERATION: '8', CODEFLARE_HERMES_RETRY_SOURCE_GENERATION: '7',
+    CODEFLARE_HERMES_RETRY_SNAPSHOT: f.source.snapshotId }, f.home, event => diagnostics.push(event));
+  const result = await runtime.merge({ snapshotId: f.source.snapshotId, intent: f.source.intent,
+    deadline: Date.now() + 20_000, allowPersonalPiProviders: false }, new AbortController().signal);
+  assert.deepEqual(result, { status: 'pending', diagnostic: 'snapshot-read:failed' });
+  assert.deepEqual(diagnostics, [{ stage: 'snapshot-read', reason: 'failed', sessionId: session, generation: 7, intent: f.source.intent }]);
 });

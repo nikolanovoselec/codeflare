@@ -34,6 +34,7 @@ interface PollingStateView {
   sessions: SessionWithStatus[];
   activeSessionId: string | null;
   sessionMetrics: Record<string, SessionMetrics>;
+  memoryRetryAttempts?: SessionState['memoryRetryAttempts'];
   managedReleaseStatus: 'current' | 'upgrading' | 'update_pending' | null;
   bucketMigrating: boolean;
   bucketMigrationPending: boolean;
@@ -176,6 +177,8 @@ export function clearAcceptedDelete(id: string): void {
 // Recursive poll handle
 // ============================================================================
 
+const SHUTDOWN_POLL_MS = 1_000;
+let nextPollAt = 0;
 let sessionListPollTimeout: ReturnType<typeof setTimeout> | null = null;
 let pollingActive = false;
 let sessionDropdownOpen = false;
@@ -431,12 +434,23 @@ function pollWithoutOverlap(): Promise<void> {
 function scheduleNextPoll(): void {
   clearPollTimeout();
   if (!pollingActive || document.visibilityState === 'hidden') return;
+  const state = getState();
+  const observingShutdown = state.sessions.some(session => isShutdownInProgress(session.shutdownPhase)
+    || !!state.memoryRetryAttempts?.[session.id]);
+  const delay = observingShutdown ? SHUTDOWN_POLL_MS : transitioning() ? SESSION_POLL_TRANSITION_MS : SESSION_POLL_STABLE_MS;
+  nextPollAt = performance.now() + delay;
   sessionListPollTimeout = setTimeout(async () => {
     sessionListPollTimeout = null;
     if (!pollingActive || document.visibilityState === 'hidden') return;
     await pollWithoutOverlap();
     scheduleNextPoll();
-  }, transitioning() ? SESSION_POLL_TRANSITION_MS : SESSION_POLL_STABLE_MS);
+  }, delay);
+}
+
+/** A local Retry needs fast observation even before its acknowledgement arrives. */
+export function rescheduleShutdownPolling(): void {
+  // If a read owns the cadence, let its settlement choose the next delay.
+  if (sessionListPollTimeout !== null && nextPollAt > performance.now() + SHUTDOWN_POLL_MS) scheduleNextPoll();
 }
 
 /** Replace the idle timer with a fresh read ordered after the command. */

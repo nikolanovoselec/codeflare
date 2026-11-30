@@ -23,6 +23,8 @@ type Lifecycle = 'running' | 'stopping' | 'stopped';
 type Projection = { status: Lifecycle; lifecycle: Lifecycle; generation: number; revision: number;
   shutdownPhase?: Phase; pendingDelete?: boolean; snapshotUnavailable?: boolean;
   metrics?: { cpu?: string; mem?: string; hdd?: string; updatedAt?: string; syncStatus?: string } };
+const otherId = 'othershutdownsession';
+let otherShutdown: Projection | undefined;
 let catalog: (Projection & { name?: string }) | undefined;
 let polled: Projection | undefined;
 let operations: string[];
@@ -31,12 +33,13 @@ let deleteResponse: Promise<Response> | undefined;
 let batchResponse: Promise<Response> | undefined;
 let onBatchRequest: (() => void) | undefined;
 let startupRevision: number | undefined;
+let startResponse: Promise<Response> | undefined;
 
 function project(status: Lifecycle, revision: number, shutdownPhase?: Phase, pendingDelete?: boolean, generation = 7) {
   catalog = polled = { status, lifecycle: status, generation, revision, shutdownPhase, pendingDelete };
 }
 
-function renderDashboard(extra?: SessionWithStatus, onDelete = (id: string) => sessionStore.deleteSession(id)) {
+function renderDashboard(extra?: SessionWithStatus, onDelete = (id: string, token?: string) => token ? sessionStore.deleteSession(id, token) : sessionStore.deleteSession(id)) {
   const openTerminal = vi.fn();
   const start = vi.fn();
   const view = render(() => <Dashboard
@@ -72,24 +75,27 @@ const accepted = (shutdownPhase: Phase, pendingDelete = false) =>
 beforeEach(async () => {
   id = `shutdownsession${++scenario}`;
   sessionPath = `/api/sessions/${id}`;
-  catalog = polled = undefined;
+  catalog = polled = otherShutdown = undefined;
   operations = [];
   startupRevision = undefined;
-  retryResponse = deleteResponse = batchResponse = onBatchRequest = undefined;
+  startResponse = retryResponse = deleteResponse = batchResponse = onBatchRequest = undefined;
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
     const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
     const path = url.pathname;
     if (path === '/api/sessions' && method === 'GET') {
-      return Response.json({ sessions: catalog ? [{ id, name, createdAt: stamp, lastAccessedAt: stamp,
-        agentType: 'pi', workspace: 'terminal', terminalMode: 'classic', ...catalog }] : [] });
+      const row = (id: string, projection: Projection) => ({ id, name, createdAt: stamp, lastAccessedAt: stamp,
+        agentType: 'pi', workspace: 'terminal', terminalMode: 'classic', ...projection });
+      return Response.json({ sessions: [...(catalog ? [row(id, catalog)] : []),
+        ...(otherShutdown ? [row(otherId, otherShutdown)] : [])] });
     }
     if (path === '/api/sessions/batch-status') {
       onBatchRequest?.();
-      return batchResponse ?? Response.json({ statuses: polled ? { [id]: polled } : {} });
+      return batchResponse ?? Response.json({ statuses: { ...(polled ? { [id]: polled } : {}),
+        ...(otherShutdown ? { [otherId]: otherShutdown } : {}) } });
     }
     if (url.searchParams.get('sessionId') === id) {
-      if (path === '/api/container/start' && method === 'POST') return Response.json({ generation: 7 });
+      if (path === '/api/container/start' && method === 'POST') return startResponse ?? Response.json({ generation: 7 });
       if (path === '/api/container/startup-status') return Response.json({ stage: 'ready', generation: 7, revision: startupRevision,
         progress: 100, message: 'Ready', details: { bucketName: 'test-bucket', container: 'container', path: '/workspace' } });
     }
@@ -98,7 +104,7 @@ beforeEach(async () => {
     if (path === '/api/preferences') return Response.json({ userTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
     if (path === '/api/github/status') return Response.json({ enabled: false, connected: false });
     if (path === '/api/storage/stats') return Response.json({ totalFiles: 0, totalFolders: 0, totalSizeBytes: 0 });
-    operations.push(`${method} ${path}`);
+    operations.push(`${method} ${path}${url.searchParams.has('discardMemory') ? url.search : ''}`);
     if (path === `${sessionPath}/retry-memory-consolidation` && method === 'POST') {
       return retryResponse ?? accepted('queued', polled?.pendingDelete);
     }
@@ -152,7 +158,7 @@ it.each(['Stop', 'Delete'] as const)('REQ-SESSION-043: accepted %s advances both
 
   polled = { ...polled, status: 'stopping', revision: 12, shutdownPhase: 'consolidating',
     metrics: { cpu: '7%', mem: '1.2G', hdd: '3.1G' } };
-  await vi.advanceTimersByTimeAsync(SESSION_POLL_TRANSITION_MS);
+  await vi.advanceTimersByTimeAsync(1_000);
   for (const view of cards()) {
     const label = within(view.getByRole('status', { name: 'Consolidating memory' }));
     for (const word of ['Consolidating', 'memory']) expect(label.getByText(word)).toBeVisible();
@@ -206,7 +212,7 @@ it.each(['Stop', 'Delete'] as const)('REQ-SESSION-043: an open observer dropdown
   await vi.advanceTimersByTimeAsync(SESSION_POLL_TRANSITION_MS);
   expect(card().getByRole('status', { name: 'Memory consolidation pending' })).toBeVisible();
   project('stopping', 12, 'consolidating', action === 'Delete');
-  await vi.advanceTimersByTimeAsync(SESSION_POLL_TRANSITION_MS);
+  await vi.advanceTimersByTimeAsync(1_000);
   expect(card().getByRole('status', { name: 'Consolidating memory' })).toBeVisible();
   expect(card().queryByRole('button', { name: /activate session|resume session/i })).not.toBeInTheDocument();
 
@@ -277,6 +283,10 @@ it.each(['stopped', 'memory-not-merged'] as const)('REQ-SESSION-043: both cards 
       expect(view.getByRole('status', { name: 'Memory consolidation failed' })).toBeVisible();
       for (const metric of ['CPU', 'MEM', 'HDD']) expect(view.getByText(metric)).toBeVisible();
       expect(view.getByRole('button', { name: 'Retry' })).toBeEnabled();
+      fireEvent.click(view.getByRole('button', { name: 'Session actions' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      expect(screen.getByRole('button', { name: 'Delete without consolidating memory?' })).toBeVisible();
+      fireEvent.click(document.querySelector('.session-context-menu__backdrop')!);
       fireEvent.click(view.getByRole('button', { name: `Resume session ${name}` }));
     }
     expect(openTerminal).toHaveBeenCalledWith(id);
@@ -793,22 +803,63 @@ it('REQ-SESSION-043: an accepted Delete retains the card through merge failure a
   expect(screen.queryByTestId(`session-stat-card-${id}`)).not.toBeInTheDocument();
 });
 
-it('REQ-SESSION-043: both recovery menus preserve the card without offering Delete', async () => {
+it.each(['Dashboard', 'dropdown'] as const)('REQ-SESSION-043: %s recovery menu offers confirmed Delete without consolidation', async surface => {
   project('stopped', 12, 'memory-not-merged');
+  deleteResponse = Promise.resolve(Response.json({ id, success: true, deleted: true }));
   await sessionStore.loadSessions();
-  renderDashboard();
-  render(() => <SessionDropdown isOpen sessions={sessionStore.sessions} activeSessionId={id}
-    onSelectSession={() => {}} onStopSession={() => {}} onDeleteSession={sessionStore.deleteSession}
+  if (surface === 'Dashboard') renderDashboard();
+  else render(() => <SessionDropdown isOpen sessions={sessionStore.sessions} activeSessionId={id}
+    onSelectSession={() => {}} onStopSession={() => {}} onDeleteSession={(id, token) => sessionStore.deleteSession(id, token)}
     onCreateSession={() => {}} onClose={() => {}} isMobileView={false} />);
-  const cards = screen.getAllByTestId(`session-stat-card-${id}`);
-  expect(cards).toHaveLength(2);
-  for (const node of cards) {
-    fireEvent.click(within(node).getByRole('button', { name: 'Session actions' }));
-    const menu = within(screen.getByTestId('session-context-menu'));
-    expect(menu.getByRole('button', { name: 'Rename' })).toBeVisible();
-    expect(menu.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
-    fireEvent.click(document.querySelector('.session-context-menu__backdrop')!);
-  }
+  fireEvent.click(card().getByRole('button', { name: 'Session actions' }));
+  const menu = within(screen.getByTestId('session-context-menu'));
+  fireEvent.click(menu.getByRole('button', { name: 'Delete' }));
+  expect(operations).toEqual([]);
+  await awaitCommand('deleteSession', () => fireEvent.click(menu.getByRole('button', { name: 'Delete without consolidating memory?' })));
+  expect(operations).toEqual([`DELETE ${sessionPath}?discardMemory=7%3A12`]);
+  expect(screen.queryByTestId(`session-stat-card-${id}`)).not.toBeInTheDocument();
+});
+
+it('REQ-SESSION-043: rejected recovery Delete leaves Resume tracking intact', async () => {
+  project('stopped', 12, 'memory-not-merged', false, 6);
+  await sessionStore.loadSessions();
+  let releaseStart!: (response: Response) => void;
+  startResponse = new Promise(resolve => { releaseStart = resolve; });
+  deleteResponse = Promise.resolve(Response.json({ error: 'Recovery state changed' }, { status: 409 }));
+  const resume = sessionStore.startSession(id);
+  await sessionStore.deleteSession(id, '6:12');
+  releaseStart(Response.json({ generation: 7 }));
+  await expect(resume).resolves.toBeUndefined();
+  expect(sessionStore.sessions.find(session => session.id === id)).toMatchObject({ status: 'running' });
+});
+
+it.each([false, true])('REQ-SESSION-244: pending Retry observes shutdown on time (already fast %s)', async alreadyFast => {
+  project('stopped', 10, 'memory-not-merged');
+  if (alreadyFast) otherShutdown = { status: 'stopping', lifecycle: 'running', generation: 1, revision: 1, shutdownPhase: 'consolidating' };
+  await sessionStore.loadSessions();
+  vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  renderDashboard();
+  sessionStore.startSessionListPolling();
+  await vi.advanceTimersByTimeAsync(0);
+  if (alreadyFast) await vi.advanceTimersByTimeAsync(900);
+  vi.setSystemTime(Date.now() + (alreadyFast ? -120_000 : 120_000));
+  let releaseRetry!: (response: Response) => void;
+  retryResponse = new Promise(resolve => { releaseRetry = resolve; });
+  const read = vi.fn();
+  onBatchRequest = read;
+  const pending = sessionStore.retryMemoryConsolidation(id);
+  project('stopping', 11, 'consolidating');
+  await vi.advanceTimersByTimeAsync(alreadyFast ? 99 : 999);
+  expect(read).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(card().getByRole('status', { name: 'Consolidating memory' })).toBeVisible();
+  await vi.advanceTimersByTimeAsync(999);
+  expect(read).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(read).toHaveBeenCalledTimes(2);
+  releaseRetry(accepted('queued'));
+  await pending;
 });
 
 it('REQ-SESSION-043: a settled Stop clears recovery controls and rejects older merge-failure evidence', async () => {

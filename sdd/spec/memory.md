@@ -1097,6 +1097,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 **Constraints:**
 
+- Failure diagnostics identify the stage and safe outcome for the shutdown intent without including memory, credentials, or raw errors. <!-- @impl: host/src/hermes-shutdown-runtime.ts::createHermesShutdownRuntime --> <!-- @test: host/__tests__/hermes-shutdown-merge.test.js (REQ-MEM-044: merge diagnostics classify inference failure without disclosing the error) --> <!-- @test: host/__tests__/hermes-merge-storage.test.js (REQ-MEM-044: Host correlates a safe failure diagnostic to the shutdown intent) -->
 - No live trimmer, journal, or Operator; keep native search and recall.
 - Scoped consolidation transfers exclude the four fixed masters from ordinary bisync in both filter modes. <!-- @impl: entrypoint.sh::transfer_pi_hermes_memory --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-MEM-044: only scoped sync round-trips the owning baseline) -->
 - New sessions can seed mixed master bytes during or after an incomplete transfer. <!-- @impl: entrypoint.sh::restore_pi_hermes_masters --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-MEM-044: new sessions seed both copies from the fixed masters visible after a partial upload) -->

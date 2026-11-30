@@ -307,7 +307,8 @@ const headlessHermesRetry = (process.env.ENTERPRISE_MODE === 'active' || process
   && !!process.env.CODEFLARE_HERMES_RETRY_SNAPSHOT;
 if (headlessHermesRetry) sessionManager.quiesceForHermesMerge();
 let hermesShutdown: ReturnType<typeof createHermesShutdownRuntime>;
-try { hermesShutdown = createHermesShutdownRuntime(process.env, SYNC_RUNTIME_DIR); }
+try { hermesShutdown = createHermesShutdownRuntime(process.env, SYNC_RUNTIME_DIR,
+  diagnostic => log('warn', 'Hermes consolidation stage failed', diagnostic)); }
 catch { log('warn', 'Hermes shutdown merge storage configuration is unavailable'); }
 
 const initialPiSurface = process.env.CODEFLARE_PI_SURFACE;

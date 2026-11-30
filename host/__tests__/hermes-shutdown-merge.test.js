@@ -49,6 +49,19 @@ function fixture({ initial = all(), before, after } = {}) {
   return { saved, run, visibleFiles, writes, events, install: stores => { masters = bytes(stores); } };
 }
 
+test('REQ-MEM-044: merge diagnostics classify inference failure without disclosing the error', async () => {
+  const f = fixture();
+  const id = source(99);
+  f.saved(id, all(), all({ [user]: 'A new fact' }));
+  const diagnostics = [];
+  const result = await f.run(id, () => { throw new Error('private test content'); }, {
+    onFailure: diagnostic => diagnostics.push(diagnostic),
+  });
+  assert.deepEqual(result, { status: 'pending' });
+  assert.deepEqual(diagnostics, [{ stage: 'inference', reason: 'failed' }]);
+  assert.deepEqual(f.writes(), []);
+});
+
 const canary = work => () => bytes(work);
 function assertPublished(f, result, id, expected) {
   assert.equal(result.status, 'merged');

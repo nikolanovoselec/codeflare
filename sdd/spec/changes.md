@@ -4,6 +4,11 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-11-30: Hermes shutdown recovery
+
+- [Shutdown cards](session-lifecycle.md#req-session-045-shutdown-card-presentation) sample active consolidation and teardown more frequently. A stopped failed session offers explicit Delete without consolidation, leaving saved memory subject to normal retention.
+- [Hermes shutdown](memory.md#req-mem-044-consolidate-hermes-on-graceful-shutdown) reports failed merge stages without exposing memory or credentials.
+
 ## 2026-11-30: Smart Compact local memory
 
 - [Smart Compact](agents.md#req-agent-222-pi-smart-compact-defaults) makes local project recall, save, and history tools discoverable without allowing the agent to trigger compaction. The local memory database does not sync between containers.

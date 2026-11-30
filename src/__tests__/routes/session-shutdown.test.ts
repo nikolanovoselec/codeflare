@@ -1227,6 +1227,23 @@ it('REQ-SESSION-043: retains a saved failed Delete after exit and advances the q
   expect((await f.batch())[a]).toBeUndefined();
 });
 
+it('REQ-SESSION-043: confirmed recovery Delete removes only the observed stopped session without merging', async () => {
+  const f = rig();
+  const [A] = await Promise.all([f.create(a, { holdMerge: true }), f.create(b)]);
+  await expectAccepted(f.remove(a));
+  A.save.release('saved'); A.merge.release('pending'); A.exit.release();
+  await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged' }));
+  const observed = (await repository.getSession(f.owner, a))!;
+  const discard = (revision: number) => f.app().request(`${f.path(a)}?discardMemory=${observed.lifecycleGeneration}:${revision}`, { method: 'DELETE' });
+  expect((await discard(observed.responseRevision - 1)).status).toBe(409);
+  const before = [...f.trace];
+  expect((await discard(observed.responseRevision)).status).toBe(200);
+  const remaining = await f.batch();
+  expect(remaining[a]).toBeUndefined();
+  expect(remaining[b]).toBeDefined();
+  expect(f.trace).toEqual(before);
+});
+
 it('REQ-SESSION-043: Kill during inference retains the session, rejects a late receipt and allows the next writer only after exit', async () => {
   const f = rig();
   const [A, B] = await Promise.all([f.create(a, { holdMerge: true }), f.create(b)]);
