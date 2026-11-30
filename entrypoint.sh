@@ -3358,7 +3358,7 @@ configure_pi_smart_compact_defaults() {
 import { pathToFileURL } from 'node:url';
 try {
   const { configureSmartCompact } = await import(pathToFileURL(process.argv[2]).href);
-  if (!configureSmartCompact(process.argv[3])) process.exitCode = 1;
+  if (!configureSmartCompact(process.argv[3], true)) process.exitCode = 1;
 } catch {
   process.exitCode = 1;
 }

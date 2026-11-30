@@ -531,7 +531,7 @@ describe('REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip', () =
   for (const sessionMode of ['default', 'advanced']) {
     for (const syncMode of ['none', 'metadata', 'full']) {
       for (const section of ['smartCompact', 'semanticCompact']) {
-        it(`REQ-STOR-011 / REQ-AGENT-223: preserves user Smart Compact preferences through rclone upload, restore, and startup (${sessionMode}/${syncMode}/${section})`, (t) => {
+        it(`REQ-STOR-011 / REQ-AGENT-223: restores saved settings and enforces the startup profile (${sessionMode}/${syncMode}/${section})`, (t) => {
           const fx = mkdtempSync(join(tmpdir(), 'smart-compact-roundtrip-'));
           t.after(() => rmSync(fx, { recursive: true, force: true }));
           const home = join(fx, 'home');
@@ -539,8 +539,7 @@ describe('REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip', () =
           const restored = join(fx, 'restored-home');
           const settings = '.pi/agent/settings.json';
           mkdirSync(dirname(join(home, settings)), { recursive: true });
-          // Deliberately sparse and noncanonical: neither omitted upstream options
-          // nor whitespace may be changed when the restored extension starts.
+          // A sparse restored section must not enable the upstream memory tools.
           const bytes = `{\n\t"theme": "user-theme",\n\t"${section}" : { "mode": "fast", "autoTrigger": false, "futureOption": { "keep": [false, 0] } }\n}\n\n`;
           writeFileSync(join(home, settings), bytes);
           const script = [
@@ -561,9 +560,23 @@ describe('REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip', () =
           assert.equal(readFileSync(join(remote, settings), 'utf8'), bytes, 'upload must persist settings with the real entrypoint filters');
           assert.equal(readFileSync(join(restored, settings), 'utf8'), bytes, 'container restore must recover the exact user settings');
 
-          configureSmartCompact(join(restored, '.pi/agent'));
-
-          assert.equal(readFileSync(join(restored, settings), 'utf8'), bytes, 'startup after restore must not fill or reset user Smart Compact preferences');
+          const agent = join(restored, '.pi/agent');
+          assert.equal(configureSmartCompact(agent, true), true);
+          const updated = JSON.parse(readFileSync(join(restored, settings), 'utf8'));
+          assert.equal(updated.theme, 'user-theme');
+          assert.equal(Object.hasOwn(updated, 'semanticCompact'), false);
+          assert.equal(updated.smartCompact.autoTrigger, true);
+          assert.equal(updated.smartCompact.autoTriggerStrategy, 'settled');
+          assert.equal(updated.smartCompact.maxContextTokens, 500000);
+          assert.equal(updated.smartCompact.maxLlmCalls, 0);
+          assert.equal(updated.smartCompact.requireApproval, false);
+          assert.equal(updated.smartCompact.scrubSecrets, true);
+          assert.equal(updated.smartCompact.agentToolAccess, 'disabled');
+          assert.equal(updated.smartCompact.toolLoading, 'off');
+          assert.equal(updated.smartCompact.contextGraphEnabled, false);
+          const applied = readFileSync(join(restored, settings), 'utf8');
+          assert.equal(configureSmartCompact(agent, true), true);
+          assert.equal(readFileSync(join(restored, settings), 'utf8'), applied);
         });
       }
     }

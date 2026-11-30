@@ -6,8 +6,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
-// REQ-AGENT-223 AC1: seed once. Existing user settings, including deliberately
-// removed options, remain user-owned. Keep secret scrubbing on for new users.
+// The extension fallback seeds absent settings; entrypoint owns startup enforcement.
 const defaults = {
   "mode": "thorough",
   "summaryThinkingLevel": "low",
@@ -40,6 +39,31 @@ const defaults = {
   "toolLoading": "off"
 };
 
+const startupProfile = {
+  summaryThinkingLevel: "low",
+  segmentationThinkingLevel: "low",
+  autoTrigger: true,
+  autoTriggerStrategy: "settled",
+  minContextPercent: 80,
+  maxContextTokens: 500000,
+  maxLlmCalls: 0,
+  requireApproval: false,
+  backupEnabled: false,
+  zeroCallEnabled: false,
+  promptCacheRoutingEnabled: false,
+  onlineDamageMonitor: true,
+  scrubSecrets: true,
+  contextHygieneEnabled: true,
+  contextAnchorStatusEnabled: false,
+  contextGuidanceEnabled: false,
+  adaptiveDamageFeedback: true,
+  showStatus: false,
+  agentToolAccess: "disabled",
+  toolLoading: "off",
+  contextGraphEnabled: false,
+  memoryBackend: "local",
+};
+
 function stat(path: string) {
   try { return lstatSync(path); } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
@@ -51,7 +75,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-export function configureSmartCompact(agentDir: string): boolean {
+export function configureSmartCompact(agentDir: string, enforceStartupProfile = false): boolean {
   const settingsPath = join(agentDir, "settings.json");
   const lockPath = `${settingsPath}.lock`;
   let locked = false;
@@ -88,7 +112,13 @@ export function configureSmartCompact(agentDir: string): boolean {
     if ((hasCanonical && !isObject(settings.smartCompact))
       || (hasLegacy && !isObject(settings.semanticCompact))) return false;
     let changed = false;
-    if (!hasCanonical && !hasLegacy) {
+    if (enforceStartupProfile) {
+      if (hasLegacy || JSON.stringify(settings.smartCompact) !== JSON.stringify(startupProfile)) {
+        settings.smartCompact = { ...startupProfile };
+        delete settings.semanticCompact;
+        changed = true;
+      }
+    } else if (!hasCanonical && !hasLegacy) {
       settings.smartCompact = { ...defaults };
       changed = true;
     }

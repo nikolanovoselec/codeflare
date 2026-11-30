@@ -76,7 +76,7 @@ globalThis.fetch = async (input, init) => {
     requests.push(body);
     assert.equal(body.model, expectedModel, 'foreground and review use the current configured model');
     assert.equal(body.stream, true);
-    if (['cold', 'warm', 'recall', 'managed', 'large'].includes(scenario)) assert.fail('index initialization/search must not call a provider');
+    if (['cold', 'warm', 'recall', 'managed', 'large', 'web'].includes(scenario)) assert.fail('index initialization/search must not call a provider');
     const lastUser = text(body.messages.findLast(message => message.role === 'user') ?? {});
     if (lastUser.includes('--- User Correction to Save ---')) {
       assert.equal(childMode, false, 'helper prompts cannot start correction extraction');
@@ -143,7 +143,7 @@ function assertNoSizeWarnings() {
   assert.deepEqual(sizeWarnings, [], 'valid large policy-only stores do not emit the former per-request size warning');
 }
 
-async function start({ parentSession, context = false, managed = false } = {}) {
+async function start({ parentSession, context = false, managed = false, web = false } = {}) {
   let loader, queryResult;
   const sessionCwd = managed ? join(cwd, 'unrelated-clone') : cwd;
   const additionalExtensionPaths = managed ? [join(repo, 'preseed/agents/pi/extensions/hermes-memory-runtime.ts')] : [];
@@ -173,7 +173,7 @@ async function start({ parentSession, context = false, managed = false } = {}) {
         async handler(args, ctx) {
           const { name, params } = JSON.parse(args);
           assert.ok(['memory_add', 'memory_replace', 'memory_remove'].includes(name));
-          assert.equal(scenario, 'large', 'automatic capture qualification never invokes primary writes');
+          assert.ok(['large', 'web'].includes(scenario), 'automatic capture qualification never invokes primary writes');
           const definitions = loader.getExtensions().extensions.map(extension => extension.tools.get(name)).filter(Boolean);
           assert.equal(definitions.length, 1);
           queryResult = await definitions[0].definition.execute('hermes-native-tool', params, undefined, undefined, ctx);
@@ -206,7 +206,7 @@ async function start({ parentSession, context = false, managed = false } = {}) {
     sessionManager: sdk.SessionManager.inMemory(sessionCwd, parentSession ? { parentSession } : undefined), noTools: 'builtin' });
   sessions.push(session);
   if (managed) process.title = 'pi';
-  await session.bindExtensions({ mode: managed ? 'tui' : 'print', onError: error => errors.push(error),
+  await session.bindExtensions({ mode: web ? 'rpc' : managed ? 'tui' : 'print', onError: error => errors.push(error),
     ...(context ? { uiContext: {
       notify(message, level = 'info') { notifications.push({ message: String(message), level }); },
       setStatus() {}, setWidget() {}, confirm: async () => true,
@@ -388,6 +388,25 @@ async function run() {
     assert.equal(requests.length, beforeSearch, 'read-only explicit search needs no model request');
     return { initialAndSubsequentWithoutFacts: true, compactedAndRetried: true, postCompactionWithoutFacts: true,
       sizeWarnings: 0, explicitSearchReturnedFact: true, persistedReferenceCopies };
+  }
+  if (scenario === 'web') {
+    process.env.CODEFLARE_PI_WEB_DAEMON = '1';
+    const child = await start({ managed: true, web: true, parentSession: join(agentDir, 'sessions/root.jsonl') });
+    assert.equal(child.session.getActiveToolNames().includes('memory_add'), false);
+    const foreground = await start({ managed: true, web: true });
+    assert.ok(foreground.session.getActiveToolNames().includes('memory_add'));
+    const result = await verifySearch(foreground);
+    const webFact = 'WebQuartz marks the foreground handoff.';
+    await foreground.mutate('memory_add', { target: 'project', content: webFact });
+    assert.ok(markdown().workspace.includes(webFact));
+    await foreground.session.reload();
+    assert.ok(foreground.session.getActiveToolNames().includes('memory_add'), 'reload releases the old owner before binding its replacement');
+    const saved = await foreground.search({ query: 'WebQuartz', target: 'project' });
+    assert.ok(saved.details.output.includes(webFact));
+    assert.deepEqual(requests, []);
+    assert.equal(existsSync(join(home, '.cache/pi-hermes-memory/owners', `${process.pid}.json`)), false,
+      'the shared daemon is not a Classic process shutdown target');
+    return result;
   }
   assert.ok(['cold', 'warm', 'recall', 'managed'].includes(scenario));
   if (scenario === 'cold') assert.equal(existsSync(databasePath), false, 'fixture begins with canonical Markdown only');

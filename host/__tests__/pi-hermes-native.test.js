@@ -189,6 +189,14 @@ test('REQ-MEM-035: managed default adapter loads the installed stock TypeScript 
     assert.equal(result.ownerRegistered, true);
   });
 
+test('REQ-MEM-035: shared Pi Web process keeps helpers inert and restores foreground tools after reload',
+  { timeout: 120000 }, async t => {
+    const f = await fixture(t);
+    for (const [path, fact] of [[join(f.memory, 'USER.md'), f.facts.user], [join(f.memory, 'MEMORY.md'), f.facts.global],
+      [join(f.memory, 'failures.md'), f.facts.lesson], [join(f.project, 'MEMORY.md'), f.facts.workspace]]) put(path, fact);
+    assert.equal((await f.run('web')).matches, 4);
+  });
+
 test('REQ-MEM-036: policy-only stores above 5000 units remain searchable and support explicit add/replace/remove without losing original facts',
   { timeout: 120000 }, async t => {
     const f = await fixture(t);
