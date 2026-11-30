@@ -10,7 +10,7 @@ type Store<T> = Record<File, T>;
 type SavedSnapshot = { owner: string; sessionId: string; generation: number; intent: string; snapshotId: string };
 type MergeResult = { status: 'pending' | 'skipped' } | { status: 'merged'; receipt: { source: SavedSnapshot } };
 type MergeStage = 'snapshot-read' | 'delta-validation' | 'master-read' | 'inference' | 'candidate-validation' | 'master-write' | 'master-readback';
-export type HermesMergeDiagnostic = { stage: MergeStage | 'profile-read'; reason: 'failed' | 'deadline' | 'canceled' | 'baseline-missing' };
+export type HermesMergeDiagnostic = { stage: MergeStage | 'profile-read'; reason: 'failed' | 'deadline' | 'canceled' | 'baseline-missing' | 'default-model' };
 export interface HermesMergeStorage {
   loadSnapshot(source: SavedSnapshot, signal: AbortSignal): Promise<{ baseline: Store<Uint8Array> | null; files: Store<Uint8Array> }>;
   readMaster(file: File, signal: AbortSignal): Promise<Uint8Array | null>;
@@ -123,7 +123,10 @@ export async function runHermesShutdownMerge(input: {
     }
     check();
     return { status: 'merged', receipt: { source } };
-  } catch { return pending(Date.now() >= deadline || timeout.signal.aborted ? 'deadline' : input.signal.aborted ? 'canceled' : 'failed'); }
+  } catch (error) {
+    return pending(Date.now() >= deadline || timeout.signal.aborted ? 'deadline' : input.signal.aborted ? 'canceled'
+      : error instanceof Error && error.name === 'PiDefaultModelError' ? 'default-model' : 'failed');
+  }
   finally { clearTimeout(timer); }
 }
 
@@ -210,23 +213,39 @@ export function createHermesMergeStorage({ bucket, configFile, home, env = proce
       await rename(temporary, path);
     } finally { await rm(staging, { recursive: true, force: true }); }
   };
+  const readSnapshot = async (sessionId: string, signal: AbortSignal) => {
+    if (!/^[a-z0-9]{8,24}$/.test(sessionId)) throw new Error('Invalid Hermes session');
+    const prefix = `${memoryRoot}Sessions/${sessionId}/`;
+    const object = await read(`${prefix}baseline.json`, signal);
+    if (!object) return null;
+    const baseline = parseHermesBaseline(object);
+    const active = {} as Store<Uint8Array>;
+    for (const file of files) {
+      const saved = await read(prefix + file, signal);
+      if (!saved) throw new Error('Incomplete Hermes snapshot');
+      active[file] = saved;
+    }
+    return { baseline, files: active, snapshotId: hermesSnapshotDigest(baseline, active) };
+  };
   return {
-    async loadSnapshot(source: SavedSnapshot, signal: AbortSignal) {
-      if (source.owner !== bucket || !/^[a-z0-9]{8,24}$/.test(source.sessionId) || !hexDigest.test(source.snapshotId)) {
-        throw new Error('Invalid Hermes saved snapshot');
-      }
-      const prefix = `${memoryRoot}Sessions/${source.sessionId}/`;
-      const object = await read(`${prefix}baseline.json`, signal);
-      if (!object) return { baseline: null, files: mapFiles(() => Buffer.alloc(0)) };
-      const baseline = parseHermesBaseline(object);
-      const active = {} as Store<Uint8Array>;
+    async identifyDurableSnapshot(sessionId: string, signal: AbortSignal) {
+      if (!/^[a-z0-9]{8,24}$/.test(sessionId)) return null;
+      const marker = await read(`${memoryRoot}Sessions/${sessionId}/session-id`, signal, 128);
+      if (!marker || decode(marker).trim() !== sessionId) return null;
+      const snapshot = await readSnapshot(sessionId, signal);
+      if (!snapshot) return null;
       for (const file of files) {
-        const saved = await read(prefix + file, signal);
-        if (!saved) throw new Error('Incomplete Hermes snapshot');
-        active[file] = saved;
+        entries(decode(snapshot.baseline[file]));
+        entries(decode(snapshot.files[file]));
       }
-      if (hermesSnapshotDigest(baseline, active) !== source.snapshotId) throw new Error('Saved Hermes snapshot changed');
-      return { baseline, files: active };
+      return snapshot.snapshotId;
+    },
+    async loadSnapshot(source: SavedSnapshot, signal: AbortSignal) {
+      if (source.owner !== bucket || !hexDigest.test(source.snapshotId)) throw new Error('Invalid Hermes saved snapshot');
+      const snapshot = await readSnapshot(source.sessionId, signal);
+      if (!snapshot) return { baseline: null, files: mapFiles(() => Buffer.alloc(0)) };
+      if (snapshot.snapshotId !== source.snapshotId) throw new Error('Saved Hermes snapshot changed');
+      return snapshot;
     },
     async readMaster(file: File, signal: AbortSignal) {
       const key = masterKey(file);

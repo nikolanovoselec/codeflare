@@ -11,15 +11,16 @@ export function createHermesShutdownService(deps: {
   owner: string; sessionId: string; generation: number;
   retry?: { snapshotId: string };
   identifySavedSnapshot(signal: AbortSignal): Promise<string | null>;
+  identifyDurableSnapshot?(signal: AbortSignal): Promise<string | null>;
   run(input: { source: Source; deadline: number; signal: AbortSignal;
     allowPersonalPiProviders: boolean; gateway?: Gateway }): Promise<Result>;
 }) {
   let saved: string | null = deps.retry?.snapshotId ?? null;
   return {
-    async saved(signal: AbortSignal) {
+    async saved(signal: AbortSignal, durableOnly = false) {
       signal.throwIfAborted();
       saved = null;
-      const value = await deps.identifySavedSnapshot(signal);
+      const value = durableOnly ? await deps.identifyDurableSnapshot?.(signal) : await deps.identifySavedSnapshot(signal);
       signal.throwIfAborted();
       saved = value && hex.test(value) ? value : null;
       return value === 'hermes-legacy-baseline-absent' ? value : saved;

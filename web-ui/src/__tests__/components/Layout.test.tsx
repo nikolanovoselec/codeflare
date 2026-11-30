@@ -903,7 +903,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         if (scenario === 'switched attachment') {
           const first = screen.getByTitle('Pi Chat');
           attachment = 2;
-          await vi.advanceTimersByTimeAsync(5000);
+          await vi.advanceTimersByTimeAsync(30_000);
           await vi.waitFor(() => expect(screen.getByTitle('Pi Chat')).not.toBe(first));
         }
         if (scenario === 'exhausted frame after Dashboard') {
@@ -1137,7 +1137,8 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
           await select('Open another session');
         } else {
           firstOwnsChat = false;
-          await waitFor(() => expect(a).not.toBeInTheDocument(), { timeout: 6500 });
+          document.dispatchEvent(new Event('visibilitychange'));
+          await waitFor(() => expect(a).not.toBeInTheDocument());
         }
         expect(a).not.toBeInTheDocument();
         expect(frameFor(second)).toBe(b);
@@ -1341,7 +1342,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       const problem = 'Could not read the current Pi surface.';
       for (const transient of ['network', 'server'] as const) {
         failure = transient;
-        await vi.advanceTimersByTimeAsync(5000);
+        await vi.advanceTimersByTimeAsync(30_000);
         expect(screen.getByTitle('Pi Chat')).toBe(frame);
         expect(screen.queryByText(problem)).not.toBeInTheDocument();
         failure = undefined;
@@ -1349,7 +1350,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         expect(screen.queryByText(problem)).not.toBeInTheDocument();
       }
       failure = 'server';
-      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.advanceTimersByTimeAsync(35_000);
       expect(screen.getByText(problem)).toBeInTheDocument();
       expect(screen.getByTitle('Pi Chat')).toBe(frame);
       failure = undefined;

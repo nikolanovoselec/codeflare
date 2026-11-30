@@ -1016,6 +1016,8 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Constraints:** [REQ-AGENT-280](#req-agent-280-attachment-gated-workspace-reveal) owns destination display readiness.
 
+While visible, passive surface reads poll every 30 seconds when settled and every second during handoff. Hidden tabs pause those reads and refresh on return. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/hooks/usePiWebSurface.test.ts (REQ-AGENT-273: slows settled status reads, pauses while hidden, and observes handoff promptly) -->
+
 **Priority:** P1
 
 **Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)

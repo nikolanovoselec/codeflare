@@ -311,6 +311,24 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
       return;
     }
 
+    if (pathname === '/internal/hermes-saved-snapshot') {
+      if (method !== 'POST' || !deps.hermesShutdown) { res.writeHead(404); res.end(); return; }
+      const cancelled = new AbortController();
+      const abort = () => cancelled.abort();
+      res.once('close', abort);
+      try {
+        const snapshotId = await deps.hermesShutdown.saved(
+          AbortSignal.any([cancelled.signal, AbortSignal.timeout(20_000)]), true);
+        if (!res.destroyed) {
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({ snapshotId }));
+        }
+      } catch {
+        if (!res.destroyed) { res.writeHead(503); res.end(); }
+      } finally { res.removeListener('close', abort); }
+      return;
+    }
+
     if (pathname === '/internal/hermes-merge') {
       if (method !== 'POST' || !deps.hermesShutdown) { res.writeHead(404); res.end(); return; }
       const cancelled = new AbortController();
@@ -1009,10 +1027,10 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
         res.end(JSON.stringify({ synced: false, reason: 'daemon-not-running' }));
         return;
       }
-      // MUST stay strictly ABOVE the DO's drain budget (FINAL_SYNC_BUDGET_MS =
+      // For ordinary teardown, stay strictly ABOVE the DO's drain budget (FINAL_SYNC_BUDGET_MS =
       // 120_000 in src/container/container-metrics.ts). The DO calls this endpoint
       // with AbortSignal.timeout(120s) and that abort is the authoritative
-      // ceiling. If this host loop gives up FIRST it returns 504 while rclone is
+      // ceiling. Hermes uses its own shared budget across attempts. If the ordinary host loop gives up FIRST it returns 504 while rclone is
       // still flushing, the DO records 'incomplete', and the session deletes with
       // the last edits unsynced. The previous value (115_000, < 120s) inverted
       // exactly that: every final bisync landing in the 115-120s band was lost -
@@ -1027,10 +1045,10 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
         const ev = evaluateFinalSync(finalSync.readStatus(), triggerTs, runStartedTs);
         runStartedTs = ev.runStartedTs;
         if (ev.result === 'success') {
-          if (!transcriptPrepared) {
+          if (!mergeSave && !transcriptPrepared) {
             res.writeHead(503, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ synced: false, reason: 'pi-transcript-unconfirmed' }));
-          } else if (memoryShutdown.status !== 'exited') {
+          } else if (!mergeSave && memoryShutdown.status !== 'exited') {
             res.writeHead(503, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ synced: false, reason: `pi-shutdown-${memoryShutdown.status}` }));
           } else {
@@ -1038,7 +1056,7 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
             if (mergeSave && deps.hermesShutdown) {
               const remaining = deadline - finalSync.now();
               if (remaining > 0) {
-                snapshotId = await deps.hermesShutdown.saved(AbortSignal.timeout(remaining)).catch(() => null);
+                snapshotId = await deps.hermesShutdown.saved(AbortSignal.timeout(remaining), !transcriptPrepared || memoryShutdown.status !== 'exited').catch(() => null);
               }
             }
             res.writeHead(200, { 'Content-Type': 'application/json' });

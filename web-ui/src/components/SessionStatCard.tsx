@@ -34,6 +34,7 @@ const statusPulses: Record<SessionStatus, boolean> = {
 const shutdownLabels: Record<ShutdownPhase, string> = {
   queued: 'Memory consolidation pending',
   saving: 'Memory consolidation pending',
+  'save-unconfirmed': 'Final save unconfirmed',
   consolidating: 'Consolidating memory',
   finishing: 'Shutting down',
   'memory-not-merged': 'Memory consolidation failed',
@@ -54,11 +55,13 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
   const phase = () => props.session.shutdownPhase;
   const shutdownLabel = () => {
     const current = phase();
+    if (current === 'memory-not-merged' && props.session.mergeFailure === 'no-snapshot') return 'Consolidation skipped';
     return current && shutdownLabels[current];
   };
   const shutdownInProgress = () => isShutdownInProgress(phase());
   const showsShutdownSubtitle = () => !!shutdownLabel();
   const memoryNotMerged = () => phase() === 'memory-not-merged';
+  const showDefaultModelHint = () => memoryNotMerged() && props.session.mergeFailure === 'default-model';
   const cardStatus = () => sessionCardStatus(props.session);
   const metrics = createMemo(() => {
     if (phase() === 'queued' && props.session.status === 'stopped') return undefined;
@@ -208,8 +211,9 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
       </div>
 
       <Show when={shutdownLabel()}>{label => (
-        <div class="session-stat-card__shutdown-notice" role="status" aria-label={label()}>
-          <For each={label().split(' ')}>{word => (
+        <div class="session-stat-card__shutdown-notice" classList={{ 'session-stat-card__shutdown-notice--model': showDefaultModelHint() }}
+          role="status" aria-label={showDefaultModelHint() ? 'Memory failed. Set default /model.' : label()}>
+          <For each={showDefaultModelHint() ? ['MEMORY FAILED', 'SET DEFAULT /MODEL'] : label().split(' ')}>{word => (
             <span class="session-stat-card__subtitle-word"><span>{word}</span></span>
           )}</For>
         </div>

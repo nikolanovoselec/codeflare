@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, waitFor } from '@solidjs/testing-library';
-import type { ComponentProps } from 'solid-js';
+import { createSignal, type ComponentProps } from 'solid-js';
 import FileList from '../../components/storage/FileList';
 import { getViewUrl } from '../../api/storage';
 import * as storageApi from '../../api/storage';
@@ -162,4 +162,37 @@ describe('FileList — every folder surfaces its ~/ container path (REQ-STOR-016
     expect(container.querySelector('[data-testid="folder-path-Vault"]')).toBeNull();
     expect(container.querySelector('[data-testid="special-folder-path-vault"]')).toBeTruthy();
   });
+});
+
+
+it('REQ-STOR-016: long folder paths reveal their end two seconds after appearing', async () => {
+  vi.useFakeTimers();
+  try {
+    const [prefixes, setPrefixes] = createSignal(['first/long/', 'first/short/']);
+    const props = { ...makeProps({ objects: [], prefixes: [] }), displayedItems: () => ({ objects: [], prefixes: prefixes() }) };
+    const { getByTestId } = render(() => <FileList {...props} />);
+    const setup = (name: string, width: number) => {
+      const row = getByTestId(`folder-path-${name}`);
+      const scrollTo = vi.fn();
+      Object.defineProperties(row, { scrollWidth: { value: width }, clientWidth: { value: 120 }, scrollTo: { value: scrollTo } });
+      return scrollTo;
+    };
+    const long = setup('long', 420);
+    const short = setup('short', 110);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(long).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(long).toHaveBeenCalledWith({ left: 300, behavior: 'smooth' });
+    expect(short).not.toHaveBeenCalled();
+    setPrefixes(['second/removed/']);
+    const abandoned = setup('removed', 420);
+    await vi.advanceTimersByTimeAsync(1000);
+    setPrefixes(['third/current/']);
+    const current = setup('current', 500);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(abandoned).not.toHaveBeenCalled();
+    expect(current).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(current).toHaveBeenCalledWith({ left: 380, behavior: 'smooth' });
+  } finally { vi.useRealTimers(); }
 });

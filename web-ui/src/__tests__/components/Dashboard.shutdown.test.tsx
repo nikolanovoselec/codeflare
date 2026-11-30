@@ -21,7 +21,7 @@ const stamp = '2026-11-23T10:00:00.000Z';
 type Phase = 'queued' | 'saving' | 'consolidating' | 'finishing' | 'memory-not-merged';
 type Lifecycle = 'running' | 'stopping' | 'stopped';
 type Projection = { status: Lifecycle; lifecycle: Lifecycle; generation: number; revision: number;
-  shutdownPhase?: Phase; pendingDelete?: boolean; snapshotUnavailable?: boolean;
+  shutdownPhase?: Phase; mergeFailure?: 'default-model'; pendingDelete?: boolean; snapshotUnavailable?: boolean;
   metrics?: { cpu?: string; mem?: string; hdd?: string; updatedAt?: string; syncStatus?: string } };
 const otherId = 'othershutdownsession';
 let otherShutdown: Projection | undefined;
@@ -939,4 +939,25 @@ it('REQ-SESSION-043: late retry failure from the prior generation does not overw
   await attempt;
   expect(sessionStore.sessions[0]).toMatchObject({ status: 'running', generation: 8 });
   expect(sessionStore.error).toBe(priorError);
+});
+
+
+it('REQ-SESSION-045: both cards show the two-line Pi default model recovery hint', async () => {
+  project('stopped', 12, 'memory-not-merged');
+  catalog = polled = { ...polled!, mergeFailure: 'default-model' };
+  await sessionStore.loadSessions();
+  renderDashboard();
+  render(() => <SessionDropdown isOpen sessions={sessionStore.sessions} activeSessionId={id}
+    onSelectSession={() => {}} onStopSession={() => {}} onDeleteSession={() => {}}
+    onCreateSession={() => {}} onClose={() => {}} isMobileView={false} />);
+  const cards = screen.getAllByTestId(`session-stat-card-${id}`);
+  expect(cards).toHaveLength(2);
+  for (const node of cards) {
+    const message = within(node).getByRole('status', { name: 'Memory failed. Set default /model.' });
+    expect(within(message).getByText('MEMORY FAILED')).toBeVisible();
+    expect(within(message).getByText('SET DEFAULT /MODEL')).toBeVisible();
+  }
+  project('stopped', 13, 'memory-not-merged');
+  await sessionStore.refreshSessionStatuses();
+  for (const node of cards) expect(within(node).getByRole('status', { name: 'Memory consolidation failed' })).toBeVisible();
 });

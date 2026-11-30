@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import test from 'node:test';
-import { runHermesShutdownInference } from '../src/hermes-shutdown-inference.ts';
+import { PiDefaultModelError, runHermesShutdownInference } from '../src/hermes-shutdown-inference.ts';
 import { shutdownPiMemoryOwners } from '../src/pi-memory-shutdown.ts';
 import { mergeAfterFinalSave } from '../../src/container/hermes-shutdown.ts';
 
@@ -87,8 +87,9 @@ for (const model of ['team-default', 'cf-native-12345678-1234-4321-8432-12345678
         assert.equal(request.url, 'http://localhost/internal/final-sync');
         assert.equal(request.method, 'POST');
         saved = await f.save();
-        return Response.json({ synced: true });
+        return Response.json({ synced: true, snapshotId: 'a'.repeat(64) });
       },
+      readSavedSnapshot: () => assert.fail('confirmed snapshot needs no fallback'),
       merge: ({ signal }) => runHermesShutdownInference({
       sdkRoot, agentDir: f.agentDir, allowPersonalPiProviders: false, gateway: { ...route, model },
       input: saved, signal,
@@ -123,8 +124,9 @@ for (const gateway of [route, undefined]) {
       forwardExisting: async request => {
         assert.equal(new URL(request.url).pathname, '/internal/final-sync');
         saved = await f.save();
-        return Response.json({ synced: true });
+        return Response.json({ synced: true, snapshotId: 'a'.repeat(64) });
       },
+      readSavedSnapshot: () => assert.fail('confirmed snapshot needs no fallback'),
       merge: ({ signal }) => runHermesShutdownInference({ sdkRoot, agentDir: f.agentDir, allowPersonalPiProviders: true,
       gateway, input: saved, signal,
       send: async (request, init) => {
@@ -152,24 +154,18 @@ test('REQ-SESSION-043: unavailable personal default does not dispatch a substitu
   let dispatched = false;
   await assert.rejects(runHermesShutdownInference({ sdkRoot, agentDir: f.agentDir, allowPersonalPiProviders: true,
     input: f.saved, signal: AbortSignal.timeout(5000), send: async () => { dispatched = true; throw new Error('Unexpected dispatch'); },
-  }), /shutdown model unavailable/);
+  }), PiDefaultModelError);
   assert.equal(dispatched, false);
 });
 
-test('REQ-ENTERPRISE-100: failed, unconfirmed or superseded saves do not dispatch a merge', async () => {
-  for (const [status, synced] of [[504, false], [200, false], [200, null]]) {
-    await assert.rejects(mergeAfterFinalSave({
-      signal: AbortSignal.timeout(1000), finalSyncBudgetMs: 500, assertCurrent: async () => {},
-      forwardExisting: async () => Response.json({ synced }, { status }),
-      merge: () => assert.fail('only a confirmed save can dispatch a merge'),
-    }), /save not confirmed/i);
-  }
+test('REQ-ENTERPRISE-100: a superseded save cannot dispatch a merge', async () => {
   let sameGeneration = true;
   await assert.rejects(mergeAfterFinalSave({
     signal: AbortSignal.timeout(1000), finalSyncBudgetMs: 500,
     assertCurrent: async () => { if (!sameGeneration) throw new Error('generation replaced'); },
     forwardExisting: async () => { sameGeneration = false; return Response.json({ synced: true }); },
     merge: () => assert.fail('a replaced generation cannot dispatch a merge'),
+    readSavedSnapshot: () => assert.fail('no fallback for a replaced generation'),
   }), /generation replaced/);
 });
 
@@ -182,7 +178,7 @@ test('REQ-ENTERPRISE-100: rejected native authentication does not substitute the
       endpoints.push(new Request(request, init).url);
       return Response.json({ error: { code: 'invalid_api_key', message: 'synthetic authentication failure' } }, { status: 401 });
     },
-  }), /inference failed/i);
+  }), PiDefaultModelError);
   assert.deepEqual(endpoints, ['https://api.openai.com/v1/responses']);
 });
 
@@ -208,4 +204,29 @@ test('REQ-ENTERPRISE-100: cancellation returns no candidate and makes no provide
     signal: AbortSignal.abort(new Error('shutdown attempt cancelled')),
     send: async () => assert.fail('a cancelled attempt must not dispatch'),
   }), /cancelled|abort/i);
+});
+
+test('REQ-SESSION-043: bounded final-save retries fall back to a durable snapshot, not another save', async () => {
+  const snapshotId = 'a'.repeat(64);
+  let attempts = 0;
+  const result = await mergeAfterFinalSave({
+    signal: AbortSignal.timeout(1000), finalSyncBudgetMs: 500, assertCurrent: async () => {},
+    forwardExisting: async () => { attempts++; return Response.json({ synced: false, reason: 'bisync-failed' }, { status: 500 }); },
+    readSavedSnapshot: async () => snapshotId,
+    merge: async attempt => ({ snapshotId: attempt.snapshotId, finalSaveConfirmed: attempt.finalSaveConfirmed }),
+  });
+  assert.equal(attempts, 4);
+  assert.deepEqual(result, { snapshotId, finalSaveConfirmed: false });
+});
+
+test('REQ-SESSION-043: an ambiguous save does not dispatch a second save', async () => {
+  let attempts = 0;
+  const saved = await mergeAfterFinalSave({
+    signal: AbortSignal.timeout(1000), finalSyncBudgetMs: 500, assertCurrent: async () => {},
+    forwardExisting: async () => { attempts++; throw new Error('Lost acknowledgement'); },
+    readSavedSnapshot: async () => undefined,
+    merge: async attempt => attempt.snapshotId,
+  });
+  assert.equal(attempts, 1);
+  assert.equal(saved, undefined);
 });

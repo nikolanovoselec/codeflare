@@ -235,7 +235,9 @@
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
   white-space: nowrap;
-  flex-shrink: 0;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
   /* Pin the path to the right edge so every folder row — special or not —
      aligns its path identically. The special-folder icon sits left of this,
      right after the name; this auto margin eats the gap between them. */

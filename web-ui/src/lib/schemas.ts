@@ -228,10 +228,11 @@ export const UserPreferencesSchema = z.object({
 });
 
 const shutdownProjection = {
-  shutdownPhase: z.enum(['queued', 'saving', 'consolidating', 'finishing', 'memory-not-merged']).optional(),
+  shutdownPhase: z.enum(['queued', 'saving', 'consolidating', 'finishing', 'memory-not-merged', 'save-unconfirmed']).optional(),
   pendingDelete: z.boolean().optional(),
   retryingMemory: z.boolean().optional(),
   snapshotUnavailable: z.boolean().optional(),
+  mergeFailure: z.enum(['default-model', 'no-snapshot']).optional(),
 };
 
 // Shared base schema for session objects (used by response schemas below)
