@@ -575,7 +575,7 @@ try {
       dashboard.style.cssText = 'position:fixed;inset:0;--dashboard-panel-margin:48px;--dashboard-max-width:960px;--dashboard-left-width:280px;--transition-base:150ms ease;--space-4:16px;--space-3:12px;--space-2:8px;animation:none';
       dashboard.innerHTML = '<div class="dashboard-panel-wrapper dashboard-panel-wrapper--disclosure dashboard-panel-wrapper--summary"><div class="dashboard-panel" style="box-sizing:border-box"><div class="dashboard-panel-header">Codeflare</div><div class="dashboard-panel-body dashboard-panel-body--disclosure"><div class="dashboard-panel-left dashboard-panel-left--compact" style="box-sizing:border-box"><div class="tips-card"><div class="dashboard-card__text">Open a pull request and get reviewers to check your changes in parallel.</div></div><div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div><section class="dashboard-stats-section" style="height:120px">GitHub Details</section></div><button class="dashboard-panel-pull">&gt;</button><div class="dashboard-panel-right" hidden><div class="panel-flip-face"><div class="storage-browser"><div class="storage-browser-header"><div class="storage-breadcrumbs">All Files</div><div class="storage-actions"></div></div><div style="height:900px"></div></div></div></div></div></div></div>';
       const breadcrumbs = dashboard.querySelector('.storage-breadcrumbs');
-      if (width === 797) {
+      if (width === 797 || width === 1440) {
         breadcrumbs.insertAdjacentHTML('beforebegin', '<button class="storage-icon-btn" title="Go up">&uarr;</button>');
         breadcrumbs.innerHTML = '<button class="breadcrumb-item">All Files</button><span class="breadcrumb-separator">&rsaquo;</span><button class="breadcrumb-item" aria-current="location">Projects</button>';
       }
@@ -624,15 +624,18 @@ try {
   function verifyStorageDrawerControls(side, breadcrumbs, width) {
     const fits = (hit, bounds) => hit.width > 0 && hit.height > 0 && hit.left >= bounds.left && hit.right <= bounds.right &&
       hit.top >= bounds.top && hit.bottom <= bounds.bottom;
-    const drawer = side.getBoundingClientRect();
-    for (const action of side.querySelectorAll('.storage-icon-btn')) {
-      if (!fits(action.getBoundingClientRect(), drawer)) throw Error(width + ': Storage drawer clips ' + action.title);
-    }
+    const verifyToolbar = () => {
+      const drawer = side.getBoundingClientRect();
+      for (const action of side.querySelectorAll('.storage-icon-btn')) {
+        if (!fits(action.getBoundingClientRect(), drawer)) throw Error(width + ': Storage drawer clips ' + action.title);
+      }
+    };
+    verifyToolbar();
     const current = breadcrumbs.querySelector('[aria-current="location"]');
     if (current) {
       breadcrumbs.scrollLeft = breadcrumbs.scrollWidth;
       const rail = breadcrumbs.getBoundingClientRect();
-      if (!fits(rail, drawer) || !fits(current.getBoundingClientRect(), rail)) {
+      if (!fits(rail, side.getBoundingClientRect()) || !fits(current.getBoundingClientRect(), rail)) {
         throw Error(width + ': Storage drawer clips a short current-folder breadcrumb');
       }
       current.textContent = 'Long folder name '.repeat(12).trim();
@@ -642,10 +645,11 @@ try {
       const longName = current.getBoundingClientRect();
       const { overflowX } = breadcrumbs.ownerDocument.defaultView.getComputedStyle(breadcrumbs);
       if (!['auto', 'scroll'].includes(overflowX)) throw Error(width + ': Storage breadcrumb rail must allow user scrolling');
-      if (!fits(longRail, drawer) || longName.width <= longRail.width || end <= 0 ||
+      if (!fits(longRail, side.getBoundingClientRect()) || longName.width <= longRail.width || end <= 0 ||
           Math.abs(breadcrumbs.scrollLeft - end) > 1 || Math.abs(longName.right - longRail.right) > 1) {
         throw Error(width + ': Storage drawer cannot reveal the end of an overflowing folder name');
       }
+      verifyToolbar();
       breadcrumbs.scrollLeft = 0;
       const ancestor = breadcrumbs.querySelector('button');
       if (!fits(ancestor.getBoundingClientRect(), breadcrumbs.getBoundingClientRect())) {

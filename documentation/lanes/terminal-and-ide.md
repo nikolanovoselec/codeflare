@@ -490,8 +490,8 @@ With four or more sessions, start at the top of the list and verify three full c
 
 - **Desktop and tablet Vibe:** Open the drawer. Verify summary height and list cap stay fixed, and the chevron moves to the right edge.
 - **Narrow tablet Vibe:** For [REQ-GITHUB-338](../../sdd/spec/github.md#req-github-338-storage-navigation-in-the-vibe-drawer), open the drawer at 660 CSS px. Verify all Storage toolbar controls, including Upload and Refresh, fully fit.
-- **Fitting Storage breadcrumb:** At 797 CSS px, open a nested folder with a name that fits the rail. Verify the whole name is visible at the scroll end and the toolbar still fits.
-- **Overflowing Storage breadcrumb:** At the same width, open a folder whose name exceeds the rail. Verify it reaches the end and you can scroll back to an ancestor.
+- **Fitting Storage breadcrumb:** At 797 and 1440 CSS px, open a nested folder with a name that fits the rail. Verify the whole name is visible at the scroll end and all toolbar controls fit.
+- **Overflowing Storage breadcrumb:** At both widths, open a folder whose name exceeds the rail. Verify it reaches the end, you can scroll back to an ancestor, and all toolbar controls still fit.
 - **Full path:** Separately hover over the current crumb and compare its tooltip with the full folder path ([REQ-STOR-261](../../sdd/spec/storage.md#req-stor-261-storage-breadcrumb-navigation)).
 - **Mobile Vibe:** Follow [Vibe drawer acceptance](#vibe-drawer-acceptance). Verify the compact cap applies with the drawer closed and is removed when it opens.
 - **Code:** Verify the standard right column is visible without opening a drawer and there is no Vibe chevron.
