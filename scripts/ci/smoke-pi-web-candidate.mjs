@@ -13,7 +13,11 @@ const manifest = JSON.parse(readFileSync(new URL('package.json', stock), 'utf8')
 const [major, minor, patch] = manifest.version.split('.');
 const candidate = `${major}.${minor}.${BigInt(patch) + 1n}`;
 const assets = 'dist/client/assets';
-const [main] = readdirSync(new URL(`${assets}/`, stock)).filter(name => /^main-[\w-]+\.js$/.test(name));
+const assetNames = readdirSync(new URL(`${assets}/`, stock));
+const [main] = assetNames.filter(name => /^main-[\w-]+\.js$/.test(name));
+const [entry] = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));
+const startupChunks = assetNames.filter(name => /^(?:main|styles|vendor-editor-core|vendor-editor-languages)-[\w-]+\.js$/.test(name)).sort();
+assert.equal(startupChunks.length, 4);
 const pristine = readFileSync(new URL(`${assets}/${main}`, stock), 'utf8');
 const drifted = pristine.replace('function NN(e){', 'function NN(e, candidate){');
 assert.notEqual(drifted, pristine, 'the fixture must introduce actual source drift');
@@ -23,7 +27,8 @@ try {
   mkdirSync(join(installed, assets), { recursive: true });
   writeFileSync(join(installed, 'package.json'), JSON.stringify({ ...manifest, version: candidate }));
   const bundle = join(installed, assets, main);
-  for (const file of ['dist/client/index.html', 'dist/server/sessions/sessionRoutes.js', 'dist/server/sessiond/sessionProxyRoutes.js']) {
+  for (const file of ['dist/client/index.html', 'dist/server/sessions/sessionRoutes.js', 'dist/server/sessiond/sessionProxyRoutes.js',
+    ...[entry, ...startupChunks.filter(name => name !== main)].map(name => `${assets}/${name}`)]) {
     mkdirSync(dirname(join(installed, file)), { recursive: true });
     copyFileSync(new URL(file, stock), join(installed, file));
   }
@@ -36,6 +41,12 @@ try {
     if (compatible) {
       assert.equal(result.status, 0, result.stderr);
       assert.notEqual(readFileSync(bundle, 'utf8'), source, 'the compatible client was actually patched');
+      const html = readFileSync(join(installed, 'dist/client/index.html'), 'utf8');
+      const entryPosition = html.indexOf(`<script type="module" crossorigin src="./assets/${entry}"></script>`);
+      assert.ok(entryPosition >= 0);
+      const preloads = [...html.slice(0, entryPosition).matchAll(/<link rel="modulepreload" crossorigin href="\.\/assets\/([\w.-]+)">/g)]
+        .map(match => match[1]).sort();
+      assert.deepEqual(preloads, startupChunks, 'the document can fetch only the required static chunks before executing its entrypoint');
     } else {
       assert.equal(result.status, 1, result.stderr);
       assert.match(result.stderr, /Pinned Pi Web client source drift/);

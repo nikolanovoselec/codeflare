@@ -1150,6 +1150,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Constraints:**
 
 - Chat-first service preparation follows profile restore and never opens a writer.
+- The Chat document preloads its static startup modules without requesting transcript data or a writer. <!-- @impl: image/pi-web/prepare-client.mjs --> <!-- @test: scripts/ci/smoke-pi-web-candidate.mjs -->
 - Passive document preload and Abort before a writer opens do not start the writer deadline; the first scoped writer-opening request does. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
 - Recoverable writer-start failures retry the original handoff at most twice, including across Dashboard navigation. <!-- @impl: web-ui/src/components/Layout.tsx::recoveryFor --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens the retained Chat in place: %s) -->
 - Retry a conflict or unconfirmed switch only after fresh confirmation of the same failed handoff. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens the retained Chat in place: %s) -->
@@ -1163,7 +1164,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
 
-**Verification:** Automated: [Ready and Open](../../web-ui/src/__tests__/components/TerminalArea.test.tsx), [Chat frame](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Restore notification](../../web-ui/src/__tests__/components/Layout.test.tsx), [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs); Manual: [Choose the starting writer](../../documentation/lanes/terminal-and-ide.md#choose-the-starting-writer), [Held startup question](../../documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions)
+**Verification:** Automated: [Ready and Open](../../web-ui/src/__tests__/components/TerminalArea.test.tsx), [Chat frame](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Restore notification](../../web-ui/src/__tests__/components/Layout.test.tsx), [Stock document preparation](../../scripts/ci/smoke-pi-web-candidate.mjs), [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs); Manual: [Choose the starting writer](../../documentation/lanes/terminal-and-ide.md#choose-the-starting-writer), [Held startup question](../../documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions)
 
 **Status:** Planned
 
@@ -1271,6 +1272,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 - The Code-mode agent picker offers Pi without Chat or Terminal overrides. <!-- @impl: web-ui/src/components/CreateSessionDialog.tsx::CreateSessionDialog --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (starts Pi from the agent picker without surface override buttons (Herdr: %s)) -->
 - Starting or opening from a card preserves the saved preference and workspace kind. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps saved preferences and workspace kind after a Dashboard card %s) -->
 - A refresh never requests a switch.
+- A status response carrying a new confirmed switch receipt updates the current generation’s saved and effective modes before acknowledging completion. <!-- @impl: host/src/pi-web-proxy.ts::control --> <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (REQ-AGENT-276 AC8: a confirmed switch status updates the public session mode before acknowledgement) -->
 - When reading a legacy row without a recorded effective mode, recover it only from a receipt with a positive sequence matching the current running or unreachable generation. Owned Stop receipt writes still follow AC8. <!-- @impl: src/lib/session-repository.ts::fromRow --> <!-- @test: src/__tests__/lib/session-d1-lifecycle.test.ts (projects effective Pi mode for $state with receipt $receiptGeneration/$sequence and recorded mode $recorded) -->
 - Confirmed Stop clears the effective mode while retaining the saved preference. <!-- @impl: src/lib/session-repository.ts::confirmStopped --> <!-- @impl: web-ui/src/stores/session.ts::stopSession --> <!-- @test: web-ui/src/__tests__/stores/session.test.ts (confirms Stop immediately after Chat Ready without a batch refresh) -->
 - Same-generation warm return follows [REQ-AGENT-277](#req-agent-277-retained-chat-on-dashboard-return).

@@ -113,7 +113,11 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
   async function control(req: IncomingMessage, res: ServerResponse, path: string, url: URL): Promise<void> {
     if (req.method === 'GET' && path === '/_switch') {
       if (url.searchParams.get('generation') !== String(runtime.generation)) { send(res, 409, { error: 'Stale Pi workspace' }); return; }
-      send(res, 200, runtime.status());
+      const status = runtime.status();
+      const receipt = runtime.handoff.modeReceipt();
+      const receiptHeaders = status.phase === 'complete' && receipt && receipt.surface === status.surface
+        ? { 'x-codeflare-pi-mode-receipt': JSON.stringify(receipt) } : {};
+      send(res, 200, status, receiptHeaders);
       return;
     }
     if (req.method !== 'POST' || url.search) { send(res, 405, { error: 'Unsupported Pi handoff request' }); return; }

@@ -244,6 +244,8 @@ Ordinary workspace startup logs `[startup-timing]` elapsed seconds for R2 restor
 
 Vibe can begin attaching to Chat once the restored Host starts admitting requests; it does not wait for the parked Terminal’s first output. Browser Open separately requires writer confirmation and [Chat readiness](terminal-and-ide.md#choose-the-starting-writer), with the post-loader grace on older images. <!-- @impl: src/routes/container/status.ts::app -->
 
+The prepared Chat document starts fetching the locked client’s static startup modules before its entrypoint executes. This overlaps requests on the attachment URL; it does not prefetch conversation data or bypass writer admission. <!-- @impl: image/pi-web/prepare-client.mjs -->
+
 For a stock Pi Web service boot failure ([REQ-AGENT-283 AC3](../../sdd/spec/agents.md#req-agent-283-initial-chat-service-recovery)), look for `[pi-web] service boot failed` in Host logs. The record names the failed preparation operation and elapsed time, with safe failure codes when available. It excludes restored profile data, process output, and private API bodies. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices -->
 
 Shutdown-caused cancellation does not emit this warning. Other errors that reach the boot failure handler are logged even during shutdown. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices -->

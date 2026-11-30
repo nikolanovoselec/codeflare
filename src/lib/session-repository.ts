@@ -13,6 +13,7 @@ export interface D1Session extends AuthoritySession {
   terminalMode: TerminalMode;
   piSurface?: PiSurface;
   effectivePiSurface?: PiSurface;
+  piSurfaceReceiptSequence?: number;
   tabConfig?: TabConfig[];
   clone?: { repo: string; ref?: string };
   clones?: TrackedClone[];
@@ -56,9 +57,10 @@ function fromRow(row: SessionRow): D1Session {
     ? stored.slice(fixedMasterReceiptPrefix.length) : '';
   // A receipt written before 0007 still identifies the current live writer.
   // A saved preference by itself does not.
+  const piSurfaceReceiptSequence = row.pi_surface_generation === row.lifecycle_generation
+    && typeof row.pi_surface_sequence === 'number' && row.pi_surface_sequence > 0 ? row.pi_surface_sequence : undefined;
   const confirmedLiveReceipt = (row.lifecycle_state === 'running' || row.lifecycle_state === 'unreachable')
-    && row.pi_surface_generation === row.lifecycle_generation
-    && typeof row.pi_surface_sequence === 'number' && row.pi_surface_sequence > 0;
+    && piSurfaceReceiptSequence !== undefined;
   const effectivePiSurface = row.effective_pi_surface ?? (confirmedLiveReceipt ? row.pi_surface : undefined);
   return {
     ownerKey: String(row.owner_key), sessionId: String(row.session_id), name: String(row.name),
@@ -67,6 +69,7 @@ function fromRow(row: SessionRow): D1Session {
     workspace: row.workspace as SessionWorkspace, terminalMode: row.terminal_mode as TerminalMode,
     ...(row.pi_surface === 'terminal' || row.pi_surface === 'chat' ? { piSurface: row.pi_surface } : {}),
     ...(effectivePiSurface === 'terminal' || effectivePiSurface === 'chat' ? { effectivePiSurface } : {}),
+    ...(piSurfaceReceiptSequence !== undefined ? { piSurfaceReceiptSequence } : {}),
     tabConfig: json<TabConfig[]>(row.tab_config_json as string | null),
     clone: json<{ repo: string; ref?: string }>(row.clone_json as string | null),
     clones: json<TrackedClone[]>(row.clones_json as string | null),

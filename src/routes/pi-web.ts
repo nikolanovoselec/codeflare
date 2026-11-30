@@ -1,6 +1,6 @@
 import { getContainer } from '@cloudflare/containers';
 import { z } from 'zod';
-import { isPiWebEligible, matchesPiWebGeneration, PI_WEB_GENERATION_HEADER, PI_WEB_ROOT, piWebAppPrefix, piWebSessionId } from '../container/pi-web';
+import { isPiWebEligible, matchesPiWebGeneration, PI_WEB_GENERATION_HEADER, PI_WEB_ROOT, PiModeReceiptSchema, piWebAppPrefix, piWebSessionId } from '../container/pi-web';
 import { authenticateRequest } from '../lib/access';
 import { allowedAgents } from '../lib/agent-allowlist';
 import { WS_RATE_LIMIT_MAX_CONNECTIONS, WS_RATE_LIMIT_TTL_SECONDS, WS_RATE_LIMIT_WINDOW_MS } from '../lib/constants';
@@ -17,6 +17,7 @@ import { PiSurfaceSchema, type Env } from '../types';
 
 const logger = createLogger('pi-web');
 const CONTROL_BODY_LIMIT = 4096;
+const PI_MODE_RECEIPT_HEADER = 'x-codeflare-pi-mode-receipt';
 const SwitchAttempt = z.object({ generation: z.number().int().positive(), requestId: z.uuid() }).strict();
 const SwitchStatus = SwitchAttempt.partial({ requestId: true });
 const StartSwitch = SwitchAttempt.extend({ target: PiSurfaceSchema });
@@ -88,7 +89,8 @@ function scopedResponse(response: Response, url: URL, prefix: string): Response 
   }
   const headers = new Headers(response.headers);
   for (const name of ['Set-Cookie', 'Set-Cookie2', 'Clear-Site-Data', 'Service-Worker-Allowed',
-    'Access-Control-Allow-Origin', 'Access-Control-Allow-Credentials', 'CDN-Cache-Control', 'Cloudflare-CDN-Cache-Control']) headers.delete(name);
+    'Access-Control-Allow-Origin', 'Access-Control-Allow-Credentials', 'CDN-Cache-Control', 'Cloudflare-CDN-Cache-Control',
+    PI_MODE_RECEIPT_HEADER]) headers.delete(name);
   if (response.webSocket) return new Response(null, { status: 101, headers, webSocket: response.webSocket });
   headers.set('Cache-Control', 'no-store');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
@@ -125,7 +127,8 @@ export async function handlePiWebRequest(request: Request, env: Env): Promise<Re
       && !isActiveTier(getEffectiveTier(user.subscriptionTier, user.accessTier, user.billingStatus, user.billingPeriodEnd, env))) {
       return Response.json({ error: 'Access denied' }, { status: 403 });
     }
-    const session = await new D1SessionRepository(env.USAGE_DB).getSession(bucketName, sessionId);
+    const repository = new D1SessionRepository(env.USAGE_DB);
+    const session = await repository.getSession(bucketName, sessionId);
     if (!session) return Response.json({ error: 'Session not found' }, { status: 404 });
     if (session.boundaryActivityId || !isPiWebEligible(session) || !(await allowedAgents(env)).includes('pi')) {
       return Response.json({ error: 'Pi web requires an ordinary Pi Terminal workspace' }, { status: 403 });
@@ -188,6 +191,37 @@ export async function handlePiWebRequest(request: Request, env: Env): Promise<Re
     const response = appRead ? await forwardPiWebRead(container, forwarded, { ...owner, generation })
       : upgrade ? await container.fetch(forwarded) : await forwardExisting(container, forwarded);
     const headersReceivedAt = performance.now();
+    if (path === '_switch' && request.method === 'GET' && response.ok) {
+      const header = response.headers.get(PI_MODE_RECEIPT_HEADER);
+      if (header && header.length <= 128) {
+        let value: unknown;
+        try { value = JSON.parse(header); } catch { /* Ignore invalid private receipts. */ }
+        const receipt = PiModeReceiptSchema.safeParse(value);
+        // Publish the confirmed mode before announcing it to the browser. The
+        // monitor and normal Stop still reconcile when no browser is watching.
+        if (receipt.success && receipt.data.generation === generation) {
+          const { sequence, surface } = receipt.data;
+          const observedSequence = session.piSurfaceReceiptSequence ?? 0;
+          if (sequence < observedSequence || (sequence === observedSequence && session.effectivePiSurface !== surface)) {
+            void response.body?.cancel().catch(() => {});
+            return Response.json({ error: 'Pi web generation or mode changed' }, { status: 409 });
+          }
+          const recorded = sequence === observedSequence
+            || await repository.recordPiSurface(bucketName, sessionId, generation, sequence, surface);
+          if (!recorded) {
+            // The monitor or another status read may have committed this same
+            // receipt. Do not acknowledge a superseded generation or mode.
+            const latest = await repository.getSession(bucketName, sessionId);
+            if (latest?.lifecycleGeneration !== generation || latest.lifecycleState !== 'running'
+              || latest.terminationIntentId || latest.boundaryActivityId
+              || latest.piSurfaceReceiptSequence !== sequence || latest.effectivePiSurface !== surface) {
+              void response.body?.cancel().catch(() => {});
+              return Response.json({ error: 'Pi web generation or mode changed' }, { status: 409 });
+            }
+          }
+        }
+      }
+    }
     const appPrefix = piWebAppPrefix(sessionId, generation);
     const scoped = scopedResponse(response, url, control ? prefix : appPrefix);
     if (!control && !upgrade && request.method === 'GET' && scoped.ok) {

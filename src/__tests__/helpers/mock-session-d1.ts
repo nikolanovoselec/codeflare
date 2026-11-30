@@ -17,6 +17,8 @@ function row(ownerKey: string, session: Record<string, any>): Record<string, unk
     lifecycle_generation: session.lifecycleGeneration ?? 0,
     effective_pi_surface: session.effectivePiSurface ?? null,
     pi_surface: session.piSurface ?? null,
+    pi_surface_generation: session.piSurfaceGeneration ?? 0,
+    pi_surface_sequence: session.piSurfaceSequence ?? 0,
     response_revision: session.responseRevision ?? 0,
     observation_sequence: session.observationSequence ?? -1,
     hermes_merged_snapshot: session.mergedSnapshotId ? `fixed:${session.mergedSnapshotId}` : null,

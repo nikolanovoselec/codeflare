@@ -726,6 +726,15 @@ export default function (pi) {
 
     const { leaf, expectedCalls } = await reopenTerminal(cwd, ticket, released, readSwitch, async (stdin, native) => {
       assert.equal((await readSwitch()).surface, 'terminal');
+      const settled = await nativeFetch(`${origin}${prefix}/_switch?generation=${generation}`, { headers: {
+        'x-forwarded-host': new URL(origin).host, 'x-forwarded-proto': 'http', 'x-codeflare-pi-generation': String(generation),
+      }, signal: AbortSignal.timeout(8000) });
+      assert.equal(settled.status, 200);
+      assert.match(settled.headers.get('x-codeflare-pi-mode-receipt') ?? '', /"surface":"terminal"/);
+      const receipt = JSON.parse(settled.headers.get('x-codeflare-pi-mode-receipt'));
+      assert.equal(receipt.generation, generation);
+      assert.ok(Number.isSafeInteger(receipt.sequence) && receipt.sequence > 0);
+      assert.equal((await settled.json()).phase, 'complete');
       assert.equal(statSync(path).ino, inode);
       assert.ok(readFileSync(path, 'utf8').startsWith(transcript));
       assert.deepEqual(readdirSync(dirname(path)).filter(file => file.endsWith('.jsonl')), [basename(path)]);
