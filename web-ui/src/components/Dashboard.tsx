@@ -28,7 +28,7 @@ import ScrambleText from './ScrambleText';
 import DashboardCard from './TipsRotator';
 import { sessionStore, isAtUsageQuota } from '../stores/session';
 import { terminalWorkspaceStore } from '../stores/terminal-workspace';
-import { isSessionCardVisible, isSessionCloneTarget, isShutdownInProgress, sessionCardStatus } from '../lib/session-presentation';
+import { isSessionCardVisible, isSessionCloneTarget, isShutdownInProgress, recoveryDeleteFence, sessionCardStatus } from '../lib/session-presentation';
 import { createTerminalViewportClass } from '../lib/mobile';
 import { measureHeaderActions, measureProfileMenu } from '../lib/header-fit';
 import { getCachedOwnedRepoCounts, githubStore, refreshOwnedRepoCounts } from '../stores/github';
@@ -53,7 +53,7 @@ interface DashboardProps {
   onOpenSessionById: (id: string, surface?: PiSurface) => void;
   onOpenMultiView?: () => void;
   onStopSession: (id: string) => void;
-  onDeleteSession: (id: string) => void;
+  onDeleteSession: (id: string, discardMemory?: string) => void;
   viewState: 'dashboard' | 'expanding' | 'collapsing';
   userName?: string;
   onSettingsClick?: () => void;
@@ -340,6 +340,10 @@ const Dashboard: Component<DashboardProps> = (props) => {
     session: null,
   });
   const menuSession = createMemo(() => visibleSessions().find(session => session.id === menuState().session?.id));
+  const recoveryDeleteToken = () => {
+    const session = menuSession();
+    return session && !sessionStore.isMemoryRetryPending(session.id) ? recoveryDeleteFence(session) : undefined;
+  };
   const menuStatus = () => { const session = menuSession(); return session && sessionCardStatus(session); };
 
   // ── Adaptive right-column split (bug #21) ──────────────────────────────
@@ -809,8 +813,11 @@ const Dashboard: Component<DashboardProps> = (props) => {
                         stopLabel={menuStatus() === 'stopping' ? 'Retry Stop' : 'Stop'}
                         sessionName={menuSession()?.name ?? ''}
                         onStop={() => { if (menuSession()?.id === id) props.onStopSession(id); }}
-                        canDelete={menuSession()?.shutdownPhase !== 'memory-not-merged'}
-                        onDelete={() => { if (menuSession()?.id === id) props.onDeleteSession(id); }}
+                        canDelete={menuSession()?.shutdownPhase !== 'memory-not-merged' || !!recoveryDeleteToken()}
+                        discardMemory={recoveryDeleteToken()}
+                        onDelete={token => { if (menuSession()?.id === id) {
+                          if (token) props.onDeleteSession(id, token); else props.onDeleteSession(id);
+                        } }}
                         onRename={name => { if (menuSession()?.id === id) void sessionStore.renameSession(id, name); }}
                         onClose={handleMenuClose}
                       />

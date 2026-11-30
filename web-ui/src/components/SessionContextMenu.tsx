@@ -13,7 +13,8 @@ interface SessionContextMenuProps {
   sessionName: string;
   onStop: () => void;
   canDelete?: boolean;
-  onDelete: () => void;
+  discardMemory?: string;
+  onDelete: (discardMemory?: string) => void;
   /** REQ-SESSION-027 AC1: rename the session this menu was opened for. */
   onRename: (name: string) => void;
   onClose: () => void;
@@ -21,7 +22,12 @@ interface SessionContextMenuProps {
 
 const SessionContextMenu: Component<SessionContextMenuProps> = (props) => {
   const [confirmingDelete, setConfirmingDelete] = createSignal(false);
-  createEffect(() => { if (props.canDelete === false) setConfirmingDelete(false); });
+  createEffect(() => {
+    // A new recovery revision needs its own explicit confirmation.
+    void props.discardMemory;
+    void props.canDelete;
+    setConfirmingDelete(false);
+  });
   const [renaming, setRenaming] = createSignal(false);
   const [draftName, setDraftName] = createSignal('');
 
@@ -93,7 +99,9 @@ const SessionContextMenu: Component<SessionContextMenuProps> = (props) => {
   };
 
   const handleDeleteConfirm = () => {
-    if (props.canDelete !== false) props.onDelete();
+    if (props.canDelete !== false) {
+      if (props.discardMemory) props.onDelete(props.discardMemory); else props.onDelete();
+    }
     resetTransient();
     props.onClose();
   };
@@ -176,7 +184,7 @@ const SessionContextMenu: Component<SessionContextMenuProps> = (props) => {
             onClick={handleDeleteConfirm}
           >
             <Icon path={mdiTrashCanOutline} size={16} />
-            Are you sure?
+            {props.discardMemory ? 'Delete without consolidating memory?' : 'Are you sure?'}
           </button>
         </Show>
       </div>

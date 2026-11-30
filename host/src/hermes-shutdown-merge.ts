@@ -9,6 +9,8 @@ type File = typeof files[number];
 type Store<T> = Record<File, T>;
 type SavedSnapshot = { owner: string; sessionId: string; generation: number; intent: string; snapshotId: string };
 type MergeResult = { status: 'pending' | 'skipped' } | { status: 'merged'; receipt: { source: SavedSnapshot } };
+type MergeStage = 'snapshot-read' | 'delta-validation' | 'master-read' | 'inference' | 'candidate-validation' | 'master-write' | 'master-readback';
+export type HermesMergeDiagnostic = { stage: MergeStage | 'profile-read'; reason: 'failed' | 'deadline' | 'canceled' | 'baseline-missing' };
 export interface HermesMergeStorage {
   loadSnapshot(source: SavedSnapshot, signal: AbortSignal): Promise<{ baseline: Store<Uint8Array> | null; files: Store<Uint8Array> }>;
   readMaster(file: File, signal: AbortSignal): Promise<Uint8Array | null>;
@@ -66,10 +68,17 @@ export async function runHermesShutdownMerge(input: {
   deadline: number;
   signal: AbortSignal;
   storage: HermesMergeStorage;
+  onFailure?(diagnostic: HermesMergeDiagnostic): void;
   infer(request: { masters: Store<string>; changes: Store<string[]>; repair: boolean; signal: AbortSignal }): Promise<Store<Uint8Array>> | Store<Uint8Array>;
 }): Promise<MergeResult> {
   const { storage, source, deadline } = input;
-  if (input.signal.aborted || !Number.isSafeInteger(deadline) || deadline <= Date.now()) return { status: 'pending' };
+  let stage: MergeStage = 'snapshot-read';
+  const pending = (reason: HermesMergeDiagnostic['reason']): MergeResult => {
+    input.onFailure?.({ stage, reason });
+    return { status: 'pending' };
+  };
+  if (input.signal.aborted) return pending('canceled');
+  if (!Number.isSafeInteger(deadline) || deadline <= Date.now()) return pending('deadline');
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), deadline - Date.now());
   const signal = AbortSignal.any([input.signal, timeout.signal]);
@@ -80,32 +89,41 @@ export async function runHermesShutdownMerge(input: {
   const request = <T>(work: () => Promise<T> | T) => { check(); return bounded(signal, work); };
   try {
     const saved = await request(() => storage.loadSnapshot(source, signal));
-    if (!saved.baseline) return { status: 'pending' };
+    if (!saved.baseline) return pending('baseline-missing');
+    stage = 'delta-validation';
     const baseline = saved.baseline;
     const changes = mapFiles(file => {
       const inherited = new Set(entries(decode(baseline[file])).map(comparable));
       return [...new Set(entries(decode(saved.files[file])).map(comparable))].filter(entry => !inherited.has(entry));
     });
     if (Object.values(changes).every(list => !list.length)) return { status: 'skipped' };
+    stage = 'master-read';
     const masters = {} as Store<string>;
     for (const file of files) masters[file] = decode(await request(() => storage.readMaster(file, signal)) ?? Buffer.alloc(0));
-    const infer = (repair: boolean) => request(() => input.infer({ masters, changes, repair, signal }));
+    const infer = async (repair: boolean) => {
+      stage = 'inference';
+      const value = await request(() => input.infer({ masters, changes, repair, signal }));
+      stage = 'candidate-validation';
+      return value;
+    };
     let proposed = await infer(false);
     let output: Store<Uint8Array>;
     try { output = candidate(proposed); }
     catch { proposed = await infer(true); output = candidate(proposed); }
+    stage = 'master-write';
     // Wait for the active rclone process to exit before settling the writer.
     for (const file of files) {
       check();
       await storage.writeMaster(file, output[file], signal);
     }
+    stage = 'master-readback';
     for (const file of files) {
       const actual = await request(() => storage.readMaster(file, signal));
       if (!actual || digest(actual) !== digest(output[file])) throw new Error('Unverified Hermes master');
     }
     check();
     return { status: 'merged', receipt: { source } };
-  } catch { return { status: 'pending' }; }
+  } catch { return pending(Date.now() >= deadline || timeout.signal.aborted ? 'deadline' : input.signal.aborted ? 'canceled' : 'failed'); }
   finally { clearTimeout(timer); }
 }
 

@@ -34,6 +34,7 @@ interface PollingStateView {
   sessions: SessionWithStatus[];
   activeSessionId: string | null;
   sessionMetrics: Record<string, SessionMetrics>;
+  memoryRetryAttempts?: SessionState['memoryRetryAttempts'];
   managedReleaseStatus: 'current' | 'upgrading' | 'update_pending' | null;
   bucketMigrating: boolean;
   bucketMigrationPending: boolean;
@@ -431,12 +432,15 @@ function pollWithoutOverlap(): Promise<void> {
 function scheduleNextPoll(): void {
   clearPollTimeout();
   if (!pollingActive || document.visibilityState === 'hidden') return;
+  const state = getState();
+  const observingShutdown = state.sessions.some(session => isShutdownInProgress(session.shutdownPhase)
+    || !!state.memoryRetryAttempts?.[session.id]);
   sessionListPollTimeout = setTimeout(async () => {
     sessionListPollTimeout = null;
     if (!pollingActive || document.visibilityState === 'hidden') return;
     await pollWithoutOverlap();
     scheduleNextPoll();
-  }, transitioning() ? SESSION_POLL_TRANSITION_MS : SESSION_POLL_STABLE_MS);
+  }, observingShutdown ? 1_000 : transitioning() ? SESSION_POLL_TRANSITION_MS : SESSION_POLL_STABLE_MS);
 }
 
 /** Replace the idle timer with a fresh read ordered after the command. */

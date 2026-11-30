@@ -5,6 +5,13 @@ export type BackendLifecycle = 'stopped' | 'starting' | 'running' | 'unreachable
 export function isShutdownInProgress(phase: ShutdownPhase | undefined): boolean {
   return phase !== undefined && phase !== 'memory-not-merged';
 }
+export function recoveryDeleteFence(session: SessionWithStatus | undefined): string | undefined {
+  if (session?.shutdownPhase === 'memory-not-merged' && session.lifecycle === 'stopped'
+    && session.generation !== undefined && session.revision !== undefined) {
+    return `${session.generation}:${session.revision}`;
+  }
+}
+
 export const SESSION_REMOVAL_MISSES = 3;
 
 export function isSessionCardVisible(session: SessionWithStatus): boolean {

@@ -36,7 +36,7 @@ function project(status: Lifecycle, revision: number, shutdownPhase?: Phase, pen
   catalog = polled = { status, lifecycle: status, generation, revision, shutdownPhase, pendingDelete };
 }
 
-function renderDashboard(extra?: SessionWithStatus, onDelete = (id: string) => sessionStore.deleteSession(id)) {
+function renderDashboard(extra?: SessionWithStatus, onDelete = (id: string, token?: string) => token ? sessionStore.deleteSession(id, token) : sessionStore.deleteSession(id)) {
   const openTerminal = vi.fn();
   const start = vi.fn();
   const view = render(() => <Dashboard
@@ -98,7 +98,7 @@ beforeEach(async () => {
     if (path === '/api/preferences') return Response.json({ userTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
     if (path === '/api/github/status') return Response.json({ enabled: false, connected: false });
     if (path === '/api/storage/stats') return Response.json({ totalFiles: 0, totalFolders: 0, totalSizeBytes: 0 });
-    operations.push(`${method} ${path}`);
+    operations.push(`${method} ${path}${url.searchParams.has('discardMemory') ? url.search : ''}`);
     if (path === `${sessionPath}/retry-memory-consolidation` && method === 'POST') {
       return retryResponse ?? accepted('queued', polled?.pendingDelete);
     }
@@ -152,7 +152,7 @@ it.each(['Stop', 'Delete'] as const)('REQ-SESSION-043: accepted %s advances both
 
   polled = { ...polled, status: 'stopping', revision: 12, shutdownPhase: 'consolidating',
     metrics: { cpu: '7%', mem: '1.2G', hdd: '3.1G' } };
-  await vi.advanceTimersByTimeAsync(SESSION_POLL_TRANSITION_MS);
+  await vi.advanceTimersByTimeAsync(1_000);
   for (const view of cards()) {
     const label = within(view.getByRole('status', { name: 'Consolidating memory' }));
     for (const word of ['Consolidating', 'memory']) expect(label.getByText(word)).toBeVisible();
@@ -793,22 +793,21 @@ it('REQ-SESSION-043: an accepted Delete retains the card through merge failure a
   expect(screen.queryByTestId(`session-stat-card-${id}`)).not.toBeInTheDocument();
 });
 
-it('REQ-SESSION-043: both recovery menus preserve the card without offering Delete', async () => {
+it.each(['Dashboard', 'dropdown'] as const)('REQ-SESSION-043: %s recovery menu offers confirmed Delete without consolidation', async surface => {
   project('stopped', 12, 'memory-not-merged');
+  deleteResponse = Promise.resolve(Response.json({ id, success: true, deleted: true }));
   await sessionStore.loadSessions();
-  renderDashboard();
-  render(() => <SessionDropdown isOpen sessions={sessionStore.sessions} activeSessionId={id}
-    onSelectSession={() => {}} onStopSession={() => {}} onDeleteSession={sessionStore.deleteSession}
+  if (surface === 'Dashboard') renderDashboard();
+  else render(() => <SessionDropdown isOpen sessions={sessionStore.sessions} activeSessionId={id}
+    onSelectSession={() => {}} onStopSession={() => {}} onDeleteSession={(id, token) => sessionStore.deleteSession(id, token)}
     onCreateSession={() => {}} onClose={() => {}} isMobileView={false} />);
-  const cards = screen.getAllByTestId(`session-stat-card-${id}`);
-  expect(cards).toHaveLength(2);
-  for (const node of cards) {
-    fireEvent.click(within(node).getByRole('button', { name: 'Session actions' }));
-    const menu = within(screen.getByTestId('session-context-menu'));
-    expect(menu.getByRole('button', { name: 'Rename' })).toBeVisible();
-    expect(menu.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
-    fireEvent.click(document.querySelector('.session-context-menu__backdrop')!);
-  }
+  fireEvent.click(card().getByRole('button', { name: 'Session actions' }));
+  const menu = within(screen.getByTestId('session-context-menu'));
+  fireEvent.click(menu.getByRole('button', { name: 'Delete' }));
+  expect(operations).toEqual([]);
+  await awaitCommand('deleteSession', () => fireEvent.click(menu.getByRole('button', { name: 'Delete without consolidating memory?' })));
+  expect(operations).toEqual([`DELETE ${sessionPath}?discardMemory=7%3A12`]);
+  expect(screen.queryByTestId(`session-stat-card-${id}`)).not.toBeInTheDocument();
 });
 
 it('REQ-SESSION-043: a settled Stop clears recovery controls and rejects older merge-failure evidence', async () => {

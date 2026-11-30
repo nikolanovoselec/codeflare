@@ -3,11 +3,12 @@ import { mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { runHermesShutdownInference } from './hermes-shutdown-inference.js';
-import { createHermesMergeStorage, HERMES_MERGE_FILES, hermesSnapshotDigest, parseHermesBaseline, runHermesShutdownMerge } from './hermes-shutdown-merge.js';
+import { createHermesMergeStorage, HERMES_MERGE_FILES, hermesSnapshotDigest, parseHermesBaseline, runHermesShutdownMerge, type HermesMergeDiagnostic } from './hermes-shutdown-merge.js';
 import { createHermesShutdownService } from './hermes-shutdown-service.js';
 
 /** Reuse the exact rclone configuration already created for this container. */
-export function createHermesShutdownRuntime(env: NodeJS.ProcessEnv, syncRuntimeDir: string) {
+export function createHermesShutdownRuntime(env: NodeJS.ProcessEnv, syncRuntimeDir: string,
+  onFailure?: (diagnostic: HermesMergeDiagnostic & { sessionId: string; generation: number; intent: string }) => void) {
   const { SESSION_ID: sessionId, R2_BUCKET_NAME: owner, RCLONE_CONFIG: configFile } = env;
   const retrySnapshot = env.CODEFLARE_HERMES_RETRY_SNAPSHOT;
   const generation = Number(retrySnapshot ? env.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION ?? env.CODEFLARE_HERMES_GENERATION
@@ -51,11 +52,17 @@ export function createHermesShutdownRuntime(env: NodeJS.ProcessEnv, syncRuntimeD
       return baseline === null ? 'hermes-legacy-baseline-absent' : hermesSnapshotDigest(parseHermesBaseline(baseline), active);
     },
     async run({ source, deadline, signal, allowPersonalPiProviders, gateway }) {
-      const profile = retrySnapshot ? await mkdtemp(join(tmpdir(), 'hermes-retry-')) : agentDir;
+      let failureCode: string | undefined;
+      const diagnostic = (failure: HermesMergeDiagnostic) => {
+        failureCode = `${failure.stage}:${failure.reason}`;
+        onFailure?.({ ...failure, sessionId, generation: source.generation, intent: source.intent });
+      };
+      let profile = agentDir;
       try {
+        if (retrySnapshot) profile = await mkdtemp(join(tmpdir(), 'hermes-retry-'));
         if (retrySnapshot && allowPersonalPiProviders) await openSavedProfile(profile, signal);
-        return await runHermesShutdownMerge({
-          source, deadline, signal, storage,
+        const result = await runHermesShutdownMerge({
+          source, deadline, signal, storage, onFailure: diagnostic,
           async infer(request) {
             const output = {} as Record<typeof HERMES_MERGE_FILES[number], Uint8Array>;
             for (const file of HERMES_MERGE_FILES) {
@@ -69,8 +76,12 @@ export function createHermesShutdownRuntime(env: NodeJS.ProcessEnv, syncRuntimeD
             return output;
           },
         });
-      } catch { return { status: 'pending' }; }
-      finally { if (retrySnapshot) await rm(profile, { recursive: true, force: true }).catch(() => {}); }
+        return result.status === 'pending' ? { ...result, diagnostic: failureCode } : result;
+      } catch {
+        diagnostic({ stage: 'profile-read', reason: Date.now() >= deadline ? 'deadline' : signal.aborted ? 'canceled' : 'failed' });
+        return { status: 'pending', diagnostic: failureCode };
+      }
+      finally { if (retrySnapshot && profile !== agentDir) await rm(profile, { recursive: true, force: true }).catch(() => {}); }
     },
   });
 }

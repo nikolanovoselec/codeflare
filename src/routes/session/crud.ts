@@ -248,9 +248,7 @@ app.patch('/:id', async (c) => {
  * Delete a session
  */
 app.delete('/:id', sessionDeleteRateLimiter, async (c) => {
-  if (c.req.query('discardMemory') !== undefined) {
-    return c.json({ error: 'Memory discard is not supported' }, 409);
-  }
+  const discardMemory = c.req.query('discardMemory');
   const reqLogger = logger.child({ requestId: c.get('requestId') });
   const bucketName = c.get('bucketName');
   const sessionId = c.req.param('id');
@@ -260,6 +258,14 @@ app.delete('/:id', sessionDeleteRateLimiter, async (c) => {
   if (!session) throw new NotFoundError('Session not found');
 
   const generation = session.lifecycleGeneration;
+  if (discardMemory !== undefined) {
+    if (session.lifecycleState !== 'stopped' || session.shutdown?.phase !== 'memory-not-merged'
+      || discardMemory !== `${generation}:${session.responseRevision}`
+      || !await repository.deleteAfterShutdown(session, session.responseRevision)) {
+      return c.json({ error: 'Recovery state changed; refresh before deleting without consolidation' }, 409);
+    }
+    return c.json({ success: true, deleted: true, id: sessionId });
+  }
   const queued = await maybeQueueShutdown(c.env, session, true);
   if (queued) return queued;
   if (session.lifecycleState === 'stopped') {
