@@ -79,6 +79,7 @@ if [[ "$source_seen" == true ]]; then
   cat "$source_file" > "$SOURCE_CAPTURE.$command"
   printf '%s' "$source_file" > "$SOURCE_CAPTURE.path"
   if grep -q '^URIs: file:' "$source_file"; then
+    UPDATED_MARKER="$UPDATED_MARKER.offline"
     printf 'offline %s\\n' "$command" >> "$REQUESTS"
     if [[ "$CACHE_KIND" == corrupt && "$command" == update ]]; then
       echo 'Hash Sum mismatch' >&2; exit 100
@@ -90,7 +91,11 @@ if [[ "$source_seen" == true ]]; then
       bundle=$(sed -n 's/^URIs: file://p' "$source_file")
       [[ -s "$bundle/dists/noble/InRelease" && -s "$bundle/dists/noble/main/binary-amd64/Packages.xz" ]] || exit 100
       if [[ "$(sha256sum "$bundle/dists/noble/main/binary-amd64/Packages.xz" | cut -d ' ' -f 1)" != '${indexDigest}' ]]; then
-        echo 'Hash Sum mismatch' >&2; exit 100
+        case "$TAMPER_PROBE" in
+          accepted) ;;
+          unrelated) echo 'Temporary APT state unavailable' >&2; exit 100 ;;
+          *) echo 'Hash Sum mismatch' >&2; exit 100 ;;
+        esac
       fi
       for pkg in bubblewrap apparmor libapparmor1; do [[ -s "$bundle/pool/main/$pkg.deb" ]] || exit 100; done
     fi
@@ -126,7 +131,7 @@ fi
         UBUNTU_BROKEN: options.ubuntuBroken ? '1' : '0', INSTALL_BROKEN: options.installBroken ? '1' : '0',
         PRIMARY_FAILURE: options.primaryFailure ?? '', SANDBOX_APT_CACHE_DIR: options.cache ? cache : '',
         SANDBOX_APT_CACHE_WRITE: options.cache === 'populate' ? '1' : '', CACHE_KIND: options.cache ?? '',
-        PACKAGE_INDEX: index, REQUESTS: requests },
+        PACKAGE_INDEX: index, REQUESTS: requests, TAMPER_PROBE: options.tamperProbe ?? '' },
     });
     const captured = (command) => existsSync(join(temp, `captured.${command}`))
       ? readFileSync(join(temp, `captured.${command}`), 'utf8') : null;
@@ -134,7 +139,7 @@ fi
       updateSource: captured('update'), installSource: captured('install'),
       originalSource: existsSync(source) ? readFileSync(source, 'utf8') : null,
       routedPath: captured('path'), requests: existsSync(requests) ? readFileSync(requests, 'utf8').trim().split('\n') : [],
-      cached: path => readFileSync(join(cache, path), 'utf8') });
+      cachePublished: existsSync(cache), cached: path => readFileSync(join(cache, path), 'utf8') });
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
@@ -213,6 +218,20 @@ describe('approved-packet sandbox package prerequisites', () => {
       for (const pkg of ['bubblewrap', 'apparmor', 'libapparmor1']) assert.equal(cached(`pool/main/${pkg}.deb`), pkg);
     });
   });
+
+  for (const [tamperProbe, outcome] of [
+    ['accepted', 'accepts the tampered index'],
+    ['unrelated', 'fails the tamper probe for an unrelated reason'],
+  ]) {
+    it(`uses the official source without publishing when APT ${outcome}`, () => {
+      withPackages({ cache: 'populate', tamperProbe }, ({ result, installed, requests, cachePublished }) => {
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(installed, 'bubblewrap apparmor');
+        assert.deepEqual(requests, ['official update', 'offline update', 'official install']);
+        assert.equal(cachePublished, false);
+      });
+    });
+  }
 
   it('recovers from an incomplete cached package closure through an official source', () => {
     withPackages({ cache: 'incomplete' }, ({ result, installed, requests }) => {
