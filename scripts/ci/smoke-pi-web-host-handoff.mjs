@@ -598,7 +598,45 @@ export default function (pi) {
       { cwd, folder: uploadFolder, attachments, ...overrides }, 30_000);
     const command = (status, text, bodyCwd = cwd, route = ref) =>
       api(`${route}/commands/run`, status, { cwd: bodyCwd, text });
+    async function verifyProviderLogin() {
+      const auth = `${origin}${activeApp}/api/machines/local/auth`;
+      const call = (path, method = 'GET', body, requestOrigin = origin) => nativeFetch(auth + path, {
+        method, redirect: 'error', signal: AbortSignal.timeout(8000),
+        headers: { ...browserHeaders, ...(method === 'POST' && { Origin: requestOrigin }),
+          ...(body !== undefined && { 'Content-Type': 'application/json' }) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const listed = await call('/providers?mode=login&authType=oauth');
+      assert.equal(listed.status, 200);
+      const providerId = 'anthropic'; // Publishes a PKCE URL before any provider network request.
+      const { providers } = await listed.json();
+      assert.ok(providers.some(item => item.id === providerId && item.status.configured === false));
+      assert.equal((await call('/oauth', 'POST', { providerId }, 'https://other.example')).status, 403);
+      assert.equal((await call('/oauth', 'POST', { providerId, cwd })).status, 400);
+      assert.equal((await call('/logout', 'POST', { providerId })).status, 409);
+      const unknownKeyProvider = await call('/api-key/interactive', 'POST', { providerId: 'unknown-login-fixture' });
+      assert.equal(unknownKeyProvider.status, 400, 'stock validates the provider on the interactive API-key route');
+      const started = await call('/oauth', 'POST', { providerId });
+      assert.equal(started.status, 200, 'selecting an unconfigured provider starts its stock login flow');
+      const { flowId } = await started.json();
+      assert.match(flowId, /^[\da-f-]{36}$/);
+      try {
+        await until('stock login instructions', async () => {
+          const poll = await call(`/oauth/${flowId}`);
+          assert.equal(poll.status, 200);
+          const status = await poll.json();
+          assert.equal(status.status, 'running');
+          return status.auth?.url && status.prompt ? true : undefined;
+        });
+        assert.equal((await call(`/oauth/${flowId}/respond`, 'POST', { requestId: randomUUID(), value: 'fixture' })).status, 400);
+      } finally {
+        const cancelled = await call(`/oauth/${flowId}/cancel`, 'POST');
+        assert.equal(cancelled.status, 200);
+        assert.equal((await cancelled.json()).status, 'cancelled');
+      }
+    }
     if (!ambiguous && !retryOnly) {
+      await verifyProviderLogin();
       const beforeCommand = lastInput();
       await until('clock advances past prior input', () => Date.now() > (beforeCommand ?? 0));
       await command(409, '/codeflare-fixture wrong-session', cwd, `${ref}-wrong`);

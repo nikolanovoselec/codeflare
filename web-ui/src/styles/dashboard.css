@@ -549,6 +549,8 @@
   /* Size the centered card from the summary; the open browsers share its
      height without making the summary jump when the chevron is toggled. */
   .dashboard-panel-wrapper--disclosure .dashboard-panel-right { contain: size; }
+  /* Let the toolbar wrap before it squeezes the scrollable path out of view. */
+  .dashboard-panel-wrapper--disclosure .dashboard-panel-right .storage-breadcrumbs { min-inline-size: 8rem; }
   /* Keep the card above New Session the same height when its copy reflows. */
   .dashboard-panel-body--disclosure > .dashboard-panel-left > :is(.tips-card, .welcome-card) { flex: none; }
   .dashboard-panel-body--disclosure .dashboard-card__text { min-block-size: 2lh; }

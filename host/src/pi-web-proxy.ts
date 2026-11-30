@@ -10,6 +10,7 @@ const maxBody = 1024 * 1024;
 const maxAttachmentBytes = 50_000_000;
 class BodyTooLarge extends Error {}
 const requestIdPattern = /^[a-f0-9-]{36}$/i;
+const providerLoginFlowAction = /^\/api\/auth\/oauth\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/(respond|cancel)$/;
 // These pinned stock reads can create the native writer, unlike HTML and assets.
 const writerReads = new Set(['transcript-snapshot', 'messages', 'stream-snapshot', 'status',
   'models', 'models/catalog', 'defaults', 'thinking-levels', 'commands']);
@@ -177,11 +178,17 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     const read = req.method === 'GET' || req.method === 'HEAD';
     const endpoint = /^\/api\/sessions\/[^/]+\/(.+)$/.exec(path)?.[1];
     const preference = path === '/api/config' && req.method === 'PATCH';
+    // The stock provider dialog is profile-scoped, not a transcript mutation.
+    const login = req.method === 'POST' && (path === '/api/auth/oauth' || path === '/api/auth/api-key/interactive'
+      ? 'start' : providerLoginFlowAction.exec(path)?.[1]);
+    if (login && (req.headers.origin !== origin || url.search)) {
+      send(res, 403, { error: 'Provider login requires the same origin and an exact route' }); return;
+    }
     const kind = read ? 'read' : endpoint && settlers.has(endpoint) ? 'settle' : 'work';
     const opening = runtime.opening;
     const startup = runtime.chatStartupSignal;
     if ((!runtime.ready && (!opening || kind === 'work')) || !isScoped(path, url)
-      || (!read && !preference && (req.method !== 'POST' || !endpoint || !sessionMutations.has(endpoint)))) {
+      || (!read && !preference && !login && (req.method !== 'POST' || !endpoint || !sessionMutations.has(endpoint)))) {
       send(res, 409, { error: 'Request is outside the active Chat conversation' }); return;
     }
     const finish = runtime.handoff.admit('chat', kind);
@@ -199,7 +206,20 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     try {
       let body: string | undefined;
       let commandName: string | undefined;
-      if (!read) {
+      if (login) {
+        if (login === 'cancel') {
+          // The stock client cancels with a bodyless POST.
+          req.resume();
+        } else {
+          const data = await jsonBody(req).catch(() => undefined);
+          const valid = data && (login === 'start'
+            ? Object.keys(data).length === 1 && typeof data.providerId === 'string' && data.providerId.trim().length > 0
+            : Object.keys(data).length === 2 && typeof data.requestId === 'string' && requestIdPattern.test(data.requestId)
+              && typeof data.value === 'string');
+          if (!valid) { send(res, 400, { error: 'Invalid provider login request' }); return; }
+          body = JSON.stringify(data);
+        }
+      } else if (!read) {
         let data: Record<string, unknown>;
         if (endpoint === 'attachments' || endpoint === 'prompt') {
           try {

@@ -1571,6 +1571,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Constraints:**
 
 - Non-attachment prompt metadata remains bounded at 1 MiB; stock Pi still processes inline images under its model limits.
+- Selecting a listed provider from `/login` opens its stock sign-in flow, including provider instructions, response, and cancellation. Login writes require the owner's active Chat attachment and same origin. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyProviderLogin) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions -->
 
 - [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme) owns the Chat theme.
 
