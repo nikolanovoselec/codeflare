@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-11-30: Smart Compact local memory
 
-- [Smart Compact](agents.md#req-agent-222-pi-smart-compact-defaults) makes local project recall and save tools available at startup without allowing the agent to trigger compaction. The local memory database does not sync between containers.
+- [Smart Compact](agents.md#req-agent-222-pi-smart-compact-defaults) makes local project recall, save, and history tools discoverable without allowing the agent to trigger compaction. The local memory database does not sync between containers.
 
 ## 2026-11-30: Pi memory, compaction, and Goal delivery
 

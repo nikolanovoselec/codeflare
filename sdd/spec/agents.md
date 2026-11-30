@@ -5439,7 +5439,7 @@ None.
 1. Both Pi modes install the exact integrity-locked Smart Compact package once. <!-- @impl: entrypoint.sh::configure_pi_packages_and_review_inventory --> <!-- @test: host/__tests__/pi-settings-packages.test.js (Pi settings.json packages assembly (entrypoint.sh)) -->
 2. The startup profile uses low summary and segmentation thinking, the package’s mode-based call limit, lost-detail monitoring, and secret scrubbing. It disables approval prompts and backups. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-223 AC1: enforces Smart Compact before Pi discovery and preserves unrelated settings) -->
 3. The startup profile enables settled automatic compaction at 80% of a 500,000-token context window. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-223 AC1: enforces Smart Compact before Pi discovery and preserves unrelated settings) -->
-4. The startup profile makes local Smart Compact recall and save tools available but disables agent-triggered compaction and the footer. Context hygiene and adaptive damage feedback stay enabled. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-223 AC1: enforces Smart Compact before Pi discovery and preserves unrelated settings) -->
+4. The startup profile enables local Smart Compact recall, save, and history tools for discovery and activation through `capability` without exposing them at bootstrap. Agent-triggered compaction and the footer stay disabled. Context hygiene and adaptive damage feedback stay enabled. <!-- @impl: preseed/agents/pi/extensions/00-smart-compact-config.ts::configureSmartCompact --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-223 AC1: enforces Smart Compact before Pi discovery and preserves unrelated settings) --> <!-- @test: src/__tests__/lib/pi-capabilities.test.ts (REQ-AGENT-222 AC4: discovers and activates Smart Compact recall, save, and history after bootstrap) -->
 
 **Constraints:**
 
@@ -5449,7 +5449,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-076](#req-agent-076-pi-context-mode-enablement-and-tool-extension-defaults)
 
-**Verification:** Automated: [pi-settings-packages.test.js](../../host/__tests__/pi-settings-packages.test.js), [pi-smart-compact-config.test.ts](../../src/__tests__/lib/pi-smart-compact-config.test.ts), [entrypoint-runtime-behavior.test.js](../../host/__tests__/entrypoint-runtime-behavior.test.js)
+**Verification:** Automated: [pi-settings-packages.test.js](../../host/__tests__/pi-settings-packages.test.js), [pi-smart-compact-config.test.ts](../../src/__tests__/lib/pi-smart-compact-config.test.ts), [entrypoint-runtime-behavior.test.js](../../host/__tests__/entrypoint-runtime-behavior.test.js), [pi-capabilities.test.ts](../../src/__tests__/lib/pi-capabilities.test.ts)
 
 **Status:** Implemented
 
