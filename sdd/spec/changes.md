@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-11-30: Managed Hermes settings
+
+- Advanced Pi startup regenerates [Hermes settings](memory.md#req-mem-040-native-memory-consolidation-startup-defaults) from managed policy. Custom Hermes overrides no longer apply; unrelated Pi preferences are unchanged. Both sync policies keep the generated Hermes config local.
+
 ## 2026-11-30: Vibe Files and Graphify notices
 
 - On wide Vibe workspaces, the [Files pane](agents.md#req-agent-305-side-by-side-files-in-vibe) opens beside Chat with Pi Web’s stock chevron. It starts closed unless the browser has saved a choice.
