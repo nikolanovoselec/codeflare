@@ -482,15 +482,15 @@ In the installed mobile app, pull up at the bottom to open and down at the top t
 
 ### Recent Sessions acceptance
 
-For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), use the GitHub-enabled setup from [Vibe drawer acceptance](#vibe-drawer-acceptance). Start with no sessions on tablet and desktop. Verify the panel is centered and the space between the New Session wrapper and GitHub Details equals the summary column’s computed row gap.
+For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), use the GitHub-enabled setup from [Vibe drawer acceptance](#vibe-drawer-acceptance). On tablet and desktop, verify the panel is centered on both axes. With no sessions, measure from the New Session wrapper to GitHub Details. With three sessions, measure from Recent Sessions instead. Both gaps must equal the summary column’s computed row gap.
 
-Repeat in a short desktop viewport with exactly three sessions. Verify full-height cards and the same gap between the Recent Sessions section and GitHub Details. Try scrolling inside the list: the cards must not move relative to it. Scroll the outer summary separately to reveal GitHub and Storage.
+In a short desktop viewport with exactly three sessions, verify full-height cards. Try scrolling inside the list: the cards must not move relative to it. Scroll the outer summary separately to reveal GitHub and Storage.
 
 With four or more sessions, start at the top of the list and verify three full cards and the top 30% of the fourth are visible. Scroll by touch and keyboard to reach the last card.
 
 - **Desktop and tablet Vibe:** Open the drawer. Verify summary height and list cap stay fixed, and the chevron moves to the right edge.
 - **Narrow tablet Vibe:** For [REQ-GITHUB-338](../../sdd/spec/github.md#req-github-338-storage-navigation-in-the-vibe-drawer), open the drawer at 660 CSS px. Verify all Storage toolbar controls, including Upload and Refresh, fully fit.
-- **Nested Storage folder:** At 797 CSS px, navigate within the open drawer. After the rail scrolls to the current folder, confirm its name is fully readable and the toolbar still fits.
+- **Nested Storage folder:** At 797 CSS px, open a folder whose name exceeds the breadcrumb width. Verify the rail scrolls to its end, the current crumb exposes the full path, and the toolbar still fits.
 - **Mobile Vibe:** Follow [Vibe drawer acceptance](#vibe-drawer-acceptance). Verify the compact cap applies with the drawer closed and is removed when it opens.
 - **Code:** Verify the standard right column is visible without opening a drawer and there is no Vibe chevron.
 

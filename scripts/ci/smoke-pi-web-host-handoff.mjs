@@ -558,14 +558,14 @@ export default function (pi) {
       if (closing) stop.stopped = (await response.clone().json()).stopped;
       return response;
     };
-    let failProviderLogin = false;
+    let failedLoginRequest;
     {
       // Decorate a real response at the local transport boundary, as the
       // fixture must not change the pinned stock artifact or its policies.
       http.request = (options, receive) => {
-        if (failProviderLogin && options.hostname === '127.0.0.1' && options.port === PI_WEB_PORT &&
-            options.path === '/api/machines/local/auth/oauth' && options.method === 'POST') {
-          failProviderLogin = false;
+        if (failedLoginRequest && options.hostname === '127.0.0.1' && options.port === PI_WEB_PORT &&
+            options.path === failedLoginRequest.path && options.method === failedLoginRequest.method) {
+          failedLoginRequest = undefined;
           const upstream = nativeHttpRequest(options, receive);
           queueMicrotask(() => upstream.destroy(new Error('Fixture provider connection reset')));
           return upstream;
@@ -631,11 +631,20 @@ export default function (pi) {
         assert.equal(started.status, 200, 'selecting an unconfigured provider starts its stock login flow');
         const { flowId } = await started.json();
         assert.match(flowId, /^[\da-f-]{36}$/);
-        const requestId = await until('stock login instructions', async () => {
+        const progress = async () => {
           const poll = await call(`/oauth/${flowId}`);
           assert.equal(poll.status, 200);
           const status = await poll.json();
           assert.equal(status.status, 'running');
+          return status;
+        };
+        const select = await until('stock login method selection', async () => (await progress()).select);
+        const headless = select.options.find(option => option.value === 'copy_code');
+        assert.ok(headless, 'stock offers the headless flow without a loopback callback');
+        const chosen = await call(`/oauth/${flowId}/respond`, 'POST', { requestId: select.requestId, value: headless.value });
+        assert.equal(chosen.status, 200);
+        const requestId = await until('stock login instructions', async () => {
+          const status = await progress();
           return status.auth?.url && status.prompt?.requestId;
         });
         return { flowId, requestId };
@@ -659,10 +668,16 @@ export default function (pi) {
       assert.equal(cancelled.status, 200);
       assert.equal((await cancelled.json()).status, 'cancelled');
 
-      failProviderLogin = true;
-      assert.equal((await call('/oauth', 'POST', { providerId })).status, 503);
-      assert.equal(failProviderLogin, false, 'the private login dispatch encountered the fixture transport failure');
-      // The existing Chat-to-Terminal transfer below must still succeed.
+      const expectTransportFailure = async (path, method, body) => {
+        failedLoginRequest = { path: `/api/machines/local/auth${path}`, method };
+        const response = await call(path, method, body);
+        assert.equal(response.status, 503);
+        assert.equal(failedLoginRequest, undefined, `the private login dispatch for ${method} ${path} encountered the injected reset`);
+      };
+      await expectTransportFailure('/providers?mode=login&authType=oauth', 'GET');
+      await expectTransportFailure(`/oauth/${pending.flowId}`, 'GET');
+      await expectTransportFailure('/oauth', 'POST', { providerId });
+      // The existing Chat-to-Terminal transfer below must still succeed after all three failures.
     }
     if (!ambiguous && !retryOnly) {
       await verifyProviderLogin();

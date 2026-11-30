@@ -633,7 +633,21 @@ try {
       breadcrumbs.scrollLeft = breadcrumbs.scrollWidth;
       const rail = breadcrumbs.getBoundingClientRect();
       if (!fits(rail, drawer) || !fits(current.getBoundingClientRect(), rail)) {
-        throw Error(width + ': Storage drawer clips the current folder breadcrumb');
+        throw Error(width + ': Storage drawer clips a short current-folder breadcrumb');
+      }
+      current.textContent = 'Long folder name '.repeat(12).trim();
+      const end = breadcrumbs.scrollWidth - breadcrumbs.clientWidth;
+      breadcrumbs.scrollLeft = end;
+      const longRail = breadcrumbs.getBoundingClientRect();
+      const longName = current.getBoundingClientRect();
+      if (!fits(longRail, drawer) || longName.width <= longRail.width || end <= 0 ||
+          Math.abs(breadcrumbs.scrollLeft - end) > 1 || Math.abs(longName.right - longRail.right) > 1) {
+        throw Error(width + ': Storage drawer cannot reveal the end of an overflowing folder name');
+      }
+      breadcrumbs.scrollLeft = 0;
+      const ancestor = breadcrumbs.querySelector('button');
+      if (!fits(ancestor.getBoundingClientRect(), breadcrumbs.getBoundingClientRect())) {
+        throw Error(width + ': Storage drawer cannot scroll back to the ancestor breadcrumb');
       }
     }
   }

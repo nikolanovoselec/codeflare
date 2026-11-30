@@ -1598,18 +1598,21 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Acceptance Criteria:**
 
-1. Selecting a listed provider from `/login` displays its sign-in instructions or prompt. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyProviderLogin) -->
+1. Selecting a listed provider from `/login` displays its sign-in instructions or prompt. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyProviderLogin) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions -->
 2. A response to the current prompt reaches the stock provider flow and advances past that prompt. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyProviderLogin) -->
-3. Cancelling ends the pending sign-in flow. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyProviderLogin) -->
+3. Cancelling ends the pending sign-in flow. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyProviderLogin) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions -->
 4. A provider-login transport failure does not prevent switching to Terminal. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
 
-**Constraints:** Login writes require the owner's active Chat attachment and same origin. They do not start a transcript writer. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy -->
+**Constraints:**
+
+- Login writes require the owner's active Chat attachment and same origin. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy -->
+- Login requests do not start a transcript writer. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy -->
 
 **Priority:** P1
 
 **Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
 
-**Verification:** Automated: [Packaged provider-login smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs). Supplemental manual observation: [Start and cancel provider login](../../documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions).
+**Verification:** Automated: [Packaged provider-login smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs); Manual: [Start and cancel provider login](../../documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions)
 
 **Status:** Planned
 

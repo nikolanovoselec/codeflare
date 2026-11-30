@@ -777,7 +777,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 **Acceptance Criteria:**
 
 1. In the open desktop or tablet Vibe drawer, all Storage toolbar controls are fully visible. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-wrapper--disclosure --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStorageDrawerControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
-2. On desktop and tablet, the current folder name is fully readable once the breadcrumb rail scrolls to it. <!-- @impl: web-ui/src/styles/dashboard.css::.storage-breadcrumbs --> <!-- @impl: web-ui/src/components/storage/StorageBreadcrumbs.tsx::StorageBreadcrumbs --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStorageDrawerControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+2. In the open desktop or tablet Vibe drawer, the breadcrumb remains scrollable when a folder name exceeds the rail width. The full path remains accessible under [REQ-STOR-261](storage.md#req-stor-261-storage-breadcrumb-navigation). <!-- @impl: web-ui/src/styles/dashboard.css::.storage-breadcrumbs --> <!-- @impl: web-ui/src/components/storage/StorageBreadcrumbs.tsx::StorageBreadcrumbs --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStorageDrawerControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
 
 **Constraints:** Mobile and Code layouts are unchanged.
 
