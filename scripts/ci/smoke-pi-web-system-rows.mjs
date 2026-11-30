@@ -534,7 +534,7 @@ try {
       const constrained = doc.createElement('div');
       constrained.className = 'dashboard-container';
       constrained.style.cssText = 'position:fixed;inset:0;height:350px;--dashboard-panel-margin:12px;--dashboard-left-width:340px;--dashboard-max-width:840px;--space-4:16px;--space-3:12px;--space-2:8px;animation:none';
-      constrained.innerHTML = '<div class="dashboard-panel-wrapper dashboard-panel-wrapper--summary"><div class="dashboard-panel"><div class="dashboard-panel-body dashboard-panel-body--disclosure"><div class="dashboard-panel-left"><div style="height:100px;flex:none">Tips</div><div class="dashboard-sessions-section"><div>Recent Sessions</div><div class="dashboard-session-list" style="--dashboard-session-limit:189px"></div></div><section style="height:240px;flex:none">GitHub and Storage</section></div></div></div></div>';
+      constrained.innerHTML = '<div class="dashboard-panel-wrapper dashboard-panel-wrapper--summary"><div class="dashboard-panel"><div class="dashboard-panel-body dashboard-panel-body--disclosure"><div class="dashboard-panel-left dashboard-panel-left--compact"><div style="height:100px;flex:none">Tips</div><div class="dashboard-sessions-section"><div>Recent Sessions</div><div class="dashboard-session-list" style="--dashboard-session-limit:189px"></div></div><section style="height:240px;flex:none">GitHub and Storage</section></div></div></div></div>';
       doc.body.appendChild(constrained);
       const column = constrained.querySelector('.dashboard-panel-left');
       const list = constrained.querySelector('.dashboard-session-list');
@@ -573,11 +573,14 @@ try {
       const dashboard = doc.createElement('div');
       dashboard.className = 'dashboard-container';
       dashboard.style.cssText = 'position:fixed;inset:0;--dashboard-panel-margin:12px;--dashboard-max-width:840px;--dashboard-left-width:340px;--transition-base:150ms ease;--space-4:16px;animation:none';
-      dashboard.innerHTML = '<div class="dashboard-panel-wrapper dashboard-panel-wrapper--disclosure dashboard-panel-wrapper--summary"><div class="dashboard-panel"><div class="dashboard-panel-header">Codeflare</div><div class="dashboard-panel-body dashboard-panel-body--disclosure"><div class="dashboard-panel-left"><div class="tips-card"><div class="dashboard-card__text">Open a pull request and get reviewers to check your changes in parallel.</div></div><div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div></div><div class="dashboard-panel-right" hidden>Storage</div></div></div></div>';
+      dashboard.innerHTML = '<div class="dashboard-panel-wrapper dashboard-panel-wrapper--disclosure dashboard-panel-wrapper--summary"><div class="dashboard-panel" style="box-sizing:border-box"><div class="dashboard-panel-header">Codeflare</div><div class="dashboard-panel-body dashboard-panel-body--disclosure"><div class="dashboard-panel-left dashboard-panel-left--compact" style="box-sizing:border-box"><div class="tips-card"><div class="dashboard-card__text">Open a pull request and get reviewers to check your changes in parallel.</div></div><div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div><section class="dashboard-stats-section" style="height:120px">GitHub Details</section></div><button class="dashboard-panel-pull">&gt;</button><div class="dashboard-panel-right" hidden><div style="height:900px">Storage</div></div></div></div></div>';
       doc.body.appendChild(dashboard);
       const wrapper = dashboard.querySelector('.dashboard-panel-wrapper');
       const side = dashboard.querySelector('.dashboard-panel-right');
       const button = dashboard.querySelector('.dashboard-new-session-btn');
+      const pull = dashboard.querySelector('.dashboard-panel-pull');
+      const panel = dashboard.querySelector('.dashboard-panel');
+      verifyCompactVibeSummary(dashboard, panel, button, pull);
       const top = button.getBoundingClientRect().top;
       const closedWidth = wrapper.getBoundingClientRect().width;
       for (const expanding of [true, false]) {
@@ -594,9 +597,45 @@ try {
           : Math.abs(wrapper.getBoundingClientRect().width - closedWidth) > 1 || dimensions(side).some(Boolean)) {
           throw Error(width + ': unexpected settled side-panel layout');
         }
+        const card = panel.getBoundingClientRect();
+        if (Math.abs(card.left + card.right - width) > 1 || Math.abs(pull.getBoundingClientRect().left - card.right) > 2) {
+          throw Error(width + ': toggling the drawer must retain horizontal centering and the right-side chevron');
+        }
       }
     }
     viewport.remove();
+  }
+  function verifyCompactVibeSummary(dashboard, panel, button, pull) {
+    const bounds = dashboard.getBoundingClientRect();
+    const centered = () => {
+      const card = panel.getBoundingClientRect();
+      if (Math.abs(card.top + card.bottom - bounds.top - bounds.bottom) > 1 ||
+          Math.abs(card.left + card.right - bounds.left - bounds.right) > 1) {
+        throw Error('The Vibe dashboard must center its visible card on both axes');
+      }
+      if (Math.abs(pull.getBoundingClientRect().left - card.right) > 2) throw Error('The drawer chevron must stay on the right');
+      return card.height;
+    };
+    const emptyHeight = centered();
+    const summary = panel.querySelector('.dashboard-stats-section');
+    const newSession = button.parentElement;
+    const gap = summary.getBoundingClientRect().top - newSession.getBoundingClientRect().bottom;
+    if (gap < 0 || gap > 17) throw Error('An empty Vibe dashboard must not reserve space between New Session and GitHub');
+    newSession.insertAdjacentHTML('afterend', '<div class="dashboard-sessions-section"><div class="dashboard-session-list" style="--dashboard-session-limit:189px;gap:8px"></div></div>');
+    const list = newSession.nextElementSibling.firstElementChild;
+    for (let i = 0; i < 3; i++) list.insertAdjacentHTML('beforeend', '<button style="height:50px;flex:none">Session</button>');
+    const threeHeight = centered();
+    if (threeHeight <= emptyHeight || list.scrollHeight !== list.clientHeight) throw Error('Three cards must grow the dashboard without inner scrolling');
+    for (let i = 0; i < 3; i++) list.insertAdjacentHTML('beforeend', '<button style="height:50px;flex:none">Another session</button>');
+    const cappedHeight = centered();
+    const fourth = list.children[3].getBoundingClientRect();
+    if (cappedHeight <= threeHeight || Math.abs(list.getBoundingClientRect().bottom - fourth.top - fourth.height * 0.3) > 1) {
+      throw Error('The compact Vibe dashboard must grow to three full cards and a preview of the fourth');
+    }
+    list.scrollTop = list.scrollHeight;
+    if (list.lastElementChild.getBoundingClientRect().bottom > list.getBoundingClientRect().bottom + 1) {
+      throw Error('The last session card must remain reachable inside the centered dashboard');
+    }
   }
   async function verifyQuestionnaireCollapse() {
     const flow = document.body.appendChild(document.createElement('div'));

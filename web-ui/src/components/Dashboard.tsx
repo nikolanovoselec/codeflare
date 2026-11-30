@@ -292,10 +292,11 @@ const Dashboard: Component<DashboardProps> = (props) => {
   const visibleSessions = createMemo(() => props.sessions.filter(isSessionCardVisible));
   const [sessionList, setSessionList] = createSignal<HTMLDivElement>();
   const [sessionListLimit, setSessionListLimit] = createSignal<number>();
+  const compactSessionList = () => !panelExpanded() && (browsersClosed() || (vibe() && viewport() !== 'mobile'));
   createEffect(() => {
     const list = sessionList();
     const sessions = visibleSessions();
-    if (!list || !browsersClosed() || sessions.length < 4) {
+    if (!list || !compactSessionList() || sessions.length < 4) {
       setSessionListLimit(undefined);
       return;
     }
@@ -672,7 +673,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
         {/* Body */}
         <div class="dashboard-panel-body" classList={{ 'dashboard-panel-body--disclosure': vibe() }}>
           {/* Left Column */}
-          <div class="dashboard-panel-left" data-testid="dashboard-panel-left">
+          <div class="dashboard-panel-left" classList={{ 'dashboard-panel-left--compact': compactSessionList() }} data-testid="dashboard-panel-left">
             <DashboardCard sessions={props.sessions} />
 
             <div class={`dashboard-new-session-wrapper ${multiViewWorkspace() ? 'dashboard-new-session-wrapper--with-multiview' : ''}`}

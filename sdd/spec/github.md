@@ -776,17 +776,18 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Acceptance Criteria:**
 
-1. In the closed Vibe summary, the column scrolls to GitHub and Storage below Recent Sessions instead of squeezing the cards. <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+1. The compact Vibe summary scrolls to GitHub and Storage below Recent Sessions instead of squeezing the cards. <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
 2. Up to three session cards render at full height without an inner scrollbar. <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
-3. With four or more cards, the list initially shows three complete cards and the top 30% of the fourth. Scroll within the list to reach later cards. <!-- @impl: web-ui/src/components/Dashboard.tsx::setSessionListLimit --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (sizes the Recent Sessions preview from the first four rendered cards) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+3. With four or more cards, the list initially shows three complete cards and the top 30% of the fourth. Scroll within the list to reach later cards. <!-- @impl: web-ui/src/components/Dashboard.tsx::setSessionListLimit --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (sizes the Recent Sessions preview from the first four rendered cards on %s) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+4. On desktop and tablet, the Vibe Dashboard centers its content-sized panel on both axes, without reserving space above GitHub Details. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-wrapper--disclosure --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyCompactVibeSummary) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
 
-**Constraints:** Preserve the open drawer and Code Dashboard layouts.
+**Constraints:** Desktop and tablet keep the compact list with the drawer open. The mobile drawer and Code Dashboard layouts are unchanged.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-GITHUB-323](#req-github-323-responsive-vibe-dashboard-layout)
 
-**Verification:** Manual: [Recent Sessions acceptance](../../documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance)
+**Verification:** Automated: [Dashboard component tests](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [Chromium layout smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Recent Sessions acceptance](../../documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance)
 
 **Status:** Planned
 
