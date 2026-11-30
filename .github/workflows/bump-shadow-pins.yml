@@ -13,8 +13,9 @@ name: Bump Shadow Pins
 #   consult-llm-mcp, and chrome-devtools-mcp
 # - uv versioned GitHub archive + authoritative SHA-256 digest
 # - browser-run-mcp: @modelcontextprotocol/sdk manifest + lock pin
+# - Pi Web: read-only candidate preflight for the reviewed client patch
 # - pi-extensions: dependencies in preseed/agents/pi/package.json except context-mode
-#   and the Pi runtime agent (the @juicesharp rpiv family, @dumbmice/pi-todo-loop,
+#   and the Pi runtime agent (the @juicesharp rpiv family, @dumbmice/pi-todo-loop, @narumitw/pi-goal,
 #   @narumitw/pi-plan-mode, pi-open-tui, pi-web-access, pi-mcp-adapter, pi-hermes-memory,
 #   @gotgenes/pi-subagents) — each is also a literal install spec in entrypoint.sh
 #   + baked into the seed; context-mode has its dedicated atomic job, and the
@@ -67,6 +68,44 @@ permissions:
   contents: read
 
 jobs:
+  pi-web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Resolve the newest Pi Web release past the cooldown
+        id: cooldown
+        uses: $/.github/actions/npm-cooldown-version
+        with:
+          package: '@jmfederico/pi-web'
+      - name: Check the candidate with the production client preparer
+        env:
+          COOLDOWN_VERSION: ${{ steps.cooldown.outputs.version }}
+        run: |
+          set -euo pipefail
+          current=$(node -p 'require("./image/pi-web/package.json").dependencies["@jmfederico/pi-web"]')
+          if [ -z "$COOLDOWN_VERSION" ]; then
+            echo 'No Pi Web release past the cooldown.'
+            exit 0
+          fi
+          decision=$(node scripts/ci/semver-forward.mjs "$current" "$COOLDOWN_VERSION")
+          case "$decision" in
+            skip) echo 'No newer eligible Pi Web release.'; exit 0 ;;
+            upgrade) ;;
+            *) exit 2 ;;
+          esac
+          cd image/pi-web
+          npm pkg set "dependencies.@jmfederico/pi-web=$COOLDOWN_VERSION"
+          node ../../scripts/regenerate-npm-package-lock.mjs .
+          npm ci --ignore-scripts --omit=dev --omit=peer --no-audit --no-fund
+          node ../../scripts/ci/prepare-pi-web-candidate.mjs "$current" "$COOLDOWN_VERSION"
+
   context-mode:
     runs-on: ubuntu-24.04
     # Without this every job inherits the 360-minute ceiling. These jobs curl
@@ -830,6 +869,11 @@ jobs:
             echo "Invalid SilverBullet release metadata: current=$CURRENT tag=$TAG" >&2
             exit 1
           fi
+          if [[ "${CURRENT%%.*}" != "${LATEST%%.*}" ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::SilverBullet $LATEST requires manual major-version qualification; keeping $CURRENT and its vendored worker."
+            exit 0
+          fi
           if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || [ -z "$URL" ]; then
             echo "Release $TAG has no authoritative linux-x86_64 SHA-256 asset digest" >&2
             exit 1
@@ -1453,13 +1497,37 @@ jobs:
           }
           NODE
 
-          # Regenerate the Pi preseed and prewarm lockfiles.
+          # Regenerate the Pi preseed and prewarm lockfiles. Reject a Goal bump
+          # before opening its PR if the exact locked candidate no longer
+          # satisfies the reviewed transform anchors.
           node scripts/regenerate-npm-package-lock.mjs preseed/agents/pi
           node scripts/regenerate-npm-package-lock.mjs preseed/npm-tools
+          if [ "$PKG" = '@narumitw/pi-goal' ]; then
+            (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
+            node scripts/patch-pi-goal-review-control.mjs \
+              "$LAT" preseed/agents/pi/node_modules/@narumitw/pi-goal
+          fi
           if [ "$PKG" = '@narumitw/pi-plan-mode' ]; then
+            node --input-type=module <<'NODE'
+          import { createHash } from 'node:crypto';
+          import { readFileSync } from 'node:fs';
+          const version = process.env.LAT;
+          if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) throw new Error('Invalid Plan Mode candidate version');
+          const lock = JSON.parse(readFileSync('preseed/agents/pi/package-lock.json', 'utf8'));
+          const candidate = lock.packages?.['node_modules/@narumitw/pi-plan-mode'];
+          const archive = readFileSync(`host/__fixtures__/narumitw-pi-plan-mode-${version}.tgz`);
+          const integrity = `sha512-${createHash('sha512').update(archive).digest('base64')}`;
+          if (candidate?.version !== version || candidate.integrity !== integrity) {
+            throw new Error('Locked Plan Mode candidate does not match the reviewed archive');
+          }
+          NODE
             (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
             node scripts/patch-pi-plan-mode-tool-policy.mjs \
               "$LAT" preseed/agents/pi/node_modules/@narumitw/pi-plan-mode
+          fi
+          if [ "$PKG" = '@dumbmice/pi-todo-loop' ]; then
+            (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
+            node scripts/patch-pi-todo-loop-default-pause.mjs preseed/agents/pi/node_modules/@dumbmice/pi-todo-loop
           fi
           case "$PKG" in
             @juicesharp/rpiv-advisor|@juicesharp/rpiv-ask-user-question|@juicesharp/rpiv-todo)
@@ -1518,7 +1586,7 @@ jobs:
           ## Test plan
           - [ ] CI green
           - [ ] Review the \`$PKG\` CHANGELOG - MAJOR bumps (esp. \`@gotgenes/pi-subagents\`) can change APIs
-          - [ ] For \`@narumitw/pi-plan-mode\`, the locked candidate passed its fail-closed Codeflare source transform before this PR opened
+          - [ ] For \`@narumitw/pi-goal\` or \`@narumitw/pi-plan-mode\`, the locked candidate passed its fail-closed Codeflare source transform before this PR opened
           - [ ] Smoke test on integration: Pi loads all preseed extensions without error
           EOF
           )
@@ -1557,15 +1625,22 @@ jobs:
         run: |
           set -euo pipefail
           CURRENT=$(grep -m1 -oP '^version:\s*\K[^[:space:]]+' preseed/agents/claude/skills/impeccable/SKILL.md)
-          LATEST=$(curl -fsSL -A 'codeflare-shadow-pin-bot' https://impeccable.style/api/version | jq -r .skills)
-          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
-          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+          LATEST=$(curl -fsSL -A 'codeflare-shadow-pin-bot' https://impeccable.style/api/version | jq -er '.skills | strings | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))')
           if [ "$CURRENT" = "$LATEST" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "Already on $LATEST, nothing to do."
-          else
-            echo "Bumping $CURRENT -> $LATEST"
+            exit 0
           fi
+          REVIEWED=$(node --input-type=module -e 'import { isReviewedImpeccableBundle } from "./scripts/update-impeccable-skill.mjs"; console.log(isReviewedImpeccableBundle(process.argv[1]))' "$LATEST")
+          if [ "$REVIEWED" = false ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Impeccable $LATEST requires joint skill and engine qualification; keeping $CURRENT."
+            exit 0
+          fi
+          [ "$REVIEWED" = true ]
+          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
+          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+          echo "Bumping $CURRENT -> $LATEST"
 
       - name: Skip if a branch for this version already exists
         if: steps.ver.outputs.skip != 'true'

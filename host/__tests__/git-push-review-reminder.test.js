@@ -259,6 +259,9 @@ describe('Claude marker-or-dialog ingress', () => {
       assert.match(delivery, /judge the finding separately from its proposed fix/);
       assert.match(delivery, /reject unsupported or overengineered proposals/);
       assert.match(delivery, /prefer the smallest correction that reuses existing machinery/);
+      assert.match(delivery, /cheapest independent check/);
+      assert.match(delivery, /defer valid low-impact findings when another review cycle costs more than the fix delivers/);
+      assert.match(delivery, /report the gap without publishing the final triage table/);
     }
   });
 

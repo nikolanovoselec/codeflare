@@ -60,7 +60,7 @@ Canonical definitions for domain concepts. Use these terms consistently across a
 | CSP | Content-Security-Policy header restricting resource loading origins |
 | Trivy | Container image vulnerability scanner run during CI deploy pipeline |
 | Service Token | Secret-based auth for E2E tests and automation via X-Service-Auth header |
-| Sync Daemon | Background process in entrypoint.sh running rclone bisync every 15 minutes; SIGUSR1 requests ordinary/final cycles, while SIGUSR2 is explicit cloud Sync-now recovery. |
+| Sync Daemon | Background process running rclone bisync every 15 minutes and responding to [ordinary, explicit recovery, and final triggers](../../documentation/lanes/storage-and-sync.md#manual-and-final-sync-triggers-req-stor-015). |
 | Sync-now | User-triggered manual sync action. Button in the storage browser ([REQ-STOR-015](storage.md#req-stor-015-explicit-sync-trigger-from-ui) AC1) sends SIGUSR2 to the sync daemon, fanning out to every session of the user's account ([REQ-STOR-015](storage.md#req-stor-015-explicit-sync-trigger-from-ui) AC2). One of three bisync triggers: 15-minute cadence, Sync-now, and final shutdown bisync. |
 | Entrypoint | entrypoint.sh - container initialization script handling sync, config, and terminal server startup |
 | Recovery Filter | Session-scoped rclone filter file (`/run/codeflare/sync/recovery-filters.txt`) that dynamically excludes transient files which vanish between listing and copy, preventing bisync fatal errors |

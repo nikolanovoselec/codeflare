@@ -308,7 +308,30 @@ describe('Claude current-round completion enforcement', () => {
     assert.equal(result.status, 2);
     assert.match(result.stderr, /publish the canonical triage table/);
     assert.match(result.stderr, /reject unsupported or overengineered proposals/);
+    assert.match(result.stderr, /cheapest independent check/);
+    assert.match(result.stderr, /defer valid low-impact findings when another review cycle costs more than the fix delivers/);
+    assert.match(result.stderr, /report the gap without publishing the final triage table/);
     assert.notEqual(markerStatus(fx), 'complete');
+  });
+
+  it('REQ-AGENT-170 AC3: a material evidence gap pauses Claude review without completion or FIX', () => {
+    const fx = setup();
+    start(fx);
+    round(fx, { withTriage: false });
+    const gap = { type: 'text', text: 'Review evidence gap: the deployed image identity is not available.' };
+    append(fx, { type: 'message', message: { role: 'user', content: [gap] } });
+    assert.equal(stop(fx).status, 2);
+    append(fx, { type: 'message', message: { role: 'assistant', content: [gap] } });
+    const paused = stop(fx);
+    assert.equal(paused.status, 0);
+    assert.doesNotMatch(paused.stderr, /FIX:/);
+    assert.notEqual(markerStatus(fx), 'complete');
+
+    append(fx, triage());
+    const completed = stop(fx);
+    assert.equal(completed.status, 2);
+    assert.match(completed.stderr, /Review complete for repo:feature\. FIX:/);
+    assert.equal(markerStatus(fx), 'complete');
   });
 
   it('requires exact CI failure and timeout rows and accepts directive formatting', () => {

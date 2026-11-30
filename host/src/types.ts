@@ -144,6 +144,7 @@ export interface HealthResponse {
   readonly uptime: number;
   readonly syncStatus: string;
   readonly syncError: string | null;
+  readonly restoreWarning?: string;
   readonly userPath: string | null;
   readonly prewarmReady: boolean;
   readonly initFlagObserved: boolean;
@@ -152,6 +153,7 @@ export interface HealthResponse {
   readonly editorReadyTimedOut: boolean;
   readonly startupPolicyError?: 'failed' | 'timeout';
   readonly repositoryRestore?: 'pending' | 'restoring' | 'complete' | 'issues';
+  readonly repositoryRestoreRepos?: string[];
   readonly cpu: string;
   readonly mem: string;
   readonly hdd: string;

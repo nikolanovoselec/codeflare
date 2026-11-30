@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const EXPECTED_PI_PLAN_MODE_VERSION = '0.55.3';
-const SUPPORTED_VERSIONS = [EXPECTED_PI_PLAN_MODE_VERSION, '0.56.0', '0.58.3', '0.59.2', '0.59.4', '0.59.6', '0.60.0', '0.60.1'];
+const SUPPORTED_VERSIONS = [EXPECTED_PI_PLAN_MODE_VERSION, '0.56.0', '0.58.3', '0.59.2', '0.59.4', '0.59.6', '0.60.0', '0.60.1', '0.60.3', '0.61.0'];
 // Integrity-verified 0.59.4 source profile; native custom-turn boundary is
 // already correct (and covered behaviorally), so do not patch it a second time.
 const REVIEWED_0594 = {
@@ -46,6 +46,44 @@ const REVIEWED_0601 = {
   'src/tool-policy.ts': '5f807c5c9c21afa9bd15b4a028828c33a6c3c4109fd90965d55590bde7ff6a19',
   'dist/chunks/chunk-UJ6TV2YV.ts': 'f75131129361b4bd47686d61792b1853a18282e1b19fd0266a328601fee1cfed',
 };
+// Registry SHA-512 verified 0.60.3; preserves the native custom-turn guard.
+const REVIEWED_0603 = {
+  'src/plan-mode.ts': 'b9f6112637cec17fa0af96753f406c369490e229e8f2be4dabd26e7a844bc4dc',
+  'dist/index.ts': '385a191f9186f8a9ccc11518bad1a0efdf2df4011bbf7252a8fae29af8819e2c',
+  'src/tool-policy.ts': REVIEWED_0601['src/tool-policy.ts'],
+  'dist/chunks/chunk-OB2K6QCX.ts': '7549be4ea3dc6c84d1706a5fe1c3cfb6df9f5bea741fdd63a2aeec3f5222e8b5',
+};
+// Registry SHA-512 verified 0.61.0; preserve the upstream custom-turn guard.
+const REVIEWED_0610 = {
+  'src/plan-mode.ts': '7e1858c40059c70bbacbe0792e4f4d179f7459dcb9c419878dcadce402e6662d',
+  'dist/index.ts': 'f84f17208508d7cdf4ed6f7b0cd1370a2457b43c93f651a1861437d499a3f270',
+  'src/tool-policy.ts': '2115a8e7c0fe9127d1a083e41102ac700ea53c623d89976b9357c52c3a5a223f',
+  'dist/chunks/chunk-WFVV4LZZ.ts': '8eb3d37101b23d52e02247ebe22b866044be7ce32a45617f32620486ac53af90',
+};
+
+const DRAFT_REPLACEMENTS = [
+  ['    resolveDraftAdmission(ctx);', '    // CODEFLARE_PLAN_NO_DRAFT_ADMISSION'],
+  ['Project files remain read-only; a managed draft may be available.', 'Planning is read-only; submit Markdown with plan_mode_complete.'],
+];
+function draftReplacements(kind) {
+  const signature = kind === 'source' ? '  function managedDraft(ctx: ExtensionContext) {' : '  function managedDraft(ctx) {';
+  // Prevent a restored draft from authorizing writes or file-backed completion.
+  return [...DRAFT_REPLACEMENTS, [signature, `${signature} return false; // CODEFLARE_PLAN_NO_RESTORED_DRAFT`]];
+}
+
+function patchReadOnlyDraftPolicy(source, kind) {
+  const replacements = draftReplacements(kind);
+  // Remove the transformed strings before counting anchors, since a replacement
+  // can contain its original signature.
+  if (replacements.every(([, after]) => count(source, after) === 1)) return source;
+  for (const [before, after] of replacements) {
+    if (count(source, before) !== 1 || source.includes(after)) {
+      throw new Error(`Plan Mode ${kind} draft policy anchors are missing or ambiguous`);
+    }
+  }
+  return replacements.reduce((text, [before, after]) => text.replace(before, after), source);
+}
+
 function validateReviewedSources(root, profile) {
   for (const [path, expected] of Object.entries(profile)) {
     const info = lstatSync(join(root, path));
@@ -56,6 +94,10 @@ function validateReviewedSources(root, profile) {
       .replace(REGISTERED_AVAILABLE_POLICY, AVAILABLE_POLICY)
       .replaceAll(`// ${PARSED_POLICY_MARKER}`, 'if (matchesConfiguredSafeSubcommand(segment, safeSubcommands)) return true;')
       .replaceAll(VERSION_ONLY_QUERY, VERSION_QUERY);
+    if (profile === REVIEWED_0610 && (path === 'src/plan-mode.ts' || path === 'dist/index.ts')) {
+      const kind = path === 'src/plan-mode.ts' ? 'source' : 'dist';
+      for (const [before, after] of draftReplacements(kind)) source = source.replace(after, before);
+    }
     if (createHash('sha256').update(source).digest('hex') !== expected) {
       throw new Error(`Plan Mode source digest changed: ${path}`);
     }
@@ -109,8 +151,8 @@ export function patchPiPlanModeSource(source, kind, version) {
     throw new Error(`Plan Mode ${kind} helper anchor count ${count(source, ACTIVE_HELPERS)}; expected 2`);
   }
   const usesTabs = kind === 'source' && source.includes(SOURCE_ACTIVE_POLICY);
-  const activePolicy = (version === '0.59.2' || version === '0.59.4' || version === '0.59.6' || version === '0.60.0' || version === '0.60.1') ? AVAILABLE_POLICY : usesTabs ? SOURCE_ACTIVE_POLICY : DIST_ACTIVE_POLICY;
-  const registeredPolicy = (version === '0.59.2' || version === '0.59.4' || version === '0.59.6' || version === '0.60.0' || version === '0.60.1') ? REGISTERED_AVAILABLE_POLICY : usesTabs ? SOURCE_REGISTERED_POLICY : DIST_REGISTERED_POLICY;
+  const activePolicy = (version === '0.59.2' || version === '0.59.4' || version === '0.59.6' || version === '0.60.0' || version === '0.60.1' || (version === '0.60.3' || version === '0.61.0')) ? AVAILABLE_POLICY : usesTabs ? SOURCE_ACTIVE_POLICY : DIST_ACTIVE_POLICY;
+  const registeredPolicy = (version === '0.59.2' || version === '0.59.4' || version === '0.59.6' || version === '0.60.0' || version === '0.60.1' || (version === '0.60.3' || version === '0.61.0')) ? REGISTERED_AVAILABLE_POLICY : usesTabs ? SOURCE_REGISTERED_POLICY : DIST_REGISTERED_POLICY;
   if (count(source, activePolicy) !== 1) {
     throw new Error(`Plan Mode ${kind} policy anchor count ${count(source, activePolicy)}; expected 1`);
   }
@@ -155,39 +197,40 @@ export function patchPiPlanModeDirectory(version, root) {
   if (!SUPPORTED_VERSIONS.includes(version)) {
     throw new Error(`Unsupported Plan Mode version ${version}; expected ${SUPPORTED_VERSIONS.join(' or ')}`);
   }
-  if (version === '0.59.6' || version === '0.60.0' || version === '0.60.1') {
+  if (version === '0.59.6' || version === '0.60.0' || version === '0.60.1' || (version === '0.60.3' || version === '0.61.0')) {
     const info = lstatSync(join(root, 'package.json'));
     if (!info.isFile() || info.isSymbolicLink()) throw new Error('Unsafe Plan Mode package manifest');
   }
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   if (manifest.version !== version) throw new Error('Plan Mode package version does not match requested patch version');
-  if ((version === '0.59.6' || version === '0.60.0' || version === '0.60.1') && (!Array.isArray(manifest.pi?.extensions)
+  if ((version === '0.59.6' || version === '0.60.0' || version === '0.60.1' || (version === '0.60.3' || version === '0.61.0')) && (!Array.isArray(manifest.pi?.extensions)
     || manifest.pi.extensions.length !== 1 || manifest.pi.extensions[0] !== './dist/index.ts')) {
     throw new Error('Plan Mode declares an unsupported Pi extension entrypoint');
   }
 
-  if (version === '0.59.4' || version === '0.59.6' || version === '0.60.0' || version === '0.60.1') {
+  if (version === '0.59.4' || version === '0.59.6' || version === '0.60.0' || version === '0.60.1' || (version === '0.60.3' || version === '0.61.0')) {
     if (manifest.name !== '@narumitw/pi-plan-mode') throw new Error('Plan Mode package identity mismatch');
-    validateReviewedSources(root, version === '0.60.1' ? REVIEWED_0601 : version === '0.60.0' ? REVIEWED_0600 : version === '0.59.6' ? REVIEWED_0596 : REVIEWED_0594);
+    validateReviewedSources(root, version === '0.61.0' ? REVIEWED_0610 : version === '0.60.3' ? REVIEWED_0603 : version === '0.60.1' ? REVIEWED_0601 : version === '0.60.0' ? REVIEWED_0600 : version === '0.59.6' ? REVIEWED_0596 : REVIEWED_0594);
   }
   const paths = [
     { path: join(root, 'src', 'plan-mode.ts'), kind: 'source' },
     { path: join(root, 'dist', 'index.ts'), kind: 'dist' },
   ];
   const patched = paths.map(({ path, kind }) => {
-    const source = patchPiPlanModeSource(readFileSync(path, 'utf8'), kind, version);
+    let source = patchPiPlanModeSource(readFileSync(path, 'utf8'), kind, version);
+    if (version === '0.61.0') source = patchReadOnlyDraftPolicy(source, kind);
     return { path, source: version === '0.59.2' ? patchUserPromptBoundary(source, kind) : source };
   });
-  if (version === '0.56.0' || version === '0.58.3' || version === '0.59.2' || version === '0.59.4' || version === '0.59.6' || version === '0.60.0' || version === '0.60.1') {
-    const current = version === '0.59.2' || version === '0.59.4' || version === '0.59.6' || version === '0.60.0' || version === '0.60.1';
+  if (version === '0.56.0' || version === '0.58.3' || version === '0.59.2' || version === '0.59.4' || version === '0.59.6' || version === '0.60.0' || version === '0.60.1' || (version === '0.60.3' || version === '0.61.0')) {
+    const current = version === '0.59.2' || version === '0.59.4' || version === '0.59.6' || version === '0.60.0' || version === '0.60.1' || (version === '0.60.3' || version === '0.61.0');
     const path = join(root, 'src', 'tool-policy.ts');
-    const versionOnly = ['0.59.4', '0.59.6', '0.60.0', '0.60.1'].includes(version);
+    const versionOnly = ['0.59.4', '0.59.6', '0.60.0', '0.60.1', '0.60.3', '0.61.0'].includes(version);
     const preparePolicy = (source, returned) => {
       const parsed = patchParsedCommandPolicy(source, returned, current ? 'segment' : 'command');
       return versionOnly ? patchVersionOnlyQueries(parsed) : parsed;
     };
     patched.push({ path, source: preparePolicy(readFileSync(path, 'utf8'), current ? 'true' : 'undefined') });
-    const chunk = join(root, 'dist', 'chunks', (version === '0.60.0' || version === '0.60.1') ? 'chunk-UJ6TV2YV.ts' : version === '0.59.6' ? 'chunk-W7D6N2MI.ts' : current ? 'chunk-MJV6WNHK.ts' : version === '0.58.3' ? 'chunk-L2CXUWCH.ts' : 'chunk-57OBPS7P.js');
+    const chunk = join(root, 'dist', 'chunks', version === '0.61.0' ? 'chunk-WFVV4LZZ.ts' : version === '0.60.3' ? 'chunk-OB2K6QCX.ts' : (version === '0.60.0' || version === '0.60.1') ? 'chunk-UJ6TV2YV.ts' : version === '0.59.6' ? 'chunk-W7D6N2MI.ts' : current ? 'chunk-MJV6WNHK.ts' : version === '0.58.3' ? 'chunk-L2CXUWCH.ts' : 'chunk-57OBPS7P.js');
     patched.push({ path: chunk, source: preparePolicy(readFileSync(chunk, 'utf8'), current ? 'true' : 'void 0') });
   }
   for (const file of patched) writeFileSync(file.path, file.source);

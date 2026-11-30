@@ -81,7 +81,7 @@ Setup and Administration configuration remains in [Setup](setup.md); tier behavi
 
 **Acceptance Criteria:**
 
-1. On model-routable requests other than GET/HEAD, catalog handles, including allowed pre-prefixed dynamic/<route> handles, map to dynamic/<route>; absent or unknown handles resolve to the eligible scope default. <!-- @test: src/__tests__/llm-interceptor.test.ts (REQ-ENTERPRISE-007 AC1: %s on an inference path retains method and query without a model body) --> <!-- @test: src/__tests__/llm-interceptor.test.ts (fails safe to the default route on an unknown handle) --> <!-- @impl: src/llm-interceptor.ts::LlmInterceptor --> <!-- @test: src/__tests__/llm-interceptor.test.ts (assigns the eligible scope default when a JSON inference body omits model) --> <!-- @test: src/__tests__/llm-interceptor.test.ts (retains an allowed pre-prefixed route distinct from the default on %s) -->
+1. On model-routable requests other than GET/HEAD, catalog handles, including allowed pre-prefixed dynamic/<route> handles, map to dynamic/<route>. Ordinary requests with absent or unknown handles use the eligible scope default; [shutdown inference](#req-enterprise-100-exact-inference-route-for-hermes-shutdown-merge) refuses default drift. <!-- @test: src/__tests__/llm-interceptor.test.ts (REQ-ENTERPRISE-007 AC1: %s on an inference path retains method and query without a model body) --> <!-- @test: src/__tests__/llm-interceptor.test.ts (fails safe to the default route on an unknown handle) --> <!-- @impl: src/llm-interceptor.ts::LlmInterceptor --> <!-- @test: src/__tests__/llm-interceptor.test.ts (assigns the eligible scope default when a JSON inference body omits model) --> <!-- @test: src/__tests__/llm-interceptor.test.ts (retains an allowed pre-prefixed route distinct from the default on %s) -->
 2. Sanctioned model-routable requests require an eligible catalog before upstream I/O. Requests other than GET/HEAD also require valid JSON; the separately Administration-permitted personal path cannot rescue stale sanctioned selectors. <!-- @impl: src/llm-interceptor.ts::LlmInterceptor --> <!-- @test: src/__tests__/llm-interceptor.test.ts (denies an empty catalog without forwarding an agent model) --> <!-- @test: src/__tests__/llm-interceptor.test.ts (rejects non-JSON inference bodies that cannot be assigned an eligible route) -->
 
 **Constraints:**
@@ -343,6 +343,32 @@ Setup and Administration configuration remains in [Setup](setup.md); tier behavi
 **Verification:** Automated: [personal-pi-policy.test.ts](../../src/__tests__/lib/personal-pi-policy.test.ts), [personal-pi-interception.test.ts](../../src/__tests__/personal-pi-interception.test.ts), [terminal-native-pi-authority.test.ts](../../src/__tests__/routes/terminal-native-pi-authority.test.ts)
 
 **Status:** Implemented
+
+---
+
+### REQ-ENTERPRISE-100: Exact inference route for Hermes shutdown merge
+
+**Intent:** Graceful shutdown and explicit retry can use the owner's authorized model after interactive Pi exits without reopening terminal inference.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Use the exact saved Pi provider and model if current Administration policy permits native inference, never a temporary session model. If configuration has no eligible saved native default, use only the owner's authorized Gateway default. <!-- @impl: host/src/hermes-shutdown-inference.ts::runHermesShutdownInference --> <!-- @test: host/__tests__/hermes-shutdown-inference.test.js (native shutdown uses the exact saved Pi model) -->
+2. After terminal closure, interactive Pi exit and confirmed save, the current merge attempt uses the owning container’s existing inference access. No additional credential, permission or process authentication is introduced. <!-- @impl: src/container/hermes-shutdown.ts::mergeAfterFinalSave --> <!-- @test: host/__tests__/hermes-shutdown-inference.test.js (REQ-ENTERPRISE-100: failed, unconfirmed or superseded saves do not dispatch a merge) -->
+3. Revoked routes, invalid configuration and unavailable authentication leave the merge pending without substituting another model or provider. A Gateway Dynamic or managed Native target remains on the selected managed transport. <!-- @impl: src/llm-interceptor.ts::LlmInterceptor --> <!-- @test: src/__tests__/llm-interceptor.test.ts (REQ-ENTERPRISE-100 AC3: exact-model requests never fall back after the selected Gateway route is revoked) --> <!-- @test: host/__tests__/hermes-shutdown-inference.test.js (REQ-ENTERPRISE-100: rejected native authentication does not substitute the configured Gateway) -->
+4. Non-interactive inference receives the fixed merge inputs without loading foreground context or offering tools. The model only supplies candidates; validation and publication stay with the worker. <!-- @impl: host/src/hermes-shutdown-inference.ts::runHermesShutdownInference --> <!-- @test: host/__tests__/hermes-shutdown-inference.test.js (REQ-ENTERPRISE-100: headless Pi sends the exact managed route) -->
+5. Cancel active inference on Kill, expiry or replacement; a late response cannot become a merge candidate. <!-- @impl: host/src/hermes-shutdown-inference.ts::runHermesShutdownInference --> <!-- @test: host/__tests__/hermes-shutdown-inference.test.js (REQ-ENTERPRISE-100: a response received after cancellation does not become a candidate) --> <!-- @impl: src/container/index.ts::killSession --> <!-- @impl: src/container/hermes-shutdown.ts::mergeAfterFinalSave --> <!-- @test: src/__tests__/routes/session-shutdown.test.ts (REQ-SESSION-043: Kill during inference retains the session, rejects a late receipt and allows the next writer only after exit) --> <!-- @test: host/__tests__/hermes-shutdown-merge.test.js (REQ-MEM-044: input loading, inference, and repair share the original 20-minute budget) -->
+
+**Constraints:** No Operator, public inference route, browser authorization exception, or change to non-Enterprise inference.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-ENTERPRISE-004](#req-enterprise-004-outbound-interception-llm-routing-to-customer-ai-gateway), [REQ-ENTERPRISE-090](#req-enterprise-090-native-pi-forwarding-under-current-administration-permission)
+
+**Verification:** Automated: [headless inference](../../host/__tests__/hermes-shutdown-inference.test.js), [merge deadline](../../host/__tests__/hermes-shutdown-merge.test.js), [Gateway route refusal](../../src/__tests__/llm-interceptor.test.ts), [lifecycle handoff](../../src/__tests__/routes/session-shutdown.test.ts)
+
+**Status:** Planned
 
 ---
 
@@ -1485,7 +1511,7 @@ Setup and Administration configuration remains in [Setup](setup.md); tier behavi
 **Acceptance Criteria:**
 
 1. Enterprise containers receive the active flag plus configured non-secret catalog, default, reasoning (including explicit empty reasoning), and context-window hints resolved from the session's first matching group or global fallback; gateway coordinates, credentials, and resolved model IDs remain absent. <!-- @impl: src/container/container-env.ts::buildEnvVars --> <!-- @impl: src/lib/access.ts::loadEnterpriseRouteConfig --> <!-- @test: src/__tests__/container/container-env-llm.test.ts (REQ-ENTERPRISE-005: enterprise env injection (flag-on emit)) --> <!-- @test: src/__tests__/container/container-env-llm.test.ts (REQ-ENTERPRISE-005: emits an explicit empty reasoning hint for a provider-default enterprise snapshot) -->
-2. With Enterprise mode `active`, the system trust store includes the mounted Cloudflare containers CA. With that CA present at terminal server launch, PTY-launched agents inherit Node and Python trust settings even before filesystem restore and shell setup finish. Agent HTTPS clients validate intercepted TLS. <!-- @impl: entrypoint.sh::export_enterprise_ca_environment --> <!-- @impl: host/src/session.ts::buildPtyEnv --> <!-- @test: host/__tests__/entrypoint-enterprise-ca-copilot.test.js (REQ-ENTERPRISE-005 AC2: terminal server CA inheritance) --> <!-- @test: host/__tests__/entrypoint-enterprise-ca-copilot.test.js (REQ-ENTERPRISE-005 AC2: NODE_EXTRA_CA_CERTS in .bashrc points at the CF_CA_SRC path) -->
+2. With Enterprise mode `active`, the system trust store includes the mounted Cloudflare containers CA. With that CA present at terminal server launch, PTY-launched agents inherit Node and Python trust settings even before filesystem restore and shell setup finish. Agent HTTPS clients validate intercepted TLS. <!-- @impl: entrypoint.sh::export_enterprise_ca_environment --> <!-- @impl: host/src/session.ts::buildPtyEnv --> <!-- @test: host/__tests__/entrypoint-enterprise-ca-copilot.test.js (REQ-ENTERPRISE-005 AC2: terminal server CA inheritance) --> <!-- @test: host/__tests__/entrypoint-enterprise-ca-copilot.test.js (REQ-ENTERPRISE-005 AC2: NODE_EXTRA_CA_CERTS in .bashrc points at the CF_CA_SRC path) --> <!-- @test: host/__tests__/repository-restore-order.test.js (REQ-TERM-033 AC2: real host prewarm waits for restored snapshot bytes and the init flag) --> <!-- @manual: documentation/lanes/models-and-routing.md#enterprise-pty-tls-acceptance -->
 3. Enterprise Copilot receives persistent-shell BYOK base URL, placeholder, default route, and prompt/output limits; startup overwrites stale defaults. It exposes only the selected Dynamic or opaque Native default, maps it on egress, and requires relaunch for route changes. <!-- @impl: entrypoint.sh::COPILOT_BYOK_TMP --> <!-- @test: host/__tests__/entrypoint-enterprise-ca-copilot.test.js (REQ-ENTERPRISE-005 AC3: COPILOT_MODEL in .bashrc equals the ENTERPRISE_DEFAULT_ROUTE value) --> <!-- @test: host/__tests__/entrypoint-enterprise-ca-copilot.test.js (REQ-ENTERPRISE-058: bounds Copilot output for a provider-default native model) -->
 4. The container never receives the AI Gateway URL, gateway token or mediated Gateway per-session secrets; routing to the gateway is done entirely by the DO's outbound interception ([REQ-ENTERPRISE-004](#req-enterprise-004-outbound-interception-llm-routing-to-customer-ai-gateway)). <!-- @impl: src/container/container-env.ts::buildEnvVars --> <!-- @test: src/__tests__/container/container-env-llm.test.ts (REQ-ENTERPRISE-005: enterprise env injection (flag-on emit)) -->
 5. When the Enterprise-mode binding is unset, that binding is not emitted, no agent configuration block runs, and the container env is byte-identical to current behavior. <!-- @impl: src/container/container-env.ts::buildEnvVars --> <!-- @test: src/__tests__/container/container-env-llm.test.ts (REQ-ENTERPRISE-005: enterprise env injection (flag-on emit)) --> <!-- @test: host/__tests__/entrypoint-enterprise-pi-models.test.js (REQ-ENTERPRISE-005 AC5: outer Enterprise gate skips Pi provider config when mode is unset) -->
@@ -1505,7 +1531,7 @@ Setup and Administration configuration remains in [Setup](setup.md); tier behavi
 
 **Dependencies:** [REQ-ENTERPRISE-001](subscription.md#req-enterprise-001-enterprise_mode-forces-unlimited-tier-and-pro-mode), [REQ-ENTERPRISE-004](#req-enterprise-004-outbound-interception-llm-routing-to-customer-ai-gateway), [REQ-ENTERPRISE-007](#req-enterprise-007-gateway-route-pinning), [REQ-AGENT-031](agents.md#req-agent-031-consult-llm-key-isolation-subscription-backend-and-multi-agent-parity)
 
-**Verification:** Automated: [container-env-llm.test.ts](../../src/__tests__/container/container-env-llm.test.ts), [entrypoint-enterprise-pi-models.test.js](../../host/__tests__/entrypoint-enterprise-pi-models.test.js), [entrypoint-enterprise-ca-copilot.test.js](../../host/__tests__/entrypoint-enterprise-ca-copilot.test.js)
+**Verification:** Automated: [container-env-llm.test.ts](../../src/__tests__/container/container-env-llm.test.ts), [entrypoint-enterprise-pi-models.test.js](../../host/__tests__/entrypoint-enterprise-pi-models.test.js), [entrypoint-enterprise-ca-copilot.test.js](../../host/__tests__/entrypoint-enterprise-ca-copilot.test.js), [Host PTY launch](../../host/__tests__/repository-restore-order.test.js); Manual: [Enterprise PTY TLS acceptance](../../documentation/lanes/models-and-routing.md#enterprise-pty-tls-acceptance)
 
 **Status:** Implemented
 
@@ -1602,7 +1628,7 @@ Setup and Administration configuration remains in [Setup](setup.md); tier behavi
 
 **Acceptance Criteria:**
 
-1. Pi's model picker displays published names for all `codeflare-gateway` models. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: preseed/agents/pi/test/enterprise-model-display.test.mjs (REQ-ENTERPRISE-082: Pi native model display) -->
+1. The Pi model picker in Code shows the published name for every Gateway model. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: preseed/agents/pi/test/enterprise-model-display.test.mjs (REQ-ENTERPRISE-082: Pi native model display) -->
 2. Pi's model-thinking settings display those same published gateway names. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: preseed/agents/pi/test/enterprise-model-display.test.mjs (REQ-ENTERPRISE-082: Pi native model display) -->
 3. Selecting or saving a named gateway model retains its provider/model routing identity, including opaque native IDs. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: preseed/agents/pi/test/enterprise-model-display.test.mjs (REQ-ENTERPRISE-082: Pi native model display) -->
 4. Startup publishes `Dynamic Route - <route name>` and `Native Route - <native label>` without changing IDs; a trimmed user label takes precedence over the native model fallback. <!-- @impl: entrypoint.sh::PI_MODELS_JSON --> <!-- @test: host/__tests__/entrypoint-enterprise-pi-models.test.js (REQ-ENTERPRISE-058: complete enterprise Pi startup publication) --> <!-- @test: host/__tests__/entrypoint-enterprise-pi-models.test.js (REQ-ENTERPRISE-082: publishes a native ${scenario} without changing its handle) --> <!-- @test: host/__tests__/entrypoint-enterprise-pi-models.test.js (REQ-ENTERPRISE-082: an unowned native-shaped Dynamic route retains its published kind and identity) -->
@@ -1616,7 +1642,31 @@ Setup and Administration configuration remains in [Setup](setup.md); tier behavi
 
 **Dependencies:** [REQ-ENTERPRISE-058](#req-enterprise-058-native-model-container-publication)
 
-**Verification:** Automated: [enterprise-model-display.test.mjs](../../preseed/agents/pi/test/enterprise-model-display.test.mjs), [entrypoint-enterprise-pi-models.test.js](../../host/__tests__/entrypoint-enterprise-pi-models.test.js), [local-statusline-repo.test.ts](../../src/__tests__/lib/local-statusline-repo.test.ts); Manual: [Gateway model display acceptance](../../documentation/lanes/models-and-routing.md#gateway-model-display-acceptance)
+**Verification:** Automated: [Code picker](../../preseed/agents/pi/test/enterprise-model-display.test.mjs), [Model publication](../../host/__tests__/entrypoint-enterprise-pi-models.test.js), [Status line](../../src/__tests__/lib/local-statusline-repo.test.ts); Manual: [Gateway model display acceptance](../../documentation/lanes/models-and-routing.md#gateway-model-display-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-ENTERPRISE-324: Vibe Gateway route names
+
+**Intent:** Identify routes in Vibe by the names configured in Administration.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Both Vibe model picker tabs show the published category-prefixed names for native and dynamic routes. Startup uses the opaque route handle for a blank native display-map entry. The picker never exposes private target coordinates. <!-- @impl: entrypoint.sh::PI_MODELS_JSON --> <!-- @test: host/__tests__/entrypoint-enterprise-pi-models.test.js (REQ-ENTERPRISE-082: publishes a native ${scenario} without changing its handle) --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
+2. Selecting a route for the session preserves its original provider and model ID. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
+3. Pinning a route as default preserves its original provider and model ID. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
+
+**Constraints:** Unrelated providers retain their existing labels.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-ENTERPRISE-082](#req-enterprise-082-pi-gateway-model-display)
+
+**Verification:** Automated: [Vibe picker](../../scripts/ci/smoke-pi-web-system-rows.mjs)
 
 **Status:** Implemented
 

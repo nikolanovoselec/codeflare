@@ -30,6 +30,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configureSmartCompact } from '../../preseed/agents/pi/extensions/00-smart-compact-config.ts';
+import { createHermesMergeStorage, runHermesShutdownMerge } from '../src/hermes-shutdown-merge.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ENTRYPOINT = resolve(__dirname, '../../entrypoint.sh');
@@ -133,9 +134,15 @@ function verdictUnder({ sessionMode, syncMode = 'full', syncPolicyMode = 'includ
     '.codeflare/herdr/sessions/cf-abc12345/session-history.json': 'terminal output must stay local',
     '.codeflare/herdr/sessions/cf-abc12345/herdr.sock': 'socket must stay local',
     '.codeflare/herdr/sessions/cf-other123/session.json': '{"version":3,"workspaces":[]}',
+    '.codeflare/herdr/sessions/cf-abc12345/agent-session-id': '01991fc9-f25d-7000-8000-000000000001',
+    '.codeflare/herdr/sessions/cf-abc12345/owner.json': 'ephemeral writer ownership',
+    '.codeflare/herdr/sessions/cf-other123/agent-session-id': '01991fc9-f25d-7000-8000-000000000002',
     '.codeflare/classic/sessions/cf-abc12345/agent-session-id': '01991fc9-f25d-7000-8000-000000000001',
     '.codeflare/classic/sessions/cf-abc12345/private.json': 'must stay local',
     '.codeflare/classic/sessions/cf-other123/agent-session-id': '01991fc9-f25d-7000-8000-000000000002',
+    '.codeflare/classic/sessions/cf-abc12345/pi-chat-history.json': '["saved-native-id"]',
+    '.codeflare/classic/sessions/cf-other123/pi-chat-history.json': '["other-native-id"]',
+    '.codeflare/herdr/sessions/cf-abc12345/pi-chat-history.json': '["not-classic"]',
     '.codeflare/private-runtime.json': 'must stay local',
     'workspace/repo/graphify-out/g.json': 'repo graph artifact',
     '.cache/rclone/junk': 'ephemeral cache',
@@ -292,11 +299,27 @@ describe('entrypoint.sh rclone filter behavior (real) / REQ-MEM-004 (vault in R2
     assert.equal(v['.codeflare/herdr/sessions/cf-other123/session.json'], 'EXCLUDED');
   });
 
+  it('REQ-AGENT-272 AC2: syncs only the current Herdr transcript binding, not live ownership', () => {
+    const v = verdictUnder({ sessionMode: 'default' });
+    assert.equal(v['.codeflare/herdr/sessions/cf-abc12345/agent-session-id'], 'INCLUDED');
+    assert.equal(v['.codeflare/herdr/sessions/cf-abc12345/owner.json'], 'EXCLUDED');
+    assert.equal(v['.codeflare/herdr/sessions/cf-other123/agent-session-id'], 'EXCLUDED');
+  });
+
   it('REQ-AGENT-211 AC3: persists only the current classic agent-session binding', () => {
     const v = verdictUnder({ sessionMode: 'default' });
     assert.equal(v['.codeflare/classic/sessions/cf-abc12345/agent-session-id'], 'INCLUDED');
     assert.equal(v['.codeflare/classic/sessions/cf-abc12345/private.json'], 'EXCLUDED');
     assert.equal(v['.codeflare/classic/sessions/cf-other123/agent-session-id'], 'EXCLUDED');
+  });
+
+  it('REQ-STOR-004: Classic Chat history sync admits only the selected session membership record', () => {
+    for (const sessionMode of ['advanced', 'default']) {
+      const v = verdictUnder({ sessionMode });
+      assert.equal(v['.codeflare/classic/sessions/cf-abc12345/pi-chat-history.json'], 'INCLUDED');
+      assert.equal(v['.codeflare/classic/sessions/cf-other123/pi-chat-history.json'], 'EXCLUDED');
+      assert.equal(v['.codeflare/herdr/sessions/cf-abc12345/pi-chat-history.json'], 'EXCLUDED');
+    }
   });
 
   it('default mode: positively excludes the entire vault tree (REQ-MEM-006 AC1)', () => {
@@ -706,7 +729,8 @@ const governedPaths = [...governedRoots.map(root => `${root}managed/item`),
   '.pi/agent/extensions/synthetic-retired.ts'].sort();
 
 function persistenceFixture(t, { sessionMode = 'advanced', syncMode = 'full', syncPolicyMode = 'include', policy = 'immutable',
-  sessionId = 'abc12345', remote: sharedRemote, hermes = 'deferred', governed = [] } = {}) {
+  sessionId = 'abc12345', remote: sharedRemote, hermes = 'deferred', governed = [], enterprise = false,
+  consolidation = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'persistence-policy-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = join(root, 'home');
@@ -740,6 +764,8 @@ REMOTE_CURATION_RELEASE_DIGEST=${releaseDigest}
 MANAGED_RESOURCE_PATHS_DIGEST=${digest}
 SESSION_ID=${JSON.stringify(sessionId)}
 SESSION_MODE=${sessionMode}
+export ENTERPRISE_MODE=${enterprise ? 'active' : 'inactive'}
+export CODEFLARE_HERMES_CONSOLIDATION=${consolidation ? 'active' : 'inactive'}
 CODEFLARE_HERMES_PERSISTENCE=${JSON.stringify(hermes)}
 PI_WARM_EXTENSIONS_DIR=${JSON.stringify(resolve(__dirname, '../../preseed/agents/pi/extensions'))}
 SYNC_MODE=${syncMode}
@@ -749,6 +775,7 @@ ${policyFunctions}
 source ${JSON.stringify(resolve(__dirname, '../../scripts/rclone-conflict-cleanup.sh'))}
 ${shellFunction('initial_sync_from_r2')}
 ${shellFunction('transfer_pi_hermes_memory')}
+${shellFunction('restore_pi_hermes_masters')}
 ${shellFunction('configure_pi_hermes_memory')}
 ${shellFunction('prepare_pi_hermes_persistence')}
 ${shellFunction('persist_pi_hermes_memory')}
@@ -781,12 +808,255 @@ restore_hermes() {
 }
 
 describe('REQ-MEM-035 AC2 / REQ-MEM-041 AC2: session Markdown sync', () => {
+  it('REQ-MEM-044 AC5: seeds the baseline and active store from four fixed masters, including an empty master', t => {
+    const fx = persistenceFixture(t, { policy: 'mutable', hermes: 'new', enterprise: true, syncMode: 'none' });
+    const entries = { 'global/USER.md': 'Owner fact', 'global/MEMORY.md': '', 'global/failures.md': 'Failure fact',
+      'Projects/workspace/MEMORY.md': 'Workspace fact' };
+    for (const [key, value] of Object.entries(entries)) fx.put(fx.remote, `Vault/Memory/${key.replace(/^global\//, '')}`, value);
+    fx.run(`timeout() {
+      if [ "$2:$3" = rclone:copyto ] && [[ "$4" = */Vault/Memory/MEMORY.md ]] && [ "\${CODEFLARE_RCLONE_HERMES_EMPTY_READ:-}" != 1 ]; then
+        return 1
+      fi
+      command timeout "$@"
+    }; restore_hermes`);
+    const root = join(fx.home, 'Vault/Memory/Sessions/abc12345');
+    assert.deepEqual(JSON.parse(readFileSync(join(root, 'baseline.json'), 'utf8')), entries);
+    for (const [key, value] of Object.entries(entries)) assert.equal(readFileSync(join(root, key), 'utf8'), value);
+  });
+
+  it('REQ-MEM-044: new sessions seed both copies from the fixed masters visible after a partial upload', t => {
+    const fx = persistenceFixture(t, { policy: 'mutable', hermes: 'new', enterprise: true });
+    const visible = { 'global/USER.md': 'New preference', 'global/MEMORY.md': 'Old fact',
+      'global/failures.md': 'Old lesson', 'Projects/workspace/MEMORY.md': 'Old project fact' };
+    for (const [key, contents] of Object.entries(visible)) fx.put(fx.remote, `Vault/Memory/${key.replace(/^global\//, '')}`, contents);
+    fx.run('restore_hermes');
+    const store = join(fx.home, 'Vault/Memory/Sessions/abc12345');
+    assert.deepEqual(JSON.parse(readFileSync(join(store, 'baseline.json'), 'utf8')), visible);
+    for (const [key, contents] of Object.entries(visible)) assert.equal(readFileSync(join(store, key), 'utf8'), contents);
+  });
+
+  it('REQ-MEM-044: an interrupted reseed upload cannot acknowledge a mixed restored snapshot', t => {
+    const fx = persistenceFixture(t, { policy: 'mutable', hermes: 'new', enterprise: true });
+    const store = 'Vault/Memory/Sessions/abc12345';
+    const baselinePath = `${store}/baseline.json`;
+    const keys = ['global/USER.md', 'global/MEMORY.md', 'global/failures.md', 'Projects/workspace/MEMORY.md'];
+    const digest = value => createHash('sha256').update(value).digest('hex');
+    const synced = join(fx.runtime, 'sync/hermes-restore-synced');
+    fx.put(fx.remote, 'Vault/Memory/MEMORY.md', 'Original baseline');
+    fx.run('restore_hermes');
+    fx.put(fx.home, `${store}/global/MEMORY.md`, 'Original saved edit');
+    fx.run('persist_pi_hermes_memory');
+    const original = JSON.parse(readFileSync(join(fx.remote, baselinePath), 'utf8'));
+    const originalBytes = Object.fromEntries(keys.map(key => [key, readFileSync(join(fx.remote, store, key))]));
+    const receipt = digest(JSON.stringify(keys.map(key => [key, digest(original[key]), digest(originalBytes[key])])));
+    const publish = label => Object.fromEntries(keys.map(key => {
+      const text = `${label}: ${key}`;
+      fx.put(fx.remote, `Vault/Memory/${key.replace(/^global\//, '')}`, text);
+      return [key, digest(text)];
+    }));
+    const files = publish('Merged masters');
+    const resume = generation => `export CODEFLARE_HERMES_MERGED_SNAPSHOT=${receipt} CODEFLARE_HERMES_GENERATION=${generation};
+      CODEFLARE_HERMES_PERSISTENCE=existing; restore_hermes`;
+    const resetHome = () => { rmSync(fx.home, { recursive: true }); mkdirSync(fx.home); };
+    resetHome();
+    fx.run(`${resume(2)}; timeout() {
+      if [ "$2:$3" = rclone:copy ]; then
+        command rclone copyto "$USER_HOME/${baselinePath}" "r2:$R2_BUCKET_NAME/${baselinePath}" --config "$RCLONE_CONFIG"
+        return 1
+      fi
+      command timeout "$@"
+    }; persist_pi_hermes_memory`, false);
+    assert.equal(existsSync(synced), false);
+    assert.notDeepEqual(JSON.parse(readFileSync(join(fx.remote, baselinePath), 'utf8')), original);
+    assert.deepEqual(readFileSync(join(fx.remote, store, 'global/MEMORY.md')), originalBytes['global/MEMORY.md']);
+
+    // New container: the baseline changed but the scoped files still match the old save.
+    resetHome();
+    rmSync(join(fx.runtime, 'sync/hermes-restore-verified'), { force: true });
+    fx.run(`${resume(3)}; persist_pi_hermes_memory`);
+    assert.equal(existsSync(synced), false, 'a mixed restore must not acknowledge the receipt');
+    assert.deepEqual(readFileSync(join(fx.home, store, 'global/MEMORY.md')), originalBytes['global/MEMORY.md']);
+
+    fx.put(fx.remote, baselinePath, JSON.stringify(original));
+    resetHome();
+    fx.run(`${resume(4)}; persist_pi_hermes_memory`);
+    assert.equal(readFileSync(synced, 'utf8'), `${receipt}\n`);
+    for (const key of keys) assert.equal(digest(readFileSync(join(fx.remote, store, key))), files[key]);
+
+    // Update the fixed masters after upload, but before the runtime reports to D1.
+    publish('Later peer masters');
+    const restart = () => {
+      resetHome();
+      for (const marker of ['hermes-restore-verified', 'hermes-restore-synced']) {
+        rmSync(join(fx.runtime, 'sync', marker), { force: true });
+      }
+    };
+    restart();
+    fx.run(resume(5));
+    assert.equal(existsSync(synced), true, 'complete replacement must not depend on later writes to the fixed masters');
+    assert.equal(readFileSync(synced, 'utf8'), `${receipt}\n`);
+    for (const key of keys) assert.equal(digest(readFileSync(join(fx.home, store, key))), files[key]);
+
+    // Complete bytes alone must not consume a different receipt.
+    restart();
+    fx.run(resume(6).replace(receipt, 'd'.repeat(64)));
+    assert.equal(existsSync(synced), false);
+    for (const key of keys) {
+      assert.equal(digest(readFileSync(join(fx.home, store, key))), files[key]);
+      assert.equal(digest(readFileSync(join(fx.remote, store, key))), files[key]);
+    }
+  });
+
+  for (const [syncPolicyMode, enterprise] of [['include', true], ['exclude', true], ['include', false], ['exclude', false]]) {
+    it(`REQ-MEM-044: only scoped sync round-trips the owning baseline (${syncPolicyMode}; Enterprise: ${enterprise})`, t => {
+      const fx = persistenceFixture(t, { policy: 'mutable', syncPolicyMode, hermes: 'new', enterprise, consolidation: !enterprise });
+      const baseline = 'Vault/Memory/Sessions/abc12345/baseline.json';
+      const commit = 'Vault/Memory/Masters/current.json';
+      fx.put(fx.remote, 'Vault/Memory/MEMORY.md', 'Baseline fact');
+      fx.run('restore_hermes');
+      fx.put(fx.remote, commit, 'Existing revision');
+      assert.equal(existsSync(join(fx.home, commit)), false);
+      fx.put(fx.home, commit, 'Must not publish via ordinary sync');
+      fx.put(fx.home, 'Vault/Memory/MEMORY.md', 'Stale master');
+      fx.put(fx.home, 'Vault/ordinary.md', 'Unrelated Vault note');
+      fx.run('establish_bisync_baseline');
+      assert.equal(JSON.parse(readFileSync(join(fx.remote, baseline), 'utf8'))['global/MEMORY.md'], 'Baseline fact');
+      assert.equal(readFileSync(join(fx.remote, commit), 'utf8'), 'Existing revision');
+      assert.equal(readFileSync(join(fx.remote, 'Vault/Memory/MEMORY.md'), 'utf8'), 'Baseline fact');
+      assert.equal(readFileSync(join(fx.remote, 'Vault/ordinary.md'), 'utf8'), 'Unrelated Vault note');
+      rmSync(fx.home, { recursive: true });
+      mkdirSync(fx.home);
+      fx.run('CODEFLARE_HERMES_PERSISTENCE=existing; restore_hermes');
+      assert.equal(JSON.parse(readFileSync(join(fx.home, baseline), 'utf8'))['global/MEMORY.md'], 'Baseline fact');
+    });
+  }
+
   function initializeRemote(fx, id, memory) {
     const prefix = `Vault/Memory/Sessions/${id}`;
     for (const [relative, contents] of Object.entries({
       'global/MEMORY.md': memory, 'global/USER.md': 'Original user preference', 'global/failures.md': '',
       'Projects/workspace/MEMORY.md': 'Workspace facts', 'session-id': `${id}\n`,
     })) fx.put(fx.remote, `${prefix}/${relative}`, contents);
+  }
+
+  it('REQ-SESSION-043: legacy import survives a warm restart and merges after a confirmed save', async t => {
+    const fx = persistenceFixture(t, { policy: 'mutable', hermes: 'existing', consolidation: true });
+    const store = 'Vault/Memory/Sessions/abc12345';
+    const baseline = `${store}/baseline.json`;
+    const legacy = 'Legacy fact';
+    const shared = 'Unrelated shared fact';
+    initializeRemote(fx, 'abc12345', legacy);
+    fx.put(fx.remote, 'Vault/Memory/MEMORY.md', shared);
+    const restore = 'export CODEFLARE_HERMES_PRE_BASELINE_STORE=1; restore_hermes';
+    fx.run(`export CODEFLARE_HERMES_GENERATION=7; ${restore}`);
+    assert.equal(existsSync(join(fx.home, baseline)), true);
+    assert.equal(existsSync(join(fx.remote, baseline)), false);
+    // Keep the same home but restart with a fresh runtime directory.
+    rmSync(join(fx.runtime, 'sync'), { recursive: true });
+    mkdirSync(join(fx.runtime, 'sync/rclone'), { recursive: true });
+    fx.put(fx.runtime, 'sync/recovery.filter', '');
+    const provisional = readFileSync(join(fx.home, baseline));
+    const pendingMarker = `${store}/.legacy-baseline-pending`;
+    const pending = readFileSync(join(fx.home, pendingMarker));
+    rmSync(join(fx.home, pendingMarker));
+    fx.run(`export CODEFLARE_HERMES_GENERATION=8; ${restore}`, false);
+    assert.deepEqual(readFileSync(join(fx.home, baseline)), provisional);
+    fx.put(fx.home, pendingMarker, pending);
+
+    const remoteBaseline = JSON.stringify({ ...JSON.parse(provisional.toString()), 'global/MEMORY.md': 'Saved baseline fact' });
+    fx.put(fx.remote, baseline, remoteBaseline);
+    fx.put(fx.runtime, 'sync/recovery.filter', `- /${baseline}\n`);
+    fx.run(`export CODEFLARE_HERMES_GENERATION=8; ${restore}`, false);
+    assert.equal(readFileSync(join(fx.remote, baseline), 'utf8'), remoteBaseline);
+    assert.deepEqual(readFileSync(join(fx.home, baseline)), provisional);
+    rmSync(join(fx.remote, baseline));
+    fx.put(fx.runtime, 'sync/recovery.filter', '');
+
+    fx.put(fx.home, baseline, 'Unrecognized local baseline');
+    fx.run(`export CODEFLARE_HERMES_GENERATION=8; ${restore}`, false);
+    assert.equal(readFileSync(join(fx.home, baseline), 'utf8'), 'Unrecognized local baseline');
+    assert.equal(existsSync(join(fx.remote, baseline)), false);
+    fx.put(fx.home, baseline, provisional);
+    const localMemory = join(fx.home, store, 'global/MEMORY.md');
+    const localSession = join(fx.home, store, 'session-id');
+    writeFileSync(localSession, 'another123\n');
+    writeFileSync(localMemory, 'Conflicting local fact');
+    fx.run(`export CODEFLARE_HERMES_GENERATION=8; ${restore}`, false);
+    assert.equal(readFileSync(localSession, 'utf8'), 'another123\n');
+    assert.equal(readFileSync(localMemory, 'utf8'), 'Conflicting local fact');
+    writeFileSync(localSession, 'abc12345\n');
+    rmSync(localMemory);
+    fx.run(`export CODEFLARE_HERMES_GENERATION=8; ${restore}; persist_pi_hermes_memory`);
+    assert.equal(readFileSync(localMemory, 'utf8'), legacy);
+
+    const { createHermesShutdownRuntime } = await import('../dist/hermes-shutdown-runtime.js');
+    const configFile = join(fx.runtime, 'merge-rclone.conf');
+    writeFileSync(configFile, `[r2]\ntype = alias\nremote = ${dirname(fx.remote)}\n`);
+    const owner = 'remote', sessionId = 'abc12345', generation = 8;
+    const runtime = createHermesShutdownRuntime({ HOME: fx.home, SESSION_MODE: 'advanced', SESSION_ID: sessionId,
+      CODEFLARE_HERMES_CONSOLIDATION: 'active', CODEFLARE_HERMES_GENERATION: String(generation),
+      R2_BUCKET_NAME: owner, RCLONE_CONFIG: configFile }, join(fx.runtime, 'sync'));
+    const signal = new AbortController().signal;
+    const snapshotId = await runtime.saved(signal);
+    assert.match(snapshotId, /^[0-9a-f]{64}$/);
+    const result = await runHermesShutdownMerge({
+      source: { owner, sessionId, generation, intent: 'stop-8', snapshotId },
+      storage: createHermesMergeStorage({ bucket: owner, configFile, home: fx.home }),
+      signal, deadline: Date.now() + 20_000,
+      infer: ({ masters, changes }) => Object.fromEntries(Object.entries(masters).map(([file, master]) =>
+        [file, Buffer.from([master, ...changes[file]].filter(Boolean).join('\n§\n'))])),
+    });
+    assert.equal(result.status, 'merged');
+    assert.equal(readFileSync(join(fx.remote, 'Vault/Memory/MEMORY.md'), 'utf8'), `${shared}\n§\n${legacy}`);
+
+    // A confirmed upload retires the exception; later R2 disappearance must fail closed.
+    rmSync(join(fx.remote, baseline));
+    fx.run(`export CODEFLARE_HERMES_GENERATION=9; ${restore}`, false);
+    assert.deepEqual(readFileSync(join(fx.home, baseline)), provisional);
+  });
+
+  it('REQ-SESSION-043: restoring a saved legacy baseline retires pending recovery', t => {
+    const fx = persistenceFixture(t, { policy: 'mutable', hermes: 'existing', consolidation: true });
+    const baseline = 'Vault/Memory/Sessions/abc12345/baseline.json';
+    initializeRemote(fx, 'abc12345', 'Legacy fact');
+    const restore = 'export CODEFLARE_HERMES_PRE_BASELINE_STORE=1; restore_hermes';
+    fx.run(`export CODEFLARE_HERMES_GENERATION=7; ${restore}`);
+    const provisional = readFileSync(join(fx.home, baseline));
+    // Simulate an upload that reached R2 but was interrupted before local cleanup.
+    fx.put(fx.remote, baseline, provisional);
+    fx.run(`export CODEFLARE_HERMES_GENERATION=8; ${restore}`);
+    rmSync(join(fx.remote, baseline));
+    fx.run(`export CODEFLARE_HERMES_GENERATION=9; ${restore}`, false);
+    assert.deepEqual(readFileSync(join(fx.home, baseline)), provisional);
+  });
+
+  for (const [scenario, provenance, priorBaseline] of [
+    ['proven legacy', true, null],
+    ['no provenance', false, null],
+    ['existing baseline', true, '{"global/USER.md":"Prior preference","global/MEMORY.md":"","global/failures.md":"","Projects/workspace/MEMORY.md":""}'],
+    ['corrupt baseline', true, 'not JSON'],
+  ]) {
+    it(`REQ-SESSION-043: restore preserves memory and seeds a baseline only for proven legacy (${scenario})`, t => {
+      const fx = persistenceFixture(t, { policy: 'mutable', hermes: 'existing', consolidation: true });
+      const store = 'Vault/Memory/Sessions/abc12345';
+      const baseline = `${store}/baseline.json`;
+      const memory = {
+        'global/USER.md': 'Original user preference', 'global/MEMORY.md': 'Legacy fact',
+        'global/failures.md': '', 'Projects/workspace/MEMORY.md': 'Workspace facts',
+      };
+      initializeRemote(fx, 'abc12345', memory['global/MEMORY.md']);
+      if (priorBaseline !== null) fx.put(fx.remote, baseline, priorBaseline);
+      fx.run(`export CODEFLARE_HERMES_GENERATION=7 CODEFLARE_HERMES_PRE_BASELINE_STORE=${provenance ? '1' : '0'}; restore_hermes; persist_pi_hermes_memory`);
+      for (const path of [fx.home, fx.remote]) {
+        if (priorBaseline !== null) assert.equal(readFileSync(join(path, baseline), 'utf8'), priorBaseline);
+        else if (!provenance) assert.equal(existsSync(join(path, baseline)), false);
+        else assert.deepEqual(JSON.parse(readFileSync(join(path, baseline), 'utf8')),
+          Object.fromEntries(Object.keys(memory).map(key => [key, ''])));
+        for (const [key, value] of Object.entries(memory)) {
+          assert.equal(readFileSync(join(path, store, key), 'utf8'), value);
+        }
+      }
+    });
   }
 
   for (const syncPolicyMode of ['include', 'exclude']) {

@@ -166,6 +166,7 @@ test('REQ-AGENT-053: queued parent follow-ups cannot starve completion past the 
   assert.match(messages.at(-1).content, /<task-id>native-result<\/task-id>/);
   assert.match(messages.at(-1).content, /<result>Finished &lt;verified&gt; &amp; ready<\/result>/,
     'native task-notification wire contract carries the escaped result into model context');
+  assert.equal(messages.at(-1).display, false, '#57: the model still receives the hidden completion');
   assert.deepEqual(h.followUps, [{ role: 'user', content: 'Already queued parent request' }]);
   assert.deepEqual(h.sent.map(entry => entry.options), [{ deliverAs: 'steer', triggerTurn: true }],
     'public Pi delivery-mode contract: completion reaches the next request, not the idle queue');
@@ -176,25 +177,60 @@ test('REQ-AGENT-059 AC1: native retrieval delivers findings beyond the completio
 }, async t => {
   const h = await host(t);
   const result = `${'First verified finding.\n'.repeat(40)}Final finding: retain the original receipt.`;
-  const reviewer = record('reviewer-with-long-report', { type: 'doc-updater', result });
-  h.notifications.sendCompletion(reviewer);
-  const [preview] = h.nextModelMessages();
-  assert.equal(preview.details.id, reviewer.id);
-  assert.match(preview.content, /truncated, use get_subagent_result/);
-  assert.doesNotMatch(preview.content, /Final finding/);
-
   const { createJiti } = createRequire(import.meta.url)('jiti');
   const jiti = createJiti(import.meta.url, { fsCache: false });
-  const source = fileURLToPath(new URL('../../preseed/agents/pi/node_modules/@gotgenes/pi-subagents/src/tools/get-result-tool.ts', import.meta.url));
-  const { GetResultTool } = await jiti.import(source);
-  const finished = { ...reviewer, latestRun: { ...reviewer, markConsumed() {} } };
-  const tool = new GetResultTool({ getRecord: id => id === reviewer.id ? finished : undefined }, {
-    resolveAgentConfig: name => ({ name }),
-  }).toToolDefinition();
-  const report = await tool.execute('retrieve-review', { agent_id: preview.details.id }, new AbortController().signal);
-  assert.equal(report.details.agentId, reviewer.id);
-  assert.equal(report.details.status, 'completed');
-  assert.ok(report.content[0].text.includes(result), 'the parent receives the intact findings, not just the preview');
+  const root = new URL('../../preseed/agents/pi/node_modules/@gotgenes/pi-subagents/src/', import.meta.url);
+  const load = (path) => jiti.import(fileURLToPath(new URL(path, root)));
+  const source = fileURLToPath(new URL('tools/get-result-tool.ts', root));
+  assert.equal(readFileSync(source, 'utf8'), capture.sources['src/tools/get-result-tool.ts'],
+    'the source anchor must match the locked native result tool used by CI');
+  const { GetResultTool } = await load('tools/get-result-tool.ts');
+  const { SubagentManager } = await load('lifecycle/subagent-manager.ts');
+  const { ConcurrencyLimiter } = await load('lifecycle/concurrency-limiter.ts');
+  const registry = {
+    resolveType: (name) => name,
+    isValidType: (name) => name === 'doc-updater',
+    resolveAgentConfig: (name) => ({ name }),
+  };
+  let released = false;
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 1_800_000_000_000 });
+  const manager = new SubagentManager({
+    baseCwd: tmpdir(), registry, limiter: new ConcurrencyLimiter(() => 1),
+    getRetentionPolicy: () => ({ consumedSessionRetentionMinutes: 1, unconsumedSessionRetentionMinutes: 1 }),
+    // Only child inference and session I/O are synthetic. The real manager owns the record and release.
+    createSubagentSession: async () => ({
+      subscribe: () => () => {},
+      runTurnLoop: async () => ({ responseText: result, turnBudget: { phase: 'within', used: 1 } }),
+      getContextPercent: () => null,
+      dispose: async () => { released = true; },
+    }),
+    observer: {
+      onSubagentCreated() {}, onSubagentRunStarted() {},
+      onSubagentRunFinished: (reviewer) => h.notifications.sendCompletion(reviewer),
+    },
+  });
+  try {
+    const id = manager.spawn({ cwd: tmpdir(), systemPrompt: '', model: undefined }, 'doc-updater', 'Review the fixture', {
+      description: 'Review fixture', background: { kind: 'explicit', isBackground: true },
+    });
+    await manager.waitForAll();
+    const [preview] = h.nextModelMessages();
+    assert.equal(preview.details.id, id);
+    assert.match(preview.content, /truncated, use get_subagent_result/);
+    assert.doesNotMatch(preview.content, /Final finding/);
+    assert.equal(released, false);
+    t.mock.timers.tick(60_001);
+    assert.equal(released, true, 'the child session is released before collection');
+
+    const tool = new GetResultTool(manager, registry).toToolDefinition();
+    const report = await tool.execute('retrieve-review', { agent_id: preview.details.id }, new AbortController().signal);
+    assert.equal(report.details.agentId, id);
+    assert.equal(report.details.status, 'completed');
+    assert.ok(report.content[0].text.includes(result), 'the parent receives the intact findings, not just the preview');
+  } finally {
+    await manager.dispose();
+    t.mock.timers.reset();
+  }
 });
 
 test('Task118: result consumed by a tool in the same batch is not announced', async t => {
@@ -264,9 +300,41 @@ test('Task118: settled fallback and already-idle completion retain followUp deli
   await h.emit('agent_settled', { aborted: true });
   h.notifications.sendCompletion(record('idle'));
   await h.emit('turn_end');
-  assert.deepEqual(announcements(h.nextModelMessages()), [completion('aborted-run'), completion('idle')]);
+  const messages = h.nextModelMessages();
+  assert.deepEqual(announcements(messages), [completion('aborted-run'), completion('idle')]);
+  assert.deepEqual(messages.map(message => message.display), [false, false], '#57: followUp completions are hidden too');
   assert.deepEqual(h.sent.map(entry => entry.options), [
     { deliverAs: 'followUp', triggerTurn: true }, { deliverAs: 'followUp', triggerTurn: true },
+  ]);
+});
+
+test('#57: actionable completion nudges retain visibility and their payloads', async t => {
+  const h = await host(t);
+  const cases = [
+    ['question', { pendingQuestion: 'Which receipt should I keep?' }, /Which receipt should I keep\?/],
+    ['refused', { resumeRefusal: 'session-released' }, /<status>Done<\/status>/],
+    ['workspace', { workspaceNotice: '\nKept the workspace for inspection.' }, /Kept the workspace for inspection/],
+    ['updates', { runUpdates: ['Remember the original receipt.'] }, /Remember the original receipt/],
+    ['error', { status: 'error', error: 'Access denied' }, /<status>Error: Access denied<\/status>/],
+    ['aborted', { status: 'aborted' }, /<status>Aborted/],
+    ['stopped', { status: 'stopped', stoppedWhileQueued: true }, /Stopped before starting/],
+  ];
+  await h.emit('agent_start');
+  for (const [id, overrides] of cases) h.notifications.sendCompletion(record(id, overrides));
+  await h.toolBatch('tools done');
+  const messages = h.nextModelMessages().slice(1);
+  assert.deepEqual(messages.map(message => [message.details.id, message.display]), cases.map(([id]) => [id, true]));
+  for (const [index, [, , content]] of cases.entries()) assert.match(messages[index].content, content);
+});
+
+test('#57: standalone updates and workspace notices retain visibility', async t => {
+  const h = await host(t);
+  const running = record('running', { status: 'running', runUpdates: ['still relevant'] });
+  h.notifications.sendUpdate(running, 'still relevant');
+  h.notifications.sendWorkspaceNotice(record('workspace'), 'Workspace preserved for inspection');
+  assert.deepEqual(h.sent.map(({ message, options }) => [message.customType, message.display, options]), [
+    ['subagent-update', true, { deliverAs: 'followUp', triggerTurn: true }],
+    ['subagent-workspace-notice', true, { triggerTurn: false }],
   ]);
 });
 

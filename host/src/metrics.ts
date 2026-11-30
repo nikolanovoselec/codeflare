@@ -11,7 +11,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import type { Logger, SyncStatus, SystemMetrics, CachedDiskMetrics } from './types.js';
-import { SYNC_STATUS_FILE } from './runtime-paths.js';
+import { RESTORE_QUARANTINE_FILE, SYNC_STATUS_FILE } from './runtime-paths.js';
 import { parseWorkspaceRepo, type WorkspaceRepo } from './git-clone.js';
 
 const execFileAsync = promisify(execFile);
@@ -52,6 +52,19 @@ export function getRepositoryRestoreStatus(): 'pending' | 'restoring' | 'complet
     }
   }
   return undefined;
+}
+
+/** Display names from the launch directive, independent of refreshed inventory. */
+export function getRepositoryRestoreRepos(): string[] | undefined {
+  const targets = process.env.GIT_CLONE_TARGETS || process.env.GIT_CLONE_REPO;
+  if (!targets) return undefined;
+  const repos = new Set<string>();
+  for (const target of targets.trim().split(/\s+/)) {
+    const repo = target.split('#', 1)[0];
+    if (/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(repo) && !/\/\.{1,2}$/.test(repo)) repos.add(repo);
+    if (repos.size === 21) break;
+  }
+  return repos.size ? [...repos] : undefined;
 }
 
 /**
@@ -154,6 +167,18 @@ export function getSyncStatus(): SyncStatus {
     return JSON.parse(data) as SyncStatus;
   } catch {
     return { status: 'pending', error: null, userPath: null };
+  }
+}
+
+/** A restore omission is independent of whether the current save succeeded. */
+export function getRestoreWarning(): string | undefined {
+  try {
+    const { unavailable } = JSON.parse(fs.readFileSync(RESTORE_QUARANTINE_FILE, 'utf8'));
+    if (Number.isSafeInteger(unavailable) && unavailable > 0 && unavailable <= 16) {
+      return `Workspace restored with ${unavailable} unavailable ${unavailable === 1 ? 'file' : 'files'}.`;
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return 'Workspace restore status unavailable.';
   }
 }
 

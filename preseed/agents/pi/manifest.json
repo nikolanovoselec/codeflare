@@ -149,6 +149,12 @@
       "advanced"
     ]
   },
+  "extensions/loop-command.ts": {
+    "modes": [
+      "default",
+      "advanced"
+    ]
+  },
   "extensions/memory-inject-helpers.ts": {
     "modes": [
       "advanced"

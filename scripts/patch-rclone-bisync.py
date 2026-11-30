@@ -225,7 +225,95 @@ func (o *Object) completedObject('''),
     if version == "1.76.0":
         changes.extend([
             ("backend/s3/s3.go", '\t"net/url"\n', '\t"net/url"\n\t"os"\n'),
+            ("backend/s3/s3.go", '\tmd5          string            // md5sum of the object\n', '\tetag         string            // exact observed server identity\n\tmd5          string            // md5sum of the object\n'),
+            ("backend/s3/s3.go", 'func (o *Object) setMD5FromEtag(etag string) {', 'func (o *Object) setMD5FromEtag(etag string) {\n\to.etag = etag'),
+            ("backend/s3/s3.go", '// Open an object for read\nfunc (o *Object) Open', '''type codeflareRestoreBody struct {
+	io.Reader
+	close func() error
+}
+
+func (b codeflareRestoreBody) Close() error { return b.close() }
+
+var codeflareRestoreTimeout = errors.New("restore object did not start transferring in five seconds")
+
+// Scope both requests to the exact listed object and the same first-byte budget.
+// Keep the request context alive after the first byte until the caller closes it.
+func (o *Object) codeflareRestoreGet(ctx context.Context, req *s3.GetObjectInput, options []func(*middleware.Stack) error, report string) (*s3.GetObjectOutput, error) {
+	if o.etag != "" { req.IfMatch = &o.etag }
+	readCtx, cancel := context.WithCancelCause(ctx)
+	timer := time.AfterFunc(5*time.Second, func() { cancel(codeflareRestoreTimeout) })
+	var err error
+	for attempt := 0; attempt < 2; attempt++ {
+		var out *s3.GetObjectOutput
+		out, err = o.fs.c.GetObject(readCtx, req, s3.WithAPIOptions(options...), func(option *s3.Options) { option.Retryer = aws.NopRetryer{} })
+		if err == nil {
+			var first [1]byte
+			n, bodyErr := io.ReadFull(out.Body, first[:])
+			if n > 0 || (bodyErr == io.EOF && deref(out.ContentLength) == 0) {
+				if timer.Stop() {
+					body := out.Body
+					out.Body = codeflareRestoreBody{io.MultiReader(strings.NewReader(string(first[:n])), body), func() error {
+						defer cancel(nil)
+						return body.Close()
+					}}
+					return out, nil
+				}
+				cancel(codeflareRestoreTimeout)
+				bodyErr = codeflareRestoreTimeout
+			}
+			_ = out.Body.Close()
+			err = bodyErr
+		}
+		status := getHTTPStatusCode(err)
+		if response, ok := errors.AsType[*smithyhttp.ResponseError](err); ok && response.Response.Header.Get("X-Codeflare-Restore-Blocked") == "1" { break }
+		unavailable := status == http.StatusInternalServerError || status == http.StatusServiceUnavailable
+		timedOut := status <= 0 && context.Cause(readCtx) == codeflareRestoreTimeout
+		if (unavailable || status == http.StatusTooManyRequests) && attempt == 0 && readCtx.Err() == nil {
+			select {
+			case <-time.After(100 * time.Millisecond):
+				continue
+			case <-readCtx.Done():
+				// Use the last observed status. Exhausted throttling is not a skip.
+			}
+		}
+		if (unavailable || timedOut) && ctx.Err() == nil && o.etag != "" {
+			line, marshalErr := json.Marshal(struct { Key string `json:"key"`; ETag string `json:"etag"` }{o.Remote(), o.etag})
+			if marshalErr == nil {
+				if file, openErr := os.OpenFile(report, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0600); openErr == nil {
+					_, writeErr := file.Write(append(line, '\\n'))
+					closeErr := file.Close()
+					if writeErr != nil || closeErr != nil { err = errors.Join(err, writeErr, closeErr) }
+				} else { err = errors.Join(err, openErr) }
+			} else { err = errors.Join(err, marshalErr) }
+		}
+		break
+	}
+	timer.Stop()
+	cancel(nil)
+	return nil, err
+}
+
+// Open an object for read
+func (o *Object) Open'''),
+            ("fs/operations/copy.go", '\t\tc.removeFailedCopy(ctx, newDst)\n\t\treturn nil, err\n', '\t\t// A conditional repair may have raced another writer: do not delete from R2 on failed readback.\n\t\tif os.Getenv("CODEFLARE_RCLONE_RESTORE_REPAIR") == "" { c.removeFailedCopy(ctx, newDst) }\n\t\treturn nil, err\n'),
+            ("fs/operations/copy.go", '\t"io"\n', '\t"io"\n\t"os"\n'),
+            ("backend/s3/s3.go", '''	// Check metadata keys and values are valid''', '''	if os.Getenv("CODEFLARE_RCLONE_RESTORE_REPAIR") != "" && (ui.req.IfMatch == nil || deref(ui.req.IfMatch) == "") {
+		return ui, fmt.Errorf("restore repair requires a conditional upload")
+	}
+	// Check metadata keys and values are valid'''),
+            ("backend/s3/s3.go", '''	// Only record versionID if we are using --s3-versions or --s3-version-at''', '''	// Persist the acknowledgement from our own PUT before a later readback
+	// can fail or observe another writer. Never derive a new fence from HEAD.
+	if receipt := os.Getenv("CODEFLARE_RCLONE_RESTORE_REPAIR"); receipt != "" && ui.req.IfMatch != nil {
+		if gotETag == "" { return fmt.Errorf("conditional repair returned no object identity") }
+		tmp := receipt + ".tmp"
+		if err := os.WriteFile(tmp, []byte(gotETag), 0600); err != nil { return err }
+		if err := os.Rename(tmp, receipt); err != nil { return err }
+	}
+	// Only record versionID if we are using --s3-versions or --s3-version-at'''),
+            ("backend/s3/s3.go", '\tif o.fs.ci.UseServerModTime && (o.fs.opt.NoHead || gotETag == "" || head.ETag == nil', '\tif (o.fs.ci.UseServerModTime || os.Getenv("CODEFLARE_RCLONE_RESTORE_REPAIR") != "") && (o.fs.opt.NoHead || gotETag == "" || head.ETag == nil'),
             ("backend/s3/s3.go", 'func (f *Fs) headObject(ctx context.Context, req *s3.HeadObjectInput)', '''// Only the exact-path Hermes transfer opts in to reading plain empty objects.
+const codeflareHermesEmptyRead = "X-Codeflare-Hermes-Empty-Read"
+
 func (f *Fs) hermesEmptyReadAllowed(err error, key *string) bool {
 	if err == nil || key == nil || f.opt.Provider != "Cloudflare" || os.Getenv("CODEFLARE_RCLONE_HERMES_EMPTY_READ") != "1" {
 		return false
@@ -241,10 +329,10 @@ func (f *Fs) headObject(ctx context.Context, req *s3.HeadObjectInput)'''),
 	if err != nil {''', '''		resp, err = f.c.HeadObject(ctx, req)
 		return f.shouldRetry(ctx, err)
 	})
-	if f.hermesEmptyReadAllowed(err, req.SSECustomerKey) {
+	if req.Range == nil && f.hermesEmptyReadAllowed(err, req.SSECustomerKey) {
 		plain := *req
 		plain.SSECustomerAlgorithm, plain.SSECustomerKey, plain.SSECustomerKeyMD5 = nil, nil, nil
-		if empty, probeErr := f.c.HeadObject(ctx, &plain); probeErr == nil && empty.ContentLength != nil && *empty.ContentLength == 0 {
+		if empty, probeErr := f.c.HeadObject(ctx, &plain, s3.WithAPIOptions(smithyhttp.AddHeaderValue(codeflareHermesEmptyRead, "1"))); probeErr == nil && empty.ContentLength != nil && *empty.ContentLength == 0 {
 			resp, err = empty, nil
 		}
 	}
@@ -258,7 +346,8 @@ func (f *Fs) headObject(ctx context.Context, req *s3.HeadObjectInput)'''),
 	if o.bytes == 0 && req.Range == nil && o.fs.hermesEmptyReadAllowed(err, req.SSECustomerKey) {
 		plain := req
 		plain.SSECustomerAlgorithm, plain.SSECustomerKey, plain.SSECustomerKeyMD5 = nil, nil, nil
-		if empty, probeErr := o.fs.c.GetObject(ctx, &plain, s3.WithAPIOptions(APIOptions...)); probeErr == nil {
+		emptyOptions := append(APIOptions, smithyhttp.AddHeaderValue(codeflareHermesEmptyRead, "1"))
+		if empty, probeErr := o.fs.c.GetObject(ctx, &plain, s3.WithAPIOptions(emptyOptions...)); probeErr == nil {
 			if empty.ContentLength != nil && *empty.ContentLength == 0 && empty.ContentRange == nil {
 				resp, err = empty, nil
 			} else {
@@ -267,6 +356,21 @@ func (f *Fs) headObject(ctx context.Context, req *s3.HeadObjectInput)'''),
 		}
 	}
 	if awsError'''),
+            ("backend/s3/s3.go", '''	var resp *s3.GetObjectOutput
+	err = o.fs.pacer.Call(func() (bool, error) {
+		var err error
+		resp, err = o.fs.c.GetObject(ctx, &req, s3.WithAPIOptions(APIOptions...))
+		return o.fs.shouldRetry(ctx, err)
+	})''', '''	var resp *s3.GetObjectOutput
+	if report := os.Getenv("CODEFLARE_RCLONE_RESTORE_REPORT"); report != "" && o.fs.opt.Provider == "Cloudflare" {
+		resp, err = o.codeflareRestoreGet(ctx, &req, APIOptions, report)
+	} else {
+		err = o.fs.pacer.Call(func() (bool, error) {
+			var err error
+			resp, err = o.fs.c.GetObject(ctx, &req, s3.WithAPIOptions(APIOptions...))
+			return o.fs.shouldRetry(ctx, err)
+		})
+	}'''),
         ])
     originals = {}
     planned = {}

@@ -17,13 +17,14 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const runtimeFixture = mkdtempSync('/tmp/codeflare-final-sync-');
 process.env.CODEFLARE_RUNTIME_ROOT = runtimeFixture;
 const { evaluateFinalSync } = await import('../dist/final-sync.js');
 const { createRequestHandler, FINAL_SYNC_INTERNAL_TIMEOUT_MS } = await import('../dist/request-router.js');
+const { createHermesShutdownRuntime } = await import('../dist/hermes-shutdown-runtime.js');
 const { SYNC_DAEMON_PID_FILE, SYNC_STATUS_FILE } = await import('../dist/runtime-paths.js');
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -84,7 +85,7 @@ describe('REQ-SESSION-011 AC2/AC3: evaluateFinalSync completion detection (behav
 
   it('full sequence: in-flight syncing + in-flight success are skipped, then our run is accepted', () => {
     // Replays the exact race the reviewer flagged: a cadence bisync is mid-flight
-    // when the trigger fires, so its SIGUSR1 is coalesced into a deferred rerun.
+    // when the trigger fires, so its SIGURG is coalesced into a deferred rerun.
     // The in-flight run must never satisfy the endpoint; only our rerun does.
     let runStartedTs = -1;
     const feed = (s) => {
@@ -132,14 +133,14 @@ async function withRouter(overrides, run) {
   }
 }
 
-function postFinalSync(port) {
+function postFinalSync(port, headers = {}) {
   return new Promise((resolve, reject) => {
     const req = http.request({
       host: '127.0.0.1',
       port,
       path: '/internal/final-sync',
       method: 'POST',
-      headers: { authorization: 'Bearer final-sync-test-token' },
+      headers: { authorization: 'Bearer final-sync-test-token', ...headers },
     }, (res) => {
       let body = '';
       res.on('data', (chunk) => { body += chunk; });
@@ -165,8 +166,7 @@ it('reports a disk-space blocker promptly without signaling or clearing it', asy
     } }, async (port) => {
       const response = await postFinalSync(port);
       assert.equal(response.status, 409);
-      assert.equal(response.body.reason, 'disk-space-blocked');
-      assert.equal(response.body.synced, false);
+      assert.deepEqual(response.body, { synced: false, reason: 'disk-space-blocked' });
     });
     assert.equal(signaled, false);
     assert.equal(readFileSync(marker, 'utf8'), 'blocked');
@@ -200,24 +200,24 @@ function finalSyncHarness(statuses, pollAdvanceMs = 1, signalError = false) {
   };
 }
 
-async function startProductionStatusDaemon() {
+async function startProductionStatusDaemon(terminalStatus) {
   const script = `
     write_status() {
       now=$(date +%s%3N)
       printf '{"status":"%s","ts":%s}\\n' "$1" "$now" > ${STATUS_TEMP_FILE}
       mv ${STATUS_TEMP_FILE} ${STATUS_FILE}
     }
-    on_usr1() {
-      printf 'SIGUSR1\\n'
+    on_final() {
+      printf 'SIGURG\\n'
       sleep 0.02
       write_status syncing
-      (sleep 0.65; write_status success) &
+      (sleep 0.65; write_status "$1") &
     }
-    trap on_usr1 USR1
+    trap 'on_final "$1"' URG
     printf 'READY\\n'
     while :; do sleep 0.05; done
   `;
-  const child = spawn('bash', ['-c', script], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn('bash', ['-c', script, 'status-daemon', terminalStatus], { stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   let stderr = '';
   child.stdout.on('data', (chunk) => { output += chunk; });
@@ -275,6 +275,134 @@ function cleanupSyncFixtures() {
   rmSync(STATUS_TEMP_FILE, { force: true });
 }
 
+describe('REQ-SESSION-043: authenticated final sync observes the launch outcome', () => {
+  for (const { name, marker, ready, daemon = ready, runtime = true, diskBlocked, diskBlockedDuringReadiness,
+    diskBlockedDuringDrain, diskBlockedAfterDispatch, pendingSync, transcriptUnconfirmed, restoreUnavailable, advancedOutsideEnterprise, legacyCase, status, reason } of [
+    { name: 'disabled after request', marker: 'sessionaaa1:7\n', status: 409, reason: 'hermes-disabled-at-startup' },
+    { name: 'disabled without merge runtime', marker: 'sessionaaa1:7\n', runtime: false, status: 409, reason: 'hermes-disabled-at-startup' },
+    { name: 'disabled with blocked disk', marker: 'sessionaaa1:7\n', diskBlocked: true, status: 409, reason: 'hermes-disabled-at-startup' },
+    { name: 'wrong generation', marker: 'sessionaaa1:6\n', status: 503, reason: 'hermes-save-not-started' },
+    { name: 'no startup outcome', status: 503, reason: 'hermes-save-not-started' },
+    { name: 'opened without a ready daemon', ready: true, daemon: false, status: 503, reason: 'hermes-save-not-started' },
+    { name: 'pending startup with blocked disk', diskBlocked: true, status: 409, reason: 'disk-space-blocked' },
+    { name: 'disk blocked during readiness wait', diskBlockedDuringReadiness: true, status: 409, reason: 'disk-space-blocked' },
+    { name: 'disk blocked during Pi drain', ready: true, diskBlockedDuringDrain: true, status: 409, reason: 'disk-space-blocked' },
+    { name: 'disk blocked after sync dispatch', ready: true, diskBlockedAfterDispatch: true, status: 409, reason: 'disk-space-blocked' },
+    { name: 'sync dispatched but outcome unknown', ready: true, pendingSync: true, status: 504, reason: 'timeout' },
+    { name: 'opened without merge runtime', ready: true, runtime: false, status: 503, reason: 'hermes-merge-unavailable' },
+    { name: 'opened with blocked disk', ready: true, diskBlocked: true, status: 409, reason: 'disk-space-blocked' },
+    { name: 'opened before daemon readiness', ready: true, status: 200 },
+    ...['proven', 'no-provenance', 'wrong-generation', 'missing-marker', 'invalid-baseline', 'enterprise'].map(legacyCase =>
+      ({ name: `save-only acknowledgement requires legacy provenance (${legacyCase})`, ready: true, status: 200, legacyCase })),
+    { name: 'an enrolled Advanced launch outside Enterprise saves a snapshot', ready: true, advancedOutsideEnterprise: true, status: 200 },
+    { name: 'successful Hermes save still produces a snapshot with a workspace restore omission', ready: true, restoreUnavailable: true, status: 200 },
+    { name: 'Hermes save cannot certify an unconfirmed Chat writer', ready: true, transcriptUnconfirmed: true,
+      status: 503, reason: 'pi-transcript-unconfirmed' },
+  ]) it(name, async () => {
+    const settings = { CONTAINER_AUTH_TOKEN: 'final-sync-test-token', SESSION_ID: 'sessionaaa1',
+      CODEFLARE_HERMES_GENERATION: '7', CODEFLARE_HERMES_PERSISTENCE: 'new', SESSION_MODE: 'advanced',
+      ENTERPRISE_MODE: advancedOutsideEnterprise ? 'inactive' : 'active',
+      CODEFLARE_HERMES_CONSOLIDATION: advancedOutsideEnterprise ? 'active' : '' };
+    const legacyHome = legacyCase && mkdtempSync(join(runtimeFixture, 'legacy-save-'));
+    if (legacyHome) Object.assign(settings, {
+      HOME: legacyHome, R2_BUCKET_NAME: 'fixture', RCLONE_CONFIG: '/dev/null',
+      CODEFLARE_HERMES_PERSISTENCE: 'existing', CODEFLARE_HERMES_CONSOLIDATION: 'active',
+      CODEFLARE_HERMES_PRE_BASELINE_STORE: legacyCase === 'no-provenance' ? '' : '1',
+      ENTERPRISE_MODE: legacyCase === 'enterprise' ? 'active' : 'inactive',
+    });
+    const old = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
+    Object.assign(process.env, settings);
+    const disabledPath = `${runtimeFixture}/sync/hermes-disabled-at-startup`;
+    const readyPath = `${runtimeFixture}/sync/hermes-ready`;
+    const diskPath = `${runtimeFixture}/sync/disk-space-blocked`;
+    let now = TRIGGER;
+    let signalAt;
+    let drainedAt;
+    let retiredAt;
+    let snapshotProduced = false;
+    const restorePath = `${runtimeFixture}/sync/restore-quarantine.json`;
+    const legacyMarker = join(dirname(PID_FILE), 'hermes-legacy-baseline-absent');
+    try {
+      if (legacyHome) {
+        const store = join(legacyHome, 'Vault/Memory/Sessions/sessionaaa1');
+        for (const key of ['global/USER.md', 'global/MEMORY.md', 'global/failures.md', 'Projects/workspace/MEMORY.md']) {
+          const path = join(store, key);
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(path, 'Saved fact');
+        }
+        if (legacyCase === 'invalid-baseline') writeFileSync(join(store, 'baseline.json'), 'invalid');
+        if (legacyCase !== 'missing-marker') writeFileSync(legacyMarker, `sessionaaa1:${legacyCase === 'wrong-generation' ? 6 : 7}\n`);
+      }
+      if (restoreUnavailable) writeFileSync(restorePath, '{"unavailable":1}');
+      if (diskBlocked) {
+        writeFileSync(diskPath, 'blocked');
+        if (marker) writeFileSync(disabledPath, marker);
+        if (ready) writeFileSync(readyPath, 'direct:sessionaaa1\n');
+      }
+      await withRouter({ hermesShutdown: legacyCase ? createHermesShutdownRuntime(process.env, dirname(PID_FILE))
+        : runtime ? { saved: async () => { snapshotProduced = true; return 'a'.repeat(64); } } : undefined,
+        prepareTranscriptSync: async () => {
+          retiredAt = now;
+          if (transcriptUnconfirmed) throw new Error('writer release unavailable');
+        },
+        prepareFinalSync: async deadline => {
+          assert.equal(deadline, TRIGGER + FINAL_SYNC_INTERNAL_TIMEOUT_MS);
+          drainedAt = now;
+          if (diskBlockedDuringDrain) {
+            writeFileSync(diskPath, 'blocked');
+            return { status: 'unconfirmed' };
+          }
+          return { status: 'exited', count: 0 };
+        },
+        sessionManager: { quiesceForHermesMerge() {} },
+        finalSync: {
+          now: () => now,
+          signalDaemon: () => {
+            signalAt = now;
+            if (!existsSync(PID_FILE)) throw new Error('daemon not ready');
+          },
+          readStatus: () => ({ status: pendingSync || now === signalAt ? 'syncing' : 'success', ts: now + 1 }),
+          poll: async () => {
+            if (now === TRIGGER) {
+              if (marker) writeFileSync(disabledPath, marker);
+              if (ready) writeFileSync(readyPath, 'direct:sessionaaa1\n');
+              if (diskBlockedDuringReadiness) writeFileSync(diskPath, 'blocked');
+            }
+            if (daemon && now === TRIGGER + 1_000) writeFileSync(PID_FILE, String(process.pid));
+            if (diskBlockedAfterDispatch && signalAt !== undefined) writeFileSync(diskPath, 'blocked');
+            now += 1_000;
+          },
+        },
+      }, async port => {
+        const response = await postFinalSync(port, { 'x-codeflare-hermes-merge': '1' });
+        assert.equal(response.status, status);
+        if (reason === 'hermes-disabled-at-startup') assert.deepEqual(response.body, { synced: false, reason, generation: 7 });
+        else if (reason) assert.deepEqual(response.body, { synced: false, reason,
+          ...(reason === 'disk-space-blocked' && !diskBlockedAfterDispatch ? { syncDispatched: false } : {}),
+        });
+        else if (legacyCase) assert.deepEqual(response.body, { synced: true,
+          ...(legacyCase === 'proven' && { reason: 'hermes-legacy-baseline-absent', generation: 7 }) });
+        else assert.deepEqual(response.body, { synced: true, snapshotId: 'a'.repeat(64) });
+        assert.equal(drainedAt, status === 200 || pendingSync || diskBlockedDuringDrain || diskBlockedAfterDispatch || transcriptUnconfirmed ? TRIGGER + 2_000 : undefined);
+        if (drainedAt !== undefined) assert.equal(retiredAt, drainedAt, 'managed Chat release must be attempted before the native drain and fresh sync');
+        if (!legacyCase) assert.equal(snapshotProduced, status === 200);
+        if (restoreUnavailable) assert.ok(existsSync(restorePath));
+        assert.equal(signalAt, diskBlockedDuringDrain ? undefined : drainedAt);
+        if (diskBlocked) assert.equal(now, TRIGGER, 'known disk blockers must not wait for startup');
+        if (diskBlockedDuringReadiness) assert.equal(now, TRIGGER + 1_000, 'refuse at the next readiness check');
+        if (reason === 'hermes-save-not-started') assert.ok(now < TRIGGER + 120_000, 'refuse before the Worker aborts');
+      });
+    } finally {
+      for (const file of [disabledPath, readyPath, diskPath, PID_FILE, restorePath, legacyMarker]) rmSync(file, { force: true });
+      if (legacyHome) rmSync(legacyHome, { recursive: true, force: true });
+      for (const [key, value] of Object.entries(old)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+});
+
 describe('REQ-SESSION-011 AC2: final-sync HTTP boundary (behavioral)', () => {
   it('REQ-SESSION-011 AC2: returns 503 when no daemon is running', async () => {
     const savedToken = process.env.CONTAINER_AUTH_TOKEN;
@@ -310,14 +438,17 @@ describe('REQ-SESSION-011 AC2: final-sync HTTP boundary (behavioral)', () => {
     }
   });
 
-  it('REQ-SESSION-011 AC2: the production adapter reads the PID, delivers SIGUSR1, reads status, and returns 200', { timeout: 7_000 }, async () => {
+  for (const [terminalStatus, expected] of [
+    ['success', { status: 200, body: { synced: true } }],
+    ['failed', { status: 500, body: { synced: false, reason: 'bisync-failed' } }],
+  ]) it(`REQ-SESSION-011 AC2: the production adapter returns ${expected.status} for daemon status ${terminalStatus}`, { timeout: 7_000 }, async () => {
     cleanupSyncFixtures();
     const savedToken = process.env.CONTAINER_AUTH_TOKEN;
     const realNow = Date.now;
     let daemon;
     process.env.CONTAINER_AUTH_TOKEN = 'final-sync-test-token';
     try {
-      daemon = await startProductionStatusDaemon();
+      daemon = await startProductionStatusDaemon(terminalStatus);
       const failFastAt = realNow() + 3_000;
       // Fail fast if the production path stops observing the daemon status instead
       // of waiting for its 125-second internal deadline.
@@ -325,16 +456,116 @@ describe('REQ-SESSION-011 AC2: final-sync HTTP boundary (behavioral)', () => {
       const response = await withRouter({}, postFinalSync);
 
       assert.equal(readFileSync(PID_FILE, 'utf8'), String(daemon.child.pid));
-      assert.match(daemon.output(), /(?:^|\n)SIGUSR1\n/);
-      assert.equal(JSON.parse(readFileSync(STATUS_FILE, 'utf8')).status, 'success');
-      assert.equal(response.status, 200);
-      assert.deepEqual(response.body, { synced: true });
+      assert.match(daemon.output(), /(?:^|\n)SIGURG\n/);
+      assert.equal(JSON.parse(readFileSync(STATUS_FILE, 'utf8')).status, terminalStatus);
+      assert.deepEqual(response, expected);
     } finally {
       Date.now = realNow;
       if (savedToken === undefined) delete process.env.CONTAINER_AUTH_TOKEN;
       else process.env.CONTAINER_AUTH_TOKEN = savedToken;
       await stopStatusDaemon(daemon?.child);
       cleanupSyncFixtures();
+    }
+  });
+
+  it('REQ-MEM-043 AC4: failed legacy checkpoint preserves its predecessor and fails final sync', { timeout: 12_000 }, async t => {
+    cleanupSyncFixtures();
+    const home = mkdtempSync(`${runtimeFixture}/legacy-hermes-`);
+    t.after(() => {
+      rmSync(resolve(dirname(PID_FILE), 'hermes-ready'), { force: true });
+      cleanupSyncFixtures();
+      rmSync(home, { recursive: true, force: true });
+    });
+    const sessionId = 'hermesfixture';
+    const checkpoint = resolve(home, 'Vault/Memory/Sessions', sessionId, 'checkpoint.json');
+    const working = resolve(home, '.cache/pi-hermes-memory/working/global/USER.md');
+    const adapter = resolve(home, '.pi/agent/extensions/hermes-memory-runtime.ts');
+    for (const path of [dirname(adapter), resolve(home, 'workspace'), resolve(home, 'Vault/Memory/Projects/workspace')]) {
+      mkdirSync(path, { recursive: true });
+    }
+    writeFileSync(adapter, readFileSync(new URL('../__fixtures__/pi-hermes-curation-v197.ts.txt', import.meta.url)));
+    for (const file of ['USER.md', 'MEMORY.md', 'failures.md', 'Projects/workspace/MEMORY.md']) {
+      writeFileSync(resolve(home, 'Vault/Memory', file), `Restored ${file}\n`);
+    }
+    const env = { ...process.env, HOME: home, USER_HOME: home, SYNC_RUNTIME_DIR: dirname(PID_FILE),
+      SESSION_ID: sessionId, SESSION_MODE: 'advanced', REMOTE_CURATION_ACTIVE: 'true',
+      CODEFLARE_HERMES_PERSISTENCE: 'legacy', CODEFLARE_HERMES_GENERATION: '1', ENTERPRISE_MODE: 'inactive',
+      PI_WARM_EXTENSIONS_DIR: resolve(repoRoot, 'preseed/agents/pi/extensions'), R2_BUCKET_NAME: 'fixture', RCLONE_CONFIG: '/dev/null' };
+    const cwd = resolve(home, 'workspace');
+    const configure = extractShellFunction('configure_pi_hermes_memory');
+    const run = (phase) => {
+      const result = spawnSync('bash', ['-c', `${configure}\nconfigure_pi_hermes_memory "$USER_HOME" ${phase}`], { cwd, env, encoding: 'utf8', timeout: 3000 });
+      assert.equal(result.status, 0, result.stderr);
+    };
+    run('prepare');
+    writeFileSync(working, 'First committed memory\n');
+    run('checkpoint');
+    const predecessor = readFileSync(checkpoint);
+    writeFileSync(working, 'Uncommitted memory\n');
+    writeFileSync(resolve(home, 'sitecustomize.py'), `import os\nfrom pathlib import Path\noriginal = os.fsync\ndef fail_once(fd):\n    if os.readlink('/proc/self/fd/' + str(fd)).endswith('/Vault/Memory/Sessions/${sessionId}'):\n        os.fsync = original\n        Path.home().joinpath('checkpoint-fault-fired').touch()\n        raise OSError('fixture directory flush failure')\n    original(fd)\nos.fsync = fail_once\n`);
+
+    // Keep production checkpoint, daemon status, and HTTP code end to end.
+    // Replace only remote I/O and unrelated housekeeping; no R2 credentials are needed.
+    const script = [configure, ...['persist_pi_hermes_memory', 'bisync_with_r2', 'update_sync_status', 'start_sync_daemon'].map(extractShellFunction), `
+      compose_rclone_filters() { RCLONE_EFFECTIVE_FILTERS=(); }
+      cleanup_main_transcripts() { :; }
+      cleanup_remote_pi_transcript_conflicts() { :; }
+      cleanup_rclone_conflicts() { return "$3"; }
+      record_sync_disk_failure() { :; }
+      repair_hook_exec_bits() { :; }
+      rclone() {
+        [ "$1" = bisync ] || return 1
+        local i
+        for ((i = 0; i < 100; i++)); do
+          [ ! -f "$USER_HOME/syncing-observed" ] || return 0
+          sleep 0.05
+        done
+        printf 'Router did not observe syncing\\n' >&2
+        return 1
+      }
+      transfer_pi_hermes_memory() { printf 'unexpected Hermes upload\\n' >&2; return 1; }
+      start_sync_daemon
+      wait "$SYNC_DAEMON_PID"
+    `].join('\n');
+    const savedToken = process.env.CONTAINER_AUTH_TOKEN;
+    const realNow = Date.now;
+    process.env.CONTAINER_AUTH_TOKEN = 'final-sync-test-token';
+    const child = spawn('bash', ['-c', script], { cwd, env: { ...env, PYTHONPATH: home }, detached: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    try {
+      const startDeadline = realNow() + 3000;
+      while (!existsSync(PID_FILE) && realNow() < startDeadline) await new Promise(r => setTimeout(r, 20));
+      assert.ok(existsSync(PID_FILE), stderr);
+      const failFastAt = realNow() + 4500;
+      const response = await withRouter({ finalSync: {
+        now: () => realNow() + (realNow() >= failFastAt ? FINAL_SYNC_INTERNAL_TIMEOUT_MS + 1 : 0),
+        signalDaemon: () => process.kill(Number(readFileSync(PID_FILE, 'utf8')), 'SIGURG'),
+        readStatus: () => {
+          let status;
+          try { status = JSON.parse(readFileSync(STATUS_FILE, 'utf8')); }
+          catch { return {}; }
+          if (status.status === 'syncing') writeFileSync(resolve(home, 'syncing-observed'), '');
+          return status;
+        },
+        poll: delay => new Promise(r => setTimeout(r, delay)),
+      } }, postFinalSync);
+      assert.deepEqual(response, { status: 500, body: { synced: false, reason: 'bisync-failed' } });
+      const status = JSON.parse(readFileSync(STATUS_FILE, 'utf8'));
+      assert.equal(status.status, 'failed');
+      assert.match(status.error, /Hermes memory persistence is incomplete/);
+      assert.ok(existsSync(resolve(home, 'checkpoint-fault-fired')));
+      assert.match(stderr, /Hermes checkpoint refused: OSError/);
+      assert.doesNotMatch(stderr, /unexpected Hermes upload/);
+      assert.deepEqual(readFileSync(checkpoint), predecessor);
+    } finally {
+      if (savedToken === undefined) delete process.env.CONTAINER_AUTH_TOKEN;
+      else process.env.CONTAINER_AUTH_TOKEN = savedToken;
+      if (child.pid && child.exitCode === null) {
+        const exited = once(child, 'exit');
+        try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+        await exited;
+      }
     }
   });
 
@@ -439,7 +670,6 @@ it('REQ-STOR-015: authenticated manual recovery uses SIGUSR2; ordinary triggers 
 // REQ-MEM-035 AC6: shutdown and final sync share the existing endpoint budget.
 // Only the documented finalSync platform-I/O seam is simulated; requests go
 // through a real HTTP server and the scan/upload artifacts are real files.
-import { existsSync } from 'node:fs';
 
 function memoryFinalSyncFixture(t) {
   const root = mkdtempSync(`${runtimeFixture}/memory-drain-`);
@@ -510,6 +740,27 @@ describe('REQ-MEM-035 AC6: foreground shutdown before authoritative final sync',
     assert.deepEqual(response.body, { synced: true });
     assert.equal(readFileSync(f.uploaded, 'utf8'), finalMarkdown,
       'success must describe the fresh scan after shutdown, not a pre-shutdown run');
+  });
+
+  it('REQ-SESSION-011: upload success does not certify an unconfirmed transcript release', async t => {
+    const f = memoryFinalSyncFixture(t);
+    let index = 0;
+    const response = await withRouter({
+      prepareTranscriptSync: async () => { throw new Error('writer release unavailable'); },
+      prepareFinalSync: async () => {
+        writeFileSync(f.prepared, 'memory drained');
+        return { status: 'exited', count: 1 };
+      },
+      finalSync: {
+        now: () => TRIGGER,
+        signalDaemon() { writeFileSync(f.uploaded, readFileSync(f.prepared, 'utf8')); },
+        readStatus: () => ++index === 1 ? { status: 'syncing', ts: TRIGGER + 1 } : { status: 'success', ts: TRIGGER + 2 },
+        async poll() {},
+      },
+    }, postFinalSync);
+    assert.equal(response.status, 503);
+    assert.equal(response.body.reason, 'pi-transcript-unconfirmed');
+    assert.equal(readFileSync(f.uploaded, 'utf8'), 'memory drained');
   });
 
   for (const outcome of [

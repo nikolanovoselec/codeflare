@@ -6,56 +6,52 @@ import { useScrambleText } from '../lib/use-scramble-text';
 import { DEV_QUOTES } from '../lib/quotes';
 import { formatRelativeTime } from '../lib/format';
 import { loadSettings } from '../lib/settings';
-import { sessionStore } from '../stores/session';
 import type { SessionWithStatus } from '../types';
 import '../styles/dashboard-card.css';
 
 interface Tip {
   text: string;
   category: 'mobile' | 'desktop' | 'general';
-  /** Tip references a SaaS-only concept (Pro mode, metered usage). Hidden in
-   *  onboarding, enterprise, and default deployments, which have no such thing. */
-  saasOnly?: boolean;
 }
 
 const ALL_TIPS: Tip[] = [
   // Mobile
-  { text: 'Swipe left/right in the terminal to move cursor through text', category: 'mobile' },
-  { text: 'Swipe up/down in the terminal to navigate command history', category: 'mobile' },
-  { text: 'Upload and download files from the storage panel', category: 'mobile' },
-  { text: 'Add to Home Screen for a standalone app experience', category: 'mobile' },
-  { text: 'Toggle terminal button labels in Settings', category: 'mobile' },
-  { text: 'Tap the [] button then press a key to send Ctrl+C, Ctrl+B, etc.', category: 'mobile' },
-  { text: 'Use the paste button to paste from your clipboard into the terminal', category: 'mobile' },
-  { text: 'When a login URL is detected, a special icon appears. Tap it to open automatically.', category: 'mobile' },
+  { text: 'Swipe left or right in the terminal to move the cursor through text.', category: 'mobile' },
+  { text: 'Swipe up or down in the terminal to revisit your command history.', category: 'mobile' },
+  { text: 'Open Storage to upload files to or download files from your workspace.', category: 'mobile' },
+  { text: 'Add Codeflare to your Home Screen to open it like a standalone app.', category: 'mobile' },
+  { text: 'Tap the terminal’s modifier button, then a key, to send a Ctrl shortcut.', category: 'mobile' },
+  { text: 'Tap the terminal’s paste button to insert text from your clipboard.', category: 'mobile' },
   // Desktop
-  { text: 'Drag and drop files into the storage panel to upload', category: 'desktop' },
-  { text: 'Drag tabs in the terminal to reorder them. Tab 1 stays fixed', category: 'desktop' },
-  { text: 'Use the tiling button in the terminal to split into 2-panel, 3-panel, or grid', category: 'desktop' },
-  { text: 'Accent color picker in Settings customizes the entire UI', category: 'desktop' },
-  { text: 'Pre-installed terminal tools: lazygit, tmux, neovim, yazi, htop, fzf, ripgrep, gh and more', category: 'desktop' },
+  { text: 'Drag files into the Storage panel to upload them from your desktop.', category: 'desktop' },
+  { text: 'Use the terminal tiling button to view multiple terminals side by side.', category: 'desktop' },
   // General
-  { text: 'Coding agent credentials sync to storage for Single-Sign-On on every device', category: 'general' },
-  { text: 'Your agent configuration is persisted across sessions and devices automatically', category: 'general' },
-  { text: 'Enable workspace sync in Settings to keep your code changes safe', category: 'general' },
-  { text: 'Getting Started guide and example projects are preloaded in the storage panel', category: 'general' },
-  { text: 'Use GitHub Actions to build and deploy. Ask your agent to set it up.', category: 'general' },
-  { text: 'Connect your GitHub account in Settings to push code from every session', category: 'general' },
-  { text: 'Connect your Cloudflare account in Settings to deploy from every session', category: 'general' },
-  { text: 'Switch to Pro mode in Settings to unlock persistent memory across sessions', category: 'general', saasOnly: true },
-  { text: 'Set your idle timeout in Settings to anything from 5 minutes to 2 hours', category: 'general' },
-  { text: 'Check your compute usage on the Usage page', category: 'general' },
-  { text: 'Your files sync to R2 every 60 seconds, keeping them safe even if your session dies', category: 'general' },
-  { text: 'Ask your agent to build a Cloudflare Workers project and deploy it for you', category: 'general' },
-  { text: 'Try Spec-Driven Development. Type /sdd init in Claude Code to get started.', category: 'general' },
-  // Engine capabilities present in every deployment mode.
-  { text: 'Ask the lead agent to delegate: architect, code reviewer, security, and a TDD guide work in parallel', category: 'general' },
-  { text: 'Open a pull request and the code, spec, and doc reviewers run in parallel before you merge', category: 'general' },
-  { text: 'Agents can drive a real browser and test your deployed app end to end. Just describe the flow.', category: 'general' },
-  { text: 'Your repos, docs, and decisions become a queryable knowledge graph the agent recalls across sessions', category: 'general' },
-  { text: 'Close the tab and the session keeps working. Reconnect from any device to steer it.', category: 'general' },
-  { text: 'Agents load skills on demand: spec-driven dev, CI monitoring, deploys, and security checklists', category: 'general' },
-  { text: 'Pick any agent: Claude Code, Codex, Copilot or Pi. The governance and scaffolding stay identical.', category: 'general' },
+  { text: 'Go from idea to something you can share in minutes. Start in Vibe.', category: 'general' },
+  { text: 'Switch between Vibe and Code without losing your conversation.', category: 'general' },
+  { text: 'Tell your agent what you want to build. It’ll guide you from start to finish.', category: 'general' },
+  { text: 'Open Files in Vibe to browse your workspace without leaving your conversation.', category: 'general' },
+  { text: 'Attach a screenshot and ask your agent to explain what’s on screen.', category: 'general' },
+  { text: 'Open VS Code from your session card to edit and run code in your browser.', category: 'general' },
+  { text: 'Clone a GitHub repo into a running session or start a new one with it.', category: 'general' },
+  { text: 'Ask your agent to set up GitHub Actions to build and deploy your project.', category: 'general' },
+  { text: 'Ask your agent to test a key flow in your app using a real browser.', category: 'general' },
+  { text: 'In spec-driven repos, a PR to main or develop triggers automatic review.', category: 'general' },
+  { text: 'Ask your agent to make a to-do list so you can see what’s done and what’s next.', category: 'general' },
+  { text: 'Use /loop resume to work through your to-do list and /loop pause to stop.', category: 'general' },
+  { text: 'Set a goal so your agent keeps a multi-step objective in focus across turns.', category: 'general' },
+  { text: 'Ask your agent to sketch a plan before making changes to your project.', category: 'general' },
+  { text: 'Ask your agent to split a big job and run independent tasks in parallel.', category: 'general' },
+  { text: 'Type /sdd init to set up a project where specs guide code and tests.', category: 'general' },
+  { text: 'Open MCP Portals in Settings to connect the tools you want your agent to use.', category: 'general' },
+  { text: 'Turn on notifications to know when your agent needs you while you’re away.', category: 'general' },
+  { text: 'Ask your agent what you were working on to pick up where you left off.', category: 'general' },
+  { text: 'Ask your agent to save key decisions in your Vault so you can find them later.', category: 'general' },
+  { text: 'Your agent builds a knowledge graph of your Vault and work across projects.', category: 'general' },
+  { text: 'Open Vault from your workspace menu to revisit notes and decisions.', category: 'general' },
+  { text: 'Your agent’s settings carry over across sessions and devices.', category: 'general' },
+  { text: 'Close the tab while work runs. Reopen the session to pick up where you left off.', category: 'general' },
+  { text: 'In Settings, set your idle timeout to anywhere from 1 to 12 hours.', category: 'general' },
+  { text: 'With workspace sync on, Codeflare saves your workspace every 15 minutes.', category: 'general' },
 ];
 
 /** Fisher-Yates shuffle — returns a new shuffled array */
@@ -68,15 +64,9 @@ function shuffle<T>(arr: T[]): T[] {
   return result;
 }
 
-export function filterTips(saasMode: boolean): Tip[] {
-  const touch = isTouchDevice();
-  const filtered = ALL_TIPS.filter((tip) => {
-    // Plan-specific tips make no sense outside SaaS; personal Usage remains
-    // available in every deployment mode.
-    if (tip.saasOnly && !saasMode) return false;
-    return tip.category === 'general' || (touch ? tip.category === 'mobile' : tip.category === 'desktop');
-  });
-  return shuffle(filtered);
+export function filterTips(): Tip[] {
+  const device = isTouchDevice() ? 'mobile' : 'desktop';
+  return shuffle(ALL_TIPS.filter(tip => tip.category === 'general' || tip.category === device));
 }
 
 const ROTATION_INTERVAL_MS = 15_000;
@@ -86,7 +76,7 @@ interface DashboardCardProps {
 }
 
 const TipsCard: Component = () => {
-  const tips = filterTips(sessionStore.saasMode);
+  const tips = filterTips();
   const [index, setIndex] = createSignal(0);
 
   const currentText = createMemo(() => tips[index()]?.text ?? '');

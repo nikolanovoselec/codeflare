@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { it } from 'node:test';
+import { rootCertificates } from 'node:tls';
 
 // node-pty creates a separate session for its child. Stop the host first so it
 // cannot fork during cleanup, then collect and kill its owned descendants too.
@@ -36,6 +37,13 @@ it('REQ-TERM-033 AC2: real host prewarm waits for restored snapshot bytes and th
   const flag = join(runtime, 'services/init-complete');
   const launch = join(root, 'terminal-launch.json');
   const peer = join(root, 'terminal-peer.cjs');
+  const mountedCa = join(root, 'mounted-ca.pem');
+  const systemBundle = join(root, 'system-bundle.pem');
+  const trustEnv = {
+    NODE_EXTRA_CA_CERTS: mountedCa,
+    SSL_CERT_FILE: systemBundle,
+    REQUESTS_CA_BUNDLE: systemBundle,
+  };
   let child;
   let closed = Promise.resolve();
   let diagnostics = '';
@@ -79,13 +87,17 @@ it('REQ-TERM-033 AC2: real host prewarm waits for restored snapshot bytes and th
     join(home, '.cache'), join(home, '.local/state'), join(root, 'tmp')]) {
     mkdirSync(dir, { recursive: true });
   }
+  writeFileSync(mountedCa, rootCertificates[0]);
+  writeFileSync(systemBundle, rootCertificates[0]);
+  // A direct Node executable observes the real PTY launch without sourcing .bashrc.
   writeFileSync(peer, `
 const fs = require('node:fs');
 const path = require('node:path');
 const home = process.env.HOME;
 const snapshot = path.join(home, '.codeflare/herdr/sessions', 'cf-' + process.env.SESSION_ID, 'session.json');
 const receipt = { pid: process.pid, terminalId: process.env.TERMINAL_ID,
-  initObserved: fs.existsSync(process.env.CODEFLARE_INIT_FLAG_FILE) };
+  initObserved: fs.existsSync(process.env.CODEFLARE_INIT_FLAG_FILE),
+  trustEnv: Object.fromEntries(${JSON.stringify(Object.keys(trustEnv))}.map(key => [key, process.env[key]])) };
 try { receipt.bytes = fs.readFileSync(snapshot).toString('base64'); }
 catch (error) { receipt.error = error.code; }
 const destination = ${JSON.stringify(launch)};
@@ -95,12 +107,14 @@ fs.renameSync(destination + '.tmp', destination);
 setTimeout(() => process.exit(0), 15_000);
 `);
 
+  const token = 'isolated-restore-order-fixture';
   child = spawn(process.execPath, [fileURLToPath(new URL('../dist/server.js', import.meta.url))], {
     cwd: workspace,
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
     // Do not inherit credentials, NODE_OPTIONS, operator config, or user paths.
     env: {
+      ...trustEnv,
       PATH: '/usr/local/bin:/usr/bin:/bin',
       HOME: home,
       XDG_CONFIG_HOME: join(home, '.config'),
@@ -114,11 +128,14 @@ setTimeout(() => process.exit(0), 15_000);
       CODEFLARE_INIT_FLAG_FILE: flag,
       CODEFLARE_SESSION_WORKSPACE: 'terminal',
       CODEFLARE_TERMINAL_MODE: 'herdr',
+      CODEFLARE_PI_SURFACE: 'chat',
+      CODEFLARE_PI_GENERATION: '7',
+      CODEFLARE_CLONE_RESTORE_FLAG_FILE: flag,
       SESSION_ID: sessionId,
       TERMINAL_PORT: '0',
       TERMINAL_COMMAND: process.execPath,
       TERMINAL_ARGS: peer,
-      CONTAINER_AUTH_TOKEN: 'isolated-restore-order-fixture',
+      CONTAINER_AUTH_TOKEN: token,
     },
   });
   closed = new Promise(resolve => child.once('close', resolve));
@@ -150,9 +167,20 @@ setTimeout(() => process.exit(0), 15_000);
     } while (Date.now() < deadline);
   }
 
-  // This diagnostic is emitted by the actual server.listen callback. No HTTP,
-  // provider, Container, or R2 call is needed to observe early port binding.
-  await waitFor(() => diagnostics.includes('Terminal server listening'), 'Host never reported listening');
+  let port;
+  await waitFor(() => {
+    port = Number(diagnostics.match(/Terminal server listening \{"port":([1-9]\d*)\}/)?.[1]);
+    return Number.isInteger(port) && port <= 65535;
+  }, 'Host never reported its bound port');
+  // REQ-AGENT-272: exercise the real Host composition root with otherwise
+  // eligible handoff settings. The routed control would return 200 if mounted.
+  const chat = await fetch(`http://127.0.0.1:${port}/api/pi-web/${sessionId}/_switch?generation=7`, {
+    headers: { Authorization: `Bearer ${token}`, 'x-codeflare-pi-generation': '7',
+      'x-forwarded-host': 'localhost', 'x-forwarded-proto': 'https' },
+    signal: t.signal,
+  });
+  assert.equal(chat.status, 404, 'Herdr Host must not mount Pi Chat');
+  assert.deepEqual(await chat.json(), { error: 'Not found' });
   await assertGated(750);
 
   const restoredBytes = Buffer.from('{"version":3}\n');
@@ -167,6 +195,7 @@ setTimeout(() => process.exit(0), 15_000);
   const receipt = JSON.parse(readFileSync(launch, 'utf8'));
   assert.equal(receipt.terminalId, '1');
   assert.equal(receipt.initObserved, true);
+  assert.deepEqual(receipt.trustEnv, trustEnv, 'REQ-ENTERPRISE-005 AC2: the real PTY inherits all three Host trust variables');
   assert.equal(receipt.error, undefined);
   assert.deepEqual(Buffer.from(receipt.bytes, 'base64'), restoredBytes);
   assertAlive();

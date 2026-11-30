@@ -129,10 +129,96 @@ describe('GitHubPanel Component', () => {
       fireEvent.click(btn);
       // Connect fires immediately; the tier chooser is never mounted.
       expect(screen.queryByTestId('github-tier-dialog')).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: 'Corporate GitHub sign-in' })).not.toBeInTheDocument();
       expect(mockLocation.href).toBe('/api/github/connect');
 
       Object.defineProperty(window, 'location', { value: originalLocation, writable: true });
     } finally {
+      sessionStore.setEnterpriseMode(false);
+    }
+  });
+
+  it.each(['sign-in link', 'already signed in', 'sign-in link with tier chooser', 'continue with tier chooser', 'escape', 'connected resume', 'connected cancel', 'connected disconnect'])('handles the configured corporate sign-in flow (%s)', async (action) => {
+    const url = 'https://github.com/example-org';
+    const usesTierChooser = action.endsWith('with tier chooser');
+    sessionStore.setEnterpriseMode(!usesTierChooser);
+    const connected = action.startsWith('connected ');
+    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected, login: connected ? 'octocat' : undefined, signInUrl: url });
+    const originalLocation = window.location;
+    const mockLocation = { href: '', search: '', pathname: '/app/' };
+    const prototype = HTMLDialogElement.prototype;
+    const originals = Object.fromEntries(['showModal', 'close'].map(name => [name, Object.getOwnPropertyDescriptor(prototype, name)]));
+    Object.defineProperties(prototype, {
+      showModal: { configurable: true, value: function (this: HTMLDialogElement) { this.open = true; } },
+      close: { configurable: true, value: function (this: HTMLDialogElement) { this.open = false; } },
+    });
+    Object.defineProperty(window, 'location', { value: mockLocation, writable: true });
+    try {
+      render(() => <div onKeyDown={event => {
+        // Match the Vibe drawer: an unhandled Escape hides the parent and cancels native dismissal.
+        if (event.key === 'Escape' && !event.defaultPrevented) {
+          event.preventDefault();
+          event.currentTarget.hidden = true;
+        }
+      }}><GitHubPanel /></div>);
+      const connect = await screen.findByRole('button', { name: connected ? 'Manage GitHub connection' : 'Connect GitHub' });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      fireEvent.click(connect);
+      const modal = screen.getByRole<HTMLDialogElement>('dialog', { name: 'Corporate GitHub sign-in' });
+      const dialog = within(modal);
+      expect(mockLocation.href).toBe('');
+      const link = dialog.getByRole('link', { name: /Open corporate sign-in/ });
+      expect(link).toHaveAttribute('href', url);
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      if (action === 'escape') {
+        // The DOM fixture does not implement Escape's native dialog default action.
+        expect(fireEvent.keyDown(dialog.getByRole('button', { name: 'Cancel' }), { key: 'Escape' })).toBe(true);
+        modal.close();
+        expect(screen.queryByRole('dialog', { name: 'Corporate GitHub sign-in' })).not.toBeInTheDocument();
+        expect(connect).toBeVisible();
+        expect(mockLocation.href).toBe('');
+        return;
+      }
+      if (action === 'connected cancel' || action === 'connected disconnect') {
+        expect(mockDisconnectGithub).not.toHaveBeenCalled();
+        expect(screen.getByText('octocat')).toBeVisible();
+        fireEvent.click(dialog.getByRole('button', { name: action === 'connected cancel' ? 'Cancel' : 'Disconnect GitHub' }));
+        expect(screen.queryByRole('dialog', { name: 'Corporate GitHub sign-in' })).not.toBeInTheDocument();
+        expect(mockLocation.href).toBe('');
+        if (action === 'connected cancel') {
+          expect(mockDisconnectGithub).not.toHaveBeenCalled();
+          expect(connect).toBeVisible();
+        } else {
+          expect(await screen.findByRole('button', { name: 'Connect GitHub' })).toBeVisible();
+          expect(mockDisconnectGithub).toHaveBeenCalled();
+        }
+        return;
+      }
+      if (action === 'sign-in link' || action === 'sign-in link with tier chooser' || action === 'connected resume') {
+        link.addEventListener('click', (event) => event.preventDefault(), { once: true });
+        fireEvent.click(link);
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(mockLocation.href).toBe('');
+        fireEvent.click(connect);
+      } else {
+        fireEvent.click(dialog.getByRole('button', { name: 'Already signed in? Continue' }));
+      }
+      if (usesTierChooser) {
+        expect(screen.queryByRole('dialog', { name: 'Corporate GitHub sign-in' })).not.toBeInTheDocument();
+        expect(mockLocation.href).toBe('');
+        fireEvent.click(screen.getByTestId('github-tier-advanced'));
+        expect(mockLocation.href).toBe('/api/github/connect?tier=advanced');
+      } else {
+        expect(mockLocation.href).toBe('/api/github/connect');
+      }
+      expect(mockDisconnectGithub).not.toHaveBeenCalled();
+    } finally {
+      for (const [name, descriptor] of Object.entries(originals)) {
+        if (descriptor) Object.defineProperty(prototype, name, descriptor);
+        else Reflect.deleteProperty(prototype, name);
+      }
+      Object.defineProperty(window, 'location', { value: originalLocation, writable: true });
       sessionStore.setEnterpriseMode(false);
     }
   });

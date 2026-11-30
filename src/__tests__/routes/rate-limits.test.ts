@@ -54,6 +54,7 @@ vi.mock('@cloudflare/containers', () => ({
     getState: vi.fn().mockResolvedValue({ status: 'running' }),
     fetch: vi.fn().mockResolvedValue(new Response(JSON.stringify({ status: 'ok' }), { status: 200 })),
     destroy: vi.fn().mockResolvedValue(undefined),
+    canQueueHermesShutdown: vi.fn().mockResolvedValue(false),
     stopSession: mockSessionStop,
   })),
 }));

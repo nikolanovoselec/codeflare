@@ -41,6 +41,22 @@ Custom compatibility revisions use only `ai-gateway-chat-completions` ingress an
 
 Revisions are immutable/hash-addressed; referenced revisions cannot be disabled or collected. Generic native-provider discovery may produce a provider-default custom revision with empty reasoning levels/mappings/aliases; naming it preserves custom identity rather than assigning a Mesh built-in. Verification and explicit Save remain required.
 
+### Hermes shutdown inference
+
+After the foreground Pi drains and the final save is confirmed, the Enterprise worker uses the session’s existing model access. It selects the saved native provider/model when Administration permits it; otherwise it uses the configured eligible Gateway default. For Gateway requests, exact-default mode can only narrow the route: a changed or revoked default refuses inference rather than substituting another model. Native authentication failure is not permission to fall back to Gateway. [REQ-ENTERPRISE-100](../../sdd/spec/models-and-routing.md#req-enterprise-100-exact-inference-route-for-hermes-shutdown-merge) <!-- @impl: host/src/hermes-shutdown-inference.ts::runHermesShutdownInference --> <!-- @impl: src/llm-interceptor.ts::LlmInterceptor -->
+
+Outside Enterprise, shutdown uses the exact personal provider and model saved in Pi, with no Gateway or alternate-model fallback. A changed snapshot stays pending if that model is unavailable. <!-- @impl: src/container/index.ts::runHermesMerge --> <!-- @impl: host/src/hermes-shutdown-inference.ts::runHermesShutdownInference -->
+
+The Host can verify an unchanged snapshot without a model. See [teardown orchestration](container.md#teardown-orchestration) for what this means for Delete. <!-- @impl: host/src/hermes-shutdown-merge.ts::runHermesShutdownMerge -->
+
+The headless SDK call receives only the merge prompt and data, with no workspace tools or foreground transcript. The shutdown worker sets no new cache policy. Interactive cache hits do not prove cache reuse during shutdown. [REQ-ENTERPRISE-100 AC4](../../sdd/spec/models-and-routing.md#req-enterprise-100-exact-inference-route-for-hermes-shutdown-merge) <!-- @impl: host/src/hermes-shutdown-inference.ts::runHermesShutdownInference -->
+
+#### Shutdown inference route acceptance
+
+For [REQ-ENTERPRISE-100](../../sdd/spec/models-and-routing.md#req-enterprise-100-exact-inference-route-for-hermes-shutdown-merge), use an authorized disposable owner on the candidate Enterprise Integration build. With native providers enabled, save an eligible native default, choose a different foreground model without persisting it, and initiate Stop with a mergeable change. Verify the successful save precedes the exact saved native provider/model request. With native providers disabled, repeat for the configured Dynamic and managed Native defaults. In separate cases, deny the selected route or its credentials and require a pending merge with no request to a substitute.
+
+Correlate authorized Host/Worker final-save observations with sanitized Gateway or native-provider request records for that disposable attempt. A missing substitution is only proven when the available records cover every eligible route for the attempt. If the save or provider records cannot be correlated, mark ordering or no-substitution unverified. Record the sanitized route, outcome, and build, not credentials or private prompt data. The late-candidate fixture injects cancellation after provider dispatch. It does not verify replacement-triggered cancellation.
+
 <a id="target-capability-discovery"></a>
 <a id="normal-administrator-flow"></a>
 <a id="explicit-discovery-and-qualification"></a>
@@ -146,7 +162,7 @@ Built-in catalog classifications and `originallyCreatedAgainst` fields describe 
 
 Retained Sonnet 5/Opus 5 profiles keep disabled/adaptive mappings and aliases under exact evidence-model guards; no future-name substring inheritance, dangling alias, unfamiliar-model Sonnet alias or Max→Medium mapping is invented. Minimal→Low is explicit. Retained Sonnet XHigh/Max are High aliases; automatic Opus XHigh/Max remain Invoke. Generic Provider default has no mapped upper effort and uses Eventstream under auto.
 
-Normal next session/container start publishes saved opaque capabilities without hot mutation, forced reset or restart. Pi startup names are `Dynamic Route - <route name>` and `Native Route - <native label>`; selectors prefer the user label with model fallback. Gateway pickers, thinking settings, default/selection messages and footer use those names; requests retain unchanged route IDs/native handles. Pi uses the `system` role rather than OpenAI `developer` for its managed prompt across Dynamic backends. The scope default is reasserted each start; absent reasoning default removes restored thinking overrides rather than manufacturing a provider control.
+Normal next session/container start publishes saved opaque capabilities without hot mutation, forced reset or restart. Pi startup names are `Dynamic Route - <route name>` and `Native Route - <native label>`; selectors prefer the user label with model fallback. Code uses the published names and retains routing IDs ([REQ-ENTERPRISE-082](../../sdd/spec/models-and-routing.md#req-enterprise-082-pi-gateway-model-display)). Vibe uses the same category-prefixed published names and retains those same IDs ([REQ-ENTERPRISE-324](../../sdd/spec/models-and-routing.md#req-enterprise-324-vibe-gateway-route-names)). Pi uses the `system` role rather than OpenAI `developer` for its managed prompt across Dynamic backends. The scope default is reasserted each start; absent reasoning default removes restored thinking overrides rather than manufacturing a provider control.
 
 Publication communicates route-dependent context/output budgets, not provider credentials. Pi stages model and settings output together but applies two sequential moves, not an atomic pair. Malformed raw catalog JSON with no explicit default can fail before guarded cleanup and interrupt startup; ordinary publisher output is serialized JSON. Copilot Dynamic defaults advertise 920000 prompt/128000 output tokens. [Native defaults](../../sdd/spec/models-and-routing.md#req-enterprise-320-copilot-native-model-publication) use 16384 output and configured context minus that reserve. Per-route context windows override Pi's fallback; absent Dynamic values use 256000. Source/default/environment inventories remain in [Configuration](configuration.md), not here.
 
@@ -245,7 +261,14 @@ Synthetic future-name regressions exercise admin endpoint → server receipt →
 The existing CI `pi-prompt` lane runs [scripts/verify-bedrock-pi-prompt-cache.mjs](../../scripts/verify-bedrock-pi-prompt-cache.mjs) against its installed locked Pi package. It injects every HTTP response, makes zero network calls and exercises the real serializer/parser, complete replay/confidentiality, checkpoint opt-in/out and cache arithmetic. The reproduction form is `node scripts/verify-bedrock-pi-prompt-cache.mjs /path/to/@earendil-works/pi-ai` using the `@earendil-works/pi-ai` pin in the [committed lockfile](../../preseed/npm-tools/package-lock.json); the installed lock remains authoritative, not historical probe versions. No separate framework or new execution/evidence collection is introduced.
 
 <a id="gateway-model-display-acceptance"></a>
-**Gateway model display acceptance.** Confirm that native model display is separate from repository-only Codeflare status, and that selecting a published gateway model retains its provider/model routing identity ([REQ-ENTERPRISE-082 AC7](../../sdd/spec/models-and-routing.md#req-enterprise-082-pi-gateway-model-display)). This is the existing manual presentation check, not a live-inference probe or an executed acceptance receipt.
+**Gateway model display acceptance.** These checks do not require a live inference request.
+
+- Before selecting, record each expected pair from `~/.pi/agent/models.json`: `codeflare-gateway` is the provider, and the corresponding published model entry’s `id` is the routing ID.
+- **Code:** Resume a conversation with an existing session JSONL; selecting a model in an empty conversation does not create it. Confirm the picker shows the category-prefixed name and the Codeflare status line shows only the repository ([REQ-ENTERPRISE-082](../../sdd/spec/models-and-routing.md#req-enterprise-082-pi-gateway-model-display)).
+- Select a different route. Compare the new `model_change` entry’s `provider` and `modelId` in that conversation’s JSONL under `~/.pi/agent/sessions/` with the recorded pair.
+- **Vibe:** Compare one native and one dynamic route in **Enabled** and **All models** with their published names, including `Native Route -` and `Dynamic Route -`. Native rows use the configured safe label rather than the backend target identifier. Search by name ([REQ-ENTERPRISE-324](../../sdd/spec/models-and-routing.md#req-enterprise-324-vibe-gateway-route-names)). <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebModelPicker -->
+- Pin one route as default and select a different route for this session. In the browser Network panel, compare the `/defaults` and `/model` POSTs’ `provider` and `modelId` with the respective recorded pairs.
+- Reopen the picker and confirm the star still marks the pinned route.
 
 <a id="live-evidence-not-synthetic-capability-claims"></a>
 <a id="cherry-pick--reimplementation-contract"></a>
@@ -253,6 +276,20 @@ The existing CI `pi-prompt` lane runs [scripts/verify-bedrock-pi-prompt-cache.mj
 ### Qualification boundaries
 
 Provider qualification is specific to the exact model, transport, policy and saved contract. Catalog definitions and synthetic serializer/parser checks do not certify live provider behavior, arbitrary prompts, every Dynamic branch, graduated reasoning or deployed application sessions. Use the existing Discover/Advanced verification and explicit Review/Save flow above when separately authorized; a successful check does not extend to unobserved backends.
+
+#### Enterprise PTY TLS acceptance
+
+Use the exact packaged image in an authorized disposable Enterprise Integration session. Record the image digest and session generation. Confirm the platform CA was mounted at Host launch.
+
+Confirm that the PTY process is still running the original executable launched by Host and has not performed an intervening `exec`. Parent PID and terminal identify lineage, but a same-PID `exec` can replace the environment without changing either. Only after confirming the original launch, inspect these variables from its initial exec environment:
+
+```sh
+grep -zE '^(NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|REQUESTS_CA_BUNDLE)=' "/proc/$pty_pid/environ" | tr '\000' '\n'
+```
+
+`NODE_EXTRA_CA_CERTS` must point to the mounted CA; `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` must point to the system bundle. Record whether `$CODEFLARE_RUNTIME_ROOT/services/init-complete` existed at observation. If the original launch cannot be confirmed, an intervening `exec` cannot be ruled out, or early timing cannot be observed, leave early inheritance unverified.
+
+After system trust setup, confirm the CA is in the system bundle. Use Node's `https` client and Python's `urllib.request` independently from the PTY against the approved intercepted HTTPS route. Both must connect with normal hostname and chain verification and reach the expected interceptor. If the readiness gate prevents observing a PTY before the init-complete marker appears, report early inheritance as unobserved. Stand-in launch tests and post-readiness success do not establish early PTY acceptance ([REQ-ENTERPRISE-005 AC2](../../sdd/spec/models-and-routing.md#req-enterprise-005-container-side-enterprise-routing-ca-trust--constant-base-urls)).
 
 <a id="authoritative-references"></a>
 <a id="evidence-and-references"></a>

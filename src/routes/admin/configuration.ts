@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { readGithubSignInUrl } from '../../lib/github-token';
 import { readSyncPolicyMode } from '../../lib/sync-policy';
 import { getConfiguredMcpPortals, validateMcpPortals } from '../../lib/mcp-portals';
 import type { Env } from '../../types';
@@ -80,6 +81,7 @@ app.get('/', requireAdmin, async (c) => {
     githubAppClientSecret,
     githubOauthClientId,
     githubOauthClientSecret,
+    githubSignInUrl,
     cloudflareOauthClientId,
     cloudflareOauthClientSecret,
     usageReportsRaw,
@@ -94,6 +96,7 @@ app.get('/', requireAdmin, async (c) => {
     c.env.KV.get(SETUP_KEYS.GITHUB_APP_CLIENT_SECRET),
     c.env.KV.get(SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID),
     c.env.KV.get(SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET),
+    readGithubSignInUrl(c.env),
     c.env.KV.get(SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_ID),
     c.env.KV.get(SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_SECRET),
     c.env.KV.get(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS),
@@ -114,6 +117,7 @@ app.get('/', requireAdmin, async (c) => {
       appClientSecretState: secretState(githubAppClientSecret, c.env.GITHUB_APP_CLIENT_SECRET),
       oauthClientId: githubOauthClientId ?? '',
       oauthClientSecretState: secretState(githubOauthClientSecret),
+      signInUrl: githubSignInUrl ?? '',
     },
     cloudflareConnection: {
       clientId: cloudflareOauthClientId ?? '',

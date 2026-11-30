@@ -5,6 +5,7 @@
 //
 // REQ-OPS-003: PR checks run lint, test, typecheck and security audit.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, matchesGlob, relative, resolve } from 'node:path';
@@ -427,7 +428,7 @@ describe('REQ-OPS-003 AC6: Browser IDE extension suite ownership', () => {
     const { testWorkflow } = readCacheWorkflowContract();
     const summary = testWorkflow.jobs.summary as { needs?: string[]; steps?: Array<{ name?: string; run?: string; uses?: string }> };
     expect(summary.needs).toEqual(expect.arrayContaining([
-      'backend-tests', 'backend-node-tests', 'frontend-tests', 'host-tests', 'pi-prompt',
+      'backend-tests', 'backend-node-tests', 'frontend-tests', 'host-tests', 'pi-prompt', 'pi-web',
       'coverage-backend', 'coverage-frontend',
     ]));
     const names = summary.steps?.map((step) => step.name) ?? [];
@@ -445,18 +446,18 @@ describe('REQ-OPS-003 AC6: Browser IDE extension suite ownership', () => {
     const { testWorkflow } = readCacheWorkflowContract();
     const directWorkloads = [
       'quality', 'typecheck', 'workflow-audit', 'bundle-size',
-      'backend-tests', 'backend-node-tests', 'frontend-tests', 'landing-tests', 'pi-prompt', 'host-tests', 'browser-ide',
+      'backend-tests', 'backend-node-tests', 'frontend-tests', 'landing-tests', 'pi-prompt', 'pi-web', 'host-tests', 'browser-ide',
     ];
     for (const name of directWorkloads) expect(testWorkflow.jobs[name].needs).toBe('changes');
   });
 
   it('REQ-OPS-045 AC3: exposes every backend, frontend, and host matrix leg concurrently', () => {
     const { testWorkflow } = readCacheWorkflowContract();
-    for (const [name, expectedLegs] of [['backend-tests', 13], ['backend-node-tests', 3], ['frontend-tests', 3], ['host-tests', 5]] as const) {
+    for (const name of ['backend-tests', 'backend-node-tests', 'frontend-tests', 'host-tests']) {
       const strategy = (testWorkflow.jobs[name] as {
         strategy?: { 'max-parallel'?: number; matrix?: { include?: unknown[] } };
       }).strategy;
-      expect(strategy?.matrix?.include).toHaveLength(expectedLegs);
+      expect(strategy?.matrix?.include?.length).toBeGreaterThan(0);
       expect(strategy?.['max-parallel']).toBe(strategy?.matrix?.include?.length);
     }
   });
@@ -481,7 +482,7 @@ describe('REQ-OPS-003 AC6: Browser IDE extension suite ownership', () => {
     }
   });
 
-  it('balances backend files by measured weight and covers each native host partition once', () => {
+  it('balances backend files by measured weight and registers every Host and Pi Web leg', () => {
     const weightedFiles = ['a.test.ts', 'b.test.ts', 'c.test.ts', 'd.test.ts'];
     const weights = { 'a.test.ts': 100, 'b.test.ts': 1, 'c.test.ts': 1, 'd.test.ts': 1 };
     expect(assignWeightedFiles(weightedFiles, weights, 2)).toEqual([
@@ -505,8 +506,16 @@ describe('REQ-OPS-003 AC6: Browser IDE extension suite ownership', () => {
     };
     const nodeFiles = new Set(NODE_SUITE_FILES);
     const expectedWorkers = collect(join(REPO, 'src')).filter((file) => !nodeFiles.has(file)).sort();
-    const groups = Array.from({ length: 13 }, (_, index) => {
-      const selected = spawnSync(process.execPath, [WEIGHTED_SELECTOR, `${index + 1}/13`], {
+    const { testWorkflow } = readCacheWorkflowContract();
+    const backend = testWorkflow.jobs['backend-tests'] as {
+      strategy: { matrix: { include: Array<Record<string, string>> } };
+    };
+    const backendLegs = backend.strategy.matrix.include;
+    const workerGroups = backendLegs.map((leg) => leg['balance-group']);
+    expect(workerGroups).toEqual(Array.from({ length: 11 }, (_, index) => `${index + 1}/11`));
+    expect(backendLegs.every((leg) => leg.script === 'test:worker' && leg['pre-run'] === '' && leg.coverage === 'true')).toBe(true);
+    const groups = workerGroups.map((group) => {
+      const selected = spawnSync(process.execPath, [WEIGHTED_SELECTOR, group], {
         cwd: REPO,
         encoding: 'utf8',
       });
@@ -520,15 +529,6 @@ describe('REQ-OPS-003 AC6: Browser IDE extension suite ownership', () => {
     expect(selectedWorkers.sort()).toEqual(expectedWorkers);
     expect(selectedWorkers.some((file) => nodeFiles.has(file))).toBe(false);
 
-    const { testWorkflow } = readCacheWorkflowContract();
-    const backend = testWorkflow.jobs['backend-tests'] as {
-      strategy: { matrix: { include: Array<Record<string, string>> } };
-    };
-    expect(backend.strategy.matrix.include.map((leg) => leg['balance-group'])).toEqual([
-      '1/13', '2/13', '3/13', '4/13', '5/13', '6/13',
-      '7/13', '8/13', '9/13', '10/13', '11/13', '12/13', '13/13',
-    ]);
-    expect(backend.strategy.matrix.include.every((leg) => leg.script === 'test:worker' && leg['pre-run'] === '')).toBe(true);
     const node = testWorkflow.jobs['backend-node-tests'] as {
       strategy: { matrix: { include: Array<Record<string, string>> } };
     };
@@ -548,21 +548,20 @@ describe('REQ-OPS-003 AC6: Browser IDE extension suite ownership', () => {
     expect(nodeGroups.flat().sort()).toEqual([...NODE_SUITE_FILES].sort());
     expect(new Set(nodeGroups.flat()).size).toBe(NODE_SUITE_FILES.length);
     expect(() => nodeSuiteFiles('unknown')).toThrow('Unsupported Node test group');
-    const backendCoverageLegs = backend.strategy.matrix.include.filter((leg) => leg.coverage === 'true').length;
     const coverageBackend = testWorkflow.jobs['coverage-backend'] as {
       steps: Array<{ uses?: string; with?: Record<string, string> }>;
     };
     const coverageMerge = coverageBackend.steps.find((step) => step.uses === '$/.github/actions/merge-coverage');
-    expect(coverageMerge?.with?.['expected-shards']).toBe(String(backendCoverageLegs));
+    expect(coverageMerge?.with?.['expected-shards']).toBe(String(workerGroups.length));
 
     const host = testWorkflow.jobs['host-tests'] as {
       strategy: { matrix: { include: Array<{ shards: string }> } };
     };
     expect(host.strategy.matrix.include.map((leg) => leg.shards)).toEqual([
-      '1/5', '2/5', '3/5', '4/5', '5/5',
+      '1/6', '2/6', '3/6', '4/6', '5/6', '6/6',
     ]);
-    const partitions = host.strategy.matrix.include.flatMap((leg) => leg.shards.split(' ')).sort();
-    expect(partitions).toEqual(['1/5', '2/5', '3/5', '4/5', '5/5']);
+    const piWeb = testWorkflow.jobs['pi-web'] as { strategy: { matrix: { lane: string[] } } };
+    expect(piWeb.strategy.matrix.lane).toEqual(['services', 'handoff', 'handoff-retry']);
 
     const action = parseYaml(readFileSync(join(REPO, '.github/actions/vitest-suite/action.yml'), 'utf8')) as {
       runs: { steps: Array<{ name?: string; run?: string }> };
@@ -578,11 +577,11 @@ describe('REQ-OPS-003 AC6: Browser IDE extension suite ownership', () => {
         DIR: '.',
         SCRIPT: 'test:worker',
         SHARD: '',
-        BALANCE_GROUP: '1/13',
+        BALANCE_GROUP: '1/11',
       },
     });
     expect(rendered.status, rendered.stderr).toBe(0);
-    expect(rendered.stdout).toContain('select-weighted-backend-tests.mjs 1/13');
+    expect(rendered.stdout).toContain('select-weighted-backend-tests.mjs 1/11');
     expect(rendered.stdout).toContain('npm run test:worker -- "${tests[@]}"');
 
     const frontend = testWorkflow.jobs['frontend-tests'] as { steps: CacheStep[] };
@@ -869,6 +868,21 @@ describe('Cloudflare test transport capacity', () => {
   });
 });
 
+it('defers an unreviewed Impeccable release before preparing a bump', () => {
+  const workflow = parseYaml(readFileSync(SHADOW_PINS_WORKFLOW, 'utf8'));
+  const step = workflow.jobs.impeccable.steps.find(({ name }: { name?: string }) =>
+    name === 'Diff vendored skill against latest bundle');
+  const curl = join(work, 'curl');
+  const output = join(work, 'github-output');
+  writeFileSync(curl, `#!/bin/sh\nprintf '%s\\n' '{"skills":"99.0.0"}'\n`);
+  chmodSync(curl, 0o755);
+  const result = spawnSync('bash', ['-c', step.run], {
+    cwd: REPO, encoding: 'utf8', env: { ...process.env, PATH: `${work}:${process.env.PATH ?? ''}`, GITHUB_OUTPUT: output },
+  });
+  expect(result.status, result.stderr).toBe(0);
+  expect(readFileSync(output, 'utf8')).toBe('skip=true\n');
+});
+
 describe('REQ-OPS-032: SilverBullet coupled-pin automation', () => {
   it('resolves the authoritative release digest through the workflow command boundary', () => {
     const workflow = parseYaml(readFileSync(SHADOW_PINS_WORKFLOW, 'utf8')) as {
@@ -918,6 +932,10 @@ describe('REQ-OPS-032: SilverBullet coupled-pin automation', () => {
       `sha256=${'a'.repeat(64)}`,
       'url=https://example.invalid/silverbullet.zip',
     ]);
+    const majorOutput = join(fixture, 'unsupported-major-output');
+    const unsupported = execute({ tag_name: 'v3.0.1', assets: [asset] }, majorOutput);
+    expect(unsupported.status, unsupported.stderr).toBe(0);
+    expect(readFileSync(majorOutput, 'utf8')).toBe('skip=true\n');
     expect(execute(
       { tag_name: 'v2.10.0', assets: [{ ...asset, digest: undefined }] },
       join(fixture, 'missing-digest-output'),
@@ -1173,31 +1191,55 @@ esac
     const planBranch = apply.match(/if \[ "\$PKG" = '@narumitw\/pi-plan-mode' \]; then\n([\s\S]*?)\nfi/)?.[1];
     expect(planBranch).toBeDefined();
 
-    const fixture = join(work, 'plan-mode-preflight');
-    const fakeBin = join(fixture, 'bin');
-    const calls = join(fixture, 'calls.log');
-    mkdirSync(join(fixture, 'preseed/agents/pi'), { recursive: true });
-    mkdirSync(fakeBin);
-    writeFileSync(join(fakeBin, 'npm'), '#!/bin/sh\nexit 0\n');
-    writeFileSync(join(fakeBin, 'node'), '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$PLAN_CALLS"\n');
-    chmodSync(join(fakeBin, 'npm'), 0o755);
-    chmodSync(join(fakeBin, 'node'), 0o755);
+    const version = '0.61.0';
+    const archiveName = `narumitw-pi-plan-mode-${version}.tgz`;
+    const archive = readFileSync(join(REPO, 'host/__fixtures__', archiveName));
+    const integrity = `sha512-${createHash('sha512').update(archive).digest('base64')}`;
+    for (const scenario of ['match', 'wrong version', 'wrong integrity', 'missing archive']) {
+      const fixture = mkdtempSync(join(work, 'plan-mode-preflight-'));
+      const fakeBin = join(fixture, 'bin');
+      const preseed = join(fixture, 'preseed/agents/pi');
+      const installed = join(preseed, 'node_modules/@narumitw/pi-plan-mode');
+      mkdirSync(preseed, { recursive: true });
+      mkdirSync(fakeBin);
+      mkdirSync(join(fixture, 'scripts'));
+      mkdirSync(join(fixture, 'host/__fixtures__'), { recursive: true });
+      if (scenario !== 'missing archive') writeFileSync(join(fixture, 'host/__fixtures__', archiveName), archive);
+      writeFileSync(join(preseed, 'package-lock.json'), JSON.stringify({ packages: {
+        'node_modules/@narumitw/pi-plan-mode': {
+          version: scenario === 'wrong version' ? '0.60.1' : version,
+          integrity: scenario === 'wrong integrity' ? 'sha512-unreviewed' : integrity,
+        },
+      } }));
+      writeFileSync(join(fakeBin, 'npm'), `#!/bin/sh
+set -eu
+[ "$1" = ci ]
+mkdir -p node_modules/@narumitw/pi-plan-mode
+touch node_modules/@narumitw/pi-plan-mode/installed
+`, { mode: 0o755 });
+      writeFileSync(join(fixture, 'scripts/patch-pi-plan-mode-tool-policy.mjs'), `
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const [version, root] = process.argv.slice(2);
+readFileSync(join(root, 'installed'));
+writeFileSync(join(root, 'prepared'), version);
+`);
 
-    const executed = spawnSync('bash', ['-c', planBranch ?? 'exit 1'], {
-      cwd: fixture,
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
-        LAT: '0.55.1',
-        PLAN_CALLS: calls,
-      },
-    });
-
-    expect(executed.status, executed.stderr).toBe(0);
-    expect(readFileSync(calls, 'utf8').trim()).toBe(
-      'scripts/patch-pi-plan-mode-tool-policy.mjs 0.55.1 preseed/agents/pi/node_modules/@narumitw/pi-plan-mode',
-    );
+      const executed = spawnSync('bash', ['-e', '-c', planBranch ?? 'exit 1'], {
+        cwd: fixture,
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${fakeBin}:${dirname(process.execPath)}:${process.env.PATH ?? ''}`, LAT: version },
+      });
+      if (scenario === 'match') {
+        expect(executed.status, executed.stderr).toBe(0);
+        expect(readFileSync(join(installed, 'prepared'), 'utf8')).toBe(version);
+      } else {
+        expect(executed.status, scenario).toBe(1);
+        expect(executed.stderr).toContain(scenario === 'missing archive'
+          ? archiveName : 'Locked Plan Mode candidate does not match the reviewed archive');
+        expect(existsSync(installed), scenario).toBe(false);
+      }
+    }
   });
 
   it('executes the configured workflow step through the updater boundary', () => {

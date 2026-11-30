@@ -559,8 +559,8 @@ export const storageStore = {
     try {
       const stats = await storageApi.getStats();
       setState('stats', stats);
-    } catch (err) {
-      setState('error', err instanceof Error ? err.message : String(err));
+    } catch {
+      // Background quota updates must not replace the folder listing or its error.
     }
   },
 

@@ -128,7 +128,9 @@ export default async function hermesMemoryRuntime(pi: ExtensionAPI): Promise<voi
   try {
     const layout = preparedLayout(home, agentDir);
     await attachHermesMemoryToForeground(registry, pi as unknown as MemoryPi, async () => {
-      const entry = join(agentDir, "npm", "node_modules", "pi-hermes-memory", "src", "index.ts");
+      // Dynamic file-URL imports key Jiti on the supplied path. Resolve the
+      // profile's node_modules symlink so the image and runtime share the key.
+      const entry = realpathSync(join(agentDir, "npm", "node_modules", "pi-hermes-memory", "src", "index.ts"));
       // Qualify the installed binding before upstream can enter its optional
       // ABI-repair path. Missing/incompatible images must not install at runtime.
       const Database = createRequire(entry)("better-sqlite3");

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Reviewed Pi releases retain primary IDs alongside secondary names. Patch presentation
-// only, including the CLI bundle; selection, settings keys and wire IDs stay intact.
+// in both the SDK and CLI bundle without changing routing identity. On 1.7.0,
+// also honor an extension's startup abort before the agent reaches inference.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -8,7 +9,25 @@ import { pathToFileURL } from 'node:url';
 
 const label = 'model.provider === "codeflare-gateway" ? (model.name || model.id) : model.id';
 const bundledLabel = 'model.provider==="codeflare-gateway"?(model.name||model.id):model.id';
-const files = (bundle) => [
+const abortBeforePrompt = [
+  'try {\n            await this.agent.prompt(messages);',
+  'try {\n            if (this._agentRunAbortRequested) return;\n            messages.splice(messages[0]?.role === "system" ? 2 : 1, 0, ...this._pendingNextTurnMessages.splice(0));\n            await this.agent.prompt(messages);',
+];
+const bundledAbortBeforePrompt = [
+  'try{for(await this.agent.prompt(messages);!this._agentRunAbortRequested;)',
+  'try{if(this._agentRunAbortRequested)return;messages.splice(messages[0]?.role==="system"?2:1,0,...this._pendingNextTurnMessages.splice(0));for(await this.agent.prompt(messages);!this._agentRunAbortRequested;)',
+];
+// Keep the original message order, but drain the queue only once startup is accepted.
+const prepareNextTurn = [
+  'messages.push(...this._pendingNextTurnMessages);\n        this._pendingNextTurnMessages = [];',
+  '// Queued nextTurn messages are consumed at accepted startup.',
+];
+const bundledPrepareNextTurn = [
+  'messages.push(...this._pendingNextTurnMessages),this._pendingNextTurnMessages=[];',
+  '/* queued nextTurn messages are consumed at accepted startup */',
+];
+const files = (bundle, needsStartupAbort) => [
+  ...(needsStartupAbort ? [['dist/core/agent-session.js', [abortBeforePrompt, prepareNextTurn]]] : []),
   ['dist/modes/interactive/components/model-selector.js', [
     [
     'const modelText = isSelected ? theme.fg("accent", item.id) : item.id;',
@@ -30,6 +49,7 @@ const files = (bundle) => [
       `this.showStatus(persist ? \`Default model: \${model.provider}/\${${label}}\` : \`Model: \${${label}}\`);`],
   ]],
   [bundle, [
+    ...(needsStartupAbort ? [bundledAbortBeforePrompt, bundledPrepareNextTurn] : []),
     ['name=getDistinctModelName({id:item.id,name:item.model.name})',
       'name=item.provider==="codeflare-gateway"?void 0:getDistinctModelName({id:item.id,name:item.model.name})'],
     ['modelText=isSelected?theme.fg("accent",item.id):item.id',
@@ -46,7 +66,7 @@ const files = (bundle) => [
 ];
 
 // Registry SHA-512-verified archives; check complete original bytes, not just anchors.
-// Both releases have the same reviewed display transforms, but distinct source admission.
+// Reviewed releases share the display transforms but have distinct source admission.
 const reviewedVersions = {
   '1.5.0': {
     bundle: 'dist/bundle/chunks/chunk-44DLKSKE.js',
@@ -66,16 +86,27 @@ const reviewedVersions = {
       'dist/bundle/chunks/chunk-VEJDBY3O.js': 'effbbd5d6247983dc11c7ae5796eb24bda88f9ebf78c707d3f92ca73cbb8b51e',
     },
   },
+  '1.7.0': {
+    bundle: 'dist/bundle/chunks/chunk-Q6QBNASS.js',
+    needsStartupAbort: true,
+    originalHashes: {
+      'dist/core/agent-session.js': '3b3fd8453952e6c892d80f1e04f38462736c4758681a38ca1a865bf73ccb844f',
+      'dist/modes/interactive/components/model-selector.js': '540e1aa66416ad2677977f061c4dc96fe6a42f0cdc364d559c0695080abaae56',
+      'dist/modes/interactive/components/settings-selector.js': '27691bbfaeef1c1d77d54a367f364f717040ef1efbf033845c6fd9f283374a64',
+      'dist/modes/interactive/interactive-mode.js': '7e5b0d760ee281e0b6c263a7460c716ab2806c5b1f576a21d2aea0780e03f388',
+      'dist/bundle/chunks/chunk-Q6QBNASS.js': 'd4a719850db037494812e37ee19f73e61fd141a67d7e7e5149a4bf137a24a00e',
+    },
+  },
 };
 
 export function patchPiNativeModelDisplay(root) {
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   if (manifest.name !== '@earendil-works/pi-coding-agent' || !Object.hasOwn(reviewedVersions, manifest.version)) {
-    throw new Error('Native model display patch requires Pi 1.5.0 or 1.5.2');
+    throw new Error(`Native model display patch requires a reviewed Pi version (${Object.keys(reviewedVersions).join(', ')})`);
   }
-  const { bundle, originalHashes } = reviewedVersions[manifest.version];
+  const { bundle, originalHashes, needsStartupAbort } = reviewedVersions[manifest.version];
   const states = new Set();
-  const staged = files(bundle).map(([relative, replacements]) => {
+  const staged = files(bundle, needsStartupAbort).map(([relative, replacements]) => {
     const path = join(root, relative);
     let source = readFileSync(path, 'utf8');
     for (const [before, after] of replacements) {

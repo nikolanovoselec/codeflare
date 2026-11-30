@@ -143,6 +143,7 @@ R2 persistence, rclone bisync, quotas, and file browser.
 **Constraints:**
 
 - Disk-exhausted sync waits for [explicit recovery](#req-stor-041-disk-space-recovery).
+- Replacement writes for unreadable objects require the version fence; a fresh healthy restore can re-admit them without a repair write. See [REQ-STOR-262](#req-stor-262-isolated-unreadable-r2-objects).
 
 **Priority:** P0
 
@@ -174,13 +175,42 @@ R2 persistence, rclone bisync, quotas, and file browser.
 
 **Constraints:**
 
-- Set the bisync-initialized marker even on timeout; shutdown still attempts final sync.
+- Set the bisync-initialized marker even on baseline timeout; shutdown still attempts final sync. Isolated unreadable objects follow [REQ-STOR-262](#req-stor-262-isolated-unreadable-r2-objects).
+- Managed Classic Pi restores the exact current session’s transcript binding and scoped Chat history membership through normal home sync. The membership record grants no access to a missing or invalid transcript. <!-- @impl: entrypoint.sh::RCLONE_FILTERS_COMMON --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-004: Classic Chat history sync admits only the selected session membership record) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualifyHistory) -->
 
 **Priority:** P0
 
 **Dependencies:** [REQ-STOR-001](#req-stor-001-dedicated-per-user-r2-bucket)
 
 **Verification:** Automated: [entrypoint-managed-curation.test.js](../../host/__tests__/entrypoint-managed-curation.test.js), [entrypoint-vault-boot.test.js](../../host/__tests__/entrypoint-vault-boot.test.js), [entrypoint-hooks-merge.test.js](../../host/__tests__/entrypoint-hooks-merge.test.js), [entrypoint-vanished-file-recovery.test.js](../../host/__tests__/entrypoint-vanished-file-recovery.test.js), [entrypoint-rclone-filters.test.js](../../host/__tests__/entrypoint-rclone-filters.test.js), [entrypoint-storage-restart.test.js](../../host/__tests__/entrypoint-storage-restart.test.js); Manual: [startup restore acceptance](../../documentation/lanes/storage-and-sync.md#req-stor-004-startup-restore-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-STOR-262: Isolated unreadable R2 objects
+
+**Intent:** Restore healthy files and protect an unavailable remote copy without blocking workspace startup.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. For ordinary objects, bootstrap allows five seconds total for a GET to start transferring, with at most one retry. Starting a healthy stream releases the first-byte timer. <!-- @impl: scripts/patch-rclone-bisync.py::codeflareRestoreGet --> <!-- @test: scripts/ci/rclone-hermes-empty_test.go (TestCodeflareRestoreGetBudget) -->
+2. Omit isolated objects only if replay restores the other paths within the existing overall deadline. A failed replay never activates exclusions. Listing, throttling, authentication, encryption and managed-policy failures remain errors. <!-- @impl: entrypoint.sh::initial_sync_from_r2 --> <!-- @test: host/__tests__/r2-restore-quarantine.test.js (REQ-STOR-004: bootstrap still restores healthy siblings and never excuses another transfer failure) -->
+3. Startup reports unavailable files independently of the sync result. <!-- @impl: src/routes/container/status.ts::app --> <!-- @impl: web-ui/src/lib/status-mapper.ts::mapStartupDetailsToProgress --> <!-- @impl: web-ui/src/lib/schemas.ts::StartupStatusResponseSchema --> <!-- @impl: host/src/metrics.ts::getRestoreWarning --> <!-- @test: src/__tests__/routes/container-status.test.ts (shows a restore warning independently of %s sync) --> <!-- @test: web-ui/src/__tests__/lib/status-mapper.test.ts (displays a restore omission separately from %s sync) --> <!-- @test: web-ui/src/__tests__/api/contract.test.ts (preserves the restore warning separately from %s sync) -->
+4. Exclude skipped exact keys from bisync for the container's lifetime. A missing local copy never deletes the remote object. A fresh healthy restore replaces old exclusions without changing the live container's deletion history. <!-- @impl: entrypoint.sh::compose_rclone_filters --> <!-- @impl: entrypoint.sh::initial_sync_from_r2 --> <!-- @test: host/__tests__/r2-restore-quarantine.test.js (REQ-STOR-004: excludes just the unreadable key and never deletes a missing or unsafe local copy) --> <!-- @test: host/__tests__/r2-restore-quarantine.test.js (REQ-STOR-004: bootstrap still restores healthy siblings and never excuses another transfer failure) --> <!-- @manual: documentation/lanes/storage-and-sync.md#req-stor-004-startup-restore-acceptance -->
+5. A rebuilt nonempty regular file may replace only the failed remote version or this repair's last acknowledged replacement. A local edit during repair stays eligible; a competing remote write is preserved. <!-- @impl: image/r2-restore-quarantine.mjs::repair --> <!-- @test: scripts/ci/rclone-hermes-empty_test.go (TestCodeflareConditionalRestoreRepair) --> <!-- @test: host/__tests__/r2-restore-quarantine.test.js (a local edit made during repair syncs against our own PUT identity, never a rival’s) -->
+6. Optional repair uses a bounded budget after ordinary save acknowledgement and rotates across pending files. It does not run in final sync or rebuild the baseline. <!-- @impl: entrypoint.sh::start_sync_daemon --> <!-- @impl: image/r2-restore-quarantine.mjs::repair --> <!-- @test: host/__tests__/entrypoint-bisync-behavior.test.js (ordinary sync acknowledges before repair and a final-sync wake skips repair) --> <!-- @test: host/__tests__/r2-restore-quarantine.test.js (a stalled first repair leaves the next eligible key a turn) --> <!-- @test: host/__tests__/r2-restore-quarantine.test.js (quarantine preserves incremental deletes and saves healthy files and Hermes before optional repair) -->
+7. A restore omission does not invalidate a successful final save's Hermes snapshot eligibility. Existing writer and snapshot checks still apply. <!-- @impl: host/src/request-router.ts::createRequestHandler --> <!-- @test: host/__tests__/final-sync-endpoint.test.js (successful Hermes save still produces a snapshot with a workspace restore omission) -->
+
+**Constraints:** Managed paths, control files, and separately transferred Hermes data remain outside this recovery path.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-STOR-004](#req-stor-004-initial-sync-restores-files-on-container-start)
+
+**Verification:** Automated: [Restore and save checks](../../host/__tests__/r2-restore-quarantine.test.js), [Packaged S3 behavior](../../scripts/ci/rclone-hermes-empty_test.go), [Daemon ordering](../../host/__tests__/entrypoint-bisync-behavior.test.js), [Final save](../../host/__tests__/final-sync-endpoint.test.js), [Startup details](../../src/__tests__/routes/container-status.test.ts), [Startup response parsing](../../web-ui/src/__tests__/api/contract.test.ts); Manual: [Startup restore acceptance](../../documentation/lanes/storage-and-sync.md#req-stor-004-startup-restore-acceptance)
 
 **Status:** Implemented
 
@@ -198,11 +228,11 @@ R2 persistence, rclone bisync, quotas, and file browser.
 2. The signal-triggered final bisync is eligible only after recorded baseline success or timeout. <!-- @impl: entrypoint.sh::shutdown_handler --> <!-- @test: host/__tests__/entrypoint-shutdown.test.js (REQ-OPS-010: Graceful container shutdown preserves data) -->
 3. Successful final sync persists admitted session writes in R2. Successful shutdown alone does not prove persistence; failed or timed-out sync can leave writes unsynced. <!-- @impl: entrypoint.sh::shutdown_handler --> <!-- @impl: src/container/container-lifecycle.ts::drainFinalSyncAudited --> <!-- @manual: Compare admitted final bytes by the existing final persistence acceptance procedure. -->
 4. The final bisync runs under a hard watchdog. If it has not completed before the watchdog expires the process is force-killed; the user accepts that the last writes may not have synced. <!-- @test: host/__tests__/entrypoint-shutdown.test.js (REQ-STOR-005 AC4 / REQ-MEM-004 AC6: real watchdog signals and kills stuck sync after released 108s and 12s clock waits) --> <!-- @impl: entrypoint.sh::shutdown_handler --> <!-- @test: host/__tests__/entrypoint-shutdown.test.js (REQ-OPS-010: Graceful container shutdown preserves data) -->
-5. From teardown entry, the awaited live drain gets at most 120 seconds within a shared 135-second cap. The best-effort SIGTERM final-sync trap gets only remaining time, not another 120 seconds; forced teardown can interrupt it and lose final writes. <!-- @impl: src/container/container-lifecycle.ts::destroy --> <!-- @test: src/__tests__/container/index.test.ts (container DO class / REQ-SESSION-002 (one container per session)) -->
+5. A live drain inside ordinary teardown gets at most 120 seconds within the shared 135-second cap. The best-effort SIGTERM trap gets only remaining time; forced teardown can interrupt it and lose final writes. <!-- @impl: src/container/container-lifecycle.ts::destroy --> <!-- @test: src/__tests__/container/index.test.ts (container DO class / REQ-SESSION-002 (one container per session)) -->
 
 **Constraints:**
 
-- All teardown shares the 135-second cap; live drain gets the lesser of 120 seconds and remaining time.
+- Ordinary teardown shares the 135-second cap. [Queued Hermes shutdown](session-lifecycle.md#req-session-043-queued-graceful-shutdown-and-memory-recovery) saves first within the same 120-second sync limit and reuses that result for native teardown.
 - The nominal 120-second trap watchdog neither extends the cap nor guarantees clean exit after SIGTERM; final-byte persistence still requires acceptance.
 - Final and periodic bisync use the same correctness flags.
 
@@ -446,8 +476,8 @@ R2 persistence, rclone bisync, quotas, and file browser.
 
 1. Cleanup searches only the Claude Code and Pi main-session stores; native child directories and all Codex stores remain outside cleanup. <!-- @impl: transcript-retention.mjs::discoverTranscripts --> <!-- @test: host/__tests__/entrypoint-transcript-cleanup.test.js (main transcript retention / REQ-STOR-012) -->
 2. R2 transcript persistence retains the existing exclusions for Claude child artifacts, Pi task transcripts, and Codex session recordings. <!-- @impl: entrypoint.sh::RCLONE_FILTERS_COMMON --> <!-- @test: host/__tests__/entrypoint-governed-sync.test.js (REQ-STOR-012: child transcripts stay outside R2 sync) -->
-3. Each agent independently retains at most ten main transcript files across all nested directories, ranked by recoverable native activity with a deterministic path tie-breaker. <!-- @impl: transcript-retention.mjs::retainLatest --> <!-- @test: host/__tests__/entrypoint-transcript-cleanup.test.js (main transcript retention / REQ-STOR-012) -->
-4. If one candidate has an unsupported shape or no recoverable native activity, that entire agent retains ten files by deterministic filesystem modification time instead. <!-- @impl: transcript-retention.mjs::parseClaudeTimestamp --> <!-- @impl: transcript-retention.mjs::parsePiTimestamp --> <!-- @impl: transcript-retention.mjs::retainLatest --> <!-- @test: host/__tests__/entrypoint-transcript-cleanup.test.js (main transcript retention / REQ-STOR-012) -->
+3. Claude Code retains at most ten and Pi at most thirty main transcript files across all nested directories, ranked by recoverable native activity with a deterministic path tie-breaker and no reserved slot for a Pi binding. <!-- @impl: transcript-retention.mjs::retainLatest --> <!-- @test: host/__tests__/entrypoint-transcript-cleanup.test.js (main transcript retention / REQ-STOR-012) --> <!-- @test: host/__tests__/entrypoint-transcript-cleanup.test.js (REQ-STOR-012 AC3/AC4: production Pi cleanup keeps the thirty highest-ranked transcripts without reserving a Classic binding slot) -->
+4. If one candidate has an unsupported shape or no recoverable native activity, that agent applies its same quota using deterministic filesystem modification time instead. <!-- @impl: transcript-retention.mjs::parseClaudeTimestamp --> <!-- @impl: transcript-retention.mjs::parsePiTimestamp --> <!-- @impl: transcript-retention.mjs::retainLatest --> <!-- @test: host/__tests__/entrypoint-transcript-cleanup.test.js (main transcript retention / REQ-STOR-012) --> <!-- @test: host/__tests__/entrypoint-transcript-cleanup.test.js (REQ-STOR-012 AC3/AC4: production Pi cleanup keeps the thirty highest-ranked transcripts without reserving a Classic binding slot) -->
 5. Apart from separately required [Pi conflict-copy removal](#req-stor-051-pi-transcript-conflict-cleanup), cleanup changes only selected candidate files. Cleanup skips a store if its configured path resolves through a symlink. <!-- @impl: transcript-retention.mjs::main --> <!-- @impl: transcript-retention.mjs::deletePiConflictFiles --> <!-- @impl: transcript-retention.mjs::retainLatest --> <!-- @test: host/__tests__/entrypoint-transcript-cleanup.test.js (AC5: Claude subagents, Pi tasks, and Codex state are untouched) --> <!-- @test: host/__tests__/entrypoint-transcript-cleanup.test.js (REQ-STOR-012 AC1/AC5: a symlinked transcript-root ancestor cannot prune another directory) -->
 6. Normal startup attempts transcript pruning after restore and before signaling PTY prewarm. The degraded host timeout may release prewarm without that signal under [REQ-SESSION-015](session-lifecycle.md#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition). <!-- @impl: entrypoint.sh::release_agent_pty_after_cleanup --> <!-- @impl: host/src/server.ts::waitForInitFlag --> <!-- @test: host/__tests__/entrypoint-transcript-cleanup.test.js (main transcript retention / REQ-STOR-012) -->
 7. After regular or final bisync passes its disk-space and filter checks, it attempts transcript cleanup before invoking the transfer. Cleanup failure alone does not prevent the transfer. <!-- @impl: entrypoint.sh::cleanup_main_transcripts --> <!-- @impl: entrypoint.sh::bisync_with_r2 --> <!-- @test: host/__tests__/entrypoint-transcript-cleanup.test.js (AC7: cleanup failure does not prevent the outbound bisync) -->
@@ -456,6 +486,7 @@ R2 persistence, rclone bisync, quotas, and file browser.
 
 - Adapter paths and native schema checks live in [storage-and-sync.md](../../documentation/lanes/storage-and-sync.md#session-transcript-cleanup); recoverable malformed records retain native ordering, while content heuristics and Codeflare capture/extraction state never classify candidates.
 - Codex retains its existing storage and filtering behavior.
+- Managed Pi history follows the same retention quota; a pruned transcript is not selectable or replaceable on Resume. <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualifyHistory) -->
 
 **Priority:** P1
 
@@ -673,7 +704,7 @@ R2 persistence, rclone bisync, quotas, and file browser.
 4. A continuation response from a superseded browse cannot change the current listing, even after returning to the same prefix. <!-- @impl: web-ui/src/stores/storage.ts::loadMore --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018 AC4: ignores a continuation response from an older browse generation) -->
 5. A failed continuation preserves the rows already loaded. <!-- @impl: web-ui/src/stores/storage.ts::loadMore --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018: preserves rows on failure and retries the same continuation) -->
 6. Retrying a failed continuation reuses its continuation token. <!-- @impl: web-ui/src/stores/storage.ts::loadMore --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018: preserves rows on failure and retries the same continuation) -->
-7. On Dashboard or browser-tab visibility return, Storage reuses the current folder and quietly refreshes it at most once per five minutes. Automatic refresh never replaces paginated rows. Periodic statistics updates continue without reloading the file list. <!-- @impl: web-ui/src/stores/storage.ts::refreshListingOnReturn --> <!-- @impl: web-ui/src/components/StorageBrowser.tsx::StorageBrowser --> <!-- @test: web-ui/src/__tests__/components/StorageBrowser.test.tsx (REQ-STOR-018 AC7: keeps periodic stats without periodically reloading the file list) --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018 AC7: reuses fresh folder rows and quietly refreshes a stale return) --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018 AC7: keeps accumulated pages on return but manual reload replaces them) --> <!-- @impl: web-ui/src/components/Layout.tsx::handleVisibilityChange --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-STOR-018 AC7: visibility return preserves loaded pages while manual Reload replaces them) -->
+7. On Dashboard or browser-tab visibility return, Storage reuses the current folder and quietly refreshes it at most once per five minutes. Automatic refresh never replaces paginated rows. <!-- @impl: web-ui/src/stores/storage.ts::refreshListingOnReturn --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018 AC7: reuses fresh folder rows and quietly refreshes a stale return) --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018 AC7: keeps accumulated pages on return but manual reload replaces them) --> <!-- @impl: web-ui/src/components/Layout.tsx::handleVisibilityChange --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-STOR-018 AC7: visibility return preserves loaded pages while manual Reload replaces them) -->
 
 **Constraints:**
 
@@ -684,7 +715,30 @@ R2 persistence, rclone bisync, quotas, and file browser.
 
 **Dependencies:** [REQ-STOR-007](#req-stor-007-web-file-browser), [REQ-STOR-016](#req-stor-016-file-browser-presentation-and-traversal-safety)
 
-**Verification:** Automated: [FileList.test.tsx](../../web-ui/src/__tests__/components/FileList.test.tsx), [StorageBrowser.test.tsx](../../web-ui/src/__tests__/components/StorageBrowser.test.tsx), [storage.test.ts](../../web-ui/src/__tests__/stores/storage.test.ts), [Layout.test.tsx](../../web-ui/src/__tests__/components/Layout.test.tsx)
+**Verification:** Automated: [FileList.test.tsx](../../web-ui/src/__tests__/components/FileList.test.tsx), [storage.test.ts](../../web-ui/src/__tests__/stores/storage.test.ts), [Layout.test.tsx](../../web-ui/src/__tests__/components/Layout.test.tsx)
+
+**Status:** Implemented
+
+---
+
+### REQ-STOR-056: Background statistics preserve the file listing
+
+**Intent:** Keep a folder usable while quota statistics refresh in the background.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Periodic statistics updates do not reload the file list. <!-- @impl: web-ui/src/components/StorageBrowser.tsx::StorageBrowser --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-056 AC1: periodic stats update without reloading the displayed folder) -->
+2. A failed statistics update does not hide the current file list. <!-- @impl: web-ui/src/stores/storage.ts::fetchStats --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018 AC7: a stats transport failure does not hide the current folder) -->
+
+**Constraints:** None.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-STOR-018](#req-stor-018-file-browser-pagination-is-append-only-and-recoverable)
+
+**Verification:** Automated: [Storage store](../../web-ui/src/__tests__/stores/storage.test.ts)
 
 **Status:** Implemented
 
@@ -1317,7 +1371,7 @@ R2 persistence, rclone bisync, quotas, and file browser.
 1. Initial restore materializes admitted nonempty additions and detected changes. Under SSE-C, a same-size change requires a differing modification time; Governed Mode retains checksum comparison. <!-- @impl: entrypoint.sh::initial_sync_from_r2 --> <!-- @test: host/__tests__/entrypoint-governed-sync.test.js (materializes exact remote bytes for added, removed, same-size changed, and different-size changed files) -->
 2. Within the admitted nonempty file scope, initial restore removes local paths absent from R2. <!-- @impl: entrypoint.sh::initial_sync_from_r2 --> <!-- @test: host/__tests__/entrypoint-governed-sync.test.js (materializes exact remote bytes for added, removed, same-size changed, and different-size changed files) -->
 
-**Constraints:** Governed Mode retains checksum comparison; SSE-C does not use `--size-only`.
+**Constraints:** Governed Mode retains checksum comparison; SSE-C does not use `--size-only`. The only isolated unreadable-object exception is [REQ-STOR-262](#req-stor-262-isolated-unreadable-r2-objects).
 
 **Priority:** P0
 
@@ -1445,9 +1499,10 @@ R2 persistence, rclone bisync, quotas, and file browser.
 1. Disk exhaustion immediately publishes failed sync status. <!-- @impl: entrypoint.sh::record_sync_disk_failure --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (starts a reachable recovery daemon when baseline fails for disk space) -->
 2. When a running session reports failed sync, Storage displays disk-space recovery guidance. <!-- @impl: web-ui/src/components/StorageBrowser.tsx::StorageBrowser --> <!-- @test: web-ui/src/__tests__/components/StorageBrowser.test.tsx (shows a recovery notice and leaves the cloud button usable after sync failure) -->
 3. The cloud retry control remains usable after sync failure. <!-- @impl: web-ui/src/components/StorageBrowser.tsx::StorageBrowser --> <!-- @test: web-ui/src/__tests__/components/StorageBrowser.test.tsx (shows a recovery notice and leaves the cloud button usable after sync failure) -->
-4. Final sync reports a persisted disk-space blocker immediately without requesting a sync cycle. <!-- @impl: host/src/request-router.ts::createRequestHandler --> <!-- @test: host/__tests__/final-sync-endpoint.test.js (reports a disk-space blocker promptly without signaling or clearing it) -->
+4. Ordinary final sync checks for a persisted disk-space blocker at entry. Hermes final save checks during readiness and again after attempting to drain Pi, before dispatch. Either path promptly reports a blocker detected at those checks without dispatching sync. <!-- @impl: host/src/request-router.ts::createRequestHandler --> <!-- @test: host/__tests__/final-sync-endpoint.test.js (reports a disk-space blocker promptly without signaling or clearing it) --> <!-- @test: host/__tests__/final-sync-endpoint.test.js (REQ-SESSION-043: authenticated final sync observes the launch outcome) -->
+5. Final sync reports a persisted blocker found after dispatch without confirming the requested run's outcome. <!-- @impl: host/src/request-router.ts::createRequestHandler --> <!-- @test: host/__tests__/final-sync-endpoint.test.js (REQ-SESSION-043: authenticated final sync observes the launch outcome) -->
 
-**Constraints:** An in-memory-only block prevents transfers but may leave final drain waiting for its timeout.
+**Constraints:** An in-memory-only block prevents transfers but may leave final drain waiting for its timeout. A merge-save request reports a matching startup disable first; the ensuing ordinary drain still reports the blocker. See [REQ-SESSION-043](session-lifecycle.md#req-session-043-queued-graceful-shutdown-and-memory-recovery).
 
 **Priority:** P0
 

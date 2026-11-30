@@ -38,6 +38,10 @@ export function mapStartupDetailsToProgress(status: StartupStatusResponse): Init
       status: syncStatusIndicator,
     });
 
+    if (status.details.restoreWarning) {
+      details.push({ key: 'Workspace restore', value: status.details.restoreWarning, status: 'error' });
+    }
+
     // Terminal status - dynamic
     const terminalServerOk = status.details.terminalServerOk;
     let terminalValue = 'Starting';
@@ -64,6 +68,7 @@ export function mapStartupDetailsToProgress(status: StartupStatusResponse): Init
   return {
     stage: status.stage,
     ...(status.details?.repositoryRestore ? { repositoryRestore: status.details.repositoryRestore } : {}),
+    ...(status.details?.repositoryRestoreRepos?.length ? { repositoryRestoreRepos: status.details.repositoryRestoreRepos } : {}),
     progress: status.progress,
     message: status.message,
     details,

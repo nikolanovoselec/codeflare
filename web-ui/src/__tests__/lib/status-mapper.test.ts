@@ -61,6 +61,16 @@ describe('mapStartupDetailsToProgress', () => {
   });
 
   describe('sync status mapping', () => {
+    it.each(['success', 'failed'] as const)('displays a restore omission separately from %s sync', syncStatus => {
+      const result = mapStartupDetailsToProgress(createStatus({ details: {
+        bucketName: 'b', container: 'c', path: 'p', syncStatus,
+        ...(syncStatus === 'failed' ? { syncError: 'Save failed' } : {}),
+        restoreWarning: 'Workspace restored with 1 unavailable file.',
+      } }));
+      expect(result.details).toContainEqual({ key: 'Workspace restore', value: 'Workspace restored with 1 unavailable file.', status: 'error' });
+      expect(result.details?.find(detail => detail.key === 'Sync')?.value).toBe(syncStatus === 'success' ? 'Synced' : 'Save failed');
+    });
+
     it('maps success to Synced with ok status', () => {
       const result = mapStartupDetailsToProgress(
         createStatus({ details: { bucketName: 'b', container: 'c', path: 'p', syncStatus: 'success' } })

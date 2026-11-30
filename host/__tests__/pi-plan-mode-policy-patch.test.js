@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -26,6 +26,8 @@ const PLAN_FIXTURES = {
   '0.59.6': ['sha512-c749Stq0YL0Sj3W62o8puWOUhvjbExGu4MAreepnuodI3mqDdzm10duT3broRD7J0RdRVJ0dotONH7lT5oxEGA==', 'chunk-W7D6N2MI.ts'],
   '0.60.0': ['sha512-ea+KiLQo4P3tn5Orp/l8sdsvSXjq+Ws3032hakwh9bse0TkONjDpAXPrgww2ppL9XE1jE1kson6jr0jHxpD1kQ==', 'chunk-UJ6TV2YV.ts'],
   '0.60.1': ['sha512-TRG8ncSkkS9qgDSxIgRr5S5hohvB9pC/GaNb1OrIDnkXTDVL9SlU27B45MoZILQdTLzo8qklaniyhBx+7xZ4RA==', 'chunk-UJ6TV2YV.ts'],
+  '0.60.3': ['sha512-uGbCKrJOKqLMBbH2vvmkVWQp4baRArX/xSCyB5LFQaqoUu3dphpdvYam/Kgyv2EYAXuY0I/qS/S2TYsiWmOErg==', 'chunk-OB2K6QCX.ts'],
+  '0.61.0': ['sha512-uTn84fMKfiG40XDHbX6nIA8MM62vfp4TON4wvrM1RXTwroVBsdnhhMkqnv163qQoi8qfcwxFWkc0kA/NNW1bGQ==', 'chunk-WFVV4LZZ.ts'],
 };
 const ENTRYPOINTS = ['src/plan-mode.ts', 'dist/index.ts'];
 const policyPaths = version => ['src/tool-policy.ts', `dist/chunks/${PLAN_FIXTURES[version][1]}`];
@@ -48,7 +50,9 @@ const PINNED_RUNTIME_STUBS = {
       loader: 'js',
       contents: `
         export const defineMenu = (definition) => definition;
-        export const getAgentDir = () => process.cwd();
+        export const getAgentDir = () => new URL('.', import.meta.url).pathname;
+        export const DEFAULT_MAX_BYTES = 50 * 1024;
+        export const createReadTool = () => ({ execute: async () => { throw Error('Unexpected draft read'); } });
         export const getMarkdownTheme = () => ({});
         export const runMenu = async () => ({ kind: "cancel" });
         export const stripTerminalSequences = (value) => value;
@@ -113,7 +117,7 @@ async function bundleFixture(entryPoint, outputPath, exportName = 'default') {
   return exportName === 'namespace' ? fixture : fixture.default;
 }
 
-function createExtensionHarness() {
+function createExtensionHarness({ sessionId } = {}) {
   const commands = new Map();
   const lifecycle = new Map();
   const eventListeners = new Map();
@@ -122,12 +126,17 @@ function createExtensionHarness() {
     { name: 'read', description: 'Read files', sourceInfo: { source: 'builtin' } },
     { name: 'bash', description: 'Run bounded commands', sourceInfo: { source: 'builtin' } },
     { name: 'edit', description: 'Edit files', sourceInfo: { source: 'builtin' } },
+    ...(sessionId ? [{ name: 'write', description: 'Write files', sourceInfo: { source: 'builtin' } }] : []),
   ];
+  if (sessionId) {
+    for (const tool of tools) tool.sourceInfo = { source: 'builtin', path: `builtin:${tool.name}` };
+  }
   let activeTools = [];
   let thinkingLevel = 'medium';
   const sessionManager = {
     getBranch: () => entries,
     getEntries: () => entries,
+    ...(sessionId ? { getSessionId: () => sessionId } : {}),
   };
   const ui = new Proxy({}, { get: () => () => undefined });
   const api = new Proxy({
@@ -217,7 +226,7 @@ async function assertParsedShellAuthorization(root, version) {
   }
 }
 
-for (const version of ['0.56.0', '0.58.3', '0.59.2', '0.60.1']) {
+for (const version of ['0.56.0', '0.58.3', '0.59.2', '0.60.1', '0.60.3', '0.61.0']) {
   it(`REQ-AGENT-266 AC2: Plan ${version} parses configured shell reads before authorizing them`, async t => {
     const root = mkdtempSync(join(tmpdir(), 'pi-plan-parsed-policy-'));
     t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -294,7 +303,7 @@ for (const version of Object.keys(PLAN_FIXTURES)) {
   });
 }
 
-for (const version of ['0.60.0', '0.60.1']) {
+for (const version of ['0.60.0', '0.60.1', '0.60.3', '0.61.0']) {
   it(`REQ-AGENT-152: Plan ${version} is repeatable and fails closed before writes on manifest or source drift`, t => {
     const prepare = root => patchPiPlanModeDirectory(version, root);
     const paths = [...ENTRYPOINTS, ...policyPaths(version)];
@@ -487,7 +496,7 @@ for (const targetVersion of ['0.59.4', '0.59.6', '0.60.0']) {
   });
 }
 
-for (const version of ['0.59.2', '0.59.4']) {
+for (const version of ['0.59.2', '0.59.4', '0.60.3']) {
   it(`REQ-AGENT-266 AC3: candidate Plan ${version} retains published user intent through custom turns but invalidates it on a user prompt`, async (t) => {
     const root = mkdtempSync(join(tmpdir(), 'pi-plan-custom-turn-'));
     t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -527,5 +536,70 @@ for (const version of ['0.59.2', '0.59.4']) {
     const before = paths.map(path => readFileSync(join(root, path), 'utf8'));
     assert.throws(() => patchPiPlanModeDirectory(version, root), /command policy anchors|source digest/);
     assert.deepEqual(paths.map(path => readFileSync(join(root, path), 'utf8')), before);
+  });
+}
+
+for (const entrypoint of ENTRYPOINTS) {
+  it(`REQ-AGENT-266 AC3: Plan 0.61.0 stays read-only on start and resume (${entrypoint})`, async t => {
+    const root = mkdtempSync(join(tmpdir(), 'pi-plan-read-only-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    extractPlanFixture('0.61.0', root);
+    patchPiPlanModeDirectory('0.61.0', root);
+    const extension = await bundleFixture(join(root, entrypoint), join(root, 'plan.mjs'));
+    const sessionId = 'read-only-plan-fixture';
+    const workflowId = '11111111-1111-4111-8111-111111111111';
+    const draft = join(root, 'pi-plan-mode', 'drafts', workflowId, 'plan.md');
+    const activeTools = ['read', 'write', 'edit'];
+    const latest = harness => harness.entries.filter(entry => entry.customType === 'plan-mode-state').at(-1).data;
+    const assertReadOnly = async harness => {
+      assert.equal((await harness.dispatch('tool_call', { toolName: 'read', input: { path: draft } }))?.block, undefined);
+      for (const toolName of ['write', 'edit']) {
+        const result = await harness.dispatch('tool_call', { toolName, toolCallId: `draft-${toolName}`, input: { path: draft } });
+        assert.equal(result?.block, true, toolName);
+      }
+    };
+    const complete = async harness => {
+      const tool = harness.tools.find(candidate => candidate.name === 'plan_mode_complete');
+      const plan = '# Reviewed plan\n\nKeep discovery read-only.';
+      await assert.rejects(tool.execute('empty', {}, undefined, undefined, harness.ctx), /plan must be a string/);
+      assert.equal(latest(harness).latestPlan, undefined);
+      await tool.execute('complete', { plan: `  ${plan}\n` }, undefined, undefined, harness.ctx);
+      assert.equal(latest(harness).latestPlan, plan);
+    };
+
+    const fresh = createExtensionHarness({ sessionId });
+    fresh.ctx.cwd = root;
+    extension(fresh.api, { settingsPath: join(root, 'fresh-settings.json') });
+    await fresh.startSession();
+    fresh.api.setActiveTools(activeTools);
+    await fresh.commands.get('plan').handler('start', fresh.ctx);
+    const freshContext = await fresh.runContext();
+    const saved = structuredClone(fresh.entries);
+    assert.equal(existsSync(join(root, 'pi-plan-mode', 'drafts')), false);
+    assert.doesNotMatch(JSON.stringify(freshContext.messages), /The only file you may change/);
+    await assertReadOnly(fresh);
+    await complete(fresh);
+    await fresh.dispatch('session_shutdown');
+
+    mkdirSync(dirname(draft), { recursive: true, mode: 0o700 });
+    const sentinel = '# Existing draft\n\nRetain these bytes.';
+    writeFileSync(draft, sentinel, { mode: 0o600 });
+    const resumed = createExtensionHarness({ sessionId });
+    resumed.ctx.cwd = root;
+    resumed.entries.push(...saved);
+    latest(resumed).draft = { version: 1, workflowId, sessionId, status: 'active' };
+    resumed.entries.push({ type: 'custom', customType: 'plan-mode-draft-contract', data: {
+      version: 1, authorization: { kind: 'managed', path: draft },
+      boundary: { length: 0, hash: createHash('sha256').update('[]').digest('hex') },
+    } });
+    extension(resumed.api, { settingsPath: join(root, 'resumed-settings.json') });
+    resumed.api.setActiveTools(activeTools);
+    await resumed.startSession();
+    const resumedContext = await resumed.runContext();
+    assert.match(JSON.stringify(resumedContext.messages), /No draft is writable in this session/);
+    await assertReadOnly(resumed);
+    await complete(resumed);
+    assert.equal(readFileSync(draft, 'utf8'), sentinel);
+    await resumed.dispatch('session_shutdown');
   });
 }

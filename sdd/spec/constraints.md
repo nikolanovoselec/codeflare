@@ -14,7 +14,7 @@ Architectural and technology decisions that apply across all domains.
 | Storage | Cloudflare R2 | S3-compatible object storage, per-user buckets, SSE-C encryption |
 | Containers | Cloudflare Containers | Isolated compute per session, SDK-managed lifecycle |
 | State | Durable Objects | Per-session (`container`) and per-user (`timekeeper`) stateful coordination |
-| Sync | rclone bisync v1.75.2-codeflare-bisync1 | Bidirectional file sync between container and R2 every 15 minutes, with verified per-side bookkeeping; explicit UI Sync-now recovery uses SIGUSR2, ordinary/final requests use SIGUSR1 |
+| Sync | rclone bisync v1.75.2-codeflare-bisync1 | Bidirectional file sync between container and R2 every 15 minutes, with verified per-side bookkeeping and [separate ordinary, explicit recovery, and final triggers](../../documentation/lanes/storage-and-sync.md#manual-and-final-sync-triggers-req-stor-015) |
 | Billing | Stripe | Payment processing, subscription management, webhook-driven tier changes |
 | Email | Resend | Transactional notifications (waitlist, access requests, tier changes) |
 | Build | Vite | Frontend bundler, SPA output served as static assets |
@@ -88,7 +88,7 @@ Visible transitional state polls at 5s and stable state at 60s. Hidden documents
 **Applies To:** User (dashboard), System (metrics)
 
 ### CON-PERF-002: Bisync interval 15 minutes (with manual triggers)
-R2 bisync runs every 15 minutes via the daemon, plus the explicit UI Sync-now recovery trigger via SIGUSR2 (ordinary/final daemon requests retain SIGUSR1), plus a final sync on shutdown under the 120 s watchdog. Initial sync timeout 120 s (`SYNC_TIMEOUT`). Baseline establishment timeout is 600 s (10 min) per attempt, at most three attempts, not a total 600 s budget. Existing rescue and recovery semantics remain unchanged. See [AD56](../../documentation/decisions/README.md#ad56-15-minute-bisync-cadence-with-manual-triggers) for the cost-vs-staleness rationale.
+R2 bisync runs every 15 minutes via the daemon. Ordinary requests use SIGUSR1, explicit UI Sync-now recovery uses SIGUSR2, and the awaited final drain uses SIGURG. <!-- @impl: host/src/request-router.ts::createRequestHandler --> <!-- @impl: entrypoint.sh::start_sync_daemon --> The live drain waits up to 120 s within the shared teardown deadline; the separate SIGTERM fallback uses its own 120 s watchdog. <!-- @impl: src/container/container-lifecycle.ts::destroy --> <!-- @impl: src/container/container-metrics.ts::FINAL_SYNC_BUDGET_MS = 120_000 --> <!-- @impl: entrypoint.sh::shutdown_handler --> Initial sync timeout 120 s (`SYNC_TIMEOUT`). Baseline establishment timeout is 600 s (10 min) per attempt, at most three attempts, not a total 600 s budget. Existing rescue and recovery semantics remain unchanged. See [AD56](../../documentation/decisions/README.md#ad56-15-minute-bisync-cadence-with-manual-triggers) for the cost-vs-staleness rationale.
 **Applies To:** System (sync daemon)
 
 ### CON-PERF-003: Tier config cache TTL 60 seconds

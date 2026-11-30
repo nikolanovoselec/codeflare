@@ -976,12 +976,48 @@ describe('Storage Store', () => {
       });
     });
 
-    it('should set error on failure', async () => {
-      mockGetStats.mockRejectedValue(new Error('Stats unavailable'));
+    it('REQ-STOR-056 AC1: periodic stats update without reloading the displayed folder', async () => {
+      vi.useFakeTimers();
+      const file = { key: 'Uploads/example.txt', size: 1, lastModified: '2026-11-20T12:00:00Z' };
+      const stats = { totalFiles: 42, totalFolders: 5, totalSizeBytes: 1048576 };
+      mockBrowseStorage.mockResolvedValue({ objects: [], prefixes: [], isTruncated: false })
+        .mockResolvedValueOnce({ objects: [file], prefixes: [], isTruncated: false });
+      mockGetStats.mockResolvedValue(stats);
+      try {
+        await storageStore.navigateTo('Uploads/');
+        render(() => createComponent(StorageBrowser, {}));
+        expect(screen.getByText('example.txt')).toBeVisible();
+        expect(storageStore.stats).toBeNull();
+        mockBrowseStorage.mockClear();
 
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(storageStore.stats).toEqual(stats);
+
+        const laterStats = { ...stats, totalFiles: 43 };
+        mockGetStats.mockResolvedValue(laterStats);
+        // Reach the freshness boundary so an accidental return-refresh call cannot no-op.
+        await vi.advanceTimersByTimeAsync(270_000);
+
+        expect(storageStore.stats).toEqual(laterStats);
+        expect(mockBrowseStorage).not.toHaveBeenCalled();
+        expect(screen.getByText('example.txt')).toBeVisible();
+      } finally {
+        cleanup();
+        vi.useRealTimers();
+      }
+    });
+
+    it('REQ-STOR-018 AC7: a stats transport failure does not hide the current folder', async () => {
+      const file = { key: 'Uploads/example.txt', size: 1, lastModified: '2026-11-20T12:00:00Z' };
+      const stats = { totalFiles: 42, totalFolders: 5, totalSizeBytes: 1048576 };
+      mockBrowseStorage.mockResolvedValueOnce({ objects: [file], prefixes: [], isTruncated: false });
+      mockGetStats.mockResolvedValueOnce(stats).mockRejectedValueOnce(new TypeError('Failed to fetch'));
       await storageStore.fetchStats();
-
-      expect(storageStore.error).toBe('Stats unavailable');
+      await storageStore.navigateTo('Uploads/');
+      await storageStore.fetchStats();
+      expect(storageStore.error).toBeNull();
+      expect(storageStore.objects).toEqual([file]);
+      expect(storageStore.stats).toEqual(stats);
     });
 
     it('should have null stats initially', () => {
