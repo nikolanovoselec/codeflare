@@ -4,6 +4,7 @@ import { ApiError } from '../api/fetch-helper';
 import type { PiSurface } from '../types';
 
 const SETTLED_POLL_MS = 30_000;
+const isHidden = () => document.visibilityState === 'hidden';
 
 export function isPiWebSwitchPending(status?: PiWebStatus): boolean {
   return status?.phase === 'waiting' || status?.phase === 'stopping' || status?.phase === 'releasing' || status?.phase === 'opening';
@@ -43,7 +44,7 @@ export function createPiWebSurface(sessionId: string, generation: number, onDefi
   const refresh = async () => {
     clearTimeout(timer);
     read?.abort();
-    if (lifetime.signal.aborted || document.visibilityState === 'hidden') return;
+    if (lifetime.signal.aborted || isHidden()) return;
     const current = read = new AbortController();
     try {
       const next = await getPiWebStatus(sessionId, generation, AbortSignal.any([current.signal, AbortSignal.timeout(5000)]));
@@ -62,18 +63,18 @@ export function createPiWebSurface(sessionId: string, generation: number, onDefi
         setUnavailable(true);
       }
     } finally {
-      if (!current.signal.aborted && document.visibilityState !== 'hidden') {
+      if (!current.signal.aborted && !isHidden()) {
         const currentStatus = status();
-        const switching = mutation() || isPiWebSwitchPending(currentStatus) || (attempt() && !mutationError());
+        const switching = mutation() || isPiWebSwitchPending(currentStatus);
         const settled = (currentStatus?.phase === 'active' || currentStatus?.phase === 'complete')
-          && !!currentStatus.surface && !currentStatus.startupQuestion && !unavailable();
+          && !!currentStatus.surface && !currentStatus.startupQuestion && !unavailable() && !attempt() && !mutationError();
         timer = setTimeout(() => void refresh(), switching ? 1_000 : settled ? SETTLED_POLL_MS : 5_000);
       }
     }
   };
 
   const onVisibility = () => {
-    if (document.visibilityState === 'hidden') {
+    if (isHidden()) {
       clearTimeout(timer);
       read?.abort();
     } else void refresh();

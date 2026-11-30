@@ -13,6 +13,7 @@ export interface SessionShutdown {
   snapshotId?: string;
   snapshotUnavailable?: true;
   deadline?: number;
+  finalSaveConfirmed?: boolean;
   mergeVerified?: true;
   mergeFailure?: 'default-model' | 'no-snapshot';
   /** Confirmed result of an earlier deployed revision-based merge. */

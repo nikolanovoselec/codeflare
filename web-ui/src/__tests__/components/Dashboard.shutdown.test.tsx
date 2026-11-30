@@ -21,7 +21,7 @@ const stamp = '2026-11-23T10:00:00.000Z';
 type Phase = 'queued' | 'saving' | 'consolidating' | 'finishing' | 'memory-not-merged';
 type Lifecycle = 'running' | 'stopping' | 'stopped';
 type Projection = { status: Lifecycle; lifecycle: Lifecycle; generation: number; revision: number;
-  shutdownPhase?: Phase; mergeFailure?: 'default-model'; pendingDelete?: boolean; snapshotUnavailable?: boolean;
+  shutdownPhase?: Phase; mergeFailure?: 'default-model' | 'no-snapshot'; pendingDelete?: boolean; snapshotUnavailable?: boolean;
   metrics?: { cpu?: string; mem?: string; hdd?: string; updatedAt?: string; syncStatus?: string } };
 const otherId = 'othershutdownsession';
 let otherShutdown: Projection | undefined;
@@ -960,4 +960,14 @@ it('REQ-SESSION-045: both cards show the two-line Pi default model recovery hint
   project('stopped', 13, 'memory-not-merged');
   await sessionStore.refreshSessionStatuses();
   for (const node of cards) expect(within(node).getByRole('status', { name: 'Memory consolidation failed' })).toBeVisible();
+});
+
+
+it('REQ-SESSION-045: a stopped card distinguishes skipped consolidation from failure', async () => {
+  project('stopped', 12, 'memory-not-merged');
+  catalog = polled = { ...polled!, mergeFailure: 'no-snapshot', snapshotUnavailable: true };
+  await sessionStore.loadSessions();
+  renderDashboard();
+  expect(card().getByRole('status', { name: 'Consolidation skipped' })).toBeVisible();
+  expect(retry()).toBeDisabled();
 });

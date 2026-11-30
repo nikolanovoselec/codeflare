@@ -1793,13 +1793,13 @@ export class container extends Container<Env> implements ContainerEnvState {
   }
 
   private async destroyWithContext(context?: LifecycleLogContext, onNativeExit?: () => Promise<void>,
-    confirmedSave = false, finalEventsAttempted = false): Promise<void> {
+    finalSave: boolean | 'unconfirmed' = false, finalEventsAttempted = false): Promise<void> {
     if (this.sessionKillInFlight) {
       await this.sessionKillInFlight.completion;
       return;
     }
     await lifecycleDestroy(this.lifecycleHost, context, onNativeExit,
-      (this.sessionStartInFlight || this.sessionConfigurationInFlight) ? () => this.quiesceSessionStart() : undefined, confirmedSave, finalEventsAttempted);
+      (this.sessionStartInFlight || this.sessionConfigurationInFlight) ? () => this.quiesceSessionStart() : undefined, finalSave, finalEventsAttempted);
   }
 
   async canQueueHermesShutdown(input: SessionStopRequest): Promise<boolean> {
@@ -1815,7 +1815,7 @@ export class container extends Container<Env> implements ContainerEnvState {
     const repository = new D1SessionRepository(this.env.USAGE_DB);
     const abort = new AbortController();
     this.hermesAttempt = { generation, abort };
-    let reachedSnapshotDecision = false;
+    let finalSaveOutcome: boolean | undefined;
     let confirmedSnapshot: string | undefined;
     const savePhase = recover ? 'recovering-save' : 'saving';
     const assertCurrent = async (phase: typeof savePhase | 'consolidating') => {
@@ -1875,17 +1875,16 @@ export class container extends Container<Env> implements ContainerEnvState {
           }))) throw new Error('Hermes shutdown superseded');
         },
         merge: async ({ deadline, signal, snapshotId, legacyBaselineAbsent, finalSaveConfirmed }) => {
-          reachedSnapshotDecision = true;
+          finalSaveOutcome = finalSaveConfirmed;
           if (!finalSaveConfirmed) this.logger.warn('Hermes final save unconfirmed; using best-effort shutdown',
             { sessionId, generation, intent, hasSnapshot: !!snapshotId });
           confirmedSnapshot = snapshotId;
           const pending = () => transitionShutdown(repository, input, intent, savePhase, job => ({
-            ...job, phase: 'finishing-pending', snapshotId, deadline: undefined,
-            ...(!finalSaveConfirmed && { mergeFailure: 'no-snapshot' as const }),
+            ...job, phase: 'finishing-pending', snapshotId, deadline: undefined, finalSaveConfirmed, mergeFailure: 'no-snapshot',
           }));
           if (!snapshotId && legacyBaselineAbsent === generation && !isEnterpriseMode(this.env)
               && await this.ctx.storage.get<boolean>(HERMES_PRE_BASELINE_STORE_KEY) === true) {
-            await transitionShutdown(repository, input, intent, savePhase, job => ({ ...job, phase: 'finishing', deadline: undefined }));
+            await transitionShutdown(repository, input, intent, savePhase, job => ({ ...job, phase: 'finishing', deadline: undefined, finalSaveConfirmed }));
             return;
           }
           if (!snapshotId || !snapshotPattern.test(snapshotId)) {
@@ -1899,7 +1898,7 @@ export class container extends Container<Env> implements ContainerEnvState {
           }
           signal.throwIfAborted();
           if (!await transitionShutdown(repository, input, intent, savePhase, job => ({
-            ...job, phase: 'consolidating', snapshotId, deadline,
+            ...job, phase: 'consolidating', snapshotId, deadline, finalSaveConfirmed,
           }))) throw new Error('Hermes shutdown superseded');
           const row = await assertCurrent('consolidating');
           const outcome = await this.#runHermesMerge(row, snapshotId, deadline, signal, abort.signal);
@@ -1909,15 +1908,15 @@ export class container extends Container<Env> implements ContainerEnvState {
     } catch {
       if (!abort.signal.aborted) {
         this.logger.warn('Hermes shutdown did not settle normally; preserving saved state', { sessionId, generation });
-        if (reachedSnapshotDecision) {
+        if (finalSaveOutcome !== undefined) {
           if (!await transitionShutdown(repository, input, intent, 'consolidating', job => ({
             ...job, phase: 'finishing-pending',
           }))) await transitionShutdown(repository, input, intent, savePhase, job => ({
-            ...job, phase: 'finishing-pending', snapshotId: confirmedSnapshot,
+            ...job, phase: 'finishing-pending', snapshotId: confirmedSnapshot, finalSaveConfirmed: finalSaveOutcome,
           }));
         } else {
           await transitionShutdown(repository, input, intent, savePhase, job => recover
-            ? { ...job, phase: 'finishing-pending', mergeFailure: 'no-snapshot' }
+            ? { ...job, phase: 'finishing-pending', finalSaveConfirmed: false, mergeFailure: 'no-snapshot' }
             : { ...job, phase: 'save-failed', deadline: undefined });
         }
       }
@@ -2159,7 +2158,8 @@ export class container extends Container<Env> implements ContainerEnvState {
           ...(hermesWriter ? { hermesWriter: true as const } : {}) }, () => this.recordNativeStopExit({
             owner: input.bucket, session: input.sessionId, generation: input.generation,
             terminationIntentId: owned.terminationIntentId!, nativeStopReason: stopReason,
-          }), shutdownIntent !== undefined && owned.shutdown?.hermesDisabledAtStartup !== true,
+          }), shutdownIntent === undefined || job?.hermesDisabledAtStartup ? false
+            : job?.finalSaveConfirmed === true && job.sourceGeneration === undefined ? true : 'unconfirmed',
           shutdownIntent !== undefined && owned.shutdown?.finalEventsAttempted === true);
         await this.recordHermesSettlement(input.sessionId, input.generation, owned);
       }, shutdownIntent)

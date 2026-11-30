@@ -79,9 +79,11 @@ export async function advanceShutdownQueue(env: Env, bucket: string): Promise<vo
       if (job.revision !== undefined) {
         // A versioned result does not verify the fixed master files.
         await transition(current => ({ ...current, phase: 'memory-not-merged', revision: undefined, mergeVerified: undefined }));
+      } else if (job.delete && job.teardownClaimed && (job.phase === 'finishing'
+        || (job.phase === 'finishing-pending' && job.finalSaveConfirmed !== undefined && job.sourceGeneration === undefined))) {
+        await repository.deleteAfterShutdown(row);
       } else if (job.phase === 'finishing') {
-        if (job.delete && job.teardownClaimed) await repository.deleteAfterShutdown(row);
-        else await transition(current => current.mergeVerified ? { ...current, phase: 'merged' } : undefined);
+        await transition(current => current.mergeVerified ? { ...current, phase: 'merged' } : undefined);
       } else if (job.phase === 'killing' && job.mergeVerified) {
         await transition(current => ({ ...current, phase: 'merged' }));
       } else if (job.phase === 'consolidating' || job.phase.endsWith('-uncertain')
@@ -119,7 +121,7 @@ export async function advanceShutdownQueue(env: Env, bucket: string): Promise<vo
       }
       case 'recovering-save':
         if (Date.now() < (job.deadline ?? 0)) return;
-        await transition(current => ({ ...current, phase: 'finishing-pending', mergeFailure: 'no-snapshot' }));
+        await transition(current => ({ ...current, phase: 'finishing-pending', finalSaveConfirmed: false, mergeFailure: 'no-snapshot' }));
         break;
       case 'consolidating':
         if (Date.now() < (job.deadline ?? 0) + MERGE_READBACK_WINDOW_MS) return;

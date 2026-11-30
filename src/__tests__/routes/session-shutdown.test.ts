@@ -92,6 +92,8 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
   let publishDelayedAudit: (() => void) | undefined;
   const cleanup = raceMonitor ? { reached: gate<void>(undefined), resume: gate<void>(undefined) } : undefined;
 
+  const audits = new Map<string, unknown>();
+
   function processFixture(label: string, initiallyRunning: boolean, hasSnapshot: boolean, directGeneration: boolean, idle: boolean, legacyBaselineAbsent: boolean, legacyStore: boolean) {
     let running = initiallyRunning;
     // Model exit confirmation independently of the running hint. The fixture
@@ -242,6 +244,7 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
               if (holdRetryDestroy) throw new Error('Retry provenance storage unavailable');
             }
             records.set(item, structuredClone(data));
+            if (item === 'finalSyncAudit') audits.set(address, data);
           }
         },
         delete: async (key: string | string[]) => {
@@ -373,7 +376,7 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
     states.get(`${owner}-${id}`)!.restoreExit({ owner, session: id, generation, terminationIntentId }, withoutRetryMarker, failCleanup);
     await session(id).collectMetrics({ ownerKey: owner, sessionId: id, generation });
   };
-  return { owner, other, app, path, create, batch, stop, remove, kill, retry, trace, replayExit, idleTick, deliverQueueAlarm, cleanup, latestWriterWork: () => lastWriterWork!,
+  return { owner, other, app, path, create, batch, stop, remove, kill, retry, trace, audit: (id: string) => audits.get(`${owner}-${id}`), replayExit, idleTick, deliverQueueAlarm, cleanup, latestWriterWork: () => lastWriterWork!,
     publishDelayedAudit: () => publishDelayedAudit!(), wake: () => getByName(`storage:${owner}`).wakeHermesShutdownQueue(owner), session,
     evictSnapshot: (id: string) => { delete retained.get(owner)![id]; },
     evictWhilePreparingRetry: (id: string) => { evictAtLaunch.add(id); } };
@@ -572,14 +575,14 @@ it.each(['Stop', 'Delete'] as const)('REQ-SESSION-043: a running predecessor wit
   expect(f.trace).toEqual([`${a}:final-events`, `${a}:save`, `${a}:saved`, `${a}:sigterm`, `${a}:exit`]);
 });
 
-it('REQ-SESSION-043: an unbound Hermes startup result cannot authorize Delete', async () => {
+it('REQ-SESSION-043: an unbound Hermes startup result cannot certify a save', async () => {
   const f = rig(true, false);
   const A = await f.create(a);
   A.exit.release();
-  await expectAccepted(f.remove(a));
+  await expectAccepted(f.stop(a));
   A.save.release({ disabledGeneration: 0 });
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-    status: 'stopped', pendingDelete: true, shutdownPhase: 'memory-not-merged',
+    status: 'stopped', pendingDelete: false, shutdownPhase: 'memory-not-merged',
   }));
   expect(f.trace).not.toContain(`${a}:merge`);
   expect((await f.app().request(f.path(a))).status).toBe(200);
@@ -602,19 +605,20 @@ it.each(['ambiguous', 'timed-out', 'pi-shutdown-unconfirmed', 'pi-shutdown-timeo
     expect(settled[a]).toBeUndefined();
     expect(settled[b]?.status).toBe('stopped');
   });
+  expect(f.audit(a)).toMatchObject({ outcome: 'incomplete', reason: 'final-save-unconfirmed' });
 });
 
 it('REQ-SESSION-043: an expired save failure releases the queue without replay or implied Delete', async () => {
   const f = rig();
   const A = await f.create(a, { hasSnapshot: false });
   const row = (await repository.getSession(f.owner, a))!;
-  expect(await repository.updateShutdown(row, { phase: 'queued', delete: true, intent: 'expired-save' })).toBe(true);
+  expect(await repository.updateShutdown(row, { phase: 'queued', delete: false, intent: 'expired-save' })).toBe(true);
   const queued = (await repository.getSession(f.owner, a))!;
   expect(await repository.updateShutdown(queued, { ...queued.shutdown!, phase: 'save-failed', deadline: Date.now() - 1 })).toBe(true);
   A.exit.release();
   await f.wake();
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-    status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: true, snapshotUnavailable: true, mergeFailure: 'no-snapshot',
+    status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false, snapshotUnavailable: true, mergeFailure: 'no-snapshot',
   }));
   expect(f.trace).toContain(`${a}:saved-snapshot`);
   expect(f.trace).not.toContain(`${a}:save`);
@@ -632,17 +636,17 @@ it.each(['failed', 'not-started', 'disk-refused'] as const)('REQ-SESSION-043: fi
   expect(f.trace.filter(event => event === `${a}:save`)).toHaveLength(2);
 });
 
-it('REQ-MEM-044: a legacy Host receipt cannot authorize fixed-master success or Delete', async () => {
+it('REQ-MEM-044: a legacy Host receipt cannot authorize fixed-master success', async () => {
   const f = rig();
   const A = await f.create(a, { holdMerge: true });
-  await expectAccepted(f.remove(a));
+  await expectAccepted(f.stop(a));
   A.save.release('saved');
   A.merge.release('legacy-merged');
   A.exit.release();
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-    status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: true,
+    status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false,
   }));
-  expect((await f.app().request(f.path(a))).status).toBe(200);
+  expect((await repository.getSession(f.owner, a))?.mergedSnapshotId).toBeUndefined();
 });
 
 it.each(['no restart', 'restart wins'] as const)('REQ-SESSION-006 AC5: Delete after concurrent Stop confirms exit (%s)', async outcome => {
@@ -816,7 +820,7 @@ it.each([false, true])('REQ-SESSION-043: an evicted snapshot cannot start Retry 
   const f = rig();
   const A = await f.create(a, { holdMerge: true });
   A.save.release('saved'); A.exit.release(); A.merge.release('pending');
-  await expectAccepted(f.remove(a));
+  await expectAccepted(f.stop(a));
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged' }));
   if (queued) {
     const B = await f.create(b);
@@ -826,7 +830,7 @@ it.each([false, true])('REQ-SESSION-043: an evicted snapshot cannot start Retry 
     f.evictSnapshot(a);
     B.save.release('saved'); B.exit.release();
     await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-      status: 'stopped', shutdownPhase: 'memory-not-merged', snapshotUnavailable: true, pendingDelete: true, generation: 1,
+      status: 'stopped', shutdownPhase: 'memory-not-merged', snapshotUnavailable: true, pendingDelete: false, generation: 1,
     }));
     expect(f.trace).not.toContain(`${a}:headless-start`);
   } else {
@@ -835,21 +839,21 @@ it.each([false, true])('REQ-SESSION-043: an evicted snapshot cannot start Retry 
   const response = await f.retry(a);
   expect(response.status).toBe(409);
   expect(await response.json()).toMatchObject({ error: 'Saved memory is no longer available for consolidation' });
-  expect((await f.batch())[a]).toMatchObject({ status: 'stopped', generation: 1, pendingDelete: true,
+  expect((await f.batch())[a]).toMatchObject({ status: 'stopped', generation: 1, pendingDelete: false,
     shutdownPhase: 'memory-not-merged', snapshotUnavailable: true });
   expect(f.trace).not.toContain(`${a}:headless-start`);
 });
 
-it('REQ-SESSION-043: Retry refused at launch leaves the stopped row and pending Delete intact', async () => {
+it('REQ-SESSION-043: Retry refused at launch leaves the stopped row intact', async () => {
   const f = rig();
   const A = await f.create(a, { holdMerge: true });
   A.save.release('saved'); A.exit.release(); A.merge.release('pending');
-  await expectAccepted(f.remove(a));
+  await expectAccepted(f.stop(a));
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged' }));
   f.evictWhilePreparingRetry(a);
   await expectAccepted(f.retry(a));
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-    status: 'stopped', shutdownPhase: 'memory-not-merged', snapshotUnavailable: true, pendingDelete: true,
+    status: 'stopped', shutdownPhase: 'memory-not-merged', snapshotUnavailable: true, pendingDelete: false,
   }));
   expect(f.trace).not.toContain(`${a}:headless-start`);
 });
@@ -858,14 +862,14 @@ it.each([true, false])('REQ-SESSION-043: failed headless acknowledgment reports 
   const f = rig();
   const A = await f.create(a, { holdMerge: true });
   A.save.release('saved'); A.exit.release(); A.merge.release('pending');
-  await expectAccepted(f.remove(a));
+  await expectAccepted(f.stop(a));
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged' }));
   await expectAccepted(f.retry(a));
   await vi.waitFor(() => expect(f.trace.filter(event => event === `${a}:merge`)).toHaveLength(2));
   if (evicted) f.evictSnapshot(a);
   A.retryResult.release('http-504');
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-    status: 'stopped', generation: 2, pendingDelete: true, shutdownPhase: 'memory-not-merged',
+    status: 'stopped', generation: 2, pendingDelete: false, shutdownPhase: 'memory-not-merged',
   }));
   expect((await f.batch())[a]?.snapshotUnavailable).toBe(evicted ? true : undefined);
 });
@@ -1171,18 +1175,18 @@ it('REQ-SESSION-043: fences terminal and browser ingress before merge but preser
   expect(f.trace.filter(event => [`${a}:final-events`, `${a}:save`].includes(event))).toEqual([`${a}:final-events`, `${a}:save`]);
 });
 
-it('REQ-SESSION-043: retains a saved failed Delete after exit and advances the queue without deleting it', async () => {
+it('REQ-SESSION-043: retains a failed Stop after exit and advances the queue', async () => {
   const f = rig();
   const [A, B] = await Promise.all([f.create(a, { holdMerge: true }), f.create(b)]);
-  await expectAccepted(f.remove(a));
+  await expectAccepted(f.stop(a));
   await expectAccepted(f.stop(b));
   A.save.release('saved'); A.merge.release('pending');
-  await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({ status: 'stopping', pendingDelete: true }));
+  await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({ status: 'stopping', pendingDelete: false }));
   expect(f.trace).not.toContain(`${b}:save`);
   A.exit.release(); B.save.release('saved'); B.exit.release();
   await vi.waitFor(async () => {
     const settled = await f.batch();
-    expect(settled[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: true });
+    expect(settled[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false });
     expect(settled[b]?.status).toBe('stopped');
   });
   expect(await f.session(a).hermesWriterSettled(f.owner, { sessionId: a, generation: 1 })).toBe(false);
@@ -1215,7 +1219,7 @@ it('REQ-SESSION-043: retains a saved failed Delete after exit and advances the q
 it('REQ-SESSION-043: confirmed recovery Delete removes only the observed stopped session without merging', async () => {
   const f = rig();
   const [A] = await Promise.all([f.create(a, { holdMerge: true }), f.create(b)]);
-  await expectAccepted(f.remove(a));
+  await expectAccepted(f.stop(a));
   A.save.release('saved'); A.merge.release('pending'); A.exit.release();
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged' }));
   const observed = (await repository.getSession(f.owner, a))!;
@@ -1264,10 +1268,7 @@ it.each(['skipped', 'pending'] as const)('REQ-SESSION-043: Delete uses the Host 
   expect(A.mergeRequest).not.toHaveProperty('gateway');
   A.merge.release(outcome);
   A.exit.release();
-  if (outcome === 'skipped') await vi.waitFor(async () => expect((await f.app().request(f.path(a))).status).toBe(404));
-  else await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-    status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: true,
-  }));
+  await vi.waitFor(async () => expect((await f.app().request(f.path(a))).status).toBe(404));
 });
 
 it.each(['onboarding', 'saas'] as const)('REQ-SESSION-043: Delete completes after saving a relaunched legacy store with no baseline (%s)', async mode => {
@@ -1279,13 +1280,13 @@ it.each(['onboarding', 'saas'] as const)('REQ-SESSION-043: Delete completes afte
   expect(f.trace).not.toContain(`${a}:merge`);
 });
 
-it('REQ-SESSION-043: a save-only response cannot delete a baseline-capable store', async () => {
+it('REQ-SESSION-043: a save-only response does not clear recovery for a baseline-capable store', async () => {
   const f = rig('saas');
   const A = await f.create(a, { hasSnapshot: false, legacyBaselineAbsent: true });
-  await expectAccepted(f.remove(a));
+  await expectAccepted(f.stop(a));
   A.save.release('saved'); A.exit.release();
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-    status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: true,
+    status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false,
   }));
   expect(f.trace).not.toContain(`${a}:merge`);
 });
@@ -1293,19 +1294,20 @@ it('REQ-SESSION-043: a save-only response cannot delete a baseline-capable store
 it('REQ-SESSION-043: stops a confirmed save without a trustworthy baseline but never infers a merge or deletes it', async () => {
   const f = rig();
   const A = await f.create(a, { hasSnapshot: false });
-  await expectAccepted(f.remove(a));
+  await expectAccepted(f.stop(a));
   A.save.release('saved'); A.exit.release();
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-    status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: true, snapshotUnavailable: true,
+    status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false, snapshotUnavailable: true, mergeFailure: 'no-snapshot',
   }));
   expect(f.trace).not.toContain(`${a}:merge`);
+  expect(f.audit(a)).toMatchObject({ outcome: 'completed' });
   expect((await f.app().request(f.path(a))).status).toBe(200);
 });
 
-it.each(['uncertain', 'http-504', 'host-lost'] as const)('REQ-SESSION-043: unconfirmed master transfer (%s) retains Delete and releases the queue only after exit', async outcome => {
+it.each(['uncertain', 'http-504', 'host-lost'] as const)('REQ-SESSION-043: unconfirmed master transfer (%s) retains the stopped card and releases the queue only after exit', async outcome => {
   const f = rig();
   const [A, B] = await Promise.all([f.create(a, { holdMerge: true }), f.create(b)]);
-  await expectAccepted(f.remove(a));
+  await expectAccepted(f.stop(a));
   await expectAccepted(f.stop(b));
   A.save.release('saved');
   await vi.waitFor(() => expect(f.trace).toContain(`${a}:merge`));
@@ -1315,7 +1317,7 @@ it.each(['uncertain', 'http-504', 'host-lost'] as const)('REQ-SESSION-043: uncon
   A.exit.release(); B.save.release('saved'); B.exit.release();
   await vi.waitFor(async () => {
     const settled = await f.batch();
-    expect(settled[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: true });
+    expect(settled[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false });
     expect(settled[b]?.status).toBe('stopped');
   });
   expect(f.trace.indexOf(`${a}:exit`)).toBeLessThan(f.trace.indexOf(`${b}:save`));
@@ -1385,7 +1387,7 @@ it('REQ-SESSION-043: a Host that never responds reaches the merge observation de
   const timeouts = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms =>
     ms > HERMES_MERGE_BUDGET_MS ? clock.signal : nativeTimeout(ms));
   try {
-    await expectAccepted(f.remove(a));
+    await expectAccepted(f.stop(a));
     await expectAccepted(f.stop(b));
     A.save.release('saved');
     await vi.waitFor(() => expect(f.trace).toContain(`${a}:merge`));
@@ -1395,7 +1397,7 @@ it('REQ-SESSION-043: a Host that never responds reaches the merge observation de
     A.exit.release(); B.save.release('saved'); B.exit.release();
     await vi.waitFor(async () => {
       const settled = await f.batch();
-      expect(settled[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: true });
+      expect(settled[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false });
       expect(settled[b]?.status).toBe('stopped');
     });
     expect(f.trace.indexOf(`${a}:exit`)).toBeLessThan(f.trace.indexOf(`${b}:save`));
@@ -1422,4 +1424,18 @@ it('REQ-SESSION-045: a classified default model failure is projected after Stop'
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
     status: 'stopped', shutdownPhase: 'memory-not-merged', mergeFailure: 'default-model',
   }));
+});
+
+
+it('REQ-SESSION-043: Delete without a usable snapshot waits for native exit', async () => {
+  const f = rig();
+  const A = await f.create(a, { hasSnapshot: false });
+  await expectAccepted(f.remove(a));
+  A.save.release('ambiguous');
+  await vi.waitFor(() => expect(f.trace).toContain(`${a}:sigterm`));
+  expect((await f.app().request(f.path(a))).status).toBe(200);
+  A.exit.release();
+  await vi.waitFor(async () => expect((await f.app().request(f.path(a))).status).toBe(404));
+  expect(f.trace).not.toContain(`${a}:merge`);
+  expect(f.audit(a)).toMatchObject({ outcome: 'incomplete', reason: 'final-save-unconfirmed' });
 });

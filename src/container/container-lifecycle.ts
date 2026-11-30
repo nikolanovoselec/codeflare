@@ -536,7 +536,7 @@ async function recordFinalSyncAudit(host: LifecycleHost, result: FinalSyncResult
  * resurrect the KV entry (REQ-SESSION-009).
  */
 export async function destroy(host: LifecycleHost, context?: LifecycleLogContext,
-  onNativeExit?: () => Promise<void>, quiesceStart?: () => Promise<void>, confirmedSave = false, finalEventsAttempted = false): Promise<void> {
+  onNativeExit?: () => Promise<void>, quiesceStart?: () => Promise<void>, finalSave: boolean | 'unconfirmed' = false, finalEventsAttempted = false): Promise<void> {
   const diagnostic: LifecycleLogContext = context ? { ...context } : {
     sessionId: host._sessionId, lifecycleGeneration: host._observedLifecycleGeneration ?? null, incidentId: null, reason: 'unknown',
   };
@@ -658,9 +658,11 @@ export async function destroy(host: LifecycleHost, context?: LifecycleLogContext
   // failure/timeout so we always fall through to stop. Emit a durable audit
   // event recording the outcome so a skipped/failed final sync on delete is
   // never silent (#516).
-  let syncResult: FinalSyncResult = { outcome: 'completed' };
+  let syncResult: FinalSyncResult = finalSave === 'unconfirmed'
+    ? { outcome: 'incomplete', reason: 'final-save-unconfirmed' }
+    : { outcome: 'completed' };
   try {
-    if (!confirmedSave) syncResult = await withinDeadline(() => drainFinalSyncAudited(
+    if (finalSave === false) syncResult = await withinDeadline(() => drainFinalSyncAudited(
       host,
       Math.max(1, Math.min(FINAL_SYNC_BUDGET_MS, hardKillMs - (Date.now() - start))),
       auditAuthToken,

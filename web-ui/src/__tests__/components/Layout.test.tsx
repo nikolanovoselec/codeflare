@@ -1218,7 +1218,9 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         expect(switches).toEqual([first]);
         if (scenario === 'rejected') {
           acknowledge();
-          await vi.advanceTimersByTimeAsync(5000);
+          await vi.advanceTimersByTimeAsync(0);
+          document.dispatchEvent(new Event('visibilitychange'));
+          await vi.advanceTimersByTimeAsync(0);
           expect(switches).toEqual([first]);
           expect(mode()).toBeEnabled();
           dashboard();
@@ -1229,7 +1231,9 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         }
         published = true;
         if (scenario === 'unacknowledged') acknowledge();
-        await vi.advanceTimersByTimeAsync(5000);
+        await vi.advanceTimersByTimeAsync(0);
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(0);
       }
       if (scenario === 'superseded') {
         await waitFor(() => expect(switches).toEqual([first, first]));
