@@ -398,7 +398,7 @@ Open the dropdown and verify **Vibe Mode** and **Code Mode**, with an accent-fil
 - For [REQ-AGENT-276 AC7](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), with Pi still offered, reopen a running session in the opposite Dashboard mode after reload. It keeps its current mode without a handoff. Switch it from the workspace header.
 - For [REQ-AGENT-276 AC6](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), with Pi still offered, Stop the disposable session normally, change the Dashboard default, and Resume. It opens in its last confirmed workspace mode.
 
-For [REQ-AGENT-303](../../sdd/spec/agents.md#req-agent-303-session-surfaces-after-enterprise-pi-policy-changes), use disposable Pi sessions after Enterprise policy stops offering Pi:
+For [REQ-AGENT-303](../../sdd/spec/agents.md#req-agent-303-session-surfaces-after-enterprise-pi-policy-changes), use disposable sessions where Pi remains installed but Enterprise policy no longer offers it:
 
 - Reopen a generation whose `effectivePiSurface` is `chat`. Verify the unavailable notice appears and the browser Network panel shows no `POST` to the Pi Web `/_switch` endpoint.
 - Resume a stopped session saved in Vibe. Verify Code opens and stays visible after reload.
