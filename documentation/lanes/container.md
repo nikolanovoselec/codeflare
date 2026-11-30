@@ -365,7 +365,7 @@ Final save is best-effort: three retries at most within a shared three-minute bu
 
 On an older Host, the legacy save-only acknowledgement permits ordinary Stop or Delete after native exit for a proven pre-baseline non-Enterprise store with an explicit current-generation legacy save-only acknowledgement ([REQ-SESSION-043](../../sdd/spec/session-lifecycle.md#req-session-043-queued-graceful-shutdown-and-memory-recovery)). Relaunch on the updated Host with consolidation enabled uses [normal consolidation](vault.md#hermes-shutdown-storage-acceptance). See [private Hermes shutdown Host API](api-reference.md#private-hermes-shutdown-host-api).
 
-Without an authorized model, the Host still checks the exact saved delta. A verified no-op permits Delete after confirmed exit. A nonempty change grants no merge receipt. <!-- @impl: src/container/index.ts::runHermesMerge --> <!-- @impl: host/src/hermes-shutdown-merge.ts::runHermesShutdownMerge -->
+Without an authorized model, the Host still checks the exact saved delta. A verified no-op settles consolidation without inference. A nonempty change grants no merge receipt. <!-- @impl: src/container/index.ts::runHermesMerge --> <!-- @impl: host/src/hermes-shutdown-merge.ts::runHermesShutdownMerge -->
 
 A stopped recovery card shows **Memory consolidation failed** over dimmed metrics. Use **Retry** at the bottom of the card or select the card to resume.
 
@@ -549,7 +549,7 @@ Without reloading either surface, a successful Stop leaves a stopped card with n
 
 On a saved-but-unmerged fixture, check the failure subtitle over dimmed metrics and the full-width **Retry** button. Before Retry or Resume, open each **⋯** menu and verify **Delete** asks for confirmation that memory will not be consolidated ([REQ-SESSION-043](../../sdd/spec/session-lifecycle.md#req-session-043-queued-graceful-shutdown-and-memory-recovery)). Retry must not open a terminal. Selecting the card resumes the saved workspace without restarting the old retry. Verify neither action is available during headless Retry or a managed update. Record the build and viewport or device.
 
-At the narrowest Dashboard and dropdown card widths, verify the classified model failure fits exactly two lines (`MEMORY FAILED` above `SET DEFAULT /MODEL`), with no wrap or overlap. Verify a missing snapshot shows **Consolidation skipped** and disables Retry.
+At the narrowest Dashboard and dropdown card widths, verify a `default-model` failure fits exactly two lines (`MEMORY FAILED` above `SET DEFAULT /MODEL`), with no wrap or overlap. Verify a Stop with no usable snapshot at shutdown shows **Consolidation skipped** and disables Retry. Later eviction disables Retry but does not imply consolidation was skipped.
 
 ## Lifecycle evidence boundaries
 

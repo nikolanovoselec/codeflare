@@ -111,3 +111,24 @@ it('REQ-AGENT-273: slows settled status reads, pauses while hidden, and observes
     expect(f.mutations).toEqual([]);
   } finally { f.dispose(); visibility.mockRestore(); }
 });
+
+
+it('REQ-AGENT-273: reconciles a locally pending switch in a continuously visible tab', async () => {
+  vi.useFakeTimers();
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  const f = fixture(() => Response.json({ phase: 'active', surface: 'terminal' }));
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    f.observer.select('chat');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.observer.mutation()).toBeUndefined();
+    expect(f.observer.switchingTarget()).toBe('chat');
+    expect(f.observer.status()?.surface).toBe('terminal');
+
+    f.status({ phase: 'complete', surface: 'chat', target: 'chat', requestId: String(f.mutations[0].body.requestId) });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(f.observer.status()?.surface).toBe('chat');
+    expect(f.observer.switchingTarget()).toBeUndefined();
+    expect(f.mutations).toHaveLength(1);
+  } finally { f.dispose(); visibility.mockRestore(); }
+});

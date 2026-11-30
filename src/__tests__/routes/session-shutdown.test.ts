@@ -899,6 +899,7 @@ it.each([true, 'onboarding', 'saas'] as const)('REQ-SESSION-043: Retry launches 
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({ status: 'stopped', generation: 2 }));
   expect((await f.batch())[a]?.shutdownPhase).toBeUndefined();
   expect(f.trace.filter(event => event === `${a}:save`)).toHaveLength(1);
+  expect(f.audit(a)).toMatchObject({ outcome: 'not-applicable', lifecycleGeneration: 2 });
 });
 
 it.each([false, true])('REQ-MEM-042 AC3: headless Retry preserves settlement of the saved writer after Delete (pre-rollout %s)', async preRolloutRetry => {
@@ -1438,4 +1439,22 @@ it('REQ-SESSION-043: Delete without a usable snapshot waits for native exit', as
   await vi.waitFor(async () => expect((await f.app().request(f.path(a))).status).toBe(404));
   expect(f.trace).not.toContain(`${a}:merge`);
   expect(f.audit(a)).toMatchObject({ outcome: 'incomplete', reason: 'final-save-unconfirmed' });
+});
+
+
+it('REQ-SESSION-043: Delete with a lost merge response waits for native exit', async () => {
+  const f = rig();
+  const A = await f.create(a, { holdMerge: true });
+  await expectAccepted(f.remove(a));
+  A.save.release('saved');
+  await vi.waitFor(() => expect(f.trace).toContain(`${a}:merge`));
+  A.merge.release('host-lost');
+  await vi.waitFor(() => expect(f.trace).toContain(`${a}:sigterm`));
+  const finishing = await repository.getSession(f.owner, a);
+  expect(finishing?.shutdown).toMatchObject({ phase: 'finishing-pending', teardownClaimed: true });
+  expect(finishing?.shutdown?.mergeVerified).toBeUndefined();
+  expect(finishing?.mergedSnapshotId).toBeUndefined();
+  expect((await f.app().request(f.path(a))).status).toBe(200);
+  A.exit.release();
+  await vi.waitFor(async () => expect((await f.app().request(f.path(a))).status).toBe(404));
 });

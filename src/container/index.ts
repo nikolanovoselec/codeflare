@@ -110,6 +110,7 @@ import {
   onError as lifecycleOnError,
   type LifecycleHost,
   type LifecycleLogContext,
+  type PriorFinalSave,
 } from './container-lifecycle';
 
 import { HERMES_MERGE_BUDGET_MS, mergeAfterFinalSave, verifiedHermesMerge } from './hermes-shutdown';
@@ -1793,7 +1794,7 @@ export class container extends Container<Env> implements ContainerEnvState {
   }
 
   private async destroyWithContext(context?: LifecycleLogContext, onNativeExit?: () => Promise<void>,
-    finalSave: boolean | 'unconfirmed' = false, finalEventsAttempted = false): Promise<void> {
+    finalSave: PriorFinalSave = false, finalEventsAttempted = false): Promise<void> {
     if (this.sessionKillInFlight) {
       await this.sessionKillInFlight.completion;
       return;
@@ -2159,7 +2160,8 @@ export class container extends Container<Env> implements ContainerEnvState {
             owner: input.bucket, session: input.sessionId, generation: input.generation,
             terminationIntentId: owned.terminationIntentId!, nativeStopReason: stopReason,
           }), shutdownIntent === undefined || job?.hermesDisabledAtStartup ? false
-            : job?.finalSaveConfirmed === true && job.sourceGeneration === undefined ? true : 'unconfirmed',
+            : job?.sourceGeneration !== undefined ? 'not-applicable'
+            : job?.finalSaveConfirmed === true ? true : 'unconfirmed',
           shutdownIntent !== undefined && owned.shutdown?.finalEventsAttempted === true);
         await this.recordHermesSettlement(input.sessionId, input.generation, owned);
       }, shutdownIntent)
