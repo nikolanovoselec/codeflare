@@ -3233,13 +3233,38 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     });
 
     it.each(['onDashboardSessionSelect', 'onStartSession'] as const)('uses ordinary Start for a saved Pi session no longer selectable (%s)', async action => {
+      navigationRendering.realTerminalArea = true;
       const id = 'abcdef0123456789';
       mockAllowedAgents = ['bash'];
-      mockSessions = [createMockSession({ id, status: 'stopped', workspace: 'terminal', agentType: 'pi', piSurface: 'chat' })];
-      vi.mocked(sessionStore.startSession).mockResolvedValueOnce(undefined);
+      mockSessions = [createMockSession({ id, status: 'stopped', workspace: 'terminal', agentType: 'pi', piSurface: 'chat', generation: 7 })];
+      mockVisiblePanes = [{ sessionId: id, terminalId: '1' }];
+      const fetch = vi.fn(async (_input: string) => Response.json({}));
+      vi.stubGlobal('fetch', fetch);
+      vi.mocked(sessionStore.startSession).mockImplementationOnce(async () => {
+        mockSessions = [{ ...mockSessions[0], status: 'running', lifecycle: 'running', generation: 8 }];
+        bumpSessionStoreVersion();
+      });
+      try {
+        render(() => <Layout />);
+        if (action === 'onDashboardSessionSelect') fireEvent.click(await screen.findByRole('button', { name: 'Return to session' }));
+        else fireEvent.click(await screen.findByRole('button', { name: 'Start session' }));
+        expect(sessionStore.startSession).toHaveBeenCalledWith(id);
+        expect(await screen.findByTestId('workspace-content')).toBeVisible();
+        expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
+        expect(fetch.mock.calls.some(args => String(args[0]).includes('/api/pi-web/'))).toBe(false);
+      } finally { cleanup(); vi.unstubAllGlobals(); }
+    });
+
+    it('explains unavailable Vibe when reopening a running saved Chat after Pi is deactivated', async () => {
+      navigationRendering.realTerminalArea = true;
+      const id = 'abcdef0123456789';
+      mockAllowedAgents = ['bash'];
+      mockSessions = [createMockSession({ id, status: 'running', workspace: 'terminal', agentType: 'pi', piSurface: 'chat', generation: 7 })];
+      window.history.replaceState(null, '', `/app/session/${id}`);
       render(() => <Layout />);
-      await (window as any).__terminalAreaProps[action](id);
-      expect(sessionStore.startSession).toHaveBeenCalledWith(id);
+      expect(await screen.findByText('Vibe is unavailable under the current workspace policy.')).toBeVisible();
+      expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('workspace-content')).not.toBeInTheDocument();
     });
 
     it('REQ-IDE-049 AC1: stopped VS Code selection starts while remaining on dashboard', async () => {

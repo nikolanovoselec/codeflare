@@ -96,6 +96,7 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
   } catch { /* Stock also tolerates unavailable browser storage. */ }
 
   let observer: MutationObserver | undefined;
+  let stopHistorySignal: (() => void) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let transcriptPoll: ReturnType<typeof setInterval> | undefined;
   let stopCompactWatch: (() => void) | undefined;
@@ -107,6 +108,7 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
   createEffect(on(() => props.startupQuestion, () => updateBootstrapWatch?.()));
   const cancel = () => {
     observer?.disconnect(); accentObserver?.disconnect(); clearTimeout(timer); clearInterval(transcriptPoll);
+    stopHistorySignal?.(); stopHistorySignal = undefined;
     stopBootstrapWatch?.(); stopBootstrapWatch = undefined;
     stopCompactWatch?.();
   };
@@ -310,6 +312,10 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
         }, 5000);
       }
     };
+    if (reportsTranscriptReadiness) {
+      doc.addEventListener('codeflare-transcript-readiness', check);
+      stopHistorySignal = () => doc.removeEventListener('codeflare-transcript-readiness', check);
+    }
     observer = new MutationObserver(check);
     observer.observe(root, { attributes: true, attributeFilter: ['data-pi-web-loading'] });
     // The stock chat-view can mount inside a shadow root after the iframe load.

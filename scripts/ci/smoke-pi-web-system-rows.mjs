@@ -37,8 +37,11 @@ try {
   chat.historyReady = false;
   await chat.updateComplete;
   if (chat.hasAttribute('data-codeflare-history-ready')) throw Error('Unloaded history must not signal readiness');
+  let notified = false;
+  document.addEventListener('codeflare-transcript-readiness', () => { notified = true; }, { once: true });
   chat.historyReady = true;
   await chat.updateComplete;
+  if (!notified) throw Error('The document must hear when the stock transcript becomes ready');
   if (!chat.hasAttribute('data-codeflare-history-ready')) throw Error('Ready empty history must notify the embedding layout');
   const line = (role, type, text) => ({ role, parts: [{ type, text }] });
   const messages = [line('user', 'text', 'fixture user'), line('assistant', 'text', 'fixture reply'),

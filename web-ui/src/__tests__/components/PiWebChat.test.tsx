@@ -162,7 +162,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it('enables Open on the same Chat frame when history arrives after the last retry deadline', async () => {
+  it.each([false, true])('enables Open on the same Chat frame after the last retry deadline (late root: %s)', async lateRoot => {
     vi.useFakeTimers();
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     try {
@@ -174,16 +174,22 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       const doc = document.implementation.createHTMLDocument();
       Object.defineProperty(doc, 'URL', { value: frame.src });
       doc.documentElement.setAttribute('data-codeflare-transcript-readiness', '');
-      const shell = doc.body.appendChild(doc.createElement('pi-web-app')).attachShadow({ mode: 'open' });
-      shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view></conversation-layout></main>';
-      const chat = Object.assign(shell.querySelector('chat-view')!, { sessionId: new URL(frame.src).searchParams.get('session'), historyReady: false });
+      const app = doc.body.appendChild(doc.createElement('pi-web-app'));
+      const mount = () => {
+        const shell = app.attachShadow({ mode: 'open' });
+        shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view></conversation-layout></main>';
+        return Object.assign(shell.querySelector('chat-view')!, { sessionId: new URL(frame.src).searchParams.get('session'), historyReady: false });
+      };
+      const existing = lateRoot ? undefined : mount();
       Object.defineProperty(frame, 'contentDocument', { value: doc });
       fireEvent.load(frame);
       await vi.advanceTimersByTimeAsync(31_000);
       expect(exhausted).toHaveBeenCalled();
       expect(ready).not.toHaveBeenCalledWith(true, expect.any(Function));
+      const chat = existing ?? mount();
       chat.historyReady = true;
       chat.setAttribute('data-codeflare-history-ready', '');
+      if (lateRoot) app.dispatchEvent(new Event('codeflare-transcript-readiness', { bubbles: true }));
       await Promise.resolve();
       expect(ready).toHaveBeenLastCalledWith(true, expect.any(Function));
       expect(chatFrame()).toBe(frame);

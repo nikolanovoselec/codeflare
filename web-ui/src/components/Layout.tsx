@@ -440,7 +440,16 @@ const Layout: Component<LayoutProps> = (props) => {
       || (status && status.phase !== 'opening' && status.phase !== 'complete' && status.phase !== 'active'))));
     return { start, frame, blocked };
   });
+  const [ordinaryPiStart, setOrdinaryPiStart] = createSignal<{ id: string; generation?: number }>();
+  const unavailableVibe = () => {
+    const session = sessionStore.getActiveSession();
+    return !piSurfaceAllowed() && isPiWebSession(session) && session?.piSurface === 'chat'
+      && session.status === 'running'
+      && (session.lifecycle === undefined || session.lifecycle === 'running')
+      && !(ordinaryPiStart()?.id === session.id && ordinaryPiStart()?.generation === session.generation);
+  };
   const showPiWebPanel = createMemo(() => {
+    if (unavailableVibe()) return true;
     const status = piWebStatus();
     const displayed = displayedPi().surface;
     if (displayed) return displayed === 'chat' || !!status?.startupQuestion;
@@ -1069,8 +1078,12 @@ const Layout: Component<LayoutProps> = (props) => {
   const shutdownBlocksSelection = (session: SessionWithStatus) => isShutdownInProgress(session.shutdownPhase)
     || (session.shutdownPhase !== undefined && sessionStore.isMemoryRetryPending(session.id));
 
-  const savedStartSurface = (session: SessionWithStatus) => isPiWebSession(session)
-    && piSurfaceAllowed() ? session.piSurface : undefined;
+  const savedStartSurface = (session: SessionWithStatus) => {
+    if (!isPiWebSession(session)) return undefined;
+    if (piSurfaceAllowed()) return session.piSurface;
+    if (session.generation !== undefined) setOrdinaryPiStart({ id: session.id, generation: session.generation + 1 });
+    return undefined;
+  };
 
   const openSessionWorkspace = (
     id: string,
@@ -1547,7 +1560,7 @@ const Layout: Component<LayoutProps> = (props) => {
                       onCancel={cancelPiWeb} onRetry={retryPiWeb()} />
                   </Show>
                   <Show when={!piWebStatus() && !piWebProblem()}>
-                    <div class="pi-web-chat__space"><p role="status">{awaitingChatStart() ? 'Preparing Chat…' : 'Checking Pi surface…'}</p></div>
+                    <div class="pi-web-chat__space"><p role="status">{unavailableVibe() ? 'Vibe is unavailable under the current workspace policy.' : awaitingChatStart() ? 'Preparing Chat…' : 'Checking Pi surface…'}</p></div>
                   </Show>
                 </div>
               </Show>

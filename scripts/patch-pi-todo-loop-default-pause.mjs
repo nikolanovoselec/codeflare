@@ -10,6 +10,10 @@ const ENTRYPOINT = './src/index.ts';
 const PRISTINE_SHA256 = '981bc66427301ec107ca4c32c3499e62ed2a0038ef17096d4b45a62506c08e4e';
 const PRISTINE = '\n\t\t...initialState(),\n\t\tpaused: false,\n';
 const PAUSED = '\n\t\t...initialState(),\n\t\tpaused: true,\n';
+const CONTINUE = 'content: decision.hint ? MARKER_BODY_HINT : MARKER_BODY,';
+const REVIEW_WAIT = 'If you are waiting on PR reviewers or exact-head CI already started, call todo_loop_block once with the pending work and end the turn. Wait for the next completion notification or human reply. Do not poll, relaunch, or post an unchanged status.';
+const CONTINUE_WITH_REVIEW_WAIT = `content: (decision.hint ? MARKER_BODY_HINT : MARKER_BODY) + ${JSON.stringify(' ' + REVIEW_WAIT)},`;
+
 
 function patchTodoLoopDefaultPause(root) {
   if (!lstatSync(root).isDirectory() || !lstatSync(join(root, 'src')).isDirectory()) {
@@ -30,12 +34,12 @@ function patchTodoLoopDefaultPause(root) {
   }
 
   const current = readFileSync(sourcePath, 'utf8');
-  const pristine = current.replace(PAUSED, PRISTINE);
+  const pristine = current.replace(PAUSED, PRISTINE).replace(CONTINUE_WITH_REVIEW_WAIT, CONTINUE);
   if (createHash('sha256').update(pristine).digest('hex') !== PRISTINE_SHA256
-      || pristine.split(PRISTINE).length !== 2) {
+      || pristine.split(PRISTINE).length !== 2 || pristine.split(CONTINUE).length !== 2) {
     throw new Error('Todo Loop source digest or initialization anchor changed');
   }
-  const patched = pristine.replace(PRISTINE, PAUSED);
+  const patched = pristine.replace(PRISTINE, PAUSED).replace(CONTINUE, CONTINUE_WITH_REVIEW_WAIT);
   if (patched !== current) writeFileSync(sourcePath, patched);
 }
 

@@ -442,6 +442,15 @@ export default function (pi) {
       await once(startupEvents, 'open', { signal: AbortSignal.timeout(5000) });
     }
     const beforeAdmission = performance.now();
+    if (ambiguous) {
+      http.request = (options, receive) => {
+        if (!options.path?.startsWith(`${ref}/transcript-snapshot?`)) return nativeHttpRequest(options, receive);
+        return nativeHttpRequest(options, response => {
+          delete response.headers['x-codeflare-stock-transcript-received'];
+          receive(response);
+        });
+      };
+    }
     const firstSnapshot = snapshot(60_000);
     void firstSnapshot.catch(() => {});
     let afterAdmission, beforeWriter;
@@ -480,6 +489,8 @@ export default function (pi) {
     await until('image-managed Chat writer ready', () => runtime.ready);
     const afterWriter = performance.now();
     await boot;
+    assert.equal((await snapshot(8000)).status.sessionId, id);
+    http.request = nativeHttpRequest;
     restoreSpawn();
     console.info = info;
     globalThis.fetch = nativeFetch;
@@ -507,9 +518,11 @@ export default function (pi) {
     }
     verifyStockListenTimings();
     const chatTiming = timings('Chat open timing', ['serviceWaitMs', 'projectWorkspaceMs', 'frameAdmissionMs', 'writerReceiptMs']);
-    const snapshotTiming = timings('initial transcript timing', ['dispatchMs', 'stockReceivedMs', 'headersMs', 'finishedMs']);
-    assert.ok(snapshotTiming.dispatchMs <= snapshotTiming.stockReceivedMs, 'the stock route observes the request after Host dispatch');
-    assert.ok(snapshotTiming.stockReceivedMs <= snapshotTiming.headersMs && snapshotTiming.headersMs <= snapshotTiming.finishedMs);
+    assert.equal(startupLogs.filter(line => line.startsWith('[pi-web] initial transcript timing ')).length, 1);
+    const snapshotTiming = timings('initial transcript timing', ['dispatchMs', 'stockReceivedMs', 'headersMs', 'finishedMs'],
+      ambiguous ? 'stockReceivedMs' : undefined);
+    if (!ambiguous) assert.ok(snapshotTiming.dispatchMs <= snapshotTiming.stockReceivedMs && snapshotTiming.stockReceivedMs <= snapshotTiming.headersMs);
+    assert.ok(snapshotTiming.dispatchMs <= snapshotTiming.headersMs && snapshotTiming.headersMs <= snapshotTiming.finishedMs);
     if (exerciseStartupWaits) {
       const within = (elapsedMs, lower, upper, phase) => {
         assert.ok(elapsedMs >= Math.floor(lower) && elapsedMs <= Math.ceil(upper),

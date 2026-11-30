@@ -68,9 +68,16 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
   }, { cwd, agentDir, sessionManager });
 
   let replies = 0;
+  const deliveredContinuations = new Set();
   const notifications = [];
   async function bind(session, mode) {
-    session.agent.streamFunction = () => {
+    session.agent.streamFunction = (_model, context) => {
+      for (const message of context.messages) {
+        if (!Array.isArray(message.content)) continue;
+        for (const part of message.content) {
+          if (part.type === 'text' && part.text.includes('Continue with the open todo tasks')) deliveredContinuations.add(part.text);
+        }
+      }
       replies++;
       const stream = createAssistantMessageEventStream();
       const message = {
@@ -113,6 +120,10 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
     await runtime.session.prompt('/loop resume');
     await status(runtime.session, 'active');
     await prompt(runtime.session, 2);
+    assert.ok(deliveredContinuations.size > 0);
+    for (const body of deliveredContinuations) {
+      assert.match(body, /waiting on PR reviewers or exact-head CI.*call todo_loop_block once.*Do not poll, relaunch, or post an unchanged status/);
+    }
     await runtime.session.prompt('/loop pause');
     await status(runtime.session, 'PAUSED');
     await runtime.session.prompt('/todoloop resume');

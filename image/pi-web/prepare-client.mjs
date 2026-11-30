@@ -183,9 +183,11 @@ const source = readFileSync(path, 'utf8');
 // embedding layout observe the stock Lit property without polling indefinitely.
 const readiness = 'C({type:Boolean})],W.prototype,`historyReady`,void 0)';
 const reflectedReadiness = 'C({type:Boolean,reflect:!0,attribute:`data-codeflare-history-ready`})],W.prototype,`historyReady`,void 0)';
+const updateHistory = 'updated(e){const handoff=this.codeflarePendingHandoff;';
+const notifyHistory = updateHistory + 'if(e.has(`historyReady`)||e.has(`sessionId`))this.dispatchEvent(new Event(`codeflare-transcript-readiness`,{bubbles:!0,composed:!0}));';
 const patched = replaceReviewed(
   patchPiWebManualAnswerHandoff(patchPiWebDialogDismissal(patchPiWebUserText(patchPiWebModelPicker(source)))),
-  [[readiness, reflectedReadiness]],
+  [[readiness, reflectedReadiness], [updateHistory, notifyHistory]],
 );
 const index = new URL('dist/client/index.html', root);
 const documentSource = readFileSync(index, 'utf8');
