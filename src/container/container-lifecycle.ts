@@ -444,7 +444,8 @@ export async function collectMetrics(host: LifecycleHost, delivered?: MetricsPin
 // storage (survives the destroy) AND logged, so a drain that is skipped or fails
 // on a stop/delete is never silent. The collectMetrics drain callers keep using
 // the plain best-effort drainFinalSync; only the teardown path audits.
-type FinalSyncOutcome = 'completed' | 'incomplete' | 'errored';
+type FinalSyncOutcome = 'completed' | 'incomplete' | 'errored' | 'not-applicable';
+export type PriorFinalSave = boolean | 'unconfirmed' | 'not-applicable';
 // Outcome plus the observable detail (HTTP status + the host's reason string) so
 // a non-completed final sync is queryable post-mortem. The budget-inversion 504
 // surfaces as { outcome:'incomplete', httpStatus:504, reason:'timeout' }.
@@ -517,9 +518,10 @@ async function recordFinalSyncAudit(host: LifecycleHost, result: FinalSyncResult
   if (result.httpStatus !== undefined) event.httpStatus = result.httpStatus;
   if (result.reason) event.reason = result.reason;
   // The durable audit's reason remains an outcome code; the transition's reason is its initiator.
+  const failed = result.outcome === 'incomplete' || result.outcome === 'errored';
   const transition = { ...event, ...context,
-    ...(result.outcome !== 'completed' ? { errorClass: result.reason ?? 'final_sync_incomplete' } : {}) };
-  if (result.outcome === 'completed') {
+    ...(failed ? { errorClass: result.reason ?? 'final_sync_incomplete' } : {}) };
+  if (!failed) {
     host.logger.info('Final sync audit (teardown)', transition);
   } else {
     host.logger.warn('Final sync did NOT complete on teardown', transition);
@@ -536,7 +538,7 @@ async function recordFinalSyncAudit(host: LifecycleHost, result: FinalSyncResult
  * resurrect the KV entry (REQ-SESSION-009).
  */
 export async function destroy(host: LifecycleHost, context?: LifecycleLogContext,
-  onNativeExit?: () => Promise<void>, quiesceStart?: () => Promise<void>, confirmedSave = false, finalEventsAttempted = false): Promise<void> {
+  onNativeExit?: () => Promise<void>, quiesceStart?: () => Promise<void>, finalSave: PriorFinalSave = false, finalEventsAttempted = false): Promise<void> {
   const diagnostic: LifecycleLogContext = context ? { ...context } : {
     sessionId: host._sessionId, lifecycleGeneration: host._observedLifecycleGeneration ?? null, incidentId: null, reason: 'unknown',
   };
@@ -658,9 +660,11 @@ export async function destroy(host: LifecycleHost, context?: LifecycleLogContext
   // failure/timeout so we always fall through to stop. Emit a durable audit
   // event recording the outcome so a skipped/failed final sync on delete is
   // never silent (#516).
-  let syncResult: FinalSyncResult = { outcome: 'completed' };
+  let syncResult: FinalSyncResult = finalSave === 'unconfirmed'
+    ? { outcome: 'incomplete', reason: 'final-save-unconfirmed' }
+    : { outcome: finalSave === 'not-applicable' ? 'not-applicable' : 'completed' };
   try {
-    if (!confirmedSave) syncResult = await withinDeadline(() => drainFinalSyncAudited(
+    if (finalSave === false) syncResult = await withinDeadline(() => drainFinalSyncAudited(
       host,
       Math.max(1, Math.min(FINAL_SYNC_BUDGET_MS, hardKillMs - (Date.now() - start))),
       auditAuthToken,

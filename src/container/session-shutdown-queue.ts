@@ -1,3 +1,4 @@
+import { HERMES_FINAL_SAVE_BUDGET_MS } from './hermes-shutdown';
 import type { Env } from '../types';
 import { getContainerId } from '../lib/container-helpers';
 import { D1SessionRepository } from '../lib/session-repository';
@@ -7,14 +8,13 @@ import type { SessionStopRequest } from './container-lifecycle';
 export type ShutdownRequest = SessionStopRequest & { delete: boolean; retry?: true; idle?: true };
 export type ShutdownAcceptance = { accepted: false } | { accepted: true; projection: ReturnType<typeof shutdownProjection> };
 interface ShutdownSession {
-  saveAndMergeHermes(input: SessionStopRequest, intent: string, saveRetryAt: number): Promise<void>;
+  saveAndMergeHermes(input: SessionStopRequest, intent: string, saveRetryAt: number, recover?: true): Promise<void>;
   finishHermesShutdown(input: SessionStopRequest, intent: string): Promise<void>;
   retrySavedHermes(input: SessionStopRequest, intent: string): Promise<void>;
 }
 
-// Recovery may report an interrupted save after the Host budget. Elapsed
-// time is not a save acknowledgement and does not authorize another sync.
-const SAVE_RECOVERY_WINDOW_MS = 130_000;
+// Reserve time for a bounded R2 readback after the shared final-save budget.
+export const SAVE_READBACK_WINDOW_MS = 25_000;
 export const MERGE_READBACK_WINDOW_MS = 5_000;
 
 export async function acceptShutdown(repository: D1SessionRepository, input: ShutdownRequest): Promise<ShutdownAcceptance> {
@@ -22,7 +22,7 @@ export async function acceptShutdown(repository: D1SessionRepository, input: Shu
     const row = await repository.getSession(input.bucket, input.sessionId);
     if (!row || row.lifecycleGeneration !== input.generation) return { accepted: false };
     const job = row.shutdown;
-    // A timer requests Stop once; only an explicit action may retry a failed save.
+    // A timer requests Stop once. The queue owns the bounded save attempts.
     if (input.idle && job) return { accepted: false };
     if (input.retry) {
       if (row.lifecycleState !== 'stopped' || !job?.snapshotId || job.snapshotUnavailable
@@ -30,17 +30,14 @@ export async function acceptShutdown(repository: D1SessionRepository, input: Shu
       if (job.phase === 'queued' && job.sourceGeneration !== undefined) return { accepted: true, projection: shutdownProjection(row) };
       if (!mergeNeedsRetry(job)) return { accepted: false };
       const next: SessionShutdown = { ...job, phase: 'queued', sourceGeneration: job.sourceGeneration ?? row.lifecycleGeneration,
-        deadline: undefined, teardownClaimed: undefined, revision: undefined, mergeVerified: undefined };
+        deadline: undefined, teardownClaimed: undefined, revision: undefined, mergeVerified: undefined, mergeFailure: undefined };
       if (await repository.updateShutdown(row, next)) return { accepted: true, projection: shutdownProjection({ ...row, shutdown: next }) };
       continue;
     }
     if (row.lifecycleState === 'stopped' || job?.phase.startsWith('killing') || job?.phase === 'uncertain') return { accepted: false };
-    const retrySave = job?.phase === 'save-failed' && job.deadline === undefined;
-    if (job?.phase === 'save-failed' && !retrySave && !(input.delete && !job.delete)) return { accepted: false };
-    if (retrySave && row.lifecycleState !== 'running') return { accepted: false };
     const next: SessionShutdown = !job ? {
       intent: crypto.randomUUID(), delete: input.delete, phase: 'queued', ...(input.idle && { idle: true as const }),
-    } : { ...job, delete: job.delete || input.delete, ...(retrySave ? { phase: 'retry-save' } : {}) };
+    } : { ...job, delete: job.delete || input.delete };
     if (!job && (row.lifecycleState !== 'running' || row.terminationIntentId)) return { accepted: false };
     if (JSON.stringify(next) === JSON.stringify(job) || await repository.updateShutdown(row, next)) {
       return { accepted: true, projection: shutdownProjection({ ...row, shutdown: next }) };
@@ -82,9 +79,11 @@ export async function advanceShutdownQueue(env: Env, bucket: string): Promise<vo
       if (job.revision !== undefined) {
         // A versioned result does not verify the fixed master files.
         await transition(current => ({ ...current, phase: 'memory-not-merged', revision: undefined, mergeVerified: undefined }));
+      } else if (job.delete && job.teardownClaimed && (job.phase === 'finishing'
+        || (job.phase === 'finishing-pending' && job.finalSaveConfirmed !== undefined && job.sourceGeneration === undefined))) {
+        await repository.deleteAfterShutdown(row);
       } else if (job.phase === 'finishing') {
-        if (job.delete && job.teardownClaimed) await repository.deleteAfterShutdown(row);
-        else await transition(current => current.mergeVerified ? { ...current, phase: 'merged' } : undefined);
+        await transition(current => current.mergeVerified ? { ...current, phase: 'merged' } : undefined);
       } else if (job.phase === 'killing' && job.mergeVerified) {
         await transition(current => ({ ...current, phase: 'merged' }));
       } else if (job.phase === 'consolidating' || job.phase.endsWith('-uncertain')
@@ -104,16 +103,25 @@ export async function advanceShutdownQueue(env: Env, bucket: string): Promise<vo
       case 'retry-save':
         if (row.lifecycleState !== 'running' || row.terminationIntentId) return;
         {
-          const saveRetryAt = Date.now() + SAVE_RECOVERY_WINDOW_MS;
+          const saveRetryAt = Date.now() + HERMES_FINAL_SAVE_BUDGET_MS + SAVE_READBACK_WINDOW_MS;
           if (!await repository.updateShutdown(row, { ...job, phase: 'saving', deadline: saveRetryAt })) break;
           await session.saveAndMergeHermes(input, job.intent, saveRetryAt);
         }
         break;
       case 'saving':
-        // Only the invocation that performed the transition may dispatch the save.
-        // A replacement coordinator must not silently retry a possibly accepted request.
+      case 'save-failed': {
         if (Date.now() < (job.deadline ?? 0)) return;
-        await transition(current => ({ ...current, phase: 'save-failed' }));
+        if (row.lifecycleState !== 'running' || row.terminationIntentId) return;
+        const deadline = Date.now() + SAVE_READBACK_WINDOW_MS;
+        // Never replay an ambiguous save. This claim only permits reading the durable snapshot.
+        if (await transition(current => ({ ...current, phase: 'recovering-save', deadline }))) {
+          await session.saveAndMergeHermes(input, job.intent, deadline, true);
+        }
+        break;
+      }
+      case 'recovering-save':
+        if (Date.now() < (job.deadline ?? 0)) return;
+        await transition(current => ({ ...current, phase: 'finishing-pending', finalSaveConfirmed: false, mergeFailure: 'no-snapshot' }));
         break;
       case 'consolidating':
         if (Date.now() < (job.deadline ?? 0) + MERGE_READBACK_WINDOW_MS) return;

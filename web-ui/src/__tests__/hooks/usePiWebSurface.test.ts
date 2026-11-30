@@ -7,13 +7,14 @@ const sessionId = 'abcdef1234567890';
 const generation = 7;
 const base = `/api/pi-web/${sessionId}/`;
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 function fixture(send: (action: string, body: Record<string, unknown>) => Response | Promise<Response>) {
   let next: PiWebStatus = { phase: 'active', surface: 'terminal' };
+  const reads = vi.fn();
   const mutations: Array<{ action: string; body: Record<string, unknown> }> = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-    if (url === `${base}_switch?generation=${generation}` && !init.method) return Response.json(next);
+    if (url === `${base}_switch?generation=${generation}` && !init.method) { reads(); return Response.json(next); }
     expect(url.startsWith(base)).toBe(true);
     expect(init.credentials).toBe('same-origin');
     const action = url.slice(base.length);
@@ -21,7 +22,7 @@ function fixture(send: (action: string, body: Record<string, unknown>) => Respon
     mutations.push({ action, body });
     return send(action, body);
   });
-  return createRoot(dispose => ({ observer: createPiWebSurface(sessionId, generation), dispose, mutations,
+  return createRoot(dispose => ({ observer: createPiWebSurface(sessionId, generation), dispose, mutations, reads,
     status(value: PiWebStatus) { next = value; return Response.json(value); },
   }));
 }
@@ -79,3 +80,55 @@ it.each([[409, 'The Pi switch was not accepted.', false], [503, 'Could not confi
     } finally { f.dispose(); }
   },
 );
+
+
+it('REQ-AGENT-273: slows settled status reads, pauses while hidden, and observes handoff promptly', async () => {
+  vi.useFakeTimers();
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  const f = fixture(() => Response.json({ phase: 'active', surface: 'terminal' }));
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.reads).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(f.reads).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(f.reads).toHaveBeenCalledTimes(2);
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(f.reads).toHaveBeenCalledTimes(2);
+    visibility.mockReturnValue('visible');
+    f.status({ phase: 'opening', surface: null, target: 'chat' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.observer.status()?.phase).toBe('opening');
+    f.status({ phase: 'complete', surface: 'chat' });
+    await vi.advanceTimersByTimeAsync(999);
+    expect(f.observer.status()?.phase).toBe('opening');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(f.observer.status()?.surface).toBe('chat');
+    expect(f.reads).toHaveBeenCalledTimes(4);
+    expect(f.mutations).toEqual([]);
+  } finally { f.dispose(); visibility.mockRestore(); }
+});
+
+
+it('REQ-AGENT-273: reconciles a locally pending switch in a continuously visible tab', async () => {
+  vi.useFakeTimers();
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  const f = fixture(() => Response.json({ phase: 'active', surface: 'terminal' }));
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    f.observer.select('chat');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.observer.mutation()).toBeUndefined();
+    expect(f.observer.switchingTarget()).toBe('chat');
+    expect(f.observer.status()?.surface).toBe('terminal');
+
+    f.status({ phase: 'complete', surface: 'chat', target: 'chat', requestId: String(f.mutations[0].body.requestId) });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(f.observer.status()?.surface).toBe('chat');
+    expect(f.observer.switchingTarget()).toBeUndefined();
+    expect(f.mutations).toHaveLength(1);
+  } finally { f.dispose(); visibility.mockRestore(); }
+});

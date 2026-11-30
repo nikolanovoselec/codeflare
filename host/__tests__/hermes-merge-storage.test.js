@@ -37,7 +37,7 @@ function fixture(t) {
   const run = (id = source, infer = () => bytes(all('Published fact.'))) => runHermesShutdownMerge({
     source: id, deadline: Date.now() + 20_000, signal: new AbortController().signal, storage, infer,
   });
-  return { path, put, source, run, home, configFile };
+  return { path, put, source, run, home, configFile, storage };
 }
 
 test('REQ-MEM-044: rclone pulls and writes only the four fixed master objects', async t => {
@@ -101,4 +101,16 @@ test('REQ-MEM-044: Host correlates a safe failure diagnostic to the shutdown int
     deadline: Date.now() + 20_000, allowPersonalPiProviders: false }, new AbortController().signal);
   assert.deepEqual(result, { status: 'pending', diagnostic: 'snapshot-read:failed' });
   assert.deepEqual(diagnostics, [{ stage: 'snapshot-read', reason: 'failed', sessionId: session, generation: 7, intent: f.source.intent }]);
+});
+
+
+test('REQ-SESSION-043: best-effort snapshot requires the exact R2 owner marker and complete bytes', async t => {
+  const f = fixture(t);
+  const signal = AbortSignal.timeout(15_000);
+  f.put(prefix + 'session-id', 'wrong-session');
+  assert.equal(await f.storage.identifyDurableSnapshot(session, signal), null);
+  f.put(prefix + 'session-id', `${session}\n`);
+  assert.equal(await f.storage.identifyDurableSnapshot(session, signal), f.source.snapshotId);
+  rmSync(f.path(prefix + 'global/failures.md'));
+  await assert.rejects(f.storage.identifyDurableSnapshot(session, signal), /Incomplete Hermes snapshot/);
 });

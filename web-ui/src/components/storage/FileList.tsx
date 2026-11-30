@@ -1,4 +1,4 @@
-import { Component, For, Show, Accessor } from 'solid-js';
+import { Component, For, Show, Accessor, onCleanup, onMount } from 'solid-js';
 import { storageStore } from '../../stores/storage';
 import { getFileIcon } from '../../lib/file-icons';
 import { formatRelativeTime, formatSize } from '../../lib/format';
@@ -84,6 +84,15 @@ const FileList: Component<FileListProps> = (props) => {
         {(prefix) => {
           const rawName = prefix.split('/').filter(Boolean).pop() || prefix;
           const special = getSpecialFolder(prefix);
+          let pathLabel: HTMLSpanElement | undefined;
+          onMount(() => {
+            const timer = setTimeout(() => {
+              if (!pathLabel) return;
+              const end = pathLabel.scrollWidth - pathLabel.clientWidth;
+              if (end > 0) pathLabel.scrollTo({ left: end, behavior: 'smooth' });
+            }, 2_000);
+            onCleanup(() => clearTimeout(timer));
+          });
           return (
             <div
               class="storage-item storage-item--folder"
@@ -141,6 +150,7 @@ const FileList: Component<FileListProps> = (props) => {
                 )}
               </Show>
               <span
+                ref={pathLabel}
                 class="storage-item-folder-meta"
                 data-testid={
                   special ? `special-folder-path-${special.id}` : `folder-path-${rawName}`

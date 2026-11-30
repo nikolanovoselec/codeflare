@@ -1364,9 +1364,30 @@ jobs:
             done
           done
 
+      - name: Resolve hosted Ubuntu sandbox cache identity
+        if: runner.environment == 'github-hosted'
+        id: sandbox-apt-key
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+          if [[ "$ID" == ubuntu && -n "${ImageVersion:-}" && -r /etc/apt/sources.list.d/ubuntu.sources ]]; then
+            printf 'key=host-sandbox-apt-v2-%s-%s-%s-%s\n' "$VERSION_CODENAME" "$(dpkg --print-architecture)" "$ImageVersion" "$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restore signed Ubuntu sandbox package repository
+        id: sandbox-apt-cache
+        if: steps.sandbox-apt-key.outputs.key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/codeflare-sandbox-apt
+          key: ${{ steps.sandbox-apt-key.outputs.key }}
+
       - name: Install and verify Graphify runtime and approved-packet sandbox in parallel
+        id: sandbox-setup
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          SANDBOX_APT_CACHE_DIR: ${{ steps.sandbox-apt-key.outputs.key != '' && format('{0}/codeflare-sandbox-apt', runner.temp) || '' }}
+          SANDBOX_APT_CACHE_WRITE: ${{ steps.sandbox-apt-key.outputs.key != '' && matrix.slug == 'shard-1' && steps.sandbox-apt-cache.outputs.cache-hit != 'true' && '1' || '' }}
         run: |
           set -euo pipefail
           # Keep errexit active inside each child; only wait handles failures.
@@ -1436,6 +1457,16 @@ jobs:
           if [ "$sandbox_status" -ne 0 ]; then
             exit "$sandbox_status"
           fi
+          if [[ "$SANDBOX_APT_CACHE_WRITE" == 1 && -d "$SANDBOX_APT_CACHE_DIR/dists" ]]; then
+            echo 'cache-ready=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save signed Ubuntu sandbox package repository
+        if: steps.sandbox-setup.outputs.cache-ready == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/codeflare-sandbox-apt
+          key: ${{ steps.sandbox-apt-key.outputs.key }}
 
       - name: Create assets directory (wrangler.toml requires web-ui/dist)
         # wrangler-static-assets.test.js reads wrangler.toml via unstable_readConfig,

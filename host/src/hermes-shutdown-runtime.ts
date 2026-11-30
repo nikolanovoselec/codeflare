@@ -29,6 +29,7 @@ export function createHermesShutdownRuntime(env: NodeJS.ProcessEnv, syncRuntimeD
   const store = join(home, 'Vault/Memory/Sessions', sessionId);
   return createHermesShutdownService({ owner, sessionId, generation,
     ...(retrySnapshot ? { retry: { snapshotId: retrySnapshot } } : {}),
+    identifyDurableSnapshot: signal => storage.identifyDurableSnapshot(sessionId, signal),
     async identifySavedSnapshot(signal) {
       if (await readFile(join(syncRuntimeDir, 'hermes-ready'), { encoding: 'utf8', signal }) !== `direct:${sessionId}\n`) return null;
       const read = async (file: string) => {

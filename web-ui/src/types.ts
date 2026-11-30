@@ -291,7 +291,7 @@ export interface UserPreferences {
   };
 }
 
-export type ShutdownPhase = 'queued' | 'saving' | 'consolidating' | 'finishing' | 'memory-not-merged';
+export type ShutdownPhase = 'queued' | 'saving' | 'consolidating' | 'finishing' | 'memory-not-merged' | 'save-unconfirmed';
 
 /** Mirrors backend Session type (see src/types.ts). Keep in sync manually. */
 export interface Session {
@@ -310,6 +310,7 @@ export interface Session {
   /** A headless memory retry is queued or in progress. */
   retryingMemory?: boolean;
   snapshotUnavailable?: boolean;
+  mergeFailure?: 'default-model' | 'no-snapshot';
   agentType?: AgentType;
   workspace?: SessionWorkspace;
   terminalMode?: TerminalMode;

@@ -956,17 +956,21 @@ async function verifyStockTranscriptControls(child, origin) {
   await verifyPassive('reload');
 
   async function click(selector) {
-    const point = await page(`(() => {
+    const point = await until(`visible stock control ${selector}`, () => page(`(() => {
       const list = ${list};
       const control = list?.querySelector(${JSON.stringify(selector)});
       if (!control?.checkVisibility({ visibilityProperty: true })) return null;
-      control.scrollIntoView({ block: 'nearest' });
+      control.scrollIntoView({ block: 'nearest', behavior: 'instant' });
       const rect = control.getBoundingClientRect();
       const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
       return control.contains(list.elementFromPoint(x, y)) ? { x, y } : null;
-    })()`);
-    assert.ok(point, `stock control must be visible and hit-testable: ${selector}`);
+    })()`), Boolean);
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+    await afterRender();
+    assert.equal(await page(`(() => {
+      const list = ${list};
+      return !!list?.querySelector(${JSON.stringify(selector)})?.contains(list.elementFromPoint(${point.x}, ${point.y}));
+    })()`), true, `stock control must remain hit-testable after hover: ${selector}`);
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, ...point });
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, ...point });
   }
@@ -996,8 +1000,26 @@ async function verifyStockTranscriptControls(child, origin) {
   await click(plus);
   await verifyIntent('trusted pointer on stock +', { generation, cwd, action: 'new' });
   await reload();
-  await click(row(savedPointer));
-  await verifyIntent('trusted pointer on stock history', { generation, cwd, action: 'select', id: savedPointer });
+  // Observe the single trusted gesture if it never reaches the intent endpoint.
+  await page(`(() => {
+    window.fixtureHistoryGesture = [];
+    for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click']) {
+      window.addEventListener(type, event => {
+        const target = event.composedPath()[0];
+        window.fixtureHistoryGesture.push({ type, trusted: event.isTrusted, time: event.timeStamp,
+          target: target?.localName, row: target?.closest?.('[data-session-id]')?.dataset.sessionId,
+          x: event.clientX, y: event.clientY });
+      }, { capture: true, once: true });
+    }
+  })()`);
+  // Click the row body, not the bounding box containing the stock menu control.
+  await click(`${row(savedPointer)} > .action-main`);
+  try {
+    await verifyIntent('trusted pointer on stock history', { generation, cwd, action: 'select', id: savedPointer });
+  } catch (error) {
+    const gesture = await page('window.fixtureHistoryGesture');
+    throw new Error(`${error.message}; historyGesture=${JSON.stringify(gesture)}`, { cause: error });
+  }
   await reload();
   assert.equal(await page(`(() => {
     const list = ${list};

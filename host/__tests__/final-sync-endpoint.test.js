@@ -296,8 +296,7 @@ describe('REQ-SESSION-043: authenticated final sync observes the launch outcome'
       ({ name: `save-only acknowledgement requires legacy provenance (${legacyCase})`, ready: true, status: 200, legacyCase })),
     { name: 'an enrolled Advanced launch outside Enterprise saves a snapshot', ready: true, advancedOutsideEnterprise: true, status: 200 },
     { name: 'successful Hermes save still produces a snapshot with a workspace restore omission', ready: true, restoreUnavailable: true, status: 200 },
-    { name: 'Hermes save cannot certify an unconfirmed Chat writer', ready: true, transcriptUnconfirmed: true,
-      status: 503, reason: 'pi-transcript-unconfirmed' },
+    { name: 'Hermes save uses durable memory when Pi shutdown is unconfirmed', ready: true, transcriptUnconfirmed: true, status: 200 },
   ]) it(name, async () => {
     const settings = { CONTAINER_AUTH_TOKEN: 'final-sync-test-token', SESSION_ID: 'sessionaaa1',
       CODEFLARE_HERMES_GENERATION: '7', CODEFLARE_HERMES_PERSISTENCE: 'new', SESSION_MODE: 'advanced',
@@ -340,7 +339,10 @@ describe('REQ-SESSION-043: authenticated final sync observes the launch outcome'
         if (ready) writeFileSync(readyPath, 'direct:sessionaaa1\n');
       }
       await withRouter({ hermesShutdown: legacyCase ? createHermesShutdownRuntime(process.env, dirname(PID_FILE))
-        : runtime ? { saved: async () => { snapshotProduced = true; return 'a'.repeat(64); } } : undefined,
+        : runtime ? { saved: async (_signal, durable) => {
+          assert.equal(durable, !!transcriptUnconfirmed);
+          snapshotProduced = true; return 'a'.repeat(64);
+        } } : undefined,
         prepareTranscriptSync: async () => {
           retiredAt = now;
           if (transcriptUnconfirmed) throw new Error('writer release unavailable');
@@ -352,7 +354,7 @@ describe('REQ-SESSION-043: authenticated final sync observes the launch outcome'
             writeFileSync(diskPath, 'blocked');
             return { status: 'unconfirmed' };
           }
-          return { status: 'exited', count: 0 };
+          return transcriptUnconfirmed ? { status: 'unconfirmed' } : { status: 'exited', count: 0 };
         },
         sessionManager: { quiesceForHermesMerge() {} },
         finalSync: {
