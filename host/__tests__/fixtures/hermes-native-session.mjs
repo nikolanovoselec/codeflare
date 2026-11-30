@@ -420,7 +420,7 @@ async function run() {
   }
   assert.ok(['cold', 'warm', 'recall', 'managed'].includes(scenario));
   if (scenario === 'cold') assert.equal(existsSync(databasePath), false, 'fixture begins with canonical Markdown only');
-  const f = await start({ managed: scenario === 'managed' || scenario === 'cold' || scenario === 'warm' });
+  const f = await start({ managed: true });
   const databaseOpenedAtStartup = existsSync(databasePath);
   if (scenario === 'managed') {
     assert.equal(f.session.sessionManager.getCwd(), join(cwd, 'unrelated-clone'), 'memory scope must not change the real session cwd');

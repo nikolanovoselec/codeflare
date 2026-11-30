@@ -198,6 +198,10 @@ test('REQ-MEM-035: Pi Web review and corrections persist to the same session sto
     assert.deepEqual(result.primaryMemoryWrites, []);
     assert.equal(result.childHasMemoryTools, false);
     assert.equal(result.childChangedMarkdown, false);
+    const classic = await f.run('recall');
+    assert.equal(classic.matches, 4);
+    assert.equal(classic.recalledCorrection, true);
+    assert.equal(classic.providerRequests, 0);
   });
 
 test('REQ-MEM-035: shared Pi Web process keeps helpers inert and restores foreground tools after reload',

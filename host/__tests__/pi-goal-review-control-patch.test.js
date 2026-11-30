@@ -780,16 +780,24 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
         const stopped = structuredClone(s.state());
         assert.equal(stopped.status, stoppedStatus);
         assert.equal(stopped.stalledRuns, 1);
-        // Pi queues custom follow-ups synchronously; before_agent_start claims the queued prompt later.
+        // Observe the persisted state before the idle Pi dispatch can start a run.
+        const sendMessage = s.harness.api.sendMessage;
+        let atDispatch;
+        s.harness.api.sendMessage = (message, options) => {
+          if (options?.triggerTurn) atDispatch = structuredClone(s.state());
+          sendMessage(message, options);
+        };
         await s.harness.commands.get('goal').handler('resume', s.harness.ctx);
-        assert.equal(s.state().status, 'active');
-        assert.notEqual(s.state().id, stopped.id);
-        assert.equal(s.state().stalledSince, undefined, 'expired deadline is gone before prompt delivery');
-        assert.equal(s.state().stalledRuns, undefined);
-        assert.equal(s.state().nextAutomaticAt, undefined);
-        assert.equal(s.state().toolFreeRepeatCount, 0);
-        assert.equal(s.state().automaticModelTurns, stopped.automaticModelTurns, 'finite epoch stays deferred');
-        assert.equal(s.state().safetyResetPending, true);
+        s.harness.api.sendMessage = sendMessage;
+        assert.ok(atDispatch, 'resume queues the hidden prompt');
+        assert.equal(atDispatch.status, 'active');
+        assert.notEqual(atDispatch.id, stopped.id);
+        assert.equal(atDispatch.stalledSince, undefined, 'expired deadline is gone before prompt delivery');
+        assert.equal(atDispatch.stalledRuns, undefined);
+        assert.equal(atDispatch.nextAutomaticAt, undefined);
+        assert.equal(atDispatch.toolFreeRepeatCount, 0);
+        assert.equal(atDispatch.automaticModelTurns, stopped.automaticModelTurns, 'finite epoch stays deferred');
+        assert.equal(atDispatch.safetyResetPending, true);
         for (const field of ['text', 'tokensUsed', 'timeUsedSeconds', 'tokenBudget', 'iteration']) {
           assert.equal(s.state()[field], stopped[field], `${field} survives resume`);
         }
