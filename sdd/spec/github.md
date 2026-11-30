@@ -777,13 +777,14 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 **Acceptance Criteria:**
 
 1. In the open desktop or tablet Vibe drawer, all Storage toolbar controls are fully visible. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-wrapper--disclosure --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStorageDrawerControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
-2. In the open desktop or tablet Vibe drawer, the breadcrumb remains scrollable when a folder name exceeds the rail width. The full path remains accessible under [REQ-STOR-261](storage.md#req-stor-261-storage-breadcrumb-navigation). <!-- @impl: web-ui/src/styles/dashboard.css::.storage-breadcrumbs --> <!-- @impl: web-ui/src/components/storage/StorageBreadcrumbs.tsx::StorageBreadcrumbs --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStorageDrawerControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+2. In the open desktop or tablet Vibe drawer, a current folder name that fits the rail is fully visible at its scroll end. <!-- @impl: web-ui/src/styles/dashboard.css::.storage-breadcrumbs --> <!-- @impl: web-ui/src/components/storage/StorageBreadcrumbs.tsx::StorageBreadcrumbs --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStorageDrawerControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+3. In the open desktop or tablet Vibe drawer, users can scroll the breadcrumb rail when a folder name exceeds its width. <!-- @impl: web-ui/src/styles/storage-browser.css::.storage-breadcrumbs --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStorageDrawerControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
 
 **Constraints:** Mobile and Code layouts are unchanged.
 
 **Priority:** P1
 
-**Dependencies:** [REQ-GITHUB-323](#req-github-323-responsive-vibe-dashboard-layout)
+**Dependencies:** [REQ-GITHUB-323](#req-github-323-responsive-vibe-dashboard-layout), [REQ-STOR-261](storage.md#req-stor-261-storage-breadcrumb-navigation)
 
 **Verification:** Manual: [Narrow-tablet and nested-folder checks](../../documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance)
 

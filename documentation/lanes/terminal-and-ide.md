@@ -267,7 +267,7 @@ For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-
 
 #### Check stale frames and native questions
 
-For [Vibe provider sign-in](../../sdd/spec/agents.md#req-agent-304-vibe-provider-sign-in), use a disposable session without credentials for the selected provider. Run `/login` and select a listed provider. Verify instructions or a prompt appear instead of an HTTP error. Cancel and verify the prompt closes. Leave response submission to the packaged smoke; do not enter credentials in this check.
+For [Vibe provider sign-in](../../sdd/spec/agents.md#req-agent-304-vibe-provider-sign-in), use a disposable session without credentials for the selected provider. Run `/login` and select a listed provider. Verify instructions or a prompt appear instead of an HTTP error. Cancel and verify the prompt closes and the cancel response for that same flow reports `status: "cancelled"`. Leave response submission to the packaged smoke; do not enter credentials in this check.
 
 - Keep an old frame open during Terminal ownership. Refresh and reconnect its event socket; neither action can acquire a writer. A stale prompt cannot run. Worker tests separately exercise cross-owner and CSRF rejection.
 - Stop the session without resuming. Repeat the refresh and reconnect while stopped. No replacement starts and the generation stays unchanged. Resume Chat and repeat with the old frame while the same transcript is active in the new generation.
@@ -490,7 +490,9 @@ With four or more sessions, start at the top of the list and verify three full c
 
 - **Desktop and tablet Vibe:** Open the drawer. Verify summary height and list cap stay fixed, and the chevron moves to the right edge.
 - **Narrow tablet Vibe:** For [REQ-GITHUB-338](../../sdd/spec/github.md#req-github-338-storage-navigation-in-the-vibe-drawer), open the drawer at 660 CSS px. Verify all Storage toolbar controls, including Upload and Refresh, fully fit.
-- **Nested Storage folder:** At 797 CSS px, open a folder whose name exceeds the breadcrumb width. Verify the rail scrolls to its end, the current crumb exposes the full path, and the toolbar still fits.
+- **Fitting Storage breadcrumb:** At 797 CSS px, open a nested folder with a name that fits the rail. Verify the whole name is visible at the scroll end and the toolbar still fits.
+- **Overflowing Storage breadcrumb:** At the same width, open a folder whose name exceeds the rail. Verify it reaches the end and you can scroll back to an ancestor.
+- **Full path:** Separately hover over the current crumb and compare its tooltip with the full folder path ([REQ-STOR-261](../../sdd/spec/storage.md#req-stor-261-storage-breadcrumb-navigation)).
 - **Mobile Vibe:** Follow [Vibe drawer acceptance](#vibe-drawer-acceptance). Verify the compact cap applies with the drawer closed and is removed when it opens.
 - **Code:** Verify the standard right column is visible without opening a drawer and there is no Vibe chevron.
 

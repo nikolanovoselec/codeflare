@@ -640,6 +640,8 @@ try {
       breadcrumbs.scrollLeft = end;
       const longRail = breadcrumbs.getBoundingClientRect();
       const longName = current.getBoundingClientRect();
+      const { overflowX } = breadcrumbs.ownerDocument.defaultView.getComputedStyle(breadcrumbs);
+      if (!['auto', 'scroll'].includes(overflowX)) throw Error(width + ': Storage breadcrumb rail must allow user scrolling');
       if (!fits(longRail, drawer) || longName.width <= longRail.width || end <= 0 ||
           Math.abs(breadcrumbs.scrollLeft - end) > 1 || Math.abs(longName.right - longRail.right) > 1) {
         throw Error(width + ': Storage drawer cannot reveal the end of an overflowing folder name');
