@@ -141,7 +141,8 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 - Builds and tests outside `safe-local-checks` are CI-only at every scale.
 - Workflows that accept configurable runner labels retain that configuration.
-- Hosted Ubuntu sandbox packages must come from official sources; missing prerequisites fail the Host lane. <!-- @impl: scripts/ci/install-approved-packet-packages.sh::apt_options --> <!-- @impl: .github/workflows/test.yml::host-tests --> <!-- @test: host/__tests__/ci-sandbox-packages.test.js (approved-packet sandbox package prerequisites) -->
+- Hosted Host CI installs sandbox prerequisites offline when the cache is complete and authenticates against signed Ubuntu metadata. <!-- @impl: scripts/ci/install-approved-packet-packages.sh::install_cached_packages --> <!-- @impl: .github/workflows/test.yml::host-tests --> <!-- @test: host/__tests__/ci-sandbox-packages.test.js (installs an authenticated cache hit with only file sources) -->
+- Unusable caches fall back to official Ubuntu sources. If the first source fails, try a second official mirror once; missing prerequisites fail the Host lane. <!-- @impl: scripts/ci/install-approved-packet-packages.sh::apt_options --> <!-- @test: host/__tests__/ci-sandbox-packages.test.js (approved-packet sandbox package prerequisites) -->
 - Preserve custom-runner policy and the real bubblewrap/AppArmor probe.
 - Filtered lanes run in parallel; manual dispatch runs all.
 - Diff fallback verifies exact local base/head commits and selects all lanes. <!-- @impl: scripts/ci/path-filter-fallback.sh::changed_files --> <!-- @test: host/__tests__/nightly-pr-checks-routing.test.js (REQ-OPS-003: executes the fallback against exact commits and emits every lane) -->

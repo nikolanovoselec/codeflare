@@ -6,6 +6,51 @@ install_packages() {
     sudo apt-get "$@" install -y --no-install-recommends bubblewrap apparmor
 }
 
+install_cached_packages() {
+  local bundle=$1 offline_dir unexpected
+  [[ -d "$bundle/dists" && "$source_name" == ubuntu.sources ]] || return 1
+  # Cache entries are inputs, not trusted APT state. Rebuild sources from the
+  # runner's configuration, and never allow the restored repo to select a key.
+  unexpected=$(find "$bundle" ! -type d ! -type f -print -quit) || return
+  [[ -z "$unexpected" ]] || return 1
+  offline_dir=$(mktemp -d "$source_dir/offline.XXXXXXXX") || return
+  chmod 755 "$offline_dir" || return
+  mkdir "$offline_dir/lists" "$offline_dir/archives" || return
+  sed -E \
+    -e "s#https?://(archive|azure[.]archive|security)[.]ubuntu[.]com/ubuntu/?([[:space:]]|$)#file:$bundle\\2#g" \
+    -e '/^Types:[[:space:]]/a Targets: Packages' \
+    "$routed_source" > "$offline_dir/ubuntu.sources" || return
+  if grep -Eiq '^[[:space:]]*URIs:[[:space:]].*(https?:|mirror|ftp:|cdrom:)' "$offline_dir/ubuntu.sources"; then return 1; fi
+  install_packages "${apt_options[@]}" -o "Dir::Etc::sourcelist=$offline_dir/ubuntu.sources" \
+    -o "Dir::State::lists=$offline_dir/lists" -o "Dir::Cache::archives=$offline_dir/archives" \
+    -o 'Dir::Cache::pkgcache=' -o 'Dir::Cache::srcpkgcache=' \
+    -o 'Acquire::By-Hash=false' -o 'Acquire::Languages=none' -o 'Acquire::Check-Valid-Until=true' \
+    -o 'Acquire::AllowInsecureRepositories=false' -o 'APT::Get::AllowUnauthenticated=false'
+}
+
+install_routed_packages() {
+  local route=$1 bundle archives
+  local options=("${apt_options[@]}" -o "Dir::Etc::sourcelist=$route")
+  if [[ "${SANDBOX_APT_CACHE_WRITE:-}" != 1 || -z "${SANDBOX_APT_CACHE_DIR:-}" || "$source_name" != ubuntu.sources ]]; then
+    install_packages "${options[@]}"
+    return
+  fi
+
+  sudo apt-get "${options[@]}" update -qq -o APT::Update::Error-Mode=any || return
+  bundle=$(mktemp -d "$source_dir/bundle.XXXXXXXX") || return
+  archives=$(mktemp -d "$source_dir/archives.XXXXXXXX") || return
+  chmod 755 "$bundle" "$archives" || return
+  if python3 "$(dirname "${BASH_SOURCE[0]}")/export-sandbox-apt-cache.py" "$bundle" "$archives" "${options[@]}" &&
+     install_cached_packages "$bundle"; then
+    echo 'Installed sandbox packages offline from newly verified Ubuntu repository'
+    # Only publish a bundle after a real offline install accepted it.
+    if [[ ! -e "$SANDBOX_APT_CACHE_DIR" ]]; then mv "$bundle" "$SANDBOX_APT_CACHE_DIR"; fi
+    return 0
+  fi
+  echo 'Could not prepare an offline Ubuntu repository; continuing with verified official sources' >&2
+  sudo apt-get "${options[@]}" install -y --no-install-recommends bubblewrap apparmor
+}
+
 if [[ "${RUNNER_ENVIRONMENT:-}" == 'github-hosted' ]]; then
   # Runner images keep Ubuntu packages in their own source file; other
   # preinstalled repositories are unrelated to the sandbox prerequisite.
@@ -24,7 +69,8 @@ if [[ "${RUNNER_ENVIRONMENT:-}" == 'github-hosted' ]]; then
   # Use its official Ubuntu archive fallback directly, without changing the
   # image's suites, components or signature/keyring policy (including Signed-By).
   source_dir=$(mktemp -d)
-  trap 'rm -rf "$source_dir"' EXIT
+  # APT owns its temporary lists and archive subdirectories after sudo.
+  trap 'sudo rm -rf -- "$source_dir"' EXIT
   source_name=ubuntu.list
   if [[ "$source_file" == *.sources ]]; then source_name=ubuntu.sources; fi
   routed_source="$source_dir/$source_name"
@@ -36,7 +82,14 @@ if [[ "${RUNNER_ENVIRONMENT:-}" == 'github-hosted' ]]; then
   chmod 755 "$source_dir"
   chmod 644 "$routed_source"
   apt_options=(-o 'Dir::Etc::sourceparts=-' -o 'Acquire::Retries=0' -o 'Acquire::https::Timeout=15' -o 'Acquire::http::Timeout=15')
-  if install_packages "${apt_options[@]}" -o "Dir::Etc::sourcelist=$routed_source"; then
+  if [[ -n "${SANDBOX_APT_CACHE_DIR:-}" && -e "$SANDBOX_APT_CACHE_DIR" ]]; then
+    if install_cached_packages "$SANDBOX_APT_CACHE_DIR"; then
+      echo 'Installed sandbox packages offline from restored Ubuntu repository'
+      exit 0
+    fi
+    echo 'Cached Ubuntu repository invalid or incomplete; using official sources' >&2
+  fi
+  if install_routed_packages "$routed_source"; then
     exit 0
   else
     primary_status=$?
@@ -49,7 +102,7 @@ if [[ "${RUNNER_ENVIRONMENT:-}" == 'github-hosted' ]]; then
   if cmp -s "$routed_source" "$fallback_source"; then exit "$primary_status"; fi
   chmod 644 "$fallback_source"
   echo 'Ubuntu archive setup failed; trying the official Azure Ubuntu mirror once' >&2
-  install_packages "${apt_options[@]}" -o "Dir::Etc::sourcelist=$fallback_source"
+  install_routed_packages "$fallback_source"
 else
   install_packages
 fi

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -14,7 +14,15 @@ function withPackages(options, verify) {
   const temp = mkdtempSync(join(tmpdir(), 'codeflare-apt-'));
   const source = join(temp, options.legacy ? 'ubuntu.list' : 'ubuntu.sources');
   const marker = join(temp, 'installed');
+  const cache = join(temp, 'cache');
+  const requests = join(temp, 'requests');
+  const index = join(temp, 'archive.ubuntu.com_ubuntu_dists_noble_main_binary-amd64_Packages');
   try {
+    if (options.cache === 'populate') {
+      writeFileSync(index, 'signed package index fixture\n');
+      writeFileSync(join(temp, 'archive.ubuntu.com_ubuntu_dists_noble_InRelease'), 'Ubuntu InRelease fixture\n');
+    }
+    if (['hit', 'corrupt', 'incomplete'].includes(options.cache)) mkdirSync(join(cache, 'dists'), { recursive: true });
     if (!options.sourceMissing) writeFileSync(source, options.source ?? mirroredSource);
     const sudo = join(temp, 'sudo');
     writeFileSync(sudo, '#!/bin/sh\nexec "$@"\n');
@@ -25,20 +33,52 @@ set -eu
 source_seen=false
 parts_disabled=false
 command=''
+archives=''
 for arg in "$@"; do
   if [[ "$arg" == Dir::Etc::sourcelist=* ]]; then
     source_seen=true
     source_file="\${arg#Dir::Etc::sourcelist=}"
   fi
   if [[ "$arg" == 'Dir::Etc::sourceparts=-' ]]; then parts_disabled=true; fi
-  if [[ "$arg" == 'update' || "$arg" == 'install' ]]; then command="$arg"; fi
+  if [[ "$arg" == Dir::Cache::archives=* ]]; then archives="\${arg#Dir::Cache::archives=}"; fi
+  if [[ "$arg" == 'update' || "$arg" == 'install' || "$arg" == 'indextargets' ]]; then command="$arg"; fi
 done
+if [[ "$CACHE_KIND" == populate && "$command" == indextargets ]]; then
+  printf '%s|https://archive.ubuntu.com/ubuntu/dists/noble/main/binary-amd64/Packages|main/binary-amd64/Packages\\n' "$PACKAGE_INDEX"
+  exit 0
+fi
+if [[ "$CACHE_KIND" == populate && " $* " == *' --print-uris '* ]]; then
+  for pkg in bubblewrap apparmor libapparmor1; do
+    printf "'https://archive.ubuntu.com/ubuntu/pool/main/%s.deb' %s.deb 10 SHA256:fixture\\n" "$pkg" "$pkg"
+  done
+  exit 0
+fi
+if [[ "$CACHE_KIND" == populate && " $* " == *' --download-only '* ]]; then
+  for pkg in bubblewrap apparmor libapparmor1; do printf '%s' "$pkg" > "$archives/$pkg.deb"; done
+  exit 0
+fi
 if [[ ( "$source_seen" != true || "$parts_disabled" != true ) && "$THIRD_PARTY_BROKEN" == 1 ]]; then
   echo 'unrelated repository returned 403' >&2; exit 100
 fi
 if [[ "$source_seen" == true ]]; then
   cat "$source_file" > "$SOURCE_CAPTURE.$command"
   printf '%s' "$source_file" > "$SOURCE_CAPTURE.path"
+  if grep -q '^URIs: file:' "$source_file"; then
+    printf 'offline %s\\n' "$command" >> "$REQUESTS"
+    if [[ "$CACHE_KIND" == corrupt && "$command" == update ]]; then
+      echo 'Hash Sum mismatch' >&2; exit 100
+    fi
+    if [[ "$CACHE_KIND" == incomplete && "$command" == install ]]; then
+      echo 'missing package archive' >&2; exit 100
+    fi
+    if [[ "$CACHE_KIND" == populate ]]; then
+      bundle=$(sed -n 's/^URIs: file://p' "$source_file")
+      [[ -s "$bundle/dists/noble/InRelease" && -s "$bundle/dists/noble/main/binary-amd64/Packages" ]] || exit 100
+      for pkg in bubblewrap apparmor libapparmor1; do [[ -s "$bundle/pool/main/$pkg.deb" ]] || exit 100; done
+    fi
+  else
+    printf 'official %s\\n' "$command" >> "$REQUESTS"
+  fi
 fi
 if [[ "$command" == update ]]; then
   rm -f "$UPDATED_MARKER"
@@ -66,14 +106,17 @@ fi
         INSTALLED_MARKER: marker, UPDATED_MARKER: join(temp, 'updated'), RUNNER_ENVIRONMENT: options.runner ?? 'github-hosted',
         THIRD_PARTY_BROKEN: options.thirdPartyBroken ? '1' : '0',
         UBUNTU_BROKEN: options.ubuntuBroken ? '1' : '0', INSTALL_BROKEN: options.installBroken ? '1' : '0',
-        PRIMARY_FAILURE: options.primaryFailure ?? '' },
+        PRIMARY_FAILURE: options.primaryFailure ?? '', SANDBOX_APT_CACHE_DIR: options.cache ? cache : '',
+        SANDBOX_APT_CACHE_WRITE: options.cache === 'populate' ? '1' : '', CACHE_KIND: options.cache ?? '',
+        PACKAGE_INDEX: index, REQUESTS: requests },
     });
     const captured = (command) => existsSync(join(temp, `captured.${command}`))
       ? readFileSync(join(temp, `captured.${command}`), 'utf8') : null;
     verify({ result, installed: existsSync(marker) ? readFileSync(marker, 'utf8') : null,
       updateSource: captured('update'), installSource: captured('install'),
       originalSource: existsSync(source) ? readFileSync(source, 'utf8') : null,
-      routedPath: captured('path') });
+      routedPath: captured('path'), requests: existsSync(requests) ? readFileSync(requests, 'utf8').trim().split('\n') : [],
+      cached: path => readFileSync(join(cache, path), 'utf8') });
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
@@ -121,6 +164,54 @@ describe('approved-packet sandbox package prerequisites', () => {
       });
     });
   }
+
+  it('installs an authenticated cache hit with only file sources', () => {
+    withPackages({ cache: 'hit' }, ({ result, installed, updateSource, installSource, requests }) => {
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(installed, 'bubblewrap apparmor');
+      assert.deepEqual(requests, ['offline update', 'offline install']);
+      assert.match(updateSource, /^URIs: file:.*\/cache\/?$/m);
+      assert.match(updateSource, /^Signed-By: \/usr\/share\/keyrings\/ubuntu-archive-keyring.gpg$/m);
+      assert.equal(installSource, updateSource);
+    });
+  });
+
+  it('uses only official sources on a cold cache miss', () => {
+    withPackages({ cache: 'miss' }, ({ result, installed, requests }) => {
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(installed, 'bubblewrap apparmor');
+      assert.deepEqual(requests, ['official update', 'official install']);
+    });
+  });
+
+  it('publishes the signed index and complete requested package closure only after an offline install', () => {
+    withPackages({ cache: 'populate' }, ({ result, installed, requests, cached }) => {
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(installed, 'bubblewrap apparmor');
+      assert.deepEqual(requests, ['official update', 'offline update', 'offline install']);
+      assert.equal(cached('dists/noble/InRelease'), 'Ubuntu InRelease fixture\n');
+      assert.equal(cached('dists/noble/main/binary-amd64/Packages'), 'signed package index fixture\n');
+      for (const pkg of ['bubblewrap', 'apparmor', 'libapparmor1']) assert.equal(cached(`pool/main/${pkg}.deb`), pkg);
+    });
+  });
+
+  it('recovers from an incomplete cached package closure through an official source', () => {
+    withPackages({ cache: 'incomplete' }, ({ result, installed, requests }) => {
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stderr, /missing package archive/);
+      assert.equal(installed, 'bubblewrap apparmor');
+      assert.deepEqual(requests, ['offline update', 'offline install', 'official update', 'official install']);
+    });
+  });
+
+  it('rejects corrupt cached metadata before installing and recovers from an official source', () => {
+    withPackages({ cache: 'corrupt' }, ({ result, installed, requests }) => {
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stderr, /Hash Sum mismatch/);
+      assert.equal(installed, 'bubblewrap apparmor');
+      assert.deepEqual(requests, ['offline update', 'official update', 'official install']);
+    });
+  });
 
   it('fails closed when the official Ubuntu source configuration is missing', () => {
     withPackages({ sourceMissing: true }, ({ result, installed }) => {
