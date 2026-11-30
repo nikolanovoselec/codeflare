@@ -338,7 +338,6 @@ async function refreshSessionStatusesOnce(forceManagedReleaseCheck: boolean): Pr
       if (idx !== -1) {
         if (session.cardMisses) setStateRaw('sessions', idx, 'cardMisses', undefined);
         if (remote.piSurface !== undefined) setStateRaw('sessions', idx, 'piSurface', remote.piSurface);
-        if (remote.generation !== undefined) setStateRaw('sessions', idx, 'effectivePiSurface', remote.effectivePiSurface);
         if (remote.lastActiveAt) setStateRaw('sessions', idx, 'lastActiveAt', remote.lastActiveAt);
         if (remote.lastStartedAt) setStateRaw('sessions', idx, 'lastStartedAt', remote.lastStartedAt);
         setStateRaw('sessions', idx, 'startupStage', remote.startupStage);
@@ -362,7 +361,7 @@ async function refreshSessionStatusesOnce(forceManagedReleaseCheck: boolean): Pr
         if (remote.generation !== undefined && remote.revision !== undefined) {
           batch(() => {
             setStateRaw('sessions', idx, { lifecycle: remote.lifecycle ?? remote.status,
-              generation: remote.generation, revision: remote.revision });
+              generation: remote.generation, revision: remote.revision, effectivePiSurface: remote.effectivePiSurface });
             applyShutdownFieldsFn(idx, remote);
           });
         }
@@ -386,7 +385,9 @@ async function refreshSessionStatusesOnce(forceManagedReleaseCheck: boolean): Pr
       batch(() => {
         if (statusChanged) updateSessionStatusFn(session.id, remote.status, remote.shutdownPhase);
         setStateRaw('sessions', idx, 'lifecycle', remote.lifecycle ?? remote.status);
-        if (remote.generation !== undefined) setStateRaw('sessions', idx, 'generation', remote.generation);
+        if (remote.generation !== undefined) {
+          setStateRaw('sessions', idx, { generation: remote.generation, effectivePiSurface: remote.effectivePiSurface });
+        }
         if (remote.revision !== undefined) setStateRaw('sessions', idx, 'revision', remote.revision);
         if (remote.unreachableDeadlineMs !== undefined) setStateRaw('sessions', idx, 'unreachableDeadlineMs', remote.unreachableDeadlineMs);
         applyShutdownFieldsFn(idx, remote);

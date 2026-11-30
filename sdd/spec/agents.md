@@ -366,7 +366,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Constraints:**
 
-- The upstream package is exact-pinned and SHA-512 integrity-locked. The image applies only the version- and source-guarded initial pause transform, without a fork or Goal compatibility bridge. <!-- @impl: preseed/agents/pi/package-lock.json::node_modules/@dumbmice/pi-todo-loop -->
+- The upstream package is exact-pinned and SHA-512 integrity-locked. The version- and source-guarded transform changes only the initial pause and [review-wait guidance](#req-agent-302-todo-loop-review-waits). There is no fork or Goal compatibility bridge. <!-- @impl: preseed/agents/pi/package-lock.json::node_modules/@dumbmice/pi-todo-loop -->
 - Todo Loop uses its stock settings behavior. It does not read `pi-goal.json` or inherit Goal's pacing, stalled-work limits, or tool-visibility policy. The registered Todo Loop tool follows normal capability discovery and activation, not a special bootstrap exception.
 - Lock-backed upgrades use the existing Pi-extension shadow-pin workflow.
 
@@ -393,6 +393,8 @@ These compatibility anchors resolve dated changelog references to retired review
 **Acceptance Criteria:**
 
 1. Continuations tell the agent to block once when waiting on PR reviewers or exact-head CI, then await a completion notification or a human reply. They tell it not to poll, relaunch work, or repeat status. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) -->
+
+**Constraints:** The prompt guides the agent; it does not orchestrate or poll background jobs.
 
 **Priority:** P2
 
@@ -1258,7 +1260,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 4. The header omits mode selection while Herdr or the VS Code default is active. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (hides Dashboard mode navigation with settings %j) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (hides the running workspace mode selector with settings %j) -->
 5. The session card menu retains lifecycle actions but offers no Chat or Terminal override. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (keeps lifecycle actions but no mode actions in a %s Pi card menu) -->
 6. Only creating an eligible new Pi session applies the Dashboard default. Stop and Resume use the session’s persisted initial mode or last confirmed explicit workspace switch, even when the Dashboard default is the opposite. A legacy row without a saved mode starts in Code; opening a still-running legacy session uses its live Host surface. <!-- @impl: src/routes/session/crud.ts::app --> <!-- @impl: src/lib/session-repository.ts::recordPiSurface --> <!-- @test: src/__tests__/lib/session-d1-lifecycle.test.ts (retains the selected Pi surface across generation claims and rejects stale handoff receipts) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (applies the eligible Pi surface at Dashboard Start: %s) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (uses the saved Vibe default only when the newly created %s workspace (%s) is eligible) -->
-7. Opening an already-running Pi session from Dashboard uses its current Host-confirmed surface, even when the view is no longer retained and the Dashboard default differs. The open does not request a writer switch. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (reopens a running Pi in its current mode with Dashboard default %s from %s and settings %j) --> The saved mode also owns the pending view on a fresh page load until the Host responds. <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps a running %s session on a fresh page load with Dashboard default %s) -->
+7. Opening an already-running Pi session from Dashboard uses its current Host-confirmed surface, even when the view is no longer retained and the Dashboard default differs. The open does not request a writer switch. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (reopens a running Pi in its current mode with Dashboard default %s from %s and settings %j) --> Until the Host responds, the pending view uses the effective generation mode when known, or the saved mode on legacy rows. <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps a running %s session on a fresh page load with Dashboard default %s) -->
 8. A confirmed explicit workspace switch records a generation-scoped mode receipt independent of the requesting browser. Internal re-entry, retries without confirmation, and retirement do not change the saved mode. Normal Stop can record an unsettled receipt only for its owned termination intent. <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @impl: src/lib/session-repository.ts::recordPiSurface --> <!-- @test: host/__tests__/pi-web-handoff.test.js (records only confirmed explicit workspace switches and retains the receipt through retirement) --> <!-- @test: src/__tests__/container/session-stop.test.ts (restores the confirmed Pi mode after normal Stop with a %s Host receipt) --> <!-- @test: src/__tests__/lib/session-d1-lifecycle.test.ts (retains the selected Pi surface across generation claims and rejects stale handoff receipts) -->
 
 **Constraints:**
@@ -1289,13 +1291,18 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Acceptance Criteria:**
 
 1. If Pi remains installed but is no longer offered, ordinary Start opens a stopped Pi session in Code without replacing its saved Vibe preference. Reopening that generation in a fresh browser view still shows Code. <!-- @impl: src/container/index.ts::container --> <!-- @impl: src/lib/session-repository.ts::start --> <!-- @test: src/__tests__/container/session-stop.test.ts (records ordinary Code for the launched generation without replacing the saved Vibe mode) --> <!-- @test: src/__tests__/routes/session-public-d1.test.ts (projects the effective Pi surface separately from the saved preference in catalog and polling) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (uses ordinary Start for a saved Pi session no longer selectable (%s)) -->
-2. Reopening a generation already running Vibe when Pi is no longer offered shows that Vibe is unavailable without switching writers. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (explains unavailable Vibe when reopening a running Chat after Pi is deactivated) -->
+2. Reopening a generation already running Vibe when Pi is no longer offered shows that Vibe is unavailable without switching writers. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (reopens Pi after deactivation without a writer switch (effective mode: %s)) -->
+
+**Constraints:**
+
+- Without an effective mode, preserve the Terminal view without inferring the writer or requesting a handoff. <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (reopens Pi after deactivation without a writer switch (effective mode: %s)) -->
+- A guarded Stop result does not change the effective mode of a view still presented as running. <!-- @test: web-ui/src/__tests__/stores/session.test.ts (keeps effective Code while a stopped batch result is guarded (%s)) -->
 
 **Priority:** P1
 
 **Dependencies:** [REQ-AGENT-276](#req-agent-276-vibe-and-code-workspace-preference)
 
-**Verification:** Automated: [Stop and Resume](../../src/__tests__/container/session-stop.test.ts), [Session projections](../../src/__tests__/routes/session-public-d1.test.ts), [Layout](../../web-ui/src/__tests__/components/Layout.test.tsx)
+**Verification:** Automated: [Stop and Resume](../../src/__tests__/container/session-stop.test.ts), [Session projections](../../src/__tests__/routes/session-public-d1.test.ts), [Layout](../../web-ui/src/__tests__/components/Layout.test.tsx), [Session store](../../web-ui/src/__tests__/stores/session.test.ts)
 
 **Status:** Planned
 

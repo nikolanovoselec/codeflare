@@ -11,6 +11,7 @@ import { getTiersConfigKey } from '../../lib/kv-keys';
 import migration from '../../../migrations/usage/0002_runtime_sessions.sql?raw';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import surfaceMigration from '../../../migrations/usage/0006_session_pi_surface.sql?raw';
+// @ts-expect-error Workers test loader supports raw SQL fixtures.
 import effectiveSurfaceMigration from '../../../migrations/usage/0007_session_effective_pi_surface.sql?raw';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import boundary from '../../../migrations/usage/0004_boundary_activity.sql?raw';

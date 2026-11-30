@@ -14,6 +14,7 @@ import shutdownMigration from '../../../migrations/usage/0005_session_shutdown.s
 
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import surfaceMigration from '../../../migrations/usage/0006_session_pi_surface.sql?raw';
+// @ts-expect-error Workers test loader supports raw SQL fixtures.
 import effectiveSurfaceMigration from '../../../migrations/usage/0007_session_effective_pi_surface.sql?raw';
 
 const db = (env as unknown as { USAGE_DB: D1Database }).USAGE_DB;

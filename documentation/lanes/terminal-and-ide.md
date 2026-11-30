@@ -395,10 +395,13 @@ Try a tablet viewport such as 960px. In Vibe, open and close the Dashboard drawe
 Open the dropdown and verify **Vibe Mode** and **Code Mode**, with an accent-filled background only on the active choice and no “(Current)” suffix. With forced colors active, confirm the checkmark still distinguishes the active choice. In a running Pi workspace, switch modes and confirm the menu shows pending progress. When the destination activates, the menu closes and focus returns to its trigger.
 
 - For [REQ-AGENT-276 AC2](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), change the Dashboard mode. Confirm Dashboard stays open, no session starts, and the default persists after reload.
-- For [REQ-AGENT-276 AC7](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), reopen a running session with the opposite mode after reload. It keeps the current mode without a handoff. Switch it from the workspace header.
-- For [REQ-AGENT-276 AC6](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), Stop the disposable session normally, change the Dashboard default, and Resume. It opens in its last confirmed workspace mode.
+- For [REQ-AGENT-276 AC7](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), with Pi still offered, reopen a running session in the opposite Dashboard mode after reload. It keeps its current mode without a handoff. Switch it from the workspace header.
+- For [REQ-AGENT-276 AC6](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), with Pi still offered, Stop the disposable session normally, change the Dashboard default, and Resume. It opens in its last confirmed workspace mode.
 
-When Enterprise policy stops offering an installed Pi, a stopped Vibe session resumes in Code and stays in Code after reload. Reopening a generation already running Vibe shows that Vibe is unavailable without switching writers. See [REQ-AGENT-303](../../sdd/spec/agents.md#req-agent-303-session-surfaces-after-enterprise-pi-policy-changes).
+For [REQ-AGENT-303](../../sdd/spec/agents.md#req-agent-303-session-surfaces-after-enterprise-pi-policy-changes), use disposable Pi sessions after Enterprise policy stops offering Pi:
+
+- Reopen a generation already running Vibe. Verify the unavailable notice appears without a writer switch.
+- Resume a stopped session saved in Vibe. Verify Code opens and remains visible after reload.
 
 At 390px verify the icon-only dropdown sits before Profile and opens the same choices. Separately, on desktop, narrow the Dashboard card until the text no longer fits; the icon should replace it, and the label should return when it fits again.
 

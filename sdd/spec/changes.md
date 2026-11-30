@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-11-30: Pi workspace mode after a policy change
+
+- [Enterprise Pi sessions](agents.md#req-agent-303-session-surfaces-after-enterprise-pi-policy-changes) resumed in Code under the current policy stay in Code after reload without changing their saved Vibe preference.
+
 ## 2026-11-30: Shutdown recovery and browser refinements
 
 - [Hermes Stop](session-lifecycle.md#req-session-043-queued-graceful-shutdown-and-memory-recovery) uses a bounded best-effort final save and can consolidate from validated R2 memory when Pi exit or the final save is unconfirmed. [Recovery cards](session-lifecycle.md#req-session-045-shutdown-card-presentation) identify a missing or unusable Pi default model.

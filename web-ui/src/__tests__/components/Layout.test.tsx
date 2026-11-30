@@ -3262,16 +3262,29 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       } finally { cleanup(); vi.unstubAllGlobals(); }
     });
 
-    it('explains unavailable Vibe when reopening a running Chat after Pi is deactivated', async () => {
+    it.each(['chat', undefined] as const)('reopens Pi after deactivation without a writer switch (effective mode: %s)', async effectivePiSurface => {
       navigationRendering.realTerminalArea = true;
       const id = 'abcdef0123456789';
       mockAllowedAgents = ['bash'];
-      mockSessions = [createMockSession({ id, status: 'running', workspace: 'terminal', agentType: 'pi', piSurface: 'chat', effectivePiSurface: 'chat', generation: 7 })];
-      window.history.replaceState(null, '', `/app/session/${id}`);
-      render(() => <Layout />);
-      expect(await screen.findByText('Vibe is unavailable under the current workspace policy.')).toBeVisible();
-      expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('workspace-content')).not.toBeInTheDocument();
+      // A saved mode is not proof of which writer is running.
+      mockSessions = [createMockSession({ id, status: 'running', workspace: 'terminal', agentType: 'pi',
+        piSurface: effectivePiSurface === 'chat' ? 'terminal' : 'chat', effectivePiSurface, generation: 7 })];
+      const fetch = vi.fn(async (_input: string) => Response.json({}));
+      vi.stubGlobal('fetch', fetch);
+      try {
+        window.history.replaceState(null, '', `/app/session/${id}`);
+        render(() => <Layout />);
+        const unavailable = 'Vibe is unavailable under the current workspace policy.';
+        if (effectivePiSurface === 'chat') {
+          expect(await screen.findByText(unavailable)).toBeVisible();
+          expect(screen.queryByTestId('workspace-content')).not.toBeInTheDocument();
+        } else {
+          expect(await screen.findByTestId('workspace-content')).toBeVisible();
+          expect(screen.queryByText(unavailable)).not.toBeInTheDocument();
+        }
+        expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
+        expect(fetch.mock.calls.some(([url]) => String(url).includes('/api/pi-web/'))).toBe(false);
+      } finally { cleanup(); vi.unstubAllGlobals(); }
     });
 
     it('REQ-IDE-049 AC1: stopped VS Code selection starts while remaining on dashboard', async () => {

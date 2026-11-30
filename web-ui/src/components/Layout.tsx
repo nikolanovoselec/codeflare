@@ -443,8 +443,8 @@ const Layout: Component<LayoutProps> = (props) => {
   const unavailableVibe = () => {
     const session = sessionStore.getActiveSession();
     return !piSurfaceAllowed() && isPiWebSession(session)
-      && (session?.effectivePiSurface ?? session?.piSurface) === 'chat'
-      && session?.status === 'running' && (session.lifecycle === undefined || session.lifecycle === 'running');
+      && session?.effectivePiSurface === 'chat'
+      && session.status === 'running' && (session.lifecycle === undefined || session.lifecycle === 'running');
   };
   const showPiWebPanel = createMemo(() => {
     if (unavailableVibe()) return true;
