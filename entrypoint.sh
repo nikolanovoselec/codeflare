@@ -618,6 +618,8 @@ RCLONE_FILTERS_COMMON=(
     --filter "- /Vault/Memory/Sessions"
     --filter "- /.pi/agent/hermes-project-memory/**"
     --filter "- /.pi/agent/hermes-project-memory"
+    # Startup regenerates this exact binding for the current session.
+    --filter "- /.pi/agent/hermes-memory-config.json"
     --filter "- /.pi/agent/pi-hermes-memory/.consolidation-locks/**"
     --filter "- /Vault/.pi-hermes-locks.sqlite*"
     --filter "- /Vault/Memory/**/.pi-hermes-locks.sqlite*"
