@@ -189,6 +189,17 @@ test('REQ-MEM-035: managed default adapter loads the installed stock TypeScript 
     assert.equal(result.ownerRegistered, true);
   });
 
+test('REQ-MEM-035: Pi Web review and corrections persist to the same session store',
+  { timeout: 120000 }, async t => {
+    const f = await fixture(t);
+    const result = await f.run('web-capture');
+    assert.equal(result.reviewSaved, true);
+    assert.equal(result.correctionSaved, true);
+    assert.deepEqual(result.primaryMemoryWrites, []);
+    assert.equal(result.childHasMemoryTools, false);
+    assert.equal(result.childChangedMarkdown, false);
+  });
+
 test('REQ-MEM-035: shared Pi Web process keeps helpers inert and restores foreground tools after reload',
   { timeout: 120000 }, async t => {
     const f = await fixture(t);

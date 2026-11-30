@@ -290,16 +290,25 @@ describe('entrypoint production helpers', () => {
     const first = runStartupInvocation('configure_pi_smart_compact_defaults', env);
     assert.equal(first.status, 0, first.stderr);
     const { smartCompact } = JSON.parse(readFileSync(settingsPath, 'utf8'));
-    assert.equal(smartCompact.autoTriggerStrategy, 'settled');
-    assert.equal(smartCompact.maxContextTokens, 500000);
-    assert.equal(smartCompact.toolLoading, 'off');
-    assert.equal(smartCompact.minContextPercent, 80);
-    assert.equal(smartCompact.scrubSecrets, true);
-    const restored = ' { "smartCompact": { "autoTrigger": false, "maxContextTokens": 0 }, "theme": "user" }\n';
-    writeFileSync(settingsPath, restored);
-    const next = runStartupInvocation('configure_pi_smart_compact_defaults', env);
-    assert.equal(next.status, 0, next.stderr);
-    assert.deepEqual(JSON.parse(readFileSync(settingsPath, 'utf8')), { smartCompact, theme: 'user' });
+    assert.deepEqual(smartCompact, {
+      summaryThinkingLevel: 'low', segmentationThinkingLevel: 'low', autoTrigger: true,
+      autoTriggerStrategy: 'settled', minContextPercent: 80, maxContextTokens: 500000,
+      maxLlmCalls: 0, requireApproval: false, backupEnabled: false, zeroCallEnabled: false,
+      promptCacheRoutingEnabled: false, onlineDamageMonitor: true, scrubSecrets: true,
+      contextHygieneEnabled: true, contextAnchorStatusEnabled: false, contextGuidanceEnabled: false,
+      adaptiveDamageFeedback: true, showStatus: false, agentToolAccess: 'disabled', toolLoading: 'off',
+      contextGraphEnabled: false, memoryBackend: 'local',
+    });
+    for (const restored of [
+      { smartCompact: { autoTrigger: false, maxContextTokens: 0 } },
+      { smartCompact: null },
+      { smartCompact: {}, semanticCompact: [] },
+    ]) {
+      writeFileSync(settingsPath, JSON.stringify({ ...restored, theme: 'user' }));
+      const next = runStartupInvocation('configure_pi_smart_compact_defaults', env);
+      assert.equal(next.status, 0, next.stderr);
+      assert.deepEqual(JSON.parse(readFileSync(settingsPath, 'utf8')), { smartCompact, theme: 'user' });
+    }
   });
 
   it('REQ-AGENT-293: creates every Codeflare-owned Goal startup default when config is absent', () => {

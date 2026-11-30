@@ -780,33 +780,23 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
         const stopped = structuredClone(s.state());
         assert.equal(stopped.status, stoppedStatus);
         assert.equal(stopped.stalledRuns, 1);
-        let releaseDelivery;
-        const delivery = s.harness.api.sendMessage;
-        s.harness.api.sendMessage = async (message, options) => {
-          if (options?.triggerTurn) await new Promise(resolve => { releaseDelivery = resolve; });
-          delivery(message, options);
-        };
-        const resuming = s.harness.commands.get('goal').handler('resume', s.harness.ctx);
-        try {
-          assert.equal(s.state().status, 'active');
-          assert.notEqual(s.state().id, stopped.id);
-          assert.equal(s.state().stalledSince, undefined, 'expired deadline is gone before prompt delivery');
-          assert.equal(s.state().stalledRuns, undefined);
-          assert.equal(s.state().nextAutomaticAt, undefined);
-          assert.equal(s.state().toolFreeRepeatCount, 0);
-          assert.equal(s.state().automaticModelTurns, stopped.automaticModelTurns, 'finite epoch stays deferred');
-          assert.equal(s.state().safetyResetPending, true);
-          for (const field of ['text', 'tokensUsed', 'timeUsedSeconds', 'tokenBudget', 'iteration']) {
-            assert.equal(s.state()[field], stopped[field], `${field} survives resume`);
-          }
-          await s.harness.dispatch('input', { text: 'Review the resumed objective', source: 'user' });
-          await s.harness.runContext();
-          t.mock.timers.tick(1);
-          assert.equal(s.state().status, 'active', 'pre-prompt lifecycle and old timers cannot restore the expired deadline');
-        } finally {
-          releaseDelivery?.();
-          await resuming;
+        // Pi queues custom follow-ups synchronously; before_agent_start claims the queued prompt later.
+        await s.harness.commands.get('goal').handler('resume', s.harness.ctx);
+        assert.equal(s.state().status, 'active');
+        assert.notEqual(s.state().id, stopped.id);
+        assert.equal(s.state().stalledSince, undefined, 'expired deadline is gone before prompt delivery');
+        assert.equal(s.state().stalledRuns, undefined);
+        assert.equal(s.state().nextAutomaticAt, undefined);
+        assert.equal(s.state().toolFreeRepeatCount, 0);
+        assert.equal(s.state().automaticModelTurns, stopped.automaticModelTurns, 'finite epoch stays deferred');
+        assert.equal(s.state().safetyResetPending, true);
+        for (const field of ['text', 'tokensUsed', 'timeUsedSeconds', 'tokenBudget', 'iteration']) {
+          assert.equal(s.state()[field], stopped[field], `${field} survives resume`);
         }
+        await s.harness.dispatch('input', { text: 'Review the resumed objective', source: 'user' });
+        await s.harness.runContext();
+        t.mock.timers.tick(1);
+        assert.equal(s.state().status, 'active', 'pre-prompt lifecycle and old timers cannot restore the expired deadline');
         await s.begin();
         assert.equal(s.state().automaticModelTurns, 0, 'owned prompt commits the deferred finite epoch');
         await s.report('stalled', 'Fresh retry still awaits the external prerequisite.');
@@ -854,7 +844,7 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
     });
 
     for (const stoppedStatus of ['paused', 'blocked']) {
-      it(`REQ-AGENT-236 AC4: failed ${stoppedStatus} resume restores original history and remains stopped after reload`, async t => {
+      it(`REQ-AGENT-236 AC4: synchronous ${stoppedStatus} resume dispatch refusal preserves stopped history`, async t => {
         const s = await createStallScenario(t, version);
         await s.begin();
         await s.finish();
@@ -868,7 +858,7 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
           sendMessage(message, options);
         };
         await s.harness.commands.get('goal').handler('resume', s.harness.ctx);
-        assert.deepEqual(s.state(), stopped, 'failed delivery restores the stopped instance without mutating its stall history');
+        assert.deepEqual(s.state(), stopped, 'synchronous dispatch refusal preserves the stopped instance and stall history');
         await s.harness.dispatch('session_shutdown');
         await s.harness.startSession();
         await s.harness.runContext();

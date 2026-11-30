@@ -109,8 +109,8 @@ export function configureSmartCompact(agentDir: string, enforceStartupProfile = 
     if (!isObject(settings)) return false;
     const hasCanonical = Object.hasOwn(settings, "smartCompact");
     const hasLegacy = Object.hasOwn(settings, "semanticCompact");
-    if ((hasCanonical && !isObject(settings.smartCompact))
-      || (hasLegacy && !isObject(settings.semanticCompact))) return false;
+    if (!enforceStartupProfile && ((hasCanonical && !isObject(settings.smartCompact))
+      || (hasLegacy && !isObject(settings.semanticCompact)))) return false;
     let changed = false;
     if (enforceStartupProfile) {
       if (hasLegacy || JSON.stringify(settings.smartCompact) !== JSON.stringify(startupProfile)) {
