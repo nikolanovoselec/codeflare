@@ -267,7 +267,7 @@ For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-
 
 #### Check stale frames and native questions
 
-For [stock provider login](../../sdd/spec/agents.md#req-agent-274-stock-pi-chat-controls), use a disposable Vibe session without credentials for the selected provider. Run `/login`, select a listed provider, and verify its sign-in instructions or input prompt appears instead of an HTTP error. Cancel without entering credentials.
+For [Vibe provider sign-in](../../sdd/spec/agents.md#req-agent-304-vibe-provider-sign-in), use a disposable session without credentials for the selected provider. Run `/login` and select a listed provider. Verify instructions or a prompt appear instead of an HTTP error. Cancel and verify the prompt closes. Leave response submission to the packaged smoke; do not enter credentials in this check.
 
 - Keep an old frame open during Terminal ownership. Refresh and reconnect its event socket; neither action can acquire a writer. A stale prompt cannot run. Worker tests separately exercise cross-owner and CSRF rejection.
 - Stop the session without resuming. Repeat the refresh and reconnect while stopped. No replacement starts and the generation stays unchanged. Resume Chat and repeat with the old frame while the same transcript is active in the new generation.
@@ -482,15 +482,15 @@ In the installed mobile app, pull up at the bottom to open and down at the top t
 
 ### Recent Sessions acceptance
 
-For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), use the GitHub-enabled setup from [Vibe drawer acceptance](#vibe-drawer-acceptance). Start with no sessions on tablet and desktop. Verify the Vibe Dashboard is centered on both axes and GitHub Details sits below New Session without reserved space.
+For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), use the GitHub-enabled setup from [Vibe drawer acceptance](#vibe-drawer-acceptance). Start with no sessions on tablet and desktop. Verify the panel is centered and the space between the New Session wrapper and GitHub Details equals the summary column’s computed row gap.
 
-Repeat in a short desktop viewport with exactly three sessions. Verify full-height cards and no reserved space below the list. Try scrolling inside Recent Sessions: the cards must not move relative to the list. Scroll the outer summary separately and verify it reveals GitHub and Storage.
+Repeat in a short desktop viewport with exactly three sessions. Verify full-height cards and the same gap between the Recent Sessions section and GitHub Details. Try scrolling inside the list: the cards must not move relative to it. Scroll the outer summary separately to reveal GitHub and Storage.
 
 With four or more sessions, start at the top of the list and verify three full cards and the top 30% of the fourth are visible. Scroll by touch and keyboard to reach the last card.
 
 - **Desktop and tablet Vibe:** Open the drawer. Verify summary height and list cap stay fixed, and the chevron moves to the right edge.
-- **Narrow tablet Vibe:** Open the drawer at 660 CSS px. Verify every Storage toolbar control, including Upload and Refresh, is fully visible within it.
-- **Nested Storage folder:** At 797 CSS px, open the drawer and navigate to a disposable nested folder. Verify Go up, the current folder breadcrumb and all toolbar controls remain visible.
+- **Narrow tablet Vibe:** For [REQ-GITHUB-338](../../sdd/spec/github.md#req-github-338-storage-navigation-in-the-vibe-drawer), open the drawer at 660 CSS px. Verify all Storage toolbar controls, including Upload and Refresh, fully fit.
+- **Nested Storage folder:** At 797 CSS px, navigate within the open drawer. After the rail scrolls to the current folder, confirm its name is fully readable and the toolbar still fits.
 - **Mobile Vibe:** Follow [Vibe drawer acceptance](#vibe-drawer-acceptance). Verify the compact cap applies with the drawer closed and is removed when it opens.
 - **Code:** Verify the standard right column is visible without opening a drawer and there is no Vibe chevron.
 

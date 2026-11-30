@@ -10,7 +10,7 @@ const maxBody = 1024 * 1024;
 const maxAttachmentBytes = 50_000_000;
 class BodyTooLarge extends Error {}
 const requestIdPattern = /^[a-f0-9-]{36}$/i;
-const providerLoginFlowAction = /^\/api\/auth\/oauth\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/(respond|cancel)$/;
+const providerLoginFlow = /^\/api\/auth\/oauth\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?:\/(respond|cancel))?$/;
 // These pinned stock reads can create the native writer, unlike HTML and assets.
 const writerReads = new Set(['transcript-snapshot', 'messages', 'stream-snapshot', 'status',
   'models', 'models/catalog', 'defaults', 'thinking-levels', 'commands']);
@@ -179,8 +179,10 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     const endpoint = /^\/api\/sessions\/[^/]+\/(.+)$/.exec(path)?.[1];
     const preference = path === '/api/config' && req.method === 'PATCH';
     // The stock provider dialog is profile-scoped, not a transcript mutation.
+    const loginFlow = providerLoginFlow.exec(path);
     const login = req.method === 'POST' && (path === '/api/auth/oauth' || path === '/api/auth/api-key/interactive'
-      ? 'start' : providerLoginFlowAction.exec(path)?.[1]);
+      ? 'start' : loginFlow?.[1]);
+    const profileLogin = login || (read && (path === '/api/auth/providers' || (loginFlow && !loginFlow[1])));
     if (login && (req.headers.origin !== origin || url.search)) {
       send(res, 403, { error: 'Provider login requires the same origin and an exact route' }); return;
     }
@@ -353,7 +355,9 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     } catch {
       // Cancelling fetch is not proof that sessiond cancelled getOrOpen or
       // accepted work. Preserve exclusivity even if the private hop timed out.
-      if (dispatched && !upstreamSettled && !startup?.aborted && path.startsWith('/api/')) runtime.markWebRequestUnconfirmed();
+      if (!profileLogin && dispatched && !upstreamSettled && !startup?.aborted && path.startsWith('/api/')) {
+        runtime.markWebRequestUnconfirmed();
+      }
       if (!res.headersSent) send(res, 503, { error: 'Chat service unavailable' });
       else res.destroy();
     } finally {

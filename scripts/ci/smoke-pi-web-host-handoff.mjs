@@ -558,10 +558,18 @@ export default function (pi) {
       if (closing) stop.stopped = (await response.clone().json()).stopped;
       return response;
     };
+    let failProviderLogin = false;
     {
       // Decorate a real response at the local transport boundary, as the
       // fixture must not change the pinned stock artifact or its policies.
       http.request = (options, receive) => {
+        if (failProviderLogin && options.hostname === '127.0.0.1' && options.port === PI_WEB_PORT &&
+            options.path === '/api/machines/local/auth/oauth' && options.method === 'POST') {
+          failProviderLogin = false;
+          const upstream = nativeHttpRequest(options, receive);
+          queueMicrotask(() => upstream.destroy(new Error('Fixture provider connection reset')));
+          return upstream;
+        }
         if (options.hostname === '127.0.0.1' && options.port === PI_WEB_PORT && options.path === '/api/projects') {
           return nativeHttpRequest(options, response => {
             response.headers['content-security-policy'] = ["default-src 'none'", 'sandbox'];
@@ -615,25 +623,46 @@ export default function (pi) {
       assert.equal((await call('/oauth', 'POST', { providerId, cwd })).status, 400);
       assert.equal((await call('/logout', 'POST', { providerId })).status, 409);
       const unknownKeyProvider = await call('/api-key/interactive', 'POST', { providerId: 'unknown-login-fixture' });
-      assert.equal(unknownKeyProvider.status, 400, 'stock validates the provider on the interactive API-key route');
-      const started = await call('/oauth', 'POST', { providerId });
-      assert.equal(started.status, 200, 'selecting an unconfigured provider starts its stock login flow');
-      const { flowId } = await started.json();
-      assert.match(flowId, /^[\da-f-]{36}$/);
-      try {
-        await until('stock login instructions', async () => {
+      assert.equal(unknownKeyProvider.status, 400);
+      assert.deepEqual(await unknownKeyProvider.json(), { error: 'API key provider not found: unknown-login-fixture' });
+
+      const openPrompt = async () => {
+        const started = await call('/oauth', 'POST', { providerId });
+        assert.equal(started.status, 200, 'selecting an unconfigured provider starts its stock login flow');
+        const { flowId } = await started.json();
+        assert.match(flowId, /^[\da-f-]{36}$/);
+        const requestId = await until('stock login instructions', async () => {
           const poll = await call(`/oauth/${flowId}`);
           assert.equal(poll.status, 200);
           const status = await poll.json();
           assert.equal(status.status, 'running');
-          return status.auth?.url && status.prompt ? true : undefined;
+          return status.auth?.url && status.prompt?.requestId;
         });
-        assert.equal((await call(`/oauth/${flowId}/respond`, 'POST', { requestId: randomUUID(), value: 'fixture' })).status, 400);
-      } finally {
-        const cancelled = await call(`/oauth/${flowId}/cancel`, 'POST');
-        assert.equal(cancelled.status, 200);
-        assert.equal((await cancelled.json()).status, 'cancelled');
-      }
+        return { flowId, requestId };
+      };
+      const { flowId, requestId } = await openPrompt();
+      assert.equal((await call(`/oauth/${flowId}/respond`, 'POST', { requestId: randomUUID(), value: 'fixture' })).status, 400);
+      // Stock consumes the actual prompt response, then rejects this synthetic input locally before any token request.
+      const answer = await call(`/oauth/${flowId}/respond`, 'POST', { requestId, value: 'fixture-code#fixture-invalid-state' });
+      assert.equal(answer.status, 200, 'stock accepts a response to its pending prompt');
+      assert.equal((await answer.json()).prompt, undefined);
+      await until('stock handles the submitted response without exchanging tokens', async () => {
+        const status = await (await call(`/oauth/${flowId}`)).json();
+        if (status.status === 'running') return false;
+        assert.equal(status.status, 'error');
+        assert.equal(status.error, 'OAuth state mismatch');
+        return true;
+      });
+
+      const pending = await openPrompt();
+      const cancelled = await call(`/oauth/${pending.flowId}/cancel`, 'POST');
+      assert.equal(cancelled.status, 200);
+      assert.equal((await cancelled.json()).status, 'cancelled');
+
+      failProviderLogin = true;
+      assert.equal((await call('/oauth', 'POST', { providerId })).status, 503);
+      assert.equal(failProviderLogin, false, 'the private login dispatch encountered the fixture transport failure');
+      // The existing Chat-to-Terminal transfer below must still succeed.
     }
     if (!ambiguous && !retryOnly) {
       await verifyProviderLogin();

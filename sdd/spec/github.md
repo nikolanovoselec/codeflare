@@ -756,13 +756,36 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 6. GitHub Details, when present, sits directly above Storage Usage in the closed desktop and tablet summary. <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance -->
 7. In both Vibe and Code, on desktop, tablet and mobile, the padding below New Session equals half the button's rendered height. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (adds half a New Session button height in both modes on %s) -->
 
-**Constraints:** On desktop and tablet, the open Vibe drawer keeps the Storage toolbar fully visible and leaves room to read the current folder in the scrollable breadcrumb rail. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-wrapper--disclosure --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStorageDrawerControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+**Constraints:** [REQ-GITHUB-338](#req-github-338-storage-navigation-in-the-vibe-drawer) owns Storage control visibility.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-GITHUB-321](#req-github-321-vibe-dashboard-browser-disclosure)
 
 **Verification:** Automated: [Dashboard component tests](../../web-ui/src/__tests__/components/Dashboard.test.tsx); Manual: [Vibe drawer acceptance](../../documentation/lanes/terminal-and-ide.md#vibe-drawer-acceptance)
+
+**Status:** Planned
+
+---
+
+### REQ-GITHUB-338: Storage navigation in the Vibe drawer
+
+**Intent:** Keep Storage actions and folder navigation usable when the Vibe drawer shares the screen with the summary.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. In the open desktop or tablet Vibe drawer, all Storage toolbar controls are fully visible. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-wrapper--disclosure --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStorageDrawerControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+2. On desktop and tablet, the current folder name is fully readable once the breadcrumb rail scrolls to it. <!-- @impl: web-ui/src/styles/dashboard.css::.storage-breadcrumbs --> <!-- @impl: web-ui/src/components/storage/StorageBreadcrumbs.tsx::StorageBreadcrumbs --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStorageDrawerControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+
+**Constraints:** Mobile and Code layouts are unchanged.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-GITHUB-323](#req-github-323-responsive-vibe-dashboard-layout)
+
+**Verification:** Manual: [Narrow-tablet and nested-folder checks](../../documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance)
 
 **Status:** Planned
 
@@ -780,7 +803,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 2. Up to three session cards render at full height without an inner scrollbar. <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
 3. With four or more cards, the list initially shows three complete cards and the top 30% of the fourth. Scroll within the list to reach later cards. <!-- @impl: web-ui/src/components/Dashboard.tsx::setSessionListLimit --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (sizes the Recent Sessions preview from the first four rendered cards on %s) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
 4. On desktop and tablet, the Vibe Dashboard centers its content-sized panel on both axes. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-wrapper--disclosure --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyCompactVibeSummary) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
-5. On desktop and tablet, GitHub Details follows New Session or the populated session list with only normal spacing. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-left--compact --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyCompactVibeSummary) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
+5. On desktop and tablet, the vertical gap above GitHub Details equals the summary column’s row gap, measured from the preceding New Session wrapper or populated Recent Sessions section. <!-- @impl: web-ui/src/styles/dashboard.css::.dashboard-panel-left--compact --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyCompactVibeSummary) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#recent-sessions-acceptance -->
 
 **Constraints:** Desktop and tablet keep the compact list with the drawer open. The mobile drawer and Code Dashboard layouts are unchanged.
 

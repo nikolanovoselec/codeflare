@@ -1571,7 +1571,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Constraints:**
 
 - Non-attachment prompt metadata remains bounded at 1 MiB; stock Pi still processes inline images under its model limits.
-- Selecting a listed provider from `/login` opens its stock sign-in flow, including provider instructions, response, and cancellation. Login writes require the owner's active Chat attachment and same origin. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyProviderLogin) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions -->
+- [REQ-AGENT-304](#req-agent-304-vibe-provider-sign-in) owns provider sign-in.
 
 - [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme) owns the Chat theme.
 
@@ -1585,6 +1585,31 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
 
 **Verification:** Automated: [Workspace attachments and inline-image submissions](../../scripts/ci/smoke-pi-web-host-handoff.mjs); Manual: [Stock controls, composer attachments, and native questions](../../documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions), [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+
+**Status:** Planned
+
+---
+
+### REQ-AGENT-304: Vibe provider sign-in
+
+**Intent:** Sign in to an inference provider without leaving Vibe Chat.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Selecting a listed provider from `/login` displays its sign-in instructions or prompt. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyProviderLogin) -->
+2. A response to the current prompt reaches the stock provider flow and advances past that prompt. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyProviderLogin) -->
+3. Cancelling ends the pending sign-in flow. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyProviderLogin) -->
+4. A provider-login transport failure does not prevent switching to Terminal. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
+
+**Constraints:** Login writes require the owner's active Chat attachment and same origin. They do not start a transcript writer. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy -->
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
+
+**Verification:** Automated: [Packaged provider-login smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs). Supplemental manual observation: [Start and cancel provider login](../../documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions).
 
 **Status:** Planned
 

@@ -653,7 +653,8 @@ try {
     const newSession = button.parentElement;
     const verifyGap = above => {
       const gap = summary.getBoundingClientRect().top - above.getBoundingClientRect().bottom;
-      if (gap < 0 || gap > 17) throw Error('The Vibe dashboard must not reserve extra space above GitHub Details');
+      const rowGap = parseFloat(dashboard.ownerDocument.defaultView.getComputedStyle(summary.parentElement).rowGap);
+      if (!(Math.abs(gap - rowGap) <= 1)) throw Error('The space above GitHub Details must match the Vibe summary row gap');
     };
     verifyGap(newSession);
     newSession.insertAdjacentHTML('afterend', '<div class="dashboard-sessions-section"><div class="dashboard-session-list" style="--dashboard-session-limit:189px;gap:8px"></div></div>');
