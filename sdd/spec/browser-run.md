@@ -437,7 +437,7 @@ Task #114 implementation candidate follows [RED CI40255590866](https://github.co
 **Acceptance Criteria:**
 
 1. New interactive tasks use a disposable isolated browser context. <!-- @impl: preseed/agents/claude/skills/browser-run/SKILL.md::Interactive discovery and recovery --> <!-- @impl: preseed/agents/pi/skills/browser-run/SKILL.md::Interactive preflight and recovery --> <!-- @manual: documentation/lanes/preseed.md#browser-semantic-observation -->
-2. For continuity, reuse an existing browser only after verifying it through an authorized route. If essential continuity cannot be verified, report it unavailable without replacing the browser. <!-- @impl: preseed/agents/claude/skills/browser-run/SKILL.md::Reattach to a specific Browser Run session --> <!-- @impl: preseed/agents/pi/skills/browser-run/SKILL.md::Reattach to a specific Browser Run session --> <!-- @manual: documentation/lanes/preseed.md#browser-semantic-observation -->
+2. For continuity, look for the existing browser through an authorized discovery route. Reuse it only after verification. If essential continuity cannot be verified, report it unavailable without replacing the browser. <!-- @impl: preseed/agents/claude/skills/browser-run/SKILL.md::Reattach to a specific Browser Run session --> <!-- @impl: preseed/agents/pi/skills/browser-run/SKILL.md::Reattach to a specific Browser Run session --> <!-- @manual: documentation/lanes/preseed.md#browser-semantic-observation -->
 
 **Constraints:** Never ask the user for a browser session ID. Fresh authorized login is separate from reconnecting and does not recover prior browser state.
 
@@ -448,3 +448,5 @@ Task #114 implementation candidate follows [RED CI40255590866](https://github.co
 **Verification:** Manual: [Browser semantic observation](../../documentation/lanes/preseed.md#browser-semantic-observation)
 
 **Status:** Planned
+
+---
