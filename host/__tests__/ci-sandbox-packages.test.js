@@ -41,11 +41,19 @@ if [[ "$source_seen" == true ]]; then
   printf '%s' "$source_file" > "$SOURCE_CAPTURE.path"
 fi
 if [[ "$command" == update ]]; then
+  rm -f "$UPDATED_MARKER"
   if [[ "$UBUNTU_BROKEN" == 1 ]]; then echo 'Ubuntu source unavailable' >&2; exit 100; fi
-  touch "$UPDATED_MARKER"
+fi
+if [[ "$command" == "$PRIMARY_FAILURE" && "$source_seen" == true ]] && grep -q 'https://archive.ubuntu.com/ubuntu/' "$source_file"; then
+  echo "Primary archive failed during $command" >&2; exit 100
+fi
+if [[ "$command" == update ]]; then
+  printf '%s' "\${source_file:-}" > "$UPDATED_MARKER"
 fi
 if [[ "$command" == install ]]; then
-  if [[ ! -f "$UPDATED_MARKER" ]]; then echo 'missing successful update' >&2; exit 100; fi
+  if [[ ! -f "$UPDATED_MARKER" || "$(cat "$UPDATED_MARKER")" != "\${source_file:-}" ]]; then
+    echo 'missing successful update for the install source' >&2; exit 100
+  fi
   if [[ "$INSTALL_BROKEN" == 1 ]]; then echo 'bubblewrap unavailable' >&2; exit 100; fi
   [[ " $* " == *' bubblewrap apparmor '* ]] || exit 99
   printf 'bubblewrap apparmor' > "$INSTALLED_MARKER"
@@ -57,7 +65,8 @@ fi
       env: { ...process.env, PATH: `${temp}:${process.env.PATH}`, SOURCE_CAPTURE: join(temp, 'captured'),
         INSTALLED_MARKER: marker, UPDATED_MARKER: join(temp, 'updated'), RUNNER_ENVIRONMENT: options.runner ?? 'github-hosted',
         THIRD_PARTY_BROKEN: options.thirdPartyBroken ? '1' : '0',
-        UBUNTU_BROKEN: options.ubuntuBroken ? '1' : '0', INSTALL_BROKEN: options.installBroken ? '1' : '0' },
+        UBUNTU_BROKEN: options.ubuntuBroken ? '1' : '0', INSTALL_BROKEN: options.installBroken ? '1' : '0',
+        PRIMARY_FAILURE: options.primaryFailure ?? '' },
     });
     const captured = (command) => existsSync(join(temp, `captured.${command}`))
       ? readFileSync(join(temp, `captured.${command}`), 'utf8') : null;
@@ -99,6 +108,19 @@ describe('approved-packet sandbox package prerequisites', () => {
       });
     }
   });
+
+  for (const primaryFailure of ['update', 'install']) {
+    it(`installs both sandbox packages from the signed Azure Ubuntu source when the primary ${primaryFailure} fails`, () => {
+      withPackages({ primaryFailure }, ({ result, installed, updateSource, installSource, originalSource }) => {
+        assert.equal(result.status, 0, result.stderr);
+        assert.match(result.stderr, new RegExp(`Primary archive failed during ${primaryFailure}`));
+        assert.equal(installed, 'bubblewrap apparmor');
+        assert.equal(updateSource, mirroredSource.replace('mirror+file:/etc/apt/apt-mirrors.txt', 'https://azure.archive.ubuntu.com/ubuntu/'));
+        assert.equal(installSource, updateSource);
+        assert.equal(originalSource, mirroredSource);
+      });
+    });
+  }
 
   it('fails closed when the official Ubuntu source configuration is missing', () => {
     withPackages({ sourceMissing: true }, ({ result, installed }) => {

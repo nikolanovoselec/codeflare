@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-apt_options=()
+install_packages() {
+  sudo apt-get "$@" update -qq -o APT::Update::Error-Mode=any &&
+    sudo apt-get "$@" install -y --no-install-recommends bubblewrap apparmor
+}
+
 if [[ "${RUNNER_ENVIRONMENT:-}" == 'github-hosted' ]]; then
   # Runner images keep Ubuntu packages in their own source file; other
   # preinstalled repositories are unrelated to the sandbox prerequisite.
@@ -31,8 +35,21 @@ if [[ "${RUNNER_ENVIRONMENT:-}" == 'github-hosted' ]]; then
   # apt's unprivileged acquisition user must be able to read the copied source.
   chmod 755 "$source_dir"
   chmod 644 "$routed_source"
-  apt_options=(-o "Dir::Etc::sourcelist=$routed_source" -o 'Dir::Etc::sourceparts=-')
-fi
+  apt_options=(-o 'Dir::Etc::sourceparts=-' -o 'Acquire::Retries=0' -o 'Acquire::https::Timeout=15' -o 'Acquire::http::Timeout=15')
+  if install_packages "${apt_options[@]}" -o "Dir::Etc::sourcelist=$routed_source"; then
+    exit 0
+  else
+    primary_status=$?
+  fi
 
-sudo apt-get "${apt_options[@]}" update -qq -o APT::Update::Error-Mode=any
-sudo apt-get "${apt_options[@]}" install -y --no-install-recommends bubblewrap apparmor
+  # Retry both index refresh and install using the runner's other official mirror.
+  fallback_source="$source_dir/azure-$source_name"
+  sed -e 's#https://archive\.ubuntu\.com/ubuntu/\([[:space:]]\|$\)#https://azure.archive.ubuntu.com/ubuntu/\1#g' \
+    "$routed_source" > "$fallback_source"
+  if cmp -s "$routed_source" "$fallback_source"; then exit "$primary_status"; fi
+  chmod 644 "$fallback_source"
+  echo 'Ubuntu archive setup failed; trying the official Azure Ubuntu mirror once' >&2
+  install_packages "${apt_options[@]}" -o "Dir::Etc::sourcelist=$fallback_source"
+else
+  install_packages
+fi
