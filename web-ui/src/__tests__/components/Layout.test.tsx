@@ -545,15 +545,18 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
   });
 
   it.each([
-    ['terminal', 'chat', 'Code Mode'],
-    ['chat', 'terminal', 'Vibe Mode'],
-  ] as const)('keeps a running %s session on a fresh page load with Dashboard default %s', async (surface, preferred, label) => {
+    ['terminal', 'chat', 'Code Mode', undefined],
+    ['chat', 'terminal', 'Vibe Mode', undefined],
+    ['terminal', 'chat', 'Code Mode', 'terminal'],
+    ['chat', 'terminal', 'Vibe Mode', 'chat'],
+  ] as const)('shows running %s on a fresh page with Dashboard default %s (%s, effective: %s)', async (surface, preferred, label, effectivePiSurface) => {
     navigationRendering.realTerminalArea = true;
     const id = 'abcdef0123456789';
     const prefix = `/api/pi-web/${id}/`;
     const chatUrl = `${prefix}g/7/a/00000000-0000-4000-8000-000000000001/?session=saved-pi&view=chat`;
     mockPreferences = { defaultPiSurface: preferred };
-    mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7, piSurface: surface })];
+    mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7,
+      piSurface: effectivePiSurface ? preferred : surface, effectivePiSurface })];
     mockVisiblePanes = [{ sessionId: id, terminalId: '1' }];
     window.history.replaceState(null, '', `/app/session/${id}`);
     let confirm!: (response: Response) => void;

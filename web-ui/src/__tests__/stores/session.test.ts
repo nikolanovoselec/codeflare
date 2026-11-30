@@ -2413,30 +2413,33 @@ describe('Session Store', () => {
     it('confirms Stop immediately after Chat Ready without a batch refresh', async () => {
       vi.useFakeTimers();
       const id = 'abcdef0123456789';
+      const session = () => sessionStore.sessions.find(session => session.id === id);
       try {
         mockGetSessions.mockResolvedValue([{
-          id, name: 'Pi', workspace: 'terminal', agentType: 'pi', terminalMode: 'classic',
+          id, name: 'Pi', workspace: 'terminal', agentType: 'pi', terminalMode: 'classic', piSurface: 'chat',
           status: 'stopped', lifecycle: 'stopped', generation: 6, revision: 10,
           createdAt: new Date().toISOString(), lastAccessedAt: new Date().toISOString(),
         }]);
         await sessionStore.loadSessions();
         vi.mocked(api.startSession).mockImplementation((_id, onProgress, onComplete) => {
           queueMicrotask(() => {
-            onProgress({ stage: 'ready', progress: 100, message: 'Container ready' });
+            onProgress({ stage: 'ready', progress: 100, message: 'Container ready', effectivePiSurface: 'chat' });
             onComplete(7, 12);
           });
           return () => {};
         });
         await sessionStore.startSession(id, 'chat');
+        expect(session()?.effectivePiSurface).toBe('chat');
         mockStopSession.mockResolvedValue(undefined);
         mockGetBatchSessionStatus.mockResolvedValue({ statuses: {
-          [id]: { status: 'stopped', lifecycle: 'stopped', generation: 7, revision: 13, ptyActive: false },
+          [id]: { status: 'stopped', lifecycle: 'stopped', generation: 7, revision: 13, ptyActive: false, piSurface: 'chat' },
         } });
         const stopping = sessionStore.stopSession(id);
         await vi.advanceTimersByTimeAsync(STOP_POLL_INTERVAL_MS);
-        expect(sessionStore.sessions.find(session => session.id === id)).toMatchObject({
-          status: 'stopped', generation: 7, revision: 13,
+        expect(session()).toMatchObject({
+          status: 'stopped', generation: 7, revision: 13, piSurface: 'chat',
         });
+        expect(session()?.effectivePiSurface).toBeUndefined();
         await stopping;
       } finally { sessionStore.stopAllPolling(); vi.useRealTimers(); }
     });

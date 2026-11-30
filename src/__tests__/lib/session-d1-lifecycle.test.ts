@@ -310,6 +310,30 @@ describe('REQ-SESSION-031: complete D1 session authority', () => {
     expect(await repository.getSession('owner-a', 'session01')).toMatchObject({ lifecycleState: 'stopping', terminationIntentId: 'stop-one' });
   });
 
+  it.each([
+    { state: 'running', receiptGeneration: 2, sequence: 1, recorded: null, expected: 'chat' },
+    { state: 'unreachable', receiptGeneration: 2, sequence: 1, recorded: null, expected: 'chat' },
+    { state: 'running', receiptGeneration: 1, sequence: 1, recorded: null, expected: undefined },
+    { state: 'running', receiptGeneration: 0, sequence: 0, recorded: null, expected: undefined },
+    { state: 'running', receiptGeneration: 2, sequence: 0, recorded: null, expected: undefined },
+    { state: 'stopped', receiptGeneration: 2, sequence: 1, recorded: null, expected: undefined },
+    { state: 'running', receiptGeneration: 2, sequence: 1, recorded: 'terminal', expected: 'terminal' },
+  ])('projects effective Pi mode for $state with receipt $receiptGeneration/$sequence and recorded mode $recorded', async ({
+    state, receiptGeneration, sequence, recorded, expected,
+  }) => {
+    const repository = new D1SessionRepository(db);
+    const now = '2027-01-01T00:00:00.000Z';
+    await repository.create({ ownerKey: 'owner-a', sessionId: 'session01', name: 'Pi', createdAt: now,
+      lastAccessedAt: now, agentType: 'pi', workspace: 'terminal', terminalMode: 'classic', piSurface: 'chat' });
+    // Reproduce the row left by 0007 when only the saved preference and receipt were available.
+    await db.prepare(`UPDATE runtime_sessions SET lifecycle_state=?1, lifecycle_generation=2, response_revision=5,
+      pi_surface_generation=?2, pi_surface_sequence=?3, effective_pi_surface=?4
+      WHERE owner_key='owner-a' AND session_id='session01'`).bind(state, receiptGeneration, sequence, recorded).run();
+    const session = await repository.getSession('owner-a', 'session01');
+    expect(session).toMatchObject({ piSurface: 'chat', lifecycleGeneration: 2, responseRevision: 5 });
+    expect(session?.effectivePiSurface).toBe(expected);
+  });
+
   it('retains the selected Pi surface across generation claims and rejects stale handoff receipts', async () => {
     const repository = new D1SessionRepository(db);
     const now = '2027-01-01T00:00:00.000Z';

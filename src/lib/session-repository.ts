@@ -54,13 +54,19 @@ function fromRow(row: SessionRow): D1Session {
   const stored = row.hermes_merged_snapshot;
   const mergedSnapshotId = typeof stored === 'string' && stored.startsWith(fixedMasterReceiptPrefix)
     ? stored.slice(fixedMasterReceiptPrefix.length) : '';
+  // A receipt written before 0007 still identifies the current live writer.
+  // A saved preference by itself does not.
+  const confirmedLiveReceipt = (row.lifecycle_state === 'running' || row.lifecycle_state === 'unreachable')
+    && row.pi_surface_generation === row.lifecycle_generation
+    && typeof row.pi_surface_sequence === 'number' && row.pi_surface_sequence > 0;
+  const effectivePiSurface = row.effective_pi_surface ?? (confirmedLiveReceipt ? row.pi_surface : undefined);
   return {
     ownerKey: String(row.owner_key), sessionId: String(row.session_id), name: String(row.name),
     createdAt: String(row.created_at), lastAccessedAt: String(row.last_accessed_at),
     agentType: optional(row.agent_type as string | null) as AgentType | undefined,
     workspace: row.workspace as SessionWorkspace, terminalMode: row.terminal_mode as TerminalMode,
     ...(row.pi_surface === 'terminal' || row.pi_surface === 'chat' ? { piSurface: row.pi_surface } : {}),
-    ...(row.effective_pi_surface === 'terminal' || row.effective_pi_surface === 'chat' ? { effectivePiSurface: row.effective_pi_surface } : {}),
+    ...(effectivePiSurface === 'terminal' || effectivePiSurface === 'chat' ? { effectivePiSurface } : {}),
     tabConfig: json<TabConfig[]>(row.tab_config_json as string | null),
     clone: json<{ repo: string; ref?: string }>(row.clone_json as string | null),
     clones: json<TrackedClone[]>(row.clones_json as string | null),

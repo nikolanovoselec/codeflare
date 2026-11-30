@@ -1199,9 +1199,10 @@ async function stopSession(id: string): Promise<void> {
             if (ordered === incoming && incoming.lifecycle === 'stopped'
               && incoming.revision > revision) {
               const index = state.sessions.findIndex((session) => session.id === id);
-              setState('sessions', index, 'lifecycle', incoming.lifecycle);
-              setState('sessions', index, 'revision', incoming.revision);
-              finishStopPolling(true);
+              batch(() => {
+                setState('sessions', index, { lifecycle: incoming.lifecycle, revision: incoming.revision, effectivePiSurface: undefined });
+                finishStopPolling(true);
+              });
             }
           } catch {
             consecutiveErrors++;
