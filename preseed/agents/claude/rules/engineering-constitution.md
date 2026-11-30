@@ -38,3 +38,4 @@
 ## Continuity
 
 - Acknowledge and retain new input; apply related corrections to the active task. Finish and verify it before unrelated work unless the user explicitly says to stop, pause or switch priorities.
+- **Todo Loop (Pi).** If all open TODOs are waiting on an event or human action, call `todo_loop_block` once with what you’re waiting for, then end the turn. Resume on the event or user reply; don’t poll.
