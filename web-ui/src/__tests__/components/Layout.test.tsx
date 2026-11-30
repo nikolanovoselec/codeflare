@@ -545,11 +545,12 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
   });
 
   it.each([
-    ['terminal', 'chat', 'Code Mode', undefined],
-    ['chat', 'terminal', 'Vibe Mode', undefined],
-    ['terminal', 'chat', 'Code Mode', 'terminal'],
-    ['chat', 'terminal', 'Vibe Mode', 'chat'],
-  ] as const)('shows running %s on a fresh page with Dashboard default %s (%s, effective: %s)', async (surface, preferred, label, effectivePiSurface) => {
+    ['terminal', 'chat', 'Code Mode', undefined, 'terminal'],
+    ['chat', 'terminal', 'Vibe Mode', undefined, 'chat'],
+    ['terminal', 'chat', 'Code Mode', 'terminal', 'terminal'],
+    ['chat', 'terminal', 'Vibe Mode', 'chat', 'chat'],
+    ['chat', 'terminal', 'Vibe Mode', 'chat', 'terminal'],
+  ] as const)('shows provisional %s on a fresh page with Dashboard default %s (%s, effective: %s), then Host %s', async (surface, preferred, label, effectivePiSurface, hostSurface) => {
     navigationRendering.realTerminalArea = true;
     const id = 'abcdef0123456789';
     const prefix = `/api/pi-web/${id}/`;
@@ -573,10 +574,14 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       if (surface === 'terminal') {
         expect(await screen.findByTestId('workspace-content')).toBeVisible();
         expect(screen.queryByText('Checking Pi surface…')).not.toBeInTheDocument();
+      } else {
+        expect(await screen.findByText('Checking Pi surface…')).toBeVisible();
       }
-      confirm(Response.json({ phase: 'active', surface, ...(surface === 'chat' && { chatUrl }) }));
-      await waitFor(() => expect(screen.getByRole('button', { name: `Workspace mode: ${label}` })).toBeEnabled());
-      if (surface === 'chat') await screen.findByTitle('Pi Chat');
+      confirm(Response.json({ phase: 'active', surface: hostSurface, ...(hostSurface === 'chat' && { chatUrl }) }));
+      const confirmedLabel = hostSurface === 'chat' ? 'Vibe Mode' : 'Code Mode';
+      await waitFor(() => expect(screen.getByRole('button', { name: `Workspace mode: ${confirmedLabel}` })).toBeEnabled());
+      if (hostSurface === 'chat') await screen.findByTitle('Pi Chat');
+      else expect(await screen.findByTestId('workspace-content')).toBeVisible();
       expect(switchRequests).toEqual([]);
     } finally { cleanup(); vi.unstubAllGlobals(); }
   });

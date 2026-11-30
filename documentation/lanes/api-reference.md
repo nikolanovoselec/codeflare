@@ -150,9 +150,9 @@ A successful stop ends Container vCPU, provisioned-memory, and local-disk meteri
 | `ready` | 100 | Terminal workspace: Host admission and PTY prewarm are ready (legacy Hosts may omit prewarm). VS Code workspace: `editorReady` is true; `terminalServerOk` may remain false because no host PTY is created. |
 | `error` | 0 | Initial sync failed in VS Code or before the Host admits terminal requests; editor warming timed out; or the startup-status handler failed |
 
-Eligible Vibe can bypass prewarm when the Host admits requests, has observed initialization, and restore completed or was skipped. The check uses the effective surface when known, using the saved surface only for older records. <!-- @impl: src/routes/container/status.ts::app -->
+Eligible Vibe can bypass prewarm when the Host admits requests, has observed initialization, and restore completed or was skipped. The check uses the effective surface, falling back to the saved surface when no effective surface is available. <!-- @impl: src/routes/container/status.ts::app -->
 
-Browser **Open** still waits for Chat readiness. <!-- @impl: web-ui/src/components/Layout.tsx::Layout -->
+For a Vibe-first launch, browser **Open** still waits for Chat readiness. <!-- @impl: web-ui/src/components/Layout.tsx::Layout -->
 
 A terminal may report `mounting` or `ready` despite failed sync once its Host admits terminal requests. `details.restoreWarning` reports omitted files or unavailable restore status independently of `details.syncStatus` and `details.syncError`. Readiness does not certify a complete restore ([REQ-STOR-262](../../sdd/spec/storage.md#req-stor-262-isolated-unreadable-r2-objects)). <!-- @impl: src/routes/container/status.ts::app -->
 

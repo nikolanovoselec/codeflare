@@ -401,7 +401,8 @@ Open the dropdown and verify **Vibe Mode** and **Code Mode**, with an accent-fil
 For [REQ-AGENT-303](../../sdd/spec/agents.md#req-agent-303-session-surfaces-after-enterprise-pi-policy-changes), use disposable Pi sessions after Enterprise policy stops offering Pi:
 
 - Reopen a generation whose `effectivePiSurface` is `chat`. Verify the unavailable notice appears and the browser Network panel shows no `POST` to the Pi Web `/_switch` endpoint.
-- Resume a stopped session saved in Vibe. Verify Code opens and remains visible after reload. Check that the session response shows `piSurface: "chat"` and `effectivePiSurface: "terminal"` both after Resume and after reload.
+- Resume a stopped session saved in Vibe. Verify Code opens and stays visible after reload.
+- After Resume and again after reload, use authenticated `GET /api/sessions/:id`. Verify its `session` object has `piSurface: "chat"` and `effectivePiSurface: "terminal"`. <!-- @impl: src/routes/session/crud.ts::app.get -->
 
 At 390px verify the icon-only dropdown sits before Profile and opens the same choices. Separately, on desktop, narrow the Dashboard card until the text no longer fits; the icon should replace it, and the label should return when it fits again.
 
