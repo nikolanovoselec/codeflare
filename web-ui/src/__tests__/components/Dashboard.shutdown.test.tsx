@@ -284,7 +284,7 @@ it.each(['stopped', 'memory-not-merged'] as const)('REQ-SESSION-043: both cards 
       for (const metric of ['CPU', 'MEM', 'HDD']) expect(view.getByText(metric)).toBeVisible();
       expect(view.getByRole('button', { name: 'Retry' })).toBeEnabled();
       fireEvent.click(view.getByRole('button', { name: 'Session actions' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Delete', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
       expect(screen.getByRole('button', { name: 'Delete without consolidating memory?' })).toBeVisible();
       fireEvent.click(document.querySelector('.session-context-menu__backdrop')!);
       fireEvent.click(view.getByRole('button', { name: `Resume session ${name}` }));
@@ -837,11 +837,12 @@ it.each([false, true])('REQ-SESSION-244: pending Retry observes shutdown on time
   project('stopped', 10, 'memory-not-merged');
   if (alreadyFast) otherShutdown = { status: 'stopping', lifecycle: 'running', generation: 1, revision: 1, shutdownPhase: 'consolidating' };
   await sessionStore.loadSessions();
-  vi.useFakeTimers();
+  vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   renderDashboard();
   sessionStore.startSessionListPolling();
   await vi.advanceTimersByTimeAsync(0);
   if (alreadyFast) await vi.advanceTimersByTimeAsync(900);
+  vi.setSystemTime(Date.now() + (alreadyFast ? -120_000 : 120_000));
   let releaseRetry!: (response: Response) => void;
   retryResponse = new Promise(resolve => { releaseRetry = resolve; });
   const read = vi.fn();

@@ -438,7 +438,7 @@ function scheduleNextPoll(): void {
   const observingShutdown = state.sessions.some(session => isShutdownInProgress(session.shutdownPhase)
     || !!state.memoryRetryAttempts?.[session.id]);
   const delay = observingShutdown ? SHUTDOWN_POLL_MS : transitioning() ? SESSION_POLL_TRANSITION_MS : SESSION_POLL_STABLE_MS;
-  nextPollAt = Date.now() + delay;
+  nextPollAt = performance.now() + delay;
   sessionListPollTimeout = setTimeout(async () => {
     sessionListPollTimeout = null;
     if (!pollingActive || document.visibilityState === 'hidden') return;
@@ -450,7 +450,7 @@ function scheduleNextPoll(): void {
 /** A local Retry needs fast observation even before its acknowledgement arrives. */
 export function rescheduleShutdownPolling(): void {
   // If a read owns the cadence, let its settlement choose the next delay.
-  if (sessionListPollTimeout !== null && nextPollAt > Date.now() + SHUTDOWN_POLL_MS) scheduleNextPoll();
+  if (sessionListPollTimeout !== null && nextPollAt > performance.now() + SHUTDOWN_POLL_MS) scheduleNextPoll();
 }
 
 /** Replace the idle timer with a fresh read ordered after the command. */
