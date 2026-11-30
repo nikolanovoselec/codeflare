@@ -45,6 +45,14 @@ export function patchPiWebUserText(source) {
   return replaceReviewed(source, [[boundary, next]]);
 }
 
+function patchPiWebFilesChevron(source) {
+  // While the pane is closed, the derived split state stays false on resize.
+  // The tabs still need the raw desktop breakpoint to render the expand button.
+  const boundary = 'this.panelCollapse.workspacePanelCollapsed],()=>this.renderMobileMainTabs()';
+  const next = 'this.panelCollapse.workspacePanelCollapsed,this.appShell.isDesktopSideBySideLayout],()=>this.renderMobileMainTabs()';
+  return replaceReviewed(source, [[boundary, next]]);
+}
+
 export function patchPiWebDialogDismissal(source) {
   // Keep the stock countdown and manual controls. Collapse the card's layout
   // space before the stock callback removes it, rather than fading it in place.
@@ -186,10 +194,9 @@ const readiness = 'C({type:Boolean})],W.prototype,`historyReady`,void 0)';
 const reflectedReadiness = 'C({type:Boolean,reflect:!0,attribute:`data-codeflare-history-ready`})],W.prototype,`historyReady`,void 0)';
 const updateHistory = 'updated(e){const handoff=this.codeflarePendingHandoff;';
 const notifyHistory = updateHistory + 'if(e.has(`historyReady`)||e.has(`sessionId`))this.dispatchEvent(new Event(`codeflare-transcript-readiness`,{bubbles:!0,composed:!0}));';
-const patched = replaceReviewed(
-  patchPiWebManualAnswerHandoff(patchPiWebDialogDismissal(patchPiWebUserText(patchPiWebModelPicker(source)))),
-  [[readiness, reflectedReadiness], [updateHistory, notifyHistory]],
-);
+const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebDialogDismissal,
+  patchPiWebManualAnswerHandoff, patchPiWebFilesChevron].reduce((asset, patch) => patch(asset), source);
+const patched = replaceReviewed(chromePatched, [[readiness, reflectedReadiness], [updateHistory, notifyHistory]]);
 function patchPiWebStartupDocument(documentSource) {
   const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));
   if (entrypoints.length !== 1) throw new Error('Expected one pinned Pi Web document entry');

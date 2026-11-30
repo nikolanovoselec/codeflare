@@ -366,7 +366,9 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Constraints:**
 
-- The upstream package is exact-pinned and SHA-512 integrity-locked. The version- and source-guarded transform changes only the initial pause, [review-wait guidance and waiting notice](#req-agent-302-todo-loop-review-waits). There is no fork or Goal compatibility bridge. <!-- @impl: preseed/agents/pi/package-lock.json::node_modules/@dumbmice/pi-todo-loop -->
+- The upstream package is exact-pinned and SHA-512 integrity-locked. <!-- @impl: preseed/agents/pi/package-lock.json::node_modules/@dumbmice/pi-todo-loop -->
+- The version- and source-guarded transform changes only the initial pause, [review-wait guidance and waiting notice](#req-agent-302-todo-loop-review-waits).
+- There is no fork or Goal compatibility bridge.
 - Todo Loop uses its stock settings behavior. It does not read `pi-goal.json` or inherit Goal's pacing, stalled-work limits, or tool-visibility policy. The registered Todo Loop tool follows normal capability discovery and activation, not a special bootstrap exception.
 - Lock-backed upgrades use the existing Pi-extension shadow-pin workflow.
 
@@ -1121,7 +1123,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 1. At workspace widths of 1440 CSS px or more, Files can appear to the right of Chat. <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--chat --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 2. The pane starts closed unless the browser has a saved Pi Web pane choice. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (starts with Sessions and Files panes closed unless the browser has saved a choice) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-3. Pi Web’s workspace chevron hides and restores the pane without reloading Chat. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+3. Pi Web’s workspace chevron hides and restores the pane without reloading Chat. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebFilesChevron --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 4. While the side pane is open, empty Chat uses the normal frame height so the preview is not squeezed to composer height. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 5. In narrower workspaces, Chat and Files switch the main view instead of appearing side by side. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 

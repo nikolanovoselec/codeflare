@@ -8,6 +8,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - On wide Vibe workspaces, the [Files pane](agents.md#req-agent-305-side-by-side-files-in-vibe) opens beside Chat with Pi Web’s stock chevron. It starts closed unless the browser has saved a choice.
 - [Stale Graphify prompts](agents.md#req-agent-025-post-clone-graph-triage) use a short warning and refresh question while keeping all three choices.
+- [Loop waiting notices](agents.md#req-agent-302-todo-loop-review-waits) show `loop: waiting:` followed by the reason.
 
 ## 2026-11-30: Compact Vibe Dashboard
 

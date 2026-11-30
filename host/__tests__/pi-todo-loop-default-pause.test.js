@@ -185,15 +185,31 @@ test('REQ-AGENT-302: blocking displays a short Loop notice with the reason', asy
   const register = await load.import(join(pkg, 'src/index.ts'), { default: true });
   const tools = new Map();
   const commands = new Map();
-  register({ on() {}, registerTool: tool => tools.set(tool.name, tool), registerCommand: (name, command) => commands.set(name, command) }, {
+  const handlers = new Map();
+  register({ on: (name, handler) => handlers.set(name, handler), registerTool: tool => tools.set(tool.name, tool),
+    registerCommand: (name, command) => commands.set(name, command) }, {
     configPath: join(home, 'config.json'), killSwitchGlobal: join(home, 'loop-off'),
   });
   const notices = [];
-  const ctx = { cwd: home, sessionManager: { getBranch: () => [] }, ui: { notify: (text, level) => notices.push([text, level]) } };
-  await commands.get('todoloop').handler('resume', ctx);
+  const entries = [
+    { type: 'message', id: 'request', message: { role: 'user', content: 'Finish the open task.' } },
+    { type: 'custom', customType: 'rpiv-todo-state', data: { tasks: [{ id: 1, subject: 'Open task', status: 'pending' }] } },
+  ];
+  const ctx = { cwd: home, sessionManager: { getBranch: () => entries }, ui: { notify: (text, level) => notices.push([text, level]) } };
+  const resume = () => commands.get('todoloop').handler('resume', ctx);
+  const settle = (toolResults = []) => handlers.get('turn_end')({ outcome: 'completed', entries, toolResults }, ctx);
+  const waitNotice = [['loop: waiting: Waiting for exact-head CI.', 'info']];
+  await resume();
   notices.length = 0;
   await tools.get('todo_loop_block').execute('fixture', { reason: 'Waiting for exact-head CI.' }, undefined, undefined, ctx);
-  assert.deepEqual(notices, [['loop: waiting: Waiting for exact-head CI.', 'info']]);
+  assert.deepEqual(notices, waitNotice);
+  assert.equal((await settle([{ toolName: 'todo_loop_block' }]))?.continue, undefined, 'blocking must not wake the loop');
+  await resume();
+  notices.length = 0;
+  assert.equal((await settle())?.continue, undefined, 'resume alone must not clear the pending wait');
+  assert.deepEqual(notices, waitNotice, 'the reissued notice must use the same short wording');
+  entries.push({ type: 'message', id: 'reply', message: { role: 'user', content: 'CI finished.' } });
+  assert.equal((await settle())?.continue, true, 'a human reply allows continuation with the task still open');
 });
 
 test('REQ-AGENT-111: Todo Loop transform fails closed on version, entrypoint or source drift', (t) => {
