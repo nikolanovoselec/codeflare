@@ -441,6 +441,28 @@ describe('REQ-AGENT-095/096: event-backed skill discovery and policy boundaries'
   });
 });
 
+it('REQ-AGENT-222 AC4: discovers and activates Smart Compact recall, save, and history after bootstrap', async () => {
+  // Model Pi's registered inventory, not the upstream memory implementation.
+  const bootstrap = ['read', 'capability'];
+  const compactTools = ['smart_recall', 'smart_save_memory', 'smart_context', 'smart_compact'];
+  const tools = [...bootstrap, ...compactTools].map(name => ({ name, description: name }));
+  const fixture = discoveryFixture({ tools, active: [...bootstrap, ...compactTools] });
+  toolExposureFinalizer(fixture.pi);
+  await fixture.handlers.get('before_agent_start')({}, {});
+  expect(fixture.pi.getActiveTools()).toEqual(bootstrap);
+
+  for (const name of compactTools.slice(0, 3)) {
+    expect(identities(await fixture.search(`tool:${name}`))).toEqual([`tool:${name}`]);
+    expect(fixture.pi.getActiveTools()).not.toContain(name);
+    await fixture.capability.execute('activate-smart-tool', { name });
+    expect(fixture.pi.getActiveTools()).toContain(name);
+  }
+  expect(identities(await fixture.search('tool:smart_compact'))).not.toContain('tool:smart_compact');
+  await expect(fixture.capability.execute('activate-compaction', { name: 'smart_compact' }))
+    .rejects.toThrow('smart_compact is disabled by Codeflare policy.');
+  expect(fixture.pi.getActiveTools()).toEqual([...bootstrap, ...compactTools.slice(0, 3)]);
+});
+
 describe('REQ-AGENT-096: native Hermes tool discovery and activation', () => {
   // Native pi-hermes-memory names: memory-search-tool.ts and
   // memory-tool.ts / MEMORY_WRITE_TOOL_NAMES. Model only Pi's registry here;

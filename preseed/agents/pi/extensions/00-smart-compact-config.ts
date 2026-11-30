@@ -59,8 +59,8 @@ const startupProfile = {
   adaptiveDamageFeedback: true,
   showStatus: false,
   agentToolAccess: "disabled",
-  toolLoading: "off",
-  contextGraphEnabled: false,
+  toolLoading: "eager",
+  contextGraphEnabled: true,
   memoryBackend: "local",
 };
 

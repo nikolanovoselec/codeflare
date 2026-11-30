@@ -296,8 +296,8 @@ describe('entrypoint production helpers', () => {
       maxLlmCalls: 0, requireApproval: false, backupEnabled: false, zeroCallEnabled: false,
       promptCacheRoutingEnabled: false, onlineDamageMonitor: true, scrubSecrets: true,
       contextHygieneEnabled: true, contextAnchorStatusEnabled: false, contextGuidanceEnabled: false,
-      adaptiveDamageFeedback: true, showStatus: false, agentToolAccess: 'disabled', toolLoading: 'off',
-      contextGraphEnabled: false, memoryBackend: 'local',
+      adaptiveDamageFeedback: true, showStatus: false, agentToolAccess: 'disabled', toolLoading: 'eager',
+      contextGraphEnabled: true, memoryBackend: 'local',
     });
     for (const restored of [
       { smartCompact: { autoTrigger: false, maxContextTokens: 0 } },

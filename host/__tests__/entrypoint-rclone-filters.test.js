@@ -539,9 +539,12 @@ describe('REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip', () =
           const restored = join(fx, 'restored-home');
           const settings = '.pi/agent/settings.json';
           mkdirSync(dirname(join(home, settings)), { recursive: true });
-          // A sparse restored section must not enable the upstream memory tools.
+          // A sparse restored section must not decide the managed tool policy.
           const bytes = `{\n\t"theme": "user-theme",\n\t"${section}" : { "mode": "fast", "autoTrigger": false, "futureOption": { "keep": [false, 0] } }\n}\n\n`;
           writeFileSync(join(home, settings), bytes);
+          const graph = '.pi/agent/.cache/smart-compact/context-graph.sqlite';
+          mkdirSync(dirname(join(home, graph)), { recursive: true });
+          writeFileSync(join(home, graph), 'container-local memory fixture');
           const script = [
             'set -eu',
             'SESSION_MODE="$1"',
@@ -560,6 +563,7 @@ describe('REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip', () =
           assert.equal(readFileSync(join(remote, settings), 'utf8'), bytes, 'upload must persist settings with the real entrypoint filters');
           assert.equal(readFileSync(join(restored, settings), 'utf8'), bytes, 'container restore must recover the exact user settings');
 
+          assert.equal(existsSync(join(remote, graph)), false, 'project memory must not sync between containers');
           const agent = join(restored, '.pi/agent');
           assert.equal(configureSmartCompact(agent, true), true);
           const updated = JSON.parse(readFileSync(join(restored, settings), 'utf8'));
@@ -572,8 +576,8 @@ describe('REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip', () =
           assert.equal(updated.smartCompact.requireApproval, false);
           assert.equal(updated.smartCompact.scrubSecrets, true);
           assert.equal(updated.smartCompact.agentToolAccess, 'disabled');
-          assert.equal(updated.smartCompact.toolLoading, 'off');
-          assert.equal(updated.smartCompact.contextGraphEnabled, false);
+          assert.equal(updated.smartCompact.toolLoading, 'eager');
+          assert.equal(updated.smartCompact.contextGraphEnabled, true);
           const applied = readFileSync(join(restored, settings), 'utf8');
           assert.equal(configureSmartCompact(agent, true), true);
           assert.equal(readFileSync(join(restored, settings), 'utf8'), applied);
