@@ -174,6 +174,6 @@ describe('REQ-OPS-021: workflow-file static analysis', () => {
       },
     });
     assert.equal(result.status, 1, result.stderr || result.stdout);
-    assert.match(result.stdout, /^::error::Failed lanes: plan-mode-qualification$/m);
+    assert.equal(result.stdout.trimEnd().split('\n').at(-1), '::error::Failed lanes: plan-mode-qualification');
   });
 });
