@@ -4602,7 +4602,7 @@ None.
 6. Delivered Pi Continuity guidance says to call `todo_loop_block` once with the reason when all open TODOs depend on an event or human action, then end the turn and resume on that event or a user reply without polling. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::Continuity --> <!-- @manual -->
 7. A clear user instruction, direct or recorded in a Goal or TODO, authorizes merging the named PR into the named branch and its normal automatic workflows. Only after required checks pass, disclose those effects and merge without reconfirmation. Manual deploys and bypasses remain excluded. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::User authority --> <!-- @manual -->
 
-**Constraints:** Related corrections remain part of the active task; overrides remain bounded by the named action, security, privacy, authentication, authorization, tenant isolation, least privilege, secret handling, and system or platform limits outside Codeflare's control. Resolve current conflicts once. Advisor requires an explicit request in the current message. If user input is still needed, ask one specific question and block once.
+**Constraints:** Related corrections remain part of the active task; overrides remain bounded by the named action, security, privacy, authentication, authorization, tenant isolation, least privilege, secret handling, and system or platform limits outside Codeflare's control. Resolve current conflicts once. In Pi, Advisor requires an explicit request in the current message. If user input is still needed, ask one specific question and block once.
 
 **Priority:** P1
 
@@ -4793,7 +4793,7 @@ None.
 **Acceptance Criteria:**
 
 1. Managed Pi and Claude Git workflow rules do not prohibit deployment solely because required CI is pending, missing, or failed. <!-- @impl: preseed/agents/pi/rules/git-workflow.md::One current round --> <!-- @impl: preseed/agents/claude/rules/git-workflow.md::Hard obligations --> <!-- @manual -->
-2. Merge remains manual after PR-boundary work. <!-- @impl: preseed/agents/pi/rules/git-workflow.md::One current round --> <!-- @impl: preseed/agents/claude/rules/git-workflow.md::Hard obligations --> <!-- @manual -->
+2. Completing review or passing checks does not authorize merging. Execute a still-current user-authorized merge only after required checks pass. <!-- @impl: preseed/agents/pi/rules/git-workflow.md::One current round --> <!-- @impl: preseed/agents/claude/rules/git-workflow.md::Hard obligations --> <!-- @manual -->
 
 **Constraints:**
 
