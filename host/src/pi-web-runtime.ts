@@ -530,13 +530,13 @@ export function createPiWebRuntime(options: {
     return ref;
   }
 
-  async function chatIntent(expectedAttachment: string, intent: ChatIntent): Promise<void> {
+  async function chatIntent(expectedAttachment: string, intent: ChatIntent): Promise<'unchanged' | 'switching'> {
     if (retiring || options.terminalMode !== 'classic' || expectedAttachment !== attachment || !chatReady
       || !handoff.permits('chat', 'work')) throw new Error('Chat attachment is not active');
     const selected = intent.action === 'select' ? savedMember(intent.id) : undefined;
     if (intent.action === 'select') {
       if (!selected) throw new Error('Saved Pi conversation is unavailable');
-      if (selected.id === binding?.id) return;
+      if (selected.id === binding?.id) return 'unchanged';
     }
     const requestId = randomUUID();
     let rejected = false;
@@ -545,6 +545,7 @@ export function createPiWebRuntime(options: {
     void handoff.rebindChat({ generation, requestId }, async () => selected ?? seedChat()).catch(() => { rejected = true; });
     await Promise.resolve();
     if (rejected) throw new Error('Chat selection was not accepted');
+    return 'switching';
   }
 
   async function close(): Promise<void> {

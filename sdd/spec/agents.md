@@ -1501,7 +1501,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Dependencies:** [REQ-AGENT-282](#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)
 
-**Verification:** Automated: [PiWebChat.test.tsx](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Planned
 
@@ -1831,8 +1831,11 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Acceptance Criteria:**
 
-1. Sessions shows “Creating conversation…” for `+` or “Opening conversation…” for a saved row, in a footer styled like Chat’s token and context bar. <!-- @impl: image/pi-web/codeflare-chrome/browser/transcript-intent.js::activateTranscriptIntent --> <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-2. The accepted action wakes the existing status observer immediately. Feedback persists through attachment replacement and clears when the destination is ready or the action fails. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps conversation feedback across the attachment swap and checks immediately after acceptance) -->
+1. Sessions shows “Creating conversation…” for `+` or “Opening conversation…” for a saved row, in a footer styled like Chat’s token and context bar. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-conversation-status --> <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+2. Feedback persists through attachment replacement and clears when the destination is ready, the action fails, or the selection leaves the active conversation unchanged. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps conversation feedback across the attachment swap and checks immediately after acceptance (%s)) -->
+3. An accepted conversation change wakes the existing status observer immediately. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps conversation feedback across the attachment swap and checks immediately after acceptance (%s)) -->
+
+**Constraints:** The feedback does not block native startup questions.
 
 **Priority:** P1
 
@@ -1853,6 +1856,8 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Acceptance Criteria:**
 
 1. The left end of Vibe’s main token and context bar displays `© <year> Coreflare Inc.` using the browser’s current calendar year, updating on January 1 without a reload. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+
+**Constraints:** None.
 
 **Priority:** P2
 

@@ -28,12 +28,12 @@ export function activateStatusBars({ lifetimeSignal }) {
       if (statusRoot) stock.observe(statusRoot, { childList: true });
       for (const [panel, bar] of sidebars) if (!panels.includes(panel)) { bar.remove(); sidebars.delete(panel); }
       for (const panel of panels) {
+        stock.observe(panel, { childList: true });
         if (sidebars.has(panel)) continue;
         const bar = document.createElement('div');
         bar.className = 'codeflare-conversation-status';
-        bar.setAttribute('role', 'status');
+        bar.setAttribute('aria-hidden', 'true');
         sidebars.set(panel, bar);
-        stock.observe(panel, { childList: true });
       }
     }
     const main = statusRoot?.querySelector('.bar');

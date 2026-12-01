@@ -415,6 +415,10 @@ const Layout: Component<LayoutProps> = (props) => {
     }
     return {};
   });
+  const questionConversationFrame = createMemo<ChatFrame | undefined>(previous => {
+    const selected = shownChatStatus().frame;
+    return conversationChange() && (piWebStatus()?.startupQuestion || previous === selected) ? selected : undefined;
+  });
   const chatFrames = createMemo(() => {
     const active = shownChatStatus().frame;
     const parked = retainedChats().map(entry => entry.frame).filter(frame => frame.scope !== active?.scope);
@@ -1566,6 +1570,8 @@ const Layout: Component<LayoutProps> = (props) => {
             }
             piWebPanel={
               <>
+              <p class="pi-web-conversation-announcement" role="status">{conversationChange()?.action === 'new'
+                ? 'Creating conversation…' : conversationChange()?.action === 'select' ? 'Opening conversation…' : ''}</p>
               <Show when={!shownChatStatus().frame && showTerminal() && (showPiWebPanel() || preparePiWebPanel())}>
                 <div class="pi-web-chat">
                   <Show when={!retryableChatStart()}>
@@ -1582,8 +1588,8 @@ const Layout: Component<LayoutProps> = (props) => {
                 const selected = () => shownChatStatus().frame === frame;
                 const outgoing = () => conversationChange()?.frame;
                 const transferring = () => outgoing()?.scope === frame.scope && outgoing() !== shownChatStatus().frame;
-                const showOutgoing = () => transferring() && outgoing() === frame;
-                const preloading = () => transferring() && selected();
+                const showOutgoing = () => transferring() && outgoing() === frame && !questionConversationFrame();
+                const preloading = () => transferring() && selected() && questionConversationFrame() !== frame;
                 const { frames } = recoveryFor(frame.id, frame.generation);
                 const attachment = frame.url.split('?', 1)[0];
                 const retryBudget = frames.get(attachment) ?? { attempts: 0 };
@@ -1598,7 +1604,7 @@ const Layout: Component<LayoutProps> = (props) => {
                     onConversationChange={(action, phase) => {
                       if (!selected() || frame.scope !== piWeb()) return;
                       if (phase === 'start') setConversationChange({ frame, action, status: shownChatStatus().status! });
-                      else if (phase === 'rejected' && conversationChange()?.frame === frame) setConversationChange(undefined);
+                      else if ((phase === 'rejected' || phase === 'unchanged') && conversationChange()?.frame === frame) setConversationChange(undefined);
                       else if (phase === 'accepted') void frame.scope.refresh();
                     }}
                     onPanelSize={size => reportChatPanelSize(frame, size)}

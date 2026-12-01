@@ -788,6 +788,7 @@ let reportResult;
 const browserResult = new Promise(resolve => { reportResult = resolve; });
 let fixtureLoads = 0;
 let servedModules = 0;
+let unchangedIntent = false;
 const server = createServer(async (req, res) => {
   if (req.method === 'POST' && req.url === '/fixture-result') {
     const chunks = [];
@@ -813,7 +814,8 @@ const server = createServer(async (req, res) => {
   const scoped = pathname.startsWith(attachment) ? pathname.slice(attachment.length) : undefined;
   if (req.method === 'POST' && scoped === '_intent') {
     req.resume();
-    res.writeHead(202).end();
+    res.writeHead(unchangedIntent ? 204 : 202).end();
+    unchangedIntent = false;
     return;
   }
   if (req.method === 'GET' && scoped === '') {
@@ -1102,12 +1104,12 @@ async function verifyStockTranscriptControls(child, origin) {
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, ...point });
   }
   const expected = [];
-  async function verifyIntent(label, body) {
-    expected.push(body);
+  async function verifyIntent(label, body, status = 202) {
+    expected.push({ body, status });
     await until(label, () => requests[expected.length - 1]?.status, status => status !== undefined);
     await afterRender();
     assert.deepEqual(requests.map(({ request, status }) => ({ ...request, postData: request.postData && JSON.parse(request.postData), status })),
-      expected.map(postData => ({ method: 'POST', url: `${origin}${attachment}_intent`, postData, contentType: 'application/json', status: 202 })), label);
+      expected.map(({ body: postData, status }) => ({ method: 'POST', url: `${origin}${attachment}_intent`, postData, contentType: 'application/json', status })), label);
     const current = await state();
     assert.deepEqual({ url: current.url, selected: current.selected, row: current.current, ids: current.ids, pending: current.pending },
       { url: app(bound), selected: bound, row: bound, ids, pending: false }, `${label} must leave takeover to the parent attachment`);
@@ -1124,30 +1126,49 @@ async function verifyStockTranscriptControls(child, origin) {
       && overflow.every(control => !control.checkVisibility());
   })()`), Boolean);
 
+  unchangedIntent = true;
+  await click(`${row(savedPointer)} > .action-main`);
+  await verifyIntent('unchanged selection', { generation, cwd, action: 'select', id: savedPointer }, 204);
+  await until('unchanged selection clears the input guard', () => page(`!document.documentElement.hasAttribute('data-codeflare-conversation-change')`), Boolean);
   await click(plus);
   await verifyIntent('trusted pointer on stock +', { generation, cwd, action: 'new' });
   const navigationRoot = `document.querySelector('pi-web-app')?.shadowRoot?.querySelector('app-navigation-panel')?.shadowRoot`;
-  const sidebarStatus = () => page(`${navigationRoot}?.querySelector('.codeflare-conversation-status')?.textContent`);
+  const sidebarStatus = () => page(`(() => {
+    const bar = ${navigationRoot}?.querySelector('.codeflare-conversation-status');
+    return bar?.checkVisibility() ? bar.textContent : undefined;
+  })()`);
   await until('the sidebar announces creation', sidebarStatus, text => text === 'Creating conversation…');
   await until('the main status bar shows current-year copyright', () => page(`(() => {
     const status = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('status-bar[slot="status"]');
     return status?.shadowRoot?.querySelector('.codeflare-copyright')?.textContent === '© ' + new Date().getFullYear() + ' Coreflare Inc.';
   })()`), Boolean);
   assert.equal(await page(`(() => {
-    const bar = document.querySelector('pi-web-app').shadowRoot.querySelector('status-bar[slot="status"]').shadowRoot;
-    const original = window.Date;
-    const year = new original().getFullYear() + 1;
-    try {
-      window.Date = class extends original { constructor(...args) { super(...(args.length ? args : [year, 0, 1])); } };
-      document.dispatchEvent(new Event('visibilitychange'));
-      const copyright = bar.querySelector('.codeflare-copyright');
-      return copyright.textContent === '© ' + year + ' Coreflare Inc.'
-        && copyright.getBoundingClientRect().left < bar.querySelector('.context').getBoundingClientRect().left;
-    } finally {
-      window.Date = original;
-      document.dispatchEvent(new Event('visibilitychange'));
-    }
-  })()`), true, 'the left-aligned copyright updates for a new calendar year without reloading');
+    const main = document.querySelector('pi-web-app').shadowRoot.querySelector('status-bar[slot="status"]').shadowRoot;
+    const sidebar = ${navigationRoot}.querySelector('.codeflare-conversation-status');
+    const bar = main.querySelector('.bar');
+    return ['minHeight', 'padding', 'borderTop', 'backgroundColor'].every(key => getComputedStyle(sidebar)[key] === getComputedStyle(bar)[key])
+      && main.querySelector('.codeflare-copyright').getBoundingClientRect().left < main.querySelector('.context').getBoundingClientRect().left;
+  })()`), true, 'the visible sidebar footer matches the main bar');
+  const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    const RealDate = Date;
+    const year = new RealDate().getFullYear();
+    const cutover = new RealDate(year + 1, 0, 1).getTime();
+    let now = cutover - 1234;
+    window.Date = class extends RealDate {
+      constructor(...args) { super(...(args.length ? args : [now])); }
+      static now() { return now; }
+    };
+    const realTimeout = window.setTimeout.bind(window);
+    window.setTimeout = (callback, ms, ...args) => ms !== 1234 ? realTimeout(callback, ms, ...args)
+      : realTimeout(() => { now = cutover; callback(...args); }, 150);
+  })()` });
+  try {
+    await reload();
+    await until('copyright rolls over on the visible page without a visibility event', () => page(`(() => {
+      const status = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('status-bar[slot="status"]');
+      return status?.shadowRoot?.querySelector('.codeflare-copyright')?.textContent;
+    })()`), text => text === '© ' + (new Date().getFullYear() + 1) + ' Coreflare Inc.');
+  } finally { await send('Page.removeScriptToEvaluateOnNewDocument', { identifier }); }
   await reload();
   // Observe the single trusted gesture if it never reaches the intent endpoint.
   await page(`(() => {

@@ -4,6 +4,11 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-01: Vibe Sessions feedback and status bars
+
+- [Sessions](agents.md#req-agent-296-vibe-sessions-sidebar-preference) expands empty Chat to normal height. The sidebar footer [shows conversation changes](agents.md#req-agent-308-vibe-conversation-switch-feedback) while the existing status observer checks for the destination.
+- The main Vibe status bar adds [current-year copyright](agents.md#req-agent-309-vibe-status-bar-copyright) without changing the token and context display.
+
 ## 2026-12-01: Goal blocks on attempts, not elapsed time
 
 - [Goal continuation](agents.md#req-agent-294-managed-goal-continuation-safety) has a three-minute minimum interval and blocks after five consecutive stalled automatic attempts. The full delay starts when Pi settles. Submitted user input or verified progress resets the streak; elapsed time alone never blocks Goal.

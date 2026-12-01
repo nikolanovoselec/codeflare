@@ -1683,7 +1683,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     } finally { cleanup(); vi.unstubAllGlobals(); }
   });
 
-  it('keeps conversation feedback across the attachment swap and checks immediately after acceptance', async () => {
+  it.each(['ready', 'question', 'failed'])('keeps conversation feedback across the attachment swap and checks immediately after acceptance (%s)', async outcome => {
     navigationRendering.realTerminalArea = true;
     const id = 'abcdef0123456789';
     const url = (n: number) => `/api/pi-web/${id}/g/7/a/00000000-0000-4000-8000-00000000000${n}/?session=chat-${n}&view=chat`;
@@ -1691,7 +1691,9 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     window.history.replaceState(null, '', `/app/session/${id}`);
     let swapped = false;
     vi.stubGlobal('fetch', async (path: string) => Response.json(path.endsWith('/_switch?generation=7')
-      ? { phase: swapped ? 'complete' : 'active', surface: 'chat', chatUrl: url(swapped ? 2 : 1) } : {}));
+      ? swapped && outcome === 'failed'
+        ? { phase: 'failed', surface: 'chat', target: 'chat', requestId: '00000000-0000-4000-8000-000000000003', chatUrl: url(1) }
+        : { phase: swapped ? 'complete' : 'active', surface: 'chat', chatUrl: url(swapped ? 2 : 1), startupQuestion: swapped && outcome === 'question' } : {}));
     const load = (frame: HTMLIFrameElement, sessionId: string, ready: boolean) => {
       const doc = document.implementation.createHTMLDocument();
       Object.defineProperty(doc, 'URL', { value: frame.src });
@@ -1710,26 +1712,36 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       const { doc } = load(original, 'chat-1', true);
       const send = (phase: string) => doc.dispatchEvent(new CustomEvent('codeflare-conversation-change', { detail: { action: 'new', phase } }));
       send('start');
-      expect(doc.documentElement).toHaveAttribute('data-codeflare-conversation-change', 'new');
+      expect(doc.documentElement.getAttribute('data-codeflare-conversation-change')).toBe('new');
       send('rejected');
-      expect(doc.documentElement).not.toHaveAttribute('data-codeflare-conversation-change');
+      expect(doc.documentElement.hasAttribute('data-codeflare-conversation-change')).toBe(false);
       send('start');
       swapped = true;
       send('accepted');
+      if (outcome === 'failed') {
+        await screen.findAllByText('Could not switch Pi surfaces.');
+        expect(doc.documentElement.hasAttribute('data-codeflare-conversation-change')).toBe(false);
+        return;
+      }
       const next = await waitFor(() => {
         const match = screen.getAllByTitle('Pi Chat').find(frame => (frame as HTMLIFrameElement).src.includes('chat-2'));
         expect(match).toBeDefined();
         return match as HTMLIFrameElement;
       });
-      expect(original).toBeVisible();
-      expect(next).not.toBeVisible();
+      if (outcome === 'question') {
+        expect(next).toBeVisible();
+        expect(next.closest('[inert]')).toBeNull();
+      } else {
+        expect(original).toBeVisible();
+        expect(next).not.toBeVisible();
+      }
       const replacement = load(next, 'chat-2', false);
-      expect(replacement.doc.documentElement).toHaveAttribute('data-codeflare-conversation-change', 'new');
+      expect(replacement.doc.documentElement.getAttribute('data-codeflare-conversation-change')).toBe('new');
       replacement.chat.historyReady = true;
       replacement.doc.dispatchEvent(new Event('codeflare-transcript-readiness'));
       await waitFor(() => expect(next).toBeVisible());
       expect(original).not.toBeInTheDocument();
-      expect(replacement.doc.documentElement).not.toHaveAttribute('data-codeflare-conversation-change');
+      expect(replacement.doc.documentElement.hasAttribute('data-codeflare-conversation-change')).toBe(false);
     } finally { cleanup(); vi.unstubAllGlobals(); }
   });
 

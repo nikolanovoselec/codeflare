@@ -55,6 +55,11 @@ export function activateTranscriptIntent({ lifetimeSignal, selection }) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body), signal: lifetimeSignal,
     }).then(response => {
+      if (response.status === 204) {
+        document.documentElement.removeAttribute('data-codeflare-conversation-change');
+        report('unchanged');
+        return;
+      }
       if (response.status !== 202) throw new Error('Chat intent not accepted');
       // The parent observes the committed coordinator attempt and mounts a
       // different attachment. This frame never gets authority for that row.

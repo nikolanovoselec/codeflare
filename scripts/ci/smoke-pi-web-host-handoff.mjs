@@ -85,7 +85,7 @@ async function request(origin, path, expected = 200, body, headers = {}, timeout
   if (headers['x-forwarded-host'] && path.includes('/transcript-snapshot?')) {
     assert.equal(response.headers.has('x-codeflare-stock-transcript-received'), false, 'the browser must not receive internal timing stamps');
   }
-  return JSON.parse(result);
+  return expected === 204 ? undefined : JSON.parse(result);
 }
 
 async function verifyInitialCodePrompt(restored) {
@@ -1033,6 +1033,7 @@ export default function (pi) {
       assert.equal((await health()).activeSessions, 1);
       rmSync(startupQuestionSeen, { force: true });
       rmSync(startupAnswer, { force: true });
+      await api('/_intent', 204, selectIntent(id));
       await api('/_intent', 202, newIntent);
       await revoked;
       const opening = await until('explicit new Chat offers a different attachment', async () => {

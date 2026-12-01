@@ -6,7 +6,7 @@ import PiWebSwitchControls from './PiWebSwitchControls';
 export type ChatPanelSize = { compactHeight?: number; expanding?: boolean };
 
 export type ChatConversationAction = 'new' | 'select';
-type ChatConversationPhase = 'start' | 'accepted' | 'rejected';
+type ChatConversationPhase = 'start' | 'accepted' | 'rejected' | 'unchanged';
 type ConversationFeedback = {
   conversationAction?: ChatConversationAction;
   onConversationChange?: (action: ChatConversationAction, phase: ChatConversationPhase) => void;
@@ -225,7 +225,7 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
     if (!doc) return;
     const receive = (event: Event) => {
       const { action, phase } = (event as CustomEvent).detail ?? {};
-      if ((action === 'new' || action === 'select') && (phase === 'start' || phase === 'accepted' || phase === 'rejected')) {
+      if ((action === 'new' || action === 'select') && (phase === 'start' || phase === 'accepted' || phase === 'rejected' || phase === 'unchanged')) {
         props.onConversationChange?.(action, phase);
       }
     };
