@@ -1269,8 +1269,14 @@ writeFileSync(join(root, 'prepared'), version);
     };
     const job = workflow.jobs['pi-extensions'];
     const publisher = workflow.jobs['pi-extensions-publish'];
-    const pipeline = [job.steps.find(step => step.name === 'Apply bump')!,
-      ...publisher.steps.filter(step => ['Push bump branch', 'Open PR'].includes(step.name ?? ''))];
+    const qualificationNames = ['Apply bump', 'Record qualification receipt',
+      'Qualify candidate in isolated container', 'Retain qualification receipt'];
+    const qualificationSteps = job.steps.filter(step => qualificationNames.includes(step.name ?? ''));
+    const publicationSteps = publisher.steps.filter(step => ['Push bump branch', 'Open PR'].includes(step.name ?? ''));
+    const upload = qualificationSteps.find(step => step.uses?.startsWith('actions/upload-artifact@'))!;
+    const download = publisher.steps.find(step => step.uses?.startsWith('actions/download-artifact@'))!;
+    const artifactName = (step: typeof upload, index: number) => String(step.with?.name)
+      .replace('${{ github.run_attempt }}', '1').replace('${{ strategy.job-index }}', String(index));
     const publicationBinding = '${{ secrets.GITHUB_TOKEN }}';
     expect(job.permissions).toEqual({ contents: 'read' });
     expect(publisher.needs).toContain('pi-extensions');
@@ -1284,24 +1290,35 @@ writeFileSync(join(root, 'prepared'), version);
     expect(job.steps.filter(step => Object.hasOwn(step.env ?? {}, 'GH_TOKEN'))).toEqual([]);
     expect(publisher.steps.filter(step => Object.hasOwn(step.env ?? {}, 'GH_TOKEN')).map(step => step.name))
       .toEqual(['Push bump branch', 'Open PR']);
-    expect(job.steps.find(step => step.name === 'Retain qualification receipt')?.if).toBeUndefined();
-    expect(pipeline[0]).not.toHaveProperty('continue-on-error');
-    for (const step of pipeline.slice(1)) {
+    expect(qualificationSteps.map(step => step.name).sort()).toEqual([...qualificationNames].sort());
+    expect(upload.if).toBeUndefined();
+    expect(upload.with?.path).toBe('${{ runner.temp }}/pi-extension-receipt/receipt.json');
+    const candidateCondition = "steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true'";
+    for (const step of qualificationSteps) {
+      expect(step).not.toHaveProperty('continue-on-error');
+      expect(step.if).toBe(['Apply bump', 'Qualify candidate in isolated container'].includes(step.name ?? '')
+        ? candidateCondition : undefined);
+    }
+    for (const step of publicationSteps) {
       expect(step.if).toBe("steps.candidate.outputs.ready == 'true'");
       expect(step.env?.GH_TOKEN).toBe(publicationBinding);
       expect(step).not.toHaveProperty('continue-on-error');
     }
     const archiveName = 'narumitw-pi-plan-mode-0.62.0.tgz';
     const archive = readFileSync(join(REPO, 'host/__fixtures__', archiveName));
-    for (const failure of ['policy', 'load', 'none', 'missing', 'mismatch']) {
+    const uploaded = new Map<string, Buffer>();
+    const scenarios = ['policy', 'load', 'plan success', 'none', 'missing', 'mismatch'];
+    const legs = scenarios.map((failure, index) => {
+      const pkg = failure === 'none' ? 'pi-web-access' : '@narumitw/pi-plan-mode';
       const cwd = mkdtempSync(join(work, 'plan-mode-publication-'));
       for (const dir of ['bin', 'preseed/agents/pi', 'preseed/npm-tools', 'host/__fixtures__', 'host/__tests__', 'scripts/ci', 'src/lib']) {
         mkdirSync(join(cwd, dir), { recursive: true });
       }
       for (const path of ['preseed/agents/pi/package.json', 'preseed/npm-tools/package.json']) {
-        writeFileSync(join(cwd, path), '{"dependencies":{"@narumitw/pi-plan-mode":"0.61.0"}}');
+        writeFileSync(join(cwd, path), JSON.stringify({ dependencies: { [pkg]: '0.61.0' } }));
       }
       for (const path of ['entrypoint.sh', 'host/__tests__/pi-settings-packages.test.js']) writeFileSync(join(cwd, path), '');
+      copyFileSync(join(REPO, 'Dockerfile'), join(cwd, 'Dockerfile'));
       writeFileSync(join(cwd, 'host/__fixtures__', archiveName), archive);
       writeFileSync(join(cwd, 'preseed/agents/pi/package-lock.json'), JSON.stringify({ packages: {
         'node_modules/@narumitw/pi-plan-mode': {
@@ -1330,6 +1347,13 @@ esac
 printf '%s\\n' "$check" >> "$EVIDENCE"
 [ "$FAILURE" != "$check" ]
 `);
+      shim('docker', `
+[ "$1" = run ]
+[ -s "$RUNNER_TEMP/pi-extension-receipt/receipt.json" ]
+case " $* " in *" --mount type=bind,src=$GITHUB_WORKSPACE,dst=/source,readonly "*) ;; *) exit 98 ;; esac
+case " $* " in *" --cap-drop=ALL "*" --user 1000:1000 "*) ;; *) exit 98 ;; esac
+bash scripts/ci/qualify-pi-extension.sh
+`);
       shim('npm', 'exit 0');
       shim('git', `case "$1" in
   push) test "$GH_TOKEN" = synthetic; echo push >> "$EVIDENCE" ;;
@@ -1338,39 +1362,62 @@ esac`);
       shim('gh', 'test "$GH_TOKEN" = synthetic; echo pr >> "$EVIDENCE"');
       const output = join(cwd, 'outputs');
       const env = { ...process.env, PATH: `${join(cwd, 'bin')}:${process.env.PATH ?? ''}`,
-        REAL_NODE: process.execPath, EVIDENCE: evidence, FAILURE: failure, PKG: '@narumitw/pi-plan-mode',
+        REAL_NODE: process.execPath, EVIDENCE: evidence, FAILURE: failure, PKG: pkg, GITHUB_WORKSPACE: cwd,
         CUR: '0.61.0', LAT: '0.62.0', GITHUB_REPOSITORY: 'owner/repo', RUNNER_TEMP: cwd,
         GITHUB_OUTPUT: output, SKIP: 'false', GH_TOKEN: '',
       };
       const run = (script: string, extra = {}) => spawnSync('bash', ['-e', '-c', script], {
         cwd, encoding: 'utf8', env: { ...env, ...extra },
       });
-      const record = job.steps.find(step => step.name === 'Record qualification receipt')!.run!;
-      const reconstruct = publisher.steps.find(step => step.name === 'Validate receipt and reconstruct bump');
-      const apply = run(pipeline[0].run!);
-      expect(apply.status, apply.stderr).toBe(0);
-      const recorded = run(record);
-      expect(recorded.status, recorded.stderr).toBe(0);
-      const qualified = run('bash scripts/ci/qualify-pi-extension.sh');
-      expect(qualified.status, qualified.stderr).toBe(['policy', 'load'].includes(failure) ? 1 : 0);
       const receipt = join(cwd, 'pi-extension-receipt/receipt.json');
-      if (qualified.status !== 0 || failure === 'missing') rmSync(receipt);
+      let succeeded = true;
+      for (const step of qualificationSteps) {
+        if (!succeeded) break; // Actual step list, with the verified default success() behavior.
+        if (step === upload) {
+          uploaded.set(artifactName(step, index), readFileSync(receipt));
+        } else {
+          const result = run(step.run!);
+          const failsGate = step.name === 'Qualify candidate in isolated container' && ['policy', 'load'].includes(failure);
+          expect(result.status, result.stderr).toBe(failsGate ? 1 : 0);
+          succeeded = result.status === 0;
+        }
+      }
+      expect(uploaded.has(artifactName(upload, index))).toBe(succeeded);
+      return { cwd, receipt, failure, index, succeeded, run, manifests, originals, output, evidence };
+    });
+
+    const matrixResult = legs.every(leg => leg.succeeded) ? 'success' : 'failure';
+    expect(matrixResult).toBe('failure');
+    // The exact publisher condition above depends on discovery and cancellation,
+    // not on the qualification matrix's aggregate success.
+    const discoveryResult = 'success';
+    const cancelled = false;
+    const shouldPublish = publisher.if ? !cancelled && discoveryResult === 'success' : matrixResult === 'success';
+    expect(shouldPublish).toBe(true);
+    for (const { cwd, receipt, failure, index, run, manifests, originals, output, evidence } of legs) {
+      rmSync(receipt, { force: true }); // Model a fresh publisher with no local qualification files.
+      const downloaded = shouldPublish && failure !== 'missing' ? uploaded.get(artifactName(download, index)) : undefined;
+      if (downloaded) writeFileSync(receipt, downloaded);
+      const reconstruct = publisher.steps.find(step => step.name === 'Validate receipt and reconstruct bump');
       manifests.forEach((path, index) => writeFileSync(join(cwd, path), originals[index]));
       if (failure === 'mismatch') writeFileSync(join(cwd, 'preseed/npm-tools/package-lock.json'), '{"unexpected":true}');
       const prepared = run(reconstruct!.run!);
-      expect(prepared.status, prepared.stderr).toBe(failure === 'none' ? 0 : 1);
+      const ready = failure === 'none' || failure === 'plan success';
+      expect(prepared.status, prepared.stderr).toBe(ready ? 0 : 1);
       const readiness = readFileSync(output, 'utf8');
-      expect(readiness.includes('ready=true\n')).toBe(failure === 'none');
+      expect(readiness.includes('ready=true\n')).toBe(ready);
       if (readiness.includes('ready=true\n')) {
         const branch = readiness.match(/^branch=(.+)$/m)?.[1];
-        expect(branch).toBe('bump/pi-ext-narumitw-pi-plan-mode-0.62.0');
-        for (const step of pipeline.slice(1)) {
+        expect(branch).toBe(failure === 'none'
+          ? 'bump/pi-ext-pi-web-access-0.62.0' : 'bump/pi-ext-narumitw-pi-plan-mode-0.62.0');
+        for (const step of publicationSteps) {
           const result = run(step.run!, { BRANCH: branch, GH_TOKEN: 'synthetic' });
           expect(result.status, result.stderr).toBe(0);
         }
       }
       expect(readFileSync(evidence, 'utf8').trim().split('\n')).toEqual(failure === 'policy'
-        ? ['policy'] : failure === 'none' ? ['policy', 'load', 'push', 'pr'] : ['policy', 'load']);
+        ? ['policy'] : failure === 'none' ? ['push', 'pr']
+          : failure === 'plan success' ? ['policy', 'load', 'push', 'pr'] : ['policy', 'load']);
     }
   });
 

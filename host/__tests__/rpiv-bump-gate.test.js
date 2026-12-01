@@ -142,12 +142,3 @@ it('REQ-OPS-025: rejects candidate-modified locks before publication', () => {
   assert.match(result.stderr, /Qualified bump files differ from reconstruction/);
   assert.equal(published, '');
 });
-
-it('REQ-OPS-025: a failed package does not prevent another package publishing', () => {
-  const failed = runBump('api', '@juicesharp/rpiv-advisor');
-  const passed = runBump(null, '@juicesharp/rpiv-todo');
-  assert.notEqual(failed.result.status, 0);
-  assert.equal(failed.published, '');
-  assert.equal(passed.result.status, 0, passed.result.stderr);
-  assert.notEqual(passed.published, '');
-});
