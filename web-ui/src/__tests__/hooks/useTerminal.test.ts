@@ -454,12 +454,13 @@ describe('useTerminal hook', () => {
       const sessionId = 'abcdef0123456789';
       const size = JSON.stringify({ type: 'resize', cols: 80, rows: 24 });
       const focus = JSON.stringify({ type: 'focus' });
+      const [focused, setFocused] = createSignal(scenario !== 'hidden sign-in');
       const initialLength = mockTerminalInstance.buffer.active.length;
       let dispose: (() => void) | undefined;
       try {
         createRoot(cleanup => {
           dispose = cleanup;
-          useTerminal({ ...defaultProps, sessionId }).containerRef(containerEl);
+          useTerminal({ ...defaultProps, sessionId, get focused() { return focused(); } }).containerRef(containerEl);
         });
         if (scenario === 'blur') window.dispatchEvent(new Event('blur'));
         if (scenario === 'hide') {
@@ -473,6 +474,7 @@ describe('useTerminal hook', () => {
         if (scenario === 'interaction') {
           sent.length = 0;
           observer!.callback([], observer!);
+          await vi.advanceTimersByTimeAsync(20);
           expect(sent).toEqual([size]);
           sent.length = 0;
           containerEl.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -484,9 +486,15 @@ describe('useTerminal hook', () => {
           const url = 'https://claude.ai/oauth/authorize?state=fixture';
           mockTerminalInstance.buffer.active.length = 1;
           mockTerminalInstance.buffer.active.getLine.mockReturnValue({ translateToString: () => url } as never);
+          sent.length = 0;
+          mockFocus.mockClear();
+          setFocused(true);
+          await vi.advanceTimersByTimeAsync(URL_CHECK_INTERVAL_MS);
+          expect(transport.authUrl).toBe(url);
+          expect(sent).toEqual([]);
+          expect(mockFocus).not.toHaveBeenCalled();
           visibility.mockReturnValue('visible');
           document.dispatchEvent(new Event('visibilitychange'));
-          await vi.advanceTimersByTimeAsync(URL_CHECK_INTERVAL_MS);
           expect(transport.authUrl).toBe(url);
         }
       } finally {
