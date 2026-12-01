@@ -1271,10 +1271,12 @@ writeFileSync(join(root, 'prepared'), version);
     const pipeline = steps.filter(step => ['Apply bump', 'Push bump branch', 'Open PR'].includes(step.name ?? ''));
     // These are the workflow status conditions modeled by this fixture.
     // Any override of implicit success() invalidates the simulated schedule.
+    const publicationBinding = '${{ secrets.GITHUB_TOKEN }}';
     const condition = "steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true'";
     expect(workflow.jobs['pi-extensions']).not.toHaveProperty('continue-on-error');
     for (const step of pipeline) {
       expect(step.if).toBe(condition);
+      expect(step.env?.GH_TOKEN).toBe(step.name === 'Apply bump' ? undefined : publicationBinding);
       expect(step).not.toHaveProperty('continue-on-error');
     }
     const archiveName = 'narumitw-pi-plan-mode-0.62.0.tgz';
@@ -1321,7 +1323,7 @@ esac`);
           cwd, encoding: 'utf8', env: { ...process.env, PATH: `${join(cwd, 'bin')}:${process.env.PATH ?? ''}`,
             REAL_NODE: process.execPath, EVIDENCE: evidence, FAILURE: failure, PKG: '@narumitw/pi-plan-mode',
             CUR: '0.61.0', LAT: '0.62.0', BRANCH: 'candidate', GITHUB_REPOSITORY: 'owner/repo',
-            GH_TOKEN: step.env?.GH_TOKEN ? 'synthetic' : '',
+            GH_TOKEN: step.env?.GH_TOKEN === publicationBinding ? 'synthetic' : '',
           },
         });
         status = result.status;
