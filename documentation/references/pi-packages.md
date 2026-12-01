@@ -201,13 +201,15 @@ Use separately authorized existing candidate-image/deployed terminals and the in
 
 #### Open TUI fallback check
 
-Use an isolated copy of the packaged Pi profile. Put invalid JSON in its `open-tui.json` and start Pi directly in a fresh terminal. Confirm Pi shows its stock header rather than the Open TUI frame, emits a warning without file content, and leaves the file unchanged. Do not edit the live profile.
+Use a disposable copy of the packaged Pi profile; do not edit the live profile. Launch Pi directly in a fresh terminal with `PI_CODING_AGENT_DIR` set to the absolute path of the copy. Confirm the valid copy loads the Open TUI frame first.
+
+Repeat the same launch separately with malformed JSON, a symlink to a valid fixture inside the copy, and a directory at `open-tui.json`. For each trial, compare the entry before and after launch. Pi must show its stock header, warn without exposing configuration content, and leave the entry and any symlink target unchanged.
 
 #### Branch refresh check
 
 In a disposable repository, time a branch switch from a separate terminal while Pi is idle. The new label must appear within one 15-second fallback interval plus time for the asynchronous Git check. Record the switch and label update on the same clock.
 
-Immediately after that idle update, switch again through a Pi tool. On the same clock, record tool completion and the new label. The label must change after tool completion and clearly before 15 seconds have elapsed since the idle update. Repeat if timing is too close to distinguish the triggers.
+Test the tool trigger in a separate fresh session. Start a stopwatch before launching Pi. Once the initial label is visible, switch branches using a Pi tool. Record tool completion and label publication on that clock. The label must change after completion and before 15 seconds from launch, when the first periodic poll cannot yet have run. If the trial misses that window, mark it inconclusive and retry.
 
 ## Adjacent owners
 
