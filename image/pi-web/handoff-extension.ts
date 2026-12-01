@@ -137,6 +137,7 @@ export default function (pi: ExtensionAPI) {
 	let editorIsIdle: (() => boolean) | undefined;
 	let ready = false;
 	let promptRenderedAt: number | undefined;
+	let requestStartupRender: (() => void) | undefined;
 	let startupQuestionOpenedAt: number | undefined;
 	let everPersisted = false;
 	let uiPrompt = false;
@@ -285,6 +286,7 @@ export default function (pi: ExtensionAPI) {
 			matches = (data) => keys.matches(data, "tui.input.submit") || keys.matches(data, "app.message.followUp") || keys.matches(data, "app.message.dequeue");
 			const component = previous?.(terminalUi, theme, keys) ?? new CustomEditor(terminalUi, theme, keys, { embedWorkingStatus: true });
 			if (ticket === "initial" && process.env.CODEFLARE_PI_SURFACE === "terminal") {
+				requestStartupRender = () => terminalUi.requestRender();
 				const render = component.render;
 				component.render = width => {
 					const lines = render.call(component, width);
@@ -362,6 +364,8 @@ export default function (pi: ExtensionAPI) {
 					generation, ticket, pid: process.pid, startTime, waiting, openedAt: startupQuestionOpenedAt, closedAt,
 				}));
 				if (waiting) publish(false, true);
+				// Pi may have rendered the restored editor before the end event.
+				else if (promptRenderedAt === undefined) requestStartupRender?.();
 				return;
 			}
 			if (ready || context.mode !== "rpc") return;

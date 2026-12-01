@@ -280,7 +280,9 @@ Start a fresh Classic Pi Code session in that profile. Use `startedAt` from the 
 
 For tiled Code, keep the primary socket disconnected while the question flag is present; progress must remain visible even with a connected secondary tile. Reconnect tab 1: the question replaces progress without offering **Open**. Disconnect tab 1 again while the question and secondary connection remain: progress returns. Mark this check unexercised if the sockets cannot be isolated. See [REQ-TERM-046 AC4–5](../../sdd/spec/terminal.md#req-term-046-visible-terminal-startup-connection).
 
-In a separate disposable Start leave the fixture unanswered for seven minutes. Confirm the browser shows Stop-before-retry guidance and no **Open**. The [Host readiness tests](../../host/__tests__/prewarm-orphan-expiry.test.js) exercise the failure latch separately. Mark post-timeout native answer delivery unexercised unless an authorized fixture confirms the answer reached Pi. See [REQ-SESSION-015 AC7](../../sdd/spec/session-lifecycle.md#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition). Record checks as unexercised if the profile, clock, or restore could not be verified.
+In a separate disposable Start, observe the unanswered question before two minutes and confirm it is still pending after that cutoff. At seven minutes from the same Host timestamp, allowing for the next status poll, expect Stop-before-retry guidance and no **Open**. Mark the extended case unexercised if those observations or the clock cannot be verified.
+
+If an authorized fixture confirms that a late answer reached Pi, verify the same Start stays failed and **Open** remains absent. Otherwise mark native late-answer delivery unexercised. The [Host readiness tests](../../host/__tests__/prewarm-orphan-expiry.test.js) exercise the failure latch separately ([REQ-SESSION-015 AC7](../../sdd/spec/session-lifecycle.md#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition)).
 
 #### Check the Vibe Advisor picker
 

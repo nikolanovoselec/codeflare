@@ -56,6 +56,7 @@ async function fixture(t, { ticket = 'terminal-ticket' } = {}) {
   let aborted = false;
   let closed = false;
   let editor;
+  let requestedFrame;
   const submitted = [];
   let submission;
   let pending = 0;
@@ -75,7 +76,11 @@ async function fixture(t, { ticket = 'terminal-ticket' } = {}) {
       getEditorComponent: () => factory,
       setEditorComponent(next) {
         factory = next;
-        editor = factory({ getFocusedComponent: () => editor, hasOverlay: () => false }, {}, {});
+        editor = factory({
+          getFocusedComponent: () => editor,
+          hasOverlay: () => false,
+          requestRender: () => { requestedFrame = () => editor.render(80); },
+        }, {}, {});
         editor.onSubmit = (value) => {
           submitted.push(value);
           // Native editor dispatch returns synchronously; Pi awaits the actual input separately.
@@ -106,6 +111,11 @@ async function fixture(t, { ticket = 'terminal-ticket' } = {}) {
   return {
     owner, receipt, binding, emit,
     render: () => editor.render(80),
+    flushFrame() {
+      const frame = requestedFrame;
+      requestedFrame = undefined;
+      frame?.();
+    },
     tick: () => t.mock.timers.tick(250),
     async submit(text) {
       const previous = submission;
@@ -129,14 +139,15 @@ test('REQ-SESSION-015 AC7: the writer publishes a fresh prompt render immediatel
   assert.equal(f.receipt().promptRenderedAt, Date.now(), 'initial render is recorded without a periodic sample');
   t.mock.timers.tick(10);
   f.emit('ui_prompt_start', { kind: 'confirm' });
+  // Pi can restore and render the editor before delivering ui_prompt_end.
   f.render();
-  assert.equal(f.receipt().promptRenderedAt, undefined, 'an open question invalidates the earlier editor render');
+  assert.equal(f.receipt().promptRenderedAt, undefined, 'the early frame cannot certify an open question');
   t.mock.timers.tick(10);
   f.emit('ui_prompt_end');
   assert.equal(f.receipt().promptRenderedAt, undefined, 'closing the question is not a render');
   t.mock.timers.tick(10);
-  f.render();
-  assert.equal(f.receipt().promptRenderedAt, Date.now(), 'fresh evidence is visible before the 250 ms sample');
+  f.flushFrame();
+  assert.equal(f.receipt().promptRenderedAt, Date.now(), 'the idle editor renders again and publishes before the 250 ms sample');
 });
 
 test('REQ-AGENT-272 AC3+AC6: stopping fences the terminal and aborts the admitted pre-stream turn before release', async (t) => {
