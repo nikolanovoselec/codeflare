@@ -10,9 +10,14 @@ import { it } from 'node:test';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const workflow = readFileSync(join(ROOT, '.github/workflows/bump-shadow-pins.yml'), 'utf8');
 const job = workflow.slice(workflow.indexOf('\n  pi-extensions:\n'));
-const apply = job.slice(job.indexOf('      - name: Apply bump'), job.indexOf('      - name: Open PR'));
-const body = apply.slice(apply.indexOf('        run: |\n') + '        run: |\n'.length)
-  .split('\n').map(line => line.startsWith('          ') ? line.slice(10) : line).join('\n');
+function stepBody(name) {
+  const step = job.split(`      - name: ${name}\n`)[1]?.split('\n      - name: ')[0];
+  const script = step?.split('        run: |\n')[1];
+  assert.ok(script, `Missing workflow script: ${name}`);
+  return script.split('\n').map(line => line.startsWith('          ') ? line.slice(10) : line).join('\n');
+}
+const apply = stepBody('Apply bump');
+const publish = stepBody('Push bump branch');
 const names = ['rpiv-advisor', 'rpiv-ask-user-question', 'rpiv-todo'];
 
 function runBump(failure, packageName = '@juicesharp/rpiv-advisor') {
@@ -72,10 +77,10 @@ function runBump(failure, packageName = '@juicesharp/rpiv-advisor') {
     }
     git('add', '.'); git('commit', '-m', 'fixture');
     // Exercise the real workflow shell; only registry/install effects are replaced.
-    const result = spawnSync('bash', ['-c', `npm() { return 0; }\n${body}`], {
+    const result = spawnSync('bash', ['-c', `npm() { return 0; }\n${apply}\nexport GH_TOKEN=fixture\n${publish}`], {
       cwd: repo, encoding: 'utf8', timeout: 20_000,
       env: { ...process.env, PKG: packageName, CUR: current, LAT: candidate,
-        BRANCH: 'bump/fixture-rpiv', GH_TOKEN: 'fixture', GITHUB_REPOSITORY: 'fixture/repo' },
+        BRANCH: 'bump/fixture-rpiv', GH_TOKEN: '', GITHUB_REPOSITORY: 'fixture/repo' },
     });
     const published = git('ls-remote', 'origin', 'refs/heads/bump/fixture-rpiv').trim();
     const manifests = published ? ['preseed/agents/pi', 'preseed/npm-tools'].map(tree =>

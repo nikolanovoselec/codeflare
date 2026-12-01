@@ -1265,10 +1265,18 @@ writeFileSync(join(root, 'prepared'), version);
 
   it('REQ-OPS-025: Plan Mode qualification must succeed before publishing', () => {
     const workflow = parseYaml(readFileSync(SHADOW_PINS_WORKFLOW, 'utf8')) as {
-      jobs: Record<string, { steps: Array<{ name?: string; run?: string; env?: Record<string, string> }> }>;
+      jobs: Record<string, { steps: Array<{ name?: string; run?: string; env?: Record<string, string>; if?: string; 'continue-on-error'?: boolean }> }>;
     };
     const steps = workflow.jobs['pi-extensions'].steps;
     const pipeline = steps.filter(step => ['Apply bump', 'Push bump branch', 'Open PR'].includes(step.name ?? ''));
+    // These are the workflow status conditions modeled by this fixture.
+    // Any override of implicit success() invalidates the simulated schedule.
+    const condition = "steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true'";
+    expect(workflow.jobs['pi-extensions']).not.toHaveProperty('continue-on-error');
+    for (const step of pipeline) {
+      expect(step.if).toBe(condition);
+      expect(step).not.toHaveProperty('continue-on-error');
+    }
     const archiveName = 'narumitw-pi-plan-mode-0.62.0.tgz';
     const archive = readFileSync(join(REPO, 'host/__fixtures__', archiveName));
     for (const failure of ['policy', 'load', 'none']) {
