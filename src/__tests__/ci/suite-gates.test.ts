@@ -1183,6 +1183,27 @@ esac
     expect(readFileSync(join(hostTests, 'pi-settings-packages.test.js'), 'utf8')).toContain("pkg.dependencies['@juicesharp/rpiv-todo'], '2.7.1'");
   });
 
+  it('REQ-OPS-025 AC6: defers unreviewed Plan Mode releases before branch creation', () => {
+    const workflow = parseYaml(readFileSync(SHADOW_PINS_WORKFLOW, 'utf8')) as {
+      jobs: Record<string, { steps?: Array<{ id?: string; run?: string }> }>;
+    };
+    const gate = workflow.jobs['pi-extensions'].steps?.find(step => step.id === 'plan-review')?.run;
+    expect(gate).toBeDefined();
+    const fixture = mkdtempSync(join(work, 'plan-mode-review-'));
+    const archives = join(fixture, 'host/__fixtures__');
+    mkdirSync(archives, { recursive: true });
+    copyFileSync(join(REPO, 'host/__fixtures__/narumitw-pi-plan-mode-0.61.0.tgz'), join(archives, 'narumitw-pi-plan-mode-0.61.0.tgz'));
+    for (const [version, output] of [['0.62.0', 'deferred=true\n'], ['0.61.0', '']]) {
+      const outputPath = join(fixture, 'outputs');
+      writeFileSync(outputPath, '');
+      const result = spawnSync('bash', ['-e', '-c', gate ?? 'exit 1'], {
+        cwd: fixture, encoding: 'utf8', env: { ...process.env, LAT: version, GITHUB_OUTPUT: outputPath },
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(readFileSync(outputPath, 'utf8')).toBe(output);
+    }
+  });
+
   it('REQ-AGENT-152: Plan Mode shadow bumps execute the locked tool-policy preflight', () => {
     const workflow = parseYaml(readFileSync(SHADOW_PINS_WORKFLOW, 'utf8')) as {
       jobs: Record<string, { steps?: Array<{ name?: string; run?: string }> }>;

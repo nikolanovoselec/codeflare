@@ -1428,8 +1428,21 @@ jobs:
             exit 2
           fi
 
+      - name: Defer Plan Mode releases without a reviewed archive
+        id: plan-review
+        if: steps.ver.outputs.skip != 'true' && matrix.package == '@narumitw/pi-plan-mode'
+        env:
+          LAT: ${{ steps.ver.outputs.latest }}
+        run: |
+          set -euo pipefail
+          [[ "$LAT" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [ ! -f "host/__fixtures__/narumitw-pi-plan-mode-$LAT.tgz" ]; then
+            echo "::notice::Plan Mode $LAT deferred until its reviewed archive lands."
+            echo 'deferred=true' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Skip if a branch for this bump already exists
-        if: steps.ver.outputs.skip != 'true'
+        if: steps.ver.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true'
         id: branch
         env:
           PKG: ${{ matrix.package }}
@@ -1448,7 +1461,7 @@ jobs:
           fi
 
       - name: Apply bump
-        if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true'
+        if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PKG: ${{ matrix.package }}
@@ -1563,7 +1576,7 @@ jobs:
           git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
 
       - name: Open PR
-        if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true'
+        if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PKG: ${{ matrix.package }}
