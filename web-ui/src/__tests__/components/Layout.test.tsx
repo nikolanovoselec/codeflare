@@ -1683,6 +1683,56 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     } finally { cleanup(); vi.unstubAllGlobals(); }
   });
 
+  it('keeps conversation feedback across the attachment swap and checks immediately after acceptance', async () => {
+    navigationRendering.realTerminalArea = true;
+    const id = 'abcdef0123456789';
+    const url = (n: number) => `/api/pi-web/${id}/g/7/a/00000000-0000-4000-8000-00000000000${n}/?session=chat-${n}&view=chat`;
+    mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7 })];
+    window.history.replaceState(null, '', `/app/session/${id}`);
+    let swapped = false;
+    vi.stubGlobal('fetch', async (path: string) => Response.json(path.endsWith('/_switch?generation=7')
+      ? { phase: swapped ? 'complete' : 'active', surface: 'chat', chatUrl: url(swapped ? 2 : 1) } : {}));
+    const load = (frame: HTMLIFrameElement, sessionId: string, ready: boolean) => {
+      const doc = document.implementation.createHTMLDocument();
+      Object.defineProperty(doc, 'URL', { value: frame.src });
+      doc.documentElement.setAttribute('data-codeflare-transcript-readiness', '');
+      doc.body.innerHTML = '<pi-web-app></pi-web-app>';
+      const shell = doc.querySelector('pi-web-app')!.attachShadow({ mode: 'open' });
+      shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view></conversation-layout></main>';
+      const chat = Object.assign(shell.querySelector('chat-view')!, { sessionId, historyReady: ready });
+      Object.defineProperty(frame, 'contentDocument', { value: doc });
+      fireEvent.load(frame);
+      return { doc, chat };
+    };
+    try {
+      render(() => <Layout />);
+      const original = await screen.findByTitle('Pi Chat') as HTMLIFrameElement;
+      const { doc } = load(original, 'chat-1', true);
+      const send = (phase: string) => doc.dispatchEvent(new CustomEvent('codeflare-conversation-change', { detail: { action: 'new', phase } }));
+      send('start');
+      expect(doc.documentElement).toHaveAttribute('data-codeflare-conversation-change', 'new');
+      send('rejected');
+      expect(doc.documentElement).not.toHaveAttribute('data-codeflare-conversation-change');
+      send('start');
+      swapped = true;
+      send('accepted');
+      const next = await waitFor(() => {
+        const match = screen.getAllByTitle('Pi Chat').find(frame => (frame as HTMLIFrameElement).src.includes('chat-2'));
+        expect(match).toBeDefined();
+        return match as HTMLIFrameElement;
+      });
+      expect(original).toBeVisible();
+      expect(next).not.toBeVisible();
+      const replacement = load(next, 'chat-2', false);
+      expect(replacement.doc.documentElement).toHaveAttribute('data-codeflare-conversation-change', 'new');
+      replacement.chat.historyReady = true;
+      replacement.doc.dispatchEvent(new Event('codeflare-transcript-readiness'));
+      await waitFor(() => expect(next).toBeVisible());
+      expect(original).not.toBeInTheDocument();
+      expect(replacement.doc.documentElement).not.toHaveAttribute('data-codeflare-conversation-change');
+    } finally { cleanup(); vi.unstubAllGlobals(); }
+  });
+
   it('REQ-AGENT-286: gives Stop and reopen guidance when the released Chat destination cannot be prepared', async () => {
     navigationRendering.realTerminalArea = true;
     const id = 'abcdef0123456789';

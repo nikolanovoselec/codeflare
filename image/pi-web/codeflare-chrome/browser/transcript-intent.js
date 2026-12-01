@@ -10,7 +10,6 @@ export function activateTranscriptIntent({ lifetimeSignal, selection }) {
   const endpoint = new URL('_intent', base);
   const generation = Number(scope[1]);
   const boundId = base.searchParams.get('session');
-  let submitting = false;
   let pointer;
   const listen = { capture: true, signal: lifetimeSignal };
   const controlInList = (path, selector) => path.find(node => node instanceof Element && node.matches(selector)
@@ -44,10 +43,13 @@ export function activateTranscriptIntent({ lifetimeSignal, selection }) {
     if (row && (!id || id === boundId)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (submitting) return;
+    if (document.documentElement.hasAttribute('data-codeflare-conversation-change')) return;
     const cwd = selection.getSnapshot().selectedWorkspace?.path;
     if (!cwd) return;
-    submitting = true;
+    const action = row ? 'select' : 'new';
+    document.documentElement.setAttribute('data-codeflare-conversation-change', action);
+    const report = phase => document.dispatchEvent(new CustomEvent('codeflare-conversation-change', { detail: { action, phase } }));
+    report('start');
     const body = row ? { generation, cwd, action: 'select', id } : { generation, cwd, action: 'new' };
     void fetch(endpoint, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -56,9 +58,13 @@ export function activateTranscriptIntent({ lifetimeSignal, selection }) {
       if (response.status !== 202) throw new Error('Chat intent not accepted');
       // The parent observes the committed coordinator attempt and mounts a
       // different attachment. This frame never gets authority for that row.
+      report('accepted');
     }).catch(() => {
-      if (!lifetimeSignal.aborted) window.alert('Chat could not open that conversation.');
-    }).finally(() => { submitting = false; });
+      if (lifetimeSignal.aborted) return;
+      document.documentElement.removeAttribute('data-codeflare-conversation-change');
+      report('rejected');
+      window.alert('Chat could not open that conversation.');
+    });
   }
   window.addEventListener('click', intent, listen);
   window.addEventListener('keydown', intent, listen);

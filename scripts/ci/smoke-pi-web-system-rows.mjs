@@ -872,7 +872,7 @@ const server = createServer(async (req, res) => {
     `);
     return;
   }
-  const pluginAsset = /^pi-web-plugins\/codeflare-chrome\/(index\.js|transcript-intent\.js|footer\.css)$/.exec(scoped)?.[1];
+  const pluginAsset = /^pi-web-plugins\/codeflare-chrome\/(index\.js|transcript-intent\.js|status-bars\.js|footer\.css)$/.exec(scoped)?.[1];
   const assetPath = scoped ?? pathname.slice(1);
   const name = /^assets\/([\w.-]+)$/.exec(assetPath)?.[1];
   const stockPlugin = /^pi-web-plugins\/(code-highlight|files)\/pi-web-plugin\.js$/.exec(assetPath)?.[1];
@@ -1126,6 +1126,28 @@ async function verifyStockTranscriptControls(child, origin) {
 
   await click(plus);
   await verifyIntent('trusted pointer on stock +', { generation, cwd, action: 'new' });
+  const navigationRoot = `document.querySelector('pi-web-app')?.shadowRoot?.querySelector('app-navigation-panel')?.shadowRoot`;
+  const sidebarStatus = () => page(`${navigationRoot}?.querySelector('.codeflare-conversation-status')?.textContent`);
+  await until('the sidebar announces creation', sidebarStatus, text => text === 'Creating conversation…');
+  await until('the main status bar shows current-year copyright', () => page(`(() => {
+    const status = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('status-bar[slot="status"]');
+    return status?.shadowRoot?.querySelector('.codeflare-copyright')?.textContent === '© ' + new Date().getFullYear() + ' Coreflare Inc.';
+  })()`), Boolean);
+  assert.equal(await page(`(() => {
+    const bar = document.querySelector('pi-web-app').shadowRoot.querySelector('status-bar[slot="status"]').shadowRoot;
+    const original = window.Date;
+    const year = new original().getFullYear() + 1;
+    try {
+      window.Date = class extends original { constructor(...args) { super(...(args.length ? args : [year, 0, 1])); } };
+      document.dispatchEvent(new Event('visibilitychange'));
+      const copyright = bar.querySelector('.codeflare-copyright');
+      return copyright.textContent === '© ' + year + ' Coreflare Inc.'
+        && copyright.getBoundingClientRect().left < bar.querySelector('.context').getBoundingClientRect().left;
+    } finally {
+      window.Date = original;
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+  })()`), true, 'the left-aligned copyright updates for a new calendar year without reloading');
   await reload();
   // Observe the single trusted gesture if it never reaches the intent endpoint.
   await page(`(() => {
@@ -1143,6 +1165,7 @@ async function verifyStockTranscriptControls(child, origin) {
   await click(`${row(savedPointer)} > .action-main`);
   try {
     await verifyIntent('trusted pointer on stock history', { generation, cwd, action: 'select', id: savedPointer });
+    await until('the sidebar announces opening', sidebarStatus, text => text === 'Opening conversation…');
   } catch (error) {
     const gesture = await page('window.fixtureHistoryGesture');
     throw new Error(`${error.message}; historyGesture=${JSON.stringify(gesture)}`, { cause: error });

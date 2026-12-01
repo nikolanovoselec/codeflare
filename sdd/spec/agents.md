@@ -1493,6 +1493,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 1. Without a saved preference, the Sessions sidebar starts closed and can be opened with its toggle. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 2. A fresh Chat frame on the same browser origin respects the saved sidebar choice. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (starts with Sessions and Files panes closed unless the browser has saved a choice) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+3. With the Sessions sidebar open, empty Chat uses the same normal frame height as with Files open. Closing both panes restores compact height without reloading the conversation. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
 **Constraints:** None.
 
@@ -1500,7 +1501,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Dependencies:** [REQ-AGENT-282](#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)
 
-**Verification:** Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Automated: [PiWebChat.test.tsx](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Planned
 
@@ -1819,6 +1820,47 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Verification:** Automated: [Stock browser controls](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Packaged handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Host coordinator](../../host/__tests__/pi-web-handoff.test.js), [Workspace layout](../../web-ui/src/__tests__/components/Layout.test.tsx); Manual: [Switch one writer at a time](../../documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time)
 
 **Status:** Planned
+
+---
+
+### REQ-AGENT-308: Vibe conversation switch feedback
+
+**Intent:** Acknowledge Sessions actions while Vibe prepares the destination conversation.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Sessions shows “Creating conversation…” for `+` or “Opening conversation…” for a saved row, in a footer styled like Chat’s token and context bar. <!-- @impl: image/pi-web/codeflare-chrome/browser/transcript-intent.js::activateTranscriptIntent --> <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+2. The accepted action wakes the existing status observer immediately. Feedback persists through attachment replacement and clears when the destination is ready or the action fails. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps conversation feedback across the attachment swap and checks immediately after acceptance) -->
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-286](#req-agent-286-classic-chat-conversation-selection)
+
+**Verification:** Automated: [Browser control smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Layout regression](../../web-ui/src/__tests__/components/Layout.test.tsx)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-309: Vibe status bar copyright
+
+**Intent:** Identify Coreflare in the Vibe interface without replacing the token and context display.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. The left end of Vibe’s main token and context bar displays `© <year> Coreflare Inc.` using the browser’s current calendar year, updating on January 1 without a reload. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-289](#req-agent-289-embedded-chat-chrome)
+
+**Verification:** Automated: [Browser control smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs)
+
+**Status:** Implemented
 
 ---
 
