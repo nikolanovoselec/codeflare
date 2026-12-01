@@ -1262,7 +1262,7 @@ writeFileSync(join(root, 'prepared'), version);
       env?: Record<string, string>;
       jobs: Record<string, {
         env?: Record<string, string>; permissions?: Record<string, string>; needs?: string[]; if?: string;
-
+        strategy?: { 'fail-fast'?: boolean };
         steps: Array<{ name?: string; run?: string; uses?: string; with?: Record<string, unknown>;
           env?: Record<string, string>; if?: string; 'continue-on-error'?: boolean }>;
       }>;
@@ -1283,6 +1283,7 @@ writeFileSync(join(root, 'prepared'), version);
     expect(publisher.if).toBe("${{ !cancelled() && needs.pi-extensions-discover.result == 'success' }}");
     expect(workflow.env?.GH_TOKEN).toBeUndefined();
     for (const candidate of [job, publisher]) {
+      expect(candidate.strategy?.['fail-fast']).toBe(false);
       expect(candidate.env?.GH_TOKEN).toBeUndefined();
       expect(candidate).not.toHaveProperty('continue-on-error');
       expect(candidate.steps.find(step => step.uses?.startsWith('actions/checkout@'))?.with?.['persist-credentials']).toBe(false);
@@ -1352,6 +1353,7 @@ printf '%s\\n' "$check" >> "$EVIDENCE"
 [ -s "$RUNNER_TEMP/pi-extension-receipt/receipt.json" ]
 case " $* " in *" --mount type=bind,src=$GITHUB_WORKSPACE,dst=/source,readonly "*) ;; *) exit 98 ;; esac
 case " $* " in *" --cap-drop=ALL "*" --user 1000:1000 "*) ;; *) exit 98 ;; esac
+printf '%s\\n' "\${!#}" | grep -Eq '^[[:space:]]*bash scripts/ci/qualify-pi-extension[.]sh[[:space:]]*$'
 bash scripts/ci/qualify-pi-extension.sh
 `);
       shim('npm', 'exit 0');
@@ -1397,7 +1399,13 @@ esac`);
     for (const { cwd, receipt, failure, index, run, manifests, originals, output, evidence } of legs) {
       rmSync(receipt, { force: true }); // Model a fresh publisher with no local qualification files.
       const downloaded = shouldPublish && failure !== 'missing' ? uploaded.get(artifactName(download, index)) : undefined;
-      if (downloaded) writeFileSync(receipt, downloaded);
+      if (downloaded) {
+        expect(typeof download.with?.path).toBe('string');
+        const destination = resolve(cwd, String(download.with?.path).replace('${{ runner.temp }}', cwd));
+        expect(destination.startsWith(`${cwd}/`)).toBe(true);
+        mkdirSync(destination, { recursive: true });
+        writeFileSync(join(destination, 'receipt.json'), downloaded);
+      }
       const reconstruct = publisher.steps.find(step => step.name === 'Validate receipt and reconstruct bump');
       manifests.forEach((path, index) => writeFileSync(join(cwd, path), originals[index]));
       if (failure === 'mismatch') writeFileSync(join(cwd, 'preseed/npm-tools/package-lock.json'), '{"unexpected":true}');
