@@ -134,6 +134,23 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
     assertPatchedTransportLock('../../web-ui/package-lock.json');
   });
 
+  it('keeps the image-installed cross-spawn locks at the patched manifest pin', () => {
+    for (const tree of ['agents/pi', 'npm-tools', 'agents/claude/browser-run-mcp']) {
+      const base = new URL(`../../preseed/${tree}/`, import.meta.url);
+      const manifest = JSON.parse(readFileSync(new URL('package.json', base), 'utf8'));
+      const lock = JSON.parse(readFileSync(new URL('package-lock.json', base), 'utf8'));
+      const pin = manifest.overrides?.['cross-spawn'];
+      assert.match(pin ?? '', /^7\.[1-9]\d*\.\d+$/, tree);
+      const packages = Object.entries(lock.packages).filter(([path]) => /(^|\/)node_modules\/cross-spawn$/.test(path));
+      assert.ok(packages.length > 0, tree);
+      for (const [path, metadata] of packages) {
+        assert.equal(metadata.version, pin, `${tree}:${path}`);
+        assert.equal(metadata.resolved, `https://registry.npmjs.org/cross-spawn/-/cross-spawn-${pin}.tgz`);
+        assert.match(metadata.integrity, /^sha512-[A-Za-z0-9+/]{86}==$/);
+      }
+    }
+  });
+
   it('fails closed for malformed lockfiles', () => {
     const directory = mkdtempSync(join(tmpdir(), 'codeflare-security-lock-'));
     const lockPath = join(directory, 'package-lock.json');

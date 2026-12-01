@@ -359,6 +359,8 @@ RUN CODE_SERVER_VERSION="4.146.0" && \
     BASIC_FTP_SHA512="d048d909aa1d3b3eb28a892fd8903557228635d1b150b67e18694f806f6d9b877e4ff6c7b57d6151c87c0ae9839de05fa486e249d9fb4da086c2933e830b0e97" && \
     FOLLOW_REDIRECTS_VERSION="1.16.3" && \
     FOLLOW_REDIRECTS_SHA512="b68392a2a37a779d568dfd5a38525872856fd5a343f6b8ff0b08cb534573e34a03b92a560dac8278a7b82692f934bd16745be838e088dc1468ebd1da8636d1d4" && \
+    CROSS_SPAWN_VERSION="7.1.2" && \
+    CROSS_SPAWN_SHA512="f013cadabfac2960bcb038a74702f0ac532ada55d3041c33618101f4b882ce77ccbab3a2e053af41f96add738b186f873dd3125697be93fb3debe02d0c43a03e" && \
     SHELL_QUOTE_VERSION="1.12.0" && \
     SHELL_QUOTE_SHA512="3dc072a8dc93ff7f05da40cd8b4d3a1c031125a50bb81ceafc53acc37a9d66f5ff180f56fe36a60da46c9201e3b9b1e27ed5cae6c205c4b364beb5d4c1ca1fe9" && \
     curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 600 \
@@ -406,7 +408,11 @@ RUN CODE_SERVER_VERSION="4.146.0" && \
     curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 300 \
       "https://registry.npmjs.org/follow-redirects/-/follow-redirects-${FOLLOW_REDIRECTS_VERSION}.tgz" -o /tmp/follow-redirects.tgz && \
     echo "${FOLLOW_REDIRECTS_SHA512}  /tmp/follow-redirects.tgz" | sha512sum -c - && \
+    curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 300 \
+      "https://registry.npmjs.org/cross-spawn/-/cross-spawn-${CROSS_SPAWN_VERSION}.tgz" -o /tmp/cross-spawn.tgz && \
+    echo "${CROSS_SPAWN_SHA512}  /tmp/cross-spawn.tgz" | sha512sum -c - && \
     for SECURITY_PAIR in \
+      '/tmp/cross-spawn.tgz:/opt/code-server/node_modules/cross-spawn' \
       '/tmp/basic-ftp.tgz:/opt/code-server/node_modules/basic-ftp' \
       '/tmp/follow-redirects.tgz:/opt/code-server/node_modules/follow-redirects' \
       '/usr/local/share/codeflare-brace-expansion.tgz:/usr/local/lib/node_modules/npm/node_modules/brace-expansion' \
@@ -418,6 +424,8 @@ RUN CODE_SERVER_VERSION="4.146.0" && \
       rm -rf "$SECURITY_DIR" && mkdir -p "$SECURITY_DIR" && \
       tar -xzf "$SECURITY_ARCHIVE" -C "$SECURITY_DIR" --strip-components=1 || exit 1; \
     done && \
+    test "$(jq -r .version /opt/code-server/node_modules/cross-spawn/package.json)" = "$CROSS_SPAWN_VERSION" && \
+    rm -f /tmp/cross-spawn.tgz && \
     test "$(jq -r .version /opt/code-server/lib/vscode/node_modules/shell-quote/package.json)" = "$SHELL_QUOTE_VERSION" && \
     test "$(jq -r .version /opt/code-server/node_modules/basic-ftp/package.json)" = "$BASIC_FTP_VERSION" && \
     test "$(jq -r .version /opt/code-server/node_modules/follow-redirects/package.json)" = "$FOLLOW_REDIRECTS_VERSION" && \

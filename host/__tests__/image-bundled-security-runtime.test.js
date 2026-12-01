@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
-import { verifyBundledSecurityRuntimes } from '../../scripts/ci/smoke-openvscode-sidebar-image.mjs';
+import { verifyBundledSecurityRuntimes, verifyCrossSpawnRuntimes } from '../../scripts/ci/smoke-openvscode-sidebar-image.mjs';
 
 for (const sharedPi of [true, false]) {
   it(`REQ-OPS-046 AC3: verifies nested Pi runtime without a hoisted brace package (shared Pi ${sharedPi})`, async () => {
@@ -68,3 +68,21 @@ for (const prewarmRuntime of ['valid', 'missing', 'broken']) {
     }
   });
 }
+
+it('REQ-OPS-046 AC2-AC3: each cross-spawn image runtime must be patched and preserve argv', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'image-cross-spawn-'));
+  try {
+    for (const tree of ['opt/code-server', 'opt/codeflare/browser-run-mcp', 'opt/codeflare/npm-tools', 'opt/codeflare/pi-agent/npm']) {
+      const path = join(root, tree, 'node_modules/cross-spawn');
+      mkdirSync(path, { recursive: true });
+      writeFileSync(join(path, 'package.json'), JSON.stringify({ version: '7.1.2' }));
+      writeFileSync(join(path, 'index.js'), "exports.sync = require('node:child_process').spawnSync;\n");
+    }
+    await verifyCrossSpawnRuntimes({ runtimeRoot: root });
+    const path = join(root, 'opt/code-server/node_modules/cross-spawn/package.json');
+    writeFileSync(path, JSON.stringify({ version: '7.0.6' }));
+    await assert.rejects(verifyCrossSpawnRuntimes({ runtimeRoot: root }), /code-server.*cross-spawn.*7\.1\.0/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

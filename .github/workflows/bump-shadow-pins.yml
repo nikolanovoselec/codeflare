@@ -2889,7 +2889,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pin: [tar, brace-expansion, undici-6, undici-7, undici-8, pacote, basic-ftp, follow-redirects, shell-quote, ip-address, body-parser, fast-uri, hono, '@hono/node-server', protobufjs, ws]
+        pin: [tar, brace-expansion, undici-6, undici-7, undici-8, pacote, basic-ftp, follow-redirects, shell-quote, cross-spawn, ip-address, body-parser, fast-uri, hono, '@hono/node-server', protobufjs, ws]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

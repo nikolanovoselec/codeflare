@@ -292,6 +292,24 @@ export async function verifyShellQuoteRuntime({
   return runtimePath;
 }
 
+export async function verifyCrossSpawnRuntimes({ runtimeRoot = '' } = {}) {
+  const require = createRequire(import.meta.url);
+  for (const directory of [
+    join(CODE_SERVER_ROOT, 'node_modules'), '/opt/codeflare/browser-run-mcp/node_modules',
+    NPM_TOOLS_NODE_MODULES, PI_NPM_NODE_MODULES,
+  ]) {
+    const path = join(runtimeRoot, directory, 'cross-spawn');
+    const { version } = JSON.parse(await readFile(join(path, 'package.json'), 'utf8'));
+    assert.match(version, /^7\.[1-9]\d*\.\d+$/, `${path} must contain cross-spawn >=7.1.0 within 7.x`);
+    const argv = ['two words', 'a;b', ''];
+    const result = require(path).sync(process.execPath,
+      ['-e', 'process.stdout.write(JSON.stringify(process.argv.slice(1)))', '--', ...argv],
+      { encoding: 'utf8', timeout: 5000 });
+    assert.equal(result.status, 0, `${path}: child process failed`);
+    assert.deepEqual(JSON.parse(result.stdout), argv, `${path}: argv round trip`);
+  }
+}
+
 export async function verifyNodeTarRuntimes({
   runtimePaths = [
     '/usr/local/lib/node_modules/npm/node_modules/tar',
@@ -423,6 +441,7 @@ async function main() {
   const codeServerRuntime = await verifyCodeServerRuntime();
   const jsYamlRuntime = await verifyJsYamlRuntime();
   await verifyShellQuoteRuntime();
+  await verifyCrossSpawnRuntimes();
   const nodeTarRuntimes = await verifyNodeTarRuntimes();
   const pacoteRuntime = await verifyPacoteRuntime();
   await verifyBundledSecurityRuntimes();
