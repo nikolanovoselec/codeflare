@@ -1463,7 +1463,6 @@ jobs:
       - name: Apply bump
         if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PKG: ${{ matrix.package }}
           CUR: ${{ steps.ver.outputs.current }}
           LAT: ${{ steps.ver.outputs.latest }}
@@ -1586,6 +1585,13 @@ jobs:
             exit 1
           fi
           git commit -m "chore(deps): bump $PKG $CUR -> $LAT"
+      - name: Push bump branch
+        if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ steps.branch.outputs.branch }}
+        run: |
+          set -euo pipefail
           git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
 
       - name: Open PR

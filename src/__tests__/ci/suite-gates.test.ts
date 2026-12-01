@@ -1263,6 +1263,88 @@ writeFileSync(join(root, 'prepared'), version);
     }
   });
 
+  it('REQ-OPS-025: Plan Mode qualification must succeed before publishing', () => {
+    const workflow = parseYaml(readFileSync(SHADOW_PINS_WORKFLOW, 'utf8')) as {
+      env?: Record<string, string>;
+      jobs: Record<string, {
+        env?: Record<string, string>;
+        steps: Array<{ name?: string; run?: string; uses?: string; with?: Record<string, unknown>;
+          env?: Record<string, string>; if?: string; 'continue-on-error'?: boolean }>;
+      }>;
+    };
+    const job = workflow.jobs['pi-extensions'];
+    const { steps } = job;
+    const pipeline = steps.filter(step => ['Apply bump', 'Push bump branch', 'Open PR'].includes(step.name ?? ''));
+    // These are the workflow status conditions modeled by this fixture.
+    // Any override of implicit success() invalidates the simulated schedule.
+    const publicationBinding = '${{ secrets.GITHUB_TOKEN }}';
+    const condition = "steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true'";
+    expect(job).not.toHaveProperty('continue-on-error');
+    expect(workflow.env?.GH_TOKEN).toBeUndefined();
+    expect(job.env?.GH_TOKEN).toBeUndefined();
+    expect(steps.find(step => step.uses?.startsWith('actions/checkout@'))?.with?.['persist-credentials']).toBe(false);
+    expect(steps.filter(step => Object.hasOwn(step.env ?? {}, 'GH_TOKEN')).map(step => step.name))
+      .toEqual(['Push bump branch', 'Open PR']);
+    for (const step of pipeline) {
+      expect(step.if).toBe(condition);
+      expect(step.env?.GH_TOKEN).toBe(step.name === 'Apply bump' ? undefined : publicationBinding);
+      expect(step).not.toHaveProperty('continue-on-error');
+    }
+    const archiveName = 'narumitw-pi-plan-mode-0.62.0.tgz';
+    const archive = readFileSync(join(REPO, 'host/__fixtures__', archiveName));
+    for (const failure of ['policy', 'load', 'none']) {
+      const cwd = mkdtempSync(join(work, 'plan-mode-publication-'));
+      for (const dir of ['bin', 'preseed/agents/pi', 'preseed/npm-tools', 'host/__fixtures__', 'host/__tests__']) {
+        mkdirSync(join(cwd, dir), { recursive: true });
+      }
+      for (const path of ['preseed/agents/pi/package.json', 'preseed/npm-tools/package.json']) {
+        writeFileSync(join(cwd, path), '{"dependencies":{"@narumitw/pi-plan-mode":"0.61.0"}}');
+      }
+      for (const path of ['entrypoint.sh', 'host/__tests__/pi-settings-packages.test.js']) writeFileSync(join(cwd, path), '');
+      writeFileSync(join(cwd, 'host/__fixtures__', archiveName), archive);
+      writeFileSync(join(cwd, 'preseed/agents/pi/package-lock.json'), JSON.stringify({ packages: {
+        'node_modules/@narumitw/pi-plan-mode': {
+          version: '0.62.0', integrity: `sha512-${createHash('sha512').update(archive).digest('base64')}`,
+        },
+      } }));
+      const evidence = join(cwd, 'events');
+      writeFileSync(evidence, '');
+      const shim = (name: string, script: string) => writeFileSync(join(cwd, 'bin', name), `#!/bin/bash\nset -eu\n${script}`, { mode: 0o755 });
+      shim('node', `
+[ -z "\${GH_TOKEN:-}" ] || { echo 'candidate inherited publication token' >&2; exit 97; }
+case "\${1:-}" in
+  --test) check=policy; [ "$PLAN_MODE_CANDIDATE" = "$LAT" ] ;;
+  scripts/verify-pi-lockstep.mjs) check=load ;;
+  scripts/*) exit 0 ;;
+  *) exec "$REAL_NODE" "$@" ;;
+esac
+printf '%s\\n' "$check" >> "$EVIDENCE"
+[ "$FAILURE" != "$check" ]
+`);
+      shim('npm', 'exit 0');
+      shim('git', `case "$1" in
+  push) test "$GH_TOKEN" = synthetic; echo push >> "$EVIDENCE" ;;
+  diff) exit 1 ;;
+esac`);
+      shim('gh', 'test "$GH_TOKEN" = synthetic; echo pr >> "$EVIDENCE"');
+      let status: number | null = 0;
+      for (const step of pipeline) {
+        if (status !== 0) break; // GitHub's implicit success() for these steps.
+        const result = spawnSync('bash', ['-e', '-c', step.run ?? 'exit 1'], {
+          cwd, encoding: 'utf8', env: { ...process.env, PATH: `${join(cwd, 'bin')}:${process.env.PATH ?? ''}`,
+            REAL_NODE: process.execPath, EVIDENCE: evidence, FAILURE: failure, PKG: '@narumitw/pi-plan-mode',
+            CUR: '0.61.0', LAT: '0.62.0', BRANCH: 'candidate', GITHUB_REPOSITORY: 'owner/repo',
+            GH_TOKEN: step.env?.GH_TOKEN === publicationBinding ? 'synthetic' : '',
+          },
+        });
+        status = result.status;
+      }
+      expect(status, failure).toBe(failure === 'none' ? 0 : 1);
+      expect(readFileSync(evidence, 'utf8').trim().split('\n')).toEqual(failure === 'policy'
+        ? ['policy'] : failure === 'load' ? ['policy', 'load'] : ['policy', 'load', 'push', 'pr']);
+    }
+  });
+
   it('executes the configured workflow step through the updater boundary', () => {
     const workflow = parseYaml(readFileSync(SHADOW_PINS_WORKFLOW, 'utf8')) as {
       jobs: Record<string, { steps?: Array<{ name?: string; run?: string }> }>;

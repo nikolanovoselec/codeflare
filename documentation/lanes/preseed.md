@@ -1202,6 +1202,8 @@ Graphify extraction topology can change without changing the query wire format: 
 
 [Graphify 0.9.123](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.123) advances the AST cache schema from 58 to 59. TypeScript, C++, and Bash sources may be re-extracted on the next explicitly authorized refresh. Existing flat semantic cache entries remain readable and new writes are sharded by hash prefix; no cache clearing, manual migration, or graph rebuild is needed to adopt the pin.
 
+[Graphify 0.9.124](https://github.com/Graphify-Labs/graphify/releases/tag/v0.9.124) advances the AST cache schema from 59 to 60 and adds extraction for supported GitHub Actions `run:` steps. A separately authorized refresh may change edges or counts; the upgrade itself does not authorize cache clearing or graph rewriting. <!-- @impl: preseed/agents/pi/skills/graphify/SKILL.md::Graphify 0.9.124 compatibility -->
+
 ### Graph-first soft nudge ([REQ-AGENT-091](../../sdd/spec/agents.md#req-agent-091-advanced-session-graph-first-runtime-reminders) AC1)
 
 In advanced session mode, `graph-first-nudge.sh` gives a non-blocking reminder before grep-class tool calls when a repository graph exists. Current matchers cover native `Grep`/`Glob` and context-mode `ctx_search`/`ctx_batch`. The script still accepts the historical `ctx_batch_execute` envelope; that name is not registered as a current matcher. Prompt-aware first-turn memory remains owned by [REQ-MEM-013](../../sdd/spec/memory.md#req-mem-013-proactive-memory-injection-on-first-prompt); no prompt-independent graphify startup summary is installed.

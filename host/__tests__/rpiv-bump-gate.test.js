@@ -10,9 +10,16 @@ import { it } from 'node:test';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const workflow = readFileSync(join(ROOT, '.github/workflows/bump-shadow-pins.yml'), 'utf8');
 const job = workflow.slice(workflow.indexOf('\n  pi-extensions:\n'));
-const apply = job.slice(job.indexOf('      - name: Apply bump'), job.indexOf('      - name: Open PR'));
-const body = apply.slice(apply.indexOf('        run: |\n') + '        run: |\n'.length)
-  .split('\n').map(line => line.startsWith('          ') ? line.slice(10) : line).join('\n');
+function stepBody(name, publication = false) {
+  const step = job.split(`      - name: ${name}\n`)[1]?.split('\n      - name: ')[0];
+  const [metadata, script] = step?.split('        run: |\n') ?? [];
+  const binding = metadata?.match(/^          GH_TOKEN: (.+)$/m)?.[1];
+  assert.equal(binding, publication ? '${{ secrets.GITHUB_TOKEN }}' : undefined);
+  assert.ok(script, `Missing workflow script: ${name}`);
+  return script.split('\n').map(line => line.startsWith('          ') ? line.slice(10) : line).join('\n');
+}
+const apply = stepBody('Apply bump');
+const publish = stepBody('Push bump branch', true);
 const names = ['rpiv-advisor', 'rpiv-ask-user-question', 'rpiv-todo'];
 
 function runBump(failure, packageName = '@juicesharp/rpiv-advisor') {
@@ -44,7 +51,9 @@ function runBump(failure, packageName = '@juicesharp/rpiv-advisor') {
         JSON.stringify({ name: `@juicesharp/${name}`, dependencies: { typebox: '^1.1.24' } }));
       const sdk = join(repo, tree, 'node_modules/@earendil-works/pi-coding-agent');
       write(join(sdk, 'package.json'), '{"type":"module"}');
-      const broken = tree === 'preseed/npm-tools' ? failure : null;
+      const broken = failure === 'extension-api'
+        ? tree === 'preseed/agents/pi' ? 'api' : null
+        : tree === 'preseed/npm-tools' ? failure : null;
       write(join(sdk, 'dist/index.js'), `export class DefaultResourceLoader {
         async reload() {}
         getExtensions() { return {
@@ -72,11 +81,14 @@ function runBump(failure, packageName = '@juicesharp/rpiv-advisor') {
     }
     git('add', '.'); git('commit', '-m', 'fixture');
     // Exercise the real workflow shell; only registry/install effects are replaced.
-    const result = spawnSync('bash', ['-c', `npm() { return 0; }\n${body}`], {
-      cwd: repo, encoding: 'utf8', timeout: 20_000,
-      env: { ...process.env, PKG: packageName, CUR: current, LAT: candidate,
-        BRANCH: 'bump/fixture-rpiv', GH_TOKEN: 'fixture', GITHUB_REPOSITORY: 'fixture/repo' },
-    });
+    const env = { ...process.env, PKG: packageName, CUR: current, LAT: candidate,
+      BRANCH: 'bump/fixture-rpiv', GITHUB_REPOSITORY: 'fixture/repo' };
+    delete env.GH_TOKEN;
+    const options = { cwd: repo, encoding: 'utf8', timeout: 20_000 };
+    const prepared = spawnSync('bash', ['-c', `npm() { return 0; }\n${apply}`], { ...options, env });
+    const result = prepared.status === 0
+      ? spawnSync('bash', ['-c', publish], { ...options, env: { ...env, GH_TOKEN: 'fixture' } })
+      : prepared;
     const published = git('ls-remote', 'origin', 'refs/heads/bump/fixture-rpiv').trim();
     const manifests = published ? ['preseed/agents/pi', 'preseed/npm-tools'].map(tree =>
       JSON.parse(execFileSync('git', ['--git-dir', remote, 'show', `refs/heads/bump/fixture-rpiv:${tree}/package.json`], { encoding: 'utf8' }))) : [];
@@ -95,8 +107,8 @@ for (const packageName of names.map(name => `@juicesharp/${name}`)) {
     ], 'the published candidate belongs to the extension tree; shared SDK startup must not require a duplicate installation');
   });
 
-  for (const failure of ['api', 'warning', 'tool', 'questionnaire', 'questionnaire-source']) {
-    it(`RPIV bump leaves the remote branch absent when shared startup fails: ${failure} (${packageName})`, () => {
+  for (const failure of ['api', 'extension-api', 'warning', 'tool', 'questionnaire', 'questionnaire-source']) {
+    it(`RPIV bump leaves the remote branch absent when qualification fails: ${failure} (${packageName})`, () => {
       const { result, published } = runBump(failure, packageName);
       assert.notEqual(result.status, 0);
       assert.equal(published, '', 'an incompatible candidate must never reach the remote');
