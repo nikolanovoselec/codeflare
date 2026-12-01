@@ -2,12 +2,33 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
+import { setImmediate as nextIoTurn, setTimeout as delay } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const SENTINEL = '/home/user/.cache/codeflare-hooks/graphify-active-cwd';
 const ACTIVE_REPO_KEY = Symbol.for('codeflare.activeRepo');
 const filesystem = vi.hoisted(() => ({ sentinel: '' }));
+const probes = vi.hoisted(() => new Set<Promise<void>>());
+// Keep real Git results and track I/O settlement so negative assertions run
+// after any incorrectly-started probe has had a chance to publish.
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return { ...actual, execFile: (...args: unknown[]) => {
+    const callback = args.pop() as (...values: unknown[]) => void;
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    probes.add(pending);
+    function settled() { probes.delete(pending); finish(); }
+    try {
+      return Reflect.apply(actual.execFile, actual, [...args, (...values: unknown[]) => {
+        try { callback(...values); } finally { settled(); }
+      }]);
+    } catch (error) {
+      settled();
+      throw error;
+    }
+  } };
+});
 // Only the platform-owned fixed sentinel path is redirected to a real temp file.
 // No fake Git responses, SDK width helpers or native footer implementations.
 vi.mock('node:fs', async () => {
@@ -30,7 +51,7 @@ type Context = {
 };
 let root: string;
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   root = mkdtempSync(join(tmpdir(), 'status-producer-'));
   filesystem.sentinel = join(root, 'sentinel');
   delete (globalThis as any)[ACTIVE_REPO_KEY];
@@ -75,6 +96,13 @@ function producer({ cwd = root, sessionCwd = cwd, mode = 'tui', usage }: {
   }
   return { ctx, statuses, updates, emit, effort(value: string) { effort = value; },
     text: () => statuses.get('codeflare-session') ?? '' };
+}
+
+async function settleProbes() {
+  do {
+    await Promise.all(probes);
+    await nextIoTurn();
+  } while (probes.size);
 }
 
 async function waitForStatus(f: ReturnType<typeof producer>, expected: string) {
@@ -122,23 +150,28 @@ describe('REQ-AGENT-056: compact public status producer', () => {
     const nonGit = join(sessionRoot, 'not-git'); mkdirSync(nonGit);
     const f = producer({ cwd: sessionRoot });
     for (const value of [inside, sibling, root, nonGit, join(root, 'missing'), '']) {
+      f.updates.length = 0;
       writeFileSync(filesystem.sentinel, `${value}\n`);
       const before = readFileSync(filesystem.sentinel);
       await f.emit('session_start', { reason: 'startup' });
       if (value === inside) await waitForStatus(f, `${basename(inside)}:topic`);
-      else expect(f.statuses.has('codeflare-session')).toBe(false);
+      else {
+        await settleProbes();
+        expect(f.updates).toEqual([]);
+      }
       expect(readFileSync(filesystem.sentinel)).toEqual(before);
       await f.emit('session_shutdown', { reason: 'new' });
     }
   });
 
-  it('REQ-AGENT-267 AC4: refreshes after tools and on the slower idle fallback without republishing unchanged status', async () => {
+  it('REQ-AGENT-267 AC4: refreshes after tools and on the slower idle fallback', async () => {
     const repo = repository('active');
     const f = producer({ cwd: repo });
     await f.emit('session_start'); await waitForStatus(f, 'active:topic');
     git(repo, 'symbolic-ref', 'HEAD', 'refs/heads/external');
     for (const type of ['turn_start', 'turn_end', 'model_select', 'thinking_level_select']) await f.emit(type);
     await vi.advanceTimersByTimeAsync(1000);
+    await settleProbes();
     expect(f.updates).toEqual(['active:topic']);
     await vi.advanceTimersByTimeAsync(14000);
     await waitForStatus(f, 'active:external');
@@ -150,7 +183,17 @@ describe('REQ-AGENT-056: compact public status producer', () => {
     await f.emit('session_shutdown', { reason: 'quit' });
   });
 
-  it('REQ-AGENT-267 AC4: replacement and shutdown prevent stale status publication', async () => {
+  it('REQ-AGENT-267 AC5: does not republish a stable label after a completed refresh', async () => {
+    const f = producer({ cwd: repository('stable') });
+    await f.emit('session_start');
+    await waitForStatus(f, 'stable:topic');
+    await f.emit('tool_execution_end');
+    await settleProbes();
+    expect(f.updates).toEqual(['stable:topic']);
+    await f.emit('session_shutdown', { reason: 'quit' });
+  });
+
+  it('REQ-AGENT-267 AC6: replacement and shutdown prevent stale status publication', async () => {
     const repo = repository('old');
     const f = producer({ cwd: repo });
     await f.emit('session_start'); await waitForStatus(f, 'old:topic');
@@ -162,6 +205,7 @@ describe('REQ-AGENT-056: compact public status producer', () => {
     await f.emit('session_start', { reason: 'new' }, replacement);
     await waitForStatus(f, 'replacement:topic');
     await oldRefresh;
+    await settleProbes();
     expect(f.updates).toEqual(['old:topic', undefined, 'replacement:topic']);
     await f.emit('session_shutdown', { reason: 'quit' }, replacement);
     await vi.advanceTimersByTimeAsync(30000);

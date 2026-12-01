@@ -4,6 +4,11 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-01: Pi terminal status and title
+
+- The [repository footer](agents.md#req-agent-267-repository-only-pi-session-status) refreshes after tools and checks for external branch changes every 15 seconds without republishing unchanged labels.
+- The [startup header](agents.md#req-agent-221-pi-startup-presentation-preferences) reads `CDFLR` in its existing style.
+
 ## 2026-12-01: Code Mode startup header
 
 - [Code Mode](agents.md#req-agent-221-pi-startup-presentation-preferences) hides model and resource inventories by default. Active Open TUI uses the `CDFRL` title without changing model cycling or resource loading.
