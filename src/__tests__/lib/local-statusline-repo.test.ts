@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const SENTINEL = '/home/user/.cache/codeflare-hooks/graphify-active-cwd';
@@ -53,13 +54,17 @@ function producer({ cwd = root, sessionCwd = cwd, mode = 'tui', usage }: {
   cwd?: string; sessionCwd?: string; mode?: 'tui' | 'rpc';
   usage?: ReturnType<Context['getContextUsage']>;
 } = {}) {
+  const updates: Array<string | undefined> = [];
   const statuses = new Map([['review', 'Review retained']]);
   const handlers = new Map<string, Array<(event: any, ctx: Context) => unknown>>();
   let effort = 'off';
   const ctx: Context = { mode, hasUI: true, cwd,
     model: { id: 'ordinary', provider: 'fixture' }, sessionManager: { getCwd: () => sessionCwd },
     getContextUsage: () => usage,
-    ui: { setStatus(key, value) { if (value === undefined) statuses.delete(key); else statuses.set(key, value); },
+    ui: { setStatus(key, value) {
+      if (key === 'codeflare-session') updates.push(value);
+      if (value === undefined) statuses.delete(key); else statuses.set(key, value);
+    },
       setFooter() { throw new Error('the status producer must not replace the native footer'); } },
   };
   localStatuslineExtension({ getThinkingLevel: () => effort,
@@ -68,8 +73,13 @@ function producer({ cwd = root, sessionCwd = cwd, mode = 'tui', usage }: {
   async function emit(type: string, extra = {}, context = ctx) {
     for (const handler of handlers.get(type) ?? []) await handler({ type, ...extra }, context);
   }
-  return { ctx, statuses, emit, effort(value: string) { effort = value; },
+  return { ctx, statuses, updates, emit, effort(value: string) { effort = value; },
     text: () => statuses.get('codeflare-session') ?? '' };
+}
+
+async function waitForStatus(f: ReturnType<typeof producer>, expected: string) {
+  for (let attempt = 0; f.text() !== expected && attempt < 100; attempt++) await delay(10);
+  expect(f.text()).toBe(expected);
 }
 
 describe('REQ-AGENT-056: compact public status producer', () => {
@@ -77,12 +87,13 @@ describe('REQ-AGENT-056: compact public status producer', () => {
     const repo = repository('owned');
     const f = producer({ cwd: repo, usage: { percent: 37, tokens: 20, contextWindow: 40 } });
     await f.emit('session_start');
-    expect(f.text()).toBe('owned:topic');
+    await waitForStatus(f, 'owned:topic');
     f.ctx.model = { id: 'routing-id', provider: 'codeflare-gateway', name: 'Published model' };
     f.effort('xhigh');
     f.ctx.getContextUsage = () => ({ tokens: 20, contextWindow: 40 });
     await f.emit('model_select');
     expect(f.text()).toBe('owned:topic');
+    expect(f.updates).toEqual(['owned:topic']);
     expect(f.ctx.model.id).toBe('routing-id');
     expect(f.statuses.get('review')).toBe('Review retained');
     await f.emit('session_shutdown', { reason: 'quit' });
@@ -92,16 +103,16 @@ describe('REQ-AGENT-056: compact public status producer', () => {
     const sessionRepo = repository('session', true); const contextRepo = repository('context');
     const remembered = repository('remembered'); rememberActiveRepo(remembered);
     const f = producer({ sessionCwd: sessionRepo, cwd: contextRepo });
-    await f.emit('session_start'); expect(f.text()).toContain('session:topic');
+    await f.emit('session_start'); await waitForStatus(f, 'session:topic');
     git(sessionRepo, 'checkout', '--detach'); const short = git(sessionRepo, 'rev-parse', '--short', 'HEAD');
-    await vi.advanceTimersByTimeAsync(1001);
-    expect(f.text()).toContain(`session:${short}`);
+    await vi.advanceTimersByTimeAsync(15000);
+    await waitForStatus(f, `session:${short}`);
     f.ctx.sessionManager.getCwd = () => root;
     await f.emit('resources_discover', { reason: 'reload', cwd: root });
-    expect(f.text()).toContain('context:topic'); // Valid unborn repository.
+    await waitForStatus(f, 'context:topic'); // Valid unborn repository.
     f.ctx.cwd = root;
     await f.emit('tool_execution_end', { toolCallId: 'done', toolName: 'bash', result: {}, isError: false });
-    expect(f.text()).toContain('remembered:topic');
+    await waitForStatus(f, 'remembered:topic');
     await f.emit('session_shutdown', { reason: 'quit' });
   });
 
@@ -114,36 +125,56 @@ describe('REQ-AGENT-056: compact public status producer', () => {
       writeFileSync(filesystem.sentinel, `${value}\n`);
       const before = readFileSync(filesystem.sentinel);
       await f.emit('session_start', { reason: 'startup' });
-      if (value === inside) expect(f.text()).toContain(`${basename(inside)}:topic`);
+      if (value === inside) await waitForStatus(f, `${basename(inside)}:topic`);
       else expect(f.statuses.has('codeflare-session')).toBe(false);
       expect(readFileSync(filesystem.sentinel)).toEqual(before);
       await f.emit('session_shutdown', { reason: 'new' });
     }
   });
 
-  it('REQ-AGENT-056 AC7: session/resource/turn/model/effort and TTL refresh visible facts, then replacement/shutdown fence stale contexts', async () => {
+  it('REQ-AGENT-267 AC4: refreshes after tools and on the slower idle fallback without republishing unchanged status', async () => {
     const repo = repository('active');
     const f = producer({ cwd: repo });
-    await f.emit('session_start'); expect(f.text()).toBe('active:topic');
-    for (const type of ['resources_discover', 'turn_start', 'turn_end', 'model_select', 'thinking_level_select']) {
-      f.ctx.model = { id: type }; f.effort('high');
-      await f.emit(type); expect(f.text()).toBe('active:topic');
-    }
-    git(repo, 'checkout', '-b', 'fresh');
-    await vi.advanceTimersByTimeAsync(1001);
-    expect(f.text()).toContain('active:fresh');
-    // A replacement context must not be overwritten by an earlier interval.
+    await f.emit('session_start'); await waitForStatus(f, 'active:topic');
+    git(repo, 'symbolic-ref', 'HEAD', 'refs/heads/external');
+    for (const type of ['turn_start', 'turn_end', 'model_select', 'thinking_level_select']) await f.emit(type);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(f.updates).toEqual(['active:topic']);
+    await vi.advanceTimersByTimeAsync(14000);
+    await waitForStatus(f, 'active:external');
+
+    git(repo, 'symbolic-ref', 'HEAD', 'refs/heads/from-tool');
+    await f.emit('tool_execution_end', { toolName: 'mcp__context-mode_ctx_execute' });
+    await waitForStatus(f, 'active:from-tool');
+    expect(f.updates).toEqual(['active:topic', 'active:external', 'active:from-tool']);
+    await f.emit('session_shutdown', { reason: 'quit' });
+  });
+
+  it('REQ-AGENT-267 AC4: replacement and shutdown prevent stale status publication', async () => {
+    const repo = repository('old');
+    const f = producer({ cwd: repo });
+    await f.emit('session_start'); await waitForStatus(f, 'old:topic');
+    git(repo, 'symbolic-ref', 'HEAD', 'refs/heads/stale');
+    const oldRefresh = f.emit('tool_execution_end');
+    await f.emit('session_shutdown', { reason: 'new' });
     const replacementRepo = repository('replacement');
     const replacement = { ...f.ctx, cwd: replacementRepo, sessionManager: { getCwd: () => replacementRepo } };
-    f.ctx.model = { id: 'old-context' };
-    // Exercise the public session lifecycle, not private cache/registration state.
-    await f.emit('session_shutdown', { reason: 'new' });
     await f.emit('session_start', { reason: 'new' }, replacement);
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(f.text()).toBe('replacement:topic');
+    await waitForStatus(f, 'replacement:topic');
+    await oldRefresh;
+    expect(f.updates).toEqual(['old:topic', undefined, 'replacement:topic']);
     await f.emit('session_shutdown', { reason: 'quit' }, replacement);
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(f.statuses.has('codeflare-session')).toBe(false);
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(f.updates).toEqual(['old:topic', undefined, 'replacement:topic', undefined]);
     expect(f.statuses.get('review')).toBe('Review retained');
+  });
+
+  it('does not publish repository status in RPC sessions', async () => {
+    const f = producer({ cwd: repository('rpc'), mode: 'rpc' });
+    await f.emit('session_start');
+    await f.emit('resources_discover');
+    await f.emit('tool_execution_end');
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(f.updates).toEqual([]);
   });
 });

@@ -1,9 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { recallActiveRepo } from "./active-repo-memory";
 
-const CACHE_TTL_MS = 1_000;
+const FALLBACK_INTERVAL_MS = 15_000;
 
 type ExtensionContext = {
   mode: string;
@@ -27,17 +27,15 @@ function findGitRoot(startDir: string): string | undefined {
   }
 }
 
-function gitOutput(repo: string, args: string[]): string | undefined {
-  try {
-    return execFileSync("git", args, {
+function gitOutput(repo: string, args: string[], signal: AbortSignal): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    execFile("git", args, {
       cwd: repo,
       encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
       timeout: 1_000,
-    }).trim() || undefined;
-  } catch {
-    return undefined;
-  }
+      signal,
+    }, (error, stdout) => resolve(error ? undefined : stdout.trim() || undefined));
+  });
 }
 
 // Shared with codeflare-pi.ts (which owns the writes); read here only as the
@@ -59,58 +57,86 @@ function sentinelRepoForDisplay(ctx: ExtensionContext): string | undefined {
   return insideSessionRoot ? value : undefined;
 }
 
-function repositoryLabel(ctx: ExtensionContext): string | undefined {
+async function repositoryLabel(ctx: ExtensionContext, signal: AbortSignal): Promise<string | undefined> {
   // The cwd git roots miss whenever the session cwd is a non-repo parent
   // workspace and work happens in a nested repo via `git -C` / `cd repo &&`.
   // Fall back to the repo codeflare-pi last resolved in this process, then the
   // guarded display-only sentinel.
+  const remembered = recallActiveRepo();
   const repo = findGitRoot(ctx.sessionManager.getCwd()) ?? findGitRoot(ctx.cwd)
-    ?? recallActiveRepo() ?? sentinelRepoForDisplay(ctx);
+    ?? (remembered && existsSync(join(remembered, ".git")) ? remembered : undefined)
+    ?? sentinelRepoForDisplay(ctx);
   if (!repo) return undefined;
 
-  const branch = gitOutput(repo, ["branch", "--show-current"])
-    ?? gitOutput(repo, ["rev-parse", "--short", "HEAD"])
-    ?? "detached";
-  return `${basename(repo)}:${branch}`;
+  const branch = await gitOutput(repo, ["branch", "--show-current"], signal);
+  if (signal.aborted) return undefined;
+  const head = branch ?? await gitOutput(repo, ["rev-parse", "--short", "HEAD"], signal);
+  return `${basename(repo)}:${head ?? "detached"}`;
 }
 
-export default function (pi: ExtensionAPI) {
-  let current: ExtensionContext | undefined;
-  let interval: ReturnType<typeof setInterval> | undefined;
+type StatusSession = {
+  context: ExtensionContext;
+  controller: AbortController;
+  interval?: ReturnType<typeof setInterval>;
+  label?: string;
+  checking: boolean;
+  pending: boolean;
+};
 
-  function refreshStatus(): void {
-    if (!current) return;
-    let text: string | undefined;
-    try { text = repositoryLabel(current); } catch { /* Cosmetic metadata is optional. */ }
-    current.ui.setStatus("codeflare-session", text);
+export default function (pi: ExtensionAPI) {
+  let current: StatusSession | undefined;
+
+  async function refreshStatus(session: StatusSession): Promise<void> {
+    if (session.checking) {
+      session.pending = true;
+      return;
+    }
+    session.checking = true;
+    try {
+      do {
+        session.pending = false;
+        let label: string | undefined;
+        try {
+          label = await repositoryLabel(session.context, session.controller.signal);
+        } catch { /* Cosmetic metadata is optional. */ }
+        if (current !== session) return;
+        if (label !== session.label) {
+          session.context.ui.setStatus("codeflare-session", label);
+          session.label = label;
+        }
+      } while (session.pending);
+    } finally {
+      session.checking = false;
+    }
   }
 
   function stop(): void {
-    if (interval) clearInterval(interval);
-    interval = undefined;
-    current?.ui.setStatus("codeflare-session", undefined);
+    const session = current;
+    if (!session) return;
     current = undefined;
+    clearInterval(session.interval);
+    session.controller.abort();
+    if (session.label !== undefined) session.context.ui.setStatus("codeflare-session", undefined);
   }
 
   pi.on("session_start", (_event, ctx) => {
     stop();
     if (ctx.mode !== "tui" || !ctx.hasUI) return;
-    current = ctx;
-    refreshStatus();
-    interval = setInterval(refreshStatus, CACHE_TTL_MS);
-    interval.unref?.();
+    const session: StatusSession = {
+      context: ctx, controller: new AbortController(), checking: false, pending: false,
+    };
+    current = session;
+    void refreshStatus(session);
+    session.interval = setInterval(() => void refreshStatus(session), FALLBACK_INTERVAL_MS);
+    session.interval.unref?.();
   });
   pi.on("session_shutdown", stop);
 
   const refresh = (_event: unknown, ctx: ExtensionContext): void => {
-    if (ctx.mode !== "tui" || !ctx.hasUI) return;
-    current = ctx;
-    refreshStatus();
+    if (!current || ctx.mode !== "tui" || !ctx.hasUI) return;
+    current.context = ctx;
+    void refreshStatus(current);
   };
   pi.on("resources_discover", refresh);
-  pi.on("turn_start", refresh);
-  pi.on("turn_end", refresh);
   pi.on("tool_execution_end", refresh);
-  pi.on("model_select", refresh);
-  pi.on("thinking_level_select", refresh);
 }

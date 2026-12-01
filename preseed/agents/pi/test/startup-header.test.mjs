@@ -53,7 +53,7 @@ test('REQ-AGENT-221 AC6: renders the branded Open TUI header at narrow and wide 
   for (const width of [23, 24, 80]) {
     const lines = header.render(width);
     const title = stripTerminalSequences(lines[0]);
-    assert.ok(title.includes(`CDFRL v${VERSION}`), `${width}: ${title}`);
+    assert.ok(title.includes(`CDFLR v${VERSION}`), `${width}: ${title}`);
     assert.ok(lines.every(line => visibleWidth(line) <= width));
     if (width >= 24) assert.ok(title.endsWith('╮'), `${width}: ${title}`);
   }

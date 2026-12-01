@@ -54,10 +54,10 @@ function terminalContext<T extends ExtensionContext>(ctx: T): T {
 									if (key === "setHeader" && index === 0) {
 										const accent = (text: string) => ui.theme.fg("accent", text);
 										const title = `${accent("Pi")} v${VERSION}`;
-										if (width < 24) line = accent(`CDFRL v${VERSION}`);
+										if (width < 24) line = accent(`CDFLR v${VERSION}`);
 										else if (line.includes(title)) {
 											// Reclaim the rightmost three border cells for the longer title.
-											line = line.replace(title, `${accent("CDFRL")} v${VERSION}`)
+											line = line.replace(title, `${accent("CDFLR")} v${VERSION}`)
 												.replace(/─(?=(?:[^─]*─){0,2}[^─]*╮)/g, "");
 										}
 									}
