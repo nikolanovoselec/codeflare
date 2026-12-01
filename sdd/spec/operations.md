@@ -672,6 +672,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 3. CodeQL uploads results to GitHub Security. <!-- @manual -->
 4. CodeQL runs on PRs to `main` and `develop`. <!-- @impl: .github/workflows/codeql.yml::pull_request = branches: [main, develop] --> <!-- @test: host/__tests__/develop-required-checks.test.js (REQ-OPS-018/019: protected branch required-check triggers) -->
 5. CodeQL initialization, autobuild, and analysis run one compatible action release rather than mixing state formats across releases. <!-- @impl: .github/workflows/codeql.yml::github/codeql-action --> <!-- @test: host/__tests__/develop-required-checks.test.js (REQ-OPS-019 AC7: CodeQL init, autobuild, and analyze use one compatible action release) -->
+6. The CodeQL workflow uploads a GitHub Actions analysis alongside both JavaScript/TypeScript shards; its gate requires all three. <!-- @impl: .github/workflows/codeql.yml::analyze --> <!-- @test: host/__tests__/develop-required-checks.test.js (scans Actions and both disjoint CodeQL source shards behind the stable Analyze gate) -->
 
 **Constraints:**
 
@@ -844,6 +845,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 - Runtime-lock changes remain subject to normal PR review.
 
+- The root and workflow Wrangler locks resolve patched `ws` 8.x (8.23.0 or later). <!-- @impl: package.json::overrides --> <!-- @impl: .github/npm-tools/wrangler/package.json::overrides --> <!-- @test: host/__tests__/npm-security-lock-pins.test.js (keeps ws outside the advisory range in the root and workflow Wrangler locks) -->
 - The root, Pi, and shared npm-tools locks resolve minimatch 11.0.8 or later within 11.x. <!-- @impl: scripts/apply-npm-security-lock-pins.mjs::main --> <!-- @test: host/__tests__/npm-security-lock-pins.test.js (locks patched minimatch and its compatible matcher in all three affected trees) -->
 - Security floors: affected ip-address 10.x ≥10.5.1 for NAT64 local-use classification; Pi undici 8.x ≥8.10.2 for decompression error handling.
 - Host DOMPurify resolves 3.4.16 or later, excluding the reviewed sanitization advisory range.

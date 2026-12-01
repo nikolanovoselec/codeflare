@@ -370,7 +370,7 @@ This [REQ-OPS-018](../../sdd/spec/operations.md#req-ops-018-weekly-fuzz-testing)
 
 #### CodeQL and Scorecard record inspection
 
-For `.github/workflows/codeql.yml`, select separate completed native main-push and schedule records; verify Monday `0 6 * * 1` and push SHA. **Analyze (worker)** and **Analyze (container-ui)** must complete **Initialize CodeQL**, **Autobuild** and **Perform CodeQL Analysis**. The stable **Analyze** gate must require every shard and pass, but is not itself analysis evidence. AC1/AC2 require their respective native routes, not PR evidence. Historical revisions use their actual topology, not today's shard names.
+For `.github/workflows/codeql.yml`, select separate completed native main-push and schedule records; verify Monday `0 6 * * 1` and push SHA. **Analyze (worker)** and **Analyze (container-ui)** must complete **Initialize CodeQL**, **Autobuild** and **Perform CodeQL Analysis**. **Analyze (actions)** scans GitHub Actions without a build and uploads under `/language:actions`. The stable **Analyze** gate must require every shard and pass, but is not itself analysis evidence. AC1/AC2 require their respective native routes, not PR evidence. Historical revisions use their actual topology, not today's shard names.
 
 For AC3 correlate `.github/workflows/codeql.yml`'s upload/processing logs with accepted GitHub Security analyses at the same repository/SHA/tool. Current categories are `/language:javascript-typescript/worker` and `/language:javascript-typescript/container-ui`; every configured shard must be processed. A local SARIF filename, permission, green aggregate or absence of alerts does not prove upload. An accepted analysis may contain findings.
 

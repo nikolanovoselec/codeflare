@@ -36,13 +36,14 @@ describe('REQ-OPS-018/019: protected branch required-check triggers', () => {
     assert.equal(new Set(versions).size, 1);
   });
 
-  it('runs two disjoint CodeQL source shards behind the stable Analyze gate', () => {
+  it('scans Actions and both disjoint CodeQL source shards behind the stable Analyze gate', () => {
     const workflow = readWorkflow('codeql.yml');
     assert.deepEqual(workflow.jobs.analyze.strategy.matrix.include, [
-      { shard: 'worker', config: './.github/codeql/codeql-worker.yml' },
-      { shard: 'container-ui', config: './.github/codeql/codeql-container-ui.yml' },
+      { shard: 'actions', language: 'actions', 'build-mode': 'none', category: '/language:actions' },
+      { shard: 'worker', language: 'javascript-typescript', category: '/language:javascript-typescript/worker', config: './.github/codeql/codeql-worker.yml' },
+      { shard: 'container-ui', language: 'javascript-typescript', category: '/language:javascript-typescript/container-ui', config: './.github/codeql/codeql-container-ui.yml' },
     ]);
-    assert.equal(workflow.jobs.analyze.steps.at(-1).with.category, '/language:javascript-typescript/${{ matrix.shard }}');
+    assert.equal(workflow.jobs.analyze.steps.at(-1).with.category, '${{ matrix.category }}');
     assert.equal(workflow.jobs.gate.needs, 'analyze');
 
     const worker = parseYaml(readFileSync(resolve(__dirname, '../../.github/codeql/codeql-worker.yml'), 'utf8'));
