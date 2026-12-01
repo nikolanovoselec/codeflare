@@ -157,4 +157,23 @@ describe('REQ-OPS-021: workflow-file static analysis', () => {
       '::error::Failed lanes: workflow-audit',
     );
   });
+
+  it('REQ-OPS-003 AC3: a failed Plan Mode qualification fails required test', () => {
+    const summary = readWorkflow('test.yml').jobs.summary;
+    assert.equal(summary.name, 'test');
+    assert.ok(summary.needs.includes('plan-mode-qualification'));
+    const aggregate = summary.steps.find((step) => step.name === 'Aggregate lane results');
+    const result = spawnSync('bash', ['-c', aggregate.run], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        FULL: 'false',
+        RESULTS: JSON.stringify(Object.fromEntries(summary.needs.map((lane) => [lane, {
+          result: lane === 'plan-mode-qualification' ? 'failure' : 'success',
+        }]))),
+      },
+    });
+    assert.equal(result.status, 1, result.stderr || result.stdout);
+    assert.match(result.stdout, /^::error::Failed lanes: plan-mode-qualification$/m);
+  });
 });

@@ -278,7 +278,8 @@ describe('REQ-OPS-003 AC6: Browser IDE extension suite ownership', () => {
       'scripts/measure-pi-runtime-context.mjs',
       'scripts/pi-prompt-contract.mjs',
       'scripts/verify-pi-prompt.mjs',
-    ]) expect(matchesAny(path, piPatterns), `${path} must select pi-prompt`).toBe(true);
+    ]) expect(matchesAny(path, piPatterns), `${path} must select Pi checks`).toBe(true);
+    expect(matchesAny('scripts/fix-broken-sourcemaps.js', piPatterns), 'a postinstall-only change must select Pi checks').toBe(true);
     expect(matchesAny('documentation/lanes/container.md', piPatterns)).toBe(false);
   });
 
