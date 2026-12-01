@@ -628,7 +628,7 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
     assert.deepEqual(readFileSync(join(cache, retained[0])), predecessor);
   });
 
-  it('REQ-MEM-035: AC3 restored facts and cache links exist before the foreground PTY is released', t => {
+  it('REQ-MEM-035 AC3 / REQ-MEM-040 AC2: restored facts and regenerated Hermes settings exist at foreground release', t => {
     const fx = fixture(t);
     const script = [
       'set -euo pipefail',
@@ -636,14 +636,14 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
       functionSource('prepare_pi_hermes_persistence'),
       functionSource('complete_managed_curation_startup'),
       functionSource('run_managed_curation_startup'),
-      'run_initial_r2_restore() { mkdir -p "$USER_HOME/Vault/Memory"; printf "Restored user preference" > "$USER_HOME/Vault/Memory/USER.md"; STEP1_RESULT=0; }',
+      `run_initial_r2_restore() { mkdir -p "$USER_HOME/Vault/Memory"; printf "Restored user preference" > "$USER_HOME/Vault/Memory/USER.md"; printf '%s\\n' '{"memoryDir":"/foreign/session/global","reviewEnabled":false,"consolidationChunking":false}' > "$USER_HOME/${configFile}"; STEP1_RESULT=0; }`,
       'run_post_restore_startup() { :; }',
       'CODEFLARE_POLICY_STATUS_FILE=',
       'restore_startup_repositories() { :; }',
       'prepare_managed_resource_filter() { :; }',
       'relay_managed_pi_extensions() { :; }',
       'configure_pi_packages_and_review_inventory() { :; }',
-      'release_agent_pty_after_fast_start_updates() { test -f "$USER_HOME/Vault/Memory/Sessions/$SESSION_ID/global/USER.md"; test "$(cat "$USER_HOME/Vault/Memory/Sessions/$SESSION_ID/global/USER.md")" = "Restored user preference"; printf "released-after-memory-ready" > "$USER_HOME/release-result"; }',
+      `release_agent_pty_after_fast_start_updates() { test "$(cat "$USER_HOME/${sessionRoot}/global/USER.md")" = "Restored user preference"; cp "$USER_HOME/${configFile}" "$USER_HOME/config-at-release.json"; }`,
       'RCLONE_CONFIG_RESULT=1',
       'CODEFLARE_SESSION_WORKSPACE=terminal',
       'run_managed_curation_startup',
@@ -653,7 +653,10 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
         CODEFLARE_OPERATOR_SESSION: '', CODEFLARE_RUNTIME_ROOT: fx.runtime, ENTERPRISE_MODE: 'inactive',
         CODEFLARE_HERMES_PERSISTENCE: 'new', PI_WARM_EXTENSIONS_DIR: imageAdapterDir } });
     succeeds(result);
-    assert.equal(readFileSync(join(fx.home, 'release-result'), 'utf8'), 'released-after-memory-ready');
+    const atRelease = JSON.parse(readFileSync(join(fx.home, 'config-at-release.json'), 'utf8'));
+    assert.equal(atRelease.memoryDir, join(fx.home, sessionRoot, 'global'));
+    assert.equal(atRelease.reviewEnabled, true);
+    assert.equal(atRelease.consolidationChunking, true);
     assert.equal(readFileSync(join(fx.home, 'Vault/Memory/USER.md'), 'utf8'), 'Restored user preference');
   });
   it('REQ-MEM-035: AC1/AC2/AC3 prepares advanced-only canonical layout and supported defaults from an empty home', t => {
