@@ -1202,10 +1202,7 @@ esac
   });
 
   it('REQ-AGENT-152: Plan Mode shadow bumps execute the locked tool-policy preflight', () => {
-    const workflow = parseYaml(readFileSync(SHADOW_PINS_WORKFLOW, 'utf8')) as {
-      jobs: Record<string, { steps?: Array<{ name?: string; run?: string }> }>;
-    };
-    const apply = workflow.jobs['pi-extensions'].steps?.find((step) => step.name === 'Apply bump')?.run ?? '';
+    const apply = readFileSync(join(REPO, 'scripts/ci/qualify-pi-extension.sh'), 'utf8');
     const planBranch = apply.match(/if \[ "\$PKG" = '@narumitw\/pi-plan-mode' \]; then\n([\s\S]*?)\nfi/)?.[1];
     expect(planBranch).toBeDefined();
 
@@ -1264,7 +1261,7 @@ writeFileSync(join(root, 'prepared'), version);
     const workflow = parseYaml(readFileSync(SHADOW_PINS_WORKFLOW, 'utf8')) as {
       env?: Record<string, string>;
       jobs: Record<string, {
-        env?: Record<string, string>; permissions?: Record<string, string>; needs?: string[];
+        env?: Record<string, string>; permissions?: Record<string, string>; needs?: string[]; if?: string;
 
         steps: Array<{ name?: string; run?: string; uses?: string; with?: Record<string, unknown>;
           env?: Record<string, string>; if?: string; 'continue-on-error'?: boolean }>;
@@ -1277,7 +1274,7 @@ writeFileSync(join(root, 'prepared'), version);
     const publicationBinding = '${{ secrets.GITHUB_TOKEN }}';
     expect(job.permissions).toEqual({ contents: 'read' });
     expect(publisher.needs).toContain('pi-extensions');
-    expect(publisher).not.toHaveProperty('if'); // Default success() includes every qualification leg.
+    expect(publisher.if).toBe("${{ !cancelled() && needs.pi-extensions-discover.result == 'success' }}");
     expect(workflow.env?.GH_TOKEN).toBeUndefined();
     for (const candidate of [job, publisher]) {
       expect(candidate.env?.GH_TOKEN).toBeUndefined();
@@ -1296,9 +1293,9 @@ writeFileSync(join(root, 'prepared'), version);
     }
     const archiveName = 'narumitw-pi-plan-mode-0.62.0.tgz';
     const archive = readFileSync(join(REPO, 'host/__fixtures__', archiveName));
-    for (const failure of ['policy', 'load', 'none']) {
+    for (const failure of ['policy', 'load', 'none', 'missing', 'mismatch']) {
       const cwd = mkdtempSync(join(work, 'plan-mode-publication-'));
-      for (const dir of ['bin', 'preseed/agents/pi', 'preseed/npm-tools', 'host/__fixtures__', 'host/__tests__']) {
+      for (const dir of ['bin', 'preseed/agents/pi', 'preseed/npm-tools', 'host/__fixtures__', 'host/__tests__', 'scripts/ci', 'src/lib']) {
         mkdirSync(join(cwd, dir), { recursive: true });
       }
       for (const path of ['preseed/agents/pi/package.json', 'preseed/npm-tools/package.json']) {
@@ -1311,6 +1308,14 @@ writeFileSync(join(root, 'prepared'), version);
           version: '0.62.0', integrity: `sha512-${createHash('sha512').update(archive).digest('base64')}`,
         },
       } }));
+      writeFileSync(join(cwd, 'preseed/npm-tools/package-lock.json'), '{}');
+      writeFileSync(join(cwd, 'scripts/regenerate-npm-package-lock.mjs'), '');
+      writeFileSync(join(cwd, 'scripts/generate-agent-seed.mjs'), '');
+      for (const file of ['apply-pi-extension-pin.mjs', 'semver-forward.mjs', 'pi-extension-receipt.mjs', 'qualify-pi-extension.sh']) {
+        copyFileSync(join(REPO, 'scripts/ci', file), join(cwd, 'scripts/ci', file));
+      }
+      const manifests = ['preseed/agents/pi/package.json', 'preseed/npm-tools/package.json'];
+      const originals = manifests.map(path => readFileSync(join(cwd, path)));
       const evidence = join(cwd, 'events');
       writeFileSync(evidence, '');
       const shim = (name: string, script: string) => writeFileSync(join(cwd, 'bin', name), `#!/bin/bash\nset -eu\n${script}`, { mode: 0o755 });
@@ -1319,7 +1324,7 @@ writeFileSync(join(root, 'prepared'), version);
 case "\${1:-}" in
   --test) check=policy; [ "$PLAN_MODE_CANDIDATE" = "$LAT" ] ;;
   scripts/verify-pi-lockstep.mjs) check=load ;;
-  scripts/*) exit 0 ;;
+  scripts/patch-pi-plan-mode-tool-policy.mjs) exit 0 ;;
   *) exec "$REAL_NODE" "$@" ;;
 esac
 printf '%s\\n' "$check" >> "$EVIDENCE"
@@ -1328,24 +1333,44 @@ printf '%s\\n' "$check" >> "$EVIDENCE"
       shim('npm', 'exit 0');
       shim('git', `case "$1" in
   push) test "$GH_TOKEN" = synthetic; echo push >> "$EVIDENCE" ;;
-  diff) exit 1 ;;
+  rev-parse) echo test-base ;;
 esac`);
       shim('gh', 'test "$GH_TOKEN" = synthetic; echo pr >> "$EVIDENCE"');
-      let status: number | null = 0;
-      for (const step of pipeline) {
-        if (status !== 0) break; // GitHub's implicit success() for these steps.
-        const result = spawnSync('bash', ['-e', '-c', step.run ?? 'exit 1'], {
-          cwd, encoding: 'utf8', env: { ...process.env, PATH: `${join(cwd, 'bin')}:${process.env.PATH ?? ''}`,
-            REAL_NODE: process.execPath, EVIDENCE: evidence, FAILURE: failure, PKG: '@narumitw/pi-plan-mode',
-            CUR: '0.61.0', LAT: '0.62.0', BRANCH: 'candidate', GITHUB_REPOSITORY: 'owner/repo',
-            GH_TOKEN: step.env?.GH_TOKEN === publicationBinding ? 'synthetic' : '',
-          },
-        });
-        status = result.status;
+      const output = join(cwd, 'outputs');
+      const env = { ...process.env, PATH: `${join(cwd, 'bin')}:${process.env.PATH ?? ''}`,
+        REAL_NODE: process.execPath, EVIDENCE: evidence, FAILURE: failure, PKG: '@narumitw/pi-plan-mode',
+        CUR: '0.61.0', LAT: '0.62.0', GITHUB_REPOSITORY: 'owner/repo', RUNNER_TEMP: cwd,
+        GITHUB_OUTPUT: output, SKIP: 'false', GH_TOKEN: '',
+      };
+      const run = (script: string, extra = {}) => spawnSync('bash', ['-e', '-c', script], {
+        cwd, encoding: 'utf8', env: { ...env, ...extra },
+      });
+      const record = job.steps.find(step => step.name === 'Record qualification receipt')!.run!;
+      const reconstruct = publisher.steps.find(step => step.name === 'Validate receipt and reconstruct bump');
+      const apply = run(pipeline[0].run!);
+      expect(apply.status, apply.stderr).toBe(0);
+      const recorded = run(record);
+      expect(recorded.status, recorded.stderr).toBe(0);
+      const qualified = run('bash scripts/ci/qualify-pi-extension.sh');
+      expect(qualified.status, qualified.stderr).toBe(['policy', 'load'].includes(failure) ? 1 : 0);
+      const receipt = join(cwd, 'pi-extension-receipt/receipt.json');
+      if (qualified.status !== 0 || failure === 'missing') rmSync(receipt);
+      manifests.forEach((path, index) => writeFileSync(join(cwd, path), originals[index]));
+      if (failure === 'mismatch') writeFileSync(join(cwd, 'preseed/npm-tools/package-lock.json'), '{"unexpected":true}');
+      const prepared = run(reconstruct!.run!);
+      expect(prepared.status, prepared.stderr).toBe(failure === 'none' ? 0 : 1);
+      const readiness = readFileSync(output, 'utf8');
+      expect(readiness.includes('ready=true\n')).toBe(failure === 'none');
+      if (readiness.includes('ready=true\n')) {
+        const branch = readiness.match(/^branch=(.+)$/m)?.[1];
+        expect(branch).toBe('bump/pi-ext-narumitw-pi-plan-mode-0.62.0');
+        for (const step of pipeline.slice(1)) {
+          const result = run(step.run!, { BRANCH: branch, GH_TOKEN: 'synthetic' });
+          expect(result.status, result.stderr).toBe(0);
+        }
       }
-      expect(status, failure).toBe(failure === 'none' ? 0 : 1);
       expect(readFileSync(evidence, 'utf8').trim().split('\n')).toEqual(failure === 'policy'
-        ? ['policy'] : failure === 'load' ? ['policy', 'load'] : ['policy', 'load', 'push', 'pr']);
+        ? ['policy'] : failure === 'none' ? ['policy', 'load', 'push', 'pr'] : ['policy', 'load']);
     }
   });
 

@@ -80,6 +80,7 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
   let agentEventDisposable: (() => void) | undefined;
   let hasInitialScrolled = false;
   let deferredDomFocus = false;
+  let deferredResizeClaim = false;
   let kbDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
   const cancelledAgentEventIds = new Set<string>();
@@ -299,6 +300,7 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
     }
     function claimForWindowFocus() {
       if (!isFocused()) return;
+      deferredResizeClaim = document.visibilityState === 'hidden';
       claimForInteraction();
       restoreDeferredDomFocus();
     }
@@ -306,11 +308,17 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
       if (!event.repeat && !event.isComposing && !event.defaultPrevented) claimForInteraction();
     }
     function clearBrowserClaim() {
+      deferredResizeClaim = false;
       terminalStore.clearPendingResizeAuthority(props.sessionId, props.terminalId);
     }
     function onDocumentVisibilityChange() {
-      if (document.visibilityState === 'hidden') clearBrowserClaim();
-      else restoreDeferredDomFocus();
+      if (document.visibilityState === 'hidden') {
+        clearBrowserClaim();
+      } else if (document.hasFocus()) {
+        if (deferredResizeClaim && isFocused()) claimForInteraction();
+        deferredResizeClaim = false;
+        restoreDeferredDomFocus();
+      }
     }
     // Pane focus is local to each browser. Passive layout callbacks must not
     // turn two locally selected panes into competing owners of one remote PTY.
@@ -734,6 +742,7 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
     const initializing = isInitializing();
     if (!isFocused() || !isVisible() || !canConnect() || initializing || !focusedTerm) {
       deferredDomFocus = false;
+      deferredResizeClaim = false;
       terminalStore.clearPendingResizeAuthority(props.sessionId, props.terminalId);
       return;
     }

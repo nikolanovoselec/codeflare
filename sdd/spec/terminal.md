@@ -825,7 +825,7 @@ None.
 
 **Acceptance Criteria:**
 
-1. URL detection records the owning session and terminal ID of the focused, initialized, connection-eligible pane, even while its browser tab is hidden; returning does not restart detection or require reactivating the pane. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @impl: web-ui/src/stores/terminal-url-detection.ts::startUrlDetection --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-TERM-016: sends resize authority only for eligible browser activity (%s)) -->
+1. URL detection records the owning session and terminal ID of the focused, initialized, connection-eligible pane, even while its browser tab is hidden; returning neither restarts detection nor clears the link solely because visibility changed. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @impl: web-ui/src/stores/terminal-url-detection.ts::startUrlDetection --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-TERM-016: sends resize authority only for eligible browser activity (%s)) -->
 2. Cleanup stops URL detection only for the same owning session and terminal id. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @impl: web-ui/src/stores/terminal-url-detection.ts::stopUrlDetection --> <!-- @test: web-ui/src/__tests__/stores/terminal-url-detection.test.ts (REQ-TERM-015: keeps the focused pane scanner when an older pane cleans up) -->
 
 **Constraints:**

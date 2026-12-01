@@ -40,7 +40,7 @@ function runBump(failure, packageName = '@juicesharp/rpiv-advisor') {
     git('remote', 'add', 'origin', remote);
     git('config', `url.file://${remote}.insteadOf`, 'https://x-access-token:fixture@github.com/fixture/repo.git');
     for (const file of ['scripts/ci/apply-pi-extension-pin.mjs', 'scripts/ci/semver-forward.mjs',
-      'scripts/ci/pi-extension-receipt.mjs', 'scripts/patch-rpiv-host-peers.mjs', 'scripts/verify-rpiv-host-peers.mjs',
+      'scripts/ci/pi-extension-receipt.mjs', 'scripts/ci/qualify-pi-extension.sh', 'scripts/patch-rpiv-host-peers.mjs', 'scripts/verify-rpiv-host-peers.mjs',
       'scripts/patch-rpiv-question-timeout.mjs', 'scripts/rpiv-question-timeout.mjs',
       'scripts/ci/smoke-openvscode-sidebar-image.mjs']) {
       mkdirSync(dirname(join(repo, file)), { recursive: true }); cpSync(join(ROOT, file), join(repo, file));
@@ -98,22 +98,27 @@ function runBump(failure, packageName = '@juicesharp/rpiv-advisor') {
       if (failure === 'modified-lock') write(join(repo, 'preseed/agents/pi/package-lock.json'), '{"unexpected":true}');
       result = run(record);
     }
+    if (result.status === 0) result = run('npm() { return 0; }; export -f npm; bash scripts/ci/qualify-pi-extension.sh');
     if (result.status === 0) {
       git('restore', '--worktree', '.');
       git('clean', '-fdx'); // This repo is a disposable fixture, not the working checkout.
       result = run(reconstruct);
     }
-    if (result.status === 0) result = run(publish, { ...env, GH_TOKEN: 'fixture' });
+    if (result.status === 0 && readFileSync(env.GITHUB_OUTPUT, 'utf8').split('\n').includes('ready=true')) {
+      result = run(publish, { ...env, GH_TOKEN: 'fixture' });
+    }
     const published = git('ls-remote', 'origin', `refs/heads/${env.BRANCH}`).trim();
     const manifests = published ? ['preseed/agents/pi', 'preseed/npm-tools'].map(tree =>
       JSON.parse(execFileSync('git', ['--git-dir', remote, 'show', `refs/heads/${env.BRANCH}:${tree}/package.json`], { encoding: 'utf8' }))) : [];
-    return { result, published, manifests };
+    const lock = published ? execFileSync('git', ['--git-dir', remote, 'show', `refs/heads/${env.BRANCH}:preseed/agents/pi/package-lock.json`], { encoding: 'utf8' }) : '';
+    return { result, published, manifests, lock };
   } finally { rmSync(home, { recursive: true, force: true }); }
 }
 
 for (const packageName of names.map(name => `@juicesharp/${name}`)) {
   it(`RPIV bump publishes only after both installation trees pass patched startup (${packageName})`, () => {
-    const { result, published, manifests } = runBump(null, packageName);
+    const { result, published, manifests, lock } = runBump(null, packageName);
+    assert.equal(lock, '{}', 'qualified lock is committed');
     assert.equal(result.status, 0, result.stderr);
     assert.notEqual(published, '');
     assert.deepEqual(manifests.map(manifest => manifest.dependencies), [
@@ -136,4 +141,13 @@ it('REQ-OPS-025: rejects candidate-modified locks before publication', () => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Qualified bump files differ from reconstruction/);
   assert.equal(published, '');
+});
+
+it('REQ-OPS-025: a failed package does not prevent another package publishing', () => {
+  const failed = runBump('api', '@juicesharp/rpiv-advisor');
+  const passed = runBump(null, '@juicesharp/rpiv-todo');
+  assert.notEqual(failed.result.status, 0);
+  assert.equal(failed.published, '');
+  assert.equal(passed.result.status, 0, passed.result.stderr);
+  assert.notEqual(passed.published, '');
 });

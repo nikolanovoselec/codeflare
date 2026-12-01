@@ -425,7 +425,7 @@ describe('useTerminal hook', () => {
     });
   });
 
-  it.each(['interaction', 'blur', 'hide', 'hidden sign-in', 'activation', 'blurred initialization', 'Herdr tap'] as const)(
+  it.each(['interaction', 'blur', 'hide', 'hidden sign-in', 'activation', 'blurred initialization', 'Herdr tap', 'focus before visibility', 'preserve focus on return'] as const)(
     'REQ-TERM-016: sends resize authority only for eligible browser activity (%s)', async scenario => {
       const { terminalStore: transport } = await vi.importActual<typeof import('../../stores/terminal')>('../../stores/terminal');
       const methods = ['connect', 'getConnectionState', 'claimResizeAuthority', 'clearPendingResizeAuthority',
@@ -436,8 +436,9 @@ describe('useTerminal hook', () => {
       vi.mocked(sessionStore.isSessionInitializing).mockImplementation(initializing);
       const browserFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
       vi.mocked(isTouchDevice).mockReturnValue(scenario === 'Herdr tap');
+      const hidden = ['hidden sign-in', 'focus before visibility', 'preserve focus on return'].includes(scenario);
       const visibility = vi.spyOn(document, 'visibilityState', 'get')
-        .mockReturnValue(scenario === 'hidden sign-in' ? 'hidden' : 'visible');
+        .mockReturnValue(hidden ? 'hidden' : 'visible');
       let observer: (ResizeObserver & { callback: ResizeObserverCallback }) | undefined;
       vi.spyOn(ResizeObserver.prototype, 'observe').mockImplementation(function (this: ResizeObserver) {
         observer = this as typeof observer;
@@ -458,8 +459,10 @@ describe('useTerminal hook', () => {
       const sessionId = 'abcdef0123456789';
       const size = JSON.stringify({ type: 'resize', cols: 80, rows: 24 });
       const focus = JSON.stringify({ type: 'focus' });
-      const [focused, setFocused] = createSignal(scenario !== 'hidden sign-in' && scenario !== 'activation');
+      const [focused, setFocused] = createSignal(!hidden && scenario !== 'activation');
       const initialLength = mockTerminalInstance.buffer.active.length;
+      const preservedInput = document.createElement('input');
+      let preserveDomFocus = false;
       let dispose: (() => void) | undefined;
       try {
         createRoot(cleanup => {
@@ -467,6 +470,7 @@ describe('useTerminal hook', () => {
           useTerminal({ ...defaultProps, sessionId,
             terminalMode: scenario === 'Herdr tap' ? 'herdr' : 'classic',
             get focused() { return focused(); },
+            preserveDomFocus: () => preserveDomFocus,
           }).containerRef(containerEl);
         });
         if (scenario === 'blur') window.dispatchEvent(new Event('blur'));
@@ -512,7 +516,7 @@ describe('useTerminal hook', () => {
           sent.length = 0;
           calls[calls.length - 1][4]!(42, 57);
           expect(sent).toEqual([focus, size]);
-        } else if (scenario === 'hidden sign-in') {
+        } else if (hidden) {
           const url = 'https://claude.ai/oauth/authorize?state=fixture';
           mockTerminalInstance.buffer.active.length = 1;
           mockTerminalInstance.buffer.active.getLine.mockReturnValue({ translateToString: () => url } as never);
@@ -523,19 +527,38 @@ describe('useTerminal hook', () => {
           expect(transport.authUrl).toBe(url);
           expect(sent).toEqual([]);
           expect(mockFocus).not.toHaveBeenCalled();
-          browserFocus.mockReturnValue(false);
+          if (scenario === 'preserve focus on return') {
+            document.body.appendChild(preservedInput);
+            preservedInput.focus();
+            preserveDomFocus = true;
+          }
+          if (scenario === 'focus before visibility') {
+            window.dispatchEvent(new Event('focus'));
+            expect(sent).toEqual([]);
+          } else {
+            browserFocus.mockReturnValue(false);
+          }
           visibility.mockReturnValue('visible');
           document.dispatchEvent(new Event('visibilitychange'));
           expect(transport.authUrl).toBe(url);
-          browserFocus.mockReturnValue(true);
-          window.dispatchEvent(new Event('focus'));
+          if (scenario !== 'focus before visibility') {
+            expect(sent).toEqual([]);
+            browserFocus.mockReturnValue(true);
+            window.dispatchEvent(new Event('focus'));
+          }
           expect(sent).toEqual([focus, size]);
-          expect(mockFocus).toHaveBeenCalledOnce();
+          if (scenario === 'preserve focus on return') {
+            expect(document.activeElement).toBe(preservedInput);
+            expect(mockFocus).not.toHaveBeenCalled();
+          } else {
+            expect(mockFocus).toHaveBeenCalledOnce();
+          }
           window.dispatchEvent(new Event('focus'));
-          expect(mockFocus).toHaveBeenCalledOnce();
+          expect(mockFocus).toHaveBeenCalledTimes(preserveDomFocus ? 0 : 1);
         }
       } finally {
         dispose?.();
+        preservedInput.remove();
         transport.disposeAll();
         mockTerminalInstance.buffer.active.length = initialLength;
         mockTerminalInstance.buffer.active.getLine.mockReturnValue(null);
