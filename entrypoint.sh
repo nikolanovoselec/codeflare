@@ -3462,7 +3462,7 @@ function configure() {
   const limits = ownRecord(settings.continuationLimits) ?? {};
   const missingVisibility = !hasOwn(settings, 'toolVisibility');
   const missingAutomaticTurns = !hasOwn(limits, 'automaticTurns');
-  // Existing profiles already contain the previous managed five-minute default.
+  // Migrate the former managed delay to the requested three minutes.
   const minIntervalMs = limits.minIntervalMs === 300_000 ? 180_000 : Math.max(180_000, limits.minIntervalMs ?? 0);
   const needsMinInterval = limits.minIntervalMs !== minIntervalMs;
   const needsStallLimit = limits.noProgressTurns !== 5;

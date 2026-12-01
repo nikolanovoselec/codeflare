@@ -87,7 +87,8 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - With a non-green theme accent, check the final startup row, not the subtitle. For **Loading Chat**, expect accent text and a muted-accent icon background.
 - When **Open** appears, the row still says **Loading Chat** with its final elapsed time, success text, and a muted-success icon background.
 - Repeat with reduced motion enabled: the timer still advances, but the icon does not spin.
-- In a fresh and a restored Classic Pi Code start, record the completed step durations. They stay visible through **Connecting Terminal** and **Ready to open**, even if a new generation replaces the terminal pane. The [startup-view regression](../../web-ui/src/__tests__/stores/session.test.ts) covers a remount and a new Start. See [REQ-TERM-043](../../sdd/spec/terminal.md#req-term-043-visible-terminal-readiness-gating).
+- In a fresh and a restored Classic Pi Code start, record the completed step durations. They stay visible through **Connecting Terminal** and **Ready to open**, even if a new generation replaces the terminal pane.
+- The [startup-view regression](../../web-ui/src/__tests__/stores/session.test.ts) covers a remount and a new Start ([REQ-TERM-043](../../sdd/spec/terminal.md#req-term-043-visible-terminal-readiness-gating)).
 - **Open** follows both native Pi readiness and single-pane browser attachment. Click it and type a disposable draft without submitting it. Confirm Pi accepts input immediately, without a second startup wait. No inference is needed for this check.
 - In Standard and Pro where available, start Chat-first and Terminal-first in Classic. Send a synthetic message, Stop normally, then Resume in the same surface. Switch inside the workspace to verify the other writer opens the same conversation.
 - On a disposable account, start a legacy Classic Pi session without a stored mode from its card without choosing a mode.
@@ -273,11 +274,18 @@ For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-
 
 #### Check Code startup questions
 
-In a disposable Classic Pi Code session with a startup question, confirm its terminal is visible before **Open**. Click the terminal, answer the question, then wait for **Open** and type an unsent draft immediately. Repeat with restored history and confirm that history is visible. If a disposable startup stalls and times out, the error should direct you to Stop before starting again; it must not offer **Open** while the prompt is unavailable.
+In a disposable Classic Pi Code session, use the `resources_discover` confirmation fixture from [`verifyInitialCodePrompt`](../../scripts/ci/smoke-pi-web-host-handoff.mjs). Keep the startup terminal attached. Verify the question is visible and **Open** is absent. Leave it unanswered past two minutes from PTY spawn, then answer within the five-minute allowance. Wait for **Open** and enter an unsent draft. Repeat with restored history; confirm that history is visible. See [REQ-TERM-046 AC4](../../sdd/spec/terminal.md#req-term-046-visible-terminal-startup-connection).
+
+In a second disposable Start, use the same confirmation without a dialog timeout and leave it unanswered for the full seven-minute budget. Confirm the startup error directs you to Stop before restarting and never offers **Open**, even after a late answer. See [REQ-SESSION-015 AC7](../../sdd/spec/session-lifecycle.md#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition).
 
 #### Check the Vibe Advisor picker
 
-In a disposable Vibe session, choose **/advisor** from the slash menu. Confirm the browser opens the stock model dialog with identifiable provider/model IDs and all pages reachable. Choose a reasoning model and effort, then reopen the picker and confirm the stored choice is marked. Dismiss while choosing a different model and again while choosing its effort; neither dismissal may change the saved choice. Check that the transcript gains no configuration messages and the inbox shows only the explicit save confirmation, not routine restore notices. Stop and start a replacement container under each sync policy to verify the saved choice returns. The [Host smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs) exercises the stock command and dialog APIs, not the browser click or live storage.
+- Use a disposable Vibe with more than 22 available models, as in the [stock Host smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs). Open `/advisor` from the slash menu, page forward and back, and distinguish duplicate names by provider/model ID.
+- Save a reasoning model and effort. Reopen the picker and verify the choice is marked. Cancel once in model selection and again in the effort step for a different model. Neither cancellation may change the saved choice.
+- For [REQ-AGENT-306](../../sdd/spec/agents.md#req-agent-306-advisor-configuration-in-vibe), confirm one save notice, no cancel notice, and no configuration messages in the transcript. In disposable Code, verify `/advisor` still uses the terminal picker.
+- In a disposable Vibe fixture, add the test executor to `disabledForModels` in `advisor.json`. Restore the selection, then switch to and from that executor. Verify Advisor availability changes without new inbox notices.
+- In a separate disposable restore, use a saved Advisor model ID absent from the registry and verify a warning appears. For the error check, place a directory at the fixture's `advisor.json` path and attempt to save; verify the inbox reports the save failure.
+- For [REQ-STOR-263](../../sdd/spec/storage.md#req-stor-263-advisor-settings-persistence), save a selection, confirm a successful sync, then restore into a fresh container and verify model and effort. Repeat for Include and Exclude. Mark unexercised setups as such; the Host smoke does not establish browser or R2 behavior.
 
 #### Check stale frames and native questions
 

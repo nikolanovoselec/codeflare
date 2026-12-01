@@ -754,18 +754,22 @@ describe('entrypoint production helpers', () => {
         '@earendil-works/pi-coding-agent': `file:${tarball}`,
         '@earendil-works/pi-ai': `file:${join(aiSource, aiPacked)}`,
       };
-      // Host/config dependencies remain fixture-owned; the guarded questionnaire
-      // itself uses its authentic archive, including unchanged metadata/source.
-      for (const name of ['typebox', '@juicesharp/rpiv-config', '@earendil-works/pi-tui', '@juicesharp/rpiv-advisor', '@juicesharp/rpiv-todo']) {
+      // Host/config dependencies remain fixture-owned; guarded extensions use
+      // their authentic archives, including unchanged metadata and source.
+      for (const name of ['typebox', '@juicesharp/rpiv-config', '@earendil-works/pi-tui', '@juicesharp/rpiv-todo']) {
         const dir = join(fixture, name.replaceAll('/', '-'));
         mkdirSync(dir);
         writeFileSync(join(dir, 'package.json'), JSON.stringify({ name,
-          version: name === '@juicesharp/rpiv-config' ? '2.12.0' : '1.3.27',
-          ...(name === '@juicesharp/rpiv-advisor' || name === '@juicesharp/rpiv-todo'
+          version: name === '@juicesharp/rpiv-config' ? '2.15.0' : '1.3.27',
+          ...(name === '@juicesharp/rpiv-todo'
             ? { dependencies: { typebox: dependencies.typebox } } : {}) }));
         const archive = JSON.parse(npm(['pack', '--json', '--ignore-scripts', '--offline'], dir).stdout)[0].filename;
         dependencies[name] = `file:${join(dir, archive)}`;
       }
+      const advisorArchive = resolve(__dirname, '../__fixtures__/rpiv-advisor-2.15.0.tgz');
+      assert.equal(createHash('sha256').update(readFileSync(advisorArchive)).digest('hex'),
+        '3f5be9ad4e29d0efd70fff8c9d0cce9e127e2de0c264b0fd3b15579ef1715faf', 'reviewed npm archive integrity contract');
+      dependencies['@juicesharp/rpiv-advisor'] = `file:${advisorArchive}`;
       const questionnaireArchive = resolve(__dirname, '../__fixtures__/rpiv-ask-user-question-2.12.0.tgz');
       assert.equal(createHash('sha256').update(readFileSync(questionnaireArchive)).digest('hex'),
         'f407893638f1893a3730444f467b4edc1924cf2d206ae584f7525e1e8ae860f6', 'reviewed npm archive integrity contract');

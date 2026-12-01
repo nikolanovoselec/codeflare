@@ -81,6 +81,8 @@ export function createPiWebRuntime(options: {
   let revokeAttachment: (() => void) | undefined;
   let terminalTicket = initialSurface === 'terminal' ? 'initial' : undefined;
   let codeStartupComplete = false;
+  let codeStartupFailed = false;
+  let codeStartupQuestionObserved = false;
   let chatUrl: string | undefined;
   let chatStartup: AbortController | undefined;
   let chatAttachDeadline: number | undefined;
@@ -629,6 +631,34 @@ export function createPiWebRuntime(options: {
     } catch { return false; }
   }
 
+  function initialTerminalReady() {
+    if (codeStartupFailed || retiring || closed || bootPhase !== undefined || initialSurface !== 'terminal') return false;
+    if (codeStartupComplete) return true;
+    if (terminalTicket !== 'initial' || initialTerminalQuestion()) return false;
+    const state = handoff.status();
+    if (state.surface !== 'terminal' || state.phase !== 'active') return false;
+    try {
+      // The native editor must render with submission installed, not merely register its writer.
+      const observed = receipt('terminal');
+      codeStartupComplete = observed?.promptRendered === true && !observed.quit && !observed.released && processMatches(observed);
+      return codeStartupComplete;
+    } catch { return false; }
+  }
+
+  function initialTerminalStartup(startedAt: number, startupBudgetMs: number, now = Date.now()): 'pending' | 'question' | 'ready' | 'failed' {
+    if (codeStartupComplete) return 'ready';
+    if (codeStartupFailed) return 'failed';
+    if (!startedAt) return 'pending';
+    const question = initialTerminalQuestion();
+    const deadline = startedAt + startupBudgetMs;
+    if (question && now < deadline) codeStartupQuestionObserved = true;
+    if (now >= deadline + (codeStartupQuestionObserved ? STARTUP_QUESTION_ALLOWANCE_MS : 0)) {
+      codeStartupFailed = true;
+      return 'failed';
+    }
+    return question ? 'question' : initialTerminalReady() ? 'ready' : 'pending';
+  }
+
   return {
     handoff,
     get binding() { return binding; },
@@ -644,19 +674,8 @@ export function createPiWebRuntime(options: {
     get generation() { return generation; },
     get legacyHerdr() { return legacyHerdr; },
     get cwd() { return cwd; },
-    initialTerminalReady() {
-      if (retiring || closed || bootPhase !== undefined || initialSurface !== 'terminal') return false;
-      if (codeStartupComplete) return true;
-      if (terminalTicket !== 'initial' || initialTerminalQuestion()) return false;
-      const state = handoff.status();
-      if (state.surface !== 'terminal' || state.phase !== 'active') return false;
-      try {
-        // The native editor must render with submission installed, not merely register its writer.
-        const observed = receipt('terminal');
-        codeStartupComplete = observed?.promptRendered === true && !observed.quit && !observed.released && processMatches(observed);
-        return codeStartupComplete;
-      } catch { return false; }
-    },
+    initialTerminalReady,
+    initialTerminalStartup,
     initialTerminalQuestion,
     beginChatAttachment() {
       chatAttachedAt ??= performance.now();

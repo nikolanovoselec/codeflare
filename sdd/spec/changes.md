@@ -10,11 +10,11 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-01: Vibe Advisor picker
 
-- [/advisor](agents.md#req-agent-285-scoped-slash-commands-in-pi-chat) uses stock Vibe dialogs with paged model selection and transactional cancel. Incompatible Advisor bumps fail [Shadow Pins qualification](agents.md#req-agent-210-managed-extension-startup-preparation) before publication.
+- [/advisor](agents.md#req-agent-306-advisor-configuration-in-vibe) uses stock Vibe dialogs with paged model selection and transactional cancel. Incompatible Advisor bumps fail [Shadow Pins qualification](agents.md#req-agent-210-managed-extension-startup-preparation) before publication.
 
 ## 2026-12-01: Persist Advisor settings across container restores
 
-- [Home sync](storage.md#req-stor-055-home-persistence-admission-and-scope-transitions) includes the default RPIV Advisor settings file under either policy without admitting the rest of its configuration directory.
+- [Home sync](storage.md#req-stor-263-advisor-settings-persistence) includes the default RPIV Advisor settings file under either policy without admitting the rest of its configuration directory.
 
 ## 2026-12-01: Pi Code startup continuity
 

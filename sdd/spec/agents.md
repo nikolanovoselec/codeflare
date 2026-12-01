@@ -303,7 +303,6 @@ These compatibility anchors resolve dated changelog references to retired review
 
 6. Packaged startup loads advisor, questionnaire and todo tools without dependency warnings or extension errors. <!-- @impl: scripts/ci/smoke-openvscode-sidebar-image.mjs::verifyRpivExtensionStartup --> <!-- @test: preseed/agents/pi/test/enterprise-routing.test.mjs (REQ-AGENT-210 AC6: image-prepared RPIV packages load actual pinned tools without warnings) -->
 7. Incompatible managed-extension candidates fail before remote branch publication. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @test: host/__tests__/rpiv-bump-gate.test.js (RPIV bump leaves the remote branch absent when qualification fails: ${failure} (${packageName})) -->
-8. Before publishing an RPIV Advisor bump, Shadow Pins requires the reviewed Vibe compatibility transform to match and verifies the candidate can page through stock selection dialogs, persist a choice, and cancel without changing it in both Pi SDK trees. Failure publishes no branch for that candidate. <!-- @impl: scripts/patch-rpiv-advisor-picker.mjs::patchRpivAdvisorPicker --> <!-- @impl: scripts/ci/qualify-pi-extension.sh --> <!-- @test: scripts/ci/smoke-openvscode-sidebar-image.mjs (verifyRpivAdvisorPicker) --> <!-- @test: host/__tests__/rpiv-bump-gate.test.js (REQ-AGENT-210 AC8: Shadow Pins rejects incompatible Advisor ${failure} before publication) -->
 
 **Constraints:**
 
@@ -1574,8 +1573,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 2. A different conversation or workspace, a releasing Chat writer, and the stock Clone and Fork commands cannot start command work through the bound Chat. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
 
 3. A successful command updates idle activity. Rejected or unsupported commands and read-only `/tree` do not. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
-4. Vibe `/advisor` offers the authenticated model choices and supported reasoning effort through stock dialogs. All choices remain reachable when the list spans multiple pages; dismissal at either step preserves the prior selection. Code retains its terminal picker. <!-- @impl: scripts/patch-rpiv-advisor-picker.mjs::patchRpivAdvisorPicker --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-the-vibe-advisor-picker -->
-5. Advisor configuration creates no transcript messages. An explicit save produces one confirmation, dismissal produces none, and routine restoration and availability changes do not add informational notices in Vibe. Warnings and errors remain visible. <!-- @impl: scripts/patch-rpiv-advisor-picker.mjs::patchRpivAdvisorPicker --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-the-vibe-advisor-picker -->
+
 
 **Constraints:** Stock Pi retains command dispatch; no alternate writer or session creation route.
 
@@ -1584,6 +1582,32 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Dependencies:** [REQ-AGENT-274](#req-agent-274-stock-pi-chat-controls), [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
 
 **Verification:** Automated: [Packaged Host handoff smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-306: Advisor configuration in Vibe
+
+**Intent:** Configure the Advisor from Vibe without changing the conversation or losing the saved selection.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Vibe `/advisor` uses stock dialogs for authenticated models and supported reasoning effort, including multi-page model lists. Dismissal at either step preserves the previous selection. <!-- @impl: scripts/patch-rpiv-advisor-picker.mjs::patchRpivAdvisorPicker --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
+2. Code retains its terminal Advisor picker. <!-- @impl: scripts/patch-rpiv-advisor-picker.mjs::patchRpivAdvisorPicker --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-the-vibe-advisor-picker -->
+3. Vibe Advisor configuration adds no transcript messages. <!-- @impl: scripts/patch-rpiv-advisor-picker.mjs::patchRpivAdvisorPicker --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
+4. Vibe shows one confirmation for an explicit save and none for cancellation. Routine restore and availability changes stay quiet; warnings and errors remain visible. <!-- @impl: scripts/patch-rpiv-advisor-picker.mjs::patchRpivAdvisorPicker --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-the-vibe-advisor-picker -->
+5. Before publishing an Advisor bump, Shadow Pins requires the compatibility transform and verifies paging, save and cancel without mutation in both SDK trees. Failure publishes no branch. <!-- @impl: scripts/patch-rpiv-advisor-picker.mjs::patchRpivAdvisorPicker --> <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @impl: scripts/verify-rpiv-host-peers.mjs::verifyRpivExtensionStartup --> <!-- @test: scripts/ci/smoke-openvscode-sidebar-image.mjs (verifyRpivAdvisorPicker) --> <!-- @test: host/__tests__/rpiv-bump-gate.test.js (REQ-AGENT-210 AC8: Shadow Pins rejects incompatible Advisor ${failure} before publication) -->
+
+**Constraints:** The picker uses the bound Pi conversation and stock UI; deployment preserves Code's native chooser.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-285](#req-agent-285-scoped-slash-commands-in-pi-chat), [REQ-AGENT-210](#req-agent-210-managed-extension-startup-preparation)
+
+**Verification:** Automated: [Packaged Host smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Shadow Pins gate](../../host/__tests__/rpiv-bump-gate.test.js); Manual: [Check the Vibe Advisor picker](../../documentation/lanes/terminal-and-ide.md#check-the-vibe-advisor-picker)
 
 **Status:** Implemented
 

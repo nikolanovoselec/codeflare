@@ -87,6 +87,9 @@ vi.mock('../../stores/terminal-workspace', () => ({
   },
 }));
 
+let primaryConnected = () => false;
+vi.mock('../../stores/terminal', () => ({ terminalStore: { isConnected: () => primaryConnected() } }));
+
 vi.mock('../../stores/session', () => ({
   sessionStore: {
     get sessions() { readWorkspaceVersion(); return mockSessions; },
@@ -146,6 +149,8 @@ describe('TerminalArea', () => {
     mockWorkspaceLayout = 'tabbed';
     terminalLifecycle.unmounted = [];
     vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
+    vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue(null);
+    primaryConnected = () => false;
     vi.mocked(sessionStore.getTerminalsForSession).mockReturnValue(null);
     vi.mocked(sessionStore.getTilingForSession).mockReturnValue(null);
     vi.mocked(sessionStore.getTabOrder).mockReturnValue([]);
@@ -434,6 +439,25 @@ describe('TerminalArea', () => {
     expect(screen.getByTestId('terminal-herdr-a-1')).toBeInTheDocument();
     expect(screen.queryByTestId('terminal-tabs')).not.toBeInTheDocument();
     expect(screen.queryByTestId('tiling-button')).not.toBeInTheDocument();
+  });
+
+  it('keeps tiled startup progress visible until the primary question is connected', () => {
+    mockSessions = [{ id: 'pi-a', name: 'Pi Code', status: 'starting' }];
+    mockActiveSessionId = 'pi-a';
+    vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(true);
+    vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue({ stage: 'mounting', terminalStartupQuestion: true } as any);
+    vi.mocked(sessionStore.getTerminalsForSession).mockReturnValue({ activeTabId: '1', tabs: [{ id: '1' }] } as any);
+    vi.mocked(sessionStore.getTilingForSession).mockReturnValue({ enabled: true, layout: '2-split' });
+    vi.mocked(sessionStore.getTabOrder).mockReturnValue(['1']);
+    const [connected, setConnected] = createSignal(false);
+    primaryConnected = connected;
+    render(() => <TerminalArea {...defaultProps} showTerminal viewState="terminal" />);
+    const progress = screen.getByTestId('init-progress');
+    expect(progress).toBeVisible();
+    setConnected(true);
+    expect(progress).not.toBeVisible();
+    setConnected(false);
+    expect(progress).toBeVisible();
   });
 
   it('does not give a VS Code active session terminal workspace or WebSocket ownership', () => {

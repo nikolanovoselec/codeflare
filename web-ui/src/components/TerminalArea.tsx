@@ -11,6 +11,7 @@ import InitProgress from './InitProgress';
 import Dashboard from './Dashboard';
 import type { MigrationRetry } from './MigrationRetryNotice';
 import { sessionStore } from '../stores/session';
+import { terminalStore } from '../stores/terminal';
 import { terminalWorkspaceStore } from '../stores/terminal-workspace';
 import { resolveTerminalMode, type TileLayout, type AgentType, type TabConfig, type PiSurface, type SessionWithStatus, type VisibleTerminalPane } from '../types';
 import { generateSessionName } from '../lib/session-utils';
@@ -119,6 +120,12 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
     if (!session) return null;
     return sessionStore.getTerminalsForSession(session.id);
   });
+
+  const showTiledStartupQuestion = () => {
+    const id = activeSessionId();
+    return !!id && showNativeTerminal() && activeTerminals()?.tabs.some(tab => tab.id === '1')
+      && sessionStore.getInitProgressForSession(id)?.terminalStartupQuestion === true && terminalStore.isConnected(id, '1');
+  };
 
   const resolveTerminalIdForSession = (sessionId: string) => {
     const session = sessionStore.sessions.find((candidate) => candidate.id === sessionId);
@@ -254,7 +261,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
           {(_workspaceKey) => <>
             {/* Single InitProgress overlay for tiled mode (instead of per-terminal) */}
             <Show when={isActiveSessionInitializing()}>
-              <div class="terminal-init-overlay" style={{ display: sessionStore.getInitProgressForSession(activeSessionId()!)?.terminalStartupQuestion ? 'none' : undefined }}>
+              <div class="terminal-init-overlay" style={{ display: showTiledStartupQuestion() ? 'none' : undefined }}>
                 <InitProgress
                   sessionName={activeSession()?.name || 'Terminal'}
                   progress={sessionStore.getInitProgressForSession(activeSessionId()!)}

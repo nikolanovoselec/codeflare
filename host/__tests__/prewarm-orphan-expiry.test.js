@@ -51,42 +51,59 @@ describe('pre-warm orphan expiry', () => {
       finally { rmSync(home, { recursive: true, force: true }); }
     }
   });
-  it('REQ-SESSION-015 AC7: initial Code readiness requires a live native receipt for the current ticket', async t => {
-    const home = mkdtempSync(join(tmpdir(), 'pi-code-ready-'));
-    t.after(() => rmSync(home, { recursive: true, force: true }));
-    const cwd = join(home, 'workspace');
-    const runtimeDir = join(home, 'runtime');
-    const runtime = createPiWebRuntime({ sessionId: 'fixture123', generation: 7, initialSurface: 'terminal',
-      terminalMode: 'classic', cwd, home, runtimeDir, profileRestored: () => true, cloneRestored: () => false });
-    await runtime.initialize();
-    const id = 'fixture-transcript';
-    const path = join(home, '.pi/agent/sessions', `--${cwd.slice(1).replaceAll('/', '-')}--`, `empty_${id}.jsonl`);
-    const stat = readFileSync(`/proc/${process.pid}/stat`, 'utf8');
-    const startTime = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
-    const receipt = { generation: 7, ticket: 'initial', pid: process.pid, startTime, instance: 'current-writer', id, cwd, path, idle: true };
-    const writeReceipt = overrides => writeFileSync(join(runtimeDir, 'terminal.json'), JSON.stringify({ ...receipt, ...overrides }));
-    try {
-      assert.equal(runtime.initialTerminalReady(), false);
-      for (const invalid of [{ generation: 6 }, { ticket: 'old-ticket' }, { startTime: '0' }, { quit: true }, { released: true }]) {
-        writeReceipt({ promptRendered: true, ...invalid });
+  for (const outcome of ['late prompt', 'answered question', 'unanswered question']) {
+    it(`REQ-SESSION-015 AC7: initial Code readiness fences ${outcome}`, async t => {
+      const home = mkdtempSync(join(tmpdir(), 'pi-code-ready-'));
+      t.after(() => rmSync(home, { recursive: true, force: true }));
+      const cwd = join(home, 'workspace');
+      const runtimeDir = join(home, 'runtime');
+      const runtime = createPiWebRuntime({ sessionId: 'fixture123', generation: 7, initialSurface: 'terminal',
+        terminalMode: 'classic', cwd, home, runtimeDir, profileRestored: () => true, cloneRestored: () => false });
+      await runtime.initialize();
+      const id = 'fixture-transcript';
+      const path = join(home, '.pi/agent/sessions', `--${cwd.slice(1).replaceAll('/', '-')}--`, `empty_${id}.jsonl`);
+      const stat = readFileSync(`/proc/${process.pid}/stat`, 'utf8');
+      const startTime = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
+      const receipt = { generation: 7, ticket: 'initial', pid: process.pid, startTime, instance: 'current-writer', id, cwd, path, idle: true };
+      const writeReceipt = overrides => writeFileSync(join(runtimeDir, 'terminal.json'), JSON.stringify({ ...receipt, ...overrides }));
+      const initial = (now) => runtime.initialTerminalStartup(1_000, 120_000, now);
+      try {
         assert.equal(runtime.initialTerminalReady(), false);
+        for (const invalid of [{ generation: 6 }, { ticket: 'old-ticket' }, { startTime: '0' }, { quit: true }, { released: true }]) {
+          writeReceipt({ promptRendered: true, ...invalid });
+          assert.equal(runtime.initialTerminalReady(), false);
+        }
+        writeReceipt({});
+        assert.equal(runtime.initialTerminalReady(), false, 'writer registration is not a rendered input prompt');
+        if (outcome === 'late prompt') {
+          writeReceipt({ promptRendered: true });
+          assert.equal(initial(121_000), 'failed', 'a first observed late prompt cannot win');
+          assert.equal(initial(122_000), 'failed');
+          return;
+        }
+        writeReceipt({ promptRendered: true });
+        const question = join(runtimeDir, 'terminal-startup-question.json');
+        writeFileSync(question, JSON.stringify({ ...receipt, waiting: true }));
+        assert.equal(initial(120_000), 'question');
+        assert.equal(initial(122_000), 'question', 'a live question may cross the ordinary prompt cutoff');
+        if (outcome === 'unanswered question') {
+          assert.equal(initial(420_999), 'question');
+          assert.equal(initial(421_000), 'failed');
+          writeFileSync(question, JSON.stringify({ ...receipt, waiting: false }));
+          assert.equal(initial(421_001), 'failed');
+          return;
+        }
+        writeFileSync(question, JSON.stringify({ ...receipt, waiting: false }));
+        assert.equal(initial(123_000), 'ready');
+        writeReceipt({ ticket: 'handoff-replacement' });
+        assert.equal(initial(500_000), 'ready', 'startup evidence stays latched after the writer changes');
+      } finally {
+        writeReceipt({ startTime: '0', quit: true,
+          header: { type: 'session', version: 3, id, cwd, timestamp: new Date().toISOString() } });
+        await runtime.close();
       }
-      writeReceipt({});
-      assert.equal(runtime.initialTerminalReady(), false, 'writer registration is not a rendered input prompt');
-      writeReceipt({ promptRendered: true });
-      const question = join(runtimeDir, 'terminal-startup-question.json');
-      writeFileSync(question, JSON.stringify({ ...receipt, waiting: true }));
-      assert.equal(runtime.initialTerminalQuestion(), true);
-      assert.equal(runtime.initialTerminalReady(), false, 'a question gates Ready even if the editor already rendered');
-      writeFileSync(question, JSON.stringify({ ...receipt, waiting: false }));
-      assert.equal(runtime.initialTerminalReady(), true);
-      writeReceipt({ ticket: 'handoff-replacement' });
-      assert.equal(runtime.initialTerminalReady(), true, 'startup evidence stays latched after the writer changes');
-    } finally {
-      writeReceipt({ startTime: '0', quit: true });
-      await runtime.close();
-    }
-  });
+    });
+  }
 
   it('REQ-TERM-035 AC5: orphan expiry terminates unbootstrapped Herdr after cleanup', () => {
     const moduleUrl = new URL('../dist/prewarm-readiness.js', import.meta.url).href;

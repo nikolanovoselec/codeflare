@@ -595,7 +595,6 @@ None.
 5. Single-pane startup shows Connecting Terminal until the browser attaches, then Ready to open. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (shows Connecting Terminal before the attachment is ready to open) --> <!-- @test: web-ui/src/__tests__/components/Terminal.test.tsx (REQ-TERM-043 AC4; REQ-TERM-044 AC2: OPEN reveals and focuses the already-mounted terminal) -->
 6. A Code start, whether selected explicitly or used by default, keeps its current-generation startup pane mounted while the first Pi surface status for that generation is pending. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps the Code startup pane mounted while the first surface status is pending (default: %s, action: %s, settings: %j)) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps Code startup visible while the Host has not identified a writer) -->
 7. Observed completed step durations survive a startup view remount within the same Start and are reset for a new Start. <!-- @impl: web-ui/src/stores/session.ts::startSession --> <!-- @impl: web-ui/src/hooks/useStageTimings.ts::useStageTimings --> <!-- @test: web-ui/src/__tests__/stores/session.test.ts (REQ-TERM-043 AC7: preserves observed startup durations when the Code progress view remounts) -->
-8. While initial managed Code is waiting for a native startup question, the attached terminal becomes visible to answer it without offering OPEN. After the question closes, normal readiness gating resumes. <!-- @impl: web-ui/src/components/Terminal.tsx::TerminalInstance --> <!-- @test: web-ui/src/__tests__/components/Terminal.test.tsx (REQ-TERM-043 AC8: exposes a native startup question without offering Open) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-code-startup-questions -->
 
 **Constraints:** OPEN does not transfer transport ownership from [REQ-TERM-046](#req-term-046-visible-terminal-startup-connection).
 
@@ -620,17 +619,18 @@ None.
 1. A visible initializing pane does not initiate terminal attachment before startup reaches `mounting`. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-TERM-043 AC1: does not connect before the terminal service reaches mounting) -->
 2. At `mounting`, the visible pane starts one attachment lifecycle and does not start a second one merely because the UI stage changes to `ready`. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-TERM-043 AC2-AC3: keeps one unfocused startup attachment through ready) -->
 3. An already-running visible session connects immediately. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-TERM-043 AC5: connects immediately when the session is already ready) -->
+4. While initial managed Code is waiting for a native startup question, the attached terminal becomes visible to answer it without offering OPEN. After the question closes, normal readiness gating resumes. <!-- @impl: web-ui/src/components/Terminal.tsx::TerminalInstance --> <!-- @test: web-ui/src/__tests__/components/Terminal.test.tsx (REQ-TERM-043 AC8: exposes a native startup question without offering Open) --> <!-- @impl: web-ui/src/components/TerminalArea.tsx::showTiledStartupQuestion --> <!-- @test: web-ui/src/__tests__/components/TerminalArea.test.tsx (keeps tiled startup progress visible until the primary question is connected) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-code-startup-questions -->
 
 **Constraints:**
 
-- The ordinary public endpoint refuses pre-readiness upgrades with retryable 1013, including attempts at `mounting`, without assigning a PTY. <!-- @impl: src/routes/terminal.ts::handleWebSocketUpgrade --> <!-- @impl: host/src/terminal-ws.ts::attachTerminalConnectionHandler -->
+- The ordinary public endpoint refuses pre-readiness upgrades with retryable 1013, including ordinary attempts at `mounting`, without assigning a PTY. The authenticated startup attachment is limited to the selected session and pane. <!-- @impl: src/routes/terminal.ts::handleWebSocketUpgrade --> <!-- @impl: host/src/terminal-ws.ts::attachTerminalConnectionHandler -->
 - The three-minute startup guard, bounded prewarm orphan window and MultiView visible-pane ownership remain unchanged.
 
 **Priority:** P0
 
 **Dependencies:** [REQ-SESSION-015](session-lifecycle.md#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition), [REQ-TERM-011](#req-term-011-visible-terminal-panes-own-websocket-connections)
 
-**Verification:** Automated: [useTerminal.test.ts](../../web-ui/src/__tests__/hooks/useTerminal.test.ts)
+**Verification:** Automated: [useTerminal.test.ts](../../web-ui/src/__tests__/hooks/useTerminal.test.ts), [Terminal question](../../web-ui/src/__tests__/components/Terminal.test.tsx), [Tiled question](../../web-ui/src/__tests__/components/TerminalArea.test.tsx); Manual: [Check Code startup questions](../../documentation/lanes/terminal-and-ide.md#check-code-startup-questions)
 
 **Status:** Implemented
 

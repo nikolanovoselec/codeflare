@@ -347,9 +347,7 @@ const server = http.createServer(createRequestHandler({
   readiness: () => ({ prewarmReady, initFlagObserved, terminalServiceReady, editorReady, editorReadyTimedOut, startupPolicyError,
     ...(piWebRuntime && initialPiSurface === 'terminal' && { nativeTerminalStartup: {
       generation: piGeneration,
-      status: piWebRuntime.initialTerminalReady() ? 'ready'
-        : prewarmStartTime && Date.now() - prewarmStartTime >= PREWARM_ORPHAN_MS ? 'failed'
-        : piWebRuntime.initialTerminalQuestion() ? 'question' : 'pending',
+      status: piWebRuntime.initialTerminalStartup(prewarmStartTime, CODE_STARTUP_PROMPT_MS),
     } }),
   }),
   silverbullet: SILVERBULLET,
@@ -406,6 +404,7 @@ const parsedTabConfig: TabConfigEntry[] = (() => {
 })();
 const prewarmConfig = getPrewarmConfig(parsedTabConfig);
 const PREWARM_TIMEOUT_MS = 20000;     // Classic fallback; Herdr still requires bootstrap proof
+const CODE_STARTUP_PROMPT_MS = 120000;
 const PREWARM_ORPHAN_MS = 120000;     // Kill pre-warmed session if not adopted within 2min
 // Init-flag wait must exceed entrypoint's SYNC_TIMEOUT (120s in initial_sync_from_r2)
 // + slack, so a legitimately-slow R2 sync never trips the fallback. If the

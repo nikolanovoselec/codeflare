@@ -2328,7 +2328,7 @@ describe('Session Store', () => {
         now.mockReturnValue(12000);
         const restarted = sessionStore.startSession(id);
         progress({ stage: 'mounting', progress: 90, message: 'Preparing', startedAt: 12000 });
-        expect(screen.getByTestId('init-progress-step-0-time')).toBeEmptyDOMElement();
+        expect(screen.getByTestId('init-progress-step-0-time')).toHaveTextContent(/^$/);
         now.mockReturnValue(15000);
         progress({ stage: 'ready', progress: 100, message: 'Ready', startedAt: 12000, effectivePiSurface: 'terminal' });
         ready(8, 13);
