@@ -442,7 +442,8 @@ describe('useTerminal hook', () => {
       const OriginalWebSocket = globalThis.WebSocket;
       const sent: string[] = [];
       let socket!: WebSocket;
-      vi.useFakeTimers();
+      // Keep the suite's synchronous animation frames independent of socket and URL timers.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
       vi.stubGlobal('WebSocket', class extends OriginalWebSocket {
         constructor(url: string) {
           super(url);
@@ -474,7 +475,6 @@ describe('useTerminal hook', () => {
         if (scenario === 'interaction') {
           sent.length = 0;
           observer!.callback([], observer!);
-          await vi.advanceTimersByTimeAsync(20);
           expect(sent).toEqual([size]);
           sent.length = 0;
           containerEl.dispatchEvent(new MouseEvent('click', { bubbles: true }));
