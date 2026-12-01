@@ -7,7 +7,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 ## 2026-12-01: Pi terminal status and title
 
 - The [repository footer](agents.md#req-agent-267-repository-only-pi-session-status) refreshes after tools and checks for external branch changes every 15 seconds without republishing unchanged labels.
-- The [startup header](agents.md#req-agent-221-pi-startup-presentation-preferences) reads `CDFLR` in its existing style.
+- The [startup header](agents.md#req-agent-221-pi-startup-presentation-preferences) shows `CODEFLARE` in the border and `CDFLR` in the existing block-art style.
 
 ## 2026-12-01: Code Mode startup header
 

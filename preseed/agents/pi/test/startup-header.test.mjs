@@ -53,8 +53,17 @@ test('REQ-AGENT-221 AC6: renders the branded Open TUI header at narrow and wide 
   for (const width of [23, 24, 80]) {
     const lines = header.render(width);
     const title = stripTerminalSequences(lines[0]);
-    assert.ok(title.includes(`CDFLR v${VERSION}`), `${width}: ${title}`);
+    assert.ok(title.includes(`CODEFLARE v${VERSION}`), `${width}: ${title}`);
     assert.ok(lines.every(line => visibleWidth(line) <= width));
-    if (width >= 24) assert.ok(title.endsWith('╮'), `${width}: ${title}`);
+    if (width >= 24) {
+      assert.ok(title.endsWith('╮'), `${width}: ${title}`);
+      // Intentional four-row block-letter artwork; ignore the independent tips column.
+      assert.deepEqual(lines.slice(3, 7).map(line => stripTerminalSequences(line).split('│')[1].trim()), [
+        '███ ██  ███ █   ██',
+        '█   █ █ █   █   █ █',
+        '█   █ █ ██  █   ██',
+        '███ ██  █   ███ █ █',
+      ]);
+    }
   }
 });

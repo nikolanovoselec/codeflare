@@ -1,7 +1,7 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir, VERSION, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth, type Component } from "@earendil-works/pi-tui";
+import { sliceByColumn, stripTerminalSequences, truncateToWidth, type Component } from "@earendil-works/pi-tui";
 // Runtime layout: the managed agent's npm directory links to the image inventory.
 // Package auto-discovery is filtered; this adapter initializes the native UI once.
 import openTui from "../npm/node_modules/pi-open-tui/extensions/open-tui/index.ts";
@@ -36,8 +36,38 @@ function boundProperty(target: object, key: PropertyKey): unknown {
 	return typeof value === "function" ? value.bind(target) : value;
 }
 
-// Keep native rendering/lifecycle intact. Only the final public column budget is
-// bounded: upstream's narrow header and a wide status grapheme can exceed it.
+const BLOCK_MARK = [
+	"███ ██  ███ █   ██ ",
+	"█   █ █ █   █   █ █",
+	"█   █ █ ██  █   ██ ",
+	"███ ██  █   ███ █ █",
+];
+
+// Brand the rendered native header without owning its layout or lifecycle.
+function brandHeaderLine(line: string, index: number, width: number, accent: (text: string) => string): string {
+	if (index === 0) {
+		if (width < 24) return accent(`CODEFLARE v${VERSION}`);
+		const nativeTitle = `${accent("Pi")} v${VERSION}`;
+		if (line.includes(nativeTitle)) {
+			const title = line.replace(nativeTitle, `${accent("CODEFLARE")} v${VERSION}`);
+			return truncateToWidth(title, width - 1, "") + accent("╮");
+		}
+	}
+	const mark = BLOCK_MARK[index - 3];
+	if (!mark) return line;
+	const plain = stripTerminalSequences(line);
+	// The first pane contains only the native mark on these rows. Leave the
+	// divider and tips pane intact, and do not rewrite unrecognized layouts.
+	const divider = plain.indexOf("│", 1);
+	if (!plain.startsWith("│") || divider < 0 || !/^ *█[█ ]*$/u.test(plain.slice(1, divider))) return line;
+	const paneEnd = divider === plain.length - 1 ? divider : divider - 1;
+	const padding = paneEnd - 1 - mark.length;
+	if (padding < 0) return line;
+	const left = Math.floor(padding / 2);
+	return sliceByColumn(line, 0, 1) + " ".repeat(left) + accent(mark) + " ".repeat(padding - left)
+		+ sliceByColumn(line, paneEnd, width - paneEnd);
+}
+
 function terminalContext<T extends ExtensionContext>(ctx: T): T {
 	const ui = new Proxy(ctx.ui, {
 		get(target, key) {
@@ -50,19 +80,10 @@ function terminalContext<T extends ExtensionContext>(ctx: T): T {
 							if (property !== "render") return boundProperty(target, property);
 							return (width: number) => {
 								if (width <= 0) return [];
-								return target.render(width).map((line, index) => {
-									if (key === "setHeader" && index === 0) {
-										const accent = (text: string) => ui.theme.fg("accent", text);
-										const title = `${accent("Pi")} v${VERSION}`;
-										if (width < 24) line = accent(`CDFLR v${VERSION}`);
-										else if (line.includes(title)) {
-											// Reclaim the rightmost three border cells for the longer title.
-											line = line.replace(title, `${accent("CDFLR")} v${VERSION}`)
-												.replace(/─(?=(?:[^─]*─){0,2}[^─]*╮)/g, "");
-										}
-									}
-									return truncateToWidth(line, width, "");
-								});
+								const accent = (text: string) => ui.theme.fg("accent", text);
+								return target.render(width).map((line, index) => truncateToWidth(
+									key === "setHeader" ? brandHeaderLine(line, index, width, accent) : line, width, "",
+								));
 							};
 						},
 					});

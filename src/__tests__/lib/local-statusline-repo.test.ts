@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const SENTINEL = '/home/user/.cache/codeflare-hooks/graphify-active-cwd';
 const ACTIVE_REPO_KEY = Symbol.for('codeflare.activeRepo');
 const filesystem = vi.hoisted(() => ({ sentinel: '' }));
-const probes = vi.hoisted(() => new Set<Promise<void>>());
+const gitIo = vi.hoisted(() => ({ pending: new Set<Promise<void>>(), started: 0 }));
 // Keep real Git results and track I/O settlement so negative assertions run
 // after any incorrectly-started probe has had a chance to publish.
 vi.mock('node:child_process', async (importOriginal) => {
@@ -17,8 +17,9 @@ vi.mock('node:child_process', async (importOriginal) => {
     const callback = args.pop() as (...values: unknown[]) => void;
     let finish!: () => void;
     const pending = new Promise<void>((resolve) => { finish = resolve; });
-    probes.add(pending);
-    function settled() { probes.delete(pending); finish(); }
+    gitIo.started++;
+    gitIo.pending.add(pending);
+    function settled() { gitIo.pending.delete(pending); finish(); }
     try {
       return Reflect.apply(actual.execFile, actual, [...args, (...values: unknown[]) => {
         try { callback(...values); } finally { settled(); }
@@ -100,9 +101,9 @@ function producer({ cwd = root, sessionCwd = cwd, mode = 'tui', usage }: {
 
 async function settleProbes() {
   do {
-    await Promise.all(probes);
+    await Promise.all(gitIo.pending);
     await nextIoTurn();
-  } while (probes.size);
+  } while (gitIo.pending.size);
 }
 
 async function waitForStatus(f: ReturnType<typeof producer>, expected: string) {
@@ -169,11 +170,14 @@ describe('REQ-AGENT-056: compact public status producer', () => {
     const f = producer({ cwd: repo });
     await f.emit('session_start'); await waitForStatus(f, 'active:topic');
     git(repo, 'symbolic-ref', 'HEAD', 'refs/heads/external');
+    const checkedAtStartup = gitIo.started;
     for (const type of ['turn_start', 'turn_end', 'model_select', 'thinking_level_select']) await f.emit(type);
-    await vi.advanceTimersByTimeAsync(1000);
+    expect(gitIo.started).toBe(checkedAtStartup);
+    await vi.advanceTimersByTimeAsync(14999);
     await settleProbes();
     expect(f.updates).toEqual(['active:topic']);
-    await vi.advanceTimersByTimeAsync(14000);
+    expect(gitIo.started).toBe(checkedAtStartup);
+    await vi.advanceTimersByTimeAsync(1);
     await waitForStatus(f, 'active:external');
 
     git(repo, 'symbolic-ref', 'HEAD', 'refs/heads/from-tool');
@@ -198,17 +202,22 @@ describe('REQ-AGENT-056: compact public status producer', () => {
     const f = producer({ cwd: repo });
     await f.emit('session_start'); await waitForStatus(f, 'old:topic');
     git(repo, 'symbolic-ref', 'HEAD', 'refs/heads/stale');
-    const oldRefresh = f.emit('tool_execution_end');
-    await f.emit('session_shutdown', { reason: 'new' });
     const replacementRepo = repository('replacement');
+    const oldRefresh = f.emit('tool_execution_end');
     const replacement = { ...f.ctx, cwd: replacementRepo, sessionManager: { getCwd: () => replacementRepo } };
     await f.emit('session_start', { reason: 'new' }, replacement);
     await waitForStatus(f, 'replacement:topic');
     await oldRefresh;
     await settleProbes();
     expect(f.updates).toEqual(['old:topic', undefined, 'replacement:topic']);
+    const finalRefresh = f.emit('tool_execution_end', {}, replacement);
     await f.emit('session_shutdown', { reason: 'quit' }, replacement);
+    await finalRefresh;
+    await settleProbes();
+    const checkedAtStop = gitIo.started;
     await vi.advanceTimersByTimeAsync(30000);
+    await settleProbes();
+    expect(gitIo.started).toBe(checkedAtStop);
     expect(f.updates).toEqual(['old:topic', undefined, 'replacement:topic', undefined]);
     expect(f.statuses.get('review')).toBe('Review retained');
   });
