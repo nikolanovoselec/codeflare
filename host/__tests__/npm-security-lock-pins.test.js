@@ -41,6 +41,15 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
             resolved: 'old-ip',
             integrity: 'old-ip',
           },
+          'node_modules/minimatch': {
+            version: '11.0.3',
+            integrity: 'old-minimatch',
+            dependencies: { '@isaacs/nonrecursive-glob-match': '^1.0.3' },
+          },
+          'node_modules/@isaacs/nonrecursive-glob-match': {
+            version: '1.0.3',
+            integrity: 'old-matcher',
+          },
           'node_modules/scoped': {
             version: '2.0.0',
             resolved: 'https://registry.example/scoped-2.0.0.tgz',
@@ -107,6 +116,13 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
         lock.packages['node_modules/vendor/node_modules/@earendil-works/pi-protocol'].integrity,
         'sha512-Ox1pciyeSPGEEUcxvR0/dJcrY7C6hrEGA8y71rOsvSIUlXN1Cbp/be/eoL71OGDBk5O97TeQPfWN6Ju/2Ehjww==',
       );
+      const minimatch = lock.packages['node_modules/minimatch'];
+      const matcher = lock.packages['node_modules/@isaacs/nonrecursive-glob-match'];
+      assert.equal(minimatch.version, '11.0.10');
+      assert.equal(minimatch.dependencies['@isaacs/nonrecursive-glob-match'], '^1.1.0');
+      assert.equal(matcher.version, '1.1.0');
+      assert.match(minimatch.integrity, /^sha512-/);
+      assert.match(matcher.integrity, /^sha512-/);
       assert.deepEqual(lock.packages['node_modules/unrelated'], { version: '1.2.3', integrity: 'unchanged' });
     } finally {
       rmSync(directory, { recursive: true, force: true });
@@ -157,7 +173,9 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
       const manifest = JSON.parse(readFileSync(new URL('package.json', base), 'utf8'));
       const { packages } = JSON.parse(readFileSync(new URL('package-lock.json', base), 'utf8'));
       const pin = manifest.overrides.minimatch;
-      assert.match(pin, /^11\.0\.(?:[89]|[1-9]\d+)$/);
+      assert.match(pin, /^11\.\d+\.\d+$/);
+      const [, minor, patch] = pin.split('.').map(Number);
+      assert.ok(minor > 0 || patch >= 8, `${tree || 'root'}: minimatch ${pin} is below 11.0.8`);
       const entries = Object.entries(packages).filter(([path]) => /(?:^|\/)node_modules\/minimatch$/.test(path));
       assert.ok(entries.length > 0);
       for (const [path, metadata] of entries) {

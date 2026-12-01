@@ -101,6 +101,8 @@ Entrypoint preserves inherited nonzero `CONTEXT_MODE_BRIDGE_IDLE_MS` only during
 
 Security floors for `brace-expansion`, Undici and packed-shrinkwrap `ip-address` records are enforced in the owning manifests, locks and security-pin scripts. Image construction separately checks tarball digests for the bundled brace and Undici overlays. The packaged smoke tests exercise brace expansion and a local HTTP body round trip through the resolved modules; they do not read those modules’ version fields. That leaves the independent packaged-version check in [REQ-OPS-046](../../sdd/spec/operations.md#req-ops-046-fixable-dependencies-in-immutable-runtime-artifacts) AC2 unverified for those paths. <!-- @impl: scripts/ci/smoke-openvscode-sidebar-image.mjs::verifyBundledSecurityRuntimes --> Source consistency is neither runtime acceptance nor deployment proof. [`scripts/apply-npm-security-lock-pins.mjs`](../../scripts/apply-npm-security-lock-pins.mjs) uses registry SHA-512 and fails closed on malformed locks ([REQ-OPS-033](../../sdd/spec/operations.md#req-ops-033-lock-backed-npm-bump-coherence)).
 
+The root, Pi and shared npm-tools locks also enforce the `minimatch` security floor in [REQ-OPS-054](../../sdd/spec/operations.md#req-ops-054-committed-npm-runtime-lock-integrity).
+
 Source pins and image identities are authoritative in the owning manifests, lockfiles, `Dockerfile` and [`openvscode/README.md`](../../openvscode/README.md). Dated integration, compiler synchronization, curation publication and runtime activation evidence belongs to its existing Git/PR/CI records; these are separate outcomes, not an unresolved campaign list or a claim of current acceptance.
 
 ### V8 Compile Cache Warm-Up
