@@ -624,7 +624,8 @@ None.
 
 **Constraints:**
 
-- The Worker and Host refuse terminal upgrades with retryable 1013 before terminal-service admission. The browser starts its visible pane at `mounting`; this stage does not select a pane on the server or offer OPEN. <!-- @impl: src/routes/terminal.ts::handleWebSocketUpgrade --> <!-- @impl: host/src/terminal-ws.ts::attachTerminalConnectionHandler -->
+- Before terminal-service admission, the Worker and Host refuse upgrades with retryable 1013 without assigning a PTY. <!-- @impl: src/routes/terminal.ts::handleWebSocketUpgrade --> <!-- @impl: host/src/terminal-ws.ts::attachTerminalConnectionHandler -->
+- Startup attachment uses [authenticated session and terminal identity](#req-term-002-websocket-connection-to-container-pty) and [browser visible-pane ownership](#req-term-011-visible-terminal-panes-own-websocket-connections). `mounting` is neither server-side pane selection nor OPEN.
 - The three-minute startup guard, bounded prewarm orphan window and MultiView visible-pane ownership remain unchanged.
 
 **Priority:** P0

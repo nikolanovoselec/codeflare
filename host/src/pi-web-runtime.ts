@@ -635,8 +635,8 @@ export function createPiWebRuntime(options: {
           join(runtimeDir, 'terminal-startup-question.json'));
         const validQuestion = question?.generation === generation && question.ticket === terminalTicket
           && Number.isSafeInteger(question.pid) && question.pid > 1 && typeof question.startTime === 'string'
-          && inWindow(question.openedAt, deadline) && processMatches(question) ? question : undefined;
-        if (validQuestion) cutoff += STARTUP_QUESTION_ALLOWANCE_MS;
+          && processMatches(question) ? question : undefined;
+        if (validQuestion && inWindow(validQuestion.openedAt, deadline)) cutoff += STARTUP_QUESTION_ALLOWANCE_MS;
         waiting = validQuestion?.waiting === true;
         const observed = waiting ? undefined : receipt('terminal');
         if (observed && !observed.quit && !observed.released && processMatches(observed)

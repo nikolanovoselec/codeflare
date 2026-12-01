@@ -360,7 +360,7 @@ sequenceDiagram
 
 #### Terminal connection
 
-The browser reads startup readiness, then upgrades the authenticated session-scoped socket. The Worker and Host admit terminal requests once the terminal service is ready. The browser can attach the visible startup pane at `mounting`; that is not an Open signal or a server-side pane-selection check. Service readiness and shared lifecycle are different observations.
+The browser reads startup readiness, then upgrades the authenticated session-scoped socket. The Worker and Host admit terminal requests once the terminal service is ready. The browser can [attach the visible startup pane](../../sdd/spec/terminal.md#req-term-046-visible-terminal-startup-connection) at `mounting`; that is not an Open signal or a server-side pane-selection check. Service readiness and shared lifecycle are different observations.
 
 Creation consumes no running slot. Start counts workload-owning D1 states; that count and subsequent claim remain best effort, so simultaneous starts can exceed the nominal per-user cap. `max_instances` is the separate platform boundary. D1 authority failure rejects Start; quota-KV uncertainty follows Billing's separate availability posture. Accepted asynchronous startup is not port readiness; a later start failure does not invent stopped or erase its generation.
 
@@ -372,7 +372,7 @@ Creation consumes no running slot. Start counts workload-owning D1 states; that 
 
 `stopped`, `starting`, `syncing`, `verifying`, `mounting`, `ready`, and `error` are derived endpoint stages, not the D1 lifecycle enum. Terminal readiness first requires Host admission. It then follows native Code readiness when reported, otherwise PTY prewarm unless eligible Vibe can bypass it. VS Code readiness requires editor preparation without a Host PTY. [API Reference](api-reference.md#container-lifecycle) owns progress percentages and details; [Terminal & IDE](terminal-and-ide.md) owns rendering/restore/focus behavior.
 
-OPEN and restoration are governed by [REQ-TERM-043](../../sdd/spec/terminal.md#req-term-043-visible-terminal-readiness-gating) and [REQ-TERM-044](../../sdd/spec/terminal.md#req-term-044-terminal-restore-and-readiness-rendering). The original startup attachment contract is [REQ-TERM-046](../../sdd/spec/terminal.md#req-term-046-visible-terminal-startup-connection). Their historical implementation pointers remain: <!-- @impl: web-ui/src/components/Layout.tsx::handleOpenSessionById --> <!-- @impl: web-ui/src/components/Terminal.tsx::Terminal --> <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @impl: web-ui/src/lib/xterm-internals.ts::resyncViewportScrollState --> <!-- @impl: web-ui/src/stores/terminal.ts::reconnectOnVisibilityReturn --> These pointers do not turn the retired mounting-attachment prose into current endpoint authority.
+OPEN and restoration are governed by [REQ-TERM-043](../../sdd/spec/terminal.md#req-term-043-visible-terminal-readiness-gating) and [REQ-TERM-044](../../sdd/spec/terminal.md#req-term-044-terminal-restore-and-readiness-rendering). Related implementation: <!-- @impl: web-ui/src/components/Layout.tsx::handleOpenSessionById --> <!-- @impl: web-ui/src/components/Terminal.tsx::Terminal --> <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @impl: web-ui/src/lib/xterm-internals.ts::resyncViewportScrollState --> <!-- @impl: web-ui/src/stores/terminal.ts::reconnectOnVisibilityReturn -->
 
 <a id="session-lifecycle-state-machine-req-session-018"></a>
 ### Session Lifecycle State Machine

@@ -51,7 +51,7 @@ describe('pre-warm orphan expiry', () => {
       finally { rmSync(home, { recursive: true, force: true }); }
     }
   });
-  for (const outcome of ['late prompt', 'on-time prompt read late', 'answered question', 'unanswered question']) {
+  for (const outcome of ['late prompt', 'on-time prompt read late', 'late question', 'answered question', 'unanswered question']) {
     it(`REQ-SESSION-015 AC7: initial Code readiness fences ${outcome}`, async t => {
       const home = mkdtempSync(join(tmpdir(), 'pi-code-ready-'));
       t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -89,6 +89,11 @@ describe('pre-warm orphan expiry', () => {
         }
         writeReceipt({ promptRenderedAt: 119_000 });
         const question = join(runtimeDir, 'terminal-startup-question.json');
+        if (outcome === 'late question') {
+          writeFileSync(question, JSON.stringify({ ...receipt, waiting: true, openedAt: 121_001 }));
+          assert.equal(initial(122_000), 'failed', 'a late question fences the stale prompt without extending startup');
+          return;
+        }
         writeFileSync(question, JSON.stringify({ ...receipt, waiting: true, openedAt: 120_999 }));
         assert.equal(initial(122_000), 'question', 'a live question may cross the ordinary prompt cutoff');
         if (outcome === 'unanswered question') {
