@@ -40,6 +40,8 @@ const TerminalInstance: Component<TerminalProps> = (props) => {
   } = useTerminal(props);
 
   // Host prewarm may finish before this browser has attached to the PTY.
+  const showStartupQuestion = () => props.terminalId === '1' && isInitializing()
+    && initProgress()?.terminalStartupQuestion === true && connectionState() === 'connected';
   const connectingTerminal = () => {
     if (initProgress()?.stage !== 'ready' || connectionState() === 'connected') return undefined;
     const message = retryMessage();
@@ -79,7 +81,7 @@ const TerminalInstance: Component<TerminalProps> = (props) => {
     >
       {/* Per-session initialization progress overlay (hidden in tiled mode -- rendered at TerminalArea level instead) */}
       <Show when={isInitializing() && !props.hideInitProgress}>
-        <div class="terminal-init-overlay">
+        <div class="terminal-init-overlay" style={{ display: showStartupQuestion() ? 'none' : undefined }}>
           <InitProgress
             sessionName={props.sessionName || 'Terminal'}
             progress={initProgress()}
@@ -116,8 +118,8 @@ const TerminalInstance: Component<TerminalProps> = (props) => {
           // signal update (which shrinks this container via padding on the wrapper)
           // and the fit() call that resizes the canvas to match.
           overflow: 'hidden',
-          'background-color': isInitializing() ? 'transparent' : 'var(--color-terminal-theme-bg)',
-          visibility: isInitializing() ? 'hidden' : 'visible',
+          'background-color': isInitializing() && !showStartupQuestion() ? 'transparent' : 'var(--color-terminal-theme-bg)',
+          visibility: isInitializing() && !showStartupQuestion() ? 'hidden' : 'visible',
           'overflow-anchor': 'none',
           '-webkit-user-select': isTouchDevice() ? 'none' : undefined,
           'user-select': isTouchDevice() ? 'none' : undefined,

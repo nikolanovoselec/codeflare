@@ -51,6 +51,79 @@ describe('pre-warm orphan expiry', () => {
       finally { rmSync(home, { recursive: true, force: true }); }
     }
   });
+  for (const outcome of ['late prompt', 'on-time prompt read late', 'late question', 'answered question', 'unanswered question', 'subsequent question']) {
+    it(`REQ-SESSION-015 AC7: initial Code readiness fences ${outcome}`, async t => {
+      const home = mkdtempSync(join(tmpdir(), 'pi-code-ready-'));
+      t.after(() => rmSync(home, { recursive: true, force: true }));
+      const cwd = join(home, 'workspace');
+      const runtimeDir = join(home, 'runtime');
+      const runtime = createPiWebRuntime({ sessionId: 'fixture123', generation: 7, initialSurface: 'terminal',
+        terminalMode: 'classic', cwd, home, runtimeDir, profileRestored: () => true, cloneRestored: () => false });
+      await runtime.initialize();
+      const id = 'fixture-transcript';
+      const path = join(home, '.pi/agent/sessions', `--${cwd.slice(1).replaceAll('/', '-')}--`, `empty_${id}.jsonl`);
+      const stat = readFileSync(`/proc/${process.pid}/stat`, 'utf8');
+      const startTime = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
+      const receipt = { generation: 7, ticket: 'initial', pid: process.pid, startTime, instance: 'current-writer', id, cwd, path, idle: true };
+      const writeReceipt = overrides => writeFileSync(join(runtimeDir, 'terminal.json'), JSON.stringify({ ...receipt, ...overrides }));
+      const initial = (now) => runtime.initialTerminalStartup(1_000, 120_000, now);
+      try {
+        assert.equal(initial(118_000), 'pending');
+        for (const invalid of [{ generation: 6 }, { ticket: 'old-ticket' }, { startTime: '0' }, { quit: true }, { released: true }]) {
+          writeReceipt({ promptRenderedAt: 117_000, ...invalid });
+          assert.equal(initial(118_000), 'pending');
+        }
+        writeReceipt({});
+        assert.equal(initial(118_000), 'pending', 'writer registration is not a rendered input prompt');
+        if (outcome === 'late prompt') {
+          writeReceipt({ promptRenderedAt: 121_001 });
+          assert.equal(initial(121_002), 'failed');
+          writeReceipt({ promptRenderedAt: 120_000 });
+          assert.equal(initial(122_000), 'failed', 'failure is final');
+          return;
+        }
+        if (outcome === 'on-time prompt read late') {
+          writeReceipt({ promptRenderedAt: 120_999 });
+          assert.equal(initial(122_000), 'ready');
+          return;
+        }
+        writeReceipt({ promptRenderedAt: 119_000 });
+        const question = join(runtimeDir, 'terminal-startup-question.json');
+        if (outcome === 'late question') {
+          writeFileSync(question, JSON.stringify({ ...receipt, waiting: true, openedAt: 121_001 }));
+          assert.equal(initial(122_000), 'failed', 'a late question fences the stale prompt without extending startup');
+          return;
+        }
+        writeFileSync(question, JSON.stringify({ ...receipt, waiting: true, openedAt: 120_999 }));
+        assert.equal(initial(122_000), 'question', 'a live question may cross the ordinary prompt cutoff');
+        if (outcome === 'unanswered question') {
+          assert.equal(initial(420_999), 'question');
+          assert.equal(initial(421_000), 'failed');
+          writeFileSync(question, JSON.stringify({ ...receipt, waiting: false }));
+          assert.equal(initial(421_001), 'failed');
+          return;
+        }
+        writeFileSync(question, JSON.stringify({ ...receipt, waiting: false, openedAt: 120_999, closedAt: 122_500 }));
+        assert.equal(initial(123_000), 'pending', 'a pre-question receipt cannot certify readiness after the question');
+        if (outcome === 'subsequent question') {
+          // A second question near the end of the same Start retains the first opening time.
+          writeFileSync(question, JSON.stringify({ ...receipt, waiting: true, openedAt: 120_999 }));
+          assert.equal(initial(420_999), 'question', 'the second question can use the remaining allowance');
+          assert.equal(initial(421_000), 'failed', 'a second question does not extend the cutoff');
+          return;
+        }
+        writeReceipt({ promptRenderedAt: 122_500 });
+        assert.equal(initial(123_000), 'ready');
+        writeReceipt({ ticket: 'handoff-replacement' });
+        assert.equal(initial(500_000), 'ready', 'startup evidence stays latched after the writer changes');
+      } finally {
+        writeReceipt({ startTime: '0', quit: true,
+          header: { type: 'session', version: 3, id, cwd, timestamp: new Date().toISOString() } });
+        await runtime.close();
+      }
+    });
+  }
+
   it('REQ-TERM-035 AC5: orphan expiry terminates unbootstrapped Herdr after cleanup', () => {
     const moduleUrl = new URL('../dist/prewarm-readiness.js', import.meta.url).href;
     const script = `

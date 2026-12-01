@@ -7,8 +7,8 @@ import { test } from 'node:test';
 
 const extensionUrl = new URL('../../image/pi-web/handoff-extension.ts', import.meta.url);
 // Exercise the real extension against Pi's public extension boundary without a TUI or installed image.
-async function fixture(t) {
-  t.mock.timers.enable({ apis: ['setInterval'] });
+async function fixture(t, { ticket = 'terminal-ticket' } = {}) {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 1_800_000_000_000 });
   const home = mkdtempSync(join(tmpdir(), 'native-pi-stop-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const cwd = join(home, 'workspace');
@@ -24,7 +24,7 @@ async function fixture(t) {
 
   const env = {
     HOME: home, PI_CODING_AGENT_DIR: agentDir, CODEFLARE_RUNTIME_ROOT: home, HERDR_ENV: '0',
-    CODEFLARE_PI_GENERATION: '7', CODEFLARE_PI_TERMINAL_TICKET: 'terminal-ticket',
+    CODEFLARE_PI_GENERATION: '7', CODEFLARE_PI_TERMINAL_TICKET: ticket, CODEFLARE_PI_SURFACE: 'terminal',
     CODEFLARE_PI_TERMINAL_PID: String(process.pid), SESSION_ID: 'fixture123',
   };
   for (const [key, value] of Object.entries(env)) {
@@ -46,7 +46,7 @@ async function fixture(t) {
   const { default: install } = await import(url).finally(() => hooks.deregister());
 
   const owner = (phase, overrides = {}) => writeFileSync(join(dir, 'owner.json'), JSON.stringify({
-    generation: 7, terminalTicket: 'terminal-ticket', surface: 'terminal', binding, phase,
+    generation: 7, terminalTicket: ticket, surface: 'terminal', binding, phase,
     ...(phase !== 'active' && { target: 'chat', requestId: 'switch-7' }), ...overrides,
   }));
   const receipt = () => JSON.parse(readFileSync(join(dir, 'terminal.json'), 'utf8'));
@@ -56,6 +56,7 @@ async function fixture(t) {
   let aborted = false;
   let closed = false;
   let editor;
+  let requestedFrame;
   const submitted = [];
   let submission;
   let pending = 0;
@@ -63,7 +64,7 @@ async function fixture(t) {
   globalThis[preflightKey] = () => pending > 0;
   t.after(() => { delete globalThis[preflightKey]; });
   let handleSubmission = () => {};
-  let factory = () => ({});
+  let factory = () => ({ render: () => ['prompt'] });
   const handlers = new Map();
   const emit = (name, details) => handlers.get(name)?.(details, context);
   const context = {
@@ -75,7 +76,11 @@ async function fixture(t) {
       getEditorComponent: () => factory,
       setEditorComponent(next) {
         factory = next;
-        editor = factory({ getFocusedComponent: () => editor, hasOverlay: () => false }, {}, {});
+        editor = factory({
+          getFocusedComponent: () => editor,
+          hasOverlay: () => false,
+          requestRender: () => { requestedFrame = () => editor.render(80); },
+        }, {}, {});
         editor.onSubmit = (value) => {
           submitted.push(value);
           // Native editor dispatch returns synchronously; Pi awaits the actual input separately.
@@ -105,6 +110,13 @@ async function fixture(t) {
   emit('resources_discover');
   return {
     owner, receipt, binding, emit,
+    questionReceipt: () => JSON.parse(readFileSync(join(dir, 'terminal-startup-question.json'), 'utf8')),
+    render: () => editor.render(80),
+    flushFrame() {
+      const frame = requestedFrame;
+      requestedFrame = undefined;
+      frame?.();
+    },
     tick: () => t.mock.timers.tick(250),
     async submit(text) {
       const previous = submission;
@@ -121,6 +133,36 @@ async function fixture(t) {
     readTranscript: () => readFileSync(path, 'utf8'), transcript,
   };
 }
+
+test('REQ-SESSION-015 AC7: the writer publishes a fresh prompt render immediately after a question', async t => {
+  const f = await fixture(t, { ticket: 'initial' });
+  f.render();
+  assert.equal(f.receipt().promptRenderedAt, Date.now(), 'initial render is recorded without a periodic sample');
+  t.mock.timers.tick(10);
+  f.emit('ui_prompt_start', { kind: 'confirm' });
+  // Pi can restore and render the editor before delivering ui_prompt_end.
+  f.render();
+  assert.equal(f.receipt().promptRenderedAt, undefined, 'the early frame cannot certify an open question');
+  t.mock.timers.tick(10);
+  f.emit('ui_prompt_end');
+  assert.equal(f.receipt().promptRenderedAt, undefined, 'closing the question is not a render');
+  t.mock.timers.tick(10);
+  f.flushFrame();
+  assert.equal(f.receipt().promptRenderedAt, Date.now(), 'the idle editor renders again and publishes before the 250 ms sample');
+});
+
+test('REQ-SESSION-015 AC7: a second startup question keeps the first opening time', async t => {
+  const f = await fixture(t, { ticket: 'initial' });
+  const firstOpenedAt = Date.now();
+  f.emit('ui_prompt_start', { kind: 'confirm' });
+  t.mock.timers.tick(10);
+  f.emit('ui_prompt_end');
+  t.mock.timers.tick(10);
+  f.emit('ui_prompt_start', { kind: 'confirm' });
+  assert.equal(f.questionReceipt().waiting, true);
+  assert.equal(f.questionReceipt().openedAt, firstOpenedAt);
+  assert.equal(f.questionReceipt().closedAt, undefined);
+});
 
 test('REQ-AGENT-272 AC3+AC6: stopping fences the terminal and aborts the admitted pre-stream turn before release', async (t) => {
   const f = await fixture(t);

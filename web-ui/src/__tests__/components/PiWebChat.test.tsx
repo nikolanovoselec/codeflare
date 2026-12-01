@@ -345,6 +345,20 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       split.appendChild(doc.createElement('workspace-panel'));
       await Promise.resolve();
       expect(panel.style.maxHeight).toBe('');
+      split.classList.add('two-column-layout', 'navigation-panel-collapsed');
+      const sidebar = split.appendChild(doc.createElement('aside'));
+      sidebar.id = 'navigation-panel';
+      sidebar.appendChild(doc.createElement('app-navigation-panel'));
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('160px');
+
+      split.classList.remove('navigation-panel-collapsed');
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('');
+      split.classList.remove('two-column-layout');
+      split.classList.add('navigation-panel-collapsed');
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('');
       split.classList.add('two-column-layout');
       await Promise.resolve();
       expect(panel.style.maxHeight).toBe('160px');

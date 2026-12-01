@@ -147,6 +147,7 @@ export function createPiWebSurface(sessionId: string, generation: number, onDefi
   };
 
   return {
+    refresh,
     status,
     unavailable,
     showUnavailable,

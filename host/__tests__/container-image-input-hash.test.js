@@ -87,6 +87,7 @@ it('selects Pi qualification for shared Host and container lifecycle changes', (
     'scripts/patch-pi-goal-review-control.mjs',
     'scripts/patch-pi-plan-mode-tool-policy.mjs',
     'scripts/patch-pi-todo-loop-default-pause.mjs',
+    'scripts/patch-rpiv-advisor-picker.mjs',
   ]) assert.ok(selectsPi(path), `${path} must select Pi qualification`);
   assert.equal(selectsPi('host/__tests__/unrelated-host.test.js'), false);
   assert.equal(selectsPi('README.md'), false);
@@ -143,6 +144,7 @@ describe('deployment container image input hash', () => {
       'scripts/patch-pi-native-model-display.mjs',
       'scripts/patch-pi-subagents-notifications.mjs',
       'scripts/patch-rpiv-host-peers.mjs',
+      'scripts/patch-rpiv-advisor-picker.mjs',
       'scripts/patch-rpiv-question-timeout.mjs',
       'scripts/rpiv-question-timeout.mjs',
       'scripts/verify-pi-lockstep.mjs',
@@ -309,12 +311,12 @@ describe('deployment container image input hash', () => {
     assert.notEqual(imageHashResult().tag, beforeChromePatch,
       'changing the Chrome timeout profile must invalidate image reuse');
 
-    for (const path of ['scripts/patch-rpiv-question-timeout.mjs', 'scripts/rpiv-question-timeout.mjs']) {
+    for (const path of ['scripts/patch-rpiv-question-timeout.mjs', 'scripts/rpiv-question-timeout.mjs', 'scripts/patch-rpiv-advisor-picker.mjs']) {
       const before = imageHashResult().tag;
       write(path, 'questionnaire timeout policy change\n');
       commit(`change ${path}`);
       assert.notEqual(imageHashResult().tag, before,
-        'changing either questionnaire policy input must invalidate image reuse');
+        'changing an RPIV compatibility input must invalidate image reuse');
     }
 
     // Scanner selection and its interpretation are part of the retained qualification identity.

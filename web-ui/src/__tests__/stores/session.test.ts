@@ -2280,6 +2280,72 @@ describe('Session Store', () => {
       expect(sessionStore.isSessionInitializing('session-1')).toBe(false);
     });
 
+    it('REQ-TERM-043 AC7: preserves observed startup durations when the Code progress view remounts', async () => {
+      const id = 'code-timing';
+      mockGetSessions.mockResolvedValue([{
+        id, name: 'Code', workspace: 'terminal', status: 'stopped', lifecycle: 'stopped', generation: 6, revision: 1,
+        createdAt: new Date().toISOString(), lastAccessedAt: new Date().toISOString(),
+      }]);
+      await sessionStore.loadSessions();
+      const now = vi.spyOn(Date, 'now');
+      let progress!: Parameters<typeof api.startSession>[1];
+      let ready!: Parameters<typeof api.startSession>[2];
+      const captureStart: typeof api.startSession = (_id, publish, complete) => {
+        progress = publish;
+        ready = complete;
+        return () => {};
+      };
+      vi.mocked(api.startSession).mockImplementationOnce(captureStart).mockImplementationOnce(captureStart);
+      const mount = () => render(() => createComponent(InitProgress, {
+        sessionName: 'Code', get progress() { return sessionStore.getInitProgressForSession(id); },
+        connectingTerminal: 'Connecting Terminal',
+      }));
+      try {
+        now.mockReturnValue(1000);
+        const starting = sessionStore.startSession(id);
+        const first = mount();
+        progress({ stage: 'creating', progress: 5, message: 'Creating', startedAt: 1000 });
+        now.mockReturnValue(3000);
+        progress({ stage: 'starting', progress: 10, message: 'Starting', startedAt: 1000 });
+        now.mockReturnValue(6000);
+        progress({ stage: 'mounting', progress: 90, message: 'Preparing', startedAt: 1000 });
+        first.unmount();
+        now.mockReturnValue(10000);
+        progress({ stage: 'ready', progress: 100, message: 'Ready', startedAt: 1000, effectivePiSurface: 'terminal' });
+        ready(7, 12);
+        await starting;
+        const [connecting, setConnecting] = createSignal<string | undefined>('Connecting Terminal');
+        render(() => createComponent(InitProgress, {
+          sessionName: 'Code', get progress() { return sessionStore.getInitProgressForSession(id); },
+          get connectingTerminal() { return connecting(); },
+        }));
+        expect(screen.getByTestId('init-progress-step-0-time')).toHaveTextContent('2.0s');
+        expect(screen.getByTestId('init-progress-step-1-time')).toHaveTextContent('3.0s');
+        expect(screen.getByTestId('init-progress-step-3-time')).toHaveTextContent('4.0s');
+        expect(screen.getByText('Connecting Terminal', { selector: '.init-progress-stage-label' })).toBeVisible();
+        setConnecting(undefined);
+        expect(screen.getByText('Started in 9.0s')).toBeVisible();
+        now.mockReturnValue(12000);
+        const restarted = sessionStore.startSession(id);
+        progress({ stage: 'mounting', progress: 90, message: 'Preparing', startedAt: 12000 });
+        expect(screen.getByTestId('init-progress-step-0-time')).toHaveTextContent(/^$/);
+        now.mockReturnValue(15000);
+        progress({ stage: 'ready', progress: 100, message: 'Ready', startedAt: 12000, effectivePiSurface: 'terminal' });
+        ready(8, 13);
+        await restarted;
+        expect(screen.getByText('Started in 3.0s')).toBeVisible();
+      } finally {
+        now.mockRestore();
+        cleanup();
+        sessionStore.stopAllPolling();
+        sessionStore.dismissInitProgressForSession(id);
+        sessionStore._resetStartupGuards();
+        mockGetSessions.mockResolvedValue([]);
+        mockGetBatchSessionStatus.mockResolvedValue({ statuses: {} });
+        await sessionStore.loadSessions();
+      }
+    });
+
     it.each([undefined, 'chat'] as const)('REQ-TERM-043: matching Ready keeps Open available for surface %s', async surface => {
       const id = surface === 'chat' ? 'chat-ready-session' : 'terminal-ready-session';
       mockGetSessions.mockResolvedValue([{

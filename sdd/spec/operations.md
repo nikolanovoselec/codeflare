@@ -844,6 +844,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 - Runtime-lock changes remain subject to normal PR review.
 
+- The root, Pi, and shared npm-tools locks resolve minimatch 11.0.8 or later within 11.x. <!-- @impl: scripts/apply-npm-security-lock-pins.mjs::main --> <!-- @test: host/__tests__/npm-security-lock-pins.test.js (locks patched minimatch and its compatible matcher in all three affected trees) -->
 - Security floors: affected ip-address 10.x ≥10.5.1 for NAT64 local-use classification; Pi undici 8.x ≥8.10.2 for decompression error handling.
 - Host DOMPurify resolves 3.4.16 or later, excluding the reviewed sanitization advisory range.
 - Landing devalue resolves 5.9.3 or later, excluding the reviewed serialization advisory ranges.

@@ -167,11 +167,13 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         if (generation !== runtime.generation || cwd !== runtime.cwd) {
           send(res, 409, { error: 'Workspace does not match the Chat attachment' }); return;
         }
-        if (action === 'new' && Object.keys(data).length === 3) await runtime.chatIntent(attachment, { action });
+        let result;
+        if (action === 'new' && Object.keys(data).length === 3) result = await runtime.chatIntent(attachment, { action });
         else if (action === 'select' && typeof id === 'string' && Object.keys(data).length === 4) {
-          await runtime.chatIntent(attachment, { action, id });
+          result = await runtime.chatIntent(attachment, { action, id });
         } else { send(res, 400, { error: 'Invalid Chat intent' }); return; }
-        send(res, 202, { accepted: true });
+        if (result === 'unchanged') res.writeHead(204).end();
+        else send(res, 202, { accepted: true });
       } catch { send(res, 409, { error: 'Chat conversation is unavailable' }); }
       return;
     }

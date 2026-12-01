@@ -85,7 +85,88 @@ async function request(origin, path, expected = 200, body, headers = {}, timeout
   if (headers['x-forwarded-host'] && path.includes('/transcript-snapshot?')) {
     assert.equal(response.headers.has('x-codeflare-stock-transcript-received'), false, 'the browser must not receive internal timing stamps');
   }
-  return JSON.parse(result);
+  return expected === 204 ? undefined : JSON.parse(result);
+}
+
+async function verifyInitialCodePrompt(restored) {
+  const home = mkdtempSync('/tmp/pi-code-startup-');
+  const cwd = join(home, 'workspace');
+  const agentDir = join(home, '.pi/agent');
+  const runtimeRoot = join(home, 'run');
+  const runtimeDir = join(runtimeRoot, 'pi-web');
+  const environment = { HOME: home, PI_CODING_AGENT_DIR: agentDir, CODEFLARE_RUNTIME_ROOT: runtimeRoot,
+    CODEFLARE_PI_GENERATION: String(generation), CODEFLARE_PI_SURFACE: 'terminal', SESSION_ID: sessionId };
+  const runtime = createPiWebRuntime({ sessionId, generation, initialSurface: 'terminal', terminalMode: 'classic',
+    cwd, home, runtimeDir, profileRestored: () => true, cloneRestored: () => false });
+  const draft = 'unsubmitted-code-readiness-draft';
+  const draftReceipt = join(home, 'draft');
+  const restoredText = 'restored transcript must be visible at Open';
+  let cli;
+  try {
+    mkdirSync(cwd);
+    mkdirSync(agentDir, { recursive: true });
+    writeFileSync(join(agentDir, 'settings.json'), JSON.stringify({ defaultProvider: provider, defaultModel: model }));
+    writeFileSync(join(agentDir, 'models.json'), JSON.stringify({ providers: { [provider]: {
+      api: 'openai-completions', baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'offline-fixture', models: [{ id: model }],
+    } } }));
+    const questionFixture = join(home, 'readiness-fixture.ts');
+    writeFileSync(questionFixture, `
+import { writeFileSync } from 'node:fs';
+export default pi => {
+  pi.on('resources_discover', async (_, ctx) => {
+    if (!ctx.ui.getEditorComponent()) throw Error('expected the handoff editor to be installed first');
+    if (!await ctx.ui.confirm('Code startup question', 'Confirm before the prompt is ready.')) throw Error('not confirmed');
+  });
+  pi.on('session_start', (_, ctx) => {
+    ctx.ui.onTerminalInput(() => {
+      setImmediate(() => {
+        if (ctx.ui.getEditorText() === ${JSON.stringify(draft)}) writeFileSync(${JSON.stringify(draftReceipt)}, 'received');
+      });
+    });
+  });
+};
+`);
+    const stamp = new Date().toISOString();
+    let transcript;
+    if (restored) {
+      const id = randomUUID();
+      const dir = join(agentDir, 'sessions', `--${cwd.slice(1).replaceAll('/', '-')}--`);
+      mkdirSync(dir, { recursive: true });
+      transcript = join(dir, `restored_${id}.jsonl`);
+      writeFileSync(transcript, [
+        { type: 'session', id, cwd, version: 3, timestamp: stamp },
+        { type: 'message', id: 'a11', parentId: null, timestamp: stamp, message: { role: 'user', content: restoredText, timestamp: Date.now() } },
+      ].map(entry => JSON.stringify(entry)).join('\n') + '\n');
+    }
+    await runtime.initialize();
+    const startupStartedAt = Date.now();
+    const startup = () => runtime.initialTerminalStartup(startupStartedAt, 120_000);
+    cli = spawn('/usr/bin/script', ['-q', '-e', '-c',
+      'export CODEFLARE_PI_TERMINAL_PID=$$; set --; if [ -n "$CODEFLARE_PI_TERMINAL_SESSION_PATH" ]; then set -- --session "$CODEFLARE_PI_TERMINAL_SESSION_PATH"; fi; exec node --import /opt/codeflare/pi-web/native-preflight.mjs /usr/local/bin/pi --extension /opt/codeflare/pi-web/handoff-extension.ts --extension "$FIXTURE_EXTENSION" "$@"', '/dev/null'], {
+      cwd, env: { ...process.env, ...environment, TERM: 'xterm-256color', SHELL: '/bin/sh', FIXTURE_EXTENSION: questionFixture,
+        CODEFLARE_PI_TERMINAL_TICKET: 'initial', CODEFLARE_PI_TERMINAL_SESSION_PATH: transcript ?? '' },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const done = once(cli, 'close');
+    void done.catch(() => {});
+    let output = '';
+    for (const stream of [cli.stdout, cli.stderr]) stream.on('data', chunk => { output = (output + chunk).slice(-32768); });
+    cli.stdin.on('error', () => {});
+    await until('native Code startup question is rendered', () => startup() === 'question' && output.includes('Code startup question'));
+    assert.equal(startup(), 'question', 'the question does not release Open');
+    cli.stdin.write('\r');
+    await until('native Code prompt is ready', () => startup() === 'ready');
+    cli.stdin.write(draft);
+    await until('ready Code prompt receives a draft without inference', () => existsSync(draftReceipt));
+    if (restored) assert.ok(output.includes(restoredText));
+    cli.stdin.write('\x15\x04');
+    assert.deepEqual(await Promise.race([done, delay(5000, undefined, { ref: false })]), [0, null]);
+    await runtime.close();
+  } finally {
+    if (cli?.exitCode === null && cli.signalCode === null) cli.kill();
+    cli?.stdin.end();
+    rmSync(home, { recursive: true, force: true });
+  }
 }
 
 async function reopenTerminal(cwd, owner, released, readSwitch, exercise) {
@@ -141,7 +222,7 @@ async function qualify(ambiguous) {
   const owner = () => json(join(runtimeDir, 'owner.json'));
   const chat = () => json(join(runtimeDir, 'chat.json'));
   const terminal = () => json(join(runtimeDir, 'terminal.json'));
-  Object.assign(process.env, { HOME: home, PI_CODING_AGENT_DIR: agentDir, CODEFLARE_RUNTIME_ROOT: runtimeRoot,
+  Object.assign(process.env, { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), PI_CODING_AGENT_DIR: agentDir, CODEFLARE_RUNTIME_ROOT: runtimeRoot,
     CODEFLARE_PI_GENERATION: String(generation), CODEFLARE_PI_SURFACE: 'chat', SESSION_ID: sessionId });
 
   const calls = [];
@@ -238,9 +319,15 @@ async function qualify(ambiguous) {
     mkdirSync(cwd);
     mkdirSync(extensions, { recursive: true });
     const modelOrigin = await listen(modelServer);
-    writeFileSync(join(agentDir, 'settings.json'), JSON.stringify({ defaultProvider: provider, defaultModel: model }));
+    const advisorPackage = '/opt/codeflare/npm-tools/node_modules/@juicesharp/rpiv-advisor';
+    const advisorModels = Array.from({ length: 26 }, (_, index) => ({ id: `advisor-fixture-${index}`, name: 'Shared display name', reasoning: true }));
+    writeFileSync(join(agentDir, 'settings.json'), JSON.stringify({ defaultProvider: provider, defaultModel: model,
+      ...(exerciseStartupWaits && { packages: [advisorPackage] }),
+    }));
     writeFileSync(join(agentDir, 'models.json'), JSON.stringify({ providers: { [provider]: {
-      api: 'openai-completions', baseUrl: `${modelOrigin}/v1`, apiKey: 'local-fixture-not-a-secret', models: [{ id: model, input: ['text', 'image'] }],
+      api: 'openai-completions', baseUrl: `${modelOrigin}/v1`, apiKey: 'local-fixture-not-a-secret', models: [
+        { id: model, input: ['text', 'image'] }, ...(exerciseStartupWaits ? advisorModels : []),
+      ],
     } } }));
     // Only public Pi hooks are added; the image-owned handoff extension
     // still registers and writes all native ownership evidence itself.
@@ -694,6 +781,59 @@ export default function (pi) {
       assert.ok((lastInput() ?? 0) > (beforeCommand ?? 0), 'accepted command advances the idle input clock');
       await until('Pi extension processes scoped slash command', () => existsSync(commandReceipt));
       assert.deepEqual(JSON.parse(readFileSync(commandReceipt, 'utf8')), { args: 'hello there', id, cwd });
+      // REQ-AGENT-285 AC4–5: stock command, status, dialog and notification APIs.
+      const configPath = join(home, '.config/rpiv-advisor/advisor.json');
+      const transcriptBefore = readFileSync(runtime.binding.path, 'utf8');
+      const inbox = async () => (await api(`${ref}/notifications?${query}`)).notifications;
+      const inboxBefore = (await inbox()).length;
+      const dialog = (title, previous) => until(`Advisor ${title} dialog`, async () =>
+        (await api(`${ref}/status?${query}`)).pendingDialogs?.find(d => d.title.startsWith(title) && d.dialogId !== previous));
+      const answer = (d, value) => api(`${ref}/dialogs/answer`, 200, { cwd, dialogId: d.dialogId, value });
+      const cancel = d => api(`${ref}/dialogs/cancel`, 200, { cwd, dialogId: d.dialogId });
+      const openPicker = async () => {
+        assert.equal((await command(200, '/advisor')).type, 'done');
+        return dialog('Advisor Tool');
+      };
+      const modelOption = (d, id) => d.options.find(option => option.includes(`${provider}/${id} —`));
+      const findAdvisor = async id => {
+        let d = await openPicker();
+        for (let i = 0; i < 3; i++) {
+          assert.ok(d.options.length <= 24);
+          const option = modelOption(d, id);
+          if (option) return { d, option };
+          const next = d.options.find(option => option.includes('Next page'));
+          assert.ok(next, `missing model ${id}`);
+          await answer(d, next);
+          d = await dialog('Advisor Tool', d.dialogId);
+        }
+        assert.fail(`could not find Advisor model ${id}`);
+      };
+      const firstPage = await openPicker();
+      await answer(firstPage, firstPage.options.find(option => option.includes('Next page')));
+      const nextPage = await dialog('Advisor Tool', firstPage.dialogId);
+      assert.ok(nextPage.options.some(option => option.includes('Previous page')));
+      await cancel(nextPage);
+      assert.equal(existsSync(configPath), false);
+      const savedId = 'advisor-fixture-25';
+      const selected = await findAdvisor(savedId);
+      await answer(selected.d, selected.option);
+      const effort = await dialog('Reasoning Level');
+      const off = effort.options.find(option => option.includes('off (no reasoning sent)'));
+      assert.ok(off);
+      await answer(effort, off);
+      await until('Advisor saves selected model', () => existsSync(configPath) && json(configPath).modelKey === `${provider}/${savedId}`);
+      await until('one confirmation for the saved Advisor', async () => (await inbox()).length === inboxBefore + 1);
+      const previous = readFileSync(configPath, 'utf8');
+      await cancel(await openPicker());
+      const changed = await findAdvisor('advisor-fixture-0');
+      await answer(changed.d, changed.option);
+      await cancel(await dialog('Reasoning Level'));
+      const current = await findAdvisor(savedId);
+      assert.match(current.option, /✓/, 'cancelled effort for a different model leaves the live selection intact');
+      await cancel(current.d);
+      assert.equal(readFileSync(configPath, 'utf8'), previous);
+      assert.equal((await inbox()).length, inboxBefore + 1);
+      assert.equal(readFileSync(runtime.binding.path, 'utf8'), transcriptBefore);
       const first = Buffer.alloc(30_000_000, 0x31);
       const second = Buffer.alloc(20_000_000, 0x32);
       const batch = [attachment(first), attachment(second)];
@@ -893,6 +1033,7 @@ export default function (pi) {
       assert.equal((await health()).activeSessions, 1);
       rmSync(startupQuestionSeen, { force: true });
       rmSync(startupAnswer, { force: true });
+      await api('/_intent', 204, selectIntent(id));
       await api('/_intent', 202, newIntent);
       await revoked;
       const opening = await until('explicit new Chat offers a different attachment', async () => {
@@ -1159,5 +1300,9 @@ export default function (pi) {
   }
 }
 
+if (!retryOnly) {
+  await verifyInitialCodePrompt(false);
+  await verifyInitialCodePrompt(true);
+}
 await qualify(false);
 if (!retryOnly) await qualify(true);

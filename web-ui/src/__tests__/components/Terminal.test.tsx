@@ -405,6 +405,23 @@ describe('Terminal Component', () => {
       vi.mocked(terminalStore.getTerminal).mockReturnValue(undefined);
     });
 
+    it('REQ-TERM-043 AC8: exposes a native startup question without offering Open', () => {
+      vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(true);
+      const [question, setQuestion] = createSignal(false);
+      vi.mocked(sessionStore.getInitProgressForSession).mockImplementation(() => ({
+        stage: 'mounting', progress: 90, message: 'Preparing terminal', terminalStartupQuestion: question(),
+      }));
+      vi.mocked(terminalStore.getConnectionState).mockReturnValue('connected');
+      render(() => <Terminal {...defaultProps} terminalId="1" />);
+      const pane = document.querySelector<HTMLElement>('.terminal-container')!;
+      expect(pane).not.toBeVisible();
+      setQuestion(true);
+      expect(pane).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
+      setQuestion(false);
+      expect(pane).not.toBeVisible();
+    });
+
     it('REQ-TERM-043 AC4; REQ-TERM-044 AC2: OPEN reveals and focuses the already-mounted terminal', () => {
       const [initializing, setInitializing] = createSignal(true);
       vi.mocked(sessionStore.isSessionInitializing).mockImplementation(() => initializing());

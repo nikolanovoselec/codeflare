@@ -187,6 +187,7 @@ app.get('/startup-status', async (c) => {
       effectivePiSurface?: PiSurface;
       healthServerOk?: boolean;
       terminalServerOk?: boolean;
+      terminalStartupQuestion?: boolean;
       editorReady?: boolean;
       repositoryRestore?: HealthData['repositoryRestore'];
       repositoryRestoreRepos?: string[];
@@ -366,10 +367,22 @@ app.get('/startup-status', async (c) => {
       // Vibe's browser attachment has its own writer/history readiness gate.
       // Once the restored Host is admitting requests, the parked Terminal's
       // first output is not a dependency of that attachment.
-      const chatCanAttach = session && (session.effectivePiSurface ?? session.piSurface) === 'chat' && isPiWebEligible(session)
+      const surface = session?.effectivePiSurface ?? session?.piSurface;
+      const eligiblePi = session !== null && session !== undefined && isPiWebEligible(session);
+      const chatCanAttach = eligiblePi && surface === 'chat'
         && healthData.terminalServiceReady === true && healthData.initFlagObserved === true
         && (syncStatus === 'success' || syncStatus === 'skipped');
-      if (healthData.prewarmReady !== false || chatCanAttach) {
+      // Older images do not report native readiness. A current Host's explicit
+      // pending or wrong-generation result must not fall back to PTY output.
+      const native = eligiblePi && surface !== 'chat' ? healthData.nativeTerminalStartup : undefined;
+      const matchingNative = native && native.generation === session?.lifecycleGeneration ? native : undefined;
+      if (matchingNative?.status === 'failed') {
+        if (!await ownsReady()) return awaitStartClaim();
+        response.stage = 'error';
+        response.message = response.error = 'Pi did not become ready. Stop the session before starting it again.';
+        return c.json(response);
+      }
+      if ((native ? matchingNative?.status === 'ready' : healthData.prewarmReady !== false) || chatCanAttach) {
         // A healthy port isn't evidence that it belongs to this Start claim.
         const confirmed = await ownsReady();
         if (!confirmed) return awaitStartClaim();
@@ -382,6 +395,7 @@ app.get('/startup-status', async (c) => {
       response.stage = 'mounting';
       response.progress = 90;
       response.message = 'Preparing terminal...';
+      if (matchingNative?.status === 'question' && await ownsReady()) response.details.terminalStartupQuestion = true;
       response.details.containerStatus = cStatus;
       response.details.syncStatus = syncStatus;
       response.details.healthServerOk = true;

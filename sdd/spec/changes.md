@@ -4,6 +4,36 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-01: Vibe Sessions feedback and status bars
+
+- [Sessions](agents.md#req-agent-296-vibe-sessions-sidebar-preference) expands empty Chat to normal height. The sidebar footer [shows conversation changes](agents.md#req-agent-308-vibe-conversation-switch-feedback) while the existing status observer checks for the destination.
+- The main Vibe status bar adds [current-year copyright](agents.md#req-agent-309-vibe-status-bar-copyright) without changing the token and context display.
+
+## 2026-12-01: Goal blocks on attempts, not elapsed time
+
+- [Goal continuation](agents.md#req-agent-294-managed-goal-continuation-safety) has a three-minute minimum interval and blocks after five consecutive stalled automatic attempts. The full delay starts when Pi settles. Submitted user input or verified progress resets the streak; elapsed time alone never blocks Goal.
+
+## 2026-12-01: Vibe Advisor picker
+
+- [/advisor](agents.md#req-agent-306-advisor-configuration-in-vibe) uses stock Vibe dialogs with paged model selection and transactional cancel. Incompatible Advisor bumps fail [Shadow Pins qualification](agents.md#req-agent-307-advisor-release-qualification) before publication.
+
+## 2026-12-01: Persist Advisor settings across container restores
+
+- [Home sync](storage.md#req-stor-263-advisor-settings-persistence) includes the default RPIV Advisor settings file under either policy without admitting the rest of its configuration directory.
+
+## 2026-12-01: Pi Code startup continuity
+
+- [Terminal start](terminal.md#req-term-043-visible-terminal-readiness-gating) preserves completed step timings when its view remounts. A [managed Classic Pi Code start](session-lifecycle.md#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition) waits for its native writer without delaying terminal attachment. Timestamped question receipts allow a bounded answer window, and [tiled Code](terminal.md#req-term-046-visible-terminal-startup-connection) keeps progress visible until the primary terminal connects.
+
+## 2026-12-01: Lower-cost Pi Code status updates
+
+- The [Code terminal](agents.md#req-agent-056-pi-local-statusline-footer) uses a static working dot with valid Open TUI configuration, and standalone footer draws that render context share one fresh usage reading. Successful [startup preference updates](agents.md#req-agent-221-pi-startup-presentation-preferences) enable both the context percentage and bar, including after restore.
+
+## 2026-12-01: Pi terminal status and title
+
+- The [repository footer](agents.md#req-agent-267-repository-only-pi-session-status) refreshes after tools and checks for external branch changes every 15 seconds without republishing unchanged labels.
+- The [startup header](agents.md#req-agent-221-pi-startup-presentation-preferences) shows `CODEFLARE` in the border and `CDFLR` in the existing block-art style.
+
 ## 2026-12-01: Code Mode startup header
 
 - [Code Mode](agents.md#req-agent-221-pi-startup-presentation-preferences) hides model and resource inventories by default. Active Open TUI uses the `CDFRL` title without changing model cycling or resource loading.

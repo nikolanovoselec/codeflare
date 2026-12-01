@@ -2176,3 +2176,26 @@ The migration integrity, safe retry, termination and session-creation constraint
 **Status:** Implemented
 
 ---
+
+### REQ-STOR-263: Advisor settings persistence
+
+**Intent:** Restore the saved Advisor selection in a replacement container.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Both persistence policies sync the default home-level Advisor settings file without admitting sibling files or project-local copies. <!-- @impl: entrypoint.sh::RCLONE_FILTERS_COMMON --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-002/004/011/031/032: production persistence policy matrix) -->
+2. After successful sync and a fresh restore, Advisor shows the saved model and reasoning effort under either policy. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-the-vibe-advisor-picker -->
+
+**Constraints:** This rule does not extend sync eligibility to a custom XDG path.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-STOR-055](#req-stor-055-home-persistence-admission-and-scope-transitions)
+
+**Verification:** Automated: [Sync-policy matrix](../../host/__tests__/entrypoint-rclone-filters.test.js); Manual: [Check the Vibe Advisor picker](../../documentation/lanes/terminal-and-ide.md#check-the-vibe-advisor-picker)
+
+**Status:** Implemented
+
+---

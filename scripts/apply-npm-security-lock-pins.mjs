@@ -16,6 +16,26 @@ const BRACE_EXPANSION_5_1_0 = Object.freeze({
   }
 });
 
+const MINIMATCH_11_0_10 = Object.freeze({
+  version: "11.0.10",
+  resolved: "https://registry.npmjs.org/minimatch/-/minimatch-11.0.10.tgz",
+  integrity: "sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw==",
+  license: "BlueOak-1.0.0",
+  dependencies: {
+    "@isaacs/nonrecursive-glob-match": "^1.1.0",
+    "brace-expansion": "^5.0.12"
+  },
+  engines: { node: "20 || >=22" },
+  funding: { url: "https://github.com/sponsors/isaacs" }
+});
+
+const NONRECURSIVE_GLOB_MATCH_1_1_0 = Object.freeze({
+  version: "1.1.0",
+  resolved: "https://registry.npmjs.org/@isaacs/nonrecursive-glob-match/-/nonrecursive-glob-match-1.1.0.tgz",
+  integrity: "sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==",
+  license: "BlueOak-1.0.0"
+});
+
 const UNDICI_7_30_2 = Object.freeze({
   version: "7.30.2",
   resolved: "https://registry.npmjs.org/undici/-/undici-7.30.2.tgz",
@@ -71,6 +91,8 @@ function main() {
     throw new Error(`${lockPath} must contain a packages object`);
   }
 
+  const hasMinimatch11 = Object.entries(lock.packages).some(([path, metadata]) =>
+    /(?:^|\/)node_modules\/minimatch$/.test(path) && metadata?.version?.startsWith('11.'));
   let changed = false;
   for (const [packagePath, metadata] of Object.entries(lock.packages)) {
     if (!metadata?.version) continue;
@@ -78,6 +100,10 @@ function main() {
     let securityPin;
     if (packagePath === 'node_modules/brace-expansion' || packagePath.endsWith('/node_modules/brace-expansion')) {
       securityPin = BRACE_EXPANSION_5_1_0;
+    } else if (/(?:^|\/)node_modules\/minimatch$/.test(packagePath) && metadata.version.startsWith('11.')) {
+      securityPin = MINIMATCH_11_0_10;
+    } else if (hasMinimatch11 && /(?:^|\/)node_modules\/@isaacs\/nonrecursive-glob-match$/.test(packagePath) && metadata.version.startsWith('1.')) {
+      securityPin = NONRECURSIVE_GLOB_MATCH_1_1_0;
     } else if (packagePath === 'node_modules/undici' || packagePath.endsWith('/node_modules/undici')) {
       if (metadata.version.startsWith('7.')) securityPin = UNDICI_7_30_2;
       if (metadata.version.startsWith('8.')) securityPin = UNDICI_8_13_1;

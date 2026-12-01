@@ -981,17 +981,24 @@ function startSession(id: string, surface?: PiSurface, freshChat = false): Promi
     };
 
     let readyProgress: InitProgress | undefined;
+    const startAttempt = Symbol();
+    let stageStartedAt: NonNullable<InitProgress['stageStartedAt']> = {};
     const cleanup = api.startSession(
       id,
       (progress) => {
         if (!pending) return;
+        const stage = progress.stage === 'verifying' ? 'syncing' : progress.stage;
+        if (stageStartedAt[stage] === undefined) {
+          stageStartedAt = { ...stageStartedAt, [stage]: Date.now() };
+        }
+        const observed = { ...progress, stageStartedAt, startAttempt };
         if (progress.stage === 'ready') {
-          readyProgress = progress; // Publish only after checking generation ownership below.
+          readyProgress = observed; // Publish only after checking generation ownership below.
           return;
         }
         setState(
           produce((s) => {
-            s.initProgressBySession[id] = progress;
+            s.initProgressBySession[id] = observed;
           })
         );
       },

@@ -33,7 +33,7 @@ case "$PKG" in
     (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
     (cd preseed/npm-tools && npm ci --ignore-scripts --no-audit --no-fund)
     # The shared verifier repairs Todo/advisor/questionnaire host peers
-    # and applies the exact-version questionnaire timeout transform.
+    # and requires the candidate to match the reviewed Advisor picker and questionnaire transforms.
     # Both SDKs must load the prepared trio before any branch is pushed.
     node scripts/verify-rpiv-host-peers.mjs preseed/agents/pi/node_modules
     node scripts/verify-rpiv-host-peers.mjs preseed/agents/pi/node_modules preseed/npm-tools/node_modules

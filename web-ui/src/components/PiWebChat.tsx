@@ -5,7 +5,14 @@ import PiWebSwitchControls from './PiWebSwitchControls';
 
 export type ChatPanelSize = { compactHeight?: number; expanding?: boolean };
 
-interface PiWebChatProps {
+export type ChatConversationAction = 'new' | 'select';
+type ChatConversationPhase = 'start' | 'accepted' | 'rejected' | 'unchanged';
+type ConversationFeedback = {
+  conversationAction?: ChatConversationAction;
+  onConversationChange?: (action: ChatConversationAction, phase: ChatConversationPhase) => void;
+};
+
+interface PiWebChatProps extends ConversationFeedback {
   sessionId: string;
   generation: number;
   status: PiWebStatus;
@@ -68,7 +75,7 @@ function focusStockStartupPrompt(frame: HTMLIFrameElement, doc: Document, src: s
   } catch { /* The normal Open already revealed Chat. Never retry focus. */ }
 }
 
-function StockChatFrame(props: { src: string; keyboardInset: number; startupQuestion?: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: boolean) => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
+function StockChatFrame(props: ConversationFeedback & { src: string; keyboardInset: number; startupQuestion?: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: boolean) => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
   // Pi Web 1.202611.5 prefers a saved browser theme to the gateway default.
   // Return to the Codeflare default once per origin, before the stock frame reads storage.
   try {
@@ -171,9 +178,11 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
         if (complete) { stopSampling(); dom.disconnect(); layout?.disconnect(); }
         return;
       }
-      // Stock switches to two-column layout when its right pane is collapsed.
-      // Keep an open Files pane usable even before the first Chat message.
-      if (app.shadowRoot?.querySelector('.shell:not(.two-column-layout) > workspace-panel')) {
+      // Keep the stock Files and Sessions panes usable before the first message.
+      if (app.shadowRoot?.querySelector(
+        '.shell:not(.two-column-layout) > workspace-panel, ' +
+        '.shell:not(.navigation-panel-collapsed) > #navigation-panel > app-navigation-panel',
+      )) {
         compact();
         return;
       }
@@ -204,6 +213,25 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
   onCleanup(() => { cancel(); clearTimeout(expansionTimer); props.onPanelSize?.(); props.onStartupReady?.(false); props.onStartupFailure?.(false); });
 
   let firstDocument: Document | undefined;
+  const [feedbackDocument, setFeedbackDocument] = createSignal<Document>();
+  createEffect(() => {
+    const doc = feedbackDocument();
+    if (!doc) return;
+    if (props.conversationAction) doc.documentElement.setAttribute('data-codeflare-conversation-change', props.conversationAction);
+    else doc.documentElement.removeAttribute('data-codeflare-conversation-change');
+  });
+  createEffect(() => {
+    const doc = feedbackDocument();
+    if (!doc) return;
+    const receive = (event: Event) => {
+      const { action, phase } = (event as CustomEvent).detail ?? {};
+      if ((action === 'new' || action === 'select') && (phase === 'start' || phase === 'accepted' || phase === 'rejected' || phase === 'unchanged')) {
+        props.onConversationChange?.(action, phase);
+      }
+    };
+    doc.addEventListener('codeflare-conversation-change', receive);
+    onCleanup(() => doc.removeEventListener('codeflare-conversation-change', receive));
+  });
   const loaded = (frame: HTMLIFrameElement) => {
     cancel();
     props.onStartupReady?.(false);
@@ -211,11 +239,13 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
     compact();
     props.onPanelSize?.();
     const doc = frame.contentDocument;
+    setFeedbackDocument(undefined);
     const app = doc?.querySelector('pi-web-app');
     if (!doc || new URL(doc.URL).pathname !== new URL(props.src).pathname || !app) {
       props.onStartupFailure?.(true);
       return;
     }
+    setFeedbackDocument(doc);
     firstDocument ??= doc;
     const shell = document.documentElement;
     const updatePromptAccent = () => {
@@ -426,7 +456,8 @@ export default function PiWebChat(props: PiWebChatProps) {
       <div class="pi-web-chat__space">
         <Show when={frame()} keyed
           fallback={<p role="status">{props.status.chatUrl ? 'Chat could not be opened.' : 'Preparing Chat…'}</p>}>
-          {source => <StockChatFrame src={source.src} keyboardInset={innerKeyboardInset()} startupQuestion={props.status.startupQuestion} onPanelSize={props.onPanelSize} onStartupReady={(...result) => {
+          {source => <StockChatFrame src={source.src} conversationAction={props.conversationAction}
+            onConversationChange={props.onConversationChange} keyboardInset={innerKeyboardInset()} startupQuestion={props.status.startupQuestion} onPanelSize={props.onPanelSize} onStartupReady={(...result) => {
             if (result[0]) source.budget.attempts = 0;
             props.onStartupReady?.(...result);
           }} onStartupFailure={setFrameFailed} />}

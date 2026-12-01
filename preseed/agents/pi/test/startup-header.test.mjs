@@ -11,7 +11,7 @@ import { build } from 'esbuild';
 
 const agent = fileURLToPath(new URL('../', import.meta.url));
 
-test('REQ-AGENT-221 AC6: renders the branded Open TUI header at narrow and wide widths', async t => {
+async function terminal(t, { mode = 'tui' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'pi-startup-header-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   symlinkSync(join(agent, 'node_modules'), join(dir, 'node_modules'), 'dir');
@@ -28,7 +28,8 @@ test('REQ-AGENT-221 AC6: renders the branded Open TUI header at narrow and wide 
     else process.env.PI_CODING_AGENT_DIR = previous;
   });
   writeFileSync(join(dir, 'open-tui.json'), JSON.stringify({ enabled: true, header: true,
-    footerSegments: { gitBranch: false, gitStatus: false } }));
+    footerSegments: { cwd: false, hostname: false, gitBranch: false, gitStatus: false, runtime: false,
+      context: true, contextBar: true, tokens: false, cost: false, liveTps: false } }));
   const bundle = join(dir, 'adapter.mjs');
   await build({ entryPoints: [adapter], outfile: bundle, bundle: true,
     packages: 'external', platform: 'node', format: 'esm' });
@@ -40,21 +41,79 @@ test('REQ-AGENT-221 AC6: renders the branded Open TUI header at narrow and wide 
     getCommands: () => [], getThinkingLevel: () => 'off',
     registerCommand() {}, registerToolRenderer() {}, registerMarkdownTransformer() {},
   });
-  let header, editor;
-  const ctx = { mode: 'tui', hasUI: true, cwd: dir, model: { id: 'fixture-model' }, ui: {
-    theme: { fg: (_color, text) => `\x1b[36m${text}\x1b[39m`, bold: text => text },
-    setHeader: factory => { header = factory?.(); },
-    setFooter() {}, getEditorComponent: () => editor,
-    setEditorComponent: factory => { editor = factory; },
-  } };
-  t.after(() => handlers.get('session_shutdown')({ type: 'session_shutdown' }, ctx));
-  await handlers.get('session_start')({ type: 'session_start' }, ctx);
+  let header, footer, editor, indicator, usageReads = 0;
+  let usage = { percent: 25, tokens: 25000, contextWindow: 100000 };
+  const theme = { fg: (_color, text) => `\x1b[36m${text}\x1b[39m`, bold: text => text };
+  const ctx = { mode, hasUI: true, cwd: dir, model: { id: 'fixture-model' },
+    sessionManager: { getCwd: () => dir, getLeafId: () => 'same-leaf', getEntries: () => [], getSessionName: () => undefined },
+    getContextUsage() { usageReads++; return usage; },
+    ui: {
+      theme,
+      setHeader: factory => { header = factory?.(); },
+      setFooter: factory => { footer?.dispose(); footer = factory?.({ requestRender() {} }, theme, {
+        onBranchChange: () => () => {}, getExtensionStatuses: () => new Map([['repo', 'codeflare:develop']]),
+      }); },
+      getEditorComponent: () => editor,
+      setEditorComponent: factory => { editor = factory; },
+      setWorkingIndicator: options => { indicator = options; },
+    },
+  };
+  function emit(type, details = {}) { return handlers.get(type)({ type, ...details }, ctx); }
+  t.after(() => emit('session_shutdown'));
+  await emit('session_start');
+  return { header, footer, indicator, emit, usageReads: () => usageReads,
+    setUsage(value) { usage = value; } };
+}
+
+test('REQ-AGENT-221 AC6: renders the branded Open TUI header at narrow and wide widths', async t => {
+  const { header } = await terminal(t);
   assert.ok(header, 'foreground startup installs the header');
   for (const width of [23, 24, 80]) {
     const lines = header.render(width);
     const title = stripTerminalSequences(lines[0]);
-    assert.ok(title.includes(`CDFRL v${VERSION}`), `${width}: ${title}`);
+    assert.ok(title.includes(`CODEFLARE v${VERSION}`), `${width}: ${title}`);
     assert.ok(lines.every(line => visibleWidth(line) <= width));
-    if (width >= 24) assert.ok(title.endsWith('╮'), `${width}: ${title}`);
+    if (width >= 24) {
+      assert.ok(title.endsWith('╮'), `${width}: ${title}`);
+      // Intentional four-row block-letter artwork; ignore the independent tips column.
+      assert.deepEqual(lines.slice(3, 7).map(line => stripTerminalSequences(line).split('│')[1].trim()), [
+        '███ ██  ███ █   ██',
+        '█   █ █ █   █   █ █',
+        '█   █ █ ██  █   ██',
+        '███ ██  █   ███ █ █',
+      ]);
+    }
   }
+});
+
+test('REQ-AGENT-056 AC5: configures a single visible working frame only in Code', async t => {
+  await t.test('Code', async t => {
+    const { indicator, emit, footer } = await terminal(t);
+    assert.deepEqual(indicator?.frames.map(stripTerminalSequences), ['●']);
+    const text = () => footer.render(80).map(stripTerminalSequences).join('\n');
+    await emit('agent_start');
+    assert.match(text(), /working.*\ds/);
+    await emit('agent_end');
+    assert.match(text(), /done.*\ds/);
+  });
+  await t.test('RPC', async t => {
+    const { indicator, footer } = await terminal(t, { mode: 'rpc' });
+    assert.equal(indicator, undefined);
+    assert.equal(footer, undefined);
+  });
+});
+
+test('REQ-AGENT-056 AC6: shows fresh context and the bar with one usage read per footer draw', async t => {
+  const { footer, usageReads, setUsage } = await terminal(t);
+  const draw = () => footer.render(80).map(stripTerminalSequences).join('\n');
+  const before = usageReads();
+  const first = draw();
+  assert.match(first, /\[.+\].*25\.0%/);
+  assert.match(first, /codeflare:develop/);
+  assert.equal(usageReads() - before, 1, 'the full and compact layouts share a context sample');
+  setUsage({ percent: 75, tokens: 75000, contextWindow: 100000 });
+  const second = draw();
+  assert.match(second, /\[.+\].*75\.0%/);
+  assert.notEqual(first.match(/\[.+?\]/)?.[0], second.match(/\[.+?\]/)?.[0]);
+  assert.equal(usageReads() - before, 2, 'the next draw reads current usage even with the same leaf');
 });

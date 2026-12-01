@@ -1,7 +1,7 @@
 import { Component, batch, createSignal, createMemo, createEffect, createRoot, mapArray, onMount, onCleanup, For, Show, untrack } from 'solid-js';
 import Header from './Header';
 import TerminalArea from './TerminalArea';
-import PiWebChat, { type ChatPanelSize } from './PiWebChat';
+import PiWebChat, { type ChatConversationAction, type ChatPanelSize } from './PiWebChat';
 import PiWebSwitchControls from './PiWebSwitchControls';
 import { createPiWebSurface, isPiWebSwitchPending } from '../hooks/usePiWebSurface';
 import type { PiWebStatus } from '../api/pi-web';
@@ -391,10 +391,15 @@ const Layout: Component<LayoutProps> = (props) => {
   const prepareNativeTerminal = () => (handoffTarget() === 'terminal' && piWebStatus()?.surface === 'terminal')
     || (handoffTarget() === 'chat' && displayedPi().surface === 'terminal' && !!piWebStatus()?.startupQuestion);
   const preparePiWebPanel = () => handoffTarget() === 'chat';
+  const [conversationChange, setConversationChange] = createSignal<{ frame: ChatFrame; action: ChatConversationAction; status: PiWebStatus }>();
   const shownChatStatus = createMemo((previous?: { frame?: ChatFrame; status?: NonNullable<ReturnType<typeof piWebStatus>> }) => {
     const active = activePi();
     const scope = active?.scope;
     const status = piWebStatus();
+    const original = conversationChange();
+    if (original && original.frame.scope === scope && status?.chatUrl === original.frame.url && isPiWebSwitchPending(status)) {
+      return { frame: original.frame, status };
+    }
     if (active && scope && status?.chatUrl && (status.surface === 'chat' || status.target === 'chat' && status.phase === 'opening')) {
       const requestId = status.target === 'chat' && (status.phase === 'opening' || status.phase === 'complete')
         ? status.requestId : undefined;
@@ -404,16 +409,24 @@ const Layout: Component<LayoutProps> = (props) => {
         ? old : { scope, id: active.id, generation: active.generation, url: status.chatUrl, requestId };
       return { frame, status };
     }
-    if (previous?.frame?.scope === scope && displayedPi().surface === 'chat' && handoffTarget() === 'terminal') {
+    if (previous?.frame?.scope === scope && displayedPi().surface === 'chat'
+      && (handoffTarget() === 'terminal' || conversationChange()?.frame.scope === scope && isPiWebSwitchPending(status))) {
       return { frame: previous?.frame, status: previous?.status };
     }
     return {};
+  });
+  const questionConversationFrame = createMemo<ChatFrame | undefined>(previous => {
+    const selected = shownChatStatus().frame;
+    return conversationChange() && (piWebStatus()?.startupQuestion || previous === selected) ? selected : undefined;
   });
   const chatFrames = createMemo(() => {
     const active = shownChatStatus().frame;
     const parked = retainedChats().map(entry => entry.frame).filter(frame => frame.scope !== active?.scope);
     // Retain insertion-independent DOM order so changing selection never moves an iframe.
-    return (active ? [...parked.slice(-1), active] : parked).sort((a, b) => a.id.localeCompare(b.id) || a.generation - b.generation);
+    const outgoing = conversationChange()?.frame;
+    const displayed = active ? [...parked.slice(-1), active] : parked;
+    if (active && outgoing && outgoing.scope === active.scope && outgoing !== active) displayed.splice(displayed.indexOf(active), 0, outgoing);
+    return displayed.sort((a, b) => a.id.localeCompare(b.id) || a.generation - b.generation);
   });
   const reportChatLoad = (frame: ChatFrame, ready: boolean, focusPrompt?: () => void) => {
     if (shownChatStatus().frame !== frame) return;
@@ -423,6 +436,17 @@ const Layout: Component<LayoutProps> = (props) => {
     }
     setChatLoad(previous => ready ? { frame, focusPrompt } : previous?.frame === frame ? undefined : previous);
   };
+  createEffect(() => {
+    const change = conversationChange();
+    if (!change) return;
+    const status = piWebStatus();
+    const selected = shownChatStatus().frame;
+    if (change.frame.scope !== piWeb()
+      || (status?.requestId !== change.status.requestId && (status?.phase === 'failed' || status?.phase === 'uncertain' || status?.phase === 'cancelled'))
+      || (selected && selected.url !== change.frame.url && (chatLoad()?.frame === selected || exhaustedChatFrame() === selected))) {
+      setConversationChange(undefined);
+    }
+  });
   const chatStartupReady = () => !!chatLoad() && chatLoad()?.frame === shownChatStatus().frame;
   const freshChatOpen = createMemo((previous?: { start: FreshChatStart; frame?: ChatFrame; blocked: boolean }) => {
     const start = sessionStore.freshChatStart;
@@ -1482,6 +1506,8 @@ const Layout: Component<LayoutProps> = (props) => {
 
         {/* Middle section - main content */}
         <div class="layout-middle" classList={{ 'layout-middle--chat-expanding': !!activeChatPanelSize()?.expanding }}>
+          <p class="pi-web-conversation-announcement" role="status">{conversationChange()?.action === 'new'
+            ? 'Creating conversation…' : conversationChange()?.action === 'select' ? 'Opening conversation…' : ''}</p>
           {/* Main content */}
           <TerminalArea
             workspaceMode={dashboardWorkspaceMode()}
@@ -1560,14 +1586,27 @@ const Layout: Component<LayoutProps> = (props) => {
               </Show>
               <For each={chatFrames()}>{frame => {
                 const selected = () => shownChatStatus().frame === frame;
+                const outgoing = () => conversationChange()?.frame;
+                const transferring = () => outgoing()?.scope === frame.scope && outgoing() !== shownChatStatus().frame;
+                const showOutgoing = () => transferring() && outgoing() === frame && !questionConversationFrame();
+                const preloading = () => transferring() && selected() && questionConversationFrame() !== frame;
                 const { frames } = recoveryFor(frame.id, frame.generation);
                 const attachment = frame.url.split('?', 1)[0];
                 const retryBudget = frames.get(attachment) ?? { attempts: 0 };
                 frames.set(attachment, retryBudget);
                 const parked = untrack(() => retainedChats().find(entry => entry.frame === frame)?.status ?? shownChatStatus().status!);
-                return <div class="pi-web-chat" style={{ display: selected() ? undefined : 'none' }}>
-                  <PiWebChat sessionId={frame.id} generation={frame.generation} status={selected() ? shownChatStatus().status! : parked}
+                return <div class="pi-web-chat" classList={{ 'layout-hidden-handoff-pane': preloading() }}
+                  style={{ display: selected() || showOutgoing() ? undefined : 'none', visibility: preloading() ? 'hidden' : undefined }}
+                  inert={preloading() || showOutgoing()}>
+                  <PiWebChat sessionId={frame.id} generation={frame.generation} status={selected() ? shownChatStatus().status! : showOutgoing() ? conversationChange()!.status : parked}
                     progressInMenu={modeAvailable()} onCancel={cancelPiWeb} onRetry={selected() ? retryPiWeb() : undefined}
+                    conversationAction={(selected() || showOutgoing()) && conversationChange()?.frame.scope === frame.scope ? conversationChange()?.action : undefined}
+                    onConversationChange={(action, phase) => {
+                      if (!selected() || frame.scope !== piWeb()) return;
+                      if (phase === 'start') setConversationChange({ frame, action, status: shownChatStatus().status! });
+                      else if ((phase === 'rejected' || phase === 'unchanged') && conversationChange()?.frame === frame) setConversationChange(undefined);
+                      else if (phase === 'accepted') void frame.scope.refresh();
+                    }}
                     onPanelSize={size => reportChatPanelSize(frame, size)}
                     fitTabletKeyboard={selected() && showOpenChatPanel()}
                     onKeyboardInset={inset => { if (selected()) setChatKeyboardFit(inset > 0 ? { frame, inset } : undefined); }}

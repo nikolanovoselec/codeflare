@@ -197,6 +197,7 @@ jobs:
               - 'preseed/npm-tools/package.json'
               - 'scripts/qualify-pi-mcp.mjs'
               - 'host/__tests__/pi-mcp-stock.test.js'
+              - 'scripts/patch-rpiv-advisor-picker.mjs'
               - 'scripts/patch-rpiv-question-timeout.mjs'
               - 'scripts/rpiv-question-timeout.mjs'
               - 'scripts/verify-rpiv-host-peers.mjs'
@@ -1117,9 +1118,12 @@ jobs:
         with:
           key-prefix: root
 
-      - name: Install pristine lock-matched Pi dependencies
+      - name: Install lock-matched Pi dependencies and prepare Advisor
         working-directory: preseed/agents/pi
-        run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
+        run: |
+          npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
+          node ../../../scripts/patch-rpiv-host-peers.mjs node_modules
+          node ../../../scripts/patch-rpiv-advisor-picker.mjs node_modules/@juicesharp/rpiv-advisor
 
       - name: Prepare the locked pi-web artifact
         working-directory: image/pi-web

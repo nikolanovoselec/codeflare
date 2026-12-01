@@ -13,6 +13,7 @@ interface NativeReceipt extends PiTranscript {
   instance: string;
   ticket?: string;
   idle: boolean;
+  promptRenderedAt?: number;
   stopRequested?: string;
   releaseReady?: string;
   released?: boolean;
@@ -79,6 +80,8 @@ export function createPiWebRuntime(options: {
   let attachment: string | undefined;
   let revokeAttachment: (() => void) | undefined;
   let terminalTicket = initialSurface === 'terminal' ? 'initial' : undefined;
+  let codeStartupComplete = false;
+  let codeStartupFailed = false;
   let chatUrl: string | undefined;
   let chatStartup: AbortController | undefined;
   let chatAttachDeadline: number | undefined;
@@ -527,13 +530,13 @@ export function createPiWebRuntime(options: {
     return ref;
   }
 
-  async function chatIntent(expectedAttachment: string, intent: ChatIntent): Promise<void> {
+  async function chatIntent(expectedAttachment: string, intent: ChatIntent): Promise<'unchanged' | 'switching'> {
     if (retiring || options.terminalMode !== 'classic' || expectedAttachment !== attachment || !chatReady
       || !handoff.permits('chat', 'work')) throw new Error('Chat attachment is not active');
     const selected = intent.action === 'select' ? savedMember(intent.id) : undefined;
     if (intent.action === 'select') {
       if (!selected) throw new Error('Saved Pi conversation is unavailable');
-      if (selected.id === binding?.id) return;
+      if (selected.id === binding?.id) return 'unchanged';
     }
     const requestId = randomUUID();
     let rejected = false;
@@ -542,6 +545,7 @@ export function createPiWebRuntime(options: {
     void handoff.rebindChat({ generation, requestId }, async () => selected ?? seedChat()).catch(() => { rejected = true; });
     await Promise.resolve();
     if (rejected) throw new Error('Chat selection was not accepted');
+    return 'switching';
   }
 
   async function close(): Promise<void> {
@@ -615,6 +619,43 @@ export function createPiWebRuntime(options: {
     }
   }
 
+  function initialTerminalStartup(startedAt: number, startupBudgetMs: number, now = Date.now()): 'pending' | 'question' | 'ready' | 'failed' {
+    if (codeStartupComplete) return 'ready';
+    if (codeStartupFailed) return 'failed';
+    if (!startedAt) return 'pending';
+    const deadline = startedAt + startupBudgetMs;
+    let cutoff = deadline;
+    let waiting = false;
+    const inWindow = (at: number | undefined, end: number): at is number =>
+      at !== undefined && Number.isSafeInteger(at) && at >= startedAt && at < end && at <= now;
+    try {
+      const state = handoff.status();
+      if (!retiring && !closed && bootPhase === undefined && initialSurface === 'terminal' && terminalTicket === 'initial'
+        && state.surface === 'terminal' && state.phase === 'active') {
+        const question = loadJson<Pick<NativeReceipt, 'generation' | 'ticket' | 'pid' | 'startTime'> & { waiting: boolean; openedAt: number; closedAt?: number }>(
+          join(runtimeDir, 'terminal-startup-question.json'));
+        const validQuestion = question?.generation === generation && question.ticket === terminalTicket
+          && Number.isSafeInteger(question.pid) && question.pid > 1 && typeof question.startTime === 'string'
+          && processMatches(question) ? question : undefined;
+        if (validQuestion && inWindow(validQuestion.openedAt, deadline)) cutoff += STARTUP_QUESTION_ALLOWANCE_MS;
+        waiting = validQuestion?.waiting === true;
+        const observed = waiting ? undefined : receipt('terminal');
+        if (observed && !observed.quit && !observed.released && processMatches(observed)
+          && inWindow(observed.promptRenderedAt, cutoff)
+          && (!validQuestion || validQuestion.pid === observed.pid && validQuestion.startTime === observed.startTime
+            && inWindow(validQuestion.closedAt, cutoff) && observed.promptRenderedAt >= validQuestion.closedAt)) {
+          codeStartupComplete = true;
+          return 'ready';
+        }
+      }
+    } catch { /* Missing or invalid evidence cannot release startup. */ }
+    if (now >= cutoff) {
+      codeStartupFailed = true;
+      return 'failed';
+    }
+    return waiting ? 'question' : 'pending';
+  }
+
   return {
     handoff,
     get binding() { return binding; },
@@ -630,6 +671,7 @@ export function createPiWebRuntime(options: {
     get generation() { return generation; },
     get legacyHerdr() { return legacyHerdr; },
     get cwd() { return cwd; },
+    initialTerminalStartup,
     beginChatAttachment() {
       chatAttachedAt ??= performance.now();
       chatAttachDeadline ??= Date.now() + CHAT_ATTACH_TIMEOUT_MS;

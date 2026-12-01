@@ -35,16 +35,16 @@ const REVIEWED_05415 = {
   'src/goal-contract.ts': ['8add9c3b4715b09c79962e1aefe0279a9a83fabf3e4a998cef2fff2bc2f29d15'],
   'src/goal.ts': ['edfc9affd3b7b9492f31fea833a67590a97b51a94a68cf39e95908424cf4db3e', '12c9c560d54c1d455ecb69547454b356d2f3386acbe5c63920668e7f6bc8fbd0'],
   'src/index.ts': ['6ab0c01a44bf7bb78010c9d55713edbacb5a1bfbaa10d558835f906d589b6082'],
-  'src/lifecycle.ts': ['e758af48b13dd7688bbc6adb9a2881f6cc0d7c34b702eb37b894d22d79b10a23', '9c820876c4ef5dc29a0b0eedb99bbbd0e8adf844548e2846eab05f2f46edb0b2', '1b382e17997fd6787a840c458485c9154762b5cad6353e8a14564af6f14726e0'],
+  'src/lifecycle.ts': ['e758af48b13dd7688bbc6adb9a2881f6cc0d7c34b702eb37b894d22d79b10a23', '9c820876c4ef5dc29a0b0eedb99bbbd0e8adf844548e2846eab05f2f46edb0b2', '1b382e17997fd6787a840c458485c9154762b5cad6353e8a14564af6f14726e0', '2394e7a07b77e87a4f8b69e2344a211cb70b9db6800e46f5850ed9aae090ecbb'],
   'src/markers.ts': ['cfd25799640ac51230c7f11740cb7d8dd955d7ef7c461e0d3ca9286a7968d837'],
   'src/menu.ts': ['5a64f4eb6c1bc1d2cc02956df30b3f5eeaf9cedafaf7265704c1c958758fede4'],
-  'src/persistence.ts': ['fc4a213f97c9396fcdfa9123266c4095d092e64bdc96f5e45322e471614bd47c', '569a15d883edc43f65caf4e2cc4c2aad35c849f0929366d6c693c0ed0d203306'],
-  'src/prompts.ts': ['9aec92ac4d8319dd1086a072271c75be8f638a0692fd8a03d10fda4b9337c88c', '8595c4a6aee3b485504f6c0d0ab51091d669fc6bfd9ff89ba94c251934ef2231', 'f32fec7ff2b06897024610b420064f007191732c7f7559a79212ced6063f1f93'],
+  'src/persistence.ts': ['fc4a213f97c9396fcdfa9123266c4095d092e64bdc96f5e45322e471614bd47c', '569a15d883edc43f65caf4e2cc4c2aad35c849f0929366d6c693c0ed0d203306', '4fa8d1bc25bd671476d8eca90b1172258729169d5d7dbcedb76a5771c86590d3'],
+  'src/prompts.ts': ['9aec92ac4d8319dd1086a072271c75be8f638a0692fd8a03d10fda4b9337c88c', '8595c4a6aee3b485504f6c0d0ab51091d669fc6bfd9ff89ba94c251934ef2231', 'f32fec7ff2b06897024610b420064f007191732c7f7559a79212ced6063f1f93', 'c0c33c9dfd8aa073dc8556c3ded2ad776042e339a3cc20218fb89c03fa803fdb'],
   'src/run-protocol.ts': ['05a387d77f28502eca06213460fdb375614d784741a306b7e66a7fff9bd3bba3'],
-  'src/runtime.ts': ['4dbb2be140a035241265724ebb91401a08417f4d8abed2e58973bf8baa72f706', '3c44ff728961ab627b334a32ce847cfdfefa6125763e9839680df63d2eee1ea0', '4019c9459448c51f3c0efdf4ba8544b4a7b9ebbb74651ff37c9b3204126621b6'],
-  'src/safety.ts': ['e12c9fb224286697b4424c976a5c159c2a2bdca70feb34e756b208f92182b8e8', 'd08d3a99ac0b4e4e0c87c5c81eb30ea5df832632078a6ab6283aeb01a3a6ff5d', 'bbc3cf5eb62de385a45ba305234714ecaa6dc45388c4a5850c15f4afcc54934a'],
+  'src/runtime.ts': ['4dbb2be140a035241265724ebb91401a08417f4d8abed2e58973bf8baa72f706', '3c44ff728961ab627b334a32ce847cfdfefa6125763e9839680df63d2eee1ea0', '4019c9459448c51f3c0efdf4ba8544b4a7b9ebbb74651ff37c9b3204126621b6', '882f238d3fcab62fc66585cd2d6c280bbc82b4ad07fc0b0a432e2f1d1fa18a13'],
+  'src/safety.ts': ['e12c9fb224286697b4424c976a5c159c2a2bdca70feb34e756b208f92182b8e8', 'd08d3a99ac0b4e4e0c87c5c81eb30ea5df832632078a6ab6283aeb01a3a6ff5d', 'bbc3cf5eb62de385a45ba305234714ecaa6dc45388c4a5850c15f4afcc54934a', '9080f7f0d651318c57007b30da982355bd4bc838757bcb80b5731a373aed1a44'],
   'src/settings-ui.ts': ['a0482ed1fb6bf15a00a251ea576419248e9ae81fbae485145ae78a62798127d5'],
-  'src/settings.ts': ['0a16915b084ffc1ec69e3884fe29e8ab2edb3675e5d87f8ccff67e386c3bd4b9', 'e2fafa65a07b40a8c7fbd46fcf95c3177ecd16afaa961443dbdd69d312689ba4', 'b849014f307cafca8195ecbaafd95c2c075226542b9c86a4a025214aa06210e3'],
+  'src/settings.ts': ['0a16915b084ffc1ec69e3884fe29e8ab2edb3675e5d87f8ccff67e386c3bd4b9', 'e2fafa65a07b40a8c7fbd46fcf95c3177ecd16afaa961443dbdd69d312689ba4', 'b849014f307cafca8195ecbaafd95c2c075226542b9c86a4a025214aa06210e3', 'e579b7dce3886a111e91e5731a3b4f63de0386bfbe7981198c7803246ff362bf'],
   'src/tool-policy.ts': ['c0aec081211be439d6dd8ee752240989697e6178673540d7212d1708ba15c627', '863ad95d1d4b5891fbc7b9756be89a4f366027b44e7c46b7c6929f72ef3f5ee0', '6b64f8dea9b2d03119371b3e27352837f97239fa028938447cfb4198e3ec2665'],
   'src/tools.ts': ['97a365b184c80d78444719fd90ab1ccec69ba54675b0d679feccdd36ade99feb', '0b3a6d03446208caddf4ac659693a1eac91b0546459f6ce4c516252e5b240641'],
   'src/wait.ts': ['5ab36f8be3270aa9cb34c36cb77c0b696453e4e378f756b159b5274d45711347'],
@@ -65,16 +65,16 @@ const REVIEWED_0550 = {
   'src/goal-contract.ts': ['8add9c3b4715b09c79962e1aefe0279a9a83fabf3e4a998cef2fff2bc2f29d15'],
   'src/goal.ts': ['edfc9affd3b7b9492f31fea833a67590a97b51a94a68cf39e95908424cf4db3e', '12c9c560d54c1d455ecb69547454b356d2f3386acbe5c63920668e7f6bc8fbd0'],
   'src/index.ts': ['6ab0c01a44bf7bb78010c9d55713edbacb5a1bfbaa10d558835f906d589b6082'],
-  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898', 'b6c28b62e4392d84878af4507fc06f9611b6b0c402b7b6f12b49b4c58704d536', '8983470c4579e3eb37b92dd46ff3c4ab9e4e979fd60f7a4a94a56e1ac2dae0bb'],
+  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898', 'b6c28b62e4392d84878af4507fc06f9611b6b0c402b7b6f12b49b4c58704d536', '8983470c4579e3eb37b92dd46ff3c4ab9e4e979fd60f7a4a94a56e1ac2dae0bb', '67548a689ea051c80f42436c4b3a84a9273bce873adde337dbcb2282ab75bead'],
   'src/markers.ts': ['cfd25799640ac51230c7f11740cb7d8dd955d7ef7c461e0d3ca9286a7968d837'],
   'src/menu.ts': ['5a64f4eb6c1bc1d2cc02956df30b3f5eeaf9cedafaf7265704c1c958758fede4'],
-  'src/persistence.ts': ['a8133d3e0c045bc1f1e7e92e0f1a39d29354a0544929bbf087e6bd87599289eb', '7534d0c683a977707c11e47ab6c65fada16026160f50eb5507f4a82c7bf8de89'],
-  'src/prompts.ts': ['9aec92ac4d8319dd1086a072271c75be8f638a0692fd8a03d10fda4b9337c88c', 'f32fec7ff2b06897024610b420064f007191732c7f7559a79212ced6063f1f93'],
+  'src/persistence.ts': ['a8133d3e0c045bc1f1e7e92e0f1a39d29354a0544929bbf087e6bd87599289eb', '7534d0c683a977707c11e47ab6c65fada16026160f50eb5507f4a82c7bf8de89', '23dce41d29b14c749761a7be9102eadbf406b17b2143d066aeddf3d62cceb94f'],
+  'src/prompts.ts': ['9aec92ac4d8319dd1086a072271c75be8f638a0692fd8a03d10fda4b9337c88c', 'f32fec7ff2b06897024610b420064f007191732c7f7559a79212ced6063f1f93', 'c0c33c9dfd8aa073dc8556c3ded2ad776042e339a3cc20218fb89c03fa803fdb'],
   'src/run-protocol.ts': ['05a387d77f28502eca06213460fdb375614d784741a306b7e66a7fff9bd3bba3'],
-  'src/runtime.ts': ['4209576f004cf53acfd2921e61e3c2bdfc1239de02213e9389162b7ac570e108', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01', '300b60e53fe9b5e03464a63dd95aca2b434ddd9239d98149eec947acac05506f'],
-  'src/safety.ts': ['e12c9fb224286697b4424c976a5c159c2a2bdca70feb34e756b208f92182b8e8', 'd08d3a99ac0b4e4e0c87c5c81eb30ea5df832632078a6ab6283aeb01a3a6ff5d', 'bbc3cf5eb62de385a45ba305234714ecaa6dc45388c4a5850c15f4afcc54934a'],
+  'src/runtime.ts': ['4209576f004cf53acfd2921e61e3c2bdfc1239de02213e9389162b7ac570e108', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01', '300b60e53fe9b5e03464a63dd95aca2b434ddd9239d98149eec947acac05506f', '4f1ff5b26b246756748dd7d0a001148a7b55faeb16f03b834b46a98916fb1f86'],
+  'src/safety.ts': ['e12c9fb224286697b4424c976a5c159c2a2bdca70feb34e756b208f92182b8e8', 'd08d3a99ac0b4e4e0c87c5c81eb30ea5df832632078a6ab6283aeb01a3a6ff5d', 'bbc3cf5eb62de385a45ba305234714ecaa6dc45388c4a5850c15f4afcc54934a', '9080f7f0d651318c57007b30da982355bd4bc838757bcb80b5731a373aed1a44'],
   'src/settings-ui.ts': ['f53f1bdd172677f94086e2337f70156fb32b96fdf5575bc990cb514aff6b46ca'],
-  'src/settings.ts': ['13f44680f34aa5faf06e7fbb172afbed815d705dc225f57930435a4cb5a54dcd', 'fde069d225410345e89e6ec20ec0bf3a01294a76034f09a395d4823d8f8d8293'],
+  'src/settings.ts': ['13f44680f34aa5faf06e7fbb172afbed815d705dc225f57930435a4cb5a54dcd', 'fde069d225410345e89e6ec20ec0bf3a01294a76034f09a395d4823d8f8d8293', '581a46716081b85f0f43a3d2662fdfc0e258a9a77cab68104968b5bd5f5427cc'],
   'src/tool-policy.ts': ['c0aec081211be439d6dd8ee752240989697e6178673540d7212d1708ba15c627', '6b64f8dea9b2d03119371b3e27352837f97239fa028938447cfb4198e3ec2665'],
   'src/tools.ts': ['97a365b184c80d78444719fd90ab1ccec69ba54675b0d679feccdd36ade99feb', '0b3a6d03446208caddf4ac659693a1eac91b0546459f6ce4c516252e5b240641'],
   'src/usage-limit-recovery.ts': ['a95b9a5855691c155cb645e940386f6842eb5e74e33fd8b4577f03835f0fc88d'],
@@ -93,16 +93,16 @@ const REVIEWED_0555 = {
   'src/goal-contract.ts': ['8add9c3b4715b09c79962e1aefe0279a9a83fabf3e4a998cef2fff2bc2f29d15'],
   'src/goal.ts': ['edfc9affd3b7b9492f31fea833a67590a97b51a94a68cf39e95908424cf4db3e', '12c9c560d54c1d455ecb69547454b356d2f3386acbe5c63920668e7f6bc8fbd0'],
   'src/index.ts': ['6ab0c01a44bf7bb78010c9d55713edbacb5a1bfbaa10d558835f906d589b6082'],
-  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898', 'b6c28b62e4392d84878af4507fc06f9611b6b0c402b7b6f12b49b4c58704d536', '8983470c4579e3eb37b92dd46ff3c4ab9e4e979fd60f7a4a94a56e1ac2dae0bb'],
+  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898', 'b6c28b62e4392d84878af4507fc06f9611b6b0c402b7b6f12b49b4c58704d536', '8983470c4579e3eb37b92dd46ff3c4ab9e4e979fd60f7a4a94a56e1ac2dae0bb', '67548a689ea051c80f42436c4b3a84a9273bce873adde337dbcb2282ab75bead'],
   'src/markers.ts': ['cfd25799640ac51230c7f11740cb7d8dd955d7ef7c461e0d3ca9286a7968d837'],
   'src/menu.ts': ['5a64f4eb6c1bc1d2cc02956df30b3f5eeaf9cedafaf7265704c1c958758fede4'],
-  'src/persistence.ts': ['a8133d3e0c045bc1f1e7e92e0f1a39d29354a0544929bbf087e6bd87599289eb', '7534d0c683a977707c11e47ab6c65fada16026160f50eb5507f4a82c7bf8de89'],
-  'src/prompts.ts': ['9aec92ac4d8319dd1086a072271c75be8f638a0692fd8a03d10fda4b9337c88c', 'f32fec7ff2b06897024610b420064f007191732c7f7559a79212ced6063f1f93'],
+  'src/persistence.ts': ['a8133d3e0c045bc1f1e7e92e0f1a39d29354a0544929bbf087e6bd87599289eb', '7534d0c683a977707c11e47ab6c65fada16026160f50eb5507f4a82c7bf8de89', '23dce41d29b14c749761a7be9102eadbf406b17b2143d066aeddf3d62cceb94f'],
+  'src/prompts.ts': ['9aec92ac4d8319dd1086a072271c75be8f638a0692fd8a03d10fda4b9337c88c', 'f32fec7ff2b06897024610b420064f007191732c7f7559a79212ced6063f1f93', 'c0c33c9dfd8aa073dc8556c3ded2ad776042e339a3cc20218fb89c03fa803fdb'],
   'src/run-protocol.ts': ['05a387d77f28502eca06213460fdb375614d784741a306b7e66a7fff9bd3bba3'],
-  'src/runtime.ts': ['e4c63080a85a7059f906ce6342fe2b90eb2826d9afff0accb64b8d080f914fee', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01', '300b60e53fe9b5e03464a63dd95aca2b434ddd9239d98149eec947acac05506f'],
-  'src/safety.ts': ['e12c9fb224286697b4424c976a5c159c2a2bdca70feb34e756b208f92182b8e8', 'bbc3cf5eb62de385a45ba305234714ecaa6dc45388c4a5850c15f4afcc54934a'],
+  'src/runtime.ts': ['e4c63080a85a7059f906ce6342fe2b90eb2826d9afff0accb64b8d080f914fee', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01', '300b60e53fe9b5e03464a63dd95aca2b434ddd9239d98149eec947acac05506f', '4f1ff5b26b246756748dd7d0a001148a7b55faeb16f03b834b46a98916fb1f86'],
+  'src/safety.ts': ['e12c9fb224286697b4424c976a5c159c2a2bdca70feb34e756b208f92182b8e8', 'bbc3cf5eb62de385a45ba305234714ecaa6dc45388c4a5850c15f4afcc54934a', '9080f7f0d651318c57007b30da982355bd4bc838757bcb80b5731a373aed1a44'],
   'src/settings-ui.ts': ['f53f1bdd172677f94086e2337f70156fb32b96fdf5575bc990cb514aff6b46ca'],
-  'src/settings.ts': ['13f44680f34aa5faf06e7fbb172afbed815d705dc225f57930435a4cb5a54dcd', 'fde069d225410345e89e6ec20ec0bf3a01294a76034f09a395d4823d8f8d8293'],
+  'src/settings.ts': ['13f44680f34aa5faf06e7fbb172afbed815d705dc225f57930435a4cb5a54dcd', 'fde069d225410345e89e6ec20ec0bf3a01294a76034f09a395d4823d8f8d8293', '581a46716081b85f0f43a3d2662fdfc0e258a9a77cab68104968b5bd5f5427cc'],
   'src/tool-policy.ts': ['c0aec081211be439d6dd8ee752240989697e6178673540d7212d1708ba15c627', '6b64f8dea9b2d03119371b3e27352837f97239fa028938447cfb4198e3ec2665'],
   'src/tools.ts': ['422711ae483882b7b16c36879a971c3cf1c89806ee8cb0eca54b4ee881c8b3d9', 'ea3f263afbd945b68e2e00b80dedeb2a4eb3eaedc3fac06933ae89d45049cad2'],
   'src/usage-limit-recovery.ts': ['a95b9a5855691c155cb645e940386f6842eb5e74e33fd8b4577f03835f0fc88d'],
@@ -657,7 +657,7 @@ export function patchPiGoalSettingsSource(source) {
       SETTINGS_PATCH_MARKER,
       [
         source.includes(PROGRESS_MARKER)
-          ? 'automaticTurns: null, noProgressTurns: 5, minIntervalMs: 300000'
+          ? 'automaticTurns: null, noProgressTurns: 5, minIntervalMs: 180000'
           : 'minIntervalMs: 0',
         'normalizeMinIntervalMs(',
         'minIntervalMs: normalized.continuationLimits.minIntervalMs',
@@ -801,15 +801,11 @@ export function patchPiGoalRuntimeSource(source) {
         ...(usesNativeContinuationScheduler
           ? [
               `private continuationDispatchTimer?: NodeJS.Timeout; // ${RUNTIME_PATCH_MARKER}`,
-              source.includes(PROGRESS_MARKER)
-                ? 'let remainingMs = this.progressContinuationDelay();'
-                : 'let remainingMs = this.settings.continuationLimits.minIntervalMs;',
+              'let remainingMs = this.settings.continuationLimits.minIntervalMs;',
               'const delayMs = Math.min(remainingMs, 2_147_483_647);',
               'this.continuationIntent?.marker !== marker',
               'options: { intervalElapsed?: boolean } = {}',
-              source.includes(PROGRESS_MARKER)
-                ? 'if (this.progressContinuationDelay() > 0) {'
-                : 'if (this.settings.continuationLimits.minIntervalMs > 0) {',
+              'if (this.settings.continuationLimits.minIntervalMs > 0) {',
               'this.clearContinuationDispatchTimer();',
               'return this.scheduleContinuationDispatch(ctx, intent.goalId);',
               'this.dispatchContinuationIfSettled(ctx, { intervalElapsed: true });',
@@ -986,25 +982,21 @@ export function patchPiGoalRuntimeSource(source) {
   return patched;
 }
 
-// Explicit progress is the only reset signal. Text, tool attempts and output
-// fingerprints cannot establish that objective work was completed.
+// Explicit progress and direct user input reset the stall streak. Extension
+// notifications, tool attempts and output fingerprints do not.
 const PROGRESS_MARKER = 'CODEFLARE_GOAL_EXPLICIT_PROGRESS';
-const STALL_INTERVAL_MS = 300_000;
-const STALL_WINDOW_MS = 1_500_000;
 
 function patchProgressPersistence(source) {
-  if (isCompleteMarkedPatch(source, PROGRESS_MARKER, ['stalledRuns?: number;', 'stalledSince?: number;', 'nextAutomaticAt?: number;', 'function validProgressTime(value: unknown)', 'stalledSince: validProgressTime(goal.stalledSince)'], 'Goal progress persistence')) return source;
+  if (isCompleteMarkedPatch(source, PROGRESS_MARKER, ['stalledRuns?: number;', 'stalledSince?: number;', 'function validProgressTime(value: unknown)', 'stalledSince: validProgressTime(goal.stalledSince)'], 'Goal progress persistence')) return source;
   let patched = replaceOnce(source, '\twaiting?: GoalWait;', `\twaiting?: GoalWait;
 \t// ${PROGRESS_MARKER}: legacy output-repeat counters are not stall history.
 \tstalledRuns?: number;
-\tstalledSince?: number;
-\tnextAutomaticAt?: number;`, 'persisted progress fields');
+\tstalledSince?: number;`, 'persisted progress fields');
   // Upstream details/settings still expose this counter. It is a projection,
   // never migration evidence or a second authority for stalled history.
   patched = replaceOnce(patched, 'toolFreeRepeatCount: normalizeSafetyCounter(goal.toolFreeRepeatCount),', 'toolFreeRepeatCount: validProgressTime(goal.stalledSince) === undefined ? 0 : normalizeSafetyCounter(goal.stalledRuns),', 'public progress counter projection');
   patched = replaceOnce(patched, '\t\twaiting,', `\t\tstalledSince: validProgressTime(goal.stalledSince),
 \t\tstalledRuns: validProgressTime(goal.stalledSince) === undefined ? undefined : normalizeSafetyCounter(goal.stalledRuns),
-\t\tnextAutomaticAt: validProgressTime(goal.nextAutomaticAt),
 \t\twaiting,`, 'loaded progress fields');
   return `${patched}\nfunction validProgressTime(value: unknown): number | undefined {
 \treturn typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 8_640_000_000_000_000
@@ -1013,22 +1005,21 @@ function patchProgressPersistence(source) {
 }
 
 function patchProgressSafety(source) {
-  let patched = source;
-  if (!isCompleteMarkedPatch(source, PROGRESS_MARKER, ['stalledRuns: undefined,', 'stalledSince: undefined,', 'nextAutomaticAt: undefined,'], 'Goal progress safety reset')) {
+  // Previously prepared safety sources can still carry the retired timestamp.
+  let patched = source.replaceAll('\t\tnextAutomaticAt: undefined,\n', '');
+  if (!isCompleteMarkedPatch(source, PROGRESS_MARKER, ['stalledRuns: undefined,', 'stalledSince: undefined,'], 'Goal progress safety reset')) {
     patched = replaceOnce(source, '\t\tautomaticModelTurns: 0,', `\t\tautomaticModelTurns: 0,
 \t\tstalledRuns: undefined, // ${PROGRESS_MARKER}
-\t\tstalledSince: undefined,
-\t\tnextAutomaticAt: undefined,`, 'explicit resume progress reset');
+\t\tstalledSince: undefined,`, 'explicit resume progress reset');
   }
-  // Resume is persisted before its owned prompt starts. Clear Codeflare's stall
-  // deadline now, retaining upstream's deferred finite automatic-counter reset.
+  // Clear stalled attempts before the owned resume prompt, while retaining
+  // upstream's deferred finite automatic-counter reset.
   const queuedReset = `export function queueGoalSafetyReset(goal: ActiveGoal): ActiveGoal {
 \t// CODEFLARE_GOAL_IMMEDIATE_STALL_RESET
 \treturn {
 \t\t...goal,
 \t\tstalledRuns: undefined,
 \t\tstalledSince: undefined,
-\t\tnextAutomaticAt: undefined,
 \t\ttoolFreeRepeatCount: 0,
 \t\tsafetyResetPending: true,
 \t};
@@ -1040,11 +1031,11 @@ function patchProgressSafety(source) {
 }
 
 function patchProgressSettings(source) {
-  if (isCompleteMarkedPatch(source, PROGRESS_MARKER, ['automaticTurns: null, noProgressTurns: 5, minIntervalMs: 300000', 'noProgressTurns: 5, minIntervalMs: Math.max(300000, minIntervalMs)'], 'Goal owned progress settings')) return source;
-  let patched = source.replace(/automaticTurns: (?:25|null), noProgressTurns: 3, minIntervalMs: 0/, 'automaticTurns: null, noProgressTurns: 5, minIntervalMs: 300000');
+  if (isCompleteMarkedPatch(source, PROGRESS_MARKER, ['automaticTurns: null, noProgressTurns: 5, minIntervalMs: 180000', 'noProgressTurns: 5, minIntervalMs: Math.max(180000, minIntervalMs)'], 'Goal owned progress settings')) return source;
+  let patched = source.replace(/automaticTurns: (?:25|null), noProgressTurns: 3, minIntervalMs: 0/, 'automaticTurns: null, noProgressTurns: 5, minIntervalMs: 180000');
   if (patched === source) throw new Error('progress settings default anchor missing');
   patched = replaceOnce(patched, '\t\tcontinuationLimits: { automaticTurns, noProgressTurns, minIntervalMs },',
-    `\t\tcontinuationLimits: { automaticTurns, noProgressTurns: 5, minIntervalMs: Math.max(300000, minIntervalMs) }, // ${PROGRESS_MARKER}`,
+    `\t\tcontinuationLimits: { automaticTurns, noProgressTurns: 5, minIntervalMs: Math.max(180000, minIntervalMs) }, // ${PROGRESS_MARKER}`,
     'owned continuation settings');
   return patched;
 }
@@ -1092,7 +1083,7 @@ function patchProgressRuntime(source) {
   const beginRun = transactionalAbort
     ? '\tbeginAgentRun(\n\t\tgoalId: string | null | undefined,\n\t\torigin: GoalRunOrigin | undefined,\n\t\tusageLimitRetry?: UsageLimitScope,\n\t) {'
     : '\tbeginAgentRun(goalId: string | null | undefined, origin: GoalRunOrigin | undefined) {';
-  if (isCompleteMarkedPatch(source, PROGRESS_MARKER, ['private agentRunProgress?: "advanced" | "stalled";', 'progress: this.agentRunProgress,', 'this.agentRunGoalId !== goal.id || !this.ownsWorkflow(goal)', 'goal.stalledRuns ?? 0) < 5', 'private readonly stallDeadlineTimer = new GoalWaitTimer();', 'this.stallDeadlineTimer.schedule(stalledSince + 1500000', 'eligibleBlockerAttempts(goalId: string)', 'this.progressContinuationDelay()', 'goal.waiting) this.restoreGoalWaitTimer(ctx)', 'beginRecoveryRunIfNeeded(ctx: StatusContext)', 'Date.now() < (this.activeGoal.nextAutomaticAt ?? 0)', 'const recoveryInFlight =', 'return this.enforceNoProgressLimit(ctx, false, retryingGoalId);', 'this.unrelatedCustomRun = false;'], 'Goal progress runtime')) return source;
+  if (isCompleteMarkedPatch(source, PROGRESS_MARKER, ['private agentRunProgress?: "advanced" | "stalled";', 'progress: this.agentRunProgress,', 'this.agentRunGoalId !== goal.id || !this.ownsWorkflow(goal)', 'goal.stalledRuns ?? 0) < 5', 'resetStallsForUserInput(ctx: StatusContext)', 'eligibleBlockerAttempts(goalId: string)', 'goal.waiting) this.restoreGoalWaitTimer(ctx)', 'beginRecoveryRunIfNeeded(ctx: StatusContext)', 'const recoveryInFlight =', 'return this.enforceNoProgressLimit(ctx, false, retryingGoalId);', 'this.unrelatedCustomRun = false;'], 'Goal progress runtime')) return source;
   let patched = replaceOnce(source, 'import { nextToolFreeRepeatState, resetGoalSafetyEpoch } from "./safety.js";', 'import { resetGoalSafetyEpoch } from "./safety.js";', 'remove output-based progress inference');
   patched = replaceOnce(patched, '\ttoolAttempted: boolean;', '\ttoolAttempted: boolean;\n\tprogress?: "advanced" | "stalled";', 'completed run progress');
   patched = replaceOnce(patched, beginRun, `\tprivate agentRunProgress?: "advanced" | "stalled"; // ${PROGRESS_MARKER}\n\tunrelatedCustomRun = false;\n\n${beginRun}`, 'run progress state');
@@ -1103,15 +1094,12 @@ function patchProgressRuntime(source) {
   patched = replaceOnce(patched, '\tbeginRecoveryRunIfNeeded() {', '\tbeginRecoveryRunIfNeeded(ctx: StatusContext) {', 'recovery pacing context');
   patched = replaceOnce(patched, '\t\tthis.beginAgentRun(recovery.goalId, recovery.automaticOwner ? "automatic" : "manual");', `\t\tif (recovery.automaticOwner && this.activeGoal.status === "active" && this.ownsWorkflow(this.activeGoal)) {
 \t\t\tif (this.enforceNoProgressLimit(ctx, true)) return;
-\t\t\tif (Date.now() < (this.activeGoal.nextAutomaticAt ?? 0)) {
-\t\t\t\t// Pi retries have no prompt boundary. Defer Goal ownership to the
-\t\t\t\t// existing continuation path instead of spending another attempt now.
-\t\t\t\tthis.clearGoalRecoveryForGoal(recovery.goalId);
-\t\t\t\tthis.requestContinuation(this.activeGoal${transactionalAbort ? ', recovery.usageLimitScope' : ''});
-\t\t\t\tabortCurrentTurn(ctx);
-\t\t\t\tthis.dispatchContinuationIfSettled(ctx);
-\t\t\t\treturn;
-\t\t\t}
+\t\t\t// A native retry starts while Pi is busy. Use the existing idle timer
+\t\t\t// after settlement before spending another automatic attempt.
+\t\t\tthis.clearGoalRecoveryForGoal(recovery.goalId);
+\t\t\tthis.requestContinuation(this.activeGoal${transactionalAbort ? ', recovery.usageLimitScope' : ''});
+\t\t\tabortCurrentTurn(ctx);
+\t\t\treturn;
 \t\t}
 \t\tthis.beginAgentRun(recovery.goalId, recovery.automaticOwner ? "automatic" : "manual"${transactionalAbort ? ', recovery.usageLimitScope' : ''});`, 'paced automatic recovery');
   const progressMethod = patched.match(/\trecordAutomaticRunProgress\([\s\S]*?\n\t\}/g);
@@ -1120,8 +1108,18 @@ function patchProgressRuntime(source) {
 \t\tconst goal = this.activeGoal;
 \t\tif (goal?.id !== goalId || !this.ownsWorkflow(goal) || this.agentRunGoalId !== goalId ||
 \t\t\tthis.agentRunOrigin !== "automatic" || this.agentRunProgress !== "stalled" ||
-\t\t\tgoal.waiting || goal.stalledSince === undefined || this.remainingStallTime() <= 0 || goal.stalledRuns !== 4) return undefined;
+\t\t\tgoal.waiting || goal.stalledRuns !== 4) return undefined;
 \t\treturn goal.stalledRuns + 1;
+\t}
+
+\tresetStallsForUserInput(ctx: StatusContext) {
+\t\tconst goal = this.activeGoal;
+\t\tif (goal?.status !== "active" || !this.ownsWorkflow(goal)) return;
+\t\tgoal.stalledRuns = undefined;
+\t\tgoal.stalledSince = undefined;
+\t\tgoal.toolFreeRepeatCount = 0;
+\t\tthis.persistGoal(goal);
+\t\tif (this.activeGoal === goal) this.updateStatus(ctx, goal);
 \t}
 
 \treportGoalProgress(ctx: StatusContext, goalId: unknown, state: unknown, evidence: unknown) {
@@ -1131,7 +1129,7 @@ function patchProgressRuntime(source) {
 \t\tif (this.agentRunGoalId !== goal.id || !this.ownsWorkflow(goal)) return "current run does not own the active Goal workflow";
 \t\tif (state !== "advanced" && state !== "stalled") return "state must be advanced or stalled";
 \t\tif (typeof evidence !== "string" || !evidence.trim() || evidence.length > 4000) return "evidence must contain 1 to 4000 characters";
-\t\tif (this.enforceNoProgressLimit(ctx, true)) return "stall deadline reached";
+\t\tif (this.enforceNoProgressLimit(ctx, true)) return "stalled automatic run limit reached";
 \t\tif (state === "advanced") {
 \t\t\tthis.agentRunProgress = "advanced";
 \t\t\tgoal.stalledRuns = undefined;
@@ -1143,14 +1141,12 @@ function patchProgressRuntime(source) {
 \t\t\tgoal.stalledSince ??= Date.now();
 \t\t}
 \t\tthis.persistGoal(goal);
-\t\tif (this.activeGoal === goal) this.restoreStallDeadline(ctx);
 \t\treturn undefined;
 \t}
 
 \trecordAutomaticRunProgress(ctx: StatusContext, goalId: string, progress: "advanced" | "stalled" | undefined, automatic: boolean, retryingGoalId?: string) {
 \t\tconst goal = this.activeGoal;
 \t\tif (goal?.id !== goalId || goal.status !== "active" || !this.ownsWorkflow(goal)) return false;
-\t\tgoal.nextAutomaticAt = Date.now() + Math.max(${STALL_INTERVAL_MS}, this.settings.continuationLimits.minIntervalMs);
 \t\tif (progress !== "advanced") {
 \t\t\tgoal.stalledSince ??= Date.now();
 \t\t\tif (automatic) goal.stalledRuns = Math.min(Number.MAX_SAFE_INTEGER, (goal.stalledRuns ?? 0) + 1);
@@ -1159,7 +1155,6 @@ function patchProgressRuntime(source) {
 \t\tthis.persistGoal(goal);
 ${transactionalAbort ? '\t\tif (this.activeGoal !== goal || !this.ownsWorkflow(goal)) return true;\n' : ''}\t\tthis.updateStatus(ctx, goal);
 \t\tif (goal.waiting) this.restoreGoalWaitTimer(ctx);
-\t\telse if (this.activeGoal === goal) this.restoreStallDeadline(ctx);
 \t\treturn this.enforceNoProgressLimit(ctx, false, retryingGoalId);
 \t}`, 'explicit automatic progress');
   const enforceMethod = patched.match(/\tenforceNoProgressLimit\([\s\S]*?\n\t\}/g);
@@ -1167,9 +1162,8 @@ ${transactionalAbort ? '\t\tif (this.activeGoal !== goal || !this.ownsWorkflow(g
   patched = replaceOnce(patched, enforceMethod[0], `\tenforceNoProgressLimit(ctx: StatusContext, abortTurn = false, retryingGoalId?: string) {
 \t\tconst goal = this.activeGoal;
 \t\tif (goal?.status !== "active" || !this.ownsWorkflow(goal)) return false;
-\t\tconst expired = this.remainingStallTime() <= 0;
-\t\tif (!expired && (goal.stalledRuns ?? 0) < 5) return false;
-\t\tconst reason = expired ? "Goal stalled-window deadline reached (25 minutes)" : "Goal blocked after five stalled automatic runs";
+\t\tif ((goal.stalledRuns ?? 0) < 5) return false;
+\t\tconst reason = "Goal blocked after five stalled automatic runs";
 \t\t// Pi remains busy after agent_end clears the run ID. Use the completed
 \t\t// run's ID before native recovery is recorded, or recovery ownership in backoff.
 \t\tconst recoveryInFlight = this.agentRunGoalId === undefined && ctx.isIdle?.() === false &&
@@ -1177,8 +1171,8 @@ ${transactionalAbort ? '\t\tif (this.activeGoal !== goal || !this.ownsWorkflow(g
 \t\t\t\t(this.goalRecovery?.goalId === goal.id${transactionalAbort ? ' && this.goalRecovery.kind !== "provider_error"' : ''}));
 \t\tconst ownsInFlightRun = () => !this.unrelatedCustomRun && (this.agentRunGoalId === goal.id ||
 \t\t\t(recoveryInFlight && this.agentRunGoalId === undefined && ctx.isIdle?.() === false));
-\t\tconst abortOwnedRun = (abortTurn || (expired && retryingGoalId === goal.id)) && ownsInFlightRun();
-\t\tconst preserveUnownedRun = expired && ctx.isIdle?.() === false &&
+\t\tconst abortOwnedRun = (abortTurn || retryingGoalId === goal.id) && ownsInFlightRun();
+\t\tconst preserveUnownedRun = ctx.isIdle?.() === false &&
 \t\t\t(this.unrelatedCustomRun || (this.agentRunGoalId == null && !recoveryInFlight));
 \t\tconst stopped = this.stopActiveGoal(ctx, { kind: "${transactionalAbort ? 'recovery_ended' : 'retry_exhausted'}", expectedGoalId: goal.id, ${transactionalAbort ? 'status: "blocked", ' : ''}reason });
 \t\tif (!stopped) return false;
@@ -1193,60 +1187,6 @@ ${transactionalAbort ? '\t\tif (this.activeGoal !== goal || !this.ownsWorkflow(g
 \t\t${transactionalAbort ? 'this.afterSettingsCommit(ctx, goal.id, () => notifyTerminal(ctx.ui, reason, "warning"));' : 'notifyTerminal(ctx.ui, reason, "warning");'}
 \t\treturn true;
 \t}`, 'owned stall enforcement');
-  // Keep a deadline even after dispatch consumes its intent. The continuation
-  // scheduler still wakes at the earlier of spacing and the stall deadline.
-  const native = patched.includes('scheduleContinuationDispatch(ctx: StatusContext, goalId: string)');
-  const delayAnchor = native ? '\t\tlet remainingMs = this.settings.continuationLimits.minIntervalMs;' : '\t\tconst minIntervalMs = this.settings.continuationLimits.minIntervalMs;';
-  patched = replaceOnce(patched, delayAnchor, `${native ? '\t\tlet remainingMs' : '\t\tconst minIntervalMs'} = this.progressContinuationDelay();`, 'owned continuation delay');
-  if (native) {
-    patched = replaceOnce(patched, 'if (this.settings.continuationLimits.minIntervalMs > 0) {', 'if (this.progressContinuationDelay() > 0) {', 'owned dispatch interval gate');
-    patched = replaceOnce(patched, '\t\t\t\tremainingMs -= delayMs;', `\t\t\t\tif (this.enforceNoProgressLimit(ctx, true)) return;
-\t\t\t\t// A backward wall-clock correction must preserve both absolute bounds.
-\t\t\t\tremainingMs = Math.min(this.remainingStallTime(), Math.max(remainingMs - delayMs,
-\t\t\t\t\t(this.activeGoal.nextAutomaticAt ?? 0) - Date.now()));`, 'persisted continuation spacing');
-  }
-  patched = replaceOnce(patched, '\tclearGoalWaitTimer() {',
-    '\tclearGoalWaitTimer() {\n\t\tthis.stallDeadlineTimer.clear();', 'stall deadline cleanup');
-  patched = replaceOnce(patched, '\t\tthis.activeGoal = nextGoal;\n\t\tthis.persistGoal(',
-    '\t\tthis.activeGoal = nextGoal;\n\t\tthis.restoreStallDeadline(ctx);\n\t\tthis.persistGoal(', 'preserve stall deadline after leaving wait');
-  patched = replaceOnce(patched, '\trestoreGoalWaitTimer(ctx: StatusContext) {\n\t\tthis.clearGoalWaitTimer();', `\tprivate readonly stallDeadlineTimer = new GoalWaitTimer();
-
-\tprivate restoreStallDeadline(ctx: StatusContext) {
-\t\tthis.stallDeadlineTimer.clear();
-\t\tconst goal = this.activeGoal;
-\t\tconst stalledSince = goal?.stalledSince;
-\t\tif (!goal || stalledSince === undefined || !this.ownsWorkflow(goal)) return;
-\t\tconst goalId = goal.id;
-\t\tconst generation = this.menuGeneration;
-\t\tthis.stallDeadlineTimer.schedule(stalledSince + ${STALL_WINDOW_MS}, () => {
-\t\t\tconst current = this.activeGoal;
-\t\t\tif (generation !== this.menuGeneration || current?.id !== goalId ||
-\t\t\t\tcurrent.stalledSince !== stalledSince || !this.ownsWorkflow(current)) return;
-\t\t\ttry {
-\t\t\t\tif (this.workflowSession && ctx.sessionManager !== this.workflowSession) return;
-\t\t\t\tthis.enforceNoProgressLimit(ctx, true);
-\t\t\t} catch (error) {
-\t\t\t\tnotifyWhenSessionAlive(ctx, \`Goal stall deadline failed: \${formatError(error)}\`, "error");
-\t\t\t}
-\t\t});
-\t}
-
-\tprivate remainingStallTime() {
-\t\tconst stalledSince = this.activeGoal?.stalledSince;
-\t\treturn stalledSince === undefined ? Infinity : stalledSince + ${STALL_WINDOW_MS} - Date.now();
-\t}
-
-\tprivate progressContinuationDelay() {
-\t\tconst interval = Math.max(${STALL_INTERVAL_MS}, this.settings.continuationLimits.minIntervalMs,
-\t\t\t(this.activeGoal?.nextAutomaticAt ?? 0) - Date.now());
-\t\treturn Math.max(0, Math.min(interval, this.remainingStallTime()));
-\t}
-
-\trestoreGoalWaitTimer(ctx: StatusContext) {
-\t\tthis.clearGoalWaitTimer();
-\t\tthis.restoreStallDeadline(ctx);`, 'owned stall deadline timer');
-  patched = replaceOnce(patched, '\tdispatchDueGoalWait(ctx: StatusContext) {', '\tdispatchDueGoalWait(ctx: StatusContext) {\n\t\tif (this.enforceNoProgressLimit(ctx, true)) return false;', 'quiet wait deadline enforcement');
-  patched = replaceOnce(patched, '\t\tthis.clearGoalWaitTimer();\n\t\tthis.activeGoal = {\n\t\t\t...goal,\n\t\t\twaiting,', '\t\tthis.clearGoalWaitTimer();\n\t\tthis.activeGoal = {\n\t\t\t...goal,\n\t\t\twaiting,\n\t\t\tstalledSince: goal.stalledSince ?? Date.now(),', 'enter quiet stall window');
   // Native settings rollback also restores wait timers. It must not start a
   // fresh dispatch (and enforce limits again) inside that failed transaction.
   const restoreContinuation = transactionalAbort
@@ -1269,19 +1209,23 @@ ${restoreContinuation}
 
 function patchProgressLifecycle(source) {
   const usageRecovery = source.includes('const continuationGoalId = continuation?.goalId;');
-  if (isCompleteMarkedPatch(source, PROGRESS_MARKER, ['if (run.goalId === undefined) return;', 'runtime.recordAutomaticRunProgress(ctx, goalId, run.progress, run.origin === "automatic", retryingGoalId)', 'if (runtime.enforceNoProgressLimit(ctx, true)) return;', 'runtime.beginRecoveryRunIfNeeded(_ctx);', 'runtime.unrelatedCustomRun = event.messageType === "custom"', 'runtime.unrelatedCustomRun = false;'], 'Goal progress lifecycle')) return source;
+  if (isCompleteMarkedPatch(source, PROGRESS_MARKER, ['if (run.goalId === undefined) return;', 'runtime.recordAutomaticRunProgress(ctx, goalId, run.progress, run.origin === "automatic", retryingGoalId)', 'if (runtime.enforceNoProgressLimit(ctx, true)) return;', 'runtime.beginRecoveryRunIfNeeded(_ctx);', 'runtime.resetStallsForUserInput(ctx);', 'runtime.unrelatedCustomRun = event.messageType === "custom"', 'runtime.unrelatedCustomRun = false;'], 'Goal progress lifecycle')) return source;
   let patched = replaceOnce(source, 'import { hasAssistantToolCall } from "./safety.js";\n', '', 'remove attempted-tool progress inference');
   patched = replaceOnce(patched, '\t\tconst run = runtime.finishAgentRun();', `\t\tconst run = runtime.finishAgentRun(); // ${PROGRESS_MARKER}
 \t\tif (run.goalId === undefined) return;`, 'completed owned run fence');
-  // Ordinary user/extension notifications and context recovery are not resume.
-  patched = replaceOnce(patched, '\t\truntime.resetActiveSafetyEpoch(ctx);', '\t\t// Only explicit Goal resume/edit resets the safety epoch.', 'input safety reset removal');
+  // Direct input clears only the stall streak, not the explicit automatic-turn budget.
+  const goalCommandGuard = patched.match(/^\t\tif \(\/\^\\\/goal.*return;$/m)?.[0];
+  if (!goalCommandGuard) throw new Error('Goal input boundary drift');
+  patched = replaceOnce(patched, goalCommandGuard, `${goalCommandGuard}
+\t\tif (event.source === "interactive" || event.source === "rpc") runtime.resetStallsForUserInput(ctx);`, 'direct user input stall reset');
+  patched = replaceOnce(patched, '\t\truntime.resetActiveSafetyEpoch(ctx);', '', 'retain the automatic-turn budget on input');
   patched = replaceOnce(patched, '\t\tif (resetSafetyEpoch && activeGoalId) runtime.resetActiveSafetyEpoch(ctx);', '\t\t// A non-Goal notification never resets stalled progress.', 'notification safety reset removal');
   patched = replaceOnce(patched, '\t\tif (!sessionActive || event.messageType === "custom") return;', `\t\tif (!sessionActive) return;
 \t\t// Track the Pi run, not message_start notifications injected into other runs.
 \t\t// This classification survives agent_end and Pi's native retries.
 \t\truntime.unrelatedCustomRun = event.messageType === "custom" &&
 \t\t\tevent.message.customType !== GOAL_CONTRACT_MESSAGE_TYPE && !runtime.isActiveBudgetWrapUpMessage(event.message);
-\t\tif (event.messageType === "custom") return;`, 'custom trigger deadline ownership');
+\t\tif (event.messageType === "custom") return;`, 'custom trigger stall ownership');
   patched = replaceOnce(patched, '\t\truntime.beginAgentRun(ownedPrompt.goalId, "manual");',
     '\t\truntime.unrelatedCustomRun = false;\n\t\truntime.beginAgentRun(ownedPrompt.goalId, "manual");', 'validated follow-up ownership');
   const legacyProgress = patched.match(/\t\tif \(\n\t\t\trun.origin === "automatic" &&\n\t\t\truntime.recordAutomaticRunProgress\([\s\S]*?\n\t\t\}/g);
@@ -1306,20 +1250,20 @@ ${usageRecovery ? '\t\tif (runtime.activeGoal?.id !== goalId || !runtime.ownsWor
   patched = replaceOnce(patched, '\t\truntime.clearGoalRecoveryForGoal(goalId);\n\n\t\tif (runtime.limitActiveGoalForBudget(ctx, false)) return;', usageRecovery ? '' : '\t\truntime.clearGoalRecoveryForGoal(goalId);', 'preserve budget precedence');
   // An exact owned resume prompt commits its promised safety reset first;
   // stale/unowned prompts still pass through the existing rejection gates.
-  patched = replaceOnce(patched, '\t\treturn goalContractBoundaryResult(ctx, runtime.activeGoal);', '\t\tif (runtime.enforceNoProgressLimit(ctx, true)) return;\n\t\treturn goalContractBoundaryResult(ctx, runtime.activeGoal);', 'pre-provider deadline fence');
+  patched = replaceOnce(patched, '\t\treturn goalContractBoundaryResult(ctx, runtime.activeGoal);', '\t\tif (runtime.enforceNoProgressLimit(ctx, true)) return;\n\t\treturn goalContractBoundaryResult(ctx, runtime.activeGoal);', 'pre-provider stall-limit fence');
   patched = replaceOnce(patched, '\t\truntime.beginRecoveryRunIfNeeded();', '\t\truntime.beginRecoveryRunIfNeeded(_ctx);', 'recovery pacing lifecycle context');
   for (const callback of ['pi.on("context", (event, ctx) => {', 'pi.on("tool_call", (event, ctx) => {', 'pi.on("tool_execution_end", (_event, ctx) => {']) {
     const anchor = `\t${callback}\n${source.includes('let sessionActive = true;') ? '\t\tif (!sessionActive) return;\n' : ''}`;
-    patched = replaceOnce(patched, anchor, `${anchor}\t\tif (runtime.enforceNoProgressLimit(ctx, true)) return;\n`, 'active execution deadline fence');
+    patched = replaceOnce(patched, anchor, `${anchor}\t\tif (runtime.enforceNoProgressLimit(ctx, true)) return;\n`, 'active execution stall-limit fence');
   }
   return patched;
 }
 
 function patchProgressPrompts(source) {
-  if (isCompleteMarkedPatch(source, PROGRESS_MARKER, ['Report goal_progress with this exact goal_id:', 'advanced requires concrete evidence of completed objective work', 'Five stalled automatic runs (at least five minutes apart)'], 'Goal progress prompt')) return source;
+  if (isCompleteMarkedPatch(source, PROGRESS_MARKER, ['Report goal_progress with this exact goal_id:', 'advanced requires concrete evidence of completed objective work', 'Five consecutive stalled automatic runs (at least three minutes apart)'], 'Goal progress prompt')) return source;
   let patched = replaceOnce(source, '\t\t"- If progress needs user input or an external event, state the required action and stop the turn.",',
     `\t\t"- Report goal_progress with this exact goal_id: advanced requires concrete evidence of completed objective work; otherwise report stalled. Polling, tool attempts and memory capture are not progress.",
-\t\t"- Missing reports count as stalled. Five stalled automatic runs (at least five minutes apart) or a 25-minute stalled deadline set status BLOCKED. Productive work has no default automatic limit.", // ${PROGRESS_MARKER}
+\t\t"- Missing reports count as stalled. Five consecutive stalled automatic runs (at least three minutes apart) set status BLOCKED. Elapsed time alone never blocks Goal. Productive work has no default automatic limit.", // ${PROGRESS_MARKER}
 \t\t"- If progress needs user input or an external event, state the required action and stop the turn.",`, 'explicit progress prompt');
   patched = replaceOnce(patched, 'This goal_id is only the goal_complete tool stale-turn guard', "This goal_id is the Goal tools' stale-turn guard", 'Goal tool identity guard');
   return patched;

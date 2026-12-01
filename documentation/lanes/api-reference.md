@@ -146,11 +146,13 @@ A successful stop ends Container vCPU, provisioned-memory, and local-disk meteri
 | `syncing` | 30 | Initial sync is pending |
 | `syncing` | 45 | Initial sync is active |
 | `verifying` | 85 | Initial sync completed but the host service is not ready |
-| `mounting` | 90 | Terminal workspace: Host admission is ready, but PTY prewarm is incomplete and Vibe cannot bypass it. VS Code workspace: code-server is still preparing. |
-| `ready` | 100 | Terminal workspace: Host admission and PTY prewarm are ready (legacy Hosts may omit prewarm). VS Code workspace: `editorReady` is true; `terminalServerOk` may remain false because no host PTY is created. |
-| `error` | 0 | Initial sync failed in VS Code or before the Host admits terminal requests; editor warming timed out; or the startup-status handler failed |
+| `mounting` | 90 | Terminal workspace: Host admits requests, but the applicable startup gate below is incomplete. VS Code workspace: code-server is still preparing. |
+| `ready` | 100 | Terminal workspace: Host admission and the applicable startup gate below are ready. VS Code workspace: `editorReady` is true; `terminalServerOk` may remain false because no host PTY is created. |
+| `error` | 0 | Initial sync failed in VS Code or before the Host admits terminal requests; editor warming timed out; reported native Code startup failed (Stop before starting again); or the startup-status handler failed |
 
-Eligible Vibe can bypass prewarm when the Host admits requests, has observed initialization, and restore completed or was skipped. The check uses the effective surface, falling back to the saved surface when no effective surface is available. <!-- @impl: src/routes/container/status.ts::app -->
+For managed Classic Pi Code, `details.terminalStartupQuestion: true` can accompany `mounting` when the Host reports a live startup question for the matching generation. It permits the admitted startup pane to show the question, not **Open**. See [REQ-SESSION-015 AC7](../../sdd/spec/session-lifecycle.md#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition).
+
+Host admission is required for every terminal workspace. Reported native readiness for managed Classic Pi Code must match the Start generation. Other starts use the PTY prewarm result (older Hosts may omit it). Eligible Vibe bypasses prewarm when the Host also confirms initialization and restore completed or was skipped. Surface selection uses the effective surface, then the saved surface. <!-- @impl: src/routes/container/status.ts::app -->
 
 For a Vibe-first launch, browser **Open** still waits for Chat readiness. <!-- @impl: web-ui/src/components/Layout.tsx::Layout -->
 
@@ -183,7 +185,7 @@ Under [REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-termina
 | POST | `/api/pi-web/:sessionId/_switch` | Owner session | [REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff) | Begin or reconcile a switch with `{ generation, requestId, target }`. |
 | GET | `/api/pi-web/:sessionId/_switch` | Owner session | [REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff) | Observe current status without acquiring a writer. |
 | POST | `/api/pi-web/:sessionId/_cancel` | Owner session | [REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff) | Cancel before Abort is committed with `{ generation, requestId }`. |
-| POST | `/api/pi-web/:sessionId/g/:generation/a/:attachment/_intent` | Owner session | [REQ-AGENT-286](../../sdd/spec/agents.md#req-agent-286-classic-chat-conversation-selection) | In the active Chat attachment, submit `{ generation, cwd, action: "new" }` or `{ generation, cwd, action: "select", id }` for an eligible saved conversation. `202` means accepted, not completed. Selecting the bound transcript is a no-op; for a new or different transcript, observe `_switch` for a replacement attachment. |
+| POST | `/api/pi-web/:sessionId/g/:generation/a/:attachment/_intent` | Owner session | [REQ-AGENT-286](../../sdd/spec/agents.md#req-agent-286-classic-chat-conversation-selection) | In the active Chat attachment, submit `{ generation, cwd, action: "new" }` or `{ generation, cwd, action: "select", id }` for an eligible saved conversation. `202 Accepted` starts a change; observe `_switch` for the replacement attachment. Selecting the bound transcript returns `204 No Content` without replacing the attachment. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> |
 
 `POST _switch` returns `202` with a phase snapshot, not a completion receipt. `POST _cancel` returns `200` with a phase snapshot when cancellation is accepted. <!-- @impl: host/src/pi-web-proxy.ts::control -->
 

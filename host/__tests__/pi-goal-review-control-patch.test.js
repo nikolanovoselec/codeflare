@@ -250,8 +250,8 @@ async function createStallScenario(t, version, limits = {}, preferences = {}) {
   };
   const next = async () => {
     assert.equal(harness.messages.length, 0, 'no continuation arrives early');
-    t.mock.timers.tick(299_999);
-    assert.equal(harness.messages.length, 0, 'automatic attempts are at least five minutes apart');
+    t.mock.timers.tick(179_999);
+    assert.equal(harness.messages.length, 0, 'automatic attempts are at least three minutes apart');
     t.mock.timers.tick(1);
     await begin();
   };
@@ -348,7 +348,7 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       await s.begin();
       await s.report('advanced');
       await s.finish('Prepared the objective fixture.');
-      t.mock.timers.tick(300_000);
+      t.mock.timers.tick(180_000);
       const reminder = s.harness.messages.shift();
       assert.ok(reminder?.custom, 'dispatch an extension message, not visible user input');
       assert.equal(reminder.custom.display, false);
@@ -365,7 +365,7 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       await s.begin();
       await s.report('advanced');
       await s.finish();
-      t.mock.timers.tick(300_000);
+      t.mock.timers.tick(180_000);
       const reminder = s.harness.messages.shift();
       assert.ok(reminder?.custom);
       await s.harness.commands.get('goal').handler('pause', s.harness.ctx);
@@ -490,156 +490,97 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
     });
     }
 
-    it('REQ-AGENT-130 AC2: full preparation respects a configured interval above five minutes and caps stalls at the deadline', async t => {
+    it('REQ-AGENT-130 AC2: full preparation respects a configured interval above three minutes and blocks on the fifth attempt', async t => {
       const s = await createStallScenario(t, version, { minIntervalMs: 600_000 });
       await s.begin();
       await s.report('stalled', 'Required external artifact remains unavailable.');
       await s.finish();
-      for (let count = 1; count <= 2; count++) {
+      for (let count = 1; count <= 5; count++) {
         t.mock.timers.tick(599_999);
         assert.equal(s.harness.messages.length, 0, 'no delivery before the complete configured ten-minute interval');
         t.mock.timers.tick(1);
         await s.begin();
         await s.finish(`External artifact still unavailable at attempt ${count}.`);
         assert.equal(s.state().toolFreeRepeatCount, count);
-        assert.equal(s.state().status, 'active');
+        assert.equal(s.state().status, count === 5 ? 'blocked' : 'active');
       }
-      t.mock.timers.tick(299_999);
-      assert.equal(s.state().status, 'active');
-      assert.equal(s.harness.messages.length, 0);
-      t.mock.timers.tick(1);
-      assert.equal(s.state().status, 'blocked', '25-minute deadline caps the next ten-minute interval');
-      assert.equal(s.state().toolFreeRepeatCount, 2, 'deadline does not invent attempts');
-      assert.match(JSON.stringify(s.harness.notifications), /deadline|25.minute/i);
-      assert.equal(s.harness.messages.length, 0);
+      t.mock.timers.tick(3_600_000);
+      assert.equal(s.harness.messages.length, 0, 'blocking does not allow a sixth attempt');
     });
 
-    it('REQ-AGENT-111/129: backward wall-clock correction cannot shorten persisted automatic spacing', async t => {
+    it('REQ-AGENT-294 AC4: the idle interval starts at settlement, not agent end', async t => {
       const s = await createStallScenario(t, version);
       await s.begin();
-      await s.report('advanced');
-      await s.finish();
-      t.mock.timers.setTime(Date.now() - 120_000);
-      t.mock.timers.tick(300_000);
-      assert.equal(s.harness.messages.length, 0);
-      t.mock.timers.tick(119_999);
-      assert.equal(s.harness.messages.length, 0);
-      t.mock.timers.tick(1);
-      await s.begin();
-      await s.finish();
-      assert.equal(s.state().status, 'active');
-    });
-
-    it('REQ-AGENT-293 AC3: an in-flight automatic run is aborted at the stalled deadline without a lifecycle event', async t => {
-      const s = await createStallScenario(t, version, { minIntervalMs: 1_440_000 });
-      await s.begin();
-      await s.report('stalled');
-      await s.finish();
-      const deadline = s.state().stalledSince + 1_500_000;
-      t.mock.timers.tick(1_440_000);
-      await s.begin();
       s.harness.ctx.isIdle = () => false;
-      t.mock.timers.tick(59_999);
+      await s.finish('Waiting for Pi post-turn work.', 1, undefined, false);
+      t.mock.timers.tick(30 * 60_000);
       assert.equal(s.state().status, 'active');
-      assert.deepEqual(s.harness.aborts, []);
-      t.mock.timers.tick(1);
-      assert.equal(s.state().status, 'blocked');
-      assert.deepEqual(s.harness.aborts, [deadline]);
-      assert.equal(s.state().toolFreeRepeatCount, 0, 'an interrupted attempt did not complete');
-      await s.finish();
-      t.mock.timers.tick(1_500_000);
+      assert.equal(s.state().toolFreeRepeatCount, 0);
       assert.equal(s.harness.messages.length, 0);
-      assert.deepEqual(s.harness.aborts, [deadline]);
-    });
-
-    it('REQ-AGENT-293 AC5: the stalled deadline aborts an owned provider retry in backoff', async t => {
-      const s = await createStallScenario(t, version, { minIntervalMs: 1_440_000 });
-      await s.begin();
-      await s.report('stalled');
-      await s.finish();
-      const deadline = s.state().stalledSince + 1_500_000;
-      t.mock.timers.tick(1_440_000);
-      await s.begin();
-      s.harness.ctx.isIdle = () => false;
-      t.mock.timers.tick(59_999);
-      // Pi stays busy between the retryable agent_end and the next agent_start.
-      await s.finish('Provider unavailable.', 1, '503 Service Unavailable', false);
-      assert.equal(s.state().status, 'active');
-      assert.deepEqual(s.harness.aborts, []);
-      t.mock.timers.tick(1);
-      assert.equal(s.state().status, 'blocked');
-      assert.deepEqual(s.harness.aborts, [deadline]);
       s.harness.ctx.isIdle = () => true;
-      await s.harness.dispatch('agent_settled', { aborted: true });
-      t.mock.timers.tick(1_500_000);
-      assert.equal(s.harness.messages.length, 0, 'settling the aborted retry does not queue Goal work');
+      await s.harness.dispatch('agent_settled');
+      await s.next();
     });
 
-    it('REQ-AGENT-294 AC2: retryable agent_end at the stall deadline aborts before native retry', async t => {
-      const s = await createStallScenario(t, version, { minIntervalMs: 1_440_000 });
+    it('REQ-AGENT-294 AC4: an ordinary turn restarts the full idle interval on settlement', async t => {
+      const s = await createStallScenario(t, version);
       await s.begin();
-      await s.report('stalled');
       await s.finish();
-      const deadline = s.state().stalledSince + 1_500_000;
-      t.mock.timers.tick(1_440_000);
-      await s.begin();
+      t.mock.timers.tick(179_999);
       s.harness.ctx.isIdle = () => false;
-      t.mock.timers.setTime(deadline); // Advance wall time without running the deadline callback.
+      await s.begin('Ordinary user follow-up');
+      t.mock.timers.tick(30 * 60_000);
       assert.equal(s.state().status, 'active');
-      await s.finish('Provider unavailable.', 1, '503 Service Unavailable', false);
-      assert.equal(s.state().status, 'blocked');
-      assert.deepEqual(s.harness.aborts, [deadline], 'abort before the agent_end hook returns to Pi');
-      const hook = await s.harness.dispatch('tool_call', { toolName: 'read', input: { path: 'stale.txt' } });
-      assert.equal(hook?.block, true, 'still reject stale tool calls from the stopped Goal');
-    });
-
-    it('REQ-AGENT-293 AC3: a backward clock correction rearms at the earlier stall deadline, not the next dispatch', async t => {
-      const s = await createStallScenario(t, version, { minIntervalMs: 1_800_000 });
-      await s.begin();
-      await s.report('stalled');
-      await s.finish();
-      const started = Date.now();
-      // Move wall time independently of the already-armed timeout budget.
-      let wallTime = started + 1_380_000;
-      t.mock.method(Date, 'now', () => wallTime);
-      t.mock.timers.tick(1_500_000);
-      assert.equal(s.state().status, 'active', 'the first wake precedes the absolute deadline');
-      wallTime += 119_999;
-      t.mock.timers.tick(119_999);
-      assert.equal(s.state().status, 'active');
-      wallTime++;
-      t.mock.timers.tick(1);
-      assert.equal(s.state().status, 'blocked');
+      assert.equal(s.state().toolFreeRepeatCount, 0);
       assert.equal(s.harness.messages.length, 0);
       assert.deepEqual(s.harness.aborts, []);
+      await s.finish('Manual follow-up completed.', 1, undefined, false);
+      s.harness.ctx.isIdle = () => true;
+      await s.harness.dispatch('agent_settled');
+      await s.next();
+      await s.finish();
+      assert.equal(s.state().toolFreeRepeatCount, 1);
     });
 
-    for (const retry of [false, true]) {
-      it(retry ? 'REQ-AGENT-293 AC5: the stalled deadline leaves an unrelated custom provider retry alone'
-        : 'REQ-AGENT-293 AC3: a stall expires while an unrelated run is busy without aborting it', async t => {
-        const s = await createStallScenario(t, version, { minIntervalMs: 1_800_000 });
+    for (const source of ['interactive', 'rpc']) {
+      it(`REQ-AGENT-294 AC6: ${source} input clears a stalled streak even without progress`, async t => {
+        const s = await createStallScenario(t, version);
         await s.begin();
-        await s.report('stalled');
         await s.finish();
-        t.mock.timers.tick(1_499_999);
-        const message = { role: 'custom', customType: 'external-notification', content: 'External notification', display: true };
-        s.harness.ctx.isIdle = () => false;
-        await s.harness.dispatch('before_agent_start', { messageType: 'custom', message, systemPrompt: '' });
-        await s.harness.dispatch('agent_start');
-        await s.harness.dispatch('message_start', { message });
-        if (retry) await s.finish('Provider unavailable.', 1, '503 Service Unavailable', false);
-        t.mock.timers.tick(1);
-        assert.equal(s.state().status, 'blocked');
-        assert.equal(s.harness.messages.length, 0);
-        assert.deepEqual(s.harness.aborts, [], 'the deadline does not abort unrelated work');
-        if (retry) await s.harness.dispatch('agent_start');
-        const hook = await s.harness.dispatch('tool_call', { toolName: 'read', input: { path: 'unrelated.txt' } });
-        assert.notEqual(hook?.block, true, 'unrelated work can continue after the Goal stops');
-        assert.deepEqual(s.harness.aborts, []);
+        for (let index = 0; index < 3; index++) {
+          await s.next();
+          await s.finish();
+        }
+        assert.equal(s.state().toolFreeRepeatCount, 3);
+        await s.harness.dispatch('input', { source, text: 'User follow-up' });
+        assert.equal(s.state().toolFreeRepeatCount, 0);
+        await s.begin('User follow-up');
+        await s.finish();
+        for (let count = 1; count <= 5; count++) {
+          await s.next();
+          await s.finish();
+          assert.equal(s.state().toolFreeRepeatCount, count);
+          assert.equal(s.state().status, count < 5 ? 'active' : 'blocked');
+        }
       });
     }
 
-    it('REQ-AGENT-294 AC2: a queued Goal prompt takes over a custom-triggered run before stall expiry', async t => {
+    it('REQ-AGENT-294 AC2: elapsed time never aborts an automatic attempt in flight', async t => {
+      const s = await createStallScenario(t, version);
+      await s.begin();
+      await s.finish();
+      await s.next();
+      s.harness.ctx.isIdle = () => false;
+      t.mock.timers.tick(30 * 60_000);
+      assert.equal(s.state().status, 'active');
+      assert.equal(s.state().toolFreeRepeatCount, 0);
+      assert.deepEqual(s.harness.aborts, []);
+      s.harness.ctx.isIdle = () => true;
+      await s.finish();
+      assert.equal(s.state().toolFreeRepeatCount, 1);
+    });
+
+    it('REQ-AGENT-294 AC2: a queued Goal prompt takes over a custom-triggered run', async t => {
       const s = await createStallScenario(t, version);
       await s.begin();
       await s.finish();
@@ -656,69 +597,9 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       await s.harness.dispatch('message_start', { message: queued.custom });
       const context = await s.harness.runContext([queued.custom]);
       assert.ok(context.messages.some(message => message.content === queued.content));
-      await s.report('stalled');
-      const deadline = Date.now() + 1_500_000;
-      t.mock.timers.tick(1_500_000);
-      assert.equal(s.state().status, 'blocked');
-      assert.deepEqual(s.harness.aborts, [deadline], 'the run now belongs to the Goal');
-      const hook = await s.harness.dispatch('tool_call', { toolName: 'read', input: { path: 'stale.txt' } });
-      assert.equal(hook?.block, true, 'still reject stale tool calls from the stopped Goal');
-    });
-
-    it('REQ-AGENT-293 AC3: evidenced advancement cancels an existing in-flight stall deadline', async t => {
-      const s = await createStallScenario(t, version);
-      await s.begin();
-      await s.report('stalled');
-      t.mock.timers.tick(1_499_999);
-      await s.report('advanced');
-      s.harness.ctx.isIdle = () => false;
-      t.mock.timers.tick(1);
-      assert.equal(s.state().status, 'active');
-      assert.equal(s.state().stalledSince, undefined);
-      assert.deepEqual(s.harness.aborts, []);
-    });
-
-    it('REQ-AGENT-236 AC3: late non-goal notification cannot defer the stalled deadline behind persisted spacing', async t => {
-      const s = await createStallScenario(t, version);
-      await s.begin();
-      await s.report('stalled', 'External prerequisite remains pending.');
-      await s.finish();
-      for (let index = 0; index < 4; index++) {
-        await s.next();
-        await s.finish(`External prerequisite still pending, attempt ${index + 1}.`);
-      }
-      assert.equal(s.state().toolFreeRepeatCount, 4);
-      t.mock.timers.tick(240_000);
-      await s.harness.dispatch('input', { source: 'extension', text: 'Memory capture completed' });
-      await s.begin('Memory capture completed');
-      await s.finish('Memory capture notification acknowledged; external prerequisite unchanged.');
-      assert.equal(s.state().status, 'active');
-      assert.equal(s.state().toolFreeRepeatCount, 4, 'notification is not an automatic attempt');
-      t.mock.timers.tick(60_000);
-      assert.equal(s.state().status, 'blocked');
-      assert.equal(s.state().toolFreeRepeatCount, 4, 'deadline does not fabricate a fifth attempt');
-      assert.match(JSON.stringify(s.harness.notifications), /deadline|25.minute/i);
-      assert.doesNotMatch(JSON.stringify(s.harness.notifications), /five stalled automatic|5 stalled automatic/i);
-      assert.equal(s.harness.messages.length, 0);
-      t.mock.timers.tick(3_600_000);
-      await s.harness.dispatch('agent_settled');
-      assert.equal(s.harness.messages.length, 0, 'no overdue catch-up prompt follows deadline blocking');
-    });
-
-    it('REQ-AGENT-111/129: manual stalled report starts a 25-minute deadline without inventing automatic attempts', async t => {
-      const s = await createStallScenario(t, version);
-      await s.begin();
-      await s.report('stalled', 'External service returned pending; the required artifact is absent.');
-      await s.finish();
-      assert.equal(s.state().toolFreeRepeatCount, 0, 'manual stall starts a deadline, not an automatic-attempt count');
-      // Suspension advances wall clock without fabricating timer callbacks/runs.
-      t.mock.timers.setTime(Date.now() + 25 * 60_000);
-      await s.harness.dispatch('agent_settled');
-      assert.equal(s.state().status, 'blocked');
-      assert.equal(s.harness.messages.length, 0, 'no overdue catch-up prompt is sent');
-      await s.harness.commands.get('goal').handler('', s.harness.ctx);
-      assert.match(JSON.stringify(s.harness.notifications), /deadline|25.minute/i);
-      assert.doesNotMatch(JSON.stringify(s.harness.notifications), /five stalled automatic|5 stalled automatic/i);
+      const progress = await s.report('stalled');
+      assert.doesNotMatch(progress.content[0].text, /rejected/i);
+      assert.equal(s.state().toolFreeRepeatCount, 0, 'a queued manual Goal start is not automatic');
     });
 
     it('REQ-AGENT-111/129: restart and compaction retain stalls, while explicit resume starts a fresh epoch', async t => {
@@ -767,7 +648,7 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
     });
 
     for (const stoppedStatus of ['paused', 'blocked']) {
-      it(`REQ-AGENT-236 AC4: ${stoppedStatus} resume clears expired history before pending delivery and lifecycle enforcement`, async t => {
+      it(`REQ-AGENT-236 AC4: ${stoppedStatus} resume clears stalled history before pending delivery and lifecycle enforcement`, async t => {
         const s = await createStallScenario(t, version, { automaticTurns: 12 });
         await s.begin();
         await s.report('advanced');
@@ -775,11 +656,13 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
         await s.next();
         await s.finish();
         if (stoppedStatus === 'paused') await s.harness.commands.get('goal').handler('pause', s.harness.ctx);
-        t.mock.timers.setTime(Date.now() + 26 * 60_000);
-        if (stoppedStatus === 'blocked') await s.harness.runContext();
+        else while (s.state().status === 'active') {
+          await s.next();
+          await s.finish();
+        }
         const stopped = structuredClone(s.state());
         assert.equal(stopped.status, stoppedStatus);
-        assert.equal(stopped.stalledRuns, 1);
+        assert.equal(stopped.stalledRuns, stoppedStatus === 'paused' ? 1 : 5);
         // Observe the persisted state before the idle Pi dispatch can start a run.
         const sendMessage = s.harness.api.sendMessage;
         let atDispatch;
@@ -792,9 +675,8 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
         assert.ok(atDispatch, 'resume queues the hidden prompt');
         assert.equal(atDispatch.status, 'active');
         assert.notEqual(atDispatch.id, stopped.id);
-        assert.equal(atDispatch.stalledSince, undefined, 'expired deadline is gone before prompt delivery');
+        assert.equal(atDispatch.stalledSince, undefined, 'legacy stall timestamp is cleared before prompt delivery');
         assert.equal(atDispatch.stalledRuns, undefined);
-        assert.equal(atDispatch.nextAutomaticAt, undefined);
         assert.equal(atDispatch.toolFreeRepeatCount, 0);
         assert.equal(atDispatch.automaticModelTurns, stopped.automaticModelTurns, 'finite epoch stays deferred');
         assert.equal(atDispatch.safetyResetPending, true);
@@ -804,7 +686,7 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
         await s.harness.dispatch('input', { text: 'Review the resumed objective', source: 'user' });
         await s.harness.runContext();
         t.mock.timers.tick(1);
-        assert.equal(s.state().status, 'active', 'pre-prompt lifecycle and old timers cannot restore the expired deadline');
+        assert.equal(s.state().status, 'active', 'pre-prompt lifecycle and old timers cannot restore old stalled history');
         await s.begin();
         assert.equal(s.state().automaticModelTurns, 0, 'owned prompt commits the deferred finite epoch');
         await s.report('stalled', 'Fresh retry still awaits the external prerequisite.');
@@ -814,15 +696,15 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
         t.mock.timers.setTime(freshSince + 25 * 60_000 - 1);
         await s.harness.runContext();
         assert.equal(s.state().status, 'active');
-        t.mock.timers.setTime(freshSince + 25 * 60_000);
+        t.mock.timers.setTime(freshSince + 30 * 60_000);
         await s.harness.runContext();
-        assert.equal(s.state().status, 'blocked', 'a genuine fresh 25-minute stall still blocks');
+        assert.equal(s.state().status, 'active', 'elapsed time alone does not block');
         assert.equal(s.state().toolFreeRepeatCount, 0);
         assert.equal(s.harness.messages.length, 0);
       });
     }
 
-    it('REQ-AGENT-236 AC4: prompt-suppressed control resume clears the expired deadline before any new owned prompt', async t => {
+    it('REQ-AGENT-236 AC4: prompt-suppressed control resume clears stalled history before any new owned prompt', async t => {
       const s = await createStallScenario(t, version);
       await s.begin();
       await s.report('stalled', 'External prerequisite is not ready.');
@@ -837,7 +719,6 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       assert.notEqual(response.goalId, stopped.id);
       assert.equal(s.state().stalledSince, undefined);
       assert.equal(s.state().stalledRuns, undefined);
-      assert.equal(s.state().nextAutomaticAt, undefined);
       assert.equal(s.state().toolFreeRepeatCount, 0);
       assert.equal(s.harness.messages.length, 0, 'control resume does not send its own prompt');
       await s.harness.dispatch('input', { text: 'Continue after review', source: 'user' });
@@ -847,7 +728,7 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       await s.harness.dispatch('session_shutdown');
       await s.harness.startSession();
       await s.harness.runContext();
-      assert.equal(s.state().status, 'active', 'restoring a resumed goal cannot resurrect the expired history');
+      assert.equal(s.state().status, 'active', 'restoring a resumed goal cannot resurrect old stalled history');
       assert.equal(s.state().stalledSince, undefined);
     });
 
@@ -857,8 +738,10 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
         await s.begin();
         await s.finish();
         if (stoppedStatus === 'paused') await s.harness.commands.get('goal').handler('pause', s.harness.ctx);
-        t.mock.timers.setTime(Date.now() + 26 * 60_000);
-        if (stoppedStatus === 'blocked') await s.harness.runContext();
+        else while (s.state().status === 'active') {
+          await s.next();
+          await s.finish();
+        }
         const stopped = structuredClone(s.state());
         const sendMessage = s.harness.api.sendMessage;
         s.harness.api.sendMessage = (message, options) => {
@@ -879,7 +762,7 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       });
     }
 
-    it('REQ-AGENT-236 AC4: waking an active waiting goal keeps its genuine stalled deadline', async t => {
+    it('REQ-AGENT-236 AC4: waking an active waiting goal does not invent automatic stalls', async t => {
       const s = await createStallScenario(t, version);
       await s.begin();
       await s.report('stalled', 'External prerequisite is not ready.');
@@ -895,7 +778,8 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       assert.equal(s.state().stalledSince, waiting.stalledSince);
       t.mock.timers.setTime(waiting.stalledSince + 25 * 60_000);
       await s.harness.runContext();
-      assert.equal(s.state().status, 'blocked');
+      assert.equal(s.state().status, 'active');
+      assert.equal(s.state().toolFreeRepeatCount, 0);
     });
 
     it('REQ-AGENT-111/129: legacy output-repeat counters are not fabricated stalled-attempt history', async t => {
@@ -931,48 +815,47 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
         await s.finish('Productive objective work.');
       }
       assert.equal(s.state().status, 'paused', 'valid explicit automatic limit remains enforced');
-      t.mock.timers.tick(300_000);
+      t.mock.timers.tick(180_000);
       assert.equal(s.harness.messages.length, 0);
       await s.harness.commands.get('goal').handler('resume', s.harness.ctx);
       await s.begin();
       await s.report('advanced');
       await s.finish();
       await s.harness.commands.get('goal').handler('pause', s.harness.ctx);
-      t.mock.timers.tick(300_000);
+      t.mock.timers.tick(180_000);
       await s.harness.dispatch('agent_settled');
       assert.equal(s.state().status, 'paused');
       assert.equal(s.harness.messages.length, 0);
     });
 
-    it('REQ-AGENT-111/129: persisted deadline survives shutdown and blocks immediately after a wall-clock gap', async t => {
+    it('REQ-AGENT-294 AC2: a restored Goal starts a fresh idle interval without aging into a stall', async t => {
       const s = await createStallScenario(t, version);
       await s.begin();
-      await s.report('stalled', 'Service response confirms a pending external prerequisite.');
+      await s.report('stalled');
       await s.finish();
       await s.harness.dispatch('session_shutdown');
-      t.mock.timers.setTime(Date.now() + 26 * 60_000);
+      t.mock.timers.setTime(Date.now() + 30 * 60_000);
       await s.harness.startSession();
-      assert.equal(s.state().status, 'blocked');
       await s.harness.dispatch('agent_settled');
-      t.mock.timers.tick(300_000);
-      assert.equal(s.harness.messages.length, 0);
+      assert.equal(s.state().status, 'active');
+      assert.equal(s.state().toolFreeRepeatCount, 0);
+      await s.next();
     });
 
     for (const resumeAfter of [undefined, 3_600_000]) {
-      it(`REQ-AGENT-111/129: external quiet wait (${resumeAfter ?? 'no safety wake'}) cannot bypass stall deadline`, async t => {
+      it(`REQ-AGENT-294 AC2: external wait (${resumeAfter ?? 'no safety wake'}) does not age into a stall`, async t => {
         const s = await createStallScenario(t, version);
         await s.begin();
-        await s.report('stalled', 'Arranged external completion event; no artifact is available.');
+        await s.report('stalled');
         const result = await s.tool('goal_wait').execute('wait', { goal_id: s.state().id,
           reason: 'External completion event is arranged.', ...(resumeAfter === undefined ? {} : { resume_after_ms: resumeAfter }) },
         undefined, undefined, s.harness.ctx);
         assert.equal(result.terminate, true);
         await s.finish();
-        t.mock.timers.tick(25 * 60_000 - 1);
+        t.mock.timers.tick(30 * 60_000);
         assert.equal(s.state().status, 'active');
-        assert.equal(s.harness.messages.length, 0);
-        t.mock.timers.tick(1);
-        assert.equal(s.state().status, 'blocked');
+        assert.ok(s.state().waiting);
+        assert.equal(s.state().toolFreeRepeatCount, 0);
         assert.equal(s.harness.messages.length, 0);
       });
     }
@@ -1123,8 +1006,8 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       t.mock.timers.tick(15 * 60_000 - 1);
       assert.equal(s.harness.messages.length, 0);
       t.mock.timers.tick(1);
-      // The five-minute Goal pacing gate still applies after the upstream wait.
-      t.mock.timers.tick(5 * 60_000);
+      // Allow the continuation scheduler to process the upstream wake.
+      t.mock.timers.tick(180_000);
       assert.equal(s.harness.messages.length, 1);
       s.harness.ctx.model = { provider: 'fixture', id: 'replacement', api: 'fixture-api' };
       await s.harness.dispatch('model_select');
@@ -1248,14 +1131,14 @@ it('REQ-AGENT-129 AC5: rejects invalid minIntervalMs values', async (t) => {
   }
 });
 
-it('REQ-AGENT-129 AC6: defaults missing limits to bounded stalls and five-minute spacing', async (t) => {
+it('REQ-AGENT-129 AC6: defaults missing limits to bounded stalls and three-minute spacing', async (t) => {
   const root = prepareGoal(t, LATEST);
   const { normalizeGoalSettings } = await loadFixture(t, root, './src/settings.ts');
   const normalized = normalizeGoalSettings({ continuationLimits: {} });
   assert.deepEqual(normalized, {
     retryUsageLimits: false,
     rpc: { enabled: false },
-    continuationLimits: { automaticTurns: null, noProgressTurns: 5, minIntervalMs: 300_000 },
+    continuationLimits: { automaticTurns: null, noProgressTurns: 5, minIntervalMs: 180_000 },
   });
 });
 
@@ -1273,10 +1156,10 @@ it('REQ-AGENT-129 AC7: saves the delay without dropping unknown fields', async (
       unknownLimit: 'keep',
       automaticTurns: 10,
       noProgressTurns: 5,
-      minIntervalMs: 300_000,
+      minIntervalMs: 180_000,
     },
   });
-  assert.equal(readGoalSettings(path).settings.continuationLimits.minIntervalMs, 300_000);
+  assert.equal(readGoalSettings(path).settings.continuationLimits.minIntervalMs, 180_000);
   assert.equal(
     normalizeGoalSettings({ continuationLimits: { minIntervalMs: Number.MAX_SAFE_INTEGER } })
       .continuationLimits.minIntervalMs,

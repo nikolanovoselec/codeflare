@@ -79,3 +79,22 @@
 :host(prompt-editor) .mode-hint {
   inset-inline-end: 52px;
 }
+
+:host(status-bar) .codeflare-copyright {
+  order: -1;
+  margin-inline-end: auto;
+}
+
+/* Match the stock main status bar; keep the list scrollable above this row. */
+:host(app-navigation-panel) .codeflare-conversation-status:not([hidden]) {
+  box-sizing: border-box;
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-height: max(32px, var(--pi-app-safe-area-bottom, 0px));
+  padding: 7px 12px calc(7px + var(--pi-app-shortcuts-bar-reserve, 0px));
+  border-top: 1px solid var(--pi-border);
+  background: var(--pi-bg);
+  color: var(--pi-muted);
+  font: 12px var(--pi-font, system-ui, sans-serif);
+}

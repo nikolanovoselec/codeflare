@@ -329,6 +329,32 @@ describe('Container Status Routes', () => {
       expect(await probe()).toMatchObject({ stage: 'ready', details: { terminalServerOk: true } });
     });
 
+    it('REQ-SESSION-015 AC7: Code startup waits for current native readiness after terminal admission', async () => {
+      const id = 'abcdef1234567890abcdef12';
+      const key = `session:test-bucket:${id}`;
+      const session = { id, name: 'Pi', status: 'running', lifecycleGeneration: 7,
+        workspace: 'terminal', terminalMode: 'classic', agentType: 'pi', effectivePiSurface: 'terminal' };
+      mockKV._set(key, session);
+      const app = createStatusApp();
+      let nativeTerminalStartup = { generation: 7, status: 'pending' };
+      testState.container!.fetch.mockImplementation(async () => Response.json({
+        syncStatus: 'success', initFlagObserved: true, terminalServiceReady: true, prewarmReady: true, nativeTerminalStartup,
+      }));
+      const probe = async () => (await app.request(`/container/startup-status${sessionQuery}`)).json();
+      expect(await probe()).toMatchObject({ stage: 'mounting', details: { terminalServerOk: true } });
+      nativeTerminalStartup = { generation: 7, status: 'question' };
+      expect(await probe()).toMatchObject({ stage: 'mounting', details: { terminalStartupQuestion: true } });
+      nativeTerminalStartup = { generation: 6, status: 'ready' };
+      expect(await probe()).toMatchObject({ stage: 'mounting' });
+      nativeTerminalStartup = { generation: 7, status: 'failed' };
+      expect(await probe()).toMatchObject({ stage: 'error', error: 'Pi did not become ready. Stop the session before starting it again.' });
+      nativeTerminalStartup = { generation: 7, status: 'ready' };
+      expect(await probe()).toMatchObject({ stage: 'ready', generation: 7 });
+      nativeTerminalStartup = { generation: 7, status: 'pending' };
+      mockKV._set(key, { ...session, effectivePiSurface: 'chat' });
+      expect(await probe()).toMatchObject({ stage: 'ready', generation: 7 });
+    });
+
     it('releases Vibe startup to the Chat attachment after restore without waiting for Terminal output', async () => {
       const id = 'abcdef1234567890abcdef12';
       const key = `session:test-bucket:${id}`;

@@ -344,7 +344,12 @@ const server = http.createServer(createRequestHandler({
   serverStartTime: SERVER_START_TIME,
   prepareTranscriptSync: piWeb?.close,
   prepareFinalSync: deadline => shutdownPiMemoryOwners('/home/user/.cache/pi-hermes-memory/owners', deadline),
-  readiness: () => ({ prewarmReady, initFlagObserved, terminalServiceReady, editorReady, editorReadyTimedOut, startupPolicyError }),
+  readiness: () => ({ prewarmReady, initFlagObserved, terminalServiceReady, editorReady, editorReadyTimedOut, startupPolicyError,
+    ...(piWebRuntime && initialPiSurface === 'terminal' && { nativeTerminalStartup: {
+      generation: piGeneration,
+      status: piWebRuntime.initialTerminalStartup(prewarmStartTime, CODE_STARTUP_PROMPT_MS),
+    } }),
+  }),
   silverbullet: SILVERBULLET,
   openvscode: OPENVSCODE,
   enqueueAgentEvent: (kind) => {
@@ -399,6 +404,7 @@ const parsedTabConfig: TabConfigEntry[] = (() => {
 })();
 const prewarmConfig = getPrewarmConfig(parsedTabConfig);
 const PREWARM_TIMEOUT_MS = 20000;     // Classic fallback; Herdr still requires bootstrap proof
+const CODE_STARTUP_PROMPT_MS = 120000;
 const PREWARM_ORPHAN_MS = 120000;     // Kill pre-warmed session if not adopted within 2min
 // Init-flag wait must exceed entrypoint's SYNC_TIMEOUT (120s in initial_sync_from_r2)
 // + slack, so a legitimately-slow R2 sync never trips the fallback. If the
@@ -467,7 +473,10 @@ server.listen(PORT, '0.0.0.0', async () => {
     const startup = await startWorkspaceServices(SESSION_WORKSPACE, {
       createTerminalSession: () => new Session(state.prewarmSessionId, 'Terminal', false, state.sessionOptions),
       insertTerminalSession: (session) => sessionManager.sessions.set(state.prewarmSessionId, session),
-      startTerminalSession: (session) => session.start(),
+      startTerminalSession: (session) => {
+        prewarmStartTime = Date.now();
+        return session.start();
+      },
       beginEditorProbe: () => {
         editorReady = false;
         prewarmReady = false;
@@ -503,8 +512,7 @@ server.listen(PORT, '0.0.0.0', async () => {
     });
     herdrAgentStatusMonitor.start();
   }
-  prewarmStartTime = Date.now();
-  log('info', 'Pre-warming tab 1 PTY', { command: prewarmConfig.command, ptyAlive: prewarmSession.ptyProcess !== null, ptyPid: prewarmSession.ptyProcess?.pid ?? null });
+  log('info', 'Pre-warming tab 1 PTY', { startedAt: prewarmStartTime, command: prewarmConfig.command, ptyAlive: prewarmSession.ptyProcess !== null, ptyPid: prewarmSession.ptyProcess?.pid ?? null });
 
   // Classic test/dev shells settle after first output. Production Herdr also
   // requires the launcher's atomic bootstrap marker, so the client repaint

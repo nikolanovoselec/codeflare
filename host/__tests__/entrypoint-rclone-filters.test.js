@@ -711,6 +711,7 @@ const durablePaths = [
   '.pi/agent/mcp.json.migrated', '.pi/agent/cache-knowledge/notes.bin',
   '.pi/web-search.json', '.pi/recovery/config-archive/original.json',
   '.pi/future-sdk/nested/state.opaque', '.impeccable/config.json',
+  '.config/rpiv-advisor/advisor.json',
   '.vscode-oss-shared/sharedStorage/state.vscdb', '.local/share/applications/custom.desktop',
   '.local/share/pki/nssdb/cert9.db', '.local/share/nvim/user-state',
   '.local/share/chrome-devtools-mcp/user-config.json',
@@ -721,7 +722,8 @@ const durablePaths = [
 const fallbackPaths = ['unknown-home/new-file', '.unknown-sdk/auth.json', 'nested/.claude/settings.json'];
 const transientPaths = [
   'workspace/repo/node_modules/package/index.js',
-  '.config/other/auth.json', '.cache/nested/durable-looking.json',
+  '.config/other/auth.json', '.config/rpiv-advisor/other.json',
+  'nested/.config/rpiv-advisor/advisor.json', '.cache/nested/durable-looking.json',
   '.cache/root-state', '.venv/pyvenv.cfg', '.venv-tools/bin/python',
   '.impeccable/update-check.json', '.impeccable/staleness-check.json',
   '.pi/agent/new/deep/node_modules/pkg/index.js', '.pi/agent/new/.cache/result',

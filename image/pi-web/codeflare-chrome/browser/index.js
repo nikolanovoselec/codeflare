@@ -1,3 +1,4 @@
+import { activateStatusBars } from './status-bars.js';
 import { activateTranscriptIntent } from './transcript-intent.js';
 
 // The pinned stock notice uses identical markup for stale and failed refreshes
@@ -94,6 +95,7 @@ export default {
   name: 'Codeflare Chat presentation',
   activate(context) {
     activateTranscriptIntent(context);
+    activateStatusBars(context);
     hideStaleConversationNotice(context);
     hideEmptySessionTitle(context);
     fixVibeNavigation(context);

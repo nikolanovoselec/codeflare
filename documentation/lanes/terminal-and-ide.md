@@ -87,7 +87,9 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - With a non-green theme accent, check the final startup row, not the subtitle. For **Loading Chat**, expect accent text and a muted-accent icon background.
 - When **Open** appears, the row still says **Loading Chat** with its final elapsed time, success text, and a muted-success icon background.
 - Repeat with reduced motion enabled: the timer still advances, but the icon does not spin.
-- Code shows **Connecting Terminal**. Only when Open is available does the final step say **Ready to open**.
+- In a fresh and a restored Classic Pi Code start, record the completed step durations. They stay visible through **Connecting Terminal** and **Ready to open**, even if a new generation replaces the terminal pane.
+- The [startup-view regression](../../web-ui/src/__tests__/stores/session.test.ts) covers a remount and a new Start ([REQ-TERM-043](../../sdd/spec/terminal.md#req-term-043-visible-terminal-readiness-gating)).
+- **Open** follows both native Pi readiness and single-pane browser attachment. Click it and type a disposable draft without submitting it. Confirm Pi accepts input immediately, without a second startup wait. No inference is needed for this check.
 - In Standard and Pro where available, start Chat-first and Terminal-first in Classic. Send a synthetic message, Stop normally, then Resume in the same surface. Switch inside the workspace to verify the other writer opens the same conversation.
 - On a disposable account, start a legacy Classic Pi session without a stored mode from its card without choosing a mode.
 - With a saved Code session, set the Dashboard preference to **Vibe** and the default workspace to **VS Code**. Confirm the picker is hidden. Restart that stopped Classic Pi session.
@@ -242,6 +244,9 @@ Use these checks for the handoff header in [REQ-AGENT-272](../../sdd/spec/agents
 - Open a saved populated conversation and verify it starts full-size. Enable reduced motion and verify empty Chat expands instantly after the first message.
 - In a Vibe workspace narrower than 1440 CSS px, open Files and return before sending a message. Files gets the full panel. An early native question remains reachable without typing a message.
 - At 1440 CSS px in a fresh browser profile, verify the Files pane is closed. Use **Expand workspace panel**, choose Files, and preview a file beside empty Chat. The open pane uses the normal frame height ([REQ-AGENT-305](../../sdd/spec/agents.md#req-agent-305-side-by-side-files-in-vibe)).
+- With an empty Chat, open Sessions and compare its height with Files open. Both use full height. Close both panes: the composer returns to compact height without reloading ([REQ-AGENT-296 AC3](../../sdd/spec/agents.md#req-agent-296-vibe-sessions-sidebar-preference)).
+- Use **+** and select a different, non-archived conversation in Sessions. Its footer shows **Creating conversation…** or **Opening conversation…**, then clears on Ready or failure ([REQ-AGENT-308](../../sdd/spec/agents.md#req-agent-308-vibe-conversation-switch-feedback)).
+- The main token/context bar shows `© <current year> Coreflare Inc.` at its left edge, using the browser’s calendar year ([REQ-AGENT-309](../../sdd/spec/agents.md#req-agent-309-vibe-status-bar-copyright)).
 - Use **Collapse workspace panel** and reopen it. Chat stays on the same conversation without a reload. Reload explicitly to check the saved choice, then resize to a narrow viewport where Chat and Files switch views.
 - On a phone, type without sending, then close and reopen the keyboard. History stays collapsed while the controls fit. Otherwise, Chat uses normal sizing without reloading ([REQ-AGENT-287 AC5](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
 - On mobile, switch between Chat and Files. The selected tab keeps its background shade but has no underline ([REQ-AGENT-289 AC9](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome)).
@@ -269,6 +274,28 @@ Dismiss the keyboard and compare the frame bounds to the starting size. Check th
 For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme), focus the Vibe prompt and check that its outline matches the active Codeflare accent. Change the accent without reopening Chat, then focus and blur the prompt: the outline uses the new accent and the unfocused border stays unchanged.
 
 For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui), confirm the fresh-browser accent is `#00BAFF`. Save a custom accent and reload to verify it persists. Choose **Reset** in Appearance and confirm the accent returns to `#00BAFF`.
+
+#### Check Code startup questions
+
+Use an isolated integration profile with user extensions allowed and a configured test model. In its agent directory, save `extensions/code-startup-question.ts` with only the `resources_discover` confirmation handler from [`verifyInitialCodePrompt`](../../scripts/ci/smoke-pi-web-host-handoff.mjs). Do not copy the smoke’s PTY or draft-receipt harness. Sync that file before stopping the setup container.
+
+Start a fresh Classic Pi Code session in that profile. Use `startedAt` from the Host’s **Pre-warming tab 1 PTY** log for that Start as time zero. Confirm the question is visible and **Open** is absent. After two minutes, answer before the seven-minute deadline; then open and type an unsent draft. To exercise restore, first save a synthetic transcript in the same workspace and confirm it synced, then Resume in a replacement container and check that history appears.
+
+For tiled Code, keep the primary socket disconnected while the question flag is present; progress must remain visible even with a connected secondary tile. Reconnect tab 1: the question replaces progress without offering **Open**. Disconnect tab 1 again while the question and secondary connection remain: progress returns. Mark this check unexercised if the sockets cannot be isolated. See [REQ-TERM-046 AC4–5](../../sdd/spec/terminal.md#req-term-046-visible-terminal-startup-connection).
+
+In a separate disposable Start, observe the unanswered question before two minutes and confirm it is still pending after that cutoff. At seven minutes from the same Host timestamp, allowing for the next status poll, expect Stop-before-retry guidance and no **Open**. Mark the extended case unexercised if those observations or the clock cannot be verified. See the [REQ-SESSION-015 startup budget](../../sdd/spec/session-lifecycle.md#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition).
+
+If an authorized fixture confirms that a late answer reached Pi, verify the same Start stays failed and **Open** remains absent. Otherwise mark native late-answer delivery unexercised. The [Host readiness tests](../../host/__tests__/prewarm-orphan-expiry.test.js) exercise the failure latch separately ([REQ-SESSION-015 AC7](../../sdd/spec/session-lifecycle.md#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition)).
+
+#### Check the Vibe Advisor picker
+
+- Use a disposable Vibe with more than 22 available models, as in the [stock Host smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs). Open `/advisor` from the slash menu, page forward and back, and distinguish duplicate names by provider/model ID.
+- Save a reasoning model and effort. Reopen the picker and verify the choice is marked. Cancel once in model selection and again in the effort step for a different model. Neither cancellation may change the saved choice.
+- For [REQ-AGENT-306](../../sdd/spec/agents.md#req-agent-306-advisor-configuration-in-vibe), confirm one save notice, no cancel notice, and no configuration messages in the transcript. In disposable Code, verify `/advisor` still uses the terminal picker.
+- In a disposable Vibe fixture, add the test executor to `disabledForModels` in `advisor.json`. Restore the selection, then switch to and from that executor. Verify Advisor availability changes without new inbox notices.
+- In a separate disposable restore, use a saved Advisor model ID absent from the registry and verify a warning appears.
+- For the error check, place a directory at the fixture's `advisor.json` path and attempt to save. Verify the inbox reports the save failure.
+- For [REQ-STOR-263](../../sdd/spec/storage.md#req-stor-263-advisor-settings-persistence), save a selection, confirm a successful sync, then restore into a fresh container and verify model and effort. Repeat for Include and Exclude. Mark unexercised setups as such; the Host smoke does not establish browser or R2 behavior.
 
 #### Check stale frames and native questions
 

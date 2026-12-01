@@ -320,6 +320,28 @@ These compatibility anchors resolve dated changelog references to retired review
 
 ---
 
+### REQ-AGENT-307: Advisor release qualification
+
+**Intent:** Publish only Advisor candidates compatible with the managed Vibe picker.
+
+**Applies To:** Admin
+
+**Acceptance Criteria:**
+
+1. Before publishing an Advisor bump, Shadow Pins requires the compatibility transform and verifies paging, save and cancel without mutation in both SDK trees. Failure publishes no branch. <!-- @impl: scripts/patch-rpiv-advisor-picker.mjs::patchRpivAdvisorPicker --> <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @impl: scripts/verify-rpiv-host-peers.mjs::verifyRpivExtensionStartup --> <!-- @test: scripts/ci/smoke-openvscode-sidebar-image.mjs (verifyRpivAdvisorPicker) --> <!-- @test: host/__tests__/rpiv-bump-gate.test.js (REQ-AGENT-210 AC8: Shadow Pins rejects incompatible Advisor ${failure} before publication) -->
+
+**Constraints:** Qualification does not request inference.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-210](#req-agent-210-managed-extension-startup-preparation)
+
+**Verification:** Automated: [RPIV bump gate](../../host/__tests__/rpiv-bump-gate.test.js), [Picker qualification](../../scripts/ci/smoke-openvscode-sidebar-image.mjs)
+
+**Status:** Implemented
+
+---
+
 ### REQ-AGENT-234: Managed warm helper ownership and maintenance isolation
 
 **Intent:** Managed startup warming imports helpers through their owning extensions without running transcript maintenance.
@@ -419,8 +441,8 @@ These compatibility anchors resolve dated changelog references to retired review
 
 1. Both Pi modes register one managed Goal alongside the managed Todo Loop registration. <!-- @impl: entrypoint.sh::required --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-AGENT-111 / REQ-AGENT-293: loads stock Todo Loop and managed Goal once in both Pi modes) -->
 2. The image warms the installed, transformed Goal extension and verifies reuse in a fresh process; missing Goal cache fails the build. <!-- @impl: Dockerfile::goal_hit --> <!-- @impl: scripts/verify-pi-lockstep.mjs::warmAndVerifyJitiEntrypoints --> <!-- @test: host/__tests__/pi-lockstep.test.js (REQ-AGENT-293 AC2: rejects a missing managed Goal startup cache) --> <!-- @manual: Agent packaged-runtime acceptance -->
-3. Startup defaults missing preferences to Goal tools after the first Goal and unlimited automatic turns, preserving explicit preferences other than the [managed safety settings](#req-agent-294-managed-goal-continuation-safety). <!-- @impl: entrypoint.sh::configure_pi_goal_defaults --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: creates every Codeflare-owned Goal startup default when config is absent) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: enforces five-minute pacing while preserving unrelated preferences) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293 AC3: treats five minutes as a floor and preserves explicit retry preferences) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: repairs disabled or legacy stall safety even when cadence is already correct) -->
-4. Startup applies a five-minute interval floor to valid Goal settings without shortening longer intervals. <!-- @impl: entrypoint.sh::configure_pi_goal_defaults --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: creates every Codeflare-owned Goal startup default when config is absent) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: enforces five-minute pacing while preserving unrelated preferences) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293 AC3: treats five minutes as a floor and preserves explicit retry preferences) -->
+3. Startup defaults missing preferences to Goal tools after the first Goal and unlimited automatic turns, preserving explicit preferences other than the [managed safety settings](#req-agent-294-managed-goal-continuation-safety). <!-- @impl: entrypoint.sh::configure_pi_goal_defaults --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: creates every Codeflare-owned Goal startup default when config is absent) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: enforces three-minute pacing while preserving unrelated preferences) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293 AC3: treats three minutes as a floor and preserves explicit retry preferences) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: repairs disabled or legacy stall safety even when cadence is already correct) -->
+4. Startup applies a three-minute floor and replaces the former five-minute managed value with three minutes. Other longer intervals are preserved. <!-- @impl: entrypoint.sh::configure_pi_goal_defaults --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: creates every Codeflare-owned Goal startup default when config is absent) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: enforces three-minute pacing while preserving unrelated preferences) --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293 AC3: treats three minutes as a floor and preserves explicit retry preferences) -->
 5. The compact Goal footer reports the state and shows accumulated duration only while active. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111 AC7: publishes concise Goal status without changing accounting or continuation details) --> <!-- @manual: Agent packaged-runtime acceptance -->
 6. Progress and completion may change only the current Goal in its owned run; stale or unrelated calls cannot change it. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/178: progress rejects an owned run whose workflow session has been replaced) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/178: progress rejects empty, oversized, invalid, stale, inactive and non-owned reports without mutation) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293: the prepared entrypoint lazily exposes Goal tools and shares session ownership with Plan) -->
 7. Starting Goal while Plan owns the session, or starting Plan while Goal owns it, is refused without replacing the incumbent workflow. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293: the prepared entrypoint lazily exposes Goal tools and shares session ownership with Plan) -->
@@ -453,11 +475,12 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Acceptance Criteria:**
 
-1. Automatic Goal continuations respect the configured interval, with a five-minute floor. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressRuntime --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-130 AC2: full preparation respects a configured interval above five minutes and caps stalls at the deadline) -->
-2. Goal blocks after five stalled automatic runs or 25 minutes stalled, whichever comes first. The 25-minute deadline applies even with no automatic attempts. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressRuntime --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-130 AC2: full preparation respects a configured interval above five minutes and caps stalls at the deadline) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/129/178: fifth paraphrased stalled automatic run blocks, cancels queued work and releases workflow) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/129: manual stalled report starts a 25-minute deadline without inventing automatic attempts) -->
+1. Automatic Goal continuations respect the configured interval, with a three-minute floor. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressRuntime --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-130 AC2: full preparation respects a configured interval above three minutes and blocks on the fifth attempt) -->
+2. Goal blocks after five consecutive stalled automatic attempts. Elapsed time, manual turns and external waits do not count as attempts; verified advancement resets the streak. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressRuntime --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/129/178: fifth paraphrased stalled automatic run blocks, cancels queued work and releases workflow) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC2: elapsed time never aborts an automatic attempt in flight) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC2: a restored Goal starts a fresh idle interval without aging into a stall) -->
 3. The blocker accepts only a runtime-verified count of five: four completed automatic stalls plus a stalled report from the current owned automatic run. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressTools --> <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressRuntime --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/129: terminal blocker tool rejects retired and unearned attempt counts) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293 AC3/AC4: blocker requires four completed stalls and an evidenced automatic fifth (${origin})) -->
-4. At the 25-minute stall deadline, Goal aborts only the matching in-flight Goal run, including during provider retry backoff. Unrelated runs and their retries can continue. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressRuntime --> <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressLifecycle --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293 AC3: an in-flight automatic run is aborted at the stalled deadline without a lifecycle event) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293 AC5: the stalled deadline aborts an owned provider retry in backoff) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293 AC3: a stall expires while an unrelated run is busy without aborting it) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293 AC5: the stalled deadline leaves an unrelated custom provider retry alone) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC2: retryable agent_end at the stall deadline aborts before native retry) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC2: a queued Goal prompt takes over a custom-triggered run before stall expiry) -->
+4. A reminder waits the full interval after Pi settles. Busy time does not count toward the next reminder. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchPiGoalRuntimeSource --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC4: the idle interval starts at settlement, not agent end) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC4: an ordinary turn restarts the full idle interval on settlement) -->
 5. Startup sets the stalled-run limit to five in valid Goal settings. <!-- @impl: entrypoint.sh::configure_pi_goal_defaults --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: repairs disabled or legacy stall safety even when cadence is already correct) -->
+6. Submitted user input resets the stall streak even without objective progress. Extension notifications do not reset it. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressLifecycle --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC6: ${source} input clears a stalled streak even without progress) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/129: polling, failed tools, extraction and arbitrary notifications cannot reset the stall streak) -->
 
 **Constraints:** None.
 
@@ -1470,6 +1493,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 1. Without a saved preference, the Sessions sidebar starts closed and can be opened with its toggle. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 2. A fresh Chat frame on the same browser origin respects the saved sidebar choice. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (starts with Sessions and Files panes closed unless the browser has saved a choice) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+3. With the Sessions sidebar open, empty Chat uses the same normal frame height as with Files open. Closing both panes restores compact height without reloading the conversation. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
 **Constraints:** None.
 
@@ -1573,6 +1597,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 3. A successful command updates idle activity. Rejected or unsupported commands and read-only `/tree` do not. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
 
+
 **Constraints:** Stock Pi retains command dispatch; no alternate writer or session creation route.
 
 **Priority:** P0
@@ -1580,6 +1605,33 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Dependencies:** [REQ-AGENT-274](#req-agent-274-stock-pi-chat-controls), [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
 
 **Verification:** Automated: [Packaged Host handoff smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-306: Advisor configuration in Vibe
+
+**Intent:** Configure the Advisor from Vibe without changing the conversation or losing the saved selection.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Vibe `/advisor` uses stock dialogs for authenticated models and supported reasoning effort, including multi-page model lists. <!-- @impl: scripts/patch-rpiv-advisor-picker.mjs::patchRpivAdvisorPicker --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
+2. Dismissal in the model or effort dialog preserves the previous selection. <!-- @impl: scripts/patch-rpiv-advisor-picker.mjs::patchRpivAdvisorPicker --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
+3. Code retains its terminal Advisor picker. <!-- @impl: scripts/patch-rpiv-advisor-picker.mjs::patchRpivAdvisorPicker --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-the-vibe-advisor-picker -->
+4. Vibe Advisor configuration adds no transcript messages. <!-- @impl: scripts/patch-rpiv-advisor-picker.mjs::patchRpivAdvisorPicker --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
+5. Vibe shows one confirmation for an explicit save and none for cancellation. <!-- @impl: scripts/patch-rpiv-advisor-picker.mjs::patchRpivAdvisorPicker --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
+6. Routine restore and availability changes stay quiet in Vibe; warnings and errors remain visible. <!-- @impl: scripts/patch-rpiv-advisor-picker.mjs::patchRpivAdvisorPicker --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-the-vibe-advisor-picker -->
+
+**Constraints:** The picker uses the bound Pi conversation and stock UI.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-285](#req-agent-285-scoped-slash-commands-in-pi-chat), [REQ-AGENT-210](#req-agent-210-managed-extension-startup-preparation)
+
+**Verification:** Automated: [Packaged Host smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs); Manual: [Check the Vibe Advisor picker](../../documentation/lanes/terminal-and-ide.md#check-the-vibe-advisor-picker)
 
 **Status:** Implemented
 
@@ -1768,6 +1820,52 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Verification:** Automated: [Stock browser controls](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Packaged handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Host coordinator](../../host/__tests__/pi-web-handoff.test.js), [Workspace layout](../../web-ui/src/__tests__/components/Layout.test.tsx); Manual: [Switch one writer at a time](../../documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time)
 
 **Status:** Planned
+
+---
+
+### REQ-AGENT-308: Vibe conversation switch feedback
+
+**Intent:** Acknowledge Sessions actions while Vibe prepares the destination conversation.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Sessions shows “Creating conversation…” for `+` or “Opening conversation…” for a saved row, in a footer styled like Chat’s token and context bar. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-conversation-status --> <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+2. Feedback persists through attachment replacement and clears when the destination is ready, the action fails, or the selection leaves the active conversation unchanged. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps conversation feedback across the attachment swap and checks immediately after acceptance (%s)) -->
+3. An accepted conversation change wakes the existing status observer immediately. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps conversation feedback across the attachment swap and checks immediately after acceptance (%s)) -->
+
+**Constraints:** The feedback does not block native startup questions.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-286](#req-agent-286-classic-chat-conversation-selection)
+
+**Verification:** Automated: [Browser control smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Layout regression](../../web-ui/src/__tests__/components/Layout.test.tsx)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-309: Vibe status bar copyright
+
+**Intent:** Identify Coreflare in the Vibe interface without replacing the token and context display.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. The left end of Vibe’s main token and context bar displays `© <year> Coreflare Inc.` using the browser’s current calendar year, updating on January 1 without a reload. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+
+**Constraints:** None.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-289](#req-agent-289-embedded-chat-chrome)
+
+**Verification:** Automated: [Browser control smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs)
+
+**Status:** Implemented
 
 ---
 
@@ -4106,11 +4204,15 @@ None.
 2. Native footer statuses retain other extensions' nonempty statuses alongside session context without empty status-only rows. <!-- @impl: preseed/agents/pi/extensions/local-statusline.ts::refreshStatus --> <!-- @manual: Confirm other extension statuses remain visible without empty status-only rows in the packaged terminal. -->
 3. Footer lines fit the visible width without leaking ANSI styling across clipped or wrapped statuses. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::terminalContext --> <!-- @manual: Check colored statuses at desktop and narrow terminal widths for clipping and style bleed. -->
 
+4. Unsafe or malformed Open TUI configuration stays unchanged and skips activation with a content-free warning. Pi shows its built-in header. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::validateConfig --> <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::default --> <!-- @manual: Follow the Open TUI fallback check in Native Pi terminal acceptance. -->
+5. In Code with valid Open TUI configuration, Pi uses a single visible working frame instead of an animated spinner. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::default --> <!-- @test: preseed/agents/pi/test/startup-header.test.mjs (REQ-AGENT-056 AC5: configures a single visible working frame only in Code) -->
+6. When rendering context, each standalone footer draw shares one fresh usage reading between full and compact layouts. The percentage and bar reflect that reading when context is available, the corresponding displays are enabled, and space allows. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::terminalContext --> <!-- @test: preseed/agents/pi/test/startup-header.test.mjs (REQ-AGENT-056 AC6: shows fresh context and the bar with one usage read per footer draw) -->
+7. In Code with Open TUI active, its standalone footer retains the working/done state and elapsed time where space allows. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::default --> <!-- @test: preseed/agents/pi/test/startup-header.test.mjs (REQ-AGENT-056 AC5: configures a single visible working frame only in Code) -->
+
 **Constraints:**
 
 - Open TUI alone owns terminal renderers; RPC, print and background sessions run no terminal handlers, project probes or settings overlay.
 - Cosmetic metadata/configuration failures must not block agent execution.
-- Unsafe or malformed Open TUI configuration stays unchanged and skips native activation with a content-free warning.
 - Entrypoint alone enforces owned startup preferences; the terminal adapter validates configuration without writing it.
 - Native context/model rendering remains upstream-owned.
 
@@ -4118,7 +4220,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-004](#req-agent-004-two-session-modes-standard-and-pro), [REQ-AGENT-006](#req-agent-006-preseed-configs-generated-from-single-source-of-truth), [REQ-AGENT-221](#req-agent-221-pi-startup-presentation-preferences)
 
-**Verification:** Automated: [pi-settings-packages.test.js](../../host/__tests__/pi-settings-packages.test.js); Manual: [Native Pi terminal acceptance](../../documentation/references/pi-packages.md#native-pi-terminal-acceptance)
+**Verification:** Automated: [pi-settings-packages.test.js](../../host/__tests__/pi-settings-packages.test.js), [startup-header.test.mjs](../../preseed/agents/pi/test/startup-header.test.mjs); Manual: [Native Pi terminal acceptance](../../documentation/references/pi-packages.md#native-pi-terminal-acceptance)
 
 **Status:** Implemented
 
@@ -4135,7 +4237,9 @@ None.
 1. Codeflare session status shows only repository and branch, or is absent when no repository resolves; it adds no context percentage, model or thinking-effort text and changes no routing identity. <!-- @impl: preseed/agents/pi/extensions/local-statusline.ts::repositoryLabel --> <!-- @test: src/__tests__/lib/local-statusline-repo.test.ts (REQ-AGENT-056 AC2: publishes repository only without duplicate context, model or effort facts) --> <!-- @manual: Confirm repository-only Codeflare status alongside native context/model display in the packaged terminal. -->
 2. Outside Git, the repository label falls back to the active repository established by successful tool execution. <!-- @impl: preseed/agents/pi/extensions/local-statusline.ts::repositoryLabel --> <!-- @impl: preseed/agents/pi/extensions/active-repo-memory.ts::rememberActiveRepo --> <!-- @test: src/__tests__/lib/local-statusline-repo.test.ts (REQ-AGENT-056 AC3: resolves session then context repository before remembered fallback, including detached and unborn heads) -->
 3. The last-resort repository hint is display-only. It requires a `.git` entry and a path equal to or lexically beneath a session root; it grants no routing or repository authority. <!-- @impl: preseed/agents/pi/extensions/local-statusline.ts::sentinelRepoForDisplay --> <!-- @test: src/__tests__/lib/local-statusline-repo.test.ts (REQ-AGENT-056 AC4: sentinel fallback accepts only in-root Git repos and never changes sentinel data) -->
-4. Session status refreshes at startup, resource discovery, turn/tool boundaries, model/effort changes and periodically; shutdown clears the status and ends refreshes. <!-- @impl: preseed/agents/pi/extensions/local-statusline.ts::refreshStatus --> <!-- @test: src/__tests__/lib/local-statusline-repo.test.ts (REQ-AGENT-056 AC7: session/resource/turn/model/effort and TTL refresh visible facts, then replacement/shutdown fence stale contexts) -->
+4. Repository status is checked asynchronously at startup, resource discovery, after tool completion and every 15 seconds for external changes. Model, effort and routine turn events do not trigger probes. <!-- @impl: preseed/agents/pi/extensions/local-statusline.ts::FALLBACK_INTERVAL_MS = 15_000 --> <!-- @impl: preseed/agents/pi/extensions/local-statusline.ts::default --> <!-- @test: src/__tests__/lib/local-statusline-repo.test.ts (REQ-AGENT-267 AC4: refreshes after tools and on the slower idle fallback) --> <!-- @test: src/__tests__/lib/local-statusline-repo.test.ts (REQ-AGENT-056 AC3: resolves session then context repository before remembered fallback, including detached and unborn heads) -->
+5. Only changed repository labels are published. <!-- @impl: preseed/agents/pi/extensions/local-statusline.ts::refreshStatus --> <!-- @test: src/__tests__/lib/local-statusline-repo.test.ts (REQ-AGENT-267 AC5: does not republish a stable label after a completed refresh) -->
+6. Shutdown clears the status and stops checks. Stopped or replaced sessions cannot publish late results. <!-- @impl: preseed/agents/pi/extensions/local-statusline.ts::stop --> <!-- @impl: preseed/agents/pi/extensions/local-statusline.ts::refreshStatus --> <!-- @test: src/__tests__/lib/local-statusline-repo.test.ts (REQ-AGENT-267 AC6: replacement and shutdown prevent stale status publication) -->
 
 **Constraints:**
 
@@ -4161,12 +4265,13 @@ None.
 
 **Acceptance Criteria:**
 
-1. Every container startup enforces enabled Open TUI, English, ASCII icons, block cursor, two-line thinking peek, inline footer off, session/context/extension footer segments on, live TPS off and other owned footer segments off. <!-- @impl: entrypoint.sh::configure_pi_open_tui --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-056 AC1: enforces the approved Open TUI settings on fresh and restored startup without changing unrelated data) -->
+1. Every container startup enforces enabled Open TUI, English, ASCII icons, block cursor, two-line thinking peek, inline footer off, session/context/extension footer segments and the context bar on, live TPS off and other owned footer segments off. <!-- @impl: entrypoint.sh::configure_pi_open_tui --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-056 AC1: enforces the approved Open TUI settings on fresh and restored startup without changing unrelated data) -->
 2. Telemetry master is disabled; its TPS, TTFT, duration, tokens, stalls and cost switches remain enabled but inactive. <!-- @impl: entrypoint.sh::configure_pi_open_tui --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-056 AC1: enforces the approved Open TUI settings on fresh and restored startup without changing unrelated data) -->
 3. Enforcement preserves unrelated root and nested preferences and adjacent user data through a private atomic replacement. <!-- @impl: entrypoint.sh::configure_pi_open_tui --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-056 AC1: enforces the approved Open TUI settings on fresh and restored startup without changing unrelated data) -->
 4. Malformed, nonobject or nested-invalid configurations, symlinks and nonregular files remain unchanged, with content-free warnings that do not block startup. <!-- @impl: entrypoint.sh::configure_pi_open_tui --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-056 AC1: preserves malformed or unsafe Open TUI configuration with a content-free warning) -->
 5. The managed Code Mode default shows the startup header without listing model scope or loaded context, skills, prompts and extensions. Trusted project settings and explicit verbose startup can override the default. Model cycling and resource loading are unchanged. <!-- @impl: entrypoint.sh::configure_pi_packages_and_review_inventory --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-AGENT-221: startup keeps only the Pi header without changing model scope) --> <!-- @manual: Verify inventory visibility, model cycling and resource availability using the linked terminal acceptance procedure. -->
-6. When Open TUI is active, the header title reads `CDFRL` with the Pi version when space allows. Narrow rendering fits the supplied width, and the bordered header retains its closing corner. Pi’s built-in header remains the fallback. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::terminalContext --> <!-- @test: preseed/agents/pi/test/startup-header.test.mjs (REQ-AGENT-221 AC6: renders the branded Open TUI header at narrow and wide widths) --> <!-- @manual: Verify the rendered title and layout in the linked terminal acceptance procedure. -->
+6. With Open TUI active, the border title reads `CODEFLARE` with the Pi version when space allows. The header fits the supplied width and retains its closing corner in the bordered layout. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::brandHeaderLine = CODEFLARE --> <!-- @test: preseed/agents/pi/test/startup-header.test.mjs (REQ-AGENT-221 AC6: renders the branded Open TUI header at narrow and wide widths) --> <!-- @manual: Verify the title and layout in the linked terminal acceptance procedure. -->
+7. In the bordered Open TUI header, the large mark reads `CDFLR` in block lettering. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::brandHeaderLine --> <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::BLOCK_MARK --> <!-- @test: preseed/agents/pi/test/startup-header.test.mjs (REQ-AGENT-221 AC6: renders the branded Open TUI header at narrow and wide widths) --> <!-- @manual: Verify the block lettering in the linked terminal acceptance procedure. -->
 
 **Constraints:** Entrypoint alone enforces owned startup preferences; the terminal adapter validates configuration without writing it.
 

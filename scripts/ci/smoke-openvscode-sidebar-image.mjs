@@ -101,18 +101,21 @@ export async function verifySelectedAgentLaunchers(
   return versions;
 }
 
-export async function verifyRpivExtensionStartup(nodeModulesRoot, sdkNodeModulesRoot = nodeModulesRoot) {
+export async function verifyRpivExtensionStartup(nodeModulesRoot, sdkNodeModulesRoot = nodeModulesRoot, verifyPicker = false) {
   const home = await mkdtemp(join(tmpdir(), 'pi-rpiv-startup-'));
+  const isolatedEnv = { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), CODEFLARE_PI_WEB_DAEMON: '1' };
+  const previousEnv = Object.entries(isolatedEnv).map(([key]) => [key, process.env[key]]);
+  if (verifyPicker) Object.assign(process.env, isolatedEnv);
   try {
     const agentDir = join(home, '.pi', 'agent');
     await mkdir(agentDir, { recursive: true });
     const packages = ['rpiv-advisor', 'rpiv-ask-user-question', 'rpiv-todo']
       .map(name => join(nodeModulesRoot, '@juicesharp', name));
     await writeFile(join(agentDir, 'settings.json'), JSON.stringify({ packages }));
-    const { DefaultResourceLoader } = await import(pathToFileURL(join(
+    const sdk = await import(pathToFileURL(join(
       sdkNodeModulesRoot, '@earendil-works/pi-coding-agent/dist/index.js',
     )).href);
-    const loader = new DefaultResourceLoader({ cwd: home, agentDir,
+    const loader = new sdk.DefaultResourceLoader({ cwd: home, agentDir,
       noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true });
     await loader.reload();
     const result = loader.getExtensions();
@@ -122,9 +125,75 @@ export async function verifyRpivExtensionStartup(nodeModulesRoot, sdkNodeModules
     for (const name of ['advisor', 'ask_user_question', 'todo']) {
       assert.ok(tools.has(name), `actual Pi loader must register RPIV tool ${name}`);
     }
+    if (verifyPicker) await verifyRpivAdvisorPicker(sdk, loader, home, agentDir);
     return 'RPIV_HOST_PEERS_OK';
   } finally {
+    if (verifyPicker) for (const [key, value] of previousEnv) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     await rm(home, { recursive: true, force: true });
+  }
+}
+
+async function verifyRpivAdvisorPicker(sdk, loader, home, agentDir) {
+  const provider = 'advisor-qualification';
+  const models = Array.from({ length: 30 }, (_, i) => ({ id: `picker-${i}`, name: 'Duplicate display name', reasoning: true }));
+  await writeFile(join(agentDir, 'models.json'), JSON.stringify({ providers: { [provider]: {
+    api: 'openai-completions', baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'offline-fixture', models,
+  } } }));
+  const config = join(home, '.config/rpiv-advisor/advisor.json');
+  const { session } = await sdk.createAgentSession({ cwd: home, agentDir, resourceLoader: loader,
+    sessionManager: sdk.SessionManager.inMemory(home) });
+  const notices = [];
+  let pick;
+  const errors = [];
+  try {
+    await session.bindExtensions({ mode: 'rpc', onError: e => errors.push(e.error), uiContext: {
+      notify: (message, level) => notices.push({ message, level }),
+      select: async (title, options) => {
+        assert.ok(options.length <= 24 && new Set(options).size === options.length, 'invalid Pi Web Advisor dialog options');
+        return pick(title, options);
+      },
+      custom: async () => assert.fail('Vibe Advisor must not require the terminal picker'),
+    } });
+    const model = (options, id) => options.find(option => option.includes(`${provider}/${id} —`));
+    const choose = (id, effort) => (title, options) => {
+      if (title.startsWith('Reasoning Level')) {
+        if (effort === undefined) return undefined;
+        const choice = options.find(option => option.includes(`. ${effort}`));
+        assert.ok(choice, `Advisor reasoning level ${effort} must be selectable`);
+        return choice;
+      }
+      assert.match(title, /^Advisor Tool/);
+      const choice = model(options, id) ?? options.find(item => item.includes('Next page'));
+      assert.ok(choice, `Advisor model ${id} must be selectable`);
+      return choice;
+    };
+    const invoke = async () => {
+      await session.prompt('/advisor', { expandPromptTemplates: true });
+      assert.deepEqual(errors, [], 'Advisor command failed in the candidate SDK');
+    };
+    let paged = false;
+    pick = (title, options) => {
+      if (options.some(option => option.includes('Previous page'))) paged = true;
+      return choose('picker-29', 'high')(title, options);
+    };
+    await invoke();
+    assert.ok(paged, 'expected Advisor selection to traverse multiple pages');
+    const previous = await readFile(config, 'utf8');
+    const { modelKey, effort } = JSON.parse(previous);
+    assert.equal(modelKey, `${provider}/picker-29`);
+    assert.equal(effort, 'high');
+    assert.ok(session.getActiveToolNames().includes('advisor'));
+    const notified = notices.length;
+    assert.equal(notified, 1, 'successful choice should give one explicit confirmation');
+    pick = choose('picker-0', undefined);
+    await invoke();
+    assert.equal(await readFile(config, 'utf8'), previous, 'dismissing effort must preserve the existing selection');
+    assert.equal(notices.length, notified, 'dismissing must not notify');
+  } finally {
+    session.dispose();
   }
 }
 
