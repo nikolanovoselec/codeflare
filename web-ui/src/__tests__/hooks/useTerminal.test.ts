@@ -423,6 +423,36 @@ describe('useTerminal hook', () => {
     });
   });
 
+  it('REQ-TERM-016: passive refits do not steal resize ownership from another browser', () => {
+    let observer: (ResizeObserver & { callback: ResizeObserverCallback }) | undefined;
+    vi.spyOn(ResizeObserver.prototype, 'observe').mockImplementation(function (this: ResizeObserver) {
+      observer = this as typeof observer;
+    });
+    const dispose = createRoot(dispose => {
+      useTerminal(defaultProps).containerRef(containerEl);
+      return dispose;
+    });
+    const claim = vi.mocked(terminalStore.claimResizeAuthority);
+    const resize = vi.mocked(terminalStore.resize);
+    claim.mockClear();
+    resize.mockClear();
+    observer!.callback([], observer!);
+    expect(resize).toHaveBeenCalled();
+    expect(claim).not.toHaveBeenCalled();
+
+    containerEl.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(claim).toHaveBeenCalledOnce();
+    expect(claim.mock.invocationCallOrder[0]).toBeLessThan(resize.mock.invocationCallOrder.at(-1)!);
+    claim.mockClear();
+    window.dispatchEvent(new Event('focus'));
+    expect(claim).toHaveBeenCalledOnce();
+    const clear = vi.mocked(terminalStore.clearPendingResizeAuthority);
+    clear.mockClear();
+    window.dispatchEvent(new Event('blur'));
+    expect(clear).toHaveBeenCalledWith(defaultProps.sessionId, defaultProps.terminalId);
+    dispose();
+  });
+
   describe('Herdr surface recovery', () => {
     it('forces a repaint and same-size PTY resize when a hidden page becomes visible', () => {
       const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
@@ -440,11 +470,13 @@ describe('useTerminal hook', () => {
       mockFit.mockClear();
       mockRefresh.mockClear();
       vi.mocked(terminalStore.resize).mockClear();
+      vi.mocked(terminalStore.claimResizeAuthority).mockClear();
 
       visibilityState = 'visible';
       document.dispatchEvent(new Event('visibilitychange'));
 
       expect(mockFit).toHaveBeenCalledOnce();
+      expect(terminalStore.claimResizeAuthority).not.toHaveBeenCalled();
       expect(mockRefresh).toHaveBeenCalledWith(0, mockTerminalInstance.rows - 1);
       expect(terminalStore.resize).toHaveBeenCalledWith(
         defaultProps.sessionId,

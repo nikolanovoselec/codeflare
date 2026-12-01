@@ -860,6 +860,8 @@ None.
 
 **Constraints:**
 
+- Passive refits and visibility repaint do not claim PTY resize authority; terminal interaction or browser focus can. <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-TERM-016: passive refits do not steal resize ownership from another browser) -->
+
 - The only hidden reconnect exception is the one rendered destination of the Host-confirmed Code handoff in the current session and generation.
 - Dashboard status must remain a polling/storage concern and must not depend on terminal component side effects.
 
