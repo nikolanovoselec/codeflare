@@ -191,6 +191,7 @@ jobs:
               - 'scripts/ci/smoke-pi-web-*.mjs'
               - 'scripts/ci/prepare-pi-web-candidate.mjs'
               - 'scripts/ci/qualify-pi-extension.sh'
+              - 'scripts/fix-broken-sourcemaps.js'
               - 'host/__fixtures__/narumitw-pi-plan-mode-*.tgz'
               - 'host/__tests__/pi-plan-mode-policy-patch.test.js'
               - 'preseed/npm-tools/package.json'

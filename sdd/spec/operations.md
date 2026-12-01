@@ -131,7 +131,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 1. PR Checks runs for pull requests to main or develop, pushes to main, and manual dispatches. <!-- @impl: .github/workflows/test.yml::pull_request --> <!-- @test: host/__tests__/nightly-pr-checks-routing.test.js (nightly PR Checks routing) -->
 2. The workflow runs lint and a dead-code check on the codebase. <!-- @manual -->
-3. A failing owned backend, frontend, landing, or host test lane prevents the required `test` status from passing. <!-- @impl: .github/workflows/test.yml::summary --> <!-- @test: host/__tests__/required-check-covers-every-lane.test.js (required status context covers every lane (test.yml summary job)) -->
+3. A failing owned backend, frontend, landing, host, or locked Plan Mode qualification lane prevents the required `test` status from passing. <!-- @impl: .github/workflows/test.yml::summary --> <!-- @test: host/__tests__/required-check-covers-every-lane.test.js (required status context covers every lane (test.yml summary job)) -->
 4. The workflow runs both backend and frontend typechecks. <!-- @manual -->
 5. A PR that changes a production dependency lockfile cannot pass when the changed dependency set contains a high-severity vulnerability. <!-- @impl: .github/workflows/test.yml::dependency-review --> <!-- @impl: .github/workflows/test.yml::summary --> <!-- @test: host/__tests__/develop-required-checks.test.js (REQ-OPS-053: dependency-review evidence policy) --> <!-- @test: host/__tests__/required-check-covers-every-lane.test.js (lists every job except itself in needs, so no lane escapes the merge gate) --> <!-- @test: host/__tests__/npm-security-lock-pins.test.js (keeps host transport lock above the patched GHSA-vp8m-p9jh-q5pm floor) --> <!-- @test: host/__tests__/npm-security-lock-pins.test.js (keeps UI transport lock above the patched GHSA-vp8m-p9jh-q5pm floor) --> <!-- @manual -->
 6. A Browser IDE extension change cannot pass the required PR status unless its owned validation suite succeeds. <!-- @impl: .github/workflows/test.yml::browser-ide --> <!-- @impl: scripts/ci/suites.mjs::SUITES --> <!-- @test: src/__tests__/ci/suite-gates.test.ts (REQ-OPS-003 AC6: Browser IDE extension suite ownership) -->
@@ -139,6 +139,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 **Constraints:**
 
+- Full runs and Pi-affecting diffs qualify the checked-out Plan Mode lock against its reviewed archive, managed-policy suite, and locked-Pi loader without publishing a bump. <!-- @impl: .github/workflows/test.yml::plan-mode-qualification --> <!-- @manual: Inspect the exact-head qualification job for all three checks on the same lock. If the lane fails, confirm the required test check fails. -->
 - Builds and tests outside `safe-local-checks` are CI-only at every scale.
 - Workflows that accept configurable runner labels retain that configuration.
 - Hosted Host CI installs sandbox prerequisites offline when the cache is complete and authenticates against signed Ubuntu metadata. <!-- @impl: scripts/ci/install-approved-packet-packages.sh::install_cached_packages --> <!-- @impl: .github/workflows/test.yml::host-tests --> <!-- @test: host/__tests__/ci-sandbox-packages.test.js (installs an authenticated cache hit with only file sources) -->
