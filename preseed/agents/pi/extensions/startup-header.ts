@@ -1,6 +1,6 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { getAgentDir, VERSION, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, type Component } from "@earendil-works/pi-tui";
 // Runtime layout: the managed agent's npm directory links to the image inventory.
 // Package auto-discovery is filtered; this adapter initializes the native UI once.
@@ -46,10 +46,24 @@ function terminalContext<T extends ExtensionContext>(ctx: T): T {
 				factory && ((...args: unknown[]) => {
 					const component = factory(...args);
 					return new Proxy(component, {
-						get(target, key) {
-							if (key !== "render") return boundProperty(target, key);
-							return (width: number) => width <= 0 ? []
-								: target.render(width).map(line => truncateToWidth(line, width, ""));
+						get(target, property) {
+							if (property !== "render") return boundProperty(target, property);
+							return (width: number) => {
+								if (width <= 0) return [];
+								return target.render(width).map((line, index) => {
+									if (key === "setHeader" && index === 0) {
+										const accent = (text: string) => ui.theme.fg("accent", text);
+										const title = `${accent("Pi")} v${VERSION}`;
+										if (width < 24) line = accent(`CDFRL v${VERSION}`);
+										else if (line.includes(title)) {
+											// Reclaim the rightmost three border cells for the longer title.
+											line = line.replace(title, `${accent("CDFRL")} v${VERSION}`)
+												.replace(/─(?=(?:[^─]*─){0,2}[^─]*╮)/g, "");
+										}
+									}
+									return truncateToWidth(line, width, "");
+								});
+							};
 						},
 					});
 				}),

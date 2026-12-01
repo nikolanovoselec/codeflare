@@ -339,6 +339,14 @@ describe('REQ-AGENT-222 AC1: restored local Smart Compact registration migration
 // migration contracts; native UI behavior belongs to upstream and terminal acceptance.
 describe('REQ-AGENT-056 / REQ-AGENT-209: Open TUI adoption and managed Usage retirement', () => {
   const expected = { source: `npm:pi-open-tui@${piPackage.dependencies['pi-open-tui']}`, extensions: [] };
+  it('REQ-AGENT-221: startup keeps only the Pi header without changing model scope', () => {
+    const enabledModels = ['openai/example'];
+    assert.equal(runAssembly('{}').quietStartup, 'header');
+    const restored = runAssembly(JSON.stringify({ quietStartup: false, enabledModels }));
+    assert.equal(restored.quietStartup, 'header');
+    assert.deepEqual(restored.enabledModels, enabledModels);
+  });
+
   it('REQ-AGENT-056: fresh startup supplies exactly the reviewed adapter-owned package filter', () => {
     const settings = runAssembly('{}');
     assert.deepEqual(settings.packages.filter(entry => /^npm:pi-open-tui(?:@|$)/.test(sourceOf(entry))), [expected]);
