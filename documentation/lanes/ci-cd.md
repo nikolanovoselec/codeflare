@@ -98,7 +98,7 @@ For [OPS-020/055/025](../../sdd/spec/operations.md), inspect existing shadow-pin
 | OPS-055 | Herdr PR couples version, commit, checksum, provenance and launcher without workflow edits. Inspect duplicate-release skip. |
 | OPS-174 | Inspect exact-version complete-image API checks, including scroll/status schemas. Incompatible-candidate refusal needs an actual retained rejection. |
 | OPS-025 AC1–5 | Compare coupled plugin/runtime/prewarm pins, owning locks, manifest/install identities and embedded seed. Actual commands must show lifecycle-disabled lock generation. Runtime integrity and shared toolchain pins move together; unrelated dependencies remain unchanged. |
-| OPS-025 AC6 | Verify actual locked-candidate transform acceptance and rejection before PR publication for Plan Mode, Goal, and Todo Loop. Verify a present Plan Mode archive matches the lock version and SHA-512; mismatches fail before install or publication. Mark missing rejection records unavailable. |
+| OPS-025 AC6 | Verify hosted transform acceptance and rejection for locked Plan Mode, Goal, and Todo Loop candidates. Check a present Plan Mode archive against the lock version and SHA-512; a mismatch must fail before install. Confirm rejection creates no PR. Fixture results are not hosted evidence; mark missing records unavailable. |
 | OPS-025 Plan Mode deferral | For a hosted run with an unreviewed candidate, verify a deferral notice and skipped branch lookup, bump application, and PR steps. Confirm the candidate branch and PR were not created. A gate-output fixture alone does not establish this outcome. |
 | OPS-025 AC7 | Inspect the candidate check outcome for generated-artifact drift; an accepted bump does not establish refusal on drift. |
 
