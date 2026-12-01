@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-01: Code Mode startup header
+
+- [Code Mode](agents.md#req-agent-221-pi-startup-presentation-preferences) hides model and resource inventories by default. Active Open TUI uses the `CDFRL` title without changing model cycling or resource loading.
+
 ## 2026-11-30: Managed Hermes settings
 
 - Advanced Pi startup regenerates [Hermes settings](memory.md#req-mem-040-native-memory-consolidation-startup-defaults) from managed policy. Custom Hermes overrides no longer apply; unrelated Pi preferences are unchanged. Both sync policies keep the generated Hermes config local.
