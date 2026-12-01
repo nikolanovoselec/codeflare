@@ -708,10 +708,12 @@ Extension files deploy Pi-specific runtime behavior. `codeflare-commands.ts`
 provides `/debug`, `/deploy`, and `/brainstorm`; `review-enforcement.ts` and
 `review-helpers.ts` implement session-scoped PR-boundary review reminders and
 transcript correlation; `startup-header.ts` delegates the installed Open TUI through
-terminal-only and width-safe public API boundaries. By default, Code Mode hides the startup model and resource inventory; trusted project settings and verbose startup can override that default. Active Open TUI shows `CDFRL` when space allows. Unsafe configuration uses the [built-in fallback](../references/pi-packages.md#native-terminal-ui) ([REQ-AGENT-221 AC5–6](../../sdd/spec/agents.md#req-agent-221-pi-startup-presentation-preferences)). The `local-statusline.ts` extension
+terminal-only and width-safe public API boundaries. The `local-statusline.ts` extension
 publishes repository/branch only without replacing the native footer or duplicating native context/model/effort. Entrypoint enforces the [approved Open TUI preferences](../references/pi-packages.md#native-terminal-ui) on every startup after home restore; the adapter only validates configuration before activation.
 Both UI sources remain in default and advanced modes. Compatible image/compiler,
 signed curation publication and runtime activation are verified separately.
+
+By default, Code Mode hides the startup model and resource inventory; trusted project settings and verbose startup can override that default. Active Open TUI shows `CDFRL` when space allows. Unsafe configuration uses the [built-in fallback](../references/pi-packages.md#native-terminal-ui) ([REQ-AGENT-221 AC5–6](../../sdd/spec/agents.md#req-agent-221-pi-startup-presentation-preferences)).
 
 For the last-resort Pi repository label, the current sentinel reader checks for a `.git` entry and compares the path text with the session and context roots. It does not resolve symlinks or normalize traversal segments before comparing. The existing in-root/sibling fixture covers ordinary paths, not resolved containment under [REQ-AGENT-267](../../sdd/spec/agents.md#req-agent-267-repository-only-pi-session-status) AC3. This display fallback does not change the working directory, routing identity, or saved hint. <!-- @impl: preseed/agents/pi/extensions/local-statusline.ts::sentinelRepoForDisplay -->
 

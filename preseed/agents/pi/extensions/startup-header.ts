@@ -38,7 +38,7 @@ function boundProperty(target: object, key: PropertyKey): unknown {
 
 // Keep native rendering/lifecycle intact. Only the final public column budget is
 // bounded: upstream's narrow header and a wide status grapheme can exceed it.
-export function terminalContext<T extends ExtensionContext>(ctx: T): T {
+function terminalContext<T extends ExtensionContext>(ctx: T): T {
 	const ui = new Proxy(ctx.ui, {
 		get(target, key) {
 			if (key !== "setHeader" && key !== "setFooter") return boundProperty(target, key);

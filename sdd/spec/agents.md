@@ -4174,7 +4174,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-006](#req-agent-006-preseed-configs-generated-from-single-source-of-truth)
 
-**Verification:** Automated: [Open TUI settings](../../host/__tests__/entrypoint-runtime-behavior.test.js), [startup preference](../../host/__tests__/pi-settings-packages.test.js), [header rendering](../../preseed/agents/pi/test/startup-header.test.mjs). Manual: [Native Pi terminal acceptance](../../documentation/references/pi-packages.md#native-pi-terminal-acceptance).
+**Verification:** Automated: [Open TUI settings](../../host/__tests__/entrypoint-runtime-behavior.test.js), [startup preference](../../host/__tests__/pi-settings-packages.test.js), [header rendering](../../preseed/agents/pi/test/startup-header.test.mjs); Manual: [Native Pi terminal acceptance](../../documentation/references/pi-packages.md#native-pi-terminal-acceptance)
 
 **Status:** Implemented
 
