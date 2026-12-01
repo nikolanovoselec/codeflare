@@ -1554,6 +1554,19 @@ jobs:
               ;;
           esac
           npm ci --no-audit --no-fund --silent
+          if [ "$PKG" = '@narumitw/pi-plan-mode' ]; then
+            PLAN_MODE_CANDIDATE="$LAT" node --test host/__tests__/pi-plan-mode-policy-patch.test.js
+            (
+              scratch=$(mktemp -d)
+              trap 'rm -rf -- "$scratch"' EXIT
+              mkdir -p "$scratch/jiti"
+              deps=preseed/agents/pi/node_modules
+              TMPDIR="$scratch" HOME="$scratch" PI_CODING_AGENT_DIR="$scratch/agent" \
+                PI_OFFLINE=1 PI_SKIP_VERSION_CHECK=1 \
+                node scripts/verify-pi-lockstep.mjs --warm-jiti-entrypoints \
+                  "$deps/.bin/pi" "$scratch/jiti" "$deps/@narumitw/pi-plan-mode/dist/index.ts"
+            )
+          fi
           if [ "$PKG" = 'pi-mcp-adapter' ]; then
             (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
             # Qualify this regenerated candidate before artifacts/commit/push.

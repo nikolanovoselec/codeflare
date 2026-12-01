@@ -1193,7 +1193,7 @@ esac
     const archives = join(fixture, 'host/__fixtures__');
     mkdirSync(archives, { recursive: true });
     copyFileSync(join(REPO, 'host/__fixtures__/narumitw-pi-plan-mode-0.61.0.tgz'), join(archives, 'narumitw-pi-plan-mode-0.61.0.tgz'));
-    for (const [version, output] of [['0.62.0', 'deferred=true\n'], ['0.61.0', '']]) {
+    for (const [version, output] of [['0.0.0', 'deferred=true\n'], ['0.61.0', '']]) {
       const outputPath = join(fixture, 'outputs');
       writeFileSync(outputPath, '');
       const result = spawnSync('bash', ['-e', '-c', gate ?? 'exit 1'], {
