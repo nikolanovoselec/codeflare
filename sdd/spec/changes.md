@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-01: Lower-cost Pi Code status updates
 
-- The [Code terminal](agents.md#req-agent-056-pi-local-statusline-footer) uses a static working dot with valid Open TUI configuration. Standalone footer draws that render context share one fresh usage reading. [Startup](agents.md#req-agent-221-pi-startup-presentation-preferences) keeps both the context percentage and bar enabled after restore.
+- The [Code terminal](agents.md#req-agent-056-pi-local-statusline-footer) uses a static working dot with valid Open TUI configuration, and standalone footer draws that render context share one fresh usage reading. Successful [startup preference updates](agents.md#req-agent-221-pi-startup-presentation-preferences) enable both the context percentage and bar, including after restore.
 
 ## 2026-12-01: Pi terminal status and title
 
