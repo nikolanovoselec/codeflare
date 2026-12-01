@@ -69,6 +69,14 @@ function brandHeaderLine(line: string, index: number, width: number, accent: (te
 }
 
 function terminalContext<T extends ExtensionContext>(ctx: T): T {
+	// Open TUI can ask for both full and compact context labels in one draw.
+	// Share a lazy snapshot for that synchronous draw only; Pi owns freshness.
+	let footerUsage: { value?: ReturnType<ExtensionContext["getContextUsage"]> } | undefined;
+	const getContextUsage = () => {
+		if (!footerUsage) return ctx.getContextUsage();
+		if (!("value" in footerUsage)) footerUsage.value = ctx.getContextUsage();
+		return footerUsage.value;
+	};
 	const ui = new Proxy(ctx.ui, {
 		get(target, key) {
 			if (key !== "setHeader" && key !== "setFooter") return boundProperty(target, key);
@@ -81,9 +89,15 @@ function terminalContext<T extends ExtensionContext>(ctx: T): T {
 							return (width: number) => {
 								if (width <= 0) return [];
 								const accent = (text: string) => ui.theme.fg("accent", text);
-								return target.render(width).map((line, index) => truncateToWidth(
-									key === "setHeader" ? brandHeaderLine(line, index, width, accent) : line, width, "",
-								));
+								const previous = footerUsage;
+								if (key === "setFooter") footerUsage = {};
+								try {
+									return target.render(width).map((line, index) => truncateToWidth(
+										key === "setHeader" ? brandHeaderLine(line, index, width, accent) : line, width, "",
+									));
+								} finally {
+									footerUsage = previous;
+								}
 							};
 						},
 					});
@@ -91,7 +105,13 @@ function terminalContext<T extends ExtensionContext>(ctx: T): T {
 			]);
 		},
 	});
-	return new Proxy(ctx, { get: (target, key) => key === "ui" ? ui : boundProperty(target, key) });
+	return new Proxy(ctx, {
+		get(target, key) {
+			if (key === "ui") return ui;
+			if (key === "getContextUsage") return getContextUsage;
+			return boundProperty(target, key);
+		},
+	});
 }
 
 export default function (pi: ExtensionAPI): void {
@@ -103,6 +123,7 @@ export default function (pi: ExtensionAPI): void {
 					if (ctx.mode !== "tui" || !ctx.hasUI) return;
 					if (event === "session_start") prepared = validateConfig(ctx);
 					if (!prepared) return;
+					if (event === "session_start") ctx.ui.setWorkingIndicator({ frames: [ctx.ui.theme.fg("accent", "●")] });
 					try { return await handler(data, terminalContext(ctx)); }
 					finally { if (event === "session_shutdown") prepared = false; }
 				}]);

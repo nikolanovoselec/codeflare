@@ -98,7 +98,7 @@ describe('entrypoint production helpers', () => {
       enabled: true, settingsLanguage: 'en', inlineFooter: false, cursorStyle: 'block',
       icons: { mode: 'ascii' }, thinkingPeek: { lines: 2 },
       footerSegments: { cwd: false, hostname: false, sessionName: true, gitBranch: false,
-        gitStatus: false, gitCommit: false, runtime: false, context: true, tokens: false,
+        gitStatus: false, gitCommit: false, runtime: false, context: true, contextBar: true, tokens: false,
         cost: false, liveTps: false, extensionStatuses: true, capitalizeProviderName: false },
       telemetry: { enabled: false, tps: true, ttft: true, duration: true, tokens: true, stalls: true, cost: true },
     };

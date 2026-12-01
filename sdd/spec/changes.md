@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-01: Lower-cost Pi Code status updates
+
+- The [Code terminal](agents.md#req-agent-056-pi-local-statusline-footer) uses a static working dot and shares a fresh context reading within each standalone footer draw. [Startup](agents.md#req-agent-221-pi-startup-presentation-preferences) keeps both the context percentage and bar enabled after restore.
+
 ## 2026-12-01: Pi terminal status and title
 
 - The [repository footer](agents.md#req-agent-267-repository-only-pi-session-status) refreshes after tools and checks for external branch changes every 15 seconds without republishing unchanged labels.

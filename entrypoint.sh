@@ -4511,7 +4511,7 @@ try {
     icons: { ...settings.icons, mode: 'ascii' },
     thinkingPeek: { ...settings.thinkingPeek, lines: 2 },
     footerSegments: { ...settings.footerSegments, cwd: false, hostname: false, sessionName: true,
-      gitBranch: false, gitStatus: false, gitCommit: false, runtime: false, context: true,
+      gitBranch: false, gitStatus: false, gitCommit: false, runtime: false, context: true, contextBar: true,
       tokens: false, cost: false, liveTps: false, extensionStatuses: true, capitalizeProviderName: false },
     telemetry: { ...settings.telemetry, enabled: false, tps: true, ttft: true, duration: true,
       tokens: true, stalls: true, cost: true },
