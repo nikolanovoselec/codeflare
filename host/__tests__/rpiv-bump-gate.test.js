@@ -26,8 +26,9 @@ const names = ['rpiv-advisor', 'rpiv-ask-user-question', 'rpiv-todo'];
 
 function runBump(failure, packageName = '@juicesharp/rpiv-advisor') {
   const questionnaireLane = packageName === '@juicesharp/rpiv-ask-user-question';
-  const current = questionnaireLane ? '2.12.0' : '1.0.0';
-  const candidate = questionnaireLane ? '2.13.8' : '1.0.1';
+  const advisorLane = packageName === '@juicesharp/rpiv-advisor';
+  const current = questionnaireLane ? '2.12.0' : advisorLane ? '2.14.0' : '1.0.0';
+  const candidate = questionnaireLane ? '2.13.8' : advisorLane ? (failure === 'advisor-version' ? '2.16.0' : '2.15.0') : '1.0.1';
   const questionnaireVersion = questionnaireLane ? candidate : '2.12.0';
   const home = mkdtempSync(join(tmpdir(), 'rpiv-bump-gate-'));
   const repo = join(home, 'repo'); const remote = join(home, 'remote.git');
@@ -41,7 +42,7 @@ function runBump(failure, packageName = '@juicesharp/rpiv-advisor') {
     git('config', `url.file://${remote}.insteadOf`, 'https://x-access-token:fixture@github.com/fixture/repo.git');
     for (const file of ['scripts/ci/apply-pi-extension-pin.mjs', 'scripts/ci/semver-forward.mjs',
       'scripts/ci/pi-extension-receipt.mjs', 'scripts/ci/qualify-pi-extension.sh', 'scripts/patch-rpiv-host-peers.mjs', 'scripts/verify-rpiv-host-peers.mjs',
-      'scripts/patch-rpiv-question-timeout.mjs', 'scripts/rpiv-question-timeout.mjs',
+      'scripts/patch-rpiv-question-timeout.mjs', 'scripts/rpiv-question-timeout.mjs', 'scripts/patch-rpiv-advisor-picker.mjs',
       'scripts/ci/smoke-openvscode-sidebar-image.mjs']) {
       mkdirSync(dirname(join(repo, file)), { recursive: true }); cpSync(join(ROOT, file), join(repo, file));
     }
@@ -60,16 +61,52 @@ function runBump(failure, packageName = '@juicesharp/rpiv-advisor') {
       const broken = failure === 'extension-api'
         ? tree === 'preseed/agents/pi' ? 'api' : null
         : tree === 'preseed/npm-tools' ? failure : null;
-      write(join(sdk, 'dist/index.js'), `export class DefaultResourceLoader {
+      write(join(sdk, 'dist/index.js'), `import { mkdir, writeFile } from 'node:fs/promises';
+      import { join } from 'node:path';
+      export class DefaultResourceLoader {
         async reload() {}
         getExtensions() { return {
           errors: ${JSON.stringify(broken === 'api' ? [{ error: 'changed upstream API' }] : [])},
           warnings: ${JSON.stringify(broken === 'warning' ? [{ warning: 'duplicate host module' }] : [])},
           extensions: [{ tools: new Map(${JSON.stringify((broken === 'tool' ? ['advisor', 'todo'] : ['advisor', 'ask_user_question', 'todo']).map(name => [name, {}]))}) }]
         }; }
+      }
+      export const SessionManager = { inMemory() {} };
+      export async function createAgentSession() {
+        let ui;
+        return { session: {
+          bindExtensions(options) { ui = options.uiContext; },
+          getActiveToolNames() { return ['advisor']; },
+          dispose() {},
+          async prompt() {
+            if (${JSON.stringify(broken === 'advisor-behavior')}) return ui.custom();
+            let selected = await ui.select('Advisor Tool', ['1. advisor-qualification/picker-0 — Fixture', 'Next page →']);
+            if (selected === 'Next page →') {
+              selected = await ui.select('Advisor Tool', ['30. advisor-qualification/picker-29 — Fixture', '← Previous page']);
+            }
+            const effort = await ui.select('Reasoning Level', ['1. high']);
+            if (!effort) return;
+            const dir = join(process.env.XDG_CONFIG_HOME, 'rpiv-advisor');
+            await mkdir(dir, { recursive: true });
+            await writeFile(join(dir, 'advisor.json'), JSON.stringify({ modelKey: selected.split(' ')[1], effort: effort.split(' ')[1] }));
+            ui.notify('Saved fixture selection', 'info');
+          },
+        } };
       }`);
     }
     // Authentic transforms plus a mocked SDK prove publication gating, not real-SDK compatibility.
+    const advisor = join(repo, 'preseed/agents/pi/node_modules/@juicesharp/rpiv-advisor');
+    const advisorArchive = join(ROOT, 'host/__fixtures__/rpiv-advisor-2.15.0.tgz');
+    assert.equal(createHash('sha256').update(readFileSync(advisorArchive)).digest('hex'),
+      '3f5be9ad4e29d0efd70fff8c9d0cce9e127e2de0c264b0fd3b15579ef1715faf');
+    execFileSync('tar', ['-xzf', advisorArchive, '-C', advisor, '--strip-components=1', '--no-same-owner']);
+    if (failure === 'advisor-version') {
+      const path = join(advisor, 'package.json');
+      writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path)), version: candidate }));
+    } else if (failure === 'advisor-source') {
+      const path = join(advisor, 'advisor/command.ts');
+      writeFileSync(path, readFileSync(path, 'utf8') + '\n// source drift\n');
+    }
     const archive = join(ROOT, `host/__fixtures__/rpiv-ask-user-question-${questionnaireVersion}.tgz`);
     const archiveSha256 = questionnaireLane
       ? '1c27ed656cf56b0af7eb45d1e4240fc3c9e3e064a05880f15acc380893159cd5'
@@ -122,7 +159,7 @@ for (const packageName of names.map(name => `@juicesharp/${name}`)) {
     assert.equal(result.status, 0, result.stderr);
     assert.notEqual(published, '');
     assert.deepEqual(manifests.map(manifest => manifest.dependencies), [
-      { [packageName]: packageName === '@juicesharp/rpiv-ask-user-question' ? '2.13.8' : '1.0.1', 'unrelated-agent': '3.0.0' },
+      { [packageName]: ({ '@juicesharp/rpiv-ask-user-question': '2.13.8', '@juicesharp/rpiv-advisor': '2.15.0' })[packageName] ?? '1.0.1', 'unrelated-agent': '3.0.0' },
       { 'unrelated-agent': '3.0.0' },
     ], 'the published candidate belongs to the extension tree; shared SDK startup must not require a duplicate installation');
   });
@@ -134,6 +171,19 @@ for (const packageName of names.map(name => `@juicesharp/${name}`)) {
       assert.equal(published, '', 'an incompatible candidate must never reach the remote');
     });
   }
+}
+
+for (const [failure, diagnostic] of [
+  ['advisor-version', /RPIV Advisor 2\.16\.0 is not qualified for the Vibe picker/],
+  ['advisor-source', /RPIV Advisor Vibe picker layout changed|RPIV Advisor Vibe picker source changed/],
+  ['advisor-behavior', /Vibe Advisor must not require the terminal picker/],
+]) {
+  it(`REQ-AGENT-210 AC8: Shadow Pins rejects incompatible Advisor ${failure} before publication`, () => {
+    const { result, published } = runBump(failure);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, diagnostic);
+    assert.equal(published, '');
+  });
 }
 
 it('REQ-OPS-025: rejects candidate-modified locks before publication', () => {

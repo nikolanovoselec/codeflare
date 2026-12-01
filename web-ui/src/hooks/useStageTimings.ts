@@ -1,6 +1,6 @@
 import { createSignal, createEffect, onCleanup } from 'solid-js';
 import { stageOrder } from '../lib/stages';
-import type { InitStage } from '../types';
+import type { InitProgress, InitStage } from '../types';
 
 interface StageTime {
   start: number;
@@ -11,7 +11,7 @@ const stageKeys: InitStage[] = ['creating', 'starting', 'syncing', 'verifying', 
 
 export function useStageTimings(
   stage: () => InitStage | undefined,
-  progress: () => { stage: string; startedAt?: number } | null,
+  progress: () => { stage: string } & Pick<InitProgress, 'startedAt' | 'stageStartedAt' | 'startAttempt'> | null,
   preparingChat: () => boolean = () => false,
 ) {
   const [stageTimes, setStageTimes] = createSignal<Record<string, StageTime>>({});
@@ -20,6 +20,17 @@ export function useStageTimings(
   const [totalTime, setTotalTime] = createSignal<number | null>(null);
   const [completedChatTime, setCompletedChatTime] = createSignal<number | null>(null);
   let chatStartedAt: number | undefined;
+  let startAttempt: symbol | undefined;
+  createEffect(() => {
+    const next = progress()?.startAttempt;
+    if (next === startAttempt) return;
+    startAttempt = next;
+    chatStartedAt = undefined;
+    setStageTimes({});
+    setStartTime(0);
+    setTotalTime(null);
+    setCompletedChatTime(null);
+  });
 
   // Update current time every 100ms for live elapsed display
   let timerInterval: number | undefined;
@@ -40,7 +51,8 @@ export function useStageTimings(
       }
       // Calculate total time when ready (only if startTime was captured)
       if (currentStage === 'ready' && totalTime() === null && startTime() > 0) {
-        setTotalTime((Date.now() - startTime()) / 1000);
+        const readyAt = completedChatTime() === null ? progress()?.stageStartedAt?.ready : undefined;
+        setTotalTime(((readyAt ?? Date.now()) - startTime()) / 1000);
       }
       return;
     }
@@ -69,6 +81,7 @@ export function useStageTimings(
       setStartTime(ts);
     }
 
+    if (progress()?.stageStartedAt) return;
     setStageTimes(prev => {
       const now = Date.now();
       const updated = { ...prev };
@@ -101,11 +114,24 @@ export function useStageTimings(
       return stage() === 'ready' && elapsed !== null ? `${elapsed.toFixed(1)}s` : '';
     }
 
-    const times = stageTimes();
-    const stageTime = times[stageKey];
-    if (!stageTime) return '';
-
     const status = getStatus(stageKey);
+    const observed = progress()?.stageStartedAt;
+    const observedStart = observed?.[stageKey];
+    if (observed) {
+      if (observedStart === undefined) return '';
+      if (status === 'completed') {
+        const next = stageKeys.find(key => stageOrder[key] > stageOrder[stageKey] && observed[key] !== undefined);
+        return next === undefined ? '' : `${(Math.max(0, observed[next]! - observedStart) / 1000).toFixed(1)}s`;
+      }
+      if (status === 'active') {
+        const startedAt = stageKey === 'ready' ? chatStartedAt ?? observedStart : observedStart;
+        return `${(Math.max(0, currentTime() - startedAt) / 1000).toFixed(1)}s`;
+      }
+      return '';
+    }
+
+    const stageTime = stageTimes()[stageKey];
+    if (!stageTime) return '';
     if (status === 'completed' && stageTime.elapsed > 0) {
       return `${stageTime.elapsed.toFixed(1)}s`;
     }

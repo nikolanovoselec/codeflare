@@ -78,6 +78,7 @@ export interface ProxyTarget {
 /** Live readiness flags owned by server.ts's prewarm lifecycle. */
 export interface ReadinessFlags {
   prewarmReady: boolean;
+  nativeTerminalStartup?: HealthResponse['nativeTerminalStartup'];
   initFlagObserved: boolean;
   terminalServiceReady: boolean;
   editorReady: boolean;
@@ -559,7 +560,7 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
       const workspaceRepos = !deferInventory && isWorkspaceInventoryReady()
         ? await collectWorkspaceRepos(resolveWorkspaceRoot(process.env), log)
         : undefined;
-      const { prewarmReady, initFlagObserved, terminalServiceReady, editorReady, editorReadyTimedOut, startupPolicyError } = deps.readiness();
+      const { prewarmReady, nativeTerminalStartup, initFlagObserved, terminalServiceReady, editorReady, editorReadyTimedOut, startupPolicyError } = deps.readiness();
 
       const repositoryRestore = getRepositoryRestoreStatus();
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -573,6 +574,7 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
           restoreWarning: getRestoreWarning(),
           userPath: syncInfo.userPath,
           prewarmReady,
+          nativeTerminalStartup,
           initFlagObserved,
           terminalServiceReady,
           editorReady,

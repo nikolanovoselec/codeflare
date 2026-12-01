@@ -967,17 +967,19 @@ None.
 5. Pre-warm registration normally follows initialization; after the 130-second bound, degraded startup may register without requiring `initFlagObserved`, but never without required managed-policy verification. <!-- @impl: host/src/server.ts::waitForInitFlag --> <!-- @manual: Hold back the init-complete signal and confirm degraded startup registers after the 130-second bound with `/health.initFlagObserved` still false. -->
 6. Immutable or Exclusive policy verification failure or timeout prevents workspace admission and surfaces a distinct startup error. <!-- @impl: entrypoint.sh::run_managed_curation_startup --> <!-- @impl: host/src/server.ts::waitForInitFlag --> <!-- @test: host/__tests__/entrypoint-managed-curation.test.js (REQ-SESSION-015: a failed policy check prevents terminal release and cloning) --> <!-- @test: src/__tests__/routes/container-status.test.ts (REQ-SESSION-015: unverified managed policy reports %s without Ready) --> <!-- @impl: host/src/workspace-readiness.ts::workspaceStartupDecision --> <!-- @test: host/__tests__/workspace-readiness.test.js (REQ-SESSION-015: the fallback bypasses an init flag but not protected policy verification) -->
 
+7. When the Host reports an initial managed Classic Pi Code start, the current Start waits for its live writer to render the input prompt, with a matching generation and terminal ticket. PTY attachment can start at mounting and supports [native startup questions](terminal.md#req-term-043-visible-terminal-readiness-gating) before Ready. If the two-minute prewarm window expires without readiness, the UI directs the user to Stop before starting the session again. <!-- @impl: host/src/pi-web-runtime.ts::initialTerminalReady --> <!-- @impl: image/pi-web/handoff-extension.ts::fenceEditor --> <!-- @impl: src/routes/container/status.ts::app --> <!-- @test: host/__tests__/prewarm-orphan-expiry.test.js (REQ-SESSION-015 AC7: initial Code readiness requires a live native receipt for the current ticket) --> <!-- @test: src/__tests__/routes/container-status.test.ts (REQ-SESSION-015 AC7: Code startup waits for current native readiness after terminal admission) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyInitialCodePrompt) -->
+
 **Constraints:**
 
 - Container readiness waits for sync success, sync timeout, or the host's 130-second degraded-start bound.
-- Herdr also requires configured bootstrap detection, while Classic retains first-output settlement.
+- Herdr also requires configured bootstrap detection; legacy Classic readiness retains first-output settlement. Managed Classic Pi Code readiness is stricter than PTY admission.
 - Best-effort setup failures before the init-complete flag cannot abort the entrypoint.
 
 **Priority:** P0
 
 **Dependencies:** [REQ-STOR-004](storage.md#req-stor-004-initial-sync-restores-files-on-container-start)
 
-**Verification:** Automated: [entrypoint-pi-warmup-guard.test.js](../../host/__tests__/entrypoint-pi-warmup-guard.test.js), [terminal-ws.test.ts](../../src/__tests__/routes/terminal-ws.test.ts), [terminal-agent-events.test.js](../../host/__tests__/terminal-agent-events.test.js), [workspace-readiness.test.js](../../host/__tests__/workspace-readiness.test.js), [entrypoint-managed-curation.test.js](../../host/__tests__/entrypoint-managed-curation.test.js), [container-status.test.ts](../../src/__tests__/routes/container-status.test.ts); Manual: [Startup and packaged image record acceptance](../../documentation/lanes/container.md#startup-and-packaged-image-record-acceptance)
+**Verification:** Automated: [entrypoint-pi-warmup-guard.test.js](../../host/__tests__/entrypoint-pi-warmup-guard.test.js), [terminal-ws.test.ts](../../src/__tests__/routes/terminal-ws.test.ts), [terminal-agent-events.test.js](../../host/__tests__/terminal-agent-events.test.js), [workspace-readiness.test.js](../../host/__tests__/workspace-readiness.test.js), [entrypoint-managed-curation.test.js](../../host/__tests__/entrypoint-managed-curation.test.js), [container-status.test.ts](../../src/__tests__/routes/container-status.test.ts), [prewarm-orphan-expiry.test.js](../../host/__tests__/prewarm-orphan-expiry.test.js); Manual: [Startup and packaged image record acceptance](../../documentation/lanes/container.md#startup-and-packaged-image-record-acceptance)
 
 **Status:** Implemented
 

@@ -254,7 +254,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
           {(_workspaceKey) => <>
             {/* Single InitProgress overlay for tiled mode (instead of per-terminal) */}
             <Show when={isActiveSessionInitializing()}>
-              <div class="terminal-init-overlay">
+              <div class="terminal-init-overlay" style={{ display: sessionStore.getInitProgressForSession(activeSessionId()!)?.terminalStartupQuestion ? 'none' : undefined }}>
                 <InitProgress
                   sessionName={activeSession()?.name || 'Terminal'}
                   progress={sessionStore.getInitProgressForSession(activeSessionId()!)}

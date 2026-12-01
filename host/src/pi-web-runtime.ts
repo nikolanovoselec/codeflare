@@ -13,6 +13,7 @@ interface NativeReceipt extends PiTranscript {
   instance: string;
   ticket?: string;
   idle: boolean;
+  promptRendered?: boolean;
   stopRequested?: string;
   releaseReady?: string;
   released?: boolean;
@@ -79,6 +80,7 @@ export function createPiWebRuntime(options: {
   let attachment: string | undefined;
   let revokeAttachment: (() => void) | undefined;
   let terminalTicket = initialSurface === 'terminal' ? 'initial' : undefined;
+  let codeStartupComplete = false;
   let chatUrl: string | undefined;
   let chatStartup: AbortController | undefined;
   let chatAttachDeadline: number | undefined;
@@ -615,6 +617,18 @@ export function createPiWebRuntime(options: {
     }
   }
 
+  function initialTerminalQuestion() {
+    const state = handoff.status();
+    if (codeStartupComplete || retiring || closed || initialSurface !== 'terminal' || terminalTicket !== 'initial'
+      || state.surface !== 'terminal' || state.phase !== 'active') return false;
+    try {
+      const question = loadJson<Pick<NativeReceipt, 'generation' | 'ticket' | 'pid' | 'startTime'> & { waiting: boolean }>(
+        join(runtimeDir, 'terminal-startup-question.json'));
+      return question?.waiting === true && question.generation === generation && question.ticket === terminalTicket
+        && Number.isSafeInteger(question.pid) && question.pid > 1 && typeof question.startTime === 'string' && processMatches(question);
+    } catch { return false; }
+  }
+
   return {
     handoff,
     get binding() { return binding; },
@@ -630,6 +644,20 @@ export function createPiWebRuntime(options: {
     get generation() { return generation; },
     get legacyHerdr() { return legacyHerdr; },
     get cwd() { return cwd; },
+    initialTerminalReady() {
+      if (retiring || closed || bootPhase !== undefined || initialSurface !== 'terminal') return false;
+      if (codeStartupComplete) return true;
+      if (terminalTicket !== 'initial' || initialTerminalQuestion()) return false;
+      const state = handoff.status();
+      if (state.surface !== 'terminal' || state.phase !== 'active') return false;
+      try {
+        // The native editor must render with submission installed, not merely register its writer.
+        const observed = receipt('terminal');
+        codeStartupComplete = observed?.promptRendered === true && !observed.quit && !observed.released && processMatches(observed);
+        return codeStartupComplete;
+      } catch { return false; }
+    },
+    initialTerminalQuestion,
     beginChatAttachment() {
       chatAttachedAt ??= performance.now();
       chatAttachDeadline ??= Date.now() + CHAT_ATTACH_TIMEOUT_MS;

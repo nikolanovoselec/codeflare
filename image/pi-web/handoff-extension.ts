@@ -136,6 +136,7 @@ export default function (pi: ExtensionAPI) {
 	let unsubscribe: (() => void) | undefined;
 	let editorIsIdle: (() => boolean) | undefined;
 	let ready = false;
+	let promptRendered = false;
 	let everPersisted = false;
 	let uiPrompt = false;
 	// Pi 1.5.2's editor returns before the native prompt promise. A missing
@@ -252,7 +253,7 @@ export default function (pi: ExtensionAPI) {
 		}
 		atomicWrite(reportPath, JSON.stringify({
 			generation, pid: process.pid, startTime, instance, ...binding, leaf, idle, persisted,
-			...(terminal ? { ticket } : {}),
+			...(terminal ? { ticket, promptRendered: promptRendered && !uiPrompt } : {}),
 			...(stopping && stopRequested === stopping ? { stopRequested } : {}),
 			...(releasing && idle ? { releaseReady: owner.requestId } : {}),
 			...(released ? { released: true, ...(release?.draft ? { draft: release.draft } : {}) } : {}),
@@ -281,7 +282,19 @@ export default function (pi: ExtensionAPI) {
 		const factory: NonNullable<ReturnType<typeof ui.getEditorComponent>> = (terminalUi, theme, keys) => {
 			tui = terminalUi;
 			matches = (data) => keys.matches(data, "tui.input.submit") || keys.matches(data, "app.message.followUp") || keys.matches(data, "app.message.dequeue");
-			return editor = previous?.(terminalUi, theme, keys) ?? new CustomEditor(terminalUi, theme, keys, { embedWorkingStatus: true });
+			const component = previous?.(terminalUi, theme, keys) ?? new CustomEditor(terminalUi, theme, keys, { embedWorkingStatus: true });
+			if (!promptRendered && ticket === "initial" && process.env.CODEFLARE_PI_SURFACE === "terminal") {
+				const render = component.render;
+				component.render = width => {
+					const lines = render.call(component, width);
+					if (typeof component.onSubmit === "function" && !uiPrompt) {
+						promptRendered = true;
+						component.render = render;
+					}
+					return lines;
+				};
+			}
+			return editor = component;
 		};
 		ui.setEditorComponent(factory);
 		if (!editor?.onSubmit || !tui) return;
@@ -333,11 +346,15 @@ export default function (pi: ExtensionAPI) {
 		timer = setInterval(publish, 250);
 		timer.unref();
 	});
-	// This evidence only pauses the Host's attachment timeout. It must never
-	// substitute for the normal writer receipt published after resources load.
+	// Startup questions allow interaction without asserting writer readiness.
 	function publishStartupQuestion(context: ExtensionContext, waiting: boolean) {
-		if (terminal || ready || context.mode !== "rpc") return;
 		try {
+			if (terminal) {
+				if (process.env.CODEFLARE_PI_SURFACE !== "terminal" || ticket !== "initial" || !accepts(readOwner(generation))) return;
+				atomicWrite(join(stateDir, "terminal-startup-question.json"), JSON.stringify({ generation, ticket, pid: process.pid, startTime, waiting }));
+				return;
+			}
+			if (ready || context.mode !== "rpc") return;
 			const owner = readOwner(generation);
 			if (owner?.phase !== "opening" || owner.target !== "chat" || !owner.requestId) return;
 			const binding = identity(context);
@@ -350,7 +367,7 @@ export default function (pi: ExtensionAPI) {
 	}
 	pi.on("ui_prompt_start", (event, context) => {
 		uiPrompt = true;
-		if (event.kind === "confirm" || event.kind === "select" || event.kind === "input") publishStartupQuestion(context, true);
+		if (terminal || event.kind === "confirm" || event.kind === "select" || event.kind === "input") publishStartupQuestion(context, true);
 	});
 	pi.on("ui_prompt_end", (_event, context) => {
 		uiPrompt = false;

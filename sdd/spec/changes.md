@@ -4,6 +4,22 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-01: Goal blocks on attempts, not elapsed time
+
+- [Goal continuation](agents.md#req-agent-294-managed-goal-continuation-safety) has a three-minute minimum interval and blocks after five consecutive stalled automatic attempts. The full delay starts when Pi settles. Submitted user input or verified progress resets the streak; elapsed time alone never blocks Goal.
+
+## 2026-12-01: Vibe Advisor picker
+
+- [/advisor](agents.md#req-agent-285-scoped-slash-commands-in-pi-chat) uses stock Vibe dialogs with paged model selection and transactional cancel. Incompatible Advisor bumps fail [Shadow Pins qualification](agents.md#req-agent-210-managed-extension-startup-preparation) before publication.
+
+## 2026-12-01: Persist Advisor settings across container restores
+
+- [Home sync](storage.md#req-stor-055-home-persistence-admission-and-scope-transitions) includes the default RPIV Advisor settings file under either policy without admitting the rest of its configuration directory.
+
+## 2026-12-01: Pi Code startup continuity
+
+- [Terminal start](terminal.md#req-term-043-visible-terminal-readiness-gating) preserves completed step timings when its view remounts. A [managed Classic Pi Code start](session-lifecycle.md#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition) waits for its native writer without delaying terminal attachment.
+
 ## 2026-12-01: Lower-cost Pi Code status updates
 
 - The [Code terminal](agents.md#req-agent-056-pi-local-statusline-footer) uses a static working dot with valid Open TUI configuration, and standalone footer draws that render context share one fresh usage reading. Successful [startup preference updates](agents.md#req-agent-221-pi-startup-presentation-preferences) enable both the context percentage and bar, including after restore.

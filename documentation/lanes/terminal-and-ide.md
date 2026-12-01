@@ -87,7 +87,8 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - With a non-green theme accent, check the final startup row, not the subtitle. For **Loading Chat**, expect accent text and a muted-accent icon background.
 - When **Open** appears, the row still says **Loading Chat** with its final elapsed time, success text, and a muted-success icon background.
 - Repeat with reduced motion enabled: the timer still advances, but the icon does not spin.
-- Code shows **Connecting Terminal**. Only when Open is available does the final step say **Ready to open**.
+- In a fresh and a restored Classic Pi Code start, record the completed step durations. They stay visible through **Connecting Terminal** and **Ready to open**, even if a new generation replaces the terminal pane. The [startup-view regression](../../web-ui/src/__tests__/stores/session.test.ts) covers a remount and a new Start. See [REQ-TERM-043](../../sdd/spec/terminal.md#req-term-043-visible-terminal-readiness-gating).
+- **Open** follows both native Pi readiness and single-pane browser attachment. Click it and type a disposable draft without submitting it. Confirm Pi accepts input immediately, without a second startup wait. No inference is needed for this check.
 - In Standard and Pro where available, start Chat-first and Terminal-first in Classic. Send a synthetic message, Stop normally, then Resume in the same surface. Switch inside the workspace to verify the other writer opens the same conversation.
 - On a disposable account, start a legacy Classic Pi session without a stored mode from its card without choosing a mode.
 - With a saved Code session, set the Dashboard preference to **Vibe** and the default workspace to **VS Code**. Confirm the picker is hidden. Restart that stopped Classic Pi session.
@@ -269,6 +270,14 @@ Dismiss the keyboard and compare the frame bounds to the starting size. Check th
 For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme), focus the Vibe prompt and check that its outline matches the active Codeflare accent. Change the accent without reopening Chat, then focus and blur the prompt: the outline uses the new accent and the unfocused border stays unchanged.
 
 For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui), confirm the fresh-browser accent is `#00BAFF`. Save a custom accent and reload to verify it persists. Choose **Reset** in Appearance and confirm the accent returns to `#00BAFF`.
+
+#### Check Code startup questions
+
+In a disposable Classic Pi Code session with a startup question, confirm its terminal is visible before **Open**. Click the terminal, answer the question, then wait for **Open** and type an unsent draft immediately. Repeat with restored history and confirm that history is visible. If a disposable startup stalls and times out, the error should direct you to Stop before starting again; it must not offer **Open** while the prompt is unavailable.
+
+#### Check the Vibe Advisor picker
+
+In a disposable Vibe session, choose **/advisor** from the slash menu. Confirm the browser opens the stock model dialog with identifiable provider/model IDs and all pages reachable. Choose a reasoning model and effort, then reopen the picker and confirm the stored choice is marked. Dismiss while choosing a different model and again while choosing its effort; neither dismissal may change the saved choice. Check that the transcript gains no configuration messages and the inbox shows only the explicit save confirmation, not routine restore notices. Stop and start a replacement container under each sync policy to verify the saved choice returns. The [Host smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs) exercises the stock command and dialog APIs, not the browser click or live storage.
 
 #### Check stale frames and native questions
 

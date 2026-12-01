@@ -344,7 +344,14 @@ const server = http.createServer(createRequestHandler({
   serverStartTime: SERVER_START_TIME,
   prepareTranscriptSync: piWeb?.close,
   prepareFinalSync: deadline => shutdownPiMemoryOwners('/home/user/.cache/pi-hermes-memory/owners', deadline),
-  readiness: () => ({ prewarmReady, initFlagObserved, terminalServiceReady, editorReady, editorReadyTimedOut, startupPolicyError }),
+  readiness: () => ({ prewarmReady, initFlagObserved, terminalServiceReady, editorReady, editorReadyTimedOut, startupPolicyError,
+    ...(piWebRuntime && initialPiSurface === 'terminal' && { nativeTerminalStartup: {
+      generation: piGeneration,
+      status: piWebRuntime.initialTerminalReady() ? 'ready'
+        : prewarmStartTime && Date.now() - prewarmStartTime >= PREWARM_ORPHAN_MS ? 'failed'
+        : piWebRuntime.initialTerminalQuestion() ? 'question' : 'pending',
+    } }),
+  }),
   silverbullet: SILVERBULLET,
   openvscode: OPENVSCODE,
   enqueueAgentEvent: (kind) => {

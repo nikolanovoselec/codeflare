@@ -680,7 +680,8 @@ RCLONE_FILTERS_COMMON=(
     --filter "+ /.pi/**"
     --filter "+ /.impeccable/**"
     --filter "+ /.config/opencode/**"
-    --filter "- .config/**"                 # preserve the existing OpenCode-only XDG config scope
+    --filter "+ /.config/rpiv-advisor/advisor.json"
+    --filter "- .config/**"                 # all other XDG config stays local
     --filter "+ /.vscode-oss-shared/**"
     --filter "+ /.local/share/**"
     --filter "+ /.local/bin/**"
@@ -3461,7 +3462,8 @@ function configure() {
   const limits = ownRecord(settings.continuationLimits) ?? {};
   const missingVisibility = !hasOwn(settings, 'toolVisibility');
   const missingAutomaticTurns = !hasOwn(limits, 'automaticTurns');
-  const minIntervalMs = Math.max(300_000, limits.minIntervalMs ?? 0);
+  // Existing profiles already contain the previous managed five-minute default.
+  const minIntervalMs = limits.minIntervalMs === 300_000 ? 180_000 : Math.max(180_000, limits.minIntervalMs ?? 0);
   const needsMinInterval = limits.minIntervalMs !== minIntervalMs;
   const needsStallLimit = limits.noProgressTurns !== 5;
   if (!missingVisibility && !missingAutomaticTurns && !needsMinInterval && !needsStallLimit) return;
@@ -4327,6 +4329,10 @@ update_pi_and_codex_when_fast_start_disabled() {
         # RPIV belongs to the agent preseed, not the shared CLI tools tree.
         if ! node /opt/codeflare/scripts/patch-rpiv-host-peers.mjs "${PI_NPM_DIR:-$USER_HOME/.pi/agent/npm}/node_modules"; then
             echo "[entrypoint] ERROR: RPIV host dependency compatibility repair failed"
+            update_failed=1
+        fi
+        if ! node /opt/codeflare/scripts/patch-rpiv-advisor-picker.mjs "${PI_NPM_DIR:-$USER_HOME/.pi/agent/npm}/node_modules/@juicesharp/rpiv-advisor"; then
+            echo "[entrypoint] ERROR: RPIV Advisor Vibe picker compatibility preparation failed"
             update_failed=1
         fi
         if ! node /opt/codeflare/scripts/patch-rpiv-question-timeout.mjs "${PI_NPM_DIR:-$USER_HOME/.pi/agent/npm}/node_modules/@juicesharp/rpiv-ask-user-question"; then

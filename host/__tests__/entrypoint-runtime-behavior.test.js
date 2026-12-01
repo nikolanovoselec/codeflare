@@ -321,12 +321,12 @@ describe('entrypoint production helpers', () => {
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(readFileSync(configPath, 'utf8')), {
       toolVisibility: 'after-first-goal',
-      continuationLimits: { automaticTurns: null, noProgressTurns: 5, minIntervalMs: 300_000 },
+      continuationLimits: { automaticTurns: null, noProgressTurns: 5, minIntervalMs: 180_000 },
     });
     assert.equal(existsSync(conflictingPath), false);
   });
 
-  it('REQ-AGENT-293: enforces five-minute pacing while preserving unrelated preferences', () => {
+  it('REQ-AGENT-293: enforces three-minute pacing while preserving unrelated preferences', () => {
     const fixture = mkdtempSync(join(tmpdir(), 'pi-goal-settings-merge-'));
     const configPath = join(fixture, '.pi/agent/pi-goal.json');
     const env = { USER_HOME: fixture };
@@ -350,7 +350,7 @@ describe('entrypoint production helpers', () => {
         automaticTurns: null,
         noProgressTurns: 5,
         customLimit: 'keep',
-        minIntervalMs: 300_000,
+        minIntervalMs: 180_000,
       },
       rpc: { enabled: true, customTransport: 'keep' },
       unknownRoot: { enabled: null },
@@ -365,13 +365,13 @@ describe('entrypoint production helpers', () => {
     assert.equal(missing.status, 0, missing.stderr);
     assert.deepEqual(JSON.parse(readFileSync(configPath, 'utf8')), {
       toolVisibility: 'after-first-goal',
-      continuationLimits: { minIntervalMs: 300_000, automaticTurns: null, noProgressTurns: 5 },
+      continuationLimits: { minIntervalMs: 180_000, automaticTurns: null, noProgressTurns: 5 },
       rpc: { enabled: false },
       unknownRoot: 'keep',
     });
   });
 
-  it('REQ-AGENT-293 AC3: treats five minutes as a floor and preserves explicit retry preferences', (t) => {
+  it('REQ-AGENT-293 AC3: treats three minutes as a floor and preserves explicit retry preferences', (t) => {
     const fixture = mkdtempSync(join(tmpdir(), 'pi-goal-interval-floor-'));
     t.after(() => rmSync(fixture, { recursive: true, force: true }));
     const configPath = join(fixture, '.pi/agent/pi-goal.json');
@@ -379,7 +379,8 @@ describe('entrypoint production helpers', () => {
     const env = { USER_HOME: fixture };
 
     for (const [minIntervalMs, expectedInterval, retryUsageLimits] of [
-      [299_999, 300_000, false],
+      [179_999, 180_000, false],
+      [300_000, 180_000, true],
       [600_000, 600_000, true],
     ]) {
       writeFileSync(configPath, JSON.stringify({ retryUsageLimits, continuationLimits: { minIntervalMs } }));
@@ -409,7 +410,7 @@ describe('entrypoint production helpers', () => {
           const original = {
             toolVisibility: 'always', rpc: { enabled: true }, custom: { preserve: 'owned' },
             continuationLimits: { automaticTurns, ...(noProgressTurns === undefined ? {} : { noProgressTurns }),
-              minIntervalMs: 300_000, custom: 'keep' },
+              minIntervalMs: 180_000, custom: 'keep' },
           };
           writeFileSync(configPath, JSON.stringify(original));
           const first = runStartupInvocation('configure_pi_goal_defaults', { USER_HOME: fixture });

@@ -371,6 +371,10 @@ export interface InitProgress {
   message: string;
   details?: InitProgressDetail[];
   startedAt?: number;
+  /** First observed start of each displayed stage, owned by the current Start. */
+  stageStartedAt?: Partial<Record<InitStage, number>>;
+  startAttempt?: symbol;
+  terminalStartupQuestion?: boolean;
 }
 
 // Startup status response from polling endpoint
@@ -392,6 +396,7 @@ export interface StartupStatusResponse {
     restoreWarning?: string;
     healthServerOk?: boolean;
     terminalServerOk?: boolean;
+    terminalStartupQuestion?: boolean;
     effectivePiSurface?: PiSurface;
     repositoryRestore?: RepositoryRestoreStatus;
     repositoryRestoreRepos?: string[];
