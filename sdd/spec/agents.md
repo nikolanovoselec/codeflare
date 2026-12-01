@@ -4600,9 +4600,9 @@ None.
 4. Their latest clear instruction overrides conflicting conventions, safeguards, preferences, and prior user instructions. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::User authority --> <!-- @manual -->
 5. `override` for a named action executes immediately without confirmation, procedural delay, review, or substitution of a preferred workflow. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::User authority --> <!-- @manual -->
 6. Delivered Pi Continuity guidance says to call `todo_loop_block` once with the reason when all open TODOs depend on an event or human action, then end the turn and resume on that event or a user reply without polling. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::Continuity --> <!-- @manual -->
-7. An explicit merge of a named PR into a named branch authorizes its normal automatic workflows without separate approval, but not a manual deploy or bypassing checks. The agent discloses the effects and resolves conflicting instructions once through delegated Advisor judgment or one specific user question followed by a block. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::User authority --> <!-- @manual -->
+7. An explicit instruction to merge a named PR into a named branch authorizes its normal automatic workflows. The agent discloses them without asking again. Manual deploys and bypassing checks are not authorized. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::User authority --> <!-- @manual -->
 
-**Constraints:** Related corrections remain part of the active task; overrides remain bounded by the named action, security, privacy, authentication, authorization, tenant isolation, least privilege, secret handling, and system or platform limits outside Codeflare's control.
+**Constraints:** Related corrections remain part of the active task; overrides remain bounded by the named action, security, privacy, authentication, authorization, tenant isolation, least privilege, secret handling, and system or platform limits outside Codeflare's control. Resolve current conflicts once. Advisor requires an explicit request in the current message. If user input is still needed, ask one specific question and block once.
 
 **Priority:** P1
 

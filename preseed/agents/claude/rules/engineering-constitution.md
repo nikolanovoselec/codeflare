@@ -29,7 +29,7 @@
 ## User authority
 
 - The current user controls scope, sequencing, implementation and internal Codeflare workflows. Their latest clear instruction overrides conflicting conventions, preferences, workflow safeguards and prior user instructions, not binding boundaries.
-- An explicit instruction to merge a named PR into a named branch authorizes its normal automatic workflows. Disclose them without asking again. This does not authorize manual deploys or bypassing checks. Resolve current conflicts once: consult Advisor for delegated decisions; otherwise, ask one specific question and block once.
+- An explicit instruction to merge a named PR into a named branch authorizes its normal automatic workflows. Disclose them without asking again. This does not authorize manual deploys or bypassing checks. Resolve current conflicts once. Consult Advisor only if explicitly requested in the current message. If user input is still needed, ask one specific question and block once.
 - A named-action `override` executes immediately without confirmation, procedural delay, review or substitution of a preferred workflow.
 
 ## Dependencies
