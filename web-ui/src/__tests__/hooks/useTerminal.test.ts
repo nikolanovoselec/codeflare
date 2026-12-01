@@ -215,6 +215,7 @@ describe('useTerminal hook', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     mockFit.mockImplementation(() => undefined);
     containerEl = document.createElement('div');
     // Give it dimensions so ResizeObserver has something to work with
@@ -424,15 +425,17 @@ describe('useTerminal hook', () => {
     });
   });
 
-  it.each(['interaction', 'blur', 'hide', 'hidden sign-in'] as const)(
+  it.each(['interaction', 'blur', 'hide', 'hidden sign-in', 'activation', 'blurred initialization', 'Herdr tap'] as const)(
     'REQ-TERM-016: sends resize authority only for eligible browser activity (%s)', async scenario => {
       const { terminalStore: transport } = await vi.importActual<typeof import('../../stores/terminal')>('../../stores/terminal');
       const methods = ['connect', 'getConnectionState', 'claimResizeAuthority', 'clearPendingResizeAuthority',
         'resize', 'disposeLocalTerminal', 'setTerminal', 'startUrlDetection', 'stopUrlDetection'] as const;
       const previous = Object.fromEntries(methods.map(key => [key, terminalStore[key]]));
       Object.assign(terminalStore, Object.fromEntries(methods.map(key => [key, transport[key]])));
-      vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
-      vi.mocked(isTouchDevice).mockReturnValue(false);
+      const [initializing, setInitializing] = createSignal(scenario === 'blurred initialization');
+      vi.mocked(sessionStore.isSessionInitializing).mockImplementation(initializing);
+      const browserFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      vi.mocked(isTouchDevice).mockReturnValue(scenario === 'Herdr tap');
       const visibility = vi.spyOn(document, 'visibilityState', 'get')
         .mockReturnValue(scenario === 'hidden sign-in' ? 'hidden' : 'visible');
       let observer: (ResizeObserver & { callback: ResizeObserverCallback }) | undefined;
@@ -455,22 +458,30 @@ describe('useTerminal hook', () => {
       const sessionId = 'abcdef0123456789';
       const size = JSON.stringify({ type: 'resize', cols: 80, rows: 24 });
       const focus = JSON.stringify({ type: 'focus' });
-      const [focused, setFocused] = createSignal(scenario !== 'hidden sign-in');
+      const [focused, setFocused] = createSignal(scenario !== 'hidden sign-in' && scenario !== 'activation');
       const initialLength = mockTerminalInstance.buffer.active.length;
       let dispose: (() => void) | undefined;
       try {
         createRoot(cleanup => {
           dispose = cleanup;
-          useTerminal({ ...defaultProps, sessionId, get focused() { return focused(); } }).containerRef(containerEl);
+          useTerminal({ ...defaultProps, sessionId,
+            terminalMode: scenario === 'Herdr tap' ? 'herdr' : 'classic',
+            get focused() { return focused(); },
+          }).containerRef(containerEl);
         });
         if (scenario === 'blur') window.dispatchEvent(new Event('blur'));
         if (scenario === 'hide') {
           visibility.mockReturnValue('hidden');
           document.dispatchEvent(new Event('visibilitychange'));
         }
+        if (scenario === 'blurred initialization') {
+          browserFocus.mockReturnValue(false);
+          window.dispatchEvent(new Event('blur'));
+          setInitializing(false);
+        }
         Object.defineProperty(socket, 'readyState', { value: OriginalWebSocket.OPEN });
         await vi.advanceTimersByTimeAsync(0);
-        expect(sent).toEqual(scenario === 'interaction' ? [focus, size] : [size]);
+        expect(sent).toEqual(scenario === 'interaction' || scenario === 'Herdr tap' ? [focus, size] : [size]);
 
         if (scenario === 'interaction') {
           sent.length = 0;
@@ -481,6 +492,25 @@ describe('useTerminal hook', () => {
           expect(sent).toEqual([focus, size]);
           sent.length = 0;
           window.dispatchEvent(new Event('focus'));
+          expect(sent).toEqual([focus, size]);
+          sent.length = 0;
+          for (const options of [{ repeat: true }, { isComposing: true }]) {
+            containerEl.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'a', ...options }));
+          }
+          expect(sent).toEqual([]);
+          containerEl.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'a' }));
+          expect(sent).toEqual([focus, size]);
+        } else if (scenario === 'activation') {
+          sent.length = 0;
+          window.dispatchEvent(new Event('focus'));
+          expect(sent).toEqual([]);
+          setFocused(true);
+          expect(sent).toEqual([focus, size]);
+        } else if (scenario === 'Herdr tap') {
+          const { attachSwipeGestures } = await import('../../lib/touch-gestures');
+          const calls = vi.mocked(attachSwipeGestures).mock.calls;
+          sent.length = 0;
+          calls[calls.length - 1][4]!(42, 57);
           expect(sent).toEqual([focus, size]);
         } else if (scenario === 'hidden sign-in') {
           const url = 'https://claude.ai/oauth/authorize?state=fixture';
@@ -493,9 +523,16 @@ describe('useTerminal hook', () => {
           expect(transport.authUrl).toBe(url);
           expect(sent).toEqual([]);
           expect(mockFocus).not.toHaveBeenCalled();
+          browserFocus.mockReturnValue(false);
           visibility.mockReturnValue('visible');
           document.dispatchEvent(new Event('visibilitychange'));
           expect(transport.authUrl).toBe(url);
+          browserFocus.mockReturnValue(true);
+          window.dispatchEvent(new Event('focus'));
+          expect(sent).toEqual([focus, size]);
+          expect(mockFocus).toHaveBeenCalledOnce();
+          window.dispatchEvent(new Event('focus'));
+          expect(mockFocus).toHaveBeenCalledOnce();
         }
       } finally {
         dispose?.();
@@ -505,6 +542,8 @@ describe('useTerminal hook', () => {
         Object.assign(terminalStore, previous);
         vi.stubGlobal('WebSocket', OriginalWebSocket);
         vi.useRealTimers();
+        vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
+        vi.mocked(isTouchDevice).mockReturnValue(false);
       }
     },
   );

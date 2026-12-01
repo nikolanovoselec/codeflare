@@ -79,6 +79,7 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
   let handleVisibilityChange: (() => void) | undefined;
   let agentEventDisposable: (() => void) | undefined;
   let hasInitialScrolled = false;
+  let deferredDomFocus = false;
   let kbDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
   const cancelledAgentEventIds = new Set<string>();
@@ -290,8 +291,16 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
       terminalStore.claimResizeAuthority(props.sessionId, props.terminalId);
       terminalStore.resize(props.sessionId, props.terminalId, t.cols, t.rows);
     }
+    function restoreDeferredDomFocus() {
+      if (!deferredDomFocus || !document.hasFocus() || document.visibilityState === 'hidden'
+        || !isFocused() || !isVisible() || !canConnect() || isInitializing()) return;
+      deferredDomFocus = false;
+      if (!isTouchDevice() && !props.preserveDomFocus?.()) t.focus();
+    }
     function claimForWindowFocus() {
-      if (isFocused()) claimForInteraction();
+      if (!isFocused()) return;
+      claimForInteraction();
+      restoreDeferredDomFocus();
     }
     function claimForKeydown(event: KeyboardEvent) {
       if (!event.repeat && !event.isComposing && !event.defaultPrevented) claimForInteraction();
@@ -299,8 +308,9 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
     function clearBrowserClaim() {
       terminalStore.clearPendingResizeAuthority(props.sessionId, props.terminalId);
     }
-    function clearHiddenBrowserClaim() {
+    function onDocumentVisibilityChange() {
       if (document.visibilityState === 'hidden') clearBrowserClaim();
+      else restoreDeferredDomFocus();
     }
     // Pane focus is local to each browser. Passive layout callbacks must not
     // turn two locally selected panes into competing owners of one remote PTY.
@@ -308,13 +318,13 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
     mountedContainer.addEventListener('keydown', claimForKeydown, true);
     window.addEventListener('focus', claimForWindowFocus);
     window.addEventListener('blur', clearBrowserClaim);
-    document.addEventListener('visibilitychange', clearHiddenBrowserClaim);
+    document.addEventListener('visibilitychange', onDocumentVisibilityChange);
     onCleanup(() => {
       mountedContainer.removeEventListener('click', claimForInteraction, true);
       mountedContainer.removeEventListener('keydown', claimForKeydown, true);
       window.removeEventListener('focus', claimForWindowFocus);
       window.removeEventListener('blur', clearBrowserClaim);
-      document.removeEventListener('visibilitychange', clearHiddenBrowserClaim);
+      document.removeEventListener('visibilitychange', onDocumentVisibilityChange);
     });
 
     if (isHerdr()) {
@@ -723,13 +733,17 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
     const focusedTerm = terminalInstance();
     const initializing = isInitializing();
     if (!isFocused() || !isVisible() || !canConnect() || initializing || !focusedTerm) {
+      deferredDomFocus = false;
       terminalStore.clearPendingResizeAuthority(props.sessionId, props.terminalId);
       return;
     }
     terminalStore.startUrlDetection(props.sessionId, props.terminalId);
-    if (document.visibilityState !== 'hidden') {
+    const foreground = document.visibilityState !== 'hidden' && document.hasFocus();
+    const focusDom = !isTouchDevice() && !untrack(() => props.preserveDomFocus?.());
+    deferredDomFocus = focusDom && !foreground;
+    if (foreground) {
       terminalStore.claimResizeAuthority(props.sessionId, props.terminalId);
-      if (!isTouchDevice() && !untrack(() => props.preserveDomFocus?.())) focusedTerm.focus();
+      if (focusDom) focusedTerm.focus();
       if (focusedTerm.cols > 0 && focusedTerm.rows > 0) {
         terminalStore.resize(props.sessionId, props.terminalId, focusedTerm.cols, focusedTerm.rows);
       }

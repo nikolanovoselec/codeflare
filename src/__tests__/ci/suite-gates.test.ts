@@ -1166,10 +1166,7 @@ esac
       'pi-web-access',
     ]);
 
-    const apply = workflow.jobs['pi-extensions'].steps?.find((step) => step.name === 'Apply bump')?.run ?? '';
-    const updater = apply.match(/node <<'NODE'\n([\s\S]*?)\nNODE/)?.[1];
-    expect(updater).toBeDefined();
-    const todoApplied = spawnSync(process.execPath, ['-e', updater ?? ''], {
+    const todoApplied = spawnSync(process.execPath, [join(REPO, 'scripts/ci/apply-pi-extension-pin.mjs')], {
       cwd: fixture,
       encoding: 'utf8',
       env: { ...process.env, PKG: '@juicesharp/rpiv-todo', CUR: '2.6.0', LAT: '2.7.1' },
@@ -1267,27 +1264,34 @@ writeFileSync(join(root, 'prepared'), version);
     const workflow = parseYaml(readFileSync(SHADOW_PINS_WORKFLOW, 'utf8')) as {
       env?: Record<string, string>;
       jobs: Record<string, {
-        env?: Record<string, string>;
+        env?: Record<string, string>; permissions?: Record<string, string>; needs?: string[];
+
         steps: Array<{ name?: string; run?: string; uses?: string; with?: Record<string, unknown>;
           env?: Record<string, string>; if?: string; 'continue-on-error'?: boolean }>;
       }>;
     };
     const job = workflow.jobs['pi-extensions'];
-    const { steps } = job;
-    const pipeline = steps.filter(step => ['Apply bump', 'Push bump branch', 'Open PR'].includes(step.name ?? ''));
-    // These are the workflow status conditions modeled by this fixture.
-    // Any override of implicit success() invalidates the simulated schedule.
+    const publisher = workflow.jobs['pi-extensions-publish'];
+    const pipeline = [job.steps.find(step => step.name === 'Apply bump')!,
+      ...publisher.steps.filter(step => ['Push bump branch', 'Open PR'].includes(step.name ?? ''))];
     const publicationBinding = '${{ secrets.GITHUB_TOKEN }}';
-    const condition = "steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true'";
-    expect(job).not.toHaveProperty('continue-on-error');
+    expect(job.permissions).toEqual({ contents: 'read' });
+    expect(publisher.needs).toContain('pi-extensions');
+    expect(publisher).not.toHaveProperty('if'); // Default success() includes every qualification leg.
     expect(workflow.env?.GH_TOKEN).toBeUndefined();
-    expect(job.env?.GH_TOKEN).toBeUndefined();
-    expect(steps.find(step => step.uses?.startsWith('actions/checkout@'))?.with?.['persist-credentials']).toBe(false);
-    expect(steps.filter(step => Object.hasOwn(step.env ?? {}, 'GH_TOKEN')).map(step => step.name))
+    for (const candidate of [job, publisher]) {
+      expect(candidate.env?.GH_TOKEN).toBeUndefined();
+      expect(candidate).not.toHaveProperty('continue-on-error');
+      expect(candidate.steps.find(step => step.uses?.startsWith('actions/checkout@'))?.with?.['persist-credentials']).toBe(false);
+    }
+    expect(job.steps.filter(step => Object.hasOwn(step.env ?? {}, 'GH_TOKEN'))).toEqual([]);
+    expect(publisher.steps.filter(step => Object.hasOwn(step.env ?? {}, 'GH_TOKEN')).map(step => step.name))
       .toEqual(['Push bump branch', 'Open PR']);
-    for (const step of pipeline) {
-      expect(step.if).toBe(condition);
-      expect(step.env?.GH_TOKEN).toBe(step.name === 'Apply bump' ? undefined : publicationBinding);
+    expect(job.steps.find(step => step.name === 'Retain qualification receipt')?.if).toBeUndefined();
+    expect(pipeline[0]).not.toHaveProperty('continue-on-error');
+    for (const step of pipeline.slice(1)) {
+      expect(step.if).toBe("steps.candidate.outputs.ready == 'true'");
+      expect(step.env?.GH_TOKEN).toBe(publicationBinding);
       expect(step).not.toHaveProperty('continue-on-error');
     }
     const archiveName = 'narumitw-pi-plan-mode-0.62.0.tgz';

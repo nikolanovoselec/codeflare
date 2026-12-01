@@ -19,6 +19,8 @@ function stepBody(name, publication = false) {
   return script.split('\n').map(line => line.startsWith('          ') ? line.slice(10) : line).join('\n');
 }
 const apply = stepBody('Apply bump');
+const record = stepBody('Record qualification receipt');
+const reconstruct = stepBody('Validate receipt and reconstruct bump');
 const publish = stepBody('Push bump branch', true);
 const names = ['rpiv-advisor', 'rpiv-ask-user-question', 'rpiv-todo'];
 
@@ -37,18 +39,22 @@ function runBump(failure, packageName = '@juicesharp/rpiv-advisor') {
     git('init'); git('config', 'user.email', 'fixture@example.invalid'); git('config', 'user.name', 'Fixture');
     git('remote', 'add', 'origin', remote);
     git('config', `url.file://${remote}.insteadOf`, 'https://x-access-token:fixture@github.com/fixture/repo.git');
-    for (const file of ['scripts/patch-rpiv-host-peers.mjs', 'scripts/verify-rpiv-host-peers.mjs',
+    for (const file of ['scripts/ci/apply-pi-extension-pin.mjs', 'scripts/ci/semver-forward.mjs',
+      'scripts/ci/pi-extension-receipt.mjs', 'scripts/patch-rpiv-host-peers.mjs', 'scripts/verify-rpiv-host-peers.mjs',
       'scripts/patch-rpiv-question-timeout.mjs', 'scripts/rpiv-question-timeout.mjs',
       'scripts/ci/smoke-openvscode-sidebar-image.mjs']) {
       mkdirSync(dirname(join(repo, file)), { recursive: true }); cpSync(join(ROOT, file), join(repo, file));
     }
     write(join(repo, 'scripts/regenerate-npm-package-lock.mjs'), '// Registry/install boundary is fixture-owned.\n');
+    write(join(repo, 'scripts/generate-agent-seed.mjs'), '');
+    write(join(repo, 'src/lib/agent-seed.generated.ts'), 'fixture\n');
     write(join(repo, 'entrypoint.sh'), 'fixture\n');
     write(join(repo, 'host/__tests__/pi-settings-packages.test.js'), 'fixture\n');
     for (const tree of ['preseed/agents/pi', 'preseed/npm-tools']) {
       write(join(repo, tree, 'package.json'), JSON.stringify({ dependencies: { ...(tree === 'preseed/agents/pi' ? { [packageName]: current } : {}), 'unrelated-agent': '3.0.0' } }, null, tree === 'preseed/npm-tools' ? undefined : 2));
       for (const name of tree === 'preseed/agents/pi' ? names : []) write(join(repo, tree, 'node_modules/@juicesharp', name, 'package.json'),
         JSON.stringify({ name: `@juicesharp/${name}`, dependencies: { typebox: '^1.1.24' } }));
+      write(join(repo, tree, 'package-lock.json'), '{}');
       const sdk = join(repo, tree, 'node_modules/@earendil-works/pi-coding-agent');
       write(join(sdk, 'package.json'), '{"type":"module"}');
       const broken = failure === 'extension-api'
@@ -82,16 +88,25 @@ function runBump(failure, packageName = '@juicesharp/rpiv-advisor') {
     git('add', '.'); git('commit', '-m', 'fixture');
     // Exercise the real workflow shell; only registry/install effects are replaced.
     const env = { ...process.env, PKG: packageName, CUR: current, LAT: candidate,
-      BRANCH: 'bump/fixture-rpiv', GITHUB_REPOSITORY: 'fixture/repo' };
+      BRANCH: `bump/pi-ext-${packageName.replace('@', '').replace('/', '-')}-${candidate}`,
+      GITHUB_REPOSITORY: 'fixture/repo', RUNNER_TEMP: home, GITHUB_OUTPUT: join(home, 'outputs') };
     delete env.GH_TOKEN;
     const options = { cwd: repo, encoding: 'utf8', timeout: 20_000 };
-    const prepared = spawnSync('bash', ['-c', `npm() { return 0; }\n${apply}`], { ...options, env });
-    const result = prepared.status === 0
-      ? spawnSync('bash', ['-c', publish], { ...options, env: { ...env, GH_TOKEN: 'fixture' } })
-      : prepared;
-    const published = git('ls-remote', 'origin', 'refs/heads/bump/fixture-rpiv').trim();
+    const run = (script, stepEnv = env) => spawnSync('bash', ['-c', script], { ...options, env: stepEnv });
+    let result = run(`npm() { return 0; }\n${apply}`);
+    if (result.status === 0) {
+      if (failure === 'modified-lock') write(join(repo, 'preseed/agents/pi/package-lock.json'), '{"unexpected":true}');
+      result = run(record);
+    }
+    if (result.status === 0) {
+      git('restore', '--worktree', '.');
+      git('clean', '-fdx'); // This repo is a disposable fixture, not the working checkout.
+      result = run(reconstruct);
+    }
+    if (result.status === 0) result = run(publish, { ...env, GH_TOKEN: 'fixture' });
+    const published = git('ls-remote', 'origin', `refs/heads/${env.BRANCH}`).trim();
     const manifests = published ? ['preseed/agents/pi', 'preseed/npm-tools'].map(tree =>
-      JSON.parse(execFileSync('git', ['--git-dir', remote, 'show', `refs/heads/bump/fixture-rpiv:${tree}/package.json`], { encoding: 'utf8' }))) : [];
+      JSON.parse(execFileSync('git', ['--git-dir', remote, 'show', `refs/heads/${env.BRANCH}:${tree}/package.json`], { encoding: 'utf8' }))) : [];
     return { result, published, manifests };
   } finally { rmSync(home, { recursive: true, force: true }); }
 }
@@ -115,3 +130,10 @@ for (const packageName of names.map(name => `@juicesharp/${name}`)) {
     });
   }
 }
+
+it('REQ-OPS-025: rejects candidate-modified locks before publication', () => {
+  const { result, published } = runBump('modified-lock');
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Qualified bump files differ from reconstruction/);
+  assert.equal(published, '');
+});

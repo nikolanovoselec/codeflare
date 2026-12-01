@@ -1357,6 +1357,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       packages: ${{ steps.list.outputs.packages }}
+      base: ${{ steps.base.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1372,6 +1373,9 @@ jobs:
           PACKAGES=$(node -e 'const p=require("./preseed/agents/pi/package.json");process.stdout.write(JSON.stringify(Object.keys(p.dependencies||{}).filter(n=>n!=="context-mode"&&n!=="@earendil-works/pi-coding-agent")))')
           printf 'packages=%s\n' "$PACKAGES" >> "$GITHUB_OUTPUT"
           echo "Pi extensions: $PACKAGES"
+      - name: Pin the trusted base for both jobs
+        id: base
+        run: printf 'sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   pi-extensions:
     needs: pi-extensions-discover
@@ -1386,12 +1390,11 @@ jobs:
     # already wraps npm ci in `timeout 600` for exactly this reason.
     timeout-minutes: 20
     permissions:
-      contents: write # push the bump branch
-      pull-requests: write # open the bump PR
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: develop
+          ref: ${{ needs.pi-extensions-discover.outputs.base }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -1466,48 +1469,9 @@ jobs:
           PKG: ${{ matrix.package }}
           CUR: ${{ steps.ver.outputs.current }}
           LAT: ${{ steps.ver.outputs.latest }}
-          BRANCH: ${{ steps.branch.outputs.branch }}
         run: |
           set -euo pipefail
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git config user.name "github-actions[bot]"
-          git checkout -B "$BRANCH"
-
-          node <<'NODE'
-          const fs = require('node:fs');
-          const { PKG, CUR, LAT } = process.env;
-          // Name-anchored replacements only (never a bare version replaceAll) so an
-          // unrelated version string elsewhere can never be rewritten.
-          function bump(s) {
-            return s
-              .replaceAll(`"${PKG}": "${CUR}"`, `"${PKG}": "${LAT}"`)
-              .replaceAll(`npm:${PKG}@${CUR}`, `npm:${PKG}@${LAT}`)
-              .replaceAll(`pkg.dependencies['${PKG}'], '${CUR}'`, `pkg.dependencies['${PKG}'], '${LAT}'`)
-              .replaceAll(`piPackage.dependencies['${PKG}'], '${CUR}'`, `piPackage.dependencies['${PKG}'], '${LAT}'`);
-          }
-          for (const f of [
-            'preseed/agents/pi/package.json',
-            'preseed/npm-tools/package.json',
-            'entrypoint.sh',
-            'host/__tests__/pi-settings-packages.test.js',
-          ]) {
-            const before = fs.readFileSync(f, 'utf-8');
-            let after;
-            if (f.endsWith('/package.json')) {
-              const manifest = JSON.parse(before);
-              if (manifest.dependencies?.[PKG] === CUR) {
-                manifest.dependencies[PKG] = LAT;
-                if (manifest.overrides?.[PKG] === CUR) manifest.overrides[PKG] = LAT;
-                after = JSON.stringify(manifest, null, 2) + '\n';
-              } else {
-                after = before;
-              }
-            } else {
-              after = bump(before);
-            }
-            if (before !== after) { fs.writeFileSync(f, after); console.log(`updated ${f}`); }
-          }
-          NODE
+          node scripts/ci/apply-pi-extension-pin.mjs
 
           # Regenerate the Pi preseed and prewarm lockfiles. Reject a Goal bump
           # before opening its PR if the exact locked candidate no longer
@@ -1577,31 +1541,74 @@ jobs:
             # foreground/context adapter before committing or opening a PR.
             node --test host/__tests__/pi-hermes-native.test.js
           fi
-          npm run generate:agent-seed
 
-          git add -A
-          if git diff --cached --quiet; then
-            echo "Nothing changed (replacement found nothing) - aborting."
-            exit 1
-          fi
-          git commit -m "chore(deps): bump $PKG $CUR -> $LAT"
-      - name: Push bump branch
-        if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true'
+      - name: Record qualification receipt
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BRANCH: ${{ steps.branch.outputs.branch }}
-        run: |
-          set -euo pipefail
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
-
-      - name: Open PR
-        if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PKG: ${{ matrix.package }}
           CUR: ${{ steps.ver.outputs.current }}
           LAT: ${{ steps.ver.outputs.latest }}
-          BRANCH: ${{ steps.branch.outputs.branch }}
+          SKIP: ${{ steps.ver.outputs.skip == 'true' || steps.branch.outputs.skip == 'true' || steps.plan-review.outputs.deferred == 'true' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pi-extension-receipt"
+          node scripts/ci/pi-extension-receipt.mjs record "$RUNNER_TEMP/pi-extension-receipt/receipt.json"
+
+      - name: Retain qualification receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pi-extension-qualification-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/pi-extension-receipt/receipt.json
+          if-no-files-found: error
+
+  pi-extensions-publish:
+    needs: [pi-extensions-discover, pi-extensions]
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJson(needs.pi-extensions-discover.outputs.packages) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.pi-extensions-discover.outputs.base }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pi-extension-qualification-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/pi-extension-receipt
+      - name: Validate receipt and reconstruct bump
+        id: candidate
+        env:
+          PKG: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          receipt="$RUNNER_TEMP/pi-extension-receipt/receipt.json"
+          node scripts/ci/pi-extension-receipt.mjs publish "$receipt" >> "$GITHUB_OUTPUT"
+
+      - name: Push bump branch
+        if: steps.candidate.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ steps.candidate.outputs.branch }}
+        run: |
+          set -euo pipefail
+          git push --force-with-lease="refs/heads/$BRANCH:" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
+
+      - name: Open PR
+        if: steps.candidate.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PKG: ${{ matrix.package }}
+          CUR: ${{ steps.candidate.outputs.current }}
+          LAT: ${{ steps.candidate.outputs.latest }}
+          BRANCH: ${{ steps.candidate.outputs.branch }}
         run: |
           set -euo pipefail
           BODY=$(cat <<EOF
