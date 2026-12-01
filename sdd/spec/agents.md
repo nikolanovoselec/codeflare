@@ -4107,8 +4107,9 @@ None.
 3. Footer lines fit the visible width without leaking ANSI styling across clipped or wrapped statuses. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::terminalContext --> <!-- @manual: Check colored statuses at desktop and narrow terminal widths for clipping and style bleed. -->
 
 4. Unsafe or malformed Open TUI configuration stays unchanged and skips activation with a content-free warning. Pi shows its built-in header. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::validateConfig --> <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::default --> <!-- @manual: Follow the Open TUI fallback check in Native Pi terminal acceptance. -->
-5. In Code with valid Open TUI configuration, Pi uses a single visible working frame instead of an animated spinner. The native working/done footer and elapsed time remain visible. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::default --> <!-- @test: preseed/agents/pi/test/startup-header.test.mjs (REQ-AGENT-056 AC5: configures a single visible working frame only in Code) -->
-6. Each native standalone footer draw shares one current context usage reading between full and compact layouts. A subsequent draw shows current usage, including its percentage and bar where space allows. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::terminalContext --> <!-- @test: preseed/agents/pi/test/startup-header.test.mjs (REQ-AGENT-056 AC6: shows fresh context and the bar with one usage read per footer draw) -->
+5. In Code with valid Open TUI configuration, Pi uses a single visible working frame instead of an animated spinner. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::default --> <!-- @test: preseed/agents/pi/test/startup-header.test.mjs (REQ-AGENT-056 AC5: configures a single visible working frame only in Code) -->
+6. When rendering context, each standalone footer draw shares one fresh usage reading between full and compact layouts. The percentage and bar reflect that reading when context is available, the corresponding displays are enabled, and space allows. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::terminalContext --> <!-- @test: preseed/agents/pi/test/startup-header.test.mjs (REQ-AGENT-056 AC6: shows fresh context and the bar with one usage read per footer draw) -->
+7. With Open TUI active, its footer retains the working/done state and elapsed time where space allows. <!-- @impl: preseed/agents/pi/extensions/startup-header.ts::default --> <!-- @test: preseed/agents/pi/test/startup-header.test.mjs (REQ-AGENT-056 AC5: configures a single visible working frame only in Code) -->
 
 **Constraints:**
 
@@ -4121,7 +4122,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-004](#req-agent-004-two-session-modes-standard-and-pro), [REQ-AGENT-006](#req-agent-006-preseed-configs-generated-from-single-source-of-truth), [REQ-AGENT-221](#req-agent-221-pi-startup-presentation-preferences)
 
-**Verification:** Automated: [pi-settings-packages.test.js](../../host/__tests__/pi-settings-packages.test.js); Manual: [Native Pi terminal acceptance](../../documentation/references/pi-packages.md#native-pi-terminal-acceptance)
+**Verification:** Automated: [pi-settings-packages.test.js](../../host/__tests__/pi-settings-packages.test.js), [startup-header.test.mjs](../../preseed/agents/pi/test/startup-header.test.mjs); Manual: [Native Pi terminal acceptance](../../documentation/references/pi-packages.md#native-pi-terminal-acceptance)
 
 **Status:** Implemented
 
