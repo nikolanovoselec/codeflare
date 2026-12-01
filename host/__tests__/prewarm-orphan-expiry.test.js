@@ -51,7 +51,7 @@ describe('pre-warm orphan expiry', () => {
       finally { rmSync(home, { recursive: true, force: true }); }
     }
   });
-  for (const outcome of ['late prompt', 'on-time prompt read late', 'late question', 'answered question', 'unanswered question']) {
+  for (const outcome of ['late prompt', 'on-time prompt read late', 'late question', 'answered question', 'unanswered question', 'subsequent question']) {
     it(`REQ-SESSION-015 AC7: initial Code readiness fences ${outcome}`, async t => {
       const home = mkdtempSync(join(tmpdir(), 'pi-code-ready-'));
       t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -105,6 +105,13 @@ describe('pre-warm orphan expiry', () => {
         }
         writeFileSync(question, JSON.stringify({ ...receipt, waiting: false, openedAt: 120_999, closedAt: 122_500 }));
         assert.equal(initial(123_000), 'pending', 'a pre-question receipt cannot certify readiness after the question');
+        if (outcome === 'subsequent question') {
+          // A second question near the end of the same Start retains the first opening time.
+          writeFileSync(question, JSON.stringify({ ...receipt, waiting: true, openedAt: 120_999 }));
+          assert.equal(initial(420_999), 'question', 'the second question can use the remaining allowance');
+          assert.equal(initial(421_000), 'failed', 'a second question does not extend the cutoff');
+          return;
+        }
         writeReceipt({ promptRenderedAt: 122_500 });
         assert.equal(initial(123_000), 'ready');
         writeReceipt({ ticket: 'handoff-replacement' });

@@ -110,6 +110,7 @@ async function fixture(t, { ticket = 'terminal-ticket' } = {}) {
   emit('resources_discover');
   return {
     owner, receipt, binding, emit,
+    questionReceipt: () => JSON.parse(readFileSync(join(dir, 'terminal-startup-question.json'), 'utf8')),
     render: () => editor.render(80),
     flushFrame() {
       const frame = requestedFrame;
@@ -148,6 +149,19 @@ test('REQ-SESSION-015 AC7: the writer publishes a fresh prompt render immediatel
   t.mock.timers.tick(10);
   f.flushFrame();
   assert.equal(f.receipt().promptRenderedAt, Date.now(), 'the idle editor renders again and publishes before the 250 ms sample');
+});
+
+test('REQ-SESSION-015 AC7: a second startup question keeps the first opening time', async t => {
+  const f = await fixture(t, { ticket: 'initial' });
+  const firstOpenedAt = Date.now();
+  f.emit('ui_prompt_start', { kind: 'confirm' });
+  t.mock.timers.tick(10);
+  f.emit('ui_prompt_end');
+  t.mock.timers.tick(10);
+  f.emit('ui_prompt_start', { kind: 'confirm' });
+  assert.equal(f.questionReceipt().waiting, true);
+  assert.equal(f.questionReceipt().openedAt, firstOpenedAt);
+  assert.equal(f.questionReceipt().closedAt, undefined);
 });
 
 test('REQ-AGENT-272 AC3+AC6: stopping fences the terminal and aborts the admitted pre-stream turn before release', async (t) => {
