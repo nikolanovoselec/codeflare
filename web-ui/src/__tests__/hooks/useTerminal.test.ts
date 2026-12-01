@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createEffect, createRoot, createSignal } from 'solid-js';
+import { URL_CHECK_INTERVAL_MS } from '../../lib/constants';
 
 // Mock all heavy dependencies before importing the hook
 const mockFit = vi.fn();
@@ -423,35 +424,82 @@ describe('useTerminal hook', () => {
     });
   });
 
-  it('REQ-TERM-016: passive refits do not steal resize ownership from another browser', () => {
-    let observer: (ResizeObserver & { callback: ResizeObserverCallback }) | undefined;
-    vi.spyOn(ResizeObserver.prototype, 'observe').mockImplementation(function (this: ResizeObserver) {
-      observer = this as typeof observer;
-    });
-    const dispose = createRoot(dispose => {
-      useTerminal(defaultProps).containerRef(containerEl);
-      return dispose;
-    });
-    const claim = vi.mocked(terminalStore.claimResizeAuthority);
-    const resize = vi.mocked(terminalStore.resize);
-    claim.mockClear();
-    resize.mockClear();
-    observer!.callback([], observer!);
-    expect(resize).toHaveBeenCalled();
-    expect(claim).not.toHaveBeenCalled();
+  it.each(['interaction', 'blur', 'hide', 'hidden sign-in'] as const)(
+    'REQ-TERM-016: sends resize authority only for eligible browser activity (%s)', async scenario => {
+      const { terminalStore: transport } = await vi.importActual<typeof import('../../stores/terminal')>('../../stores/terminal');
+      const methods = ['connect', 'getConnectionState', 'claimResizeAuthority', 'clearPendingResizeAuthority',
+        'resize', 'disposeLocalTerminal', 'setTerminal', 'startUrlDetection', 'stopUrlDetection'] as const;
+      const previous = Object.fromEntries(methods.map(key => [key, terminalStore[key]]));
+      Object.assign(terminalStore, Object.fromEntries(methods.map(key => [key, transport[key]])));
+      vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
+      vi.mocked(isTouchDevice).mockReturnValue(false);
+      const visibility = vi.spyOn(document, 'visibilityState', 'get')
+        .mockReturnValue(scenario === 'hidden sign-in' ? 'hidden' : 'visible');
+      let observer: (ResizeObserver & { callback: ResizeObserverCallback }) | undefined;
+      vi.spyOn(ResizeObserver.prototype, 'observe').mockImplementation(function (this: ResizeObserver) {
+        observer = this as typeof observer;
+      });
+      const OriginalWebSocket = globalThis.WebSocket;
+      const sent: string[] = [];
+      let socket!: WebSocket;
+      vi.useFakeTimers();
+      vi.stubGlobal('WebSocket', class extends OriginalWebSocket {
+        constructor(url: string) {
+          super(url);
+          Object.defineProperty(this, 'readyState', { value: OriginalWebSocket.CONNECTING, writable: true });
+          socket = this;
+        }
+        send(data: string) { sent.push(data); }
+      });
+      const sessionId = 'abcdef0123456789';
+      const size = JSON.stringify({ type: 'resize', cols: 80, rows: 24 });
+      const focus = JSON.stringify({ type: 'focus' });
+      const initialLength = mockTerminalInstance.buffer.active.length;
+      let dispose: (() => void) | undefined;
+      try {
+        createRoot(cleanup => {
+          dispose = cleanup;
+          useTerminal({ ...defaultProps, sessionId }).containerRef(containerEl);
+        });
+        if (scenario === 'blur') window.dispatchEvent(new Event('blur'));
+        if (scenario === 'hide') {
+          visibility.mockReturnValue('hidden');
+          document.dispatchEvent(new Event('visibilitychange'));
+        }
+        Object.defineProperty(socket, 'readyState', { value: OriginalWebSocket.OPEN });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(sent).toEqual(scenario === 'interaction' ? [focus, size] : [size]);
 
-    containerEl.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    expect(claim).toHaveBeenCalledOnce();
-    expect(claim.mock.invocationCallOrder[0]).toBeLessThan(resize.mock.invocationCallOrder.at(-1)!);
-    claim.mockClear();
-    window.dispatchEvent(new Event('focus'));
-    expect(claim).toHaveBeenCalledOnce();
-    const clear = vi.mocked(terminalStore.clearPendingResizeAuthority);
-    clear.mockClear();
-    window.dispatchEvent(new Event('blur'));
-    expect(clear).toHaveBeenCalledWith(defaultProps.sessionId, defaultProps.terminalId);
-    dispose();
-  });
+        if (scenario === 'interaction') {
+          sent.length = 0;
+          observer!.callback([], observer!);
+          expect(sent).toEqual([size]);
+          sent.length = 0;
+          containerEl.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          expect(sent).toEqual([focus, size]);
+          sent.length = 0;
+          window.dispatchEvent(new Event('focus'));
+          expect(sent).toEqual([focus, size]);
+        } else if (scenario === 'hidden sign-in') {
+          const url = 'https://claude.ai/oauth/authorize?state=fixture';
+          mockTerminalInstance.buffer.active.length = 1;
+          mockTerminalInstance.buffer.active.getLine.mockReturnValue({ translateToString: () => url } as never);
+          visibility.mockReturnValue('visible');
+          document.dispatchEvent(new Event('visibilitychange'));
+          await vi.advanceTimersByTimeAsync(URL_CHECK_INTERVAL_MS);
+          expect(transport.authUrl).toBe(url);
+        }
+      } finally {
+        dispose?.();
+        transport.disposeAll();
+        mockTerminalInstance.buffer.active.length = initialLength;
+        mockTerminalInstance.buffer.active.getLine.mockReturnValue(null);
+        Object.assign(terminalStore, previous);
+        vi.stubGlobal('WebSocket', OriginalWebSocket);
+        vi.useRealTimers();
+      }
+    },
+  );
 
   describe('Herdr surface recovery', () => {
     it('forces a repaint and same-size PTY resize when a hidden page becomes visible', () => {

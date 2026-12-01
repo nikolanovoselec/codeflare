@@ -722,16 +722,17 @@ export function useTerminal(props: UseTerminalOptions): UseTerminalResult {
   createEffect(() => {
     const focusedTerm = terminalInstance();
     const initializing = isInitializing();
-    if (!isFocused() || !isVisible() || !canConnect() || initializing || !focusedTerm
-      || document.visibilityState === 'hidden') {
+    if (!isFocused() || !isVisible() || !canConnect() || initializing || !focusedTerm) {
       terminalStore.clearPendingResizeAuthority(props.sessionId, props.terminalId);
       return;
     }
-    terminalStore.claimResizeAuthority(props.sessionId, props.terminalId);
     terminalStore.startUrlDetection(props.sessionId, props.terminalId);
-    if (!isTouchDevice() && !untrack(() => props.preserveDomFocus?.())) focusedTerm.focus();
-    if (focusedTerm.cols > 0 && focusedTerm.rows > 0) {
-      terminalStore.resize(props.sessionId, props.terminalId, focusedTerm.cols, focusedTerm.rows);
+    if (document.visibilityState !== 'hidden') {
+      terminalStore.claimResizeAuthority(props.sessionId, props.terminalId);
+      if (!isTouchDevice() && !untrack(() => props.preserveDomFocus?.())) focusedTerm.focus();
+      if (focusedTerm.cols > 0 && focusedTerm.rows > 0) {
+        terminalStore.resize(props.sessionId, props.terminalId, focusedTerm.cols, focusedTerm.rows);
+      }
     }
     onCleanup(() => {
       terminalStore.clearPendingResizeAuthority(props.sessionId, props.terminalId);
