@@ -1265,15 +1265,26 @@ writeFileSync(join(root, 'prepared'), version);
 
   it('REQ-OPS-025: Plan Mode qualification must succeed before publishing', () => {
     const workflow = parseYaml(readFileSync(SHADOW_PINS_WORKFLOW, 'utf8')) as {
-      jobs: Record<string, { steps: Array<{ name?: string; run?: string; env?: Record<string, string>; if?: string; 'continue-on-error'?: boolean }> }>;
+      env?: Record<string, string>;
+      jobs: Record<string, {
+        env?: Record<string, string>;
+        steps: Array<{ name?: string; run?: string; uses?: string; with?: Record<string, unknown>;
+          env?: Record<string, string>; if?: string; 'continue-on-error'?: boolean }>;
+      }>;
     };
-    const steps = workflow.jobs['pi-extensions'].steps;
+    const job = workflow.jobs['pi-extensions'];
+    const { steps } = job;
     const pipeline = steps.filter(step => ['Apply bump', 'Push bump branch', 'Open PR'].includes(step.name ?? ''));
     // These are the workflow status conditions modeled by this fixture.
     // Any override of implicit success() invalidates the simulated schedule.
     const publicationBinding = '${{ secrets.GITHUB_TOKEN }}';
     const condition = "steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true'";
-    expect(workflow.jobs['pi-extensions']).not.toHaveProperty('continue-on-error');
+    expect(job).not.toHaveProperty('continue-on-error');
+    expect(workflow.env?.GH_TOKEN).toBeUndefined();
+    expect(job.env?.GH_TOKEN).toBeUndefined();
+    expect(steps.find(step => step.uses?.startsWith('actions/checkout@'))?.with?.['persist-credentials']).toBe(false);
+    expect(steps.filter(step => Object.hasOwn(step.env ?? {}, 'GH_TOKEN')).map(step => step.name))
+      .toEqual(['Push bump branch', 'Open PR']);
     for (const step of pipeline) {
       expect(step.if).toBe(condition);
       expect(step.env?.GH_TOKEN).toBe(step.name === 'Apply bump' ? undefined : publicationBinding);
