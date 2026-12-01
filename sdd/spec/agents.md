@@ -4793,7 +4793,7 @@ None.
 **Acceptance Criteria:**
 
 1. Managed Pi and Claude Git workflow rules do not prohibit deployment solely because required CI is pending, missing, or failed. <!-- @impl: preseed/agents/pi/rules/git-workflow.md::One current round --> <!-- @impl: preseed/agents/claude/rules/git-workflow.md::Hard obligations --> <!-- @manual -->
-2. Completing review or passing checks does not authorize merging. Execute a still-current user-authorized merge only after required checks pass. <!-- @impl: preseed/agents/pi/rules/git-workflow.md::One current round --> <!-- @impl: preseed/agents/claude/rules/git-workflow.md::Hard obligations --> <!-- @manual -->
+2. Completing review or passing checks does not authorize merging. Execute a still-current user-authorized merge only after required checks pass. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::User authority --> <!-- @impl: preseed/agents/claude/rules/git-workflow.md::Hard obligations --> <!-- @manual -->
 
 **Constraints:**
 

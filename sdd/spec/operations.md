@@ -903,7 +903,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 **Notes:** AC6 still needs actual latest-pinned candidate-transform/rejection and pre-publication failure coverage; source-only workflow checks are not acceptance ([shadow-pin acceptance](../../documentation/lanes/ci-cd.md#shadow-pin-acceptance-record-inspection)).
 
-**Constraints:** Plan Mode releases without a reviewed archive defer before branch creation, bump application, or PR publication. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @manual: Inspect the hosted deferral result; a local test of the gate output alone does not establish that later steps were skipped. -->
+**Constraints:** Plan Mode releases without a reviewed archive defer before branch creation, bump application, or PR publication. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @test: src/__tests__/ci/suite-gates.test.ts (REQ-OPS-025 AC6: defers unreviewed Plan Mode releases before branch creation) --> <!-- @manual: Inspect the hosted deferral result; a local test of the gate output alone does not establish that later steps were skipped. -->
 
 **Priority:** P2
 
