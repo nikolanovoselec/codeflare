@@ -1690,10 +1690,15 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7 })];
     window.history.replaceState(null, '', `/app/session/${id}`);
     let swapped = false;
+    let questionPhase: 'question' | 'pending' | 'complete' = 'question';
+    const requestId = '00000000-0000-4000-8000-000000000003';
     vi.stubGlobal('fetch', async (path: string) => Response.json(path.endsWith('/_switch?generation=7')
       ? swapped && outcome === 'failed'
         ? { phase: 'failed', surface: 'chat', target: 'chat', requestId: '00000000-0000-4000-8000-000000000003', chatUrl: url(1) }
-        : { phase: swapped ? 'complete' : 'active', surface: 'chat', chatUrl: url(swapped ? 2 : 1), startupQuestion: swapped && outcome === 'question' } : {}));
+        : swapped && outcome === 'question'
+          ? { phase: questionPhase === 'complete' ? 'complete' : 'opening', surface: questionPhase === 'complete' ? 'chat' : null,
+            target: 'chat', requestId, chatUrl: url(2), startupQuestion: questionPhase === 'question' }
+          : { phase: swapped ? 'complete' : 'active', surface: 'chat', chatUrl: url(swapped ? 2 : 1) } : {}));
     const load = (frame: HTMLIFrameElement, sessionId: string, ready: boolean) => {
       const doc = document.implementation.createHTMLDocument();
       Object.defineProperty(doc, 'URL', { value: frame.src });
@@ -1710,7 +1715,14 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       render(() => <Layout />);
       const original = await screen.findByTitle('Pi Chat') as HTMLIFrameElement;
       const { doc } = load(original, 'chat-1', true);
-      const send = (phase: string) => doc.dispatchEvent(new CustomEvent('codeflare-conversation-change', { detail: { action: 'new', phase } }));
+      const send = (phase: string, action = 'new') => doc.dispatchEvent(new CustomEvent('codeflare-conversation-change', { detail: { action, phase } }));
+      send('start', 'select');
+      const announcement = screen.getByText('Opening conversation…');
+      expect(announcement).toHaveAttribute('role', 'status');
+      send('unchanged', 'select');
+      expect(announcement.textContent).toBe('');
+      expect(screen.getByTitle('Pi Chat')).toBe(original);
+      expect(doc.documentElement.hasAttribute('data-codeflare-conversation-change')).toBe(false);
       send('start');
       expect(doc.documentElement.getAttribute('data-codeflare-conversation-change')).toBe('new');
       send('rejected');
@@ -1737,6 +1749,18 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       }
       const replacement = load(next, 'chat-2', false);
       expect(replacement.doc.documentElement.getAttribute('data-codeflare-conversation-change')).toBe('new');
+      if (outcome === 'question') {
+        const refresh = () => document.dispatchEvent(new Event('visibilitychange'));
+        questionPhase = 'pending';
+        refresh();
+        await waitFor(() => expect(next.closest('[inert]')).not.toBeNull());
+        expect(next).toBeVisible();
+        expect(announcement.textContent).toBe('Creating conversation…');
+        expect(announcement.closest('[inert]')).toBeNull();
+        questionPhase = 'complete';
+        refresh();
+        await waitFor(() => expect(next.closest('[inert]')).toBeNull());
+      }
       replacement.chat.historyReady = true;
       replacement.doc.dispatchEvent(new Event('codeflare-transcript-readiness'));
       await waitFor(() => expect(next).toBeVisible());

@@ -1506,6 +1506,8 @@ const Layout: Component<LayoutProps> = (props) => {
 
         {/* Middle section - main content */}
         <div class="layout-middle" classList={{ 'layout-middle--chat-expanding': !!activeChatPanelSize()?.expanding }}>
+          <p class="pi-web-conversation-announcement" role="status">{conversationChange()?.action === 'new'
+            ? 'Creating conversation…' : conversationChange()?.action === 'select' ? 'Opening conversation…' : ''}</p>
           {/* Main content */}
           <TerminalArea
             workspaceMode={dashboardWorkspaceMode()}
@@ -1570,8 +1572,6 @@ const Layout: Component<LayoutProps> = (props) => {
             }
             piWebPanel={
               <>
-              <p class="pi-web-conversation-announcement" role="status">{conversationChange()?.action === 'new'
-                ? 'Creating conversation…' : conversationChange()?.action === 'select' ? 'Opening conversation…' : ''}</p>
               <Show when={!shownChatStatus().frame && showTerminal() && (showPiWebPanel() || preparePiWebPanel())}>
                 <div class="pi-web-chat">
                   <Show when={!retryableChatStart()}>

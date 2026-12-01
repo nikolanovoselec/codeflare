@@ -151,6 +151,23 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
     }
   });
 
+  it('locks patched minimatch and its compatible matcher in all three affected trees', () => {
+    for (const tree of ['', 'preseed/agents/pi/', 'preseed/npm-tools/']) {
+      const base = new URL(`../../${tree}`, import.meta.url);
+      const manifest = JSON.parse(readFileSync(new URL('package.json', base), 'utf8'));
+      const { packages } = JSON.parse(readFileSync(new URL('package-lock.json', base), 'utf8'));
+      const pin = manifest.overrides.minimatch;
+      assert.match(pin, /^11\.0\.(?:[89]|[1-9]\d+)$/);
+      const entries = Object.entries(packages).filter(([path]) => /(?:^|\/)node_modules\/minimatch$/.test(path));
+      assert.ok(entries.length > 0);
+      for (const [path, metadata] of entries) {
+        assert.equal(metadata.version, pin, `${tree}:${path}`);
+        assert.match(metadata.integrity, /^sha512-/);
+      }
+      assert.match(packages['node_modules/@isaacs/nonrecursive-glob-match'].version, /^1\.[1-9]\d*\.\d+$/);
+    }
+  });
+
   it('fails closed for malformed lockfiles', () => {
     const directory = mkdtempSync(join(tmpdir(), 'codeflare-security-lock-'));
     const lockPath = join(directory, 'package-lock.json');

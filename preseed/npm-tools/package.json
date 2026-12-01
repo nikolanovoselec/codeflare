@@ -19,6 +19,7 @@
   "name": "codeflare-image-npm-tools",
   "overrides": {
     "cross-spawn": "7.1.2",
+    "minimatch": "11.0.10",
     "@hono/node-server": "2.1.11",
     "@modelcontextprotocol/sdk": "1.32.2",
     "body-parser": "2.4.0",
