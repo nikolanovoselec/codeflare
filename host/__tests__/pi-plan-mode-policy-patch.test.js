@@ -28,6 +28,7 @@ const PLAN_FIXTURES = {
   '0.60.1': ['sha512-TRG8ncSkkS9qgDSxIgRr5S5hohvB9pC/GaNb1OrIDnkXTDVL9SlU27B45MoZILQdTLzo8qklaniyhBx+7xZ4RA==', 'chunk-UJ6TV2YV.ts'],
   '0.60.3': ['sha512-uGbCKrJOKqLMBbH2vvmkVWQp4baRArX/xSCyB5LFQaqoUu3dphpdvYam/Kgyv2EYAXuY0I/qS/S2TYsiWmOErg==', 'chunk-OB2K6QCX.ts'],
   '0.61.0': ['sha512-uTn84fMKfiG40XDHbX6nIA8MM62vfp4TON4wvrM1RXTwroVBsdnhhMkqnv163qQoi8qfcwxFWkc0kA/NNW1bGQ==', 'chunk-WFVV4LZZ.ts'],
+  '0.62.0': ['sha512-u1Oib8FbA59sX7nicDafM49WvpvnaFOePufo/5ihzoU/rGAXVKFoOHanoGnERmljcQimDSQa80X2/S+e+CgIEQ==', 'chunk-WFVV4LZZ.ts'],
 };
 const ENTRYPOINTS = ['src/plan-mode.ts', 'dist/index.ts'];
 const policyPaths = version => ['src/tool-policy.ts', `dist/chunks/${PLAN_FIXTURES[version][1]}`];
@@ -119,6 +120,7 @@ async function bundleFixture(entryPoint, outputPath, exportName = 'default') {
 
 function createExtensionHarness({ sessionId } = {}) {
   const commands = new Map();
+  const shortcuts = new Map();
   const lifecycle = new Map();
   const eventListeners = new Map();
   const entries = [];
@@ -138,7 +140,9 @@ function createExtensionHarness({ sessionId } = {}) {
     getEntries: () => entries,
     ...(sessionId ? { getSessionId: () => sessionId } : {}),
   };
-  const ui = new Proxy({}, { get: () => () => undefined });
+  const ui = new Proxy({ onTerminalInput: () => () => undefined }, {
+    get: (target, property) => target[property] ?? (() => undefined),
+  });
   const api = new Proxy({
     events: {
       on(channel, listener) {
@@ -152,6 +156,7 @@ function createExtensionHarness({ sessionId } = {}) {
       },
     },
     registerCommand: (name, definition) => commands.set(name, definition),
+    registerShortcut: (key, definition) => shortcuts.set(key, definition),
     registerTool: (definition) => {
       tools.push({
         ...definition,
@@ -191,6 +196,7 @@ function createExtensionHarness({ sessionId } = {}) {
     activeTools: () => activeTools,
     api,
     commands,
+    shortcuts,
     ctx,
     entries,
     tools,
@@ -226,7 +232,7 @@ async function assertParsedShellAuthorization(root, version) {
   }
 }
 
-for (const version of ['0.56.0', '0.58.3', '0.59.2', '0.60.1', '0.60.3', '0.61.0']) {
+for (const version of ['0.56.0', '0.58.3', '0.59.2', '0.60.1', '0.60.3', '0.61.0', '0.62.0']) {
   it(`REQ-AGENT-266 AC2: Plan ${version} parses configured shell reads before authorizing them`, async t => {
     const root = mkdtempSync(join(tmpdir(), 'pi-plan-parsed-policy-'));
     t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -303,7 +309,7 @@ for (const version of Object.keys(PLAN_FIXTURES)) {
   });
 }
 
-for (const version of ['0.60.0', '0.60.1', '0.60.3', '0.61.0']) {
+for (const version of ['0.60.0', '0.60.1', '0.60.3', '0.61.0', '0.62.0']) {
   it(`REQ-AGENT-152: Plan ${version} is repeatable and fails closed before writes on manifest or source drift`, t => {
     const prepare = root => patchPiPlanModeDirectory(version, root);
     const paths = [...ENTRYPOINTS, ...policyPaths(version)];
@@ -539,12 +545,17 @@ for (const version of ['0.59.2', '0.59.4', '0.60.3']) {
   });
 }
 
-for (const entrypoint of ENTRYPOINTS) {
-  it(`REQ-AGENT-266 AC3: Plan 0.61.0 stays read-only on start and resume (${entrypoint})`, async t => {
+const readOnlyVersions = ['0.61.0', '0.62.0'];
+if (process.env.PLAN_MODE_CANDIDATE) {
+  assert.ok(readOnlyVersions.includes(process.env.PLAN_MODE_CANDIDATE), 'Candidate must have a read-only runtime fixture');
+}
+
+for (const version of readOnlyVersions) for (const entrypoint of ENTRYPOINTS) {
+  it(`REQ-AGENT-266 AC3: Plan ${version} stays read-only on start and resume (${entrypoint})`, async t => {
     const root = mkdtempSync(join(tmpdir(), 'pi-plan-read-only-'));
     t.after(() => rmSync(root, { recursive: true, force: true }));
-    extractPlanFixture('0.61.0', root);
-    patchPiPlanModeDirectory('0.61.0', root);
+    extractPlanFixture(version, root);
+    patchPiPlanModeDirectory(version, root);
     const extension = await bundleFixture(join(root, entrypoint), join(root, 'plan.mjs'));
     const sessionId = 'read-only-plan-fixture';
     const workflowId = '11111111-1111-4111-8111-111111111111';
@@ -569,8 +580,10 @@ for (const entrypoint of ENTRYPOINTS) {
 
     const fresh = createExtensionHarness({ sessionId });
     fresh.ctx.cwd = root;
+    if (version === '0.62.0') fresh.ctx.mode = 'tui';
     extension(fresh.api, { settingsPath: join(root, 'fresh-settings.json') });
     await fresh.startSession();
+    assert.equal(fresh.shortcuts.has('f4'), false, 'managed Plan must not register the upstream pane shortcut');
     fresh.api.setActiveTools(activeTools);
     await fresh.commands.get('plan').handler('start', fresh.ctx);
     const freshContext = await fresh.runContext();

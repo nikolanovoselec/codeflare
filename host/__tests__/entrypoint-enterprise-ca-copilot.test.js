@@ -129,9 +129,10 @@ describe('REQ-ENTERPRISE-005 AC2: terminal server CA inheritance', () => {
   for (const [name, mode, mounted, expected] of [
     ['Enterprise with mounted CA', 'active', true, true],
     ['Enterprise without mounted CA', 'active', false, false],
-    ['non-Enterprise with mounted CA', '', true, false],
+    ['OAuth with mounted CA', '', true, true],
+    ['non-intercepted with no mounted CA', '', false, false],
   ]) {
-    it(`REQ-ENTERPRISE-005 AC2: ${name} starts the terminal server with the expected CA environment before shell setup`, () => {
+    it(`REQ-ENTERPRISE-005 AC2 / REQ-AGENT-078 AC6: ${name} starts the terminal server with the expected CA environment before shell setup`, () => {
       const home = mkdtempSync(join(tmpdir(), 'early-terminal-ca-'));
       try {
         const caPath = join(home, 'interception-ca.crt');
@@ -146,13 +147,14 @@ describe('REQ-ENTERPRISE-005 AC2: terminal server CA inheritance', () => {
           .replaceAll('cd /app/host', 'cd "$USER_HOME"');
         const script = [
           'set -eo pipefail',
-          // Stand in for the server and inspect its exported environment in a real child.
-          'node() { bash -c \'test ! -e "$HOME/.bashrc" && printf "server-ca=%s|%s|%s\\n" "${NODE_EXTRA_CA_CERTS:-}" "${SSL_CERT_FILE:-}" "${REQUESTS_CA_BUNDLE:-}"\'; }',
+          'unset NODE_EXTRA_CA_CERTS SSL_CERT_FILE REQUESTS_CA_BUNDLE',
+          // Capture the server launch environment before shell setup can set trust.
+          `node() { test ! -e "$HOME/.bashrc" && bash -c 'printf "server-ca=%s|%s|%s\\n" "\${NODE_EXTRA_CA_CERTS:-}" "\${SSL_CERT_FILE:-}" "\${REQUESTS_CA_BUNDLE:-}"'; }`,
           launch,
           'wait "$TERMINAL_PID"',
         ].join('\n');
         const env = { ...process.env, ENTERPRISE_MODE: mode, USER_HOME: home, CODEFLARE_RUNTIME_ROOT: home };
-        for (const key of ['NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'REQUESTS_CA_BUNDLE']) delete env[key];
+        for (const key of ['BASH_ENV', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'REQUESTS_CA_BUNDLE']) delete env[key];
         const result = spawnSync('bash', ['-c', script], { env, encoding: 'utf8' });
         assert.equal(result.status, 0, result.stderr);
         const bundle = '/etc/ssl/certs/ca-certificates.crt';

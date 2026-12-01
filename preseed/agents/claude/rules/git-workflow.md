@@ -25,4 +25,6 @@ Only execute a boundary plan when it appears in a later turn. Start reviewers to
 
 After terminal review and CI results, publish mutation-free canonical triage. Verify evidence and scope, judge findings separately, and choose the smallest correction. Record completion before FIX regardless of CI result; root applies accepted fixes. When accepted file changes exist, root commits and pushes without renewed consent; never create an empty/no-op commit.
 
-Never read, write, migrate, or delete legacy `.git/sdd-review-*` state. Never merge automatically.
+Never read, write, migrate, or delete legacy `.git/sdd-review-*` state.
+
+Passing checks alone never authorizes a merge. Follow a clear, still-current user instruction for the named PR and branch only after required checks pass.

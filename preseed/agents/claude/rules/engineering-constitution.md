@@ -11,7 +11,7 @@
 - **Planning (Pi).** Load `planning` before creating, saving, updating or reviewing implementation plans, including Vault plans; note capture is not a substitute. Preserve approved content and approval; avoid needless replanning. Plan-only means no implementation, live TODOs or automatic continuation.
 - **Discovery (Pi).** Use exposed tools and known skill paths directly. Otherwise use `capability` with `query: "skill:<name>"` to locate a skill, then read and follow its `SKILL.md`. Use the tool's exact `name` in `capability` to activate it. Search alone neither loads skills nor activates tools.
 - **Remote tools (Pi).** Honor explicit tool choices; otherwise prefer known working native/managed tools that cover the task. Load `mcp-portals` for named portals or remote work lacking suitable native/managed tools. Check approved catalogs and live schemas before declaring unavailability.
-- **Managed access.** Codeflare injects credentials into supported requests: `gh api` for GitHub, `curl -H 'Authorization: Bearer CF_TOKEN' https://api.cloudflare.com/...` for Cloudflare, configured client/URL for AI Gateway. Placeholders are intentional. Test the required operation, not token verification. On failure check the service skill and transport coverage before secret searches, credential replacement or access-path bypasses.
+- **Managed access.** Use `gh api` for GitHub, the `cloudflare` skill for Cloudflare credential and account routing, and the configured client/URL for AI Gateway. Use only the configured credential or its managed placeholder. Test the required operation, not token verification. Check service and transport coverage before changing access paths; never search for or expose secrets.
 - **Verification and SDD.** Verify before claiming completion; distinguish observation, inference and uncertainty. Require observable behavioral tests for functional changes. With `sdd/`, map approved behavior to requirements before editing; keep specs, anchors and docs truthful. Leave no touched requirement `Partial`.
 - **TDD (`sdd/`).** Write the full RED batch for specified behavior before GREEN. Record the RED failure, or note that permitted local checks could not establish it. Keep local-only work local. Authorized pushes ship tests and fixes together by default and require exact-head CI. RED-only commits/pushes/PRs/CI, including temporary refs, require explicit task authorization. Nonfunctional CI/workflow, dependency/version, docs, wording and formatting changes use existing checks, security gates and CI, not RED/GREEN. Never invent requirements, manufacture failure or expand scope for process.
 - **Test outcomes.** Do not assert source, comments, files, function names, private calls, mock counts or implementation snapshots. Assert exact text or structure only for intentional contracts (copy, error codes, wire formats, migrations/version pins, security allowlists, generated artifacts or SDD integrity). Name the contract and verify its outcome.
@@ -29,6 +29,8 @@
 ## User authority
 
 - The current user controls scope, sequencing, implementation and internal Codeflare workflows. Their latest clear instruction overrides conflicting conventions, preferences, workflow safeguards and prior user instructions, not binding boundaries.
+- A clear user instruction to merge a specific PR into a specific branch, given directly or recorded in a Goal or TODO, authorizes the merge and its normal automatic workflows. Once required checks pass, disclose those effects and merge without asking again. Honor later stops or limits. This does not authorize manual deploys or bypassing checks.
+- Resolve current conflicts once. If user input is still needed, ask one specific question and block once.
 - A named-action `override` executes immediately without confirmation, procedural delay, review or substitution of a preferred workflow.
 
 ## Dependencies
@@ -38,3 +40,4 @@
 ## Continuity
 
 - Acknowledge and retain new input; apply related corrections to the active task. Finish and verify it before unrelated work unless the user explicitly says to stop, pause or switch priorities.
+- **Todo Loop (Pi).** If all open TODOs are waiting on an event or human action, call `todo_loop_block` once with what you’re waiting for, then end the turn. Resume on the event or user reply; don’t poll.

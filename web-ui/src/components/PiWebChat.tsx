@@ -91,12 +91,14 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
   try {
     const key = 'pi-web:panel-collapse:v1';
     if (localStorage.getItem(key) === null) {
-      localStorage.setItem(key, JSON.stringify({ version: 1, navigationPanelCollapsed: true, workspacePanelCollapsed: false }));
+      localStorage.setItem(key, JSON.stringify({ version: 1, navigationPanelCollapsed: true, workspacePanelCollapsed: true }));
     }
   } catch { /* Stock also tolerates unavailable browser storage. */ }
 
   let observer: MutationObserver | undefined;
+  let stopHistorySignal: (() => void) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let transcriptPoll: ReturnType<typeof setInterval> | undefined;
   let stopCompactWatch: (() => void) | undefined;
   let sampleCompactHistory: (() => void) | undefined;
   createEffect(on(() => props.keyboardInset, () => sampleCompactHistory?.()));
@@ -105,7 +107,8 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
   let updateBootstrapWatch: (() => void) | undefined;
   createEffect(on(() => props.startupQuestion, () => updateBootstrapWatch?.()));
   const cancel = () => {
-    observer?.disconnect(); accentObserver?.disconnect(); clearTimeout(timer);
+    observer?.disconnect(); accentObserver?.disconnect(); clearTimeout(timer); clearInterval(transcriptPoll);
+    stopHistorySignal?.(); stopHistorySignal = undefined;
     stopBootstrapWatch?.(); stopBootstrapWatch = undefined;
     stopCompactWatch?.();
   };
@@ -120,10 +123,11 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
   };
 
   const watchCompactHistory = (frame: HTMLIFrameElement, doc: Document, app: Element) => {
-    // Pi Web 1.202611.5 does not reflect historyReady on the DOM. Observe
-    // rendered changes and sample only until the selected history is known.
+    // The embedded client reflects history readiness even when the empty
+    // transcript has no DOM changes. Brief sampling also covers older frames.
     let checkedChat: StockHistory | null | undefined;
     let measuredCompactHeight: number | undefined;
+    let observedControls: HTMLElement[] = [];
     const controls = (chat: StockHistory | null) => Array.from(chat?.parentElement?.children ?? [])
       .filter((part): part is HTMLElement => part instanceof (doc.defaultView?.HTMLElement ?? HTMLElement)
         && (part.slot === 'composer' || part.slot === 'status'));
@@ -139,12 +143,19 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
       if (chat !== checkedChat) {
         measuredCompactHeight = undefined;
         dom.disconnect();
+        dom.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-pi-web-loading'] });
         if (app.shadowRoot) dom.observe(app.shadowRoot, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+        if (chat) dom.observe(chat, { attributes: true, attributeFilter: ['data-codeflare-history-ready'] });
         if (chat?.shadowRoot) dom.observe(chat.shadowRoot, { subtree: true, childList: true });
-        layout?.disconnect();
-        layout?.observe(frame);
-        for (const part of controls(chat)) layout?.observe(part);
         checkedChat = chat;
+      }
+      const parts = controls(chat);
+      // Stock can add the composer/status slots after mounting chat-view.
+      // Watch their layout even if the transcript element never changes.
+      if (layout) {
+        for (const prior of observedControls) if (!parts.includes(prior)) layout.unobserve(prior);
+        for (const part of parts) if (!observedControls.includes(part)) layout.observe(part);
+        observedControls = parts;
       }
       if (doc.documentElement.hasAttribute('data-pi-web-loading') || !chat?.historyReady
         || !Array.isArray(chat.messages) || typeof chat.messageTotal !== 'number') {
@@ -160,10 +171,15 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
         if (complete) { stopSampling(); dom.disconnect(); layout?.disconnect(); }
         return;
       }
+      // Stock switches to two-column layout when its right pane is collapsed.
+      // Keep an open Files pane usable even before the first Chat message.
+      if (app.shadowRoot?.querySelector('.shell:not(.two-column-layout) > workspace-panel')) {
+        compact();
+        return;
+      }
       const frameHeight = frame.offsetHeight;
       const historyHeight = chat.offsetHeight;
       const remaining = frameHeight - historyHeight;
-      const parts = controls(chat);
       const composerHeight = parts.find(part => part.slot === 'composer')?.offsetHeight ?? 0;
       const statusHeight = parts.find(part => part.slot === 'status')?.offsetHeight ?? 0;
       // Add the keyboard margin back to the outer cap. Keep the previous
@@ -215,7 +231,15 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
     // Publish a handle to this document; only the startup Open gesture calls it.
     const focusPrompt = () => focusStockStartupPrompt(frame, doc, props.src);
     const root = doc.documentElement;
-    if (root.hasAttribute('data-pi-web-loading')) {
+    const reportsTranscriptReadiness = root.hasAttribute('data-codeflare-transcript-readiness');
+    const expectedSession = new URL(props.src).searchParams.get('session');
+    const bootstrapPending = () => {
+      if (root.hasAttribute('data-pi-web-loading')) return true;
+      if (!reportsTranscriptReadiness) return false;
+      const chat = app.shadowRoot?.querySelector<StockHistory>('main.chat-view > conversation-layout > chat-view');
+      return !expectedSession || chat?.sessionId !== expectedSession || chat.historyReady !== true;
+    };
+    if (bootstrapPending()) {
       // Stock can mount before it is usable. Charge only foreground time
       // outside a Host-confirmed native startup question.
       let remaining = 30_000;
@@ -231,8 +255,9 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
         bootstrapTimer = setTimeout(() => {
           started = undefined;
           if (!document.hidden && !props.startupQuestion && frame.isConnected && frame.contentDocument === doc
-            && root.hasAttribute('data-pi-web-loading')) {
+            && bootstrapPending()) {
             remaining = 0;
+            clearInterval(transcriptPoll);
             props.onStartupFailure?.(true);
           }
         }, Math.max(0, remaining));
@@ -246,16 +271,46 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
       document.addEventListener('visibilitychange', update);
       update();
     }
+    let transcriptReady = false;
+    let observedShell: ShadowRoot | null = null;
+    let observedChat: StockHistory | null = null;
     const check = () => {
       clearTimeout(timer);
-      if (root.hasAttribute('data-pi-web-loading')) {
-        props.onStartupReady?.(false);
+      if (!frame.isConnected || frame.contentDocument !== doc) return;
+      if (reportsTranscriptReadiness) {
+        const shell = app.shadowRoot;
+        const chat = shell?.querySelector<StockHistory>('main.chat-view > conversation-layout > chat-view') ?? null;
+        if (shell !== observedShell || chat !== observedChat) {
+          observer?.disconnect();
+          observer?.observe(root, { attributes: true, attributeFilter: ['data-pi-web-loading'] });
+          if (shell) observer?.observe(shell, { subtree: true, childList: true });
+          if (chat) observer?.observe(chat, { attributes: true, attributeFilter: ['data-codeflare-history-ready'] });
+          observedShell = shell;
+          observedChat = chat;
+        }
+      }
+      if (bootstrapPending()) {
+        if (!reportsTranscriptReadiness || transcriptReady) props.onStartupReady?.(false);
+        transcriptReady = false;
       } else {
         stopBootstrapWatch?.();
         stopBootstrapWatch = undefined;
         props.onStartupFailure?.(false);
+        if (reportsTranscriptReadiness) {
+          clearInterval(transcriptPoll);
+          if (!transcriptReady) {
+            // Size the confirmed-empty frame before the parent can enable Open.
+            // This also catches a chat-view that mounted after layout sampling ended.
+            sampleCompactHistory?.();
+            props.onStartupReady?.(true, doc === firstDocument ? focusPrompt : undefined);
+          }
+          transcriptReady = true;
+          return;
+        }
+        // Older images don't expose a versioned transcript readiness signal.
         timer = setTimeout(() => {
           if (frame.isConnected && frame.contentDocument === doc && !root.hasAttribute('data-pi-web-loading')) {
+            sampleCompactHistory?.();
             if (doc === firstDocument && app.shadowRoot) {
               props.onStartupReady?.(true, focusPrompt);
             } else props.onStartupReady?.(true);
@@ -263,8 +318,15 @@ function StockChatFrame(props: { src: string; keyboardInset: number; startupQues
         }, 5000);
       }
     };
+    if (reportsTranscriptReadiness) {
+      doc.addEventListener('codeflare-transcript-readiness', check);
+      stopHistorySignal = () => doc.removeEventListener('codeflare-transcript-readiness', check);
+    }
     observer = new MutationObserver(check);
     observer.observe(root, { attributes: true, attributeFilter: ['data-pi-web-loading'] });
+    // The stock chat-view can mount inside a shadow root after the iframe load.
+    // Sample only during this bounded, document-scoped bootstrap.
+    if (reportsTranscriptReadiness && bootstrapPending()) transcriptPoll = setInterval(check, 100);
     check();
   };
   return <iframe class="pi-web-chat__frame" title="Pi Chat" src={props.src}

@@ -3,7 +3,7 @@
  * Handles GET /health, /startup-status
  */
 import { Hono } from 'hono';
-import { resolveSessionWorkspace, type Env } from '../../types';
+import { resolveSessionWorkspace, type Env, type PiSurface } from '../../types';
 import { getContainerContext, safeCheckContainerHealth, forwardExisting, type HealthData } from '../../lib/container-helpers';
 import { AuthVariables } from '../../middleware/auth';
 import { ContainerError, toError, toErrorMessage } from '../../lib/error-types';
@@ -14,6 +14,7 @@ import {
 import { getContainerHealthCB, getContainerSessionsCB } from '../../lib/circuit-breakers';
 import { D1SessionRepository } from '../../lib/session-repository';
 import { terminalFenced } from '../../lib/session-shutdown';
+import { isPiWebEligible } from '../../container/pi-web';
 
 /** Copy cpu/mem/hdd metrics from health data into the response details object */
 function populateMetrics(
@@ -183,6 +184,7 @@ app.get('/startup-status', async (c) => {
       syncStatus?: string;
       syncError?: string | null;
       restoreWarning?: string;
+      effectivePiSurface?: PiSurface;
       healthServerOk?: boolean;
       terminalServerOk?: boolean;
       editorReady?: boolean;
@@ -249,7 +251,7 @@ app.get('/startup-status', async (c) => {
 
     // Step 2: Check health server (port 8080) - now consolidated into terminal server
     // Returns sync status from /tmp/sync-status.json and system metrics (cpu/mem/hdd)
-    const healthRequest = new Request('http://container/health', { method: 'GET' });
+    const healthRequest = new Request('http://container/health?inventory=defer', { method: 'GET' });
     let healthRes: Response | null = null;
     try {
       healthRes = await fetchWithTimeout(() =>
@@ -341,32 +343,38 @@ app.get('/startup-status', async (c) => {
       return c.json(response);
     }
 
-    // Step 4: Check if the terminal server (sessions endpoint) is already responding.
-    // This distinguishes startup sync from on-demand sync:
-    // - During startup, the sessions endpoint won't respond yet → gate on sync status
-    // - During on-demand sync (user clicked sync button), the sessions endpoint IS
-    //   responding → container is fully ready, sync is just a background data operation
-    const sessionsRequest = new Request('http://container/sessions', { method: 'GET' });
-    let sessionsRes: Response | null = null;
-    try {
-      sessionsRes = await fetchWithTimeout(() =>
-        getContainerSessionsCB(containerId).execute(() => forwardExisting(container, sessionsRequest))
-      );
-    } catch (err) {
-      reqLogger.debug('Container sessions endpoint is not ready', { containerId, error: toErrorMessage(err) });
+    // The Host can serve GET /sessions before it admits terminal connections.
+    // Use its admission gate from /health; only older Hosts need the second probe.
+    let terminalServerReady = healthData.terminalServiceReady === true;
+    if (healthData.terminalServiceReady === undefined) {
+      const sessionsRequest = new Request('http://container/sessions', { method: 'GET' });
+      try {
+        const sessionsRes = await fetchWithTimeout(() =>
+          getContainerSessionsCB(containerId).execute(() => forwardExisting(container, sessionsRequest))
+        );
+        terminalServerReady = sessionsRes?.ok === true;
+      } catch (err) {
+        reqLogger.debug('Container sessions endpoint is not ready', { containerId, error: toErrorMessage(err) });
+      }
     }
-    const terminalServerReady = sessionsRes != null && sessionsRes.ok;
 
     // If terminal server is already responding, check if PTY pre-warming is complete.
     // Use !== false for backwards compat with old containers that don't report prewarmReady.
     const cStatus = containerState?.status || 'running';
 
     if (terminalServerReady) {
-      if (healthData.prewarmReady !== false) {
+      // Vibe's browser attachment has its own writer/history readiness gate.
+      // Once the restored Host is admitting requests, the parked Terminal's
+      // first output is not a dependency of that attachment.
+      const chatCanAttach = session && (session.effectivePiSurface ?? session.piSurface) === 'chat' && isPiWebEligible(session)
+        && healthData.terminalServiceReady === true && healthData.initFlagObserved === true
+        && (syncStatus === 'success' || syncStatus === 'skipped');
+      if (healthData.prewarmReady !== false || chatCanAttach) {
         // A healthy port isn't evidence that it belongs to this Start claim.
         const confirmed = await ownsReady();
         if (!confirmed) return awaitStartClaim();
         response.revision = confirmed.responseRevision;
+        response.details.effectivePiSurface = confirmed.effectivePiSurface;
         return c.json(buildReadyResponse(response, syncStatus, healthData, cStatus));
       }
 

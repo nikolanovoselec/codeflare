@@ -628,7 +628,7 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
     assert.deepEqual(readFileSync(join(cache, retained[0])), predecessor);
   });
 
-  it('REQ-MEM-035: AC3 restored facts and cache links exist before the foreground PTY is released', t => {
+  it('REQ-MEM-035 AC3 / REQ-MEM-040 AC2: restored facts and regenerated Hermes settings exist at foreground release', t => {
     const fx = fixture(t);
     const script = [
       'set -euo pipefail',
@@ -636,14 +636,14 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
       functionSource('prepare_pi_hermes_persistence'),
       functionSource('complete_managed_curation_startup'),
       functionSource('run_managed_curation_startup'),
-      'run_initial_r2_restore() { mkdir -p "$USER_HOME/Vault/Memory"; printf "Restored user preference" > "$USER_HOME/Vault/Memory/USER.md"; STEP1_RESULT=0; }',
+      `run_initial_r2_restore() { mkdir -p "$USER_HOME/Vault/Memory"; printf "Restored user preference" > "$USER_HOME/Vault/Memory/USER.md"; printf '%s\\n' '{"memoryDir":"/foreign/session/global","reviewEnabled":false,"consolidationChunking":false}' > "$USER_HOME/${configFile}"; STEP1_RESULT=0; }`,
       'run_post_restore_startup() { :; }',
       'CODEFLARE_POLICY_STATUS_FILE=',
       'restore_startup_repositories() { :; }',
       'prepare_managed_resource_filter() { :; }',
       'relay_managed_pi_extensions() { :; }',
       'configure_pi_packages_and_review_inventory() { :; }',
-      'release_agent_pty_after_fast_start_updates() { test -f "$USER_HOME/Vault/Memory/Sessions/$SESSION_ID/global/USER.md"; test "$(cat "$USER_HOME/Vault/Memory/Sessions/$SESSION_ID/global/USER.md")" = "Restored user preference"; printf "released-after-memory-ready" > "$USER_HOME/release-result"; }',
+      `release_agent_pty_after_fast_start_updates() { test "$(cat "$USER_HOME/${sessionRoot}/global/USER.md")" = "Restored user preference"; cp "$USER_HOME/${configFile}" "$USER_HOME/config-at-release.json"; }`,
       'RCLONE_CONFIG_RESULT=1',
       'CODEFLARE_SESSION_WORKSPACE=terminal',
       'run_managed_curation_startup',
@@ -653,7 +653,10 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
         CODEFLARE_OPERATOR_SESSION: '', CODEFLARE_RUNTIME_ROOT: fx.runtime, ENTERPRISE_MODE: 'inactive',
         CODEFLARE_HERMES_PERSISTENCE: 'new', PI_WARM_EXTENSIONS_DIR: imageAdapterDir } });
     succeeds(result);
-    assert.equal(readFileSync(join(fx.home, 'release-result'), 'utf8'), 'released-after-memory-ready');
+    const atRelease = JSON.parse(readFileSync(join(fx.home, 'config-at-release.json'), 'utf8'));
+    assert.equal(atRelease.memoryDir, join(fx.home, sessionRoot, 'global'));
+    assert.equal(atRelease.reviewEnabled, true);
+    assert.equal(atRelease.consolidationChunking, true);
     assert.equal(readFileSync(join(fx.home, 'Vault/Memory/USER.md'), 'utf8'), 'Restored user preference');
   });
   it('REQ-MEM-035: AC1/AC2/AC3 prepares advanced-only canonical layout and supported defaults from an empty home', t => {
@@ -677,59 +680,31 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
     assert.deepEqual(readFileSync(join(fx.home, configFile)), settingsBytes, 'repeat startup must not rewrite settings');
   });
 
-  it('REQ-MEM-035: AC1/AC3 preserves supported provider overrides, unrelated config fields and Pi settings', t => {
+  it('REQ-MEM-035: AC3 regenerates managed Hermes settings without changing Pi preferences', t => {
     const fx = fixture(t);
-    const preferences = {
-      llmModelOverride: 'anthropic/claude-haiku-4-5',
-      llmThinkingOverride: 'off',
-      nudgeInterval: 12,
-      nudgeToolCalls: 18,
-      memoryPolicyStyle: 'compact',
-      memoryOverflowStrategy: 'reject',
-      autoConsolidate: false,
-      futureUserOption: { enabled: false, labels: ['keep', '用户'] },
-    };
+    succeeds(run(fx));
+    const expected = config(fx);
     put(join(fx.home, configFile), JSON.stringify({
-      ...preferences,
-      // Only managed safety/layout fields are replaced on legacy config.
-      memoryDir: join(fx.home, 'Vault/Memory'),
-      projectsMemoryDir: 'projects-memory',
-      memoryMode: 'legacy-inject',
-      lazyInitialization: false,
-      skillsEnabled: true,
-      standingInstructionsEnabled: true,
-      reviewRecentMessages: 0,
-      flushRecentMessages: 0,
-      sessionIndexExclude: [],
+      ...expected,
+      memoryDir: join(fx.home, 'Vault/Memory/Sessions/foreign123/global'),
+      llmModelOverride: 'anthropic/claude-haiku-4-5',
+      nudgeInterval: 12,
+      reviewEnabled: false,
+      correctionDetection: false,
+      flushOnCompact: false,
+      flushOnShutdown: false,
+      autoConsolidate: true,
+      consolidationChunking: false,
+      futureUserOption: true,
     }));
-    const settings = '{\n  "theme": "personal", "packages": ["npm:personal-package"], "future": false\n}\n';
+    const settings = '{"theme":"personal","packages":["npm:personal-package"]}\n';
     put(join(fx.home, '.pi/agent/settings.json'), settings);
     succeeds(run(fx));
-    assertDefaults(fx);
-    const written = config(fx);
-    for (const [key, value] of Object.entries(preferences)) assert.deepEqual(written[key], value, key);
-    assert.equal(readFileSync(join(fx.home, '.pi/agent/settings.json'), 'utf8'), settings);
-  });
-
-  for (const enabled of [false, true]) {
-    it(`REQ-MEM-035: AC3 preserves explicit consolidation chunking (${enabled}) across preparation`, t => {
-      const fx = fixture(t);
-      put(join(fx.home, configFile), JSON.stringify({ consolidationChunking: enabled }));
-      succeeds(run(fx));
-      assert.equal(config(fx).consolidationChunking, enabled);
-      const prepared = readFileSync(join(fx.home, configFile));
-      succeeds(run(fx));
-      assert.deepEqual(readFileSync(join(fx.home, configFile)), prepared);
-    });
-  }
-
-  it('REQ-MEM-035: explicit capture and flush opt-outs survive container preparation', t => {
-    const fx = fixture(t);
-    const optOut = { reviewEnabled: false, correctionDetection: false, flushOnCompact: false, flushOnShutdown: false };
-    put(join(fx.home, configFile), JSON.stringify(optOut));
-    succeeds(run(fx));
-    for (const [key, value] of Object.entries(optOut)) assert.equal(config(fx)[key], value);
+    assert.deepEqual(config(fx), expected);
+    assert.equal(config(fx).consolidationChunking, true);
+    assert.equal(config(fx).autoConsolidate, false);
     assertLayout(fx);
+    assert.equal(readFileSync(join(fx.home, '.pi/agent/settings.json'), 'utf8'), settings);
   });
 
   it('REQ-MEM-035: AC1 default mode neither initializes personal memory nor changes existing user state', t => {

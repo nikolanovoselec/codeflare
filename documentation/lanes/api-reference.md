@@ -146,11 +146,15 @@ A successful stop ends Container vCPU, provisioned-memory, and local-disk meteri
 | `syncing` | 30 | Initial sync is pending |
 | `syncing` | 45 | Initial sync is active |
 | `verifying` | 85 | Initial sync completed but the host service is not ready |
-| `mounting` | 90 | Terminal workspace: the backend terminal service is registered but PTY pre-warm is incomplete, so visible clients remain disconnected until `ready`. VS Code workspace: code-server is still preparing. |
-| `ready` | 100 | Terminal workspace: terminal service and PTY pre-warm are ready. VS Code workspace: `editorReady` is true; `terminalServerOk` may remain false because no host PTY is created. |
-| `error` | 0 | Initial sync failed in VS Code or before the terminal sessions endpoint responds; editor warming timed out; or the startup-status handler failed |
+| `mounting` | 90 | Terminal workspace: Host admission is ready, but PTY prewarm is incomplete and Vibe cannot bypass it. VS Code workspace: code-server is still preparing. |
+| `ready` | 100 | Terminal workspace: Host admission and PTY prewarm are ready (legacy Hosts may omit prewarm). VS Code workspace: `editorReady` is true; `terminalServerOk` may remain false because no host PTY is created. |
+| `error` | 0 | Initial sync failed in VS Code or before the Host admits terminal requests; editor warming timed out; or the startup-status handler failed |
 
-A terminal may report `mounting` or `ready` despite failed sync once its sessions endpoint responds. `details.restoreWarning` reports omitted files or unavailable restore status independently of `details.syncStatus` and `details.syncError`. Readiness does not certify a complete restore ([REQ-STOR-262](../../sdd/spec/storage.md#req-stor-262-isolated-unreadable-r2-objects)). <!-- @impl: src/routes/container/status.ts::app -->
+Eligible Vibe can bypass prewarm when the Host admits requests, has observed initialization, and restore completed or was skipped. The check uses the effective surface, falling back to the saved surface when no effective surface is available. <!-- @impl: src/routes/container/status.ts::app -->
+
+For a Vibe-first launch, browser **Open** still waits for Chat readiness. <!-- @impl: web-ui/src/components/Layout.tsx::Layout -->
+
+A terminal may report `mounting` or `ready` despite failed sync once its Host admits terminal requests. `details.restoreWarning` reports omitted files or unavailable restore status independently of `details.syncStatus` and `details.syncError`. Readiness does not certify a complete restore ([REQ-STOR-262](../../sdd/spec/storage.md#req-stor-262-isolated-unreadable-r2-objects)). <!-- @impl: src/routes/container/status.ts::app -->
 
 These are endpoint observations, not persisted lifecycle states. `details` identifies container, sync, host, terminal, editor (`editorReady`), and metric observations when available. A VS Code editor timeout returns retry guidance and persists `editorReadyError` for dashboard actions ([REQ-IDE-049](../../sdd/spec/browser-ide.md#req-ide-049-dashboard-vs-code-startup-and-recovery)).
 
@@ -162,9 +166,15 @@ Startup status may include `details.repositoryRestoreRepos`, a list of `owner/re
 
 ## Pi Chat handoff
 
-`POST /api/sessions` and `POST /api/container/start?sessionId=…` accept optional `surface: "chat" | "terminal"` only for eligible Classic Pi Terminal sessions. Herdr Start and creation use their ordinary paths without `surface`. Explicit creation resolves the Terminal workspace server-side; the regular default still applies without the field. Start binds the surface to the launch's generation, not a stored workspace selector. Use the handoff routes for an already running session. <!-- @impl: src/routes/session/crud.ts::app.post --> <!-- @impl: src/routes/container/lifecycle.ts::app.post -->
+`POST /api/sessions` accepts optional `surface: "chat" | "terminal"` for eligible Classic Pi Terminal sessions. An explicit surface selects Terminal as the workspace kind. Otherwise creation uses the default workspace and, for eligible Pi sessions, saves the Dashboard’s surface preference. <!-- @impl: src/routes/session/crud.ts::app.post -->
 
-Start accepts an empty request body. Without `surface`, eligible Classic Pi sessions start in Terminal. If malformed nonempty JSON reaches the Start handler, it returns `400 VALIDATION_ERROR` before claiming the session. <!-- @impl: src/routes/container/lifecycle.ts::app.post -->
+`POST /api/container/start?sessionId=…` uses the saved surface for eligible Pi sessions, with Code as the fallback for legacy rows. An optional `surface` remains accepted for compatible Classic Pi starts but does not override the saved choice. Herdr uses the ordinary path without this field. A running session changes mode only through the explicit handoff. <!-- @impl: src/routes/container/lifecycle.ts::app.post -->
+
+If Enterprise policy stops offering an installed Pi, omit `surface` to Start in Code without replacing the saved choice. Supplying an explicit `surface` returns `400 VALIDATION_ERROR`. See [REQ-AGENT-303 AC1](../../sdd/spec/agents.md#req-agent-303-session-surfaces-after-enterprise-pi-policy-changes). <!-- @impl: src/routes/container/lifecycle.ts::app.post -->
+
+Session catalog and batch status return `effectivePiSurface` when known for the current generation, separately from the saved `piSurface`. Terminal startup Ready can include the effective surface in `details` for its acknowledged generation. <!-- @impl: src/routes/session/crud.ts::app --> <!-- @impl: src/routes/session/lifecycle.ts::app --> <!-- @impl: src/routes/container/status.ts::app -->
+
+See [REQ-AGENT-276 AC6](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference) for saved-mode selection. Start accepts an empty request body. Malformed nonempty JSON returns `400 VALIDATION_ERROR` before claiming the session. <!-- @impl: src/routes/container/lifecycle.ts::app.post -->
 
 Under [REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff), controls require the authenticated owner and current running generation. Mutations require the same origin and session CSRF protection. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest -->
 
@@ -177,7 +187,9 @@ Under [REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-termina
 
 `POST _switch` returns `202` with a phase snapshot, not a completion receipt. `POST _cancel` returns `200` with a phase snapshot when cancellation is accepted. <!-- @impl: host/src/pi-web-proxy.ts::control -->
 
-- A stale generation returns `409` with an `{ error }` body, not a phase snapshot. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest -->
+Under [REQ-AGENT-276 AC8](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), `GET _switch` applies a new valid current-generation receipt before acknowledging completion. It strips private receipts and ignores receipts for other generations. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest -->
+
+- A stale request generation or a superseded receipt for the requested generation returns `409` with an `{ error }` body, not a phase snapshot. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest -->
 - Other in-generation switch conflicts and disallowed cancellations return `409` with the Host’s current phase snapshot. <!-- @impl: host/src/pi-web-proxy.ts::control -->
 
 `GET _switch` requires a `generation` query and accepts an optional UUID `requestId`. The UUID is validated, not used as a filter. Compare the returned `requestId` with the submitted attempt before attributing a result to it. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: host/src/pi-web-proxy.ts::control -->
@@ -185,6 +197,12 @@ Under [REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-termina
 Status has `phase` and `surface`, optionally `target`, `requestId`, and `chatUrl`. `waiting` drains admitted dispatches and permits cancel; `stopping` commits native Abort and awaits settlement. Both retain the source surface and block new prompts. `releasing` and `opening` do not confirm the destination; `complete` does. A failed Chat open can be retried with the same request only after the attempted writer has exited; `uncertain` is not release. For an [explicit Chat conversation change](../../sdd/spec/agents.md#req-agent-286-classic-chat-conversation-selection) (AC7), if transcript preparation fails after the source writer releases, status includes `recovery: "reopen-session"`. Stop and reopen instead of retrying the switch. <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff -->
 
 The stock app and event WebSockets use `/api/pi-web/:sessionId/g/:generation/a/:attachment/`. Retired attachments are rejected even when a later selection reopens the same transcript in the same generation. The scope never wakes a replacement container. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy -->
+
+[Provider sign-in](../../sdd/spec/agents.md#req-agent-304-vibe-provider-sign-in) uses profile-scoped routes under `api/machines/local/auth/` within that prefix. `GET providers?mode=login` lists provider IDs and sign-in types. `POST oauth` and `POST api-key/interactive` accept `{ providerId }` and return a `flowId`. The [pinned Pi Web package](https://registry.npmjs.org/@jmfederico/pi-web/-/pi-web-1.202611.6.tgz) defines these shapes in `package/dist/server/sessions/authRoutes.js`, `authService.js`, and `oauthLoginFlowService.js` in the same directory.
+
+Poll `GET oauth/:flowId` for progress and the current `prompt.requestId` or `select.requestId`. Send `{ requestId, value }` to `POST oauth/:flowId/respond`. For a text prompt, use the entered text; for a choice, use the exact `select.options[].value`, not its label. Use a bodyless `POST oauth/:flowId/cancel` to cancel.
+
+Writes require same origin and the active Chat attachment. A sign-in transport failure alone does not block switching to Terminal; normal transcript release checks still apply. See the [manual sign-in check](terminal-and-ide.md#check-stale-frames-and-native-questions). <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy -->
 
 Within that prefix, `POST api/sessions/:piSessionId/attachments` saves composer attachments only for the active Chat conversation and workspace. New uploads are refused during handoff. Under [REQ-AGENT-274 AC4 and AC7](../../sdd/spec/agents.md#req-agent-274-stock-pi-chat-controls), save-to-workspace and inline-image `POST …/prompt` requests share a 65 MiB JSON body cap (`413`), 16 attachments (`400`), and 50 MB aggregate decoded bytes (`413`). Rejected requests do not save files or start a turn. Prompt metadata retains its separate 1 MiB limit. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy -->
 

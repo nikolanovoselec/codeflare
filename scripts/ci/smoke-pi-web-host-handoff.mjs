@@ -82,6 +82,9 @@ async function request(origin, path, expected = 200, body, headers = {}, timeout
   });
   const result = await response.text();
   assert.equal(response.status, expected, `${path}: ${result.slice(0, 400)}`);
+  if (headers['x-forwarded-host'] && path.includes('/transcript-snapshot?')) {
+    assert.equal(response.headers.has('x-codeflare-stock-transcript-received'), false, 'the browser must not receive internal timing stamps');
+  }
   return JSON.parse(result);
 }
 
@@ -200,9 +203,17 @@ async function qualify(ambiguous) {
   const startupLogs = [];
   const info = console.info;
   let packageListHoldMs;
+  let startedStockSessionLookup = false;
+  let checkedMetadataOverlap = false;
   console.info = (...args) => { startupLogs.push(args.join(' ')); info(...args); };
   globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.origin === stock && url.pathname === '/api/sessions' && !init?.method) startedStockSessionLookup = true;
     const response = await nativeFetch(input, init);
+    if (String(input) === `${stock}/api/projects` && !init?.method && !checkedMetadataOverlap && response.ok) {
+      checkedMetadataOverlap = true;
+      await until('transcript lookup starts before the project response is released', () => startedStockSessionLookup, 3000);
+    }
     if (String(input) === `${stock}/api/pi-packages` && response.ok && packageListHoldMs === undefined) {
       const holdStartedAt = performance.now();
       await delay(300);
@@ -344,6 +355,7 @@ export default function (pi) {
       return state.chatUrl;
     }, 35_000);
     const afterUrl = performance.now();
+    assert.ok(checkedMetadataOverlap, 'qualify parallel stock metadata reads before publishing the attachment');
     const { id, path } = runtime.binding;
     assert.equal((await request(stock, '/api/sessiond/health')).activeSessions, 0, 'service preparation must not acquire a writer');
     if (failedBinding) assert.deepEqual(identity(runtime.binding), failedBinding, 'retry preserves the original transcript');
@@ -366,7 +378,10 @@ export default function (pi) {
     }
     const app = await nativeFetch(deepLink, { headers: browserHeaders });
     assert.equal(app.status, 200);
-    const entry = (await app.text()).match(/<script[^>]+src="(\.\/assets\/[^"]+\.js)"/);
+    const html = await app.text();
+    assert.match(html, /<html\b[^>]*\bdata-codeflare-transcript-readiness\b/,
+      'the packaged iframe opts into exact transcript readiness');
+    const entry = html.match(/<script[^>]+src="(\.\/assets\/[^"]+\.js)"/);
     assert.ok(entry, 'stock HTML must retain its relative client entry');
     const asset = await nativeFetch(new URL(entry[1], deepLink), { headers: browserHeaders });
     assert.equal(asset.status, 200);
@@ -427,6 +442,15 @@ export default function (pi) {
       await once(startupEvents, 'open', { signal: AbortSignal.timeout(5000) });
     }
     const beforeAdmission = performance.now();
+    if (ambiguous) {
+      http.request = (options, receive) => {
+        if (!options.path?.startsWith(`${ref}/transcript-snapshot?`)) return nativeHttpRequest(options, receive);
+        return nativeHttpRequest(options, response => {
+          delete response.headers['x-codeflare-stock-transcript-received'];
+          receive(response);
+        });
+      };
+    }
     const firstSnapshot = snapshot(60_000);
     void firstSnapshot.catch(() => {});
     let afterAdmission, beforeWriter;
@@ -465,6 +489,8 @@ export default function (pi) {
     await until('image-managed Chat writer ready', () => runtime.ready);
     const afterWriter = performance.now();
     await boot;
+    assert.equal((await snapshot(8000)).status.sessionId, id);
+    http.request = nativeHttpRequest;
     restoreSpawn();
     console.info = info;
     globalThis.fetch = nativeFetch;
@@ -492,6 +518,11 @@ export default function (pi) {
     }
     verifyStockListenTimings();
     const chatTiming = timings('Chat open timing', ['serviceWaitMs', 'projectWorkspaceMs', 'frameAdmissionMs', 'writerReceiptMs']);
+    assert.equal(startupLogs.filter(line => line.startsWith('[pi-web] initial transcript timing ')).length, 1);
+    const snapshotTiming = timings('initial transcript timing', ['dispatchMs', 'stockReceivedMs', 'headersMs', 'finishedMs'],
+      ambiguous ? 'stockReceivedMs' : undefined);
+    if (!ambiguous) assert.ok(snapshotTiming.dispatchMs <= snapshotTiming.stockReceivedMs && snapshotTiming.stockReceivedMs <= snapshotTiming.headersMs);
+    assert.ok(snapshotTiming.dispatchMs <= snapshotTiming.headersMs && snapshotTiming.headersMs <= snapshotTiming.finishedMs);
     if (exerciseStartupWaits) {
       const within = (elapsedMs, lower, upper, phase) => {
         assert.ok(elapsedMs >= Math.floor(lower) && elapsedMs <= Math.ceil(upper),
@@ -527,10 +558,18 @@ export default function (pi) {
       if (closing) stop.stopped = (await response.clone().json()).stopped;
       return response;
     };
+    let failedLoginRequest;
     {
       // Decorate a real response at the local transport boundary, as the
       // fixture must not change the pinned stock artifact or its policies.
       http.request = (options, receive) => {
+        if (failedLoginRequest && options.hostname === '127.0.0.1' && options.port === PI_WEB_PORT &&
+            options.path === failedLoginRequest.path && options.method === failedLoginRequest.method) {
+          failedLoginRequest = undefined;
+          const upstream = nativeHttpRequest(options, receive);
+          queueMicrotask(() => upstream.destroy(new Error('Fixture provider connection reset')));
+          return upstream;
+        }
         if (options.hostname === '127.0.0.1' && options.port === PI_WEB_PORT && options.path === '/api/projects') {
           return nativeHttpRequest(options, response => {
             response.headers['content-security-policy'] = ["default-src 'none'", 'sandbox'];
@@ -567,7 +606,81 @@ export default function (pi) {
       { cwd, folder: uploadFolder, attachments, ...overrides }, 30_000);
     const command = (status, text, bodyCwd = cwd, route = ref) =>
       api(`${route}/commands/run`, status, { cwd: bodyCwd, text });
+    async function verifyProviderLogin() {
+      const auth = `${origin}${activeApp}/api/machines/local/auth`;
+      const call = (path, method = 'GET', body, requestOrigin = origin) => nativeFetch(auth + path, {
+        method, redirect: 'error', signal: AbortSignal.timeout(8000),
+        headers: { ...browserHeaders, ...(method === 'POST' && { Origin: requestOrigin }),
+          ...(body !== undefined && { 'Content-Type': 'application/json' }) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const listed = await call('/providers?mode=login&authType=oauth');
+      assert.equal(listed.status, 200);
+      const providerId = 'anthropic'; // Publishes a PKCE URL before any provider network request.
+      const { providers } = await listed.json();
+      assert.ok(providers.some(item => item.id === providerId && item.status.configured === false));
+      assert.equal((await call('/oauth', 'POST', { providerId }, 'https://other.example')).status, 403);
+      assert.equal((await call('/oauth', 'POST', { providerId, cwd })).status, 400);
+      assert.equal((await call('/logout', 'POST', { providerId })).status, 409);
+      const unknownKeyProvider = await call('/api-key/interactive', 'POST', { providerId: 'unknown-login-fixture' });
+      assert.equal(unknownKeyProvider.status, 400);
+      assert.deepEqual(await unknownKeyProvider.json(), { error: 'API key provider not found: unknown-login-fixture' });
+
+      const openPrompt = async () => {
+        const started = await call('/oauth', 'POST', { providerId });
+        assert.equal(started.status, 200, 'selecting an unconfigured provider starts its stock login flow');
+        const { flowId } = await started.json();
+        assert.match(flowId, /^[\da-f-]{36}$/);
+        const progress = async () => {
+          const poll = await call(`/oauth/${flowId}`);
+          assert.equal(poll.status, 200);
+          const status = await poll.json();
+          assert.equal(status.status, 'running');
+          return status;
+        };
+        const select = await until('stock login method selection', async () => (await progress()).select);
+        const headless = select.options.find(option => option.value === 'copy_code');
+        assert.ok(headless, 'stock offers the headless flow without a loopback callback');
+        const chosen = await call(`/oauth/${flowId}/respond`, 'POST', { requestId: select.requestId, value: headless.value });
+        assert.equal(chosen.status, 200);
+        const requestId = await until('stock login instructions', async () => {
+          const status = await progress();
+          return status.auth?.url && status.prompt?.requestId;
+        });
+        return { flowId, requestId };
+      };
+      const { flowId, requestId } = await openPrompt();
+      assert.equal((await call(`/oauth/${flowId}/respond`, 'POST', { requestId: randomUUID(), value: 'fixture' })).status, 400);
+      // Stock consumes the actual prompt response, then rejects this synthetic input locally before any token request.
+      const answer = await call(`/oauth/${flowId}/respond`, 'POST', { requestId, value: 'fixture-code#fixture-invalid-state' });
+      assert.equal(answer.status, 200, 'stock accepts a response to its pending prompt');
+      assert.equal((await answer.json()).prompt, undefined);
+      await until('stock handles the submitted response without exchanging tokens', async () => {
+        const status = await (await call(`/oauth/${flowId}`)).json();
+        if (status.status === 'running') return false;
+        assert.equal(status.status, 'error');
+        assert.equal(status.error, 'OAuth state mismatch');
+        return true;
+      });
+
+      const pending = await openPrompt();
+      const cancelled = await call(`/oauth/${pending.flowId}/cancel`, 'POST');
+      assert.equal(cancelled.status, 200);
+      assert.equal((await cancelled.json()).status, 'cancelled');
+
+      const expectTransportFailure = async (path, method, body) => {
+        failedLoginRequest = { path: `/api/machines/local/auth${path}`, method };
+        const response = await call(path, method, body);
+        assert.equal(response.status, 503);
+        assert.equal(failedLoginRequest, undefined, `the private login dispatch for ${method} ${path} encountered the injected reset`);
+      };
+      await expectTransportFailure('/providers?mode=login&authType=oauth', 'GET');
+      await expectTransportFailure(`/oauth/${pending.flowId}`, 'GET');
+      await expectTransportFailure('/oauth', 'POST', { providerId });
+      // The existing Chat-to-Terminal transfer below must still succeed after all three failures.
+    }
     if (!ambiguous && !retryOnly) {
+      await verifyProviderLogin();
       const beforeCommand = lastInput();
       await until('clock advances past prior input', () => Date.now() > (beforeCommand ?? 0));
       await command(409, '/codeflare-fixture wrong-session', cwd, `${ref}-wrong`);
@@ -695,6 +808,15 @@ export default function (pi) {
 
     const { leaf, expectedCalls } = await reopenTerminal(cwd, ticket, released, readSwitch, async (stdin, native) => {
       assert.equal((await readSwitch()).surface, 'terminal');
+      const settled = await nativeFetch(`${origin}${prefix}/_switch?generation=${generation}`, { headers: {
+        'x-forwarded-host': new URL(origin).host, 'x-forwarded-proto': 'http', 'x-codeflare-pi-generation': String(generation),
+      }, signal: AbortSignal.timeout(8000) });
+      assert.equal(settled.status, 200);
+      assert.match(settled.headers.get('x-codeflare-pi-mode-receipt') ?? '', /"surface":"terminal"/);
+      const receipt = JSON.parse(settled.headers.get('x-codeflare-pi-mode-receipt'));
+      assert.equal(receipt.generation, generation);
+      assert.ok(Number.isSafeInteger(receipt.sequence) && receipt.sequence > 0);
+      assert.equal((await settled.json()).phase, 'complete');
       assert.equal(statSync(path).ino, inode);
       assert.ok(readFileSync(path, 'utf8').startsWith(transcript));
       assert.deepEqual(readdirSync(dirname(path)).filter(file => file.endsWith('.jsonl')), [basename(path)]);

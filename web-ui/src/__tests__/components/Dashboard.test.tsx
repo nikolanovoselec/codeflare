@@ -998,7 +998,8 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     }
   });
 
-  it('sizes the Recent Sessions preview from the first four rendered cards', () => {
+  it.each(['mobile', 'tablet', 'desktop'] as const)('sizes the Recent Sessions preview from the first four rendered cards on %s', viewport => {
+    viewportMock.setViewport?.(viewport);
     (githubStore as any)._setEnabled(false);
     const cards = [48, 72, 60, 80];
     const sessions = cards.map((_, i) => ({ ...mockSessions[0]!, id: `preview-${i}` }));
@@ -1031,7 +1032,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       setVisible(sessions);
       expect(previewHeight()).toBe('254px');
       fireEvent.click(screen.getByRole('button', { name: 'Show Storage' }));
-      expect(previewHeight()).toBe('');
+      expect(previewHeight()).toBe(viewport === 'mobile' ? '' : '254px');
     } finally { measure.mockRestore(); vi.unstubAllGlobals(); }
   });
 

@@ -604,6 +604,7 @@ async function loadSessions(): Promise<void> {
       const idx = state.sessions.findIndex(s => s.id === session.id);
       if (idx === -1) continue;
       if (current?.cardMisses) setState('sessions', idx, 'cardMisses', undefined);
+      if (batchStatus.piSurface !== undefined) setState('sessions', idx, 'piSurface', batchStatus.piSurface);
       if (batchStatus.lastActiveAt) setState('sessions', idx, 'lastActiveAt', batchStatus.lastActiveAt);
       if (batchStatus.lastStartedAt) setState('sessions', idx, 'lastStartedAt', batchStatus.lastStartedAt);
       setState('sessions', idx, 'startupStage', batchStatus.startupStage);
@@ -622,7 +623,7 @@ async function loadSessions(): Promise<void> {
         if (batchStatus.generation !== undefined && batchStatus.revision !== undefined) {
           batch(() => {
             setState('sessions', idx, { lifecycle: batchStatus.lifecycle ?? batchStatus.status,
-              generation: batchStatus.generation, revision: batchStatus.revision });
+              generation: batchStatus.generation, revision: batchStatus.revision, effectivePiSurface: batchStatus.effectivePiSurface });
             applyShutdownFields(idx, batchStatus, true);
           });
         }
@@ -644,7 +645,9 @@ async function loadSessions(): Promise<void> {
       batch(() => {
         updateSessionStatus(session.id, batchStatus.status, batchStatus.shutdownPhase);
         setState('sessions', idx, 'lifecycle', batchStatus.lifecycle ?? batchStatus.status);
-        if (batchStatus.generation !== undefined) setState('sessions', idx, 'generation', batchStatus.generation);
+        if (batchStatus.generation !== undefined) {
+          setState('sessions', idx, { generation: batchStatus.generation, effectivePiSurface: batchStatus.effectivePiSurface });
+        }
         if (batchStatus.revision !== undefined) setState('sessions', idx, 'revision', batchStatus.revision);
         if (batchStatus.unreachableDeadlineMs !== undefined) setState('sessions', idx, 'unreachableDeadlineMs', batchStatus.unreachableDeadlineMs);
         applyShutdownFields(idx, batchStatus, true);
@@ -1006,11 +1009,12 @@ function startSession(id: string, surface?: PiSurface, freshChat = false): Promi
         }
         startupCleanups.delete(id);
         batch(() => {
-          // Ready can advance Chat's projection even if a poll already saw this generation.
-          if (surface === 'chat' && revision !== undefined && (generation > (current.generation ?? 0)
+          // A generation-confirmed Ready can advance the launch projection before the next catalog poll.
+          const effectivePiSurface = readyProgress?.effectivePiSurface;
+          if ((effectivePiSurface || surface === 'chat') && revision !== undefined && (generation > (current.generation ?? 0)
             || (generation === current.generation && (current.revision === undefined || revision > current.revision)))) {
             const replacesGeneration = generation !== current.generation;
-            setState('sessions', index, { generation, lifecycle: 'running', revision, ...(replacesGeneration && {
+            setState('sessions', index, { generation, lifecycle: 'running', revision, effectivePiSurface, ...(replacesGeneration && {
               shutdownPhase: undefined, pendingDelete: undefined, retryingMemory: undefined, snapshotUnavailable: undefined, mergeFailure: undefined,
               cardMisses: undefined,
             }) });
@@ -1195,9 +1199,10 @@ async function stopSession(id: string): Promise<void> {
             if (ordered === incoming && incoming.lifecycle === 'stopped'
               && incoming.revision > revision) {
               const index = state.sessions.findIndex((session) => session.id === id);
-              setState('sessions', index, 'lifecycle', incoming.lifecycle);
-              setState('sessions', index, 'revision', incoming.revision);
-              finishStopPolling(true);
+              batch(() => {
+                setState('sessions', index, { lifecycle: incoming.lifecycle, revision: incoming.revision, effectivePiSurface: undefined });
+                finishStopPolling(true);
+              });
             }
           } catch {
             consecutiveErrors++;

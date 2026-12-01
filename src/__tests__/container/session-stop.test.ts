@@ -135,6 +135,7 @@ async function fixture(initial: 'stopped' | 'starting' | 'running' | 'stopping' 
   let rejectCatchAll = false;
   let rejectHermesHost = false;
   let useR2Egress = false;
+  let piModeReply: Response | undefined;
   async function coordinator() {
     // Lifecycle proof survives reconstruction; operational identity remains absent.
     let ready: Promise<unknown> = Promise.resolve();
@@ -144,7 +145,7 @@ async function fixture(initial: 'stopped' | 'starting' | 'running' | 'stopping' 
         [name, ({ props }: { props: object }) => name === 'EgressController' && useR2Egress
           ? new EgressController({ props } as unknown as ExecutionContext, env)
           : { fetch: async () => new Response(name) }])),
-      container: initial === 'starting' || initial === 'stopped' || enterprise ? {
+      container: initial === 'starting' || initial === 'stopped' || enterprise || piModeReply ? {
         get running() { return running; },
         signal() { running = false; },
         interceptOutboundHttps(pattern: string, handler: { fetch(request: Request): Promise<Response> }) {
@@ -153,8 +154,15 @@ async function fixture(initial: 'stopped' | 'starting' | 'running' | 'stopping' 
           }
           handlers.set(pattern, handler);
         },
-        getTcpPort: () => ({ fetch: async () => Response.json({ synced: hermesFinalSyncStatus === 200 },
-          { status: hermesFinalSyncStatus ?? 503 }) }),
+        getTcpPort: () => ({ fetch: async (input: Request | string, init?: RequestInit) => {
+          const request = new Request(input, init);
+          if (new URL(request.url).pathname === '/internal/pi-mode-receipt') {
+            expect(request.headers.get('Authorization')).toBe('Bearer fixture-mode-token');
+            if (!running || (await repository.getSession(ref.bucket, ref.sessionId))?.lifecycleState !== 'stopping') return new Response(null, { status: 409 });
+            return piModeReply?.clone() ?? new Response(null, { status: 404 });
+          }
+          return Response.json({ synced: hermesFinalSyncStatus === 200 }, { status: hermesFinalSyncStatus ?? 503 });
+        } }),
         monitor: () => new Promise<void>(() => {}),
       } : undefined,
       blockConcurrencyWhile: (fn: () => Promise<unknown>) => { ready = fn(); },
@@ -234,6 +242,10 @@ async function fixture(initial: 'stopped' | 'starting' | 'running' | 'stopping' 
     },
     requestOutbound, uploads,
     failHermesHost: () => { rejectHermesHost = true; },
+    setPiModeReply: (response: Response) => {
+      storage.set('containerAuthToken', 'fixture-mode-token');
+      piModeReply = response;
+    },
     useR2Egress: () => { useR2Egress = true; },
     failCatchAll: () => { rejectCatchAll = true; },
     failConfirmation: (fail: boolean) => { confirmationUnavailable = fail; },
@@ -271,6 +283,45 @@ it.each([
   expect(response.headers.get('X-Codeflare-Start-Claim')).toBeNull();
   expect(await f.read()).toMatchObject({ lifecycleState: 'stopped', lifecycleGeneration: generation, terminalMode: stored });
   expect(f.launched()).toBe(false);
+});
+
+it.each([
+  ['current', () => Response.json({ generation: 7, sequence: 1, surface: 'chat' }), 'chat'],
+  ['stale', () => Response.json({ generation: 6, sequence: 1, surface: 'chat' }), 'terminal'],
+  ['missing', () => new Response(null, { status: 404 }), 'terminal'],
+] as const)('restores the confirmed Pi mode after normal Stop with a %s Host receipt', async (_label, response, surface) => {
+  const f = await fixture();
+  f.kv._set(f.key, { id: ref.sessionId, userId: ref.bucket, status: 'running', lifecycleGeneration: 7,
+    agentType: 'pi', workspace: 'terminal', terminalMode: 'classic', piSurface: 'terminal' });
+  f.configureStart();
+  f.setPiModeReply(response());
+  const instance = await f.coordinator();
+  expect((await instance.forwardExisting(new Request('http://container/internal/pi-mode-receipt'))).status).toBe(404);
+  expect(await instance.stopSession(ref)).toBe(true);
+  expect(await f.read()).toMatchObject({ lifecycleState: 'stopped', piSurface: surface });
+
+  const claim = await instance.fetch(new Request('http://container/_internal/setBucketName', {
+    method: 'POST', headers: { 'X-Codeflare-Start-Generation': '7' },
+    body: JSON.stringify({ bucketName: ref.bucket, sessionId: ref.sessionId, sessionWorkspace: 'terminal',
+      tabConfig: [{ id: '1', command: 'pi', label: 'Terminal' }], terminalMode: 'classic', surface: 'terminal', sleepAfter: '1h' }),
+  }));
+  expect(claim.headers.get('X-Codeflare-Start-Claim')).toBe('8');
+  await instance.startSession({ ...ref, generation: 8 });
+  expect(f.launchEnv()?.CODEFLARE_PI_SURFACE).toBe(surface);
+  expect(await f.read()).toMatchObject({ piSurface: surface, effectivePiSurface: surface });
+});
+
+it('records ordinary Code for the launched generation without replacing the saved Vibe mode', async () => {
+  const f = await fixture('stopped', 6);
+  f.kv._set(f.key, { id: ref.sessionId, userId: ref.bucket, status: 'stopped', lifecycleGeneration: 6,
+    agentType: 'pi', workspace: 'terminal', terminalMode: 'classic', piSurface: 'chat' });
+  f.configureStart();
+  const instance = await f.coordinator();
+  expect((await configureLaunch(instance, 6)).headers.get('X-Codeflare-Start-Claim')).toBe('7');
+  await instance.startSession(ref);
+  expect(f.launchEnv()?.CODEFLARE_PI_SURFACE).toBeUndefined();
+  expect(await f.read()).toMatchObject({ lifecycleState: 'running', lifecycleGeneration: 7,
+    piSurface: 'chat', effectivePiSurface: 'terminal' });
 });
 
 describe('REQ-SESSION-018 AC4: pending Start cannot outlive its Stop', () => {

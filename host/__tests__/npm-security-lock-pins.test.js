@@ -67,10 +67,10 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
 
       const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
       const patched = lock.packages['node_modules/vendor/node_modules/brace-expansion'];
-      assert.equal(patched.version, '5.0.13');
+      assert.equal(patched.version, '5.1.0');
       assert.equal(
         patched.integrity,
-        'sha512-Vh3dmFbc4wZeox7M9I/0L9GfFd83Su4+yCck/OF9Gi/P/dAHn0RT7X4K9R7gMNMhDck3DvhR6QXsnQdjjgwNvQ==',
+        'sha512-aa11Dv491GKnYqxaul3aRJ0szew7yMJMfZPnqD44NjGrZXoj62l41OEDDpdpC4eE2P88vBFfLuSyRhpG91NUvg==',
       );
       assert.deepEqual(lock.packages['node_modules/vendor-7/node_modules/undici'], {
         version: '7.30.2',
@@ -132,6 +132,23 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
 
   it('keeps UI transport lock above the patched GHSA-vp8m-p9jh-q5pm floor', () => {
     assertPatchedTransportLock('../../web-ui/package-lock.json');
+  });
+
+  it('keeps the image-installed cross-spawn locks at the patched manifest pin', () => {
+    for (const tree of ['agents/pi', 'npm-tools', 'agents/claude/browser-run-mcp']) {
+      const base = new URL(`../../preseed/${tree}/`, import.meta.url);
+      const manifest = JSON.parse(readFileSync(new URL('package.json', base), 'utf8'));
+      const lock = JSON.parse(readFileSync(new URL('package-lock.json', base), 'utf8'));
+      const pin = manifest.overrides?.['cross-spawn'];
+      assert.match(pin ?? '', /^7\.[1-9]\d*\.\d+$/, tree);
+      const packages = Object.entries(lock.packages).filter(([path]) => /(^|\/)node_modules\/cross-spawn$/.test(path));
+      assert.ok(packages.length > 0, tree);
+      for (const [path, metadata] of packages) {
+        assert.equal(metadata.version, pin, `${tree}:${path}`);
+        assert.equal(metadata.resolved, `https://registry.npmjs.org/cross-spawn/-/cross-spawn-${pin}.tgz`);
+        assert.match(metadata.integrity, /^sha512-[A-Za-z0-9+/]{86}==$/);
+      }
+    }
   });
 
   it('fails closed for malformed lockfiles', () => {

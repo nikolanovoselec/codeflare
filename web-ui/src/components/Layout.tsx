@@ -99,9 +99,10 @@ const Layout: Component<LayoutProps> = (props) => {
   const [showTilingOverlay, setShowTilingOverlay] = createSignal(false);
   const [viewState, setViewState] = createSignal<ViewState>('dashboard');
   const [startupSurface, setStartupSurface] = createSignal<{ id: string; surface: PiSurface; stoppedGeneration?: number }>();
+  const piSurfaceAllowed = () => sessionStore.allowedAgents?.includes('pi') ?? true;
   const selectStartupSurface = (session: SessionWithStatus, requestedSurface?: PiSurface) => {
     // Picker visibility limits choices, not the Host default for an existing Classic Pi workspace.
-    const surface = requestedSurface ?? (isPiWebSession(session) && (sessionStore.allowedAgents?.includes('pi') ?? true) ? 'terminal' : undefined);
+    const surface = requestedSurface ?? (isPiWebSession(session) && piSurfaceAllowed() ? 'terminal' : undefined);
     const selection = surface ? { id: session.id, surface, stoppedGeneration: sessionCardStatus(session) === 'stopped' ? session.generation : undefined } : undefined;
     setStartupSurface(selection);
     return () => setStartupSurface(current => current === selection ? undefined : current);
@@ -111,7 +112,7 @@ const Layout: Component<LayoutProps> = (props) => {
   type FreshChatStart = NonNullable<typeof sessionStore.freshChatStart>;
   let pageHiddenChatStart: FreshChatStart | undefined;
   const [retainedChats, setRetainedChats] = createSignal<RetainedChat[]>([]);
-  const interruptedChat = new Map<string, { generation: number; requestId: string; before?: PiWebStatus; submitting?: ChatFrame['scope'] }>();
+  const interruptedChat = new Map<string, { generation: number; requestId: string; submitting?: ChatFrame['scope'] }>();
   const matchesInterruptedChat = (id: string, generation: number, status: PiWebStatus) => {
     const interrupted = interruptedChat.get(id);
     return interrupted?.generation === generation && interrupted.requestId === status.requestId
@@ -153,11 +154,11 @@ const Layout: Component<LayoutProps> = (props) => {
     onCleanup(() => window.removeEventListener('pagehide', discardParkedSurfaces));
   });
   onCleanup(clearRetainedTerminal);
-  const [preferredOpen, setPreferredOpen] = createSignal<{ id: string; generation: number; target: PiSurface }>();
   const showTerminal = createMemo(() => viewState() === 'terminal' || viewState() === 'expanding');
   const showDashboard = createMemo(() => viewState() === 'dashboard' || viewState() === 'collapsing');
 
   const piWebSession = () => {
+    if (!piSurfaceAllowed()) return undefined;
     if (!showTerminal()) {
       const terminal = retainedTerminal();
       const entries = retainedChats();
@@ -260,8 +261,6 @@ const Layout: Component<LayoutProps> = (props) => {
       if (requestId) interruptedChat.set(session.id, {
         generation: session.generation, requestId,
         submitting: submitted?.requestId === requestId ? scope : undefined,
-        before: submitted?.requestId === requestId && reported?.surface === 'terminal' && reported.requestId !== requestId
-          ? reported : undefined,
       });
     }
     const { frame, status } = shownChatStatus();
@@ -295,35 +294,12 @@ const Layout: Component<LayoutProps> = (props) => {
   };
   const piWebSwitchingTarget = () => piWeb()?.switchingTarget();
   const modeAvailable = () => canChoosePiSurface(sessionStore.preferences, sessionStore.allowedAgents);
-  createEffect(() => {
-    const intent = preferredOpen();
-    if (!intent) return;
-    const handoff = piWeb();
-    if (intent.id !== piWebSid() || intent.generation !== piWebGeneration() || handoff?.unavailable() || !modeAvailable()) {
-      setPreferredOpen(undefined);
-      return;
-    }
-    const status = handoff?.status();
-    if (!status) return;
-    const interrupted = interruptedChat.get(intent.id);
-    const before = interrupted?.generation === intent.generation ? interrupted.before : undefined;
-    setPreferredOpen(undefined);
-    // The Host can still report the outgoing writer before publishing the POST.
-    // An unchanged status is not evidence that another request superseded ours.
-    if (before && status.surface === before.surface && status.phase === before.phase
-      && status.requestId === before.requestId && status.target === before.target) return;
-    if (matchesInterruptedChat(intent.id, intent.generation, status)) return;
-    interruptedChat.delete(intent.id);
-    // Don't restart an existing writer, interrupt another handoff, or replay a failed one.
-    if ((status.phase === 'active' || status.phase === 'complete') && status.surface && status.surface !== intent.target) {
-      handoff?.select(intent.target);
-    }
-  });
   const selectedStartupSurface = () => {
     const selection = startupSurface();
     return selection?.id === sessionStore.activeSessionId ? selection?.surface : undefined;
   };
   const awaitingChatStart = () => selectedStartupSurface() === 'chat';
+  const expectedPiSurface = () => selectedStartupSurface() ?? piWebSession()?.effectivePiSurface ?? piWebSession()?.piSurface;
   const terminalIdForSession = (session: Pick<SessionWithStatus, 'id' | 'terminalMode'>) =>
     resolveTerminalMode(session.terminalMode) === 'herdr'
       ? '1'
@@ -464,19 +440,27 @@ const Layout: Component<LayoutProps> = (props) => {
       || (status && status.phase !== 'opening' && status.phase !== 'complete' && status.phase !== 'active'))));
     return { start, frame, blocked };
   });
+  const unavailableVibe = () => {
+    const session = sessionStore.getActiveSession();
+    return !piSurfaceAllowed() && isPiWebSession(session)
+      && session?.effectivePiSurface === 'chat'
+      && session.status === 'running' && (session.lifecycle === undefined || session.lifecycle === 'running');
+  };
   const showPiWebPanel = createMemo(() => {
+    if (unavailableVibe()) return true;
     const status = piWebStatus();
     const displayed = displayedPi().surface;
     if (displayed) return displayed === 'chat' || !!status?.startupQuestion;
+    // A boot response without a writer or a Chat target is not a Vibe handoff.
+    if (expectedPiSurface() === 'terminal' && status?.target !== 'chat') return false;
     if (status) return status.surface !== 'terminal' && !(status.phase === 'failed' && status.target === 'terminal' && status.surface === null);
-    if (selectedStartupSurface() === 'terminal') return false;
-    return awaitingChatStart() || (!!piWeb() && piWebSession()?.status === 'running'
+    return expectedPiSurface() === 'chat' || (!!piWeb() && piWebSession()?.status === 'running'
       && (!piWeb()?.unavailable() || !!piWeb()?.mutation() || !!piWeb()?.canRetry()));
   });
   createEffect(() => {
     const opening = selectedStartupSurface();
     const id = piWebSid();
-    if (opening && piWebStatus()?.surface && (opening !== 'chat' || !id || !sessionStore.isSessionInitializing(id))) {
+    if (opening && piWebStatus()?.surface && (!id || !sessionStore.isSessionInitializing(id))) {
       setStartupSurface(undefined);
     }
   });
@@ -557,7 +541,7 @@ const Layout: Component<LayoutProps> = (props) => {
     ? { value: sessionStore.preferences.defaultPiSurface ?? 'terminal' as const, onSelect: saveMode }
     : undefined;
   const sessionWorkspaceMode = () => modeAvailable() && piWebSession()
-    ? { value: displayedPi().surface ?? sessionStore.preferences.defaultPiSurface ?? 'terminal' as const,
+    ? { value: displayedPi().surface ?? expectedPiSurface() ?? 'terminal' as const,
       pendingTarget: handoffTarget(),
       disabled: !canSwitchMode(), onSelect: (target: PiSurface) => {
         if (!modeAvailable() || !canSwitchMode()) return;
@@ -1092,16 +1076,18 @@ const Layout: Component<LayoutProps> = (props) => {
   const shutdownBlocksSelection = (session: SessionWithStatus) => isShutdownInProgress(session.shutdownPhase)
     || (session.shutdownPhase !== undefined && sessionStore.isMemoryRetryPending(session.id));
 
+  const savedStartSurface = (session: SessionWithStatus) =>
+    isPiWebSession(session) && piSurfaceAllowed() ? session.piSurface : undefined;
+
   const openSessionWorkspace = (
     id: string,
-    options: { shouldStart?: boolean; updateHistory?: boolean; explicitVscodeOpen?: boolean; surface?: PiSurface } = {},
+    options: { shouldStart?: boolean; updateHistory?: boolean; explicitVscodeOpen?: boolean } = {},
   ) => {
     const session = sessionStore.sessions.find((candidate) => candidate.id === id);
     if (!session) return;
     const { shouldStart = false, updateHistory = true, explicitVscodeOpen = false } = options;
     if (shouldStart && shutdownBlocksSelection(session)) return;
     if (shouldStart) clearVibeStartWarning(id);
-    setPreferredOpen(undefined);
     if (!explicitVscodeOpen && session.workspace !== 'vscode') {
       rememberOpenChat();
       if (shouldStart) forgetChat(id);
@@ -1119,9 +1105,7 @@ const Layout: Component<LayoutProps> = (props) => {
       return;
     }
 
-    const eligible = modeAvailable() && isPiWebSession(session);
-    const preferredSurface = eligible ? sessionStore.preferences.defaultPiSurface : undefined;
-    const surface = eligible ? options.surface ?? (shouldStart ? preferredSurface : undefined) : undefined;
+    const surface = shouldStart ? savedStartSurface(session) : undefined;
     if (!shouldStart && isStartingChatClone(id)) {
       if (session.status !== 'running') chatCloneRoute = id;
       selectStartupSurface(session, 'chat');
@@ -1130,8 +1114,6 @@ const Layout: Component<LayoutProps> = (props) => {
     }
     const clearStartup = shouldStart ? selectStartupSurface(session, surface) : undefined;
     const parkedPane = parkedTerminalPane();
-    const warmReturn = parkedPane?.sessionId === id
-      || retainedChats().some(entry => entry.frame.id === id && entry.frame.generation === session.generation);
     const terminalId = shouldStart ? '1' : parkedPane?.terminalId ?? terminalIdForSession(session);
     batch(() => {
       sessionStore.setActiveSession(id);
@@ -1142,13 +1124,6 @@ const Layout: Component<LayoutProps> = (props) => {
     if (shouldStart) {
       void startWithVibeWarning(id, surface)
         .then(outcome => { if (outcome === 'cancelled') clearStartup?.(); }, () => clearStartup?.());
-    } else if (surface && session.status === 'running') {
-      const handoff = piWeb();
-      if (handoff) handoff.select(surface);
-      else setTerminalError('Could not read the current session generation.');
-    } else if (!warmReturn && !options.surface && updateHistory && preferredSurface
-      && session.status === 'running' && session.generation) {
-      setPreferredOpen({ id, generation: session.generation, target: preferredSurface });
     }
   };
 
@@ -1158,24 +1133,23 @@ const Layout: Component<LayoutProps> = (props) => {
     openSessionWorkspace(session.id, { explicitVscodeOpen: true, updateHistory: false });
   };
 
-  const handleSelectSession = (id: string, surface?: PiSurface) => {
+  const handleSelectSession = (id: string) => {
     const session = sessionStore.sessions.find((s) => s.id === id);
     if (!session || shutdownBlocksSelection(session)) return;
     const status = sessionCardStatus(session);
     if (status === 'stopped') {
       // A stopped workspace needs a full Start to restore saved files.
-      openSessionWorkspace(id, { shouldStart: true, surface });
+      openSessionWorkspace(id, { shouldStart: true });
     } else if (status === 'initializing' || (status !== 'error' && isMountedLifecycle(status))) {
-      openSessionWorkspace(id, { surface });
+      openSessionWorkspace(id);
     }
   };
 
-  const handleStartSession = async (id: string, selectedSurface?: PiSurface) => {
+  const handleStartSession = async (id: string) => {
     const session = sessionStore.sessions.find((candidate) => candidate.id === id);
     if (!session || shutdownBlocksSelection(session)) return;
     clearVibeStartWarning(id);
-    const eligible = modeAvailable() && isPiWebSession(session);
-    const surface = eligible ? selectedSurface ?? sessionStore.preferences.defaultPiSurface : undefined;
+    const surface = savedStartSurface(session);
     const clearStartup = selectStartupSurface(session, surface);
 
     if (session.workspace === 'vscode') {
@@ -1229,7 +1203,7 @@ const Layout: Component<LayoutProps> = (props) => {
       : await sessionStore.createSession(name, agentType, tabConfig);
     if (!session) return;
     const eligible = modeAvailable() && isPiWebSession(session);
-    const initialSurface = eligible ? surface ?? sessionStore.preferences.defaultPiSurface : undefined;
+    const initialSurface = session.piSurface ?? (eligible ? surface ?? sessionStore.preferences.defaultPiSurface : undefined);
     const clearStartup = selectStartupSurface(session, initialSurface);
 
     if (session.workspace === 'vscode') {
@@ -1580,7 +1554,7 @@ const Layout: Component<LayoutProps> = (props) => {
                       onCancel={cancelPiWeb} onRetry={retryPiWeb()} />
                   </Show>
                   <Show when={!piWebStatus() && !piWebProblem()}>
-                    <div class="pi-web-chat__space"><p role="status">{awaitingChatStart() ? 'Preparing Chat…' : 'Checking Pi surface…'}</p></div>
+                    <div class="pi-web-chat__space"><p role="status">{unavailableVibe() ? 'Vibe is unavailable under the current workspace policy.' : awaitingChatStart() ? 'Preparing Chat…' : 'Checking Pi surface…'}</p></div>
                   </Show>
                 </div>
               </Show>

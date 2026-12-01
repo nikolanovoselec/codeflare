@@ -10,6 +10,7 @@ import { TERMINAL_SERVER_PORT } from '../lib/constants';
 import { createLogger } from '../lib/logger';
 import { D1SessionRepository, type D1Session } from '../lib/session-repository';
 import { terminalFenced } from '../lib/session-shutdown';
+import { PiModeReceiptSchema } from './pi-web';
 import { normalizeTrackedClones } from '../lib/clone-targets';
 import { isSaasModeActive } from '../lib/onboarding';
 import {
@@ -1289,13 +1290,18 @@ export async function collectMetrics(
     } else {
       const snapshot = await raceBudget(response.json(), CONTAINER_POLL_BUDGET_MS) as {
         lastInputAt: number | null; cpu?: string; memory?: string; disk?: string;
-        syncStatus?: string; editorReady?: boolean; editorReadyError?: boolean; workspaceRepos?: unknown; workspaceInventoryReady?: boolean; hermesRestoredSnapshot?: unknown; observedAt: string;
+        syncStatus?: string; editorReady?: boolean; editorReadyError?: boolean; workspaceRepos?: unknown; workspaceInventoryReady?: boolean; hermesRestoredSnapshot?: unknown; piModeReceipt?: unknown; observedAt: string;
       };
       // REQ-SESSION-020 AC4: reject malformed readiness before state or projection uses it.
       if (!isRecord(snapshot)
           || (snapshot.editorReady !== undefined && typeof snapshot.editorReady !== 'boolean')
           || (snapshot.editorReadyError !== undefined && typeof snapshot.editorReadyError !== 'boolean')
           || !execution.isCurrent()) throw new Error('Runtime snapshot unavailable');
+      const modeReceipt = PiModeReceiptSchema.safeParse(snapshot.piModeReceipt);
+      if (modeReceipt.success && modeReceipt.data.generation === generation) {
+        await raceBudget(repository.recordPiSurface(ownerKey, sessionId, generation, modeReceipt.data.sequence, modeReceipt.data.surface),
+          CONTAINER_POLL_BUDGET_MS).catch(() => false);
+      }
       // Only a finite positive timestamp is usable activity evidence. An
       // invalid value must not become the idle reference or D1 activity.
       const observedInputAt = typeof snapshot.lastInputAt === 'number'

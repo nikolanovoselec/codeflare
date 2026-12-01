@@ -16,6 +16,10 @@ import lifecycle from '../../routes/session/lifecycle';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import migration from '../../../migrations/usage/0002_runtime_sessions.sql?raw';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
+import surfaceMigration from '../../../migrations/usage/0006_session_pi_surface.sql?raw';
+// @ts-expect-error Workers test loader supports raw SQL fixtures.
+import effectiveSurfaceMigration from '../../../migrations/usage/0007_session_effective_pi_surface.sql?raw';
+// @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import completion from '../../../migrations/usage/0003_complete_session_cutover.sql?raw';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import boundary from '../../../migrations/usage/0004_boundary_activity.sql?raw';
@@ -43,7 +47,7 @@ const request = (application: ReturnType<typeof app>, path: string, method: stri
   application.request(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 beforeAll(async () => {
-  for (const source of [migration, completion, boundary]) {
+  for (const source of [migration, completion, boundary, surfaceMigration, effectiveSurfaceMigration]) {
     for (const statement of source.split(';').map((part: string) => part.trim()).filter(Boolean)) await db.prepare(statement).run();
   }
 });
@@ -262,6 +266,19 @@ describe('REQ-SESSION-010 subsets: real D1 batch route with supplied owner conte
     const queryPlan = await db.prepare(`EXPLAIN QUERY PLAN ${reads[0]!.sql}`).bind(...reads[0]!.args).all<{ detail: string }>();
     expect(queryPlan.results.some(step => /SEARCH runtime_sessions USING (?:COVERING )?INDEX runtime_sessions_owner_activity \(owner_key=\?\)/.test(step.detail))).toBe(true);
     // Direct D1 binding access uses the primary by default; hosted replica routing is not simulated here.
+  });
+
+  it('projects the effective Pi surface separately from the saved preference in catalog and polling', async () => {
+    const repository = new D1SessionRepository(db);
+    const now = '2027-01-01T00:00:00.000Z';
+    await repository.create({ ownerKey: owner, sessionId: 'session01', name: 'Pi', createdAt: now,
+      lastAccessedAt: now, agentType: 'pi', workspace: 'terminal', terminalMode: 'classic', piSurface: 'chat' });
+    await repository.start(owner, 'session01', now, 0, undefined, 'terminal');
+    await repository.project(owner, 'session01', 1, 0, { lifecycleState: 'running', observedAt: now });
+    const application = app();
+    const projected = { generation: 1, piSurface: 'chat', effectivePiSurface: 'terminal' };
+    expect(await (await application.request('/sessions')).json()).toMatchObject({ sessions: [projected] });
+    expect(await (await application.request('/sessions/batch-status')).json()).toMatchObject({ statuses: { session01: projected } });
   });
 
   it('AC1/2 subsets: owner filtering, seeded lifecycle metadata and no-store response contract', async () => {

@@ -16,6 +16,7 @@ export const SECURITY_PIN_OWNERS = Object.freeze({
   'basic-ftp': { overlay: 'BASIC_FTP', smokeRequire: 'requireFromGetUri' },
   'follow-redirects': { overlay: 'FOLLOW_REDIRECTS', smokeRequire: 'requireFromCodeServer' },
   'shell-quote': { overlay: 'SHELL_QUOTE' },
+  'cross-spawn': { overlay: 'CROSS_SPAWN' },
   'ip-address': { floor: 'IP_ADDRESS' },
   'body-parser': {},
   'fast-uri': {},

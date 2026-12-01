@@ -1,13 +1,13 @@
 {
   "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.330",
+    "@anthropic-ai/claude-code": "2.1.331",
     "@earendil-works/pi-coding-agent": "1.7.0",
     "@github/copilot": "1.0.114",
-    "@openai/codex": "0.171.0",
+    "@openai/codex": "0.172.0",
     "bun": "1.4.5",
     "chrome-devtools-mcp": "1.13.0",
     "consult-llm-mcp": "2.13.4",
-    "context-mode": "2.2.1",
+    "context-mode": "2.2.2",
     "esbuild": "0.28.2",
     "opencode-ai": "1.19.6"
   },
@@ -18,12 +18,13 @@
   },
   "name": "codeflare-image-npm-tools",
   "overrides": {
+    "cross-spawn": "7.1.2",
     "@hono/node-server": "2.1.11",
     "@modelcontextprotocol/sdk": "1.32.2",
     "body-parser": "2.4.0",
-    "brace-expansion": "5.0.13",
+    "brace-expansion": "5.1.0",
     "fast-uri": "3.1.9",
-    "hono": "^4.13.20",
+    "hono": "^4.13.21",
     "ip-address": "10.7.6",
     "protobufjs": "7.6.6",
     "undici": "8.13.1",

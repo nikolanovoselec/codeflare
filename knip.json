@@ -15,6 +15,9 @@
     "mkfifo",
     "rclone"
   ],
+  "ignoreIssues": {
+    "host/src/pi-web-proxy.ts": ["unlisted"]
+  },
   "ignoreDependencies": [
     "cloudflare",
     "typebox"

@@ -780,6 +780,50 @@ describe('API Client', () => {
       cancel();
     });
 
+    it.each(['terminal', 'chat'] as const)('keeps %s Start progress from rolling back on a transient probe', async surface => {
+      const observed: number[] = [];
+      const complete = vi.fn();
+      const fail = vi.fn();
+      const status = (stage: string, progress: number) => Response.json({
+        generation: 7, stage, progress, message: stage,
+        details: { container: 'container-abc', bucketName: 'bucket-xyz', path: '/workspace' },
+      });
+      mockFetch.mockResolvedValueOnce(Response.json({ generation: 7, status: 'starting' }))
+        .mockResolvedValueOnce(status('mounting', 90))
+        .mockResolvedValueOnce(status('starting', 20))
+        .mockResolvedValueOnce(status('ready', 100));
+      const cancel = startSession('session00123', update => observed.push(update.progress), complete, fail, { surface });
+      try {
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(observed).toEqual([5, 90, 100]);
+        expect(complete).toHaveBeenCalledWith(7, undefined, true);
+        expect(fail).not.toHaveBeenCalled();
+      } finally { cancel(); }
+    });
+
+    it('keeps one startup probe in flight until its result arrives', async () => {
+      const complete = vi.fn();
+      const fail = vi.fn();
+      let release!: (response: Response) => void;
+      const status = (stage: string, progress: number) => Response.json({
+        generation: 7, stage, progress, message: stage,
+        details: { container: 'container-abc', bucketName: 'bucket-xyz', path: '/workspace' },
+      });
+      mockFetch.mockResolvedValueOnce(Response.json({ generation: 7, status: 'starting' }))
+        .mockResolvedValueOnce(status('mounting', 90))
+        .mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve; }))
+        .mockResolvedValueOnce(status('ready', 100));
+      const cancel = startSession('session00123', () => {}, complete, fail);
+      try {
+        await vi.advanceTimersByTimeAsync(4500);
+        expect(complete).not.toHaveBeenCalled();
+        release(status('mounting', 90));
+        await vi.advanceTimersByTimeAsync(1500);
+        expect(complete).toHaveBeenCalledWith(7, undefined, true);
+        expect(fail).not.toHaveBeenCalled();
+      } finally { cancel(); }
+    });
+
     it('REQ-SESSION-018 AC4: a cancelled startup poll cannot complete after a replacement begins', async () => {
       const completed: string[] = [];
       let deliverOld!: (value: Response) => void;

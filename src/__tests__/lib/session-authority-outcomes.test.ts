@@ -10,6 +10,10 @@ import { getTiersConfigKey } from '../../lib/kv-keys';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import migration from '../../../migrations/usage/0002_runtime_sessions.sql?raw';
 // @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
+import surfaceMigration from '../../../migrations/usage/0006_session_pi_surface.sql?raw';
+// @ts-expect-error Workers test loader supports raw SQL fixtures.
+import effectiveSurfaceMigration from '../../../migrations/usage/0007_session_effective_pi_surface.sql?raw';
+// @ts-expect-error Vite raw-loader module used only by the Workers test runtime.
 import boundary from '../../../migrations/usage/0004_boundary_activity.sql?raw';
 
 const bindings = env as unknown as Env;
@@ -23,7 +27,7 @@ const input = (ownerKey = 'authority-owner', sessionId = 'session01'): Parameter
 const repository = () => new D1SessionRepository(db);
 
 beforeAll(async () => {
-  for (const source of [migration, boundary]) {
+  for (const source of [migration, boundary, surfaceMigration, effectiveSurfaceMigration]) {
     for (const statement of source.split(';').map((part: string) => part.trim()).filter(Boolean)) {
       await db.prepare(statement).run();
     }

@@ -67,6 +67,7 @@ export function mapStartupDetailsToProgress(status: StartupStatusResponse): Init
 
   return {
     stage: status.stage,
+    ...(status.details?.effectivePiSurface && { effectivePiSurface: status.details.effectivePiSurface }),
     ...(status.details?.repositoryRestore ? { repositoryRestore: status.details.repositoryRestore } : {}),
     ...(status.details?.repositoryRestoreRepos?.length ? { repositoryRestoreRepos: status.details.repositoryRestoreRepos } : {}),
     progress: status.progress,

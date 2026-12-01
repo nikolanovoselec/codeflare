@@ -132,6 +132,7 @@ A real-browser capability for advanced-mode agents, backed by Cloudflare Browser
 4. Advanced sessions in both supported agents receive the skills for the interactive and cheap-read Browser Run surfaces in [REQ-BROWSER-001](#req-browser-001-browser-run-as-a-webfetch-fallback-claude-code-via-chrome-devtools-mcp), [REQ-BROWSER-003](#req-browser-003-pi-native-browser-run-wrapper), [REQ-BROWSER-005](#req-browser-005-claude-browser-run-mcp-server-read-surface-parity), and [REQ-BROWSER-006](#req-browser-006-pi-interactive-browser-via-chrome-devtools-through-the-pi-mcp-adapter). <!-- @impl: scripts/agent-seed-core.mjs::compileAgentSeed --> <!-- @manual -->
 5. Both `browser-e2e` skills direct deterministic invariants to scripted CI rather than semantic verification. <!-- @impl: preseed/agents/claude/skills/browser-e2e/SKILL.md::How to use --> <!-- @manual -->
 6. Separately authorized interactive Browser Run and deployed `browser-e2e` workflows may navigate, interact, evaluate page scripts and verify rendered behavior through the credential-gated surface. <!-- @impl: preseed/agents/claude/skills/browser-e2e/SKILL.md::How to use --> <!-- @impl: preseed/agents/pi/skills/browser-e2e/SKILL.md::How to use (interactive direct tools) --> <!-- @manual -->
+7. Desktop checks start at a verified 1920×1080 viewport. Use smaller viewports only for explicit responsive checks, then restore the desktop size. <!-- @impl: preseed/agents/claude/skills/browser-e2e/SKILL.md::How to use --> <!-- @impl: preseed/agents/pi/skills/browser-e2e/SKILL.md::How to use (interactive direct tools) --> <!-- @manual: documentation/lanes/preseed.md#browser-semantic-observation -->
 
 **Constraints:**
 
@@ -410,6 +411,7 @@ Task #114 implementation candidate follows [RED CI40255590866](https://github.co
 1. Attachment revalidates authority and the exact reference after provider I/O; stale responses are refused and upgraded sockets closed before handoff. <!-- @impl: src/cloudflare-browser-interceptor.ts::CloudflareBrowserInterceptor --> <!-- @test: src/__tests__/container/browser-continuity.test.ts (REQ-BROWSER-011: attachment racing %s refuses and closes the stale provider socket) -->
 2. Managed foreign browser identifiers and account-wide enumeration cannot borrow administrator credentials. <!-- @impl: src/cloudflare-browser-interceptor.ts::CloudflareBrowserInterceptor --> <!-- @test: src/__tests__/container/browser-continuity.test.ts (REQ-BROWSER-008: managed foreign IDs/listing cannot borrow admin credentials; caller-owned exact-ID lane is unchanged) -->
 3. Caller-owned credentials retain their independent authorized transport lane. <!-- @impl: src/cloudflare-browser-interceptor.ts::CloudflareBrowserInterceptor --> <!-- @test: src/__tests__/container/browser-continuity.test.ts (REQ-BROWSER-008: managed foreign IDs/listing cannot borrow admin credentials; caller-owned exact-ID lane is unchanged) -->
+4. An invocation-scoped Chrome DevTools MCP attachment requires one exact Browser Run session ID and the configured Browser Run account and credential. Missing or invalid inputs fail without launching Chrome DevTools; the launcher never falls back to generic acquisition. Existing transport authorization remains in force. <!-- @impl: scripts/browser-run-attach.mjs::buildBrowserRunAttach --> <!-- @test: host/__tests__/browser-run-attach.test.js (uses the named Browser Run session and never the generic acquire endpoint) --> <!-- @test: host/__tests__/browser-run-attach.test.js (rejects missing or ambiguous browser IDs and endpoint overrides before launch) --> <!-- @test: host/__tests__/browser-run-attach.test.js (requires the configured browser account and credential) -->
 
 **Constraints:**
 
@@ -423,5 +425,28 @@ Task #114 implementation candidate follows [RED CI40255590866](https://github.co
 **Verification:** Automated: [browser-continuity.test.ts](../../src/__tests__/container/browser-continuity.test.ts)
 
 **Status:** Implemented
+
+---
+
+### REQ-BROWSER-013: Interactive browser selection
+
+**Intent:** Isolate new browser tasks and preserve authorized continuity when a task depends on existing state.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. New interactive tasks use a disposable isolated browser context. <!-- @impl: preseed/agents/claude/skills/browser-run/SKILL.md::Interactive discovery and recovery --> <!-- @impl: preseed/agents/pi/skills/browser-run/SKILL.md::Interactive preflight and recovery --> <!-- @manual: documentation/lanes/preseed.md#browser-semantic-observation -->
+2. For continuity, look for the existing browser through an authorized discovery route. Reuse it only after verification. If essential continuity cannot be verified, report it unavailable without replacing the browser. <!-- @impl: preseed/agents/claude/skills/browser-run/SKILL.md::Reattach to a specific Browser Run session --> <!-- @impl: preseed/agents/pi/skills/browser-run/SKILL.md::Reattach to a specific Browser Run session --> <!-- @manual: documentation/lanes/preseed.md#browser-semantic-observation -->
+
+**Constraints:** Never ask the user for a browser session ID. Fresh authorized login is separate from reconnecting and does not recover prior browser state.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-BROWSER-004](#req-browser-004-agent-semantic-e2e-via-browser-run), [REQ-BROWSER-012](#req-browser-012-managed-browser-attachment-authorization)
+
+**Verification:** Manual: [Browser semantic observation](../../documentation/lanes/preseed.md#browser-semantic-observation)
+
+**Status:** Planned
 
 ---

@@ -20,7 +20,7 @@ Interactive testing requires an Advanced session with Cloudflare Browser Run con
 
 **Required first:** read `browser-run/SKILL.md` from the sibling skill directory and follow its **Interactive preflight and recovery** before resizing, navigating, or signing in. Use the live page ID and keep the same tab through login and testing. For a protected Codeflare test, verify the expected disposable identity and bucket before making changes.
 
-1. `resize_page` to a mobile viewport (e.g. `390 x 844`) — or `emulate` — when verifying responsive behavior. **Check mobile first.**
+1. Set and verify a **1920×1080** viewport before desktop checks. Use a smaller viewport (e.g. `390×844`) only for explicit responsive checks, then restore 1920×1080.
 2. `navigate_page` to the deployed URL with an explicit 120000 ms timeout supported by the live schema. For JS-heavy pages, let it settle (wait for network idle) before reading.
 3. `take_snapshot` to read the rendered accessibility tree, or `evaluate_script` to pull concrete facts from the live DOM (computed styles, element counts, `scrollWidth > clientWidth` for overflow, an image's `naturalWidth` to confirm it loaded).
 4. `take_screenshot` to judge anything visual — layout, spacing, clipping, on-brand feel.

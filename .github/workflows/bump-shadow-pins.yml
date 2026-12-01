@@ -1357,6 +1357,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       packages: ${{ steps.list.outputs.packages }}
+      base: ${{ steps.base.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1372,6 +1373,9 @@ jobs:
           PACKAGES=$(node -e 'const p=require("./preseed/agents/pi/package.json");process.stdout.write(JSON.stringify(Object.keys(p.dependencies||{}).filter(n=>n!=="context-mode"&&n!=="@earendil-works/pi-coding-agent")))')
           printf 'packages=%s\n' "$PACKAGES" >> "$GITHUB_OUTPUT"
           echo "Pi extensions: $PACKAGES"
+      - name: Pin the trusted base for both jobs
+        id: base
+        run: printf 'sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   pi-extensions:
     needs: pi-extensions-discover
@@ -1386,12 +1390,11 @@ jobs:
     # already wraps npm ci in `timeout 600` for exactly this reason.
     timeout-minutes: 20
     permissions:
-      contents: write # push the bump branch
-      pull-requests: write # open the bump PR
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: develop
+          ref: ${{ needs.pi-extensions-discover.outputs.base }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -1428,8 +1431,21 @@ jobs:
             exit 2
           fi
 
+      - name: Defer Plan Mode releases without a reviewed archive
+        id: plan-review
+        if: steps.ver.outputs.skip != 'true' && matrix.package == '@narumitw/pi-plan-mode'
+        env:
+          LAT: ${{ steps.ver.outputs.latest }}
+        run: |
+          set -euo pipefail
+          [[ "$LAT" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [ ! -f "host/__fixtures__/narumitw-pi-plan-mode-$LAT.tgz" ]; then
+            echo "::notice::Plan Mode $LAT deferred until its reviewed archive lands."
+            echo 'deferred=true' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Skip if a branch for this bump already exists
-        if: steps.ver.outputs.skip != 'true'
+        if: steps.ver.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true'
         id: branch
         env:
           PKG: ${{ matrix.package }}
@@ -1448,128 +1464,112 @@ jobs:
           fi
 
       - name: Apply bump
-        if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true'
+        if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PKG: ${{ matrix.package }}
           CUR: ${{ steps.ver.outputs.current }}
           LAT: ${{ steps.ver.outputs.latest }}
-          BRANCH: ${{ steps.branch.outputs.branch }}
         run: |
           set -euo pipefail
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git config user.name "github-actions[bot]"
-          git checkout -B "$BRANCH"
-
-          node <<'NODE'
-          const fs = require('node:fs');
-          const { PKG, CUR, LAT } = process.env;
-          // Name-anchored replacements only (never a bare version replaceAll) so an
-          // unrelated version string elsewhere can never be rewritten.
-          function bump(s) {
-            return s
-              .replaceAll(`"${PKG}": "${CUR}"`, `"${PKG}": "${LAT}"`)
-              .replaceAll(`npm:${PKG}@${CUR}`, `npm:${PKG}@${LAT}`)
-              .replaceAll(`pkg.dependencies['${PKG}'], '${CUR}'`, `pkg.dependencies['${PKG}'], '${LAT}'`)
-              .replaceAll(`piPackage.dependencies['${PKG}'], '${CUR}'`, `piPackage.dependencies['${PKG}'], '${LAT}'`);
-          }
-          for (const f of [
-            'preseed/agents/pi/package.json',
-            'preseed/npm-tools/package.json',
-            'entrypoint.sh',
-            'host/__tests__/pi-settings-packages.test.js',
-          ]) {
-            const before = fs.readFileSync(f, 'utf-8');
-            let after;
-            if (f.endsWith('/package.json')) {
-              const manifest = JSON.parse(before);
-              if (manifest.dependencies?.[PKG] === CUR) {
-                manifest.dependencies[PKG] = LAT;
-                if (manifest.overrides?.[PKG] === CUR) manifest.overrides[PKG] = LAT;
-                after = JSON.stringify(manifest, null, 2) + '\n';
-              } else {
-                after = before;
-              }
-            } else {
-              after = bump(before);
-            }
-            if (before !== after) { fs.writeFileSync(f, after); console.log(`updated ${f}`); }
-          }
-          NODE
+          node scripts/ci/apply-pi-extension-pin.mjs
 
           # Regenerate the Pi preseed and prewarm lockfiles. Reject a Goal bump
           # before opening its PR if the exact locked candidate no longer
           # satisfies the reviewed transform anchors.
           node scripts/regenerate-npm-package-lock.mjs preseed/agents/pi
           node scripts/regenerate-npm-package-lock.mjs preseed/npm-tools
-          if [ "$PKG" = '@narumitw/pi-goal' ]; then
-            (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
-            node scripts/patch-pi-goal-review-control.mjs \
-              "$LAT" preseed/agents/pi/node_modules/@narumitw/pi-goal
-          fi
-          if [ "$PKG" = '@narumitw/pi-plan-mode' ]; then
-            node --input-type=module <<'NODE'
-          import { createHash } from 'node:crypto';
-          import { readFileSync } from 'node:fs';
-          const version = process.env.LAT;
-          if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) throw new Error('Invalid Plan Mode candidate version');
-          const lock = JSON.parse(readFileSync('preseed/agents/pi/package-lock.json', 'utf8'));
-          const candidate = lock.packages?.['node_modules/@narumitw/pi-plan-mode'];
-          const archive = readFileSync(`host/__fixtures__/narumitw-pi-plan-mode-${version}.tgz`);
-          const integrity = `sha512-${createHash('sha512').update(archive).digest('base64')}`;
-          if (candidate?.version !== version || candidate.integrity !== integrity) {
-            throw new Error('Locked Plan Mode candidate does not match the reviewed archive');
-          }
-          NODE
-            (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
-            node scripts/patch-pi-plan-mode-tool-policy.mjs \
-              "$LAT" preseed/agents/pi/node_modules/@narumitw/pi-plan-mode
-          fi
-          if [ "$PKG" = '@dumbmice/pi-todo-loop' ]; then
-            (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
-            node scripts/patch-pi-todo-loop-default-pause.mjs preseed/agents/pi/node_modules/@dumbmice/pi-todo-loop
-          fi
-          case "$PKG" in
-            @juicesharp/rpiv-advisor|@juicesharp/rpiv-ask-user-question|@juicesharp/rpiv-todo)
-              (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
-              (cd preseed/npm-tools && npm ci --ignore-scripts --no-audit --no-fund)
-              # The shared verifier repairs Todo/advisor/questionnaire host peers
-              # and applies the exact-version questionnaire timeout transform.
-              # Both SDKs must load the prepared trio before any branch is pushed.
-              node scripts/verify-rpiv-host-peers.mjs preseed/agents/pi/node_modules
-              node scripts/verify-rpiv-host-peers.mjs preseed/agents/pi/node_modules preseed/npm-tools/node_modules
-              ;;
-          esac
-          npm ci --no-audit --no-fund --silent
-          if [ "$PKG" = 'pi-mcp-adapter' ]; then
-            (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
-            # Qualify this regenerated candidate before artifacts/commit/push.
-            node scripts/qualify-pi-mcp.mjs
-          fi
-          if [ "$PKG" = 'pi-hermes-memory' ]; then
-            (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
-            # Check the unmodified candidate, native SQLite and Codeflare's
-            # foreground/context adapter before committing or opening a PR.
-            node --test host/__tests__/pi-hermes-native.test.js
-          fi
-          npm run generate:agent-seed
-
-          git add -A
-          if git diff --cached --quiet; then
-            echo "Nothing changed (replacement found nothing) - aborting."
-            exit 1
-          fi
-          git commit -m "chore(deps): bump $PKG $CUR -> $LAT"
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
-
-      - name: Open PR
-        if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true'
+      - name: Record qualification receipt
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PKG: ${{ matrix.package }}
           CUR: ${{ steps.ver.outputs.current }}
           LAT: ${{ steps.ver.outputs.latest }}
-          BRANCH: ${{ steps.branch.outputs.branch }}
+          SKIP: ${{ steps.ver.outputs.skip == 'true' || steps.branch.outputs.skip == 'true' || steps.plan-review.outputs.deferred == 'true' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pi-extension-receipt"
+          node scripts/ci/pi-extension-receipt.mjs record "$RUNNER_TEMP/pi-extension-receipt/receipt.json"
+
+      - name: Qualify candidate in isolated container
+        if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true'
+        env:
+          PKG: ${{ matrix.package }}
+          LAT: ${{ steps.ver.outputs.latest }}
+        run: |
+          set -euo pipefail
+          image=$(awk '$1 == "FROM" && NF == 2 && $2 ~ /^mirror[.]gcr[.]io\/library\/node:/ { print $2 }' Dockerfile)
+          [[ "$image" =~ ^mirror\.gcr\.io/library/node:[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]]
+          # Only the selected inputs are exposed; no runner credentials, writable
+          # host paths, or Docker socket are passed to candidate execution.
+          marker=$(cat /proc/sys/kernel/random/uuid)
+          echo "::stop-commands::$marker"
+          trap 'printf "::%s::\n" "$marker"' EXIT
+          docker run --rm --init --cap-drop=ALL --security-opt=no-new-privileges \
+            --user 1000:1000 --env HOME=/tmp --env PKG --env LAT \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/source,readonly" \
+            "$image" bash -euo pipefail -c '
+              work=$(mktemp -d)
+              tar -C /source --exclude=./.git -cf - . | tar -C "$work" -xf -
+              cd "$work"
+              bash scripts/ci/qualify-pi-extension.sh
+            '
+
+      - name: Retain qualification receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pi-extension-qualification-${{ github.run_attempt }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/pi-extension-receipt/receipt.json
+          if-no-files-found: error
+
+  pi-extensions-publish:
+    needs: [pi-extensions-discover, pi-extensions]
+    if: ${{ !cancelled() && needs.pi-extensions-discover.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJson(needs.pi-extensions-discover.outputs.packages) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.pi-extensions-discover.outputs.base }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pi-extension-qualification-${{ github.run_attempt }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/pi-extension-receipt
+      - name: Validate receipt and reconstruct bump
+        id: candidate
+        env:
+          PKG: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          receipt="$RUNNER_TEMP/pi-extension-receipt/receipt.json"
+          node scripts/ci/pi-extension-receipt.mjs publish "$receipt" >> "$GITHUB_OUTPUT"
+
+      - name: Push bump branch
+        if: steps.candidate.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ steps.candidate.outputs.branch }}
+        run: |
+          set -euo pipefail
+          git push --force-with-lease="refs/heads/$BRANCH:" "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
+
+      - name: Open PR
+        if: steps.candidate.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PKG: ${{ matrix.package }}
+          CUR: ${{ steps.candidate.outputs.current }}
+          LAT: ${{ steps.candidate.outputs.latest }}
+          BRANCH: ${{ steps.candidate.outputs.branch }}
         run: |
           set -euo pipefail
           BODY=$(cat <<EOF
@@ -2889,7 +2889,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pin: [tar, brace-expansion, undici-6, undici-7, undici-8, pacote, basic-ftp, follow-redirects, shell-quote, ip-address, body-parser, fast-uri, hono, '@hono/node-server', protobufjs, ws]
+        pin: [tar, brace-expansion, undici-6, undici-7, undici-8, pacote, basic-ftp, follow-redirects, shell-quote, cross-spawn, ip-address, body-parser, fast-uri, hono, '@hono/node-server', protobufjs, ws]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

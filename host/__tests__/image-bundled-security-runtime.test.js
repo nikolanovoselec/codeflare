@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
-import { verifyBundledSecurityRuntimes } from '../../scripts/ci/smoke-openvscode-sidebar-image.mjs';
+import { verifyBundledSecurityRuntimes, verifyCrossSpawnRuntimes } from '../../scripts/ci/smoke-openvscode-sidebar-image.mjs';
 
 for (const sharedPi of [true, false]) {
   it(`REQ-OPS-046 AC3: verifies nested Pi runtime without a hoisted brace package (shared Pi ${sharedPi})`, async () => {
@@ -68,3 +68,34 @@ for (const prewarmRuntime of ['valid', 'missing', 'broken']) {
     }
   });
 }
+
+it('REQ-OPS-046 AC2-AC3: each cross-spawn image runtime must be patched and preserve argv', async () => {
+  const trees = ['opt/code-server', 'opt/codeflare/browser-run-mcp', 'opt/codeflare/npm-tools', 'opt/codeflare/pi-agent/npm'];
+  // Use fresh module paths so a previous smoke run cannot cache the good implementation.
+  for (const [invalidTree, failure] of [ [undefined, undefined],
+    ...trees.flatMap(tree => [[tree, 'version'], [tree, 'argv']]),
+  ]) {
+    const root = mkdtempSync(join(tmpdir(), 'image-cross-spawn-'));
+    try {
+      for (const tree of trees) {
+        const path = join(root, tree, 'node_modules/cross-spawn');
+        mkdirSync(path, { recursive: true });
+        const version = tree === invalidTree && failure === 'version' ? '7.0.6' : '7.1.2';
+        writeFileSync(join(path, 'package.json'), JSON.stringify({ version }));
+        writeFileSync(join(path, 'index.js'), tree === invalidTree && failure === 'argv'
+          ? 'exports.sync = () => ({ status: 0, stdout: "[]" });\n'
+          : "exports.sync = require('node:child_process').spawnSync;\n");
+      }
+      const result = verifyCrossSpawnRuntimes({ runtimeRoot: root });
+      if (invalidTree) {
+        const path = join(root, invalidTree, 'node_modules/cross-spawn');
+        const reason = failure === 'version' ? 'must contain cross-spawn >=7.1.0' : 'argv round trip';
+        await assert.rejects(result, error => error.message.includes(path) && error.message.includes(reason));
+      } else {
+        await result;
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});

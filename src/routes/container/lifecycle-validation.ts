@@ -6,7 +6,7 @@
  * validation. lifecycle.ts re-exports these so existing importers (and the
  * spec-anchored unit tests) keep resolving them from './lifecycle'.
  */
-import type { Env, Session } from '../../types';
+import type { Env, PiSurface, Session } from '../../types';
 import { NotFoundError, QuotaExceededError } from '../../lib/error-types';
 import { getTierConfig, getUserTier, getEffectiveTier, isEnterpriseMode } from '../../lib/subscription';
 import { isSaasModeActive } from '../../lib/onboarding';
@@ -40,7 +40,7 @@ export async function validateSessionAndCheckLimits(params: {
   accessTier?: string;
   billingStatus?: string;
   billingPeriodEnd?: string;
-}): Promise<Session & { lifecycleGeneration: number; boundaryActivityId?: string }> {
+}): Promise<Session & { lifecycleGeneration: number; boundaryActivityId?: string; piSurface?: PiSurface }> {
   const { env, bucketName, sessionId, maxSessions, subscriptionTier, accessTier, billingStatus, billingPeriodEnd } = params;
 
   const repository = new D1SessionRepository(env.USAGE_DB);
@@ -51,7 +51,7 @@ export async function validateSessionAndCheckLimits(params: {
     lifecycleGeneration: d1Session.lifecycleGeneration, boundaryActivityId: d1Session.boundaryActivityId,
     createdAt: d1Session.createdAt, lastAccessedAt: d1Session.lastAccessedAt,
     status: d1Session.lifecycleState === 'running' ? 'running' as const : 'stopped' as const,
-    agentType: d1Session.agentType, workspace: d1Session.workspace,
+    agentType: d1Session.agentType, workspace: d1Session.workspace, piSurface: d1Session.piSurface,
     terminalMode: d1Session.terminalMode, tabConfig: d1Session.tabConfig, clone: d1Session.clone, clones: d1Session.clones,
   };
 

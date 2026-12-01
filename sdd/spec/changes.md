@@ -4,6 +4,28 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-01: Code Mode startup header
+
+- [Code Mode](agents.md#req-agent-221-pi-startup-presentation-preferences) hides model and resource inventories by default. Active Open TUI uses the `CDFRL` title without changing model cycling or resource loading.
+
+## 2026-11-30: Managed Hermes settings
+
+- Advanced Pi startup regenerates [Hermes settings](memory.md#req-mem-040-native-memory-consolidation-startup-defaults) from managed policy. Custom Hermes overrides no longer apply; unrelated Pi preferences are unchanged. Both sync policies keep the generated Hermes config local.
+
+## 2026-11-30: Vibe Files and Graphify notices
+
+- On wide Vibe workspaces, the [Files pane](agents.md#req-agent-305-side-by-side-files-in-vibe) opens beside Chat with Pi Web’s stock chevron. It starts closed unless the browser has saved a choice.
+- [Stale Graphify prompts](agents.md#req-agent-025-post-clone-graph-triage) use a short warning and refresh question while keeping all three choices.
+- [Loop waiting notices](agents.md#req-agent-302-todo-loop-review-waits) show `loop: waiting:` followed by the reason.
+
+## 2026-11-30: Compact Vibe Dashboard
+
+- The [Vibe Dashboard](github.md#req-github-334-recent-sessions-in-the-vibe-summary) centers a content-sized summary on desktop and tablet. Recent Sessions grows to three cards and a preview of the fourth, then scrolls.
+
+## 2026-11-30: Pi workspace mode after a policy change
+
+- [Enterprise Pi sessions](agents.md#req-agent-303-session-surfaces-after-enterprise-pi-policy-changes) resumed in Code under the current policy stay in Code after reload without changing their saved Vibe preference.
+
 ## 2026-11-30: Shutdown recovery and browser refinements
 
 - [Hermes Stop](session-lifecycle.md#req-session-043-queued-graceful-shutdown-and-memory-recovery) uses a bounded best-effort final save and can consolidate from validated R2 memory when Pi exit or the final save is unconfirmed. [Recovery cards](session-lifecycle.md#req-session-045-shutdown-card-presentation) identify a missing or unusable Pi default model.

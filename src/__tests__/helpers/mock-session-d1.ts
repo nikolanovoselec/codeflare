@@ -15,6 +15,10 @@ function row(ownerKey: string, session: Record<string, any>): Record<string, unk
     clones_json: session.clones ? JSON.stringify(session.clones) : null,
     lifecycle_state: session.status === 'initializing' ? 'starting' : (session.status ?? 'stopped'),
     lifecycle_generation: session.lifecycleGeneration ?? 0,
+    effective_pi_surface: session.effectivePiSurface ?? null,
+    pi_surface: session.piSurface ?? null,
+    pi_surface_generation: session.piSurfaceGeneration ?? 0,
+    pi_surface_sequence: session.piSurfaceSequence ?? 0,
     response_revision: session.responseRevision ?? 0,
     observation_sequence: session.observationSequence ?? -1,
     hermes_merged_snapshot: session.mergedSnapshotId ? `fixed:${session.mergedSnapshotId}` : null,
@@ -72,6 +76,9 @@ export function createMockSessionD1(kv: MockKV): D1Database {
             if (!session || session.status !== 'stopped' || session.terminationIntentId || session.boundaryActivityId
                 || (args[3] != null && (session.lifecycleGeneration ?? 0) !== args[3])) return null;
             session.status = 'starting'; session.lifecycleGeneration = (session.lifecycleGeneration ?? 0) + 1;
+            if (sql.includes('effective_pi_surface=CASE')) {
+              session.effectivePiSurface = args[4] === 'saved' ? session.piSurface ?? 'terminal' : args[4] ?? undefined;
+            }
             session.observationSequence = -1; session.responseRevision = (session.responseRevision ?? 0) + 1;
             session.editorReady = false; session.editorReadyError = false;
             session.transitionedAt = args[2]; session.lifecycleReason = undefined;
@@ -90,7 +97,7 @@ export function createMockSessionD1(kv: MockKV): D1Database {
         },
         async run() {
           if (sql.includes('INSERT INTO runtime_sessions')) {
-            const session = { id: args[1], userId: args[0], name: args[2], createdAt: args[3], lastAccessedAt: args[4], agentType: args[5] ?? undefined, workspace: args[6], terminalMode: args[7], tabConfig: args[8] ? JSON.parse(String(args[8])) : undefined, clone: args[9] ? JSON.parse(String(args[9])) : undefined, clones: args[10] ? JSON.parse(String(args[10])) : undefined, status: 'stopped' };
+            const session = { id: args[1], userId: args[0], name: args[2], createdAt: args[3], lastAccessedAt: args[4], agentType: args[5] ?? undefined, workspace: args[6], terminalMode: args[7], tabConfig: args[8] ? JSON.parse(String(args[8])) : undefined, clone: args[9] ? JSON.parse(String(args[9])) : undefined, clones: args[10] ? JSON.parse(String(args[10])) : undefined, piSurface: args[11] ?? undefined, status: 'stopped' };
             await put(args[0], session); return { success: true, meta: { changes: 1 } };
           }
           if (sql.includes('DELETE FROM runtime_sessions')) {
@@ -105,7 +112,21 @@ export function createMockSessionD1(kv: MockKV): D1Database {
           }
           const session = await get(args[0], args[1]);
           if (!session) return { success: true, meta: { changes: 0 } };
-          if (sql.includes('SET boundary_activity_id=NULL')) {
+          if (sql.includes('SET pi_surface=?5')) {
+            const [,, generation, sequence, surface, intent] = args;
+            const canWrite = intent == null ? session.status === 'running' && !session.terminationIntentId
+              : session.status === 'stopping' && session.terminationIntentId === intent;
+            if (!canWrite || session.lifecycleGeneration !== generation || session.boundaryActivityId
+              || session.agentType !== 'pi' || session.workspace !== 'terminal' || session.terminalMode !== 'classic'
+              || (session.piSurfaceGeneration === generation && Number(sequence) <= Number(session.piSurfaceSequence))) {
+              return { success: true, meta: { changes: 0 } };
+            }
+            session.piSurface = surface;
+            session.effectivePiSurface = surface;
+            session.piSurfaceGeneration = generation;
+            session.piSurfaceSequence = sequence;
+          }
+          else if (sql.includes('SET boundary_activity_id=NULL')) {
             const completing = sql.includes("lifecycle_state='running'");
             if (session.status !== (completing ? 'running' : 'stopping')
                 || session.boundaryActivityId !== args[3]
@@ -158,7 +179,7 @@ export function createMockSessionD1(kv: MockKV): D1Database {
           else if (/SET\s+lifecycle_state='stopped'/.test(sql)) {
             if (session.status !== 'stopping' || session.terminationIntentId !== args[3]
               || (session.lifecycleGeneration ?? 0) !== args[2] || session.boundaryActivityId) return { success: true, meta: { changes: 0 } };
-            session.status = 'stopped'; session.lastActiveAt = args[4]; session.terminationIntentId = undefined; session.terminationGeneration = undefined;
+            session.status = 'stopped'; session.effectivePiSurface = undefined; session.lastActiveAt = args[4]; session.terminationIntentId = undefined; session.terminationGeneration = undefined;
             session.terminationClaimedAt = undefined; session.terminationSignalAcceptedAt = undefined;
             session.unreachableIncidentId = undefined; session.unreachableFirstObservedAt = undefined; session.unreachableDeadlineMs = undefined;
           }

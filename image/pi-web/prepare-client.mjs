@@ -8,7 +8,8 @@ if (manifest.name !== '@jmfederico/pi-web' || manifest.version !== '1.202611.6')
   throw new Error('Review the client patches against the new Pi Web artifact');
 }
 const assets = new URL('dist/client/assets/', root);
-const mains = readdirSync(assets).filter(name => /^main-[\w-]+\.js$/.test(name));
+const assetNames = readdirSync(assets);
+const mains = assetNames.filter(name => /^main-[\w-]+\.js$/.test(name));
 if (mains.length !== 1) throw new Error('Expected one pinned Pi Web main asset');
 const path = new URL(join(mains[0]), assets);
 const label = 'codeflarePickerModelLabel';
@@ -41,6 +42,14 @@ export function patchPiWebUserText(source) {
   const next = 'this.preserveDeferredLayout=this.content===void 0||this.replacing||!e.has(`text`),'
     + 'e.has(`intentKey`)&&this.content!==void 0&&this.text===this.displayedText&&this.closest(`article.msg.user`)&&'
     + '(this.formatMarkdown(),this.phase===`preview`&&this.showMarkdown()))}connectedCallback()';
+  return replaceReviewed(source, [[boundary, next]]);
+}
+
+function patchPiWebFilesChevron(source) {
+  // While the pane is closed, the derived split state stays false on resize.
+  // The tabs still need the raw desktop breakpoint to render the expand button.
+  const boundary = 'this.panelCollapse.workspacePanelCollapsed],()=>this.renderMobileMainTabs()';
+  const next = 'this.panelCollapse.workspacePanelCollapsed,this.appShell.isDesktopSideBySideLayout],()=>this.renderMobileMainTabs()';
   return replaceReviewed(source, [[boundary, next]]);
 }
 
@@ -179,5 +188,60 @@ export function patchPiWebManualAnswerHandoff(source) {
 }
 
 const source = readFileSync(path, 'utf8');
-const patched = patchPiWebManualAnswerHandoff(patchPiWebDialogDismissal(patchPiWebUserText(patchPiWebModelPicker(source))));
-if (patched !== source) writeFileSync(path, patched);
+// Empty history can become ready without changing any rendered rows. Let the
+// embedding layout observe the stock Lit property without polling indefinitely.
+const readiness = 'C({type:Boolean})],W.prototype,`historyReady`,void 0)';
+const reflectedReadiness = 'C({type:Boolean,reflect:!0,attribute:`data-codeflare-history-ready`})],W.prototype,`historyReady`,void 0)';
+const updateHistory = 'updated(e){const handoff=this.codeflarePendingHandoff;';
+const notifyHistory = updateHistory + 'if(e.has(`historyReady`)||e.has(`sessionId`))this.dispatchEvent(new Event(`codeflare-transcript-readiness`,{bubbles:!0,composed:!0}));';
+const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebDialogDismissal,
+  patchPiWebManualAnswerHandoff, patchPiWebFilesChevron].reduce((asset, patch) => patch(asset), source);
+const patched = replaceReviewed(chromePatched, [[readiness, reflectedReadiness], [updateHistory, notifyHistory]]);
+function patchPiWebStartupDocument(documentSource) {
+  const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));
+  if (entrypoints.length !== 1) throw new Error('Expected one pinned Pi Web document entry');
+  const [entrypoint] = entrypoints;
+  const documentEntry = `<script type="module" crossorigin src="./assets/${entrypoint}"></script>`;
+  const entrySource = readFileSync(new URL(entrypoint, assets), 'utf8');
+  const startupChunks = ['main', 'styles', 'vendor-editor-core', 'vendor-editor-languages'].map(prefix => {
+    const matches = assetNames.filter(name => new RegExp(`^${prefix}-[\\w-]+\\.js$`).test(name));
+    if (matches.length !== 1 || !entrySource.includes(`"./${matches[0]}"`)) {
+      throw new Error(`Pinned Pi Web startup chunk drift: ${prefix}`);
+    }
+    return matches[0];
+  });
+  // Start the stock entrypoint's own startup fetches with the document, not
+  // after the entrypoint's network round trip. These are static scoped reads.
+  const preloads = startupChunks.map(name => `<link rel="modulepreload" crossorigin href="./assets/${name}">`);
+  return replaceReviewed(documentSource, [
+    ['<html lang="en" data-pi-web-loading>', '<html lang="en" data-pi-web-loading data-codeflare-transcript-readiness>'],
+    [documentEntry, [...preloads, documentEntry].join('\n    ')],
+  ]);
+}
+
+const index = new URL('dist/client/index.html', root);
+const documentSource = readFileSync(index, 'utf8');
+const documentPatched = patchPiWebStartupDocument(documentSource);
+const routes = new URL('dist/server/sessions/sessionRoutes.js', root);
+const routesSource = readFileSync(routes, 'utf8');
+const snapshotRoute = '    app.get(`${prefix}/sessions/:sessionId/transcript-snapshot`, async (request, reply) => {';
+// Host consumes this private timing header; no ID, path, or transcript data.
+const routesPatched = replaceReviewed(routesSource, [[snapshotRoute, snapshotRoute + `
+        if (process.env.CODEFLARE_PI_WEB_DAEMON === '1') {
+            reply.header('X-Codeflare-Stock-Transcript-Received', String(Math.round(performance.timeOrigin + performance.now())));
+        }`]]);
+
+const gateway = new URL('dist/server/sessiond/sessionProxyRoutes.js', root);
+const gatewaySource = readFileSync(gateway, 'utf8');
+const replyStatus = '            reply.code(upstream.statusCode);\n            if (cancellation !== undefined)';
+const gatewayPatched = replaceReviewed(gatewaySource, [[replyStatus, `            reply.code(upstream.statusCode);
+            const stockReceived = upstream.headers['x-codeflare-stock-transcript-received'];
+            if (process.env.CODEFLARE_PI_WEB_DAEMON === '1' && typeof stockReceived === 'string' && /^\\d{13}$/.test(stockReceived)) {
+                reply.header('X-Codeflare-Stock-Transcript-Received', stockReceived);
+            }
+            if (cancellation !== undefined)`]]);
+
+for (const [file, original, updated] of [[path, source, patched], [index, documentSource, documentPatched],
+  [routes, routesSource, routesPatched], [gateway, gatewaySource, gatewayPatched]]) {
+  if (updated !== original) writeFileSync(file, updated);
+}

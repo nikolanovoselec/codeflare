@@ -2281,15 +2281,16 @@ describe('Session Store', () => {
     });
 
     it.each([undefined, 'chat'] as const)('REQ-TERM-043: matching Ready keeps Open available for surface %s', async surface => {
-      const id = 'terminal-ready-session';
+      const id = surface === 'chat' ? 'chat-ready-session' : 'terminal-ready-session';
       mockGetSessions.mockResolvedValue([{
         id, name: 'Terminal', workspace: 'terminal', status: 'stopped', lifecycle: 'stopped', generation: 6, revision: 1,
         createdAt: new Date().toISOString(), lastAccessedAt: new Date().toISOString(),
       }]);
       await sessionStore.loadSessions();
-      const ready = { stage: 'ready', progress: 100, message: 'Container ready' } as const;
+      const effectivePiSurface = surface ?? 'terminal';
+      const ready = { stage: 'ready', progress: 100, message: 'Container ready', effectivePiSurface } as const;
       let deliverReady!: () => void;
-      vi.mocked(api.startSession).mockImplementation((_id, onProgress, onComplete) => {
+      vi.mocked(api.startSession).mockImplementationOnce((_id, onProgress, onComplete) => {
         deliverReady = () => { onProgress(ready); onComplete(7, 12); };
         return () => {};
       });
@@ -2320,26 +2321,65 @@ describe('Session Store', () => {
         expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
         deliverReady();
         await starting;
-        if (surface === 'chat') {
-          const confirmed = () => sessionStore.sessions.find(session => session.id === id);
-          expect(confirmed()).toMatchObject({ generation: 7, lifecycle: 'running' });
-          expect(confirmed()?.revision).toBe(12);
-          expect(getPiWebStatus).toHaveBeenCalledWith(id, 7, expect.any(AbortSignal));
-          mockGetBatchSessionStatus.mockResolvedValueOnce({ statuses: {
-            [id]: { status: 'stopped', lifecycle: 'stopped', generation: 6, revision: 9, ptyActive: false },
-          } });
-          await sessionStore.refreshSessionStatuses();
-          expect(confirmed()).toMatchObject({ generation: 7, lifecycle: 'running' });
-        }
+        const confirmed = () => sessionStore.sessions.find(session => session.id === id);
+        expect(confirmed()).toMatchObject({ generation: 7, lifecycle: 'running', revision: 12, effectivePiSurface });
+        if (surface === 'chat') expect(getPiWebStatus).toHaveBeenCalledWith(id, 7, expect.any(AbortSignal));
+        mockGetBatchSessionStatus.mockResolvedValueOnce({ statuses: {
+          [id]: { status: 'stopped', lifecycle: 'stopped', generation: 6, revision: 9, ptyActive: false },
+        } });
+        await sessionStore.refreshSessionStatuses();
+        expect(confirmed()).toMatchObject({ generation: 7, lifecycle: 'running', effectivePiSurface });
         expect(screen.getByText('Ready to open', { selector: '.init-progress-stage-label' })).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: 'Open' }));
         expect(screen.queryByTestId('init-progress')).not.toBeInTheDocument();
         expect(sessionStore.sessions.find(session => session.id === id)?.status).toBe('running');
-      } finally { cleanup(); }
+      } finally {
+        cleanup();
+        sessionStore.dismissInitProgressForSession(id);
+        sessionStore._resetStartupGuards();
+        mockGetSessions.mockResolvedValue([]);
+        mockGetBatchSessionStatus.mockResolvedValue({ statuses: {} });
+        await sessionStore.loadSessions();
+      }
+    });
+
+    it.each(['poll', 'catalog'] as const)('keeps effective Code while a stopped batch result is guarded (%s)', async source => {
+      const id = `guarded-pi-${source}`;
+      const stopped = { id, name: 'Pi', workspace: 'terminal' as const, agentType: 'pi' as const, terminalMode: 'classic' as const,
+        status: 'stopped' as const, lifecycle: 'stopped' as const, generation: 6, revision: 1, piSurface: 'chat' as const,
+        createdAt: new Date().toISOString(), lastAccessedAt: new Date().toISOString() };
+      mockGetSessions.mockResolvedValue([stopped]);
+      await sessionStore.loadSessions();
+      vi.mocked(api.startSession).mockImplementationOnce((_id, progress, complete) => {
+        progress({ stage: 'ready', progress: 100, message: 'Container ready', effectivePiSurface: 'terminal' });
+        complete(7, 12, true);
+        return () => {};
+      });
+      try {
+        await sessionStore.startSession(id);
+        sessionStore.dismissInitProgressForSession(id);
+        const running = { ...stopped, status: 'running' as const, lifecycle: 'running' as const,
+          generation: 7, revision: 12, effectivePiSurface: 'terminal' as const };
+        mockGetSessions.mockResolvedValue([running]);
+        mockGetBatchSessionStatus.mockResolvedValue({ statuses: {
+          [id]: { status: 'stopped', lifecycle: 'stopped', generation: 7, revision: 13, piSurface: 'chat' },
+        } });
+        if (source === 'poll') await sessionStore.refreshSessionStatuses();
+        else await sessionStore.loadSessions();
+        expect(sessionStore.sessions.find(session => session.id === id)).toMatchObject({
+          status: 'running', lifecycle: 'running', generation: 7, effectivePiSurface: 'terminal', piSurface: 'chat',
+        });
+      } finally {
+        sessionStore.dismissInitProgressForSession(id);
+        sessionStore._resetStartupGuards();
+        mockGetSessions.mockResolvedValue([]);
+        mockGetBatchSessionStatus.mockResolvedValue({ statuses: {} });
+        await sessionStore.loadSessions();
+      }
     });
 
     it('advances Chat Ready past an older revision for the same generation', async () => {
-      const id = 'abcdef0123456789';
+      const id = 'abcdef0123456790';
       mockGetSessions.mockResolvedValue([{
         id, name: 'Pi', workspace: 'terminal', agentType: 'pi', terminalMode: 'classic',
         status: 'stopped', lifecycle: 'stopped', generation: 6, revision: 10,
@@ -2347,7 +2387,7 @@ describe('Session Store', () => {
       }]);
       await sessionStore.loadSessions();
       let deliverReady!: () => void;
-      vi.mocked(api.startSession).mockImplementation((_id, onProgress, onComplete) => {
+      vi.mocked(api.startSession).mockImplementationOnce((_id, onProgress, onComplete) => {
         deliverReady = () => {
           onProgress({ stage: 'ready', progress: 100, message: 'Container ready' });
           onComplete(7, 12);
@@ -2359,46 +2399,64 @@ describe('Session Store', () => {
         [id]: { status: 'starting', lifecycle: 'starting', generation: 7, revision: 11, ptyActive: false },
       } };
       const session = () => sessionStore.sessions.find(row => row.id === id);
-      mockGetBatchSessionStatus.mockResolvedValueOnce(observed);
-      await sessionStore.refreshSessionStatuses();
-      expect(session()).toMatchObject({ lifecycle: 'starting', generation: 7, revision: 11 });
-      deliverReady();
-      await starting;
-      sessionStore.dismissInitProgressForSession(id);
-      mockGetBatchSessionStatus.mockResolvedValueOnce(observed);
-      await sessionStore.refreshSessionStatuses();
-      expect(session()).toMatchObject({ status: 'running', lifecycle: 'running', generation: 7, revision: 12 });
+      try {
+        mockGetBatchSessionStatus.mockResolvedValueOnce(observed);
+        await sessionStore.refreshSessionStatuses();
+        expect(session()).toMatchObject({ lifecycle: 'starting', generation: 7, revision: 11 });
+        deliverReady();
+        await starting;
+        sessionStore.dismissInitProgressForSession(id);
+        mockGetBatchSessionStatus.mockResolvedValueOnce(observed);
+        await sessionStore.refreshSessionStatuses();
+        expect(session()).toMatchObject({ status: 'running', lifecycle: 'running', generation: 7, revision: 12 });
+      } finally {
+        sessionStore.stopAllPolling();
+        sessionStore.dismissInitProgressForSession(id);
+        sessionStore._resetStartupGuards();
+        mockGetSessions.mockResolvedValue([]);
+        mockGetBatchSessionStatus.mockResolvedValue({ statuses: {} });
+        await sessionStore.loadSessions();
+      }
     });
 
     it('confirms Stop immediately after Chat Ready without a batch refresh', async () => {
-      vi.useFakeTimers();
-      const id = 'abcdef0123456789';
+      const id = 'abcdef0123456791';
+      const session = () => sessionStore.sessions.find(session => session.id === id);
       try {
         mockGetSessions.mockResolvedValue([{
-          id, name: 'Pi', workspace: 'terminal', agentType: 'pi', terminalMode: 'classic',
+          id, name: 'Pi', workspace: 'terminal', agentType: 'pi', terminalMode: 'classic', piSurface: 'chat',
           status: 'stopped', lifecycle: 'stopped', generation: 6, revision: 10,
           createdAt: new Date().toISOString(), lastAccessedAt: new Date().toISOString(),
         }]);
         await sessionStore.loadSessions();
-        vi.mocked(api.startSession).mockImplementation((_id, onProgress, onComplete) => {
+        vi.mocked(api.startSession).mockImplementationOnce((_id, onProgress, onComplete) => {
           queueMicrotask(() => {
-            onProgress({ stage: 'ready', progress: 100, message: 'Container ready' });
+            onProgress({ stage: 'ready', progress: 100, message: 'Container ready', effectivePiSurface: 'chat' });
             onComplete(7, 12);
           });
           return () => {};
         });
         await sessionStore.startSession(id, 'chat');
+        expect(session()?.effectivePiSurface).toBe('chat');
         mockStopSession.mockResolvedValue(undefined);
         mockGetBatchSessionStatus.mockResolvedValue({ statuses: {
-          [id]: { status: 'stopped', lifecycle: 'stopped', generation: 7, revision: 13, ptyActive: false },
+          [id]: { status: 'stopped', lifecycle: 'stopped', generation: 7, revision: 13, ptyActive: false, piSurface: 'chat' },
         } });
         const stopping = sessionStore.stopSession(id);
         await vi.advanceTimersByTimeAsync(STOP_POLL_INTERVAL_MS);
-        expect(sessionStore.sessions.find(session => session.id === id)).toMatchObject({
-          status: 'stopped', generation: 7, revision: 13,
+        expect(session()).toMatchObject({
+          status: 'stopped', generation: 7, revision: 13, piSurface: 'chat',
         });
+        expect(session()?.effectivePiSurface).toBeUndefined();
         await stopping;
-      } finally { sessionStore.stopAllPolling(); vi.useRealTimers(); }
+      } finally {
+        sessionStore.stopAllPolling();
+        sessionStore.dismissInitProgressForSession(id);
+        sessionStore._resetStartupGuards();
+        mockGetSessions.mockResolvedValue([]);
+        mockGetBatchSessionStatus.mockResolvedValue({ statuses: {} });
+        await sessionStore.loadSessions();
+      }
     });
 
     it('REQ-GITHUB-320: enables Open while restoration runs and shows its later partial outcome', async () => {

@@ -8,10 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 for (const name of ['pi-mcp-adapter', 'pi-open-tui', 'pi-smart-compact', 'pi-hermes-memory']) {
 test(`REQ-OPS-054 AC6: the real Pi updater preserves aligned pins and startup filters (${name})`, () => {
-  const workflow = readFileSync(new URL('../../.github/workflows/bump-shadow-pins.yml', import.meta.url), 'utf8');
-  const scripts = [...workflow.matchAll(/node <<'NODE'\n([\s\S]*?)\n\s*NODE/g)]
-    .map(match => match[1]).filter(script => script.includes('const { PKG, CUR, LAT } = process.env;'));
-  if (scripts.length !== 1) throw Error('Cannot select the declared Pi package updater');
+  const updater = fileURLToPath(new URL('../../scripts/ci/apply-pi-extension-pin.mjs', import.meta.url));
   const root = mkdtempSync(join(tmpdir(), 'pi-shadow-pin-'));
   const current = '5.3.1';
   const latest = '5.3.2'; // Fixture-only version strings; no installation or publication.
@@ -26,7 +23,7 @@ test(`REQ-OPS-054 AC6: the real Pi updater preserves aligned pins and startup fi
       { source: `npm:${name}@${current}`, extensions: [] }, 'npm:unrelated@1.0.0',
     ] }));
     writeFileSync(join(root, 'host/__tests__/pi-settings-packages.test.js'), `pkg.dependencies['${name}'], '${current}'\npiPackage.dependencies['${name}'], '${current}'\npiPackage.dependencies['unrelated'], '${current}'\n`);
-    const result = spawnSync(process.execPath, ['-e', scripts[0]], { cwd: root, encoding: 'utf8',
+    const result = spawnSync(process.execPath, [updater], { cwd: root, encoding: 'utf8',
       env: { ...process.env, PKG: name, CUR: current, LAT: latest } });
     assert.equal(result.status, 0, result.stderr);
     for (const path of ['preseed/agents/pi/package.json', 'preseed/npm-tools/package.json']) {

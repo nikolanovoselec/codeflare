@@ -257,7 +257,7 @@ app.post('/start', containerStartRateLimiter, async (c) => {
     const eligible = !sessionData.boundaryActivityId && isPiWebEligible(sessionData)
       && (await allowedAgents(c.env)).includes('pi');
     if (requestedSurface && !eligible) throw new ValidationError('Surface selection requires a Classic Pi Terminal workspace');
-    const surface = eligible ? requestedSurface ?? 'terminal' : undefined;
+    const surface = eligible ? sessionData.piSurface ?? 'terminal' : undefined;
 
     const containerId = getContainerId(bucketName, sessionId);
     const shortContainerId = containerId.substring(0, CONTAINER_ID_DISPLAY_LENGTH);

@@ -4,8 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME, WS_RATE_LIMIT_MAX_CONNECTIONS } from '../../lib/constants';
 import { SESSION_JWT_AUD, signSessionJWT } from '../../lib/session-jwt';
 import { setLogLevel } from '../../lib/logger';
+import { D1SessionRepository } from '../../lib/session-repository';
 import { handlePiWebRequest } from '../../routes/pi-web';
-import type { Env, Session } from '../../types';
+import type { Env, PiSurface, Session } from '../../types';
 import { createMockKV } from '../helpers/mock-kv';
 import { createMockSessionD1 } from '../helpers/mock-session-d1';
 
@@ -28,7 +29,8 @@ const COOKIE_SIGNING_KEY = 'pi-web-route-fixture-signing-key';
 const LAST_ACCESS = '2026-01-01T00:00:00.000Z';
 const QUERY = '?v=a%2Fb&v=two+words&empty=&bare';
 
-type StoredSession = Session & { lifecycleGeneration: number; terminationIntentId?: string; boundaryActivityId?: string };
+type StoredSession = Session & { lifecycleGeneration: number; terminationIntentId?: string; boundaryActivityId?: string;
+  piSurface?: PiSurface; effectivePiSurface?: PiSurface; piSurfaceGeneration?: number; piSurfaceSequence?: number; };
 type Ingress = { transport: 'http' | 'native' | 'wake'; container: string; request: Request };
 
 async function loginCookie(email: string): Promise<string> {
@@ -45,6 +47,9 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
   let ordinary: boolean;
   let authorityDelayMs: number;
   let upstreamStatus: number;
+  let upstreamHeaders: HeadersInit;
+  let switchStatus: { phase: string; surface: PiSurface } | undefined;
+  let beforeSwitchStatus: (() => void) | undefined;
 
   function putSession(fields: Partial<StoredSession> = {}, owner = OWNER) {
     kv._set(`session:${owner}:${SID}`, {
@@ -62,6 +67,9 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
     ordinary = true;
     authorityDelayMs = 0;
     upstreamStatus = 200;
+    upstreamHeaders = {};
+    switchStatus = undefined;
+    beforeSwitchStatus = undefined;
     for (const email of [OWNER_EMAIL, OTHER_EMAIL]) {
       kv._set(`user:${email}`, { addedBy: 'test', role: 'user', accessTier: 'standard', subscriptionTier: 'standard' });
     }
@@ -95,7 +103,11 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
         forwardExisting: async (request: Request) => {
           if (new URL(request.url).pathname === '/health') return Response.json({ status: 'healthy', terminalServiceReady: true });
           push('http', name, request);
-          return new Response('pi-web private port', { status: upstreamStatus });
+          if (switchStatus && request.method === 'GET' && new URL(request.url).pathname === `${PREFIX}_switch`) {
+            beforeSwitchStatus?.();
+            return Response.json(switchStatus, { status: upstreamStatus, headers: upstreamHeaders });
+          }
+          return new Response('pi-web private port', { status: upstreamStatus, headers: upstreamHeaders });
         },
         fetch: async (request: Request) => {
           push(request.headers.get('Upgrade')?.toLowerCase() === 'websocket' ? 'native' : 'wake', name, request);
@@ -238,6 +250,67 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
       random.mockRestore();
       log.mockRestore();
     }
+  });
+
+  it('REQ-AGENT-276 AC8: a confirmed switch status updates the public session mode before acknowledgement', async () => {
+    const receiptHeader = 'x-codeflare-pi-mode-receipt';
+    const status = `${PREFIX}_switch?generation=${GENERATION}&requestId=${ATTEMPT}`;
+    putSession({ piSurface: 'chat', effectivePiSurface: 'chat' });
+    putSession({ piSurface: 'chat', effectivePiSurface: 'chat' }, OTHER);
+    const repo = new D1SessionRepository(env.USAGE_DB);
+    const forged = JSON.stringify({ generation: GENERATION, sequence: 90, surface: 'terminal' });
+    switchStatus = { phase: 'waiting', surface: 'chat' };
+    expect((await handlePiWebRequest(request(status, { headers: { [receiptHeader]: forged } }), env)).ok).toBe(true);
+    expect(await repo.getSession(OWNER, SID)).toMatchObject({ piSurface: 'chat', effectivePiSurface: 'chat', responseRevision: 0 });
+
+    for (const receipt of [
+      { generation: GENERATION - 1, sequence: 90, surface: 'terminal' },
+      { generation: GENERATION, sequence: 2, surface: 'terminal' },
+      { generation: GENERATION, sequence: 1, surface: 'chat' },
+      { generation: GENERATION, sequence: 2, surface: 'terminal' },
+    ] as const) {
+      upstreamHeaders = { [receiptHeader]: JSON.stringify(receipt) };
+      switchStatus = { phase: 'complete', surface: receipt.surface };
+      const response = await handlePiWebRequest(request(status), env);
+      expect(response.status).toBe(receipt.sequence === 1 ? 409 : 200);
+      if (response.ok) expect(await response.json()).toEqual(switchStatus);
+      expect(response.headers.has(receiptHeader)).toBe(false);
+      const expected = receipt.generation < GENERATION ? 'chat' : 'terminal';
+      expect(await repo.getSession(OWNER, SID)).toMatchObject({ piSurface: expected, effectivePiSurface: expected,
+        responseRevision: receipt.generation < GENERATION ? 0 : 1 });
+    }
+    expect(await repo.getSession(OTHER, SID)).toMatchObject({ piSurface: 'chat', effectivePiSurface: 'chat' });
+
+    // A replacement may start while the private response is in flight.
+    upstreamHeaders = { [receiptHeader]: JSON.stringify({ generation: GENERATION, sequence: 3, surface: 'terminal' }) };
+    beforeSwitchStatus = () => putSession({ lifecycleGeneration: GENERATION + 1, piSurface: 'chat', effectivePiSurface: 'chat' });
+    const superseded = await handlePiWebRequest(request(status), env);
+    expect(superseded.status).toBe(409);
+    expect(superseded.headers.has(receiptHeader)).toBe(false);
+    expect(await repo.getSession(OWNER, SID)).toMatchObject({ lifecycleGeneration: GENERATION + 1,
+      piSurface: 'chat', effectivePiSurface: 'chat', responseRevision: 0 });
+  });
+
+  it.each([
+    { change: 'a newer mode', generation: GENERATION, sequence: 3, surface: 'chat' },
+    { change: 'a newer sequence for the same mode', generation: GENERATION, sequence: 4, surface: 'terminal' },
+    { change: 'a replacement generation', generation: GENERATION + 1, sequence: 0, surface: 'chat' },
+  ] as const)('REQ-AGENT-276 AC8: refuses an already recorded receipt superseded by $change in flight', async ({ generation, sequence, surface }) => {
+    const receiptHeader = 'x-codeflare-pi-mode-receipt';
+    putSession({ piSurface: 'terminal', effectivePiSurface: 'terminal', piSurfaceGeneration: GENERATION, piSurfaceSequence: 2 });
+    switchStatus = { phase: 'complete', surface: 'terminal' };
+    upstreamHeaders = { [receiptHeader]: JSON.stringify({ generation: GENERATION, sequence: 2, surface: 'terminal' }) };
+    beforeSwitchStatus = () => putSession({ lifecycleGeneration: generation, piSurface: surface, effectivePiSurface: surface,
+      piSurfaceGeneration: generation, piSurfaceSequence: sequence });
+
+    const response = await handlePiWebRequest(request(`${PREFIX}_switch?generation=${GENERATION}`), env);
+    expect(response.status).toBe(409);
+    expect(response.headers.has(receiptHeader)).toBe(false);
+    const session = await new D1SessionRepository(env.USAGE_DB).getSession(OWNER, SID);
+    expect(session).toMatchObject({
+      lifecycleGeneration: generation, piSurface: surface, effectivePiSurface: surface, responseRevision: 0,
+    });
+    expect(session?.piSurfaceReceiptSequence).toBe(sequence || undefined);
   });
 
   it('REQ-AGENT-272 AC5: submits, reads, and cancels only the owned generation’s exact handoff request', async () => {

@@ -538,7 +538,8 @@ async function recordFinalSyncAudit(host: LifecycleHost, result: FinalSyncResult
  * resurrect the KV entry (REQ-SESSION-009).
  */
 export async function destroy(host: LifecycleHost, context?: LifecycleLogContext,
-  onNativeExit?: () => Promise<void>, quiesceStart?: () => Promise<void>, finalSave: PriorFinalSave = false, finalEventsAttempted = false): Promise<void> {
+  onNativeExit?: () => Promise<void>, quiesceStart?: () => Promise<void>, finalSave: PriorFinalSave = false, finalEventsAttempted = false,
+  beforeNativeStop?: (authToken: string) => Promise<void>): Promise<void> {
   const diagnostic: LifecycleLogContext = context ? { ...context } : {
     sessionId: host._sessionId, lifecycleGeneration: host._observedLifecycleGeneration ?? null, incidentId: null, reason: 'unknown',
   };
@@ -678,6 +679,11 @@ export async function destroy(host: LifecycleHost, context?: LifecycleLogContext
     host.logger.warn('Final sync audit exceeded teardown deadline', { ...diagnostic, errorClass: 'final_sync_audit_failed' });
   }
 
+  if (auditAuthToken && beforeNativeStop) {
+    const token = auditAuthToken;
+    try { await withinDeadline(() => beforeNativeStop(token)); }
+    catch { host.logger.warn('Could not record final Pi mode before Stop', { ...diagnostic }); }
+  }
   assertCurrent();
   if (host.ctx.container?.running) {
     try {

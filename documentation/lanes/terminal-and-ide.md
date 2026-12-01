@@ -28,13 +28,15 @@ The persisted per-session terminal stamp is immutable. Classic owns Codeflare ta
 
 `/api/terminal/{sessionId}-{terminalId}/ws` remains the existing authenticated Worker→DO→host transport. PTY output is raw, with typed JSON control frames for resize/process name/restore/kill and notification coordination. No application ping/pong or browser Herdr protocol is added. [REQ-TERM-002](../../sdd/spec/terminal.md#req-term-002-websocket-connection-to-container-pty) owns Herdr outer-ID rejection and the Enterprise same-owner/generation reconnect fence. See also [API](api-reference.md) and [Security](security.md). See [REQ-TERM-019](../../sdd/spec/terminal.md#req-term-019-terminal-websocket-control-frames-and-protocol-guards).
 
-Dashboard opens no terminal sockets, but can retain one already-connected untiled Classic or single Herdr pane without allowing hidden input, resize, or reconnect. Single-session Classic exposes its active tabs or tiles, Herdr one surface, and MultiView one outer surface per member. <!-- @impl: web-ui/src/components/TerminalArea.tsx::TerminalArea --> Leaving the visible set disposes non-retained panes without killing their PTYs. Focus handoff does not remount/reconnect; focused visible pane claims resize authority before publishing fitted dimensions. Stale cleanup cannot close a newer owner; losing focus before open clears pending resize authority. Herdr visibility return forces current-pane repaint with same-size resize even if dimensions did not change. [REQ-TERM-011](../../sdd/spec/terminal.md#req-term-011-visible-terminal-panes-own-websocket-connections), [REQ-TERM-016](../../sdd/spec/terminal.md#req-term-016-terminal-pane-reconnect-and-resize-authority), [REQ-TERM-017](../../sdd/spec/terminal.md#req-term-017-multiview-pane-focus-and-input-routing).
+Dashboard opens no terminal sockets, but can retain one already-connected untiled Classic or single Herdr pane without allowing hidden input, resize, or reconnect. Single-session Classic exposes its active tabs or tiles, Herdr one surface, and MultiView one outer surface per member. <!-- @impl: web-ui/src/components/TerminalArea.tsx::TerminalArea --> Leaving the visible set disposes non-retained panes without killing their PTYs. Focus handoff does not reconnect, and stale cleanup cannot close a newer connection. [REQ-TERM-011](../../sdd/spec/terminal.md#req-term-011-visible-terminal-panes-own-websocket-connections), [REQ-TERM-017](../../sdd/spec/terminal.md#req-term-017-multiview-pane-focus-and-input-routing).
+
+An eligible terminal can request PTY resize authority after user interaction; window focus targets the focused pane. Passive refits cannot displace another browser’s authority. Pane focus loss, browser blur, or hiding cancels queued claims without closing the PTY. When the browser tab becomes visible, a visible Herdr pane with a measurable container repaints locally. It sends its fitted size, even if unchanged, over an eligible open connection; the Host applies it only if that connection may resize. [REQ-TERM-016](../../sdd/spec/terminal.md#req-term-016-terminal-pane-reconnect-and-resize-authority).
 
 A Host-confirmed Vibe-to-Code handoff may attach or reconnect only one rendered destination pane in the current session and generation. Until reveal, it sends no input, focus, or resize frames. See the [tiled handoff regression](../../web-ui/src/__tests__/components/Layout.test.tsx). <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/stores/terminal.ts::connect -->
 
 At `mounting` the visible pane initiates one attachment lifecycle; it does not bypass public endpoint readiness. The endpoint returns retryable 1013 before the terminal service is ready and does not assign a PTY. See [REQ-TERM-046](../../sdd/spec/terminal.md#req-term-046-visible-terminal-startup-connection) for mounting behavior; it does not establish endpoint authority.
 
-The store publishes Ready only after confirming the completion still belongs to the current Start. <!-- @impl: web-ui/src/stores/session.ts::startSession --> The single-pane Terminal keeps showing startup progress until that pane’s browser socket is connected. Focus and display await OPEN, which reveals and focuses the same mounted pane without reconnecting it. Foreign panes are unchanged. [REQ-TERM-043](../../sdd/spec/terminal.md#req-term-043-visible-terminal-readiness-gating) owns OPEN display and focus.
+The store publishes Ready only after confirming the completion still belongs to the current Start. <!-- @impl: web-ui/src/stores/session.ts::startSession --> The single-pane Terminal keeps showing startup progress until that pane’s browser socket is connected. OPEN reveals the same mounted pane without reconnecting it. Desktop keyboard focus also requires a foreground browser and respects [focus preservation](../../sdd/spec/terminal.md#req-term-016-terminal-pane-reconnect-and-resize-authority). Foreign panes are unchanged. [REQ-TERM-043](../../sdd/spec/terminal.md#req-term-043-visible-terminal-readiness-gating) owns OPEN display and focus.
 
 OPEN still renders the selected pane before viewport dimensions are known. Genuine PTY reattachment first restores the host serialized screen. [REQ-TERM-044](../../sdd/spec/terminal.md#req-term-044-terminal-restore-and-readiness-rendering) owns restore/rendering obligations.
 
@@ -86,12 +88,15 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - When **Open** appears, the row still says **Loading Chat** with its final elapsed time, success text, and a muted-success icon background.
 - Repeat with reduced motion enabled: the timer still advances, but the icon does not spin.
 - Code shows **Connecting Terminal**. Only when Open is available does the final step say **Ready to open**.
-- In Standard and Pro where available, start Chat-first and Terminal-first in Classic. Send a synthetic message, Stop normally, then resume in the other surface. Only the selected primary opens the saved conversation.
-- On a disposable account with no saved surface preference, start a stopped Classic Pi session from its card without choosing a mode.
-- Save **Vibe**, then set **VS Code** as the default workspace. Confirm the mode picker is hidden and restart the same stopped Classic Pi session, not a new VS Code session.
+- In Standard and Pro where available, start Chat-first and Terminal-first in Classic. Send a synthetic message, Stop normally, then Resume in the same surface. Switch inside the workspace to verify the other writer opens the same conversation.
+- On a disposable account, start a legacy Classic Pi session without a stored mode from its card without choosing a mode.
+- With a saved Code session, set the Dashboard preference to **Vibe** and the default workspace to **VS Code**. Confirm the picker is hidden. Restart that stopped Classic Pi session.
 - In both runs, verify **Loading Chat** never appears and **Open** reveals the already-mounted Terminal.
+- Record stage changes during one cold Code and one cold Vibe Start. Transient probes must not rewind progress; a confirmed failure can still end startup.
+- For Vibe, record iframe creation, loader removal, **Open** availability, and empty-history compaction separately. Do not refresh a slow history load.
 - The [Layout regression](../../web-ui/src/__tests__/components/Layout.test.tsx) checks that the startup UI stays mounted while the first Host status is pending ([REQ-TERM-043 AC6](../../sdd/spec/terminal.md#req-term-043-visible-terminal-readiness-gating)). It uses a mock Terminal and does not track sockets.
-- On Chat-first Start and Resume, verify the stock frame loads behind the startup overlay. Once the Host confirms Chat and five seconds have passed since the stock loader disappeared, **Open** becomes available on a best-effort basis.
+- On Chat-first Start and Resume, verify the stock frame loads behind the overlay. Current images enable **Open** only after Host confirmation and matching history readiness. A ready empty conversation is sized before **Open**.
+- Older images without transcript readiness reporting retain a five-second grace after the loader disappears.
 - After **Open** appears, wait over 25 seconds before clicking it. Verify it reveals the same frame without starting native Pi.
 - For [REQ-AGENT-291](../../sdd/spec/agents.md#req-agent-291-mobile-focus-on-new-chat-open), start a new empty Vibe session on both a physical iPhone (Safari) and Android phone (Chrome), with the keyboard closed.
 - Tap **Open** once. The OS keyboard should appear and typing should land in the retained stock composer without a second tap. DOM focus or desktop emulation does not verify the OS keyboard.
@@ -187,7 +192,8 @@ For [REQ-AGENT-282](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigat
 Use these checks for the handoff header in [REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff) and panel sizing in [REQ-AGENT-287](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout).
 
 - Above the phone breakpoint, compare the outer iframe and the single Codeflare session header. Their left and right edges match, the header sits immediately above the frame, and the pair is centered in the workspace.
-- After subtracting the header height, allow 1440 × 900 CSS px and expect an 800 × 720 frame at rest. Repeat with 900 × 1600 CSS px and expect 720 × 1200. Together these exercise the percentage and both caps.
+- For a full-height conversation at 1200 CSS px wide with 900 CSS px left below the header, expect an 800 × 720 CSS px frame. At 900 px wide with 1600 px left below the header, expect 720 × 1200 CSS px.
+- At 1440 CSS px wide with 900 CSS px left below the header, expect a 1200 × 720 CSS px frame. Check the split separately with the workspace chevron below.
 - At 390 and 640 CSS px, verify the single outer header stays at the top edge, inside the safe area, for compact and full Chat. Full Chat fills the remaining area without gutters, border, or rounding.
 - At 641 CSS px, verify the centered header and frame return.
 - Above the phone breakpoint, compare workspace widths of 760 and 761 CSS px at a height above 480 px. Expect 12 px gutters plus safe-area insets at 760 px and proportional sizing at 761 px.
@@ -231,10 +237,12 @@ Use these checks for the handoff header in [REQ-AGENT-272](../../sdd/spec/agents
 - Send a first message and verify the title appears when stock supplies it. An authored **(no messages)** title stays visible.
 - With Codeflare active, verify the session-start summary and count, composer and placeholder, model label, and footer token and context counters match the normal message font size ([REQ-AGENT-282 AC6](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)).
 - Verify the session-start summary has top padding and the controls remain usable ([REQ-AGENT-282 AC7](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)).
-- Open a fresh Vibe conversation. Verify zero-height history and a usable composer. Above the phone breakpoint the header stays immediately above the frame; on phones only the Chat frame centers below the top-edge header ([REQ-AGENT-287](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
+- Open a fresh Vibe conversation with the side pane closed. Verify zero-height history and a usable composer. Above the phone breakpoint the header stays immediately above the frame; on phones only the Chat frame centers below the top-edge header ([REQ-AGENT-287](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
 - Send the first message. Verify Chat grows up and down without replacing the frame or losing composer focus. On phones, confirm the same header stays at the top.
 - Open a saved populated conversation and verify it starts full-size. Enable reduced motion and verify empty Chat expands instantly after the first message.
-- Open Files and return before sending a message; confirm Files gets the full panel. An early native question remains reachable without typing a message. For failed navigation, use the silent recovery check above.
+- In a Vibe workspace narrower than 1440 CSS px, open Files and return before sending a message. Files gets the full panel. An early native question remains reachable without typing a message.
+- At 1440 CSS px in a fresh browser profile, verify the Files pane is closed. Use **Expand workspace panel**, choose Files, and preview a file beside empty Chat. The open pane uses the normal frame height ([REQ-AGENT-305](../../sdd/spec/agents.md#req-agent-305-side-by-side-files-in-vibe)).
+- Use **Collapse workspace panel** and reopen it. Chat stays on the same conversation without a reload. Reload explicitly to check the saved choice, then resize to a narrow viewport where Chat and Files switch views.
 - On a phone, type without sending, then close and reopen the keyboard. History stays collapsed while the controls fit. Otherwise, Chat uses normal sizing without reloading ([REQ-AGENT-287 AC5](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
 - On mobile, switch between Chat and Files. The selected tab keeps its background shade but has no underline ([REQ-AGENT-289 AC9](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome)).
 - In Samsung Browser, lock then unlock the phone with Chat open, once empty and once populated. Check that the same frame visibly refits without a reload or another handoff ([REQ-AGENT-287 AC6](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
@@ -263,6 +271,8 @@ For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-th
 For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui), confirm the fresh-browser accent is `#00BAFF`. Save a custom accent and reload to verify it persists. Choose **Reset** in Appearance and confirm the accent returns to `#00BAFF`.
 
 #### Check stale frames and native questions
+
+For [Vibe provider sign-in](../../sdd/spec/agents.md#req-agent-304-vibe-provider-sign-in), use a disposable session without credentials for the selected provider. Run `/login` and select a listed provider. Verify instructions or a prompt appear instead of an HTTP error. Cancel and verify the prompt closes and the cancel response for that same flow reports `status: "cancelled"`. Leave response submission to the packaged smoke; do not enter credentials in this check.
 
 - Keep an old frame open during Terminal ownership. Refresh and reconnect its event socket; neither action can acquire a writer. A stale prompt cannot run. Worker tests separately exercise cross-owner and CSRF rejection.
 - Stop the session without resuming. Repeat the refresh and reconnect while stopped. No replacement starts and the generation stays unchanged. Resume Chat and repeat with the old frame while the same transcript is active in the new generation.
@@ -324,7 +334,9 @@ The restore checks below apply only if Herdr handoff is enabled in a future rele
 
 ### Browser terminal link activation
 
-OAuth shims print URLs rather than opening container browsers. The shared xterm link provider owns detection, reconstruction and browser opening. Classic retains activation; Herdr Ctrl-/Cmd-click and stationary mobile link taps open once without SGR input. Same-cell pointer jitter is allowed; moving cells cancels modified activation. Mobile link taps do not focus input or reset fullscreen history. Modified non-links still reach Herdr. Focused connected pane owns URL detection; cleanup is scoped to that session/terminal, never unscoped on ordinary unmount. <!-- @impl: web-ui/src/lib/terminal-link-provider.ts::registerMultiLineLinkProvider --> [REQ-TERM-015](../../sdd/spec/terminal.md#req-term-015-focused-pane-owns-url-detection), [REQ-TERM-042](../../sdd/spec/terminal.md#req-term-042-browser-terminal-link-activation).
+OAuth shims print URLs rather than opening container browsers. The shared xterm link provider owns detection, reconstruction and browser opening. Classic retains activation; Herdr Ctrl-/Cmd-click and stationary mobile link taps open once without SGR input. Same-cell pointer jitter is allowed; moving cells cancels modified activation. Mobile link taps do not focus input or reset fullscreen history. Modified non-links still reach Herdr. <!-- @impl: web-ui/src/lib/terminal-link-provider.ts::registerMultiLineLinkProvider --> [REQ-TERM-042](../../sdd/spec/terminal.md#req-term-042-browser-terminal-link-activation).
+
+The sign-in URL scanner belongs to the focused, initialized, connection-eligible pane visible in the workspace, even if the browser tab itself is hidden. Cleanup stays scoped to that session and terminal. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> [REQ-TERM-015](../../sdd/spec/terminal.md#req-term-015-focused-pane-owns-url-detection).
 
 Detected plain-text links exclude unmatched trailing closing parentheses and sentence punctuation after a prose wrapper from the destination and clickable range. Internal, balanced, and percent-encoded parentheses are preserved. <!-- @impl: web-ui/src/lib/terminal-url-delimiters.ts::trimTerminalUrlParentheses --> <!-- @impl: web-ui/src/lib/terminal-link-provider.ts::registerMultiLineLinkProvider -->
 
@@ -391,7 +403,15 @@ Try a tablet viewport such as 960px. In Vibe, open and close the Dashboard drawe
 
 Open the dropdown and verify **Vibe Mode** and **Code Mode**, with an accent-filled background only on the active choice and no “(Current)” suffix. With forced colors active, confirm the checkmark still distinguishes the active choice. In a running Pi workspace, switch modes and confirm the menu shows pending progress. When the destination activates, the menu closes and focus returns to its trigger.
 
-For [REQ-AGENT-276 AC2](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), select the other mode on Dashboard. Confirm Dashboard stays open and no session starts. Reload Dashboard and confirm the selected default persists.
+- For [REQ-AGENT-276 AC2](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), change the Dashboard mode. Confirm Dashboard stays open, no session starts, and the default persists after reload.
+- For [REQ-AGENT-276 AC7](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), with Pi still offered, reopen a running session in the opposite Dashboard mode after reload. It keeps its current mode without a handoff. Switch it from the workspace header.
+- For [REQ-AGENT-276 AC6](../../sdd/spec/agents.md#req-agent-276-vibe-and-code-workspace-preference), with Pi still offered, Stop the disposable session normally, change the Dashboard default, and Resume. It opens in its last confirmed workspace mode.
+
+For [REQ-AGENT-303](../../sdd/spec/agents.md#req-agent-303-session-surfaces-after-enterprise-pi-policy-changes), use disposable sessions where Pi remains installed but Enterprise policy no longer offers it:
+
+- Reopen a generation whose `effectivePiSurface` is `chat`. Verify the unavailable notice appears and the browser Network panel shows no `POST` to the Pi Web `/_switch` endpoint.
+- Resume a stopped session saved in Vibe. Verify Code opens and stays visible after reload.
+- After Resume and again after reload, use authenticated `GET /api/sessions/:id`. Verify its `session` object has `piSurface: "chat"` and `effectivePiSurface: "terminal"`. <!-- @impl: src/routes/session/crud.ts::app.get -->
 
 At 390px verify the icon-only dropdown sits before Profile and opens the same choices. Separately, on desktop, narrow the Dashboard card until the text no longer fits; the icon should replace it, and the label should return when it fits again.
 
@@ -469,11 +489,21 @@ In the installed mobile app, pull up at the bottom to open and down at the top t
 
 ### Recent Sessions acceptance
 
-For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), check the closed Vibe summary on a tablet and in a short desktop viewport. With up to three sessions, verify that each card retains its full height and the column scrolls to GitHub and Storage below the cards. Try scrolling within Recent Sessions and verify the cards do not scroll independently, even if the browser hides idle scrollbars.
+For [REQ-GITHUB-334](../../sdd/spec/github.md#req-github-334-recent-sessions-in-the-vibe-summary), use the GitHub-enabled setup from [Vibe drawer acceptance](#vibe-drawer-acceptance). On tablet and desktop, verify the panel is centered on both axes. With no sessions, measure from the New Session wrapper to GitHub Details. With three sessions, measure from Recent Sessions instead. Both gaps must equal the summary column’s computed row gap.
 
-With four or more, start at the top of Recent Sessions and confirm that three full cards plus the top 30% of the fourth are visible within the list. Scroll the list by touch and keyboard to reach the last card. Open the browser drawer and check that its layout is unchanged; confirm the Code Dashboard layout is unchanged too.
+In a short desktop viewport with exactly three sessions, verify full-height cards. Try scrolling inside the list: the cards must not move relative to it. Scroll the outer summary separately to reveal GitHub and Storage.
 
-The Chromium fixture exercises the scroll layout with synthetic cards and a preset cap. The live check covers the Dashboard’s measurement of actual cards and touch and keyboard scrolling.
+With four or more sessions, start at the top of the list and verify three full cards and the top 30% of the fourth are visible. Scroll by touch and keyboard to reach the last card.
+
+- **Desktop and tablet Vibe:** Open the drawer. Verify summary height and list cap stay fixed, and the chevron moves to the right edge.
+- **Narrow tablet Vibe:** For [REQ-GITHUB-338](../../sdd/spec/github.md#req-github-338-storage-navigation-in-the-vibe-drawer), open the drawer at 660 CSS px. Verify all Storage toolbar controls, including Upload and Refresh, fully fit.
+- **Fitting Storage breadcrumb:** At 797 and 1440 CSS px, open a nested folder with a name that fits the rail. Verify the whole name is visible at the scroll end and all toolbar controls fit.
+- **Overflowing Storage breadcrumb:** At both widths, open a folder whose name exceeds the rail. Verify it reaches the end, you can scroll back to an ancestor, and all toolbar controls still fit.
+- **Full path:** Separately hover over the current crumb and compare its tooltip with the full folder path ([REQ-STOR-261](../../sdd/spec/storage.md#req-stor-261-storage-breadcrumb-navigation)).
+- **Mobile Vibe:** Follow [Vibe drawer acceptance](#vibe-drawer-acceptance). Verify the compact cap applies with the drawer closed and is removed when it opens.
+- **Code:** Verify the standard right column is visible without opening a drawer and there is no Vibe chevron.
+
+The Chromium fixture checks the scroll layout with synthetic cards, a preset cap, and a replica of the Storage toolbar using production styles. The live check covers the Dashboard’s measurement of actual cards and touch and keyboard scrolling.
 
 ### GitHub workspace manual acceptance
 

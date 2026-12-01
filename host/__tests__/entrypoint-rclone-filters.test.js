@@ -825,6 +825,55 @@ restore_hermes() {
 }
 
 describe('REQ-MEM-035 AC2 / REQ-MEM-041 AC2: session Markdown sync', () => {
+  for (const syncPolicyMode of ['include', 'exclude']) {
+    it(`REQ-MEM-035 AC2: ordinary sync keeps the generated Hermes config local (${syncPolicyMode})`, t => {
+      const fx = persistenceFixture(t, { policy: 'mutable', hermes: 'new', syncPolicyMode });
+      const path = '.pi/agent/hermes-memory-config.json';
+      const shared = '.pi/agent/personal-state';
+      const foreign = id => JSON.stringify({ memoryDir: join(fx.home, 'Vault/Memory/Sessions', id, 'global') });
+      const writeForeign = id => {
+        const bytes = foreign(id);
+        fx.put(fx.remote, path, bytes);
+        const newer = new Date(Date.now() + 60_000);
+        utimesSync(join(fx.remote, path), newer, newer);
+        return bytes;
+      };
+      writeForeign('foreign123');
+      fx.put(fx.remote, shared, 'ordinary shared file');
+      fx.run('initial_sync_from_r2');
+      assert.equal(existsSync(join(fx.home, path)), false, 'bootstrap must not restore a foreign binding');
+      fx.run('restore_hermes');
+      const local = readFileSync(join(fx.home, path));
+      assert.equal(JSON.parse(local).memoryDir, join(fx.home, 'Vault/Memory/Sessions/abc12345/global'));
+      assert.equal(readFileSync(join(fx.home, shared), 'utf8'), 'ordinary shared file');
+
+      const beforeBaseline = writeForeign('foreign234');
+      fx.run('establish_bisync_baseline');
+      assert.deepEqual(readFileSync(join(fx.home, path)), local, 'baseline must not apply a newer foreign binding');
+      assert.equal(readFileSync(join(fx.remote, path), 'utf8'), beforeBaseline, 'baseline must not upload the local config');
+
+      const beforeSync = writeForeign('foreign345');
+      const memory = 'Vault/Memory/Sessions/abc12345/Projects/workspace/MEMORY.md';
+      fx.put(fx.home, memory, 'A fact in the owning session');
+      fx.put(fx.home, shared, 'ordinary local update');
+      fx.run('bisync_with_r2');
+      assert.deepEqual(readFileSync(join(fx.home, path)), local, 'steady sync must preserve the verified binding');
+      assert.equal(readFileSync(join(fx.remote, path), 'utf8'), beforeSync, 'steady sync must not upload the local config');
+      assert.equal(readFileSync(join(fx.remote, shared), 'utf8'), 'ordinary local update');
+
+      rmSync(join(fx.remote, path));
+      fx.run('bisync_with_r2');
+      assert.equal(existsSync(join(fx.remote, path)), false, 'ordinary sync must not create a remote binding');
+      assert.deepEqual(readFileSync(join(fx.home, path)), local, 'remote removal must not delete the local binding');
+      writeForeign('foreign456');
+      const resumed = persistenceFixture(t, { policy: 'mutable', hermes: 'existing', syncPolicyMode, remote: fx.remote });
+      resumed.run('restore_hermes');
+      assert.equal(readFileSync(join(resumed.home, memory), 'utf8'), 'A fact in the owning session');
+      assert.equal(JSON.parse(readFileSync(join(resumed.home, path), 'utf8')).memoryDir,
+        join(resumed.home, 'Vault/Memory/Sessions/abc12345/global'));
+    });
+  }
+
   it('REQ-MEM-044 AC5: seeds the baseline and active store from four fixed masters, including an empty master', t => {
     const fx = persistenceFixture(t, { policy: 'mutable', hermes: 'new', enterprise: true, syncMode: 'none' });
     const entries = { 'global/USER.md': 'Owner fact', 'global/MEMORY.md': '', 'global/failures.md': 'Failure fact',
@@ -839,6 +888,29 @@ describe('REQ-MEM-035 AC2 / REQ-MEM-041 AC2: session Markdown sync', () => {
     const root = join(fx.home, 'Vault/Memory/Sessions/abc12345');
     assert.deepEqual(JSON.parse(readFileSync(join(root, 'baseline.json'), 'utf8')), entries);
     for (const [key, value] of Object.entries(entries)) assert.equal(readFileSync(join(root, key), 'utf8'), value);
+  });
+
+  it('REQ-MEM-044: restores all four fixed masters within one scoped inventory request', t => {
+    const fx = persistenceFixture(t, { policy: 'mutable', hermes: 'new', enterprise: true });
+    const entries = { 'USER.md': 'Owner', 'MEMORY.md': '', 'failures.md': 'Failure', 'Projects/workspace/MEMORY.md': 'Project' };
+    for (const [key, value] of Object.entries(entries)) fx.put(fx.remote, `Vault/Memory/${key}`, value);
+    fx.put(fx.remote, 'Vault/Memory/Sessions/unrelated/USER.md', 'Not a master');
+    fx.run(`timeout() {
+      if [ "$2:$3" = rclone:lsf ]; then
+        [ "$4" = "r2:$R2_BUCKET_NAME/Vault/Memory/" ] || return 1
+        (set -C; : > "$SYNC_RUNTIME_DIR/master-inventory") || return 1
+      elif [ "$2:$3" = rclone:copyto ]; then
+        mktemp "$SYNC_RUNTIME_DIR/master-transfer.XXXXXX" >/dev/null || return 1
+        local opened=$((SECONDS + 4))
+        while [ "$(find "$SYNC_RUNTIME_DIR" -name 'master-transfer.*' -type f | wc -l)" -lt 4 ]; do
+          [ "$opened" -gt "$SECONDS" ] || return 1
+          sleep .05
+        done
+      fi
+      command timeout "$@"
+    }; restore_pi_hermes_masters "$((SECONDS + 20))" true`);
+    for (const [key, value] of Object.entries(entries)) assert.equal(readFileSync(join(fx.home, `Vault/Memory/${key}`), 'utf8'), value);
+    assert.equal(existsSync(join(fx.home, 'Vault/Memory/Sessions/unrelated/USER.md')), false);
   });
 
   it('REQ-MEM-044: new sessions seed both copies from the fixed masters visible after a partial upload', t => {

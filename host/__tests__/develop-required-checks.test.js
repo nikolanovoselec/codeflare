@@ -100,7 +100,7 @@ describe('REQ-OPS-021: workflow-file static analysis', () => {
     assert.deepEqual(
       { uses: sarifAudit?.uses, with: sarifAudit?.with },
       {
-        uses: 'zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd',
+        uses: 'zizmorcore/zizmor-action@a818f16177a5395fc11d3c73577caabaa7119391',
         with: {
           'online-audits': false,
           version: '${{ steps.zizmor-pin.outputs.version }}',
@@ -156,5 +156,24 @@ describe('REQ-OPS-021: workflow-file static analysis', () => {
       failedAudit.stdout.trim().split('\n').at(-1),
       '::error::Failed lanes: workflow-audit',
     );
+  });
+
+  it('REQ-OPS-003 AC3: a failed Plan Mode qualification fails required test', () => {
+    const summary = readWorkflow('test.yml').jobs.summary;
+    assert.equal(summary.name, 'test');
+    assert.ok(summary.needs.includes('plan-mode-qualification'));
+    const aggregate = summary.steps.find((step) => step.name === 'Aggregate lane results');
+    const result = spawnSync('bash', ['-c', aggregate.run], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        FULL: 'false',
+        RESULTS: JSON.stringify(Object.fromEntries(summary.needs.map((lane) => [lane, {
+          result: lane === 'plan-mode-qualification' ? 'failure' : 'success',
+        }]))),
+      },
+    });
+    assert.equal(result.status, 1, result.stderr || result.stdout);
+    assert.equal(result.stdout.trimEnd().split('\n').at(-1), '::error::Failed lanes: plan-mode-qualification');
   });
 });

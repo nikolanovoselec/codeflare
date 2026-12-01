@@ -22,7 +22,7 @@ const browserModules = new Map(installedBrowserModules.map(({ path, entry, paren
 ]));
 const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
-const workspaceCss = await Promise.all(['layout', 'header', 'pi-web-chat', 'dashboard', 'dashboard-card'].map(file =>
+const workspaceCss = await Promise.all(['layout', 'header', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 const assets = await readdir(new URL('assets/', client));
 const mains = assets.filter(name => /^main-[\w-]+\.js$/.test(name));
@@ -33,7 +33,17 @@ const fixture = `<!doctype html><title>Pi Web SYSTEM rows</title>${importMap}<bo
 let result;
 try {
   await import('/assets/${mains[0]}');
-  const chat = document.body.appendChild(document.createElement('chat-view'));
+  const shell = document.body.appendChild(document.createElement('div')).attachShadow({ mode: 'open' });
+  const chat = shell.appendChild(document.createElement('chat-view'));
+  chat.historyReady = false;
+  await chat.updateComplete;
+  if (chat.hasAttribute('data-codeflare-history-ready')) throw Error('Unloaded history must not signal readiness');
+  let notified = false;
+  document.addEventListener('codeflare-transcript-readiness', () => { notified = true; }, { once: true });
+  chat.historyReady = true;
+  await chat.updateComplete;
+  if (!notified) throw Error('The document must hear when the stock transcript becomes ready');
+  if (!chat.hasAttribute('data-codeflare-history-ready')) throw Error('Ready empty history must notify the embedding layout');
   const line = (role, type, text) => ({ role, parts: [{ type, text }] });
   const messages = [line('user', 'text', 'fixture user'), line('assistant', 'text', 'fixture reply'),
     line('system', 'text', 'fixture saved SYSTEM'), line('system', 'thinking', 'fixture grouped SYSTEM')];
@@ -220,18 +230,29 @@ try {
       const open = () => scroller.querySelector('extension-dialog-card.open-dialog-card');
       await open().updateComplete;
       const expanded = scroller.scrollHeight;
-      const sample = async (from, direction, label) => {
+      const sizeAnimation = () => scroller.getAnimations({ subtree: true }).find(animation =>
+        animation.effect?.getKeyframes().some(frame => frame.height));
+      const sample = async (from, direction, label, previous) => {
         await view.updateComplete;
-        await Promise.resolve();
-        const samples = [scroller.scrollHeight];
-        const deadline = performance.now() + 500;
-        do {
-          await new Promise(requestAnimationFrame);
-          samples.push(scroller.scrollHeight);
-        } while (performance.now() < deadline);
-        const to = samples.at(-1);
-        if (direction * (to - from) < 8 || !samples.some(value => value > Math.min(from, to) + 2 && value < Math.max(from, to) - 2)) {
-          throw Error(label + ' must animate actual transcript height: ' + samples.join(','));
+        await Promise.all([...scroller.querySelectorAll('extension-dialog-card')].map(card => card.updateComplete));
+        // Sample the real browser layout, but seek the animation rather than
+        // depending on Chromium scheduling a frame inside a 360ms window.
+        const animation = sizeAnimation();
+        const duration = animation?.effect?.getComputedTiming().duration;
+        if (!animation || animation === previous || typeof duration !== 'number' || duration <= 0) {
+          throw Error(label + ' must start a transcript height animation: before=' + from
+            + ', actual=' + scroller.scrollHeight + ', reducedMotion=' + matchMedia('(prefers-reduced-motion: reduce)').matches);
+        }
+        animation.pause();
+        animation.currentTime = 0;
+        const start = scroller.scrollHeight;
+        animation.currentTime = duration / 2;
+        const midpoint = scroller.scrollHeight;
+        animation.finish();
+        const to = scroller.scrollHeight;
+        if (Math.abs(start - from) > 2 || direction * (to - from) < 8
+            || midpoint <= Math.min(start, to) + 2 || midpoint >= Math.max(start, to) - 2) {
+          throw Error(label + ' must animate actual transcript height: ' + [from, start, midpoint, to].join(','));
         }
         return to;
       };
@@ -273,16 +294,14 @@ try {
       view.closedDialogs = [retained, summary];
       view.pendingDialogs = [];
       await view.updateComplete;
-      const sizeAnimation = () => scroller.getAnimations({ subtree: true }).find(animation =>
-        animation.effect?.getKeyframes().some(frame => frame.height));
-      await new Promise(requestAnimationFrame);
+      await Promise.all([...scroller.querySelectorAll('extension-dialog-card')].map(card => card.updateComplete));
       const active = sizeAnimation();
       if (!active) throw Error('Expected a choice handoff before dismissing a summary');
       active.pause();
       active.currentTime = 150;
       const beforeDismiss = scroller.scrollHeight;
       view.closedDialogs = [summary];
-      const settled = await sample(beforeDismiss, -1, 'Dismissing a summary during handoff');
+      const settled = await sample(beforeDismiss, -1, 'Dismissing a summary during handoff', active);
       if (active.playState !== 'idle' || settled >= summarized - 8) throw Error('Handoff must settle without the dismissed summary');
     } finally {
       view.remove();
@@ -406,10 +425,10 @@ try {
   }
   // Use the real workspace styles with the outer header and Chat shell boxes.
   const layoutCss = ${JSON.stringify(workspaceCss.join('\n')).replaceAll('<', '\\u003c')};
-  for (const width of [390, 640, 641, 1024, 1440]) {
+  for (const width of [390, 640, 641, 660, 797, 1024, 1440]) {
     const viewport = document.createElement('iframe');
     viewport.style.cssText = 'position:fixed;left:-3000px;top:0;border:0;width:' + width + 'px;height:844px';
-    viewport.srcdoc = '<!doctype html><style>:root{--header-height:48px}' + layoutCss + '</style>' +
+    viewport.srcdoc = '<!doctype html><style>:root{--header-height:48px;--color-border-default:#3f3f46}' + layoutCss + '</style>' +
       '<div class="layout"><div class="layout-workspace layout-workspace--chat" data-chat-compact style="--chat-compact-height:200px"><header class="header">Codeflare</header>' +
       '<div class="layout-middle"><iframe class="pi-web-chat__frame" title="Pi Chat"></iframe></div></div></div>';
     await new Promise(resolve => {
@@ -427,6 +446,11 @@ try {
     workspace.removeAttribute('data-chat-compact');
     const fullHeader = header.getBoundingClientRect();
     const fullFrame = frame.getBoundingClientRect();
+    const innerWidth = frame.contentWindow.innerWidth;
+    if ((width === 1440 && (fullFrame.width !== 1200 || innerWidth !== 1198)) ||
+        (width === 1024 && (fullFrame.width !== 800 || innerWidth !== 798))) {
+      throw Error(width + ': unexpected Pi Web frame/viewport widths: ' + fullFrame.width + '/' + innerWidth);
+    }
     const aligned = (head, chat) => head.left === chat.left && head.right === chat.right;
     if (!aligned(compactHeader, compactFrame) || !aligned(fullHeader, fullFrame) || compactFrame.height !== 200 || fullFrame.height <= compactFrame.height) {
       throw Error(width + ': expected aligned compact and full Chat sizing');
@@ -515,7 +539,7 @@ try {
       const constrained = doc.createElement('div');
       constrained.className = 'dashboard-container';
       constrained.style.cssText = 'position:fixed;inset:0;height:350px;--dashboard-panel-margin:12px;--dashboard-left-width:340px;--dashboard-max-width:840px;--space-4:16px;--space-3:12px;--space-2:8px;animation:none';
-      constrained.innerHTML = '<div class="dashboard-panel-wrapper dashboard-panel-wrapper--summary"><div class="dashboard-panel"><div class="dashboard-panel-body dashboard-panel-body--disclosure"><div class="dashboard-panel-left"><div style="height:100px;flex:none">Tips</div><div class="dashboard-sessions-section"><div>Recent Sessions</div><div class="dashboard-session-list" style="--dashboard-session-limit:189px"></div></div><section style="height:240px;flex:none">GitHub and Storage</section></div></div></div></div>';
+      constrained.innerHTML = '<div class="dashboard-panel-wrapper dashboard-panel-wrapper--summary"><div class="dashboard-panel"><div class="dashboard-panel-body dashboard-panel-body--disclosure"><div class="dashboard-panel-left dashboard-panel-left--compact"><div style="height:100px;flex:none">Tips</div><div class="dashboard-sessions-section"><div>Recent Sessions</div><div class="dashboard-session-list" style="--dashboard-session-limit:189px"></div></div><section style="height:240px;flex:none">GitHub and Storage</section></div></div></div></div>';
       doc.body.appendChild(constrained);
       const column = constrained.querySelector('.dashboard-panel-left');
       const list = constrained.querySelector('.dashboard-session-list');
@@ -550,17 +574,34 @@ try {
       }
       constrained.remove();
     }
-    if (width === 1024 || width === 1440) {
+    if (width > 640) {
       const dashboard = doc.createElement('div');
       dashboard.className = 'dashboard-container';
-      dashboard.style.cssText = 'position:fixed;inset:0;--dashboard-panel-margin:12px;--dashboard-max-width:840px;--dashboard-left-width:340px;--transition-base:150ms ease;--space-4:16px;animation:none';
-      dashboard.innerHTML = '<div class="dashboard-panel-wrapper dashboard-panel-wrapper--disclosure dashboard-panel-wrapper--summary"><div class="dashboard-panel"><div class="dashboard-panel-header">Codeflare</div><div class="dashboard-panel-body dashboard-panel-body--disclosure"><div class="dashboard-panel-left"><div class="tips-card"><div class="dashboard-card__text">Open a pull request and get reviewers to check your changes in parallel.</div></div><div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div></div><div class="dashboard-panel-right" hidden>Storage</div></div></div></div>';
+      dashboard.style.cssText = 'position:fixed;inset:0;--dashboard-panel-margin:48px;--dashboard-max-width:960px;--dashboard-left-width:280px;--transition-base:150ms ease;--space-4:16px;--space-3:12px;--space-2:8px;animation:none';
+      dashboard.innerHTML = '<div class="dashboard-panel-wrapper dashboard-panel-wrapper--disclosure dashboard-panel-wrapper--summary"><div class="dashboard-panel" style="box-sizing:border-box"><div class="dashboard-panel-header">Codeflare</div><div class="dashboard-panel-body dashboard-panel-body--disclosure"><div class="dashboard-panel-left dashboard-panel-left--compact" style="box-sizing:border-box"><div class="tips-card"><div class="dashboard-card__text">Open a pull request and get reviewers to check your changes in parallel.</div></div><div class="dashboard-new-session-wrapper"><button class="dashboard-new-session-btn">+ New Session</button></div><section class="dashboard-stats-section" style="height:120px">GitHub Details</section></div><button class="dashboard-panel-pull">&gt;</button><div class="dashboard-panel-right" hidden><div class="panel-flip-face"><div class="storage-browser"><div class="storage-browser-header"><div class="storage-breadcrumbs">All Files</div><div class="storage-actions"></div></div><div style="height:900px"></div></div></div></div></div></div></div>';
+      const breadcrumbs = dashboard.querySelector('.storage-breadcrumbs');
+      if (width === 797 || width === 1440) {
+        breadcrumbs.insertAdjacentHTML('beforebegin', '<button class="storage-icon-btn" title="Go up">&uarr;</button>');
+        breadcrumbs.innerHTML = '<button class="breadcrumb-item">All Files</button><span class="breadcrumb-separator">&rsaquo;</span><button class="breadcrumb-item" aria-current="location">Projects</button>';
+      }
+      const actions = dashboard.querySelector('.storage-actions');
+      // Match StorageToolbar's normal action row, including its two separators.
+      for (const title of ['Sync now', '', 'Show Hidden Items', 'Selection mode', '', 'New Folder', 'Upload', 'Refresh']) {
+        actions.insertAdjacentHTML('beforeend', title ? '<button class="storage-icon-btn" title="' + title + '"></button>'
+          : '<div class="storage-toolbar-separator"></div>');
+      }
       doc.body.appendChild(dashboard);
       const wrapper = dashboard.querySelector('.dashboard-panel-wrapper');
       const side = dashboard.querySelector('.dashboard-panel-right');
       const button = dashboard.querySelector('.dashboard-new-session-btn');
+      const pull = dashboard.querySelector('.dashboard-panel-pull');
+      const panel = dashboard.querySelector('.dashboard-panel');
+      verifyCompactVibeSummary(dashboard, panel, button, pull);
       const top = button.getBoundingClientRect().top;
       const closedWidth = wrapper.getBoundingClientRect().width;
+      const summary = dashboard.querySelector('.dashboard-panel-left');
+      const summaryWidth = summary.getBoundingClientRect().width;
+      if (width >= 1024 && Math.abs(closedWidth - 390) > 1) throw Error(width + ': wide Vibe summary must retain its 390px cap');
       for (const expanding of [true, false]) {
         wrapper.classList.toggle('dashboard-panel-wrapper--summary', !expanding);
         side.hidden = !expanding;
@@ -575,9 +616,90 @@ try {
           : Math.abs(wrapper.getBoundingClientRect().width - closedWidth) > 1 || dimensions(side).some(Boolean)) {
           throw Error(width + ': unexpected settled side-panel layout');
         }
+        const card = panel.getBoundingClientRect();
+        if (Math.abs(card.left + card.right - width) > 1 || Math.abs(pull.getBoundingClientRect().left - card.right) > 2 ||
+            Math.abs(summary.getBoundingClientRect().width - summaryWidth) > 1) {
+          throw Error(width + ': toggling the drawer must retain horizontal centering and the right-side chevron');
+        }
+        if (expanding) verifyStorageDrawerControls(side, breadcrumbs, width);
       }
     }
     viewport.remove();
+  }
+  function verifyStorageDrawerControls(side, breadcrumbs, width) {
+    const fits = (hit, bounds) => hit.width > 0 && hit.height > 0 && hit.left >= bounds.left && hit.right <= bounds.right &&
+      hit.top >= bounds.top && hit.bottom <= bounds.bottom;
+    const verifyToolbar = () => {
+      const drawer = side.getBoundingClientRect();
+      for (const action of side.querySelectorAll('.storage-icon-btn')) {
+        if (!fits(action.getBoundingClientRect(), drawer)) throw Error(width + ': Storage drawer clips ' + action.title);
+      }
+    };
+    verifyToolbar();
+    const current = breadcrumbs.querySelector('[aria-current="location"]');
+    if (current) {
+      breadcrumbs.scrollLeft = breadcrumbs.scrollWidth;
+      const rail = breadcrumbs.getBoundingClientRect();
+      if (!fits(rail, side.getBoundingClientRect()) || !fits(current.getBoundingClientRect(), rail)) {
+        throw Error(width + ': Storage drawer clips a short current-folder breadcrumb');
+      }
+      current.textContent = 'Long folder name '.repeat(12).trim();
+      const end = breadcrumbs.scrollWidth - breadcrumbs.clientWidth;
+      breadcrumbs.scrollLeft = end;
+      const longRail = breadcrumbs.getBoundingClientRect();
+      const longName = current.getBoundingClientRect();
+      const { overflowX } = breadcrumbs.ownerDocument.defaultView.getComputedStyle(breadcrumbs);
+      if (!['auto', 'scroll'].includes(overflowX)) throw Error(width + ': Storage breadcrumb rail must allow user scrolling');
+      if (!fits(longRail, side.getBoundingClientRect()) || longName.width <= longRail.width || end <= 0 ||
+          Math.abs(breadcrumbs.scrollLeft - end) > 1 || Math.abs(longName.right - longRail.right) > 1) {
+        throw Error(width + ': Storage drawer cannot reveal the end of an overflowing folder name');
+      }
+      verifyToolbar();
+      breadcrumbs.scrollLeft = 0;
+      const ancestor = breadcrumbs.querySelector('button');
+      if (!fits(ancestor.getBoundingClientRect(), breadcrumbs.getBoundingClientRect())) {
+        throw Error(width + ': Storage drawer cannot scroll back to the ancestor breadcrumb');
+      }
+    }
+  }
+  function verifyCompactVibeSummary(dashboard, panel, button, pull) {
+    const bounds = dashboard.getBoundingClientRect();
+    const centered = () => {
+      const card = panel.getBoundingClientRect();
+      if (Math.abs(card.top + card.bottom - bounds.top - bounds.bottom) > 1 ||
+          Math.abs(card.left + card.right - bounds.left - bounds.right) > 1) {
+        throw Error('The Vibe dashboard must center its visible card on both axes');
+      }
+      if (Math.abs(pull.getBoundingClientRect().left - card.right) > 2) throw Error('The drawer chevron must stay on the right');
+      return card.height;
+    };
+    const emptyHeight = centered();
+    const summary = panel.querySelector('.dashboard-stats-section');
+    const newSession = button.parentElement;
+    const verifyGap = above => {
+      const gap = summary.getBoundingClientRect().top - above.getBoundingClientRect().bottom;
+      const rowGap = parseFloat(dashboard.ownerDocument.defaultView.getComputedStyle(summary.parentElement).rowGap);
+      if (!(Math.abs(gap - rowGap) <= 1)) throw Error('The space above GitHub Details must match the Vibe summary row gap');
+    };
+    verifyGap(newSession);
+    newSession.insertAdjacentHTML('afterend', '<div class="dashboard-sessions-section"><div class="dashboard-session-list" style="--dashboard-session-limit:189px;gap:8px"></div></div>');
+    const sessions = newSession.nextElementSibling;
+    const list = sessions.firstElementChild;
+    for (let i = 0; i < 3; i++) list.insertAdjacentHTML('beforeend', '<button style="height:50px;flex:none">Session</button>');
+    const threeHeight = centered();
+    if (threeHeight <= emptyHeight || list.scrollHeight !== list.clientHeight) throw Error('Three cards must grow the dashboard without inner scrolling');
+    verifyGap(sessions);
+    for (let i = 0; i < 3; i++) list.insertAdjacentHTML('beforeend', '<button style="height:50px;flex:none">Another session</button>');
+    const cappedHeight = centered();
+    verifyGap(sessions);
+    const fourth = list.children[3].getBoundingClientRect();
+    if (cappedHeight <= threeHeight || Math.abs(list.getBoundingClientRect().bottom - fourth.top - fourth.height * 0.3) > 1) {
+      throw Error('The compact Vibe dashboard must grow to three full cards and a preview of the fourth');
+    }
+    list.scrollTop = list.scrollHeight;
+    if (list.lastElementChild.getBoundingClientRect().bottom > list.getBoundingClientRect().bottom + 1) {
+      throw Error('The last session card must remain reachable inside the centered dashboard');
+    }
   }
   async function verifyQuestionnaireCollapse() {
     const flow = document.body.appendChild(document.createElement('div'));
@@ -938,6 +1060,11 @@ async function verifyStockTranscriptControls(child, origin) {
     assert.deepEqual(requests, [], `${label} must not send an intent or stock creation request`);
   };
 
+  // The wrapper seeds the Files pane closed before loading the stock frame.
+  // Leave the Sessions sidebar open here for the navigation assertions below.
+  await page(`localStorage.setItem('pi-web:panel-collapse:v1', JSON.stringify({
+    version: 1, navigationPanelCollapsed: false, workspacePanelCollapsed: true,
+  }))`);
   await navigate(savedPointer);
   await verifyPassive('deep link to another conversation');
   await navigate(bound);
@@ -1138,6 +1265,37 @@ async function verifyStockTranscriptControls(child, origin) {
       .every(button => !button.checkVisibility() && button.getClientRects().length === 0);
   })()`), Boolean);
   await expectFixedTabs();
+
+  // The iframe has 1198px of content width on a 1440px Vibe workspace.
+  await send('Emulation.setDeviceMetricsOverride', { width: 1198, height: 650, deviceScaleFactor: 1, mobile: false });
+  const workspacePanel = `${appRoot}?.querySelector('workspace-panel')`;
+  const split = () => page(`(() => {
+    const main = ${appRoot}?.querySelector('main.chat-view');
+    const files = ${filesContent};
+    const panel = ${workspacePanel};
+    return Boolean(main?.querySelector('conversation-layout')?.checkVisibility() && files?.checkVisibility() && panel?.checkVisibility()
+      && main.getBoundingClientRect().right <= panel.getBoundingClientRect().left);
+  })()`);
+  const collapseFiles = `${workspacePanel}?.shadowRoot?.querySelector('[data-panel-toggle="workspace"][aria-expanded="true"]')`;
+  const expandFiles = `${mobileTabs}?.querySelector('[data-panel-toggle="workspace"][aria-expanded="false"]')`;
+  const closed = () => page(`(() => {
+    const main = ${appRoot}?.querySelector('main.chat-view');
+    return Boolean(main?.checkVisibility() && !(${workspacePanel})?.checkVisibility() && (${expandFiles})?.checkVisibility());
+  })()`);
+  await until('stock honors the closed Files pane preference in Vibe', closed, Boolean);
+  const { loadedAt, selected } = await state();
+  await press(expandFiles);
+  await until('stock Files preview opens to the right of Chat', split, Boolean);
+  await press(collapseFiles);
+  await until('Chat remains visible with the Files pane closed', closed, Boolean);
+  await press(expandFiles);
+  await until('Files can reopen beside Chat', split, Boolean);
+  const reopened = await state();
+  assert.equal(reopened.loadedAt, loadedAt, 'toggling Files must not reload Chat');
+  assert.equal(reopened.selected, selected, 'toggling Files must keep the same conversation');
+  await send('Page.reload');
+  await until('the saved open Files pane is restored on reload', async () =>
+    (await state()).loadedAt !== loadedAt && await split(), Boolean);
 }
 
 // REQ-ENTERPRISE-082: use the stock dialog and the real selection/default UI.

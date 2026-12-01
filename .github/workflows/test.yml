@@ -190,6 +190,10 @@ jobs:
               - 'image/herdr/**'
               - 'scripts/ci/smoke-pi-web-*.mjs'
               - 'scripts/ci/prepare-pi-web-candidate.mjs'
+              - 'scripts/ci/qualify-pi-extension.sh'
+              - 'scripts/fix-broken-sourcemaps.js'
+              - 'host/__fixtures__/narumitw-pi-plan-mode-*.tgz'
+              - 'host/__tests__/pi-plan-mode-policy-patch.test.js'
               - 'preseed/npm-tools/package.json'
               - 'scripts/qualify-pi-mcp.mjs'
               - 'host/__tests__/pi-mcp-stock.test.js'
@@ -1075,7 +1079,7 @@ jobs:
       - name: Verify real Pi runtime reports
         env:
           CODEFLARE_PI_REPORT_ROOT: ${{ runner.temp }}
-        run: node --test preseed/agents/pi/test/operator-review-selection.test.mjs preseed/agents/pi/test/runtime-projection.test.mjs preseed/agents/pi/test/questionnaire-timeout.test.mjs preseed/agents/pi/test/questionnaire-timeout-authorization.test.mjs preseed/agents/pi/test/enterprise-routing.test.mjs preseed/agents/pi/test/enterprise-model-display.test.mjs preseed/agents/pi/test/native-display-patch.test.mjs preseed/agents/pi/test/todo-isolation.test.mjs
+        run: node --test preseed/agents/pi/test/operator-review-selection.test.mjs preseed/agents/pi/test/runtime-projection.test.mjs preseed/agents/pi/test/questionnaire-timeout.test.mjs preseed/agents/pi/test/questionnaire-timeout-authorization.test.mjs preseed/agents/pi/test/enterprise-routing.test.mjs preseed/agents/pi/test/enterprise-model-display.test.mjs preseed/agents/pi/test/native-display-patch.test.mjs preseed/agents/pi/test/todo-isolation.test.mjs preseed/agents/pi/test/startup-header.test.mjs
 
       - name: Upload Pi prompt reports
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1215,6 +1219,40 @@ jobs:
       - name: Qualify the real stock MCP extension and public client
         if: matrix.lane == 'handoff-retry'
         run: node scripts/qualify-pi-mcp.mjs
+
+  plan-mode-qualification:
+    name: Qualify locked Plan Mode
+    needs: changes
+    if: needs.changes.outputs.full == 'true' || needs.changes.outputs.pi == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run existing Plan Mode qualification without publishing
+        env:
+          PKG: '@narumitw/pi-plan-mode'
+        run: |
+          set -euo pipefail
+          LAT=$(node -p 'require("./preseed/agents/pi/package.json").dependencies[process.env.PKG]')
+          export LAT
+          image=$(awk '$1 == "FROM" && NF == 2 && $2 ~ /^mirror[.]gcr[.]io\/library\/node:/ { print $2 }' Dockerfile)
+          [[ "$image" =~ ^mirror\.gcr\.io/library/node:[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]]
+          # Only the selected inputs are exposed; no runner credentials, writable
+          # host paths, or Docker socket are passed to candidate execution.
+          marker=$(cat /proc/sys/kernel/random/uuid)
+          echo "::stop-commands::$marker"
+          trap 'printf "::%s::\n" "$marker"' EXIT
+          docker run --rm --init --cap-drop=ALL --security-opt=no-new-privileges \
+            --user 1000:1000 --env HOME=/tmp --env PKG --env LAT \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/source,readonly" \
+            "$image" bash -euo pipefail -c '
+              work=$(mktemp -d)
+              tar -C /source --exclude=./.git -cf - . | tar -C "$work" -xf -
+              cd "$work"
+              bash scripts/ci/qualify-pi-extension.sh
+            '
 
   host-tests:
     name: Host tests (${{ matrix.slug }})
@@ -1771,6 +1809,7 @@ jobs:
       - landing-tests
       - pi-prompt
       - pi-web
+      - plan-mode-qualification
       - host-tests
       - browser-run-timeouts
       - browser-ide

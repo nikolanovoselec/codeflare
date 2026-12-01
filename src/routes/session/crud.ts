@@ -86,7 +86,7 @@ function toWorkspaceApiSession(session: Session | D1Session) {
   } : session;
   return {
     ...toApiSession(normalized),
-    ...('sessionId' in session ? { ...shutdownProjection(session), lifecycle: session.lifecycleState, generation: session.lifecycleGeneration, revision: session.responseRevision, unreachableDeadlineMs: session.unreachableDeadlineMs } : {}),
+    ...('sessionId' in session ? { ...shutdownProjection(session), lifecycle: session.lifecycleState, generation: session.lifecycleGeneration, revision: session.responseRevision, unreachableDeadlineMs: session.unreachableDeadlineMs, piSurface: session.piSurface, effectivePiSurface: session.effectivePiSurface } : {}),
     workspace: resolveSessionWorkspace(normalized.workspace),
     terminalMode: resolveTerminalMode(normalized.terminalMode),
   };
@@ -158,9 +158,9 @@ app.post('/', sessionCreateRateLimiter, async (c) => {
     ?? (!selectableAgents.includes('claude-code')
       ? (selectableAgents.find((agent) => agent !== 'bash') ?? 'bash')
       : undefined);
-  if (body.surface && !isPiWebEligible({ agentType, workspace, tabConfig: body.tabConfig, terminalMode })) {
-    throw new ValidationError('Surface selection requires a Classic Pi Terminal workspace');
-  }
+  const eligiblePi = isPiWebEligible({ agentType, workspace, tabConfig: body.tabConfig, terminalMode });
+  if (body.surface && !eligiblePi) throw new ValidationError('Surface selection requires a Classic Pi Terminal workspace');
+  const piSurface = eligiblePi ? body.surface ?? preferences?.defaultPiSurface ?? 'terminal' : undefined;
 
   // Storage quota check — block session start if over quota. Enterprise users
   // are unlimited (custom tier, no storage cap), so the gate is skipped entirely.
@@ -197,6 +197,7 @@ app.post('/', sessionCreateRateLimiter, async (c) => {
     ...(agentType && { agentType }),
     workspace,
     terminalMode,
+    ...(piSurface && { piSurface }),
     ...(body.tabConfig && { tabConfig: body.tabConfig }),
     ...(body.clone && { clone: body.clone }),
   });

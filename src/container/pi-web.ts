@@ -1,5 +1,13 @@
 import { SESSION_ID_PATTERN } from '../lib/constants';
-import { resolveTerminalMode, type Session } from '../types';
+import { PiSurfaceSchema, resolveTerminalMode, type Session } from '../types';
+import { z } from 'zod';
+
+export const PI_MODE_RECEIPT_PATH = '/internal/pi-mode-receipt';
+export const PiModeReceiptSchema = z.object({
+  generation: z.number().int().positive(),
+  sequence: z.number().int().positive(),
+  surface: PiSurfaceSchema,
+});
 
 export const PI_WEB_ROOT = '/api/pi-web';
 export const PI_WEB_GENERATION_HEADER = 'x-codeflare-pi-generation';

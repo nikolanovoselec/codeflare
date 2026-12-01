@@ -42,6 +42,13 @@ export function createPiWebHandoff(options: Options) {
   let released: PiTranscript | undefined;
   let retirement: Promise<void> | undefined;
   let rebindAttempt: RebindAttempt | undefined;
+  let explicitRequest: string | undefined;
+  let modeReceipt: { generation: number; sequence: number; surface: PiSurface } | undefined;
+  const rememberMode = (requestId: string, surface: PiSurface) => {
+    if (explicitRequest !== requestId) return;
+    modeReceipt = { generation: options.generation, sequence: (modeReceipt?.sequence ?? 0) + 1, surface };
+    explicitRequest = undefined;
+  };
   let retiring = false;
   const requests = new Map<Promise<void>, PiWebAdmission>();
 
@@ -69,7 +76,7 @@ export function createPiWebHandoff(options: Options) {
     return () => { requests.delete(pending); done(); };
   }
   async function transition(input: PiSwitchRequest, restartTerminal: boolean,
-    candidate?: () => Promise<PiTranscript>, retire = false): Promise<PiSwitchStatus> {
+    candidate?: () => Promise<PiTranscript>, retire = false, explicit = false): Promise<PiSwitchStatus> {
     if (retiring && !retire) throw new Error('Pi workspace is retiring');
     if (input.generation !== options.generation) throw new Error('Pi workspace generation changed');
     const { requestId, target } = input;
@@ -86,6 +93,7 @@ export function createPiWebHandoff(options: Options) {
       // dispatches a second launch while ownership is uncertain.
       if (released && options.confirmOpen?.(target, released)) {
         set({ requestId, target, phase: 'complete', surface: target });
+        rememberMode(requestId, target);
         released = undefined;
       }
       return status();
@@ -100,7 +108,10 @@ export function createPiWebHandoff(options: Options) {
     if (!state.surface && (state.requestId !== requestId || !released)) throw new Error('Retry the previous Pi switch');
     const source = state.surface;
     if (!source && rebind && !rebind.destination) throw new Error('The requested Pi transcript is unavailable');
-    if (source) rebindAttempt = rebind;
+    if (source) {
+      rebindAttempt = rebind;
+      explicitRequest = explicit && source !== target ? requestId : undefined;
+    }
     const abort = new AbortController();
     const attempt = { requestId, target };
     if (source) set({ ...attempt, phase: 'waiting', surface: source });
@@ -174,7 +185,7 @@ export function createPiWebHandoff(options: Options) {
         released = undefined;
       } else {
         set({ ...attempt, phase: opened ? 'complete' : 'failed', surface: opened ? target : null });
-        if (opened) { released = undefined; rebindAttempt = undefined; }
+        if (opened) { rememberMode(requestId, target); released = undefined; rebindAttempt = undefined; }
       }
       return status();
     }).finally(() => { current = undefined; });
@@ -183,6 +194,9 @@ export function createPiWebHandoff(options: Options) {
   }
   function switchTo(input: PiSwitchRequest, restartTerminal = false) {
     return transition(input, restartTerminal);
+  }
+  function switchWorkspace(input: PiSwitchRequest) {
+    return transition(input, false, undefined, false, true);
   }
   function rebindChat(input: Omit<PiSwitchRequest, 'target'>, candidate: () => Promise<PiTranscript>) {
     return transition({ ...input, target: 'chat' }, false, candidate);
@@ -212,5 +226,5 @@ export function createPiWebHandoff(options: Options) {
     set({ phase: 'opening', surface: null, target: 'chat', requestId });
     return switchTo({ generation: options.generation, target: 'chat', requestId });
   }
-  return { status, switchTo, rebindChat, retire, openInitialChat, cancel, permits, admit };
+  return { status, switchTo, switchWorkspace, modeReceipt: () => modeReceipt, rebindChat, retire, openInitialChat, cancel, permits, admit };
 }

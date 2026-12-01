@@ -270,14 +270,17 @@ describe('Container Lifecycle Routes', () => {
   // =========================================================================
   describe('POST /container/start', () => {
     it.each([
-      { terminalMode: 'classic', surface: 'chat', body: '{"surface":"chat"}' },
-      { terminalMode: 'classic', surface: 'terminal', body: '{"surface":"terminal"}' },
-      { terminalMode: 'classic', surface: 'terminal', body: '' },
-    ] as const)('REQ-AGENT-272 AC1: forwards $terminalMode $surface with Start body $body', async ({ terminalMode, surface, body }) => {
+      { terminalMode: 'classic', surface: 'terminal', stored: undefined, body: '{"surface":"chat"}' },
+      { terminalMode: 'classic', surface: 'terminal', stored: undefined, body: '{"surface":"terminal"}' },
+      { terminalMode: 'classic', surface: 'terminal', stored: undefined, body: '' },
+      { terminalMode: 'classic', surface: 'chat', stored: 'chat', body: '' },
+      { terminalMode: 'classic', surface: 'chat', stored: 'chat', body: '{"surface":"terminal"}' },
+      { terminalMode: 'classic', surface: 'terminal', stored: 'terminal', body: '{"surface":"chat"}' },
+    ] as const)('REQ-AGENT-272 AC1: forwards $terminalMode $surface with Start body $body', async ({ terminalMode, surface, body, stored = undefined }) => {
       const id = 'abcdef1234567890abcdef12';
       const key = `session:test-bucket:${id}`;
       const session = await mockKV.get(key, 'json') as Session;
-      mockKV._set(key, { ...session, agentType: 'pi', workspace: 'terminal', terminalMode, lifecycleGeneration: 4 });
+      mockKV._set(key, { ...session, agentType: 'pi', workspace: 'terminal', terminalMode, lifecycleGeneration: 4, piSurface: stored });
       const launches: unknown[] = [];
       const configs: Array<{ previousGeneration: string | null; body: unknown }> = [];
       container().startSession.mockImplementation(async input => { launches.push(input); });

@@ -193,16 +193,14 @@ function existingGraphCloneNotice(repo: string): string {
   return `Graphify graph already exists for ${identity}, but freshness could not be verified (${freshness.reason ?? "unknown reason"}).`;
 }
 
-function graphSummary(repo: string, compactPrompt = false): string | undefined {
+function graphSummary(repo: string): string | undefined {
   const graphPath = join(repo, "graphify-out", "graph.json");
   if (!existsSync(graphPath)) return undefined;
-  const layout = "Repo graphs live under <repo>/graphify-out/graph.json, never /home/user/workspace/graphify-out. Vault graph: /home/user/Vault/graphify-out/vault-graph.json, the cumulative graph; the graph.json beside it is a copy each merge refreshes and is empty until the first extraction. Global graph: /home/user/.graphify/global-graph.json.";
   try {
     // Skip the synchronous parse on very large graphs; reading a multi-MB graph at
     // session start would block the agent. 30MB mirrors the Claude session-start guard.
     if (statSync(graphPath).size > 31457280) {
-      const summary = `Graphify repo graph available for ${basename(repo)} at ${graphPath} (large graph; node counts skipped).`;
-      return compactPrompt ? summary : `${summary} ${layout} Prefer graphify query tools for architecture/dependency/call-flow questions before broad text search.`;
+      return `Graphify repo graph available for ${basename(repo)} at ${graphPath} (large graph; node counts skipped).`;
     }
     const graph = JSON.parse(readFileSync(graphPath, "utf8")) as { nodes?: unknown[]; links?: unknown[]; edges?: unknown[]; built_at_commit?: string };
     const nodes = Array.isArray(graph.nodes) ? graph.nodes.length : 0;
@@ -219,11 +217,9 @@ function graphSummary(repo: string, compactPrompt = false): string | undefined {
           : ` Stale: built at ${built.slice(0, 12)}, repo HEAD is ${head.slice(0, 12)}.`
         : ` Built at ${built.slice(0, 12)}.`;
     }
-    const summary = `Graphify repo graph available for ${repoIdentity(repo)}: ${nodes} nodes, ${links} links at ${graphPath}.${branchText}${freshness}`;
-    return compactPrompt ? summary : `${summary} ${layout} Pi automatically retries graphify_query/path/explain against this active repo graph if the native tool resolves /home/user/workspace/graphify-out. Prefer graphify query tools for architecture/dependency/call-flow questions before broad text search.`;
+    return `Graphify repo graph available for ${repoIdentity(repo)}: ${nodes} nodes, ${links} links at ${graphPath}.${branchText}${freshness}`;
   } catch {
-    const summary = `Graphify repo graph available for ${basename(repo)} at ${graphPath}.`;
-    return compactPrompt ? summary : `${summary} ${layout} Prefer graphify query tools for architecture/dependency/call-flow questions before broad text search.`;
+    return `Graphify repo graph available for ${basename(repo)} at ${graphPath}.`;
   }
 }
 
@@ -570,7 +566,7 @@ function newestVaultMtime(): number | undefined {
   return newest || undefined;
 }
 
-export default function (pi: ExtensionAPI) {
+export default function registerCodeflarePi(pi: ExtensionAPI) {
   const toolStartArgs = new Map<string, any>();
   const gatedToolIds = new Set<string>();
 
@@ -654,15 +650,16 @@ export default function (pi: ExtensionAPI) {
         "warning",
       );
     }
-    const summary = repo ? graphSummary(repo) : undefined;
-    if (summary) ctx.ui.notify(summary, "info");
+    if (repo && existsSync(join(repo, "graphify-out", "graph.json"))) {
+      ctx.ui.notify("Graphify · repository graph available", "info");
+    }
   });
 
   pi.on("before_agent_start", (event, ctx) => {
     const repo = activeRepo(ctx);
     const parts = [String(event?.systemPrompt ?? "")];
     if (repo) {
-      const summary = graphSummary(repo, true);
+      const summary = graphSummary(repo);
       if (summary) parts.push(`<codeflare_graphify>\n${summary}\n</codeflare_graphify>`);
     }
     const vaultMtime = newestVaultMtime();
@@ -778,7 +775,7 @@ export default function (pi: ExtensionAPI) {
           display: false,
         }, { deliverAs: "followUp", triggerTurn: true });
         const stale = decision.action.freshness === "stale";
-        ctx.ui.notify(stale ? "Graphify · STALE graph; choice requested" : "Graphify · graph choice requested", stale ? "warning" : "info");
+        ctx.ui.notify(stale ? "Graphify: STALE graph. Refresh?" : "Graphify · graph choice requested", stale ? "warning" : "info");
       }
     }
 

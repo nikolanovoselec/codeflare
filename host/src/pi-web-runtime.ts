@@ -276,17 +276,24 @@ export function createPiWebRuntime(options: {
       await (preparation ?? services.start());
       const servicesReadyAt = performance.now();
       startupStage = 'project and workspace setup';
-      let project = (await services.request<Array<{ path: string; id: string }>>('/api/projects')).find(row => row.path === cwd);
-      project ??= await services.request('/api/projects', { path: cwd });
-      if (!project || project.path !== cwd) throw new Error('Stock Chat project is unavailable');
-      const { workspaces } = await services.request<{ workspaces: Array<{ path: string; id: string; isMain: boolean }> }>(
-        `/api/projects/${encodeURIComponent(project.id)}/workspaces`);
-      const workspace = workspaces.find(row => row.isMain && row.path === cwd);
-      if (!workspace) throw new Error('Stock Chat workspace is unavailable');
+      // The persisted transcript is already bound. Its read-only catalog lookup
+      // doesn't depend on the project list, so start both reads together.
+      const locateWorkspace = async () => {
+        const projects = await services.request<Array<{ path: string; id: string }>>('/api/projects');
+        const project = projects.find(row => row.path === cwd)
+          ?? await services.request<{ path: string; id: string }>('/api/projects', { path: cwd });
+        if (!project || project.path !== cwd) throw new Error('Stock Chat project is unavailable');
+        const { workspaces } = await services.request<{ workspaces: Array<{ path: string; id: string; isMain: boolean }> }>(
+          `/api/projects/${encodeURIComponent(project.id)}/workspaces`);
+        const workspace = workspaces.find(row => row.isMain && row.path === cwd);
+        if (!workspace) throw new Error('Stock Chat workspace is unavailable');
+        return { project, workspace };
+      };
+      const [{ project, workspace }, sessions] = await Promise.all([locateWorkspace(), services.request<StockRow[]>(sessionList)]);
       if (retiring) throw new Error('Pi workspace is retiring');
       // A stock row is discovery, not authority. Validate the exact canonical
       // file and the pinned stock root/nonarchived projection before admission.
-      const rows = (await services.request<StockRow[]>(sessionList)).filter(row => row.id === ref.id);
+      const rows = sessions.filter(row => row.id === ref.id);
       const [row] = rows;
       if (rows.length !== 1 || row.cwd !== cwd || row.path !== exactSaved(ref.id).path || row.path !== ref.path
         || !row.persisted || row.archived || row.agentSubsession || row.parentSessionPath !== undefined) {

@@ -178,6 +178,7 @@ describe('Terminal Component', () => {
   };
 
   beforeEach(() => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     vi.clearAllMocks();
     // Default mock return values
     vi.mocked(terminalStore.getConnectionState).mockReturnValue('disconnected');
@@ -188,6 +189,7 @@ describe('Terminal Component', () => {
   });
 
   afterEach(() => {
+    vi.mocked(document.hasFocus).mockRestore();
     cleanup();
   });
 
