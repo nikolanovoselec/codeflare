@@ -146,13 +146,13 @@ A successful stop ends Container vCPU, provisioned-memory, and local-disk meteri
 | `syncing` | 30 | Initial sync is pending |
 | `syncing` | 45 | Initial sync is active |
 | `verifying` | 85 | Initial sync completed but the host service is not ready |
-| `mounting` | 90 | Terminal workspace: Host admits terminal requests, but PTY prewarm or reported native Code readiness is incomplete and Vibe cannot bypass it. VS Code workspace: code-server is still preparing. |
-| `ready` | 100 | Terminal workspace: Host admission is ready. When reported for managed Classic Pi Code, native readiness must match the Start generation. Otherwise PTY prewarm applies (legacy Hosts may omit prewarm). VS Code workspace: `editorReady` is true; `terminalServerOk` may remain false because no host PTY is created. |
+| `mounting` | 90 | Terminal workspace: Host admits requests, but the applicable startup gate below is incomplete. VS Code workspace: code-server is still preparing. |
+| `ready` | 100 | Terminal workspace: Host admission and the applicable startup gate below are ready. VS Code workspace: `editorReady` is true; `terminalServerOk` may remain false because no host PTY is created. |
 | `error` | 0 | Initial sync failed in VS Code or before the Host admits terminal requests; editor warming timed out; reported native Code startup failed (Stop before starting again); or the startup-status handler failed |
 
 For managed Classic Pi Code, `details.terminalStartupQuestion: true` can accompany `mounting` when the Host reports a live startup question for the matching generation. It permits the admitted startup pane to show the question, not **Open**. See [REQ-SESSION-015 AC7](../../sdd/spec/session-lifecycle.md#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition).
 
-Eligible Vibe can bypass prewarm when the Host admits requests, has observed initialization, and restore completed or was skipped. The check uses the effective surface, falling back to the saved surface when no effective surface is available. <!-- @impl: src/routes/container/status.ts::app -->
+Host admission is required for every terminal workspace. Reported native readiness for managed Classic Pi Code must match the Start generation. Other starts use the PTY prewarm result (older Hosts may omit it). Eligible Vibe bypasses prewarm when the Host also confirms initialization and restore completed or was skipped. Surface selection uses the effective surface, then the saved surface. <!-- @impl: src/routes/container/status.ts::app -->
 
 For a Vibe-first launch, browser **Open** still waits for Chat readiness. <!-- @impl: web-ui/src/components/Layout.tsx::Layout -->
 

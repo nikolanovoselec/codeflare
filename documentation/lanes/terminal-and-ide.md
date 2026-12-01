@@ -274,9 +274,13 @@ For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-
 
 #### Check Code startup questions
 
-In a disposable Classic Pi Code session, use the `resources_discover` confirmation fixture from [`verifyInitialCodePrompt`](../../scripts/ci/smoke-pi-web-host-handoff.mjs). Keep the startup terminal attached. Verify the question is visible and **Open** is absent. Leave it unanswered past two minutes from PTY spawn, then answer within the five-minute allowance. Wait for **Open** and enter an unsent draft. Repeat with restored history; confirm that history is visible. See [REQ-TERM-046 AC4](../../sdd/spec/terminal.md#req-term-046-visible-terminal-startup-connection).
+Use an isolated integration profile with user extensions allowed and a configured test model. In its agent directory, save `extensions/code-startup-question.ts` with only the `resources_discover` confirmation handler from [`verifyInitialCodePrompt`](../../scripts/ci/smoke-pi-web-host-handoff.mjs). Do not copy the smoke’s PTY or draft-receipt harness. Sync that file before stopping the setup container.
 
-In a second disposable Start, use the same confirmation without a dialog timeout and leave it unanswered for the full seven-minute budget. Confirm the startup error directs you to Stop before restarting and never offers **Open**, even after a late answer. See [REQ-SESSION-015 AC7](../../sdd/spec/session-lifecycle.md#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition).
+Start a fresh Classic Pi Code session in that profile. Use `startedAt` from the Host’s **Pre-warming tab 1 PTY** log for that Start as time zero. Confirm the question is visible and **Open** is absent. After two minutes, answer before the seven-minute deadline; then open and type an unsent draft. To exercise restore, first save a synthetic transcript in the same workspace and confirm it synced, then Resume in a replacement container and check that history appears.
+
+For tiled Code, keep the primary socket disconnected while the question flag is present; progress must remain visible even with a connected secondary tile. Reconnect tab 1: the question replaces progress without offering **Open**. See [REQ-TERM-046 AC4–5](../../sdd/spec/terminal.md#req-term-046-visible-terminal-startup-connection).
+
+In a separate disposable Start leave the fixture unanswered for seven minutes. Confirm the startup error requires Stop before retry and that a late answer does not offer **Open**. See [REQ-SESSION-015 AC7](../../sdd/spec/session-lifecycle.md#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition). Record checks as unexercised if the profile, clock, or restore could not be verified.
 
 #### Check the Vibe Advisor picker
 
@@ -284,7 +288,8 @@ In a second disposable Start, use the same confirmation without a dialog timeout
 - Save a reasoning model and effort. Reopen the picker and verify the choice is marked. Cancel once in model selection and again in the effort step for a different model. Neither cancellation may change the saved choice.
 - For [REQ-AGENT-306](../../sdd/spec/agents.md#req-agent-306-advisor-configuration-in-vibe), confirm one save notice, no cancel notice, and no configuration messages in the transcript. In disposable Code, verify `/advisor` still uses the terminal picker.
 - In a disposable Vibe fixture, add the test executor to `disabledForModels` in `advisor.json`. Restore the selection, then switch to and from that executor. Verify Advisor availability changes without new inbox notices.
-- In a separate disposable restore, use a saved Advisor model ID absent from the registry and verify a warning appears. For the error check, place a directory at the fixture's `advisor.json` path and attempt to save; verify the inbox reports the save failure.
+- In a separate disposable restore, use a saved Advisor model ID absent from the registry and verify a warning appears.
+- For the error check, place a directory at the fixture's `advisor.json` path and attempt to save. Verify the inbox reports the save failure.
 - For [REQ-STOR-263](../../sdd/spec/storage.md#req-stor-263-advisor-settings-persistence), save a selection, confirm a successful sync, then restore into a fresh container and verify model and effort. Repeat for Include and Exclude. Mark unexercised setups as such; the Host smoke does not establish browser or R2 behavior.
 
 #### Check stale frames and native questions

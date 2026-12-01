@@ -77,9 +77,9 @@ The complete RPIV preparation contract remains [REQ-AGENT-210](../../sdd/spec/ag
 - Actual image startup must load advisor, questionnaire and todo tools without host-dependency warnings or extension errors.
 - Startup updates and npm repair reapply the peer correction to the Pi profile extension tree before PTY release.
 - RPIV shadow-pin candidates update matching lock-backed manifests and must pass the patch and actual loading of the preseed extensions through both installed Pi SDKs before any branch push.
-- RPIV Advisor uses the terminal picker in Code and public selection dialogs in Vibe. Its preparation does not modify Pi, Pi Web, or Open TUI.
+- RPIV Advisor uses the terminal picker in Code and public selection dialogs in Vibe ([REQ-AGENT-306](../../sdd/spec/agents.md#req-agent-306-advisor-configuration-in-vibe)). Its preparation does not modify Pi, Pi Web, or Open TUI.
 - For an Advisor bump, review the locked source and update the transform or retire it if upstream provides the same behavior.
-- Before publication, Shadow Pins exercises paging, save, and cancel in both Pi SDK trees. The separate packaged Pi Web smoke verifies the stock command-to-dialog bridge.
+- Before publication, [Advisor qualification](../../sdd/spec/agents.md#req-agent-307-advisor-release-qualification) checks paging, save, and cancel in both Pi SDK trees. The separate packaged Pi Web smoke verifies the stock command-to-dialog bridge.
 - Incompatible candidates fail the job without publication.
 
 Pi includes native MCP, but deferred tool exposure is not lazy server allocation: enabled native servers connect eagerly. The replacement extension remains the managed MCP lifecycle owner. Managed startup must disable `builtin:mcp` with the documented `-builtin:mcp` extension entry while preserving unrelated extension selections <!-- @impl: entrypoint.sh::configure_pi_packages_and_review_inventory -->; a first-session command warning is not proof of correct ownership. Retired-adapter evidence does not qualify the replacement MCP extension. Image construction, installed runtime behavior and deployed acceptance remain separate pending gates; package presence and source CI do not satisfy them.

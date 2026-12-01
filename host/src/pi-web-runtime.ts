@@ -13,7 +13,7 @@ interface NativeReceipt extends PiTranscript {
   instance: string;
   ticket?: string;
   idle: boolean;
-  promptRendered?: boolean;
+  promptRenderedAt?: number;
   stopRequested?: string;
   releaseReady?: string;
   released?: boolean;
@@ -82,7 +82,6 @@ export function createPiWebRuntime(options: {
   let terminalTicket = initialSurface === 'terminal' ? 'initial' : undefined;
   let codeStartupComplete = false;
   let codeStartupFailed = false;
-  let codeStartupQuestionObserved = false;
   let chatUrl: string | undefined;
   let chatStartup: AbortController | undefined;
   let chatAttachDeadline: number | undefined;
@@ -619,44 +618,41 @@ export function createPiWebRuntime(options: {
     }
   }
 
-  function initialTerminalQuestion() {
-    const state = handoff.status();
-    if (codeStartupComplete || retiring || closed || initialSurface !== 'terminal' || terminalTicket !== 'initial'
-      || state.surface !== 'terminal' || state.phase !== 'active') return false;
-    try {
-      const question = loadJson<Pick<NativeReceipt, 'generation' | 'ticket' | 'pid' | 'startTime'> & { waiting: boolean }>(
-        join(runtimeDir, 'terminal-startup-question.json'));
-      return question?.waiting === true && question.generation === generation && question.ticket === terminalTicket
-        && Number.isSafeInteger(question.pid) && question.pid > 1 && typeof question.startTime === 'string' && processMatches(question);
-    } catch { return false; }
-  }
-
-  function initialTerminalReady() {
-    if (codeStartupFailed || retiring || closed || bootPhase !== undefined || initialSurface !== 'terminal') return false;
-    if (codeStartupComplete) return true;
-    if (terminalTicket !== 'initial' || initialTerminalQuestion()) return false;
-    const state = handoff.status();
-    if (state.surface !== 'terminal' || state.phase !== 'active') return false;
-    try {
-      // The native editor must render with submission installed, not merely register its writer.
-      const observed = receipt('terminal');
-      codeStartupComplete = observed?.promptRendered === true && !observed.quit && !observed.released && processMatches(observed);
-      return codeStartupComplete;
-    } catch { return false; }
-  }
-
   function initialTerminalStartup(startedAt: number, startupBudgetMs: number, now = Date.now()): 'pending' | 'question' | 'ready' | 'failed' {
     if (codeStartupComplete) return 'ready';
     if (codeStartupFailed) return 'failed';
     if (!startedAt) return 'pending';
-    const question = initialTerminalQuestion();
     const deadline = startedAt + startupBudgetMs;
-    if (question && now < deadline) codeStartupQuestionObserved = true;
-    if (now >= deadline + (codeStartupQuestionObserved ? STARTUP_QUESTION_ALLOWANCE_MS : 0)) {
+    let cutoff = deadline;
+    let waiting = false;
+    const inWindow = (at: number | undefined, end: number): at is number =>
+      at !== undefined && Number.isSafeInteger(at) && at >= startedAt && at < end && at <= now;
+    try {
+      const state = handoff.status();
+      if (!retiring && !closed && bootPhase === undefined && initialSurface === 'terminal' && terminalTicket === 'initial'
+        && state.surface === 'terminal' && state.phase === 'active') {
+        const question = loadJson<Pick<NativeReceipt, 'generation' | 'ticket' | 'pid' | 'startTime'> & { waiting: boolean; openedAt: number; closedAt?: number }>(
+          join(runtimeDir, 'terminal-startup-question.json'));
+        const validQuestion = question?.generation === generation && question.ticket === terminalTicket
+          && Number.isSafeInteger(question.pid) && question.pid > 1 && typeof question.startTime === 'string'
+          && inWindow(question.openedAt, deadline) && processMatches(question) ? question : undefined;
+        if (validQuestion) cutoff += STARTUP_QUESTION_ALLOWANCE_MS;
+        waiting = validQuestion?.waiting === true;
+        const observed = waiting ? undefined : receipt('terminal');
+        if (observed && !observed.quit && !observed.released && processMatches(observed)
+          && inWindow(observed.promptRenderedAt, cutoff)
+          && (!validQuestion || validQuestion.pid === observed.pid && validQuestion.startTime === observed.startTime
+            && inWindow(validQuestion.closedAt, cutoff) && observed.promptRenderedAt >= validQuestion.closedAt)) {
+          codeStartupComplete = true;
+          return 'ready';
+        }
+      }
+    } catch { /* Missing or invalid evidence cannot release startup. */ }
+    if (now >= cutoff) {
       codeStartupFailed = true;
       return 'failed';
     }
-    return question ? 'question' : initialTerminalReady() ? 'ready' : 'pending';
+    return waiting ? 'question' : 'pending';
   }
 
   return {
@@ -674,9 +670,7 @@ export function createPiWebRuntime(options: {
     get generation() { return generation; },
     get legacyHerdr() { return legacyHerdr; },
     get cwd() { return cwd; },
-    initialTerminalReady,
     initialTerminalStartup,
-    initialTerminalQuestion,
     beginChatAttachment() {
       chatAttachedAt ??= performance.now();
       chatAttachDeadline ??= Date.now() + CHAT_ATTACH_TIMEOUT_MS;

@@ -87,8 +87,8 @@ vi.mock('../../stores/terminal-workspace', () => ({
   },
 }));
 
-let primaryConnected = () => false;
-vi.mock('../../stores/terminal', () => ({ terminalStore: { isConnected: () => primaryConnected() } }));
+let terminalConnected = (_sessionId: string, _terminalId: string) => false;
+vi.mock('../../stores/terminal', () => ({ terminalStore: { isConnected: (sessionId: string, terminalId: string) => terminalConnected(sessionId, terminalId) } }));
 
 vi.mock('../../stores/session', () => ({
   sessionStore: {
@@ -150,7 +150,7 @@ describe('TerminalArea', () => {
     terminalLifecycle.unmounted = [];
     vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
     vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue(null);
-    primaryConnected = () => false;
+    terminalConnected = () => false;
     vi.mocked(sessionStore.getTerminalsForSession).mockReturnValue(null);
     vi.mocked(sessionStore.getTilingForSession).mockReturnValue(null);
     vi.mocked(sessionStore.getTabOrder).mockReturnValue([]);
@@ -446,17 +446,19 @@ describe('TerminalArea', () => {
     mockActiveSessionId = 'pi-a';
     vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(true);
     vi.mocked(sessionStore.getInitProgressForSession).mockReturnValue({ stage: 'mounting', terminalStartupQuestion: true } as any);
-    vi.mocked(sessionStore.getTerminalsForSession).mockReturnValue({ activeTabId: '1', tabs: [{ id: '1' }] } as any);
+    vi.mocked(sessionStore.getTerminalsForSession).mockReturnValue({ activeTabId: '1', tabs: [{ id: '1' }, { id: '2' }] } as any);
     vi.mocked(sessionStore.getTilingForSession).mockReturnValue({ enabled: true, layout: '2-split' });
-    vi.mocked(sessionStore.getTabOrder).mockReturnValue(['1']);
-    const [connected, setConnected] = createSignal(false);
-    primaryConnected = connected;
+    vi.mocked(sessionStore.getTabOrder).mockReturnValue(['1', '2']);
+    const [connected, setConnected] = createSignal<string[]>([]);
+    terminalConnected = (sessionId, terminalId) => connected().includes(`${sessionId}:${terminalId}`);
     render(() => <TerminalArea {...defaultProps} showTerminal viewState="terminal" />);
     const progress = screen.getByTestId('init-progress');
     expect(progress).toBeVisible();
-    setConnected(true);
+    setConnected(['pi-a:2', 'other:1']);
+    expect(progress).toBeVisible();
+    setConnected(['pi-a:1', 'pi-a:2', 'other:1']);
     expect(progress).not.toBeVisible();
-    setConnected(false);
+    setConnected(['pi-a:2', 'other:1']);
     expect(progress).toBeVisible();
   });
 

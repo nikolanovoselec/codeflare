@@ -51,7 +51,7 @@ describe('pre-warm orphan expiry', () => {
       finally { rmSync(home, { recursive: true, force: true }); }
     }
   });
-  for (const outcome of ['late prompt', 'answered question', 'unanswered question']) {
+  for (const outcome of ['late prompt', 'on-time prompt read late', 'answered question', 'unanswered question']) {
     it(`REQ-SESSION-015 AC7: initial Code readiness fences ${outcome}`, async t => {
       const home = mkdtempSync(join(tmpdir(), 'pi-code-ready-'));
       t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -68,23 +68,28 @@ describe('pre-warm orphan expiry', () => {
       const writeReceipt = overrides => writeFileSync(join(runtimeDir, 'terminal.json'), JSON.stringify({ ...receipt, ...overrides }));
       const initial = (now) => runtime.initialTerminalStartup(1_000, 120_000, now);
       try {
-        assert.equal(runtime.initialTerminalReady(), false);
+        assert.equal(initial(118_000), 'pending');
         for (const invalid of [{ generation: 6 }, { ticket: 'old-ticket' }, { startTime: '0' }, { quit: true }, { released: true }]) {
-          writeReceipt({ promptRendered: true, ...invalid });
-          assert.equal(runtime.initialTerminalReady(), false);
+          writeReceipt({ promptRenderedAt: 117_000, ...invalid });
+          assert.equal(initial(118_000), 'pending');
         }
         writeReceipt({});
-        assert.equal(runtime.initialTerminalReady(), false, 'writer registration is not a rendered input prompt');
+        assert.equal(initial(118_000), 'pending', 'writer registration is not a rendered input prompt');
         if (outcome === 'late prompt') {
-          writeReceipt({ promptRendered: true });
-          assert.equal(initial(121_000), 'failed', 'a first observed late prompt cannot win');
-          assert.equal(initial(122_000), 'failed');
+          writeReceipt({ promptRenderedAt: 121_001 });
+          assert.equal(initial(121_002), 'failed');
+          writeReceipt({ promptRenderedAt: 120_000 });
+          assert.equal(initial(122_000), 'failed', 'failure is final');
           return;
         }
-        writeReceipt({ promptRendered: true });
+        if (outcome === 'on-time prompt read late') {
+          writeReceipt({ promptRenderedAt: 120_999 });
+          assert.equal(initial(122_000), 'ready');
+          return;
+        }
+        writeReceipt({ promptRenderedAt: 119_000 });
         const question = join(runtimeDir, 'terminal-startup-question.json');
-        writeFileSync(question, JSON.stringify({ ...receipt, waiting: true }));
-        assert.equal(initial(120_000), 'question');
+        writeFileSync(question, JSON.stringify({ ...receipt, waiting: true, openedAt: 120_999 }));
         assert.equal(initial(122_000), 'question', 'a live question may cross the ordinary prompt cutoff');
         if (outcome === 'unanswered question') {
           assert.equal(initial(420_999), 'question');
@@ -93,7 +98,9 @@ describe('pre-warm orphan expiry', () => {
           assert.equal(initial(421_001), 'failed');
           return;
         }
-        writeFileSync(question, JSON.stringify({ ...receipt, waiting: false }));
+        writeFileSync(question, JSON.stringify({ ...receipt, waiting: false, openedAt: 120_999, closedAt: 122_500 }));
+        assert.equal(initial(123_000), 'pending', 'a pre-question receipt cannot certify readiness after the question');
+        writeReceipt({ promptRenderedAt: 122_500 });
         assert.equal(initial(123_000), 'ready');
         writeReceipt({ ticket: 'handoff-replacement' });
         assert.equal(initial(500_000), 'ready', 'startup evidence stays latched after the writer changes');

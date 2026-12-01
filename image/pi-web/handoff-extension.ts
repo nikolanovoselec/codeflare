@@ -136,7 +136,8 @@ export default function (pi: ExtensionAPI) {
 	let unsubscribe: (() => void) | undefined;
 	let editorIsIdle: (() => boolean) | undefined;
 	let ready = false;
-	let promptRendered = false;
+	let promptRenderedAt: number | undefined;
+	let startupQuestionOpenedAt: number | undefined;
 	let everPersisted = false;
 	let uiPrompt = false;
 	// Pi 1.5.2's editor returns before the native prompt promise. A missing
@@ -253,7 +254,7 @@ export default function (pi: ExtensionAPI) {
 		}
 		atomicWrite(reportPath, JSON.stringify({
 			generation, pid: process.pid, startTime, instance, ...binding, leaf, idle, persisted,
-			...(terminal ? { ticket, promptRendered: promptRendered && !uiPrompt } : {}),
+			...(terminal ? { ticket, promptRenderedAt: uiPrompt ? undefined : promptRenderedAt } : {}),
 			...(stopping && stopRequested === stopping ? { stopRequested } : {}),
 			...(releasing && idle ? { releaseReady: owner.requestId } : {}),
 			...(released ? { released: true, ...(release?.draft ? { draft: release.draft } : {}) } : {}),
@@ -283,12 +284,12 @@ export default function (pi: ExtensionAPI) {
 			tui = terminalUi;
 			matches = (data) => keys.matches(data, "tui.input.submit") || keys.matches(data, "app.message.followUp") || keys.matches(data, "app.message.dequeue");
 			const component = previous?.(terminalUi, theme, keys) ?? new CustomEditor(terminalUi, theme, keys, { embedWorkingStatus: true });
-			if (!promptRendered && ticket === "initial" && process.env.CODEFLARE_PI_SURFACE === "terminal") {
+			if (promptRenderedAt === undefined && ticket === "initial" && process.env.CODEFLARE_PI_SURFACE === "terminal") {
 				const render = component.render;
 				component.render = width => {
 					const lines = render.call(component, width);
 					if (typeof component.onSubmit === "function" && !uiPrompt) {
-						promptRendered = true;
+						promptRenderedAt = Date.now();
 						component.render = render;
 					}
 					return lines;
@@ -351,7 +352,13 @@ export default function (pi: ExtensionAPI) {
 		try {
 			if (terminal) {
 				if (process.env.CODEFLARE_PI_SURFACE !== "terminal" || ticket !== "initial" || !accepts(readOwner(generation))) return;
-				atomicWrite(join(stateDir, "terminal-startup-question.json"), JSON.stringify({ generation, ticket, pid: process.pid, startTime, waiting }));
+				if (waiting) startupQuestionOpenedAt ??= Date.now();
+				if (startupQuestionOpenedAt === undefined) return;
+				const closedAt = waiting ? undefined : Date.now();
+				if (closedAt !== undefined && promptRenderedAt !== undefined) promptRenderedAt = closedAt;
+				atomicWrite(join(stateDir, "terminal-startup-question.json"), JSON.stringify({
+					generation, ticket, pid: process.pid, startTime, waiting, openedAt: startupQuestionOpenedAt, closedAt,
+				}));
 				return;
 			}
 			if (ready || context.mode !== "rpc") return;

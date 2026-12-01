@@ -139,6 +139,8 @@ export default pi => {
       ].map(entry => JSON.stringify(entry)).join('\n') + '\n');
     }
     await runtime.initialize();
+    const startupStartedAt = Date.now();
+    const startup = () => runtime.initialTerminalStartup(startupStartedAt, 120_000);
     cli = spawn('/usr/bin/script', ['-q', '-e', '-c',
       'export CODEFLARE_PI_TERMINAL_PID=$$; set --; if [ -n "$CODEFLARE_PI_TERMINAL_SESSION_PATH" ]; then set -- --session "$CODEFLARE_PI_TERMINAL_SESSION_PATH"; fi; exec node --import /opt/codeflare/pi-web/native-preflight.mjs /usr/local/bin/pi --extension /opt/codeflare/pi-web/handoff-extension.ts --extension "$FIXTURE_EXTENSION" "$@"', '/dev/null'], {
       cwd, env: { ...process.env, ...environment, TERM: 'xterm-256color', SHELL: '/bin/sh', FIXTURE_EXTENSION: questionFixture,
@@ -150,11 +152,10 @@ export default pi => {
     let output = '';
     for (const stream of [cli.stdout, cli.stderr]) stream.on('data', chunk => { output = (output + chunk).slice(-32768); });
     cli.stdin.on('error', () => {});
-    await until('native Code startup question is rendered', () => runtime.initialTerminalQuestion() && output.includes('Code startup question'));
-    assert.equal(runtime.initialTerminalReady(), false, 'the question does not release Open');
+    await until('native Code startup question is rendered', () => startup() === 'question' && output.includes('Code startup question'));
+    assert.equal(startup(), 'question', 'the question does not release Open');
     cli.stdin.write('\r');
-    await until('native Code prompt is ready', () => runtime.initialTerminalReady());
-    assert.equal(runtime.initialTerminalQuestion(), false);
+    await until('native Code prompt is ready', () => startup() === 'ready');
     cli.stdin.write(draft);
     await until('ready Code prompt receives a draft without inference', () => existsSync(draftReceipt));
     if (restored) assert.ok(output.includes(restoredText));

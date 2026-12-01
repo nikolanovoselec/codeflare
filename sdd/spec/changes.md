@@ -10,7 +10,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-01: Vibe Advisor picker
 
-- [/advisor](agents.md#req-agent-306-advisor-configuration-in-vibe) uses stock Vibe dialogs with paged model selection and transactional cancel. Incompatible Advisor bumps fail [Shadow Pins qualification](agents.md#req-agent-210-managed-extension-startup-preparation) before publication.
+- [/advisor](agents.md#req-agent-306-advisor-configuration-in-vibe) uses stock Vibe dialogs with paged model selection and transactional cancel. Incompatible Advisor bumps fail [Shadow Pins qualification](agents.md#req-agent-307-advisor-release-qualification) before publication.
 
 ## 2026-12-01: Persist Advisor settings across container restores
 
@@ -18,7 +18,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-01: Pi Code startup continuity
 
-- [Terminal start](terminal.md#req-term-043-visible-terminal-readiness-gating) preserves completed step timings when its view remounts. A [managed Classic Pi Code start](session-lifecycle.md#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition) waits for its native writer without delaying terminal attachment.
+- [Terminal start](terminal.md#req-term-043-visible-terminal-readiness-gating) preserves completed step timings when its view remounts. A [managed Classic Pi Code start](session-lifecycle.md#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition) waits for its native writer without delaying terminal attachment. Timestamped question receipts allow a bounded answer window, and [tiled Code](terminal.md#req-term-046-visible-terminal-startup-connection) keeps progress visible until the primary terminal connects.
 
 ## 2026-12-01: Lower-cost Pi Code status updates
 

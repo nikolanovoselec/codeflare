@@ -473,7 +473,10 @@ server.listen(PORT, '0.0.0.0', async () => {
     const startup = await startWorkspaceServices(SESSION_WORKSPACE, {
       createTerminalSession: () => new Session(state.prewarmSessionId, 'Terminal', false, state.sessionOptions),
       insertTerminalSession: (session) => sessionManager.sessions.set(state.prewarmSessionId, session),
-      startTerminalSession: (session) => session.start(),
+      startTerminalSession: (session) => {
+        prewarmStartTime = Date.now();
+        return session.start();
+      },
       beginEditorProbe: () => {
         editorReady = false;
         prewarmReady = false;
@@ -509,8 +512,7 @@ server.listen(PORT, '0.0.0.0', async () => {
     });
     herdrAgentStatusMonitor.start();
   }
-  prewarmStartTime = Date.now();
-  log('info', 'Pre-warming tab 1 PTY', { command: prewarmConfig.command, ptyAlive: prewarmSession.ptyProcess !== null, ptyPid: prewarmSession.ptyProcess?.pid ?? null });
+  log('info', 'Pre-warming tab 1 PTY', { startedAt: prewarmStartTime, command: prewarmConfig.command, ptyAlive: prewarmSession.ptyProcess !== null, ptyPid: prewarmSession.ptyProcess?.pid ?? null });
 
   // Classic test/dev shells settle after first output. Production Herdr also
   // requires the launcher's atomic bootstrap marker, so the client repaint
