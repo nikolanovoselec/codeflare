@@ -1055,7 +1055,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 **Acceptance Criteria:**
 
 1. After the initial pass, live search indexes appended complete records off Pi’s input thread. A temporary write conflict does not require another message to retry. <!-- @impl: scripts/hermes-live-index-worker.mjs::index --> <!-- @impl: scripts/hermes-live-index.mjs::createLiveIndex --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-MEM-046: live transcript search reads appended bytes without blocking on the baseline) --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-046: the prepared foreground extension publishes transcript search during a session) --> <!-- @manual: documentation/lanes/vault.md#transcript-search-under-tool-output -->
-2. A managed trim, replacement, or detected rewrite rebuilds the affected search index without modifying the transcript. Incomplete updates stay hidden until reconciled. <!-- @impl: scripts/hermes-live-index-worker.mjs::index --> <!-- @impl: scripts/patch-pi-hermes-live-index.mjs --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-MEM-046: an interrupted rebuild stays hidden through backfill and recovers on resume) -->
+2. A managed trim, replacement, or detected rewrite rebuilds the affected search index without modifying the transcript. Incomplete updates stay hidden until reconciled. <!-- @impl: scripts/hermes-live-index-worker.mjs::index --> <!-- @impl: scripts/patch-pi-hermes-live-index.mjs --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-MEM-046: live transcript search reads appended bytes without blocking on the baseline) --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-MEM-046: an interrupted rebuild stays hidden through backfill and recovers on resume) --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-046: the prepared foreground extension publishes transcript search during a session) -->
 3. Foreground memory writes can finish during a transcript rebuild. <!-- @impl: scripts/hermes-live-index-worker.mjs::index --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-MEM-046: foreground memory writes can finish before a message-heavy transcript rebuild completes) --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-046: the prepared foreground extension publishes transcript search during a session) -->
 
 **Constraints:**
@@ -1273,7 +1273,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 **Constraints:**
 - Recall is search-driven, not a promise of automatic recall or deterministic model obedience.
 - Do not enable historical backfill or standing instructions as a workaround.
-- Use public Pi lifecycle interfaces and retain Codeflare lifecycle qualification and shutdown receipts. Only live transcript indexing is changed by the image patch ([REQ-MEM-046](#req-mem-046-responsive-live-transcript-search)).
+- Use public Pi lifecycle interfaces and retain Codeflare lifecycle qualification and shutdown receipts. The image patch changes live transcript indexing and its SQLite write coordination, not learning or durable memory behavior ([REQ-MEM-046](#req-mem-046-responsive-live-transcript-search)).
 
 **Priority:** P1
 

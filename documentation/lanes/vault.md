@@ -555,7 +555,7 @@ Implements [REQ-MEM-001](../../sdd/spec/memory.md#req-mem-001-conversation-conte
 
 Advanced Pi uses the pinned `pi-hermes-memory` package in `policy-only` mode behind a Codeflare lifecycle adapter ([REQ-MEM-035](../../sdd/spec/memory.md#req-mem-035-durable-pi-facts-with-disposable-local-search), [REQ-MEM-036](../../sdd/spec/memory.md#req-mem-036-search-based-pi-fact-recall)). The adapter owns qualified initialization, foreground scope and shutdown receipts; native Hermes supplies memory policy and tools. Package auto-discovery remains disabled for Hermes so it cannot initialize alongside the adapter. Default mode is unchanged.
 
-Live transcript search reads appended JSONL records on a background worker; a changed file can require a rebuild. The worker updates only the disposable SQLite index. Automatic review, correction capture, and memory flush still use the live conversation branch. <!-- @impl: scripts/hermes-live-index-worker.mjs::index -->
+Live transcript search reads appended JSONL records on a background worker; a changed file can require a rebuild. [Search can temporarily omit](../../sdd/spec/memory.md#req-mem-046-responsive-live-transcript-search) a transcript whose index update is incomplete. If Pi opens a different conversation after an interruption, the affected transcript can stay out of search until it is reopened and indexed. The transcript itself is unchanged. Automatic review, correction capture, and memory flush still use the live conversation branch. <!-- @impl: scripts/hermes-live-index-worker.mjs::index -->
 
 | Content | Location |
 |---|---|
@@ -647,7 +647,7 @@ Inspect the delivered Constitution and effective package registration. Require t
 
 #### Transcript search under tool output
 
-For [REQ-MEM-046](../../sdd/spec/memory.md#req-mem-046-responsive-live-transcript-search), use a disposable Advanced Code conversation that reproduces the baseline stall. Initialize Hermes with `memory_search`, then submit a nonsecret marker in a prompt that runs a harmless tool command. As it finishes, type an unsent probe.
+For [REQ-MEM-046](../../sdd/spec/memory.md#req-mem-046-responsive-live-transcript-search), use a disposable Advanced Code conversation that reproduces the baseline stall. Initialize Hermes with `memory_search`, then submit a fresh, unique, nonsecret marker in a prompt that runs a harmless tool command. Use a different marker for each run. As it finishes, type an unsent probe.
 
 Use a timestamped desktop recording to count the frames between each probe keypress and its appearance in the prompt. Match container resources, transcript fixture, viewport, and workload between baseline and candidate. Report missed keys and median and worst echo delay; this comparison does not imply a performance guarantee.
 

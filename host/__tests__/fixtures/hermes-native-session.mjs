@@ -2,7 +2,7 @@
 // helper seam. Never import upstream's private stores/handlers or Pi's loader.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -292,9 +292,23 @@ async function run() {
     await promptText(f, 'BeforeReloadQuartz remains searchable when the index drains.');
     await f.session.reload();
     const drained = openDatabase();
-    try { assert.ok(drained.prepare('SELECT rowid FROM message_fts WHERE message_fts MATCH ?').get('BeforeReloadQuartz')); }
-    finally { drained.close(); }
-    assert.ok((await f.search({ query: facts.global.split(' ')[0] })).details.output.includes(facts.global));
+    const manager = f.session.sessionManager;
+    const transcript = manager.getSessionFile();
+    assert.ok(transcript);
+    const recovered = 'InterruptedQuartz';
+    // Simulate the durable receipt and complete on-disk entry left by an
+    // interrupted pass; the new owner has not initialized Hermes yet.
+    try {
+      assert.ok(drained.prepare('SELECT rowid FROM message_fts WHERE message_fts MATCH ?').get('BeforeReloadQuartz'));
+      assert.equal(drained.prepare('UPDATE session_files SET size = -1 WHERE path = ?').run(transcript).changes, 1);
+      appendFileSync(transcript, JSON.stringify({ type: 'message', id: 'recovery1', timestamp: new Date().toISOString(),
+        message: { role: 'user', content: `${recovered} was saved before the interruption.` } }) + '\n');
+      assert.equal(drained.prepare('SELECT rowid FROM message_fts WHERE message_fts MATCH ?').get(recovered), undefined);
+      assert.ok((await f.search({ query: facts.global.split(' ')[0] })).details.output.includes(facts.global));
+      await until(() => drained.prepare(`SELECT rowid FROM message_fts WHERE message_fts MATCH ?
+        AND EXISTS (SELECT 1 FROM session_files WHERE path = ? AND size >= 0)`).get(recovered, transcript),
+      'managed initialization to recover the current transcript before another conversation turn');
+    } finally { drained.close(); }
     await promptText(f, 'AfterReloadQuartz is indexed by the new foreground owner.');
     const reopened = openDatabase();
     try {
@@ -319,11 +333,16 @@ async function run() {
       const count = overlap.prepare('SELECT COUNT(*) FROM messages WHERE session_id = ?').pluck();
       writer.postMessage({ input, database: databasePath, sessionId: header.id });
       await until(() => count.get(header.id) > 0 && count.get(header.id) < 6000, 'a rebuild to publish its first batch');
-      const fact = 'ForegroundQuartz remains writable during transcript indexing.';
-      await f.mutate('memory_add', { target: 'project', content: fact });
-      assert.ok(markdown().workspace.includes(fact));
-      assert.ok(overlap.prepare('SELECT 1 FROM memories WHERE content = ?').get(fact));
-      assert.ok(count.get(header.id) < 6000, 'the real foreground save completes before the final batch');
+      for (let i = 0; i < 10; i++) {
+        const token = `ForegroundQuartz${i}`;
+        const fact = `${token} remains writable during transcript indexing.`;
+        const saved = await f.mutate('memory_add', { target: 'project', content: fact });
+        assert.ok(markdown().workspace.includes(fact));
+        assert.equal(saved.details.warning, undefined, JSON.stringify(saved.details));
+        assert.ok((await f.search({ query: token, target: 'project' })).details.output?.includes(fact),
+          'the foreground save must be searchable, not just written to Markdown');
+        if (i === 0) assert.ok(count.get(header.id) < 6000, 'the first fact becomes searchable before the final batch');
+      }
       await complete;
       assert.equal(count.get(header.id), 6000);
     } finally { overlap.close(); await writer.terminate(); }

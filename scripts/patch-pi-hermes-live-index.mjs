@@ -13,6 +13,7 @@ const reviewed = {
   'src/store/session-parser.ts': 'd0c0888f3d26b11381aa4ace5411a0505e61ecc4b76ac7363aaaa80794c4b2fb',
   'src/store/session-indexer.ts': '408a2733e1af6b479967ce61b15d7600db4572328fd80654cd088ac13232318b',
   'src/store/session-search.ts': 'd3ca27865a52ffbf287f48daa82a8d33fdb940458c12dd33211a3740f3e89f8b',
+  'src/store/sqlite-memory-store.ts': 'bb8ebc23e6f415b9a9ab46c8efce13e7d259c95d664f5f95bef54d5ce2832476',
 };
 const files = {};
 for (const [file, hash] of Object.entries(reviewed)) {
@@ -105,9 +106,25 @@ indexer = change(indexer, `  const indexResult = indexSession(dbManager, session
   }`);
 const search = change(files['src/store/session-search.ts'], '    const conditions: string[] = [];',
   '    const conditions = ["NOT EXISTS (SELECT 1 FROM session_files sf WHERE sf.session_id = m.session_id AND sf.size = -1)"];');
+// A deferred WAL read transaction cannot upgrade after the transcript worker
+// commits. Acquire the writer slot before taking the reconciliation snapshot.
+const memoryStore = change(files['src/store/sqlite-memory-store.ts'],
+  `    const transactional = db.transaction?.(reconcile);
+    return transactional ? transactional() : reconcile();
+  };
+
+  try {
+    // Corruption errors`,
+  `    const transactional = db.transaction?.(reconcile);
+    return transactional?.immediate ? transactional.immediate() : transactional ? transactional() : reconcile();
+  };
+
+  try {
+    // Corruption errors`);
 for (const [file, source] of Object.entries(additions)) writeFileSync(join(pkg, file), source, { flag: 'wx' });
 writeFileSync(join(pkg, 'src/index.ts'), main);
 writeFileSync(join(pkg, 'src/store/session-parser.ts'), parser);
 writeFileSync(join(pkg, 'src/store/session-indexer.ts'), indexer);
 writeFileSync(join(pkg, 'src/store/session-search.ts'), search);
+writeFileSync(join(pkg, 'src/store/sqlite-memory-store.ts'), memoryStore);
 console.log('Prepared Hermes live transcript index worker (0.11.0)');
