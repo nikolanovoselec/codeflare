@@ -228,10 +228,11 @@ describe('InitProgress Component', () => {
       ));
 
       const step3 = screen.getByTestId('init-progress-step-3');
-      const step4 = screen.queryByTestId('init-progress-step-4');
+      const step4 = screen.getByText('Loading Terminal').closest('li');
 
       expect(step3).toHaveClass('init-progress-stage--pending');
-      expect(step4).not.toBeInTheDocument();
+      expect(step4).toBeVisible();
+      expect(step4).toHaveAccessibleDescription('Pending');
     });
   });
 
@@ -254,7 +255,7 @@ describe('InitProgress Component', () => {
       expect(modal).toHaveClass('animate-shake');
     });
 
-    it('should display error message in error box', () => {
+    it.each(['Loading Terminal', 'Loading Vibes'])('shows the startup error and describes %s as Error', (label) => {
       const progress: InitProgress = {
         stage: 'error',
         progress: 30,
@@ -265,6 +266,7 @@ describe('InitProgress Component', () => {
         <InitProgressComponent
           sessionName="Test Session"
           progress={progress}
+          openReady={label === 'Loading Vibes' ? false : undefined}
         />
       ));
 
@@ -274,6 +276,7 @@ describe('InitProgress Component', () => {
       // Verify at least one is in the error message box
       const errorBox = errorMessages.find(el => el.classList.contains('init-progress-error-msg'));
       expect(errorBox).toBeInTheDocument();
+      expect(screen.getByText(label).closest('li')).toHaveAccessibleDescription('Error');
     });
   });
 
@@ -290,6 +293,7 @@ describe('InitProgress Component', () => {
         setProgress({ stage: 'ready', progress: 100, message: 'Container ready' });
         expect(row()).toBe(initialRow);
         expect(row()).toHaveClass('init-progress-stage--active');
+        expect(row()).toHaveAccessibleDescription('Loading');
         expect(screen.queryByText('Startup complete')).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
         expect(screen.getAllByText('Loading Vibes')).toHaveLength(2);
@@ -351,6 +355,7 @@ describe('InitProgress Component', () => {
         setProgress({ stage: 'ready', progress: 100, message: 'Container ready' });
         expect(row()).toBe(initialRow);
         expect(row()).toHaveClass('init-progress-stage--active');
+        expect(row()).toHaveAccessibleDescription('Loading');
         expect(screen.getByText('Connecting Terminal')).toBeVisible();
         expect(screen.getByText('Loading Terminal', { selector: '.init-progress-stage-label' })).toBeVisible();
         expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
