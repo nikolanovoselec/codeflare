@@ -379,6 +379,7 @@ Security requirements for authentication enforcement, credential isolation, encr
 - The vulnerability-exception allowlist is reviewed periodically.
 - Retire a tuple when its runtime dependency is patched; absence then passes, while recurrence is an unexpected finding. <!-- @test: host/__tests__/trivy-exception-gate.test.js (accepts a patched image without the retired npm brace finding) --> <!-- @test: host/__tests__/trivy-exception-gate.test.js (rejects recurrence of the retired npm brace vulnerability) --> <!-- @test: host/__tests__/trivy-exception-gate.test.js (accepts a patched image without the retired basic-ftp finding) --> <!-- @test: host/__tests__/trivy-exception-gate.test.js (rejects recurrence of the retired basic-ftp finding with scanner identities) -->
 - Identical-input deploys reuse the already-pushed (already-scanned) image without rescanning; the input-hash tag carries a weekly salt and reused images require a green scan within the past seven days.
+- Retained images cannot be reused at or after their scan exception cutoff. <!-- @impl: scripts/ci/select-container-reuse.sh::validate-trivy-result.mjs --> <!-- @test: host/__tests__/trivy-exception-gate.test.js (refuses retained-image reuse at the scan exception deadline) -->
 
 **Priority:** P1
 

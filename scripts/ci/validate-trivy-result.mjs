@@ -18,6 +18,10 @@ const REVIEWED_FINDINGS = [234, 235, 236, 238, 239, 240, 241, 244, 245, 246, 247
   expiresAt: '2026-12-09T00:00:00Z',
 }));
 
+function isExpired({ expiresAt }, now) {
+  return expiresAt !== undefined && !(now < new Date(expiresAt));
+}
+
 function matchesReviewedFinding(reviewed, finding) {
   const targetMatches = reviewed.targetPattern
     ? new RegExp(reviewed.targetPattern).test(finding.target)
@@ -86,8 +90,7 @@ export function validateTrivyResult(report, reviewedFindings = REVIEWED_FINDINGS
         );
       } else {
         seen[reviewedIndex] += 1;
-        const { expiresAt } = reviewedFindings[reviewedIndex];
-        if (expiresAt !== undefined && !(now < new Date(expiresAt))) {
+        if (isExpired(reviewedFindings[reviewedIndex], now)) {
           findings.push(`expired reviewed finding: ${finding.vulnerabilityId} ${finding.packageName} at ${finding.packagePath}`);
           continue;
         }
@@ -131,8 +134,15 @@ export async function main(path = process.argv[2], reviewedFindings = REVIEWED_F
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((error) => {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
-  });
+  if (process.argv[2] === '--check-reuse') {
+    // The policy is part of the image input hash, and a passing scan requires
+    // every listed identity, so retained images under it share this cutoff.
+    const now = new Date();
+    if (REVIEWED_FINDINGS.some(finding => isExpired(finding, now))) process.exitCode = 1;
+  } else {
+    main().catch((error) => {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    });
+  }
 }

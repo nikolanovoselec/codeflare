@@ -46,6 +46,9 @@ function selectReuse(ghStatus, digest = `sha256:${'a'.repeat(64)}`) {
       PATH: `${bin}:${process.env.PATH ?? ''}`,
       FAKE_GH_LOG: log,
       FAKE_GH_STATUS: String(ghStatus),
+      NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(`globalThis.Date = class extends Date {
+        constructor(...args) { super(...(args.length ? args : ['2026-12-08T23:59:59Z'])); }
+      };`)}`,
       GITHUB_OUTPUT: output,
       REGISTRY: 'dockerhub',
       DIGEST: digest,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -96,6 +96,30 @@ describe('REQ-SEC-011 + REQ-OPS-002: Trivy bounded exception gate', () => {
     assert.throws(() => validateTrivyResult(scan, undefined, new Date('2026-12-09T00:00:00Z')), /expired reviewed finding/);
     scan.Results[0].Vulnerabilities.pop();
     assert.throws(() => validateTrivyResult(scan, undefined, beforeExpiry), /missing reviewed finding/);
+  });
+
+  it('refuses retained-image reuse at the scan exception deadline', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'trivy-reuse-'));
+    try {
+      writeFileSync(join(directory, 'gh'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      const selector = join(ROOT, 'scripts', 'ci', 'select-container-reuse.sh');
+      const digest = `sha256:${'a'.repeat(64)}`;
+      for (const [index, time] of ['2026-12-08T23:59:59Z', '2026-12-09T00:00:00Z'].entries()) {
+        const output = join(directory, `output-${index}`);
+        const clock = `globalThis.Date = class extends Date { constructor(...args) { super(...(args.length ? args : [${JSON.stringify(time)}])); }};`;
+        const result = spawnSync('bash', [selector], { encoding: 'utf8', env: {
+          ...process.env, PATH: `${directory}:${process.env.PATH}`, GITHUB_OUTPUT: output,
+          NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(clock)}`,
+          REGISTRY: 'dockerhub', DIGEST: digest, DOCKERHUB_USER: 'account', IMAGE_NAME: 'image',
+          REPOSITORY: 'owner/repo', SIGNER_WORKFLOW: 'owner/repo/.github/workflows/container-image.yml',
+        } });
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(existsSync(output) ? readFileSync(output, 'utf8') : '', index === 0 ? `reused=true\ndigest=${digest}\n` : '');
+        if (index === 1) assert.match(result.stdout, /building fresh/);
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it('accepts a patched image without the retired basic-ftp finding', () => {
