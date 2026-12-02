@@ -19,18 +19,24 @@ export function createBrowserIdeWindowOpener(
 
     const key = `codeflare:ide-pi:${sessionId}`;
     const prepareEditor = (target: Window, opening: boolean) => {
-      let atEditor = false;
+      let atEditor: boolean;
+      let isBlank: boolean;
       try {
         atEditor = target.location.pathname === path;
-        const usableIntent = hash && (atEditor || (opening && target.location.href === 'about:blank'));
+        isBlank = opening && target.location.href === 'about:blank';
+      } catch {
+        // Clear this tab's old intent after returning to the editor origin.
+        target.location.replace(new URL(`${path}_codeflare-standalone`, window.location.origin).href);
+        return;
+      }
+      try {
         const storage = target.sessionStorage;
-        if (usableIntent) {
-          try {
-            storage.setItem(key, `${hash}:${Date.now()}:${crypto.randomUUID()}`);
-            return;
-          } catch { /* A failed replacement must not leave the old selection. */ }
+        if (hash && (atEditor || isBlank)) {
+          try { storage.setItem(key, `${hash}:${Date.now()}:${crypto.randomUUID()}`); }
+          catch { storage.removeItem(key); }
+        } else {
+          storage.removeItem(key);
         }
-        storage.removeItem(key);
       } catch { /* The editor remains usable when its storage is inaccessible. */ }
       // A standalone open already schedules the ordinary route. Otherwise
       // restore it only when the selected window is not there already.

@@ -21,6 +21,7 @@
  * Implements REQ-IDE-001, REQ-IDE-002, REQ-IDE-003.
  */
 import { getContainer } from '@cloudflare/containers';
+import { renderVscodeStandaloneRecovery } from '../lib/vscode-standalone-recovery';
 import type { Env } from '../types';
 import { D1SessionRepository } from '../lib/session-repository';
 import {
@@ -70,6 +71,7 @@ const logger = createLogger('vscode');
  * including while a fresh container warms up perfectly normally -- a permanent
  * failure state that the page's own "reload to try again" cannot escape.
  */
+export const VSCODE_STANDALONE_RECOVERY_PATH = '/_codeflare-standalone';
 const WARM_PARAM = 'cf_since';
 const WORKSPACE_SELECTOR_KEYS = Object.freeze(['folder', 'workspace', 'ew']);
 const WARM_GIVE_UP_MS = 120_000;
@@ -214,6 +216,24 @@ export async function handleVscodeRequest(
     const ownershipResult = await assertSessionOwnership(env, bucketName, sessionId, jsonHeaders);
     if ('errorResponse' in ownershipResult) return ownershipResult.errorResponse;
     const { session } = ownershipResult;
+
+    if (remainingPath === VSCODE_STANDALONE_RECOVERY_PATH) {
+      if (request.method !== 'GET' || isWebSocket || requestUrl.search) {
+        return new Response(null, { status: 400, headers: jsonHeaders });
+      }
+      if (request.headers.get('Sec-Fetch-Site') !== 'same-origin') {
+        return new Response(null, { status: 403, headers: jsonHeaders });
+      }
+      // A returning tab can access its own editor-origin storage again before
+      // the workbench starts. This carry-over hint grants no authority.
+      const nonce = crypto.randomUUID();
+      return new Response(renderVscodeStandaloneRecovery(sessionId, nonce), {
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Request-ID': requestId,
+          'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'`,
+        },
+      });
+    }
 
     const container = getContainer(env.CONTAINER, containerId);
     const warmProbe = await safeCheckContainerHealth(container, containerId);

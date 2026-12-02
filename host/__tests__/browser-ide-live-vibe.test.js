@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { buildWelcomePresentation, renderWelcomeHtml } from '../../openvscode/agent-sidebar/src/welcome.ts';
+import { renderVscodeStandaloneRecovery } from '../../src/lib/vscode-standalone-recovery.ts';
 
 const session = 'workspace1';
 const origin = 'https://codeflare.example';
@@ -28,7 +29,12 @@ async function open({ status, hash = '#cf-pi=chat:7', managed = true, storageAva
     send(data) { this.sent.push(typeof data === 'string' ? JSON.parse(data) : new TextDecoder().decode(data)); }
     close() { this.readyState = 3; this.onclose?.(); }
   }
-  const frame = { hidden: true, src: '', removeAttribute() { this.src = ''; } };
+  let src = '';
+  const frame = { hidden: true, sourceChanges: [],
+    get src() { return src; },
+    set src(value) { this.sourceChanges.push(value); src = value; },
+    removeAttribute() { this.src = ''; },
+  };
   const elements = { primary: new EventTarget(), 'live-vibe': frame, 'live-pi-status': { hidden: true }, 'welcome-content': { hidden: false } };
   document.getElementById = id => elements[id];
   const window = Object.assign(new EventTarget(), { origin, location: new URL('about:srcdoc') });
@@ -60,12 +66,13 @@ test('REQ-IDE-066: IDE renders the current stock Vibe attachment without switchi
   assert.equal(frame.hidden, true);
 });
 
-test('a replaced Vibe selection refreshes the existing attachment once', async () => {
+test('a replaced Vibe selection refreshes once without remounting the existing attachment', async () => {
   const { frame, requests, select } = await open({ status: { phase: 'active', surface: 'chat', chatUrl: deepLink } });
   assert.equal(requests.length, 1);
   select('#cf-pi=chat:7');
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(requests.length, 2);
+  assert.deepEqual(frame.sourceChanges, [origin + deepLink]);
   assert.equal(frame.src, origin + deepLink);
   assert.equal(frame.hidden, false);
 });
@@ -85,6 +92,24 @@ test('REQ-IDE-066: refuses mismatched attachments and leaves dedicated IDE launc
   assert.deepEqual(requests, []);
 });
 
+
+test('standalone recovery clears only the selected session before Welcome can read it', async () => {
+  const sameTab = new Map([[key, '#cf-pi=chat:7'], ['codeflare:ide-pi:workspace2', '#cf-pi=terminal:7']]);
+  const html = renderVscodeStandaloneRecovery(session, 'recovery-nonce');
+  let workbench;
+  runInNewContext(html.match(/<script nonce="recovery-nonce">([\s\S]*?)<\/script>/)[1], {
+    sessionStorage: { removeItem: name => sameTab.delete(name) },
+    location: { replace(path) {
+      assert.equal(path, `/api/vscode/${session}/`);
+      workbench = open({ status: { phase: 'active', surface: 'chat', chatUrl: deepLink }, hash: sameTab.get(key) ?? '' });
+    } },
+  });
+  const { requests, frame, sockets } = await workbench;
+  assert.deepEqual(requests, []);
+  assert.equal(frame.hidden, true);
+  assert.deepEqual(sockets, []);
+  assert.equal(sameTab.get('codeflare:ide-pi:workspace2'), '#cf-pi=terminal:7');
+});
 
 test('leaves the ordinary editor welcome usable when attachment selection is unavailable', async () => {
   for (const options of [{ storageAvailable: false }, { hash: '' }]) {

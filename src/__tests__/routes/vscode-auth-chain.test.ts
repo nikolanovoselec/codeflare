@@ -146,6 +146,21 @@ describe('handleVscodeRequest auth chain + forwarding (REQ-IDE-001, REQ-IDE-002)
     return Response.json({ url: request.url, headers: Object.fromEntries(request.headers) });
   }
 
+  it('recovers the selected tab without replaying its Pi selection or forwarding to the editor', async () => {
+    const path = `/api/vscode/${SID}/_codeflare-standalone`;
+    const crossSite = vscodeRequest(path, { 'Sec-Fetch-Site': 'cross-site' });
+    expect((await handleVscodeRequest(crossSite, mockEnv, mockCtx, route(crossSite))).status).toBe(403);
+
+    const request = vscodeRequest(path, { 'Sec-Fetch-Site': 'same-origin' });
+    const response = await handleVscodeRequest(request, mockEnv, mockCtx, route(request));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    const nonce = response.headers.get('Content-Security-Policy')?.match(/^default-src 'none'; script-src 'nonce-([a-f0-9-]+)'$/)?.[1];
+    expect(nonce).toBeTruthy();
+    expect(await response.text()).toContain(`<script nonce="${nonce}">`);
+    expect(mockContainerFetch).not.toHaveBeenCalled();
+  });
+
   it('REQ-SESSION-012 AC4: an owning IDE session is forwarded without the auto-starting SDK fetch', async () => {
     const request = new Request(`https://codeflare.ch/api/vscode/${SID}/`, { headers: { Origin: 'https://codeflare.ch' } });
     const result = await handleVscodeRequest(request, mockEnv, mockCtx, validateVscodeRoute(request));

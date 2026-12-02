@@ -122,6 +122,22 @@ describe('browser IDE window ownership', () => {
     expect(open).toHaveBeenCalledOnce();
   });
 
+  it('returns a cross-origin retained tab through standalone recovery before the editor can read old intent', () => {
+    const editor = browserWindow();
+    const open = vi.fn(() => editor);
+    const launch = createBrowserIdeWindowOpener(open);
+    const id = 'abcdef0123456789';
+    launch(id, { surface: 'chat', generation: 7 });
+    expect(editor.sessionStorage.getItem(`codeflare:ide-pi:${id}`)).toMatch(/^#cf-pi=chat:7:/);
+    const replace = vi.fn();
+    Object.defineProperty(editor, 'location', { value: {
+      get pathname() { throw new DOMException('Cross-origin', 'SecurityError'); }, replace,
+    } });
+    expect(launch(id)).toBe('focused');
+    expect(replace).toHaveBeenCalledWith(new URL(`/api/vscode/${id}/_codeflare-standalone`, window.location.origin).href);
+    expect(open).toHaveBeenCalledOnce();
+  });
+
   it('publishes one attachment selection notification when Vibe reattaches', () => {
     const notifications: Array<string | null> = [];
     const editor = browserWindow((_key, value) => notifications.push(value));
