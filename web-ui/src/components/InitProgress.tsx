@@ -61,7 +61,8 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
   const preparingChat = () => props.progress?.stage === 'ready' && props.openReady === false;
   const connectingTerminal = () => props.progress?.stage === 'ready' && !!props.connectingTerminal;
   const displayStage = () => props.progress?.stage === 'verifying' ? 'syncing' : props.progress?.stage;
-  const { getElapsedTime, completedSurfaceTime, formatTotalTime } = useStageTimings(
+  const isComplete = () => props.progress?.stage === 'ready' && props.openReady !== false && !connectingTerminal();
+  const { getElapsedTime, formatTotalTime } = useStageTimings(
     displayStage,
     () => props.progress,
     () => preparingChat() || connectingTerminal(),
@@ -79,7 +80,7 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
     const idx = currentStageIndex();
     const stageIdx = stageOrder[stageKey];
 
-    if (idx > stageIdx) return 'completed';
+    if (idx > stageIdx || (stageKey === 'ready' && isComplete())) return 'completed';
     if (idx === stageIdx) return 'active';
     return 'pending';
   };
@@ -100,7 +101,6 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
     return enrichedDetails;
   };
 
-  const isComplete = () => props.progress?.stage === 'ready' && props.openReady !== false && !connectingTerminal();
   const isError = () => props.progress?.stage === 'error';
   const progressPercent = () => props.progress?.progress ?? 0;
   const finalLabel = () => isVibeStartup() ? 'Loading Vibes' : 'Loading Terminal';
@@ -173,7 +173,7 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
       </div>
 
       <ul class="init-progress-stages">
-        <For each={preparingChat() || connectingTerminal() || completedSurfaceTime() !== null ? stages : stages.slice(0, -1)}>
+        <For each={stages}>
           {(stage, index) => {
             const status = () => getStageStatus(stage.key);
             const elapsedTime = () => getElapsedTime(stage.key, getStageStatus);
@@ -191,11 +191,8 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
                     <Show when={status() === 'completed'}>
                       <Icon path={mdiCheck} size={18} />
                     </Show>
-                    <Show when={status() === 'active' && (stage.key !== 'ready' || !isComplete())}>
+                    <Show when={status() === 'active'}>
                       <Icon path={stage.key === 'ready' ? mdiLoading : stageIcons[stage.key] || mdiLoading} size={18} class="animate-spin" />
-                    </Show>
-                    <Show when={status() === 'active' && stage.key === 'ready' && isComplete()}>
-                      <Icon path={mdiCheck} size={18} />
                     </Show>
                     <Show when={status() === 'pending'}>
                       <Icon path={mdiCircleOutline} size={18} />
@@ -207,7 +204,6 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
                   <span class="init-progress-stage-label">{stage.key === 'ready' ? finalLabel() : stage.label}</span>
                   <span
                     class="init-progress-stage-time"
-                    classList={{ 'init-progress-stage-time--finished': stage.key === 'ready' && isComplete() && completedSurfaceTime() !== null }}
                     title={environmentUntimed() ? 'Duration not measured' : undefined}
                     data-testid={`init-progress-step-${index()}-time`}
                   >

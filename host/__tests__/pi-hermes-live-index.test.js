@@ -5,7 +5,7 @@ import { appendFileSync, cpSync, existsSync, mkdtempSync, mkdirSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -13,6 +13,20 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const installed = resolve(process.env.HERMES_TEST_PACKAGE ?? join(repo, 'preseed/agents/pi/node_modules/pi-hermes-memory'));
 const patch = join(repo, 'scripts/patch-pi-hermes-live-index.mjs');
+
+// Real scheduler workers inherit TMPDIR. Never populate the running image cache.
+const previousTmp = process.env.TMPDIR;
+let scratch;
+before(() => {
+  scratch = mkdtempSync(join(tmpdir(), 'hermes-jiti-tests-'));
+  process.env.TMPDIR = scratch;
+});
+after(() => {
+  if (previousTmp === undefined) delete process.env.TMPDIR;
+  else process.env.TMPDIR = previousTmp;
+  rmSync(scratch, { recursive: true, force: true });
+});
+
 function fixture(t) {
   const tmp = mkdtempSync(join(tmpdir(), 'hermes-index-'));
   t.after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -26,6 +40,51 @@ function fixture(t) {
   symlinkSync(dirname(require.resolve('better-sqlite3/package.json')), join(pkg, 'node_modules/better-sqlite3'), 'dir');
   return { tmp, pkg, require, prepare: () => spawnSync(process.execPath, [patch, pkg], { encoding: 'utf8' }) };
 }
+
+const verifier = join(repo, 'scripts/verify-pi-lockstep.mjs');
+
+test('REQ-AGENT-210: a fresh Hermes worker reuses the disk cache without a transcript', t => {
+  const f = fixture(t);
+  const prepared = f.prepare();
+  assert.equal(prepared.status, 0, prepared.stderr);
+  const worker = join(f.pkg, 'src/handlers/codeflare-live-index-worker.mjs');
+  const cwd = join(f.tmp, 'workspace');
+  mkdirSync(join(cwd, 'node_modules'), { recursive: true });
+  mkdirSync(join(f.tmp, 'image-cache'));
+  symlinkSync(join(f.tmp, 'image-cache'), join(f.tmp, 'jiti'), 'dir');
+  const verify = (cwd, fsCache) => spawnSync(process.execPath, [verifier, '--warm-hermes-worker', worker], {
+    cwd, env: { ...process.env, TMPDIR: f.tmp, JITI_FS_CACHE: fsCache }, encoding: 'utf8', timeout: 15000,
+  });
+  // Match the final Docker stage's build cwd as well as a workspace launch.
+  for (const directory of ['/', cwd]) {
+    const result = verify(directory, '1');
+    assert.equal(result.status, 0, `Replay from ${directory}: ${result.stderr}`);
+  }
+  const disabled = verify(cwd, '0');
+  assert.notEqual(disabled.status, 0);
+  assert.match(disabled.stderr, /Hermes worker JITI cache hit missing/);
+});
+
+test('REQ-AGENT-210: the warm inventory rejects a discovered package extension omitted from replay', t => {
+  const f = fixture(t);
+  const agentDir = join(f.tmp, 'agent');
+  const npm = join(agentDir, 'npm');
+  const pkg = join(npm, 'node_modules/warm-fixture');
+  mkdirSync(join(pkg, 'extensions'), { recursive: true });
+  writeFileSync(join(npm, 'package.json'), JSON.stringify({ dependencies: { 'warm-fixture': '1.0.0' } }));
+  writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'warm-fixture', version: '1.0.0', pi: { extensions: ['./extensions'] } }));
+  const first = join(pkg, 'extensions/first.ts'), second = join(pkg, 'extensions/second.ts');
+  for (const file of [first, second]) writeFileSync(file, 'export default function () {}');
+  const sdk = join(dirname(installed), '@earendil-works/pi-coding-agent/dist/index.js');
+  const verify = (...paths) => spawnSync(process.execPath, [verifier, '--verify-jiti-inventory', sdk, agentDir, ...paths], {
+    env: { ...process.env, PI_OFFLINE: '1' }, cwd: f.tmp, encoding: 'utf8', timeout: 10000,
+  });
+  const missing = verify(first);
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /missing from JITI warm inventory:.*second\.ts/);
+  const complete = verify(first, second);
+  assert.equal(complete.status, 0, complete.stderr);
+});
 
 const ts = '2026-12-02T00:00:00.000Z';
 const line = obj => JSON.stringify(obj) + '\n';

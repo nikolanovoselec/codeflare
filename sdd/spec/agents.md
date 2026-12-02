@@ -307,6 +307,8 @@ These compatibility anchors resolve dated changelog references to retired review
 **Constraints:**
 
 - Image warming loads resources without requesting model completions.
+- Package discovery by pinned Pi must match the verified warm list. <!-- @impl: scripts/verify-pi-lockstep.mjs::verifyJitiInventory --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-AGENT-210: the warm inventory rejects a discovered package extension omitted from replay) -->
+- The Hermes indexing worker reuses the baked cache in a fresh worker without opening a conversation. <!-- @impl: scripts/verify-pi-lockstep.mjs::warmHermesWorker --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-AGENT-210: a fresh Hermes worker reuses the disk cache without a transcript) -->
 - Native-import evidence is not a V8 cache-hit measurement or an end-to-end startup-time guarantee.
 - Restored user content that differs from the image may legitimately require new compilation.
 

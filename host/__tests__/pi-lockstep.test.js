@@ -296,6 +296,19 @@ function runImageWarmFixture(omitPackage = '', wrongLocalPath = false, omitHando
     mkdirSync(dirname(hermesSource), { recursive: true });
     writeFileSync(hermesSource, 'export const name: string = "pi-hermes-memory";\n');
     writeJson(join(npmRoot, 'package.json'), piPackage);
+    // This fixture isolates the Docker shell and Pi replay; the actual package
+    // resolver is exercised separately against a directory manifest.
+    const sdk = join(npmRoot, 'node_modules/@earendil-works/pi-coding-agent/dist/index.js');
+    mkdirSync(dirname(sdk), { recursive: true });
+    writeFileSync(sdk, `
+      export const SettingsManager = { inMemory: (settings) => settings };
+      export class DefaultPackageManager {
+        async resolve() {
+          return { extensions: ${JSON.stringify([...sources.map(entry => entry.source), hermesSource])}
+            .map(path => ({ path, enabled: true, metadata: { origin: 'package' } })) };
+        }
+      }
+    `);
     mkdirSync(join(npmRoot, 'node_modules/.bin'), { recursive: true });
     mkdirSync(join(directory, 'bin'));
     const pi = join(npmRoot, 'fixture-pi.mjs');

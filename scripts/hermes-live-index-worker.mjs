@@ -3,11 +3,11 @@
 import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { setTimeout as yieldToWriter } from 'node:timers/promises';
-import { parentPort } from 'node:worker_threads';
+import { parentPort, workerData } from 'node:worker_threads';
 import Database from 'better-sqlite3';
 
 const sdkRequire = createRequire(import.meta.resolve('@earendil-works/pi-coding-agent'));
-const jiti = sdkRequire('jiti').createJiti(import.meta.url, { fsCache: false });
+const jiti = sdkRequire('jiti').createJiti(import.meta.url);
 const { parseSessionText } = await jiti.import('../store/session-parser.ts');
 const { truncateMessageContent, upsertSessionFileMetadata } = await jiti.import('../store/session-indexer.ts');
 let checkpoint;
@@ -136,11 +136,14 @@ async function index({ input, database, sessionId }) {
   } finally { closeSync(fd); }
 }
 
-parentPort.on('message', async job => {
-  try { parentPort.postMessage(await index(job)); }
-  catch (error) {
-    // Do not leak absolute paths, transcript text, or database content to Pi.
-    const retry = error.code === 'SQLITE_BUSY' || error.code === 'INDEX_CHANGED';
-    parentPort.postMessage({ error: retry ? 'search index could not settle' : 'could not update transcript search', retry });
-  }
-});
+// The image verifier starts the same worker but only exercises its imports.
+if (workerData !== 'codeflare-warm-jiti') {
+  parentPort.on('message', async job => {
+    try { parentPort.postMessage(await index(job)); }
+    catch (error) {
+      // Do not leak absolute paths, transcript text, or database content to Pi.
+      const retry = error.code === 'SQLITE_BUSY' || error.code === 'INDEX_CHANGED';
+      parentPort.postMessage({ error: retry ? 'search index could not settle' : 'could not update transcript search', retry });
+    }
+  });
+}

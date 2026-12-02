@@ -996,6 +996,10 @@ RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent &&
     smart_compact_source="/opt/codeflare/pi-agent/npm/node_modules/pi-smart-compact/dist/index.js" && \
     context_source="/opt/codeflare/pi-agent/npm/node_modules/context-mode/pi/index.js" && \
     hermes_source="/opt/codeflare/pi-agent/npm/node_modules/pi-hermes-memory/src/index.ts" && \
+    set -- "$todo_loop_source" "$goal_source" "$plan_source" "$open_tui_source" "$evaluate_source" "$codex_fast_source" "$subagents_source" "$mcp_source" \
+      "$advisor_source" "$ask_user_source" "$todo_source" "$web_source" "$smart_compact_source" "$context_source" && \
+    HOME=/home/user PI_OFFLINE=1 node /opt/codeflare/scripts/verify-pi-lockstep.mjs --verify-jiti-inventory \
+      /opt/codeflare/pi-agent/npm/node_modules/@earendil-works/pi-coding-agent/dist/index.js /home/user/.pi/agent "$@" "$hermes_source" && \
     pi_warm=/opt/codeflare/pi-agent/npm/node_modules/.bin/pi && \
     if [ -x /usr/local/bin/pi ]; then pi_warm=/usr/local/bin/pi; fi && \
     hermes_session=hermeswarmer && \
@@ -1012,8 +1016,7 @@ RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent &&
     TMPDIR=/opt/codeflare/jiti-warm-tmp HOME=/home/user PI_CODING_AGENT_DIR=/home/user/.pi/agent PI_OFFLINE=1 PI_SKIP_VERSION_CHECK=1 \
       SESSION_ID="$hermes_session" CODEFLARE_RUNTIME_ROOT="$hermes_run" CODEFLARE_HERMES_PERSISTENCE=new \
       node /opt/codeflare/scripts/verify-pi-lockstep.mjs --warm-jiti-entrypoints \
-      "$pi_warm" /opt/codeflare/jiti-warm-tmp/jiti "$todo_loop_source" "$goal_source" "$plan_source" "$open_tui_source" "$evaluate_source" "$codex_fast_source" "$subagents_source" "$mcp_source" \
-      "$advisor_source" "$ask_user_source" "$todo_source" "$web_source" "$smart_compact_source" "$context_source" /home/user/.pi/agent/extensions/*.ts \
+      "$pi_warm" /opt/codeflare/jiti-warm-tmp/jiti "$@" /home/user/.pi/agent/extensions/*.ts \
       /opt/codeflare/pi-web/handoff-extension.ts \
       --dependencies /home/user/.pi/agent/extensions/transcript-trim/engine.mjs "$hermes_source" && \
     mv /opt/codeflare/jiti-warm-tmp/jiti /opt/codeflare/jiti-cache && \
@@ -1031,6 +1034,14 @@ RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent &&
     mcp_hit="$(node /opt/codeflare/scripts/verify-pi-lockstep.mjs --verify-jiti-cache "$mcp_source" /opt/codeflare/jiti-cache)" && \
     rm -rf /opt/codeflare/jiti-warm-tmp /home/user/.pi /home/user/Vault "$hermes_cache" && \
     echo "[Dockerfile] JITI cache reuse verified: local extensions, managed TypeScript packages, and admitted Hermes; context-mode imports natively"
+
+# Hermes launches this worker only when a transcript needs indexing; Pi's
+# extension replay does not boot it. Reuse the same image cache and Node worker.
+RUN --network=none set -eu; \
+    worker_tmp=$(mktemp -d); trap 'rm -rf "$worker_tmp"' EXIT; \
+    ln -s /opt/codeflare/jiti-cache "$worker_tmp/jiti"; \
+    TMPDIR="$worker_tmp" node /opt/codeflare/scripts/verify-pi-lockstep.mjs --warm-hermes-worker \
+      /opt/codeflare/pi-agent/npm/node_modules/pi-hermes-memory/src/handlers/codeflare-live-index-worker.mjs
 
 # Pre-initialize OpenCode's SQLite database to skip Goose migrations on first launch.
 # OpenCode stores its DB at ~/.local/share/opencode/opencode.db (XDG data dir) and runs

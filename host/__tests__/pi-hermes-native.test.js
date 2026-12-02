@@ -114,6 +114,7 @@ async function fixture(t) {
   put(join(agent, 'extensions', adapter), readFileSync(join(warmExtensions, adapter)));
   const runtimeRoot = join(home, 'runtime');
   mkdirSync(join(runtimeRoot, 'sync'), { recursive: true });
+  mkdirSync(join(home, 'tmp'));
   const run = async scenario => {
     await child('bash', ['-c', `${prepare}\nconfigure_pi_hermes_memory`], { env: {
       PATH: process.env.PATH, USER_HOME: home, SESSION_MODE: 'advanced', SESSION_ID: sessionId,
@@ -128,7 +129,7 @@ async function fixture(t) {
     const stdout = await child(process.execPath, [worker, scenario, home, repo], { cwd: join(home, 'workspace'), env: {
       // Direct-review qualification must not fall back to a live pi/npm binary.
       PATH: join(home, 'no-executables'), HOME: home, PI_CODING_AGENT_DIR: agent,
-      XDG_CACHE_HOME: join(home, '.cache'), TMPDIR: tmpdir(), LANG: 'C.UTF-8',
+      XDG_CACHE_HOME: join(home, '.cache'), TMPDIR: join(home, 'tmp'), LANG: 'C.UTF-8',
       SESSION_ID: sessionId, CODEFLARE_RUNTIME_ROOT: runtimeRoot, CODEFLARE_HERMES_PERSISTENCE: 'new',
     } });
     const report = stdout.split('\n').find(line => line.startsWith('HERMES_NATIVE_RESULT='));
@@ -197,6 +198,13 @@ test('REQ-MEM-046: the prepared foreground extension publishes transcript search
     const f = await fixture(t);
     put(join(f.memory, 'MEMORY.md'), f.facts.global);
     assert.equal((await f.run('live-index')).searchableBeforeShutdown, true);
+  });
+
+test('REQ-MEM-046: the prepared Pi Web foreground indexes persisted messages and keeps memory writable',
+  { timeout: 120000 }, async t => {
+    const f = await fixture(t);
+    put(join(f.memory, 'MEMORY.md'), f.facts.global);
+    assert.equal((await f.run('web-live-index')).searchableBeforeShutdown, true);
   });
 
 test('REQ-MEM-035: Pi Web review and corrections persist to the same session store',

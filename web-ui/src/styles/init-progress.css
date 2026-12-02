@@ -229,8 +229,7 @@
   color: var(--color-accent);
 }
 
-.init-progress-stage--completed .init-progress-stage-time,
-.init-progress-stage--active .init-progress-stage-time--finished {
+.init-progress-stage--completed .init-progress-stage-time {
   color: var(--color-success);
 }
 

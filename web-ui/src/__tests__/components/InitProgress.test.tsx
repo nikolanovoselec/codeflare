@@ -282,8 +282,14 @@ describe('InitProgress Component', () => {
       vi.useFakeTimers();
       try {
         const [openReady, setOpenReady] = createSignal(false);
-        render(() => <InitProgressComponent sessionName="Pi" openReady={openReady()}
-          progress={{ stage: 'ready', progress: 100, message: 'Container ready' }} />);
+        const [progress, setProgress] = createSignal<InitProgress>({ stage: 'syncing', progress: 60, message: 'Syncing workspace' });
+        render(() => <InitProgressComponent sessionName="Pi" openReady={openReady()} progress={progress()} />);
+        const row = () => screen.getByText('Loading Vibes', { selector: '.init-progress-stage-label' }).closest('li');
+        const initialRow = row();
+        expect(initialRow).toHaveClass('init-progress-stage--pending');
+        setProgress({ stage: 'ready', progress: 100, message: 'Container ready' });
+        expect(row()).toBe(initialRow);
+        expect(row()).toHaveClass('init-progress-stage--active');
         expect(screen.queryByText('Startup complete')).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
         expect(screen.getAllByText('Loading Vibes')).toHaveLength(2);
@@ -292,8 +298,9 @@ describe('InitProgress Component', () => {
         expect(screen.getByText('3.1s')).toBeVisible();
         vi.advanceTimersByTime(60);
         setOpenReady(true);
-        const elapsed = () => screen.getByText('Loading Vibes', { selector: '.init-progress-stage-label' })
-          .closest('li')?.querySelector('.init-progress-stage-time');
+        expect(row()).toBe(initialRow);
+        expect(row()).toHaveClass('init-progress-stage--completed');
+        const elapsed = () => row()?.querySelector('.init-progress-stage-time');
         expect(screen.getByRole('button', { name: 'Open' })).toBeVisible();
         expect(elapsed()).toHaveTextContent('3.2s');
         vi.advanceTimersByTime(2000);
@@ -314,11 +321,19 @@ describe('InitProgress Component', () => {
       expect(screen.getByText('Container', { exact: true })).toBeVisible();
     });
 
-    it('omits the Loading Vibes row when Chat is already ready', () => {
-      render(() => <InitProgressComponent sessionName="Pi" openReady={true}
-        progress={{ stage: 'ready', progress: 100, message: 'Container ready' }} />);
-      expect(screen.queryByText('Loading Vibes')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('init-progress-step-4-time')).not.toBeInTheDocument();
+    it.each(['Loading Terminal', 'Loading Vibes'])('keeps all five rows through a fast %s transition', (label) => {
+      const [progress, setProgress] = createSignal<InitProgress>({ stage: 'starting', progress: 10, message: 'Starting container' });
+      render(() => <InitProgressComponent sessionName="Pi" openReady={label === 'Loading Vibes' ? true : undefined}
+        progress={progress()} />);
+      expect(screen.getAllByRole('listitem')).toHaveLength(5);
+      const row = screen.getByText(label).closest('li');
+      expect(row).toHaveClass('init-progress-stage--pending');
+      expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
+      setProgress({ stage: 'ready', progress: 100, message: 'Container ready' });
+      expect(screen.getAllByRole('listitem')).toHaveLength(5);
+      expect(screen.getByText(label).closest('li')).toBe(row);
+      expect(row).toHaveClass('init-progress-stage--completed');
+      expect(screen.getByTestId('init-progress-step-4-time')).toBeEmptyDOMElement();
       expect(screen.getByRole('button', { name: 'Open' })).toBeVisible();
     });
 
@@ -326,14 +341,22 @@ describe('InitProgress Component', () => {
       vi.useFakeTimers();
       try {
         const [connection, setConnection] = createSignal<string | undefined>('Connecting Terminal');
-        render(() => <InitProgressComponent sessionName="Pi" connectingTerminal={connection()}
-          progress={{ stage: 'ready', progress: 100, message: 'Container ready' }} />);
+        const [progress, setProgress] = createSignal<InitProgress>({ stage: 'syncing', progress: 60, message: 'Syncing workspace' });
+        render(() => <InitProgressComponent sessionName="Pi" connectingTerminal={connection()} progress={progress()} />);
+        const row = () => screen.getByText('Loading Terminal', { selector: '.init-progress-stage-label' }).closest('li');
+        const initialRow = row();
+        expect(initialRow).toHaveClass('init-progress-stage--pending');
+        setProgress({ stage: 'ready', progress: 100, message: 'Container ready' });
+        expect(row()).toBe(initialRow);
+        expect(row()).toHaveClass('init-progress-stage--active');
         expect(screen.getByText('Connecting Terminal')).toBeVisible();
         expect(screen.getByText('Loading Terminal', { selector: '.init-progress-stage-label' })).toBeVisible();
         expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
         vi.advanceTimersByTime(1500);
         expect(screen.getByText('1.5s')).toBeVisible();
         setConnection(undefined);
+        expect(row()).toBe(initialRow);
+        expect(row()).toHaveClass('init-progress-stage--completed');
         expect(screen.getByText('Loading Terminal', { selector: '.init-progress-stage-label' })).toBeVisible();
         expect(screen.getByRole('button', { name: 'Open' })).toBeVisible();
         vi.advanceTimersByTime(2000);
@@ -344,10 +367,10 @@ describe('InitProgress Component', () => {
     it('shows no elapsed placeholder if the workspace was already ready', () => {
       render(() => <InitProgressComponent sessionName="Pi"
         progress={{ stage: 'ready', progress: 100, message: 'Container ready' }} />);
-      expect(screen.queryByText('Loading Terminal')).not.toBeInTheDocument();
+      expect(screen.getByText('Loading Terminal')).toBeVisible();
       expect(screen.queryByText('Startup complete')).not.toBeInTheDocument();
       expect(screen.queryByText('Ready to open')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('init-progress-step-4-time')).not.toBeInTheDocument();
+      expect(screen.getByTestId('init-progress-step-4-time')).toBeEmptyDOMElement();
       expect(screen.queryByText('...', { exact: true })).not.toBeInTheDocument();
     });
 

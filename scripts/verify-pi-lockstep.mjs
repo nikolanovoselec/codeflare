@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } f
 import { pathToFileURL } from 'node:url';
 import { createHash, getFips } from 'node:crypto';
 import { basename, dirname, extname, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { stripVTControlCharacters } from 'node:util';
 
@@ -125,6 +126,68 @@ export function warmAndVerifyJitiEntrypoints(piBinary, cacheDirectory, sourcePat
   return artifacts;
 }
 
+export async function verifyJitiInventory(sdkPath, agentDir, sourcePaths) {
+  const { DefaultPackageManager, SettingsManager } = await import(pathToFileURL(sdkPath).href);
+  const dependencies = readJson(join(agentDir, 'npm/package.json')).dependencies;
+  // Discover the whole managed inventory, including opt-in and adapter-owned
+  // packages. This profile is build-only and never installs a missing package.
+  const packages = Object.entries(dependencies).filter(([name]) => name !== PI_PACKAGE)
+    .map(([name, version]) => `npm:${name}@${version}`);
+  const manager = new DefaultPackageManager({ cwd: agentDir, agentDir, settingsManager: SettingsManager.inMemory({ packages }) });
+  const result = await manager.resolve(async (source) => { throw new Error(`Missing locked Pi package: ${source}`); });
+  const discovered = new Set(result.extensions.filter(entry => entry.enabled && entry.metadata.origin === 'package')
+    .map(entry => realpathSync(entry.path)));
+  const listed = new Set(sourcePaths.map(path => realpathSync(path)));
+  const missing = [...discovered].filter(path => !listed.has(path));
+  const extra = [...listed].filter(path => !discovered.has(path));
+  if (missing.length) throw new Error(`Pi extension missing from JITI warm inventory: ${missing.join(', ')}`);
+  if (extra.length) throw new Error(`JITI warm inventory lists undiscovered package extensions: ${extra.join(', ')}`);
+  return discovered.size;
+}
+
+export function warmHermesWorker(workerPath) {
+  const source = realpathSync(workerPath);
+  const cwd = process.cwd();
+  function run(debug) {
+    const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+      import { Worker } from 'node:worker_threads';
+      const worker = new Worker(process.argv[1], { execArgv: [], workerData: 'codeflare-warm-jiti' });
+      await new Promise((resolve, reject) => {
+        worker.once('error', reject);
+        worker.once('exit', code => code === 0 ? resolve() : reject(new Error('Worker exited ' + code)));
+      });
+    `, source], { cwd, env: { ...process.env, JITI_DEBUG: debug ? '1' : '0' }, encoding: 'utf8', timeout: 30000 });
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error(`Hermes JITI worker warmup failed: ${result.stderr}`);
+    return stripVTControlCharacters(result.stdout).split('\n');
+  }
+  run(false);
+  const trace = run(true);
+  const misses = trace.filter(line => line.startsWith('[jiti] [cache] [miss] '));
+  if (misses.length) throw new Error(`Hermes worker JITI cache misses: ${misses.join(', ')}`);
+  const hits = trace.filter(line => line.startsWith('[jiti] [cache] [hit] '));
+  // Jiti substitutes the cwd with a dot for display, so /tmp becomes .tmp
+  // when the image builds from /. Match in display form, not as a relative path.
+  const displayPath = path => path.replace(cwd, '.');
+  for (const dependency of ['session-parser.ts', 'session-indexer.ts']) {
+    const path = displayPath(realpathSync(join(dirname(source), '../store', dependency)));
+    if (!hits.some(line => line.startsWith(`[jiti] [cache] [hit] ${path} ~> `))) {
+      throw new Error(`Hermes worker JITI cache hit missing for ${path}`);
+    }
+  }
+  const linkedCache = join(tmpdir(), 'jiti');
+  const cache = realpathSync(linkedCache);
+  for (const hit of hits) {
+    const logged = hit.split(' ~> ').at(-1);
+    const name = basename(logged);
+    const artifact = join(cache, name);
+    if (![displayPath(join(linkedCache, name)), displayPath(artifact)].includes(logged)
+        || dirname(realpathSync(artifact)) !== cache) {
+      throw new Error(`Hermes worker JITI cache hit outside ${cache}: ${logged}`);
+    }
+  }
+}
+
 export function verifyPiLockstep(runtimeManifestPath, prewarmManifestPath, installedPackagePath) {
   const runtimeVersion = readJson(runtimeManifestPath).dependencies?.[PI_PACKAGE];
   const prewarmManifest = readJson(prewarmManifestPath);
@@ -163,6 +226,12 @@ try {
       ? verifyJitiCacheArtifact(sourcePath, cacheDirectory)
       : resolveJitiCachePath(sourcePath, cacheDirectory);
     process.stdout.write(`${artifactPath}\n`);
+  } else if (args[0] === '--verify-jiti-inventory') {
+    const [, sdk, agentDir, ...paths] = args;
+    process.stdout.write(`Verified ${await verifyJitiInventory(sdk, agentDir, paths)} installed Pi package entrypoints\n`);
+  } else if (args[0] === '--warm-hermes-worker') {
+    warmHermesWorker(args[1]);
+    process.stdout.write('Hermes worker JITI cache reuse verified\n');
   } else if (args[0] === '--warm-jiti-entrypoints') {
     const [, piBinary, cacheDirectory, ...paths] = args;
     const dependencyMarker = paths.indexOf('--dependencies');

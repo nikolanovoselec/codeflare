@@ -86,12 +86,12 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - When Chat is still preparing, Vibe shows **Loading Vibes** with the same one-decimal elapsed timer as the other startup steps and a loading icon that spins with default motion.
 - With a non-green theme accent, check the final startup row, not the subtitle. For **Loading Vibes**, expect accent text and a muted-accent icon background.
 - When **Open** appears, the row still says **Loading Vibes** with its frozen elapsed time in success green, success text, and a muted-success icon background.
-- If Chat is already ready, **Open** appears without a **Loading Vibes** row or completion subtitle.
+- Vibe has five rows from startup through **Open**. If Chat is already ready, **Loading Vibes** completes without a duration or completion subtitle.
 - Vibe does not show Terminal in Details. If startup polling did not observe the Preparing environment stage, that row shows a dash instead of a duration ([REQ-TERM-050](../../sdd/spec/terminal.md#req-term-050-workspace-startup-display)).
 - Repeat with reduced motion enabled: the timer still advances, but the icon does not spin.
 - In a fresh and a restored Classic Pi Code start, record the completed step durations. They stay visible across a terminal pane replacement.
 - While the browser attaches, check for an elapsed timer beside **Loading Terminal**. The initial subtitle is **Connecting Terminal**; a retry may show **Reconnecting... (attempt N)**. The timer freezes in success green when **Open** appears.
-- If the terminal is already attached, expect no **Loading Terminal** row. In either case, check that **Open** appears without a completion subtitle.
+- Code has five rows from startup through **Open**. If the terminal is already attached, **Loading Terminal** completes without a duration. **Open** appears without a completion subtitle.
 - The [startup-view regression](../../web-ui/src/__tests__/stores/session.test.ts) covers a remount and a new Start ([REQ-TERM-043](../../sdd/spec/terminal.md#req-term-043-visible-terminal-readiness-gating)).
 - **Open** follows both native Pi readiness and single-pane browser attachment. Click it and type a disposable draft without submitting it. Confirm Pi accepts input immediately, without a second startup wait. No inference is needed for this check.
 - In Standard and Pro where available, start Chat-first and Terminal-first in Classic. Send a synthetic message, Stop normally, then Resume in the same surface. Switch inside the workspace to verify the other writer opens the same conversation.

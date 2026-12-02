@@ -53,6 +53,7 @@ sdk.initTheme();
 const { default: stock } = await import(pathToFileURL(join(home, 'stock.mjs')).href);
 const { attachHermesMemoryToForeground } = await importPiExtension('hermes-memory-runtime');
 const registry = {}, errors = [], requests = [], sessions = [], primaryMemoryWrites = [], notifications = [];
+const liveIndex = scenario === 'live-index' || scenario === 'web-live-index';
 let sequence = 0, reviewSaved = false, correctionSaved = false;
 let contextPhase = 'ordinary', contextReply = 0;
 let childMode = false;
@@ -174,7 +175,7 @@ async function start({ parentSession, context = false, managed = false, web = fa
         async handler(args, ctx) {
           const { name, params } = JSON.parse(args);
           assert.ok(['memory_add', 'memory_replace', 'memory_remove'].includes(name));
-          assert.ok(['large', 'web', 'live-index'].includes(scenario), 'automatic capture qualification never invokes primary writes');
+          assert.ok(liveIndex || ['large', 'web'].includes(scenario), 'automatic capture qualification never invokes primary writes');
           const definitions = loader.getExtensions().extensions.map(extension => extension.tools.get(name)).filter(Boolean);
           assert.equal(definitions.length, 1);
           queryResult = await definitions[0].definition.execute('hermes-native-tool', params, undefined, undefined, ctx);
@@ -185,9 +186,11 @@ async function start({ parentSession, context = false, managed = false, web = fa
         async handler(args, ctx) {
           // getExtensions() is the public ResourceLoader snapshot. This is NOT
           // model-issued dispatch; it proves zero-provider native search.
-          const definitions = loader.getExtensions().extensions.map(extension => extension.tools.get('memory_search')).filter(Boolean);
+          const { name, params } = JSON.parse(args);
+          assert.ok(name === 'memory_search' || (liveIndex && name === 'session_search'));
+          const definitions = loader.getExtensions().extensions.map(extension => extension.tools.get(name)).filter(Boolean);
           assert.equal(definitions.length, 1);
-          queryResult = await definitions[0].definition.execute('hermes-native-search', JSON.parse(args), undefined, undefined, ctx);
+          queryResult = await definitions[0].definition.execute('hermes-native-search', params, undefined, undefined, ctx);
         },
       });
     }] });
@@ -204,7 +207,7 @@ async function start({ parentSession, context = false, managed = false, web = fa
   const model = modelRuntime.getModel('hermes-fixture', expectedModel);
   assert.ok(model);
   const services = { cwd: sessionCwd, agentDir, resourceLoader: loader, settingsManager, modelRuntime, diagnostics: [] };
-  const sessionManager = scenario === 'live-index'
+  const sessionManager = liveIndex
     ? sdk.SessionManager.create(sessionCwd, join(agentDir, 'sessions/fixture'))
     : sdk.SessionManager.inMemory(sessionCwd, parentSession ? { parentSession } : undefined);
   const create = async () => ({ ...await sdk.createAgentSessionFromServices({ services, model, sessionManager, noTools: 'builtin' }), services });
@@ -231,9 +234,9 @@ async function start({ parentSession, context = false, managed = false, web = fa
       assert.equal(queryResult.details.success, true, JSON.stringify(queryResult));
       return queryResult;
     },
-    async search(args) {
+    async search(params, name = 'memory_search') {
       queryResult = undefined;
-      await session.prompt(`/hermes-native-search ${JSON.stringify(args)}`);
+      await session.prompt(`/hermes-native-search ${JSON.stringify({ name, params })}`);
       assert.ok(queryResult, 'public command executed actual stock search');
       assert.equal(queryResult.isError ?? false, false);
       assert.equal(queryResult.details.success, true, JSON.stringify(queryResult));
@@ -279,8 +282,10 @@ async function verifySearch(f, { corrected = false } = {}) {
 }
 
 async function run() {
-  if (scenario === 'live-index') {
-    const f = await start({ managed: true });
+  if (liveIndex) {
+    const web = scenario === 'web-live-index';
+    if (web) process.env.CODEFLARE_PI_WEB_DAEMON = '1';
+    const f = await start({ managed: true, web });
     assert.ok((await f.search({ query: facts.global.split(' ')[0] })).details.output.includes(facts.global));
     const marker = 'TranscriptQuartz';
     await promptText(f, `${marker} is searchable before shutdown.`);
@@ -289,6 +294,11 @@ async function run() {
       await until(() => db.prepare('SELECT rowid FROM message_fts WHERE message_fts MATCH ?').get(marker),
         'the live foreground transcript to become searchable');
     } finally { db.close(); }
+    await until(async () => {
+      const indexed = await f.search({ query: marker }, 'session_search');
+      return indexed.details.count === 1 && indexed.content.some(part =>
+        part.type === 'text' && part.text.includes(`${marker} is searchable before shutdown.`));
+    }, 'session_search to return the persisted message before shutdown');
     await promptText(f, 'BeforeReloadQuartz remains searchable when the index drains.');
     await f.session.reload();
     const drained = openDatabase();
@@ -315,6 +325,15 @@ async function run() {
       await until(() => reopened.prepare('SELECT rowid FROM message_fts WHERE message_fts MATCH ?').get('AfterReloadQuartz'),
         'the first post-reload entry to be searchable');
     } finally { reopened.close(); }
+    if (web) {
+      const marker = 'WebForegroundQuartz';
+      const fact = `${marker} is saved from the bound Web session.`;
+      assert.equal((await f.mutate('memory_add', { target: 'project', content: fact })).details.warning, undefined);
+      assert.ok(markdown().workspace.includes(fact));
+      assert.ok((await f.search({ query: marker, target: 'project' })).details.output.includes(fact));
+      await f.close();
+      return { searchableBeforeShutdown: true };
+    }
     const input = join(home, 'overlap.jsonl');
     const ts = new Date().toISOString();
     const header = { type: 'session', id: 'overlap-fixture', timestamp: ts, cwd };
