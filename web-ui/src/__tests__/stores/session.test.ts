@@ -2395,8 +2395,9 @@ describe('Session Store', () => {
         } });
         await sessionStore.refreshSessionStatuses();
         expect(confirmed()).toMatchObject({ generation: 7, lifecycle: 'running', effectivePiSurface });
-        expect(screen.getByText('Ready to open', { selector: '.init-progress-stage-label' })).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+        const open = screen.getByRole('button', { name: 'Open' });
+        expect(open).toBeVisible();
+        fireEvent.click(open);
         expect(screen.queryByTestId('init-progress')).not.toBeInTheDocument();
         expect(sessionStore.sessions.find(session => session.id === id)?.status).toBe('running');
       } finally {

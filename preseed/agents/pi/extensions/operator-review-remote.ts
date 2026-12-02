@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import type { ConsentedReview } from './review-enforcement';
 import { findGitRoot, recallActiveRepo, shellInvocations, resolveShellInvocationRepo } from './active-repo-memory';
-import { classifyReviewBoundaryCommand, exposureTargetsCheckedOutBranch, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
+import { classifyReviewBoundaryCommand, createdPrTarget, exposureTargetsCheckedOutBranch, reviewApiPrCreationRepository, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
 import { executableShellCommands, shellCommandArguments, shellCommandExecutable } from './guard-helpers';
 
 const execFile = promisify(execFileCallback);
@@ -390,29 +390,22 @@ export function githubRepository(value: string): string | undefined {
     return match?.[1]?.toLowerCase();
   } catch { return; }
 }
-function createdPullRequest(event: any): { repository: string; number: number; url: string } | undefined {
-  const text = (value: any): string => typeof value === 'string' ? value
-    : Array.isArray(value) ? value.map(text).join('\n')
-      : value && typeof value === 'object' ? ['text', 'content', 'stdout', 'result']
-        .map(key => text(value[key])).join('\n') : '';
-  const urls = [...new Set(text(event).split(/\r?\n/).map(line => line.trim())
-    .filter(line => /^https:\/\/[^/\s]+\/[^/\s]+\/[^/\s]+\/pull\/[1-9]\d*\/?$/.test(line)))];
-  if (urls.length !== 1) return;
-  const url = new URL(urls[0]!);
-  if (url.hostname !== 'github.com' || url.username || url.password || url.port) return;
-  const [, owner, repo, , number] = url.pathname.split('/');
-  return { repository: `${owner}/${repo}`.toLowerCase(), number: Number(number), url: url.href };
-}
 export async function currentOperatorBoundary(event: any, ctx: any,
   runner: typeof execFile = execFile): Promise<Boundary | undefined> {
   const invocation = shellInvocations(event, ctx.cwd).filter(item =>
     Boolean(classifyReviewBoundaryCommand(item.command).event)).at(-1);
   if (event?.type === 'tool_result' && !invocation) return;
+  const operation = invocation && classifyReviewBoundaryCommand(invocation.command).kind;
+  const apiRepository = invocation && reviewApiPrCreationRepository(invocation.command);
+  const created = operation === 'pr-create' ? createdPrTarget(event, !!apiRepository) : undefined;
+  if (operation === 'pr-create' && created?.gitHost !== 'github.com') return;
+  if (apiRepository && created?.repository !== apiRepository) return;
   const saved = !invocation && typeof ctx.sessionManager?.getBranch === 'function'
     ? ctx.sessionManager.getBranch().filter((entry: any) => entry.type === 'custom'
       && (entry.customType === ROUND_ENTRY || entry.customType === PENDING_ENTRY)).at(-1)?.data?.repo
     : undefined;
   const repo = invocation ? resolveShellInvocationRepo(invocation)
+    ?? (apiRepository && invocation.certain && invocation.cwd === ctx.cwd && !findGitRoot(invocation.cwd) ? recallActiveRepo() : undefined)
     : findGitRoot(ctx.cwd) ?? (saved ? findGitRoot(saved) : undefined)
       ?? (recallActiveRepo() ? findGitRoot(recallActiveRepo()!) : undefined);
   if (!repo) return;
@@ -427,13 +420,12 @@ export async function currentOperatorBoundary(event: any, ctx: any,
     const branch = String(branchText).trim(), localHead = String(headText).trim();
     if (!branch || !sha.test(localHead)) return;
     const target = JSON.parse(String(identity));
-    const operation = invocation && classifyReviewBoundaryCommand(invocation.command).kind;
     const words = invocation && executableShellCommands(invocation.command).filter(row =>
       ['git', 'gh'].includes(shellCommandExecutable(row) ?? '')).at(-1);
     const executable = words && shellCommandExecutable(words);
     const args = words && (executable === 'git' || executable === 'gh')
       ? shellCommandArguments(words, executable) : [];
-    if (executable === 'gh') {
+    if (executable === 'gh' && !apiRepository) {
       // Repository selectors can precede or follow the PR operation.
       for (let index = 0; index < words!.length; index += 1) {
         const word = words![index]!;
@@ -442,9 +434,6 @@ export async function currentOperatorBoundary(event: any, ctx: any,
         if (repository !== undefined && repository.toLowerCase() !== target.nameWithOwner.toLowerCase()) return;
       }
     }
-    const created = operation === 'pr-create' ? createdPullRequest(event) : undefined;
-    // A create result naming a different PR/host must not become the current checkout's PR.
-    if (operation === 'pr-create' && !created) return;
     if (created && created.repository !== target.nameWithOwner.toLowerCase()) return;
     let selector = created?.url ?? branch;
     if (operation === 'pr-reopen') {
@@ -472,7 +461,7 @@ export async function currentOperatorBoundary(event: any, ctx: any,
       || created && pr.number !== created.number
       || invocation && !exposureTargetsCheckedOutBranch(invocation.command,
         { branch, pr: pr.number, repository: target.nameWithOwner })) return;
-    if (operation === 'pr-create') {
+    if (operation === 'pr-create' && !apiRepository) {
       const inline = args.find(arg => arg.startsWith('--head='))?.slice(7);
       const index = args.findIndex(arg => arg === '--head' || arg === '-H');
       const head = inline ?? (index >= 0 ? args[index + 1] : undefined);

@@ -665,7 +665,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     const app = await harness(input, [], { queryPr });
     app.ctx.cwd = dirname(input.repo);
     rememberActiveRepo(input.repo);
-    await app.emit('tool_result', boundary(`gh api -X ${method} ${endpoint} --input -`, 'api-create', output));
+    await app.emit('tool_result', boundary(`gh api --hostname github.com -X ${method} ${endpoint} --input -`, 'api-create', output));
     expect(app.sent.map(message => message.customType)).toEqual(expected ? ['pr-boundary-launch-plan'] : []);
     if (expected) expect(queryPr).toHaveBeenCalledWith(input.repo, 'https://github.com/owner/repo/pull/42');
   });

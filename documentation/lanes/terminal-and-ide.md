@@ -83,12 +83,15 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - The [Layout regression](../../web-ui/src/__tests__/components/Layout.test.tsx) simulates a failed Host writer start and verifies the same request retries with Open gated. Hosted writer-start recovery is unexercised.
 - Separately, the [Host smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs) waits beyond the 25-second writer budget after passive preload. That budget does not start until a request can open the writer. The smoke does not establish browser visibility.
 - Mark hosted recovery unexercised if you cannot confirm visibility, the loading state, frame identity, or the relevant timing.
-- While waiting for Open, Vibe shows **Loading Vibes** with the same one-decimal elapsed timer as the other startup steps and a loading icon that spins with default motion.
+- When Chat is still preparing, Vibe shows **Loading Vibes** with the same one-decimal elapsed timer as the other startup steps and a loading icon that spins with default motion.
 - With a non-green theme accent, check the final startup row, not the subtitle. For **Loading Vibes**, expect accent text and a muted-accent icon background.
 - When **Open** appears, the row still says **Loading Vibes** with its frozen elapsed time in success green, success text, and a muted-success icon background.
+- If Chat is already ready, **Open** appears without a **Loading Vibes** row or completion subtitle.
 - Vibe does not show Terminal in Details. If startup polling did not observe the Preparing environment stage, that row shows a dash instead of a duration.
 - Repeat with reduced motion enabled: the timer still advances, but the icon does not spin.
-- In a fresh and a restored Classic Pi Code start, record the completed step durations. They stay visible even if a new generation replaces the terminal pane. If the browser still has to attach, the final row shows **Loading Terminal** and an elapsed timer that freezes in success green when **Open** appears. If the terminal is already attached, expect no loading row. **Open** signals completion without a readiness subtitle.
+- In a fresh and a restored Classic Pi Code start, record the completed step durations. They stay visible across a terminal pane replacement.
+- While the browser attaches, check for **Connecting Terminal** above the steps and an elapsed timer beside **Loading Terminal**. The timer freezes in success green when **Open** appears.
+- If the terminal is already attached, expect no **Loading Terminal** row. In either case, check that **Open** appears without a completion subtitle.
 - The [startup-view regression](../../web-ui/src/__tests__/stores/session.test.ts) covers a remount and a new Start ([REQ-TERM-043](../../sdd/spec/terminal.md#req-term-043-visible-terminal-readiness-gating)).
 - **Open** follows both native Pi readiness and single-pane browser attachment. Click it and type a disposable draft without submitting it. Confirm Pi accepts input immediately, without a second startup wait. No inference is needed for this check.
 - In Standard and Pro where available, start Chat-first and Terminal-first in Classic. Send a synthetic message, Stop normally, then Resume in the same surface. Switch inside the workspace to verify the other writer opens the same conversation.

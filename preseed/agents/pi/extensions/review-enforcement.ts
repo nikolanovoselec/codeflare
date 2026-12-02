@@ -31,6 +31,9 @@ import {
   requiredReviewLanes,
   reviewRange,
   reviewApiPrCreationRepository,
+  createdPrTarget,
+  resultText,
+  type CreatedPrTarget,
   reviewTranscriptFacts,
   type ReviewBoundaryEvent,
   type ReviewLane,
@@ -145,13 +148,6 @@ function defaultSleep(delayMs: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, delayMs));
 }
 
-type CreatedPrTarget = {
-  url: string;
-  gitHost: string;
-  repository: string;
-  number: number;
-};
-
 type CurrentReview = {
   repo: string;
   file: string;
@@ -241,53 +237,6 @@ type ClassifiedBoundary = {
   repo?: string;
   cloneTargetPreexisted?: boolean;
 };
-
-export function resultText(value: unknown): string {
-  if (typeof value === "string") return value;
-  if (Array.isArray(value)) return value.map(resultText).join("\n");
-  if (!value || typeof value !== "object") return "";
-  const record = value as Record<string, unknown>;
-  return ["text", "content", "message", "stdout", "stderr", "error", "result"]
-    .map((key) => resultText(record[key])).filter(Boolean).join("\n");
-}
-
-function createdPrTarget(event: unknown, api = false): CreatedPrTarget | undefined {
-  const text = resultText(event);
-  const lines = text.split(/\r?\n/).map(line => line.trim());
-  if (api) {
-    // gh api normally returns JSON; --jq may instead return a compact object
-    // or the URL alone. Only accept a web PR URL, not the API resource URL.
-    for (const candidate of [text, ...lines]) {
-      try {
-        const parsed = JSON.parse(candidate);
-        const url = typeof parsed === "string" ? parsed : parsed?.html_url ?? parsed?.url;
-        if (typeof url === "string") {
-          const target = createdPrTarget(url);
-          if (target && (parsed?.number === undefined || parsed.number === target.number)) lines.push(url);
-        }
-      } catch { /* Other text is not a creation receipt. */ }
-    }
-  }
-  const urls = [...new Set(
-    lines
-      .filter((line) => /^https:\/\/[^/\s]+\/[^/\s]+\/[^/\s]+\/pull\/[1-9]\d*\/?$/.test(line)),
-  )];
-  if (urls.length !== 1) return undefined;
-
-  try {
-    const url = new URL(urls[0]!);
-    if (url.username || url.password || url.port || url.search || url.hash) return undefined;
-    const [, owner, repository, , number] = url.pathname.split("/");
-    return {
-      url: url.href,
-      gitHost: url.hostname.toLowerCase(),
-      repository: `${owner}/${repository}`.toLowerCase(),
-      number: Number(number),
-    };
-  } catch {
-    return undefined;
-  }
-}
 
 function latestBoundary(event: any, sessionCwd: string): ClassifiedBoundary | undefined {
   const toolUseId = typeof event?.toolCallId === "string" ? event.toolCallId : undefined;

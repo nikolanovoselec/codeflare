@@ -672,7 +672,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 3. CodeQL uploads results to GitHub Security. <!-- @manual -->
 4. CodeQL runs on PRs to `main` and `develop`. <!-- @impl: .github/workflows/codeql.yml::pull_request = branches: [main, develop] --> <!-- @test: host/__tests__/develop-required-checks.test.js (REQ-OPS-018/019: protected branch required-check triggers) -->
 5. CodeQL initialization, autobuild, and analysis run one compatible action release rather than mixing state formats across releases. <!-- @impl: .github/workflows/codeql.yml::github/codeql-action --> <!-- @test: host/__tests__/develop-required-checks.test.js (REQ-OPS-019 AC7: CodeQL init, autobuild, and analyze use one compatible action release) -->
-6. The CodeQL workflow uploads a GitHub Actions analysis alongside both JavaScript/TypeScript shards; its gate requires all three. <!-- @impl: .github/workflows/codeql.yml::analyze --> <!-- @test: host/__tests__/develop-required-checks.test.js (scans Actions and both disjoint CodeQL source shards behind the stable Analyze gate) -->
+6. The CodeQL workflow uploads a GitHub Actions analysis alongside both JavaScript/TypeScript shards; its gate requires all three. <!-- @impl: .github/workflows/codeql.yml::analyze --> <!-- @test: host/__tests__/develop-required-checks.test.js (scans Actions and both disjoint CodeQL source shards behind the stable Analyze gate) --> <!-- @manual: documentation/lanes/ci-cd.md#codeql-and-scorecard-record-inspection -->
 
 **Constraints:**
 

@@ -146,6 +146,24 @@ describe('remote Review concrete operation and exact checkout applicability', ()
     } finally { await app.emit('session_shutdown'); app.dispose(); }
   });
 
+  it.each([
+    ['repos/owner/repo/pulls', '{"number":42,"html_url":"https://github.com/owner/repo/pull/42"}', true],
+    ['repos/owner/repo/pulls', 'ok', false],
+    ['repos/other/repo/pulls', '{"html_url":"https://github.com/owner/repo/pull/42"}', false],
+    ['repos/owner/repo/pulls', '{"html_url":"https://github.com/other/repo/pull/42"}', false],
+  ] as const)('uses only matching REST creation receipts in Enterprise (%s, %s)', async (endpoint, text, expected) => {
+    const app = boundaryFixture();
+    try {
+      await app.emit('tool_result', { toolName: 'bash', input: {
+        command: `gh api ${endpoint} --hostname github.com --method POST --input -`,
+      }, result: { content: [{ type: 'text', text }] } });
+      expect(app.submitted).toHaveLength(expected ? 1 : 0);
+      if (expected) expect(app.messages[0]).toMatchObject({ customType: 'pr-boundary-remote-plan',
+        details: { repository: 'owner/repo', pr: 42, head } });
+      else expect(app.messages).toEqual([]);
+    } finally { await app.emit('session_shutdown'); app.dispose(); }
+  });
+
   it.each(['https://github.com/owner/repo/pull/99', 'https://github.com/other/repo/pull/42',
     'https://foreign.example/owner/repo/pull/42'])(
     'does not substitute current PR for the concrete created PR %s', async url => {

@@ -207,15 +207,34 @@ function apiPrCreationRepository(args: string[]): string | undefined {
   if (args[0] !== "api") return undefined;
   // Recognize a literal collection endpoint with an explicit POST. Reads,
   // inferred methods, GraphQL, and mutations of a numbered PR are not creation.
-  const values = args.slice(1);
-  const method = (index: number): number => {
-    const flag = values[index];
-    if (flag === "--method=POST" || flag === "-XPOST") return 1;
-    return (flag === "--method" || flag === "-X") && values[index + 1] === "POST" ? 2 : 0;
-  };
-  const leading = method(0);
-  if (!leading && !method(1)) return undefined;
-  return /^\/?repos\/([a-z0-9_.-]+\/[a-z0-9_.-]+)\/pulls$/i.exec(values[leading] ?? "")?.[1]?.toLowerCase();
+  const valueOptions = new Set(["--hostname", "--input", "--header", "-H", "--field", "-F",
+    "--raw-field", "-f", "--jq", "-q", "--template", "-t", "--cache", "--preview"]);
+  const switches = new Set(["--paginate", "--slurp", "--include", "-i", "--silent", "--verbose"]);
+  let endpoint: string | undefined;
+  let method: string | undefined;
+  for (let index = 1; index < args.length; index += 1) {
+    const arg = args[index]!;
+    if (/^\d*[<>]&\d+$/.test(arg)) continue;
+    const equal = arg.indexOf("=");
+    const name = equal === -1 ? arg : arg.slice(0, equal);
+    if (name === "-X" || name === "--method" || /^-X[^=]+$/.test(name)) {
+      if (method !== undefined) return undefined;
+      method = name.length > 2 && name.startsWith("-X") ? name.slice(2)
+        : equal === -1 ? args[++index] : arg.slice(equal + 1);
+      if (!method) return undefined;
+    } else if (valueOptions.has(name)) {
+      if (equal === -1 && args[++index] === undefined) return undefined;
+    } else if (switches.has(name) || /^-[HFfqt].+/.test(arg)) {
+      continue;
+    } else if (arg.startsWith("-") || endpoint !== undefined) {
+      return undefined;
+    } else {
+      endpoint = arg;
+    }
+  }
+  return method === "POST"
+    ? /^\/?repos\/([a-z0-9_.-]+\/[a-z0-9_.-]+)\/pulls$/i.exec(endpoint ?? "")?.[1]?.toLowerCase()
+    : undefined;
 }
 
 export function reviewApiPrCreationRepository(command: string): string | undefined {
@@ -225,6 +244,60 @@ export function reviewApiPrCreationRepository(command: string): string | undefin
     if (repository) return repository;
   }
   return undefined;
+}
+
+export type CreatedPrTarget = {
+  url: string;
+  gitHost: string;
+  repository: string;
+  number: number;
+};
+
+export function resultText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.map(resultText).join("\n");
+  if (!value || typeof value !== "object") return "";
+  const record = value as Record<string, unknown>;
+  return ["text", "content", "message", "stdout", "stderr", "error", "result"]
+    .map((key) => resultText(record[key])).filter(Boolean).join("\n");
+}
+
+export function createdPrTarget(event: unknown, api = false): CreatedPrTarget | undefined {
+  const text = resultText(event);
+  const lines = text.split(/\r?\n/).map(line => line.trim());
+  if (api) {
+    // gh api normally returns JSON; --jq may instead return a compact object
+    // or the URL alone. Only accept a web PR URL, not the API resource URL.
+    for (const candidate of [text, ...lines]) {
+      try {
+        const parsed = JSON.parse(candidate);
+        const url = typeof parsed === "string" ? parsed : parsed?.html_url ?? parsed?.url;
+        if (typeof url === "string") {
+          const target = createdPrTarget(url);
+          if (target && (parsed?.number === undefined || parsed.number === target.number)) lines.push(url);
+        }
+      } catch { /* Other text is not a creation receipt. */ }
+    }
+  }
+  const urls = [...new Set(
+    lines
+      .filter((line) => /^https:\/\/[^/\s]+\/[^/\s]+\/[^/\s]+\/pull\/[1-9]\d*\/?$/.test(line)),
+  )];
+  if (urls.length !== 1) return undefined;
+
+  try {
+    const url = new URL(urls[0]!);
+    if (url.username || url.password || url.port || url.search || url.hash) return undefined;
+    const [, owner, repository, , number] = url.pathname.split("/");
+    return {
+      url: url.href,
+      gitHost: url.hostname.toLowerCase(),
+      repository: `${owner}/${repository}`.toLowerCase(),
+      number: Number(number),
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 export function classifyReviewBoundaryCommand(command: string): BoundarySurfaces {

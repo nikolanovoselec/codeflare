@@ -46,6 +46,17 @@ describe('REQ-OPS-018/019: protected branch required-check triggers', () => {
     assert.equal(workflow.jobs.analyze.steps.at(-1).with.category, '${{ matrix.category }}');
     assert.equal(workflow.jobs.gate.needs, 'analyze');
 
+    const steps = workflow.jobs.analyze.steps;
+    assert.equal(steps.find(step => step.name === 'Initialize CodeQL').with.languages, '${{ matrix.language }}');
+    assert.equal(steps.find(step => step.name === 'Initialize CodeQL').with['build-mode'], '${{ matrix.build-mode }}');
+    assert.equal(steps.find(step => step.name === 'Autobuild').if, "matrix.language != 'actions'");
+    const gate = workflow.jobs.gate.steps[0];
+    assert.equal(gate.env.RESULT, '${{ needs.analyze.result }}');
+    for (const result of ['success', 'failure', 'cancelled', 'skipped']) {
+      const check = spawnSync('bash', ['-e', '-c', gate.run], { env: { ...process.env, RESULT: result } });
+      assert.equal(check.status, result === 'success' ? 0 : 1, result);
+    }
+
     const worker = parseYaml(readFileSync(resolve(__dirname, '../../.github/codeql/codeql-worker.yml'), 'utf8'));
     const containerUi = parseYaml(readFileSync(resolve(__dirname, '../../.github/codeql/codeql-container-ui.yml'), 'utf8'));
     assert.deepEqual(worker.paths, ['src/**', 'scripts/**', 'stress/**', '*.mjs', '*.ts']);

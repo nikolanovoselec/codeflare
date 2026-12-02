@@ -3,11 +3,11 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
-import { createReviewEnforcement, resultText, successful, type ReviewEnforcementController } from './review-enforcement';
+import { createReviewEnforcement, successful, type ReviewEnforcementController } from './review-enforcement';
 import { createOperatorReviewRemote, githubRepository, type OperatorReviewRemoteController } from './operator-review-remote';
 import { findGitRoot, recallActiveRepo, resolveShellInvocationRepo, shellInvocations, type ShellInvocation } from './active-repo-memory';
 import { cloneTargetHadGit, cloneTargetPath, rememberCloneTargetHadGit } from './graphify-helpers';
-import { classifyReviewBoundaryCommand, isReviewTransitionSuspended } from './review-helpers';
+import { classifyReviewBoundaryCommand, createdPrTarget, isReviewTransitionSuspended, resultText, reviewApiPrCreationRepository } from './review-helpers';
 
 const execFile = promisify(execFileCallback);
 type Mode = 'local' | 'remote' | 'unavailable' | 'none';
@@ -19,7 +19,10 @@ type Dependencies = { local: ReviewFactory<ReviewEnforcementController>; remote:
 
 function invocationRepo(invocation: ShellInvocation, event: unknown): string | undefined {
   if (!invocation.certain) return undefined;
-  if (!classifyReviewBoundaryCommand(invocation.command).clone) return resolveShellInvocationRepo(invocation);
+  if (!classifyReviewBoundaryCommand(invocation.command).clone) {
+    return resolveShellInvocationRepo(invocation) ?? (reviewApiPrCreationRepository(invocation.command)
+      && !findGitRoot(invocation.cwd) ? recallActiveRepo() : undefined);
+  }
   const target = cloneTargetPath(invocation.command, invocation.cwd, resultText(event));
   return target && existsSync(join(target, '.git')) ? findGitRoot(target) : undefined;
 }
@@ -61,15 +64,16 @@ export function registerOperatorReviewSelector(pi: SelectorPi, dependencies: Dep
     }
     if (clones.length && name === 'tool_result'
       && ((event as any)?.isError === true || (event as any)?.result?.isError === true)) return;
-    const isBoundary = (name === 'tool_call' || name === 'tool_result')
-      && shellInvocations(event, (ctx as { cwd: string }).cwd).some(invocation =>
-        Boolean(classifyReviewBoundaryCommand(invocation.command).kind));
-    if (name === 'session_start' || isBoundary) {
+    const invocation = (name === 'tool_call' || name === 'tool_result')
+      ? shellInvocations(event, (ctx as { cwd: string }).cwd)
+        .filter(item => Boolean(classifyReviewBoundaryCommand(item.command).kind)).at(-1)
+      : undefined;
+    const apiRepository = invocation && reviewApiPrCreationRepository(invocation.command);
+    if (apiRepository && (name !== 'tool_result' || createdPrTarget(event, true)?.repository !== apiRepository)) return;
+    if (name === 'session_start' || invocation) {
       const revision = ++selectionEpoch;
       const next = await dependencies.applicability(event, ctx).catch(() => 'unavailable' as const);
       if (revision !== selectionEpoch) return;
-      const invocation = isBoundary ? shellInvocations(event, (ctx as { cwd: string }).cwd)
-        .filter(item => Boolean(classifyReviewBoundaryCommand(item.command).kind)).at(-1) : undefined;
       const repo = invocation ? invocationRepo(invocation, event)
         : name === 'session_start' ? findGitRoot((ctx as { cwd: string }).cwd)
           ?? (recallActiveRepo() ? findGitRoot(recallActiveRepo()!) : undefined)
@@ -235,6 +239,9 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
   const invocations = shellInvocations(event, ctx.cwd);
   const boundary = invocations.filter(invocation =>
     Boolean(classifyReviewBoundaryCommand(invocation.command).kind)).at(-1);
+  const apiRepository = boundary && reviewApiPrCreationRepository(boundary.command);
+  const created = apiRepository ? createdPrTarget(event, true) : undefined;
+  if (apiRepository && (!successful(event) || created?.repository !== apiRepository)) return 'none';
   // Unrelated shell output cannot choose a Review path. Keep the previously
   // selected path by querying the current checkout only at actual boundaries.
   const previous = !boundary && typeof ctx.sessionManager?.getBranch === 'function'
@@ -250,6 +257,7 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
     if (isReviewTransitionSuspended(repo)) return 'none';
     const repository = await localReviewRepository(repo, runner);
     if (!repository) return 'unavailable';
+    if (created && (created.gitHost !== 'github.com' || created.repository !== repository)) return 'none';
     const disposition = await enrollment(repository);
     if (disposition === 'local') return 'local';
     // Even when enrollment is unknown, a confirmed non-candidate is inert.
@@ -271,7 +279,7 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
     if (!checkout.branch || !sha.test(checkout.head)) return 'unavailable';
     let prText: unknown;
     try {
-      const response = await runner('gh', ['pr', 'view', '--json', 'number,state,baseRefName,headRefOid,headRefName,url'],
+      const response = await runner('gh', ['pr', 'view', ...(created ? [created.url] : []), '--json', 'number,state,baseRefName,headRefOid,headRefName,url'],
         { cwd: repo, encoding: 'utf8', timeout: 10_000 });
       prText = response.stdout;
     } catch (error) {
@@ -282,6 +290,7 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
     const pr = JSON.parse(String(prText));
     if (!Number.isSafeInteger(pr.number) || pr.number < 1 || !['OPEN', 'CLOSED', 'MERGED'].includes(pr.state)
       || typeof pr.baseRefName !== 'string' || !pr.baseRefName.trim() || !sha.test(pr.headRefOid)) return 'unavailable';
+    if (created && pr.number !== created.number) return 'none';
     if (pr.state !== 'OPEN' || !['main', 'master', 'develop'].includes(pr.baseRefName)) return 'none';
     if (disposition !== 'remote-candidate' || pr.headRefName !== checkout.branch) return 'unavailable';
     const target = new URL(pr.url);
