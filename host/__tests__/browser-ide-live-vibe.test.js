@@ -8,10 +8,13 @@ const origin = 'https://codeflare.example';
 const key = `codeflare:ide-pi:${session}`;
 const deepLink = `/api/pi-web/${session}/g/7/a/1e073b0b-f12e-4555-a38b-ef7553585cb4/?session=live`;
 
-async function open({ status, hash = '#cf-pi=chat:7', managed = true }) {
+async function open({ status, hash = '#cf-pi=chat:7', managed = true, storageAvailable = true }) {
   const html = renderWelcomeHtml(buildWelcomePresentation('pi'), 'test-nonce', managed ? session : undefined);
   let stored = `${hash}:${Date.now()}`;
-  const sessionStorage = { getItem: name => name === key ? stored : null };
+  const sessionStorage = { getItem(name) {
+    if (!storageAvailable) throw new DOMException('Unavailable', 'SecurityError');
+    return name === key ? stored : null;
+  } };
   const document = new EventTarget();
   document.visibilityState = 'visible';
   const requests = [];
@@ -41,10 +44,10 @@ async function open({ status, hash = '#cf-pi=chat:7', managed = true }) {
     return { ok: true, json: async () => status };
   };
   for (const script of html.matchAll(/<script nonce="test-nonce">([\s\S]*?)<\/script>/g)) {
-    runInNewContext(script[1], { window, document, fetch, URL, AbortController, AbortSignal, WebSocket, sessionStorage, TextEncoder, TextDecoder, ArrayBuffer, acquireVsCodeApi: () => ({ postMessage: value => messages.push(JSON.parse(JSON.stringify(value))) }) });
+    runInNewContext(script[1], { window, document, fetch, URL, AbortController, AbortSignal, DOMException, WebSocket, sessionStorage, TextEncoder, TextDecoder, ArrayBuffer, acquireVsCodeApi: () => ({ postMessage: value => messages.push(JSON.parse(JSON.stringify(value))) }) });
   }
   await new Promise(resolve => setImmediate(resolve));
-  return { frame, requests, select, window, messages, sockets };
+  return { frame, requests, select, window, messages, sockets, welcome: elements['welcome-content'] };
 }
 
 test('REQ-IDE-066: IDE renders the current stock Vibe attachment without switching or starting Pi', async () => {
@@ -73,6 +76,15 @@ test('REQ-IDE-066: refuses mismatched attachments and leaves dedicated IDE launc
 });
 
 
+test('leaves the ordinary editor welcome usable when attachment selection is unavailable', async () => {
+  const { frame, requests, messages, sockets, welcome } = await open({ status: {}, storageAvailable: false });
+  assert.equal(welcome.hidden, false);
+  assert.equal(frame.hidden, true);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(messages, []);
+  assert.deepEqual(sockets, []);
+});
+
 test('REQ-IDE-065: browser relays existing PTY restore, output, and input for the selected Code terminal', async () => {
   const { requests, select, window, messages, sockets } = await open({ status: {}, hash: '#cf-pi=terminal:7' });
   const deliver = (data, originOverride = origin) => window.dispatchEvent(new MessageEvent('message', { data: { bridge: 'test-nonce', ...data }, origin: originOverride }));
@@ -86,6 +98,8 @@ test('REQ-IDE-065: browser relays existing PTY restore, output, and input for th
   sockets[0].onmessage({ data: '{"type":"restore","state":"old scrollback"}' });
   const jsonOutput = '{"type":"progress","value":42}';
   sockets[0].onmessage({ data: new TextEncoder().encode(jsonOutput).buffer });
+  sockets[0].onmessage({ data: '{"type":"unknown-control","data":"must not display"}' });
+  sockets[0].onmessage({ data: 'unknown plain text must not display' });
   assert.deepEqual(messages.slice(1), [
     { type: 'live-code-output', token: 2, data: 'old scrollback' },
     { type: 'live-code-output', token: 2, data: jsonOutput },

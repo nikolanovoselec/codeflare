@@ -39,8 +39,8 @@ export function createBrowserIdeWindowOpener(
     if (!openedWindow) return 'blocked';
 
     openedWindow.opener = null;
+    deliver(openedWindow);
     if (hash) {
-      deliver(openedWindow);
       let atEditor = false;
       try { atEditor = openedWindow.location.pathname === path; } catch { /* An existing auth page can be cross-origin. */ }
       if (!atEditor) openedWindow.location.replace(new URL(path, window.location.origin).href);

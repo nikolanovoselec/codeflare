@@ -98,6 +98,8 @@ it('REQ-IDE-065: existing-only IDE attachment cannot open, kill, or write to a s
   assert.equal(session.clients.has(ws), true);
   const paste = 'long quoted "prompt" Ω\r'.repeat(100);
   ws.emit('message', Buffer.from(paste), true);
+  ws.emit('message', Buffer.from('{"type":"unknown-control","data":"must not write"}'), false);
+  ws.emit('message', Buffer.from('unknown text must not write'.repeat(30)), false);
   ws.emit('message', Buffer.from('{"type":"kill"}'));
   assert.deepEqual(input, [paste]);
   ticket = 'writer-2'; // Same PTY and generation, different writer.

@@ -66,6 +66,27 @@ describe('browser IDE window ownership', () => {
     expect(other.sessionStorage.getItem(key)).toBe(background);
   });
 
+  it('clears the previous Pi selection when a fresh opener reuses the named editor without intent', () => {
+    const editor = browserWindow();
+    const open = vi.fn(() => editor);
+    const id = 'abcdef0123456789';
+    const key = `codeflare:ide-pi:${id}`;
+    createBrowserIdeWindowOpener(open)(id, { surface: 'chat', generation: 7 });
+    expect(editor.sessionStorage.getItem(key)).toMatch(/^#cf-pi=chat:7:/);
+    expect(createBrowserIdeWindowOpener(open)(id)).toBe('opened');
+    expect(open).toHaveBeenLastCalledWith(`/api/vscode/${id}/`, `codeflare-vscode-${id}`);
+    expect(editor.sessionStorage.getItem(key)).toBeNull();
+  });
+
+  it('opens the editor even when it cannot deliver the live attachment selection', () => {
+    const editor = browserWindow();
+    Object.defineProperty(editor, 'sessionStorage', { get() { throw new DOMException('Unavailable', 'SecurityError'); } });
+    const result = createBrowserIdeWindowOpener(() => editor)('abcdef0123456789', { surface: 'chat', generation: 7 });
+    expect(result).toBe('opened');
+    expect(editor.location.pathname).toBe('/api/vscode/abcdef0123456789/');
+    expect(editor.focus).toHaveBeenCalledOnce();
+  });
+
   it('REQ-IDE-050 AC2: focuses a live retained handle without navigation or a second open', () => {
     const retainedHandle = browserWindow();
     const openWindow = vi.fn().mockReturnValue(retainedHandle);

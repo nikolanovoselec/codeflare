@@ -137,13 +137,14 @@ Persisted Herdr state and runtime lifetime are documented in [Sessions & Runtime
 **Acceptance Criteria:**
 
 1. Out-of-band control messages (resize, process-name, restore, and client-requested PTY termination) are encoded as JSON objects identifiable by a leading type-discriminator field. <!-- @impl: host/src/session.ts::Session --> <!-- @impl: host/src/terminal-ws.ts::attachTerminalConnectionHandler --> <!-- @impl: web-ui/src/stores/terminal.ts::dispose --> <!-- @test: host/__tests__/session-wire-protocol.test.js (REQ-TERM-019 AC1: host-originated control frames are typed JSON) -->
-2. For ordinary terminal connections, the host ignores unknown typed JSON within its bounded control-message parsing window; input outside that window remains raw terminal input. The browser treats unknown typed messages as raw output. <!-- @impl: web-ui/src/stores/terminal-protocol.ts::parseControlMessage --> <!-- @impl: host/src/terminal-ws.ts::attachTerminalConnectionHandler --> <!-- @test: host/__tests__/ws-input-classification.test.js (WS input classification) --> <!-- @test: host/__tests__/terminal-agent-events.test.js (REQ-TERM-019 AC2: unknown typed JSON is dropped while terminal input reaches the bound Session) -->
+2. For ordinary terminal connections, the host ignores unknown typed JSON within its bounded control-message parsing window; input outside that window remains raw terminal input. <!-- @impl: host/src/terminal-ws.ts::attachTerminalConnectionHandler --> <!-- @test: host/__tests__/ws-input-classification.test.js (WS input classification) --> <!-- @test: host/__tests__/terminal-agent-events.test.js (REQ-TERM-019 AC2: unknown typed JSON is dropped while terminal input reaches the bound Session) -->
 3. No application-level ping/pong is implemented; the transport layer handles WebSocket keepalive on its own. <!-- @impl: host/src/session.ts::Session --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (useTerminal hook) --> <!-- @test: host/__tests__/terminal-agent-events.test.js (REQ-TERM-019 AC3: keepalive emits protocol pings without application JSON heartbeat) -->
 4. Optional emulator-generated VT reports, including color-scheme responses and pushes, do not enter the PTY input stream. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (should disable xterm color-scheme reporting so no CSI ?997 report can reach the PTY) -->
+5. In ordinary terminals, the browser displays unknown typed messages as raw output. <!-- @impl: web-ui/src/stores/terminal-protocol.ts::parseControlMessage --> <!-- @test: web-ui/src/__tests__/stores/terminal.test.ts (should write unknown JSON control messages (e.g. pong) as raw terminal data) -->
 
 **Constraints:**
 
-- [IDE attach-only connections](browser-ide.md#req-ide-065-attach-ide-to-the-running-code-terminal) carry PTY input and display output as binary UTF-8 frames. Text is reserved for recognized controls; unknown text cannot reach the PTY or appear as terminal output.
+- [IDE attach-only connections](browser-ide.md#req-ide-065-attach-ide-to-the-running-code-terminal) carry PTY input and display output as binary UTF-8 frames. Text is reserved for recognized controls; unknown text cannot reach the PTY or appear as terminal output. <!-- @test: host/__tests__/terminal-agent-events.test.js (REQ-IDE-065: existing-only IDE attachment cannot open, kill, or write to a stale primary) --> <!-- @test: host/__tests__/browser-ide-live-vibe.test.js (REQ-IDE-065: browser relays existing PTY restore, output, and input for the selected Code terminal) -->
 - Control messages are JSON-framed out-of-band data; PTY output remains raw bytes.
 - Protocol keepalive and browser/emulator guard behavior may require integration/manual verification when no genuine unit-test seam exists.
 
@@ -151,7 +152,7 @@ Persisted Herdr state and runtime lifetime are documented in [Sessions & Runtime
 
 **Dependencies:** [REQ-TERM-002](#req-term-002-websocket-connection-to-container-pty)
 
-**Verification:** Automated: [session-wire-protocol.test.js](../../host/__tests__/session-wire-protocol.test.js), [terminal.test.ts](../../web-ui/src/__tests__/stores/terminal.test.ts), [useTerminal.test.ts](../../web-ui/src/__tests__/hooks/useTerminal.test.ts), [terminal-agent-events.test.js](../../host/__tests__/terminal-agent-events.test.js)
+**Verification:** Automated: [session-wire-protocol.test.js](../../host/__tests__/session-wire-protocol.test.js), [terminal.test.ts](../../web-ui/src/__tests__/stores/terminal.test.ts), [useTerminal.test.ts](../../web-ui/src/__tests__/hooks/useTerminal.test.ts), [terminal-agent-events.test.js](../../host/__tests__/terminal-agent-events.test.js), [IDE bridge](../../host/__tests__/browser-ide-live-vibe.test.js)
 
 **Status:** Implemented
 
