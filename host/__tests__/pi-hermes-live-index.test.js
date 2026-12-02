@@ -43,7 +43,7 @@ function fixture(t) {
 
 const verifier = join(repo, 'scripts/verify-pi-lockstep.mjs');
 
-test('REQ-AGENT-210: a fresh Hermes worker reuses the disk cache without a transcript', t => {
+test('REQ-AGENT-271 AC5: a fresh Hermes worker reuses the disk cache without a transcript', t => {
   const f = fixture(t);
   const prepared = f.prepare();
   assert.equal(prepared.status, 0, prepared.stderr);
@@ -52,20 +52,25 @@ test('REQ-AGENT-210: a fresh Hermes worker reuses the disk cache without a trans
   mkdirSync(join(cwd, 'node_modules'), { recursive: true });
   mkdirSync(join(f.tmp, 'image-cache'));
   symlinkSync(join(f.tmp, 'image-cache'), join(f.tmp, 'jiti'), 'dir');
-  const verify = (cwd, fsCache) => spawnSync(process.execPath, [verifier, '--warm-hermes-worker', worker], {
+  const verify = (cwd, fsCache, ...flags) => spawnSync(process.execPath, [verifier, '--warm-hermes-worker', worker, ...flags], {
     cwd, env: { ...process.env, TMPDIR: f.tmp, JITI_FS_CACHE: fsCache }, encoding: 'utf8', timeout: 15000,
   });
-  // Match the final Docker stage's build cwd as well as a workspace launch.
-  for (const directory of ['/', cwd]) {
-    const result = verify(directory, '1');
-    assert.equal(result.status, 0, `Replay from ${directory}: ${result.stderr}`);
-  }
-  const disabled = verify(cwd, '0');
+  // Bake from the final Docker stage's cwd; never prime from the workspace.
+  const cold = verify(cwd, '1', '--replay-only');
+  assert.notEqual(cold.status, 0);
+  assert.match(cold.stderr, /Hermes worker JITI cache misses/);
+  rmSync(join(f.tmp, 'image-cache'), { recursive: true });
+  mkdirSync(join(f.tmp, 'image-cache'));
+  const warmed = verify('/', '1');
+  assert.equal(warmed.status, 0, warmed.stderr);
+  const workspace = verify(cwd, '1', '--replay-only');
+  assert.equal(workspace.status, 0, workspace.stderr);
+  const disabled = verify(cwd, '0', '--replay-only');
   assert.notEqual(disabled.status, 0);
   assert.match(disabled.stderr, /Hermes worker JITI cache hit missing/);
 });
 
-test('REQ-AGENT-210: the warm inventory rejects a discovered package extension omitted from replay', t => {
+test('REQ-AGENT-271 AC4: the warm inventory rejects a missing package or omitted entrypoint', t => {
   const f = fixture(t);
   const agentDir = join(f.tmp, 'agent');
   const npm = join(agentDir, 'npm');
@@ -84,6 +89,15 @@ test('REQ-AGENT-210: the warm inventory rejects a discovered package extension o
   assert.match(missing.stderr, /missing from JITI warm inventory:.*second\.ts/);
   const complete = verify(first, second);
   assert.equal(complete.status, 0, complete.stderr);
+  writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'warm-fixture', version: '2.0.0', pi: { extensions: ['./extensions'] } }));
+  const mismatched = verify(first, second);
+  assert.notEqual(mismatched.status, 0);
+  assert.match(mismatched.stderr, /Installed Pi package does not match warm-fixture@1\.0\.0/);
+  writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'warm-fixture', version: '1.0.0', pi: { extensions: ['./extensions'] } }));
+  writeFileSync(join(npm, 'package.json'), JSON.stringify({ dependencies: { 'warm-fixture': '1.0.0', 'absent-fixture': '1.0.0' } }));
+  const absent = verify(first, second);
+  assert.notEqual(absent.status, 0);
+  assert.match(absent.stderr, /Missing locked Pi package: absent-fixture@1\.0\.0/);
 });
 
 const ts = '2026-12-02T00:00:00.000Z';

@@ -132,7 +132,13 @@ export async function verifyJitiInventory(sdkPath, agentDir, sourcePaths) {
   // Discover the whole managed inventory, including opt-in and adapter-owned
   // packages. This profile is build-only and never installs a missing package.
   const packages = Object.entries(dependencies).filter(([name]) => name !== PI_PACKAGE)
-    .map(([name, version]) => `npm:${name}@${version}`);
+    .map(([name, version]) => {
+      // Offline Pi skips absent or mismatched installations before onMissing.
+      const manifest = join(agentDir, 'npm/node_modules', name, 'package.json');
+      if (!existsSync(manifest)) throw new Error(`Missing locked Pi package: ${name}@${version}`);
+      if (readJson(manifest).version !== version) throw new Error(`Installed Pi package does not match ${name}@${version}`);
+      return `npm:${name}@${version}`;
+    });
   const manager = new DefaultPackageManager({ cwd: agentDir, agentDir, settingsManager: SettingsManager.inMemory({ packages }) });
   const result = await manager.resolve(async (source) => { throw new Error(`Missing locked Pi package: ${source}`); });
   const discovered = new Set(result.extensions.filter(entry => entry.enabled && entry.metadata.origin === 'package')
@@ -145,7 +151,7 @@ export async function verifyJitiInventory(sdkPath, agentDir, sourcePaths) {
   return discovered.size;
 }
 
-export function warmHermesWorker(workerPath) {
+export function warmHermesWorker(workerPath, { replayOnly = false } = {}) {
   const source = realpathSync(workerPath);
   const cwd = process.cwd();
   function run(debug) {
@@ -161,7 +167,7 @@ export function warmHermesWorker(workerPath) {
     if (result.status !== 0) throw new Error(`Hermes JITI worker warmup failed: ${result.stderr}`);
     return stripVTControlCharacters(result.stdout).split('\n');
   }
-  run(false);
+  if (!replayOnly) run(false);
   const trace = run(true);
   const misses = trace.filter(line => line.startsWith('[jiti] [cache] [miss] '));
   if (misses.length) throw new Error(`Hermes worker JITI cache misses: ${misses.join(', ')}`);
@@ -230,7 +236,7 @@ try {
     const [, sdk, agentDir, ...paths] = args;
     process.stdout.write(`Verified ${await verifyJitiInventory(sdk, agentDir, paths)} installed Pi package entrypoints\n`);
   } else if (args[0] === '--warm-hermes-worker') {
-    warmHermesWorker(args[1]);
+    warmHermesWorker(args[1], { replayOnly: args[2] === '--replay-only' });
     process.stdout.write('Hermes worker JITI cache reuse verified\n');
   } else if (args[0] === '--warm-jiti-entrypoints') {
     const [, piBinary, cacheDirectory, ...paths] = args;

@@ -328,11 +328,13 @@ describe('InitProgress Component', () => {
       expect(screen.getAllByRole('listitem')).toHaveLength(5);
       const row = screen.getByText(label).closest('li');
       expect(row).toHaveClass('init-progress-stage--pending');
+      expect(row).toHaveAccessibleDescription('Pending');
       expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
       setProgress({ stage: 'ready', progress: 100, message: 'Container ready' });
       expect(screen.getAllByRole('listitem')).toHaveLength(5);
       expect(screen.getByText(label).closest('li')).toBe(row);
       expect(row).toHaveClass('init-progress-stage--completed');
+      expect(row).toHaveAccessibleDescription('Completed');
       expect(screen.getByTestId('init-progress-step-4-time')).toBeEmptyDOMElement();
       expect(screen.getByRole('button', { name: 'Open' })).toBeVisible();
     });

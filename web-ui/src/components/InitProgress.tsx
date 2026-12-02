@@ -1,4 +1,4 @@
-import { Component, For, Show, createMemo } from 'solid-js';
+import { Component, For, Show, createMemo, createUniqueId } from 'solid-js';
 import {
   mdiCheck,
   mdiLoading,
@@ -56,7 +56,10 @@ const stageIcons: Record<string, string> = {
   error: mdiAlertCircle,
 };
 
+const surfaceStatuses = { pending: 'Pending', active: 'Loading', completed: 'Completed', error: 'Error' };
+
 const InitProgressComponent: Component<InitProgressProps> = (props) => {
+  const surfaceStatusId = createUniqueId();
   const isVibeStartup = () => props.openReady !== undefined;
   const preparingChat = () => props.progress?.stage === 'ready' && props.openReady === false;
   const connectingTerminal = () => props.progress?.stage === 'ready' && !!props.connectingTerminal;
@@ -185,7 +188,11 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
                 data-stage={stage.key}
                 data-loading-chat={stage.key === 'ready' && preparingChat() ? '' : undefined}
                 data-testid={`init-progress-step-${index()}`}
+                aria-describedby={stage.key === 'ready' ? surfaceStatusId : undefined}
               >
+                <Show when={stage.key === 'ready'}>
+                  <span id={surfaceStatusId} hidden>{surfaceStatuses[status()]}</span>
+                </Show>
                 <div class="init-progress-stage-row">
                   <span class="init-progress-stage-icon">
                     <Show when={status() === 'completed'}>
