@@ -1,12 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import { closeSync, openSync, unlinkSync } from 'node:fs';
 import {
+  EventEmitter,
   Uri,
   ViewColumn,
   commands,
   window,
   type ExtensionContext,
   type WebviewPanel,
+  type Terminal,
 } from 'vscode';
 
 import {
@@ -59,12 +61,15 @@ export function activate(context: ExtensionContext): void {
       },
     );
     panel.iconPath = Uri.joinPath(context.extensionUri, 'media', 'agent.svg');
+    const livePi = presentation.agentKind === 'pi' && process.env.CODEFLARE_SESSION_WORKSPACE === 'terminal';
+    const code = livePi ? liveCodeTerminal(panel) : undefined;
     panel.webview.html = renderWelcomeHtml(
       presentation,
       randomBytes(18).toString('base64url'),
+      livePi ? process.env.SESSION_ID : undefined,
     );
     const messages = panel.webview.onDidReceiveMessage(async (message: unknown) => {
-      if (!isPrimaryAction(message)) return;
+      if (code?.receive(message) || !isPrimaryAction(message)) return;
       await commands.executeCommand(
         presentation.action.command,
         ...presentation.action.arguments,
@@ -72,6 +77,7 @@ export function activate(context: ExtensionContext): void {
     });
     panel.onDidDispose(() => {
       messages.dispose();
+      code?.dispose();
       panel = undefined;
     });
   };
@@ -85,6 +91,70 @@ export function activate(context: ExtensionContext): void {
     { dispose: () => clearTimeout(startupTimer) },
     { dispose: () => panel?.dispose() },
   );
+}
+
+// The browser webview owns the authenticated socket. The extension host only
+// bridges the terminal UI; it receives no cookies, credentials, or socket URL.
+function liveCodeTerminal(panel: WebviewPanel) {
+  let sequence = 0;
+  type Connection = { token: number; generation: number; terminal?: Terminal; write: EventEmitter<string>; close(): void };
+  let active: Connection | undefined;
+  const send = (message: object) => { void Promise.resolve(panel.webview.postMessage(message)).catch(() => {}); };
+  const dispose = () => {
+    const previous = active;
+    if (!previous) return;
+    previous.close();
+    previous.terminal?.dispose();
+  };
+  return {
+    dispose,
+    receive(value: unknown): boolean {
+      if (!value || typeof value !== 'object') return false;
+      const message = value as Record<string, unknown>;
+      if (message.type === 'live-code-select') {
+        const generation = message.generation;
+        if (generation === null) { dispose(); return true; }
+        if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation <= 0) return true;
+        if (active?.generation === generation) return true;
+        dispose();
+        const token = ++sequence;
+        const write = new EventEmitter<string>();
+        const close = () => {
+          if (active?.token !== token) return;
+          active = undefined;
+          send({ type: 'live-code-stop', token });
+          write.dispose();
+        };
+        const connection: Connection = { token, generation, write, close };
+        active = connection;
+        try {
+          connection.terminal = window.createTerminal({ name: 'Live Code Pi', pty: {
+            onDidWrite: write.event,
+            open(dimensions) {
+              if (active?.token !== token) return;
+              send({ type: 'live-code-start', token, generation,
+                dimensions: dimensions && { cols: dimensions.columns, rows: dimensions.rows } });
+            },
+            close,
+            handleInput(data) {
+              if (active?.token === token) send({ type: 'live-code-input', token, data });
+            },
+            setDimensions({ columns, rows }) {
+              if (active?.token === token) send({ type: 'live-code-resize', token, cols: columns, rows });
+            },
+          } });
+          connection.terminal.show(false);
+        } catch { close(); }
+        return true;
+      }
+      if (message.type !== 'live-code-output' && message.type !== 'live-code-ended') return false;
+      const connection = active;
+      if (!connection || message.token !== connection.token) return true;
+      if (message.type === 'live-code-ended') dispose();
+      else if (typeof message.data === 'string' && message.data.length <= 32000) connection.write.fire(message.data);
+      return true;
+    },
+  };
 }
 
 function claimSessionAgentTerminal(): string | undefined {

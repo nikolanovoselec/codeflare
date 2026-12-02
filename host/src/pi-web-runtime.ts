@@ -668,6 +668,14 @@ export function createPiWebRuntime(options: {
     get ready() { return chatReady && !closed; },
     get opening() { return chatUrl !== undefined && !chatReady && !closed; },
     get chatStartupSignal() { return chatStartup?.signal; },
+    codeAttachmentTicket(verifyProcess: boolean) {
+      if (closed || retiring || bootPhase || !terminalTicket || !handoff.permits('terminal', 'work')) return;
+      if (!verifyProcess) return terminalTicket;
+      try {
+        const observed = receipt('terminal');
+        if (observed && !observed.quit && !observed.released && processMatches(observed)) return terminalTicket;
+      } catch { /* Missing or invalid process evidence cannot authorize attachment. */ }
+    },
     get generation() { return generation; },
     get legacyHerdr() { return legacyHerdr; },
     get cwd() { return cwd; },

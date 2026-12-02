@@ -2909,7 +2909,8 @@ CASE_EOF
                     local pi_launch=pi
                     if [ "$key" = 1 ]; then
                         if [ "$managed_pi_primary" = 1 ]; then
-                            pi_launch=/usr/local/bin/codeflare-terminal-writer
+                            # An explicit IDE terminal is not the primary writer.
+                            pi_launch='if [ "${CODEFLARE_IDE_SESSION_AGENT:-}" = 1 ]; then pi; else /usr/local/bin/codeflare-terminal-writer; fi'
                         else
                             pi_launch="${classic_agent_launch:-pi}"
                         fi

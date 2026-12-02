@@ -46,11 +46,12 @@ function fakeSession(id, acceptedEventIds = new Set()) {
   };
 }
 
-function harness(sessions, readiness = () => ({ initFlagObserved: true, terminalServiceReady: true })) {
+function harness(sessions, readiness = () => ({ initFlagObserved: true, terminalServiceReady: true }), primaryAttachment) {
   const wss = new EventEmitter();
   const sessionManager = {
     sessions: new Map(Object.entries(sessions)),
     clients: new Map(),
+    get(id) { return this.sessions.get(id); },
     getOrCreate(id) { return sessions[id] ?? null; },
   };
   attachTerminalConnectionHandler(wss, {
@@ -58,17 +59,46 @@ function harness(sessions, readiness = () => ({ initFlagObserved: true, terminal
     log() {},
     logWsEvent() {},
     readiness,
+    primaryAttachment,
     keepalivePingMs: 60_000,
     maxControlMsgLength: 512,
   });
   return { wss, sessionManager };
 }
 
-function connect(wss, sessionId) {
+function connect(wss, sessionId, query = '') {
   const ws = new FakeSocket();
-  wss.emit('connection', ws, { url: `/?session=${encodeURIComponent(sessionId)}` });
+  wss.emit('connection', ws, { url: `/?session=${encodeURIComponent(sessionId)}${query}` });
   return ws;
 }
+
+it('REQ-IDE-065: existing-only IDE attachment cannot open, kill, or write to a stale primary', t => {
+  const id = 'workspace1-1';
+  const session = fakeSession(id);
+  const input = [];
+  let alive = false;
+  let ticket = 'writer-1';
+  session.isPtyAlive = () => alive;
+  session.write = value => input.push(value);
+  session.kill = () => assert.fail('an IDE attachment cannot kill the shared PTY');
+  const { wss, sessionManager } = harness({}, undefined, (target, generation) => target === id && generation === 7 ? ticket : undefined);
+  sessionManager.getOrCreate = () => assert.fail('an IDE attachment cannot create or adopt a PTY');
+  assert.equal(connect(wss, id, '&attachGeneration=7').closes[0]?.code, 1008);
+  sessionManager.sessions.set(id, session);
+  assert.equal(connect(wss, id, '&attachGeneration=7').closes[0]?.code, 1008);
+  alive = true;
+  assert.equal(connect(wss, id, '&attachGeneration=6').closes[0]?.code, 1008);
+  const ws = connect(wss, id, '&attachGeneration=7');
+  t.after(() => ws.emit('close', 1000, Buffer.alloc(0)));
+  assert.equal(session.clients.has(ws), true);
+  ws.emit('message', Buffer.from(JSON.stringify({ type: 'data', data: 'prompt\r' })));
+  ws.emit('message', Buffer.from('{"type":"kill"}'));
+  assert.deepEqual(input, ['prompt\r']);
+  ticket = 'writer-2';
+  ws.emit('message', Buffer.from('stale input'));
+  assert.equal(ws.closes[0]?.code, 1008);
+  assert.deepEqual(input, ['prompt\r']);
+});
 
 describe('REQ-TERM-023 AC2/AC3: terminal WS event coordination protocol', () => {
   it('REQ-SESSION-015 AC4: rejects an unregistered prewarm with 1013 then accepts after registration', t => {

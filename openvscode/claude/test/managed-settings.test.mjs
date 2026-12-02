@@ -20,6 +20,7 @@ const EXPECTED_TERMINAL_PROFILES = {
   "Codeflare Session Agent": {
     path: "/bin/bash",
     args: ["-l"],
+    env: { CODEFLARE_IDE_SESSION_AGENT: "1" },
   },
 };
 

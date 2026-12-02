@@ -14,6 +14,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { buildBaseOpenVscodeSettings } from '../../openvscode/claude/managed-settings.mjs';
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ENTRYPOINT = resolve(__dirname, '../../entrypoint.sh');
 const CLASSIC_PI_STATE_SCRIPT = resolve(__dirname, '../../image/pi-web/classic-session-state.mjs');
@@ -55,6 +57,7 @@ function runHarness({ tabConfig, env = {}, dir = mkdtempSync(join(tmpdir(), 'tab
   const body = extractConfigureBody();
   const runtimeRoot = join(dir, 'runtime');
   const envLines = [
+    'unset CODEFLARE_PI_SURFACE CODEFLARE_PI_GENERATION',
     `export CLASSIC_PI_STATE_SCRIPT=${JSON.stringify(CLASSIC_PI_STATE_SCRIPT)}`,
     `export USER_HOME='${dir}'`,
     `export CODEFLARE_RUNTIME_ROOT='${runtimeRoot}'`,
@@ -87,7 +90,7 @@ function runHarness({ tabConfig, env = {}, dir = mkdtempSync(join(tmpdir(), 'tab
   };
 }
 
-function runGeneratedBashrc(dir, command, manualTab = '', terminalId = '1') {
+function runGeneratedBashrc(dir, command, manualTab = '', terminalId = '1', profileEnv = {}) {
   const bin = join(dir, 'bin');
   const log = join(dir, 'agent.log');
   mkdirSync(bin, { recursive: true });
@@ -101,7 +104,7 @@ function runGeneratedBashrc(dir, command, manualTab = '', terminalId = '1') {
     ),
   );
   const shell = `env HOME=${dir} AGENT_LOG=${log} TERMINAL_ID=${terminalId} TERMINAL_APP_STARTED= MANUAL_TAB=${manualTab} bash --noprofile --rcfile ${bashrcPath} -ic 'printf shell-survived'`;
-  const result = spawnSync('script', ['-qfec', shell, '/dev/null'], { encoding: 'utf8', timeout: 10_000 });
+  const result = spawnSync('script', ['-qfec', shell, '/dev/null'], { encoding: 'utf8', timeout: 10_000, env: { ...process.env, ...profileEnv } });
   return {
     result,
     args: existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : [],
@@ -188,6 +191,25 @@ describe('entrypoint.sh configure_tab_autostart / REQ-AGENT-003 (Agent CLI auto-
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  for (const surface of ['chat', 'terminal']) {
+    it(`REQ-IDE-047 AC3: the named IDE profile opens independent Pi in a managed ${surface} workspace`, () => {
+      const dir = mkdtempSync(join(tmpdir(), 'classic-ide-pi-'));
+      try {
+        mkdirSync(join(dir, 'workspace'));
+        const { result } = runHarness({ dir, tabConfig: PI_TAB,
+          env: { CODEFLARE_PI_SURFACE: surface, CODEFLARE_PI_GENERATION: '7' } });
+        assert.equal(result.status, 0, result.stderr);
+        const profiles = buildBaseOpenVscodeSettings()['terminal.integrated.profiles.linux'];
+        runGeneratedBashrc(dir, 'pi', profiles.Bash.env.MANUAL_TAB);
+        assert.equal(existsSync(join(dir, 'agent.log')), false);
+        const shell = runGeneratedBashrc(dir, 'pi', '', '1', profiles['Codeflare Session Agent'].env);
+        assert.equal(shell.result.status, 0, shell.result.stderr);
+        assert.equal(existsSync(join(dir, 'agent.log')), true, 'explicit profile starts native Pi');
+        assert.deepEqual(shell.args, [], 'the IDE process does not reopen the primary transcript');
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+  }
 
   it('REQ-AGENT-272 AC2: a configured secondary Classic Pi never receives the primary conversation', () => {
     const dir = mkdtempSync(join(tmpdir(), 'classic-secondary-pi-'));

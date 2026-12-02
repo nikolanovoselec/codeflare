@@ -20,6 +20,7 @@ export interface TerminalWsDeps {
   logWsEvent: WsEventLogger;
   /** Live readiness flags owned by server.ts's prewarm lifecycle. */
   readiness(): { initFlagObserved: boolean; terminalServiceReady: boolean };
+  primaryAttachment?(sessionId: string, generation: number, verifyProcess: boolean): string | undefined;
   keepalivePingMs: number;
   maxControlMsgLength: number;
 }
@@ -53,10 +54,32 @@ export function attachTerminalConnectionHandler(wss: WebSocketServer, deps: Term
 
     const shortId = sessionId.substring(0, 8);
 
+    const attachOnly = query.attachGeneration !== undefined;
+    const generation = typeof query.attachGeneration === 'string' && /^[1-9][0-9]*$/.test(query.attachGeneration)
+      ? Number(query.attachGeneration) : NaN;
+    const attachment = (verifyProcess: boolean) => Number.isSafeInteger(generation)
+      ? deps.primaryAttachment?.(sessionId, generation, verifyProcess) : undefined;
+    const name = ((query.name as string) ?? '').replace(/[^a-zA-Z0-9 _-]/g, '').slice(0, 100) || 'Terminal';
+    const session = attachOnly ? sessionManager.get(sessionId) : sessionManager.getOrCreate(sessionId, name, isManualTab);
+    const ticket = attachOnly && session?.isPtyAlive() ? attachment(true) : undefined;
+    if (attachOnly && !ticket) {
+      ws.close(1008, 'Running Code terminal unavailable');
+      return;
+    }
+    if (!session) {
+      ws.close(1013, 'Session limit reached');
+      return;
+    }
+
+    const attachedPty = session.ptyProcess;
+    const stillAttached = (verifyProcess: boolean) => !!ticket && session.ptyProcess === attachedPty
+      && attachment(verifyProcess) === ticket;
+
     // WebSocket keepalive: send protocol-level ping every 30s to prevent
     // NAT/load-balancer idle timeouts from silently dropping connections
     let lastPongAt = Date.now();
     const pingInterval = setInterval(() => {
+      if (attachOnly && !stillAttached(true)) { ws.close(1008, 'Running Code terminal unavailable'); return; }
       if (ws.readyState === WebSocket.OPEN) {
         ws.ping();
       }
@@ -65,16 +88,6 @@ export function attachTerminalConnectionHandler(wss: WebSocketServer, deps: Term
     ws.on('pong', () => {
       lastPongAt = Date.now();
     });
-
-    // Sanitize session name
-    const name = ((query.name as string) ?? '').replace(/[^a-zA-Z0-9 _-]/g, '').slice(0, 100) || 'Terminal';
-
-    // Get or create session (pass manual flag for user-created tabs)
-    const session = sessionManager.getOrCreate(sessionId, name, isManualTab);
-    if (!session) {
-      ws.close(1013, 'Session limit reached');
-      return;
-    }
 
     // Attach client to session
     session.attach(ws);
@@ -85,6 +98,7 @@ export function attachTerminalConnectionHandler(wss: WebSocketServer, deps: Term
     // Handle incoming messages
     // RAW data goes directly to PTY, JSON only for control messages (resize)
     ws.on('message', (message: Buffer | string) => {
+      if (attachOnly && !stillAttached(false)) { ws.close(1008, 'Running Code terminal unavailable'); return; }
       const str = message.toString();
 
       // Try to parse as JSON for known control messages only
@@ -135,6 +149,7 @@ export function attachTerminalConnectionHandler(wss: WebSocketServer, deps: Term
           }
 
           if (msg.type === 'kill') {
+            if (attachOnly) return;
             log('info', 'Kill requested by client', { session: shortId });
             session.kill();
             sessionManager.sessions.delete(sessionId);

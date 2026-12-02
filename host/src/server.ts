@@ -393,6 +393,8 @@ attachTerminalConnectionHandler(wss, {
   log,
   logWsEvent,
   readiness: () => ({ initFlagObserved, terminalServiceReady }),
+  primaryAttachment: (id, generation, verifyProcess) => id === `${piSessionId}-1` && generation === piGeneration
+    ? piWebRuntime?.codeAttachmentTicket(verifyProcess) : undefined,
   keepalivePingMs: WS_KEEPALIVE_PING_MS,
   maxControlMsgLength: MAX_CONTROL_MSG_LENGTH,
 });

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test, vi } from 'vitest';
+import type { Pseudoterminal } from 'vscode';
 
 const persistence = vi.hoisted(() => ({
   activations: 0,
@@ -15,8 +16,9 @@ const host = vi.hoisted(() => ({
   revealed: 0,
   executed: [] as Array<{ command: string; arguments: unknown[] }>,
   html: '',
+  webviewOutput: [] as Array<Record<string, unknown>>,
   panel: undefined as { iconPath?: { fsPath: string } } | undefined,
-  terminalCreates: [] as Array<{ name: string }>,
+  terminalCreates: [] as Array<{ name: string; pty?: Pseudoterminal }>,
   terminals: [] as Array<{ name: string; show(preserveFocus?: boolean): void }>,
   terminalShows: [] as Array<{ name: string; preserveFocus?: boolean }>,
   terminalClaims: new Set<string>(),
@@ -49,6 +51,12 @@ vi.mock('../src/extension-persistence.ts', () => ({
 
 vi.mock('vscode', () => ({
   ViewColumn: { One: 1 },
+  EventEmitter: class {
+    private listener: ((value: string) => void) | undefined;
+    event = (listener: (value: string) => void) => { this.listener = listener; return { dispose() {} }; };
+    fire(value: string) { this.listener?.(value); }
+    dispose() { this.listener = undefined; }
+  },
   Uri: {
     joinPath: (base: { fsPath: string }, ...parts: string[]) => ({
       fsPath: [base.fsPath, ...parts].join('/'),
@@ -65,10 +73,11 @@ vi.mock('vscode', () => ({
   },
   window: {
     get terminals() { return host.terminals; },
-    createTerminal: (options: { name: string }) => {
+    createTerminal: (options: { name: string; pty?: Pseudoterminal }) => {
       host.terminalCreates.push(options);
       const terminal = {
         name: options.name,
+        dispose() { options.pty?.close(); },
         show: (preserveFocus?: boolean) => {
           host.terminalShows.push({ name: options.name, preserveFocus });
         },
@@ -85,6 +94,7 @@ vi.mock('vscode', () => ({
         cspSource: 'https://codeflare.example/extensions/codeflare-welcome/ vscode-webview://codeflare',
         get html() { return host.html; },
         set html(value: string) { host.html = value; },
+        postMessage: (message: Record<string, unknown>) => { host.webviewOutput.push(message); return Promise.resolve(true); },
         onDidReceiveMessage: (handler: (message: unknown) => Promise<void>) => {
           host.messageHandler = handler;
           return { dispose() { host.messageHandler = undefined; } };
@@ -121,6 +131,7 @@ afterEach(() => {
   host.revealed = 0;
   host.executed = [];
   host.html = '';
+  host.webviewOutput = [];
   host.panel = undefined;
   host.terminalCreates = [];
   host.terminals = [];
@@ -313,4 +324,34 @@ test('REQ-IDE-024 AC1+AC4: every inventory opens one welcome editor with its fix
     host.executed = [];
     host.html = '';
   }
+});
+
+
+test('REQ-IDE-065: Live Code terminal relays shared output and detaches on close', async () => {
+  vi.useFakeTimers();
+  process.env.CODEFLARE_SIDEBAR_AGENT = 'pi';
+  process.env.CODEFLARE_SESSION_WORKSPACE = 'terminal';
+  const subscriptions: Array<{ dispose(): void }> = [];
+  activate({ extensionUri: { fsPath: '/extension' }, subscriptions } as never);
+  try {
+    await vi.runOnlyPendingTimersAsync();
+    const receive = host.messageHandler!;
+    await receive({ type: 'live-code-select', generation: 7 });
+    const terminal = host.terminalCreates.find(item => item.name === 'Live Code Pi');
+    assert.ok(terminal?.pty);
+    const received: string[] = [];
+    terminal.pty.onDidWrite(data => received.push(data));
+    terminal.pty.open({ columns: 80, rows: 24 });
+    const start = host.webviewOutput.pop();
+    assert.equal(start?.type, 'live-code-start');
+    assert.equal(start?.generation, 7);
+    await receive({ type: 'live-code-output', token: start!.token, data: 'existing scrollback' });
+    assert.deepEqual(received, ['existing scrollback']);
+    terminal.pty.handleInput?.('new prompt\r');
+    assert.deepEqual(host.webviewOutput.pop(), { type: 'live-code-input', token: start!.token, data: 'new prompt\r' });
+    terminal.pty.close();
+    assert.deepEqual(host.webviewOutput.pop(), { type: 'live-code-stop', token: start!.token });
+    await receive({ type: 'live-code-output', token: start!.token, data: 'late output' });
+    assert.deepEqual(received, ['existing scrollback']);
+  } finally { for (const subscription of subscriptions) subscription.dispose(); }
 });

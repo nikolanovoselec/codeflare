@@ -1489,13 +1489,13 @@ A full code-server browser editor for an advanced running session. The editor op
 6. A VS Code workspace automatically creates at most one `Codeflare Session Agent` terminal per container across window activations and code-server generations. Hydration reuses the existing terminal; an atomic container claim limits creation to the first window without one. <!-- @impl: openvscode/agent-sidebar/src/welcome-extension.ts::activate --> <!-- @test: openvscode/agent-sidebar/test/welcome-extension.test.ts (REQ-IDE-048 AC4: restored terminal hydration wins before activation creates a replacement) --> <!-- @test: openvscode/agent-sidebar/test/welcome-extension.test.ts (REQ-IDE-048 AC4: reconnect creates exactly one managed session-agent terminal) --> <!-- @test: openvscode/agent-sidebar/test/welcome-extension.test.ts (REQ-IDE-048 AC4: separate browser windows and server generations share one container-scoped terminal claim) -->
 7. A Terminal workbench creates no agent terminal automatically. <!-- @impl: openvscode/agent-sidebar/src/welcome-extension.ts::activate --> <!-- @test: openvscode/agent-sidebar/test/welcome-extension.test.ts (REQ-IDE-048 AC6: non-VS Code workspaces never create or focus an agent terminal) -->
 
-**Constraints:** The terminal profiles reuse existing shell initialization; they do not add another launcher, shell script, or agent process.
+**Constraints:** Both profiles reuse the managed login shell. In a managed Code/Vibe workspace, explicitly opening the agent profile launches Pi independently of the primary writer and its bound transcript. <!-- @impl: entrypoint.sh::configure_tab_autostart --> <!-- @test: host/__tests__/entrypoint-tab-autostart.test.js (REQ-IDE-047 AC3: the named IDE profile opens independent Pi in a managed ${surface} workspace) -->
 
 **Priority:** P1
 
 **Dependencies:** [REQ-TERM-005](terminal.md#req-term-005-tab-1-auto-starts-the-configured-agent)
 
-**Verification:** Automated: [welcome-extension.test.ts](../../openvscode/agent-sidebar/test/welcome-extension.test.ts), [managed-settings.test.mjs](../../openvscode/claude/test/managed-settings.test.mjs)
+**Verification:** Automated: [welcome-extension.test.ts](../../openvscode/agent-sidebar/test/welcome-extension.test.ts), [managed-settings.test.mjs](../../openvscode/claude/test/managed-settings.test.mjs), [Integrated profile launch](../../host/__tests__/entrypoint-tab-autostart.test.js)
 
 **Status:** Implemented
 
@@ -1717,3 +1717,50 @@ A full code-server browser editor for an advanced running session. The editor op
 **Status:** Implemented
 
 ---
+
+---
+
+### REQ-IDE-065: Attach IDE to the running Code terminal
+
+**Intent:** Drive the current Code session from the IDE without starting a second Pi.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. An IDE terminal attached to Code shows the existing primary terminal's scrollback and output, and sends input to that same terminal. <!-- @impl: openvscode/agent-sidebar/src/welcome-extension.ts::liveCodeTerminal --> <!-- @test: host/__tests__/browser-ide-live-vibe.test.js (REQ-IDE-065: browser relays existing PTY restore, output, and input for the selected Code terminal) --> <!-- @test: openvscode/agent-sidebar/test/welcome-extension.test.ts (REQ-IDE-065: Live Code terminal relays shared output and detaches on close) -->
+2. An attachment can neither start nor kill the primary PTY. <!-- @impl: host/src/terminal-ws.ts::attachTerminalConnectionHandler --> <!-- @test: host/__tests__/terminal-agent-events.test.js (REQ-IDE-065: existing-only IDE attachment cannot open, kill, or write to a stale primary) -->
+3. An attachment requires the same-origin session owner, current generation, and current Code writer. A replaced writer cannot receive input from the old attachment. <!-- @impl: src/routes/terminal.ts::handleWebSocketUpgrade --> <!-- @impl: host/src/pi-web-runtime.ts::codeAttachmentTicket --> <!-- @test: src/__tests__/routes/terminal-ws.test.ts (REQ-IDE-065: refuses IDE attachment to a stale generation without forwarding) --> <!-- @test: host/__tests__/terminal-agent-events.test.js (REQ-IDE-065: existing-only IDE attachment cannot open, kill, or write to a stale primary) -->
+
+**Constraints:** Dedicated IDE workspaces and the independent Session Agent profile do not use this attachment.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-IDE-002](#req-ide-002-session-isolated-ide-not-bucket-stable), [REQ-AGENT-272](agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff)
+
+**Verification:** Automated: [Terminal upgrade](../../src/__tests__/routes/terminal-ws.test.ts), [Host terminal connection](../../host/__tests__/terminal-agent-events.test.js), [Browser bridge](../../host/__tests__/browser-ide-live-vibe.test.js), [IDE terminal](../../openvscode/agent-sidebar/test/welcome-extension.test.ts); Manual: [Live Code acceptance](../../documentation/lanes/terminal-and-ide.md#browser-ide-native-manual-acceptance)
+
+**Status:** Planned
+
+---
+
+### REQ-IDE-066: Attach IDE to the running Vibe conversation
+
+**Intent:** Use the same live Vibe conversation from the Browser IDE without starting another Pi.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. An IDE opened from Vibe embeds the current stock Chat attachment, with the same transcript and replies. A prompt submitted from either view reaches that conversation. <!-- @impl: openvscode/agent-sidebar/src/welcome.ts::renderWelcomeHtml --> <!-- @test: host/__tests__/browser-ide-live-vibe.test.js (REQ-IDE-066: IDE renders the current stock Vibe attachment without switching or starting Pi) -->
+2. The IDE does not open a stale, unconfirmed, or cross-origin attachment. <!-- @impl: openvscode/agent-sidebar/src/welcome.ts::renderWelcomeHtml --> <!-- @test: host/__tests__/browser-ide-live-vibe.test.js (REQ-IDE-066: refuses mismatched attachments and leaves dedicated IDE launches alone) -->
+
+**Constraints:** Launch intent grants no authority. The stock requests retain normal session ownership, same-origin and generation checks. Dedicated IDE startup remains independent.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-IDE-002](#req-ide-002-session-isolated-ide-not-bucket-stable), [REQ-AGENT-272](agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff)
+
+**Verification:** Automated: [Vibe webview bootstrap](../../host/__tests__/browser-ide-live-vibe.test.js); Manual: [Live Vibe acceptance](../../documentation/lanes/terminal-and-ide.md#browser-ide-native-manual-acceptance)
+
+**Status:** Planned

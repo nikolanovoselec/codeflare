@@ -16,6 +16,7 @@
  * them into separate files would add indirection for no structural benefit.
  */
 import { Hono } from 'hono';
+import { isPiWebEligible } from '../container/pi-web';
 import { getContainer } from '@cloudflare/containers';
 import { resolveTerminalMode, type Env, type Session } from '../types';
 import { D1SessionRepository } from '../lib/session-repository';
@@ -136,6 +137,15 @@ export async function handleWebSocketUpgrade(
 
   const jsonHeaders: Record<string, string> = { 'Content-Type': 'application/json', 'X-Request-ID': requestId };
 
+  const incomingUrl = new URL(request.url);
+  const attachmentGenerations = incomingUrl.searchParams.getAll('attachGeneration');
+  const attachOnly = attachmentGenerations.length !== 0;
+  const attachGeneration = attachmentGenerations.length === 1 && /^[1-9][0-9]*$/.test(attachmentGenerations[0] ?? '')
+    ? Number(attachmentGenerations[0]) : NaN;
+  if (attachOnly && request.headers.get('Origin') !== incomingUrl.origin) {
+    return new Response('Same origin required for IDE attachment', { status: 403, headers: jsonHeaders });
+  }
+
   // Browser clients send Sec-WebSocket-Key + Sec-Fetch-Mode; require Origin for these (FIX-16).
   // CLI clients (e.g., websocat, wscat) don't send Sec-Fetch-Mode — intentionally allowed without Origin.
   const isBrowserClient = !!request.headers.get('Sec-WebSocket-Key') &&
@@ -197,6 +207,12 @@ export async function handleWebSocketUpgrade(
         status: 404,
         headers: jsonHeaders,
       });
+    }
+
+    if (attachOnly && (!Number.isSafeInteger(attachGeneration) || attachGeneration !== session.lifecycleGeneration
+      || terminalId !== '1' || session.lifecycleState !== 'running' || session.terminationIntentId
+      || session.boundaryActivityId || !isPiWebEligible(session))) {
+      return new Response('Running Code terminal unavailable', { status: 409, headers: jsonHeaders });
     }
 
     if (!isTerminalIdAllowed(session, terminalId)) {
@@ -312,8 +328,8 @@ export async function handleWebSocketUpgrade(
     terminalUrl.searchParams.set('name', session.name);
     terminalUrl.searchParams.set('terminalId', terminalId);
     // Forward manual flag so container can skip .bashrc autostart for user-created tabs
-    const incomingUrl = new URL(request.url);
-    if (incomingUrl.searchParams.get('manual') === '1') {
+    if (attachOnly) terminalUrl.searchParams.delete('manual');
+    else if (incomingUrl.searchParams.get('manual') === '1') {
       terminalUrl.searchParams.set('manual', '1');
     }
 

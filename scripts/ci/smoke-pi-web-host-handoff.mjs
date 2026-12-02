@@ -586,11 +586,18 @@ export default function (pi) {
       onSettlementBrowserClose = { path, closed: browserClosed.resolve };
       const oversized = Buffer.from(`{ "result": "closed", "padding": "${'x'.repeat(1024 * 1024)}" }`);
       let reply = 'committed';
+      const requestDispatched = Promise.withResolvers();
       const attachment = Object.getOwnPropertyDescriptor(runtime, 'attachment');
       const previousRequest = http.request;
       http.request = (options, receive) => {
         if (options.path !== path || options.method !== 'POST') return previousRequest(options, receive);
         const variant = reply;
+        if (variant === 'no-headers') {
+          const upstream = new PassThrough();
+          options.signal?.addEventListener('abort', () => upstream.destroy(new Error('Fixture upstream aborted')), { once: true });
+          requestDispatched.resolve();
+          return upstream;
+        }
         const upstream = previousRequest(options, response => {
           void (async () => {
             const chunks = [];
@@ -637,18 +644,33 @@ export default function (pi) {
         assert.equal(attentionSettlements, 1, 'a receipt for a replaced attachment clears no attention');
         Object.defineProperty(runtime, 'attachment', attachment);
 
-        reply = 'stalled';
-        const stalled = new AbortController();
-        let released = false;
-        onSettlementBrowserClose = { path, closed: () => {}, finished: url => {
-          if (url === `${activeApp}${path}`) released = true;
-        } };
+        const markUnconfirmed = runtime.markWebRequestUnconfirmed;
+        let unconfirmed = 0;
+        // Observe the uncertainty signal without poisoning the rest of the
+        // qualification run with an intentionally unconfirmed mutation.
+        runtime.markWebRequestUnconfirmed = () => { unconfirmed++; };
         try {
-          assert.equal((await postAnswer(stalled.signal)).status, 200);
-          stalled.abort();
-          await until('incomplete detached receipt releases Host admission', () => released, 8000);
-          assert.equal(attentionSettlements, 1, 'an incomplete receipt clears no attention');
-        } finally { stalled.abort(); }
+          for (const variant of ['stalled', 'no-headers']) {
+            reply = variant;
+            const stalled = new AbortController();
+            let disconnectedAt, releasedAt;
+            onSettlementBrowserClose = { path, closed: () => { disconnectedAt = performance.now(); }, finished: url => {
+              if (url === `${activeApp}${path}`) releasedAt = performance.now();
+            } };
+            const result = postAnswer(stalled.signal);
+            void result.catch(() => {});
+            try {
+              if (variant === 'stalled') assert.equal((await result).status, 200);
+              else await Promise.race([requestDispatched.promise, result]);
+              stalled.abort();
+              await until('incomplete detached receipt releases Host admission', () => releasedAt !== undefined, 5750);
+              const elapsed = releasedAt - disconnectedAt;
+              assert.ok(elapsed >= 4900 && elapsed <= 5600, `expected a five-second detached deadline (${variant}), got ${elapsed} ms`);
+              assert.equal(attentionSettlements, 1, 'an incomplete receipt clears no attention');
+            } finally { stalled.abort(); }
+          }
+          assert.equal(unconfirmed, 1, 'a pre-headers timeout marks the mutation unconfirmed');
+        } finally { runtime.markWebRequestUnconfirmed = markUnconfirmed; }
       } finally {
         disconnect.abort();
         browserClosed.resolve();

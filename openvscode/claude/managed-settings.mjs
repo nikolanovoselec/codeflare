@@ -49,6 +49,7 @@ export function buildBaseOpenVscodeSettings(managedExtensions = [], sessionWorks
       "Codeflare Session Agent": {
         path: "/bin/bash",
         args: ["-l"],
+        env: { CODEFLARE_IDE_SESSION_AGENT: "1" },
       },
     },
     "chat.titleBar.signIn.enabled": false,

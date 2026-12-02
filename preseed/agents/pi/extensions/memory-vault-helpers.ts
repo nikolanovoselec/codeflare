@@ -283,7 +283,8 @@ export function buildPublicTranscriptTrimRequest(input: { requestId: string; pro
     subagent_type: "transcript-trim" as const,
     description: "Maintain active session transcript",
     prompt: [markerLine(input.requestId), `PROMPT_FILE=${input.promptFile}`, `VARS_FILE=${input.varsFile}`,
-      "Read the scoped maintenance contract. Run the authorized trim through activation and verified readback; report its persisted result."].join("\n"),
+      "Call transcript_trim once with operation: trim.",
+      "This is the scoped worker; do not call the parent-only request operation. Report the verified persisted result."].join("\n"),
     run_in_background: true as const,
     inherit_context: false as const,
   };

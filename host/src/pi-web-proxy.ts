@@ -227,6 +227,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     let snapshotHeadersMs: number | null = null;
     let dispatched = false;
     let upstreamSettled = false;
+    let cleanupDetachedDialog: (() => void) | undefined;
     try {
       let body: string | undefined;
       let commandName: string | undefined;
@@ -298,6 +299,27 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       const cancelOnSettlement = () => {
         if (runtime.attachment === settlementAttachment) cancelPending?.();
       };
+      const upstreamSignal = opening && endpoint ? startup
+        : AbortSignal.any([AbortSignal.timeout(25_000), ...(startup ? [startup] : [])]);
+      const detached = dialogSettlement ? new AbortController() : undefined;
+      let dialogResponse: IncomingMessage | undefined;
+      if (detached) {
+        let timeout: ReturnType<typeof setTimeout> | undefined;
+        const startDeadline = () => {
+          timeout = setTimeout(() => {
+            detached.abort();
+            dialogResponse?.destroy();
+          }, detachedDialogDrainMs);
+        };
+        if (res.destroyed) startDeadline();
+        else res.once('close', startDeadline);
+        cleanupDetachedDialog = () => {
+          res.off('close', startDeadline);
+          clearTimeout(timeout);
+        };
+      }
+      const signal = detached && upstreamSignal ? AbortSignal.any([upstreamSignal, detached.signal])
+        : detached?.signal ?? upstreamSignal;
       dispatched = true;
       if (measureSnapshot) snapshotDispatchMs = elapsed();
       // Node fetch can replace Host with the loopback authority. Stock checks
@@ -305,13 +327,14 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       const result = await new Promise<IncomingMessage>((resolve, reject) => {
         const upstream = http.request({ hostname, port: PI_WEB_PORT, path: `${url.pathname}${url.search}`,
           method: req.method,
-          signal: opening && endpoint ? startup : AbortSignal.any([AbortSignal.timeout(25_000), ...(startup ? [startup] : [])]),
+          signal,
           headers: { Host: new URL(origin).host, ...(req.headers.origin && { Origin: req.headers.origin }),
             ...(body !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }) },
         }, resolve);
         upstream.once('error', reject);
         upstream.end(body);
       });
+      if (detached) dialogResponse = result;
       if (measureSnapshot) {
         snapshotHeadersMs = elapsed();
         const stamp = result.headers['x-codeflare-stock-transcript-received'];
@@ -377,19 +400,14 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         return;
       }
       if (!res.destroyed) res.writeHead(status, headers);
-      // Give detached dialogs a bounded chance to confirm settlement. A
-      // startup request can otherwise wait without a response deadline.
       await new Promise<void>((resolve, reject) => {
-        let drainTimeout: ReturnType<typeof setTimeout> | undefined;
         const disconnect = () => {
           if (!inspectSettlement || !dialogSettlement) { result.destroy(); return; }
-          drainTimeout = setTimeout(() => result.destroy(), detachedDialogDrainMs);
           result.unpipe(res);
           result.resume();
         };
         result.once('error', reject);
         result.once('close', () => {
-          clearTimeout(drainTimeout);
           res.off('close', disconnect);
           resolve();
         });
@@ -407,9 +425,10 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       if (!profileLogin && dispatched && !upstreamSettled && !startup?.aborted && path.startsWith('/api/')) {
         runtime.markWebRequestUnconfirmed();
       }
-      if (!res.headersSent) send(res, 503, { error: 'Chat service unavailable' });
+      if (!res.destroyed && !res.headersSent) send(res, 503, { error: 'Chat service unavailable' });
       else res.destroy();
     } finally {
+      cleanupDetachedDialog?.();
       finish();
       if (measureSnapshot) console.info(`[pi-web] initial transcript timing ${JSON.stringify({
         dispatchMs: snapshotDispatchMs, stockReceivedMs: snapshotStockReceivedMs, headersMs: snapshotHeadersMs, finishedMs: elapsed(),

@@ -168,6 +168,7 @@ test("REQ-IDE-047: inherited VS Code workspace selects the session agent for eve
         "Codeflare Session Agent": {
           path: "/bin/bash",
           args: ["-l"],
+          env: { CODEFLARE_IDE_SESSION_AGENT: "1" },
         },
       });
     }
@@ -272,6 +273,7 @@ test("REQ-IDE-002 AC7 + REQ-IDE-016 AC2 + REQ-IDE-040 AC2: settings preparation 
       "Codeflare Session Agent": {
         path: "/bin/bash",
         args: ["-l"],
+        env: { CODEFLARE_IDE_SESSION_AGENT: "1" },
       },
     },
     "chat.titleBar.signIn.enabled": false,
