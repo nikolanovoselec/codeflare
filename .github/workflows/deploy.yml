@@ -564,6 +564,7 @@ jobs:
 
       - name: Deploy to Cloudflare
         env:
+          REUSED: ${{ needs.container.outputs.reused }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           VAR_ONBOARDING: ${{ vars.ONBOARDING_LANDING_PAGE || 'inactive' }}
@@ -597,6 +598,10 @@ jobs:
           # the completed build.
           attempt=0; max=30
           until [ "$attempt" -ge "$max" ]; do
+            if [ "$REUSED" = 'true' ] && ! node scripts/ci/validate-trivy-result.mjs --check-reuse; then
+              echo '::error::Current Trivy exception policy does not authorize retained-image deployment; start a fresh build and scan'
+              exit 1
+            fi
             attempt=$((attempt+1))
             echo "::group::wrangler deploy (attempt $attempt/$max)"
             if run_deploy; then

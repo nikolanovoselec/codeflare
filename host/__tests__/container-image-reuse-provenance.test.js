@@ -153,6 +153,30 @@ describe('REQ-OPS-042: retained deployment image provenance', () => {
     assert.equal(fresh.config, 'image = "docker.io/account/worker-container:in-0123456789abcdef"\n');
   });
 
+  it('stops deploying a selected retained digest when a retry crosses the exception cutoff', () => {
+    const selection = selectReuse(0);
+    assert.match(selection.output, /^reused=true\ndigest=sha256:/);
+    const cwd = mkdtempSync(join(tmpdir(), 'container-deploy-retry-'));
+    fixtures.push(cwd);
+    const attempts = join(cwd, 'attempts');
+    const clock = `import { existsSync } from 'node:fs'; globalThis.Date = class extends Date {
+      constructor(...args) { super(...(args.length ? args : [existsSync(process.env.ATTEMPTS)
+        ? '2026-12-09T00:00:00Z' : '2026-12-08T23:59:59Z'])); }
+    };`;
+    writeFileSync(join(cwd, 'npx'), '#!/bin/sh\necho attempt >> "$ATTEMPTS"\nexit 1\n', { mode: 0o755 });
+    writeFileSync(join(cwd, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const deploy = DEPLOY.jobs.deploy.steps.find((step) => step.name === 'Deploy to Cloudflare');
+    const result = spawnSync('bash', ['-c', deploy.run], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${cwd}:${process.env.PATH}`, REUSED: 'true', ATTEMPTS: attempts,
+        NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(clock)}` },
+    });
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(readFileSync(attempts, 'utf8'), 'attempt\n');
+    assert.match(result.stdout, /does not authorize retained-image deployment/);
+  });
+
   it('gates required fresh-image stages on no reuse', () => {
     const freshSteps = [
       'Build container image',
