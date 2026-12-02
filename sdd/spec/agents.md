@@ -1152,7 +1152,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Dependencies:** [REQ-AGENT-287](#req-agent-287-empty-and-restored-vibe-layout)
 
-**Verification:** Automated: [PiWebChat test](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Check desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Manual: [Check desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Implemented
 
@@ -3221,6 +3221,7 @@ None.
 
 - Command parsing only detects candidates as defined by [REQ-AGENT-063](#req-agent-063-pr-boundary-candidate-detection).
 - Authoritative branch and PR state determine eligibility.
+- An unrelated REST creation leaves an active remote Review running. A verified candidate whose remote selection is unavailable gets a notice without interrupting the active round. <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::registerOperatorReviewSelector --> <!-- @test: src/__tests__/lib/operator-review-selector.test.ts (preserves active remote Review on REST selection %s) -->
 - Background clone submissions, failed transitions and ineligible transitions emit no boundary or warning. Confirmed absence of an open protected-base PR remains silent even if enrollment is unavailable. <!-- @impl: preseed/agents/pi/extensions/active-repo-memory.ts::commandInvocations --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-OPERATOR-053 AC3: ${name} does not expose a Review boundary) --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-OPERATOR-053 AC3: unavailable enrollment with ${name} warns only for an unresolved boundary) --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-OPERATOR-053 AC3: default sessions do not warn or start either Review path) -->
 - Boundary review is disabled unless the checked-out repository contains `sdd/README.md`. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::reviewEnabled --> <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/git-push-review-reminder.sh::sdd/README.md --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (ignores protected-base delivery in a repository without SDD) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (ignores protected-base delivery in a repository without SDD) -->
 - Draft protected-base PRs remain eligible.

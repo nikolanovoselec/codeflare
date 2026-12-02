@@ -422,8 +422,9 @@ export class Session {
     return this.clients.has(ws) || this.attentionClients.has(ws);
   }
 
-  cancelAgentEventsForInput(): void {
-    this.applyAgentEventActions(this.agentEventQueue.cancelForPresence().actions);
+  captureAgentEventCancellation(kind?: AgentEventKind): () => void {
+    const ids = new Set(this.agentEventQueue.pendingIds(kind));
+    return () => this.applyAgentEventActions(this.agentEventQueue.cancelForPresence(ids).actions);
   }
 
   submitAgentEventDisposition(

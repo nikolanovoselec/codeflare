@@ -331,6 +331,9 @@ describe('REQ-OPERATOR-053: exclusive local versus dedicated remote Review exten
       expect(await selectOperatorReviewApplicability(event, ctx, runner('remote', head, true), remoteCandidate)).toBe('unavailable');
       expect(await selectOperatorReviewApplicability(event, ctx, runner('remote', 'b'.repeat(40)), remoteCandidate)).toBe('unavailable');
       expect(await selectOperatorReviewApplicability(event, ctx, runner('unavailable'), remoteCandidate)).toBe('unavailable');
+      const rest = { ...event, input: { command: 'gh api -X POST repos/owner/repo/pulls' },
+        content: [{ type: 'text', text: '{"html_url":"https://github.com/owner/repo/pull/42"}' }] };
+      expect(await selectOperatorReviewApplicability(rest, ctx, runner('unavailable'), remoteCandidate)).toBe('rest-unavailable');
     } finally { rmSync(repo, { recursive: true, force: true }); }
   });
   it.each(['git clone https://github.com/owner/target.git copied', 'gh repo clone owner/target copied',
@@ -453,14 +456,14 @@ describe('REQ-OPERATOR-053: exclusive local versus dedicated remote Review exten
     expect(app.messages).not.toContain('remote-result');
     expect(app.messages).toContain('pr-boundary-remote-unavailable');
   });
-  it('keeps an active remote Review running after unrelated REST creation', async () => {
+  it.each(['none', 'unavailable', 'rest-unavailable'] as const)('preserves active remote Review on REST selection %s', async verdict => {
     const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
     const messages: string[] = [];
     const pi = { on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => {
       handlers.set(name, handler); return () => handlers.delete(name);
-    }, sendMessage: () => {} };
+    }, sendMessage: (message: { customType: string }) => { messages.push(message.customType); } };
     registerOperatorReviewSelector(pi as never, {
-      applicability: async event => (event as { input?: { command?: string } }).input?.command?.startsWith('gh api') ? 'none' : 'remote',
+      applicability: async event => (event as { input?: { command?: string } }).input?.command?.startsWith('gh api') ? verdict : 'remote',
       local: () => {},
       remote: reviewPi => {
         reviewPi.on('session_start', () => { messages.push('started'); });
@@ -473,7 +476,7 @@ describe('REQ-OPERATOR-053: exclusive local versus dedicated remote Review exten
     await handlers.get('tool_result')?.({ toolName: 'bash', input: { command: 'gh api -X POST repos/other/repo/pulls' },
       content: [{ type: 'text', text: '{"html_url":"https://github.com/other/repo/pull/42"}' }] }, ctx);
     await handlers.get('agent_end')?.({}, ctx);
-    expect(messages).toEqual(['started', 'continued']);
+    expect(messages).toEqual(['started', ...(verdict === 'rest-unavailable' ? ['pr-boundary-remote-unavailable'] : []), 'continued']);
   });
 
   it('stops the remote lifecycle before selecting local or unavailable in the same Pi session', async () => {

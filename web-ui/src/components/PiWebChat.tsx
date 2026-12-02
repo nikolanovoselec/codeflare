@@ -441,11 +441,15 @@ export default function PiWebChat(props: PiWebChatProps) {
     }
   });
 
+  const attentionSource = createMemo(() => {
+    const { phase, surface } = props.status;
+    return surface === 'chat' && ['active', 'complete', 'cancelled', 'failed', 'waiting', 'stopping'].includes(phase)
+      ? frameUrl() : undefined;
+  });
   let chatSection: HTMLElement | undefined;
   createEffect(() => {
-    const source = frameUrl();
-    const { phase, surface } = props.status;
-    if (!source || surface !== 'chat' || (phase !== 'active' && phase !== 'complete')) return;
+    const source = attentionSource();
+    if (!source) return;
     const url = new URL('_attention', source);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
     let socket: WebSocket | undefined;
@@ -491,8 +495,20 @@ export default function PiWebChat(props: PiWebChatProps) {
         }
       };
     };
+    const recover = () => {
+      if (socket && socket.readyState !== WebSocket.CLOSED) return;
+      clearTimeout(retry);
+      attempts = 0;
+      connect();
+    };
+    window.addEventListener('online', recover);
     connect();
-    onCleanup(() => { disposed = true; clearTimeout(retry); socket?.close(); });
+    onCleanup(() => {
+      disposed = true;
+      clearTimeout(retry);
+      window.removeEventListener('online', recover);
+      socket?.close();
+    });
   });
 
   const frame = createMemo(() => {

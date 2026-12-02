@@ -258,7 +258,9 @@ async function qualify(ambiguous) {
     cwd, home, runtimeDir, profileRestored: () => profileRestored, cloneRestored: () => false });
   const activity = createActivityTracker();
   const lastInput = () => activity.getActivityInfo(null).lastInputAt;
-  const proxy = createPiWebProxy({ sessionId, runtime, recordInput: activity.recordInput });
+  let onAttentionSettlement;
+  const proxy = createPiWebProxy({ sessionId, runtime, recordInput: activity.recordInput,
+    attentionSession: () => ({ captureAgentEventCancellation: () => () => onAttentionSettlement?.() }) });
   let activeApp = appPrefix;
   let refuseFirstFrame = exerciseStartupWaits;
   const server = createServer((req, res) => {
@@ -568,6 +570,12 @@ export default function (pi) {
       beforeWriter = performance.now();
       const closed = await api(`${ref}/dialogs/answer`, 200, { cwd, dialogId: question.dialogId, value: true });
       assert.equal(closed.result, 'closed');
+      let staleCancelled = false;
+      onAttentionSettlement = () => { staleCancelled = true; };
+      const stale = await api(`${ref}/dialogs/answer`, 200, { cwd, dialogId: question.dialogId, value: true });
+      assert.equal(stale.result, 'stale');
+      assert.equal(staleCancelled, false, 'a stale response does not send an attention cancellation');
+      onAttentionSettlement = undefined;
       await until('original Pi extension receives the answer', () => existsSync(startupAnswer));
       assert.equal(readFileSync(startupAnswer, 'utf8'), 'yes');
       startupEvents.close();

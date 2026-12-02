@@ -23,6 +23,59 @@ function chatFrame(): HTMLIFrameElement {
   return frame;
 }
 
+describe('Vibe attention recovery', () => {
+  it('suppresses events after a cancelled switch and recovers in place after going online', async () => {
+    vi.useFakeTimers();
+    const clients: AttentionSocket[] = [];
+    class AttentionSocket {
+      static OPEN = 1;
+      static CLOSED = 3;
+      readyState = 1;
+      onmessage?: (event: { data: string }) => void;
+      onclose?: () => void;
+      send = vi.fn();
+      constructor(readonly url: URL) { clients.push(this); }
+      close() { this.readyState = 3; this.onclose?.(); }
+    }
+    vi.stubGlobal('WebSocket', AttentionSocket);
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const [status, setStatus] = createSignal<typeof active | typeof waiting | typeof cancelled>(active);
+    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={status()} onCancel={() => {}} />);
+    try {
+      const frame = chatFrame();
+      vi.spyOn(screen.getByRole('region', { name: 'Pi Chat' }), 'getClientRects')
+        .mockReturnValue({ length: 1 } as DOMRectList);
+      setStatus(waiting);
+      setStatus(cancelled);
+      const notify = () => clients[clients.length - 1]?.onmessage?.({ data: JSON.stringify({
+        type: 'agent-event', eventId: 'attention', kind: 'input-required',
+      }) });
+      notify();
+      expect(clients[clients.length - 1]?.send).toHaveBeenLastCalledWith(JSON.stringify({
+        type: 'agent-event-disposition', eventId: 'attention', disposition: 'suppress',
+      }));
+      for (let i = 0; i < 3; i++) {
+        clients[clients.length - 1]?.close();
+        await vi.advanceTimersByTimeAsync(3000);
+      }
+      const before = clients.length;
+      window.dispatchEvent(new Event('online'));
+      expect(clients).toHaveLength(before + 1);
+      expect(clients[clients.length - 1]?.url.pathname).toBe(`${SCOPE}_attention`);
+      notify();
+      expect(clients[clients.length - 1]?.send).toHaveBeenCalledOnce();
+      expect(chatFrame()).toBe(frame);
+    } finally {
+      view.unmount();
+      focus.mockRestore();
+      visibility.mockRestore();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('stock Chat theme startup (REQ-AGENT-288 AC1–3)', () => {
   // Pi Web 1.202611.5 reads this browser preference before applying its gateway default.
   const themeKey = 'pi-web-app-theme';

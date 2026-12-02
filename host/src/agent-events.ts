@@ -317,8 +317,13 @@ export class AgentEventQueue {
     return actions;
   }
 
-  cancelForPresence(): { readonly cancelledCount: number; readonly actions: readonly AgentEventAction[] } {
-    return this.cancelMatching(() => true);
+  pendingIds(kind?: AgentEventKind): string[] {
+    return [...this.events.values()].flatMap(({ event }) => event.state !== 'cancelled'
+      && (kind === undefined || kind === event.kind) ? [event.eventId] : []);
+  }
+
+  cancelForPresence(ids?: ReadonlySet<string>): { readonly cancelledCount: number; readonly actions: readonly AgentEventAction[] } {
+    return this.cancelMatching(event => ids === undefined || ids.has(event.eventId));
   }
 
   cancelKind(kind: AgentEventKind): {

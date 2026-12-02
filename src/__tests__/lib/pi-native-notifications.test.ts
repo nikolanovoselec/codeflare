@@ -104,10 +104,15 @@ describe('Pi native terminal notifications / REQ-TERM-024', () => {
     expect(runtime.write).not.toHaveBeenCalled();
   });
 
-  it('registers no completion lifecycle producer in terminal mode', () => {
+  it.each(['classic', 'herdr'])('does not send Pi attention on ordinary completion in %s', async mode => {
+    if (mode === 'herdr') process.env.HERDR_ENV = '1';
     const runtime = notificationRuntime();
-    expect([...runtime.handlers.keys()]).toEqual(['agent_start']);
-    expect([...runtime.channels.keys()]).toEqual(['rpiv:ask-user:prompt', 'codeflare:goal:stalled-blocked']);
+    await runtime.handlers.get('agent_start')?.({ type: 'agent_start' });
+    await runtime.handlers.get('agent_end')?.({ type: 'agent_end', messages: [] });
+    await runtime.handlers.get('agent_settled')?.({ type: 'agent_settled' });
+    expect(runtime.write).not.toHaveBeenCalled();
+    expect(spawnMock).not.toHaveBeenCalled();
+    expect(connectMock).not.toHaveBeenCalled();
   });
 
   it('emits at most one needs-input event per foreground run', async () => {

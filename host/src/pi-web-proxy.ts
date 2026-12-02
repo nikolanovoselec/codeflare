@@ -270,6 +270,15 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       if (opening && endpoint && (read ? writerReads.has(endpoint) : endpoint !== 'abort' && settlers.has(endpoint))) {
         runtime.beginChatAttachment();
       }
+      const settlement = endpoint && settlers.has(endpoint) ? endpoint : undefined;
+      const dialogSettlement = settlement === 'dialogs/answer' || settlement === 'dialogs/cancel';
+      const cancelPending = settlement
+        ? options.attentionSession?.()?.captureAgentEventCancellation(dialogSettlement ? 'input-required' : undefined)
+        : undefined;
+      const settlementAttachment = runtime.attachment;
+      const cancelOnSettlement = () => {
+        if (runtime.attachment === settlementAttachment) cancelPending?.();
+      };
       dispatched = true;
       if (measureSnapshot) snapshotDispatchMs = elapsed();
       // Node fetch can replace Host with the loopback authority. Stock checks
@@ -336,9 +345,19 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         return;
       }
       upstreamSettled = true;
-      if (ok && endpoint && settlers.has(endpoint)) {
+      if (ok && settlement) {
+        if (dialogSettlement || settlement === 'commands/respond') {
+          const outcome = await readJson(result);
+          const confirmed = outcome && typeof outcome === 'object' && (dialogSettlement
+            ? 'result' in outcome && outcome.result === 'closed'
+            : 'type' in outcome && outcome.type === 'done');
+          if (confirmed) { options.recordInput(); cancelOnSettlement(); }
+          send(res, status, outcome && typeof outcome === 'object' ? outcome : {}, headers);
+          return;
+        }
+        // Stock ask acknowledgements confirm acceptance; abort returns aborted:true.
         options.recordInput();
-        options.attentionSession?.()?.cancelAgentEventsForInput();
+        cancelOnSettlement();
       }
       const catalog = runtime.catalogPath;
       if (ok && read && req.method !== 'HEAD' && (path === '/api/sessions' || catalog && path === catalog.slice(0, catalog.lastIndexOf('/')))) {

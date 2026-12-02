@@ -101,6 +101,19 @@ it('coordinates Vibe attention alongside Code and never grants PTY authority to 
   } finally { session.kill(); }
 });
 
+it('confirmed dialog settlement cannot clear a later or unrelated attention event', () => {
+  const session = new Session('sess-1');
+  try {
+    session.enqueueAgentEvent('input-required');
+    session.enqueueAgentEvent('goal-blocked');
+    const settle = session.captureAgentEventCancellation('input-required');
+    session.enqueueAgentEvent('input-required');
+    settle();
+    assert.deepEqual(session.drainAgentEvents({ ackEventIds: [] }).events.map(event => event.kind),
+      ['goal-blocked', 'input-required']);
+  } finally { session.kill(); }
+});
+
 // ── REQ-TERM-002 AC3: login shell + full-color terminal emulation ───────────
 
 describe('REQ-TERM-002 AC3: PTY spawned as a full-color login shell', () => {
