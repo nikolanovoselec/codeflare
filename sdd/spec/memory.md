@@ -1025,14 +1025,13 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 5. Classic Pi and bound Pi Web conversations use the same session store, automatic review, corrections, and permitted memory tools. Extension discovery and helper sessions cannot take Pi Web ownership. <!-- @impl: preseed/agents/pi/extensions/hermes-memory-runtime.ts::preparedLayout --> <!-- @impl: preseed/agents/pi/extensions/hermes-memory-runtime.ts::hermesMemoryRuntime --> <!-- @impl: preseed/agents/pi/extensions/hermes-memory-runtime.ts::attachHermesMemoryToForeground --> <!-- @test: host/__tests__/pi-hermes-memory.test.js (REQ-MEM-035: AC5 foreground ownership gates stock writers/tools and drains shutdown before release) --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-035: AC1/AC5 real foreground review and correction persist facts without primary memory writes; helper stays read-isolated) --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-035: shared Pi Web process keeps helpers inert and restores foreground tools after reload) --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-035: Pi Web review and corrections persist to the same session store) -->
 6. Authorized final sync drains registered Classic processes and retires the bound Chat writer in Classic handoff sessions before transfer. Unconfirmed release or timed-out drains do not certify ordinary final persistence or transcript readiness. Queued Hermes shutdown may consolidate a validated saved R2 snapshot without that confirmation. <!-- @impl: host/src/pi-web-runtime.ts::close --> <!-- @impl: host/src/pi-memory-shutdown.ts::shutdownPiMemoryOwners --> <!-- @impl: host/src/request-router.ts::createRequestHandler --> <!-- @test: host/__tests__/pi-memory-shutdown.test.js (REQ-MEM-035 AC6: bounded foreground owner shutdown) --> <!-- @test: host/__tests__/final-sync-endpoint.test.js (REQ-MEM-035 AC6: foreground shutdown before authoritative final sync) -->
 7. Advanced startup retires only the exact obsolete managed-adapter exclusion; default-mode behavior, other exclusions and unrelated packages and settings remain unchanged. <!-- @impl: entrypoint.sh::configure_pi_packages_and_review_inventory --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-MEM-035: Advanced startup removes the obsolete managed Hermes exclusion without changing user settings) --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-MEM-035: default startup preserves the managed Hermes exclusion and user settings) --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-MEM-035: Advanced startup removes only the exact managed absolute negative Hermes selector) -->
-8. Live transcript search indexes appended entries off Pi’s input thread. A replacement or trim rebuilds the affected session’s index without rewriting the transcript. <!-- @impl: scripts/hermes-live-index-worker.mjs::index --> <!-- @impl: scripts/hermes-live-index.mjs::createLiveIndex --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-MEM-035: live transcript search reads appended bytes without blocking on the baseline) --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-035: the prepared foreground extension publishes transcript search during a session) -->
 
 **Constraints:**
 - One stable workspace scope, not one index per clone.
 - Missing or incompatible upstream code neither claims successful activation nor triggers runtime dependency installation.
 - Deferred admission leaves Hermes unavailable without preventing ordinary Advanced startup (see [Hermes retention](#req-mem-042-retain-ten-recent-session-memory-stores)).
 - Preserve existing task, historical capture and graph ownership.
-- No SQLite backups, new memory service, local embedding model or user-data deletion on bootstrap conflict. The image rejects unreviewed Hermes live-index source or versions. <!-- @impl: scripts/patch-pi-hermes-live-index.mjs --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-MEM-035: image qualification rejects Hermes source drift before changing package files) -->
+- No SQLite backups, new memory service, local embedding model or user-data deletion on bootstrap conflict.
 - Previously uploaded cache cleanup requires its own exact-key authorization.
 - Capture is asynchronous and R2 sync is periodic; uncaptured or unsynchronized changes are not guaranteed after abrupt termination.
 - Existing manual-sync behavior remains unchanged; it does not stop Pi.
@@ -1041,7 +1040,32 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 **Dependencies:** [REQ-MEM-004](#req-mem-004-vault-contents-synced-to-r2-across-sessions), [REQ-MEM-006](#req-mem-006-memory-available-only-in-pro-advanced-mode), [REQ-MEM-015](#req-mem-015-pi-extraction-transcript-visibility-and-child-session-guard), [REQ-STOR-005](storage.md#req-stor-005-graceful-shutdown-performs-final-sync)
 
-**Verification:** Automated: [pi-settings-packages.test.js](../../host/__tests__/pi-settings-packages.test.js), [pi-hermes-startup.test.js](../../host/__tests__/pi-hermes-startup.test.js), [pi-hermes-native.test.js](../../host/__tests__/pi-hermes-native.test.js), [pi-hermes-live-index.test.js](../../host/__tests__/pi-hermes-live-index.test.js), [pi-hermes-memory.test.js](../../host/__tests__/pi-hermes-memory.test.js), [pi-memory-shutdown.test.js](../../host/__tests__/pi-memory-shutdown.test.js), [final-sync-endpoint.test.js](../../host/__tests__/final-sync-endpoint.test.js), [agent-seed-core.test.js](../../host/__tests__/agent-seed-core.test.js); Manual: [Transcript search under tool output](../../documentation/lanes/vault.md#transcript-search-under-tool-output)
+**Verification:** Automated: [pi-settings-packages.test.js](../../host/__tests__/pi-settings-packages.test.js), [pi-hermes-startup.test.js](../../host/__tests__/pi-hermes-startup.test.js), [pi-hermes-native.test.js](../../host/__tests__/pi-hermes-native.test.js), [pi-hermes-memory.test.js](../../host/__tests__/pi-hermes-memory.test.js), [pi-memory-shutdown.test.js](../../host/__tests__/pi-memory-shutdown.test.js), [final-sync-endpoint.test.js](../../host/__tests__/final-sync-endpoint.test.js), [agent-seed-core.test.js](../../host/__tests__/agent-seed-core.test.js)
+
+**Status:** Implemented
+
+---
+
+### REQ-MEM-046: Responsive live transcript search
+
+**Intent:** Keep active conversations searchable without blocking Pi input on transcript indexing.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. After the initial pass, live search indexes appended complete records off Pi’s input thread. A temporary write conflict does not require another message to retry. <!-- @impl: scripts/hermes-live-index-worker.mjs::index --> <!-- @impl: scripts/hermes-live-index.mjs::createLiveIndex --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-MEM-046: live transcript search reads appended bytes without blocking on the baseline) --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-046: the prepared foreground extension publishes transcript search during a session) --> <!-- @manual: documentation/lanes/vault.md#transcript-search-under-tool-output -->
+2. A managed trim, replacement, or detected rewrite rebuilds the affected search index without modifying the transcript. <!-- @impl: scripts/hermes-live-index-worker.mjs::index --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-MEM-046: live transcript search reads appended bytes without blocking on the baseline) -->
+3. Foreground memory writes can finish during a transcript rebuild. <!-- @impl: scripts/hermes-live-index-worker.mjs::index --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-MEM-046: foreground memory writes can finish before a message-heavy transcript rebuild completes) -->
+
+**Constraints:**
+- The image rejects unreviewed Hermes live-index source or versions. <!-- @impl: scripts/patch-pi-hermes-live-index.mjs --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-MEM-046: image qualification rejects Hermes source drift before changing package files) -->
+
+**Priority:** P1
+
+**Dependencies:** [REQ-MEM-035](#req-mem-035-durable-pi-facts-with-disposable-local-search)
+
+**Verification:** Automated: [Worker and SQLite checks](../../host/__tests__/pi-hermes-live-index.test.js), [Native foreground checks](../../host/__tests__/pi-hermes-native.test.js); Manual: [Transcript search under tool output](../../documentation/lanes/vault.md#transcript-search-under-tool-output)
 
 **Status:** Implemented
 
@@ -1249,7 +1273,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 **Constraints:**
 - Recall is search-driven, not a promise of automatic recall or deterministic model obedience.
 - Do not enable historical backfill or standing instructions as a workaround.
-- Use public Pi lifecycle interfaces and the unmodified upstream memory package; retain Codeflare lifecycle qualification and shutdown receipts.
+- Use public Pi lifecycle interfaces and retain Codeflare lifecycle qualification and shutdown receipts. Only live transcript indexing is changed by the image patch ([REQ-MEM-046](#req-mem-046-responsive-live-transcript-search)).
 
 **Priority:** P1
 

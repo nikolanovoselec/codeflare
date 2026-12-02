@@ -46,19 +46,24 @@ main = change(main, `scheduleLiveSessionIndex(dbManager, ctx.sessionManager, {
       onError: (err) => reportLiveSessionIndexError(err, (message) => console.warn(message)),
     });`, 'liveIndex.enqueue(ctx.sessionManager.getSessionFile(), ctx.sessionManager.getSessionId());');
 const start = main.indexOf('    // First, before anything is closed: no further live-index timer');
-const end = main.indexOf('      try {\n        databaseClosed = true;', start);
+const end = main.indexOf('\n  });', start);
 if (start < 0 || end < 0) throw new Error('Hermes shutdown boundary changed');
-main = main.slice(0, start) + `    const ready = !lazy || initialization.isReady();
-    const drain = liveIndex.close(ready ? ctx.sessionManager.getSessionFile() : undefined, ctx.sessionManager.getSessionId());
+main = main.slice(0, start) + `    liveIndex.stop();
     try {
       await initialization.close();
+      const ready = !lazy || initialization.isReady();
       await measureLifecycle("shutdown.index-waits", () => Promise.all([
-        waitForSessionBackfill(SESSION_BACKFILL_SHUTDOWN_TIMEOUT_MS, backfillState), drain,
+        waitForSessionBackfill(SESSION_BACKFILL_SHUTDOWN_TIMEOUT_MS, backfillState),
+        liveIndex.close(ready ? ctx.sessionManager.getSessionFile() : undefined, ctx.sessionManager.getSessionId()),
       ]));
-    } catch { /* Best effort only. */ }
-    finally {
-      await drain;
-` + main.slice(end);
+    } finally {
+      try { await liveIndex.close(); }
+      finally {
+        databaseClosed = true;
+        try { measureLifecycleSync("shutdown.database-close", () => dbManager.close()); }
+        catch { /* Best effort only. */ }
+      }
+    }` + main.slice(end);
 const parser = change(files['src/store/session-parser.ts'],
   "  const content = readUtf8WithoutBom(filePath);\n  const lines = content.split('\\n').filter(line => line.trim());",
   "  return parseSessionText(readUtf8WithoutBom(filePath));\n}\n\nexport function parseSessionText(content: string): ParsedSession | null {\n  const lines = stripLeadingBom(content).split('\\n').filter(line => line.trim());");

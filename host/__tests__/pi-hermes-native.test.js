@@ -192,9 +192,10 @@ test('REQ-MEM-035: managed default adapter loads the prepared Hermes TypeScript 
     assert.equal(result.ownerRegistered, true);
   });
 
-test('REQ-MEM-035: the prepared foreground extension publishes transcript search during a session',
+test('REQ-MEM-046: the prepared foreground extension publishes transcript search during a session',
   { timeout: 120000 }, async t => {
     const f = await fixture(t);
+    put(join(f.memory, 'MEMORY.md'), f.facts.global);
     assert.equal((await f.run('live-index')).searchableBeforeShutdown, true);
   });
 

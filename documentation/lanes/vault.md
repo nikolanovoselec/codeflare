@@ -647,7 +647,11 @@ Inspect the delivered Constitution and effective package registration. Require t
 
 #### Transcript search under tool output
 
-On a one-vCPU Advanced Code container with a disposable transcript of at least 35 MiB, initialize Hermes, complete a tool call, then type a probe without submitting. Compare keypress-to-echo with the same workload before the change. Verify the new entry becomes searchable before shutdown; report any remaining render stalls separately.
+In an Advanced Code container, initialize Hermes with `memory_search`. Submit a unique, nonsecret marker in a prompt that asks Pi to run a harmless tool command. While the tool finishes, type a separate probe without submitting it.
+
+Use a timestamped desktop recording to count the frames between each probe keypress and its appearance in the prompt. Match container resources, transcript fixture, viewport, and workload between baseline and candidate. Report missed keys and median and worst echo delay; this comparison does not imply a performance guarantee.
+
+Clear the probe. Before shutdown or reload, invoke `session_search` for the submitted marker. It must return the correct conversation. The unsent probe and raw tool output are not search markers.
 
 #### 2. Recall and data preservation
 

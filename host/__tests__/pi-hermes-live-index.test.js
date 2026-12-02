@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -31,7 +32,7 @@ const line = obj => JSON.stringify(obj) + '\n';
 const header = line({ type: 'session', id: 'fixture', timestamp: ts, cwd: '/fixture' });
 const message = (id, content = `${id} marker`) => line({ type: 'message', id, timestamp: ts, message: { role: 'user', content } });
 
-test('REQ-MEM-035: live transcript search reads appended bytes without blocking on the baseline', { timeout: 30000 }, async t => {
+test('REQ-MEM-046: live transcript search reads appended bytes without blocking on the baseline', { timeout: 30000 }, async t => {
   const f = fixture(t);
   const prepared = f.prepare();
   assert.equal(prepared.status, 0, prepared.stderr);
@@ -79,27 +80,104 @@ test('REQ-MEM-035: live transcript search reads appended bytes without blocking 
   db.exec('DROP TRIGGER reject_batch');
   assert.ok((await run()).bytesRead < 1024);
   assert.deepEqual(search('retriable'), ['retriable']);
+  const committedPrefix = readFileSync(input);
+  db.exec(`CREATE TRIGGER reject_late_batch BEFORE INSERT ON messages WHEN new.id='latefailure' BEGIN SELECT RAISE(FAIL,'fixture late failure'); END`);
+  appendFileSync(input, Array.from({ length: 40 }, (_, i) => message(`abandoned${i}`)).join('') + message('latefailure'));
+  await assert.rejects(run());
+  assert.deepEqual(search('abandoned0'), ['abandoned0']);
+  db.exec('DROP TRIGGER reject_late_batch');
+  writeFileSync(input, Buffer.concat([committedPrefix, Buffer.from(message('newtail'))]));
+  await run();
+  assert.deepEqual(search('abandoned0'), []);
+  assert.deepEqual(search('newtail'), ['newtail']);
   // In-place truncate is also a rebuild, even if the inode survives.
   writeFileSync(input, header + message('trimmed'));
   await run();
   assert.deepEqual(search('replacement OR retriable'), []);
   assert.deepEqual(search('trimmed'), ['trimmed']);
+  // Regrow past the checkpoint on the original inode; removed entries stay out of FTS.
+  writeFileSync(input, header + message('regrown') + line({ type: 'custom', data: 'y'.repeat(2048) }));
+  await run();
+  assert.deepEqual(search('trimmed'), []);
+  assert.deepEqual(search('regrown'), ['regrown']);
   await worker.terminate();
 
   const handler = join(f.pkg, 'src/handlers/codeflare-live-index.mjs');
   const { createLiveIndex } = await import(pathToFileURL(handler).href);
   const errors = [];
   const index = createLiveIndex(database, error => errors.push(error));
-  appendFileSync(input, message('queued'));
+  // Observe the real scheduler publish an entry before taking the competing lock.
+  appendFileSync(input, message('workerready'));
   index.enqueue(input, 'fixture');
-  appendFileSync(input, message('shutdown'));
-  await index.close(input, 'fixture');
+  for (let i = 0; i < 80 && !search('workerready').length; i++) await sleep(25);
+  assert.deepEqual(search('workerready'), ['workerready']);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    appendFileSync(input, message('busyappend'));
+    index.enqueue(input, 'fixture');
+    await sleep(210);
+    assert.deepEqual(search('busyappend'), []);
+  } finally { db.exec('ROLLBACK'); }
+  for (let i = 0; i < 80 && !search('busyappend').length; i++) await sleep(25);
+  assert.deepEqual(search('busyappend'), ['busyappend']);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    appendFileSync(input, message('queued'));
+    index.enqueue(input, 'fixture');
+    await sleep(85); // First dispatch, before its SQLite busy timeout.
+    index.stop();
+    appendFileSync(input, message('shutdown'));
+    const drained = index.close(input, 'fixture');
+    await sleep(30);
+    assert.deepEqual(search('queued'), []);
+    db.exec('ROLLBACK');
+    await drained;
+  } finally { if (db.inTransaction) db.exec('ROLLBACK'); }
   assert.deepEqual(errors, []);
   assert.deepEqual(search('queued'), ['queued']);
   assert.deepEqual(search('shutdown'), ['shutdown']);
 });
 
-test('REQ-MEM-035: image qualification rejects Hermes source drift before changing package files', t => {
+test('REQ-MEM-046: foreground memory writes can finish before a message-heavy transcript rebuild completes', { timeout: 30000 }, async t => {
+  const f = fixture(t);
+  const prepared = f.prepare();
+  assert.equal(prepared.status, 0, prepared.stderr);
+  const input = join(f.tmp, 'transcript.jsonl');
+  const database = join(f.tmp, 'sessions.db');
+  const n = 3500;
+  writeFileSync(input, header + Array.from({ length: n }, (_, i) => message(`msg${i}`, `searchable marker ${i} ` + 'alpha bravo charlie delta echo foxtrot golf hotel '.repeat(24))).join(''));
+  const Database = f.require('better-sqlite3');
+  const db = new Database(database, { timeout: 100 });
+  t.after(() => db.close());
+  db.exec(readFileSync(join(f.pkg, 'src/store/schema.ts'), 'utf8').split('export const SCHEMA_SQL = `')[1].split('`;')[0]);
+  db.pragma('journal_mode = WAL');
+  const worker = new Worker(join(f.pkg, 'src/handlers/codeflare-live-index-worker.mjs'));
+  t.after(() => worker.terminate());
+  const complete = new Promise((ok, fail) => {
+    worker.once('message', response => response.error ? fail(new Error(response.error)) : ok(response));
+    worker.once('error', fail);
+  });
+  let done = false;
+  complete.then(() => { done = true; }, () => { done = true; });
+  worker.postMessage({ input, database, sessionId: 'fixture' });
+  let savedBeforeCompletion = false;
+  while (!done) {
+    const rows = db.prepare('SELECT COUNT(*) FROM messages').pluck().get();
+    if (rows > 0 && rows < n) {
+      db.prepare(`INSERT INTO memories (target, content, created, last_referenced) VALUES ('memory', ?, ?, ?)`)
+        .run('foreground fact', ts, ts);
+      savedBeforeCompletion = db.prepare('SELECT COUNT(*) FROM session_files').pluck().get() === 0;
+      break;
+    }
+    await sleep(2);
+  }
+  await complete;
+  assert.equal(savedBeforeCompletion, true);
+  assert.equal(db.prepare('SELECT COUNT(*) FROM messages').pluck().get(), n);
+  assert.equal(db.prepare('SELECT content FROM memories').pluck().get(), 'foreground fact');
+});
+
+test('REQ-MEM-046: image qualification rejects Hermes source drift before changing package files', t => {
   const f = fixture(t);
   const entry = join(f.pkg, 'src/index.ts');
   const before = readFileSync(entry);

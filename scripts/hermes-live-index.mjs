@@ -1,84 +1,104 @@
 // Installed beside Hermes's stock lifecycle handler by the image preparer.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 
 export function createLiveIndex(database, onError) {
-  let worker, timer, pending, active, closed = false;
+  let worker, timer, pending, active, stopped = false, closing;
 
   function dispatch() {
     timer = undefined;
     if (!pending || active) return;
     const job = pending;
     pending = undefined;
+    active = { ...Promise.withResolvers(), job };
     try {
       if (!worker) {
         worker = new Worker(new URL('./codeflare-live-index-worker.mjs', import.meta.url), { execArgv: [] });
         const owned = worker;
-        worker.on('message', ({ error }) => {
-          if (worker !== owned) return;
-          finish(error);
+        worker.on('message', response => {
+          if (worker === owned) finish(response);
         });
         worker.on('error', () => {
-          if (worker !== owned) return;
-          worker = undefined;
-          finish('worker failed');
+          if (worker === owned) finish({ error: 'worker failed' });
         });
         worker.on('exit', () => {
           if (worker !== owned) return;
           worker = undefined;
-          finish('worker exited');
+          if (active) finish({ error: 'worker exited' });
         });
       }
-      active = Promise.withResolvers();
       worker.ref();
-      worker.postMessage({ ...job, database });
+      worker.postMessage({ input: job.input, sessionId: job.sessionId, database });
     } catch {
-      finish('worker could not start');
+      finish({ error: 'worker could not start' });
     }
   }
 
-  function finish(error) {
-    if (error) onError(error);
-    active?.resolve();
+  function finish({ error, retry }) {
+    const current = active;
+    if (!current) return;
+    const { job } = current;
+    if (retry && job.attempt === 0) {
+      pending ??= { ...job, attempt: 1 };
+    } else if (error) {
+      onError(error);
+    }
     active = undefined;
+    current.resolve();
     worker?.unref();
-    if (pending && !closed) schedule();
+    if (!stopped) schedule();
   }
 
   function schedule() {
-    if (!active && !timer) timer = setTimeout(dispatch, 50).unref();
+    if (!active && !timer && pending) timer = setTimeout(dispatch, pending.attempt ? 125 : 50).unref();
+  }
+
+  function stop() {
+    stopped = true;
+    clearTimeout(timer);
+    timer = undefined;
+  }
+
+  async function close(input, sessionId) {
+    stop();
+    if (input && sessionId) pending = { input, sessionId, attempt: 0 };
+    let deadline;
+    const abort = new AbortController();
+    async function drain() {
+      while (!abort.signal.aborted && (active || pending)) {
+        if (!active && pending?.attempt) {
+          await sleep(125, undefined, { signal: abort.signal }).catch(() => {});
+        }
+        if (abort.signal.aborted) return;
+        if (!active) dispatch();
+        await active?.promise;
+      }
+    }
+    try {
+      const timedOut = await Promise.race([drain(), new Promise(resolve => { deadline = setTimeout(resolve, 5000, true); })]);
+      if (timedOut) onError('worker drain timed out');
+    } finally {
+      abort.abort();
+      clearTimeout(deadline);
+      pending = undefined;
+      const owned = worker;
+      worker = undefined;
+      active?.resolve();
+      active = undefined;
+      // The timeout bounds the drain, not ownership: never hand off before
+      // the old SQLite writer has actually exited.
+      if (owned) await owned.terminate();
+    }
   }
 
   return {
     enqueue(input, sessionId) {
-      if (!closed && input && sessionId) {
-        pending = { input, sessionId };
+      if (!stopped && input && sessionId) {
+        pending = { input, sessionId, attempt: 0 };
         schedule();
       }
     },
-    async close(input, sessionId) {
-      closed = true;
-      clearTimeout(timer);
-      timer = undefined;
-      if (input && sessionId) pending = { input, sessionId };
-      let deadline;
-      async function drain() {
-        if (active) await active.promise;
-        if (pending) {
-          dispatch();
-          await active?.promise;
-        }
-      }
-      try {
-        await Promise.race([drain(), new Promise(resolve => { deadline = setTimeout(resolve, 5000); })]);
-      } finally {
-        clearTimeout(deadline);
-        pending = undefined;
-        const owned = worker;
-        worker = undefined;
-        active?.resolve();
-        active = undefined;
-        if (owned) await owned.terminate();
-      }
-    },
+    stop,
+    close: (input, sessionId) => closing ??= close(input, sessionId),
   };
 }

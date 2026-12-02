@@ -280,7 +280,7 @@ async function verifySearch(f, { corrected = false } = {}) {
 async function run() {
   if (scenario === 'live-index') {
     const f = await start({ managed: true });
-    await f.search({ query: 'Transcript qualification' });
+    assert.ok((await f.search({ query: facts.global.split(' ')[0] })).details.output.includes(facts.global));
     const marker = 'TranscriptQuartz';
     await promptText(f, `${marker} is searchable before shutdown.`);
     const db = openDatabase();
@@ -288,6 +288,16 @@ async function run() {
       await until(() => db.prepare('SELECT rowid FROM message_fts WHERE message_fts MATCH ?').get(marker),
         'the live foreground transcript to become searchable');
     } finally { db.close(); }
+    await promptText(f, 'BeforeReloadQuartz remains searchable when the index drains.');
+    await f.session.reload();
+    assert.ok((await f.search({ query: facts.global.split(' ')[0] })).details.output.includes(facts.global));
+    await promptText(f, 'AfterReloadQuartz is indexed by the new foreground owner.');
+    const reopened = openDatabase();
+    try {
+      await until(() => ['BeforeReloadQuartz', 'AfterReloadQuartz'].every(marker =>
+        reopened.prepare('SELECT rowid FROM message_fts WHERE message_fts MATCH ?').get(marker)),
+      'the final pre-reload and first post-reload entries to be searchable');
+    } finally { reopened.close(); }
     return { searchableBeforeShutdown: true };
   }
   if (scenario === 'capture' || scenario === 'web-capture') {
