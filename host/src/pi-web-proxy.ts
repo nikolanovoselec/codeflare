@@ -39,6 +39,24 @@ async function readJson(stream: IncomingMessage, limit = maxBody): Promise<unkno
   return JSON.parse(Buffer.concat(chunks, bytes).toString('utf8')) as unknown;
 }
 
+// Observe small receipts without imposing the inspection bound on the stock response.
+function observeSettlement(stream: IncomingMessage, field: 'result' | 'type', expected: string, confirm: () => void): void {
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  stream.on('data', (chunk: Buffer) => {
+    bytes += chunk.length;
+    if (bytes <= maxBody) chunks.push(chunk);
+    else chunks.length = 0;
+  });
+  stream.once('end', () => {
+    if (bytes > maxBody) return;
+    let receipt: unknown;
+    try { receipt = JSON.parse(Buffer.concat(chunks, bytes).toString('utf8')); }
+    catch { return; }
+    if (receipt && typeof receipt === 'object' && (receipt as Record<string, unknown>)[field] === expected) confirm();
+  });
+}
+
 async function jsonBody(req: IncomingMessage, limit = maxBody): Promise<Record<string, unknown>> {
   const body = await readJson(req, limit);
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Invalid Pi web request');
@@ -345,20 +363,10 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         return;
       }
       upstreamSettled = true;
-      if (ok && settlement) {
-        if (dialogSettlement || settlement === 'commands/respond') {
-          const outcome = await readJson(result);
-          const confirmed = outcome && typeof outcome === 'object' && (dialogSettlement
-            ? 'result' in outcome && outcome.result === 'closed'
-            : 'type' in outcome && outcome.type === 'done');
-          if (confirmed) { options.recordInput(); cancelOnSettlement(); }
-          send(res, status, outcome && typeof outcome === 'object' ? outcome : {}, headers);
-          return;
-        }
-        // Stock ask acknowledgements confirm acceptance; abort returns aborted:true.
-        options.recordInput();
-        cancelOnSettlement();
-      }
+      const confirmedSettlement = () => { options.recordInput(); cancelOnSettlement(); };
+      const inspectSettlement = ok && (dialogSettlement || settlement === 'commands/respond');
+      // Stock ask acknowledgements confirm acceptance; abort returns aborted:true.
+      if (ok && settlement && !inspectSettlement) confirmedSettlement();
       const catalog = runtime.catalogPath;
       if (ok && read && req.method !== 'HEAD' && (path === '/api/sessions' || catalog && path === catalog.slice(0, catalog.lastIndexOf('/')))) {
         const rows = await readJson(result);
@@ -375,7 +383,11 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         result.once('close', resolve);
         res.once('close', () => result.destroy());
         if (res.destroyed) result.destroy();
-        else result.pipe(res);
+        else {
+          if (inspectSettlement) observeSettlement(result, dialogSettlement ? 'result' : 'type',
+            dialogSettlement ? 'closed' : 'done', confirmedSettlement);
+          result.pipe(res);
+        }
       });
     } catch {
       // Cancelling fetch is not proof that sessiond cancelled getOrOpen or

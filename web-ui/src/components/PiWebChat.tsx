@@ -496,9 +496,9 @@ export default function PiWebChat(props: PiWebChatProps) {
       };
     };
     const recover = () => {
+      attempts = 0;
       if (socket && socket.readyState !== WebSocket.CLOSED) return;
       clearTimeout(retry);
-      attempts = 0;
       connect();
     };
     window.addEventListener('online', recover);

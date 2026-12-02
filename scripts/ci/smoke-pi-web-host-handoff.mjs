@@ -568,13 +568,14 @@ export default function (pi) {
       assert.deepEqual(calls, [], 'waiting for a startup answer must not admit a turn');
       assert.equal(owner().terminalTicket, undefined, 'settling a startup question cannot grant a Terminal writer');
       beforeWriter = performance.now();
+      let attentionSettlements = 0;
+      onAttentionSettlement = () => { attentionSettlements++; };
       const closed = await api(`${ref}/dialogs/answer`, 200, { cwd, dialogId: question.dialogId, value: true });
       assert.equal(closed.result, 'closed');
-      let staleCancelled = false;
-      onAttentionSettlement = () => { staleCancelled = true; };
+      assert.equal(attentionSettlements, 1, 'a confirmed response cancels pending attention');
       const stale = await api(`${ref}/dialogs/answer`, 200, { cwd, dialogId: question.dialogId, value: true });
       assert.equal(stale.result, 'stale');
-      assert.equal(staleCancelled, false, 'a stale response does not send an attention cancellation');
+      assert.equal(attentionSettlements, 1, 'a stale response does not send another attention cancellation');
       onAttentionSettlement = undefined;
       await until('original Pi extension receives the answer', () => existsSync(startupAnswer));
       assert.equal(readFileSync(startupAnswer, 'utf8'), 'yes');

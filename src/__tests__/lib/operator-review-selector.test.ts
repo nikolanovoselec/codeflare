@@ -11,7 +11,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 type Mode = 'local' | 'remote' | 'unavailable' | 'none';
 const remoteCandidate = async () => 'remote-candidate' as const;
-function harness(verdicts: Record<string, Mode>, applicability?: (event: any, ctx: any) => Promise<Mode>) {
+function harness(verdicts: Record<string, Mode>, applicability?: (event: any, ctx: any) => ReturnType<typeof selectOperatorReviewApplicability>) {
   const handlers = new Map<string, Array<(event: any, ctx: any) => Promise<void> | void>>();
   const messages: string[] = [];
   const pi = {
@@ -314,18 +314,21 @@ describe('REQ-OPERATOR-053: exclusive local versus dedicated remote Review exten
       const head = 'a'.repeat(40);
       const event = { toolName: 'bash', input: { command: 'git push origin feature' } };
       const ctx = { cwd: repo };
-      const runner = (mode: string, responseHead = head, repeatHeader = false) =>
-        (async (_program: string, args: string[]) => {
-          if (_program === 'git') return { stdout: args[0] === 'config' ? '' : args[0] === 'rev-parse' ? head : args[0] === 'symbolic-ref' ? 'feature' : 'origin\thttps://github.com/owner/repo.git (fetch)\n' };
+      const runner = (mode: string, responseHead = head, repeatHeader = false, changeHead = false) => {
+        let localHead = head;
+        return (async (_program: string, args: string[]) => {
+          if (_program === 'git') return { stdout: args[0] === 'config' ? '' : args[0] === 'rev-parse' ? localHead : args[0] === 'symbolic-ref' ? 'feature' : 'origin\thttps://github.com/owner/repo.git (fetch)\n' };
           if (args[0] === 'pr') return { stdout: JSON.stringify({ number: 42, state: 'OPEN',
             baseRefName: 'main', headRefOid: head, headRefName: 'feature', url: 'https://github.com/owner/repo/pull/42' }) };
           if (args[0] === 'repo') return { stdout: JSON.stringify({ nameWithOwner: 'owner/repo',
             url: 'https://github.com/owner/repo' }) };
           if (!args.includes('--include')) return { stdout: '138' };
+          if (changeHead) localHead = 'b'.repeat(40);
           const header = `x-codeflare-operator-boundary-selection: ${mode}`;
           return { stdout: `HTTP/2 200\n${header}${repeatHeader ? `\n${header}` : ''}\n\n`
             + JSON.stringify({ number: 42, head: { sha: responseHead, ref: 'feature' } }) };
         }) as never;
+      };
       expect(await selectOperatorReviewApplicability(event, ctx, runner('remote'), remoteCandidate)).toBe('remote');
       expect(await selectOperatorReviewApplicability(event, ctx, runner('local'), remoteCandidate)).toBe('local');
       expect(await selectOperatorReviewApplicability(event, ctx, runner('remote', head, true), remoteCandidate)).toBe('unavailable');
@@ -334,6 +337,7 @@ describe('REQ-OPERATOR-053: exclusive local versus dedicated remote Review exten
       const rest = { ...event, input: { command: 'gh api -X POST repos/owner/repo/pulls' },
         content: [{ type: 'text', text: '{"html_url":"https://github.com/owner/repo/pull/42"}' }] };
       expect(await selectOperatorReviewApplicability(rest, ctx, runner('unavailable'), remoteCandidate)).toBe('rest-unavailable');
+      expect(await selectOperatorReviewApplicability(rest, ctx, runner('unavailable', head, false, true), remoteCandidate)).toBe('none');
     } finally { rmSync(repo, { recursive: true, force: true }); }
   });
   it.each(['git clone https://github.com/owner/target.git copied', 'gh repo clone owner/target copied',

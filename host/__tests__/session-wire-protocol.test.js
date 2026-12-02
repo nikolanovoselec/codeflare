@@ -106,11 +106,14 @@ it('confirmed dialog settlement cannot clear a later or unrelated attention even
   try {
     session.enqueueAgentEvent('input-required');
     session.enqueueAgentEvent('goal-blocked');
+    const drain = () => session.drainAgentEvents({ ackEventIds: [] }).events;
+    const [original, goal] = drain();
     const settle = session.captureAgentEventCancellation('input-required');
     session.enqueueAgentEvent('input-required');
+    const later = drain().find(event => event.eventId !== original.eventId && event.eventId !== goal.eventId);
+    assert.ok(later);
     settle();
-    assert.deepEqual(session.drainAgentEvents({ ackEventIds: [] }).events.map(event => event.kind),
-      ['goal-blocked', 'input-required']);
+    assert.deepEqual(drain().map(event => event.eventId), [goal.eventId, later.eventId]);
   } finally { session.kill(); }
 });
 

@@ -225,7 +225,7 @@ async function harness(
   input: ReturnType<typeof fixture>,
   decisions: Array<string | undefined> = ['Launch review'],
   dependencyOverrides: Record<string, any> = {},
-  route?: (event: any) => Promise<'local' | 'remote' | 'unavailable' | 'none'>,
+  route?: (event: any) => ReturnType<typeof import('../../../preseed/agents/pi/extensions/operator-review-selector').selectOperatorReviewApplicability>,
 ) {
   process.env.HOME = input.home;
   process.env.CODEFLARE_SYNC_DAEMON_PIDFILE = join(input.home, 'missing.pid');

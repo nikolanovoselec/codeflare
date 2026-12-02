@@ -55,12 +55,17 @@ describe('Vibe attention recovery', () => {
       expect(clients[clients.length - 1]?.send).toHaveBeenLastCalledWith(JSON.stringify({
         type: 'agent-event-disposition', eventId: 'attention', disposition: 'suppress',
       }));
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 2; i++) {
         clients[clients.length - 1]?.close();
         await vi.advanceTimersByTimeAsync(3000);
       }
       const before = clients.length;
+      const finalAttempt = clients[clients.length - 1]!;
+      finalAttempt.readyState = 0; // CONNECTING
       window.dispatchEvent(new Event('online'));
+      expect(clients).toHaveLength(before);
+      finalAttempt.close();
+      await vi.advanceTimersByTimeAsync(3000);
       expect(clients).toHaveLength(before + 1);
       expect(clients[clients.length - 1]?.url.pathname).toBe(`${SCOPE}_attention`);
       notify();

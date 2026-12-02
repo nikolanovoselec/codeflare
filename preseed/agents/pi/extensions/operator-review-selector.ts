@@ -263,8 +263,11 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
       ?? (recallActiveRepo() ? findGitRoot(recallActiveRepo()!) : undefined);
   if (!repo) return boundary && classifyReviewBoundaryCommand(boundary.command).clone ? 'unavailable' : 'none';
   if (!existsSync(join(repo, 'sdd', 'README.md'))) return 'none';
-  let verifiedRest = false;
-  const unavailable = () => verifiedRest ? 'rest-unavailable' as const : 'unavailable' as const;
+  let restCheckoutStillMatches: (() => Promise<boolean>) | undefined;
+  const unavailable = async (): Promise<Applicability> => {
+    if (!restCheckoutStillMatches) return 'unavailable';
+    return await restCheckoutStillMatches().catch(() => false) ? 'rest-unavailable' : 'none';
+  };
   try {
     if (isReviewTransitionSuspended(repo)) return 'none';
     const repository = await localReviewRepository(repo, runner);
@@ -308,7 +311,10 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
     const target = new URL(pr.url);
     if (target.origin !== 'https://github.com' || target.username || target.password || target.search || target.hash
       || target.pathname.toLowerCase() !== `/${repository}/pull/${pr.number}`) return 'unavailable';
-    verifiedRest = created !== undefined;
+    if (created) restCheckoutStillMatches = async () => {
+      const current = await readCheckout();
+      return current?.branch === checkout.branch && current.head === checkout.head;
+    };
     if (disposition === 'local') return 'local';
     if (disposition !== 'remote-candidate') return unavailable();
     const { stdout: idText } = await runner('gh', ['api', '--hostname', 'github.com', `repos/${repository}`, '--jq', '.id'],
