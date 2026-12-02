@@ -79,7 +79,8 @@ test('REQ-AGENT-271 AC4: the warm inventory rejects a missing package or omitted
   writeFileSync(join(npm, 'package.json'), JSON.stringify({ dependencies: { 'warm-fixture': '1.0.0' } }));
   writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'warm-fixture', version: '1.0.0', pi: { extensions: ['./extensions'] } }));
   const first = join(pkg, 'extensions/first.ts'), second = join(pkg, 'extensions/second.ts');
-  for (const file of [first, second]) writeFileSync(file, 'export default function () {}');
+  const undiscovered = join(pkg, 'outside-manifest.ts');
+  for (const file of [first, second, undiscovered]) writeFileSync(file, 'export default function () {}');
   const sdk = join(dirname(installed), '@earendil-works/pi-coding-agent/dist/index.js');
   const verify = (...paths) => spawnSync(process.execPath, [verifier, '--verify-jiti-inventory', sdk, agentDir, ...paths], {
     env: { ...process.env, PI_OFFLINE: '1' }, cwd: f.tmp, encoding: 'utf8', timeout: 10000,
@@ -87,6 +88,9 @@ test('REQ-AGENT-271 AC4: the warm inventory rejects a missing package or omitted
   const missing = verify(first);
   assert.notEqual(missing.status, 0);
   assert.match(missing.stderr, /missing from JITI warm inventory:.*second\.ts/);
+  const extra = verify(first, second, undiscovered);
+  assert.notEqual(extra.status, 0);
+  assert.match(extra.stderr, /JITI warm inventory lists undiscovered package extensions:.*outside-manifest\.ts/);
   const complete = verify(first, second);
   assert.equal(complete.status, 0, complete.stderr);
   writeFileSync(join(pkg, 'package.json'), JSON.stringify({ name: 'warm-fixture', version: '2.0.0', pi: { extensions: ['./extensions'] } }));
