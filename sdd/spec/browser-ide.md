@@ -50,7 +50,7 @@ A full code-server browser editor for an advanced running session. The editor op
 - The editor reuses the session container and existing authenticated proxy boundary.
 - Authorized WebSocket upgrades use native Durable Object `Stub.fetch` response transport, not RPC serialization.
 - The Container fetch path forwards only to the existing private port and never starts a replacement runtime.
-- HTTP requests retain existing-port RPC forwarding. <!-- @impl: src/routes/vscode.ts::handleVscodeRequest --> <!-- @impl: src/container/index.ts::fetch --> <!-- @test: src/__tests__/routes/vscode-auth-chain.test.ts (REQ-IDE-001 AC3/AC6: %s native DO fetch returns a live 101 and echoes 256 KiB beneath the exact session URL) --> <!-- @test: src/__tests__/container/index.test.ts (REQ-IDE-001 AC3/AC6 / REQ-SESSION-012 AC4: native %s upgrade survives SDK running=%s without restarting) -->
+- Ordinary IDE HTTP requests retain existing-port RPC forwarding. The authenticated [standalone recovery document](#req-ide-067-live-pi-attachment-selection-in-the-browser-ide) is served by the Worker without forwarding. <!-- @impl: src/routes/vscode.ts::handleVscodeRequest --> <!-- @impl: src/container/index.ts::fetch --> <!-- @test: src/__tests__/routes/vscode-auth-chain.test.ts (REQ-IDE-001 AC3/AC6: %s native DO fetch returns a live 101 and echoes 256 KiB beneath the exact session URL) --> <!-- @test: src/__tests__/container/index.test.ts (REQ-IDE-001 AC3/AC6 / REQ-SESSION-012 AC4: native %s upgrade survives SDK running=%s without restarting) -->
 - The editor listens only inside the container; it has no independently reachable network surface.
 - The pinned MIT-licensed code-server release remains unmodified under [AD119](../../documentation/decisions/README.md#ad119-replace-openvscode-with-pinned-code-server-behind-the-existing-session-proxy).
 
@@ -1598,7 +1598,7 @@ A full code-server browser editor for an advanced running session. The editor op
 6. Opening Settings from the dashboard leaves dashboard storage and terminal ownership unchanged. <!-- @impl: web-ui/src/components/Layout.tsx::handleSettingsClick --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-IDE-050 AC6: keeps Settings dashboard-owned without opening the terminal Storage panel) -->
 7. Browser IDE requests retain the existing session proxy authentication boundary. <!-- @impl: src/routes/vscode.ts::handleVscodeRequest --> <!-- @test: src/__tests__/routes/vscode-auth-chain.test.ts (REQ-IDE-050 AC7 / REQ-IDE-001: rejects an unauthenticated Browser IDE request) --> <!-- @test: src/__tests__/routes/vscode-auth-chain.test.ts (REQ-IDE-050 AC7: rejects a Browser IDE request from an inactive SaaS tier) --> <!-- @test: src/__tests__/routes/vscode-auth-chain.test.ts (REQ-IDE-050 AC7: rejects a Browser IDE request for a session the user does not own) -->
 
-**Constraints:** No new API, origin, agent launcher, or persistence system is introduced.
+**Constraints:** The Worker-only standalone recovery path serves a navigation document, not a programmatic editor API. No new origin, agent launcher, or persistence system is introduced.
 
 **Priority:** P1
 
@@ -1731,15 +1731,15 @@ A full code-server browser editor for an advanced running session. The editor op
 1. Live Pi launch or reattach affects only the selected editor. A blocked launch leaves other editors unchanged. <!-- @impl: web-ui/src/lib/browser-ide-window.ts::createBrowserIdeWindowOpener --> <!-- @test: web-ui/src/__tests__/lib/browser-ide-window.test.ts (delivers launch and reattach only to the selected editor and leaves both editors unchanged when blocked) -->
 2. An editor opened without live intent does not attach to Pi, even when reusing an editor. <!-- @impl: web-ui/src/lib/browser-ide-window.ts::createBrowserIdeWindowOpener --> <!-- @test: web-ui/src/__tests__/lib/browser-ide-window.test.ts (clears the previous Pi selection when a fresh opener reuses the named editor without intent) -->
 3. If attachment selection cannot be shared, the editor still opens without attaching to Pi. <!-- @impl: web-ui/src/lib/browser-ide-window.ts::createBrowserIdeWindowOpener --> <!-- @impl: openvscode/agent-sidebar/src/welcome.ts::livePiScript --> <!-- @test: web-ui/src/__tests__/lib/browser-ide-window.test.ts (opens the editor even when it cannot deliver the live attachment selection) --> <!-- @test: host/__tests__/browser-ide-live-vibe.test.js (leaves the ordinary editor welcome usable when attachment selection is unavailable) --> <!-- @test: web-ui/src/__tests__/lib/browser-ide-window.test.ts (does not leave a readable previous selection when a replacement write fails) --> <!-- @test: web-ui/src/__tests__/lib/browser-ide-window.test.ts (returns a retained window that navigated away to the editor without reusing Pi intent) --> <!-- @impl: src/routes/vscode.ts::handleVscodeRequest --> <!-- @test: host/__tests__/browser-ide-live-vibe.test.js (standalone recovery clears only the selected session before Welcome can read it) --> <!-- @test: web-ui/src/__tests__/lib/browser-ide-window.test.ts (returns a cross-origin retained tab through standalone recovery before the editor can read old intent) -->
-4. Reattaching to the same live Vibe conversation keeps the selected editor’s existing Chat mounted. <!-- @impl: web-ui/src/lib/browser-ide-window.ts::createBrowserIdeWindowOpener --> <!-- @impl: openvscode/agent-sidebar/src/welcome.ts::livePiScript --> <!-- @test: host/__tests__/browser-ide-live-vibe.test.js (a replaced Vibe selection refreshes once without remounting the existing attachment) -->
+4. When revalidation confirms the same live Vibe attachment, the selected editor keeps its existing Chat mounted. <!-- @impl: web-ui/src/lib/browser-ide-window.ts::createBrowserIdeWindowOpener --> <!-- @impl: openvscode/agent-sidebar/src/welcome.ts::livePiScript --> <!-- @test: host/__tests__/browser-ide-live-vibe.test.js (a replaced Vibe selection refreshes once without remounting the existing attachment) -->
 
-**Constraints:** Selection does not grant attachment authority.
+**Constraints:** Selection does not grant attachment authority. The recovery document’s final response restricts its script by nonce and denies framing. <!-- @impl: src/index.ts::withSecurityHeaders --> <!-- @test: src/__tests__/security/early-return-security.test.ts (REQ-IDE-067: Worker recovery retains matching nonce CSP and denies framing) -->
 
 **Priority:** P1
 
 **Dependencies:** [REQ-IDE-063](#req-ide-063-retained-browser-editor-window-ownership)
 
-**Verification:** Automated: [Browser IDE windows](../../web-ui/src/__tests__/lib/browser-ide-window.test.ts), [Live editor fallback](../../host/__tests__/browser-ide-live-vibe.test.js)
+**Verification:** Automated: [Browser IDE windows](../../web-ui/src/__tests__/lib/browser-ide-window.test.ts), [Live editor fallback](../../host/__tests__/browser-ide-live-vibe.test.js), [Final recovery headers](../../src/__tests__/security/early-return-security.test.ts)
 
 **Status:** Implemented
 

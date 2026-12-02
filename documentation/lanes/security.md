@@ -253,6 +253,8 @@ Vault/SilverBullet and Browser IDE require narrowly scoped framing/proxy behavio
 
 Public workspace selectors are rejected independently by Worker and host. Only the private loopback root request receives the fixed workspace. This constrains browser navigation, not terminal/trusted-extension filesystem access. The package is pinned and image-verified without patching code-server/Code OSS or Anthropic's official extension.
 
+Unlike normal IDE proxy responses, the [Worker-only standalone recovery document](api-reference.md#browser-ide) denies framing and uses a nonce-restricted script. It requires the same session owner and same-origin navigation; it does not forward to the container. <!-- @impl: src/routes/vscode.ts::handleVscodeRequest --> <!-- @impl: src/index.ts::withSecurityHeaders -->
+
 ### Pi Chat proxy boundary
 
 The Worker admits the exact same-origin session prefix only for an authenticated owner of an eligible running Classic Pi Terminal session. The DO forwards through the existing private port and bearer without a Start or Terminal keepalive. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: src/container/index.ts::forwardExisting --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (REQ-AGENT-272 AC5: keeps an owned app fetch passive while preserving the exact scoped path, query, and canonical browser origin) -->
