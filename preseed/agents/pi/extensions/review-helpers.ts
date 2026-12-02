@@ -203,6 +203,30 @@ export function isReviewMergeCommand(command: string): boolean {
   });
 }
 
+function apiPrCreationRepository(args: string[]): string | undefined {
+  if (args[0] !== "api") return undefined;
+  // Recognize a literal collection endpoint with an explicit POST. Reads,
+  // inferred methods, GraphQL, and mutations of a numbered PR are not creation.
+  const values = args.slice(1);
+  const method = (index: number): number => {
+    const flag = values[index];
+    if (flag === "--method=POST" || flag === "-XPOST") return 1;
+    return (flag === "--method" || flag === "-X") && values[index + 1] === "POST" ? 2 : 0;
+  };
+  const leading = method(0);
+  if (!leading && !method(1)) return undefined;
+  return /^\/?repos\/([a-z0-9_.-]+\/[a-z0-9_.-]+)\/pulls$/i.exec(values[leading] ?? "")?.[1]?.toLowerCase();
+}
+
+export function reviewApiPrCreationRepository(command: string): string | undefined {
+  for (const words of executableShellCommands(command).reverse()) {
+    if (shellCommandExecutable(words) !== "gh") continue;
+    const repository = apiPrCreationRepository(shellCommandArguments(words, "gh"));
+    if (repository) return repository;
+  }
+  return undefined;
+}
+
 export function classifyReviewBoundaryCommand(command: string): BoundarySurfaces {
   let exposure: BoundarySurfaces = { reminder: false, settled: false };
   for (const words of executableShellCommands(command)) {
@@ -224,7 +248,7 @@ export function classifyReviewBoundaryCommand(command: string): BoundarySurfaces
       exposure = { reminder: true, settled: true, kind: "pull" };
     } else if (executable === "git" && args[0] === "push") {
       exposure = { reminder: true, settled: true, event: "push", kind: "push" };
-    } else if (executable === "gh" && args[0] === "pr" && args[1] === "create") {
+    } else if (executable === "gh" && ((args[0] === "pr" && args[1] === "create") || apiPrCreationRepository(args))) {
       exposure = { reminder: true, settled: true, event: "pr-create", kind: "pr-create" };
     } else if (executable === "gh" && args[0] === "pr" && args[1] === "reopen") {
       exposure = { reminder: true, settled: true, event: "pr-create", kind: "pr-reopen" };

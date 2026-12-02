@@ -30,6 +30,7 @@ import {
   isReviewTransitionSuspended,
   requiredReviewLanes,
   reviewRange,
+  reviewApiPrCreationRepository,
   reviewTranscriptFacts,
   type ReviewBoundaryEvent,
   type ReviewLane,
@@ -250,11 +251,25 @@ export function resultText(value: unknown): string {
     .map((key) => resultText(record[key])).filter(Boolean).join("\n");
 }
 
-function createdPrTarget(event: unknown): CreatedPrTarget | undefined {
+function createdPrTarget(event: unknown, api = false): CreatedPrTarget | undefined {
+  const text = resultText(event);
+  const lines = text.split(/\r?\n/).map(line => line.trim());
+  if (api) {
+    // gh api normally returns JSON; --jq may instead return a compact object
+    // or the URL alone. Only accept a web PR URL, not the API resource URL.
+    for (const candidate of [text, ...lines]) {
+      try {
+        const parsed = JSON.parse(candidate);
+        const url = typeof parsed === "string" ? parsed : parsed?.html_url ?? parsed?.url;
+        if (typeof url === "string") {
+          const target = createdPrTarget(url);
+          if (target && (parsed?.number === undefined || parsed.number === target.number)) lines.push(url);
+        }
+      } catch { /* Other text is not a creation receipt. */ }
+    }
+  }
   const urls = [...new Set(
-    resultText(event)
-      .split(/\r?\n/)
-      .map((line) => line.trim())
+    lines
       .filter((line) => /^https:\/\/[^/\s]+\/[^/\s]+\/[^/\s]+\/pull\/[1-9]\d*\/?$/.test(line)),
   )];
   if (urls.length !== 1) return undefined;
@@ -811,15 +826,17 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     if (boundary) {
       if (boundary.cloneTargetPreexisted) return;
       const invocation = boundary.invocation;
+      const apiRepository = reviewApiPrCreationRepository(invocation.command);
       const createdPr = boundary.classification.kind === "pr-create"
-        ? createdPrTarget(event)
+        ? createdPrTarget(event, !!apiRepository)
         : undefined;
+      if (apiRepository && createdPr?.repository !== apiRepository) return;
       let repo = boundary.repo ?? resolveShellInvocationRepo(invocation);
       if (!repo && createdPr
         && invocation.certain
         && invocation.cwd === ctx.cwd
         && !findGitRoot(invocation.cwd)
-        && /^gh\s+pr\s+create(?:\s|$)/.test(invocation.command)) {
+        && (apiRepository || /^gh\s+pr\s+create(?:\s|$)/.test(invocation.command))) {
         repo = recallActiveRepo();
       }
       if (!repo) {

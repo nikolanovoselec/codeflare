@@ -27,13 +27,22 @@ interface InitProgressProps {
   connectingTerminal?: string;
 }
 
+const USER_EMAIL_DISPLAY_LIMIT = 26;
+
+function displayUserEmail(email: string): string {
+  const characters = Array.from(email);
+  return characters.length > USER_EMAIL_DISPLAY_LIMIT
+    ? `${characters.slice(0, USER_EMAIL_DISPLAY_LIMIT - 3).join('')}...`
+    : email;
+}
+
 // Verification shares the workspace sync row.
 const stages: { key: InitStage; label: string }[] = [
   { key: 'creating', label: 'Creating session' },
   { key: 'starting', label: 'Starting container' },
   { key: 'syncing', label: 'Syncing workspace' },
   { key: 'mounting', label: 'Preparing environment' },
-  { key: 'ready', label: 'Ready to open' },
+  { key: 'ready', label: 'Loading Terminal' },
 ];
 
 // Stage-to-icon mapping (used for both hero icon and step icons)
@@ -48,13 +57,14 @@ const stageIcons: Record<string, string> = {
 };
 
 const InitProgressComponent: Component<InitProgressProps> = (props) => {
+  const isVibeStartup = () => props.openReady !== undefined;
   const preparingChat = () => props.progress?.stage === 'ready' && props.openReady === false;
   const connectingTerminal = () => props.progress?.stage === 'ready' && !!props.connectingTerminal;
   const displayStage = () => props.progress?.stage === 'verifying' ? 'syncing' : props.progress?.stage;
-  const { getElapsedTime, completedChatTime, formatTotalTime } = useStageTimings(
+  const { getElapsedTime, completedSurfaceTime, formatTotalTime } = useStageTimings(
     displayStage,
     () => props.progress,
-    preparingChat,
+    () => preparingChat() || connectingTerminal(),
   );
 
   const currentStageIndex = () => {
@@ -77,7 +87,7 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
   // Get details for the current stage, enriched with session info
   const stageDetails = () => {
     const baseDetails = props.progress?.details || [];
-    const enrichedDetails = [...baseDetails];
+    const enrichedDetails = baseDetails.filter(detail => !isVibeStartup() || detail.key !== 'Terminal');
 
     // Add session ID if available
     if (props.sessionId) {
@@ -93,13 +103,11 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
   const isComplete = () => props.progress?.stage === 'ready' && props.openReady !== false && !connectingTerminal();
   const isError = () => props.progress?.stage === 'error';
   const progressPercent = () => props.progress?.progress ?? 0;
-  const finalLabel = () => isComplete()
-    ? completedChatTime() !== null ? 'Loading Chat' : 'Ready to open'
-    : props.openReady !== undefined ? 'Loading Chat' : 'Connecting Terminal';
+  const finalLabel = () => isVibeStartup() ? 'Loading Vibes' : 'Loading Terminal';
   const statusMessage = () => {
-    if (preparingChat()) return 'Loading Chat';
+    if (preparingChat()) return 'Loading Vibes';
     if (connectingTerminal()) return props.connectingTerminal;
-    if (isComplete()) return 'Ready to open';
+    if (isComplete()) return undefined;
     if (props.progress?.stage === 'verifying') return 'Syncing workspace';
     if (displayStage() === 'mounting') return 'Preparing environment';
     return props.progress?.message ?? 'Initializing...';
@@ -147,7 +155,7 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
 
       <div class="init-progress-header">
         <h2>Starting "{props.sessionName}"</h2>
-        <p class="init-progress-subtitle">{statusMessage()}</p>
+        <Show when={statusMessage()}>{message => <p class="init-progress-subtitle">{message()}</p>}</Show>
       </div>
 
       <div
@@ -165,10 +173,12 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
       </div>
 
       <ul class="init-progress-stages">
-        <For each={stages}>
+        <For each={preparingChat() || connectingTerminal() || completedSurfaceTime() !== null ? stages : stages.slice(0, -1)}>
           {(stage, index) => {
             const status = () => getStageStatus(stage.key);
             const elapsedTime = () => getElapsedTime(stage.key, getStageStatus);
+            const environmentUntimed = () => isVibeStartup() && stage.key === 'mounting'
+              && status() === 'completed' && !elapsedTime();
             return (
               <li
                 class={`init-progress-stage init-progress-stage--${status()}`}
@@ -197,9 +207,11 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
                   <span class="init-progress-stage-label">{stage.key === 'ready' ? finalLabel() : stage.label}</span>
                   <span
                     class="init-progress-stage-time"
+                    classList={{ 'init-progress-stage-time--finished': stage.key === 'ready' && isComplete() && completedSurfaceTime() !== null }}
+                    title={environmentUntimed() ? 'Duration not measured' : undefined}
                     data-testid={`init-progress-step-${index()}-time`}
                   >
-                    {elapsedTime() || (status() === 'active' ? '...' : '')}
+                    {elapsedTime() || (environmentUntimed() ? '—' : status() === 'active' && !isComplete() ? '...' : '')}
                   </span>
                 </div>
               </li>
@@ -217,7 +229,7 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
               <div class="init-progress-detail">
                 <span class="init-progress-detail-key">{detail.key}</span>
                 <span class="init-progress-detail-value">
-                  {detail.value}
+                  {detail.key === 'User' ? displayUserEmail(detail.value) : detail.value}
                 </span>
               </div>
             )}

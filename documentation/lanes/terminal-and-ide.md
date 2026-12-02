@@ -83,17 +83,18 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - The [Layout regression](../../web-ui/src/__tests__/components/Layout.test.tsx) simulates a failed Host writer start and verifies the same request retries with Open gated. Hosted writer-start recovery is unexercised.
 - Separately, the [Host smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs) waits beyond the 25-second writer budget after passive preload. That budget does not start until a request can open the writer. The smoke does not establish browser visibility.
 - Mark hosted recovery unexercised if you cannot confirm visibility, the loading state, frame identity, or the relevant timing.
-- While waiting for Open, Vibe shows **Loading Chat** with the same one-decimal elapsed timer as the other startup steps and a loading icon that spins with default motion.
-- With a non-green theme accent, check the final startup row, not the subtitle. For **Loading Chat**, expect accent text and a muted-accent icon background.
-- When **Open** appears, the row still says **Loading Chat** with its final elapsed time, success text, and a muted-success icon background.
+- While waiting for Open, Vibe shows **Loading Vibes** with the same one-decimal elapsed timer as the other startup steps and a loading icon that spins with default motion.
+- With a non-green theme accent, check the final startup row, not the subtitle. For **Loading Vibes**, expect accent text and a muted-accent icon background.
+- When **Open** appears, the row still says **Loading Vibes** with its frozen elapsed time in success green, success text, and a muted-success icon background.
+- Vibe does not show Terminal in Details. If startup polling did not observe the Preparing environment stage, that row shows a dash instead of a duration.
 - Repeat with reduced motion enabled: the timer still advances, but the icon does not spin.
-- In a fresh and a restored Classic Pi Code start, record the completed step durations. They stay visible through **Connecting Terminal** and **Ready to open**, even if a new generation replaces the terminal pane.
+- In a fresh and a restored Classic Pi Code start, record the completed step durations. They stay visible even if a new generation replaces the terminal pane. If the browser still has to attach, the final row shows **Loading Terminal** and an elapsed timer that freezes in success green when **Open** appears. If the terminal is already attached, expect no loading row. **Open** signals completion without a readiness subtitle.
 - The [startup-view regression](../../web-ui/src/__tests__/stores/session.test.ts) covers a remount and a new Start ([REQ-TERM-043](../../sdd/spec/terminal.md#req-term-043-visible-terminal-readiness-gating)).
 - **Open** follows both native Pi readiness and single-pane browser attachment. Click it and type a disposable draft without submitting it. Confirm Pi accepts input immediately, without a second startup wait. No inference is needed for this check.
 - In Standard and Pro where available, start Chat-first and Terminal-first in Classic. Send a synthetic message, Stop normally, then Resume in the same surface. Switch inside the workspace to verify the other writer opens the same conversation.
 - On a disposable account, start a legacy Classic Pi session without a stored mode from its card without choosing a mode.
 - With a saved Code session, set the Dashboard preference to **Vibe** and the default workspace to **VS Code**. Confirm the picker is hidden. Restart that stopped Classic Pi session.
-- In both runs, verify **Loading Chat** never appears and **Open** reveals the already-mounted Terminal.
+- In both runs, verify **Loading Vibes** never appears and **Open** reveals the already-mounted Terminal.
 - Record stage changes during one cold Code and one cold Vibe Start. Transient probes must not rewind progress; a confirmed failure can still end startup.
 - For Vibe, record iframe creation, loader removal, **Open** availability, and empty-history compaction separately. Do not refresh a slow history load.
 - The [Layout regression](../../web-ui/src/__tests__/components/Layout.test.tsx) checks that the startup UI stays mounted while the first Host status is pending ([REQ-TERM-043 AC6](../../sdd/spec/terminal.md#req-term-043-visible-terminal-readiness-gating)). It uses a mock Terminal and does not track sockets.
@@ -244,6 +245,7 @@ Use these checks for the handoff header in [REQ-AGENT-272](../../sdd/spec/agents
 - Open a saved populated conversation and verify it starts full-size. Enable reduced motion and verify empty Chat expands instantly after the first message.
 - In a Vibe workspace narrower than 1440 CSS px, open Files and return before sending a message. Files gets the full panel. An early native question remains reachable without typing a message.
 - At 1440 CSS px in a fresh browser profile, verify the Files pane is closed. Use **Expand workspace panel**, choose Files, and preview a file beside empty Chat. The open pane uses the normal frame height ([REQ-AGENT-305](../../sdd/spec/agents.md#req-agent-305-side-by-side-files-in-vibe)).
+- In an empty Vibe chat, open and dismiss the model picker, reasoning picker, and `/advisor` in turn. Each uses the normal frame height without clipping; when nothing else needs the space, the same chat returns to compact height.
 - With an empty Chat, open Sessions and compare its height with Files open. Both use full height. Close both panes: the composer returns to compact height without reloading ([REQ-AGENT-296 AC3](../../sdd/spec/agents.md#req-agent-296-vibe-sessions-sidebar-preference)).
 - Use **+** and select a different, non-archived conversation in Sessions. Its footer shows **Creating conversation…** or **Opening conversation…**, then clears on Ready or failure ([REQ-AGENT-308](../../sdd/spec/agents.md#req-agent-308-vibe-conversation-switch-feedback)).
 - The main token/context bar shows `© <current year> Coreflare Inc.` at its left edge, using the browser’s calendar year ([REQ-AGENT-309](../../sdd/spec/agents.md#req-agent-309-vibe-status-bar-copyright)).

@@ -338,6 +338,18 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       await vi.advanceTimersByTimeAsync(200);
       expect(panel.style.maxHeight).toBe('160px');
 
+      let modalOpen = false;
+      Object.assign(doc.querySelector('pi-web-app')!, { isRenderedModalOpen: () => modalOpen });
+      modalOpen = true;
+      doc.dispatchEvent(new Event('focusin'));
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('');
+      modalOpen = false;
+      doc.dispatchEvent(new Event('focusout'));
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('160px');
+      expect(chatFrame()).toBe(frame);
+
       const split = doc.createElement('div');
       split.className = 'shell';
       shell.appendChild(split);

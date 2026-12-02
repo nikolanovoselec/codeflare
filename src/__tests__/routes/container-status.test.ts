@@ -131,9 +131,10 @@ describe('Container Status Routes', () => {
       const res = await app.request(`/container/startup-status${sessionQuery}`);
 
       expect(res.status).toBe(200);
-      const body = await res.json() as { stage: string; progress: number };
-      expect(body.stage).toBe('starting');
-      expect(body.progress).toBe(10);
+      expect(await res.json()).toMatchObject({
+        stage: 'starting', progress: 10, message: 'Container is starting...',
+        details: { containerStatus: 'stopped' },
+      });
     });
 
     it.each(['failed', 'timeout'] as const)('REQ-SESSION-015: unverified managed policy reports %s without Ready', async startupPolicyError => {

@@ -651,6 +651,25 @@ describe('Pi marker-or-dialog review ingress', () => {
     await expectAutomaticDeliveryPlan('gh pr create --base main', false);
   });
 
+  it.each([
+    ['POST', 'repos/owner/repo/pulls', '{"number":42,"url":"https://github.com/owner/repo/pull/42"}', true],
+    ['POST', 'repos/owner/repo/pulls', '{"html_url":"https://github.com/owner/repo/pull/42"}', true],
+    ['POST', 'repos/owner/repo/pulls', 'ok', false],
+    ['POST', 'repos/other/repo/pulls', 'https://github.com/owner/repo/pull/42', false],
+    ['POST', 'repos/owner/repo/pulls', 'https://github.com/other/repo/pull/42', false],
+    ['GET', 'repos/owner/repo/pulls', 'https://github.com/owner/repo/pull/42', false],
+    ['PATCH', 'repos/owner/repo/pulls/42', 'https://github.com/owner/repo/pull/42', false],
+  ] as const)('qualifies gh api %s %s only with exact creation evidence (%s)', async (method, endpoint, output, expected) => {
+    const input = fixture();
+    const queryPr = vi.fn(async () => input.pr);
+    const app = await harness(input, [], { queryPr });
+    app.ctx.cwd = dirname(input.repo);
+    rememberActiveRepo(input.repo);
+    await app.emit('tool_result', boundary(`gh api -X ${method} ${endpoint} --input -`, 'api-create', output));
+    expect(app.sent.map(message => message.customType)).toEqual(expected ? ['pr-boundary-launch-plan'] : []);
+    if (expected) expect(queryPr).toHaveBeenCalledWith(input.repo, 'https://github.com/owner/repo/pull/42');
+  });
+
   it('uses the exact created PR URL with the remembered checkout from a workspace CWD', async () => {
     const input = fixture();
     const queryPr = vi.fn(async () => input.pr);

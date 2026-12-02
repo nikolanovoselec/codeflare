@@ -2322,7 +2322,7 @@ describe('Session Store', () => {
         expect(screen.getByTestId('init-progress-step-0-time')).toHaveTextContent('2.0s');
         expect(screen.getByTestId('init-progress-step-1-time')).toHaveTextContent('3.0s');
         expect(screen.getByTestId('init-progress-step-3-time')).toHaveTextContent('4.0s');
-        expect(screen.getByText('Connecting Terminal', { selector: '.init-progress-stage-label' })).toBeVisible();
+        expect(screen.getByText('Loading Terminal', { selector: '.init-progress-stage-label' })).toBeVisible();
         setConnecting(undefined);
         expect(screen.getByText('Started in 9.0s')).toBeVisible();
         now.mockReturnValue(12000);

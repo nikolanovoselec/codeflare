@@ -4,6 +4,12 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-02: Startup presentation and Vibe picker space
+
+- [Shared startup progress](terminal.md#req-term-049-shared-workspace-startup-progress) uses surface-specific labels, green frozen timers, and a 26-character email display cap. Open signals readiness without a duplicate subtitle.
+- [Empty Vibe](agents.md#req-agent-287-empty-and-restored-vibe-layout) expands while a picker is open, without reloading the chat.
+- [Pi review delivery](agents.md#req-agent-036-pr-boundary-review-trigger-conditions) recognizes verified pull request creation through `gh api`.
+
 ## 2026-12-01: Vibe Sessions feedback and status bars
 
 - [Sessions](agents.md#req-agent-296-vibe-sessions-sidebar-preference) expands empty Chat to normal height. The sidebar footer [shows conversation changes](agents.md#req-agent-308-vibe-conversation-switch-feedback) while the existing status observer checks for the destination.

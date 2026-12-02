@@ -31,6 +31,8 @@ interface PiWebChatProps extends ConversationFeedback {
   fitTabletKeyboard?: boolean;
 }
 
+type StockApp = Element & { isRenderedModalOpen?(): boolean };
+
 type StockHistory = HTMLElement & {
   sessionId?: string; historyReady?: boolean; messageTotal?: number; messages?: unknown[]; hasMore?: boolean;
   pendingDialogs?: unknown[]; closedDialogs?: unknown[];
@@ -129,7 +131,7 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
     if (animate) expansionTimer = setTimeout(() => props.onPanelSize?.(), 300);
   };
 
-  const watchCompactHistory = (frame: HTMLIFrameElement, doc: Document, app: Element) => {
+  const watchCompactHistory = (frame: HTMLIFrameElement, doc: Document, app: StockApp) => {
     // The embedded client reflects history readiness even when the empty
     // transcript has no DOM changes. Brief sampling also covers older frames.
     let checkedChat: StockHistory | null | undefined;
@@ -139,13 +141,14 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
       .filter((part): part is HTMLElement => part instanceof (doc.defaultView?.HTMLElement ?? HTMLElement)
         && (part.slot === 'composer' || part.slot === 'status'));
     let complete = false;
+    let disposed = false;
     let checks = 0;
     let sampling: ReturnType<typeof setInterval> | undefined;
     const dom = new MutationObserver(() => sample());
     const layout = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => sample());
     const stopSampling = () => { clearInterval(sampling); sampling = undefined; };
     const sample = () => {
-      if (complete || !frame.isConnected || frame.contentDocument !== doc) return;
+      if (disposed || complete || !frame.isConnected || frame.contentDocument !== doc) return;
       const chat = app.shadowRoot?.querySelector<StockHistory>('main.chat-view > conversation-layout > chat-view') ?? null;
       if (chat !== checkedChat) {
         measuredCompactHeight = undefined;
@@ -173,9 +176,9 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
       const visibleMessage = (message: unknown) => !message || typeof message !== 'object'
         || !('role' in message) || message.role !== 'system';
       if (chat.messageTotal > chat.messages.length || chat.messages.some(visibleMessage)) complete = true;
-      if (complete || chat.pendingDialogs?.length || chat.closedDialogs?.length) {
+      if (complete || app.isRenderedModalOpen?.() || chat.pendingDialogs?.length || chat.closedDialogs?.length) {
         compact(undefined, complete);
-        if (complete) { stopSampling(); dom.disconnect(); layout?.disconnect(); }
+        if (complete) stopCompactWatch?.();
         return;
       }
       // Keep the stock Files and Sessions panes usable before the first message.
@@ -202,8 +205,20 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
     };
     if (app.shadowRoot) dom.observe(app.shadowRoot, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
     layout?.observe(frame);
+    // Native modal focus changes can happen entirely inside stock shadow roots.
+    const modalFocusChanged = () => queueMicrotask(sample);
+    doc.addEventListener('focusin', modalFocusChanged);
+    doc.addEventListener('focusout', modalFocusChanged);
     sampleCompactHistory = sample;
-    stopCompactWatch = () => { sampleCompactHistory = undefined; stopSampling(); dom.disconnect(); layout?.disconnect(); };
+    stopCompactWatch = () => {
+      disposed = true;
+      sampleCompactHistory = undefined;
+      stopSampling();
+      dom.disconnect();
+      layout?.disconnect();
+      doc.removeEventListener('focusin', modalFocusChanged);
+      doc.removeEventListener('focusout', modalFocusChanged);
+    };
     sampling = setInterval(() => {
       sample();
       if (++checks >= 50) stopSampling();
