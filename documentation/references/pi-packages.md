@@ -136,6 +136,8 @@ Resuming a paused or blocked Goal resets its stall streak. <!-- @impl: scripts/p
 
 One compact footer shows state and displays accumulated duration only while active. Goal and Plan cannot start over one another. [Managed Goal](../../sdd/spec/agents.md#req-agent-293-managed-goal-alongside-todo-loop)
 
+If you activate a Goal during an ordinary turn, a progress report for that Goal in the same turn records nothing. Report progress on the next Goal-owned turn. [Continuation safety](../../sdd/spec/agents.md#req-agent-294-managed-goal-continuation-safety)
+
 With `always`, `goal_progress`, `goal_complete`, and `goal_blocked` can appear before the first Goal. An active Plan still limits exposure to its allowlist and helpers. If its restored policy is missing or malformed, Pi exposes only bootstrap tools, not Goal tools ([REQ-AGENT-158](../../sdd/spec/agents.md#req-agent-158-bounded-initial-pi-tool-exposure)). `goal_wait` is blocked in capability search, exact activation, and direct calls ([REQ-AGENT-248](../../sdd/spec/agents.md#req-agent-248-managed-goal_wait-exclusion)).
 
 The [Shadow Pins gate](../lanes/ci-cd.md#shadow-pin-ownership-and-mutation-boundaries) requires the exact locked Goal candidate to pass the Codeflare transform before opening an update PR. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> The image warms the installed entrypoint and verifies cache reuse in a fresh Pi process. <!-- @impl: Dockerfile::goal_hit -->

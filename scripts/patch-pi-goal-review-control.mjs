@@ -35,13 +35,13 @@ const REVIEWED_05415 = {
   'src/goal-contract.ts': ['8add9c3b4715b09c79962e1aefe0279a9a83fabf3e4a998cef2fff2bc2f29d15'],
   'src/goal.ts': ['edfc9affd3b7b9492f31fea833a67590a97b51a94a68cf39e95908424cf4db3e', '12c9c560d54c1d455ecb69547454b356d2f3386acbe5c63920668e7f6bc8fbd0'],
   'src/index.ts': ['6ab0c01a44bf7bb78010c9d55713edbacb5a1bfbaa10d558835f906d589b6082'],
-  'src/lifecycle.ts': ['e758af48b13dd7688bbc6adb9a2881f6cc0d7c34b702eb37b894d22d79b10a23', '9c820876c4ef5dc29a0b0eedb99bbbd0e8adf844548e2846eab05f2f46edb0b2', '1b382e17997fd6787a840c458485c9154762b5cad6353e8a14564af6f14726e0', '2394e7a07b77e87a4f8b69e2344a211cb70b9db6800e46f5850ed9aae090ecbb', 'eb23482044fd703e3309cc1cdfaa080339dfc8cba1935ab48d753ac63bbf58a3'],
+  'src/lifecycle.ts': ['e758af48b13dd7688bbc6adb9a2881f6cc0d7c34b702eb37b894d22d79b10a23', '9c820876c4ef5dc29a0b0eedb99bbbd0e8adf844548e2846eab05f2f46edb0b2', '1b382e17997fd6787a840c458485c9154762b5cad6353e8a14564af6f14726e0', '2394e7a07b77e87a4f8b69e2344a211cb70b9db6800e46f5850ed9aae090ecbb', 'eb23482044fd703e3309cc1cdfaa080339dfc8cba1935ab48d753ac63bbf58a3', 'a6d86d3c9210b047a3aa058771b4c1fb45031ae31919cb80f9f873e301ce34cf'],
   'src/markers.ts': ['cfd25799640ac51230c7f11740cb7d8dd955d7ef7c461e0d3ca9286a7968d837'],
   'src/menu.ts': ['5a64f4eb6c1bc1d2cc02956df30b3f5eeaf9cedafaf7265704c1c958758fede4'],
   'src/persistence.ts': ['fc4a213f97c9396fcdfa9123266c4095d092e64bdc96f5e45322e471614bd47c', '569a15d883edc43f65caf4e2cc4c2aad35c849f0929366d6c693c0ed0d203306', '4fa8d1bc25bd671476d8eca90b1172258729169d5d7dbcedb76a5771c86590d3'],
   'src/prompts.ts': ['9aec92ac4d8319dd1086a072271c75be8f638a0692fd8a03d10fda4b9337c88c', '8595c4a6aee3b485504f6c0d0ab51091d669fc6bfd9ff89ba94c251934ef2231', 'f32fec7ff2b06897024610b420064f007191732c7f7559a79212ced6063f1f93', 'c0c33c9dfd8aa073dc8556c3ded2ad776042e339a3cc20218fb89c03fa803fdb'],
   'src/run-protocol.ts': ['05a387d77f28502eca06213460fdb375614d784741a306b7e66a7fff9bd3bba3'],
-  'src/runtime.ts': ['4dbb2be140a035241265724ebb91401a08417f4d8abed2e58973bf8baa72f706', '3c44ff728961ab627b334a32ce847cfdfefa6125763e9839680df63d2eee1ea0', '4019c9459448c51f3c0efdf4ba8544b4a7b9ebbb74651ff37c9b3204126621b6', '882f238d3fcab62fc66585cd2d6c280bbc82b4ad07fc0b0a432e2f1d1fa18a13', '8b4d5d333ad9fd6d72ff5af197373df355e9ead3e6e4a6b5bf4ed189084dfd35', 'bead8799b2875ddac71c071b26b557aad8d359ec5e028db1f9e3e16b363a983a'],
+  'src/runtime.ts': ['4dbb2be140a035241265724ebb91401a08417f4d8abed2e58973bf8baa72f706', '3c44ff728961ab627b334a32ce847cfdfefa6125763e9839680df63d2eee1ea0', '4019c9459448c51f3c0efdf4ba8544b4a7b9ebbb74651ff37c9b3204126621b6', '882f238d3fcab62fc66585cd2d6c280bbc82b4ad07fc0b0a432e2f1d1fa18a13', '8b4d5d333ad9fd6d72ff5af197373df355e9ead3e6e4a6b5bf4ed189084dfd35', 'bead8799b2875ddac71c071b26b557aad8d359ec5e028db1f9e3e16b363a983a', '3d991b39fd44e11e15912e8bd1eb186d675b2108f3050bd1643d4f3c76711868'],
   'src/safety.ts': ['e12c9fb224286697b4424c976a5c159c2a2bdca70feb34e756b208f92182b8e8', 'd08d3a99ac0b4e4e0c87c5c81eb30ea5df832632078a6ab6283aeb01a3a6ff5d', 'bbc3cf5eb62de385a45ba305234714ecaa6dc45388c4a5850c15f4afcc54934a', '9080f7f0d651318c57007b30da982355bd4bc838757bcb80b5731a373aed1a44'],
   'src/settings-ui.ts': ['a0482ed1fb6bf15a00a251ea576419248e9ae81fbae485145ae78a62798127d5'],
   'src/settings.ts': ['0a16915b084ffc1ec69e3884fe29e8ab2edb3675e5d87f8ccff67e386c3bd4b9', 'e2fafa65a07b40a8c7fbd46fcf95c3177ecd16afaa961443dbdd69d312689ba4', 'b849014f307cafca8195ecbaafd95c2c075226542b9c86a4a025214aa06210e3', 'e579b7dce3886a111e91e5731a3b4f63de0386bfbe7981198c7803246ff362bf'],
@@ -65,13 +65,13 @@ const REVIEWED_0550 = {
   'src/goal-contract.ts': ['8add9c3b4715b09c79962e1aefe0279a9a83fabf3e4a998cef2fff2bc2f29d15'],
   'src/goal.ts': ['edfc9affd3b7b9492f31fea833a67590a97b51a94a68cf39e95908424cf4db3e', '12c9c560d54c1d455ecb69547454b356d2f3386acbe5c63920668e7f6bc8fbd0'],
   'src/index.ts': ['6ab0c01a44bf7bb78010c9d55713edbacb5a1bfbaa10d558835f906d589b6082'],
-  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898', 'b6c28b62e4392d84878af4507fc06f9611b6b0c402b7b6f12b49b4c58704d536', '8983470c4579e3eb37b92dd46ff3c4ab9e4e979fd60f7a4a94a56e1ac2dae0bb', '67548a689ea051c80f42436c4b3a84a9273bce873adde337dbcb2282ab75bead', 'dceebdcf943b208c83d533bb428b0545cc435b7119c6c361f68415823cd46ebc'],
+  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898', 'b6c28b62e4392d84878af4507fc06f9611b6b0c402b7b6f12b49b4c58704d536', '8983470c4579e3eb37b92dd46ff3c4ab9e4e979fd60f7a4a94a56e1ac2dae0bb', '67548a689ea051c80f42436c4b3a84a9273bce873adde337dbcb2282ab75bead', 'dceebdcf943b208c83d533bb428b0545cc435b7119c6c361f68415823cd46ebc', 'bb4340b0fc2fb8aa7ffc8472b3ce73e2629fc528caac0b2fc82fc50e60c28caf'],
   'src/markers.ts': ['cfd25799640ac51230c7f11740cb7d8dd955d7ef7c461e0d3ca9286a7968d837'],
   'src/menu.ts': ['5a64f4eb6c1bc1d2cc02956df30b3f5eeaf9cedafaf7265704c1c958758fede4'],
   'src/persistence.ts': ['a8133d3e0c045bc1f1e7e92e0f1a39d29354a0544929bbf087e6bd87599289eb', '7534d0c683a977707c11e47ab6c65fada16026160f50eb5507f4a82c7bf8de89', '23dce41d29b14c749761a7be9102eadbf406b17b2143d066aeddf3d62cceb94f'],
   'src/prompts.ts': ['9aec92ac4d8319dd1086a072271c75be8f638a0692fd8a03d10fda4b9337c88c', 'f32fec7ff2b06897024610b420064f007191732c7f7559a79212ced6063f1f93', 'c0c33c9dfd8aa073dc8556c3ded2ad776042e339a3cc20218fb89c03fa803fdb'],
   'src/run-protocol.ts': ['05a387d77f28502eca06213460fdb375614d784741a306b7e66a7fff9bd3bba3'],
-  'src/runtime.ts': ['4209576f004cf53acfd2921e61e3c2bdfc1239de02213e9389162b7ac570e108', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01', '300b60e53fe9b5e03464a63dd95aca2b434ddd9239d98149eec947acac05506f', '4f1ff5b26b246756748dd7d0a001148a7b55faeb16f03b834b46a98916fb1f86', '7f457328e2e83940a9968d643579545d9b6f294c42df6180fb70fd0691f73dfc', '6c5a48d949abd0554ecf37f15165b044d77a11babe333372b6cc45c17975c138'],
+  'src/runtime.ts': ['4209576f004cf53acfd2921e61e3c2bdfc1239de02213e9389162b7ac570e108', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01', '300b60e53fe9b5e03464a63dd95aca2b434ddd9239d98149eec947acac05506f', '4f1ff5b26b246756748dd7d0a001148a7b55faeb16f03b834b46a98916fb1f86', '7f457328e2e83940a9968d643579545d9b6f294c42df6180fb70fd0691f73dfc', '6c5a48d949abd0554ecf37f15165b044d77a11babe333372b6cc45c17975c138', '273dbaff0709b5fe98c918a51981208f3a5db22e28810e857806c9e7586ae2d1'],
   'src/safety.ts': ['e12c9fb224286697b4424c976a5c159c2a2bdca70feb34e756b208f92182b8e8', 'd08d3a99ac0b4e4e0c87c5c81eb30ea5df832632078a6ab6283aeb01a3a6ff5d', 'bbc3cf5eb62de385a45ba305234714ecaa6dc45388c4a5850c15f4afcc54934a', '9080f7f0d651318c57007b30da982355bd4bc838757bcb80b5731a373aed1a44'],
   'src/settings-ui.ts': ['f53f1bdd172677f94086e2337f70156fb32b96fdf5575bc990cb514aff6b46ca'],
   'src/settings.ts': ['13f44680f34aa5faf06e7fbb172afbed815d705dc225f57930435a4cb5a54dcd', 'fde069d225410345e89e6ec20ec0bf3a01294a76034f09a395d4823d8f8d8293', '581a46716081b85f0f43a3d2662fdfc0e258a9a77cab68104968b5bd5f5427cc'],
@@ -93,13 +93,13 @@ const REVIEWED_0555 = {
   'src/goal-contract.ts': ['8add9c3b4715b09c79962e1aefe0279a9a83fabf3e4a998cef2fff2bc2f29d15'],
   'src/goal.ts': ['edfc9affd3b7b9492f31fea833a67590a97b51a94a68cf39e95908424cf4db3e', '12c9c560d54c1d455ecb69547454b356d2f3386acbe5c63920668e7f6bc8fbd0'],
   'src/index.ts': ['6ab0c01a44bf7bb78010c9d55713edbacb5a1bfbaa10d558835f906d589b6082'],
-  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898', 'b6c28b62e4392d84878af4507fc06f9611b6b0c402b7b6f12b49b4c58704d536', '8983470c4579e3eb37b92dd46ff3c4ab9e4e979fd60f7a4a94a56e1ac2dae0bb', '67548a689ea051c80f42436c4b3a84a9273bce873adde337dbcb2282ab75bead', 'dceebdcf943b208c83d533bb428b0545cc435b7119c6c361f68415823cd46ebc'],
+  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898', 'b6c28b62e4392d84878af4507fc06f9611b6b0c402b7b6f12b49b4c58704d536', '8983470c4579e3eb37b92dd46ff3c4ab9e4e979fd60f7a4a94a56e1ac2dae0bb', '67548a689ea051c80f42436c4b3a84a9273bce873adde337dbcb2282ab75bead', 'dceebdcf943b208c83d533bb428b0545cc435b7119c6c361f68415823cd46ebc', 'bb4340b0fc2fb8aa7ffc8472b3ce73e2629fc528caac0b2fc82fc50e60c28caf'],
   'src/markers.ts': ['cfd25799640ac51230c7f11740cb7d8dd955d7ef7c461e0d3ca9286a7968d837'],
   'src/menu.ts': ['5a64f4eb6c1bc1d2cc02956df30b3f5eeaf9cedafaf7265704c1c958758fede4'],
   'src/persistence.ts': ['a8133d3e0c045bc1f1e7e92e0f1a39d29354a0544929bbf087e6bd87599289eb', '7534d0c683a977707c11e47ab6c65fada16026160f50eb5507f4a82c7bf8de89', '23dce41d29b14c749761a7be9102eadbf406b17b2143d066aeddf3d62cceb94f'],
   'src/prompts.ts': ['9aec92ac4d8319dd1086a072271c75be8f638a0692fd8a03d10fda4b9337c88c', 'f32fec7ff2b06897024610b420064f007191732c7f7559a79212ced6063f1f93', 'c0c33c9dfd8aa073dc8556c3ded2ad776042e339a3cc20218fb89c03fa803fdb'],
   'src/run-protocol.ts': ['05a387d77f28502eca06213460fdb375614d784741a306b7e66a7fff9bd3bba3'],
-  'src/runtime.ts': ['e4c63080a85a7059f906ce6342fe2b90eb2826d9afff0accb64b8d080f914fee', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01', '300b60e53fe9b5e03464a63dd95aca2b434ddd9239d98149eec947acac05506f', '4f1ff5b26b246756748dd7d0a001148a7b55faeb16f03b834b46a98916fb1f86', '7f457328e2e83940a9968d643579545d9b6f294c42df6180fb70fd0691f73dfc', '6c5a48d949abd0554ecf37f15165b044d77a11babe333372b6cc45c17975c138'],
+  'src/runtime.ts': ['e4c63080a85a7059f906ce6342fe2b90eb2826d9afff0accb64b8d080f914fee', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01', '300b60e53fe9b5e03464a63dd95aca2b434ddd9239d98149eec947acac05506f', '4f1ff5b26b246756748dd7d0a001148a7b55faeb16f03b834b46a98916fb1f86', '7f457328e2e83940a9968d643579545d9b6f294c42df6180fb70fd0691f73dfc', '6c5a48d949abd0554ecf37f15165b044d77a11babe333372b6cc45c17975c138', '273dbaff0709b5fe98c918a51981208f3a5db22e28810e857806c9e7586ae2d1'],
   'src/safety.ts': ['e12c9fb224286697b4424c976a5c159c2a2bdca70feb34e756b208f92182b8e8', 'bbc3cf5eb62de385a45ba305234714ecaa6dc45388c4a5850c15f4afcc54934a', '9080f7f0d651318c57007b30da982355bd4bc838757bcb80b5731a373aed1a44'],
   'src/settings-ui.ts': ['f53f1bdd172677f94086e2337f70156fb32b96fdf5575bc990cb514aff6b46ca'],
   'src/settings.ts': ['13f44680f34aa5faf06e7fbb172afbed815d705dc225f57930435a4cb5a54dcd', 'fde069d225410345e89e6ec20ec0bf3a01294a76034f09a395d4823d8f8d8293', '581a46716081b85f0f43a3d2662fdfc0e258a9a77cab68104968b5bd5f5427cc'],
@@ -1478,6 +1478,37 @@ function patchProgressActivationTools(source) {
 \t\t\t}`, 'neutral activation result');
 }
 
+function preserveProgressActivationOnRetry(source) {
+  const marker = 'CODEFLARE_GOAL_PROGRESS_ACTIVATION_RETRY';
+  const finish = '\t\tthis.clearAgentRun(true);\n\t\treturn run;';
+  const clear = '\t\tif (!preserveProgressActivation) this.endProgressRun();';
+  if (isCompleteMarkedPatch(source, marker, [finish, clear, 'this.progressRunActivation ??= null;'], 'Goal progress activation retry runtime')) return source;
+  let patched = replaceOnce(source, '\t\tthis.clearAgentRun();\n\t\treturn run;', finish, 'preserve activation at attempt end');
+  patched = replaceOnce(patched,
+    '\tclearAgentRun() {\n\t\tthis.agentRunProgress = undefined;\n\t\tthis.progressRunActivation = undefined;',
+    `\tclearAgentRun(preserveProgressActivation = false) { // ${marker}
+\t\tthis.agentRunProgress = undefined;
+${clear}`, 'clear activation on session reset');
+  return replaceOnce(patched, '\tstartProgressRun() {\n\t\tthis.progressRunActivation = null;\n\t}', `\tstartProgressRun() {
+\t\tthis.progressRunActivation ??= null;
+\t}
+
+\tendProgressRun() {
+\t\tthis.progressRunActivation = undefined;
+\t}`, 'retain activation at retry start');
+}
+
+function clearProgressActivationAtTurnBoundary(source) {
+  const marker = 'CODEFLARE_GOAL_PROGRESS_ACTIVATION_BOUNDARY';
+  const before = '\tpi.on("before_agent_start", (event, ctx) => {\n';
+  const settled = /\tpi\.on\("agent_settled", \(_?event, ctx\) => \{\n/.exec(source)?.[0];
+  const clear = '\t\truntime.endProgressRun();';
+  if (!settled) throw new Error('Goal progress settlement boundary drift');
+  if (isCompleteMarkedPatch(source, marker, [before + clear, settled + clear], 'Goal progress activation cleanup')) return source;
+  const patched = replaceOnce(source, before, `${before}${clear} // ${marker}\n`, 'clear activation before fresh prompt');
+  return replaceOnce(patched, settled, `${settled}${clear}\n`, 'clear activation on settlement');
+}
+
 // Pure source preparation is shared with the reviewed artifact-metadata step;
 // it never imports or executes the upstream package.
 export function preparePiGoalSources(originals) {
@@ -1485,13 +1516,15 @@ export function preparePiGoalSources(originals) {
   // preparation too; the progress marker is not a bypass for those checks.
   const progress = (source, prepare, transform) => transform(prepare(source));
   const lifecycle = patchProgressActivationLifecycle(progress(originals.lifecycle, patchPiGoalLifecycleSource, patchProgressLifecycle));
-  const runtime = patchProgressActivationRuntime(progress(originals.runtime, source => patchPiGoalStatusSource(patchPiGoalRuntimeSource(source)), patchProgressRuntime));
+  const runtime = preserveProgressActivationOnRetry(patchProgressActivationRuntime(progress(originals.runtime,
+    source => patchPiGoalStatusSource(patchPiGoalRuntimeSource(source)), patchProgressRuntime)));
   // The reviewed 0.55 lifecycle exposes the typed custom-run boundary.
   const supportsHiddenGoalMessages = lifecycle.includes('const continuationGoalId = continuation?.goalId;');
   return {
     commands: patchProgressActivationCommands(patchPiGoalCommandsSource(originals.commands)),
     goal: patchPiGoalEntrypointSource(originals.goal),
-    lifecycle: supportsHiddenGoalMessages ? patchHiddenOwnedPromptLifecycle(patchHiddenReminderLifecycle(lifecycle)) : lifecycle,
+    lifecycle: clearProgressActivationAtTurnBoundary(supportsHiddenGoalMessages
+      ? patchHiddenOwnedPromptLifecycle(patchHiddenReminderLifecycle(lifecycle)) : lifecycle),
     prompts: progress(originals.prompts, patchPiGoalPromptsSource, patchProgressPrompts),
     runtime: patchGoalBlockedAttention(supportsHiddenGoalMessages ? patchHiddenOwnedPromptRuntime(patchHiddenReminderRuntime(runtime)) : runtime, 'runtime'),
     settings: progress(originals.settings, patchPiGoalSettingsSource, patchProgressSettings),

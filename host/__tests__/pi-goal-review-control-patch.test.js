@@ -976,7 +976,7 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       assert.deepEqual(s.state(), afterShutdown);
     });
 
-    it('REQ-AGENT-293 AC6: explains mid-turn Goal activation without recording progress', async t => {
+    it('REQ-AGENT-294 AC7: explains mid-turn Goal activation without recording progress', async t => {
       const s = await createStallScenario(t, version, {}, {}, false);
       await s.begin('Ordinary turn already in progress');
       s.harness.ctx.isIdle = () => false;
@@ -995,7 +995,27 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       assert.equal((await s.report('advanced')).content[0].text, 'Goal progress recorded: advanced.');
     });
 
-    it('REQ-AGENT-293 AC6: an unrelated notification run does not get mid-turn Goal guidance', async t => {
+    it('REQ-AGENT-294 AC7: a native retry retains mid-turn Goal guidance without recording progress', async t => {
+      const s = await createStallScenario(t, version, {}, {}, false);
+      await s.begin('Ordinary turn before provider retry');
+      s.harness.ctx.isIdle = () => false;
+      await s.start();
+      const goal = structuredClone(s.state());
+      const writes = s.harness.entries.length;
+      await s.finish('Provider failed', 1, '503 service unavailable', false);
+      await s.harness.dispatch('agent_start'); // Pi retries without before_agent_start.
+      assert.equal((await s.report('advanced')).content[0].text,
+        'The Goal is active. Nothing failed. The next Goal turn will run under it.');
+      assert.equal(s.harness.entries.length, writes);
+      assert.deepEqual(s.state(), goal);
+      s.harness.ctx.isIdle = () => true;
+      await s.finish();
+      assert.match((await s.report('advanced')).content[0].text, /rejected.*does not own/);
+      await s.begin();
+      assert.equal((await s.report('advanced')).content[0].text, 'Goal progress recorded: advanced.');
+    });
+
+    it('REQ-AGENT-294 AC7: an unrelated notification run does not get mid-turn Goal guidance', async t => {
       const s = await createStallScenario(t, version, {}, {}, false);
       s.harness.ctx.isIdle = () => false;
       await s.begin({ content: 'Notification', custom: { role: 'custom', customType: 'external-notification', content: 'Notification' } });
