@@ -668,9 +668,8 @@ export function createPiWebRuntime(options: {
     get ready() { return chatReady && !closed; },
     get opening() { return chatUrl !== undefined && !chatReady && !closed; },
     get chatStartupSignal() { return chatStartup?.signal; },
-    codeAttachmentTicket(verifyProcess: boolean) {
+    codeAttachmentTicket() {
       if (closed || retiring || bootPhase || !terminalTicket || !handoff.permits('terminal', 'work')) return;
-      if (!verifyProcess) return terminalTicket;
       try {
         const observed = receipt('terminal');
         if (observed && !observed.quit && !observed.released && processMatches(observed)) return terminalTicket;

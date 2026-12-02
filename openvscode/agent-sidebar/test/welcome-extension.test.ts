@@ -348,9 +348,9 @@ test('REQ-IDE-065: Live Code terminal relays shared output and detaches on close
     await receive({ type: 'live-code-output', token: start!.token, data: 'existing scrollback' });
     assert.deepEqual(received, ['existing scrollback']);
     terminal.pty.handleInput?.('new prompt\r');
-    assert.deepEqual(host.webviewOutput.pop(), { type: 'live-code-input', token: start!.token, data: 'new prompt\r' });
+    assert.deepEqual(host.webviewOutput.pop(), { type: 'live-code-input', bridge: 'fixed-nonce-value', token: start!.token, data: 'new prompt\r' });
     terminal.pty.close();
-    assert.deepEqual(host.webviewOutput.pop(), { type: 'live-code-stop', token: start!.token });
+    assert.deepEqual(host.webviewOutput.pop(), { type: 'live-code-stop', bridge: 'fixed-nonce-value', token: start!.token });
     await receive({ type: 'live-code-output', token: start!.token, data: 'late output' });
     assert.deepEqual(received, ['existing scrollback']);
   } finally { for (const subscription of subscriptions) subscription.dispose(); }

@@ -77,11 +77,12 @@ it('REQ-IDE-065: existing-only IDE attachment cannot open, kill, or write to a s
   const session = fakeSession(id);
   const input = [];
   let alive = false;
-  let ticket = 'writer-1';
+  const ticket = 'writer-1';
+  let writerAlive = true;
   session.isPtyAlive = () => alive;
   session.write = value => input.push(value);
   session.kill = () => assert.fail('an IDE attachment cannot kill the shared PTY');
-  const { wss, sessionManager } = harness({}, undefined, (target, generation) => target === id && generation === 7 ? ticket : undefined);
+  const { wss, sessionManager } = harness({}, undefined, (target, generation) => target === id && generation === 7 && writerAlive ? ticket : undefined);
   sessionManager.getOrCreate = () => assert.fail('an IDE attachment cannot create or adopt a PTY');
   assert.equal(connect(wss, id, '&attachGeneration=7').closes[0]?.code, 1008);
   sessionManager.sessions.set(id, session);
@@ -91,13 +92,14 @@ it('REQ-IDE-065: existing-only IDE attachment cannot open, kill, or write to a s
   const ws = connect(wss, id, '&attachGeneration=7');
   t.after(() => ws.emit('close', 1000, Buffer.alloc(0)));
   assert.equal(session.clients.has(ws), true);
-  ws.emit('message', Buffer.from(JSON.stringify({ type: 'data', data: 'prompt\r' })));
+  const paste = 'long quoted "prompt" Ω\r'.repeat(100);
+  ws.emit('message', Buffer.from(paste), true);
   ws.emit('message', Buffer.from('{"type":"kill"}'));
-  assert.deepEqual(input, ['prompt\r']);
-  ticket = 'writer-2';
-  ws.emit('message', Buffer.from('stale input'));
+  assert.deepEqual(input, [paste]);
+  writerAlive = false; // The PTY and ticket survive; the Pi writer does not.
+  ws.emit('message', Buffer.from('stale input'), true);
   assert.equal(ws.closes[0]?.code, 1008);
-  assert.deepEqual(input, ['prompt\r']);
+  assert.deepEqual(input, [paste]);
 });
 
 describe('REQ-TERM-023 AC2/AC3: terminal WS event coordination protocol', () => {

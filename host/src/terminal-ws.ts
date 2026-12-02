@@ -20,7 +20,7 @@ export interface TerminalWsDeps {
   logWsEvent: WsEventLogger;
   /** Live readiness flags owned by server.ts's prewarm lifecycle. */
   readiness(): { initFlagObserved: boolean; terminalServiceReady: boolean };
-  primaryAttachment?(sessionId: string, generation: number, verifyProcess: boolean): string | undefined;
+  primaryAttachment?(sessionId: string, generation: number): string | undefined;
   keepalivePingMs: number;
   maxControlMsgLength: number;
 }
@@ -57,11 +57,11 @@ export function attachTerminalConnectionHandler(wss: WebSocketServer, deps: Term
     const attachOnly = query.attachGeneration !== undefined;
     const generation = typeof query.attachGeneration === 'string' && /^[1-9][0-9]*$/.test(query.attachGeneration)
       ? Number(query.attachGeneration) : NaN;
-    const attachment = (verifyProcess: boolean) => Number.isSafeInteger(generation)
-      ? deps.primaryAttachment?.(sessionId, generation, verifyProcess) : undefined;
+    const attachment = () => Number.isSafeInteger(generation)
+      ? deps.primaryAttachment?.(sessionId, generation) : undefined;
     const name = ((query.name as string) ?? '').replace(/[^a-zA-Z0-9 _-]/g, '').slice(0, 100) || 'Terminal';
     const session = attachOnly ? sessionManager.get(sessionId) : sessionManager.getOrCreate(sessionId, name, isManualTab);
-    const ticket = attachOnly && session?.isPtyAlive() ? attachment(true) : undefined;
+    const ticket = attachOnly && session?.isPtyAlive() ? attachment() : undefined;
     if (attachOnly && !ticket) {
       ws.close(1008, 'Running Code terminal unavailable');
       return;
@@ -72,14 +72,14 @@ export function attachTerminalConnectionHandler(wss: WebSocketServer, deps: Term
     }
 
     const attachedPty = session.ptyProcess;
-    const stillAttached = (verifyProcess: boolean) => !!ticket && session.ptyProcess === attachedPty
-      && attachment(verifyProcess) === ticket;
+    const stillAttached = () => !!ticket && session.ptyProcess === attachedPty
+      && attachment() === ticket;
 
     // WebSocket keepalive: send protocol-level ping every 30s to prevent
     // NAT/load-balancer idle timeouts from silently dropping connections
     let lastPongAt = Date.now();
     const pingInterval = setInterval(() => {
-      if (attachOnly && !stillAttached(true)) { ws.close(1008, 'Running Code terminal unavailable'); return; }
+      if (attachOnly && !stillAttached()) { ws.close(1008, 'Running Code terminal unavailable'); return; }
       if (ws.readyState === WebSocket.OPEN) {
         ws.ping();
       }
@@ -90,16 +90,17 @@ export function attachTerminalConnectionHandler(wss: WebSocketServer, deps: Term
     });
 
     // Attach client to session
-    session.attach(ws);
+    session.attach(ws, attachOnly);
 
     log('info', 'WS connected', { session: shortId, ptyAlive: session.isPtyAlive(), ptyPid: session.ptyProcess?.pid ?? null, totalClients: session.clients.size });
     logWsEvent(sessionId, 'connect', { clients: session.clients.size, ptyAlive: session.isPtyAlive(), ptyPid: session.ptyProcess?.pid ?? null });
 
     // Handle incoming messages
     // RAW data goes directly to PTY, JSON only for control messages (resize)
-    ws.on('message', (message: Buffer | string) => {
-      if (attachOnly && !stillAttached(false)) { ws.close(1008, 'Running Code terminal unavailable'); return; }
+    ws.on('message', (message: Buffer | string, binary: boolean) => {
+      if (attachOnly && !stillAttached()) { ws.close(1008, 'Running Code terminal unavailable'); return; }
       const str = message.toString();
+      if (attachOnly && binary) { session.write(str); return; }
 
       // Try to parse as JSON for known control messages only
       // Length-gated: control messages are small; skip parsing for large terminal input
@@ -121,6 +122,7 @@ export function attachTerminalConnectionHandler(wss: WebSocketServer, deps: Term
           }
 
           if (msg.type === 'data' && typeof msg.data === 'string') {
+            if (attachOnly) return;
             session.write(msg.data as string);
             return;
           }
@@ -174,7 +176,7 @@ export function attachTerminalConnectionHandler(wss: WebSocketServer, deps: Term
       }
 
       // Raw terminal input - write directly to PTY
-      session.write(str);
+      if (!attachOnly) session.write(str);
     });
 
     // Handle client disconnect

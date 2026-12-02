@@ -65,20 +65,23 @@ export function buildWelcomePresentation(kind: IdeAgentKind): WelcomePresentatio
 }
 
 // The pinned code-server serves its webview on the owning editor origin. The
-// fragment is only a UI hint; the authenticated Pi Web status route decides
+// stored launch intent is only a UI hint; the authenticated Pi Web status route decides
 // whether this generation still has a current Chat attachment.
-function livePiScript(sessionId: string): string {
+function livePiScript(sessionId: string, nonce: string): string {
   return `
   (() => {
-    const editor = window.top;
-    if (!editor) return;
+    const origin = window.origin;
+    const bridge = ${JSON.stringify(nonce)};
     const sessionId = ${JSON.stringify(sessionId)};
     const prefix = '/api/pi-web/' + sessionId + '/';
+    const key = 'codeflare:ide-pi:' + sessionId;
     const frame = document.getElementById('live-vibe');
     const welcome = document.getElementById('welcome-content');
     const message = document.getElementById('live-pi-status');
     let pending;
     let mounted;
+    let lastLaunch;
+    let selectedIntent;
     let codeGeneration;
     let socket;
     let socketToken;
@@ -94,30 +97,32 @@ function livePiScript(sessionId: string): string {
       codeGeneration = generation;
       vscode.postMessage({ type: 'live-code-select', generation: generation ?? null });
     };
-    const codeMessage = ({ data: message, source, origin }) => {
-      if (source !== window.parent || origin !== editor.location.origin) return;
-      if (!message || typeof message !== 'object') return;
+    const codeMessage = ({ data: message, origin: sender }) => {
+      if (sender !== origin || message?.bridge !== bridge) return;
       if (message.type === 'live-code-start' && codeGeneration && message.generation === codeGeneration
         && Number.isSafeInteger(message.token)) {
         closeCode();
-        const url = new URL('/api/terminal/' + sessionId + '-1/ws', editor.location.href);
+        const url = new URL('/api/terminal/' + sessionId + '-1/ws', origin);
         url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
         url.searchParams.set('attachGeneration', String(codeGeneration));
         const client = socket = new WebSocket(url);
         const token = socketToken = message.token;
+        client.binaryType = 'arraybuffer';
+        const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
         client.onopen = () => {
           if (socket !== client) return;
           client.send(JSON.stringify({ type: 'focus' }));
           if (message.dimensions) client.send(JSON.stringify({ type: 'resize', ...message.dimensions }));
         };
         client.onmessage = ({ data }) => {
-          if (socket !== client || typeof data !== 'string') return;
-          if (data.startsWith('{"type":')) {
+          if (socket !== client) return;
+          if (data instanceof ArrayBuffer) data = decoder.decode(data);
+          else if (typeof data === 'string') {
             try {
               const control = JSON.parse(data);
               if (control.type !== 'restore') return;
               data = control.state;
-            } catch { /* An incomplete JSON record is ordinary terminal output. */ }
+            } catch { return; }
           }
           if (typeof data === 'string') {
             for (let i = 0; i < data.length; i += 32000) {
@@ -138,7 +143,7 @@ function livePiScript(sessionId: string): string {
       if (message.type === 'live-code-stop') { closeCode(); return; }
       if (socket.readyState !== WebSocket.OPEN) return;
       if (message.type === 'live-code-input' && typeof message.data === 'string') {
-        socket.send(JSON.stringify({ type: 'data', data: message.data }));
+        socket.send(new TextEncoder().encode(message.data));
       } else if (message.type === 'live-code-resize') {
         socket.send(JSON.stringify({ type: 'focus' }));
         socket.send(JSON.stringify({ type: 'resize', cols: message.cols, rows: message.rows }));
@@ -153,29 +158,38 @@ function livePiScript(sessionId: string): string {
     const refresh = async () => {
       pending?.abort();
       pending = undefined;
-      let owner;
-      try { owner = new URL(editor.location.href); } catch { return; }
-      if (owner.pathname !== '/api/vscode/' + sessionId + '/') return;
-      const code = /^#cf-pi=terminal:([1-9][0-9]*)$/.exec(owner.hash);
-      if (code && Number.isSafeInteger(Number(code[1]))) {
+      let launch;
+      try { launch = localStorage.getItem(key); } catch { return; }
+      if (launch !== lastLaunch) {
+        lastLaunch = launch;
+        selectedIntent = undefined;
+        const match = /^#cf-pi=(chat|terminal):([1-9][0-9]*):([0-9]+)(?::[a-f0-9-]+)?$/.exec(launch ?? '');
+        if (match) {
+          const generation = Number(match[2]);
+          const age = Date.now() - Number(match[3]);
+          if (Number.isSafeInteger(generation) && age >= 0 && age <= 180000) selectedIntent = { surface: match[1], generation };
+        }
+      }
+      const generation = selectedIntent?.generation;
+      const code = selectedIntent?.surface === 'terminal';
+      if (code) {
         unmount(); welcome.hidden = false; message.hidden = true;
-        selectCode(Number(code[1]));
+        selectCode(generation);
         return;
       }
       selectCode(undefined);
-      const intent = /^#cf-pi=chat:([1-9][0-9]*)$/.exec(owner.hash);
-      if (!intent || !Number.isSafeInteger(Number(intent[1]))) {
+      if (selectedIntent?.surface !== 'chat') {
         unmount(); welcome.hidden = false; message.hidden = true;
         return;
       }
-      if (mounted?.generation !== intent[1]) unmount();
+      if (mounted?.generation !== generation) unmount();
       if (document.visibilityState === 'hidden') return;
       const controller = pending = new AbortController();
       welcome.hidden = true;
       message.hidden = !!mounted;
       message.textContent = 'Connecting to Vibe…';
       try {
-        const response = await fetch(new URL(prefix + '_switch?generation=' + intent[1], owner.origin).href, {
+        const response = await fetch(new URL(prefix + '_switch?generation=' + generation, origin).href, {
           credentials: 'same-origin', cache: 'no-store',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
         });
@@ -184,13 +198,13 @@ function livePiScript(sessionId: string): string {
         if (controller.signal.aborted) return;
         if (status?.surface !== 'chat' || !['active', 'complete', 'cancelled', 'failed'].includes(status.phase)
           || typeof status.chatUrl !== 'string') throw new Error('Vibe unavailable');
-        const target = new URL(status.chatUrl, owner.origin);
-        const attachment = prefix + 'g/' + intent[1] + '/a/';
-        if (target.origin !== owner.origin || target.username || target.password || target.hash
+        const target = new URL(status.chatUrl, origin);
+        const attachment = prefix + 'g/' + generation + '/a/';
+        if (target.origin !== origin || target.username || target.password || target.hash
           || !target.pathname.startsWith(attachment)
           || !/^[a-f0-9-]{36}\\/$/.test(target.pathname.slice(attachment.length))) throw new Error('Invalid Vibe attachment');
         if (mounted?.url !== target.href) frame.src = target.href;
-        mounted = { url: target.href, generation: intent[1] };
+        mounted = { url: target.href, generation };
         frame.hidden = false;
         message.hidden = true;
       } catch {
@@ -200,21 +214,14 @@ function livePiScript(sessionId: string): string {
         message.hidden = false;
       }
     };
-    const reattach = ({ data, origin }) => {
-      if (origin !== editor.location.origin || data?.type !== 'codeflare:reattach-pi'
-        || data.intent !== editor.location.hash) return;
+    window.addEventListener('storage', event => {
+      if (event.key !== key) return;
       if (codeGeneration && !socket) codeGeneration = undefined;
       void refresh();
-    };
-    try {
-      editor.addEventListener('hashchange', refresh);
-      editor.addEventListener('message', reattach);
-    } catch { return; }
+    });
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('message', codeMessage);
     window.addEventListener('pagehide', () => {
-      editor.removeEventListener('hashchange', refresh);
-      editor.removeEventListener('message', reattach);
       pending?.abort();
       closeCode();
     }, { once: true });
@@ -456,7 +463,7 @@ ${liveVibe ? '<p id="live-pi-status" role="status" hidden></p><iframe id="live-v
 <script nonce="${nonce}">
   const vscode = acquireVsCodeApi();
   document.getElementById('primary').addEventListener('click', () => vscode.postMessage({ type: 'primary' }));
-${liveVibe ? livePiScript(liveVibe) : ''}
+${liveVibe ? livePiScript(liveVibe, nonce) : ''}
 </script>
 </body>
 </html>`;

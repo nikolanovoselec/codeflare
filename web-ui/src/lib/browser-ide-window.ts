@@ -17,24 +17,26 @@ export function createBrowserIdeWindowOpener(
       && (intent.surface === 'chat' || intent.surface === 'terminal')
       ? `#cf-pi=${intent.surface}:${intent.generation}` : '';
 
+    const key = `codeflare:ide-pi:${sessionId}`;
+    try {
+      if (hash) window.localStorage.setItem(key, `${hash}:${Date.now()}:${crypto.randomUUID()}`);
+      else window.localStorage.removeItem(key);
+    } catch { /* The editor remains usable when browser storage is unavailable. */ }
+
     const retainedWindow = retainedWindows.get(sessionId);
     if (retainedWindow && !retainedWindow.closed) {
-      try {
-        const location = retainedWindow.location;
-        if (hash && location.pathname === path) {
-          if (location.hash !== hash) location.hash = hash;
-          else retainedWindow.postMessage({ type: 'codeflare:reattach-pi', intent: hash }, location.origin);
-        }
-      } catch { /* An editor window navigating through authentication cannot accept the intent yet. */ }
       retainedWindow.focus();
       return 'focused';
     }
 
     const openedWindow = openWindow(
-      `${path}${hash}`,
+      path,
       `codeflare-vscode-${sessionId}`,
     );
-    if (!openedWindow) return 'blocked';
+    if (!openedWindow) {
+      try { window.localStorage.removeItem(key); } catch { /* Storage is optional. */ }
+      return 'blocked';
+    }
 
     openedWindow.opener = null;
     retainedWindows.set(sessionId, openedWindow);

@@ -9,6 +9,7 @@ import {
   type ExtensionContext,
   type WebviewPanel,
   type Terminal,
+  type Pseudoterminal,
 } from 'vscode';
 
 import {
@@ -62,12 +63,8 @@ export function activate(context: ExtensionContext): void {
     );
     panel.iconPath = Uri.joinPath(context.extensionUri, 'media', 'agent.svg');
     const livePi = presentation.agentKind === 'pi' && process.env.CODEFLARE_SESSION_WORKSPACE === 'terminal';
-    const code = livePi ? liveCodeTerminal(panel) : undefined;
-    panel.webview.html = renderWelcomeHtml(
-      presentation,
-      randomBytes(18).toString('base64url'),
-      livePi ? process.env.SESSION_ID : undefined,
-    );
+    const nonce = randomBytes(18).toString('base64url');
+    const code = livePi ? liveCodeTerminal(panel, nonce) : undefined;
     const messages = panel.webview.onDidReceiveMessage(async (message: unknown) => {
       if (code?.receive(message) || !isPrimaryAction(message)) return;
       await commands.executeCommand(
@@ -75,6 +72,11 @@ export function activate(context: ExtensionContext): void {
         ...presentation.action.arguments,
       );
     });
+    panel.webview.html = renderWelcomeHtml(
+      presentation,
+      nonce,
+      livePi ? process.env.SESSION_ID : undefined,
+    );
     panel.onDidDispose(() => {
       messages.dispose();
       code?.dispose();
@@ -95,11 +97,11 @@ export function activate(context: ExtensionContext): void {
 
 // The browser webview owns the authenticated socket. The extension host only
 // bridges the terminal UI; it receives no cookies, credentials, or socket URL.
-function liveCodeTerminal(panel: WebviewPanel) {
+function liveCodeTerminal(panel: WebviewPanel, bridge: string) {
   let sequence = 0;
   type Connection = { token: number; generation: number; terminal?: Terminal; write: EventEmitter<string>; close(): void };
   let active: Connection | undefined;
-  const send = (message: object) => { void Promise.resolve(panel.webview.postMessage(message)).catch(() => {}); };
+  const send = (message: object) => { void Promise.resolve(panel.webview.postMessage({ ...message, bridge })).catch(() => {}); };
   const dispose = () => {
     const previous = active;
     if (!previous) return;
@@ -128,7 +130,7 @@ function liveCodeTerminal(panel: WebviewPanel) {
         const connection: Connection = { token, generation, write, close };
         active = connection;
         try {
-          connection.terminal = window.createTerminal({ name: 'Live Code Pi', pty: {
+          const pty: Pseudoterminal = {
             onDidWrite: write.event,
             open(dimensions) {
               if (active?.token !== token) return;
@@ -142,7 +144,8 @@ function liveCodeTerminal(panel: WebviewPanel) {
             setDimensions({ columns, rows }) {
               if (active?.token === token) send({ type: 'live-code-resize', token, cols: columns, rows });
             },
-          } });
+          };
+          connection.terminal = window.createTerminal({ name: 'Live Code Pi', pty });
           connection.terminal.show(false);
         } catch { close(); }
         return true;

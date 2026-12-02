@@ -120,6 +120,7 @@ export class Session {
   resizeAuthorityClient: WebSocket | null;
   private readonly clientResizeRequests: Map<WebSocket, { cols: number; rows: number }>;
   private readonly agentEventParser: OscAgentEventParser;
+  private readonly attachOnlyClients = new Set<WebSocket>();
   private readonly attentionClients = new Set<WebSocket>();
   private readonly agentEventQueue: AgentEventQueue;
 
@@ -274,7 +275,8 @@ export class Session {
 
       for (const client of this.clients) {
         if (client.readyState === WebSocket.OPEN) {
-          client.send(data);
+          if (this.attachOnlyClients.has(client)) client.send(data, { binary: true });
+          else client.send(data);
         }
       }
     });
@@ -311,7 +313,8 @@ export class Session {
   /**
    * Attach a WebSocket client to this session
    */
-  attach(ws: WebSocket): void {
+  attach(ws: WebSocket, attachOnly = false): void {
+    if (attachOnly) this.attachOnlyClients.add(ws);
     this.clients.add(ws);
     this.applyAgentEventActions(this.agentEventQueue.reconcileClient(ws).actions);
     if (!this.resizeAuthorityClient) {
@@ -359,6 +362,7 @@ export class Session {
    */
   detach(ws: WebSocket, sessionManager: SessionManagerLike | null = null): void {
     this.clients.delete(ws);
+    this.attachOnlyClients.delete(ws);
     this.clientResizeRequests.delete(ws);
     if (this.resizeAuthorityClient === ws) {
       this.resizeAuthorityClient = this.clients.values().next().value ?? null;
@@ -558,6 +562,7 @@ export class Session {
       client.close(1000, 'Session terminated');
     }
     this.clients.clear();
+    this.attachOnlyClients.clear();
     for (const client of this.attentionClients) client.close(1000, 'Session terminated');
     this.attentionClients.clear();
     this.resizeAuthorityClient = null;

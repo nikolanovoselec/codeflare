@@ -31,39 +31,22 @@ describe('browser IDE window ownership', () => {
     expect(handle.opener).toBeNull();
   });
 
-  it('carries Code or Vibe launch intent without forwarding it to the editor server', () => {
+  it('records session-scoped launch intent without changing or reopening the editor URL', () => {
     const openWindow = vi.fn(() => browserWindow());
-    const openBrowserIdeWindow = createBrowserIdeWindowOpener(openWindow);
-    expect(openBrowserIdeWindow('abcdef0123456789', { surface: 'chat', generation: 7 })).toBe('opened');
-    expect(openWindow).toHaveBeenLastCalledWith('/api/vscode/abcdef0123456789/#cf-pi=chat:7', 'codeflare-vscode-abcdef0123456789');
-    expect(openBrowserIdeWindow('fedcba9876543210', { surface: 'terminal', generation: 2 })).toBe('opened');
-    expect(openWindow).toHaveBeenLastCalledWith('/api/vscode/fedcba9876543210/#cf-pi=terminal:2', 'codeflare-vscode-fedcba9876543210');
-  });
-
-  it('keeps the existing editor window without navigating when the launch intent changes', () => {
-    const handle = browserWindow();
-    const opened = new URL('https://codeflare.example/api/vscode/abcdef0123456789/#cf-pi=chat:7');
-    Object.defineProperty(handle, 'location', { value: opened });
-    const openWindow = vi.fn(() => handle);
-    const openBrowserIdeWindow = createBrowserIdeWindowOpener(openWindow);
-    openBrowserIdeWindow('abcdef0123456789', { surface: 'chat', generation: 7 });
-    expect(openBrowserIdeWindow('abcdef0123456789', { surface: 'terminal', generation: 7 })).toBe('focused');
-    expect(openWindow).toHaveBeenCalledOnce();
-    expect(opened.hash).toBe('#cf-pi=terminal:7');
-  });
-
-  it('signals an explicit reattach to the retained editor without navigating', () => {
-    const handle = browserWindow();
-    const postMessage = vi.fn();
-    const url = new URL('https://codeflare.example/api/vscode/abcdef0123456789/#cf-pi=terminal:7');
-    Object.defineProperties(handle, { location: { value: url }, postMessage: { value: postMessage } });
-    const openWindow = vi.fn(() => handle);
     const launch = createBrowserIdeWindowOpener(openWindow);
-    const intent = { surface: 'terminal', generation: 7 } as const;
-    launch('abcdef0123456789', intent);
-    launch('abcdef0123456789', intent);
-    expect(openWindow).toHaveBeenCalledOnce();
-    expect(postMessage).toHaveBeenCalledWith({ type: 'codeflare:reattach-pi', intent: url.hash }, url.origin);
+    const id = 'abcdef0123456789';
+    const key = `codeflare:ide-pi:${id}`;
+    try {
+      expect(launch(id, { surface: 'chat', generation: 7 })).toBe('opened');
+      expect(openWindow).toHaveBeenLastCalledWith(`/api/vscode/${id}/`, `codeflare-vscode-${id}`);
+      expect(localStorage.getItem(key)).toMatch(/^#cf-pi=chat:7:/);
+      expect(launch(id, { surface: 'terminal', generation: 7 })).toBe('focused');
+      const first = localStorage.getItem(key);
+      expect(first).toMatch(/^#cf-pi=terminal:7:/);
+      expect(launch(id, { surface: 'terminal', generation: 7 })).toBe('focused');
+      expect(localStorage.getItem(key)).not.toBe(first);
+      expect(openWindow).toHaveBeenCalledOnce();
+    } finally { localStorage.removeItem(key); }
   });
 
   it('REQ-IDE-050 AC2: focuses a live retained handle without navigation or a second open', () => {

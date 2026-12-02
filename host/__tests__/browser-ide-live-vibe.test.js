@@ -5,12 +5,13 @@ import { buildWelcomePresentation, renderWelcomeHtml } from '../../openvscode/ag
 
 const session = 'workspace1';
 const origin = 'https://codeflare.example';
+const key = `codeflare:ide-pi:${session}`;
 const deepLink = `/api/pi-web/${session}/g/7/a/1e073b0b-f12e-4555-a38b-ef7553585cb4/?session=live`;
 
 async function open({ status, hash = '#cf-pi=chat:7', managed = true }) {
   const html = renderWelcomeHtml(buildWelcomePresentation('pi'), 'test-nonce', managed ? session : undefined);
-  const top = new EventTarget();
-  top.location = new URL(`${origin}/api/vscode/${session}/${hash}`);
+  let stored = `${hash}:${Date.now()}`;
+  const localStorage = { getItem: name => name === key ? stored : null };
   const document = new EventTarget();
   document.visibilityState = 'visible';
   const requests = [];
@@ -21,31 +22,37 @@ async function open({ status, hash = '#cf-pi=chat:7', managed = true }) {
     readyState = 1;
     sent = [];
     constructor(url) { this.url = url.href; sockets.push(this); }
-    send(data) { this.sent.push(JSON.parse(data)); }
+    send(data) { this.sent.push(typeof data === 'string' ? JSON.parse(data) : new TextDecoder().decode(data)); }
     close() { this.readyState = 3; this.onclose?.(); }
   }
   const frame = { hidden: true, src: '', removeAttribute() { this.src = ''; } };
   const elements = { primary: new EventTarget(), 'live-vibe': frame, 'live-pi-status': { hidden: true }, 'welcome-content': { hidden: false } };
   document.getElementById = id => elements[id];
-  const window = Object.assign(new EventTarget(), { top, parent: null, location: new URL(origin) });
+  const window = Object.assign(new EventTarget(), { origin, location: new URL('about:srcdoc') });
+  window.top = window;
+  window.parent = window;
+  let revision = 0;
+  const select = hash => {
+    stored = hash ? `${hash}:${Date.now()}:${++revision}` : null;
+    window.dispatchEvent(Object.assign(new Event('storage'), { key }));
+  };
   const fetch = async (path, options) => {
     requests.push({ path, method: options?.method ?? 'GET' });
     return { ok: true, json: async () => status };
   };
   for (const script of html.matchAll(/<script nonce="test-nonce">([\s\S]*?)<\/script>/g)) {
-    runInNewContext(script[1], { window, document, fetch, URL, AbortController, AbortSignal, WebSocket, acquireVsCodeApi: () => ({ postMessage: value => messages.push(JSON.parse(JSON.stringify(value))) }) });
+    runInNewContext(script[1], { window, document, fetch, URL, AbortController, AbortSignal, WebSocket, localStorage, TextEncoder, TextDecoder, ArrayBuffer, acquireVsCodeApi: () => ({ postMessage: value => messages.push(JSON.parse(JSON.stringify(value))) }) });
   }
   await new Promise(resolve => setImmediate(resolve));
-  return { frame, requests, top, window, messages, sockets };
+  return { frame, requests, select, window, messages, sockets };
 }
 
 test('REQ-IDE-066: IDE renders the current stock Vibe attachment without switching or starting Pi', async () => {
-  const { frame, requests, top } = await open({ status: { phase: 'active', surface: 'chat', chatUrl: deepLink } });
+  const { frame, requests, select } = await open({ status: { phase: 'active', surface: 'chat', chatUrl: deepLink } });
   assert.deepEqual(requests, [{ path: `${origin}/api/pi-web/${session}/_switch?generation=7`, method: 'GET' }]);
   assert.equal(new URL(frame.src, origin).href, origin + deepLink);
   assert.equal(frame.hidden, false);
-  top.location.hash = '#cf-pi=terminal:7';
-  top.dispatchEvent(new Event('hashchange'));
+  select('#cf-pi=terminal:7');
   assert.equal(frame.src, '');
   assert.equal(frame.hidden, true);
 });
@@ -67,33 +74,31 @@ test('REQ-IDE-066: refuses mismatched attachments and leaves dedicated IDE launc
 
 
 test('REQ-IDE-065: browser relays existing PTY restore, output, and input for the selected Code terminal', async () => {
-  const { requests, top, window, messages, sockets } = await open({ status: {}, hash: '#cf-pi=terminal:7' });
-  const deliver = data => window.dispatchEvent(new MessageEvent('message', { data, origin }));
+  const { requests, select, window, messages, sockets } = await open({ status: {}, hash: '#cf-pi=terminal:7' });
+  const deliver = (data, originOverride = origin) => window.dispatchEvent(new MessageEvent('message', { data: { bridge: 'test-nonce', ...data }, origin: originOverride }));
   assert.deepEqual(messages, [{ type: 'live-code-select', generation: 7 }]);
   deliver({ type: 'live-code-start', token: 1, generation: 6 });
+  deliver({ type: 'live-code-start', token: 1, generation: 7 }, 'https://unrelated.example');
+  deliver({ type: 'live-code-start', token: 1, generation: 7, bridge: 'wrong' });
   assert.equal(sockets.length, 0);
   deliver({ type: 'live-code-start', token: 2, generation: 7 });
   assert.equal(sockets[0]?.url, 'wss://codeflare.example/api/terminal/workspace1-1/ws?attachGeneration=7');
   sockets[0].onmessage({ data: '{"type":"restore","state":"old scrollback"}' });
-  sockets[0].onmessage({ data: 'live output' });
+  const jsonOutput = '{"type":"progress","value":42}';
+  sockets[0].onmessage({ data: new TextEncoder().encode(jsonOutput).buffer });
   assert.deepEqual(messages.slice(1), [
     { type: 'live-code-output', token: 2, data: 'old scrollback' },
-    { type: 'live-code-output', token: 2, data: 'live output' },
+    { type: 'live-code-output', token: 2, data: jsonOutput },
   ]);
-  deliver({ type: 'live-code-input', token: 2, data: 'prompt\r' });
-  assert.deepEqual(sockets[0].sent, [{ type: 'data', data: 'prompt\r' }]);
+  const paste = 'quoted "long" text Ω\r'.repeat(100);
+  deliver({ type: 'live-code-input', token: 2, data: paste });
+  assert.deepEqual(sockets[0].sent, [paste]);
   sockets[0].close();
-  const retry = eventOrigin => top.dispatchEvent(new MessageEvent('message', {
-    origin: eventOrigin, data: { type: 'codeflare:reattach-pi', intent: top.location.hash },
-  }));
-  retry('https://unrelated.example');
-  assert.equal(messages.filter(message => message.type === 'live-code-select').length, 1);
-  retry(origin);
+  select('#cf-pi=terminal:7');
   assert.equal(messages.filter(message => message.type === 'live-code-select').length, 2);
   deliver({ type: 'live-code-start', token: 3, generation: 7 });
   assert.equal(sockets.length, 2);
-  top.location.hash = '';
-  top.dispatchEvent(new Event('hashchange'));
+  select('');
   assert.equal(sockets[1].readyState, 3);
   assert.deepEqual(requests, []);
 });
