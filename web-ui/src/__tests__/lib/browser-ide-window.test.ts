@@ -73,6 +73,8 @@ describe('browser IDE window ownership', () => {
     const key = `codeflare:ide-pi:${id}`;
     createBrowserIdeWindowOpener(open)(id, { surface: 'chat', generation: 7 });
     expect(editor.sessionStorage.getItem(key)).toMatch(/^#cf-pi=chat:7:/);
+    // The named tab is still at its previous document when open() returns.
+    editor.location.replace(new URL('/settings', window.location.origin).href);
     expect(createBrowserIdeWindowOpener(open)(id)).toBe('opened');
     expect(open).toHaveBeenLastCalledWith(`/api/vscode/${id}/`, `codeflare-vscode-${id}`);
     expect(editor.sessionStorage.getItem(key)).toBeNull();
@@ -85,6 +87,19 @@ describe('browser IDE window ownership', () => {
     expect(result).toBe('opened');
     expect(editor.location.pathname).toBe('/api/vscode/abcdef0123456789/');
     expect(editor.focus).toHaveBeenCalledOnce();
+  });
+
+  it('does not leave a readable previous selection when a replacement write fails', () => {
+    const editor = browserWindow();
+    const open = vi.fn(() => editor);
+    const id = 'abcdef0123456789';
+    const key = `codeflare:ide-pi:${id}`;
+    createBrowserIdeWindowOpener(open)(id, { surface: 'chat', generation: 7 });
+    expect(editor.sessionStorage.getItem(key)).toMatch(/^#cf-pi=chat:7:/);
+    vi.spyOn(editor.sessionStorage, 'setItem').mockImplementation(() => { throw new DOMException('Full', 'QuotaExceededError'); });
+    expect(createBrowserIdeWindowOpener(open)(id, { surface: 'terminal', generation: 7 })).toBe('opened');
+    expect(editor.location.pathname).toBe(`/api/vscode/${id}/`);
+    expect(editor.sessionStorage.getItem(key)).toBeNull();
   });
 
   it('REQ-IDE-050 AC2: focuses a live retained handle without navigation or a second open', () => {

@@ -10,7 +10,7 @@ const deepLink = `/api/pi-web/${session}/g/7/a/1e073b0b-f12e-4555-a38b-ef7553585
 
 async function open({ status, hash = '#cf-pi=chat:7', managed = true, storageAvailable = true }) {
   const html = renderWelcomeHtml(buildWelcomePresentation('pi'), 'test-nonce', managed ? session : undefined);
-  let stored = `${hash}:${Date.now()}`;
+  let stored = hash ? `${hash}:${Date.now()}` : null;
   const sessionStorage = { getItem(name) {
     if (!storageAvailable) throw new DOMException('Unavailable', 'SecurityError');
     return name === key ? stored : null;
@@ -77,12 +77,14 @@ test('REQ-IDE-066: refuses mismatched attachments and leaves dedicated IDE launc
 
 
 test('leaves the ordinary editor welcome usable when attachment selection is unavailable', async () => {
-  const { frame, requests, messages, sockets, welcome } = await open({ status: {}, storageAvailable: false });
-  assert.equal(welcome.hidden, false);
-  assert.equal(frame.hidden, true);
-  assert.deepEqual(requests, []);
-  assert.deepEqual(messages, []);
-  assert.deepEqual(sockets, []);
+  for (const options of [{ storageAvailable: false }, { hash: '' }]) {
+    const { frame, requests, messages, sockets, welcome } = await open({ status: {}, ...options });
+    assert.equal(welcome.hidden, false);
+    assert.equal(frame.hidden, true);
+    assert.deepEqual(requests, []);
+    assert.deepEqual(messages, []);
+    assert.deepEqual(sockets, []);
+  }
 });
 
 test('REQ-IDE-065: browser relays existing PTY restore, output, and input for the selected Code terminal', async () => {

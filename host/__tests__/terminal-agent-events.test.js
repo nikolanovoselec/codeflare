@@ -189,7 +189,14 @@ describe('REQ-TERM-023 AC2/AC3: terminal WS event coordination protocol', () => 
     assert.deepEqual(writes, []);
     ws.emit('message', Buffer.from(JSON.stringify({ type: 'data', data: 'typed command\r' })));
     ws.emit('message', Buffer.from('raw command\r'));
-    assert.deepEqual(writes, ['typed command\r', 'raw command\r']);
+    const boundedTypedInput = length => {
+      const skeleton = JSON.stringify({ type: 'unknown-control', data: '' });
+      return JSON.stringify({ type: 'unknown-control', data: 'x'.repeat(length - skeleton.length) });
+    };
+    ws.emit('message', Buffer.from(boundedTypedInput(512)));
+    const outside = boundedTypedInput(513);
+    ws.emit('message', Buffer.from(outside));
+    assert.deepEqual(writes, ['typed command\r', 'raw command\r', outside]);
   });
 
   it('REQ-TERM-019 AC3: keepalive emits protocol pings without application JSON heartbeat', t => {

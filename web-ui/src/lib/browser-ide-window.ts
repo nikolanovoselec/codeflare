@@ -20,9 +20,12 @@ export function createBrowserIdeWindowOpener(
     const key = `codeflare:ide-pi:${sessionId}`;
     const deliver = (target: Window) => {
       try {
-        if (target.location.href !== 'about:blank' && target.location.pathname !== path) return;
-        if (hash) target.sessionStorage.setItem(key, `${hash}:${Date.now()}:${crypto.randomUUID()}`);
-        else target.sessionStorage.removeItem(key);
+        const storage = target.sessionStorage;
+        // Clear before attempting a replacement so a failed write cannot replay it.
+        storage.removeItem(key);
+        if (hash && (target.location.href === 'about:blank' || target.location.pathname === path)) {
+          storage.setItem(key, `${hash}:${Date.now()}:${crypto.randomUUID()}`);
+        }
       } catch { /* The editor remains usable when its storage is inaccessible. */ }
     };
 
