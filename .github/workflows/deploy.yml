@@ -151,6 +151,7 @@ jobs:
       && needs.verify-existing.result == 'success'
       && needs.verify-existing.outputs.verified == 'false'
     permissions:
+      actions: read
       contents: read
     uses: $/.github/workflows/test.yml
     with:
