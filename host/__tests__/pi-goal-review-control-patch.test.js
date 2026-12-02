@@ -208,7 +208,7 @@ function createExtensionHarness() {
 
 // Behavioral driver uses only registered commands/tools, lifecycle events,
 // persisted session state and delivered prompts, never runtime internals.
-async function createStallScenario(t, version, limits = {}, preferences = {}) {
+async function createStallScenario(t, version, limits = {}, preferences = {}, startImmediately = true) {
   const root = prepareGoal(t, version);
   const settingsPath = join(root, 'settings.json');
   writeFileSync(settingsPath, JSON.stringify({ ...preferences, toolVisibility: 'after-first-goal', continuationLimits: {
@@ -255,8 +255,9 @@ async function createStallScenario(t, version, limits = {}, preferences = {}) {
     t.mock.timers.tick(1);
     await begin();
   };
-  await harness.commands.get('goal').handler('Finish the complete approved objective', harness.ctx);
-  return { harness, state, tool, report, begin, finish, next };
+  const start = () => harness.commands.get('goal').handler('Finish the complete approved objective', harness.ctx);
+  if (startImmediately) await start();
+  return { harness, state, tool, report, begin, finish, next, start };
 }
 
 for (const version of Object.keys(GOAL_FIXTURES)) {
@@ -973,6 +974,35 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       const afterShutdown = structuredClone(s.state());
       assert.match((await s.report('advanced')).content[0].text, /rejected/i);
       assert.deepEqual(s.state(), afterShutdown);
+    });
+
+    it('REQ-AGENT-293 AC6: explains mid-turn Goal activation without recording progress', async t => {
+      const s = await createStallScenario(t, version, {}, {}, false);
+      await s.begin('Ordinary turn already in progress');
+      s.harness.ctx.isIdle = () => false;
+      await s.start();
+      const goal = structuredClone(s.state());
+      const writes = s.harness.entries.length;
+      assert.match((await s.report('advanced', 'Valid evidence', 'stale-id')).content[0].text, /rejected.*goal_id/);
+      assert.equal((await s.report('advanced')).content[0].text,
+        'The Goal is active. Nothing failed. The next Goal turn will run under it.');
+      assert.equal(s.harness.entries.length, writes);
+      assert.deepEqual(s.state(), goal);
+      s.harness.ctx.isIdle = () => true;
+      await s.finish();
+      assert.match((await s.report('advanced')).content[0].text, /rejected.*does not own/);
+      await s.begin();
+      assert.equal((await s.report('advanced')).content[0].text, 'Goal progress recorded: advanced.');
+    });
+
+    it('REQ-AGENT-293 AC6: an unrelated notification run does not get mid-turn Goal guidance', async t => {
+      const s = await createStallScenario(t, version, {}, {}, false);
+      s.harness.ctx.isIdle = () => false;
+      await s.begin({ content: 'Notification', custom: { role: 'custom', customType: 'external-notification', content: 'Notification' } });
+      await s.start();
+      const before = structuredClone(s.state());
+      assert.match((await s.report('advanced')).content[0].text, /rejected.*does not own/);
+      assert.deepEqual(s.state(), before);
     });
 
     for (const errorMessage of ['503 service unavailable', 'usage limit exceeded', 'input exceeds the context window']) {

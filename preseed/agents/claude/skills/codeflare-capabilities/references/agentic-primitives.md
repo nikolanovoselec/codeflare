@@ -40,6 +40,8 @@ Todo tracks executable steps and dependencies. In Pi, use `/loop` for status, `/
 
 `/goal` holds the session’s objective and has its own progress and stop controls. Use both when useful: the goal describes the outcome, and the to-do list gives the loop concrete steps to continue. Pausing one is not a substitute for stopping the other. Neither authorizes work beyond your instructions.
 
+If you activate a Goal during an ordinary turn, the Goal is active but that turn cannot record progress for it. Let the next Goal turn take ownership before reporting progress.
+
 ## Bring in another judgment deliberately
 
 When you request the advisor, I bring a second judgment to a difficult decision without handing off ownership of the implementation. Evaluate serves a different purpose: compare a contract with the actual output and report what is satisfied, missing, or unsupported. It reports gaps rather than silently fixing them.
