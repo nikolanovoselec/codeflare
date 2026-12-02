@@ -1728,9 +1728,9 @@ A full code-server browser editor for an advanced running session. The editor op
 
 **Acceptance Criteria:**
 
-1. An IDE terminal attached to Code shows the existing primary terminal's scrollback and output, and sends input to that same terminal. <!-- @impl: openvscode/agent-sidebar/src/welcome-extension.ts::liveCodeTerminal --> <!-- @test: host/__tests__/browser-ide-live-vibe.test.js (REQ-IDE-065: browser relays existing PTY restore, output, and input for the selected Code terminal) --> <!-- @test: openvscode/agent-sidebar/test/welcome-extension.test.ts (REQ-IDE-065: Live Code terminal relays shared output and detaches on close) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#browser-ide-native-manual-acceptance -->
+1. An IDE terminal attached to Code shows the existing primary terminal's scrollback and output, and sends input to that same terminal. <!-- @impl: openvscode/agent-sidebar/src/welcome-extension.ts::liveCodeTerminal --> <!-- @test: host/__tests__/browser-ide-live-vibe.test.js (REQ-IDE-065: browser relays existing PTY restore, output, and input for the selected Code terminal) --> <!-- @test: openvscode/agent-sidebar/test/welcome-extension.test.ts (REQ-IDE-065: Live Code terminal relays shared output and detaches on close) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#browser-ide-native-manual-acceptance --> <!-- @test: host/__tests__/session-wire-protocol.test.js (REQ-IDE-065: existing IDE clients receive binary PTY output and exit status; ordinary clients keep text) -->
 2. An attachment can neither start nor kill the primary PTY. <!-- @impl: host/src/terminal-ws.ts::attachTerminalConnectionHandler --> <!-- @test: host/__tests__/terminal-agent-events.test.js (REQ-IDE-065: existing-only IDE attachment cannot open, kill, or write to a stale primary) -->
-3. An attachment requires the same-origin session owner, current generation, and current Code writer. A replaced writer cannot receive input from the old attachment. <!-- @impl: src/routes/terminal.ts::handleWebSocketUpgrade --> <!-- @impl: host/src/pi-web-runtime.ts::codeAttachmentTicket --> <!-- @test: src/__tests__/routes/terminal-ws.test.ts (REQ-IDE-065: refuses IDE attachment to a stale generation without forwarding) --> <!-- @test: host/__tests__/terminal-agent-events.test.js (REQ-IDE-065: existing-only IDE attachment cannot open, kill, or write to a stale primary) -->
+3. An attachment requires the same-origin session owner, current generation, and current Code writer. A replaced writer cannot receive input from the old attachment. <!-- @impl: src/routes/terminal.ts::handleWebSocketUpgrade --> <!-- @impl: host/src/pi-web-runtime.ts::codeAttachmentTicket --> <!-- @test: src/__tests__/routes/terminal-ws.test.ts (REQ-IDE-065: refuses IDE attachment to a stale generation without forwarding) --> <!-- @test: host/__tests__/terminal-agent-events.test.js (REQ-IDE-065: existing-only IDE attachment cannot open, kill, or write to a stale primary) --> <!-- @test: host/__tests__/terminal-agent-events.test.js (REQ-IDE-065: a real writer process exiting fences input even while the primary PTY survives) -->
 
 **Constraints:** Dedicated IDE workspaces and the independent Session Agent profile do not use this attachment.
 
@@ -1738,7 +1738,7 @@ A full code-server browser editor for an advanced running session. The editor op
 
 **Dependencies:** [REQ-IDE-002](#req-ide-002-session-isolated-ide-not-bucket-stable), [REQ-AGENT-272](agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff)
 
-**Verification:** Automated: [Terminal upgrade](../../src/__tests__/routes/terminal-ws.test.ts), [Host terminal connection](../../host/__tests__/terminal-agent-events.test.js), [Browser bridge](../../host/__tests__/browser-ide-live-vibe.test.js), [IDE terminal](../../openvscode/agent-sidebar/test/welcome-extension.test.ts); Manual: [Live Code acceptance](../../documentation/lanes/terminal-and-ide.md#browser-ide-native-manual-acceptance)
+**Verification:** Automated: [Terminal upgrade](../../src/__tests__/routes/terminal-ws.test.ts), [Host terminal connection](../../host/__tests__/terminal-agent-events.test.js), [PTY framing](../../host/__tests__/session-wire-protocol.test.js), [Browser bridge](../../host/__tests__/browser-ide-live-vibe.test.js), [IDE terminal](../../openvscode/agent-sidebar/test/welcome-extension.test.ts); Manual: [Live Code acceptance](../../documentation/lanes/terminal-and-ide.md#browser-ide-native-manual-acceptance)
 
 **Status:** Planned
 
@@ -1754,7 +1754,8 @@ A full code-server browser editor for an advanced running session. The editor op
 
 1. An IDE opened from Vibe embeds the current stock Chat attachment. <!-- @impl: openvscode/agent-sidebar/src/welcome.ts::renderWelcomeHtml --> <!-- @test: host/__tests__/browser-ide-live-vibe.test.js (REQ-IDE-066: IDE renders the current stock Vibe attachment without switching or starting Pi) -->
 2. The IDE does not open a stale, unconfirmed, or cross-origin attachment. <!-- @impl: openvscode/agent-sidebar/src/welcome.ts::renderWelcomeHtml --> <!-- @test: host/__tests__/browser-ide-live-vibe.test.js (REQ-IDE-066: refuses mismatched attachments and leaves dedicated IDE launches alone) -->
-3. Both views show the same transcript and replies. A prompt from either view reaches that conversation. <!-- @impl: openvscode/agent-sidebar/src/welcome.ts::livePiScript --> <!-- @manual: documentation/lanes/terminal-and-ide.md#browser-ide-native-manual-acceptance -->
+3. Both views show the same transcript and replies. <!-- @impl: openvscode/agent-sidebar/src/welcome.ts::livePiScript --> <!-- @manual: documentation/lanes/terminal-and-ide.md#browser-ide-native-manual-acceptance -->
+4. A prompt from either view reaches that conversation. <!-- @impl: openvscode/agent-sidebar/src/welcome.ts::livePiScript --> <!-- @manual: documentation/lanes/terminal-and-ide.md#browser-ide-native-manual-acceptance -->
 
 **Constraints:** Launch intent grants no authority. The stock requests retain normal session ownership, same-origin and generation checks. Dedicated IDE startup remains independent.
 

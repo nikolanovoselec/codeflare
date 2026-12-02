@@ -264,6 +264,14 @@ export class Session {
       env: this.buildPtyEnv(terminalId ?? '1'),
     });
 
+    const display = (data: string) => {
+      for (const client of this.clients) {
+        if (client.readyState !== WebSocket.OPEN) continue;
+        if (this.attachOnlyClients.has(client)) client.send(data, { binary: true });
+        else client.send(data);
+      }
+    };
+
     this.ptyProcess.onData((data: string) => {
       this.headlessTerminal.write(data);
 
@@ -272,23 +280,13 @@ export class Session {
           this.enqueueAgentEvent(kind);
         }
       }
-
-      for (const client of this.clients) {
-        if (client.readyState === WebSocket.OPEN) {
-          if (this.attachOnlyClients.has(client)) client.send(data, { binary: true });
-          else client.send(data);
-        }
-      }
+      display(data);
     });
 
     this.ptyProcess.onExit(({ exitCode, signal }: { exitCode: number; signal?: number }) => {
       this._log('info', 'PTY exited', { session: this.id, exitCode, signal, connectedClients: this.clients.size });
       this._logWsEvent(this.id, 'pty_exit', { exitCode, signal, connectedClients: this.clients.size });
-      for (const client of this.clients) {
-        if (client.readyState === WebSocket.OPEN) {
-          client.send(`\r\n[Process exited with code ${exitCode}]\r\n`);
-        }
-      }
+      display(`\r\n[Process exited with code ${exitCode}]\r\n`);
       this.ptyProcess = null;
       if (this.processNameInterval) {
         clearInterval(this.processNameInterval);

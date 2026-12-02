@@ -11,7 +11,7 @@ const deepLink = `/api/pi-web/${session}/g/7/a/1e073b0b-f12e-4555-a38b-ef7553585
 async function open({ status, hash = '#cf-pi=chat:7', managed = true }) {
   const html = renderWelcomeHtml(buildWelcomePresentation('pi'), 'test-nonce', managed ? session : undefined);
   let stored = `${hash}:${Date.now()}`;
-  const localStorage = { getItem: name => name === key ? stored : null };
+  const sessionStorage = { getItem: name => name === key ? stored : null };
   const document = new EventTarget();
   document.visibilityState = 'visible';
   const requests = [];
@@ -34,14 +34,14 @@ async function open({ status, hash = '#cf-pi=chat:7', managed = true }) {
   let revision = 0;
   const select = hash => {
     stored = hash ? `${hash}:${Date.now()}:${++revision}` : null;
-    window.dispatchEvent(Object.assign(new Event('storage'), { key }));
+    window.dispatchEvent(Object.assign(new Event('storage'), { key, storageArea: sessionStorage }));
   };
   const fetch = async (path, options) => {
     requests.push({ path, method: options?.method ?? 'GET' });
     return { ok: true, json: async () => status };
   };
   for (const script of html.matchAll(/<script nonce="test-nonce">([\s\S]*?)<\/script>/g)) {
-    runInNewContext(script[1], { window, document, fetch, URL, AbortController, AbortSignal, WebSocket, localStorage, TextEncoder, TextDecoder, ArrayBuffer, acquireVsCodeApi: () => ({ postMessage: value => messages.push(JSON.parse(JSON.stringify(value))) }) });
+    runInNewContext(script[1], { window, document, fetch, URL, AbortController, AbortSignal, WebSocket, sessionStorage, TextEncoder, TextDecoder, ArrayBuffer, acquireVsCodeApi: () => ({ postMessage: value => messages.push(JSON.parse(JSON.stringify(value))) }) });
   }
   await new Promise(resolve => setImmediate(resolve));
   return { frame, requests, select, window, messages, sockets };

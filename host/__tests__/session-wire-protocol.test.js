@@ -46,6 +46,7 @@ function makeFakePty() {
     write(data) { pty._writes.push(data); },
     resize() {},
     kill() {},
+    emitExit(exitCode) { for (const fn of pty._exitListeners) fn({ exitCode }); },
     emitData(data) { for (const fn of pty._dataListeners) fn(data); },
   };
   return pty;
@@ -356,6 +357,25 @@ describe('REQ-TERM-002 AC5: raw PTY output reaches clients without JSON wrapping
     assert.equal(frame.startsWith('{'), false, 'raw PTY output is never JSON-wrapped');
 
     session.kill();
+  });
+
+  it('REQ-IDE-065: existing IDE clients receive binary PTY output and exit status; ordinary clients keep text', t => {
+    const session = new Session('workspace1-1', 'Terminal');
+    t.after(() => session.kill());
+    const socket = () => ({ ...createWs(), frames: [], send(data, options) {
+      this.frames.push({ data, binary: options?.binary ?? Buffer.isBuffer(data) });
+    } });
+    const ordinary = socket(), ide = socket();
+    session.attach(ordinary);
+    session.attach(ide, true);
+    const data = '{"type":"progress","count":1}';
+    lastSpawn.pty.emitData(data);
+    assert.deepEqual(ide.frames.at(-1), { data, binary: true });
+    assert.deepEqual(ordinary.frames.at(-1), { data, binary: false });
+    lastSpawn.pty.emitExit(9);
+    const exit = '\r\n[Process exited with code 9]\r\n';
+    assert.deepEqual(ide.frames.at(-1), { data: exit, binary: true });
+    assert.deepEqual(ordinary.frames.at(-1), { data: exit, binary: false });
   });
 
   it('does not push raw PTY data to a CLOSED client', () => {

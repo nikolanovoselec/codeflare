@@ -18,27 +18,33 @@ export function createBrowserIdeWindowOpener(
       ? `#cf-pi=${intent.surface}:${intent.generation}` : '';
 
     const key = `codeflare:ide-pi:${sessionId}`;
-    try {
-      if (hash) window.localStorage.setItem(key, `${hash}:${Date.now()}:${crypto.randomUUID()}`);
-      else window.localStorage.removeItem(key);
-    } catch { /* The editor remains usable when browser storage is unavailable. */ }
+    const deliver = (target: Window) => {
+      try {
+        if (target.location.href !== 'about:blank' && target.location.pathname !== path) return;
+        if (hash) target.sessionStorage.setItem(key, `${hash}:${Date.now()}:${crypto.randomUUID()}`);
+        else target.sessionStorage.removeItem(key);
+      } catch { /* The editor remains usable when its storage is inaccessible. */ }
+    };
 
     const retainedWindow = retainedWindows.get(sessionId);
     if (retainedWindow && !retainedWindow.closed) {
+      deliver(retainedWindow);
       retainedWindow.focus();
       return 'focused';
     }
 
-    const openedWindow = openWindow(
-      path,
-      `codeflare-vscode-${sessionId}`,
-    );
-    if (!openedWindow) {
-      try { window.localStorage.removeItem(key); } catch { /* Storage is optional. */ }
-      return 'blocked';
-    }
+    // Seed only the selected browsing context before navigating the new window.
+    // An empty URL also preserves a named editor that already exists.
+    const openedWindow = openWindow(hash ? '' : path, `codeflare-vscode-${sessionId}`);
+    if (!openedWindow) return 'blocked';
 
     openedWindow.opener = null;
+    if (hash) {
+      deliver(openedWindow);
+      let atEditor = false;
+      try { atEditor = openedWindow.location.pathname === path; } catch { /* An existing auth page can be cross-origin. */ }
+      if (!atEditor) openedWindow.location.replace(new URL(path, window.location.origin).href);
+    }
     retainedWindows.set(sessionId, openedWindow);
     openedWindow.focus();
     return 'opened';

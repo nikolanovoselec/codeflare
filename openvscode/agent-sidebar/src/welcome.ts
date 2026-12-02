@@ -159,7 +159,7 @@ function livePiScript(sessionId: string, nonce: string): string {
       pending?.abort();
       pending = undefined;
       let launch;
-      try { launch = localStorage.getItem(key); } catch { return; }
+      try { launch = sessionStorage.getItem(key); } catch { return; }
       if (launch !== lastLaunch) {
         lastLaunch = launch;
         selectedIntent = undefined;
@@ -215,7 +215,7 @@ function livePiScript(sessionId: string, nonce: string): string {
       }
     };
     window.addEventListener('storage', event => {
-      if (event.key !== key) return;
+      if (event.key !== key || event.storageArea !== sessionStorage) return;
       if (codeGeneration && !socket) codeGeneration = undefined;
       void refresh();
     });
