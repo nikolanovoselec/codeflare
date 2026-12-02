@@ -18,20 +18,28 @@ export function createBrowserIdeWindowOpener(
       ? `#cf-pi=${intent.surface}:${intent.generation}` : '';
 
     const key = `codeflare:ide-pi:${sessionId}`;
-    const deliver = (target: Window) => {
+    const prepareEditor = (target: Window, opening: boolean) => {
+      let atEditor = false;
       try {
+        atEditor = target.location.pathname === path;
+        const usableIntent = hash && (atEditor || (opening && target.location.href === 'about:blank'));
         const storage = target.sessionStorage;
-        // Clear before attempting a replacement so a failed write cannot replay it.
-        storage.removeItem(key);
-        if (hash && (target.location.href === 'about:blank' || target.location.pathname === path)) {
-          storage.setItem(key, `${hash}:${Date.now()}:${crypto.randomUUID()}`);
+        if (usableIntent) {
+          try {
+            storage.setItem(key, `${hash}:${Date.now()}:${crypto.randomUUID()}`);
+            return;
+          } catch { /* A failed replacement must not leave the old selection. */ }
         }
+        storage.removeItem(key);
       } catch { /* The editor remains usable when its storage is inaccessible. */ }
+      // A standalone open already schedules the ordinary route. Otherwise
+      // restore it only when the selected window is not there already.
+      if (!atEditor && (!opening || hash)) target.location.replace(new URL(path, window.location.origin).href);
     };
 
     const retainedWindow = retainedWindows.get(sessionId);
     if (retainedWindow && !retainedWindow.closed) {
-      deliver(retainedWindow);
+      prepareEditor(retainedWindow, false);
       retainedWindow.focus();
       return 'focused';
     }
@@ -42,12 +50,7 @@ export function createBrowserIdeWindowOpener(
     if (!openedWindow) return 'blocked';
 
     openedWindow.opener = null;
-    deliver(openedWindow);
-    if (hash) {
-      let atEditor = false;
-      try { atEditor = openedWindow.location.pathname === path; } catch { /* An existing auth page can be cross-origin. */ }
-      if (!atEditor) openedWindow.location.replace(new URL(path, window.location.origin).href);
-    }
+    prepareEditor(openedWindow, true);
     retainedWindows.set(sessionId, openedWindow);
     openedWindow.focus();
     return 'opened';

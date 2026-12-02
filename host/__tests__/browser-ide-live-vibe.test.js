@@ -60,6 +60,16 @@ test('REQ-IDE-066: IDE renders the current stock Vibe attachment without switchi
   assert.equal(frame.hidden, true);
 });
 
+test('a replaced Vibe selection refreshes the existing attachment once', async () => {
+  const { frame, requests, select } = await open({ status: { phase: 'active', surface: 'chat', chatUrl: deepLink } });
+  assert.equal(requests.length, 1);
+  select('#cf-pi=chat:7');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.length, 2);
+  assert.equal(frame.src, origin + deepLink);
+  assert.equal(frame.hidden, false);
+});
+
 test('REQ-IDE-066: refuses mismatched attachments and leaves dedicated IDE launches alone', async () => {
   for (const status of [
     { phase: 'active', surface: 'terminal', chatUrl: deepLink },
