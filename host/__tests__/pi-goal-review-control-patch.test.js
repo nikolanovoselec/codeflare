@@ -1025,6 +1025,41 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       assert.deepEqual(s.state(), before);
     });
 
+    it('REQ-AGENT-294 AC7: rejects mid-turn progress after the Goal is paused', async t => {
+      const s = await createStallScenario(t, version, {}, {}, false);
+      await s.begin('Ordinary turn before pause');
+      s.harness.ctx.isIdle = () => false;
+      await s.start();
+      const id = s.state().id;
+      await s.harness.commands.get('goal').handler('pause', s.harness.ctx);
+      const paused = structuredClone(s.state());
+      assert.equal(paused.status, 'paused');
+      const writes = s.harness.entries.length;
+      const result = await s.report('advanced', 'Valid evidence', id);
+      assert.match(result.content[0].text, /^goal_progress rejected: no active goal\./);
+      assert.doesNotMatch(result.content[0].text, /next Goal turn/);
+      assert.equal(s.harness.entries.length, writes);
+      assert.deepEqual(s.state(), paused);
+    });
+
+    it('REQ-AGENT-294 AC7: rejects mid-turn progress reported by a different session', async t => {
+      const s = await createStallScenario(t, version, {}, {}, false);
+      await s.begin('Ordinary turn in the owning session');
+      s.harness.ctx.isIdle = () => false;
+      await s.start();
+      const goal = structuredClone(s.state());
+      const writes = s.harness.entries.length;
+      const result = await s.tool('goal_progress').execute('foreign-session',
+        { goal_id: goal.id, state: 'advanced', evidence: 'Valid evidence' }, undefined, undefined,
+        { ...s.harness.ctx, sessionManager: createExtensionHarness().ctx.sessionManager });
+      assert.match(result.content[0].text, /^goal_progress rejected: current run does not own/);
+      assert.doesNotMatch(result.content[0].text, /next Goal turn/);
+      const own = await s.report('advanced');
+      assert.match(own.content[0].text, /The next Goal turn will run under it\./);
+      assert.equal(s.harness.entries.length, writes);
+      assert.deepEqual(s.state(), goal);
+    });
+
     for (const errorMessage of ['503 service unavailable', 'usage limit exceeded', 'input exceeds the context window']) {
       it(`Goal retains settled recovery classification (${errorMessage})`, async t => {
         const s = await createStallScenario(t, version);
