@@ -350,6 +350,19 @@ test('a worker that exits during shutdown is replaced before the final transcrip
   }
 });
 
+test('REQ-MEM-046: image qualification rejects an unsupported Hermes version before writing', t => {
+  const f = fixture(t);
+  const manifest = join(f.pkg, 'package.json');
+  const entry = join(f.pkg, 'src/index.ts');
+  const before = readFileSync(entry);
+  writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest, 'utf8')), version: '0.12.0' }));
+  const result = f.prepare();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Unsupported Hermes version/);
+  assert.deepEqual(readFileSync(entry), before);
+  assert.equal(existsSync(join(f.pkg, 'src/handlers/codeflare-live-index.mjs')), false);
+});
+
 test('REQ-MEM-046: image qualification rejects Hermes source drift before changing package files', t => {
   const f = fixture(t);
   const entry = join(f.pkg, 'src/index.ts');

@@ -654,6 +654,9 @@ describe('Pi marker-or-dialog review ingress', () => {
   it.each([
     ['POST', 'repos/owner/repo/pulls', '{"number":42,"url":"https://github.com/owner/repo/pull/42"}', true],
     ['POST', 'repos/owner/repo/pulls', '{"html_url":"https://github.com/owner/repo/pull/42"}', true],
+    ['POST', 'repos/owner/repo/pulls', 'https://github.com/owner/repo/pull/42', true],
+    ['POST', 'repos/owner/repo/pulls', '"https://github.com/owner/repo/pull/42"', true],
+    ['POST', 'repos/owner/repo/pulls', '{\n  "html_url":"https://github.com/owner/repo/pull/42"\n}', true],
     ['POST', 'repos/owner/repo/pulls', 'ok', false],
     ['POST', 'repos/other/repo/pulls', 'https://github.com/owner/repo/pull/42', false],
     ['POST', 'repos/owner/repo/pulls', 'https://github.com/other/repo/pull/42', false],
@@ -668,6 +671,23 @@ describe('Pi marker-or-dialog review ingress', () => {
     await app.emit('tool_result', boundary(`gh api --hostname github.com -X ${method} ${endpoint} --input -`, 'api-create', output));
     expect(app.sent.map(message => message.customType)).toEqual(expected ? ['pr-boundary-launch-plan'] : []);
     if (expected) expect(queryPr).toHaveBeenCalledWith(input.repo, 'https://github.com/owner/repo/pull/42');
+  });
+
+  const restCommand = 'gh api -X POST repos/owner/repo/pulls';
+  const restReceipt = '{"number":42,"html_url":"https://github.com/owner/repo/pull/42"}';
+
+  it.each([
+    ['compound command', boundary(`git status --short && ${restCommand}`, 'compound', restReceipt)],
+    ['background command', boundary(`${restCommand} &`, 'background', restReceipt)],
+    ['batch tool output', { ...boundary(restCommand, 'batch', restReceipt), toolName: 'functions.ctx_batch',
+      input: { commands: [restCommand, 'git status --short'] } }],
+    ['multiple response records', boundary(restCommand, 'multiple', `${restReceipt}\n${restReceipt}`)],
+    ['diagnostic-only output', { ...boundary(restCommand, 'diagnostic'), result: { stderr: restReceipt } }],
+  ] as const)('does not launch local Review for unattributed REST evidence: %s', async (_label, event) => {
+    const input = fixture();
+    const app = await harness(input, []);
+    await app.emit('tool_result', event);
+    expect(app.sent).toEqual([]);
   });
 
   it('uses the exact created PR URL with the remembered checkout from a workspace CWD', async () => {

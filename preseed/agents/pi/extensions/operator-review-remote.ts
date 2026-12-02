@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import type { ConsentedReview } from './review-enforcement';
 import { findGitRoot, recallActiveRepo, shellInvocations, resolveShellInvocationRepo } from './active-repo-memory';
-import { classifyReviewBoundaryCommand, createdPrTarget, exposureTargetsCheckedOutBranch, reviewApiPrCreationRepository, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
+import { classifyReviewBoundaryCommand, createdPrTarget, createdRestPrTarget, exposureTargetsCheckedOutBranch, reviewApiPrCreationRepository, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
 import { executableShellCommands, shellCommandArguments, shellCommandExecutable } from './guard-helpers';
 
 const execFile = promisify(execFileCallback);
@@ -397,9 +397,9 @@ export async function currentOperatorBoundary(event: any, ctx: any,
   if (event?.type === 'tool_result' && !invocation) return;
   const operation = invocation && classifyReviewBoundaryCommand(invocation.command).kind;
   const apiRepository = invocation && reviewApiPrCreationRepository(invocation.command);
-  const created = operation === 'pr-create' ? createdPrTarget(event, !!apiRepository) : undefined;
-  if (operation === 'pr-create' && created?.gitHost !== 'github.com') return;
-  if (apiRepository && created?.repository !== apiRepository) return;
+  const created = apiRepository ? createdRestPrTarget(event, apiRepository)
+    : operation === 'pr-create' ? createdPrTarget(event) : undefined;
+  if ((operation === 'pr-create' || apiRepository) && created?.gitHost !== 'github.com') return;
   const saved = !invocation && typeof ctx.sessionManager?.getBranch === 'function'
     ? ctx.sessionManager.getBranch().filter((entry: any) => entry.type === 'custom'
       && (entry.customType === ROUND_ENTRY || entry.customType === PENDING_ENTRY)).at(-1)?.data?.repo

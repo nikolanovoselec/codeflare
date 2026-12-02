@@ -271,10 +271,12 @@ async function qualify(ambiguous) {
       return;
     }
     if (onSettlementBrowserClose && req.url === `${activeApp}${onSettlementBrowserClose.path}`) {
-      res.once('close', onSettlementBrowserClose.closed);
+      const { closed, finished } = onSettlementBrowserClose;
+      res.once('close', closed);
+      void proxy.handle(req, res).finally(finished);
+      return;
     }
-    const finished = onSettlementBrowserClose?.finished;
-    void proxy.handle(req, res).finally(() => finished?.(req.url));
+    void proxy.handle(req, res);
   });
   let refuseSessionEvents = false;
   server.on('upgrade', (req, socket, head) => {
@@ -461,6 +463,128 @@ export default function (pi) {
     const browserHeaders = {
       'x-forwarded-host': new URL(origin).host, 'x-forwarded-proto': 'http', 'x-codeflare-pi-generation': String(generation),
     };
+    // REQ-TERM-028 AC7 and REQ-AGENT-274: use the real stock dialog close once
+    // per endpoint, then vary only the response transport on harmless stale calls.
+    async function verifyDialogSettlementTransport(action, body) {
+      const path = `/api/sessions/${encodeURIComponent(id)}/dialogs/${action}`;
+      const oversized = Buffer.from(`{ "result": "closed", "padding": "${'x'.repeat(1024 * 1024)}" }`);
+      const settledKinds = [];
+      const attachment = Object.getOwnPropertyDescriptor(runtime, 'attachment');
+      const previousRequest = http.request;
+      const markUnconfirmed = runtime.markWebRequestUnconfirmed;
+      const unconfirmed = [];
+      let fixture;
+      onAttentionSettlement = kind => settledKinds.push(kind);
+      // Observe uncertainty without poisoning the later, real handoff. That
+      // handoff also fails if any of these admitted requests are left pending.
+      runtime.markWebRequestUnconfirmed = () => { unconfirmed.push(fixture?.variant); };
+      http.request = (options, receive) => {
+        if (!fixture || options.hostname !== '127.0.0.1' || options.port !== PI_WEB_PORT ||
+            options.path !== path || options.method !== 'POST') return previousRequest(options, receive);
+        const { variant, browserClosed, dispatched, onAbort, onReceiptEnd } = fixture;
+        options.signal?.addEventListener('abort', onAbort, { once: true });
+        if (variant === 'no-headers') {
+          const upstream = new PassThrough();
+          options.signal?.addEventListener('abort', () => upstream.destroy(new Error('Fixture upstream aborted')), { once: true });
+          dispatched.resolve();
+          return upstream;
+        }
+        const upstream = previousRequest(options, response => {
+          void (async () => {
+            const chunks = [];
+            for await (const chunk of response) chunks.push(chunk);
+            const receipt = Buffer.concat(chunks);
+            assert.equal(JSON.parse(receipt).result, variant === 'committed' ? 'closed' : 'stale');
+            let stream;
+            if (variant === 'stalled') {
+              stream = new PassThrough();
+              stream.write(Buffer.from('{'));
+            } else if (variant === 'replaced') {
+              const replacement = randomUUID();
+              Object.defineProperty(runtime, 'attachment', { ...attachment, get: () => replacement });
+              stream = Readable.from([Buffer.from('{"result":"closed"}')]);
+            } else {
+              const bytes = variant.startsWith('oversized') ? oversized
+                : variant === 'malformed' ? Buffer.from('{"result":"closed"') : receipt;
+              stream = Readable.from((async function* () {
+                yield bytes.subarray(0, 1);
+                if (variant !== 'oversized-attached') await browserClosed.promise;
+                yield bytes.subarray(1);
+              })());
+            }
+            stream.once('end', onReceiptEnd);
+            receive(Object.assign(stream, { statusCode: response.statusCode, headers: response.headers }));
+          })().catch(error => upstream.destroy(error));
+        });
+        return upstream;
+      };
+      try {
+        for (const variant of ['committed', 'oversized-attached', 'oversized-detached', 'malformed', 'stalled', 'no-headers', 'replaced']) {
+          const label = `${action}: ${variant}`;
+          const browser = new AbortController();
+          const browserClosed = Promise.withResolvers();
+          const dispatched = Promise.withResolvers();
+          let disconnectedAt, abortedAt, finished = false, receiptEnded = false;
+          fixture = { variant, browserClosed, dispatched, onAbort: () => { abortedAt = performance.now(); },
+            onReceiptEnd: () => { receiptEnded = true; } };
+          onSettlementBrowserClose = { path, closed: () => {
+            disconnectedAt = performance.now();
+            browserClosed.resolve();
+          }, finished: () => { finished = true; } };
+          const result = nativeFetch(`${origin}${activeApp}${path}`, {
+            method: 'POST', signal: AbortSignal.any([browser.signal, AbortSignal.timeout(8000)]),
+            headers: { ...browserHeaders, Origin: origin, 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          void result.catch(() => {});
+          try {
+            if (variant === 'no-headers') {
+              assert.equal(await Promise.race([dispatched.promise, result]), undefined, `${label}: dispatch before disconnect`);
+            } else {
+              const response = await result;
+              assert.equal(response.status, 200, label);
+              if (variant === 'oversized-attached') {
+                assert.ok(Buffer.from(await response.arrayBuffer()).equals(oversized), `${label}: forward all stock bytes`);
+              } else if (variant === 'replaced') {
+                assert.equal((await response.json()).result, 'closed', label);
+              } else {
+                assert.deepEqual(settledKinds, variant === 'committed' ? [] : ['input-required'], `${label}: a partial receipt clears nothing`);
+              }
+            }
+            const detached = variant !== 'oversized-attached' && variant !== 'replaced';
+            if (detached) {
+              assert.equal(finished, false, `${label}: receipt must still be in flight when the browser leaves`);
+              browser.abort();
+            }
+            const stalled = variant === 'stalled' || variant === 'no-headers';
+            if (stalled) {
+              await until(`${label}: abort upstream`, () => abortedAt !== undefined, 6000);
+              const elapsed = abortedAt - disconnectedAt;
+              assert.ok(elapsed >= 4900 && elapsed <= 5600, `${label}: expected a five-second upstream abort deadline, got ${elapsed} ms`);
+            }
+            await until(`${label}: Host finishes admitted request`, () => finished, 2000);
+            if (detached) assert.notEqual(disconnectedAt, undefined, `${label}: Host observes browser disconnect`);
+            assert.equal(receiptEnded, !stalled, `${label}: the proxy drains complete receipts to EOF`);
+            if (!stalled) assert.equal(abortedAt, undefined, `${label}: browser disconnect must not abort a complete receipt`);
+            assert.deepEqual(settledKinds, ['input-required'], `${label}: only a confirmed current close clears captured input alerts`);
+          } finally {
+            browser.abort();
+            browserClosed.resolve();
+            Object.defineProperty(runtime, 'attachment', attachment);
+          }
+        }
+        fixture = undefined;
+        onSettlementBrowserClose = undefined;
+        assert.equal((await api(path, 200, body)).result, 'stale');
+        assert.deepEqual(settledKinds, ['input-required'], `${action}: a stale receipt clears no attention`);
+        assert.deepEqual(unconfirmed, ['no-headers'], `${action}: pre-headers timeout marks the mutation unconfirmed`);
+      } finally {
+        onSettlementBrowserClose = undefined;
+        onAttentionSettlement = undefined;
+        http.request = previousRequest;
+        runtime.markWebRequestUnconfirmed = markUnconfirmed;
+      }
+    }
     if (exerciseStartupWaits) {
       // A failed initial document navigation must keep the attachment available.
       const firstFrame = await nativeFetch(deepLink, { headers: browserHeaders });
@@ -573,115 +697,7 @@ export default function (pi) {
       assert.deepEqual(calls, [], 'waiting for a startup answer must not admit a turn');
       assert.equal(owner().terminalTicket, undefined, 'settling a startup question cannot grant a Terminal writer');
       beforeWriter = performance.now();
-      let attentionSettlements = 0;
-      onAttentionSettlement = () => { attentionSettlements++; };
-      const path = `${ref}/dialogs/answer`;
-      const answer = { cwd, dialogId: question.dialogId, value: true };
-      const postAnswer = (signal) => nativeFetch(`${origin}${activeApp}${path}`, {
-        method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
-        headers: { ...browserHeaders, Origin: origin, 'Content-Type': 'application/json' },
-        body: JSON.stringify(answer),
-      });
-      const browserClosed = Promise.withResolvers();
-      onSettlementBrowserClose = { path, closed: browserClosed.resolve };
-      const oversized = Buffer.from(`{ "result": "closed", "padding": "${'x'.repeat(1024 * 1024)}" }`);
-      let reply = 'committed';
-      const requestDispatched = Promise.withResolvers();
-      const attachment = Object.getOwnPropertyDescriptor(runtime, 'attachment');
-      const previousRequest = http.request;
-      http.request = (options, receive) => {
-        if (options.path !== path || options.method !== 'POST') return previousRequest(options, receive);
-        const variant = reply;
-        if (variant === 'no-headers') {
-          const upstream = new PassThrough();
-          options.signal?.addEventListener('abort', () => upstream.destroy(new Error('Fixture upstream aborted')), { once: true });
-          requestDispatched.resolve();
-          return upstream;
-        }
-        const upstream = previousRequest(options, response => {
-          void (async () => {
-            const chunks = [];
-            for await (const chunk of response) chunks.push(chunk);
-            const receipt = Buffer.concat(chunks);
-            assert.equal(JSON.parse(receipt).result, variant === 'committed' ? 'closed' : 'stale');
-            // Stretch the committed reply past browser disconnect. Inject only
-            // test receipts for the other transport cases, not stock mutations.
-            let stream;
-            if (variant === 'stalled') {
-              stream = new PassThrough();
-              stream.write(Buffer.from('{'));
-            } else if (variant === 'replaced') {
-              const replacement = randomUUID();
-              Object.defineProperty(runtime, 'attachment', { ...attachment, get: () => replacement });
-              stream = Readable.from([Buffer.from('{"result":"closed"}')]);
-            } else if (variant === 'oversized') stream = Readable.from([oversized]);
-            else stream = Readable.from((async function* () {
-              yield receipt.subarray(0, 1);
-              await browserClosed.promise;
-              yield receipt.subarray(1);
-            })());
-            receive(Object.assign(stream, { statusCode: response.statusCode, headers: response.headers }));
-          })().catch(error => upstream.destroy(error));
-        });
-        return upstream;
-      };
-      const disconnect = new AbortController();
-      try {
-        const closed = await postAnswer(disconnect.signal);
-        assert.equal(closed.status, 200);
-        assert.equal(attentionSettlements, 0, 'a partial receipt must not confirm settlement');
-        disconnect.abort();
-        await until('confirmed dialog close cancels pending attention after browser disconnect', () => attentionSettlements === 1);
-        onSettlementBrowserClose = undefined;
-        reply = 'oversized';
-        const large = await postAnswer(new AbortController().signal);
-        assert.equal(large.status, 200);
-        assert.ok(Buffer.from(await large.arrayBuffer()).equals(oversized), 'forward the entire stock response unchanged');
-        assert.equal(attentionSettlements, 1, 'an oversized receipt is forwarded without cancelling attention');
-        reply = 'replaced';
-        const replaced = await postAnswer(AbortSignal.timeout(8000));
-        assert.equal((await replaced.json()).result, 'closed');
-        assert.equal(attentionSettlements, 1, 'a receipt for a replaced attachment clears no attention');
-        Object.defineProperty(runtime, 'attachment', attachment);
-
-        const markUnconfirmed = runtime.markWebRequestUnconfirmed;
-        let unconfirmed = 0;
-        // Observe the uncertainty signal without poisoning the rest of the
-        // qualification run with an intentionally unconfirmed mutation.
-        runtime.markWebRequestUnconfirmed = () => { unconfirmed++; };
-        try {
-          for (const variant of ['stalled', 'no-headers']) {
-            reply = variant;
-            const stalled = new AbortController();
-            let disconnectedAt, releasedAt;
-            onSettlementBrowserClose = { path, closed: () => { disconnectedAt = performance.now(); }, finished: url => {
-              if (url === `${activeApp}${path}`) releasedAt = performance.now();
-            } };
-            const result = postAnswer(stalled.signal);
-            void result.catch(() => {});
-            try {
-              if (variant === 'stalled') assert.equal((await result).status, 200);
-              else await Promise.race([requestDispatched.promise, result]);
-              stalled.abort();
-              await until('incomplete detached receipt releases Host admission', () => releasedAt !== undefined, 5750);
-              const elapsed = releasedAt - disconnectedAt;
-              assert.ok(elapsed >= 4900 && elapsed <= 5600, `expected a five-second detached deadline (${variant}), got ${elapsed} ms`);
-              assert.equal(attentionSettlements, 1, 'an incomplete receipt clears no attention');
-            } finally { stalled.abort(); }
-          }
-          assert.equal(unconfirmed, 1, 'a pre-headers timeout marks the mutation unconfirmed');
-        } finally { runtime.markWebRequestUnconfirmed = markUnconfirmed; }
-      } finally {
-        disconnect.abort();
-        browserClosed.resolve();
-        onSettlementBrowserClose = undefined;
-        Object.defineProperty(runtime, 'attachment', attachment);
-        http.request = previousRequest;
-      }
-      const stale = await api(path, 200, answer);
-      assert.equal(stale.result, 'stale');
-      assert.equal(attentionSettlements, 1, 'a stale response does not send another attention cancellation');
-      onAttentionSettlement = undefined;
+      await verifyDialogSettlementTransport('answer', { cwd, dialogId: question.dialogId, value: true });
       await until('original Pi extension receives the answer', () => existsSync(startupAnswer));
       assert.equal(readFileSync(startupAnswer, 'utf8'), 'yes');
       startupEvents.close();
@@ -926,12 +942,7 @@ export default function (pi) {
       await answer(firstPage, firstPage.options.find(option => option.includes('Next page')));
       const nextPage = await dialog('Advisor Tool', firstPage.dialogId);
       assert.ok(nextPage.options.some(option => option.includes('Previous page')));
-      const cancelledKinds = [];
-      onAttentionSettlement = kind => cancelledKinds.push(kind);
-      try {
-        assert.equal((await cancel(nextPage)).result, 'closed');
-        assert.deepEqual(cancelledKinds, ['input-required'], 'dialog cancel clears only the captured input alerts');
-      } finally { onAttentionSettlement = undefined; }
+      await verifyDialogSettlementTransport('cancel', { cwd, dialogId: nextPage.dialogId });
       assert.equal(existsSync(configPath), false);
       const savedId = 'advisor-fixture-25';
       const selected = await findAdvisor(savedId);

@@ -336,6 +336,9 @@ describe('REQ-OPERATOR-053: exclusive local versus dedicated remote Review exten
       expect(await selectOperatorReviewApplicability(event, ctx, runner('unavailable'), remoteCandidate)).toBe('unavailable');
       const rest = { ...event, input: { command: 'gh api -X POST repos/owner/repo/pulls' },
         content: [{ type: 'text', text: '{"html_url":"https://github.com/owner/repo/pull/42"}' }] };
+      expect(await selectOperatorReviewApplicability({ ...rest,
+        input: { command: `git status --short && ${rest.input.command}` },
+      }, ctx, runner('remote'), remoteCandidate)).toBe('none');
       expect(await selectOperatorReviewApplicability(rest, ctx, runner('unavailable'), remoteCandidate)).toBe('rest-unavailable');
       expect(await selectOperatorReviewApplicability(rest, ctx, runner('unavailable', head, false, true), remoteCandidate)).toBe('none');
     } finally { rmSync(repo, { recursive: true, force: true }); }
@@ -460,6 +463,18 @@ describe('REQ-OPERATOR-053: exclusive local versus dedicated remote Review exten
     expect(app.messages).not.toContain('remote-result');
     expect(app.messages).toContain('pr-boundary-remote-unavailable');
   });
+  it('does not dispatch unattributed REST evidence to either Review owner', async () => {
+    const app = harness({ '/remote': 'remote', '/local': 'local' });
+    const command = 'gh api -X POST repos/owner/repo/pulls';
+    const content = [{ type: 'text', text: '{"html_url":"https://github.com/owner/repo/pull/42"}' }];
+    await app.emit('session_start', '/remote');
+    await app.emit('tool_result', '/remote', { input: { command: `${command}; git status --short` }, content });
+    await app.emit('tool_result', '/local', { toolName: 'functions.ctx_batch', input: { commands: [command] }, content });
+    expect(app.messages).toEqual(['remote-start']);
+    await app.emit('tool_result', '/remote', { input: { command }, content });
+    expect(app.messages).toEqual(['remote-start', 'remote-result']);
+  });
+
   it.each(['none', 'unavailable', 'rest-unavailable'] as const)('preserves active remote Review on REST selection %s', async verdict => {
     const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
     const messages: string[] = [];

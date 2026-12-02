@@ -27,7 +27,15 @@
 
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import http from 'node:http';
+import { PassThrough } from 'node:stream';
 import HeadlessPkg from '@xterm/headless';
+import WebSocket, { WebSocketServer } from 'ws';
+import { createPiWebProxy } from '../dist/pi-web-proxy.js';
+import { PI_WEB_PORT } from '../dist/pi-web-services.js';
+import { attachTerminalConnectionHandler } from '../dist/terminal-ws.js';
+import { createUpgradeDispatcher } from '../dist/upgrade-dispatcher.js';
 
 // ── Mock node-pty so start() can run without forking a real PTY ──────────────
 // spawn() records the (cmd, args, opts) it was called with and returns a fake
@@ -41,10 +49,11 @@ function makeFakePty() {
     _dataListeners: [],
     _exitListeners: [],
     _writes: [],
+    _sizes: [],
     onData(fn) { pty._dataListeners.push(fn); return { dispose() {} }; },
     onExit(fn) { pty._exitListeners.push(fn); return { dispose() {} }; },
     write(data) { pty._writes.push(data); },
-    resize() {},
+    resize(cols, rows) { pty._sizes.push([cols, rows]); },
     kill() {},
     emitExit(exitCode) { for (const fn of pty._exitListeners) fn({ exitCode }); },
     emitData(data) { for (const fn of pty._dataListeners) fn(data); },
@@ -118,7 +127,174 @@ it('confirmed dialog settlement cannot clear a later or unrelated attention even
   } finally { session.kill(); }
 });
 
-// ── REQ-TERM-002 AC3: login shell + full-color terminal emulation ───────────
+function attentionProxy(session) {
+  const runtime = {
+    generation: 7, attachment: 'current', ready: true, cwd: '/fixture', binding: { id: 'pi-session' },
+    handoff: { permits: () => true, admit: () => () => {} },
+    onRevokeAttachment() {}, async close() {},
+  };
+  const proxy = createPiWebProxy({ sessionId: session.id, runtime, attentionSession: () => session, recordInput() {} });
+  return { runtime, proxy, app: `/api/pi-web/${session.id}/g/7/a/current` };
+}
+
+async function listenOnLoopback(t, server) {
+  const listening = once(server, 'listening');
+  server.listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => {
+    server.close(resolve);
+    server.closeAllConnections();
+  }));
+  await listening;
+  const host = `127.0.0.1:${server.address().port}`;
+  const origin = `http://${host}`;
+  return { host, origin, headers: { Origin: origin, 'X-Forwarded-Host': host,
+    'X-Forwarded-Proto': 'http', 'X-Codeflare-Pi-Generation': '7' } };
+}
+
+it('REQ-TERM-028 AC5: Host attention WebSocket handles dispositions, not PTY traffic, and refuses stale attachments', { timeout: 5000 }, async t => {
+  const session = new Session('workspace-1');
+  const { runtime, proxy, app } = attentionProxy(session);
+  const terminalWss = new WebSocketServer({ noServer: true });
+  const sessionManager = { getOrCreate: () => session, clients: new Map(), sessions: new Map([[session.id, session]]) };
+  attachTerminalConnectionHandler(terminalWss, {
+    sessionManager, log() {}, logWsEvent() {}, readiness: () => ({ terminalServiceReady: true }),
+    keepalivePingMs: 60_000, maxControlMsgLength: 512,
+  });
+  const target = { host: '127.0.0.1', port: 1 };
+  const dispatcher = createUpgradeDispatcher({ terminalWss, piWeb: proxy, openvscode: target, silverbullet: target,
+    wsMaxPayload: 1024, log() {}, activityTracker: { recordInput() {} } });
+  const server = http.createServer();
+  server.on('upgrade', dispatcher.handleUpgrade);
+  const savedToken = process.env.CONTAINER_AUTH_TOKEN;
+  process.env.CONTAINER_AUTH_TOKEN = 'loopback-test-token';
+  const sockets = [];
+  t.after(async () => {
+    if (savedToken === undefined) delete process.env.CONTAINER_AUTH_TOKEN;
+    else process.env.CONTAINER_AUTH_TOKEN = savedToken;
+    for (const ws of sockets) ws.terminate();
+    session.kill();
+    terminalWss.close();
+    dispatcher.close();
+    await proxy.close();
+  });
+  const { host, headers } = await listenOnLoopback(t, server);
+  const connect = path => {
+    const socket = new WebSocket(`ws://${host}${path}`, {
+      headers: { ...headers, Authorization: 'Bearer loopback-test-token' }, handshakeTimeout: 2000,
+    });
+    socket.on('error', () => {}); // Failure is reported by the awaited upgrade or frame.
+    sockets.push(socket);
+    return socket;
+  };
+  const frame = ws => once(ws, 'message', { signal: AbortSignal.timeout(2000) }).then(([data]) => data.toString());
+  const flush = async ws => {
+    const pong = once(ws, 'pong', { signal: AbortSignal.timeout(2000) });
+    ws.ping();
+    await pong;
+  };
+  const send = (ws, body) => ws.send(JSON.stringify(body));
+  const disposition = (ws, eventId, value) => send(ws, { type: 'agent-event-disposition', eventId, disposition: value });
+  const code = connect(`/terminal?session=${session.id}`);
+  await once(code, 'open');
+  await flush(code); // Let the terminal's initial process/restore frames pass.
+  const pty = lastSpawn.pty;
+  const vibe = connect(`${app}/_attention`);
+  const vibeFrames = [];
+  vibe.on('message', data => vibeFrames.push(data.toString()));
+  await once(vibe, 'open');
+
+  const terminalOutput = frame(code);
+  pty.emitData('code-only PTY output');
+  assert.equal(await terminalOutput, 'code-only PTY output');
+  code.send('code-only keystroke');
+  send(code, { type: 'resize', cols: 120, rows: 35 });
+  await flush(code);
+  const eventOnCode = frame(code);
+  const eventOnVibe = frame(vibe);
+  session.enqueueAgentEvent('goal-blocked');
+  const event = JSON.parse(await eventOnVibe);
+  assert.equal(event.type, 'agent-event');
+  assert.equal(event.kind, 'goal-blocked');
+  assert.deepEqual(JSON.parse(await eventOnCode), event);
+  assert.deepEqual(vibeFrames, [JSON.stringify(event)], 'attention receives the shared event, not PTY output');
+  vibe.send('not a PTY keystroke');
+  send(vibe, { type: 'data', data: 'not terminal input' });
+  send(vibe, { type: 'focus' });
+  send(vibe, { type: 'resize', cols: 90, rows: 30 });
+  const cancelled = frame(code);
+  disposition(vibe, event.eventId, 'suppress');
+  assert.deepEqual(JSON.parse(await cancelled), { type: 'agent-event-cancelled', eventId: event.eventId });
+  assert.deepEqual(session.drainAgentEvents({ ackEventIds: [], final: true }).events, []);
+  assert.deepEqual(pty._writes, ['code-only keystroke']);
+  assert.deepEqual(pty._sizes, [[120, 35]]);
+
+  const deniedBinary = once(vibe, 'close', { signal: AbortSignal.timeout(2000) });
+  vibe.send(Buffer.from('not binary PTY input'));
+  assert.equal((await deniedBinary)[0], 1008);
+  assert.deepEqual(pty._writes, ['code-only keystroke']);
+
+  // Change the runtime identity without revoking sockets to exercise the frame
+  // fence on a connection that survived long enough to send one more disposition.
+  const old = connect(`${app}/_attention`);
+  await once(old, 'open');
+  const pending = frame(old);
+  session.enqueueAgentEvent('input-required');
+  const { eventId, kind } = JSON.parse(await pending);
+  assert.equal(kind, 'input-required');
+  runtime.attachment = 'replacement';
+  const staleClosed = once(old, 'close', { signal: AbortSignal.timeout(2000) });
+  disposition(old, eventId, 'suppress');
+  await staleClosed;
+  assert.ok(session.drainAgentEvents({ ackEventIds: [], final: true }).events.some(event => event.eventId === eventId),
+    'a disposition from the stale connection cannot suppress the queued alert');
+  await assert.rejects(once(connect(`${app}/_attention`), 'open'), /Unexpected server response: 409/);
+  await once(connect(`${app.replace(/\/current$/, '/replacement')}/_attention`), 'open');
+});
+
+it('REQ-TERM-028 AC7: detached Cancel clears only the input alert captured at dispatch', { timeout: 5000 }, async t => {
+  const session = new Session('workspace-1');
+  const { runtime, proxy, app } = attentionProxy(session);
+  t.after(async () => { session.kill(); await proxy.close(); });
+  const browserClosed = Promise.withResolvers();
+  const finished = Promise.withResolvers();
+  const server = http.createServer((req, res) => {
+    res.once('close', browserClosed.resolve);
+    void proxy.handle(req, res).then(finished.resolve, finished.reject);
+  });
+  const { origin, headers } = await listenOnLoopback(t, server);
+  const path = '/api/sessions/pi-session/dialogs/cancel';
+  const upstream = new PassThrough();
+  const receipt = Object.assign(new PassThrough(), { statusCode: 200, headers: { 'content-type': 'application/json' } });
+  const nativeRequest = http.request;
+  t.mock.method(http, 'request', (options, receive) => {
+    if (options.hostname !== '127.0.0.1' || options.port !== PI_WEB_PORT || options.path !== path || options.method !== 'POST') {
+      return nativeRequest(options, receive);
+    }
+    receive(receipt);
+    receipt.write('{');
+    return upstream;
+  });
+  const browser = new AbortController();
+  t.after(() => { browser.abort(); receipt.destroy(); upstream.destroy(); });
+  const pending = () => session.drainAgentEvents({ ackEventIds: [], final: true }).events.map(({ eventId }) => eventId);
+  session.enqueueAgentEvent('input-required');
+  session.enqueueAgentEvent('goal-blocked');
+  const [original, unrelated] = pending();
+  const response = await fetch(origin + app + path, { method: 'POST', signal: browser.signal,
+    headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ cwd: runtime.cwd, dialogId: 'fixture-dialog' }) });
+  assert.equal(response.status, 200);
+  session.enqueueAgentEvent('input-required');
+  const [, , later] = pending();
+  assert.ok(later);
+  assert.deepEqual(pending(), [original, unrelated, later]);
+  browser.abort();
+  await browserClosed.promise;
+  receipt.end('"result":"closed"}');
+  await finished.promise;
+  assert.deepEqual(pending(), [unrelated, later]);
+});
+
+// ── REQ-TERM-002 AC3: login shell + full-color login shell ───────────
 
 describe('REQ-TERM-002 AC3: PTY spawned as a full-color login shell', () => {
   it('buildPtyEnv() exposes TERM=xterm-256color and COLORTERM=truecolor', () => {

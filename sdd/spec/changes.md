@@ -6,12 +6,12 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-02: Startup presentation and Vibe picker space
 
-- [Shared startup progress](terminal.md#req-term-049-shared-workspace-startup-progress) uses surface-specific labels, green frozen timers, and a 26-character email display cap. Open signals readiness without a duplicate subtitle.
+- [Shared startup progress](terminal.md#req-term-049-shared-workspace-startup-progress) uses surface-specific labels and green frozen timers. The [workspace startup display](terminal.md#req-term-050-workspace-startup-display) caps email at 26 characters and uses Open without a duplicate readiness subtitle.
 - Code and Vibe keep [all five startup rows](terminal.md#req-term-050-workspace-startup-display) visible through Open. Fast starts show no duration for the last row ([Code](terminal.md#req-term-050-workspace-startup-display), [Vibe](terminal.md#req-term-049-shared-workspace-startup-progress)).
 - [Empty Vibe](agents.md#req-agent-310-empty-vibe-picker-sizing) expands while a picker is open, without reloading the chat.
 - [Pi review delivery](agents.md#req-agent-036-pr-boundary-review-trigger-conditions) recognizes verified pull request creation through `gh api`.
 - A confirmed [Vibe dialog close](terminal.md#req-term-028-notification-reconnect-reconciliation-and-cancellation) clears already-pending input alerts even if the browser disconnects before receiving the receipt. An incomplete detached reply times out without clearing alerts.
-- Browser IDE can attach to the live [Code terminal](browser-ide.md#req-ide-065-attach-ide-to-the-running-code-terminal) or [Vibe conversation](browser-ide.md#req-ide-066-attach-ide-to-the-running-vibe-conversation); dedicated VS Code and the explicit Session Agent profile still launch independent Pi.
+- Browser IDE adds attachment paths for the live [Code terminal](browser-ide.md#req-ide-065-attach-ide-to-the-running-code-terminal) or [Vibe conversation](browser-ide.md#req-ide-066-attach-ide-to-the-running-vibe-conversation); native attachment acceptance is pending. Dedicated VS Code and the explicit Session Agent profile still launch independent Pi.
 
 ## 2026-12-01: Vibe Sessions feedback and status bars
 

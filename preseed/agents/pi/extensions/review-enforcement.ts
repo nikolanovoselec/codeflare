@@ -32,6 +32,7 @@ import {
   reviewRange,
   reviewApiPrCreationRepository,
   createdPrTarget,
+  createdRestPrTarget,
   resultText,
   type CreatedPrTarget,
   reviewTranscriptFacts,
@@ -776,10 +777,9 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (boundary.cloneTargetPreexisted) return;
       const invocation = boundary.invocation;
       const apiRepository = reviewApiPrCreationRepository(invocation.command);
-      const createdPr = boundary.classification.kind === "pr-create"
-        ? createdPrTarget(event, !!apiRepository)
-        : undefined;
-      if (apiRepository && createdPr?.repository !== apiRepository) return;
+      const createdPr = apiRepository ? createdRestPrTarget(event, apiRepository)
+        : boundary.classification.kind === "pr-create" ? createdPrTarget(event) : undefined;
+      if (apiRepository && !createdPr) return;
       let repo = boundary.repo ?? resolveShellInvocationRepo(invocation);
       if (!repo && createdPr
         && invocation.certain

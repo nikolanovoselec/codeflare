@@ -2484,9 +2484,9 @@ PR-boundary reviewers are now report-only and the root main session applies find
 
 The host pre-warm (REQ-SESSION-015) treats first PTY output as its readiness signal with a 20s hard cap; the cold transpile pushed it past the cap, doubling perceived session startup (15s → 30-35s, user-reported).
 
-**Decision:** Bake a warmed jiti cache into the image. A Dockerfile layer runs a throwaway `pi -p` at build with `TMPDIR` redirected, against an agent dir that mirrors the runtime layout (npm symlinked to the image preseed cache; package list **derived** from the preseed `package.json`, never duplicated), then moves the result to `/opt/codeflare/jiti-cache` and **fails the build if the cache is empty**.
+**Original decision:** Bake a warmed jiti cache into the image. A Dockerfile layer ran a throwaway `pi -p` at build with `TMPDIR` redirected, against an agent dir that mirrored the runtime layout (npm symlinked to the image preseed cache; the package list derived from the preseed `package.json`), then moved the result to `/opt/codeflare/jiti-cache` and failed the build if the cache was empty.
 
-**Current replay scope:** The Dockerfile passes explicit replay entrypoints. Image construction compares only their managed npm package portion against the pinned SDK’s independently discovered package entrypoints. See [Container warm-up](../lanes/container.md#pi-extension-jiti-transpile-cache-warm-up-ad79).
+**Current replay scope:** The Dockerfile derives the discovery settings from the package manifest and passes a separate explicit replay list. Image construction compares only their managed npm package portion against the pinned SDK’s independently discovered package entrypoints. See [Container warm-up](../lanes/container.md#pi-extension-jiti-transpile-cache-warm-up-ad79).
 
 The original entrypoint symlinked `/tmp/jiti` to the baked cache at boot (the same pattern as the npm preseed `node_modules` symlink); the 2026-08-24 update below moves that runtime root out of disposable `/tmp`. <!-- @impl: Dockerfile::PI_CODING_AGENT_DIR --> <!-- @impl: entrypoint.sh::relay_managed_pi_extensions --> At the time of this decision, all coding agents—including Pi—resolved from `@latest`; the warm run therefore used the exact Pi/Jiti installed in that build. The 2026-08-02 update below supersedes that mutable-resolution policy.
 
@@ -2512,7 +2512,7 @@ Three changes close this: the warm bake now runs at the real runtime paths (`PI_
 **Consequences:**
 
 - First Pi launch in a fresh container loads warm (~4s); pre-warm settles on real output, under its cap.
-- A preseed package bump automatically re-warms the derived package set; each deploy now uses the exact Pi version and integrity tree in the committed locks.
+- A package bump triggers a new warm-up. Replay uses the explicit list checked against package discovery, and the build uses the exact Pi version and integrity tree in the committed locks.
 - The V8 compile cache (`NODE_COMPILE_CACHE`, already baked for `--version` paths) additionally gains the extension-graph entries from the same warm run.
 
 **Related:** [REQ-SESSION-015](../../sdd/spec/session-lifecycle.md#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition) AC5, [AD57](#ad57-135-second-shutdown-budget-for-final-bisync) (the same incident's data-loss half).

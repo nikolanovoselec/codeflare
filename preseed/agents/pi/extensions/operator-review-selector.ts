@@ -7,7 +7,7 @@ import { createReviewEnforcement, successful, type ReviewEnforcementController }
 import { createOperatorReviewRemote, githubRepository, type OperatorReviewRemoteController } from './operator-review-remote';
 import { findGitRoot, recallActiveRepo, resolveShellInvocationRepo, shellInvocations, type ShellInvocation } from './active-repo-memory';
 import { cloneTargetHadGit, cloneTargetPath, rememberCloneTargetHadGit } from './graphify-helpers';
-import { classifyReviewBoundaryCommand, createdPrTarget, isReviewTransitionSuspended, resultText, reviewApiPrCreationRepository } from './review-helpers';
+import { classifyReviewBoundaryCommand, createdRestPrTarget, isReviewTransitionSuspended, resultText, reviewApiPrCreationRepository } from './review-helpers';
 
 const execFile = promisify(execFileCallback);
 type Mode = 'local' | 'remote' | 'unavailable' | 'none';
@@ -70,7 +70,7 @@ export function registerOperatorReviewSelector(pi: SelectorPi, dependencies: Dep
         .filter(item => Boolean(classifyReviewBoundaryCommand(item.command).kind)).at(-1)
       : undefined;
     const apiRepository = invocation && reviewApiPrCreationRepository(invocation.command);
-    if (apiRepository && (name !== 'tool_result' || createdPrTarget(event, true)?.repository !== apiRepository)) return;
+    if (apiRepository && (name !== 'tool_result' || !createdRestPrTarget(event, apiRepository))) return;
     if (name === 'session_start' || invocation) {
       const revision = ++selectionEpoch;
       const applicability = await dependencies.applicability(event, ctx).catch(() => 'unavailable' as const);
@@ -245,13 +245,13 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
   runner: typeof execFile = execFile,
   enrollment: (repository: string) => Promise<Enrollment> = readReviewEnrollment): Promise<Applicability> {
   if (process.env.SESSION_MODE === 'default') return 'none';
-  if (process.env.ENTERPRISE_MODE !== 'active') return 'local';
   const invocations = shellInvocations(event, ctx.cwd);
   const boundary = invocations.filter(invocation =>
     Boolean(classifyReviewBoundaryCommand(invocation.command).kind)).at(-1);
   const apiRepository = boundary && reviewApiPrCreationRepository(boundary.command);
-  const created = apiRepository ? createdPrTarget(event, true) : undefined;
-  if (apiRepository && (!successful(event) || created?.repository !== apiRepository)) return 'none';
+  const created = apiRepository ? createdRestPrTarget(event, apiRepository) : undefined;
+  if (apiRepository && !created) return 'none';
+  if (process.env.ENTERPRISE_MODE !== 'active') return 'local';
   // Unrelated shell output cannot choose a Review path. Keep the previously
   // selected path by querying the current checkout only at actual boundaries.
   const previous = !boundary && typeof ctx.sessionManager?.getBranch === 'function'

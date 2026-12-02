@@ -7,6 +7,14 @@ interface StageTime {
   elapsed: number;
 }
 
+interface SurfaceCompletion {
+  startedAt: number;
+  completedAt: number;
+}
+
+// Keep observed completions for the lifetime of the Start, not the view.
+const surfaceCompletions = new WeakMap<object, SurfaceCompletion>();
+
 const stageKeys: InitStage[] = ['creating', 'starting', 'syncing', 'verifying', 'mounting', 'ready'];
 
 export function useStageTimings(
@@ -18,9 +26,13 @@ export function useStageTimings(
   const [currentTime, setCurrentTime] = createSignal(Date.now());
   const [startTime, setStartTime] = createSignal<number>(0);
   const [totalTime, setTotalTime] = createSignal<number | null>(null);
-  const [completedSurfaceTime, setCompletedSurfaceTime] = createSignal<number | null>(null);
+  const [surfaceCompletion, setSurfaceCompletion] = createSignal<SurfaceCompletion>();
+  const completedSurfaceTime = () => {
+    const completion = surfaceCompletion();
+    return completion ? (completion.completedAt - completion.startedAt) / 1000 : null;
+  };
   let surfaceStartedAt: number | undefined;
-  let startAttempt: symbol | undefined;
+  let startAttempt: InitProgress['startAttempt'];
   createEffect(() => {
     const next = progress()?.startAttempt;
     if (next === startAttempt) return;
@@ -29,7 +41,7 @@ export function useStageTimings(
     setStageTimes({});
     setStartTime(0);
     setTotalTime(null);
-    setCompletedSurfaceTime(null);
+    setSurfaceCompletion(next && surfaceCompletions.get(next));
   });
 
   // Update current time every 100ms for live elapsed display
@@ -39,9 +51,13 @@ export function useStageTimings(
     const loadingSurface = preparingSurface();
     if (loadingSurface) {
       surfaceStartedAt ??= Date.now();
-      setCompletedSurfaceTime(null);
+      setSurfaceCompletion(undefined);
     } else if (surfaceStartedAt !== undefined) {
-      if (currentStage === 'ready') setCompletedSurfaceTime((Date.now() - surfaceStartedAt) / 1000);
+      if (currentStage === 'ready') {
+        const completion = { startedAt: surfaceStartedAt, completedAt: Date.now() };
+        if (startAttempt) surfaceCompletions.set(startAttempt, completion);
+        setSurfaceCompletion(completion);
+      }
       surfaceStartedAt = undefined;
     }
     if (!currentStage || (currentStage === 'ready' && !loadingSurface) || currentStage === 'error') {
@@ -51,7 +67,7 @@ export function useStageTimings(
       }
       // Calculate total time when ready (only if startTime was captured)
       if (currentStage === 'ready' && totalTime() === null && startTime() > 0) {
-        const readyAt = completedSurfaceTime() === null ? progress()?.stageStartedAt?.ready : undefined;
+        const readyAt = surfaceCompletion()?.completedAt ?? progress()?.stageStartedAt?.ready;
         setTotalTime(((readyAt ?? Date.now()) - startTime()) / 1000);
       }
       return;

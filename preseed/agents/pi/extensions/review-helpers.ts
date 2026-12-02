@@ -203,7 +203,7 @@ export function isReviewMergeCommand(command: string): boolean {
   });
 }
 
-function apiPrCreationRepository(args: string[]): string | undefined {
+function apiPrCreationRepository(args: string[], requireSingleResponse = false): string | undefined {
   if (args[0] !== "api") return undefined;
   // Recognize a literal collection endpoint with an explicit POST. Reads,
   // inferred methods, GraphQL, and mutations of a numbered PR are not creation.
@@ -225,6 +225,7 @@ function apiPrCreationRepository(args: string[]): string | undefined {
     } else if (valueOptions.has(name)) {
       if (equal === -1 && args[++index] === undefined) return undefined;
     } else if (switches.has(name) || /^-[HFfqt].+/.test(arg)) {
+      if (requireSingleResponse && (name === "--paginate" || name === "--slurp")) return undefined;
       continue;
     } else if (arg.startsWith("-") || endpoint !== undefined) {
       return undefined;
@@ -262,27 +263,10 @@ export function resultText(value: unknown): string {
     .map((key) => resultText(record[key])).filter(Boolean).join("\n");
 }
 
-export function createdPrTarget(event: unknown, api = false): CreatedPrTarget | undefined {
-  const text = resultText(event);
-  const lines = text.split(/\r?\n/).map(line => line.trim());
-  if (api) {
-    // gh api normally returns JSON; --jq may instead return a compact object
-    // or the URL alone. Only accept a web PR URL, not the API resource URL.
-    for (const candidate of [text, ...lines]) {
-      try {
-        const parsed = JSON.parse(candidate);
-        const url = typeof parsed === "string" ? parsed : parsed?.html_url ?? parsed?.url;
-        if (typeof url === "string") {
-          const target = createdPrTarget(url);
-          if (target && (parsed?.number === undefined || parsed.number === target.number)) lines.push(url);
-        }
-      } catch { /* Other text is not a creation receipt. */ }
-    }
-  }
-  const urls = [...new Set(
-    lines
-      .filter((line) => /^https:\/\/[^/\s]+\/[^/\s]+\/[^/\s]+\/pull\/[1-9]\d*\/?$/.test(line)),
-  )];
+const prWebUrl = /^https:\/\/[^/\s]+\/[^/\s]+\/[^/\s]+\/pull\/[1-9]\d*\/?$/;
+
+export function createdPrTarget(event: unknown): CreatedPrTarget | undefined {
+  const urls = [...new Set(resultText(event).split(/\r?\n/).map(line => line.trim()).filter(line => prWebUrl.test(line)))];
   if (urls.length !== 1) return undefined;
 
   try {
@@ -298,6 +282,48 @@ export function createdPrTarget(event: unknown, api = false): CreatedPrTarget | 
   } catch {
     return undefined;
   }
+}
+
+/** Aggregate tool success and output are attributable only to a standalone REST POST. */
+export function createdRestPrTarget(event: any, repository: string): CreatedPrTarget | undefined {
+  const result = event?.result;
+  if (event?.isError === true || result?.isError === true
+    || (event?.exitCode != null && event.exitCode !== 0)
+    || (result?.exitCode != null && result.exitCode !== 0)) return undefined;
+  const input = event?.input ?? event?.args;
+  const name = String(event?.toolName ?? "");
+  const command = name === "bash" || name === "Bash" ? input?.command
+    : name.endsWith("ctx_execute") ? input?.code : undefined;
+  if (typeof command !== "string") return undefined; // Batches have no per-invocation receipt.
+  const [segment, ...rest] = executableShellSegments(command);
+  if (!segment || rest.length || (segment.separatorAfter && ![";", "\n"].includes(segment.separatorAfter))
+    || !/^(?:[A-Za-z_][A-Za-z0-9_]*=\S+[ \t]+)*(?:(?:command|env|exec)[ \t]+)?gh[ \t]+/.test(segment.command)) return undefined;
+  const commands = executableShellCommands(command);
+  const words = commands[0];
+  if (commands.length !== 1 || !words || shellCommandExecutable(words) !== "gh"
+    || apiPrCreationRepository(shellCommandArguments(words, "gh"), true) !== repository) return undefined;
+
+  // Do not stitch diagnostics, multiple content blocks or multiple records into a receipt.
+  const output = [event.content, event.stdout, event.text, result?.content, result?.stdout, result?.text,
+    typeof result === "string" ? result : undefined]
+    .filter(value => value != null && value !== "");
+  if (output.length !== 1) return undefined;
+  const source = output[0];
+  const text = typeof source === "string" ? source
+    : Array.isArray(source) && source.length === 1 && source[0]?.type === "text" ? source[0].text : undefined;
+  if (typeof text !== "string") return undefined;
+  const body = text.trim().replace(/\r\n/g, "\n").replace(/^HTTP\/(?:1\.[01]|2(?:\.0)?|3(?:\.0)?) 201(?:[ \t][^\n]*)?\n(?:[\w-]+:[^\n]*\n)*\n/, "").trim();
+  let receipt: unknown = body;
+  if (!prWebUrl.test(body)) {
+    try { receipt = JSON.parse(body); } catch { return undefined; }
+  }
+  const record = receipt && typeof receipt === "object" && !Array.isArray(receipt)
+    ? receipt as Record<string, unknown> : undefined;
+  const url = typeof receipt === "string" ? receipt : record?.html_url ?? record?.url;
+  if (typeof url !== "string" || !prWebUrl.test(url)) return undefined;
+  const target = createdPrTarget(url);
+  return target?.repository === repository && (record?.number === undefined || record.number === target.number)
+    ? target : undefined;
 }
 
 export function classifyReviewBoundaryCommand(command: string): BoundarySurfaces {

@@ -373,7 +373,8 @@ export interface InitProgress {
   startedAt?: number;
   /** First observed start of each displayed stage, owned by the current Start. */
   stageStartedAt?: Partial<Record<InitStage, number>>;
-  startAttempt?: symbol;
+  /** In-memory identity shared by progress updates for the current Start. */
+  startAttempt?: object;
   terminalStartupQuestion?: boolean;
 }
 

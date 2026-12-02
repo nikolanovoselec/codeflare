@@ -164,6 +164,37 @@ describe('remote Review concrete operation and exact checkout applicability', ()
     } finally { await app.emit('session_shutdown'); app.dispose(); }
   });
 
+  const restCommand = 'gh api -X POST repos/owner/repo/pulls';
+  const restReceipt = '{"number":42,"html_url":"https://github.com/owner/repo/pull/42"}';
+
+  it.each([
+    ['compound command', 'bash', { command: `${restCommand}; git status --short` }, restReceipt],
+    ['batch tool output', 'functions.ctx_batch_execute', { commands: [{ command: restCommand }] }, restReceipt],
+    ['multiple response records', 'bash', { command: restCommand }, `${restReceipt}\n${restReceipt}`],
+    ['non-creation HTTP status', 'bash', { command: `${restCommand} --include` }, `HTTP/2 200\n\n${restReceipt}`],
+    ['paginated response', 'bash', { command: `${restCommand} --paginate` }, restReceipt],
+    ['slurped response', 'bash', { command: `${restCommand} --slurp` }, restReceipt],
+  ] as const)('does not stage remote Review for unattributed REST evidence: %s', async (_label, toolName, input, text) => {
+    const app = boundaryFixture();
+    try {
+      await app.emit('tool_result', { toolName, input, result: { content: [{ type: 'text', text }] } });
+      expect(app.submitted).toEqual([]);
+      expect(app.messages).toEqual([]);
+    } finally { await app.emit('session_shutdown'); app.dispose(); }
+  });
+
+  it.each([
+    ['bash', { command: `${restCommand} --include` }, `HTTP/2 201\r\ncontent-type: application/json\r\n\r\n${restReceipt}`],
+    ['functions.ctx_execute', { language: 'shell', code: `${restCommand} --input request.json` }, restReceipt],
+  ] as const)('accepts a single attributable REST receipt from %s', async (toolName, input, text) => {
+    const app = boundaryFixture();
+    try {
+      await app.emit('tool_result', { toolName, input, result: { content: [{ type: 'text', text }] } });
+      expect(app.submitted).toMatchObject([{ repositoryId: 138, pullRequest: 42, targetHead: head }]);
+      expect(app.messages[0]).toMatchObject({ customType: 'pr-boundary-remote-plan' });
+    } finally { await app.emit('session_shutdown'); app.dispose(); }
+  });
+
   it.each(['https://github.com/owner/repo/pull/99', 'https://github.com/other/repo/pull/42',
     'https://foreign.example/owner/repo/pull/42'])(
     'does not substitute current PR for the concrete created PR %s', async url => {
