@@ -48,9 +48,9 @@ A full code-server browser editor for an advanced running session. The editor op
 **Constraints:**
 
 - The editor reuses the session container and existing authenticated proxy boundary.
-- Authorized WebSocket upgrades use native Durable Object `Stub.fetch` response transport, not RPC serialization.
+- Authorized WebSocket upgrades use native Durable Object `Stub.fetch` response transport, not RPC serialization. <!-- @test: src/__tests__/routes/vscode-auth-chain.test.ts (REQ-IDE-001 AC3/AC6: %s native DO fetch returns a live 101 and echoes 256 KiB beneath the exact session URL) --> <!-- @test: src/__tests__/container/index.test.ts (REQ-IDE-001 AC3/AC6 / REQ-SESSION-012 AC4: native %s upgrade survives SDK running=%s without restarting) -->
 - The Container fetch path forwards only to the existing private port and never starts a replacement runtime.
-- Ordinary IDE HTTP requests retain existing-port RPC forwarding. The authenticated [standalone recovery document](#req-ide-067-live-pi-attachment-selection-in-the-browser-ide) is served by the Worker without forwarding. <!-- @impl: src/routes/vscode.ts::handleVscodeRequest --> <!-- @impl: src/container/index.ts::fetch --> <!-- @test: src/__tests__/routes/vscode-auth-chain.test.ts (REQ-IDE-001 AC3/AC6: %s native DO fetch returns a live 101 and echoes 256 KiB beneath the exact session URL) --> <!-- @test: src/__tests__/container/index.test.ts (REQ-IDE-001 AC3/AC6 / REQ-SESSION-012 AC4: native %s upgrade survives SDK running=%s without restarting) -->
+- Ordinary IDE HTTP requests retain existing-port RPC forwarding. The authenticated [standalone recovery document](#req-ide-067-live-pi-attachment-selection-in-the-browser-ide) is served by the Worker without forwarding. <!-- @impl: src/routes/vscode.ts::handleVscodeRequest --> <!-- @impl: src/container/index.ts::fetch --> <!-- @test: src/__tests__/routes/vscode-auth-chain.test.ts (REQ-SESSION-012 AC4: an owning IDE session is forwarded without the auto-starting SDK fetch) --> <!-- @test: src/__tests__/routes/vscode-auth-chain.test.ts (recovers the selected tab without replaying its Pi selection or forwarding to the editor) -->
 - The editor listens only inside the container; it has no independently reachable network surface.
 - The pinned MIT-licensed code-server release remains unmodified under [AD119](../../documentation/decisions/README.md#ad119-replace-openvscode-with-pinned-code-server-behind-the-existing-session-proxy).
 
@@ -1598,7 +1598,7 @@ A full code-server browser editor for an advanced running session. The editor op
 6. Opening Settings from the dashboard leaves dashboard storage and terminal ownership unchanged. <!-- @impl: web-ui/src/components/Layout.tsx::handleSettingsClick --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-IDE-050 AC6: keeps Settings dashboard-owned without opening the terminal Storage panel) -->
 7. Browser IDE requests retain the existing session proxy authentication boundary. <!-- @impl: src/routes/vscode.ts::handleVscodeRequest --> <!-- @test: src/__tests__/routes/vscode-auth-chain.test.ts (REQ-IDE-050 AC7 / REQ-IDE-001: rejects an unauthenticated Browser IDE request) --> <!-- @test: src/__tests__/routes/vscode-auth-chain.test.ts (REQ-IDE-050 AC7: rejects a Browser IDE request from an inactive SaaS tier) --> <!-- @test: src/__tests__/routes/vscode-auth-chain.test.ts (REQ-IDE-050 AC7: rejects a Browser IDE request for a session the user does not own) -->
 
-**Constraints:** The Worker-only standalone recovery path serves a navigation document, not a programmatic editor API. No new origin, agent launcher, or persistence system is introduced.
+**Constraints:** The Worker-only standalone recovery path serves a navigation document, not a programmatic editor API. No new programmatic API, origin, agent launcher, or persistence system is introduced.
 
 **Priority:** P1
 
