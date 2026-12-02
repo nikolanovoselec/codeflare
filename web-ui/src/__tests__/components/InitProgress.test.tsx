@@ -292,6 +292,7 @@ describe('InitProgress Component', () => {
         expect(initialRow).toHaveClass('init-progress-stage--pending');
         setProgress({ stage: 'ready', progress: 100, message: 'Container ready' });
         expect(row()).toBe(initialRow);
+        expect(screen.getAllByRole('listitem')[4]).toBe(initialRow);
         expect(row()).toHaveClass('init-progress-stage--active');
         expect(row()).toHaveAccessibleDescription('Loading');
         expect(screen.queryByText('Startup complete')).not.toBeInTheDocument();
@@ -331,12 +332,13 @@ describe('InitProgress Component', () => {
         progress={progress()} />);
       expect(screen.getAllByRole('listitem')).toHaveLength(5);
       const row = screen.getByText(label).closest('li');
+      expect(screen.getAllByRole('listitem')[4]).toBe(row);
       expect(row).toHaveClass('init-progress-stage--pending');
       expect(row).toHaveAccessibleDescription('Pending');
       expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
       setProgress({ stage: 'ready', progress: 100, message: 'Container ready' });
       expect(screen.getAllByRole('listitem')).toHaveLength(5);
-      expect(screen.getByText(label).closest('li')).toBe(row);
+      expect(screen.getAllByRole('listitem')[4]).toBe(row);
       expect(row).toHaveClass('init-progress-stage--completed');
       expect(row).toHaveAccessibleDescription('Completed');
       expect(screen.getByTestId('init-progress-step-4-time')).toBeEmptyDOMElement();
@@ -354,6 +356,7 @@ describe('InitProgress Component', () => {
         expect(initialRow).toHaveClass('init-progress-stage--pending');
         setProgress({ stage: 'ready', progress: 100, message: 'Container ready' });
         expect(row()).toBe(initialRow);
+        expect(screen.getAllByRole('listitem')[4]).toBe(initialRow);
         expect(row()).toHaveClass('init-progress-stage--active');
         expect(row()).toHaveAccessibleDescription('Loading');
         expect(screen.getByText('Connecting Terminal')).toBeVisible();
