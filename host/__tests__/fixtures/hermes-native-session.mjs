@@ -203,7 +203,9 @@ async function start({ parentSession, context = false, managed = false, web = fa
   const model = modelRuntime.getModel('hermes-fixture', expectedModel);
   assert.ok(model);
   const services = { cwd: sessionCwd, agentDir, resourceLoader: loader, settingsManager, modelRuntime, diagnostics: [] };
-  const sessionManager = sdk.SessionManager.inMemory(sessionCwd, parentSession ? { parentSession } : undefined);
+  const sessionManager = scenario === 'live-index'
+    ? sdk.SessionManager.create(sessionCwd, join(agentDir, 'sessions/fixture'))
+    : sdk.SessionManager.inMemory(sessionCwd, parentSession ? { parentSession } : undefined);
   const create = async () => ({ ...await sdk.createAgentSessionFromServices({ services, model, sessionManager, noTools: 'builtin' }), services });
   const runtime = web ? await sdk.createAgentSessionRuntime(create, { cwd: sessionCwd, agentDir, sessionManager }) : undefined;
   const session = runtime?.session ?? (await create()).session;
@@ -276,6 +278,18 @@ async function verifySearch(f, { corrected = false } = {}) {
 }
 
 async function run() {
+  if (scenario === 'live-index') {
+    const f = await start({ managed: true });
+    await f.search({ query: 'Transcript qualification' });
+    const marker = 'TranscriptQuartz';
+    await promptText(f, `${marker} is searchable before shutdown.`);
+    const db = openDatabase();
+    try {
+      await until(() => db.prepare('SELECT rowid FROM message_fts WHERE message_fts MATCH ?').get(marker),
+        'the live foreground transcript to become searchable');
+    } finally { db.close(); }
+    return { searchableBeforeShutdown: true };
+  }
   if (scenario === 'capture' || scenario === 'web-capture') {
     const web = scenario === 'web-capture';
     if (web) process.env.CODEFLARE_PI_WEB_DAEMON = '1';

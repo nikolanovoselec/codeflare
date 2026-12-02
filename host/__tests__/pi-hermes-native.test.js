@@ -1,10 +1,11 @@
 // Managed CI/image only. No live provider credentials, memory, or runtime installs.
-// The companion worker uses public Pi SDK boundaries and the unmodified package.
+// The companion process uses public Pi SDK boundaries and the qualified image package.
 import { test } from 'node:test';
+import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -81,8 +82,13 @@ async function fixture(t) {
   const memory = join(home, 'Vault/Memory'), project = join(memory, 'Projects/workspace');
   const agent = join(home, '.pi/agent');
   mkdirSync(project, { recursive: true }); mkdirSync(agent, { recursive: true });
-  mkdirSync(join(agent, 'npm'), { recursive: true });
-  symlinkSync(deps, join(agent, 'npm/node_modules'), 'dir');
+  const managedDeps = join(agent, 'npm/node_modules');
+  mkdirSync(managedDeps, { recursive: true });
+  const managedPackage = join(managedDeps, 'pi-hermes-memory');
+  renameSync(join(unpacked, 'package'), managedPackage);
+  const packageRequire = createRequire(join(candidate, 'package.json'));
+  symlinkSync(dirname(packageRequire.resolve('better-sqlite3/package.json')), join(managedDeps, 'better-sqlite3'), 'dir');
+  await child(process.execPath, [join(repo, 'scripts/patch-pi-hermes-live-index.mjs'), managedPackage]);
   mkdirSync(join(home, 'workspace/unrelated-clone'), { recursive: true });
   for (const name of ['USER.md', 'MEMORY.md', 'failures.md']) put(join(memory, name), '');
   put(join(project, 'MEMORY.md'), '');
@@ -175,7 +181,7 @@ test('REQ-MEM-035 AC4: cold startup defers indexing until first search and warm 
     assert.equal(readFileSync(join(f.project, 'MEMORY.md'), 'utf8'), f.facts.workspace);
   });
 
-test('REQ-MEM-035: managed default adapter loads the installed stock TypeScript entrypoint through public Pi resources',
+test('REQ-MEM-035: managed default adapter loads the prepared Hermes TypeScript entrypoint through public Pi resources',
   { timeout: 120000 }, async t => {
     const f = await fixture(t);
     for (const [path, fact] of [[join(f.memory, 'USER.md'), f.facts.user], [join(f.memory, 'MEMORY.md'), f.facts.global],
@@ -184,6 +190,12 @@ test('REQ-MEM-035: managed default adapter loads the installed stock TypeScript 
     assert.equal(result.providerRequests, 0);
     assert.equal(result.matches, 4);
     assert.equal(result.ownerRegistered, true);
+  });
+
+test('REQ-MEM-035: the prepared foreground extension publishes transcript search during a session',
+  { timeout: 120000 }, async t => {
+    const f = await fixture(t);
+    assert.equal((await f.run('live-index')).searchableBeforeShutdown, true);
   });
 
 test('REQ-MEM-035: Pi Web review and corrections persist to the same session store',
