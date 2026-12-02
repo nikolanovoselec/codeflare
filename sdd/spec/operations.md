@@ -1007,6 +1007,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 2. A non-zero exit is accepted only for the suite that opts into Workers-pool teardown-crash tolerance, and only with the exact fingerprint. <!-- @impl: scripts/ci/check-vitest-report.mjs::tolerantOfPoolCrash --> <!-- @test: src/__tests__/ci/suite-gates.test.ts (REQ-OPS-023 AC2: teardown-crash tolerance) -->
 3. The aggregate job reconciles each covered Vitest suite’s reports against that suite's test files in the tree, failing when a file ran nowhere or when a lane succeeded without uploading reports. <!-- @impl: scripts/ci/check-suite-completeness.mjs::SUITES --> <!-- @impl: scripts/ci/suites.mjs::SUITES --> <!-- @test: src/__tests__/ci/suite-gates.test.ts (REQ-OPS-023 AC3: cross-suite completeness gate) -->
 4. The Host shard that selects the storage persistence matrix requires a completed JUnit suite with 60 distinct passing cases from that file; a nonzero shard total alone is insufficient. <!-- @impl: scripts/ci/check-host-persistence-report.py::check_report --> <!-- @test: host/__tests__/host-test-inventory.test.js (requires a completed Host persistence matrix with all 60 passing cases) -->
+5. The aggregate job exposes collected reports for reconciliation only after every selected archive passes integrity verification. A missing or mismatched digest prevents publication. <!-- @impl: scripts/ci/download-suite-reports.py::collect --> <!-- @test: host/__tests__/download-suite-reports.test.js (PR report collection publishes only the current run’s verified suite JSON) -->
 
 **Constraints:**
 
@@ -1017,7 +1018,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 **Dependencies:** [REQ-OPS-003](#req-ops-003-pr-checks-run-lint-test-typecheck-and-security-audit)
 
-**Verification:** Automated: [suite-gates.test.ts](../../src/__tests__/ci/suite-gates.test.ts), [ci-suite-deadline.test.js](../../host/__tests__/ci-suite-deadline.test.js), [host-test-inventory.test.js](../../host/__tests__/host-test-inventory.test.js)
+**Verification:** Automated: [suite-gates.test.ts](../../src/__tests__/ci/suite-gates.test.ts), [ci-suite-deadline.test.js](../../host/__tests__/ci-suite-deadline.test.js), [host-test-inventory.test.js](../../host/__tests__/host-test-inventory.test.js), [download-suite-reports.test.js](../../host/__tests__/download-suite-reports.test.js)
 
 **Status:** Implemented
 

@@ -29,11 +29,15 @@ def collect(repo, run_id, destination):
             name = artifact["name"]
             if artifact["expired"] or not SUITE_ARTIFACT.fullmatch(name):
                 continue
-            artifact_id, digest = artifact["id"], artifact["digest"]
-            if (name in artifacts or type(artifact_id) is not int or artifact_id < 1
-                    or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest or "")):
-                raise ValueError(f"Invalid or duplicate suite artifact: {name}")
-            artifacts[name] = (artifact_id, digest)
+            artifact_id = artifact["id"]
+            if type(artifact_id) is not int or artifact_id < 1:
+                raise ValueError(f"Invalid suite artifact ID: {name}")
+            # Match download-artifact's latest-by-ID selection across reruns.
+            if name not in artifacts or artifact_id > artifacts[name][0]:
+                artifacts[name] = (artifact_id, artifact.get("digest"))
+    for name, (_, digest) in artifacts.items():
+        if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            raise ValueError(f"Missing or invalid suite artifact digest: {name}")
 
     with TemporaryDirectory(prefix="suite-download-", dir=destination.parent) as temp:
         scratch = Path(temp)
@@ -46,9 +50,12 @@ def collect(repo, run_id, destination):
             with archive.open("wb") as output:
                 result = subprocess.run([
                     "gh", "api", f"repos/{repo}/actions/artifacts/{artifact_id}/zip",
-                ], stdout=output, stderr=subprocess.DEVNULL, check=False)
+                ], stdout=output, stderr=subprocess.PIPE, check=False)
             if result.returncode:
-                raise ValueError(f"Could not download suite artifact: {name}")
+                # Extract only a status code: gh errors can contain signed URLs.
+                status = re.search(rb"\(HTTP ([1-5][0-9]{2})\)", result.stderr)
+                detail = f"HTTP {status[1].decode('ascii')}" if status else f"gh exit {result.returncode}"
+                raise ValueError(f"Could not download suite artifact: {name} ({detail})")
             with archive.open("rb") as downloaded:
                 actual = "sha256:" + file_digest(downloaded, "sha256").hexdigest()
             if actual != expected:
