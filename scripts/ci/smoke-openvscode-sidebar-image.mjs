@@ -384,8 +384,8 @@ export async function verifyNodeTarRuntimes({
     '/usr/local/lib/node_modules/npm/node_modules/tar',
     '/opt/code-server/lib/vscode/node_modules/tar',
   ],
-  expectedVersion = '7.5.23',
-  expectedVersions = runtimePaths.map(path => path === '/opt/code-server/lib/vscode/node_modules/tar' ? '7.5.22' : expectedVersion),
+  expectedVersion = '7.5.24',
+  expectedVersions = runtimePaths.map(path => path === '/opt/code-server/lib/vscode/node_modules/tar' ? '8.0.5' : expectedVersion),
   temporaryRoot = tmpdir(),
 } = {}) {
   const require = createRequire(import.meta.url);
@@ -663,6 +663,10 @@ async function verifyCodeServerRuntime() {
   assert.equal(product.codeServerVersion, expected.codeServerVersion);
   assert.equal(product.commit, expected.codeServerCommit);
   assert.equal(await readlink('/usr/local/bin/code-server'), '/opt/code-server/bin/code-server');
+
+  const requireFromIde = createRequire(join(CODE_SERVER_ROOT, 'lib', 'vscode', 'package.json'));
+  assert.equal(requireFromIde('ws/package.json').version, '8.23.1');
+  assert.equal(typeof requireFromIde('ws').WebSocketServer, 'function');
 
   // Exercise the patched FTP module through its installed get-uri consumer.
   const requireFromCodeServer = createRequire(join(CODE_SERVER_ROOT, 'package.json'));

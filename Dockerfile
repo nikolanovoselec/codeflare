@@ -252,6 +252,7 @@ RUN apt-get -o Acquire::Retries=0 update && apt-get -o Acquire::Retries=0 upgrad
     libpcre2-8-0 \
     libexpat1 \
     libde265-0 \
+    libheif1 \
     libevent-core-2.1-7 \
     # Process utilities
     procps \
@@ -286,6 +287,7 @@ RUN apt-get -o Acquire::Retries=0 update && apt-get -o Acquire::Retries=0 upgrad
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libssh2-1)" ge '1.10.0-3+deb12u1' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libgit2-1.5)" ge '1.5.1+ds-1+deb12u2' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libde265-0)" ge '1.0.11-1+deb12u3' \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libheif1)" ge '1.15.1-1+deb12u2' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libevent-core-2.1-7)" ge '2.1.12-stable-8+deb12u1' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' imagemagick)" ge '8:6.9.11.60+dfsg-1.6+deb12u15' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' imagemagick-6-common)" ge '8:6.9.11.60+dfsg-1.6+deb12u15' \
@@ -329,9 +331,9 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
 # The pinned code-server archive supplies js-yaml 5.5.0 in its upstream 5.x
 # range; do not downgrade it with the former 4.x overlay. Retain the independent
 # tar and pacote overlays pending their separate runtime verification.
-# The immutable Node artifact carries vulnerable node-tar; the integrity-pinned
-# tar overlay replaces npm's copy only. code-server retains its upstream fixed
-# IDE tar 7.5.22, independently smoke-tested. The Node image's bundled npm also carries pacote
+# Replace the IDE's bundled tar and ws with integrity-pinned artifacts.
+# npm's tar is pinned separately because its consumers use the 7.x stream API.
+# The Node image's bundled npm also carries pacote
 # 21.5.0 affected by CVE-2026-9496; an integrity-pinned 21.5.2 artifact replaces
 # that runtime copy. code-server's basic-ftp 6.2.3 is replaced with 6.2.5 for
 # GHSA-5pm8-86m8-9m6r, preserving its CommonJS API for the get-uri consumer.
@@ -345,8 +347,12 @@ RUN CODE_SERVER_VERSION="4.146.0" && \
     CODE_SERVER_VSCODE_COMMIT="69047191fc427f2f92828279aae1d90d8eeda7ab" && \
     CODE_SERVER_JS_YAML_VERSION="5.5.0" && \
     CODE_SERVER_IDE_TAR_VERSION="7.5.22" && \
-    NODE_TAR_VERSION="7.5.23" && \
-    NODE_TAR_SHA512="964ba4cdda069e06472595f15b84bf138169f608530e5c995eb40644da09fcb5ef0ca717513ab6b20e7241eef8a68ed5a1e6ba9ff20dd3dfb013f42f24c8a27c" && \
+    NODE_TAR_VERSION="7.5.24" && \
+    NODE_TAR_SHA512="b68fcec6e0a4e4379538d7238ce0d3eda7a846ae4d20f3e57cf734b4d30bfb02e59dfeaee41709cfded4ba4bf7a53de3ce8ae416151ebf296402206bf99995db" && \
+    IDE_TAR_OVERLAY_VERSION="8.0.5" && \
+    IDE_TAR_OVERLAY_SHA512="898ae8487bff895b3905fcbbb97099553c9eeb8a1e72a1044cfde3bf192c0dc2657fc13786b787632853f90bbb6fe2609e2762b4b6906e4e19ba33409cf117f7" && \
+    CODE_SERVER_WS_VERSION="8.23.1" && \
+    CODE_SERVER_WS_SHA512="d6bcd60d237434e8b7b69c201ec404c63591a0a506b630a427681945a691b738582dba0ccad388f698fd3d4ef20a0637edabaa75de0ec8ba1f6436e47ae6663c" && \
     BRACE_EXPANSION_VERSION="5.1.0" && \
     BRACE_EXPANSION_SHA512="69ad750efe3dd462a762ac5aba5dda449d2ccdec3bc8c24c7d93e7a83e383631ab657a23eb6978d4e1030e97690b8784d8ff3cbc115f2ee4b2461a46f75354be" && \
     UNDICI_NPM_VERSION="6.29.1" && \
@@ -411,7 +417,15 @@ RUN CODE_SERVER_VERSION="4.146.0" && \
     curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 300 \
       "https://registry.npmjs.org/cross-spawn/-/cross-spawn-${CROSS_SPAWN_VERSION}.tgz" -o /tmp/cross-spawn.tgz && \
     echo "${CROSS_SPAWN_SHA512}  /tmp/cross-spawn.tgz" | sha512sum -c - && \
+    curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 300 \
+      "https://registry.npmjs.org/ws/-/ws-${CODE_SERVER_WS_VERSION}.tgz" -o /tmp/code-server-ws.tgz && \
+    echo "${CODE_SERVER_WS_SHA512}  /tmp/code-server-ws.tgz" | sha512sum -c - && \
+    curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 300 \
+      "https://registry.npmjs.org/tar/-/tar-${IDE_TAR_OVERLAY_VERSION}.tgz" -o /tmp/code-server-tar.tgz && \
+    echo "${IDE_TAR_OVERLAY_SHA512}  /tmp/code-server-tar.tgz" | sha512sum -c - && \
     for SECURITY_PAIR in \
+      '/tmp/code-server-tar.tgz:/opt/code-server/lib/vscode/node_modules/tar' \
+      '/tmp/code-server-ws.tgz:/opt/code-server/lib/vscode/node_modules/ws' \
       '/tmp/cross-spawn.tgz:/opt/code-server/node_modules/cross-spawn' \
       '/tmp/basic-ftp.tgz:/opt/code-server/node_modules/basic-ftp' \
       '/tmp/follow-redirects.tgz:/opt/code-server/node_modules/follow-redirects' \
@@ -424,6 +438,9 @@ RUN CODE_SERVER_VERSION="4.146.0" && \
       rm -rf "$SECURITY_DIR" && mkdir -p "$SECURITY_DIR" && \
       tar -xzf "$SECURITY_ARCHIVE" -C "$SECURITY_DIR" --strip-components=1 || exit 1; \
     done && \
+    test "$(jq -r .version /opt/code-server/lib/vscode/node_modules/ws/package.json)" = "$CODE_SERVER_WS_VERSION" && \
+    test "$(jq -r .version /opt/code-server/lib/vscode/node_modules/tar/package.json)" = "$IDE_TAR_OVERLAY_VERSION" && \
+    rm -f /tmp/code-server-ws.tgz /tmp/code-server-tar.tgz && \
     test "$(jq -r .version /opt/code-server/node_modules/cross-spawn/package.json)" = "$CROSS_SPAWN_VERSION" && \
     rm -f /tmp/cross-spawn.tgz && \
     test "$(jq -r .version /opt/code-server/lib/vscode/node_modules/shell-quote/package.json)" = "$SHELL_QUOTE_VERSION" && \
