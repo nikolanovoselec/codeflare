@@ -18,13 +18,14 @@ export function createLiveIndex(database, onError) {
         worker.on('message', response => {
           if (worker === owned) finish(response);
         });
-        worker.on('error', () => {
-          if (worker === owned) finish({ error: 'worker failed' });
-        });
+        let failed = false;
+        worker.on('error', () => { failed = true; });
         worker.on('exit', () => {
           if (worker !== owned) return;
           worker = undefined;
-          if (active) finish({ error: 'worker exited' });
+          // An error precedes exit. Settle only after the dead worker can
+          // no longer receive a pending final job.
+          if (active) finish({ error: failed ? 'worker failed' : 'worker exited', retry: true });
         });
       }
       worker.ref();

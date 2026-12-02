@@ -81,7 +81,7 @@ async function index({ input, database, sessionId }) {
     if (!header || offset === start) return { bytesRead };
     const edge = edgeAt(offset);
     const db = new Database(database, { fileMustExist: true, timeout: 100 });
-    let committedMessages = false;
+    let incomplete = false;
     try {
       db.pragma('foreign_keys = ON');
       const manager = { getDb: () => db };
@@ -102,10 +102,11 @@ async function index({ input, database, sessionId }) {
       // Publish neither a stale nor a partial file receipt as current. Release
       // the writer lock between bounded FTS batches so memory saves can proceed.
       write(() => {
-        db.prepare('DELETE FROM session_files WHERE path = ?').run(input);
         db.prepare('INSERT OR IGNORE INTO sessions (id, project, cwd, started_at) VALUES (?, ?, ?, ?)')
           .run(sessionId, project, cwd, startedAt);
+        upsertSessionFileMetadata(manager, input, sessionId, { path: input, size: -1, mtimeMs: Math.trunc(source.mtimeMs) });
       });
+      incomplete = true;
       if (!prior) {
         while (write(() => clearBatch.run(sessionId, BATCH_SIZE).changes) === BATCH_SIZE) await yieldToWriter(1);
       }
@@ -116,21 +117,19 @@ async function index({ input, database, sessionId }) {
               msg.toolCalls ? JSON.stringify(msg.toolCalls) : null);
           }
         });
-        committedMessages = true;
         if (i + BATCH_SIZE < messages.length) await yieldToWriter(1);
       }
       write(() => {
         if (!edgeAt(source.size).equals(snapshotEdge)) throw Object.assign(new Error('index inputs changed'), { code: 'INDEX_CHANGED' });
         db.prepare(`UPDATE sessions SET project = ?, cwd = ?, message_count =
           (SELECT COUNT(*) FROM messages WHERE session_id = ?) WHERE id = ?`).run(project, cwd, sessionId, sessionId);
-        if (offset === source.size) {
-          upsertSessionFileMetadata(manager, input, sessionId, { path: input, size: offset, mtimeMs: Math.trunc(source.mtimeMs) });
-        }
+        // A partial final line remains unread from the next committed offset.
+        upsertSessionFileMetadata(manager, input, sessionId, { path: input, size: offset, mtimeMs: Math.trunc(source.mtimeMs) });
       });
       checkpoint = { input, database, sessionId, source, dbFile, header, offset, edge };
     } catch (error) {
       // A partial write can leave abandoned suffix rows under the old offset.
-      if (committedMessages || error.code === 'INDEX_CHANGED') checkpoint = undefined;
+      if (incomplete || error.code === 'INDEX_CHANGED') checkpoint = undefined;
       throw error;
     } finally { db.close(); }
     return { bytesRead };

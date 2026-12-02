@@ -6,6 +6,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { importPiExtension } from './pi-extension-module.mjs';
 
 const [scenario, home, repo] = process.argv.slice(2);
@@ -173,7 +174,7 @@ async function start({ parentSession, context = false, managed = false, web = fa
         async handler(args, ctx) {
           const { name, params } = JSON.parse(args);
           assert.ok(['memory_add', 'memory_replace', 'memory_remove'].includes(name));
-          assert.ok(['large', 'web'].includes(scenario), 'automatic capture qualification never invokes primary writes');
+          assert.ok(['large', 'web', 'live-index'].includes(scenario), 'automatic capture qualification never invokes primary writes');
           const definitions = loader.getExtensions().extensions.map(extension => extension.tools.get(name)).filter(Boolean);
           assert.equal(definitions.length, 1);
           queryResult = await definitions[0].definition.execute('hermes-native-tool', params, undefined, undefined, ctx);
@@ -290,14 +291,42 @@ async function run() {
     } finally { db.close(); }
     await promptText(f, 'BeforeReloadQuartz remains searchable when the index drains.');
     await f.session.reload();
+    const drained = openDatabase();
+    try { assert.ok(drained.prepare('SELECT rowid FROM message_fts WHERE message_fts MATCH ?').get('BeforeReloadQuartz')); }
+    finally { drained.close(); }
     assert.ok((await f.search({ query: facts.global.split(' ')[0] })).details.output.includes(facts.global));
     await promptText(f, 'AfterReloadQuartz is indexed by the new foreground owner.');
     const reopened = openDatabase();
     try {
-      await until(() => ['BeforeReloadQuartz', 'AfterReloadQuartz'].every(marker =>
-        reopened.prepare('SELECT rowid FROM message_fts WHERE message_fts MATCH ?').get(marker)),
-      'the final pre-reload and first post-reload entries to be searchable');
+      await until(() => reopened.prepare('SELECT rowid FROM message_fts WHERE message_fts MATCH ?').get('AfterReloadQuartz'),
+        'the first post-reload entry to be searchable');
     } finally { reopened.close(); }
+    const input = join(home, 'overlap.jsonl');
+    const ts = new Date().toISOString();
+    const header = { type: 'session', id: 'overlap-fixture', timestamp: ts, cwd };
+    writeFileSync(input, [header, ...Array.from({ length: 6000 }, (_, i) => ({
+      type: 'message', id: `overlap${i}`, timestamp: ts,
+      message: { role: 'user', content: `overlap ${i} ` + 'alpha bravo charlie delta echo foxtrot golf hotel '.repeat(24) },
+    }))].map(row => JSON.stringify(row) + '\n').join(''));
+    const writer = new Worker(join(agentDir, 'npm/node_modules/pi-hermes-memory/src/handlers/codeflare-live-index-worker.mjs'));
+    const complete = new Promise((ok, fail) => {
+      writer.once('error', fail);
+      writer.once('message', result => result.error ? fail(new Error(result.error)) : ok(result));
+    });
+    void complete.catch(() => {});
+    const overlap = openDatabase();
+    try {
+      const count = overlap.prepare('SELECT COUNT(*) FROM messages WHERE session_id = ?').pluck();
+      writer.postMessage({ input, database: databasePath, sessionId: header.id });
+      await until(() => count.get(header.id) > 0 && count.get(header.id) < 6000, 'a rebuild to publish its first batch');
+      const fact = 'ForegroundQuartz remains writable during transcript indexing.';
+      await f.mutate('memory_add', { target: 'project', content: fact });
+      assert.ok(markdown().workspace.includes(fact));
+      assert.ok(overlap.prepare('SELECT 1 FROM memories WHERE content = ?').get(fact));
+      assert.ok(count.get(header.id) < 6000, 'the real foreground save completes before the final batch');
+      await complete;
+      assert.equal(count.get(header.id), 6000);
+    } finally { overlap.close(); await writer.terminate(); }
     return { searchableBeforeShutdown: true };
   }
   if (scenario === 'capture' || scenario === 'web-capture') {

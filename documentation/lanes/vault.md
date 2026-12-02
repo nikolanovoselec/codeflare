@@ -647,7 +647,7 @@ Inspect the delivered Constitution and effective package registration. Require t
 
 #### Transcript search under tool output
 
-In an Advanced Code container, initialize Hermes with `memory_search`. Submit a unique, nonsecret marker in a prompt that asks Pi to run a harmless tool command. While the tool finishes, type a separate probe without submitting it.
+For [REQ-MEM-046](../../sdd/spec/memory.md#req-mem-046-responsive-live-transcript-search), use a disposable Advanced Code conversation that reproduces the baseline stall. Initialize Hermes with `memory_search`, then submit a nonsecret marker in a prompt that runs a harmless tool command. As it finishes, type an unsent probe.
 
 Use a timestamped desktop recording to count the frames between each probe keypress and its appearance in the prompt. Match container resources, transcript fixture, viewport, and workload between baseline and candidate. Report missed keys and median and worst echo delay; this comparison does not imply a performance guarantee.
 

@@ -1,7 +1,7 @@
 // Exercise the exact image transform and the shipped Hermes SQLite search index.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { appendFileSync, cpSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -68,17 +68,19 @@ test('REQ-MEM-046: live transcript search reads appended bytes without blocking 
   assert.ok((await run()).bytesRead < 1024, 'does not reread the 35 MiB prefix');
   assert.deepEqual(search('résumé'), ['appended']);
   assert.deepEqual(search('following'), ['following']);
-  writeFileSync(input + '.next', header + message('replacement'));
+  const replacement = header + message('replacement');
+  writeFileSync(input + '.next', replacement);
   renameSync(input + '.next', input);
   await run();
   assert.deepEqual(search('replacement'), ['replacement']);
+  assert.equal(readFileSync(input, 'utf8'), replacement);
   assert.deepEqual(search('original OR appended OR following'), []);
   db.exec(`CREATE TRIGGER reject_batch BEFORE INSERT ON messages WHEN new.id='retriable' BEGIN SELECT RAISE(FAIL,'fixture transaction failure'); END`);
   appendFileSync(input, message('retriable'));
   await assert.rejects(run());
   assert.deepEqual(search('retriable'), []);
   db.exec('DROP TRIGGER reject_batch');
-  assert.ok((await run()).bytesRead < 1024);
+  await run();
   assert.deepEqual(search('retriable'), ['retriable']);
   const committedPrefix = readFileSync(input);
   db.exec(`CREATE TRIGGER reject_late_batch BEFORE INSERT ON messages WHEN new.id='latefailure' BEGIN SELECT RAISE(FAIL,'fixture late failure'); END`);
@@ -138,6 +140,55 @@ test('REQ-MEM-046: live transcript search reads appended bytes without blocking 
   assert.deepEqual(search('shutdown'), ['shutdown']);
 });
 
+test('REQ-MEM-046: an interrupted rebuild stays hidden through backfill and recovers on resume', { timeout: 30000 }, async t => {
+  const f = fixture(t);
+  const prepared = f.prepare();
+  assert.equal(prepared.status, 0, prepared.stderr);
+  const sessions = join(f.tmp, 'sessions');
+  mkdirSync(join(sessions, 'project'), { recursive: true });
+  const input = join(sessions, 'project/transcript.jsonl');
+  const database = join(f.tmp, 'sessions.db');
+  const Database = f.require('better-sqlite3');
+  const db = new Database(database);
+  t.after(() => db.close());
+  db.exec(readFileSync(join(f.pkg, 'src/store/schema.ts'), 'utf8').split('export const SCHEMA_SQL = `')[1].split('`;')[0]);
+  db.pragma('journal_mode = WAL');
+  const sdkRequire = createRequire(join(dirname(installed), '@earendil-works/pi-coding-agent/dist/index.js'));
+  const jiti = sdkRequire('jiti').createJiti(import.meta.url, { fsCache: false });
+  const { searchSessions } = await jiti.import(join(f.pkg, 'src/store/session-search.ts'));
+  const { indexChangedSessions } = await jiti.import(join(f.pkg, 'src/store/session-indexer.ts'));
+  const manager = { getDb: () => db, withCorruptionRecovery: operation => operation() };
+  const search = term => searchSessions(manager, term).map(row => row.content);
+  const createWorker = () => {
+    const worker = new Worker(join(f.pkg, 'src/handlers/codeflare-live-index-worker.mjs'));
+    t.after(() => worker.terminate());
+    return worker;
+  };
+  const index = worker => new Promise(resolve => {
+    worker.once('message', resolve);
+    worker.postMessage({ input, database, sessionId: 'fixture' });
+  });
+  writeFileSync(input, header + message('removed'));
+  const retired = createWorker();
+  assert.equal((await index(retired)).error, undefined);
+  assert.deepEqual(search('removed'), ['removed marker']);
+  const replacement = header + message('resumed');
+  writeFileSync(input + '.next', replacement);
+  renameSync(input + '.next', input);
+  db.exec(`CREATE TRIGGER stop_rebuild BEFORE DELETE ON messages BEGIN SELECT RAISE(FAIL,'fixture interruption'); END`);
+  assert.ok((await index(retired)).error);
+  await retired.terminate();
+  db.exec('DROP TRIGGER stop_rebuild');
+  assert.deepEqual(search('removed'), []);
+  indexChangedSessions(manager, sessions);
+  assert.deepEqual(search('removed'), []);
+  assert.deepEqual(search('resumed'), []);
+  assert.equal((await index(createWorker())).error, undefined);
+  assert.deepEqual(search('removed'), []);
+  assert.deepEqual(search('resumed'), ['resumed marker']);
+  assert.equal(readFileSync(input, 'utf8'), replacement);
+});
+
 test('REQ-MEM-046: foreground memory writes can finish before a message-heavy transcript rebuild completes', { timeout: 30000 }, async t => {
   const f = fixture(t);
   const prepared = f.prepare();
@@ -166,7 +217,7 @@ test('REQ-MEM-046: foreground memory writes can finish before a message-heavy tr
     if (rows > 0 && rows < n) {
       db.prepare(`INSERT INTO memories (target, content, created, last_referenced) VALUES ('memory', ?, ?, ?)`)
         .run('foreground fact', ts, ts);
-      savedBeforeCompletion = db.prepare('SELECT COUNT(*) FROM session_files').pluck().get() === 0;
+      savedBeforeCompletion = db.prepare('SELECT COUNT(*) FROM session_files WHERE size >= 0').pluck().get() === 0;
       break;
     }
     await sleep(2);
@@ -175,6 +226,51 @@ test('REQ-MEM-046: foreground memory writes can finish before a message-heavy tr
   assert.equal(savedBeforeCompletion, true);
   assert.equal(db.prepare('SELECT COUNT(*) FROM messages').pluck().get(), n);
   assert.equal(db.prepare('SELECT content FROM memories').pluck().get(), 'foreground fact');
+});
+
+test('a worker that exits during shutdown is replaced before the final transcript job', { timeout: 10000 }, async t => {
+  const f = fixture(t);
+  const prepared = f.prepare();
+  assert.equal(prepared.status, 0, prepared.stderr);
+  const input = join(f.tmp, 'transcript.jsonl');
+  const database = join(f.tmp, 'sessions.db');
+  const db = new (f.require('better-sqlite3'))(database);
+  t.after(() => db.close());
+  db.exec(readFileSync(join(f.pkg, 'src/store/schema.ts'), 'utf8').split('export const SCHEMA_SQL = `')[1].split('`;')[0]);
+  db.pragma('journal_mode = WAL');
+  writeFileSync(input, header + message('first'));
+  const handlers = join(f.pkg, 'src/handlers');
+  const worker = join(handlers, 'codeflare-live-index-worker.mjs');
+  renameSync(worker, join(handlers, 'real-worker.mjs'));
+  const armed = join(f.tmp, 'armed'), release = join(f.tmp, 'release');
+  writeFileSync(worker, `
+    import { existsSync, writeFileSync } from 'node:fs';
+    import { parentPort } from 'node:worker_threads';
+    if (existsSync(${JSON.stringify(armed)})) await import('./real-worker.mjs');
+    else parentPort.once('message', () => {
+      writeFileSync(${JSON.stringify(armed)}, '');
+      const timer = setInterval(() => {
+        if (existsSync(${JSON.stringify(release)})) { clearInterval(timer); throw new Error('fixture worker failure'); }
+      }, 5);
+    });
+  `);
+  const { createLiveIndex } = await import(pathToFileURL(join(handlers, 'codeflare-live-index.mjs')).href);
+  const errors = [];
+  const index = createLiveIndex(database, error => errors.push(error));
+  try {
+    index.enqueue(input, 'fixture');
+    for (let i = 0; i < 80 && !existsSync(armed); i++) await sleep(20);
+    assert.ok(existsSync(armed));
+    appendFileSync(input, message('final'));
+    const closed = index.close(input, 'fixture');
+    writeFileSync(release, '');
+    await closed;
+    assert.deepEqual(errors, []);
+    assert.deepEqual(db.prepare('SELECT id FROM messages ORDER BY rowid').pluck().all(), ['first', 'final']);
+  } finally {
+    writeFileSync(release, '');
+    await index.close();
+  }
 });
 
 test('REQ-MEM-046: image qualification rejects Hermes source drift before changing package files', t => {
