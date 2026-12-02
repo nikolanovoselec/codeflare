@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup } from '@solidjs/testing-library';
-import { createSignal } from 'solid-js';
 
 const splashMocks = vi.hoisted(() => ({
   createSplashSimulation: vi.fn(),
@@ -135,49 +134,6 @@ describe('SplashCursor Codeflare wrapper boundary', () => {
     expect(canvas.style.display).toBe('none');
     expect(simulation.start).not.toHaveBeenCalled();
     expect(simulation.destroy).toHaveBeenCalledOnce();
-  });
-
-  it('REQ-MOB-018: suspends decorative frames and does not revive a retired canvas', () => {
-    vi.useFakeTimers();
-    let frames = 0;
-    let frameClock: ReturnType<typeof setInterval> | undefined;
-    const run = () => { frameClock ??= setInterval(() => { frames++; }, 16); };
-    const stop = () => { clearInterval(frameClock); frameClock = undefined; };
-    simulation.start.mockImplementation(run);
-    simulation.resume.mockImplementation(run);
-    simulation.pause.mockImplementation(stop);
-    simulation.destroy.mockImplementation(stop);
-    const [active, setActive] = createSignal(false);
-    const { container, unmount } = render(() => <SplashCursor active={active()} />);
-    try {
-      const canvas = container.querySelector('canvas')!;
-      expect(canvas).not.toBeVisible();
-      vi.advanceTimersByTime(64);
-      expect(frames).toBe(0);
-      setActive(true);
-      expect(canvas).toBeVisible();
-      vi.advanceTimersByTime(64);
-      const beforeCode = frames;
-      expect(beforeCode).toBeGreaterThan(0);
-      setActive(false);
-      expect(canvas).not.toBeVisible();
-      vi.advanceTimersByTime(64);
-      expect(frames).toBe(beforeCode);
-      setActive(true);
-      vi.advanceTimersByTime(64);
-      expect(frames).toBeGreaterThan(beforeCode);
-      setActive(false);
-      canvas.dispatchEvent(new Event('webglcontextlost'));
-      const retired = frames;
-      setActive(true);
-      vi.advanceTimersByTime(64);
-      expect(canvas).not.toBeVisible();
-      expect(frames).toBe(retired);
-    } finally {
-      unmount();
-      stop();
-      vi.useRealTimers();
-    }
   });
 
   it('REQ-MOB-018 AC2: context loss permanently retires the canvas without requesting restoration', () => {

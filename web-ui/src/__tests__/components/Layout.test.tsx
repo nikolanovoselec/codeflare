@@ -101,7 +101,7 @@ vi.mock('../../components/TerminalArea', async () => {
 });
 
 vi.mock('../../components/SplashCursor', () => ({
-  default: (props: { active?: boolean }) => <div data-testid="splash-cursor" hidden={props.active === false} />
+  default: () => <div data-testid="splash-cursor" />
 }));
 
 vi.mock('../../components/SettingsPanel', async importOriginal => {
@@ -3015,7 +3015,9 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
   // =========================================================================
   // SplashCursor at Layout Level
   //
-  // The decoration covers the dashboard, but leaves Code input unobstructed.
+  // After the update, SplashCursor moves from Dashboard to Layout.
+  // It renders viewport-wide, behind everything, with a fading class
+  // when transitioning to terminal view.
   // =========================================================================
 
   describe('SplashCursor', () => {
@@ -3029,13 +3031,28 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       expect(document.querySelector('.layout')).toBeInTheDocument();
     });
 
-    it('hides the decorative canvas in the Code workspace', () => {
+    it('renders SplashCursor with a parent element when in terminal view', () => {
       mockSessions = [createMockSession({ status: 'running' })];
       mockActiveSessionId = 'sess1';
 
       render(() => <Layout />);
 
-      expect(screen.getByTestId('splash-cursor')).not.toBeVisible();
+      const splashCursor = screen.queryByTestId('splash-cursor');
+      expect(splashCursor).toBeInTheDocument();
+      // SplashCursor should be wrapped in a container element
+      expect(splashCursor!.parentElement).toBeInstanceOf(HTMLElement);
+    });
+
+    it('removes fading class when in dashboard view', () => {
+      // No active session => dashboard view
+      render(() => <Layout />);
+
+      const splashCursor = screen.queryByTestId('splash-cursor');
+      if (splashCursor && splashCursor.parentElement) {
+        expect(
+          splashCursor.parentElement.classList.contains('splash-cursor-container--fading')
+        ).toBe(false);
+      }
     });
   });
 

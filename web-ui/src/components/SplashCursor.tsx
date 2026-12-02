@@ -1,9 +1,8 @@
-import { createEffect, onMount, onCleanup } from 'solid-js';
+import { onMount, onCleanup } from 'solid-js';
 import '../styles/splash-cursor.css';
 import { createSplashSimulation, type SplashConfig } from '../lib/splash-cursor-logic';
 
 interface SplashCursorProps {
-  active?: boolean;
   SIM_RESOLUTION?: number;
   DYE_RESOLUTION?: number;
   CAPTURE_RESOLUTION?: number;
@@ -78,23 +77,11 @@ export default function SplashCursor(props: SplashCursorProps) {
       disableCanvas();
       return;
     }
-    let started = false;
-    createEffect(() => {
-      const active = props.active !== false;
-      if (disabled) return;
-      if (!active) {
-        if (started) sim.pause();
-      } else if (started) {
-        sim.resume();
-      } else {
-        started = true;
-        sim.start();
-      }
-    });
+    sim.start();
   });
 
   return (
-    <div class="splash-cursor-container" hidden={props.active === false}>
+    <div class="splash-cursor-container">
       <canvas
         ref={canvasRef}
         class="splash-cursor-canvas"

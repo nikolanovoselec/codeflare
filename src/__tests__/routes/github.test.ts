@@ -283,6 +283,33 @@ describe('REQ-GITHUB-002 / REQ-GITHUB-007: GET /api/github/repos', () => {
     expect(await mockKV.get(KEY, 'json')).toEqual(replacement);
   });
 
+  it.each([true, false])('REQ-GITHUB-002: does not replay after a same-account reconnect during recovery (exchange success=%s)', async (exchangeSucceeded) => {
+    const original = { githubToken: 'rejected', githubTokenSource: 'app', githubLogin: 'octocat',
+      githubRefreshToken: 'original', githubTokenExpiresAt: Date.now() + 3_600_000 } satisfies DeployKeys;
+    const replacement = { ...original, githubToken: 'reconnected', githubRefreshToken: 'new-grant' };
+    mockKV._set(KEY, original);
+    const repoCredentials: (string | null)[] = [];
+    mockFetch.mockImplementation(async (input: string, init: RequestInit) => {
+      const path = new URL(input).pathname;
+      if (path === '/login/oauth/access_token') {
+        mockKV._set(KEY, replacement);
+        return exchangeSucceeded
+          ? ok({ access_token: 'rotated', refresh_token: 'next', expires_in: 3600 })
+          : new Response(null, { status: 401 });
+      }
+      expect(path).toBe('/user/repos');
+      const credential = new Headers(init.headers).get('Authorization');
+      repoCredentials.push(credential);
+      return credential === 'Bearer rejected' ? new Response(null, { status: 401 }) : ok([]);
+    });
+
+    const result = await createTestApp(ENT).request('/api/github/repos');
+    expect(result.status).toBe(502);
+    expect(await result.json()).toMatchObject({ code: 'GITHUB_CREDENTIAL_REJECTED' });
+    expect(repoCredentials).toEqual(['Bearer rejected']);
+    expect(await mockKV.get(KEY, 'json')).toEqual(replacement);
+  });
+
   it.each(['503 response', 'interrupted response body', '503 response and failed grant reread'] as const)(
     'REQ-GITHUB-002: retries repositories after a transient App token refresh failure (%s)', async failure => {
       mockKV._set(KEY, { githubToken: 'expired', githubTokenSource: 'app', githubLogin: 'octocat',

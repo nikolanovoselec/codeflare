@@ -434,6 +434,8 @@ export async function resolveGithubToken(
     try {
       refreshed = await provider.refresh(refreshToken);
     } catch (err) {
+      // A repository replay must use a token obtained from this exchange.
+      if (rejectedAccessToken !== undefined) throw err;
       // A sibling may have rotated the token. A failed reread does not
       // replace the provider outcome or grant authority to use a token.
       const stored = await readDeployKeys(env, bucketName).catch(() => null);
@@ -446,6 +448,7 @@ export async function resolveGithubToken(
     // Write from the checked record, not another reread. KV is not an atomic write fence.
     if (!currentKeys || current?.source !== 'app' || current.refreshToken !== refreshToken
         || current.accessToken !== conn.accessToken || current.login !== conn.login) {
+      if (rejectedAccessToken !== undefined) return null;
       const winner = renewedGrant(conn, current);
       return winner ? { accessToken: winner, renewed: true } : null;
     }
