@@ -396,6 +396,19 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       await vi.advanceTimersByTimeAsync(200);
       expect(panel.style.maxHeight).toBe('160px');
 
+      // Stock mounts each picker host before its nested native dialog opens.
+      // Do not dispatch focus, click, or a resize to make the frame react.
+      for (const tag of ['model-picker', 'command-picker', 'auth-dialog']) {
+        const parent = tag === 'auth-dialog' ? shell : conversation.parentElement!;
+        const picker = parent.appendChild(doc.createElement(tag));
+        await Promise.resolve();
+        expect(panel.style.maxHeight).toBe('');
+        picker.remove();
+        await Promise.resolve();
+        expect(panel.style.maxHeight).toBe('160px');
+        expect(chatFrame()).toBe(frame);
+      }
+
       let modalOpen = false;
       Object.assign(doc.querySelector('pi-web-app')!, { isRenderedModalOpen: () => modalOpen });
       modalOpen = true;

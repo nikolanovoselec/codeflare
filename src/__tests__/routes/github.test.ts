@@ -223,6 +223,66 @@ describe('REQ-GITHUB-002 / REQ-GITHUB-007: GET /api/github/repos', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])('REQ-GITHUB-002: retries a rejected GitHub App repository read only once (second rejection=%s)', async (rejectReplacement) => {
+    mockKV._set(KEY, { githubToken: 'rejected', githubTokenSource: 'app', githubLogin: 'octocat',
+      githubRefreshToken: 'original', githubTokenExpiresAt: Date.now() + 3_600_000 } satisfies DeployKeys);
+    const operations: string[] = [];
+    mockFetch.mockImplementation(async (input: string, init: RequestInit) => {
+      const path = new URL(input).pathname;
+      if (path === '/login/oauth/access_token') {
+        expect(JSON.parse(String(init.body))).toMatchObject({ grant_type: 'refresh_token', refresh_token: 'original' });
+        operations.push('exchange');
+        return ok({ access_token: 'fresh', refresh_token: 'rotated', expires_in: 3600 });
+      }
+      expect(path).toBe('/user/repos');
+      const authorization = new Headers(init.headers).get('Authorization');
+      operations.push(authorization === 'Bearer fresh' ? 'fresh' : 'rejected');
+      return authorization === 'Bearer fresh' && !rejectReplacement
+        ? ok([]) : new Response(null, { status: 401 });
+    });
+
+    const result = await createTestApp(ENT).request('/api/github/repos');
+    expect(result.status).toBe(rejectReplacement ? 502 : 200);
+    expect(await result.json()).toMatchObject(rejectReplacement ? { code: 'GITHUB_CREDENTIAL_REJECTED' } : { repos: [] });
+    expect(operations).toEqual(['rejected', 'exchange', 'fresh']);
+    expect(await mockKV.get(KEY, 'json')).toMatchObject({ githubToken: 'fresh', githubRefreshToken: 'rotated' });
+  });
+
+  it('REQ-GITHUB-002: does not renew twice when GitHub rejects a proactively renewed grant', async () => {
+    mockKV._set(KEY, { githubToken: 'expired', githubTokenSource: 'app', githubLogin: 'octocat',
+      githubRefreshToken: 'original', githubTokenExpiresAt: Date.now() - 1000 } satisfies DeployKeys);
+    const operations: string[] = [];
+    mockFetch.mockImplementation(async (input: string) => {
+      const path = new URL(input).pathname;
+      operations.push(path);
+      if (path === '/login/oauth/access_token') {
+        return ok({ access_token: 'fresh', refresh_token: 'rotated', expires_in: 3600 });
+      }
+      return new Response(null, { status: 401 });
+    });
+    const result = await createTestApp(ENT).request('/api/github/repos');
+    expect(result.status).toBe(502);
+    expect(await result.json()).toMatchObject({ code: 'GITHUB_CREDENTIAL_REJECTED' });
+    expect(operations).toEqual(['/login/oauth/access_token', '/user/repos']);
+    expect(await mockKV.get(KEY, 'json')).toMatchObject({ githubToken: 'fresh', githubRefreshToken: 'rotated' });
+  });
+
+  it('REQ-GITHUB-002: does not retry repository access after the connection was replaced', async () => {
+    const original = { githubToken: 'rejected', githubTokenSource: 'app', githubLogin: 'octocat',
+      githubRefreshToken: 'original', githubTokenExpiresAt: Date.now() + 3_600_000 } satisfies DeployKeys;
+    const replacement = { ...original, githubToken: 'other-token', githubRefreshToken: 'other-refresh', githubLogin: 'other' };
+    mockKV._set(KEY, original);
+    mockFetch.mockImplementationOnce(async () => {
+      mockKV._set(KEY, replacement);
+      return new Response(null, { status: 401 });
+    });
+
+    const result = await createTestApp(ENT).request('/api/github/repos');
+    expect(result.status).toBe(502);
+    expect(await result.json()).toMatchObject({ code: 'GITHUB_CREDENTIAL_REJECTED' });
+    expect(await mockKV.get(KEY, 'json')).toEqual(replacement);
+  });
+
   it.each(['503 response', 'interrupted response body', '503 response and failed grant reread'] as const)(
     'REQ-GITHUB-002: retries repositories after a transient App token refresh failure (%s)', async failure => {
       mockKV._set(KEY, { githubToken: 'expired', githubTokenSource: 'app', githubLogin: 'octocat',

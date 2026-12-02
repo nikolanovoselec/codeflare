@@ -1149,6 +1149,16 @@ async function verifyStockTranscriptControls(child, origin) {
     return ['minHeight', 'padding', 'borderTop', 'backgroundColor'].every(key => getComputedStyle(sidebar)[key] === getComputedStyle(bar)[key])
       && main.querySelector('.codeflare-copyright').getBoundingClientRect().left < main.querySelector('.context').getBoundingClientRect().left;
   })()`), true, 'the visible sidebar footer matches the main bar');
+  const matchingStatusTypography = () => page(`(() => {
+    const bar = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('status-bar[slot="status"]')?.shadowRoot?.querySelector('.bar');
+    const copyright = bar?.querySelector('.codeflare-copyright');
+    const context = bar?.querySelector('.context');
+    if (!copyright || !context) return false;
+    const caption = getComputedStyle(copyright);
+    const readout = getComputedStyle(context);
+    return caption.fontFamily === readout.fontFamily && caption.fontSize === readout.fontSize;
+  })()`);
+  await until('copyright typography matches the context readout', matchingStatusTypography, Boolean);
   const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
     const RealDate = Date;
     const year = new RealDate().getFullYear();
@@ -1215,6 +1225,7 @@ async function verifyStockTranscriptControls(child, origin) {
   await until('stock refresh failure remains visible', notice, value => value?.visible && value.text.includes('Could not refresh messages.'));
 
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  await until('copyright typography still matches at narrow width', matchingStatusTypography, Boolean);
   const appRoot = "document.querySelector('pi-web-app')?.shadowRoot";
   const contextBar = `${appRoot}?.querySelector('app-context-bar')`;
   const picker = `${contextBar}?.shadowRoot?.querySelector('.context-item:last-child button')`;

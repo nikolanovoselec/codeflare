@@ -179,7 +179,12 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
       const visibleMessage = (message: unknown) => !message || typeof message !== 'object'
         || !('role' in message) || message.role !== 'system';
       if (chat.messageTotal > chat.messages.length || chat.messages.some(visibleMessage)) complete = true;
-      if (complete || app.isRenderedModalOpen?.() || chat.pendingDialogs?.length || chat.closedDialogs?.length) {
+      // Stock mounts these hosts only while their pickers are requested. The
+      // native dialog opens later in a nested shadow root this watcher cannot see.
+      const picker = app.shadowRoot?.querySelector(
+        'main.chat-view > :is(model-picker, command-picker), auth-dialog',
+      );
+      if (complete || picker || app.isRenderedModalOpen?.() || chat.pendingDialogs?.length || chat.closedDialogs?.length) {
         compact(undefined, complete);
         if (complete) stopCompactWatch?.();
         return;

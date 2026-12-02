@@ -198,6 +198,7 @@ describe('getValidGithubToken', () => {
     ['provider also returned a token', {}, 'gho_winner', true],
     ['same login with different casing', { githubLogin: 'Octo' }, 'gho_winner'],
     ['different account', { githubLogin: 'different-account' }, null],
+    ['reconnected during a successful exchange', { githubLogin: 'different-account' }, null, true],
     ['disconnected', null, null],
     ['different provider', { githubTokenSource: 'oauth' }, null],
     ['unchanged access token', { githubToken: 'gho_stale' }, null],

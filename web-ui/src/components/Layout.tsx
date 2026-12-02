@@ -1432,8 +1432,7 @@ const Layout: Component<LayoutProps> = (props) => {
 
   return (
     <div class="layout">
-      {/* SplashCursor - layout-level so it covers header + content */}
-      <SplashCursor />
+      <SplashCursor active={showDashboard() || vibeMode()} />
 
       {/* Auth expiry banner — shown when background polling detects expired session */}
       <Show when={sessionStore.authExpired}>

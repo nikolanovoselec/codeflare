@@ -1959,6 +1959,7 @@ None.
 1. Backgrounding on a coarse-pointer device permanently retires the decorative WebGL canvas. <!-- @impl: web-ui/src/components/SplashCursor.tsx::SplashCursor --> <!-- @test: web-ui/src/__tests__/components/SplashCursor.test.tsx (REQ-MOB-018 AC1: retires a coarse-pointer canvas when the page is backgrounded) -->
 2. WebGL context loss permanently retires the canvas on any device. <!-- @impl: web-ui/src/components/SplashCursor.tsx::SplashCursor --> <!-- @test: web-ui/src/__tests__/components/SplashCursor.test.tsx (REQ-MOB-018 AC2: context loss permanently retires the canvas without requesting restoration) -->
 3. After WebGL context loss, the app root's dark CSS surface remains visible. <!-- @impl: web-ui/src/index.css::#root --> <!-- @manual -->
+4. The Code workspace hides and pauses the decorative simulation. Returning to Dashboard does not revive a retired canvas. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/components/SplashCursor.tsx::SplashCursor --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (hides the decorative canvas in the Code workspace) --> <!-- @test: web-ui/src/__tests__/components/SplashCursor.test.tsx (REQ-MOB-018: suspends decorative frames and does not revive a retired canvas) -->
 
 **Constraints:**
 
@@ -1968,7 +1969,7 @@ None.
 
 **Dependencies:** None.
 
-**Verification:** Automated: [Canvas retirement](../../web-ui/src/__tests__/components/SplashCursor.test.tsx); Manual: [Rendered context loss](../../documentation/lanes/terminal-and-ide.md#mobile-platform-checks)
+**Verification:** Automated: [Canvas retirement](../../web-ui/src/__tests__/components/SplashCursor.test.tsx), [Workspace layout](../../web-ui/src/__tests__/components/Layout.test.tsx); Manual: [Mobile platform checks](../../documentation/lanes/terminal-and-ide.md#mobile-platform-checks)
 
 **Status:** Implemented
 
