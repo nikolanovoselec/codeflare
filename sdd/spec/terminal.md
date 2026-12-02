@@ -1226,9 +1226,8 @@ None.
 3. A newly attached client's event-specific suppress disposition cancels local display and undelivered fallback globally. <!-- @impl: host/src/agent-events.ts::AgentEventQueue --> <!-- @impl: host/src/session.ts::Session --> <!-- @test: host/__tests__/agent-events.test.js (lets a newly attached active client suppress an unresolved fallback event) --> <!-- @test: host/__tests__/session-wire-protocol.test.js (a new attachment reconciles the pending event before active presence can suppress it) --> <!-- @manual -->
 4. Classified user input cancels pending, eligible, and drained-unacknowledged events. <!-- @impl: host/src/session.ts::Session --> <!-- @impl: host/src/agent-events.ts::AgentEventQueue --> <!-- @test: host/__tests__/agent-events.test.js (classified input cancels pending, eligible, and drained-unacknowledged events) --> <!-- @test: host/__tests__/session-wire-protocol.test.js (classified user input cancels pending and drained-unacknowledged events) --> <!-- @manual -->
 5. Vibe uses the same away-only delivery queue as Code, without gaining PTY access. <!-- @impl: host/src/session.ts::attachAttentionClient --> <!-- @test: host/__tests__/session-wire-protocol.test.js (coordinates Vibe attention alongside Code and never grants PTY authority to Vibe) -->
-6. When Vibe keeps the same ready attachment after a cancelled switch, its attention connection remains available. When the browser returns online, retrying attention does not replace the chat frame. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (suppresses events after a cancelled switch and recovers in place after going online) -->
-7. Only a confirmed Vibe dialog close clears input alerts pending at dispatch for that attachment. Stale or unconfirmed responses clear nothing; later alerts and Goal-blocked alerts are unaffected. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: host/__tests__/session-wire-protocol.test.js (confirmed dialog settlement cannot clear a later or unrelated attention event) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
-
+6. When Vibe keeps the same ready attachment after a cancelled switch, its attention connection remains available. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (suppresses events after a cancelled switch and recovers in place after going online) -->
+7. For Vibe dialog answer and cancel requests, a confirmed close clears only input alerts pending at dispatch for the same attachment, even if the browser disconnects before receiving the receipt. Stale, incomplete, or unconfirmed receipts clear nothing. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: host/__tests__/session-wire-protocol.test.js (confirmed dialog settlement cannot clear a later or unrelated attention event) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
 
 **Constraints:**
 
@@ -1239,7 +1238,7 @@ None.
 
 **Dependencies:** [REQ-TERM-023](#req-term-023-away-only-agent-notification-delivery), [REQ-SEC-024](security.md#req-sec-024-agent-notification-delivery-trust-boundaries)
 
-**Verification:** Manual: [Notification device and deployment acceptance](../../documentation/lanes/security.md#notification-device-and-deployment-acceptance)
+**Verification:** Automated: [Session wire protocol](../../host/__tests__/session-wire-protocol.test.js), [Vibe component](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs); Manual: [Notification device and deployment acceptance](../../documentation/lanes/security.md#notification-device-and-deployment-acceptance)
 
 **Status:** Implemented
 

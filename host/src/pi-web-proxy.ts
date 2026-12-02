@@ -375,17 +375,22 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         send(res, status, filtered, headers);
         return;
       }
-      res.writeHead(status, headers);
-      // For a complete release, finish counts upstream I/O, not merely the
-      // disconnected browser. Cancel the upstream stream before dropping it.
+      if (!res.destroyed) res.writeHead(status, headers);
+      // Keep admitted settlement I/O alive under the upstream signal even if
+      // the browser leaves. Other response streams still stop on disconnect.
       await new Promise<void>((resolve, reject) => {
         result.once('error', reject);
         result.once('close', resolve);
-        res.once('close', () => result.destroy());
-        if (res.destroyed) result.destroy();
+        const disconnect = () => {
+          if (!inspectSettlement) { result.destroy(); return; }
+          result.unpipe(res);
+          result.resume();
+        };
+        if (inspectSettlement) observeSettlement(result, dialogSettlement ? 'result' : 'type',
+          dialogSettlement ? 'closed' : 'done', confirmedSettlement);
+        if (res.destroyed) disconnect();
         else {
-          if (inspectSettlement) observeSettlement(result, dialogSettlement ? 'result' : 'type',
-            dialogSettlement ? 'closed' : 'done', confirmedSettlement);
+          res.once('close', disconnect);
           result.pipe(res);
         }
       });

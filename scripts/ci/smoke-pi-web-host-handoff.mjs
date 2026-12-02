@@ -259,6 +259,7 @@ async function qualify(ambiguous) {
   const activity = createActivityTracker();
   const lastInput = () => activity.getActivityInfo(null).lastInputAt;
   let onAttentionSettlement;
+  let onSettlementBrowserClose;
   const proxy = createPiWebProxy({ sessionId, runtime, recordInput: activity.recordInput,
     attentionSession: () => ({ captureAgentEventCancellation: () => () => onAttentionSettlement?.() }) });
   let activeApp = appPrefix;
@@ -268,6 +269,9 @@ async function qualify(ambiguous) {
       refuseFirstFrame = false;
       res.writeHead(503).end();
       return;
+    }
+    if (onSettlementBrowserClose && req.url === `${activeApp}${onSettlementBrowserClose.path}`) {
+      res.once('close', onSettlementBrowserClose.closed);
     }
     void proxy.handle(req, res);
   });
@@ -570,10 +574,59 @@ export default function (pi) {
       beforeWriter = performance.now();
       let attentionSettlements = 0;
       onAttentionSettlement = () => { attentionSettlements++; };
-      const closed = await api(`${ref}/dialogs/answer`, 200, { cwd, dialogId: question.dialogId, value: true });
-      assert.equal(closed.result, 'closed');
-      assert.equal(attentionSettlements, 1, 'a confirmed response cancels pending attention');
-      const stale = await api(`${ref}/dialogs/answer`, 200, { cwd, dialogId: question.dialogId, value: true });
+      const path = `${ref}/dialogs/answer`;
+      const answer = { cwd, dialogId: question.dialogId, value: true };
+      const postAnswer = (signal) => nativeFetch(`${origin}${activeApp}${path}`, {
+        method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+        headers: { ...browserHeaders, Origin: origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify(answer),
+      });
+      const browserClosed = Promise.withResolvers();
+      onSettlementBrowserClose = { path, closed: browserClosed.resolve };
+      const oversized = Buffer.from(`{ "result": "closed", "padding": "${'x'.repeat(1024 * 1024)}" }`);
+      let largeReply = false;
+      const previousRequest = http.request;
+      http.request = (options, receive) => {
+        if (options.path !== path || options.method !== 'POST') return previousRequest(options, receive);
+        const large = largeReply;
+        const upstream = previousRequest(options, response => {
+          void (async () => {
+            const chunks = [];
+            for await (const chunk of response) chunks.push(chunk);
+            const receipt = Buffer.concat(chunks);
+            assert.equal(JSON.parse(receipt).result, large ? 'stale' : 'closed');
+            // Stretch the committed reply past the browser disconnect, then use
+            // a synthetic oversized confirmed receipt to exercise pass-through.
+            const stream = large ? Readable.from([oversized]) : Readable.from((async function* () {
+              yield receipt.subarray(0, 1);
+              await browserClosed.promise;
+              yield receipt.subarray(1);
+            })());
+            receive(Object.assign(stream, { statusCode: response.statusCode, headers: response.headers }));
+          })().catch(error => upstream.destroy(error));
+        });
+        return upstream;
+      };
+      const disconnect = new AbortController();
+      try {
+        const closed = await postAnswer(disconnect.signal);
+        assert.equal(closed.status, 200);
+        assert.equal(attentionSettlements, 0, 'a partial receipt must not confirm settlement');
+        disconnect.abort();
+        await until('confirmed dialog close cancels pending attention after browser disconnect', () => attentionSettlements === 1);
+        onSettlementBrowserClose = undefined;
+        largeReply = true;
+        const large = await postAnswer(new AbortController().signal);
+        assert.equal(large.status, 200);
+        assert.ok(Buffer.from(await large.arrayBuffer()).equals(oversized), 'forward the entire stock response unchanged');
+        assert.equal(attentionSettlements, 1, 'an oversized receipt is forwarded without cancelling attention');
+      } finally {
+        disconnect.abort();
+        browserClosed.resolve();
+        onSettlementBrowserClose = undefined;
+        http.request = previousRequest;
+      }
+      const stale = await api(path, 200, answer);
       assert.equal(stale.result, 'stale');
       assert.equal(attentionSettlements, 1, 'a stale response does not send another attention cancellation');
       onAttentionSettlement = undefined;
