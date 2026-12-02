@@ -5,7 +5,7 @@
  */
 import { WS_RECONNECT_BASE_MS, WS_RECONNECT_MAX_MS } from '../lib/constants';
 
-export type AgentEventKind = 'input-required' | 'task-completed' | 'task-failed';
+export type AgentEventKind = 'input-required' | 'task-completed' | 'task-failed' | 'goal-blocked';
 
 export type AgentEventControlMessage =
   | { readonly type: 'agent-event'; readonly eventId: string; readonly kind: AgentEventKind }
@@ -25,6 +25,7 @@ const AGENT_EVENT_KINDS = new Set<AgentEventKind>([
   'input-required',
   'task-completed',
   'task-failed',
+  'goal-blocked',
 ]);
 
 function hasOnlyKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {

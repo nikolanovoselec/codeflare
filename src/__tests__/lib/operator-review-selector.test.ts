@@ -453,6 +453,29 @@ describe('REQ-OPERATOR-053: exclusive local versus dedicated remote Review exten
     expect(app.messages).not.toContain('remote-result');
     expect(app.messages).toContain('pr-boundary-remote-unavailable');
   });
+  it('keeps an active remote Review running after unrelated REST creation', async () => {
+    const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+    const messages: string[] = [];
+    const pi = { on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => {
+      handlers.set(name, handler); return () => handlers.delete(name);
+    }, sendMessage: () => {} };
+    registerOperatorReviewSelector(pi as never, {
+      applicability: async event => (event as { input?: { command?: string } }).input?.command?.startsWith('gh api') ? 'none' : 'remote',
+      local: () => {},
+      remote: reviewPi => {
+        reviewPi.on('session_start', () => { messages.push('started'); });
+        reviewPi.on('session_shutdown', () => { messages.push('stopped'); });
+        reviewPi.on('agent_end', () => { messages.push('continued'); });
+      },
+    });
+    const ctx = { cwd: '/checkout' };
+    await handlers.get('session_start')?.({}, ctx);
+    await handlers.get('tool_result')?.({ toolName: 'bash', input: { command: 'gh api -X POST repos/other/repo/pulls' },
+      content: [{ type: 'text', text: '{"html_url":"https://github.com/other/repo/pull/42"}' }] }, ctx);
+    await handlers.get('agent_end')?.({}, ctx);
+    expect(messages).toEqual(['started', 'continued']);
+  });
+
   it('stops the remote lifecycle before selecting local or unavailable in the same Pi session', async () => {
     const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
     const messages: string[] = [];

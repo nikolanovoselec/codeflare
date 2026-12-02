@@ -80,6 +80,8 @@ export function registerOperatorReviewSelector(pi: SelectorPi, dependencies: Dep
           ?? (ctx as any).sessionManager?.getBranch?.().filter((entry: any) => entry?.type === 'custom'
             && (entry.customType === 'operator-review-remote-round'
               || entry.customType === 'operator-review-remote-pending')).at(-1)?.data?.repo : undefined;
+      if (apiRepository && selected === 'remote' && (next === 'none' || next === 'unavailable'
+        || (selectedRepo && selectedRepo !== repo))) return;
       const remoteChanged = selected === 'remote' && (next !== 'remote'
         || Boolean(repo && selectedRepo && repo !== selectedRepo));
       if (remoteChanged) {
@@ -114,7 +116,7 @@ export function registerOperatorReviewSelector(pi: SelectorPi, dependencies: Dep
     // Confirmed absence grants no authority to the unrelated boundary.
     if (selected === 'none') return;
     if (selected === 'unavailable') {
-      if (!unavailableReported && ((isBoundary && name === 'tool_result')
+      if (!unavailableReported && ((invocation && name === 'tool_result')
         || name === 'session_start' && Boolean(findGitRoot((ctx as { cwd: string }).cwd)))) {
         unavailableReported = true;
         pi.sendMessage({ customType: 'pr-boundary-remote-unavailable',
@@ -259,7 +261,7 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
     if (!repository) return 'unavailable';
     if (created && (created.gitHost !== 'github.com' || created.repository !== repository)) return 'none';
     const disposition = await enrollment(repository);
-    if (disposition === 'local') return 'local';
+    if (disposition === 'local' && !created) return 'local';
     // Even when enrollment is unknown, a confirmed non-candidate is inert.
     // Only an enrolled candidate can proceed to protected Action discovery.
     const readCheckout = async () => {
@@ -290,8 +292,9 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
     const pr = JSON.parse(String(prText));
     if (!Number.isSafeInteger(pr.number) || pr.number < 1 || !['OPEN', 'CLOSED', 'MERGED'].includes(pr.state)
       || typeof pr.baseRefName !== 'string' || !pr.baseRefName.trim() || !sha.test(pr.headRefOid)) return 'unavailable';
-    if (created && pr.number !== created.number) return 'none';
+    if (created && (pr.number !== created.number || pr.headRefName !== checkout.branch || pr.headRefOid !== checkout.head)) return 'none';
     if (pr.state !== 'OPEN' || !['main', 'master', 'develop'].includes(pr.baseRefName)) return 'none';
+    if (disposition === 'local') return 'local';
     if (disposition !== 'remote-candidate' || pr.headRefName !== checkout.branch) return 'unavailable';
     const target = new URL(pr.url);
     if (target.origin !== 'https://github.com' || target.username || target.password || target.search || target.hash

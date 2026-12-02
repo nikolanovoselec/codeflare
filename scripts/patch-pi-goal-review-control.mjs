@@ -41,12 +41,12 @@ const REVIEWED_05415 = {
   'src/persistence.ts': ['fc4a213f97c9396fcdfa9123266c4095d092e64bdc96f5e45322e471614bd47c', '569a15d883edc43f65caf4e2cc4c2aad35c849f0929366d6c693c0ed0d203306', '4fa8d1bc25bd671476d8eca90b1172258729169d5d7dbcedb76a5771c86590d3'],
   'src/prompts.ts': ['9aec92ac4d8319dd1086a072271c75be8f638a0692fd8a03d10fda4b9337c88c', '8595c4a6aee3b485504f6c0d0ab51091d669fc6bfd9ff89ba94c251934ef2231', 'f32fec7ff2b06897024610b420064f007191732c7f7559a79212ced6063f1f93', 'c0c33c9dfd8aa073dc8556c3ded2ad776042e339a3cc20218fb89c03fa803fdb'],
   'src/run-protocol.ts': ['05a387d77f28502eca06213460fdb375614d784741a306b7e66a7fff9bd3bba3'],
-  'src/runtime.ts': ['4dbb2be140a035241265724ebb91401a08417f4d8abed2e58973bf8baa72f706', '3c44ff728961ab627b334a32ce847cfdfefa6125763e9839680df63d2eee1ea0', '4019c9459448c51f3c0efdf4ba8544b4a7b9ebbb74651ff37c9b3204126621b6', '882f238d3fcab62fc66585cd2d6c280bbc82b4ad07fc0b0a432e2f1d1fa18a13'],
+  'src/runtime.ts': ['4dbb2be140a035241265724ebb91401a08417f4d8abed2e58973bf8baa72f706', '3c44ff728961ab627b334a32ce847cfdfefa6125763e9839680df63d2eee1ea0', '4019c9459448c51f3c0efdf4ba8544b4a7b9ebbb74651ff37c9b3204126621b6', '882f238d3fcab62fc66585cd2d6c280bbc82b4ad07fc0b0a432e2f1d1fa18a13', '8b4d5d333ad9fd6d72ff5af197373df355e9ead3e6e4a6b5bf4ed189084dfd35'],
   'src/safety.ts': ['e12c9fb224286697b4424c976a5c159c2a2bdca70feb34e756b208f92182b8e8', 'd08d3a99ac0b4e4e0c87c5c81eb30ea5df832632078a6ab6283aeb01a3a6ff5d', 'bbc3cf5eb62de385a45ba305234714ecaa6dc45388c4a5850c15f4afcc54934a', '9080f7f0d651318c57007b30da982355bd4bc838757bcb80b5731a373aed1a44'],
   'src/settings-ui.ts': ['a0482ed1fb6bf15a00a251ea576419248e9ae81fbae485145ae78a62798127d5'],
   'src/settings.ts': ['0a16915b084ffc1ec69e3884fe29e8ab2edb3675e5d87f8ccff67e386c3bd4b9', 'e2fafa65a07b40a8c7fbd46fcf95c3177ecd16afaa961443dbdd69d312689ba4', 'b849014f307cafca8195ecbaafd95c2c075226542b9c86a4a025214aa06210e3', 'e579b7dce3886a111e91e5731a3b4f63de0386bfbe7981198c7803246ff362bf'],
   'src/tool-policy.ts': ['c0aec081211be439d6dd8ee752240989697e6178673540d7212d1708ba15c627', '863ad95d1d4b5891fbc7b9756be89a4f366027b44e7c46b7c6929f72ef3f5ee0', '6b64f8dea9b2d03119371b3e27352837f97239fa028938447cfb4198e3ec2665'],
-  'src/tools.ts': ['97a365b184c80d78444719fd90ab1ccec69ba54675b0d679feccdd36ade99feb', '0b3a6d03446208caddf4ac659693a1eac91b0546459f6ce4c516252e5b240641'],
+  'src/tools.ts': ['97a365b184c80d78444719fd90ab1ccec69ba54675b0d679feccdd36ade99feb', '0b3a6d03446208caddf4ac659693a1eac91b0546459f6ce4c516252e5b240641', '1983a25e794fb09112d259f0f99669e3d4ae5854c4e90bf0c253dfd80bc1647a'],
   'src/wait.ts': ['5ab36f8be3270aa9cb34c36cb77c0b696453e4e378f756b159b5274d45711347'],
   'src/workflow-mutex.ts': ['46b8103f49e48092d95d00b5e0877041537c7ee41453689def457c4addbc15d3'],
 };
@@ -71,12 +71,12 @@ const REVIEWED_0550 = {
   'src/persistence.ts': ['a8133d3e0c045bc1f1e7e92e0f1a39d29354a0544929bbf087e6bd87599289eb', '7534d0c683a977707c11e47ab6c65fada16026160f50eb5507f4a82c7bf8de89', '23dce41d29b14c749761a7be9102eadbf406b17b2143d066aeddf3d62cceb94f'],
   'src/prompts.ts': ['9aec92ac4d8319dd1086a072271c75be8f638a0692fd8a03d10fda4b9337c88c', 'f32fec7ff2b06897024610b420064f007191732c7f7559a79212ced6063f1f93', 'c0c33c9dfd8aa073dc8556c3ded2ad776042e339a3cc20218fb89c03fa803fdb'],
   'src/run-protocol.ts': ['05a387d77f28502eca06213460fdb375614d784741a306b7e66a7fff9bd3bba3'],
-  'src/runtime.ts': ['4209576f004cf53acfd2921e61e3c2bdfc1239de02213e9389162b7ac570e108', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01', '300b60e53fe9b5e03464a63dd95aca2b434ddd9239d98149eec947acac05506f', '4f1ff5b26b246756748dd7d0a001148a7b55faeb16f03b834b46a98916fb1f86'],
+  'src/runtime.ts': ['4209576f004cf53acfd2921e61e3c2bdfc1239de02213e9389162b7ac570e108', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01', '300b60e53fe9b5e03464a63dd95aca2b434ddd9239d98149eec947acac05506f', '4f1ff5b26b246756748dd7d0a001148a7b55faeb16f03b834b46a98916fb1f86', '7f457328e2e83940a9968d643579545d9b6f294c42df6180fb70fd0691f73dfc'],
   'src/safety.ts': ['e12c9fb224286697b4424c976a5c159c2a2bdca70feb34e756b208f92182b8e8', 'd08d3a99ac0b4e4e0c87c5c81eb30ea5df832632078a6ab6283aeb01a3a6ff5d', 'bbc3cf5eb62de385a45ba305234714ecaa6dc45388c4a5850c15f4afcc54934a', '9080f7f0d651318c57007b30da982355bd4bc838757bcb80b5731a373aed1a44'],
   'src/settings-ui.ts': ['f53f1bdd172677f94086e2337f70156fb32b96fdf5575bc990cb514aff6b46ca'],
   'src/settings.ts': ['13f44680f34aa5faf06e7fbb172afbed815d705dc225f57930435a4cb5a54dcd', 'fde069d225410345e89e6ec20ec0bf3a01294a76034f09a395d4823d8f8d8293', '581a46716081b85f0f43a3d2662fdfc0e258a9a77cab68104968b5bd5f5427cc'],
   'src/tool-policy.ts': ['c0aec081211be439d6dd8ee752240989697e6178673540d7212d1708ba15c627', '6b64f8dea9b2d03119371b3e27352837f97239fa028938447cfb4198e3ec2665'],
-  'src/tools.ts': ['97a365b184c80d78444719fd90ab1ccec69ba54675b0d679feccdd36ade99feb', '0b3a6d03446208caddf4ac659693a1eac91b0546459f6ce4c516252e5b240641'],
+  'src/tools.ts': ['97a365b184c80d78444719fd90ab1ccec69ba54675b0d679feccdd36ade99feb', '0b3a6d03446208caddf4ac659693a1eac91b0546459f6ce4c516252e5b240641', '1983a25e794fb09112d259f0f99669e3d4ae5854c4e90bf0c253dfd80bc1647a'],
   'src/usage-limit-recovery.ts': ['a95b9a5855691c155cb645e940386f6842eb5e74e33fd8b4577f03835f0fc88d'],
   'src/usage-reset.ts': ['378fbb2a5ddf5f3c478661b68de93b245a6457b61faf72ce3506ac2664334788'],
   'src/wait.ts': ['49590fa18cfdc14dd456349fc36acdc6fb9020d054ae3dd12f58fc54f1e31406'],
@@ -99,12 +99,12 @@ const REVIEWED_0555 = {
   'src/persistence.ts': ['a8133d3e0c045bc1f1e7e92e0f1a39d29354a0544929bbf087e6bd87599289eb', '7534d0c683a977707c11e47ab6c65fada16026160f50eb5507f4a82c7bf8de89', '23dce41d29b14c749761a7be9102eadbf406b17b2143d066aeddf3d62cceb94f'],
   'src/prompts.ts': ['9aec92ac4d8319dd1086a072271c75be8f638a0692fd8a03d10fda4b9337c88c', 'f32fec7ff2b06897024610b420064f007191732c7f7559a79212ced6063f1f93', 'c0c33c9dfd8aa073dc8556c3ded2ad776042e339a3cc20218fb89c03fa803fdb'],
   'src/run-protocol.ts': ['05a387d77f28502eca06213460fdb375614d784741a306b7e66a7fff9bd3bba3'],
-  'src/runtime.ts': ['e4c63080a85a7059f906ce6342fe2b90eb2826d9afff0accb64b8d080f914fee', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01', '300b60e53fe9b5e03464a63dd95aca2b434ddd9239d98149eec947acac05506f', '4f1ff5b26b246756748dd7d0a001148a7b55faeb16f03b834b46a98916fb1f86'],
+  'src/runtime.ts': ['e4c63080a85a7059f906ce6342fe2b90eb2826d9afff0accb64b8d080f914fee', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01', '300b60e53fe9b5e03464a63dd95aca2b434ddd9239d98149eec947acac05506f', '4f1ff5b26b246756748dd7d0a001148a7b55faeb16f03b834b46a98916fb1f86', '7f457328e2e83940a9968d643579545d9b6f294c42df6180fb70fd0691f73dfc'],
   'src/safety.ts': ['e12c9fb224286697b4424c976a5c159c2a2bdca70feb34e756b208f92182b8e8', 'bbc3cf5eb62de385a45ba305234714ecaa6dc45388c4a5850c15f4afcc54934a', '9080f7f0d651318c57007b30da982355bd4bc838757bcb80b5731a373aed1a44'],
   'src/settings-ui.ts': ['f53f1bdd172677f94086e2337f70156fb32b96fdf5575bc990cb514aff6b46ca'],
   'src/settings.ts': ['13f44680f34aa5faf06e7fbb172afbed815d705dc225f57930435a4cb5a54dcd', 'fde069d225410345e89e6ec20ec0bf3a01294a76034f09a395d4823d8f8d8293', '581a46716081b85f0f43a3d2662fdfc0e258a9a77cab68104968b5bd5f5427cc'],
   'src/tool-policy.ts': ['c0aec081211be439d6dd8ee752240989697e6178673540d7212d1708ba15c627', '6b64f8dea9b2d03119371b3e27352837f97239fa028938447cfb4198e3ec2665'],
-  'src/tools.ts': ['422711ae483882b7b16c36879a971c3cf1c89806ee8cb0eca54b4ee881c8b3d9', 'ea3f263afbd945b68e2e00b80dedeb2a4eb3eaedc3fac06933ae89d45049cad2'],
+  'src/tools.ts': ['422711ae483882b7b16c36879a971c3cf1c89806ee8cb0eca54b4ee881c8b3d9', 'ea3f263afbd945b68e2e00b80dedeb2a4eb3eaedc3fac06933ae89d45049cad2', '97755ab8b01a9eece10f9241e6440d2a9810f785ebd77d3e9729a01c2909fdb5'],
   'src/usage-limit-recovery.ts': ['a95b9a5855691c155cb645e940386f6842eb5e74e33fd8b4577f03835f0fc88d'],
   'src/usage-reset.ts': ['378fbb2a5ddf5f3c478661b68de93b245a6457b61faf72ce3506ac2664334788'],
   'src/wait-renderer.ts': ['8b44a833ce2aa00b7d41ab1efad0ec6a56e711c9c7615efc0e5f11cbf5fe6ff7'],
@@ -1401,6 +1401,25 @@ function patchHiddenOwnedPromptLifecycle(source) {
   return patched;
 }
 
+function patchGoalBlockedAttention(source, kind) {
+  const event = 'pi.events.emit("codeflare:goal:stalled-blocked", undefined);';
+  if (source.includes(event)) return source;
+  if (kind === 'tools') {
+    const anchor = '\t\t\tif (!stoppedGoal) return reject("active goal changed before blocker transition");';
+    return replaceOnce(source, anchor, `${anchor}\n\t\t\t${event}`, 'reported fifth-stall attention');
+  }
+  const transactional = source.includes('private afterSettingsCommit(');
+  const anchor = transactional
+    ? 'this.afterSettingsCommit(ctx, goal.id, () => notifyTerminal(ctx.ui, reason, "warning"));'
+    : 'notifyTerminal(ctx.ui, reason, "warning");';
+  const start = source.indexOf('const reason = "Goal blocked after five stalled automatic runs";');
+  const end = source.indexOf('\n\t}', start);
+  if (start < 0 || end < 0) throw new Error('Goal blocked attention boundary drift');
+  const notify = `() => { notifyTerminal(ctx.ui, reason, "warning"); this.${event} }`;
+  const replacement = transactional ? `this.afterSettingsCommit(ctx, goal.id, ${notify});` : `(${notify})();`;
+  return source.slice(0, start) + replaceOnce(source.slice(start, end), anchor, replacement, 'automatic fifth-stall attention') + source.slice(end);
+}
+
 // Pure source preparation is shared with the reviewed artifact-metadata step;
 // it never imports or executes the upstream package.
 export function preparePiGoalSources(originals) {
@@ -1416,10 +1435,10 @@ export function preparePiGoalSources(originals) {
     goal: patchPiGoalEntrypointSource(originals.goal),
     lifecycle: supportsHiddenGoalMessages ? patchHiddenOwnedPromptLifecycle(patchHiddenReminderLifecycle(lifecycle)) : lifecycle,
     prompts: progress(originals.prompts, patchPiGoalPromptsSource, patchProgressPrompts),
-    runtime: supportsHiddenGoalMessages ? patchHiddenOwnedPromptRuntime(patchHiddenReminderRuntime(runtime)) : runtime,
+    runtime: patchGoalBlockedAttention(supportsHiddenGoalMessages ? patchHiddenOwnedPromptRuntime(patchHiddenReminderRuntime(runtime)) : runtime, 'runtime'),
     settings: progress(originals.settings, patchPiGoalSettingsSource, patchProgressSettings),
     toolPolicy: progress(originals.toolPolicy, patchPiGoalToolPolicySource, patchProgressToolPolicy),
-    tools: patchProgressTools(originals.tools),
+    tools: patchGoalBlockedAttention(patchProgressTools(originals.tools), 'tools'),
     safety: patchProgressSafety(originals.safety),
     persistence: patchProgressPersistence(originals.persistence),
   };

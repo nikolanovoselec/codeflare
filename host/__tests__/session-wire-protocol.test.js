@@ -76,6 +76,31 @@ function createWs(readyState = 1) {
   };
 }
 
+it('coordinates Vibe attention alongside Code and never grants PTY authority to Vibe', () => {
+  const session = new Session('sess-1');
+  const code = createWs();
+  const vibe = { ...createWs(), once() {} };
+  try {
+    session.clients.add(code);
+    session.attachAttentionClient(vibe);
+    assert.equal(session.canResize(vibe), false);
+    session.enqueueAgentEvent('goal-blocked');
+    const event = JSON.parse(vibe.sent[0]);
+    assert.deepEqual(JSON.parse(code.sent[0]), event);
+    session.submitAgentEventDisposition(event.eventId, code, 'display-request');
+    session.submitAgentEventDisposition(event.eventId, vibe, 'suppress');
+    assert.deepEqual(session.drainAgentEvents({ ackEventIds: [], final: true }).events, []);
+    session.enqueueAgentEvent('input-required');
+    const question = JSON.parse(vibe.sent.at(-1));
+    session.submitAgentEventDisposition(question.eventId, code, 'display-request');
+    session.submitAgentEventDisposition(question.eventId, vibe, 'display-request');
+    const grants = [...code.sent, ...vibe.sent].map(text => JSON.parse(text))
+      .filter(message => message.type === 'agent-event-display-granted');
+    assert.equal(grants.length, 1);
+    assert.equal(grants[0].eventId, question.eventId);
+  } finally { session.kill(); }
+});
+
 // ── REQ-TERM-002 AC3: login shell + full-color terminal emulation ───────────
 
 describe('REQ-TERM-002 AC3: PTY spawned as a full-color login shell', () => {

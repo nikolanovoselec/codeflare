@@ -561,13 +561,12 @@ None.
 
 **Acceptance Criteria:**
 
-1. One Syncing workspace row stays active through verification, then progresses to Preparing environment. Vibe displays a dash when environment preparation was not timed. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (keeps a single workspace sync row active through verification) --> <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (shows observed environment timing and omits the terminal detail in Vibe (skipped: %s)) -->
-2. Vibe shows Loading Vibes with the standard one-decimal elapsed counter while it waits for its Open gate, then retains Loading Vibes and its final duration in success green. If Chat is already ready, it omits the loading row. The Open button signals completion without a separate readiness subtitle. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (counts elapsed Chat preparation without showing Ready or Open prematurely) --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (omits the Loading Vibes row when Chat is already ready) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#choose-the-starting-writer --> <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (shows no elapsed placeholder if the workspace was already ready) -->
+1. One Syncing workspace row stays active through verification, then progresses to Preparing environment. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (keeps a single workspace sync row active through verification) -->
+2. Vibe shows Loading Vibes with the standard one-decimal elapsed counter while it waits for its Open gate, then retains Loading Vibes and its final duration in success green. If Chat is already ready, it omits the loading row. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (counts elapsed Chat preparation without showing Ready or Open prematurely) --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (omits the Loading Vibes row when Chat is already ready) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#choose-the-starting-writer -->
 3. The loading hero spins during Loading Vibes unless reduced motion is requested. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @manual: documentation/lanes/terminal-and-ide.md#choose-the-starting-writer -->
 4. The Loading Vibes label and icon use the active theme accent styling and switch to success styling when Open becomes available. <!-- @impl: web-ui/src/styles/init-progress.css::.init-progress-stage--active --> <!-- @manual: documentation/lanes/terminal-and-ide.md#choose-the-starting-writer -->
 5. A matching Ready response for a Chat start supplies the runtime generation and revision for Chat status observation without waiting for the next session-list poll. <!-- @impl: web-ui/src/stores/session.ts::startSession --> <!-- @test: web-ui/src/__tests__/stores/session.test.ts (REQ-TERM-043: matching Ready keeps Open available for surface %s) --> <!-- @test: web-ui/src/__tests__/stores/session.test.ts (confirms Stop immediately after Chat Ready without a batch refresh) --> <!-- @test: web-ui/src/__tests__/stores/session.test.ts (advances Chat Ready past an older revision for the same generation) -->
 6. A transient lower-stage probe does not rewind the visible progress of the same Code or Vibe Start. Confirmed failure or termination still ends startup. <!-- @impl: web-ui/src/api/client.ts::startSession --> <!-- @test: web-ui/src/__tests__/api/client.test.ts (keeps %s Start progress from rolling back on a transient probe) -->
-7. Startup Details caps the displayed User email at 26 characters, including `...` when truncated, and omits the Terminal detail in Vibe. Other Details values are unchanged. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (shows observed environment timing and omits the terminal detail in Vibe (skipped: %s)) --> <!-- @impl: web-ui/src/components/InitProgress.tsx::displayUserEmail --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (limits only the startup User email to 26 characters including the ellipsis) -->
 
 **Constraints:** None.
 
@@ -578,6 +577,31 @@ None.
 **Verification:** Automated: [Startup progress](../../web-ui/src/__tests__/components/InitProgress.test.tsx), [Chat startup lifecycle](../../web-ui/src/__tests__/stores/session.test.ts); Manual: [Choose the starting writer](../../documentation/lanes/terminal-and-ide.md#choose-the-starting-writer)
 
 **Status:** Planned
+
+---
+
+### REQ-TERM-050: Workspace startup display
+
+**Intent:** Show measured progress and relevant details without redundant readiness copy.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Vibe displays a dash when environment preparation was not timed. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (shows observed environment timing and omits the terminal detail in Vibe (skipped: %s)) -->
+2. The Open button signals completion without a separate readiness subtitle. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (shows no elapsed placeholder if the workspace was already ready) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#choose-the-starting-writer -->
+3. Vibe omits Terminal from startup Details. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (shows observed environment timing and omits the terminal detail in Vibe (skipped: %s)) -->
+4. Startup Details caps the displayed User email at 26 characters, including `...` when truncated. Other detail values are not truncated by this rule. <!-- @impl: web-ui/src/components/InitProgress.tsx::displayUserEmail --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (limits only the startup User email to 26 characters including the ellipsis) -->
+
+**Constraints:** None.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-TERM-049](#req-term-049-shared-workspace-startup-progress)
+
+**Verification:** Automated: [InitProgress test](../../web-ui/src/__tests__/components/InitProgress.test.tsx); Manual: [Choose the starting writer](../../documentation/lanes/terminal-and-ide.md#choose-the-starting-writer)
+
+**Status:** Implemented
 
 ---
 
@@ -949,14 +973,14 @@ None.
 
 **Acceptance Criteria:**
 
-1. Managed Pi and Claude producers preserve their fixed attention events inside Herdr, while non-Herdr terminals retain existing native behavior. <!-- @impl: preseed/agents/pi/extensions/native-notifications.ts::emitInputNeeded --> <!-- @impl: entrypoint.sh::HERDR_NOTIFICATION_HOOKS --> <!-- @test: src/__tests__/lib/pi-native-notifications.test.ts (uses the fixed loopback helper instead of OSC bytes inside Herdr) --> <!-- @test: host/__tests__/entrypoint-hooks-merge.test.js (REQ-TERM-026 AC1: Claude keeps native Ghostty notifications and adds only the fixed Herdr permission hook) -->
+1. Managed Pi and Claude producers preserve their fixed attention events inside Herdr, while non-Herdr terminals retain existing native behavior. <!-- @impl: preseed/agents/pi/extensions/native-notifications.ts::emitAttention --> <!-- @impl: entrypoint.sh::HERDR_NOTIFICATION_HOOKS --> <!-- @test: src/__tests__/lib/pi-native-notifications.test.ts (uses the fixed loopback helper instead of OSC bytes inside Herdr) --> <!-- @test: host/__tests__/entrypoint-hooks-merge.test.js (REQ-TERM-026 AC1: Claude keeps native Ghostty notifications and adds only the fixed Herdr permission hook) -->
 2. Only authenticated fixed-kind events from the primary runtime enter notification coordination; malformed, unknown, oversized, or non-primary events are rejected. <!-- @impl: host/src/request-router.ts::createRequestHandler --> <!-- @test: host/__tests__/request-router.test.js (rejects missing auth, unknown kinds, non-primary identity, extra and duplicate keys) --> <!-- @test: host/__tests__/request-router.test.js (rejects oversized bodies before enqueue) -->
 3. Accepted events retain existing suppression, grant, fallback, cancellation, expiry, and idle-isolation behavior without carrying display prose. <!-- @impl: host/src/session.ts::enqueueAgentEvent --> <!-- @impl: host/src/agent-events.ts::AgentEventQueue --> <!-- @test: host/__tests__/request-router.test.js (accepts one fixed primary-runtime kind without recording arbitrary prose) --> <!-- @test: host/__tests__/agent-events.test.js (classified input cancels pending, eligible, and drained-unacknowledged events) -->
 
 **Constraints:**
 
 - Herdr mode is selected only by `HERDR_ENV=1`; managed producers invoke `/usr/local/bin/codeflare-agent-event` rather than inner OSC 777.
-- The helper and Bearer-protected loopback ingress accept only `input-required`, in an enum-only request for terminal ID `1`.
+- The helper and Bearer-protected loopback ingress accept `input-required` and `goal-blocked`, in an enum-only request for terminal ID `1`.
 - Completion and failure state belong to the Herdr status monitor, not this helper ingress.
 - Prompts, output, paths, credentials, arbitrary display text, user activity, and terminal content never cross or are logged by ingress.
 
@@ -964,7 +988,7 @@ None.
 
 **Dependencies:** [REQ-TERM-023](#req-term-023-away-only-agent-notification-delivery), [REQ-SEC-024](security.md#req-sec-024-agent-notification-delivery-trust-boundaries)
 
-**Verification:** Automated: [pi-native-notifications.test.ts](../../src/__tests__/lib/pi-native-notifications.test.ts), [entrypoint-hooks-merge.test.js](../../host/__tests__/entrypoint-hooks-merge.test.js), [request-router.test.js](../../host/__tests__/request-router.test.js), [agent-events.test.js](../../host/__tests__/agent-events.test.js)
+**Verification:** Automated: [Pi producers](../../src/__tests__/lib/pi-native-notifications.test.ts), [Goal runtime](../../host/__tests__/pi-goal-review-control-patch.test.js), [Vibe ingress](../../host/__tests__/pi-web-attention-ingress.test.js), [Session coordination](../../host/__tests__/session-wire-protocol.test.js), [entrypoint-hooks-merge.test.js](../../host/__tests__/entrypoint-hooks-merge.test.js), [request-router.test.js](../../host/__tests__/request-router.test.js), [agent-events.test.js](../../host/__tests__/agent-events.test.js)
 
 **Status:** Implemented
 
@@ -1281,7 +1305,7 @@ None.
 <a id="req-term-024-native-agent-terminal-notification-producers"></a>
 ### REQ-TERM-024: Pi native terminal notification producer
 
-**Intent:** Pi emits only its fixed, immediate input-required signal and does not infer completion or interfere with RPC transport.
+**Intent:** Pi produces fixed attention signals for validated questions and blocked Goals, without inferring completion.
 
 **Applies To:** User
 
@@ -1289,7 +1313,9 @@ None.
 
 1. Pi emits one fixed `input-required` signal for the validated ask-user event and ignores question content. <!-- @impl: preseed/agents/pi/extensions/native-notifications.ts::nativeNotifications --> <!-- @test: src/__tests__/lib/pi-native-notifications.test.ts (REQ-TERM-024 AC1: emits one fixed input-required frame without question content) -->
 2. One foreground run emits at most one input-required signal. <!-- @impl: preseed/agents/pi/extensions/native-notifications.ts::nativeNotifications --> <!-- @test: src/__tests__/lib/pi-native-notifications.test.ts (emits at most one needs-input event per foreground run) -->
-3. Pi registers no notification behavior and writes no terminal bytes in RPC mode. <!-- @impl: preseed/agents/pi/extensions/native-notifications.ts::nativeNotifications --> <!-- @test: src/__tests__/lib/pi-native-notifications.test.ts (REQ-TERM-024 AC3: registers nothing and writes no bytes in RPC mode) -->
+3. Unmanaged RPC registers no notification behavior. Managed Vibe sends fixed attention kinds for its current writable conversation over private Host ingress without writing RPC stdout. <!-- @impl: preseed/agents/pi/extensions/native-notifications.ts::nativeNotifications --> <!-- @test: src/__tests__/lib/pi-native-notifications.test.ts (REQ-TERM-024 AC3: registers nothing and writes no bytes in RPC mode) --> <!-- @test: host/__tests__/pi-web-attention-ingress.test.js (Vibe attention admits fixed signals only for the current writable conversation) --> <!-- @test: src/__tests__/lib/pi-native-notifications.test.ts (sends fixed Vibe signals for the current conversation without writing RPC stdout) -->
+4. The fifth stalled automatic Goal reminder emits one fixed Goal blocked attention signal when the transition commits. The signal has no Goal content. <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/129/178: fifth paraphrased stalled automatic run blocks, cancels queued work and releases workflow) --> <!-- @test: src/__tests__/lib/pi-native-notifications.test.ts (emits the fixed Goal blocked frame without using the event payload) -->
+5. Vibe uses the same away-only delivery queue as Code, without gaining PTY access. <!-- @impl: host/src/session.ts::attachAttentionClient --> <!-- @test: host/__tests__/session-wire-protocol.test.js (coordinates Vibe attention alongside Code and never grants PTY authority to Vibe) -->
 
 **Notes:** Herdr completion authority is documented at [Herdr attention and completion](../../documentation/lanes/terminal-and-ide.md#herdr-attention-and-completion). Deployed interactive-run verification remains separate from the extension tests.
 

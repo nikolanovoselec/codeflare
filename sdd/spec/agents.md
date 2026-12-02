@@ -1116,7 +1116,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 4. On phones, compact Chat centers in the space below the top-edge session header. Expanding Chat does not move that header. <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--chat --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 5. On phones, opening or resizing the keyboard keeps ready empty Chat compact while its controls fit (AC7); focusing or typing without sending does not expand history. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps an empty Chat usable when the visual viewport shrinks (tablet: %s)) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 6. Returning to a live Chat after screen lock refits the existing frame to the visible viewport without reopening the conversation. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (refits the existing Chat frame on %s without a viewport resize event) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-7. If an empty Chat measurement would clip the composer or status controls, Chat uses its normal size rather than collapsing or reloading. It remeasures when those controls finish layout, including when they mount after the transcript. Empty Vibe uses its normal height while a modal picker or active extension dialog is open, including model, reasoning and `/advisor`. On dismissal it can return to compact height without reloading if no visible history, open side pane or remaining dialog requires the normal height. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts when composer and status finish layout after the empty history has mounted) --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+7. If an empty Chat measurement would clip the composer or status controls, Chat uses its normal size rather than collapsing or reloading. It remeasures when those controls finish layout, including when they mount after the transcript. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts when composer and status finish layout after the empty history has mounted) -->
 
 **Constraints:**
 
@@ -1133,6 +1133,28 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Verification:** Automated: [Chat sizing fallback](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Planned
+
+---
+
+### REQ-AGENT-310: Empty Vibe picker sizing
+
+**Intent:** Give dialogs room without abandoning the compact empty transcript.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Empty Vibe uses its normal height while a modal picker or active extension dialog is open, including model, reasoning and `/advisor`. On dismissal it can return to compact height without reloading if no visible history, open side pane or remaining dialog requires the normal height. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+
+**Constraints:** None.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-287](#req-agent-287-empty-and-restored-vibe-layout)
+
+**Verification:** Automated: [PiWebChat test](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Check desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+
+**Status:** Implemented
 
 ---
 
@@ -3186,7 +3208,7 @@ None.
 
 **Acceptance Criteria:**
 
-1. Successful executable push, PR-create, and clone boundaries request one authoritative branch-state evaluation. Explicit GitHub REST pull request creation qualifies in Pi only with a matching creation receipt. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful push) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful PR creation without requiring UI) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (qualifies gh api %s %s only with exact creation evidence (%s)) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (uses only matching REST creation receipts in Enterprise (%s, %s)) -->
+1. Successful executable push, PR-create, and clone boundaries request one authoritative branch-state evaluation. In Pi, a successful explicit POST to a repository’s pull request collection qualifies only when its result identifies one exact created PR web URL for that repository. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful push) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful PR creation without requiring UI) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (qualifies gh api %s %s only with exact creation evidence (%s)) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (uses only matching REST creation receipts in Enterprise (%s, %s)) -->
 2. Evaluation resolves the checked-out branch and local full `HEAD`, then queries that branch's PR without deriving refs from command arguments. Stale discovery cannot replace local identity. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::currentReview --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::queryBranch --> <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::selectOperatorReviewApplicability --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-AGENT-036: stale GraphQL discovery cannot replace the pushed local head) --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-AGENT-036: matching stale remote views cannot authorize a different local head) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (rejects delivery commands targeting another branch, PR, or repository) -->
 3. Review launches only when the PR is open, targets `main`, `master`, or `develop`, names the checked-out branch, and reports local `HEAD` as its exact head. A changed checkout invalidates an in-flight selection. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::currentReview --> <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::selectOperatorReviewApplicability --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-AGENT-036: checkout ${name} change during lookup discards selection) --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-AGENT-036: discovery for a different branch cannot select this checkout) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (fails closed for child sessions, GitHub outages, closed PRs, and detached HEAD) -->
 4. Failed commands other than bounded ambiguous `gh pr create` reconciliation, quoted examples, absent PRs, detached HEAD, ineligible checkouts, unsynchronized remote heads, and acknowledged heads request no work. The Enterprise selector also treats failed tool results as inert instead of reporting a new unavailable boundary. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::registerOperatorReviewSelector --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-AGENT-036: ${name} from ${command} creates no review boundary) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (fails closed for child sessions, GitHub outages, and unrelated pushes) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (fails closed for child sessions, GitHub outages, closed PRs, and detached HEAD) -->

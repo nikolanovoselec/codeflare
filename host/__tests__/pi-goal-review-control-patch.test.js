@@ -386,6 +386,8 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       await s.begin();
       await s.report('advanced');
       await s.finish('Prepared the objective fixture.');
+      const blockedSignals = [];
+      s.harness.api.events.on('codeflare:goal:stalled-blocked', signal => blockedSignals.push(signal));
       const paraphrases = ['Still awaiting upstream.', 'The external result has not arrived.',
         'No change at the service.', 'Waiting for the requested event.', 'The prerequisite remains unavailable.'];
       for (let index = 0; index < paraphrases.length; index++) {
@@ -394,6 +396,7 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
         await s.finish(paraphrases[index], 3);
         assert.equal(s.state().status, index === 4 ? 'blocked' : 'active');
         assert.equal(s.state().toolFreeRepeatCount, index + 1, 'upstream public progress counter projects verified stalled runs');
+        assert.equal(blockedSignals.length, index === 4 ? 1 : 0);
         // Duplicate delivery of the same completion boundary is not another run.
         await s.harness.dispatch('agent_end', { messages: [{ role: 'assistant',
           content: [{ type: 'text', text: paraphrases[index] }], stopReason: 'stop' }] });
@@ -404,6 +407,7 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       t.mock.timers.tick(3_600_000);
       await s.harness.dispatch('agent_settled');
       assert.equal(s.harness.messages.length, 0, 'blocked Goal never queues another automatic prompt');
+      assert.deepEqual(blockedSignals, [undefined], 'duplicate boundaries do not resend the content-free signal');
       assert.equal((await s.harness.dispatch('tool_call', { toolName: 'read', input: {} }))?.block, true);
       // Intentional shared workflow protocol: another workflow can acquire after
       // terminal Goal cleanup, not merely after a compensating resume/clear.
@@ -881,6 +885,8 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
     for (const origin of ['manual', 'automatic']) {
       it(`REQ-AGENT-293 AC3/AC4: blocker requires four completed stalls and an evidenced automatic fifth (${origin})`, async t => {
         const s = await createStallScenario(t, version);
+        const signals = [];
+        s.harness.api.events.on('codeflare:goal:stalled-blocked', signal => signals.push(signal));
         const block = repeated_turns => s.tool('goal_blocked').execute('blocked', { goal_id: s.state().id, repeated_turns,
           reason: 'External prerequisite must be completed.', evidence: 'Service still reports pending.' },
         undefined, undefined, s.harness.ctx);
@@ -912,6 +918,7 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
           assert.equal(result.details.repeated_turns, 5);
           assert.equal(s.state().status, 'blocked');
         }
+        assert.deepEqual(signals, origin === 'automatic' ? [undefined] : []);
       });
     }
 
@@ -1196,6 +1203,8 @@ it('Goal review pause never aborts the caller and settings rollback does not pub
   runtime.activeGoal = structuredClone(active);
   runtime.beginAgentRun(active.id, 'automatic');
   const publications = [];
+  const attention = [];
+  harness.api.events.on('codeflare:goal:stalled-blocked', signal => attention.push(signal));
   runtime.setGoalStateSink(snapshot => publications.push(snapshot));
   const previousSettings = structuredClone(runtime.settings);
   const previousMessages = structuredClone(harness.messages);
@@ -1212,6 +1221,7 @@ it('Goal review pause never aborts the caller and settings rollback does not pub
   assert.deepEqual(stored, previousSettings);
   assert.equal(aborted, false, 'failed settings must discard deferred abort');
   assert.deepEqual(publications, [], 'failed settings must discard terminal publication');
+  assert.deepEqual(attention, [], 'failed settings must discard blocked attention');
   assert.equal(runtime.ownsWorkflow(), true, 'rollback retains workflow authority');
   assert.deepEqual(harness.messages, previousMessages, 'failed settings send no additional Goal prompt');
   applyGoalSettings(runtime, { ...previousSettings, retryUsageLimits: true }, harness.ctx, { save });
@@ -1219,6 +1229,7 @@ it('Goal review pause never aborts the caller and settings rollback does not pub
   assert.equal(aborted, true);
   assert.equal(stored.retryUsageLimits, true);
   assert.equal(publications.at(-1).status, 'blocked');
+  assert.deepEqual(attention, [undefined], 'the committed block emits one attention signal');
   assert.equal(runtime.acquireWorkflow(), true, 'committed terminal transition releases authority');
   runtime.releaseWorkflow();
 });

@@ -1,6 +1,9 @@
 import { Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from 'solid-js';
 import { piWebPrefix, type PiWebStatus } from '../api/pi-web';
 import { disableVirtualKeyboardOverlay } from '../lib/mobile';
+import { showGrantedAgentEvent } from '../lib/agent-notifications';
+import { sessionStore } from '../stores/session';
+import { parseControlMessage } from '../stores/terminal-protocol';
 import PiWebSwitchControls from './PiWebSwitchControls';
 
 export type ChatPanelSize = { compactHeight?: number; expanding?: boolean };
@@ -438,6 +441,60 @@ export default function PiWebChat(props: PiWebChatProps) {
     }
   });
 
+  let chatSection: HTMLElement | undefined;
+  createEffect(() => {
+    const source = frameUrl();
+    const { phase, surface } = props.status;
+    if (!source || surface !== 'chat' || (phase !== 'active' && phase !== 'complete')) return;
+    const url = new URL('_attention', source);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    let socket: WebSocket | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let disposed = false;
+    let attempts = 0;
+    const active = () => document.visibilityState === 'visible' && document.hasFocus() && !!chatSection
+      && !chatSection.closest('[inert]') && chatSection.getClientRects().length > 0
+      && getComputedStyle(chatSection).visibility === 'visible';
+    const connect = () => {
+      if (disposed || ++attempts > 3) return;
+      try { socket = new WebSocket(url); }
+      catch { return; }
+      const client = socket;
+      const cancelled = new Set<string>();
+      const send = (payload: object) => {
+        if (!disposed && client.readyState === WebSocket.OPEN) client.send(JSON.stringify(payload));
+      };
+      const disposition = (eventId: string) => send({ type: 'agent-event-disposition', eventId,
+        disposition: active() ? 'suppress' : 'display-request' });
+      client.onopen = () => { attempts = 0; };
+      client.onclose = () => { if (!disposed) retry = setTimeout(connect, 3_000); };
+      client.onmessage = async event => {
+        if (disposed || typeof event.data !== 'string') return;
+        const parsed = parseControlMessage(event.data);
+        if (parsed.kind !== 'agent-event' || !parsed.message) return;
+        const message = parsed.message;
+        if (message.type === 'agent-event') { disposition(message.eventId); return; }
+        if (message.type === 'agent-event-cancelled') {
+          cancelled.add(message.eventId);
+          if (cancelled.size > 64) cancelled.delete(cancelled.values().next().value!);
+          return;
+        }
+        if (cancelled.has(message.eventId)) return;
+        if (active()) { disposition(message.eventId); return; }
+        const session = sessionStore.sessions.find(item => item.id === props.sessionId);
+        if (!session || session.agentType !== 'pi') return;
+        const displayed = await showGrantedAgentEvent({ eventId: message.eventId, kind: message.kind,
+          agent: 'Pi', sessionName: session.name, sessionPath: `/app/session/${session.id}` });
+        if (displayed && !cancelled.has(message.eventId)) {
+          if (active()) disposition(message.eventId);
+          else send({ type: 'agent-event-displayed', eventId: message.eventId });
+        }
+      };
+    };
+    connect();
+    onCleanup(() => { disposed = true; clearTimeout(retry); socket?.close(); });
+  });
+
   const frame = createMemo(() => {
     const src = frameUrl();
     frameRevision();
@@ -464,7 +521,7 @@ export default function PiWebChat(props: PiWebChatProps) {
   });
 
   return (
-    <section class="pi-web-chat" aria-label="Pi Chat" style={{ 'margin-block-end': `${innerKeyboardInset()}px` }}>
+    <section ref={chatSection} class="pi-web-chat" aria-label="Pi Chat" style={{ 'margin-block-end': `${innerKeyboardInset()}px` }}>
       <PiWebSwitchControls progressInMenu={props.progressInMenu} phase={props.status.phase} target={props.switchingTarget ?? props.status.target}
         switching={!!props.switchingTarget} problem={props.problem}
         canCancel={props.canCancel} onCancel={props.onCancel} onRetry={props.onRetry} />

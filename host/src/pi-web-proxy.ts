@@ -2,6 +2,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
 import { PI_WEB_ATTACHMENT_BODY_LIMIT, PI_WEB_PORT } from './pi-web-services.js';
+import type { Session } from './session.js';
 import type { PiWebRuntime } from './pi-web-runtime.js';
 
 const hostname = '127.0.0.1';
@@ -59,7 +60,7 @@ function validateAttachmentSize(attachments: unknown): void {
 }
 
 // REQ-AGENT-272 AC5: no scoped browser request owns a transcript or starts a runtime.
-export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRuntime; recordInput(): void }) {
+export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRuntime; recordInput(): void; attentionSession?(): Session | undefined }) {
   const { sessionId, runtime } = options;
   const prefix = `/api/pi-web/${sessionId}/`;
   const appPrefix = `${prefix}g/${runtime.generation}/`;
@@ -335,7 +336,10 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         return;
       }
       upstreamSettled = true;
-      if (ok && endpoint && settlers.has(endpoint)) options.recordInput();
+      if (ok && endpoint && settlers.has(endpoint)) {
+        options.recordInput();
+        options.attentionSession?.()?.cancelAgentEventsForInput();
+      }
       const catalog = runtime.catalogPath;
       if (ok && read && req.method !== 'HEAD' && (path === '/api/sessions' || catalog && path === catalog.slice(0, catalog.lastIndexOf('/')))) {
         const rows = await readJson(result);
@@ -374,6 +378,34 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     const url = route(req);
     const origin = publicOrigin(req);
     const path = url && browserPath(url.pathname);
+    if (path === '/_attention') {
+      const session = options.attentionSession?.();
+      if (!session || !origin || req.headers.origin !== origin || url?.search || !runtime.ready
+        || !runtime.handoff.permits('chat', 'read')) {
+        socket.end('HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n');
+        return;
+      }
+      const attachment = runtime.attachment;
+      wss.handleUpgrade(req, socket, head, client => {
+        client.on('error', () => client.terminate());
+        client.on('message', (frame, binary) => {
+          if (attachment !== runtime.attachment || !runtime.handoff.permits('chat', 'read')) { client.close(); return; }
+          if (binary || Buffer.byteLength(frame.toString()) > 256) { client.close(1008); return; }
+          try {
+            const message = JSON.parse(frame.toString());
+            if (!message || typeof message.eventId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(message.eventId)) return;
+            const fields = Object.keys(message).length;
+            if (message.type === 'agent-event-displayed' && fields === 2) session.confirmAgentEventDisplay(message.eventId, client);
+            if (message.type === 'agent-event-disposition' && fields === 3
+              && (message.disposition === 'suppress' || message.disposition === 'display-request')) {
+              session.submitAgentEventDisposition(message.eventId, client, message.disposition);
+            }
+          } catch { /* Invalid frames do not affect the queue. */ }
+        });
+        session.attachAttentionClient(client);
+      });
+      return;
+    }
     if (!url || !origin || !path || (!runtime.ready && !runtime.opening) || !runtime.handoff.permits('chat', 'read') || !isScoped(path, url)
       || !/^\/api\/(?:events|sessions\/(?:events|[^/]+\/events))$/.test(path)) {
       socket.end('HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n'); return;

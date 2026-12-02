@@ -60,6 +60,14 @@ describe('REQ-TERM-027 AC1-AC2 / REQ-SEC-024 AC4: agent notification service wor
     });
   });
 
+  it('displays the fixed Goal blocked push reason for Pi', async () => {
+    const pi = loadWorker();
+    await dispatchPush(pi.listeners.get('push'), { ...VALID_PUSH, kind: 'goal-blocked' });
+    expect(pi.registration.showNotification).toHaveBeenCalledWith(
+      'Pi · Pi #1', expect.objectContaining({ body: 'Goal blocked' }),
+    );
+  });
+
   it('REQ-TERM-039 AC3: labels Pi Push completion as ready for input', async () => {
     const pi = loadWorker();
     await dispatchPush(pi.listeners.get('push'), { ...VALID_PUSH, kind: 'task-completed' });

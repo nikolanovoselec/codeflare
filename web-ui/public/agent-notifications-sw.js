@@ -16,6 +16,7 @@ const REASONS = Object.freeze({
   'input-required': 'Needs your input',
   'task-completed': 'Task completed',
   'task-failed': 'Task failed',
+  'goal-blocked': 'Goal blocked',
 });
 const AGENTS = new Set(['Pi', 'Claude Code']);
 

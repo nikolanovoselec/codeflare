@@ -35,6 +35,7 @@ import { createRequestHandler, type ProxyTarget } from './request-router.js';
 import { shutdownPiMemoryOwners } from './pi-memory-shutdown.js';
 import { createPiWebProxy } from './pi-web-proxy.js';
 import { createPiWebRuntime } from './pi-web-runtime.js';
+import { listenForPiWebAttention } from './pi-web-attention-ingress.js';
 import { createHermesShutdownRuntime } from './hermes-shutdown-runtime.js';
 import { SYNC_RUNTIME_DIR } from './runtime-paths.js';
 import { createOperatorPiService } from './operator-pi-service.js';
@@ -325,8 +326,17 @@ const piWebRuntime = !headlessHermesRetry && !process.env.CODEFLARE_OPERATOR_SES
     cloneRestored: () => !!process.env.CODEFLARE_CLONE_RESTORE_FLAG_FILE
       && fs.existsSync(process.env.CODEFLARE_CLONE_RESTORE_FLAG_FILE),
   }) : undefined;
+const primaryTerminal = () => [...sessionManager.sessions.values()].find(session => session.terminalId === '1');
+const piWebAttention = piWebRuntime && listenForPiWebAttention(
+  `${process.env.CODEFLARE_RUNTIME_ROOT ?? '/run/codeflare'}/pi-web-attention.sock`,
+  () => piWebRuntime.ready && piWebRuntime.handoff.permits('chat', 'work') ? piWebRuntime.binding?.id : undefined,
+  kind => primaryTerminal()?.enqueueAgentEvent(kind),
+);
+piWebAttention?.on('error', () => log('warn', 'Vibe attention ingress unavailable'));
+
 const piWeb = piWebRuntime && createPiWebProxy({
-  sessionId: piSessionId, runtime: piWebRuntime, recordInput: () => state.activityTracker.recordInput(),
+  sessionId: piSessionId, runtime: piWebRuntime, attentionSession: primaryTerminal,
+  recordInput: () => state.activityTracker.recordInput(),
 });
 
 // Create HTTP server; all plain-HTTP branches live in request-router.ts.
@@ -620,6 +630,7 @@ server.listen(PORT, '0.0.0.0', async () => {
 // Graceful shutdown helper
 async function shutdown(signal: string): Promise<void> {
   log('info', `Received ${signal}, shutting down`);
+  piWebAttention?.close();
   // Fence private Pi authentication before awaiting owned SDK cancellation.
   try { await operatorPi?.stop(); }
   catch { log('warn', 'Owned Pi shutdown cancellation uncertain'); }
