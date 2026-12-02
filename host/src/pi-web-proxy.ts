@@ -9,6 +9,7 @@ const hostname = '127.0.0.1';
 const root = `http://${hostname}:${PI_WEB_PORT}`;
 const maxBody = 1024 * 1024;
 const maxAttachmentBytes = 50_000_000;
+const detachedDialogDrainMs = 5_000;
 class BodyTooLarge extends Error {}
 const requestIdPattern = /^[a-f0-9-]{36}$/i;
 const providerLoginFlow = /^\/api\/auth\/oauth\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?:\/(respond|cancel))?$/;
@@ -376,16 +377,22 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         return;
       }
       if (!res.destroyed) res.writeHead(status, headers);
-      // Keep admitted settlement I/O alive under the upstream signal even if
-      // the browser leaves. Other response streams still stop on disconnect.
+      // Give detached dialogs a bounded chance to confirm settlement. A
+      // startup request can otherwise wait without a response deadline.
       await new Promise<void>((resolve, reject) => {
-        result.once('error', reject);
-        result.once('close', resolve);
+        let drainTimeout: ReturnType<typeof setTimeout> | undefined;
         const disconnect = () => {
-          if (!inspectSettlement) { result.destroy(); return; }
+          if (!inspectSettlement || !dialogSettlement) { result.destroy(); return; }
+          drainTimeout = setTimeout(() => result.destroy(), detachedDialogDrainMs);
           result.unpipe(res);
           result.resume();
         };
+        result.once('error', reject);
+        result.once('close', () => {
+          clearTimeout(drainTimeout);
+          res.off('close', disconnect);
+          resolve();
+        });
         if (inspectSettlement) observeSettlement(result, dialogSettlement ? 'result' : 'type',
           dialogSettlement ? 'closed' : 'done', confirmedSettlement);
         if (res.destroyed) disconnect();

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import http, { createServer } from 'node:http';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { basename, dirname, join } from 'node:path';
-import { Readable } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createActivityTracker } from '../../host/dist/activity-tracker.js';
 import { createPiWebProxy } from '../../host/dist/pi-web-proxy.js';
@@ -261,7 +261,7 @@ async function qualify(ambiguous) {
   let onAttentionSettlement;
   let onSettlementBrowserClose;
   const proxy = createPiWebProxy({ sessionId, runtime, recordInput: activity.recordInput,
-    attentionSession: () => ({ captureAgentEventCancellation: () => () => onAttentionSettlement?.() }) });
+    attentionSession: () => ({ captureAgentEventCancellation: kind => () => onAttentionSettlement?.(kind) }) });
   let activeApp = appPrefix;
   let refuseFirstFrame = exerciseStartupWaits;
   const server = createServer((req, res) => {
@@ -273,7 +273,8 @@ async function qualify(ambiguous) {
     if (onSettlementBrowserClose && req.url === `${activeApp}${onSettlementBrowserClose.path}`) {
       res.once('close', onSettlementBrowserClose.closed);
     }
-    void proxy.handle(req, res);
+    const finished = onSettlementBrowserClose?.finished;
+    void proxy.handle(req, res).finally(() => finished?.(req.url));
   });
   let refuseSessionEvents = false;
   server.on('upgrade', (req, socket, head) => {
@@ -584,20 +585,30 @@ export default function (pi) {
       const browserClosed = Promise.withResolvers();
       onSettlementBrowserClose = { path, closed: browserClosed.resolve };
       const oversized = Buffer.from(`{ "result": "closed", "padding": "${'x'.repeat(1024 * 1024)}" }`);
-      let largeReply = false;
+      let reply = 'committed';
+      const attachment = Object.getOwnPropertyDescriptor(runtime, 'attachment');
       const previousRequest = http.request;
       http.request = (options, receive) => {
         if (options.path !== path || options.method !== 'POST') return previousRequest(options, receive);
-        const large = largeReply;
+        const variant = reply;
         const upstream = previousRequest(options, response => {
           void (async () => {
             const chunks = [];
             for await (const chunk of response) chunks.push(chunk);
             const receipt = Buffer.concat(chunks);
-            assert.equal(JSON.parse(receipt).result, large ? 'stale' : 'closed');
-            // Stretch the committed reply past the browser disconnect, then use
-            // a synthetic oversized confirmed receipt to exercise pass-through.
-            const stream = large ? Readable.from([oversized]) : Readable.from((async function* () {
+            assert.equal(JSON.parse(receipt).result, variant === 'committed' ? 'closed' : 'stale');
+            // Stretch the committed reply past browser disconnect. Inject only
+            // test receipts for the other transport cases, not stock mutations.
+            let stream;
+            if (variant === 'stalled') {
+              stream = new PassThrough();
+              stream.write(Buffer.from('{'));
+            } else if (variant === 'replaced') {
+              const replacement = randomUUID();
+              Object.defineProperty(runtime, 'attachment', { ...attachment, get: () => replacement });
+              stream = Readable.from([Buffer.from('{"result":"closed"}')]);
+            } else if (variant === 'oversized') stream = Readable.from([oversized]);
+            else stream = Readable.from((async function* () {
               yield receipt.subarray(0, 1);
               await browserClosed.promise;
               yield receipt.subarray(1);
@@ -615,15 +626,34 @@ export default function (pi) {
         disconnect.abort();
         await until('confirmed dialog close cancels pending attention after browser disconnect', () => attentionSettlements === 1);
         onSettlementBrowserClose = undefined;
-        largeReply = true;
+        reply = 'oversized';
         const large = await postAnswer(new AbortController().signal);
         assert.equal(large.status, 200);
         assert.ok(Buffer.from(await large.arrayBuffer()).equals(oversized), 'forward the entire stock response unchanged');
         assert.equal(attentionSettlements, 1, 'an oversized receipt is forwarded without cancelling attention');
+        reply = 'replaced';
+        const replaced = await postAnswer(AbortSignal.timeout(8000));
+        assert.equal((await replaced.json()).result, 'closed');
+        assert.equal(attentionSettlements, 1, 'a receipt for a replaced attachment clears no attention');
+        Object.defineProperty(runtime, 'attachment', attachment);
+
+        reply = 'stalled';
+        const stalled = new AbortController();
+        let released = false;
+        onSettlementBrowserClose = { path, closed: () => {}, finished: url => {
+          if (url === `${activeApp}${path}`) released = true;
+        } };
+        try {
+          assert.equal((await postAnswer(stalled.signal)).status, 200);
+          stalled.abort();
+          await until('incomplete detached receipt releases Host admission', () => released, 8000);
+          assert.equal(attentionSettlements, 1, 'an incomplete receipt clears no attention');
+        } finally { stalled.abort(); }
       } finally {
         disconnect.abort();
         browserClosed.resolve();
         onSettlementBrowserClose = undefined;
+        Object.defineProperty(runtime, 'attachment', attachment);
         http.request = previousRequest;
       }
       const stale = await api(path, 200, answer);
@@ -874,7 +904,12 @@ export default function (pi) {
       await answer(firstPage, firstPage.options.find(option => option.includes('Next page')));
       const nextPage = await dialog('Advisor Tool', firstPage.dialogId);
       assert.ok(nextPage.options.some(option => option.includes('Previous page')));
-      await cancel(nextPage);
+      const cancelledKinds = [];
+      onAttentionSettlement = kind => cancelledKinds.push(kind);
+      try {
+        assert.equal((await cancel(nextPage)).result, 'closed');
+        assert.deepEqual(cancelledKinds, ['input-required'], 'dialog cancel clears only the captured input alerts');
+      } finally { onAttentionSettlement = undefined; }
       assert.equal(existsSync(configPath), false);
       const savedId = 'advisor-fixture-25';
       const selected = await findAdvisor(savedId);

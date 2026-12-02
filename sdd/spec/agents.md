@@ -1678,7 +1678,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Constraints:**
 
-- The proxy preserves the stock dialog and command-response status and body even when the response exceeds the 1 MiB settlement inspection limit. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
+- The proxy preserves the stock status and body of `dialogs/answer` and `dialogs/cancel` even when the response exceeds the 1 MiB settlement inspection limit. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
 
 - Non-attachment prompt metadata remains bounded at 1 MiB; stock Pi still processes inline images under its model limits.
 - [REQ-AGENT-304](#req-agent-304-vibe-provider-sign-in) owns provider sign-in.

@@ -9,6 +9,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 - [Shared startup progress](terminal.md#req-term-049-shared-workspace-startup-progress) uses surface-specific labels, green frozen timers, and a 26-character email display cap. Open signals readiness without a duplicate subtitle.
 - [Empty Vibe](agents.md#req-agent-310-empty-vibe-picker-sizing) expands while a picker is open, without reloading the chat.
 - [Pi review delivery](agents.md#req-agent-036-pr-boundary-review-trigger-conditions) recognizes verified pull request creation through `gh api`.
+- A confirmed [Vibe dialog close](terminal.md#req-term-028-notification-reconnect-reconciliation-and-cancellation) clears already-pending input alerts even if the browser disconnects before receiving the receipt. An incomplete detached reply times out without clearing alerts.
 
 ## 2026-12-01: Vibe Sessions feedback and status bars
 
