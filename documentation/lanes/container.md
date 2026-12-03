@@ -39,6 +39,8 @@ Container image contents, startup and readiness, session authority, supervision,
 | Utilities | jq, python3 plus `python` alias, ripgrep, fd, tree, htop, tmux, yazi, fzf, zoxide, bat |
 | Terminal runtime | Herdr, checksum-pinned official Linux x86-64 binary, image-owned config, Apache-2.0 attribution |
 
+[zoxide 0.11](https://github.com/ajeetdsouza/zoxide/releases/tag/v0.11.0) converts jump history from `db.zo` to `db.txt` on first use and then removes `db.zo`. Back up `db.zo` before using the new version if you need to roll back to 0.10. <!-- @impl: Dockerfile::ZOXIDE_VERSION -->
+
 The image ships gh 2.106.0 and rclone 1.76.0 while rebuilding their executables with `golang.org/x/net` 0.62.0 for [CVE-2026-78661](https://pkg.go.dev/vuln/GO-2026-6860). Build metadata checks verify the fixed module in gh and both rclone control/patched binaries. The gh executable identifies its dependency rebuild as `2.106.0-codeflare-xnet1`; official package support files remain. Rclone bookkeeping, whole-home sync policy and SDK versions are unchanged. The patched S3 client supports verified empty reads only for the scoped Hermes transfer; the builder exercises that boundary before shipping the client. The normal final-image vulnerability gate still applies. <!-- @impl: Dockerfile::rclone-builder --> <!-- @impl: Dockerfile::gh-builder --> <!-- @impl: Dockerfile::runtime -->
 
 Copilot installs from the pinned npm dependency. <!-- @impl: preseed/npm-tools/package.json::@github/copilot --> `slirp4netns`, `iptables`/`ip6tables`, and util-linux sandbox tooling are included. <!-- @impl: Dockerfile::slirp4netns --> This grants neither TUN access, privileged containers, nor local-network permission; platform restrictions and explicit sandbox policy still apply.

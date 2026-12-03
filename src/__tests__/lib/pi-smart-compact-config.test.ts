@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import smartCompactConfig, { configureSmartCompact } from '../../../preseed/agents/pi/extensions/00-smart-compact-config';
 import { handleContextModeCommand, type PiSettings } from '../../../preseed/agents/pi/extensions/ctx-command';
+import piPreseedManifest from '../../../preseed/agents/pi/package.json';
 
 // Intentional managed settings contract. Explicit user settings are not merged.
 const MANAGED_DEFAULTS = {
@@ -194,7 +195,7 @@ describe('REQ-AGENT-223: provider-neutral Smart Compact settings preparation', (
     writeSettings({ theme: 'user-theme', packages: [userPackage,
       'npm:pi-smart-compact@10.6.2', { source: 'npm:context-mode@1.0.169', extensions: [] }] });
     const store = { read: readSettings, write: (settings: PiSettings) => writeSettings(settings) };
-    const disabledPackage = { source: 'npm:context-mode@2.2.2', extensions: [], skills: [] };
+    const disabledPackage = { source: `npm:context-mode@${piPreseedManifest.dependencies['context-mode']}`, extensions: [], skills: [] };
 
     await handleContextModeCommand('off', { ui: { notify() {} }, reload: async () => {} }, store);
     expect(readSettings().packages).toEqual([userPackage, 'npm:pi-smart-compact@10.6.2', disabledPackage]);

@@ -254,12 +254,28 @@ jobs:
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
     steps:
-      # See the pwn-request rationale above: the shared gate guarantees this
-      # checkout only ever sees already-merged, maintainer-trusted SHAs.
+      # Start from the run's own commit, never from an upstream payload ref.
+      # For automatic runs GitHub supplies main; its history lets us verify the
+      # tested commit even if main advanced before the upstream check finished.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ needs.prepare.outputs.ref }}
+          ref: ${{ github.sha }}
+          fetch-depth: ${{ github.event_name == 'workflow_run' && '0' || '1' }}
+
+      - name: Select verified main commit
+        if: github.event_name == 'workflow_run'
+        env:
+          RUN_REF: ${{ github.ref }}
+          VERIFIED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$RUN_REF" != refs/heads/main || ! "$VERIFIED_SHA" =~ ^[0-9a-f]{40}$ ]] ||
+             ! git merge-base --is-ancestor "$VERIFIED_SHA" HEAD; then
+            echo '::error::Verified deploy commit is not in the protected main checkout history'
+            exit 1
+          fi
+          git switch --detach "$VERIFIED_SHA"
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

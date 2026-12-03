@@ -4,6 +4,16 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-03: Vibe Goal reminder notices
+
+- [Automatic Goal reminders](agents.md#req-agent-299-silent-goal-reminders) now appear in Vibe’s Pi Web Notifications bar without exposing the Goal prompt in chat.
+
+## 2026-12-03: Deployment asset checkout and Pi Review
+
+- [Local Pi Review](agents.md#req-agent-036-pr-boundary-review-trigger-conditions) recognizes the supported Bash PR-creation pipeline when its receipt matches the verified PR revision.
+
+- [Deployment asset builds](operations.md#req-ops-001-deploy-workflow-trigger-and-pre-deploy-pipeline) start from the workflow run’s own commit. Automatic builds reject a tested SHA outside local `main` history; manual builds keep their verified dispatch SHA.
+
 ## 2026-12-02: Startup presentation and Vibe picker space
 
 - [Shared startup progress](terminal.md#req-term-049-shared-workspace-startup-progress) uses surface-specific labels and green frozen timers. The [workspace startup display](terminal.md#req-term-050-workspace-startup-display) caps email at 26 characters and uses Open without a duplicate readiness subtitle.

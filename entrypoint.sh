@@ -4079,7 +4079,7 @@ const path = process.argv[2];
 const required = [
   'npm:@dumbmice/pi-todo-loop@0.4.0',
   'npm:@calesennett/pi-codex-fast@0.1.14',
-  'npm:@gotgenes/pi-subagents@25.0.5',
+  'npm:@gotgenes/pi-subagents@26.0.0',
   // Pi tool extensions, always enabled (in `required`) so they are available
   // independently of the context-mode toggle — toggling /ctx never disables them.
   'npm:@juicesharp/rpiv-advisor@2.15.0',
@@ -4100,7 +4100,7 @@ const required = [
 // Suppress package discovery; the managed foreground owner remains the only bridge owner.
 const defaultPackageIds = new Set(['npm:context-mode']);
 const defaultPackages = [
-  { source: 'npm:context-mode@2.2.2', extensions: [], skills: [] },
+  { source: 'npm:context-mode@2.2.4', extensions: [], skills: [] },
 ];
 // Migration: hard-remove retired managed packages from existing settings.
 // Retire managed registrations without deleting user files.
@@ -5251,7 +5251,7 @@ claude_context_mode_is_selected() {
 # A future contributor who adds a SessionStart-style ctx_* nudge for
 # commercial users would push us over the ELv2 line. Don't do that
 # without revisiting AD49 first.
-CONTEXT_MODE_VERSION="2.2.2"
+CONTEXT_MODE_VERSION="2.2.4"
 CONTEXT_MODE_MANIFEST="$USER_HOME/.claude/plugins/context-mode/.claude-plugin/plugin.json"
 if claude_context_mode_is_selected; then
 if [ -f "$CONTEXT_MODE_MANIFEST" ]; then
@@ -5259,7 +5259,7 @@ if [ -f "$CONTEXT_MODE_MANIFEST" ]; then
     # against the build-time-installed binary (= /usr/local/bin/context-mode
     # --version output) is visible. Bumping plugin.json without a Docker
     # rebuild is a deploy ordering issue caught by this log line.
-    CONTEXT_MODE_VERSION=$(jq -r '.version // "2.2.2"' "$CONTEXT_MODE_MANIFEST" 2>/dev/null || echo "2.2.2")
+    CONTEXT_MODE_VERSION=$(jq -r '.version // "2.2.4"' "$CONTEXT_MODE_MANIFEST" 2>/dev/null || echo "2.2.4")
 fi
 # MCP server registration: always register the context-mode MCP server in
 # ~/.claude.json (mirrors how codeflare-memory's `memory` MCP server is wired).

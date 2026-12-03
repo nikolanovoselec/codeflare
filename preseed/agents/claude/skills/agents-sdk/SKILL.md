@@ -49,7 +49,7 @@ Cloudflare docs: https://developers.cloudflare.com/agents/
 
 ## Agents 0.34 compatibility
 
-For the [Agents 0.34 Pi harness](https://github.com/cloudflare/agents/releases/tag/agents%400.34.0), align the harness dependencies to Pi `~1.6.0`. After a conversation runs on Pi 1.6, roll forward rather than rolling it back to 1.5. This guidance does not change Codeflare’s separate Pi TUI pin. See [MCP Integration](references/mcp.md) for reauthorization and reconnect behavior.
+For the [Agents 0.34 Pi harness](https://github.com/cloudflare/agents/releases/tag/agents%400.34.1), align the harness dependencies to Pi `~1.6.1`. Parking tools must return `{ kind: "sleep", signals, until }`; the old `{ sleep: … }` shape can compile but return an empty result. After a conversation runs on Pi 1.6, roll forward rather than rolling it back to 1.5. This guidance does not change Codeflare’s separate Pi TUI pin. See [MCP Integration](references/mcp.md) for reauthorization and reconnect behavior.
 
 ## Capabilities
 

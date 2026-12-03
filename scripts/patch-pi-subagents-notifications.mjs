@@ -99,7 +99,7 @@ const layouts = [
     ],
   },
 ];
-const manifestDigest = '70c8a9e8a8358e6d12fdf4832f7e09a11e1a7e3e21f802307cfc3c83c2ee5969';
+const manifestDigest = '141b97562bcd37986e60098a34f3343ad2de8aa73ffc7edbdff6ed4c547c0efb';
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function readRegular(path) {
@@ -115,8 +115,8 @@ export function patchPiSubagentsNotifications(root) {
   }
   const manifestBytes = readRegular(join(root, 'package.json'));
   const manifest = JSON.parse(manifestBytes.toString('utf8'));
-  if (manifest.name !== '@gotgenes/pi-subagents' || manifest.version !== '25.0.5') {
-    throw new Error('Unsupported subagents package identity/version; expected @gotgenes/pi-subagents 25.0.5');
+  if (manifest.name !== '@gotgenes/pi-subagents' || manifest.version !== '26.0.0') {
+    throw new Error('Unsupported subagents package identity/version; expected @gotgenes/pi-subagents 26.0.0');
   }
   if (digest(manifestBytes) !== manifestDigest) throw new Error('Subagents manifest digest changed');
 

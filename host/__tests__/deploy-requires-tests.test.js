@@ -14,7 +14,8 @@ import { spawnSync } from 'node:child_process';
 import { createECDH } from 'node:crypto';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
@@ -93,6 +94,62 @@ describe('manual deploys cannot skip tests', () => {
     assert.ok(!container.needs.includes('build-worker'));
     assert.ok(consumer.needs.includes('build-worker'));
     assert.ok(consumer.needs.includes('container'));
+  });
+
+  it('REQ-OPS-001: asset builds start from the event SHA and only select a verified main ancestor', (t) => {
+    const steps = deployWorkflow.jobs['build-worker'].steps;
+    const checkouts = steps.filter((step) => step.uses?.startsWith('actions/checkout@'));
+    assert.deepEqual(checkouts.map((step) => step.with?.ref), ['${{ github.sha }}']);
+    assert.equal(checkouts[0].with['persist-credentials'], false);
+    const select = steps.find((step) => step.env?.VERIFIED_SHA === '${{ github.event.workflow_run.head_sha }}');
+    assert.ok(select?.run);
+    assert.equal(select.env.RUN_REF, '${{ github.ref }}');
+    const depthSetting = checkouts[0].with['fetch-depth'] ?? 1;
+    const depthFor = (event) => Number(runInNewContext(
+      String(depthSetting).replace(/^\$\{\{\s*(.*?)\s*\}\}$/, '$1')
+        .replaceAll('github.event_name', JSON.stringify(event)),
+      Object.create(null), { timeout: 100 },
+    ));
+    assert.equal(depthFor('workflow_dispatch'), 1);
+    assert.equal(evaluateCondition(select.if, { 'github.event_name': 'workflow_dispatch' }), false);
+    assert.equal(evaluateCondition(select.if, { 'github.event_name': 'workflow_run' }), true);
+    assert.ok(steps.indexOf(checkouts[0]) < steps.indexOf(select));
+    assert.ok(steps.indexOf(select) < steps.findIndex((step) => step.run === 'npm run build'));
+
+    const source = mkdtempSync(join(tmpdir(), 'deploy-checkout-'));
+    t.after(() => rmSync(source, { recursive: true, force: true }));
+    let cwd = source;
+    const git = (...args) => {
+      const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    const commit = (message) => git('-c', 'user.name=CI fixture', '-c', 'user.email=ci@example.test',
+      '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', message);
+    git('init', '-qb', 'main');
+    commit('checked');
+    const checked = git('rev-parse', 'HEAD');
+    git('switch', '-qc', 'other');
+    commit('outside main');
+    const other = git('rev-parse', 'HEAD');
+    git('switch', '-q', 'main');
+    commit('main advanced');
+    const main = git('rev-parse', 'HEAD');
+    const depth = depthFor('workflow_run');
+    assert.equal(depth, 0, 'automatic deploys require full main history');
+    const checkout = join(source, 'checkout');
+    git('clone', '--quiet', '--no-local', '--branch', 'main', source, checkout);
+    cwd = checkout;
+    const run = (sha, ref = 'refs/heads/main') => spawnSync('bash', ['-c', select.run], {
+      cwd, encoding: 'utf8', env: { ...process.env, RUN_REF: ref, VERIFIED_SHA: sha },
+    });
+    for (const [sha, ref] of [[other, undefined], ['main', undefined], [checked, 'refs/heads/develop']]) {
+      assert.equal(run(sha, ref).status, 1);
+      assert.equal(git('rev-parse', 'HEAD'), main);
+    }
+    const result = run(checked);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(git('rev-parse', 'HEAD'), checked);
   });
 
   it('exposes PR Checks as a reusable workflow', () => {

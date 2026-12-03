@@ -65,11 +65,12 @@ export function registerOperatorReviewSelector(pi: SelectorPi, dependencies: Dep
     }
     if (clones.length && name === 'tool_result'
       && ((event as any)?.isError === true || (event as any)?.result?.isError === true)) return;
+    const localRestPipeline = process.env.ENTERPRISE_MODE !== 'active';
     const candidates = (name === 'tool_call' || name === 'tool_execution_start' || name === 'tool_result')
-      ? shellInvocations(event, (ctx as { cwd: string }).cwd)
+      ? shellInvocations(event, (ctx as { cwd: string }).cwd, localRestPipeline)
         .filter(item => Boolean(classifyReviewBoundaryCommand(item.command).kind))
       : [];
-    const attributed = attributableReviewInvocation(event, candidates, name === 'tool_result');
+    const attributed = attributableReviewInvocation(event, candidates, name === 'tool_result', localRestPipeline);
     const last = candidates.at(-1);
     if (!attributed && last && reviewApiPrCreationRepository(last.command)) return;
     const invocation = name === 'tool_execution_start' ? undefined : attributed;
@@ -248,12 +249,13 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
   runner: typeof execFile = execFile,
   enrollment: (repository: string) => Promise<Enrollment> = readReviewEnrollment): Promise<Applicability> {
   if (process.env.SESSION_MODE === 'default') return 'none';
-  const invocations = shellInvocations(event, ctx.cwd);
+  const localRestPipeline = process.env.ENTERPRISE_MODE !== 'active';
+  const invocations = shellInvocations(event, ctx.cwd, localRestPipeline);
   const candidates = invocations.filter(invocation => Boolean(classifyReviewBoundaryCommand(invocation.command).kind));
-  const boundary = attributableReviewInvocation(event, candidates);
+  const boundary = attributableReviewInvocation(event, candidates, true, localRestPipeline);
   if (!boundary && candidates.length) return 'none';
   const apiRepository = boundary && reviewApiPrCreationRepository(boundary.command);
-  const created = apiRepository ? createdRestPrTarget(event, apiRepository) : undefined;
+  const created = apiRepository ? createdRestPrTarget(event, apiRepository, localRestPipeline) : undefined;
   if (apiRepository && !created) return 'none';
   if (process.env.ENTERPRISE_MODE !== 'active') return 'local';
   // Unrelated shell output cannot choose a Review path. Keep the previously

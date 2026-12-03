@@ -2,8 +2,8 @@
   "name": "codeflare-image-oxlint",
   "private": true,
   "dependencies": {
-    "@biomejs/biome": "2.6.8",
-    "oxlint": "1.94.0",
+    "@biomejs/biome": "2.6.9",
+    "oxlint": "1.95.0",
     "prettier": "3.10.1",
     "yaml": "2.9.1"
   }

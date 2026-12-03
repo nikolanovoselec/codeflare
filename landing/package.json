@@ -17,7 +17,7 @@
   },
   "devDependencies": {
     "happy-dom": "^21.0.4",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "devalue": "5.9.4",

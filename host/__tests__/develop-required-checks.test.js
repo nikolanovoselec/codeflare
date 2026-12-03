@@ -112,7 +112,7 @@ describe('REQ-OPS-021: workflow-file static analysis', () => {
     assert.deepEqual(
       { uses: sarifAudit?.uses, with: sarifAudit?.with },
       {
-        uses: 'zizmorcore/zizmor-action@a818f16177a5395fc11d3c73577caabaa7119391',
+        uses: 'zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1',
         with: {
           'online-audits': false,
           version: '${{ steps.zizmor-pin.outputs.version }}',
