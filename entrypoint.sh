@@ -5897,8 +5897,30 @@ if [ -n "$clone_targets" ]; then
         attempted=1
         echo "[entrypoint] Cloning $clone_repo into $CLONE_DIR"
         if [ -n "$clone_ref" ]; then
-            GIT_TERMINAL_PROMPT=0 timeout "$clone_per_repo_timeout" \
-                git clone --branch "$clone_ref" -- "https://${GITHUB_HOST:-github.com}/${clone_remote}.git" "$CLONE_DIR" \
+            # Fetch all branches once. A deleted saved ref must not prevent an
+            # otherwise usable checkout, and local ref selection shares the clone timeout.
+            GIT_TERMINAL_PROMPT=0 timeout "$clone_per_repo_timeout" bash -c '
+                repo=$1 ref=$2 remote=$3 dir=$4
+                git clone --no-single-branch -- "$remote" "$dir" || exit
+                if git -C "$dir" show-ref --verify --quiet "refs/remotes/origin/$ref"; then
+                    if [ "$(git -C "$dir" symbolic-ref --quiet HEAD)" != "refs/heads/$ref" ]; then
+                        git -C "$dir" checkout -b "$ref" --track "refs/remotes/origin/$ref" --
+                    fi
+                elif git -C "$dir" show-ref --verify --quiet "refs/tags/$ref"; then
+                    git -C "$dir" checkout --detach "refs/tags/$ref" --
+                else
+                    echo "[entrypoint] $repo: saved ref $ref not found; keeping the default checkout when available"
+                    if ! git -C "$dir" rev-parse --verify --quiet HEAD >/dev/null; then
+                        for branch in main develop; do
+                            if git -C "$dir" show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+                                git -C "$dir" checkout -b "$branch" "refs/remotes/origin/$branch" --
+                                exit $?
+                            fi
+                        done
+                        exit 1
+                    fi
+                fi
+            ' restore-ref "$clone_repo" "$clone_ref" "https://${GITHUB_HOST:-github.com}/${clone_remote}.git" "$CLONE_DIR" \
                 || { outcome=issues; echo "[entrypoint] clone failed for $clone_repo (ref $clone_ref); continuing startup"; }
         else
             GIT_TERMINAL_PROMPT=0 timeout "$clone_per_repo_timeout" \

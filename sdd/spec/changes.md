@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-03: Best-effort repository restore
+
+- [Resume](github.md#req-github-016-tracked-repository-restoration) fetches available branches and recovers a usable checkout when a saved branch or tag is gone.
+
 ## 2026-12-03: Goal reminder notices
 
 - [Automatic Goal reminders](agents.md#req-agent-299-silent-goal-reminders) show the same notice in Vibe, Code’s terminal, and other Pi clients that support notifications. The Goal prompt stays hidden.

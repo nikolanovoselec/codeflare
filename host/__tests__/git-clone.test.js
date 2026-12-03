@@ -9,7 +9,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,7 +29,7 @@ function createFakeGit(root) {
   const events = join(root, 'startup-events.log');
   mkdirSync(bin, { recursive: true });
   const git = join(bin, 'git');
-  writeFileSync(git, `#!/usr/bin/env bash\nif [ -n "\${FAKE_EVENT_LOG:-}" ]; then printf 'git\\n' >> "$FAKE_EVENT_LOG"; fi\nif [ -n "\${FAKE_GIT_ENV_LOG:-}" ]; then printf 'GIT_TERMINAL_PROMPT=%s\\n' "\${GIT_TERMINAL_PROMPT:-unset}" >> "$FAKE_GIT_ENV_LOG"; fi\nprintf '%s\\n' "$@" >> "$FAKE_GIT_LOG"\nif [ -n "\${FAKE_GIT_SLEEP:-}" ]; then sleep "$FAKE_GIT_SLEEP"; fi\nexit "\${FAKE_GIT_STATUS:-0}"\n`);
+  writeFileSync(git, `#!/usr/bin/env bash\nif [ -n "\${FAKE_EVENT_LOG:-}" ]; then printf 'git\\n' >> "$FAKE_EVENT_LOG"; fi\nif [ -n "\${FAKE_GIT_ENV_LOG:-}" ]; then printf 'GIT_TERMINAL_PROMPT=%s\\n' "\${GIT_TERMINAL_PROMPT:-unset}" >> "$FAKE_GIT_ENV_LOG"; fi\nprintf '%s\\n' "$@" >> "$FAKE_GIT_LOG"\nif [ -n "\${FAKE_GIT_SLEEP:-}" ]; then sleep "$FAKE_GIT_SLEEP"; fi\nif [ -n "\${FAKE_GIT_REAL:-}" ]; then exec /usr/bin/git "$@"; fi\nexit "\${FAKE_GIT_STATUS:-0}"\n`);
   chmodSync(git, 0o755);
   return { bin, log, events, envLog: join(root, 'git-env.log') };
 }
@@ -56,6 +56,7 @@ function runStartupClone({ repo, ref, existing = false, gitStatus = 0 }) {
     ...process.env,
     PATH: `${fake.bin}:${process.env.PATH ?? ''}`,
     USER_WORKSPACE: workspace,
+    GIT_CLONE_TARGETS: '',
     GIT_CLONE_REPO: repo,
     CODEFLARE_CLONE_RESTORE_FLAG_FILE: join(root, 'clone-outcome'),
     GIT_CLONE_REF: ref ?? '',
@@ -73,7 +74,7 @@ function runStartupClone({ repo, ref, existing = false, gitStatus = 0 }) {
  * REQ-GITHUB-015: drive the same startup block with a multi-repository target
  * list. Real shell, real `timeout`, fake git.
  */
-function runStartupClones({ targets, existingDirs = [], gitStatus = 0, gitSleep, perRepoTimeout, totalBudget, timeoutScale }) {
+function runStartupClones({ targets, existingDirs = [], gitStatus = 0, gitSleep, perRepoTimeout, totalBudget, timeoutScale, realRemote }) {
   const root = mkdtempSync(join(tmpdir(), 'entrypoint-clone-targets-'));
   const workspace = join(root, 'workspace');
   const fake = createFakeGit(root);
@@ -103,6 +104,12 @@ function runStartupClones({ targets, existingDirs = [], gitStatus = 0, gitSleep,
     ...(perRepoTimeout === undefined ? {} : { GIT_CLONE_PER_REPO_TIMEOUT_SECONDS: String(perRepoTimeout) }),
     ...(totalBudget === undefined ? {} : { GIT_CLONE_TOTAL_BUDGET_SECONDS: String(totalBudget) }),
   };
+  if (realRemote) Object.assign(env, {
+    FAKE_GIT_REAL: '1',
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: `url.file://${realRemote}/.insteadOf`,
+    GIT_CONFIG_VALUE_0: 'https://github.example.com/octo/',
+  });
   delete env.GIT_CLONE_REPO;
   delete env.GIT_CLONE_REF;
   if (perRepoTimeout === undefined) delete env.GIT_CLONE_PER_REPO_TIMEOUT_SECONDS;
@@ -115,7 +122,8 @@ function runStartupClones({ targets, existingDirs = [], gitStatus = 0, gitSleep,
 /** Clone target directories in the order git was asked to create them. */
 function clonedDirs(fake, workspace) {
   const args = readFileSync(fake.log, 'utf8').trim().split('\n');
-  return args.filter((line) => line.startsWith(`${workspace}/`)).map((line) => line.slice(workspace.length + 1));
+  return args.filter((line, index) => line.startsWith(`${workspace}/`) && args[index - 1]?.startsWith('https://'))
+    .map((line) => line.slice(workspace.length + 1));
 }
 
 describe('REQ-GITHUB-004: resolveGitClone validation + dir computation', () => {
@@ -403,13 +411,15 @@ describe('REQ-GITHUB-014: entrypoint startup clone path (real shell behavior)', 
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(readFileSync(fake.log, 'utf8').trim().split('\n'), [
       'clone',
-      '--branch',
-      'feature/safe',
+      '--no-single-branch',
       '--',
       'https://github.example.com/octo/repo.git',
       join(workspace, 'repo.git'),
+      '-C', join(workspace, 'repo.git'), 'show-ref', '--verify', '--quiet', 'refs/remotes/origin/feature/safe',
+      '-C', join(workspace, 'repo.git'), 'symbolic-ref', '--quiet', 'HEAD',
+      '-C', join(workspace, 'repo.git'), 'checkout', '-b', 'feature/safe', '--track', 'refs/remotes/origin/feature/safe', '--',
     ]);
-    assert.deepEqual(readFileSync(fake.events, 'utf8').trim().split('\n'), ['git', 'autostart']);
+    assert.deepEqual(readFileSync(fake.events, 'utf8').trim().split('\n'), ['git', 'git', 'git', 'git', 'autostart']);
   });
 
   it('REQ-GITHUB-014 AC6+AC7: rejects option-leading refs and refuses an existing target without invoking git', () => {
@@ -454,9 +464,46 @@ describe('REQ-GITHUB-015: bounded multi-repository restore (real shell behavior)
     assert.deepEqual(clonedDirs(fake, workspace), ['api', 'web']);
     assert.match(result.stdout, /kept.*already exists \(collision refuse\)/);
     const args = readFileSync(fake.log, 'utf8').trim().split('\n');
-    assert.ok(args.includes('--branch'), 'a target ref must reach git as --branch');
-    assert.ok(args.includes('develop'));
+    assert.ok(args.includes('refs/remotes/origin/develop'));
     assert.ok(args.includes('https://github.example.com/octo/api.git'));
+  });
+
+  it('REQ-GITHUB-016 AC1: restores a deleted branch using available branches and continues after failures', t => {
+    const remote = mkdtempSync(join(tmpdir(), 'restore-remote-'));
+    t.after(() => rmSync(remote, { recursive: true, force: true }));
+    const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    for (const repo of ['curation', 'next']) {
+      const dir = join(remote, `${repo}.git`);
+      git('init', '--initial-branch=main', dir);
+      git('-C', dir, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test',
+        'commit', '--allow-empty', '-m', 'initial');
+      git('-C', dir, 'branch', 'develop');
+      git('-C', dir, 'tag', 'tagged');
+    }
+    const restore = (targets) => {
+      const run = runStartupClones({ targets, realRemote: remote });
+      t.after(() => rmSync(run.root, { recursive: true, force: true }));
+      assert.equal(run.result.status, 0, run.result.stderr);
+      return run;
+    };
+    const recovered = restore('octo/curation#deleted/topic octo/next#develop');
+    const curation = join(recovered.workspace, 'curation');
+    assert.equal(git('-C', curation, 'branch', '--show-current'), 'main');
+    for (const branch of ['main', 'develop']) git('-C', curation, 'rev-parse', '--verify', `refs/remotes/origin/${branch}`);
+    assert.equal(git('-C', join(recovered.workspace, 'next'), 'branch', '--show-current'), 'develop');
+    assert.equal(readFileSync(recovered.outcome, 'utf8').trim(), 'complete');
+    assert.match(recovered.result.stdout, /octo\/curation.*deleted\/topic/);
+
+    const partial = restore('octo/missing#deleted octo/next#tagged');
+    assert.equal(readFileSync(partial.outcome, 'utf8').trim(), 'issues');
+    assert.equal(git('-C', join(partial.workspace, 'next'), 'branch', '--show-current'), '');
+    assert.equal(git('-C', join(partial.workspace, 'next'), 'describe', '--tags', '--exact-match', 'HEAD'), 'tagged');
+
+    git('-C', join(remote, 'curation.git'), 'symbolic-ref', 'HEAD', 'refs/heads/deleted/default');
+    git('-C', join(remote, 'curation.git'), 'branch', '-D', 'main');
+    const developOnly = restore('octo/curation#deleted/topic');
+    assert.equal(readFileSync(developOnly.outcome, 'utf8').trim(), 'complete');
+    assert.equal(git('-C', join(developOnly.workspace, 'curation'), 'branch', '--show-current'), 'develop');
   });
 
   it('REQ-GITHUB-015 AC5: abandons a repository that exceeds its own time limit and still tries the next', () => {
