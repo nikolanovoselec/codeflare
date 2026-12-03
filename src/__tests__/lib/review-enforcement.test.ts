@@ -692,7 +692,11 @@ describe('Pi marker-or-dialog review ingress', () => {
   });
 
   it('launches Review for a successful push before an unattributable REST receipt', async () => {
-    await expectAutomaticDeliveryPlan(`git push origin feature && ${restCommand}`, false);
+    const input = fixture();
+    const app = await harness(input, []);
+    await app.emit('tool_result', boundary(`git push origin feature && ${restCommand}`, 'push-before-rest', restReceipt));
+    expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan']);
+    expect(app.sent[0]?.details).toMatchObject({ ciEvent: 'push', head: input.head });
   });
 
   it('uses the exact created PR URL with the remembered checkout from a workspace CWD', async () => {
