@@ -96,7 +96,7 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
           }
           if (authorityDelayMs) await new Promise(resolve => setTimeout(resolve, authorityDelayMs));
           push('http', name, request);
-          return new Response('pi-web private port', { status: upstreamStatus });
+          return new Response('pi-web private port', { status: upstreamStatus, headers: upstreamHeaders });
         },
         getState: async () => ({ status: 'running' }),
         startSession: async () => { throw new Error('Proxy must not start a container'); },

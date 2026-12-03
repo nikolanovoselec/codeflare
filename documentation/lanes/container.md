@@ -273,7 +273,7 @@ The Worker’s `Pi Web proxy timing` log separates authentication, session eligi
 
 When `info` logging is enabled, successful stock document GETs are logged and other successful stock GETs are sampled ([REQ-AGENT-283 AC7](../../sdd/spec/agents.md#req-agent-283-initial-chat-service-recovery)). <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest -->
 
-For private Chat 503s with a Host diagnostic, look for `Pi Web proxy failure` in Worker logs. It reports only the request category, bounded cause, and dispatch duration; the diagnostic header is stripped before the response reaches the browser. Expected cancellations do not emit this warning.
+For non-control, non-upgrade Chat 503s classified as `timeout`, `connection`, or `unclassified`, look for `Pi Web proxy failure` in Worker logs. It records only category, cause, and dispatch duration. Cancellations emit no warning; browsers never receive the diagnostic header ([REQ-AGENT-283 AC7](../../sdd/spec/agents.md#req-agent-283-initial-chat-service-recovery)). <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest -->
 
 Pi-enabled images [prewarm stock Pi Web](../../sdd/spec/agents.md#req-agent-284-pi-web-image-prewarm) offline using the installed package and a disposable profile. During build verification, both stock services restart with cache writes disabled. The build checks that Node accepts both cached entrypoints and that no conversation opens. Normal runtime launches do not disable cache writes. <!-- @impl: image/pi-web/warm-compile-cache.mjs::verifyBakedCache -->
 
