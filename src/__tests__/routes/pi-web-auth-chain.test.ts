@@ -270,10 +270,18 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
       expect(await response.text()).toBe('pi-web private port');
       expect(records).toEqual([{ kind: 'command', cause: 'timeout', dispatchMs: expect.any(Number) }]);
 
-      upstreamHeaders = { [header]: 'private-fixture-value' };
-      const unclassified = await handlePiWebRequest(request(path, { body }), env);
-      expect(unclassified.headers.get(header)).toBeNull();
-      expect(records).toHaveLength(1);
+      const snapshotPath = `${APP}a/${ATTEMPT}/api/machines/local/sessions/private-fixture-id/transcript-snapshot${QUERY}`;
+      const snapshot = await handlePiWebRequest(request(snapshotPath), env);
+      expect(snapshot.status).toBe(503);
+      expect(snapshot.headers.get(header)).toBeNull();
+      expect(records[1]).toEqual({ kind: 'snapshot', cause: 'timeout', dispatchMs: expect.any(Number) });
+
+      for (const cause of ['private-fixture-value', 'cancelled']) {
+        upstreamHeaders = { [header]: cause };
+        const ignored = await handlePiWebRequest(request(path, { body }), env);
+        expect(ignored.headers.get(header)).toBeNull();
+      }
+      expect(records).toHaveLength(2);
     } finally {
       setLogLevel('silent');
       warn.mockRestore();

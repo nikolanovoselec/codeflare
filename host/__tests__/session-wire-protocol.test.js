@@ -301,19 +301,22 @@ it('recovers passive Chat reads from a stale socket without replaying writer req
   const server = http.createServer((req, res) => { void proxy.handle(req, res); });
   const { origin, headers } = await listenOnLoopback(t, server);
   const nativeRequest = http.request;
+  let unavailableAttempts = 0;
   t.mock.method(http, 'request', (options, receive) => {
     if (options.port !== PI_WEB_PORT) return nativeRequest(options, receive);
     const request = new PassThrough();
     request.reusedSocket = options.agent !== false && options.path !== '/assets/fresh.js';
     request.once('finish', () => {
-      if (options.agent !== false || options.path === '/assets/still-down.js') {
+      const reset = options.path === '/assets/still-down.js' ? ++unavailableAttempts <= 2 : options.agent !== false;
+      if (reset) {
         request.emit('error', Object.assign(new Error('fixture reset'), { code: 'ECONNRESET' }));
         return;
       }
       const response = Object.assign(new PassThrough(), { statusCode: 200, headers: {} });
       receive(response);
       response.end(options.path === '/api/sessions/unread'
-        ? JSON.stringify({ catalogId: 'fixture', catalogRevision: 1, sessions: [] }) : 'asset');
+        ? JSON.stringify({ catalogId: 'fixture', catalogRevision: 1, sessions: [] })
+        : options.method === 'POST' ? JSON.stringify({ accepted: true }) : 'asset');
     });
     return request;
   });
@@ -328,6 +331,7 @@ it('recovers passive Chat reads from a stale socket without replaying writer req
   for (const path of ['/assets/fresh.js', '/assets/still-down.js', '/api/sessions/pi-session/transcript-snapshot']) {
     const response = await fetch(origin + app + path, { headers });
     assert.equal(response.status, 503, path);
+    assert.equal(response.headers.get('x-codeflare-pi-web-failure'), 'connection');
     assert.deepEqual(await response.json(), { error: 'Chat service unavailable' });
   }
   const prompt = await fetch(origin + app + '/api/sessions/pi-session/prompt', {
@@ -336,6 +340,40 @@ it('recovers passive Chat reads from a stale socket without replaying writer req
   });
   assert.equal(prompt.status, 503);
   assert.deepEqual(await prompt.json(), { error: 'Chat service unavailable' });
+});
+
+it('reports a private Chat deadline when the upstream command body stalls after headers', { timeout: 5000 }, async t => {
+  const session = new Session('workspace-1');
+  const { runtime, proxy, app } = attentionProxy(session);
+  t.after(async () => { session.kill(); await proxy.close(); });
+  runtime.markWebRequestUnconfirmed = () => {};
+  const server = http.createServer((req, res) => { void proxy.handle(req, res); });
+  const { origin, headers } = await listenOnLoopback(t, server);
+  const deadline = new AbortController();
+  const nativeTimeout = AbortSignal.timeout;
+  t.mock.method(AbortSignal, 'timeout', ms => ms === 25_000 ? deadline.signal : nativeTimeout(ms));
+  const nativeRequest = http.request;
+  t.mock.method(http, 'request', (options, receive) => {
+    if (options.port !== PI_WEB_PORT) return nativeRequest(options, receive);
+    const request = new PassThrough();
+    request.once('finish', () => {
+      const response = Object.assign(new PassThrough(), { statusCode: 200, headers: {} });
+      options.signal.addEventListener('abort', () => {
+        response.destroy(Object.assign(new Error('incomplete fixture response'), { code: 'ECONNRESET' }));
+      }, { once: true });
+      receive(response);
+      response.write('{');
+      setImmediate(() => deadline.abort(new DOMException('fixture deadline', 'TimeoutError')));
+    });
+    return request;
+  });
+  const response = await fetch(origin + app + '/api/sessions/pi-session/commands/run', {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cwd: runtime.cwd, text: '/session' }),
+  });
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get('x-codeflare-pi-web-failure'), 'timeout');
+  assert.deepEqual(await response.json(), { error: 'Chat service unavailable' });
 });
 
 // ── REQ-TERM-002 AC3: login shell + full-color login shell ───────────

@@ -237,6 +237,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     let dispatched = false;
     let upstreamSettled = false;
     let detachedDeadlineReached = false;
+    let privateDeadline: AbortSignal | undefined;
     let cleanupDetachedDialog: (() => void) | undefined;
     try {
       let body: string | undefined;
@@ -309,8 +310,9 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       const cancelOnSettlement = () => {
         if (runtime.attachment === settlementAttachment) cancelPending?.();
       };
-      const upstreamSignal = opening && endpoint ? startup
-        : AbortSignal.any([AbortSignal.timeout(25_000), ...(startup ? [startup] : [])]);
+      if (!opening || !endpoint) privateDeadline = AbortSignal.timeout(25_000);
+      const upstreamSignal = privateDeadline
+        ? AbortSignal.any([privateDeadline, ...(startup ? [startup] : [])]) : startup;
       const detached = dialogSettlement ? new AbortController() : undefined;
       let dialogResponse: IncomingMessage | undefined;
       if (detached) {
@@ -471,7 +473,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       if (!res.destroyed && !res.headersSent) {
         const code = error instanceof Error && 'code' in error ? error.code : undefined;
         const cause = startup?.aborted || detachedDeadlineReached ? 'cancelled'
-          : error instanceof Error && error.cause instanceof Error && error.cause.name === 'TimeoutError' ? 'timeout'
+          : privateDeadline?.aborted ? 'timeout'
           : code === 'ECONNREFUSED' || code === 'ECONNRESET' || code === 'EPIPE' ? 'connection'
           : 'unclassified';
         send(res, 503, { error: 'Chat service unavailable' }, { 'x-codeflare-pi-web-failure': cause });

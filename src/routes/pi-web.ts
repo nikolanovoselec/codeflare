@@ -229,7 +229,7 @@ export async function handlePiWebRequest(request: Request, env: Env): Promise<Re
       const cause = response.headers.get(PI_WEB_FAILURE_HEADER);
       if (cause === 'timeout' || cause === 'connection' || cause === 'unclassified') {
         const appPath = url.pathname.slice(appPrefix.length).replace(/^a\/[a-f0-9-]{36}\//, '');
-        const endpoint = /^api\/sessions\/[^/]+\/(.+)$/.exec(appPath)?.[1];
+        const endpoint = /^api\/(?:machines\/local\/)?sessions\/[^/]+\/(.+)$/.exec(appPath)?.[1];
         const kind = endpoint === 'commands/run' ? 'command' : endpoint === 'prompt' ? 'prompt'
           : endpoint === 'transcript-snapshot' ? 'snapshot' : endpoint === 'status' ? 'status'
           : !appPath ? 'document' : appPath.startsWith('assets/') ? 'asset' : 'other';
