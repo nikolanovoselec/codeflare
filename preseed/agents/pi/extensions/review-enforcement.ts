@@ -32,6 +32,8 @@ import {
   reviewRange,
   reviewApiPrCreationRepository,
   createdPrTarget,
+  createdPrRevision,
+  matchesCreatedPr,
   createdRestPrTarget,
   attributableReviewInvocation,
   resultText,
@@ -204,7 +206,7 @@ async function currentReview(
     }
     lookupFailed = false;
     if (!isEnforcedPr(pr) || pr.headRefName !== branch) return undefined;
-    if (createdPr && pr.number !== createdPr.number) return undefined;
+    if (createdPr && !matchesCreatedPr(createdPr, pr)) return undefined;
     if (command && !exposureTargetsCheckedOutBranch(command, {
       branch: pr.headRefName,
       pr: pr.number,
@@ -578,7 +580,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       const recoverable = deliveryCheckout && targetCaptured;
       if (recoverable) {
         pi.appendEntry("pr-boundary-launch-blocked", { repo, ...deliveryCheckout, boundaryToolUseId,
-          event: ciEvent, command, createdPrUrl: createdPr?.url });
+          event: ciEvent, command, createdPrUrl: createdPr?.url,
+          ...(createdPr?.revision && { createdPrRevision: createdPr.revision }) });
       }
       ctx.ui?.notify(recoverable
         ? "PR review plan not sent: PR verification unavailable. When GitHub is reachable, reopen the same checkout and choose Launch review to recover review and CI."
@@ -604,6 +607,11 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (classifyReviewBoundaryCommand(saved.command).kind === "pr-create") {
         target = typeof saved.createdPrUrl === "string" ? createdPrTarget(saved.createdPrUrl) : undefined;
         if (!target) continue;
+        if (saved.createdPrRevision !== undefined) {
+          const revision = createdPrRevision(saved.createdPrRevision?.head, saved.createdPrRevision?.base);
+          if (!revision) continue;
+          target = { ...target, revision };
+        }
         const exact = await currentReview(ctx, dependencies, repo, undefined, saved.command, target);
         if (!current()) return;
         if (!exact || exact === PR_LOOKUP_FAILED || exact.identity.head !== saved.head

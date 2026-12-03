@@ -184,12 +184,14 @@ describe('remote Review concrete operation and exact checkout applicability', ()
     } finally { await app.emit('session_shutdown'); app.dispose(); }
   });
 
+  const bodyPipeline = `set -euo pipefail; r=repos/owner/repo; h=${head}\ntest "$(gh api "$r/git/ref/heads/develop" --jq .object.sha)" = "$h"\njq -n --rawfile body /dev/stdin '{body:$body}' <<'EOF' | gh api -X POST "$r/pulls" --input - --jq '{number,html_url,head:.head.sha,base:.base.ref}'\nNotes\nEOF`;
+
   it.each([
     ['bash', { command: `${restCommand} --include` }, `HTTP/2 201\r\ncontent-type: application/json\r\n\r\n${restReceipt}`],
     ['functions.ctx_execute', { language: 'shell', code: `${restCommand} --input request.json` }, restReceipt],
     ['bash', { command: `env GH_PROMPT_DISABLED=1 ${restCommand}` }, restReceipt],
-    ['bash', { command: `set -euo pipefail; r=repos/owner/repo; h=${head}\ntest "$(gh api "$r/git/ref/heads/develop" --jq .object.sha)" = "$h"\njq -n --rawfile body /dev/stdin '{body:$body}' <<'EOF' | gh api -X POST "$r/pulls" --input - --jq '{number,html_url,head:.head.sha,base:.base.ref}'\nNotes\nEOF` },
-      JSON.stringify({ number: 42, html_url: 'https://github.com/owner/repo/pull/42', head, base: 'main' })],
+    ['bash', { command: bodyPipeline },
+      JSON.stringify({ number: 42, html_url: 'https://github.com/owner/repo/pull/42', head, base: 'develop' })],
   ] as const)('accepts a single attributable REST receipt from %s', async (toolName, input, text) => {
     const app = boundaryFixture();
     try {
@@ -198,6 +200,18 @@ describe('remote Review concrete operation and exact checkout applicability', ()
       expect(app.messages[0]).toMatchObject({ customType: 'pr-boundary-remote-plan' });
     } finally { await app.emit('session_shutdown'); app.dispose(); }
   });
+
+  it.each([{ head, base: 'main' }, { head: 'f'.repeat(40), base: 'develop' }])(
+    'does not submit a pipeline receipt for a different PR revision (%j)', async revision => {
+      const app = boundaryFixture();
+      try {
+        const text = JSON.stringify({ number: 42, html_url: 'https://github.com/owner/repo/pull/42', ...revision });
+        await app.emit('tool_result', { toolName: 'bash', input: { command: bodyPipeline },
+          result: { content: [{ type: 'text', text }] } });
+        expect(app.submitted).toEqual([]);
+        expect(app.messages).toEqual([]);
+      } finally { await app.emit('session_shutdown'); app.dispose(); }
+    });
 
   it.each(['https://github.com/owner/repo/pull/99', 'https://github.com/other/repo/pull/42',
     'https://foreign.example/owner/repo/pull/42'])(

@@ -7,7 +7,7 @@ import { createReviewEnforcement, successful, type ReviewEnforcementController }
 import { createOperatorReviewRemote, githubRepository, type OperatorReviewRemoteController } from './operator-review-remote';
 import { findGitRoot, recallActiveRepo, resolveShellInvocationRepo, shellInvocations, type ShellInvocation } from './active-repo-memory';
 import { cloneTargetHadGit, cloneTargetPath, rememberCloneTargetHadGit } from './graphify-helpers';
-import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdRestPrTarget, isReviewTransitionSuspended, resultText, reviewApiPrCreationRepository } from './review-helpers';
+import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdRestPrTarget, matchesCreatedPr, isReviewTransitionSuspended, resultText, reviewApiPrCreationRepository } from './review-helpers';
 
 const execFile = promisify(execFileCallback);
 type Mode = 'local' | 'remote' | 'unavailable' | 'none';
@@ -309,7 +309,7 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
     const pr = JSON.parse(String(prText));
     if (!Number.isSafeInteger(pr.number) || pr.number < 1 || !['OPEN', 'CLOSED', 'MERGED'].includes(pr.state)
       || typeof pr.baseRefName !== 'string' || !pr.baseRefName.trim() || !sha.test(pr.headRefOid)) return 'unavailable';
-    if (created && (pr.number !== created.number || pr.headRefName !== checkout.branch || pr.headRefOid !== checkout.head)) return 'none';
+    if (created && (!matchesCreatedPr(created, pr) || pr.headRefName !== checkout.branch || pr.headRefOid !== checkout.head)) return 'none';
     if (pr.state !== 'OPEN' || !['main', 'master', 'develop'].includes(pr.baseRefName)) return 'none';
     if (pr.headRefName !== checkout.branch) return 'unavailable';
     const target = new URL(pr.url);

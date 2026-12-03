@@ -4,7 +4,9 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
-## 2026-12-03: Deployment asset checkout
+## 2026-12-03: Deployment asset checkout and Pi Review
+
+- [Pi Review](agents.md#req-agent-036-pr-boundary-review-trigger-conditions) recognizes the supported Bash PR-creation pipeline when its receipt matches the verified PR revision.
 
 - [Deployment asset builds](operations.md#req-ops-001-deploy-workflow-trigger-and-pre-deploy-pipeline) start from the workflow run’s own commit. Automatic builds reject a tested SHA outside local `main` history; manual builds keep their verified dispatch SHA.
 

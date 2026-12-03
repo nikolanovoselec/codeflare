@@ -723,6 +723,30 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(app.sent[0]?.details).toMatchObject({ ciEvent: 'pr-create', head: input.head });
   });
 
+  it.each(['head', 'base'] as const)('does not launch Review for a pipeline receipt with a stale %s', async field => {
+    const input = fixture();
+    const app = await harness(input, [], {}, async () => 'local');
+    const receipt = JSON.parse(projectedReceipt(input.head));
+    receipt[field] = field === 'head' ? input.base : 'develop';
+    await app.emit('tool_result', boundary(bodyPipeline, 'stale-receipt', JSON.stringify(receipt)));
+    expect(app.sent).toEqual([]);
+  });
+
+  it('does not recover pipeline delivery after the PR is retargeted', async () => {
+    const { PR_LOOKUP_FAILED } = await import('../../../preseed/agents/pi/extensions/review-enforcement');
+    const input = fixture();
+    let offline = true;
+    const app = await harness(input, ['Launch review'], {
+      queryPr: async () => offline ? PR_LOOKUP_FAILED : { ...input.pr, baseRefName: 'develop' },
+    });
+    await app.emit('tool_result', boundary(bodyPipeline, 'pipeline-outage', projectedReceipt(input.head)));
+    expect(app.notices).toHaveLength(1);
+    offline = false;
+    await app.emit('session_start');
+    expect(app.prompts[0]?.options).toEqual(['Mark review complete', 'Launch review']);
+    expect(app.sent[0]?.details?.ciEvent).toBeUndefined();
+  });
+
   it.each([
     ['compound command', boundary(`git status --short && ${restCommand}`, 'compound', restReceipt)],
     ['background command', boundary(`${restCommand} &`, 'background', restReceipt)],

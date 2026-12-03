@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import type { ConsentedReview } from './review-enforcement';
 import { findGitRoot, recallActiveRepo, shellInvocations, resolveShellInvocationRepo } from './active-repo-memory';
-import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdPrTarget, createdRestPrTarget, exposureTargetsCheckedOutBranch, reviewApiPrCreationRepository, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
+import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdPrTarget, createdRestPrTarget, matchesCreatedPr, exposureTargetsCheckedOutBranch, reviewApiPrCreationRepository, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
 import { executableShellCommands, shellCommandArguments, shellCommandExecutable } from './guard-helpers';
 
 const execFile = promisify(execFileCallback);
@@ -459,7 +459,7 @@ export async function currentOperatorBoundary(event: any, ctx: any,
       || !Number.isSafeInteger(pr.number) || pr.number < 1 || pr.state !== 'OPEN'
       || !['main', 'master', 'develop'].includes(pr.baseRefName) || !sha.test(pr.headRefOid)
       || pr.headRefName !== branch || pr.headRefOid !== localHead
-      || created && pr.number !== created.number
+      || created && !matchesCreatedPr(created, pr)
       || invocation && !exposureTargetsCheckedOutBranch(invocation.command,
         { branch, pr: pr.number, repository: target.nameWithOwner })) return;
     if (operation === 'pr-create' && !apiRepository) {

@@ -254,7 +254,18 @@ export type CreatedPrTarget = {
   gitHost: string;
   repository: string;
   number: number;
+  revision?: { head: string; base: string };
 };
+
+export function matchesCreatedPr(target: CreatedPrTarget, pr: { number: number; headRefOid: string; baseRefName: string }): boolean {
+  return target.number === pr.number && (!target.revision
+    || (target.revision.head === pr.headRefOid && target.revision.base === pr.baseRefName));
+}
+
+export function createdPrRevision(head: unknown, base: unknown): NonNullable<CreatedPrTarget['revision']> | undefined {
+  return typeof head === 'string' && /^[0-9a-f]{40}$/.test(head)
+    && typeof base === 'string' && ['main', 'master', 'develop'].includes(base) ? { head, base } : undefined;
+}
 
 export function resultText(value: unknown): string {
   if (typeof value === "string") return value;
@@ -366,14 +377,14 @@ export function createdRestPrTarget(event: any, repository: string): CreatedPrTa
   }
   const record = receipt && typeof receipt === "object" && !Array.isArray(receipt)
     ? receipt as Record<string, unknown> : undefined;
+  const revision = pipeline ? createdPrRevision(record?.head, record?.base) : undefined;
   if (pipeline && (!record || Object.keys(record).length !== 4 || !Number.isSafeInteger(record.number)
-    || typeof record.html_url !== 'string' || typeof record.head !== 'string' || !/^[0-9a-f]{40}$/.test(record.head)
-    || typeof record.base !== 'string' || !['main', 'master', 'develop'].includes(record.base))) return undefined;
+    || typeof record.html_url !== 'string' || !revision)) return undefined;
   const url = typeof receipt === "string" ? receipt : record?.html_url ?? record?.url;
   if (typeof url !== "string" || !prWebUrl.test(url)) return undefined;
   const target = createdPrTarget(url);
   return target?.repository === repository && (record?.number === undefined || record.number === target.number)
-    ? target : undefined;
+    ? (revision ? { ...target, revision } : target) : undefined;
 }
 
 /** Drop unattributed REST candidates without swallowing a proven earlier push. */
