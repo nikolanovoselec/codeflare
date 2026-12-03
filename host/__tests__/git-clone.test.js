@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -482,7 +482,7 @@ describe('REQ-GITHUB-015: bounded multi-repository restore (real shell behavior)
     assert.match(recovered.result.stdout, /octo\/curation.*deleted\/topic/);
 
     const next = join(remote, 'next.git');
-    git('-C', next, 'tag', 'HEAD', 'develop');
+    git('-C', next, 'update-ref', 'refs/tags/HEAD', 'refs/heads/develop');
     writeFileSync(join(next, '.gitattributes'), 'broken filter=unavailable\n');
     writeFileSync(join(next, 'broken'), 'default checkout requires a filter\n');
     git('-C', next, 'add', '.');
@@ -496,7 +496,9 @@ describe('REQ-GITHUB-015: bounded multi-repository restore (real shell behavior)
     assert.equal(readFileSync(join(saved, 'proof.txt'), 'utf8'), 'next worktree\n');
     assert.equal(git('-C', saved, 'rev-parse', '--abbrev-ref', 'develop@{upstream}'), 'upstream/develop');
     assert.equal(readFileSync(custom.fake.events, 'utf8').trim().split('\n').at(-1), 'autostart');
-    const failedDefault = restore('octo/next#deleted', brokenDefault);
+    const failedDefault = restore('octo/next#main', brokenDefault);
+    assert.equal(readFileSync(failedDefault.fake.log, 'utf8').split('\n')
+      .filter(arg => arg === 'https://github.example.com/octo/next.git').length, 1, 'fallback does not clone again');
     assert.equal(readFileSync(failedDefault.outcome, 'utf8').trim(), 'complete');
     const fallback = join(failedDefault.workspace, 'next');
     assert.equal(git('-C', fallback, 'branch', '--show-current'), 'develop');
@@ -511,6 +513,12 @@ describe('REQ-GITHUB-015: bounded multi-repository restore (real shell behavior)
     assert.equal(readFileSync(partial.outcome, 'utf8').trim(), 'issues');
     assert.equal(git('-C', join(partial.workspace, 'next'), 'branch', '--show-current'), '');
     assert.equal(git('-C', join(partial.workspace, 'next'), 'rev-parse', 'HEAD'), git('-C', next, 'rev-parse', 'refs/tags/tagged'));
+
+    git('-C', next, 'branch', '-D', 'develop');
+    const failedCheckout = restore('octo/next#main octo/curation#main', brokenDefault);
+    assert.equal(readFileSync(failedCheckout.outcome, 'utf8').trim(), 'issues');
+    assert.deepEqual(readdirSync(failedCheckout.workspace), ['curation'], 'no failed checkout or staging directory published');
+    assert.equal(readFileSync(join(failedCheckout.workspace, 'curation', 'proof.txt'), 'utf8'), 'curation worktree\n');
 
     git('-C', join(remote, 'curation.git'), 'symbolic-ref', 'HEAD', 'refs/heads/deleted/default');
     git('-C', join(remote, 'curation.git'), 'branch', '-D', 'main');

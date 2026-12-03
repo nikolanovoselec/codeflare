@@ -125,18 +125,25 @@ export async function collectWorkspaceRepos(
       return undefined;
     }
     const git = ['-C', dir];
+    const readRemote = async (...args: string[]) => {
+      const timeout = Math.min(WORKSPACE_REPO_GIT_TIMEOUT_MS, deadline - Date.now());
+      if (timeout <= 0) throw new Error('Workspace inventory deadline exceeded');
+      const { stdout } = await execFileAsync('git', [...git, 'remote', ...args], { timeout, env: gitEnv });
+      return stdout.trim();
+    };
     let origin: string;
-    const originBudget = Math.min(WORKSPACE_REPO_GIT_TIMEOUT_MS, deadline - Date.now());
-    if (originBudget <= 0) return undefined;
     try {
-      const { stdout } = await execFileAsync('git', [...git, 'remote', 'get-url', 'origin'], {
-        timeout: originBudget, env: gitEnv,
-      });
-      origin = stdout.trim();
+      origin = await readRemote('get-url', 'origin');
     } catch (error) {
       const failure = error as { code?: number; stderr?: string };
-      if (failure.code === 2 && failure.stderr?.trim() === "error: No such remote 'origin'") continue;
-      return undefined;
+      if (failure.code !== 2 || failure.stderr?.trim() !== "error: No such remote 'origin'") return undefined;
+      try {
+        const remotes = (await readRemote()).split('\n').filter(Boolean);
+        if (remotes.length !== 1) continue;
+        origin = await readRemote('get-url', '--', remotes[0]);
+      } catch {
+        return undefined;
+      }
     }
     let branch: string | undefined;
     const branchBudget = Math.min(WORKSPACE_REPO_GIT_TIMEOUT_MS, deadline - Date.now());
