@@ -7,11 +7,11 @@ import SessionContextMenu from './SessionContextMenu';
 import CreateSessionDialog from './CreateSessionDialog';
 import type { MultiViewWorkspace, SessionWithStatus, SessionStatus, AgentType, TabConfig } from '../types';
 import { sessionStore } from '../stores/session';
-import { isSessionCardVisible, isShutdownInProgress, recoveryDeleteFence, sessionCardStatus } from '../lib/session-presentation';
+import { isCodeSession, isSessionCardVisible, isShutdownInProgress, recoveryDeleteFence, sessionCardStatus } from '../lib/session-presentation';
 import { generateSessionName } from '../lib/session-utils';
 import '../styles/session-dropdown.css';
 
-const canSelectForMultiView = (session: SessionWithStatus) => !isShutdownInProgress(session.shutdownPhase)
+const canSelectForMultiView = (session: SessionWithStatus) => isCodeSession(session) && !isShutdownInProgress(session.shutdownPhase)
   && ['running', 'initializing'].includes(sessionCardStatus(session));
 
 const STATUS_ORDER: Record<SessionStatus, number> = {
@@ -247,6 +247,7 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
                   selected={selected()}
                   selecting={selectingMultiView()}
                   disabled={disabled()}
+                  modeDisabled={selectingMultiView() && !isCodeSession(session)}
                   onSelect={() => handleCardSelect(session)}
                   onStop={() => props.onStopSession(session.id)}
                   onDelete={() => props.onDeleteSession(session.id)}

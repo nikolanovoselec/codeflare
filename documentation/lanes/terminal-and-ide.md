@@ -657,9 +657,11 @@ Use authorized disposable Integration sessions on the selected image. These are 
 <a id="multiview-availability"></a>
 ### MultiView Availability
 
-MultiView is available in Code on tablet (two panes) and desktop (two to four). It is hidden on phones and in Vibe. Vibe preserves saved membership; in Code, reopen `MultiView #1` if two eligible terminal members remain. Eligibility includes initializing sessions and mounted starting, running, unreachable or stopping lifecycles; stopped, errored and VS Code sessions are excluded. [REQ-TERM-012](../../sdd/spec/terminal.md#req-term-012-multiview-virtual-session-workspace), [REQ-TERM-013](../../sdd/spec/terminal.md#req-term-013-multiview-selection-flow).
+MultiView is available in Code on tablet (two panes) and desktop (two to four). It is hidden on phones and in Vibe. Vibe preserves saved membership; in Code, reopen `MultiView #1` if two eligible terminal members remain. Eligibility includes initializing sessions and mounted starting, running, unreachable or stopping lifecycles; stopped, errored, Vibe and VS Code sessions are excluded. [REQ-TERM-012](../../sdd/spec/terminal.md#req-term-012-multiview-virtual-session-workspace), [REQ-TERM-013](../../sdd/spec/terminal.md#req-term-013-multiview-selection-flow).
 
-When choosing panes, active shutdown makes a session ineligible even if it still reports running. A selected session entering shutdown frees its slot; Cancel remains available if too few choices remain. Resume for unmerged memory is disabled while choosing panes. Resizing to a viewport without MultiView exits selection without launching. These rules do not change saved workspace membership. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @impl: web-ui/src/components/SelectableSessionCard.tsx::SelectableSessionCard -->
+When choosing panes, Vibe rows stay visible but use the same disabled treatment as Dashboard during a managed seed update. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard -->
+
+Active shutdown makes a session ineligible even if it still reports running. A selected session entering shutdown frees its slot; Cancel remains available if too few choices remain. Resume for unmerged memory is disabled while choosing panes. Resizing to a viewport without MultiView exits selection without launching. These rules do not change saved workspace membership. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @impl: web-ui/src/components/SelectableSessionCard.tsx::SelectableSessionCard -->
 
 ### Cursor Visibility
 

@@ -2,6 +2,10 @@ import type { SessionWithStatus, ShutdownPhase } from '../types';
 
 export type BackendLifecycle = 'stopped' | 'starting' | 'running' | 'unreachable' | 'stopping';
 
+export function isCodeSession(session: Pick<SessionWithStatus, 'workspace' | 'effectivePiSurface' | 'piSurface'>): boolean {
+  return session.workspace !== 'vscode' && (session.effectivePiSurface ?? session.piSurface) !== 'chat';
+}
+
 export function isShutdownInProgress(phase: ShutdownPhase | undefined): boolean {
   return phase !== undefined && phase !== 'memory-not-merged';
 }

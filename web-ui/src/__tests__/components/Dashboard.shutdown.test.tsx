@@ -610,6 +610,35 @@ it.each(['queued', 'consolidating'] as const)('REQ-TERM-013: an active %s sessio
   expect(launch).toHaveBeenCalledWith(['one', 'two']);
 });
 
+it('REQ-TERM-013: Vibe is visible but cannot take a MultiView slot', () => {
+  const code = { id: 'code-one', name: 'Code one', status: 'running' as const,
+    createdAt: stamp, lastAccessedAt: stamp };
+  const second = { ...code, id: 'code-two', name: 'Code two' };
+  const vibe = { ...code, id: 'vibe', name: 'Vibe', piSurface: 'terminal' as const, effectivePiSurface: 'chat' as const };
+  const select = vi.fn();
+  const launch = vi.fn();
+  render(() => <SessionDropdown isOpen sessions={[code, second, vibe]} activeSessionId={code.id}
+    onSelectSession={select} onStopSession={() => {}} onDeleteSession={() => {}}
+    onCreateSession={() => {}} onClose={() => {}} isMobileView={false} multiView={{ capacity: 2, existing: null,
+      onLaunch: launch, onOpen: () => {}, onClose: () => {} }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Activate session Vibe' }));
+  expect(select).toHaveBeenCalledWith(vibe.id);
+  select.mockClear();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
+  expect(screen.getByText('Vibe')).toBeVisible();
+  const vibeCard = screen.getByTestId('session-stat-card-vibe');
+  expect(vibeCard).toHaveStyle({ opacity: '0.6', 'pointer-events': 'none' });
+  expect(within(vibeCard).getByRole('button', { name: 'Session actions' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Activate session Vibe' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByTestId('session-card-vibe'));
+  expect(screen.getByRole('button', { name: 'Cancel MultiView' })).toBeVisible();
+  expect(select).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Activate session Code two' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
+  expect(launch).toHaveBeenCalledWith([code.id, second.id]);
+});
+
 it('REQ-TERM-013: recovery Resume is disabled while selecting MultiView panes', async () => {
   project('stopped', 10, 'memory-not-merged');
   await sessionStore.loadSessions();
