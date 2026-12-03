@@ -9,7 +9,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { patchPiSubagentsNotifications } from '../../scripts/patch-pi-subagents-notifications.mjs';
 
-const capture = JSON.parse(readFileSync(new URL('../__fixtures__/pi-subagents-25.0.5-source.json', import.meta.url)));
+const capture = JSON.parse(readFileSync(new URL('../__fixtures__/pi-subagents-26.0.0-source.json', import.meta.url)));
 const lock = JSON.parse(readFileSync(new URL('../../preseed/agents/pi/package-lock.json', import.meta.url)));
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const moduleUrl = source => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
