@@ -5899,29 +5899,52 @@ if [ -n "$clone_targets" ]; then
         if [ -n "$clone_ref" ]; then
             # Fetch all branches once. A deleted saved ref must not prevent an
             # otherwise usable checkout, and local ref selection shares the clone timeout.
-            GIT_TERMINAL_PROMPT=0 timeout "$clone_per_repo_timeout" bash -c '
+            if ! clone_stage=$(mktemp -d -- "$USER_WORKSPACE/.restore-XXXXXX"); then
+                outcome=issues
+                echo "[entrypoint] could not stage clone for $clone_repo; continuing startup"
+                continue
+            fi
+            if GIT_TERMINAL_PROMPT=0 timeout "$clone_per_repo_timeout" bash -c '
                 repo=$1 ref=$2 remote=$3 dir=$4
-                git clone --no-single-branch -- "$remote" "$dir" || exit
-                if git -C "$dir" show-ref --verify --quiet "refs/remotes/origin/$ref"; then
-                    if [ "$(git -C "$dir" symbolic-ref --quiet HEAD)" != "refs/heads/$ref" ]; then
-                        git -C "$dir" checkout -b "$ref" --track "refs/remotes/origin/$ref" --
+                git clone --no-checkout --no-single-branch -- "$remote" "$dir" || exit
+                cd -- "$dir" || exit
+                remote_name=$(git remote) || exit
+                tracking="refs/remotes/$remote_name/"
+                checkout_branch() {
+                    case "$1" in ""|HEAD|-*) return 1 ;; esac
+                    git show-ref --verify --quiet "$tracking$1" || return 1
+                    if git show-ref --verify --quiet "refs/heads/$1"; then
+                        git checkout --force "$1" --
+                    else
+                        git checkout --force --track -b "$1" "$tracking$1" --
                     fi
-                elif git -C "$dir" show-ref --verify --quiet "refs/tags/$ref"; then
-                    git -C "$dir" checkout --detach "refs/tags/$ref" --
-                else
-                    echo "[entrypoint] $repo: saved ref $ref not found; keeping the default checkout when available"
-                    if ! git -C "$dir" rev-parse --verify --quiet HEAD >/dev/null; then
-                        for branch in main develop; do
-                            if git -C "$dir" show-ref --verify --quiet "refs/remotes/origin/$branch"; then
-                                git -C "$dir" checkout -b "$branch" "refs/remotes/origin/$branch" --
-                                exit $?
-                            fi
-                        done
-                        exit 1
-                    fi
+                }
+                if checkout_branch "$ref"; then exit 0; fi
+                if tag=$(git rev-parse --verify --quiet "refs/tags/$ref^{commit}") && git checkout --detach "$tag" --; then
+                    exit 0
                 fi
-            ' restore-ref "$clone_repo" "$clone_ref" "https://${GITHUB_HOST:-github.com}/${clone_remote}.git" "$CLONE_DIR" \
-                || { outcome=issues; echo "[entrypoint] clone failed for $clone_repo (ref $clone_ref); continuing startup"; }
+                default=$(git symbolic-ref --quiet "${tracking}HEAD")
+                default=${default#"$tracking"}
+                branches=$(git for-each-ref --sort=refname --format="%(refname)" "$tracking") || exit
+                while IFS= read -r branch; do
+                    branch=${branch#"$tracking"}
+                    [ "$branch" != "$ref" ] || continue
+                    # Retry only in the private clone, never in the destination.
+                    if checkout_branch "$branch"; then
+                        git clean -fdx || exit
+                        echo "[entrypoint] $repo: could not restore saved ref $ref; checked out $branch instead"
+                        exit 0
+                    fi
+                done <<< "$(printf "%s\n" "$default" main develop "$branches" | awk "!seen[\$0]++")"
+                exit 1
+            ' restore-ref "$clone_repo" "$clone_ref" "https://${GITHUB_HOST:-github.com}/${clone_remote}.git" "$clone_stage/checkout" \
+                && mv -nT -- "$clone_stage/checkout" "$CLONE_DIR" && [ ! -e "$clone_stage/checkout" ]; then
+                rmdir -- "$clone_stage" || true
+            else
+                rm -rf -- "$clone_stage" || true
+                outcome=issues
+                echo "[entrypoint] clone failed for $clone_repo (ref $clone_ref); continuing startup"
+            fi
         else
             GIT_TERMINAL_PROMPT=0 timeout "$clone_per_repo_timeout" \
                 git clone -- "https://${GITHUB_HOST:-github.com}/${clone_remote}.git" "$CLONE_DIR" \
