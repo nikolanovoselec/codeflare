@@ -65,13 +65,14 @@ export function registerOperatorReviewSelector(pi: SelectorPi, dependencies: Dep
     }
     if (clones.length && name === 'tool_result'
       && ((event as any)?.isError === true || (event as any)?.result?.isError === true)) return;
-    const candidates = (name === 'tool_call' || name === 'tool_result')
+    const candidates = (name === 'tool_call' || name === 'tool_execution_start' || name === 'tool_result')
       ? shellInvocations(event, (ctx as { cwd: string }).cwd)
         .filter(item => Boolean(classifyReviewBoundaryCommand(item.command).kind))
       : [];
-    const invocation = attributableReviewInvocation(event, candidates, name === 'tool_result');
+    const attributed = attributableReviewInvocation(event, candidates, name === 'tool_result');
     const last = candidates.at(-1);
-    if (!invocation && last && reviewApiPrCreationRepository(last.command)) return;
+    if (!attributed && last && reviewApiPrCreationRepository(last.command)) return;
+    const invocation = name === 'tool_execution_start' ? undefined : attributed;
     const apiRepository = invocation && reviewApiPrCreationRepository(invocation.command);
     if (name === 'session_start' || invocation) {
       const revision = ++selectionEpoch;

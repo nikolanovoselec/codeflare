@@ -431,7 +431,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(app.sent).toHaveLength(0);
   });
 
-  it('keeps an unattributable REST result inert even when it follows a recorded merge', async () => {
+  it('keeps a merge followed by an unattributable REST creation result inert in Pi', async () => {
     const input = fixture();
     const mergedHead = 'a'.repeat(40);
     let head = input.head;
@@ -443,6 +443,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     const event = boundary('git merge --ff-only origin/develop && gh api -X POST repos/owner/repo/pulls',
       'merge-before-rest', '{"number":42,"html_url":"https://github.com/owner/repo/pull/42"}');
     await app.emit('tool_call', event);
+    await app.emit('tool_execution_start', event);
     head = mergedHead;
     await app.emit('tool_result', event);
     expect(app.prompts).toEqual([]);

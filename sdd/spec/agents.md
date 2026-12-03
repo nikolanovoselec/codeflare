@@ -7452,7 +7452,10 @@ None.
 4. Every remaining Git or GitHub command is inert for review ingress. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/lib/boundary-classifier.cjs::boundaryOf --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (asks on non-delivery exposures but keeps inert commands silent) -->
 5. Inert activity creates no recovery state. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (clears stopped work without a recovery message or marker) --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (clears stopped or failed work without missing-work output) -->
 
-**Constraints:** PreTool mutation blocking remains independent from Stop and post-tool ingress.
+**Constraints:**
+
+- PreTool mutation blocking remains independent from Stop and post-tool ingress.
+- Pi does not offer merge consent when the same tool call ends in a REST PR creation with an unattributable result. <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::registerOperatorReviewSelector --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (keeps a merge followed by an unattributable REST creation result inert in Pi) -->
 
 **Priority:** P1
 
