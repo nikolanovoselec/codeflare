@@ -162,7 +162,7 @@ Startup removes explicit retired package registrations, including `pi-goal-list-
 
 PR review has no continuation-loop control. Its [ingress authority](../../sdd/spec/agents.md#req-agent-171-user-scoped-review-completion-and-common-consent), exact-head CI, and triage gates remain separate from Todo Loop. See [local FIX delivery](#local-pi-fix-delivery) for next-turn dispatch.
 
-Review ingress now has one durable fact: the current exact PR identity has a user-scoped completion marker, or it does not. Pi resolves only the active checkout at startup, resume, clone, switch, checkout, pull, a successful PR merge that changes the active checkout or full `HEAD`, push, PR creation, and PR reopen. Claude applies the same rule through SessionStart, PreToolUse merge snapshots, and PostToolUse.
+Review ingress now has one durable fact: the current exact PR identity has a user-scoped completion marker, or it does not. Pi resolves only the active checkout at startup, resume, clone, switch, checkout, pull, a successful `git merge` or `gh pr merge` that changes the active checkout or full `HEAD` ([REQ-AGENT-168 AC3](../../sdd/spec/agents.md#req-agent-168-review-boundary-classification)), push, PR creation, and PR reopen. Claude applies the same rule through SessionStart, PreToolUse merge snapshots, and PostToolUse.
 
 Enterprise Review selection resolves a completed foreground clone’s checkout, not the directory that ran the clone. Background clone submission, failed transitions, disabled Review, and confirmed non-candidates (no SDD, no PR, closed PR, or unprotected base) are silent. <!-- @impl: preseed/agents/pi/extensions/active-repo-memory.ts::commandInvocations -->
 

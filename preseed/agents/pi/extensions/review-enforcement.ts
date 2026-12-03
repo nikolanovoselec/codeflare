@@ -539,7 +539,6 @@ function statusReason(status: ReturnType<typeof readCompletion>["status"]): stri
 export type ConsentedReview = Pick<CurrentReview, "repo" | "identity">;
 type ConsentedLaunch = (review: ConsentedReview, ctx: ReviewContext) => Promise<void>;
 export type ReviewEnforcementController = {
-  hasRecordedMerge(event: unknown): boolean;
   consentClone(event: unknown, ctx: ReviewContext, launch: ConsentedLaunch, isCurrent: () => boolean): Promise<void>;
 };
 
@@ -905,16 +904,10 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   pi.on("agent_settled", async (_event, ctx) => {
     await settleRound(ctx, false);
   });
-  return {
-    hasRecordedMerge(event: any) {
-      const id = event?.toolCallId ?? event?.toolUseId ?? event?.id;
-      return typeof id === "string" && mergeBefore.has(id);
-    },
-    consentClone: async (event, ctx, launch, isCurrent) => {
-      if (isCurrent() && latestBoundary(event, ctx.cwd)?.classification.clone)
-        await handleToolResult(event, ctx, launch, isCurrent);
-    },
-  };
+  return { consentClone: async (event, ctx, launch, isCurrent) => {
+    if (isCurrent() && latestBoundary(event, ctx.cwd)?.classification.clone)
+      await handleToolResult(event, ctx, launch, isCurrent);
+  } };
 }
 
 export async function queryBranch(repo: string, runner: QueryRunner = execFileAsync): Promise<string | undefined> {

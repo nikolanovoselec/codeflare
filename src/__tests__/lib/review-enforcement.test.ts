@@ -431,11 +431,11 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(app.sent).toHaveLength(0);
   });
 
-  it('asks through the selector after a recorded merge followed by an unattributable REST receipt', async () => {
+  it('keeps an unattributable REST result inert even when it follows a recorded merge', async () => {
     const input = fixture();
     const mergedHead = 'a'.repeat(40);
     let head = input.head;
-    const app = await harness(input, [undefined], {
+    const app = await harness(input, [], {
       queryHead: async () => head,
       queryPr: async () => head === mergedHead ? { ...input.pr, headRefOid: head } : undefined,
     }, async () => 'local');
@@ -445,10 +445,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     await app.emit('tool_call', event);
     head = mergedHead;
     await app.emit('tool_result', event);
-    expect(app.prompts).toEqual([{
-      title: 'Review completion is missing for repo:feature.\nReason: no saved completion.',
-      options: ['Mark review complete', 'Launch review'],
-    }]);
+    expect(app.prompts).toEqual([]);
     expect(app.sent).toEqual([]);
   });
 
