@@ -103,13 +103,22 @@ describe('manual deploys cannot skip tests', () => {
     assert.equal(checkouts[0].with['persist-credentials'], false);
     const select = steps.find((step) => step.env?.VERIFIED_SHA === '${{ github.event.workflow_run.head_sha }}');
     assert.ok(select?.run);
+    assert.equal(select.env.RUN_REF, '${{ github.ref }}');
+    const depthSetting = checkouts[0].with['fetch-depth'] ?? 1;
+    const depthFor = (event) => Number(runInNewContext(
+      String(depthSetting).replace(/^\$\{\{\s*(.*?)\s*\}\}$/, '$1')
+        .replaceAll('github.event_name', JSON.stringify(event)),
+      Object.create(null), { timeout: 100 },
+    ));
+    assert.equal(depthFor('workflow_dispatch'), 1);
     assert.equal(evaluateCondition(select.if, { 'github.event_name': 'workflow_dispatch' }), false);
     assert.equal(evaluateCondition(select.if, { 'github.event_name': 'workflow_run' }), true);
     assert.ok(steps.indexOf(checkouts[0]) < steps.indexOf(select));
     assert.ok(steps.indexOf(select) < steps.findIndex((step) => step.run === 'npm run build'));
 
-    const cwd = mkdtempSync(join(tmpdir(), 'deploy-checkout-'));
-    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const source = mkdtempSync(join(tmpdir(), 'deploy-checkout-'));
+    t.after(() => rmSync(source, { recursive: true, force: true }));
+    let cwd = source;
     const git = (...args) => {
       const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
       assert.equal(result.status, 0, result.stderr);
@@ -126,6 +135,12 @@ describe('manual deploys cannot skip tests', () => {
     git('switch', '-q', 'main');
     commit('main advanced');
     const main = git('rev-parse', 'HEAD');
+    const depth = depthFor('workflow_run');
+    assert.ok(Number.isInteger(depth) && depth >= 0);
+    const checkout = join(source, 'checkout');
+    git('clone', '--quiet', '--no-local', '--branch', 'main',
+      ...(depth ? ['--depth', String(depth)] : []), source, checkout);
+    cwd = checkout;
     const run = (sha, ref = 'refs/heads/main') => spawnSync('bash', ['-c', select.run], {
       cwd, encoding: 'utf8', env: { ...process.env, RUN_REF: ref, VERIFIED_SHA: sha },
     });
