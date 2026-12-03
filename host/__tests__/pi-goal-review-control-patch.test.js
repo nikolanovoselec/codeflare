@@ -292,6 +292,20 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       }
     }
 
+    it('REQ-AGENT-299: upgrades the exact Vibe-only runtime to the fresh prepared artifact', t => {
+      const root = prepareGoal(t, version);
+      const current = snapshot(root);
+      const notice = '      try { ctx.ui.notify("Goal reminder fired", "info"); } catch { /* UI delivery must not retry the Goal. */ }';
+      const previous = current['src/runtime.ts'].toString('utf8').replace(notice,
+        `      if (ctx.mode === "rpc" && process.env.CODEFLARE_PI_WEB_DAEMON === "1") {\n  ${notice}\n      }`);
+      // Verify the exact previously shipped artifact, not an approximation.
+      assert.equal(createHash('sha256').update(previous).digest('hex'),
+        '7743b727e007f3bfc7ad05bc55789062661058c5fe7536dceba4c5265ce5d26a');
+      writeFileSync(join(root, 'src/runtime.ts'), previous);
+      patchPiGoalDirectory(version, root);
+      assert.deepEqual(snapshot(root), current);
+    });
+
     it('REQ-AGENT-299: starting and resuming Goal deliver the full contract without echoing it in chat', async t => {
       const s = await createStallScenario(t, version);
       const initialId = s.state().id;

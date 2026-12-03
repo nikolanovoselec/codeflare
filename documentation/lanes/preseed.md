@@ -121,7 +121,9 @@ Verify [REQ-AGENT-299 AC7](../../sdd/spec/agents.md#req-agent-299-silent-goal-re
 3. After the initial turn and again after the first continuation, let Pi settle without sending another message. Record a failure if the next continuation doesn’t start within five minutes of settlement.
 4. After each of the two continuations, verify **Notifications** gains exactly one **Goal reminder fired** entry without objective text or marker. Neither prompt should appear in chat. Record a failure if any check fails.
 5. Pause the test Goal on either outcome. Record the deployment SHA, observed continuation timestamps, notice counts and text, and result.
-6. Repeat in a disposable Code terminal and a notification-capable Pi RPC client. Observe the same notice in each client’s notification surface, rather than looking for the Pi Web bar.
+6. Repeat in a disposable Code terminal on the same deployment. Count one informational **Goal reminder fired** line per continuation in Pi’s terminal output; confirm neither prompt appears in the transcript.
+7. On the same deployment, start a separate disposable `pi --mode rpc` session. Send `/goal …` and later `/goal pause` as JSON `prompt` requests. Record stdout for both continuations.
+8. For each RPC continuation, require exactly one `extension_ui_request` with `method: "notify"`, `notifyType: "info"`, and `message: "Goal reminder fired"`. Check transcript events for no visible reminder prompt; a custom record with `display: false` is expected.
 
 <a id="pi-notification-acceptance-evidence"></a>
 Historical notification receipts remain in [Git history](https://github.com/nikolanovoselec/codeflare/blob/911196bc525c5ad9ab7ecf86480f3113b408a48c/documentation/lanes/preseed.md#pi-notification-acceptance-evidence). They do not qualify the current Herdr completion trigger; input-required and completion behavior are distinct contracts above.
