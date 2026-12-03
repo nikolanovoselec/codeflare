@@ -136,10 +136,9 @@ describe('manual deploys cannot skip tests', () => {
     commit('main advanced');
     const main = git('rev-parse', 'HEAD');
     const depth = depthFor('workflow_run');
-    assert.ok(Number.isInteger(depth) && depth >= 0);
+    assert.equal(depth, 0, 'automatic deploys require full main history');
     const checkout = join(source, 'checkout');
-    git('clone', '--quiet', '--no-local', '--branch', 'main',
-      ...(depth ? ['--depth', String(depth)] : []), source, checkout);
+    git('clone', '--quiet', '--no-local', '--branch', 'main', source, checkout);
     cwd = checkout;
     const run = (sha, ref = 'refs/heads/main') => spawnSync('bash', ['-c', select.run], {
       cwd, encoding: 'utf8', env: { ...process.env, RUN_REF: ref, VERIFIED_SHA: sha },
