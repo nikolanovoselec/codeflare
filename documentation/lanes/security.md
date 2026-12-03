@@ -347,7 +347,9 @@ The temporary npm `tar` exception expires December 9, 2026 at 00:00 UTC. It cove
 
 The [image pins](../../Dockerfile) and owning manifests enforce Debian security floors, rclone's verified build toolchain, the MCP dependency closure and the integrity-pinned IDE shell-quote overlay. Before scanning or push, packaged-image smoke loads that exact shell-quote copy and verifies its version and an argument quote/parse round trip. These target the observed findings without weakening the vulnerability gate; successful image scanning remains required. See [image pins](../../Dockerfile) and [runtime locks](../../preseed/agents/pi/package-lock.json). <!-- @impl: scripts/ci/smoke-openvscode-sidebar-image.mjs::verifyShellQuoteRuntime -->
 
-CVE-2026-78667 and CVE-2026-97031 are owner-authorized CVE-level exceptions for Go server-path findings in session CLIs, reviewed by October 16. Verified latest gh/lazygit artifacts still embed affected Go versions; bumping those releases alone does not fix them. Residual CLI-process risk is accepted, not disproved. The entries affect every scanner target; reassess any new Go server and retire when pinned CLI builds use fixed Go. See [scope and removal conditions](../../.trivyignore).
+CVE-2026-78667 and CVE-2026-97031 are owner-authorized, image-wide exceptions for Go server-path findings. The earlier rationale covered upstream `gh` and LazyGit binaries. The image now builds both from source and verifies embedded Go 1.27.4. <!-- @impl: Dockerfile::gh-builder --> <!-- @impl: Dockerfile::lazygit-builder -->
+
+The exceptions still apply across scanner targets. Reassess if a Go server is introduced, and retire the entries only after a fresh scan without them confirms the findings are absent. See [the CVE-level entries](../../.trivyignore).
 
 Historical CVE-retirement receipts remain in Git and Actions; they are not current scanner results.
 
