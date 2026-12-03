@@ -197,6 +197,7 @@ describe('remote Review concrete operation and exact checkout applicability', ()
     try {
       await app.emit('tool_result', { toolName, input, result: { content: [{ type: 'text', text }] } });
       expect(app.submitted).toMatchObject([{ repositoryId: 138, pullRequest: 42, targetHead: head }]);
+      if ('command' in input && input.command === bodyPipeline) expect(app.submitted[0]?.targetBase).toBe('develop');
       expect(app.messages[0]).toMatchObject({ customType: 'pr-boundary-remote-plan' });
     } finally { await app.emit('session_shutdown'); app.dispose(); }
   });

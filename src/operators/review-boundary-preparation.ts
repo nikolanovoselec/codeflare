@@ -111,7 +111,8 @@ export async function prepareVerifiedBoundary(
     number: number; node_id: string; state: string; head: { sha: string; ref: string; repo: { id: number } };
     base: { sha: string; ref: string; repo: { id: number } };
   };
-  if (!/^[a-f0-9]{40}$/i.test(pullRequest?.base?.sha ?? '')) throw Error('PR base unavailable');
+  if (!/^[a-f0-9]{40}$/i.test(pullRequest?.base?.sha ?? '')
+    || (input.targetBase !== undefined && pullRequest.base.ref !== input.targetBase)) throw Error('PR base unavailable');
   if (ready.creation && (repo?.node_id !== ready.creation.repositoryNodeId
     || pullRequest.node_id !== ready.creation.pullRequestNodeId
     || pullRequest.head.ref !== ready.creation.headRefName

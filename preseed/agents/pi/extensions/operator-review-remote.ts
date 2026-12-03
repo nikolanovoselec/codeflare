@@ -10,7 +10,7 @@ const execFile = promisify(execFileCallback);
 type RejectedFinding = { findingId: string; priorActivityId: string; priorRound: number;
   priorHead: string; originalReportDigest: string; rationale: string; evidence: string };
 type Boundary = { repository: string; repositoryId: number; pullRequest: number; head: string; repo: string;
-  rejectedFindings?: RejectedFinding[]; ciRequired?: boolean };
+  targetBase?: string; rejectedFindings?: RejectedFinding[]; ciRequired?: boolean };
 export type OperatorReviewRemoteController = {
   launchConsented(review: ConsentedReview, ctx: any, isCurrent: () => boolean): Promise<void>;
 };
@@ -494,7 +494,7 @@ export async function currentOperatorBoundary(event: any, ctx: any,
       if (githubRepository(url) !== (pr.headRepository?.nameWithOwner ?? target.nameWithOwner).toLowerCase()) return;
     }
     return { repository: target.nameWithOwner, repositoryId, pullRequest: pr.number,
-      head: pr.headRefOid, repo };
+      head: pr.headRefOid, repo, ...(created?.revision && { targetBase: created.revision.base }) };
   } catch { return; }
 }
 function parseSelection(output: string, boundary: Boundary): Selection {
@@ -527,7 +527,7 @@ export async function selectOperatorBoundary(boundary: Boundary,
     && rejected.every(row => row.priorHead === rejected[0]!.priorHead);
   const encoded = Buffer.from(JSON.stringify({ repositoryId: boundary.repositoryId,
     pullRequest: boundary.pullRequest, acknowledgedHead: valid ? rejected[0]!.priorHead : null,
-    targetHead: boundary.head, payload: { range: null,
+    targetHead: boundary.head, ...(boundary.targetBase && { targetBase: boundary.targetBase }), payload: { range: null,
       ...(valid ? { rejectedFindings: rejected.map(row => ({ findingId: row.findingId,
         priorActivityId: row.priorActivityId, priorRound: row.priorRound, priorHead: row.priorHead,
         originalReportDigest: row.originalReportDigest, rationale: row.rationale, evidence: row.evidence })) }

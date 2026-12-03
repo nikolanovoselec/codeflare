@@ -495,6 +495,7 @@ export class GitHubInterceptor extends WorkerEntrypoint<Env> {
           || !metadata.head.ref || !/^[A-Za-z0-9._/-]+$/.test(metadata.head.ref)
           || metadata.base?.repo?.id !== input.repositoryId
           || !/^(main|master|develop)$/.test(metadata.base?.ref ?? '')
+          || (input.targetBase !== undefined && metadata.base?.ref !== input.targetBase)
           || !/^[a-f0-9]{40}$/i.test(metadata.base?.sha ?? '')) throw Error('PR moved');
         const remote: { context?: { session: BoundarySession; sessionId: string; generation: number;
           authority: Awaited<ReturnType<typeof requireOperatorHumanContext>> } } = {};
@@ -558,9 +559,10 @@ export class GitHubInterceptor extends WorkerEntrypoint<Env> {
           this.ctx.waitUntil((async () => {
             try {
               const metadata = JSON.parse(new TextDecoder().decode(metadataBytes)) as {
-                number?: number; head?: { sha?: string; ref?: string };
+                number?: number; head?: { sha?: string; ref?: string }; base?: { ref?: string };
               };
-              if (metadata.number !== input.pullRequest || metadata.head?.sha !== input.targetHead) return;
+              if (metadata.number !== input.pullRequest || metadata.head?.sha !== input.targetHead
+                || (input.targetBase !== undefined && metadata.base?.ref !== input.targetBase)) return;
               const session = this.env.CONTAINER.getByName(getContainerId(bucket, sessionId)) as unknown as BoundarySession;
               const sealed = await session.openReviewHuman({ bucket, sessionId, email: props.user });
               await requireOperatorHumanContext(new Request(url, { headers: { 'cf-access-jwt-assertion': sealed.accessJwt } }),

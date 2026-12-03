@@ -732,6 +732,26 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(app.sent).toEqual([]);
   });
 
+  it('retries a lagging GitHub head for an exact pipeline receipt', async () => {
+    const input = fixture();
+    const queryPr = vi.fn(async () => input.pr).mockResolvedValueOnce({ ...input.pr, headRefOid: input.base });
+    const app = await harness(input, [], { queryPr, headRetryDelaysMs: [0, 1], sleep: async () => {} }, async () => 'local');
+    await app.emit('tool_result', boundary(bodyPipeline, 'pipeline-head-sync', projectedReceipt(input.head)));
+    expect(app.sent[0]?.details).toMatchObject({ ciEvent: 'pr-create', head: input.head });
+  });
+
+  it('does not inherit delivery CI from a legacy REST outage record', async () => {
+    const input = fixture();
+    append(input.sessionFile, { type: 'custom', customType: 'pr-boundary-launch-blocked', data: {
+      repo: input.repo, branch: input.pr.headRefName, head: input.head, boundaryToolUseId: 'legacy-rest',
+      event: 'pr-create', command: `${restCommand} --input -`, createdPrUrl: 'https://github.com/owner/repo/pull/42',
+    } });
+    const app = await harness(input, ['Launch review'], { queryPr: async () => ({ ...input.pr, baseRefName: 'develop' }) });
+    await app.emit('session_start');
+    expect(app.prompts[0]?.options).toEqual(['Mark review complete', 'Launch review']);
+    expect(app.sent[0]?.details?.ciEvent).toBeUndefined();
+  });
+
   it('does not recover pipeline delivery after the PR is retargeted', async () => {
     const { PR_LOOKUP_FAILED } = await import('../../../preseed/agents/pi/extensions/review-enforcement');
     const input = fixture();

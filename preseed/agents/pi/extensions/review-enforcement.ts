@@ -177,6 +177,7 @@ async function currentReview(
   if (!branch) return undefined;
   const head = await (dependencies.queryHead ?? queryHead)(root, "HEAD");
   if (!head || !fullSha(head)) return PR_LOOKUP_FAILED;
+  if (createdPr?.revision && createdPr.revision.head !== head) return undefined;
   onCheckout?.(branch, head);
   const sleep = dependencies.sleep ?? defaultSleep;
   const lookupRepository = dependencies.queryRepository ?? queryRepository;
@@ -206,7 +207,8 @@ async function currentReview(
     }
     lookupFailed = false;
     if (!isEnforcedPr(pr) || pr.headRefName !== branch) return undefined;
-    if (createdPr && !matchesCreatedPr(createdPr, pr)) return undefined;
+    if (createdPr && (pr.number !== createdPr.number
+      || (createdPr.revision && pr.baseRefName !== createdPr.revision.base))) return undefined;
     if (command && !exposureTargetsCheckedOutBranch(command, {
       branch: pr.headRefName,
       pr: pr.number,
@@ -216,6 +218,7 @@ async function currentReview(
       if (!ciEvent) return undefined;
       continue;
     }
+    if (createdPr && !matchesCreatedPr(createdPr, pr)) return undefined;
     return {
       repo: root,
       file,
@@ -581,7 +584,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (recoverable) {
         pi.appendEntry("pr-boundary-launch-blocked", { repo, ...deliveryCheckout, boundaryToolUseId,
           event: ciEvent, command, createdPrUrl: createdPr?.url,
-          ...(createdPr?.revision && { createdPrRevision: createdPr.revision }) });
+          ...(createdPr && { createdPrRevision: createdPr.revision ?? null }) });
       }
       ctx.ui?.notify(recoverable
         ? "PR review plan not sent: PR verification unavailable. When GitHub is reachable, reopen the same checkout and choose Launch review to recover review and CI."
@@ -607,7 +610,9 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (classifyReviewBoundaryCommand(saved.command).kind === "pr-create") {
         target = typeof saved.createdPrUrl === "string" ? createdPrTarget(saved.createdPrUrl) : undefined;
         if (!target) continue;
-        if (saved.createdPrRevision !== undefined) {
+        // Legacy REST entries normalized pipelines to a standalone POST and lost the revision.
+        if (saved.createdPrRevision === undefined && reviewApiPrCreationRepository(saved.command)) continue;
+        if (saved.createdPrRevision != null) {
           const revision = createdPrRevision(saved.createdPrRevision?.head, saved.createdPrRevision?.base);
           if (!revision) continue;
           target = { ...target, revision };

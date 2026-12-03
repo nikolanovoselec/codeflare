@@ -180,7 +180,15 @@ In a repository containing `sdd/README.md`, a push qualifies only when the check
 
 In Pi, a successful standalone `gh api -X POST repos/<owner>/<repo>/pulls` qualifies only with one receipt identifying the exact PR web URL for that repository. Other compound, background, batch, and multi-response results do not qualify as creation receipts. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::createdRestPrTarget --> With exactly two commands, `git push … && gh api -X POST repos/<owner>/<repo>/pulls` can qualify for the push if the whole call succeeds and the push matches the checked-out head. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::attributableReviewInvocation --> Standalone receipt forms are a bare web URL, a JSON string containing that URL, or a JSON object with a top-level `html_url` (or `url` if `html_url` is absent or null). An object’s `number`, if present, must equal the PR number in the URL; the protected base, checked-out branch, and exact head still have to match. REST reads and edits do not qualify ([REQ-AGENT-036 AC1](../../sdd/spec/agents.md#req-agent-036-pr-boundary-review-trigger-conditions)).
 
-In Pi’s Bash tool, pipe `jq -n --rawfile body /dev/stdin` with a quoted heredoc directly into the final `gh api -X POST … --input -` call. Keep `--jq '{number,html_url,head:.head.sha,base:.base.ref}'` unchanged. The result must be one JSON object with the PR number and matching web URL, full head SHA, and protected base. Review independently verifies the checkout and PR, including the receipt’s head and base. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewRestBodyPipeline -->
+In Pi’s Bash tool, feed the quoted heredoc to `jq` and pipe its output directly into the final POST, as in this example. Replace the repository, branch, title, and body with your PR details. Keep the response projection unchanged. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewRestBodyPipeline -->
+
+```bash
+jq -n --rawfile body /dev/stdin '{title:"Fix checkout",head:"develop",base:"main",body:$body}' <<'EOF' | gh api -X POST repos/OWNER/REPOSITORY/pulls --input - --jq '{number,html_url,head:.head.sha,base:.base.ref}'
+Describe the change here.
+EOF
+```
+
+The result must be one JSON object with the PR number and matching web URL, full head SHA, and protected base. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::createdRestPrTarget --> Review independently verifies the checkout and PR, including the receipt’s head and base. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::matchesCreatedPr -->
 
 Run a consent-eligible merge in its own Pi tool call ([REQ-AGENT-168](../../sdd/spec/agents.md#req-agent-168-review-boundary-classification)). <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::registerOperatorReviewSelector -->
 

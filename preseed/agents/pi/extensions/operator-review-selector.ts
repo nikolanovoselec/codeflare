@@ -327,6 +327,7 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
     if (!Number.isSafeInteger(id) || id < 1) return unavailable();
     const encoded = Buffer.from(JSON.stringify({ repositoryId: id, pullRequest: pr.number,
       acknowledgedHead: null, targetHead: checkout.head,
+      ...(created?.revision && { targetBase: created.revision.base }),
       payload: { range: null, rejectedFindingsStatus: 'unavailable' } }), 'utf8').toString('base64');
     const { stdout } = await runner('gh', ['api', '--hostname', 'github.com', '--include',
       '-H', 'x-codeflare-operator-boundary-select: check',
