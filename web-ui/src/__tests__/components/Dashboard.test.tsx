@@ -934,15 +934,19 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     } finally { vi.useRealTimers(); counts.mockRestore(); }
   });
 
-  it('REQ-GITHUB-332: shows unavailable for a non-retryable list failure', async () => {
+  it('REQ-GITHUB-332: offers the existing reconnect flow for a non-retryable list failure', async () => {
     (githubStore as any)._setEnabled(true);
     (githubStore as any)._setLogin('octocat');
     githubFixture._setRepoPage({ ...initialRepoPage, error: 'Repository listing forbidden' });
     render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
     const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
-    expect(await details.findByText('Repository shortcuts unavailable.')).toBeVisible();
+    const reconnect = await details.findByRole('button', { name: 'CLICK HERE TO RECONNECT GITHUB' });
+    expect(within(reconnect).getByText('CLICK HERE TO', { exact: true })).toBeVisible();
+    expect(within(reconnect).getByText('RECONNECT GITHUB', { exact: true })).toBeVisible();
     expect(details.queryByText('FAILED. RETRYING.')).not.toBeInTheDocument();
     expect(details.queryByText('NOTHING TO SHOW.')).not.toBeInTheDocument();
+    fireEvent.click(reconnect);
+    expect(await screen.findByTestId('github-tier-dialog')).toBeVisible();
   });
 
   it('REQ-GITHUB-332: offers reconnection instead of retrying a disconnected repository list', async () => {
@@ -1082,7 +1086,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       githubFixture._setRepos([kind === 'valid timestamp' ? newestRepo : { ...newestRepo, updated_at: 'unknown' }]);
       githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
       expect(details.getByText('Loading owned repository counts…')).toBeVisible();
-      expect(details.queryByText('Repository shortcuts unavailable.')).not.toBeInTheDocument();
+      expect(details.queryByRole('button', { name: 'CLICK HERE TO RECONNECT GITHUB' })).not.toBeInTheDocument();
       expect(details.queryByRole('button', { name: 'Clone into a session: team/newest' })).not.toBeInTheDocument();
       settle(snapshot);
       expect(await details.findByText('11', { exact: true })).toBeVisible();

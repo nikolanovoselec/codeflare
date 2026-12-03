@@ -15,7 +15,7 @@ import { githubStore } from '../../stores/github';
 // pattern); picking a level connects with ?tier=. Enterprise uses an admin-
 // configured provider and receives the existing bare URL. An optional corporate
 // sign-in step comes before either flow; no OAuth state is minted until Connect.
-const ConnectCard: Component<{ compact?: boolean; connected?: boolean }> = props => {
+const ConnectCard: Component<{ compact?: boolean; connected?: boolean; reconnect?: boolean }> = props => {
   const [dialogOpen, setDialogOpen] = createSignal(false);
   const [tier, setTier] = createSignal<ScopeTier>('recommended');
   const [btnRef, setBtnRef] = createSignal<HTMLButtonElement>();
@@ -59,7 +59,7 @@ const ConnectCard: Component<{ compact?: boolean; connected?: boolean }> = props
   return (
     <div class={props.connected ? 'github-connected-sign-in' : props.compact ? undefined : 'github-connect-card'}
       data-testid={props.connected || props.compact ? undefined : 'github-connect-card'}>
-      <Show when={!props.compact && !props.connected}>
+      <Show when={!props.compact && !props.connected && !props.reconnect}>
         <Icon path={mdiGithub} size={32} class="github-connect-icon" />
         <p class="github-connect-text">Connect your GitHub account to browse your repositories.</p>
       </Show>
@@ -67,7 +67,7 @@ const ConnectCard: Component<{ compact?: boolean; connected?: boolean }> = props
         type="button"
         ref={setBtnRef}
         class={props.connected ? 'icon-button' : props.compact ? 'dashboard-github-card__empty dashboard-github-card__connect' : 'github-connect-btn'}
-        aria-label={props.connected ? 'Manage GitHub connection' : props.compact ? 'NOT CONNECTED. CONNECT GITHUB.' : undefined}
+        aria-label={props.connected ? 'Manage GitHub connection' : props.compact && props.reconnect ? 'CLICK HERE TO RECONNECT GITHUB' : props.compact ? 'NOT CONNECTED. CONNECT GITHUB.' : undefined}
         title={props.connected ? 'Manage GitHub connection' : undefined}
         data-testid={props.connected || props.compact ? undefined : 'github-connect-btn'}
         data-href={githubConnectUrl()}
@@ -76,11 +76,11 @@ const ConnectCard: Component<{ compact?: boolean; connected?: boolean }> = props
         <Show when={props.compact && !props.connected} fallback={
           <>
             <Icon path={props.connected ? mdiConnection : mdiGithub} size={16} />
-            <Show when={!props.connected}><span>Connect GitHub</span></Show>
+            <Show when={!props.connected}><span>{props.reconnect ? 'Reconnect GitHub' : 'Connect GitHub'}</span></Show>
           </>
         }>
-          <span>NOT CONNECTED.</span>
-          <span>CONNECT GITHUB.</span>
+          <span>{props.reconnect ? 'CLICK HERE TO' : 'NOT CONNECTED.'}</span>
+          <span>{props.reconnect ? 'RECONNECT GITHUB' : 'CONNECT GITHUB.'}</span>
         </Show>
       </button>
       <Show when={githubStore.status?.signInUrl}>
@@ -92,7 +92,7 @@ const ConnectCard: Component<{ compact?: boolean; connected?: boolean }> = props
             }}
           >
             <h2>Corporate GitHub sign-in</h2>
-            <p>Open your organization’s GitHub sign-in page in a new tab. When you’re done, return to Codeflare and use {props.connected ? 'the plug button' : 'Connect GitHub'} again.</p>
+            <p>Open your organization’s GitHub sign-in page in a new tab. When you’re done, return to Codeflare and use {props.connected ? 'the plug button' : props.reconnect ? 'Reconnect GitHub' : 'Connect GitHub'} again.</p>
             <div class="github-sign-in-actions">
               <a class="github-connect-btn github-sign-in-primary" href={url()} target="_blank" rel="noopener noreferrer" onClick={() => {
                 openedSignInUrl = url();

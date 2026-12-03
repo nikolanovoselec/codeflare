@@ -851,7 +851,10 @@ const Dashboard: Component<DashboardProps> = (props) => {
                           <Show when={recentRepos().length > 0} fallback={
                             <Show when={knownEmptyRepos()} fallback={
                               <Show when={githubStore.canRetryInitialRepos || retryingRepos()} fallback={
-                                <span class="type-hint" role="status">{githubStore.loading || (githubStore.page === 0 && !githubStore.error) ? 'Loading repositories…' : 'Repository shortcuts unavailable.'}</span>
+                                <Show when={githubStore.error && !githubStore.loading}
+                                  fallback={<span class="type-hint" role="status">Loading repositories…</span>}>
+                                  <ConnectCard compact reconnect />
+                                </Show>
                               }>
                                 <div class="dashboard-github-card__empty" role="status">
                                   <span>CONNECTION TO GITHUB</span>

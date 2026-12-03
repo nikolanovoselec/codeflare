@@ -23,6 +23,7 @@ vi.mock('../../lib/mobile', async (importOriginal) => {
   return { ...actual, isTouchDevice: () => mockIsTouchDevice() };
 });
 
+import { ApiError } from '../../api/fetch-helper';
 import GitHubPanel from '../../components/github/GitHubPanel';
 import { _resetForTests } from '../../stores/github';
 import { sessionStore } from '../../stores/session';
@@ -59,6 +60,29 @@ describe('GitHubPanel Component', () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it('REQ-GITHUB-009: rejected credentials offer reconnect instead of retry', async () => {
+    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: true, login: 'octocat' });
+    mockGetGithubRepos.mockRejectedValueOnce(Object.assign(new ApiError('GitHub repo list failed', 502, 'Bad Gateway'),
+      { code: 'GITHUB_CREDENTIAL_REJECTED' }));
+    render(() => <GitHubPanel />);
+    const reconnect = await screen.findByRole('button', { name: 'Reconnect GitHub' });
+    expect(screen.getByText('GitHub rejected your connection. Reconnect to load your repositories.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Retry loading repositories' })).not.toBeInTheDocument();
+    fireEvent.click(reconnect);
+    expect(await screen.findByTestId('github-tier-dialog')).toBeVisible();
+  });
+
+  it('REQ-GITHUB-009: a temporary list failure can be retried', async () => {
+    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: true, login: 'octocat' });
+    mockGetGithubRepos.mockRejectedValueOnce(Object.assign(new ApiError('GitHub repo list failed', 502, 'Bad Gateway'),
+      { code: 'UPSTREAM_ERROR' })).mockResolvedValueOnce({ repos: [makeRepo()], page: 1, hasMore: false });
+    render(() => <GitHubPanel />);
+    const retry = await screen.findByRole('button', { name: 'Retry loading repositories' });
+    expect(screen.getByText('Couldn’t load repositories. Try again in a moment.')).toBeVisible();
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('github-repo-row')).toBeVisible();
   });
 
   it('renders nothing when status.enabled is false', async () => {

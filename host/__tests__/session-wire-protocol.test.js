@@ -94,7 +94,7 @@ it('coordinates Vibe attention alongside Code and never grants PTY authority to 
     session.clients.add(code);
     session.attachAttentionClient(vibe);
     assert.equal(session.canResize(vibe), false);
-    session.enqueueAgentEvent('goal-blocked');
+    session.enqueueAgentEvent('input-required');
     const event = JSON.parse(vibe.sent[0]);
     assert.deepEqual(JSON.parse(code.sent[0]), event);
     session.submitAgentEventDisposition(event.eventId, code, 'display-request');
@@ -211,10 +211,10 @@ it('REQ-TERM-028 AC5: Host attention WebSocket handles dispositions, not PTY tra
   await flush(code);
   const eventOnCode = frame(code);
   const eventOnVibe = frame(vibe);
-  session.enqueueAgentEvent('goal-blocked');
+  session.enqueueAgentEvent('input-required');
   const event = JSON.parse(await eventOnVibe);
   assert.equal(event.type, 'agent-event');
-  assert.equal(event.kind, 'goal-blocked');
+  assert.equal(event.kind, 'input-required');
   assert.deepEqual(JSON.parse(await eventOnCode), event);
   assert.deepEqual(vibeFrames, [JSON.stringify(event)], 'attention receives the shared event, not PTY output');
   vibe.send('not a PTY keystroke');

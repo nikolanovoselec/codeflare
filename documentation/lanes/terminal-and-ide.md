@@ -503,7 +503,7 @@ Compare the GitHub and Storage card bounds, surface color, border, corner radius
 
 For [REQ-GITHUB-332](../../sdd/spec/github.md#req-github-332-vibe-repository-list-recovery), use an authorized browser fixture with unavailable counts and no loaded shortcuts. Return `503 GITHUB_REFRESH_UNAVAILABLE` on the first list request and an empty success on the next. Stay on Dashboard without reloading or clicking. Verify the centered **CONNECTION TO GITHUB** and **FAILED. RETRYING.** lines give way to the empty copy. Mark this browser check unexercised if the fixture is unavailable. In a separate case, start watching `/api/github/repos` in Network before returning `409 NOT_CONNECTED`. Verify the GitHub connection action appears. Keep Dashboard open for ten seconds after the response and confirm no automatic retry occurs before using the connection action.
 
-With no verified counts or shortcuts, return `502 GITHUB_CREDENTIAL_REJECTED` for the initial list. Expect **Repository shortcuts unavailable.**, without reconnect or empty-account copy. Stay on Dashboard for ten seconds and verify no timed list retry.
+With no verified counts or shortcuts, return `502 GITHUB_CREDENTIAL_REJECTED` for the initial list. Expect **CLICK HERE TO** and **RECONNECT GITHUB** on two lines, not empty-account copy. Stay on Dashboard for ten seconds and verify no timed list retry. Activate the button and verify it opens the existing GitHub connection flow.
 
 After restore, check that the clone directory is the Git checkout root, its `origin` matches the selected `owner/repo`, and its checked-out branch matches the known default. A selected repo or a clone request alone does not pass. Record any case without the required fixture or authorization as unexercised.
 
