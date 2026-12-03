@@ -33,6 +33,7 @@ const SelectableSessionCard: Component<SelectableSessionCardProps> = (props) => 
         isActive={props.isActive}
         resumeDisabled={props.selecting}
         selectionDisabled={props.modeDisabled}
+        activationDisabled={props.selecting && props.session.workspace === 'vscode'}
         onSelect={props.onSelect}
         onStop={props.onStop}
         onDelete={props.onDelete}

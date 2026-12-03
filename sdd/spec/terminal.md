@@ -746,6 +746,7 @@ None.
 - The user can cancel selection if fewer than two eligible sessions remain. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-TERM-013: queued shutdown frees a selected slot and leaves Cancel available) -->
 - If the viewport can no longer support MultiView, exit selection without launching. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @test: web-ui/src/__tests__/components/SessionDropdown.test.tsx (REQ-TERM-013: resizing to phone exits selection without launching) -->
 - Resume for unmerged memory is unavailable while choosing MultiView panes. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.shutdown.test.tsx (REQ-TERM-013: recovery Resume is disabled while selecting MultiView panes) -->
+- While choosing panes, switching a session to Vibe dismisses its open actions menu. VS Code rows retain session actions but cannot be activated. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @impl: web-ui/src/components/SelectableSessionCard.tsx::SelectableSessionCard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.shutdown.test.tsx (REQ-TERM-013: MultiView dismisses a row menu on switching to Vibe but preserves VS Code actions) -->
 - Capacity decisions must come from a shared viewport-capacity helper.
 
 **Priority:** P1

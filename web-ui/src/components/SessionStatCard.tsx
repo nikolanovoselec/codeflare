@@ -46,6 +46,7 @@ interface SessionStatCardProps {
   isActive: boolean;
   resumeDisabled?: boolean;
   selectionDisabled?: boolean;
+  activationDisabled?: boolean;
   onSelect: () => void;
   onStop: () => void;
   onDelete: () => void;
@@ -116,7 +117,7 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
     && !sessionStore.isMemoryRetryPending(props.session.id) && !isStoppedForManagedSeedUpdate();
   const isSelectionEnabled = () => !props.selectionDisabled && (memoryNotMerged()
     ? canRecoverMemory() && !props.resumeDisabled
-    : isActionable() && !phase() && !isStoppedForManagedSeedUpdate());
+    : !props.activationDisabled && isActionable() && !phase() && !isStoppedForManagedSeedUpdate());
   const muted = () => props.selectionDisabled || (isStoppedForManagedSeedUpdate() && !shutdownInProgress());
   const select = () => {
     if (!isSelectionEnabled()) return;

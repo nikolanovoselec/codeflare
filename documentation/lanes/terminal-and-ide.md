@@ -659,7 +659,7 @@ Use authorized disposable Integration sessions on the selected image. These are 
 
 MultiView is available in Code on tablet (two panes) and desktop (two to four). It is hidden on phones and in Vibe. Vibe preserves saved membership; in Code, reopen `MultiView #1` if two eligible terminal members remain. Saved membership includes initializing or mounted Code sessions: starting, running, unreachable or stopping. Stopped, errored, Vibe and VS Code sessions are excluded. [REQ-TERM-012](../../sdd/spec/terminal.md#req-term-012-multiview-virtual-session-workspace), [REQ-TERM-013](../../sdd/spec/terminal.md#req-term-013-multiview-selection-flow).
 
-New selection requires two running or initializing Code sessions. Vibe rows stay visible but use Dashboard’s managed-update disabled style. Exit selection or use Dashboard to access their session actions. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard -->
+New selection requires two running or initializing Code sessions. Vibe rows stay visible but use Dashboard’s managed-update disabled style. Exit selection or use Dashboard to access their session actions. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard --> <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown -->
 
 Active shutdown makes a session ineligible even if it still reports running. A selected session entering shutdown frees its slot; Cancel remains available if too few choices remain. Resume for unmerged memory is disabled while choosing panes. Resizing to a viewport without MultiView exits selection without launching. These picker rules do not change saved workspace membership. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @impl: web-ui/src/components/SelectableSessionCard.tsx::SelectableSessionCard -->
 
@@ -963,7 +963,7 @@ AC6: While harmless output is pending, leave the visible terminal so its client 
 ### MultiView selected-row presentation (REQ-TERM-013)
 
 
-AC6: On a tablet/desktop in Code with two authorized running Code sessions, open the session switcher and enter MultiView selection. Toggle one eligible row on then off without launching. Pass only when its selected appearance uses the success visual variant, is distinct from the unselected row, and clears when deselected. Record the visible row states, not merely a DOM attribute. A selected attribute with the wrong visual variant fails.
+AC6: On tablet or desktop in Code, use a browser workspace with no saved MultiView and two authorized running Code sessions that aren’t shutting down. Enter MultiView selection and toggle an initially unselected row on then off without launching. Pass only when its selected appearance uses the success visual variant, is distinct from the unselected row, and clears when deselected. Record the visible row states, not merely a DOM attribute. A selected attribute with the wrong visual variant fails.
 
 <a id="req-term-032-manual-qualification"></a>
 ### Classic OSC52 isolation and permission (REQ-TERM-032)

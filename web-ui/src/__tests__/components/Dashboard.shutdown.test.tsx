@@ -648,7 +648,7 @@ it('REQ-TERM-013: MultiView dismisses a row menu on switching to Vibe but preser
   const code = { id: 'code-one', name: 'Code one', status: 'running' as const,
     createdAt: stamp, lastAccessedAt: stamp };
   const other = { ...code, id: 'code-two', name: 'Code two' };
-  const editor = { ...code, id: 'editor', name: 'Editor', workspace: 'vscode' as const };
+  const editor = { ...code, id: 'editor', name: 'Editor', workspace: 'vscode' as const, editorReady: true };
   const [sessions, setSessions] = createSignal<SessionWithStatus[]>([code, other, editor]);
   render(() => <SessionDropdown isOpen sessions={sessions()} activeSessionId={code.id}
     onSelectSession={() => {}} onStopSession={() => {}} onDeleteSession={() => {}}
@@ -656,7 +656,9 @@ it('REQ-TERM-013: MultiView dismisses a row menu on switching to Vibe but preser
       onLaunch: () => {}, onOpen: () => {}, onClose: () => {} }} />);
   const actions = (id: string) => within(screen.getByTestId(`session-stat-card-${id}`))
     .getByRole('button', { name: 'Session actions' });
+  expect(screen.getByRole('button', { name: 'Activate session Editor' })).toBeEnabled();
   fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
+  expect(screen.queryByRole('button', { name: 'Activate session Editor' })).not.toBeInTheDocument();
   fireEvent.click(actions(editor.id));
   expect(screen.getByRole('button', { name: 'Stop' })).toBeVisible();
   fireEvent.click(actions(other.id));
