@@ -1115,7 +1115,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Acceptance Criteria:**
 
-1. A ready, empty Chat without an open side pane starts with the composer centered and no history space, even if its history becomes ready after early measurements. On capable images, size the preloaded empty frame before enabling Open. <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (sizes late empty history before making the preloaded frame available to Open) --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts an empty history that becomes ready after startup sampling ends, without reloading) -->
+1. A ready, empty Chat without an open side pane starts with the composer centered and no history space, even if its history becomes ready after early measurements. On capable images, size the preloaded empty frame before enabling Open. <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (sizes late empty history before making the preloaded frame available to Open) --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts an empty history that becomes ready after startup sampling ends, without reloading) -->
 2. The first visible message expands compact Chat from its center to its normal limits. Reduced motion skips the animation. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 3. A restored Chat with populated history opens at full size. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 4. On phones, compact Chat centers in the space below the top-edge session header. Expanding Chat does not move that header. The edge-to-edge compact panel keeps a gray outline. <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--chat --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
@@ -1135,7 +1135,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Dependencies:** [REQ-AGENT-280](#req-agent-280-attachment-gated-workspace-reveal)
 
-**Verification:** Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Automated: [Delayed history and preloaded Open sizing](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Planned
 
