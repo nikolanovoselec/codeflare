@@ -4,7 +4,7 @@
     "@calesennett/pi-codex-fast": "0.1.14",
     "@dumbmice/pi-todo-loop": "0.4.0",
     "@earendil-works/pi-coding-agent": "1.7.0",
-    "@gotgenes/pi-subagents": "25.0.5",
+    "@gotgenes/pi-subagents": "26.0.0",
     "@juicesharp/rpiv-advisor": "2.15.0",
     "@juicesharp/rpiv-ask-user-question": "2.15.0",
     "@juicesharp/rpiv-todo": "2.15.0",
