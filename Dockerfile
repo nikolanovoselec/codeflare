@@ -81,8 +81,8 @@ RUN curl -fsSL "https://codeload.github.com/cli/cli/tar.gz/529111a21612ff1e29dc4
 FROM rclone-builder AS lazygit-builder
 WORKDIR /src/lazygit
 RUN LAZYGIT_VERSION="0.67.0" && \
-    LAZYGIT_COMMIT="e0fbfd50c36e1ef88c52297ca34750e640b4f5f4" && \
-    LAZYGIT_SHA256="NEEDS_UPDATE_SEE_PR_BODY" && \
+    LAZYGIT_COMMIT="22173ce7dd3b29cb1c78dee762666de5b243f0e2" && \
+    LAZYGIT_SHA256="9d722c2e10695c42272a9ed9c46c1023bb73f7faf469ccd4874d0726f34cd2bf" && \
     curl -fsSL "https://codeload.github.com/jesseduffield/lazygit/tar.gz/${LAZYGIT_COMMIT}" -o /tmp/lazygit-src.tar.gz && \
     echo "${LAZYGIT_SHA256}  /tmp/lazygit-src.tar.gz" | sha256sum -c - && \
     tar --strip-components=1 -xzf /tmp/lazygit-src.tar.gz && rm /tmp/lazygit-src.tar.gz && \
@@ -131,7 +131,7 @@ done
 IMPECCABLE
 
 # ---- Extension dependency installation honors its exact Node 22 engine ----
-FROM mirror.gcr.io/library/node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS openvscode-agent-sidebar-dependencies
+FROM mirror.gcr.io/library/node:22.21.1-bookworm-slim@sha256:25b3eb23a00590b7499f2a2ce939322727fcce1b15fdd69754fcd09536a3ae2c AS openvscode-agent-sidebar-dependencies
 WORKDIR /app/openvscode/agent-sidebar
 COPY openvscode/agent-sidebar/package.json openvscode/agent-sidebar/package-lock.json ./
 RUN node -e 'require("node:assert/strict").equal(process.versions.node, "22.21.1")' && npm ci
