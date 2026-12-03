@@ -469,7 +469,13 @@ describe('REQ-OPERATOR-053: exclusive local versus dedicated remote Review exten
     expect(app.messages).not.toContain('remote-result');
     expect(app.messages).toContain('pr-boundary-remote-unavailable');
   });
-  it.each(['local', 'remote-candidate'] as const)('dispatches piped PR creation after GitHub catches up (%s)', async mode => {
+  it.each([
+    ['local catch-up', 'local'],
+    ['remote catch-up', 'remote-candidate'],
+    ['selector retry exhaustion', 'remote-candidate'],
+    ['remote retry exhaustion', 'remote-candidate'],
+    ['checkout changes during remote retry', 'remote-candidate'],
+  ] as const)('requires a current checkout and GitHub head for piped PR creation (%s)', async (scenario, mode) => {
     vi.stubEnv('ENTERPRISE_MODE', 'active');
     vi.stubEnv('SESSION_MODE', 'advanced');
     vi.useFakeTimers();
@@ -480,15 +486,18 @@ describe('REQ-OPERATOR-053: exclusive local versus dedicated remote Review exten
       writeFileSync(join(repo, 'sdd/README.md'), 'requirements');
       const head = 'a'.repeat(40);
       const url = 'https://github.com/owner/repo/pull/42';
+      let localHead = head;
       let selectorReads = 0;
       let ownerReads = 0;
       const submissions: unknown[] = [];
       const runner = (async (program: string, args: string[]) => {
-        if (program === 'git') return { stdout: args[0] === 'config' ? '' : args[0] === 'rev-parse' ? head
+        if (program === 'git') return { stdout: args[0] === 'config' ? '' : args[0] === 'rev-parse' ? localHead
           : args[0] === 'symbolic-ref' ? 'feature' : 'origin\thttps://github.com/owner/repo.git (fetch)\n' };
         if (args[0] === 'pr') {
           const owner = args.includes('number,state,baseRefName,headRefName,headRefOid,headRepository');
-          const lagging = owner ? ++ownerReads === 1 : ++selectorReads <= 3;
+          const lagging = owner ? ++ownerReads === 1 || scenario === 'remote retry exhaustion'
+            : ++selectorReads <= 3 || scenario === 'selector retry exhaustion';
+          if (owner && ownerReads === 2 && scenario === 'checkout changes during remote retry') localHead = 'c'.repeat(40);
           return { stdout: JSON.stringify({ number: 42, state: 'OPEN', baseRefName: 'main', headRefName: 'feature',
             headRefOid: lagging ? 'b'.repeat(40) : head, url }) };
         }
@@ -510,14 +519,17 @@ describe('REQ-OPERATOR-053: exclusive local versus dedicated remote Review exten
       const command = `jq -n --rawfile body /dev/stdin '{body:$body}' <<'EOF' | gh api -X POST repos/owner/repo/pulls --input - --jq '{number,html_url,head:.head.sha,base:.base.ref}'\nNotes\nEOF`;
       const delivery = app.emit('tool_result', repo, { input: { command }, result: { content: [{ type: 'text',
         text: JSON.stringify({ number: 42, html_url: url, head, base: 'main' }) }] } });
-      await vi.advanceTimersByTimeAsync(12_000);
+      await vi.advanceTimersByTimeAsync(60_000);
       await delivery;
-      if (mode === 'local') {
+      if (scenario === 'local catch-up') {
         expect(app.messages).toContain('local-result');
         expect(submissions).toEqual([]);
-      } else {
+      } else if (scenario === 'remote catch-up') {
         expect(app.messages).toEqual(['pr-boundary-remote-plan']);
         expect(submissions).toMatchObject([{ pullRequest: 42, targetHead: head, targetBase: 'main' }]);
+      } else {
+        expect(submissions).toEqual([]);
+        expect(app.messages).toEqual([]);
       }
       await app.emit('session_shutdown', repo);
     } finally { vi.useRealTimers(); rmSync(repo, { recursive: true, force: true }); }

@@ -455,6 +455,13 @@ export async function currentOperatorBoundary(event: any, ctx: any,
         'number,state,baseRefName,headRefName,headRefOid,headRepository'], options);
       return JSON.parse(String(stdout));
     };
+    const checkoutStillMatches = async () => {
+      const [currentBranch, currentHead] = await Promise.all([
+        runner('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], options),
+        runner('git', ['rev-parse', 'HEAD'], options),
+      ]);
+      return String(currentBranch.stdout).trim() === branch && String(currentHead.stdout).trim() === localHead;
+    };
     let pr = await readPr();
     if (created?.revision) {
       for (const wait of REVIEW_HEAD_RETRY_DELAYS_MS.slice(1)) {
@@ -462,11 +469,7 @@ export async function currentOperatorBoundary(event: any, ctx: any,
         if (pr?.number !== created.number || pr.state !== 'OPEN' || pr.headRefName !== branch
           || pr.baseRefName !== created.revision.base || !sha.test(pr.headRefOid ?? '')) return;
         await new Promise<void>(resolve => setTimeout(resolve, wait));
-        const [currentBranch, currentHead] = await Promise.all([
-          runner('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], options),
-          runner('git', ['rev-parse', 'HEAD'], options),
-        ]);
-        if (String(currentBranch.stdout).trim() !== branch || String(currentHead.stdout).trim() !== localHead) return;
+        if (!await checkoutStillMatches()) return;
         pr = await readPr();
       }
     }
@@ -511,6 +514,7 @@ export async function currentOperatorBoundary(event: any, ctx: any,
         : String((await runner('git', ['remote', 'get-url', '--push', remote], options)).stdout).trim();
       if (githubRepository(url) !== (pr.headRepository?.nameWithOwner ?? target.nameWithOwner).toLowerCase()) return;
     }
+    if (created?.revision && !await checkoutStillMatches()) return;
     return { repository: target.nameWithOwner, repositoryId, pullRequest: pr.number,
       head: pr.headRefOid, repo, ...(created?.revision && { targetBase: created.revision.base }) };
   } catch { return; }
