@@ -198,6 +198,8 @@ For [REQ-AGENT-282](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigat
 
 Use these checks for the handoff header in [REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff) and panel sizing in [REQ-AGENT-287](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout).
 
+Close the on-screen keyboard before checking centering above the phone breakpoint. For keyboard-open placement, follow [Check tablet Chat keyboard fit](#check-tablet-chat-keyboard-fit).
+
 - Above the phone breakpoint, compare the outer iframe and the single Codeflare session header. Their left and right edges match, the header sits immediately above the frame, and the pair is centered in the workspace.
 - For a full-height conversation at 1200 CSS px wide with 900 CSS px left below the header, expect an 800 × 720 CSS px frame. At 900 px wide with 1600 px left below the header, expect 720 × 1200 CSS px.
 - At 1440 CSS px wide with 900 CSS px left below the header, expect a 1200 × 720 CSS px frame. Check the split separately with the workspace chevron below.
