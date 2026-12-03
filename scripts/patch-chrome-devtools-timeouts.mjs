@@ -11,8 +11,8 @@ import { pathToFileURL } from 'node:url';
 const profiles = [
   {
     file: 'McpPage.js',
-    original: 'ca0d99e9ea39443679ad7c82e4ea04a4e7c0e463280b35542084ed83f2c55e29',
-    prepared: '02f6083e369f6cfb1a69c0ad8dfb00b6ad97106b78bdcdd11670b912694fb7f8',
+    original: '74d15f55281d4fab7f539a532ad64ac5576e97059355c5dccc0e7db177af30cb',
+    prepared: '90516c43f7d107f7c3a3b2c8c3eabaea8e07f8418e5e03f338227c02ca03af29',
     replacements: [
       ['const DEFAULT_TIMEOUT = 5_000;', 'const DEFAULT_TIMEOUT = 360_000;'],
       ['const NAVIGATION_TIMEOUT = 10_000;', 'const NAVIGATION_TIMEOUT = 360_000;'],
@@ -20,8 +20,8 @@ const profiles = [
   },
   {
     file: 'BrowserManager.js',
-    original: '0bab07f29d0ac272c7ae0994b331863119470c4d58b24d36d50397fc1de07709',
-    prepared: 'f4fdc2302eeeff546f609ff2f6bf66698c487de2c04aa5f18d8ff814541fe881',
+    original: '76d1e3544204a7a832051ac228a8c7d7f5bc59a46a2bd1fc1e0272e219364002',
+    prepared: 'fdbdb4efe3925121178c0aeae101d8741e592379efe325b6689a4c82443b3674',
     replacements: [[
       '        if (wsEndpoint) {\n            connectOptions.browserWSEndpoint = wsEndpoint;',
       '        if (wsEndpoint) {\n            connectOptions.protocolTimeout = 360_000;\n            connectOptions.browserWSEndpoint = wsEndpoint;',
@@ -37,7 +37,7 @@ export function prepareChromeTimeouts(directory) {
   const info = lstatSync(manifestPath);
   if (!info.isFile() || info.isSymbolicLink()) throw Error('Unsafe Chrome SDK file');
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-  if (manifest.name !== 'chrome-devtools-mcp' || manifest.version !== '1.13.0') throw Error('Unreviewed Chrome SDK version');
+  if (manifest.name !== 'chrome-devtools-mcp' || manifest.version !== '1.14.0') throw Error('Unreviewed Chrome SDK version');
   for (const profile of profiles) {
     const path = join(root, 'out/Default/gen/src', profile.file);
     const info = lstatSync(path);
