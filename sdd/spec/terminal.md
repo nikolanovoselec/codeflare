@@ -1236,8 +1236,8 @@ None.
 
 **Constraints:**
 
-- After browser disconnect, the Host releases admission when the request finishes or at the five-second disconnect deadline, whichever comes first. At that deadline it aborts unfinished upstream work, including waits for headers. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyDialogSettlementTransport) -->
-- The normal upstream timeout may fire earlier when armed. During Chat opening, dialog settlement uses the startup signal instead. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy -->
+- After browser disconnect, the Host releases admission when the request finishes or at the five-second disconnect deadline, whichever comes first, aborting unfinished upstream work at the deadline even if headers have not arrived. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyDialogSettlementTransport) -->
+- The normal upstream timeout may end settlement earlier when armed, but during Chat opening the startup signal replaces that timeout. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy -->
 - Reconciliation remains event-specific and Session-bound.
 - Already copied or provider-accepted delivery remains bounded pickup residue.
 

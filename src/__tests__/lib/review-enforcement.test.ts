@@ -431,6 +431,27 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(app.sent).toHaveLength(0);
   });
 
+  it('asks through the selector after a recorded merge followed by an unattributable REST receipt', async () => {
+    const input = fixture();
+    const mergedHead = 'a'.repeat(40);
+    let head = input.head;
+    const app = await harness(input, [undefined], {
+      queryHead: async () => head,
+      queryPr: async () => head === mergedHead ? { ...input.pr, headRefOid: head } : undefined,
+    }, async () => 'local');
+    await app.emit('session_start');
+    const event = boundary('git merge --ff-only origin/develop && gh api -X POST repos/owner/repo/pulls',
+      'merge-before-rest', '{"number":42,"html_url":"https://github.com/owner/repo/pull/42"}');
+    await app.emit('tool_call', event);
+    head = mergedHead;
+    await app.emit('tool_result', event);
+    expect(app.prompts).toEqual([{
+      title: 'Review completion is missing for repo:feature.\nReason: no saved completion.',
+      options: ['Mark review complete', 'Launch review'],
+    }]);
+    expect(app.sent).toEqual([]);
+  });
+
   it('keeps PR merge commands silent without a successful checkout transition or with an exact marker', async () => {
     const input = fixture();
     const mergedHead = 'b'.repeat(40);
@@ -693,7 +714,7 @@ describe('Pi marker-or-dialog review ingress', () => {
 
   it('launches Review for a successful push before an unattributable REST receipt', async () => {
     const input = fixture();
-    const app = await harness(input, []);
+    const app = await harness(input, [], {}, async () => 'local');
     await app.emit('tool_result', boundary(`git push origin feature && ${restCommand}`, 'push-before-rest', restReceipt));
     expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan']);
     expect(app.sent[0]?.details).toMatchObject({ ciEvent: 'push', head: input.head });

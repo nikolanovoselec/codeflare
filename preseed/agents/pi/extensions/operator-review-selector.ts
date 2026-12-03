@@ -7,7 +7,7 @@ import { createReviewEnforcement, successful, type ReviewEnforcementController }
 import { createOperatorReviewRemote, githubRepository, type OperatorReviewRemoteController } from './operator-review-remote';
 import { findGitRoot, recallActiveRepo, resolveShellInvocationRepo, shellInvocations, type ShellInvocation } from './active-repo-memory';
 import { cloneTargetHadGit, cloneTargetPath, rememberCloneTargetHadGit } from './graphify-helpers';
-import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdRestPrTarget, isReviewTransitionSuspended, resultText, reviewApiPrCreationRepository } from './review-helpers';
+import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdRestPrTarget, isReviewMergeCommand, isReviewTransitionSuspended, resultText, reviewApiPrCreationRepository } from './review-helpers';
 
 const execFile = promisify(execFileCallback);
 type Mode = 'local' | 'remote' | 'unavailable' | 'none';
@@ -49,8 +49,8 @@ export function registerOperatorReviewSelector(pi: SelectorPi, dependencies: Dep
     // Attempted commands are not completed Git transitions. Preserve pre-tool guards.
     if (name === 'tool_result' && !successful(event)) return;
     if (name === 'session_shutdown') selectionEpoch += 1;
-    const clones = shellInvocations(event, (ctx as { cwd: string }).cwd)
-      .filter(invocation => classifyReviewBoundaryCommand(invocation.command).clone);
+    const invocations = shellInvocations(event, (ctx as { cwd: string }).cwd);
+    const clones = invocations.filter(invocation => classifyReviewBoundaryCommand(invocation.command).clone);
     if (clones.length && (name === 'tool_call' || name === 'tool_execution_start')) {
       ++selectionEpoch;
       // Record the existing consent guard without selecting or starting Review
@@ -66,12 +66,19 @@ export function registerOperatorReviewSelector(pi: SelectorPi, dependencies: Dep
     if (clones.length && name === 'tool_result'
       && ((event as any)?.isError === true || (event as any)?.result?.isError === true)) return;
     const candidates = (name === 'tool_call' || name === 'tool_result')
-      ? shellInvocations(event, (ctx as { cwd: string }).cwd)
-        .filter(item => Boolean(classifyReviewBoundaryCommand(item.command).kind))
+      ? invocations.filter(item => Boolean(classifyReviewBoundaryCommand(item.command).kind))
       : [];
     const invocation = attributableReviewInvocation(event, candidates, name === 'tool_result');
     const last = candidates.at(-1);
-    if (!invocation && last && reviewApiPrCreationRepository(last.command)) return;
+    if (!invocation && last && reviewApiPrCreationRepository(last.command)) {
+      // Reject the REST boundary but retain the local owner's merge observation.
+      if (selected === 'local' && local && (name === 'tool_result'
+        ? local.hasRecordedMerge(event)
+        : invocations.some(item => isReviewMergeCommand(item.command)))) {
+        for (const handler of handlers.local.get(name) ?? []) await handler(event, ctx);
+      }
+      return;
+    }
     const apiRepository = invocation && reviewApiPrCreationRepository(invocation.command);
     if (name === 'session_start' || invocation) {
       const revision = ++selectionEpoch;
