@@ -339,15 +339,30 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       if (measureSnapshot) snapshotDispatchMs = elapsed();
       // Node fetch can replace Host with the loopback authority. Stock checks
       // Host and Origin as a pair, so use Node HTTP with the verified public Host.
-      const result = await new Promise<IncomingMessage>((resolve, reject) => {
+      let reusedSocket = false;
+      const dispatch = (fresh: boolean) => new Promise<IncomingMessage>((resolve, reject) => {
         const upstream = http.request({ hostname, port: PI_WEB_PORT, path: `${url.pathname}${url.search}`,
           method: req.method,
           signal,
+          ...(fresh ? { agent: false } : {}),
           headers: { Host: new URL(origin).host, ...(req.headers.origin && { Origin: req.headers.origin }),
             ...(body !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }) },
         }, resolve);
-        upstream.once('error', reject);
+        upstream.once('error', (error) => {
+          reusedSocket = upstream.reusedSocket;
+          reject(error);
+        });
         upstream.end(body);
+      });
+      const result = await dispatch(false).catch((error: unknown) => {
+        // An idle keep-alive connection can close just as Node reuses it. Only
+        // replay passive reads that cannot open a writer, on a fresh connection.
+        if (reusedSocket && error instanceof Error && 'code' in error && error.code === 'ECONNRESET'
+          && read && (unreadCatalog || path.startsWith('/assets/')) && !signal?.aborted && !res.destroyed
+          && attachment === runtime.attachment && runtime.handoff.permits('chat', 'read')) {
+          return dispatch(true);
+        }
+        throw error;
       });
       if (detached) dialogResponse = result;
       if (measureSnapshot) {
@@ -447,14 +462,20 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
           result.pipe(res);
         }
       });
-    } catch {
+    } catch (error) {
       // Cancelling fetch is not proof that sessiond cancelled getOrOpen or
       // accepted work. Preserve exclusivity even if the private hop timed out.
       if (!detachedDeadlineReached && !profileLogin && dispatched && !upstreamSettled && !startup?.aborted && path.startsWith('/api/')) {
         runtime.markWebRequestUnconfirmed();
       }
-      if (!res.destroyed && !res.headersSent) send(res, 503, { error: 'Chat service unavailable' });
-      else res.destroy();
+      if (!res.destroyed && !res.headersSent) {
+        const code = error instanceof Error && 'code' in error ? error.code : undefined;
+        const cause = startup?.aborted || detachedDeadlineReached ? 'cancelled'
+          : error instanceof Error && error.cause instanceof Error && error.cause.name === 'TimeoutError' ? 'timeout'
+          : code === 'ECONNREFUSED' || code === 'ECONNRESET' || code === 'EPIPE' ? 'connection'
+          : 'unclassified';
+        send(res, 503, { error: 'Chat service unavailable' }, { 'x-codeflare-pi-web-failure': cause });
+      } else res.destroy();
     } finally {
       cleanupDetachedDialog?.();
       finish();

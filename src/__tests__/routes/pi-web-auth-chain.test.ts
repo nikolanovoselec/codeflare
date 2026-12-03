@@ -252,6 +252,34 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
     }
   });
 
+  it('logs a bounded private Chat failure without disclosing its diagnostic header', async () => {
+    const records: unknown[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((output: string) => {
+      if (output.includes('Pi Web proxy failure')) records.push(JSON.parse(output).data);
+    });
+    const header = 'x-codeflare-pi-web-failure';
+    const path = `${APP}a/${ATTEMPT}/api/sessions/private-fixture-id/commands/run${QUERY}`;
+    const body = { text: '/fixture-private-command' };
+    setLogLevel('warn');
+    try {
+      upstreamStatus = 503;
+      upstreamHeaders = { [header]: 'timeout' };
+      const response = await handlePiWebRequest(request(path, { body }), env);
+      expect(response.status).toBe(503);
+      expect(response.headers.get(header)).toBeNull();
+      expect(await response.text()).toBe('pi-web private port');
+      expect(records).toEqual([{ kind: 'command', cause: 'timeout', dispatchMs: expect.any(Number) }]);
+
+      upstreamHeaders = { [header]: 'private-fixture-value' };
+      const unclassified = await handlePiWebRequest(request(path, { body }), env);
+      expect(unclassified.headers.get(header)).toBeNull();
+      expect(records).toHaveLength(1);
+    } finally {
+      setLogLevel('silent');
+      warn.mockRestore();
+    }
+  });
+
   it('REQ-AGENT-276 AC8: a confirmed switch status updates the public session mode before acknowledgement', async () => {
     const receiptHeader = 'x-codeflare-pi-mode-receipt';
     const status = `${PREFIX}_switch?generation=${GENERATION}&requestId=${ATTEMPT}`;
