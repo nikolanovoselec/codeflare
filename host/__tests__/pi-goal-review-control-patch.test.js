@@ -361,6 +361,40 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       assert.doesNotMatch(result.content[0].text, /rejected/i);
     });
 
+    it('REQ-AGENT-299: Vibe gets one fixed notice per dispatched automatic reminder', async t => {
+      const previous = process.env.CODEFLARE_PI_WEB_DAEMON;
+      process.env.CODEFLARE_PI_WEB_DAEMON = '1';
+      t.after(() => {
+        if (previous === undefined) delete process.env.CODEFLARE_PI_WEB_DAEMON;
+        else process.env.CODEFLARE_PI_WEB_DAEMON = previous;
+      });
+      const s = await createStallScenario(t, version);
+      s.harness.ctx.mode = 'rpc';
+      const reminders = () => s.harness.notifications.filter(n => n.message.startsWith('Goal reminder'));
+      await s.begin();
+      await s.report('advanced');
+      await s.finish();
+      assert.deepEqual(reminders(), []);
+      t.mock.timers.tick(179_999);
+      assert.deepEqual(reminders(), []);
+      t.mock.timers.tick(1);
+      const notice = { message: 'Goal reminder fired', level: 'info' };
+      assert.deepEqual(reminders(), [notice]);
+      const first = s.harness.messages.shift();
+      assert.equal(first?.custom?.display, false);
+      await s.begin(first);
+      await s.report('advanced');
+      await s.finish();
+      t.mock.timers.tick(180_000);
+      assert.deepEqual(reminders(), [notice, notice]);
+      await s.begin();
+      await s.report('advanced');
+      await s.finish();
+      await s.harness.commands.get('goal').handler('pause', s.harness.ctx);
+      t.mock.timers.tick(180_000);
+      assert.deepEqual(reminders(), [notice, notice]);
+    });
+
     it('REQ-AGENT-294: a dispatched reminder cannot restart Goal after pause', async t => {
       const s = await createStallScenario(t, version);
       await s.begin();
