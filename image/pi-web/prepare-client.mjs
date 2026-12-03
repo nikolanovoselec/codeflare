@@ -194,13 +194,16 @@ function patchPiWebStartupReads(source) {
   const inbox = 'Promise.resolve().then(()=>{if(this.isCurrentRefreshTarget(e))return this.refreshSessionNotifications(e.session,e.machineId)})';
   const earlyInbox = `${inbox},this.selectedSessionRefreshes.request(t,async()=>`;
   const endSnapshot = 'this.selectedSessionRecoveryTarget===e&&(this.selectedSessionRecoveryTarget=void 0)}}}).catch(t=>';
-  // The stock Terminal plugin remains registered. Its navigation badge must
-  // not poll terminal inventory from the scoped Chat transport.
+  // The Terminal panel's invalidation refreshes inventory independently of
+  // its badge. Neither read is available on embedded Chat's scoped transport.
+  const terminal = `(${embedded}&&t.id===\`workspace.terminal\`)`;
   const badge = 'badge:i=>this.isContributionActive(e,n,i.machine.id,r)?t.badge?.(c(i)):void 0';
+  const invalidate = 'onInvalidate:i=>this.isContributionActive(e,n,i.machine.id,r)?t.onInvalidate?.(c(i)):void 0';
   return replaceReviewed(source, [
     [earlyInbox, `(${embedded}||${inbox}),this.selectedSessionRefreshes.request(t,async()=>`],
     [endSnapshot, `this.selectedSessionRecoveryTarget===e&&(this.selectedSessionRecoveryTarget=void 0)}}if(${embedded}&&this.isCurrentRefreshTarget(e))void this.refreshSessionNotifications(e.session,e.machineId)}).catch(t=>`],
-    [badge, `badge:i=>!(${embedded}&&t.id===\`workspace.terminal\`)&&this.isContributionActive(e,n,i.machine.id,r)?t.badge?.(c(i)):void 0`],
+    [badge, badge.replace('=>', `=>!${terminal}&&`)],
+    [invalidate, invalidate.replace('=>', `=>!${terminal}&&`)],
   ]);
 }
 

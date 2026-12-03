@@ -853,11 +853,12 @@ const server = createServer(async (req, res) => {
   }
   const snapshot = /^api\/machines\/local\/sessions\/([\w-]+)\/transcript-snapshot$/.exec(scoped)?.[1];
   if (req.method === 'GET' && ids.includes(snapshot)) {
-    if (prefix === standalone) await delay(100);
     const status = { sessionId: snapshot, persisted: true, isStreaming: false, isCompacting: false, isBashRunning: false,
       pendingMessageCount: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0 };
-    res.writeHead(200, { 'content-type': 'application/json' })
-      .end(JSON.stringify({ page: { messages: [], start: 0, total: 0 }, status, seq: 0, partial: false }));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.flushHeaders();
+    if (prefix === standalone || snapshot === bound) await delay(100);
+    res.end(JSON.stringify({ page: { messages: [], start: 0, total: 0 }, status, seq: 0, partial: false }));
     return;
   }
   const inbox = /^api\/machines\/local\/sessions\/([\w-]+)\/notifications$/.exec(scoped)?.[1];
@@ -962,7 +963,8 @@ async function verifyStockTranscriptControls(child, origin) {
       const { pathname } = new URL(url);
       if ((pathname.startsWith(attachment) || pathname.startsWith(standalone)) && /\/(?:transcript-snapshot|notifications|unread|terminal\.list)$/.test(pathname)) {
         startupRequests.set(requestId, pathname);
-        startupEvents.push({ pathname });
+        startupEvents.push({ pathname, requested: true, initiator: pathname.endsWith('/terminal.list')
+          ? params.initiator.stack?.callFrames.map(frame => frame.functionName).filter(Boolean) : undefined });
       }
       if (pathname.endsWith('/_intent') || method === 'POST' && /\/api\/(?:machines\/local\/)?sessions$/.test(pathname)) {
         const contentType = Object.entries(headers).find(([name]) => name.toLowerCase() === 'content-type')?.[1];
@@ -973,6 +975,9 @@ async function verifyStockTranscriptControls(child, origin) {
       if (pathname) startupEvents.push({ pathname, status: params.response.status });
       const record = requests.find(({ requestId }) => requestId === params.requestId);
       if (record) record.status = params.response.status;
+    } else if (method === 'Network.loadingFinished') {
+      const pathname = startupRequests.get(params.requestId);
+      if (pathname) startupEvents.push({ pathname, finished: true });
     }
   });
   const { targetInfos } = await cdp('Target.getTargets');
@@ -1110,8 +1115,8 @@ async function verifyStockTranscriptControls(child, origin) {
   await until('unread catalog and bound notification read', () => startupEvents, events =>
     events.some(event => event.pathname.endsWith('/sessions/unread') && event.status === 200)
     && events.some(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === 200));
-  const snapshotReady = startupEvents.findIndex(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.status === 200);
-  const firstInbox = startupEvents.findIndex(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === undefined);
+  const snapshotReady = startupEvents.findIndex(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished);
+  const firstInbox = startupEvents.findIndex(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === undefined && !event.finished);
   assert.ok(snapshotReady >= 0 && snapshotReady < firstInbox, 'request the bound inbox after the transcript snapshot');
   await verifyGatewayModelLabels(page, until);
   await page(`(() => {
@@ -1394,7 +1399,8 @@ async function verifyStockTranscriptControls(child, origin) {
   await send('Page.reload');
   await until('the saved open Files pane is restored on reload', async () =>
     (await state()).loadedAt !== loadedAt && await split(), Boolean);
-  assert.ok(!startupEvents.some(event => event.pathname.endsWith('/terminal.list')), 'embedded startup does not request terminal inventory');
+  assert.deepEqual(startupEvents.filter(event => event.pathname.endsWith('/terminal.list') && event.requested), [],
+    'embedded startup does not request terminal inventory');
   await verifyStandaloneStartup();
 
   async function verifyStandaloneStartup() {
@@ -1404,9 +1410,9 @@ async function verifyStockTranscriptControls(child, origin) {
       () => startupEvents.filter(event => event.pathname.startsWith(standalone)), rows =>
         rows.some(event => event.pathname.endsWith('/terminal.list'))
         && rows.some(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === 200)
-        && rows.some(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.status === 200));
+        && rows.some(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished));
     assert.ok(events.findIndex(event => event.pathname.endsWith(`/${bound}/notifications`))
-      < events.findIndex(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.status === 200),
+      < events.findIndex(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished),
     'standalone starts the inbox read without waiting for the transcript snapshot');
   }
 

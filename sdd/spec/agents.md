@@ -1559,7 +1559,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Constraints:**
 
 - Chat, Files, Sessions, New session, and the sidebar toggle remain available.
-- Embedded Chat reads the selected notification inbox after receiving its transcript snapshot. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+- Embedded Chat reads the selected notification inbox after receiving the complete transcript snapshot. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 - Embedded Chat does not request Terminal badge inventory. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 - Standalone startup retains Terminal badge inventory and does not wait for the snapshot before reading the inbox. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStandaloneStartup) -->
 - Writer admission and transcript persistence are unchanged.

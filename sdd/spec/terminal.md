@@ -1966,6 +1966,7 @@ None.
 3. After WebGL context loss, the app root's dark CSS surface remains visible. <!-- @impl: web-ui/src/index.css::#root --> <!-- @manual -->
 4. The decorative fluid solver spaces draws at least one sixtieth of a second apart. <!-- @impl: web-ui/src/lib/splash-cursor-logic.ts::createSplashFrameLoop --> <!-- @test: web-ui/src/__tests__/lib/splash-frame-loop.test.ts (bounds draws at %i Hz, stops after idle, and wakes on new input) -->
 5. After two seconds without input, the animation clears and stops drawing until pointer activity resumes. <!-- @impl: web-ui/src/lib/splash-cursor-logic.ts::createSplashFrameLoop --> <!-- @test: web-ui/src/__tests__/lib/splash-frame-loop.test.ts (bounds draws at %i Hz, stops after idle, and wakes on new input) -->
+6. After an idle resize, the first click places the splash at the pointer’s position in the resized canvas. <!-- @impl: web-ui/src/lib/splash-cursor-logic.ts::createSplashSimulation --> <!-- @test: web-ui/src/__tests__/lib/splash-frame-loop.test.ts (places the first splat under the pointer after an idle resize) -->
 
 **Constraints:**
 

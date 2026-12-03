@@ -81,7 +81,7 @@ export function createSplashFrameLoop(draw: () => void, clear: () => void) {
   };
 }
 
-export function pointerFractions(rect: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>, x: number, y: number) {
+function pointerFractions(rect: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>, x: number, y: number) {
   return [(x - rect.left) / Math.max(rect.width, 1), (y - rect.top) / Math.max(rect.height, 1)] as const;
 }
 
