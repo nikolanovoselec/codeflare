@@ -63,7 +63,7 @@ describe('terminalWorkspaceStore visible pane ownership', () => {
     expect(terminalWorkspaceStore.getMultiView()?.memberSessionIds).toEqual(['a', 'b', 'c', 'd']);
   });
 
-  it('REQ-TERM-012: MultiView excludes Vibe from new and restored membership', () => {
+  it('REQ-TERM-012: MultiView excludes Vibe during creation and reconciliation', () => {
     const code = [session('a'), session('b')];
     const third = { ...session('c'), piSurface: 'chat' as const, effectivePiSurface: 'terminal' as const };
     const vibe = { ...third, effectivePiSurface: 'chat' as const };

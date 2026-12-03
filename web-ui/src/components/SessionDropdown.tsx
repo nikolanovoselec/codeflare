@@ -7,7 +7,7 @@ import SessionContextMenu from './SessionContextMenu';
 import CreateSessionDialog from './CreateSessionDialog';
 import type { MultiViewWorkspace, SessionWithStatus, SessionStatus, AgentType, TabConfig } from '../types';
 import { sessionStore } from '../stores/session';
-import { isCodeSession, isSessionCardVisible, isShutdownInProgress, recoveryDeleteFence, sessionCardStatus } from '../lib/session-presentation';
+import { isCodeSession, isSessionCardVisible, isShutdownInProgress, isVibeSession, recoveryDeleteFence, sessionCardStatus } from '../lib/session-presentation';
 import { generateSessionName } from '../lib/session-utils';
 import '../styles/session-dropdown.css';
 
@@ -56,7 +56,10 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
     session: null,
   });
   const visibleSessions = createMemo(() => props.sessions.filter(isSessionCardVisible));
-  const menuSession = createMemo(() => visibleSessions().find((session) => session.id === menuState().session?.id));
+  const [selectingMultiView, setSelectingMultiView] = createSignal(false);
+  const modeDisabled = (session: SessionWithStatus) => selectingMultiView() && isVibeSession(session);
+  const menuSession = createMemo(() => visibleSessions().find(session =>
+    session.id === menuState().session?.id && !modeDisabled(session)));
   const recoveryDeleteToken = () => {
     const session = menuSession();
     const fence = recoveryDeleteFence(session);
@@ -65,7 +68,6 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
   const menuStatus = () => { const session = menuSession(); return session && sessionCardStatus(session); };
   const [showCreateDialog, setShowCreateDialog] = createSignal(false);
   const [createBtnRef, setCreateBtnRef] = createSignal<HTMLButtonElement>();
-  const [selectingMultiView, setSelectingMultiView] = createSignal(false);
   const [selectedMultiViewIds, setSelectedMultiViewIds] = createSignal<string[]>([]);
   const [limitHit, setLimitHit] = createSignal(false);
 
@@ -78,7 +80,7 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
   );
 
   const multiViewDisabled = createMemo(() => !props.multiView || props.multiView.capacity < 2);
-  const showMultiViewRow = createMemo(() => !multiViewDisabled() && (selectingMultiView() || liveSessions().length >= 2));
+  const showMultiViewRow = createMemo(() => !multiViewDisabled() && (selectingMultiView() || !!props.multiView?.existing || liveSessions().length >= 2));
   const liveSelection = createMemo(() => selectedMultiViewIds().filter(id => liveSessions().some(s => s.id === id)));
   const canLaunchMultiView = createMemo(() => !multiViewDisabled() && liveSelection().length >= 2);
   createEffect(() => {
@@ -247,7 +249,7 @@ const SessionDropdown: Component<SessionDropdownProps> = (props) => {
                   selected={selected()}
                   selecting={selectingMultiView()}
                   disabled={disabled()}
-                  modeDisabled={selectingMultiView() && !isCodeSession(session)}
+                  modeDisabled={modeDisabled(session)}
                   onSelect={() => handleCardSelect(session)}
                   onStop={() => props.onStopSession(session.id)}
                   onDelete={() => props.onDeleteSession(session.id)}

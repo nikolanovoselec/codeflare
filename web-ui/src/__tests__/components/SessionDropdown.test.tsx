@@ -477,11 +477,14 @@ describe('SessionDropdown', () => {
     });
 
     it('REQ-TERM-013: deactivates existing MultiView and closes the dropdown from the row close button', () => {
+      const onOpenMultiView = vi.fn();
       const onCloseMultiView = vi.fn();
       const onCloseDropdown = vi.fn();
       render(() => (
         <SessionDropdown
           {...defaultProps}
+          sessions={[defaultProps.sessions[0]!, createSession({ id: 's3', status: 'unreachable' }),
+            createSession({ id: 'vibe', status: 'running', piSurface: 'chat' })]}
           onClose={onCloseDropdown}
           multiView={{
             capacity: 4,
@@ -493,13 +496,17 @@ describe('SessionDropdown', () => {
               layout: '2-split',
             },
             onLaunch: vi.fn(),
-            onOpen: vi.fn(),
+            onOpen: onOpenMultiView,
             onClose: onCloseMultiView,
           }}
         />
       ));
 
-      fireEvent.click(screen.getByTestId('session-dropdown-multiview-close'));
+      fireEvent.click(screen.getByRole('button', { name: 'Launch MultiView' }));
+      expect(onOpenMultiView).toHaveBeenCalledOnce();
+      expect(onCloseDropdown).toHaveBeenCalledOnce();
+      onCloseDropdown.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'Close MultiView' }));
 
       expect(onCloseMultiView).toHaveBeenCalledTimes(1);
       expect(onCloseDropdown).toHaveBeenCalledTimes(1);

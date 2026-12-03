@@ -9,7 +9,7 @@ interface SelectableSessionCardProps {
   selected: boolean;
   selecting: boolean;
   disabled: boolean;
-  modeDisabled: boolean;
+  modeDisabled?: boolean;
   onSelect: () => void;
   onStop: () => void;
   onDelete: () => void;
