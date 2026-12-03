@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-03: Deployment asset checkout
+
+- [Deployment asset builds](operations.md#req-ops-001-deploy-workflow-trigger-and-pre-deploy-pipeline) start from the workflow run’s own commit. Automatic builds reject a tested SHA outside local `main` history; manual builds keep their verified dispatch SHA.
+
 ## 2026-12-02: Startup presentation and Vibe picker space
 
 - [Shared startup progress](terminal.md#req-term-049-shared-workspace-startup-progress) uses surface-specific labels and green frozen timers. The [workspace startup display](terminal.md#req-term-050-workspace-startup-display) caps email at 26 characters and uses Open without a duplicate readiness subtitle.

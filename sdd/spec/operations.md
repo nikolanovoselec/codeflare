@@ -40,6 +40,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 **Constraints:**
 
 - Automatic production deployment follows a successful main-branch PR check; manual dispatch supports production, integration, enterprise, and enterprise integration.
+- Asset builds keep the verified dispatch commit on manual runs and only select a verified commit reachable from the protected `main` checkout on automatic runs. <!-- @impl: .github/workflows/deploy.yml::build-worker --> <!-- @test: host/__tests__/deploy-requires-tests.test.js (REQ-OPS-001: asset builds start from the event SHA and only select a verified main ancestor) -->
 - Manual-dispatch verification reuse and fallback are owned by [REQ-OPS-029](#req-ops-029-automatic-manual-deploy-verification-reuse).
 - Asset build, container build, and deploy accept a configured runner label, including self-hosted labels. Preparation and outcome jobs use a fixed hosted runner.
 - Concurrent dispatches are kept legible and independent by [REQ-OPS-026](#req-ops-026-concurrent-deploy-dispatches-are-legible-and-independently-verified).

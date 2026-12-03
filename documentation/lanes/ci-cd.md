@@ -192,6 +192,7 @@ The automatic path already carries its exact green gate. Same-repository success
 
 1. **prepare:** rejects non-main production dispatch; resolves exact SHA, environment, Worker, cache bust and canonical selected-agent set once.
 2. **build-worker:** web UI first, then landing into `web-ui/dist/landing/` because the UI build wipes `dist`; one-day dist artifact. <!-- @impl: .github/workflows/deploy.yml::build-worker -->
+   - The job checks out its own event SHA without persisting Git credentials. Automatic runs select the verified upstream SHA from local `main` history; a missing or unrelated commit stops the build. Manual runs keep their verified dispatch SHA.
    - Keep unversioned public files outside `/assets/` and any path containing `/_astro/`. Those paths are for fingerprinted build output: the Worker marks `200` responses whose `Content-Type` does not start with `text/html` immutable for one year, without validating filename hashes. <!-- @impl: src/index.ts::dispatch -->
    - HTML (including SPA fallback) retains its existing cache policy; session renewal can override caching with `no-store`. [REQ-OPS-175](../../sdd/spec/operations.md#req-ops-175-worker-served-build-asset-caching) <!-- @impl: src/index.ts::dispatch --> <!-- @impl: src/index.ts::renewSessionCookie -->
 3. **container:** input identity covers Dockerfile, workflow/ignore/scan policy, entrypoint, host production manifests/config/source, IDE/preseed/seed, npm pruning, image smoke, Pi lockstep verification, canonical agents and ISO week.
