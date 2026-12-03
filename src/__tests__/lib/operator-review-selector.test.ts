@@ -11,7 +11,8 @@ afterEach(() => vi.unstubAllEnvs());
 
 type Mode = 'local' | 'remote' | 'unavailable' | 'none';
 const remoteCandidate = async () => 'remote-candidate' as const;
-function harness(verdicts: Record<string, Mode>, applicability?: (event: any, ctx: any) => ReturnType<typeof selectOperatorReviewApplicability>) {
+function harness(verdicts: Record<string, Mode>, applicability?: (event: any, ctx: any) => ReturnType<typeof selectOperatorReviewApplicability>,
+  remoteDependencies?: Parameters<typeof registerOperatorReviewRemote>[1]) {
   const handlers = new Map<string, Array<(event: any, ctx: any) => Promise<void> | void>>();
   const messages: string[] = [];
   const pi = {
@@ -20,6 +21,7 @@ function harness(verdicts: Record<string, Mode>, applicability?: (event: any, ct
       return () => { handlers.set(event, (handlers.get(event) ?? []).filter(item => item !== handler)); };
     },
     sendMessage: (message: { customType: string }) => { messages.push(message.customType); },
+    appendEntry: () => {},
   };
   registerOperatorReviewSelector(pi as never, {
     local: (reviewPi: typeof pi) => {
@@ -28,6 +30,7 @@ function harness(verdicts: Record<string, Mode>, applicability?: (event: any, ct
       reviewPi.on('tool_result', () => { messages.push('local-result'); });
     },
     remote: (reviewPi: typeof pi) => {
+      if (remoteDependencies) return registerOperatorReviewRemote(reviewPi as never, remoteDependencies);
       reviewPi.on('session_start', () => { messages.push('remote-start'); });
       reviewPi.on('tool_call', () => { messages.push('remote-call'); });
       reviewPi.on('tool_result', () => { messages.push('remote-result'); });
@@ -466,9 +469,10 @@ describe('REQ-OPERATOR-053: exclusive local versus dedicated remote Review exten
     expect(app.messages).not.toContain('remote-result');
     expect(app.messages).toContain('pr-boundary-remote-unavailable');
   });
-  it('dispatches piped PR creation after the Enterprise selector sees GitHub catch up', async () => {
+  it.each(['local', 'remote-candidate'] as const)('dispatches piped PR creation after GitHub catches up (%s)', async mode => {
     vi.stubEnv('ENTERPRISE_MODE', 'active');
     vi.stubEnv('SESSION_MODE', 'advanced');
+    vi.useFakeTimers();
     const repo = mkdtempSync(join(tmpdir(), 'selector-rest-head-sync-'));
     try {
       mkdirSync(join(repo, '.git'));
@@ -476,22 +480,47 @@ describe('REQ-OPERATOR-053: exclusive local versus dedicated remote Review exten
       writeFileSync(join(repo, 'sdd/README.md'), 'requirements');
       const head = 'a'.repeat(40);
       const url = 'https://github.com/owner/repo/pull/42';
-      let firstRead = true;
+      let selectorReads = 0;
+      let ownerReads = 0;
+      const submissions: unknown[] = [];
       const runner = (async (program: string, args: string[]) => {
         if (program === 'git') return { stdout: args[0] === 'config' ? '' : args[0] === 'rev-parse' ? head
           : args[0] === 'symbolic-ref' ? 'feature' : 'origin\thttps://github.com/owner/repo.git (fetch)\n' };
-        if (args[0] !== 'pr') throw Error('Unexpected GitHub request');
-        const headRefOid = firstRead ? 'b'.repeat(40) : head;
-        firstRead = false;
-        return { stdout: JSON.stringify({ number: 42, state: 'OPEN', baseRefName: 'main', headRefName: 'feature', headRefOid, url }) };
+        if (args[0] === 'pr') {
+          const owner = args.includes('number,state,baseRefName,headRefName,headRefOid,headRepository');
+          const lagging = owner ? ++ownerReads === 1 : ++selectorReads <= 3;
+          return { stdout: JSON.stringify({ number: 42, state: 'OPEN', baseRefName: 'main', headRefName: 'feature',
+            headRefOid: lagging ? 'b'.repeat(40) : head, url }) };
+        }
+        if (args[0] === 'repo') return { stdout: JSON.stringify({ nameWithOwner: 'owner/repo', url: 'https://github.com/owner/repo' }) };
+        if (!args.includes('--include')) return { stdout: '138' };
+        if (args.includes('x-codeflare-operator-boundary-select: 1')) {
+          const input = args.find(arg => arg.startsWith('x-codeflare-operator-boundary-input: '))!;
+          submissions.push(JSON.parse(Buffer.from(input.split(': ')[1]!, 'base64').toString('utf8')));
+        }
+        return { stdout: 'HTTP/2 200\nx-codeflare-operator-boundary-selection: remote\n'
+          + 'x-codeflare-operator-boundary-activity: activity-1\n\n'
+          + JSON.stringify({ number: 42, head: { ref: 'feature', sha: head } }) };
       }) as never;
-      const app = harness({}, (event, ctx) => selectOperatorReviewApplicability(event, ctx, runner, async () => 'local'));
+      const app = harness({}, (event, ctx) => selectOperatorReviewApplicability(event, ctx, runner, async () => mode), {
+        currentBoundary: (event, ctx) => currentOperatorBoundary(event, ctx, runner),
+        selectBoundary: (boundary, readOnly) => selectOperatorBoundary(boundary, readOnly, runner),
+        readPublishedResult: async () => undefined,
+      });
       const command = `jq -n --rawfile body /dev/stdin '{body:$body}' <<'EOF' | gh api -X POST repos/owner/repo/pulls --input - --jq '{number,html_url,head:.head.sha,base:.base.ref}'\nNotes\nEOF`;
-      await app.emit('tool_result', repo, { input: { command }, result: { content: [{ type: 'text',
+      const delivery = app.emit('tool_result', repo, { input: { command }, result: { content: [{ type: 'text',
         text: JSON.stringify({ number: 42, html_url: url, head, base: 'main' }) }] } });
-      expect(app.messages).toContain('local-result');
-      expect(app.messages).not.toContain('remote-result');
-    } finally { rmSync(repo, { recursive: true, force: true }); }
+      await vi.advanceTimersByTimeAsync(12_000);
+      await delivery;
+      if (mode === 'local') {
+        expect(app.messages).toContain('local-result');
+        expect(submissions).toEqual([]);
+      } else {
+        expect(app.messages).toEqual(['pr-boundary-remote-plan']);
+        expect(submissions).toMatchObject([{ pullRequest: 42, targetHead: head, targetBase: 'main' }]);
+      }
+      await app.emit('session_shutdown', repo);
+    } finally { vi.useRealTimers(); rmSync(repo, { recursive: true, force: true }); }
   });
 
   it('does not dispatch unattributed REST evidence to either Review owner', async () => {

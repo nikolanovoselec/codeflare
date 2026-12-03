@@ -34,6 +34,7 @@ import {
   createdPrTarget,
   createdPrRevision,
   matchesCreatedPr,
+  REVIEW_HEAD_RETRY_DELAYS_MS,
   createdRestPrTarget,
   attributableReviewInvocation,
   resultText,
@@ -193,7 +194,7 @@ async function currentReview(
   if (createdPr && (repositoryIdentity.gitHost !== createdPr.gitHost
     || repositoryIdentity.repository !== createdPr.repository)) return undefined;
   const delays = ciEvent
-    ? dependencies.headRetryDelaysMs ?? [0, 1_000, 3_000, 5_000, 10_000, 15_000]
+    ? dependencies.headRetryDelaysMs ?? REVIEW_HEAD_RETRY_DELAYS_MS
     : [0];
   let lookupFailed = false;
   for (const delay of delays) {

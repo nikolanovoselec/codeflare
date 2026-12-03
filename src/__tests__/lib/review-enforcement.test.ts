@@ -749,6 +749,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     const app = await harness(input, ['Launch review'], { queryPr: async () => ({ ...input.pr, baseRefName: 'develop' }) });
     await app.emit('session_start');
     expect(app.prompts[0]?.options).toEqual(['Mark review complete', 'Launch review']);
+    expect(app.sent).toMatchObject([{ customType: 'pr-boundary-launch-plan', details: { prNumber: 42, head: input.head } }]);
     expect(app.sent[0]?.details?.ciEvent).toBeUndefined();
   });
 

@@ -2,13 +2,12 @@ import { execFile as execFileCallback } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { setTimeout as delay } from 'node:timers/promises';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { createReviewEnforcement, successful, type ReviewEnforcementController } from './review-enforcement';
 import { createOperatorReviewRemote, githubRepository, type OperatorReviewRemoteController } from './operator-review-remote';
 import { findGitRoot, recallActiveRepo, resolveShellInvocationRepo, shellInvocations, type ShellInvocation } from './active-repo-memory';
 import { cloneTargetHadGit, cloneTargetPath, rememberCloneTargetHadGit } from './graphify-helpers';
-import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdRestPrTarget, matchesCreatedPr, isReviewTransitionSuspended, resultText, reviewApiPrCreationRepository } from './review-helpers';
+import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdRestPrTarget, matchesCreatedPr, REVIEW_HEAD_RETRY_DELAYS_MS, isReviewTransitionSuspended, resultText, reviewApiPrCreationRepository } from './review-helpers';
 
 const execFile = promisify(execFileCallback);
 type Mode = 'local' | 'remote' | 'unavailable' | 'none';
@@ -310,7 +309,7 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
       }
     };
     let pr = await readPr();
-    for (const wait of [250, 1_000, 0]) {
+    for (const wait of [...REVIEW_HEAD_RETRY_DELAYS_MS.slice(1), 0]) {
       if (!pr) return 'none';
       if (!Number.isSafeInteger(pr.number) || pr.number < 1 || !['OPEN', 'CLOSED', 'MERGED'].includes(pr.state)
         || typeof pr.baseRefName !== 'string' || !pr.baseRefName.trim() || !sha.test(pr.headRefOid)) return 'unavailable';
@@ -319,7 +318,7 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
         || (created.revision && pr.baseRefName !== created.revision.base))) return 'none';
       if (!created || pr.headRefOid === checkout.head) break;
       if (!created.revision || !wait) return 'none';
-      await delay(wait);
+      await new Promise<void>(resolve => setTimeout(resolve, wait));
       const current = await readCheckout();
       if (current?.branch !== checkout.branch || current.head !== checkout.head) return 'none';
       pr = await readPr();

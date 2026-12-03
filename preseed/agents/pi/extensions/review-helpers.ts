@@ -257,6 +257,8 @@ export type CreatedPrTarget = {
   revision?: { head: string; base: string };
 };
 
+export const REVIEW_HEAD_RETRY_DELAYS_MS = [0, 1_000, 3_000, 5_000, 10_000, 15_000] as const;
+
 export function matchesCreatedPr(target: CreatedPrTarget, pr: { number: number; headRefOid: string; baseRefName: string }): boolean {
   return target.number === pr.number && (!target.revision
     || (target.revision.head === pr.headRefOid && target.revision.base === pr.baseRefName));

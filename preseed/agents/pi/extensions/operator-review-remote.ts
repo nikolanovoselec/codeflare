@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import type { ConsentedReview } from './review-enforcement';
 import { findGitRoot, recallActiveRepo, shellInvocations, resolveShellInvocationRepo } from './active-repo-memory';
-import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdPrTarget, createdRestPrTarget, matchesCreatedPr, exposureTargetsCheckedOutBranch, reviewApiPrCreationRepository, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
+import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdPrTarget, createdRestPrTarget, matchesCreatedPr, REVIEW_HEAD_RETRY_DELAYS_MS, exposureTargetsCheckedOutBranch, reviewApiPrCreationRepository, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
 import { executableShellCommands, shellCommandArguments, shellCommandExecutable } from './guard-helpers';
 
 const execFile = promisify(execFileCallback);
@@ -420,7 +420,7 @@ export async function currentOperatorBoundary(event: any, ctx: any,
       runner('gh', ['api', 'repos/{owner}/{repo}', '--jq', '.id'], options),
     ]);
     const branch = String(branchText).trim(), localHead = String(headText).trim();
-    if (!branch || !sha.test(localHead)) return;
+    if (!branch || !sha.test(localHead) || (created?.revision && created.revision.head !== localHead)) return;
     const target = JSON.parse(String(identity));
     const words = invocation && executableShellCommands(invocation.command).filter(row =>
       ['git', 'gh'].includes(shellCommandExecutable(row) ?? '')).at(-1);
@@ -450,9 +450,26 @@ export async function currentOperatorBoundary(event: any, ctx: any,
       if (selector.startsWith('https://') && (!selector.startsWith('https://github.com/')
         || !/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/[1-9]\d*\/?$/.test(selector))) return;
     }
-    const { stdout: prText } = await runner('gh', ['pr', 'view', selector, '--json',
-      'number,state,baseRefName,headRefName,headRefOid,headRepository'], options);
-    const pr = JSON.parse(String(prText));
+    const readPr = async () => {
+      const { stdout } = await runner('gh', ['pr', 'view', selector, '--json',
+        'number,state,baseRefName,headRefName,headRefOid,headRepository'], options);
+      return JSON.parse(String(stdout));
+    };
+    let pr = await readPr();
+    if (created?.revision) {
+      for (const wait of REVIEW_HEAD_RETRY_DELAYS_MS.slice(1)) {
+        if (pr?.headRefOid === localHead) break;
+        if (pr?.number !== created.number || pr.state !== 'OPEN' || pr.headRefName !== branch
+          || pr.baseRefName !== created.revision.base || !sha.test(pr.headRefOid ?? '')) return;
+        await new Promise<void>(resolve => setTimeout(resolve, wait));
+        const [currentBranch, currentHead] = await Promise.all([
+          runner('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], options),
+          runner('git', ['rev-parse', 'HEAD'], options),
+        ]);
+        if (String(currentBranch.stdout).trim() !== branch || String(currentHead.stdout).trim() !== localHead) return;
+        pr = await readPr();
+      }
+    }
     const repositoryId = Number(String(idText).trim());
     if (new URL(target.url).hostname !== 'github.com'
       || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(target.nameWithOwner)
