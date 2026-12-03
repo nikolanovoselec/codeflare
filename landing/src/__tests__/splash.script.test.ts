@@ -58,6 +58,43 @@ beforeEach(() => {
 });
 
 describe('landing flare-fluid lifecycle', () => {
+  it('pauses a fine-pointer flare when hidden and resumes it on return', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    try {
+      await import('../scripts/splash');
+      hidden.mockReturnValue(true);
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(splash.pause).toHaveBeenCalledOnce();
+      expect(splash.resume).not.toHaveBeenCalled();
+
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(splash.resume).toHaveBeenCalledOnce();
+      expect(splash.destroy).not.toHaveBeenCalled();
+    } finally {
+      document.querySelector('.flare-fluid-canvas')?.dispatchEvent(new Event('webglcontextlost'));
+      hidden.mockRestore();
+    }
+  });
+
+  it('drives the touch flare on ambient scroll', async () => {
+    vi.mocked(window.matchMedia).mockReturnValue({ matches: false } as MediaQueryList);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    let sweep: FrameRequestCallback | undefined;
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { sweep = callback; return 42; });
+    try {
+      await import('../scripts/splash');
+      splash.pointerMove.mockClear(); // Ignore the initial hero flare.
+      window.dispatchEvent(new Event('scroll'));
+      sweep?.(0);
+      expect(splash.pointerMove).toHaveBeenCalledWith(expect.any(Number), expect.any(Number));
+    } finally {
+      document.querySelector('.flare-fluid-canvas')?.dispatchEvent(new Event('webglcontextlost'));
+      hidden.mockRestore();
+      raf.mockRestore();
+    }
+  });
+
   it('retires the decorative canvas when a touch page is backgrounded', async () => {
     Object.defineProperty(window, 'matchMedia', {
       configurable: true,

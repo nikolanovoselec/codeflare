@@ -1408,12 +1408,26 @@ async function verifyStockTranscriptControls(child, origin) {
     assert.equal(errorText, undefined);
     const events = await until('standalone terminal inventory and notification inbox',
       () => startupEvents.filter(event => event.pathname.startsWith(standalone)), rows =>
-        rows.some(event => event.pathname.endsWith('/terminal.list'))
+        rows.some(event => event.pathname.endsWith('/terminal.list') && event.finished)
         && rows.some(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === 200)
         && rows.some(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished));
     assert.ok(events.findIndex(event => event.pathname.endsWith(`/${bound}/notifications`))
       < events.findIndex(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished),
     'standalone starts the inbox read without waiting for the transcript snapshot');
+
+    const beforeInvalidate = startupEvents.length;
+    await page(`(async () => {
+      const app = document.querySelector('pi-web-app');
+      const terminal = app.plugins.getApplicationPanels().find(panel => panel.localId === 'workspace.terminal');
+      if (!terminal) throw Error('Standalone Terminal panel is unavailable');
+      // The stock badge pauses in hidden documents; explicit invalidation does not.
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      try { await app.invalidateWorkspacePanels(terminal.id); }
+      finally { Reflect.deleteProperty(document, 'hidden'); }
+    })()`);
+    assert.ok(startupEvents.slice(beforeInvalidate).some(event => event.pathname.startsWith(standalone)
+      && event.pathname.endsWith('/terminal.list') && event.requested),
+    'standalone Terminal invalidation refreshes inventory with the badge asleep');
   }
 
 }

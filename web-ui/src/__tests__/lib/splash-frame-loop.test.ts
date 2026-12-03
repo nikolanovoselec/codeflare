@@ -97,6 +97,15 @@ describe('SplashCursor animation budget', () => {
     loop.wake();
     for (let i = 0; i < 3; i++) frame();
     expect(draw.mock.calls.length).toBeGreaterThan(beforeWake);
+    const lateIdleAt = Math.ceil(now) + 2000;
+    now = lateIdleAt - 2000;
+    loop.wake();
+    frame(lateIdleAt - 1);
+    expect(clear).toHaveBeenCalledOnce();
+    frame(lateIdleAt + 25);
+    expect(clear).toHaveBeenCalledTimes(2);
+    expect(callbacks.size).toBe(0);
+    loop.wake();
     loop.stop();
     const beforeStop = draw.mock.calls.length;
     frame();
