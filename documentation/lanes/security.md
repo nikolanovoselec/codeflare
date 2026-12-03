@@ -349,7 +349,7 @@ The [image pins](../../Dockerfile) and owning manifests enforce Debian security 
 
 CVE-2026-78667 and CVE-2026-97031 are owner-authorized, image-wide exceptions for Go server-path findings. The earlier rationale covered upstream `gh` and LazyGit binaries. The image now builds both from source and verifies embedded Go 1.27.4. <!-- @impl: Dockerfile::gh-builder --> <!-- @impl: Dockerfile::lazygit-builder -->
 
-The exceptions still apply across scanner targets. Reassess if a Go server is introduced, and retire the entries only after a fresh scan without them confirms the findings are absent. See [the CVE-level entries](../../.trivyignore).
+The exceptions still apply across scanner targets. Reassess if a Go server is introduced. Retire the entries when the pinned CLIs embed fixed Go on their respective release lines, as specified in [the CVE-level entries](../../.trivyignore). Verify removal with a fresh scan.
 
 Historical CVE-retirement receipts remain in Git and Actions; they are not current scanner results.
 
