@@ -119,13 +119,15 @@ const Dashboard: Component<DashboardProps> = (props) => {
   });
   const knownEmptyRepos = () => githubStore.page > 0 && !githubStore.loading && !githubStore.error
     && !githubStore.hasMore && githubStore.repos.length === 0;
+  const credentialRejected = () => githubStore.repoErrorCode === 'GITHUB_CREDENTIAL_REJECTED';
   const visibleRepoCounts = () => {
+    if (credentialRejected()) return undefined;
     const counts = cachedCounts();
     return knownEmptyRepos() && !Object.values(counts ?? {}).some(value => value != null && value > 0) ? undefined : counts;
   };
   createEffect(() => {
     const selected = repoClonePicker();
-    if (selected && (!vibe() || !githubStore.connected || visibleRepoCounts() || !recentRepos().some(({ repo }) => repo === selected.repo))) {
+    if (selected && (!vibe() || !githubStore.connected || credentialRejected() || visibleRepoCounts() || !recentRepos().some(({ repo }) => repo === selected.repo))) {
       setRepoClonePicker(undefined);
     }
   });
@@ -848,9 +850,9 @@ const Dashboard: Component<DashboardProps> = (props) => {
                     }>
                       <Show when={visibleRepoCounts()} fallback={
                         <Show when={!countsLoading() || knownEmptyRepos() || githubStore.error || retryingRepos()} fallback={<span class="type-hint" role="status">Loading owned repository counts…</span>}>
-                          <Show when={recentRepos().length > 0} fallback={
+                          <Show when={!credentialRejected() && recentRepos().length > 0} fallback={
                             <Show when={knownEmptyRepos()} fallback={
-                              <Show when={githubStore.canRetryInitialRepos || retryingRepos()} fallback={
+                              <Show when={!credentialRejected() && (githubStore.canRetryInitialRepos || retryingRepos())} fallback={
                                 <Show when={githubStore.error && !githubStore.loading}
                                   fallback={<span class="type-hint" role="status">Loading repositories…</span>}>
                                   <ConnectCard compact reconnect />

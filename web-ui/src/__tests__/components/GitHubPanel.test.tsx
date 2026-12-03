@@ -74,6 +74,17 @@ describe('GitHubPanel Component', () => {
     expect(await screen.findByTestId('github-tier-dialog')).toBeVisible();
   });
 
+  it('REQ-GITHUB-009: a missing list credential offers Connect GitHub', async () => {
+    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: true, login: 'octocat' });
+    mockGetGithubRepos.mockRejectedValueOnce(Object.assign(new ApiError('Connect GitHub', 409, 'Conflict'),
+      { code: 'NOT_CONNECTED' }));
+    render(() => <GitHubPanel />);
+    const connect = await screen.findByRole('button', { name: 'Connect GitHub' });
+    expect(screen.queryByRole('button', { name: 'Retry loading repositories' })).not.toBeInTheDocument();
+    fireEvent.click(connect);
+    expect(await screen.findByTestId('github-tier-dialog')).toBeVisible();
+  });
+
   it('REQ-GITHUB-009: a temporary list failure can be retried', async () => {
     mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: true, login: 'octocat' });
     mockGetGithubRepos.mockRejectedValueOnce(Object.assign(new ApiError('GitHub repo list failed', 502, 'Bad Gateway'),

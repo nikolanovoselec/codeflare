@@ -130,7 +130,7 @@ export const githubStore = {
         setState({ status, statusLoaded: true });
       });
       if (status.enabled && status.connected && !loadingFirstPage && !state.loadingMore && state.page <= 1
-        && state.repoErrorCode !== 'NOT_CONNECTED'
+        && state.repoErrorCode !== 'NOT_CONNECTED' && state.repoErrorCode !== 'GITHUB_CREDENTIAL_REJECTED'
         && (lastRepoAttemptAt === undefined || Date.now() - lastRepoAttemptAt >= DASHBOARD_LIST_FRESHNESS_MS)) {
         await githubStore.loadRepos({ silent: state.page === 1 });
       }
@@ -155,10 +155,11 @@ export const githubStore = {
       if (generation !== repoGeneration) return;
       const code = err instanceof ApiError ? err.code : undefined;
       batch(() => {
-        if (code === 'NOT_CONNECTED' || code === 'GITHUB_CREDENTIAL_REJECTED') resetOwnedCounts();
-        if (code === 'NOT_CONNECTED' || !silent) {
+        const reconnectRequired = code === 'NOT_CONNECTED' || code === 'GITHUB_CREDENTIAL_REJECTED';
+        if (reconnectRequired) resetOwnedCounts();
+        if (reconnectRequired || !silent) {
           setState({ error: err instanceof Error ? err.message : String(err), repoErrorCode: code,
-            initialRepoFailure: !silent && code !== 'NOT_CONNECTED' && code !== 'GITHUB_CREDENTIAL_REJECTED' && state.page === 0
+            initialRepoFailure: !silent && !reconnectRequired && state.page === 0
               && (!(err instanceof ApiError) || err.status === 0 || err.status === 429 || err.status >= 500) });
         }
       });
