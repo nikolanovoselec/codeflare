@@ -1,7 +1,7 @@
 {
   "zizmor": {
-    "version": "1.32.0",
-    "sha256": "bb110cc765eca9cd7efb2e284a956be5974c60027b0970f16397d86208a9957b"
+    "version": "1.33.0",
+    "sha256": "d38ea7058985610f989e1798dba346962dbec479858d14306e1f2202116563ad"
   },
   "actionlint": {
     "version": "1.7.12",
