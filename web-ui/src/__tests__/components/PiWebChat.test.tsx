@@ -601,19 +601,37 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       const chat = Object.assign(shell.querySelector<HTMLElement>('chat-view')!, { historyReady: true, messageTotal: 0, messages: [] });
       let composerHeight = 100;
       let availableFrameHeight = Infinity;
+      let extraChromeHeight = 0;
       for (const slot of ['composer', 'status'] as const) {
         const control = chat.parentElement!.appendChild(doc.createElement('div'));
         control.slot = slot;
         Object.defineProperty(control, 'offsetHeight', { get: () => slot === 'composer' ? composerHeight : 20 });
+        if (slot === 'status') control.getBoundingClientRect = () =>
+          new DOMRect(0, chat.offsetHeight + composerHeight + 40 + extraChromeHeight, 300, 20);
       }
       // Model only the relevant flex geometry: the keyboard margin takes space
       // inside the outer cap, and only the stock history can flex down to zero.
       Object.defineProperty(frame, 'offsetHeight', { get: () => Math.min(availableFrameHeight, Math.max(0,
         parseFloat(panel.style.maxHeight || '560') - parseFloat(region.style.marginBlockEnd))) });
-      Object.defineProperty(chat, 'offsetHeight', { get: () => Math.max(0, frame.offsetHeight - composerHeight - 60) });
+      Object.defineProperty(frame, 'clientHeight', { get: () => frame.offsetHeight });
+      Object.defineProperty(chat, 'offsetHeight', { get: () => Math.max(0, frame.offsetHeight - composerHeight - 60 - extraChromeHeight) });
       Object.defineProperty(frame, 'contentDocument', { value: doc });
       fireEvent.load(frame);
       expect(panel.style.maxHeight).toBe('160px');
+
+      if (!tablet) {
+        // Rotating an already open frame adds the phone chrome before the
+        // keyboard has ever opened. The old cap clips the status row.
+        extraChromeHeight = 44;
+        shell.querySelector('main')!.classList.add('portrait');
+        await Promise.resolve();
+        expect(frame.offsetHeight).toBe(204);
+        expect(chat.offsetHeight).toBe(0);
+        extraChromeHeight = 0;
+        shell.querySelector('main')!.classList.remove('portrait');
+        await Promise.resolve();
+        expect(frame.offsetHeight).toBe(160);
+      }
 
       for (const inset of [260, 300, 0, 260]) {
         viewport.height = window.innerHeight - inset;

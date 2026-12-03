@@ -202,6 +202,7 @@ Use these checks for the handoff header in [REQ-AGENT-272](../../sdd/spec/agents
 - For a full-height conversation at 1200 CSS px wide with 900 CSS px left below the header, expect an 800 × 720 CSS px frame. At 900 px wide with 1600 px left below the header, expect 720 × 1200 CSS px.
 - At 1440 CSS px wide with 900 CSS px left below the header, expect a 1200 × 720 CSS px frame. Check the split separately with the workspace chevron below.
 - At 390 and 640 CSS px, verify the single outer header stays at the top edge, inside the safe area, for compact and full Chat. Full Chat fills the remaining area without gutters, border, or rounding.
+- With empty Chat and both side panes closed, rotate a phone from landscape to portrait without opening the keyboard. The compact panel stays centered and edge to edge in portrait, with a gray outline and the complete copyright and token/context footer visible. Opening and dismissing the keyboard must not be necessary to reveal it.
 - At 641 CSS px, verify the centered header and frame return.
 - Above the phone breakpoint, compare workspace widths of 760 and 761 CSS px at a height above 480 px. Expect 12 px gutters plus safe-area insets at 760 px and proportional sizing at 761 px.
 - With workspace width above 760 px, compare workspace heights of 480 and 481 CSS px. Expect gutters at 480 px and proportional sizing at 481 px. Both cases retain the size caps.

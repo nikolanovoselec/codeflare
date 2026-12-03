@@ -199,9 +199,13 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
       }
       const frameHeight = frame.offsetHeight;
       const historyHeight = chat.offsetHeight;
-      const remaining = frameHeight - historyHeight;
       const composerHeight = parts.find(part => part.slot === 'composer')?.offsetHeight ?? 0;
-      const statusHeight = parts.find(part => part.slot === 'status')?.offsetHeight ?? 0;
+      const status = parts.find(part => part.slot === 'status');
+      const statusHeight = status?.offsetHeight ?? 0;
+      // At a narrower breakpoint the stock tab row can grow while the empty
+      // history is already at zero. Include any footer overflow in the cap.
+      const footerOverflow = Math.max(0, Math.ceil((status?.getBoundingClientRect().bottom ?? 0) - frame.clientHeight));
+      const remaining = frameHeight - historyHeight + footerOverflow;
       // Add the keyboard margin back to the outer cap. Keep the previous
       // measurement only while the keyboard leaves too little room to remeasure.
       const inset = props.keyboardInset;

@@ -442,6 +442,7 @@ try {
     const workspace = middle.parentElement;
     const compactHeader = header.getBoundingClientRect();
     const compactFrame = frame.getBoundingClientRect();
+    const compactOutline = doc.defaultView.getComputedStyle(frame).outlineStyle;
     workspace.style.removeProperty('--chat-compact-height');
     workspace.removeAttribute('data-chat-compact');
     const fullHeader = header.getBoundingClientRect();
@@ -456,6 +457,9 @@ try {
       throw Error(width + ': expected aligned compact and full Chat sizing');
     }
     if (width <= 640) {
+      if (compactOutline !== 'solid' || doc.defaultView.getComputedStyle(frame).outlineStyle !== 'none' || compactFrame.width !== width) {
+        throw Error(width + ': only compact phone Chat should have an edge-to-edge outline');
+      }
       if (compactHeader.top !== 0 || fullHeader.top !== 0 || fullFrame.width !== width || fullFrame.top !== fullHeader.bottom || fullFrame.bottom !== 844
         || Math.abs(compactFrame.top - (844 + compactHeader.bottom - compactFrame.height) / 2) > 1) {
         throw Error(width + ': mobile header must stay at the top while compact Chat centers in the space below');
