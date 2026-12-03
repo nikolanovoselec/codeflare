@@ -225,7 +225,7 @@ async function harness(
   input: ReturnType<typeof fixture>,
   decisions: Array<string | undefined> = ['Launch review'],
   dependencyOverrides: Record<string, any> = {},
-  route?: (event: any) => ReturnType<typeof import('../../../preseed/agents/pi/extensions/operator-review-selector').selectOperatorReviewApplicability>,
+  route?: (event: any, ctx: TestContext) => ReturnType<typeof import('../../../preseed/agents/pi/extensions/operator-review-selector').selectOperatorReviewApplicability>,
 ) {
   process.env.HOME = input.home;
   process.env.CODEFLARE_SYNC_DAEMON_PIDFILE = join(input.home, 'missing.pid');
@@ -274,14 +274,21 @@ async function harness(
     headRetryDelaysMs: [0],
     ...dependencyOverrides,
   });
+  const remoteDeliveries: string[] = [];
   if (route) {
     const { registerOperatorReviewSelector } = await import('../../../preseed/agents/pi/extensions/operator-review-selector');
-    registerOperatorReviewSelector(pi as never, { local: registerLocal, remote: () => {},
-      applicability: route });
+    registerOperatorReviewSelector(pi as never, {
+      local: registerLocal,
+      remote: (reviewPi: typeof pi) => {
+        reviewPi.on('tool_result', event => { remoteDeliveries.push(event.toolCallId); });
+      },
+      applicability: route,
+    });
   } else registerLocal(pi);
   return {
     ctx,
     sent,
+    remoteDeliveries,
     prompts,
     markerAtFix,
     notices,
@@ -730,7 +737,9 @@ describe('Pi marker-or-dialog review ingress', () => {
     process.env.ENTERPRISE_MODE = 'active';
     try {
       const app = await harness(input, [], {}, async () => 'remote');
+      await app.emit('tool_result', boundary(restCommand, 'standalone-rest', restReceipt));
       await app.emit('tool_result', boundary(bodyPipeline, 'no-enterprise-pipeline', projectedReceipt(input.head)));
+      expect(app.remoteDeliveries).toEqual(['standalone-rest']);
       expect(app.sent).toEqual([]);
       expect(app.prompts).toEqual([]);
     } finally {
