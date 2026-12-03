@@ -226,6 +226,7 @@ async function harness(
   decisions: Array<string | undefined> = ['Launch review'],
   dependencyOverrides: Record<string, any> = {},
   route?: (event: any, ctx: TestContext) => ReturnType<typeof import('../../../preseed/agents/pi/extensions/operator-review-selector').selectOperatorReviewApplicability>,
+  remoteDependencies?: Parameters<typeof import('../../../preseed/agents/pi/extensions/operator-review-remote').registerOperatorReviewRemote>[1],
 ) {
   process.env.HOME = input.home;
   process.env.CODEFLARE_SYNC_DAEMON_PIDFILE = join(input.home, 'missing.pid');
@@ -256,6 +257,7 @@ async function harness(
     sessionManager: {
       getSessionFile: () => input.sessionFile,
       getEntries: entries,
+      ...(remoteDependencies && { getBranch: entries }),
       getHeader: () => optionsHeader(input),
     },
     ui: {
@@ -274,21 +276,15 @@ async function harness(
     headRetryDelaysMs: [0],
     ...dependencyOverrides,
   });
-  const remoteDeliveries: string[] = [];
   if (route) {
     const { registerOperatorReviewSelector } = await import('../../../preseed/agents/pi/extensions/operator-review-selector');
-    registerOperatorReviewSelector(pi as never, {
-      local: registerLocal,
-      remote: (reviewPi: typeof pi) => {
-        reviewPi.on('tool_result', event => { remoteDeliveries.push(event.toolCallId); });
-      },
-      applicability: route,
-    });
+    const remote = remoteDependencies && (await import('../../../preseed/agents/pi/extensions/operator-review-remote')).registerOperatorReviewRemote;
+    registerOperatorReviewSelector(pi as never, { local: registerLocal,
+      remote: reviewPi => remote && remote(reviewPi, remoteDependencies!), applicability: route });
   } else registerLocal(pi);
   return {
     ctx,
     sent,
-    remoteDeliveries,
     prompts,
     markerAtFix,
     notices,
@@ -736,12 +732,31 @@ describe('Pi marker-or-dialog review ingress', () => {
     const previous = process.env.ENTERPRISE_MODE;
     process.env.ENTERPRISE_MODE = 'active';
     try {
-      const app = await harness(input, [], {}, async () => 'remote');
-      await app.emit('tool_result', boundary(restCommand, 'standalone-rest', restReceipt));
-      await app.emit('tool_result', boundary(bodyPipeline, 'no-enterprise-pipeline', projectedReceipt(input.head)));
-      expect(app.remoteDeliveries).toEqual(['standalone-rest']);
-      expect(app.sent).toEqual([]);
-      expect(app.prompts).toEqual([]);
+      const { currentOperatorBoundary } = await import('../../../preseed/agents/pi/extensions/operator-review-remote');
+      const runner = (async (program: string, args: string[]) => {
+        if (program === 'git') return { stdout: args[0] === 'symbolic-ref' ? input.pr.headRefName : input.head };
+        if (args[0] === 'repo') return { stdout: JSON.stringify({ nameWithOwner: 'owner/repo', url: 'https://github.com/owner/repo' }) };
+        if (args[0] === 'api') return { stdout: '138' };
+        if (args[0] === 'pr') return { stdout: JSON.stringify(input.pr) };
+        throw Error('Unexpected checkout or GitHub read');
+      }) as never;
+      const submissions: unknown[] = [];
+      const app = await harness(input, [], {}, async () => 'remote', {
+        currentBoundary: (event, ctx) => currentOperatorBoundary(event, ctx, runner),
+        selectBoundary: async (target, readOnly) => {
+          if (!readOnly) submissions.push(target);
+          return { mode: 'remote', activityId: 'activity-42' };
+        },
+        readPublishedResult: async () => undefined,
+      });
+      try {
+        await app.emit('tool_result', boundary(restCommand, 'standalone-rest', restReceipt));
+        await app.emit('tool_result', boundary(bodyPipeline, 'no-enterprise-pipeline', projectedReceipt(input.head)));
+        expect(submissions).toMatchObject([{ repository: 'owner/repo', pullRequest: 42, head: input.head }]);
+        expect(app.sent).toMatchObject([{ customType: 'pr-boundary-remote-plan',
+          details: { repository: 'owner/repo', pr: 42, head: input.head } }]);
+        expect(app.prompts).toEqual([]);
+      } finally { await app.emit('session_shutdown'); }
     } finally {
       if (previous === undefined) delete process.env.ENTERPRISE_MODE;
       else process.env.ENTERPRISE_MODE = previous;
