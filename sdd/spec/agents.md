@@ -534,7 +534,7 @@ These compatibility anchors resolve dated changelog references to retired review
 4. A cancelled reminder does not start model inference. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: scripts/ci/smoke-pi-web-handoff.mjs (REQ-AGENT-294: SDK cancellation skips inference and retains queued context) --> <!-- @test: scripts/ci/smoke-pi-web-handoff.mjs (REQ-AGENT-294: CLI cancellation skips inference and retains queued context) -->
 5. Starting or explicitly resuming a Goal sends the full contract to the agent without adding it to visible chat. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenOwnedPromptRuntime --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: starting and resuming Goal deliver the full contract without echoing it in chat) -->
 6. Altered or stale internal Goal prompts cannot start work or replace ordinary input. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenOwnedPromptLifecycle --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: altered and stale hidden Goal prompts do not start work or replace ordinary input) -->
-7. Vibe’s Pi Web Notifications bar shows one fixed **Goal reminder fired** notice per automatic reminder dispatched, without the Goal text. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenReminderRuntime --> <!-- @manual --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: Vibe gets one fixed notice per dispatched automatic reminder) -->
+7. Pi surfaces that support notifications show one fixed **Goal reminder fired** notice per automatic reminder dispatched, without the Goal text. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenReminderRuntime --> <!-- @manual --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: Vibe gets one fixed notice per dispatched automatic reminder) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: ordinary RPC gets one fixed notice per dispatched automatic reminder) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: Code terminal gets one fixed notice per dispatched automatic reminder) -->
 
 **Constraints:** None.
 
@@ -542,7 +542,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Dependencies:** [REQ-AGENT-294](#req-agent-294-managed-goal-continuation-safety)
 
-**Verification:** Automated: [Prepared Goal runtime](../../host/__tests__/pi-goal-review-control-patch.test.js), [SDK and CLI cancellation](../../scripts/ci/smoke-pi-web-handoff.mjs); Manual: [Vibe Goal reminder acceptance](../../documentation/lanes/preseed.md#vibe-goal-reminder-acceptance)
+**Verification:** Automated: [Prepared Goal runtime](../../host/__tests__/pi-goal-review-control-patch.test.js), [SDK and CLI cancellation](../../scripts/ci/smoke-pi-web-handoff.mjs); Manual: [Goal reminder acceptance across Pi surfaces](../../documentation/lanes/preseed.md#vibe-goal-reminder-acceptance)
 
 **Status:** Implemented
 

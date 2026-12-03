@@ -4,9 +4,9 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
-## 2026-12-03: Vibe Goal reminder notices
+## 2026-12-03: Goal reminder notices
 
-- [Automatic Goal reminders](agents.md#req-agent-299-silent-goal-reminders) now appear in Vibe’s Pi Web Notifications bar without exposing the Goal prompt in chat.
+- [Automatic Goal reminders](agents.md#req-agent-299-silent-goal-reminders) show the same notice in Vibe, Code’s terminal, and other Pi clients that support notifications. The Goal prompt stays hidden.
 
 ## 2026-12-03: Deployment asset checkout and Pi Review
 
