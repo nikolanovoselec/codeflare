@@ -1964,6 +1964,7 @@ None.
 1. Backgrounding on a coarse-pointer device permanently retires the decorative WebGL canvas. <!-- @impl: web-ui/src/components/SplashCursor.tsx::SplashCursor --> <!-- @test: web-ui/src/__tests__/components/SplashCursor.test.tsx (REQ-MOB-018 AC1: retires a coarse-pointer canvas when the page is backgrounded) -->
 2. WebGL context loss permanently retires the canvas on any device. <!-- @impl: web-ui/src/components/SplashCursor.tsx::SplashCursor --> <!-- @test: web-ui/src/__tests__/components/SplashCursor.test.tsx (REQ-MOB-018 AC2: context loss permanently retires the canvas without requesting restoration) -->
 3. After WebGL context loss, the app root's dark CSS surface remains visible. <!-- @impl: web-ui/src/index.css::#root --> <!-- @manual -->
+4. The decorative fluid solver draws at most 60 frames per second, stops after the idle trail fades, and wakes on pointer activity. <!-- @impl: web-ui/src/lib/splash-cursor-logic.ts::createSplashFrameLoop --> <!-- @test: web-ui/src/__tests__/lib/splash-frame-loop.test.ts (bounds draws at %i Hz, sleeps after the trail fades, and wakes on new input) -->
 
 **Constraints:**
 

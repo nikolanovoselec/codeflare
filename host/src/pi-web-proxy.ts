@@ -121,7 +121,10 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
 
   const browserPath = (pathname: string) => pathname.replace(/^\/api\/machines\/local(?=\/)/, '/api');
 
-  function isScoped(path: string, url: URL): boolean {
+  const unreadCatalogPath = '/api/sessions/unread';
+
+  function isScoped(path: string, url: URL, unreadCatalog = false): boolean {
+    if (path === unreadCatalogPath) return unreadCatalog;
     if (/^\/api\/machines\/[^/]+\//.test(path) || path === '/api/sessions/') return false;
     if (url.searchParams.has('cwd') && (url.searchParams.getAll('cwd').length !== 1 || url.searchParams.get('cwd') !== runtime.cwd)) return false;
     const matched = /^\/api\/sessions\/([^/]+)(?:\/|$)/.exec(path);
@@ -198,6 +201,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       return;
     }
     const read = req.method === 'GET' || req.method === 'HEAD';
+    const unreadCatalog = req.method === 'GET' && path === unreadCatalogPath && !url.search;
     const endpoint = /^\/api\/sessions\/[^/]+\/(.+)$/.exec(path)?.[1];
     const preference = path === '/api/config' && req.method === 'PATCH';
     // The stock provider dialog is profile-scoped, not a transcript mutation.
@@ -211,13 +215,15 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     const kind = read ? 'read' : endpoint && settlers.has(endpoint) ? 'settle' : 'work';
     const opening = runtime.opening;
     const startup = runtime.chatStartupSignal;
-    if ((!runtime.ready && (!opening || kind === 'work')) || !isScoped(path, url)
+    if ((!runtime.ready && (!opening || kind === 'work')) || !isScoped(path, url, unreadCatalog)
       || (!read && !preference && !login && (req.method !== 'POST' || !endpoint || !sessionMutations.has(endpoint)))) {
       send(res, 409, { error: 'Request is outside the active Chat conversation' }); return;
     }
     const finish = runtime.handoff.admit('chat', kind);
     if (!finish) { send(res, 409, { error: 'Chat is releasing its conversation' }); return; }
     const attachment = runtime.attachment;
+    const unreadSnapshot = unreadCatalog || (!read && (endpoint === 'unread' || endpoint === 'unread/acknowledge'));
+    const unreadBinding = unreadSnapshot ? runtime.binding?.id : undefined;
     const measureSnapshot = req.method === 'GET' && endpoint === 'transcript-snapshot'
       && attachment !== undefined && sampledSnapshotAttachment !== attachment;
     if (measureSnapshot) sampledSnapshotAttachment = attachment;
@@ -401,6 +407,15 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       const inspectSettlement = ok && (dialogSettlement || settlement === 'commands/respond');
       // Stock ask acknowledgements confirm acceptance; abort returns aborted:true.
       if (ok && settlement && !inspectSettlement) confirmedSettlement();
+      if (ok && unreadSnapshot) {
+        const snapshot = await readJson(result) as Record<string, unknown> | null;
+        if (!snapshot || typeof snapshot.catalogId !== 'string' || !Number.isSafeInteger(snapshot.catalogRevision)
+          || !Array.isArray(snapshot.sessions)) throw new Error('Invalid stock unread catalog');
+        const sessions = unreadBinding && attachment === runtime.attachment && unreadBinding === runtime.binding?.id
+          ? snapshot.sessions.filter(row => row?.sessionId === unreadBinding && row.cwd === runtime.cwd) : [];
+        send(res, status, { catalogId: snapshot.catalogId, catalogRevision: snapshot.catalogRevision, sessions }, headers);
+        return;
+      }
       const catalog = runtime.catalogPath;
       if (ok && read && req.method !== 'HEAD' && (path === '/api/sessions' || catalog && path === catalog.slice(0, catalog.lastIndexOf('/')))) {
         const rows = await readJson(result);

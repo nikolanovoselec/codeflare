@@ -1174,6 +1174,17 @@ export default function (pi) {
       writeFileSync(foreign, `${JSON.stringify({ ...header, id: foreignId })}\n`, { flag: 'wx' });
       assert.ok((await request(stock, `/api/sessions?${query}`)).some(row => row.id === foreignId));
       assert.ok(!(await api(`/api/sessions?${query}`)).some(row => row.id === foreignId));
+      // The stock unread snapshot is machine-wide. Embedded Chat may see only its current row.
+      for (const sessionId of [id, foreignId]) {
+        await request(stock, `/api/sessions/${sessionId}/unread`, 200, { cwd });
+      }
+      const unread = await api('/api/machines/local/sessions/unread');
+      assert.deepEqual(unread.sessions.map(row => ({ id: row.sessionId, cwd: row.cwd })), [{ id, cwd }]);
+      const acknowledged = await api(`/api/machines/local/sessions/${id}/unread/acknowledge`, 200, {
+        cwd, catalogId: unread.catalogId, throughCompletionOrder: unread.sessions[0].completionOrder,
+      });
+      assert.deepEqual(acknowledged.sessions, [], 'acknowledging the active row must not expose the foreign unread row');
+      await api('/api/machines/local/sessions/unread?cwd=%2Fwrong', 409);
       // Unknown history and raw stock creation must not retire the source.
       await api('/_intent', 409, selectIntent(foreignId));
       await api('/_intent', 409, { ...newIntent, cwd: '/wrong' });
@@ -1194,6 +1205,7 @@ export default function (pi) {
       assert.notEqual(newId, id);
       const next = `/api/sessions/${newId}`;
       await stale(original, `${ref}/prompt`, { cwd, text: 'stale prompt' });
+      await stale(original, '/api/machines/local/sessions/unread');
       await stale(original, '/_intent', newIntent);
       await api(`${ref}/transcript-snapshot?${query}`, 409);
       const fresh = api(`${next}/transcript-snapshot?${query}`, 200, undefined, 20_000);

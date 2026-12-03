@@ -756,6 +756,7 @@ const gateway = new Map(Object.entries({
   'api/config': { config: {}, effectiveConfig: {}, configSources: {}, enforcedSettings: {} },
   'api/machines': { machines: [{ id: 'local', name: 'Codeflare', kind: 'local', status: 'online', createdAt: created, updatedAt: created }] },
   'api/machines/local/health': { machineId: 'local', ok: true, status: 'online', checkedAt: created },
+  'api/machines/local/sessions/unread': { catalogId: bound, catalogRevision: 0, sessions: [] },
   'api/machines/local/projects': [{ id: 'fixture-project', name: 'Fixture', path: cwd, createdAt: created }],
   'api/machines/local/projects/fixture-project/workspaces': {
     status: 'folder', projectId: 'fixture-project', diagnostics: [],
@@ -771,6 +772,7 @@ const gateway = new Map(Object.entries({
       { id: 'codeflare-chrome', module: './codeflare-chrome/fixture.js', machineSpecific: false },
       { id: 'files', module: './files-fixture.js', machineSpecific: false },
       { id: 'code-highlight', module: './code-highlight/pi-web-plugin.js', machineSpecific: false },
+      { id: 'pi-web.terminal', module: './pi-web.terminal/pi-web-plugin.js', machineSpecific: true },
     ],
   },
 }));
@@ -854,6 +856,15 @@ const server = createServer(async (req, res) => {
       .end(JSON.stringify({ page: { messages: [], start: 0, total: 0 }, status, seq: 0, partial: false }));
     return;
   }
+  const inbox = /^api\/machines\/local\/sessions\/([\w-]+)\/notifications$/.exec(scoped)?.[1];
+  if (req.method === 'GET' && ids.includes(inbox)) {
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      daemonInstanceId: bound, catalogRevision: 0,
+      summary: { sessionId: inbox, cwd, inboxRevision: 0, retainedCount: 0, discardedCount: 0 },
+      notifications: [], dismissThrough: { order: 0, overflowWatermark: 0 },
+    }));
+    return;
+  }
   if (scoped === 'pi-web-plugins/codeflare-chrome/fixture.js') {
     res.writeHead(200, { 'content-type': 'text/javascript' }).end(pluginFixture);
     return;
@@ -877,9 +888,9 @@ const server = createServer(async (req, res) => {
   const pluginAsset = /^pi-web-plugins\/codeflare-chrome\/(index\.js|transcript-intent\.js|status-bars\.js|footer\.css)$/.exec(scoped)?.[1];
   const assetPath = scoped ?? pathname.slice(1);
   const name = /^assets\/([\w.-]+)$/.exec(assetPath)?.[1];
-  const stockPlugin = /^pi-web-plugins\/(code-highlight|files)\/pi-web-plugin\.js$/.exec(assetPath)?.[1];
+  const stockPlugin = /^pi-web-plugins\/(code-highlight|files|pi-web\.terminal)\/pi-web-plugin\.js$/.exec(assetPath)?.[1];
   const file = stockPlugin
-    ? new URL('../pi-web-plugins/' + stockPlugin + '/browser/pi-web-plugin.js', client)
+    ? new URL('../pi-web-plugins/' + (stockPlugin === 'pi-web.terminal' ? 'terminal' : stockPlugin) + '/browser/pi-web-plugin.js', client)
     : pluginAsset ? new URL(pluginAsset, chromePlugin)
       : name && assets.includes(name) ? new URL(assetPath, client) : browserModules.get(assetPath);
   if (req.method === 'GET' && file) {
@@ -926,15 +937,23 @@ function connectDevTools(child, onEvent) {
 
 async function verifyStockTranscriptControls(child, origin) {
   const requests = [];
+  const startupRequests = new Map();
+  const startupEvents = [];
   const cdp = connectDevTools(child, ({ method, params }) => {
     if (method === 'Network.requestWillBeSent') {
       const { requestId, request: { method, url, postData, headers } } = params;
       const { pathname } = new URL(url);
+      if (pathname.startsWith(attachment) && /\/(?:transcript-snapshot|notifications|unread|terminal\.list|pi-web\.terminal\/pi-web-plugin\.js)$/.test(pathname)) {
+        startupRequests.set(requestId, pathname);
+        startupEvents.push({ pathname });
+      }
       if (pathname.endsWith('/_intent') || method === 'POST' && /\/api\/(?:machines\/local\/)?sessions$/.test(pathname)) {
         const contentType = Object.entries(headers).find(([name]) => name.toLowerCase() === 'content-type')?.[1];
         requests.push({ requestId, request: { method, url, postData, contentType } });
       }
     } else if (method === 'Network.responseReceived') {
+      const pathname = startupRequests.get(params.requestId);
+      if (pathname) startupEvents.push({ pathname, status: params.response.status });
       const record = requests.find(({ requestId }) => requestId === params.requestId);
       if (record) record.status = params.response.status;
     }
@@ -1070,6 +1089,14 @@ async function verifyStockTranscriptControls(child, origin) {
   await navigate(savedPointer);
   await verifyPassive('deep link to another conversation');
   await navigate(bound);
+  await until('terminal plugin, unread catalog and bound notification read', () => startupEvents, events =>
+    events.some(event => event.pathname.endsWith('/pi-web.terminal/pi-web-plugin.js') && event.status === 200)
+    && events.some(event => event.pathname.endsWith('/sessions/unread') && event.status === 200)
+    && events.some(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === 200));
+  const snapshotReady = startupEvents.findIndex(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.status === 200);
+  const firstInbox = startupEvents.findIndex(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === undefined);
+  assert.ok(snapshotReady >= 0 && snapshotReady < firstInbox, 'request the bound inbox after the transcript snapshot');
+  assert.ok(!startupEvents.some(event => event.pathname.endsWith('/terminal.list')), 'embedded startup does not request terminal inventory');
   await verifyGatewayModelLabels(page, until);
   await page(`(() => {
     history.pushState(null, '', ${JSON.stringify(app(savedPointer))});

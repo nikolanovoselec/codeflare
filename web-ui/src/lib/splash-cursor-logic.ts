@@ -49,10 +49,44 @@ interface SplashSimulation {
   destroy(): void;
 }
 
+// Keep the trail drawing while it dissipates, without running the fluid solver
+// at the display refresh rate or leaving it running indefinitely at rest.
+export function createSplashFrameLoop(draw: () => void, clear: () => void) {
+  const interval = 1000 / 60;
+  let id: number | undefined;
+  let lastInput = 0;
+  let lastFrame = 0;
+  function frame(now: number) {
+    if (now - lastInput >= 2000) {
+      id = undefined;
+      clear();
+      return;
+    }
+    const intervals = Math.floor((now - lastFrame + 0.01) / interval);
+    if (intervals > 0) {
+      lastFrame += intervals * interval;
+      draw();
+    }
+    id = requestAnimationFrame(frame);
+  }
+  return {
+    wake() {
+      lastInput = performance.now();
+      if (id !== undefined) return;
+      lastFrame = lastInput;
+      id = requestAnimationFrame(frame);
+    },
+    stop() {
+      if (id !== undefined) cancelAnimationFrame(id);
+      id = undefined;
+    },
+  };
+}
+
 export function createSplashSimulation(canvas: HTMLCanvasElement, config: SplashConfig): SplashSimulation | null {
   let isActive = true;
   let isPaused = false;
-  let animationFrameId: number | null = null;
+
 
   function pointerPrototype(this: any) {
     this.id = -1;
@@ -167,8 +201,14 @@ export function createSplashSimulation(canvas: HTMLCanvasElement, config: Splash
     applyInputs();
     step(dt);
     render(null);
-    animationFrameId = requestAnimationFrame(updateFrame);
+
   }
+
+  const loop = createSplashFrameLoop(updateFrame, () => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  });
 
   function calcDeltaTime() {
     let now = Date.now();
@@ -350,6 +390,8 @@ export function createSplashSimulation(canvas: HTMLCanvasElement, config: Splash
 
   // Event handlers
   function handleMouseDown(e: MouseEvent) {
+    if (!isActive || isPaused) return;
+    loop.wake();
     const rect = canvas.getBoundingClientRect();
     let pointer = pointers[0];
     let posX = scaleByPixelRatio(e.clientX - rect.left);
@@ -360,6 +402,8 @@ export function createSplashSimulation(canvas: HTMLCanvasElement, config: Splash
 
   let firstMouseMoveHandled = false;
   function handleMouseMove(e: MouseEvent) {
+    if (!isActive || isPaused) return;
+    loop.wake();
     const rect = canvas.getBoundingClientRect();
     let pointer = pointers[0];
     let posX = scaleByPixelRatio(e.clientX - rect.left);
@@ -385,6 +429,8 @@ export function createSplashSimulation(canvas: HTMLCanvasElement, config: Splash
   }
 
   function handleTouchMove(e: TouchEvent) {
+    if (!isActive || isPaused) return;
+    loop.wake();
     const rect = canvas.getBoundingClientRect();
     const touches = e.targetTouches;
     let pointer = pointers[0];
@@ -412,23 +458,22 @@ export function createSplashSimulation(canvas: HTMLCanvasElement, config: Splash
 
   return {
     start() {
-      updateFrame();
+      loop.wake();
     },
     pause() {
       if (isPaused) return;
       isPaused = true;
-      if (animationFrameId) {
-        cancelAnimationFrame(animationFrameId);
-        animationFrameId = null;
-      }
+      loop.stop();
     },
     resume() {
       if (!isPaused) return;
       isPaused = false;
       lastUpdateTime = Date.now();
-      updateFrame();
+      loop.wake();
     },
     pointerMove(xFrac: number, yFrac: number) {
+      if (!isActive || isPaused) return;
+      loop.wake();
       const posX = xFrac * canvas.width;
       const posY = yFrac * canvas.height;
       if (!scrollPointerPrimed) {
@@ -445,10 +490,7 @@ export function createSplashSimulation(canvas: HTMLCanvasElement, config: Splash
     },
     destroy() {
       isActive = false;
-      if (animationFrameId) {
-        cancelAnimationFrame(animationFrameId);
-        animationFrameId = null;
-      }
+      loop.stop();
       window.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('touchstart', handleTouchStart);

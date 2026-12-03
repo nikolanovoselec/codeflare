@@ -1029,9 +1029,10 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Constraints:**
 
 - [REQ-AGENT-287](#req-agent-287-empty-and-restored-vibe-layout) owns responsive panel sizing.
+- Unread snapshots in embedded Chat expose only the current conversation and workspace. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
 - Pi Chat handoff is available only in Classic Terminal workspaces. <!-- @impl: src/container/pi-web.ts::isPiWebEligible --> <!-- @test: src/__tests__/container/session-stop.test.ts (REQ-AGENT-272 AC1: the DO refuses a handoff Start with $stored stored and $requested requested) --> <!-- @test: host/__tests__/repository-restore-order.test.js (REQ-TERM-033 AC2: real host prewarm waits for restored snapshot bytes and the init flag) -->
 - Malformed nonempty JSON is rejected before Start claims the session. <!-- @test: src/__tests__/routes/container-lifecycle.test.ts (rejects malformed nonempty Start JSON before claiming the session) -->
-- Use unmodified pi-web and the installed Pi runtime.
+- Use the pinned Pi Web server and installed Pi runtime without changing writer admission or transcript persistence.
 - A live turn does not move between processes.
 - Default open paths, independently opened panes and VS Code retain their behavior and Git capabilities.
 - [REQ-AGENT-273](#req-agent-273-pi-handoff-continuity) owns handoff feedback and native re-entry.
@@ -1498,7 +1499,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 6. In the Codeflare theme, the session-start summary, composer, model label, and footer token and context counters match the regular message body font size. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 7. In the Codeflare theme, the beginning-of-session summary has space above it. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-**Constraints:** No stock Pi Web patch or change to the required Terminal plugin.
+**Constraints:** Keep the required Terminal plugin loaded and unmodified. Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-embedded-chat-chrome).
 
 **Priority:** P1
 
@@ -1553,7 +1554,11 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 8. Vibe hides per-session overflow buttons, bulk selection, counts, and cleanup. The Sessions title, session navigation, and New session remain available. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.action-menu-toggle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 9. On mobile, the selected Chat or Files tab keeps its shaded background without an underline. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.mobile-tabs --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyMobileTabSelection) -->
 
-**Constraints:** Chat, Files, Sessions, New session, and the sidebar toggle remain available. No change to stock Pi Web, writer admission, or transcript persistence.
+**Constraints:**
+
+- Chat, Files, Sessions, New session, and the sidebar toggle remain available.
+- Embedded Chat reads the selected notification inbox after the transcript snapshot and does not request Terminal badge inventory. Standalone Pi Web startup is unchanged. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+- Writer admission and transcript persistence are unchanged.
 
 **Priority:** P2
 

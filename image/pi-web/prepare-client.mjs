@@ -187,6 +187,23 @@ export function patchPiWebManualAnswerHandoff(source) {
   ]);
 }
 
+function patchPiWebStartupReads(source) {
+  // In embedded Vibe, start inbox reads after the selected snapshot has
+  // opened the exact native session. Leave standalone Pi Web unchanged.
+  const embedded = 'location.pathname.startsWith(`/api/pi-web/`)';
+  const inbox = 'Promise.resolve().then(()=>{if(this.isCurrentRefreshTarget(e))return this.refreshSessionNotifications(e.session,e.machineId)})';
+  const earlyInbox = `${inbox},this.selectedSessionRefreshes.request(t,async()=>`;
+  const endSnapshot = 'this.selectedSessionRecoveryTarget===e&&(this.selectedSessionRecoveryTarget=void 0)}}}).catch(t=>';
+  // The stock Terminal plugin remains registered. Its navigation badge must
+  // not poll terminal inventory from the scoped Chat transport.
+  const badge = 'badge:i=>this.isContributionActive(e,n,i.machine.id,r)?t.badge?.(c(i)):void 0';
+  return replaceReviewed(source, [
+    [earlyInbox, `(${embedded}||${inbox}),this.selectedSessionRefreshes.request(t,async()=>`],
+    [endSnapshot, `this.selectedSessionRecoveryTarget===e&&(this.selectedSessionRecoveryTarget=void 0)}}if(${embedded}&&this.isCurrentRefreshTarget(e))void this.refreshSessionNotifications(e.session,e.machineId)}).catch(t=>`],
+    [badge, `badge:i=>!(${embedded}&&t.id===\`workspace.terminal\`)&&this.isContributionActive(e,n,i.machine.id,r)?t.badge?.(c(i)):void 0`],
+  ]);
+}
+
 const source = readFileSync(path, 'utf8');
 // Empty history can become ready without changing any rendered rows. Let the
 // embedding layout observe the stock Lit property without polling indefinitely.
@@ -195,7 +212,7 @@ const reflectedReadiness = 'C({type:Boolean,reflect:!0,attribute:`data-codeflare
 const updateHistory = 'updated(e){const handoff=this.codeflarePendingHandoff;';
 const notifyHistory = updateHistory + 'if(e.has(`historyReady`)||e.has(`sessionId`))this.dispatchEvent(new Event(`codeflare-transcript-readiness`,{bubbles:!0,composed:!0}));';
 const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebDialogDismissal,
-  patchPiWebManualAnswerHandoff, patchPiWebFilesChevron].reduce((asset, patch) => patch(asset), source);
+  patchPiWebManualAnswerHandoff, patchPiWebFilesChevron, patchPiWebStartupReads].reduce((asset, patch) => patch(asset), source);
 const patched = replaceReviewed(chromePatched, [[readiness, reflectedReadiness], [updateHistory, notifyHistory]]);
 function patchPiWebStartupDocument(documentSource) {
   const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));
