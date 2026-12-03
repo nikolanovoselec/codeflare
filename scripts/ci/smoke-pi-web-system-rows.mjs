@@ -790,6 +790,7 @@ const mime = { '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+
 
 let reportResult;
 const browserResult = new Promise(resolve => { reportResult = resolve; });
+let terminalCount = 1;
 let fixtureLoads = 0;
 let servedModules = 0;
 let unchangedIntent = false;
@@ -880,7 +881,11 @@ export default { ...plugin, activate(context) {
   }
   if (req.method === 'POST' && scoped?.endsWith('/terminal.list')) {
     req.resume();
-    res.writeHead(200, { 'content-type': 'application/json' }).end('[]');
+    const terminals = prefix === standalone && scoped.includes('/workspaces/')
+      ? Array.from({ length: terminalCount }, (_, i) => ({
+          id: `terminal-${i}`, cwd, name: `Terminal ${i + 1}`, exited: false, createdAt: created,
+        })) : [];
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(terminals));
     return;
   }
   if (scoped === 'pi-web-plugins/codeflare-chrome/fixture.js') {
@@ -1399,8 +1404,10 @@ async function verifyStockTranscriptControls(child, origin) {
   await send('Page.reload');
   await until('the saved open Files pane is restored on reload', async () =>
     (await state()).loadedAt !== loadedAt && await split(), Boolean);
+  await until('embedded Terminal ready for explicit invalidation', () => page('window.fixtureTerminalStarted'), Boolean);
+  await invalidateTerminal();
   assert.deepEqual(startupEvents.filter(event => event.pathname.endsWith('/terminal.list') && event.requested), [],
-    'embedded startup does not request terminal inventory');
+    'embedded startup and explicit invalidation do not request terminal inventory');
   await verifyStandaloneStartup();
 
   async function verifyStandaloneStartup() {
@@ -1415,19 +1422,31 @@ async function verifyStockTranscriptControls(child, origin) {
       < events.findIndex(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished),
     'standalone starts the inbox read without waiting for the transcript snapshot');
 
+    const terminalBadge = () => page(`(() => {
+      const app = document.querySelector('pi-web-app');
+      const panel = app.plugins.getApplicationPanels().find(panel => panel.localId === 'workspace.terminal');
+      return app.mobileMainTabs().find(tab => tab.id === panel?.id)?.badge;
+    })()`);
+    await until('standalone initial inventory applied to the Terminal badge', terminalBadge, count => count === 1);
     const beforeInvalidate = startupEvents.length;
+    terminalCount = 2;
+    await invalidateTerminal();
+    assert.ok(startupEvents.slice(beforeInvalidate).some(event => event.pathname.startsWith(standalone)
+      && event.pathname.endsWith('/terminal.list') && event.requested),
+    'standalone Terminal invalidation refreshes inventory with the badge asleep');
+    await until('standalone refreshed inventory reflected on the Terminal badge', terminalBadge, count => count === 2);
+  }
+
+  async function invalidateTerminal() {
     await page(`(async () => {
       const app = document.querySelector('pi-web-app');
       const terminal = app.plugins.getApplicationPanels().find(panel => panel.localId === 'workspace.terminal');
-      if (!terminal) throw Error('Standalone Terminal panel is unavailable');
+      if (!terminal) throw Error('Terminal panel is unavailable');
       // The stock badge pauses in hidden documents; explicit invalidation does not.
       Object.defineProperty(document, 'hidden', { configurable: true, value: true });
       try { await app.invalidateWorkspacePanels(terminal.id); }
       finally { Reflect.deleteProperty(document, 'hidden'); }
     })()`);
-    assert.ok(startupEvents.slice(beforeInvalidate).some(event => event.pathname.startsWith(standalone)
-      && event.pathname.endsWith('/terminal.list') && event.requested),
-    'standalone Terminal invalidation refreshes inventory with the badge asleep');
   }
 
 }

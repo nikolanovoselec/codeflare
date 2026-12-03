@@ -89,11 +89,12 @@ function initFlareFluid(): void {
     canvas.removeEventListener('webglcontextlost', handleContextLost);
     document.removeEventListener('visibilitychange', handleVisibilityChange);
   };
-  if (document.hidden && !finePointer) {
-    disableCanvas();
-    return;
+  if (document.hidden) {
+    handleVisibilityChange();
+    if (disabled) return;
+  } else {
+    sim.start();
   }
-  sim.start();
 
   // The landing layout renders html.flare-on on the server. Do not add or remove
   // page-wide visual classes here; late class flips repaint every section and are

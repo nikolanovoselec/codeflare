@@ -77,6 +77,23 @@ describe('landing flare-fluid lifecycle', () => {
     }
   });
 
+  it('starts a hidden fine-pointer flare paused and resumes when first shown', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    try {
+      await import('../scripts/splash');
+      expect(splash.start).not.toHaveBeenCalled();
+      expect(splash.pause).toHaveBeenCalledOnce();
+
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(splash.resume).toHaveBeenCalledOnce();
+      expect(splash.destroy).not.toHaveBeenCalled();
+    } finally {
+      document.querySelector('.flare-fluid-canvas')?.dispatchEvent(new Event('webglcontextlost'));
+      hidden.mockRestore();
+    }
+  });
+
   it('drives the touch flare on ambient scroll', async () => {
     vi.mocked(window.matchMedia).mockReturnValue({ matches: false } as MediaQueryList);
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
