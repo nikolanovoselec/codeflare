@@ -188,6 +188,8 @@ describe('remote Review concrete operation and exact checkout applicability', ()
     ['bash', { command: `${restCommand} --include` }, `HTTP/2 201\r\ncontent-type: application/json\r\n\r\n${restReceipt}`],
     ['functions.ctx_execute', { language: 'shell', code: `${restCommand} --input request.json` }, restReceipt],
     ['bash', { command: `env GH_PROMPT_DISABLED=1 ${restCommand}` }, restReceipt],
+    ['bash', { command: `set -euo pipefail; r=repos/owner/repo; h=${head}\ntest "$(gh api "$r/git/ref/heads/develop" --jq .object.sha)" = "$h"\njq -n --rawfile body /dev/stdin '{body:$body}' <<'EOF' | gh api -X POST "$r/pulls" --input - --jq '{number,html_url,head:.head.sha,base:.base.ref}'\nNotes\nEOF` },
+      JSON.stringify({ number: 42, html_url: 'https://github.com/owner/repo/pull/42', head, base: 'main' })],
   ] as const)('accepts a single attributable REST receipt from %s', async (toolName, input, text) => {
     const app = boundaryFixture();
     try {

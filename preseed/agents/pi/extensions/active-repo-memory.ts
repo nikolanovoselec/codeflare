@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { effectiveCwdForCommand } from "./graphify-helpers";
-import { classifyReviewBoundaryCommand, executableShellSegments } from "./review-helpers";
+import { classifyReviewBoundaryCommand, executableShellSegments, reviewRestBodyPipeline } from "./review-helpers";
 import { executableShellCommands, shellCommandExecutable } from "./guard-helpers.js";
 
 const ACTIVE_REPO_KEY = Symbol.for("codeflare.activeRepo");
@@ -117,13 +117,14 @@ function hasUnresolvedGitCExpression(command: string): boolean {
   return false;
 }
 
-function commandInvocations(command: string, cwd: string): ShellInvocation[] {
+function commandInvocations(command: string, cwd: string, allowBodyPipeline = false): ShellInvocation[] {
   let effectiveCwd = cwd;
   let cwdCertain = true;
   let errexit = false;
   const bindings: LiteralPathBindings = new Map();
   let scopeUnsafe = hasUnsupportedScope(command);
   const segments = executableShellSegments(command);
+  const bodyPipeline = allowBodyPipeline ? reviewRestBodyPipeline(command) : undefined;
   const background = new Set<number>();
   // `a && b &` backgrounds the entire list, not just b. Bash's tool result
   // confirms that it queued the clone, not that the checkout was produced.
@@ -141,7 +142,8 @@ function commandInvocations(command: string, cwd: string): ShellInvocation[] {
     const certain = cwdCertain && segment.separatorBefore !== "||";
     if (!supportedStraightLineSegment(segment.command)) scopeUnsafe = true;
     const invocation = {
-      command: scopeUnsafe ? segment.command : expandLiteralGitC(segment.command, bindings),
+      command: bodyPipeline?.index === index ? bodyPipeline.command
+        : scopeUnsafe ? segment.command : expandLiteralGitC(segment.command, bindings),
       cwd: effectiveCwd,
       certain,
     };
@@ -199,7 +201,7 @@ export function shellInvocations(event: any, sessionCwd: string): ShellInvocatio
   if (!input || typeof input !== "object") return [];
   const cwd = typeof input.cwd === "string" ? resolve(sessionCwd, input.cwd) : sessionCwd;
   if ((name === "bash" || name === "Bash") && typeof input.command === "string") {
-    return commandInvocations(input.command, cwd);
+    return commandInvocations(input.command, cwd, true);
   }
   if (name.endsWith("ctx_execute") && ["shell", "sh", "bash", "zsh", "dash", "ksh", "fish"].includes(input.language) && typeof input.code === "string") {
     return commandInvocations(input.code, cwd);

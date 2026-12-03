@@ -299,16 +299,53 @@ function standaloneShellSource(event: any): string | undefined {
     : name.endsWith("ctx_execute") ? input?.code : undefined;
 }
 
-/** Aggregate tool success and output are attributable only to a standalone REST POST. */
+const creationProjection = '{number,html_url,head:.head.sha,base:.base.ref}';
+
+/** Recognize jq feeding only the request body to a final, identity-preserving POST. */
+export function reviewRestBodyPipeline(command: string): { index: number; command: string } | undefined {
+  if (!command.includes('--rawfile') || !command.includes("<<'")) return undefined;
+  const segments = executableShellSegments(command);
+  const body = segments.at(-2);
+  const post = segments.at(-1);
+  if (!body || !post || body.separatorAfter !== '|' || (post.separatorAfter && post.separatorAfter !== '\n')) return undefined;
+  const producer = /^jq[ \t]+-n[ \t]+--rawfile[ \t]+body[ \t]+\/dev\/stdin[ \t]+'[^'\r\n]+'[ \t]+<<'([A-Za-z_][A-Za-z0-9_]*)'$/.exec(body.command);
+  if (!producer || command.trimEnd().split(/\r?\n/).at(-1) !== producer[1]) return undefined;
+  const request = /^gh[ \t]+api[ \t]+-X[ \t]+POST[ \t]+(?:((?:repos\/)[\w.-]+\/[\w.-]+)\/pulls|"\$([a-z][a-z0-9_]*)\/pulls")[ \t]+--input[ \t]+-[ \t]+--jq[ \t]+'([^'\r\n]+)'$/.exec(post.command);
+  if (!request || request[3]!.replace(/[ \t]/g, '') !== creationProjection) return undefined;
+
+  const assignments = new Map<string, string>();
+  const prefix = segments.slice(0, -2);
+  for (const [index, segment] of prefix.entries()) {
+    if (segment.separatorAfter !== ';' && segment.separatorAfter !== '\n') return undefined;
+    if (index === 0 && segment.command === 'set -euo pipefail') continue;
+    const literal = /^([a-z][a-z0-9_]*)=(repos\/[\w.-]+\/[\w.-]+|[0-9a-f]{40})$/.exec(segment.command);
+    if (literal && !assignments.has(literal[1]!)) {
+      assignments.set(literal[1]!, literal[2]!);
+      continue;
+    }
+    const guard = /^test "\$\(gh api "\$([a-z][a-z0-9_]*)\/git\/ref\/heads\/(?:main|develop)" --jq \.object\.sha\)" = "\$([a-z][a-z0-9_]*)"$/.exec(segment.command);
+    if (!guard || prefix[0]?.command !== 'set -euo pipefail'
+      || !assignments.get(guard[1]!)?.startsWith('repos/')
+      || !/^[0-9a-f]{40}$/.test(assignments.get(guard[2]!) ?? '')) return undefined;
+  }
+  const endpoint = request[1] ?? assignments.get(request[2]!);
+  if (!endpoint?.startsWith('repos/')) return undefined;
+  return { index: segments.length - 1, command: `gh api -X POST ${endpoint}/pulls --input -` };
+}
+
+/** Admit one REST response, never aggregate output from multiple commands. */
 export function createdRestPrTarget(event: any, repository: string): CreatedPrTarget | undefined {
   if (!successfulShellResult(event)) return undefined;
   const result = event?.result;
   const command = standaloneShellSource(event);
   if (typeof command !== "string") return undefined; // Batches have no per-invocation receipt.
-  const [segment, ...rest] = executableShellSegments(command);
+  const pipeline = event?.toolName === 'bash' || event?.toolName === 'Bash'
+    ? reviewRestBodyPipeline(command) : undefined;
+  const receiptCommand = pipeline?.command ?? command;
+  const [segment, ...rest] = executableShellSegments(receiptCommand);
   if (!segment || rest.length || (segment.separatorAfter && ![";", "\n"].includes(segment.separatorAfter))
     || !/^(?:[A-Za-z_][A-Za-z0-9_]*=\S+[ \t]+)*(?:(?:command|exec)[ \t]+|env[ \t]+(?:[A-Za-z_][A-Za-z0-9_]*=\S+[ \t]+)*)?gh[ \t]+/.test(segment.command)) return undefined;
-  const commands = executableShellCommands(command);
+  const commands = executableShellCommands(receiptCommand);
   const words = commands[0];
   if (commands.length !== 1 || !words || shellCommandExecutable(words) !== "gh"
     || apiPrCreationRepository(shellCommandArguments(words, "gh"), true) !== repository) return undefined;
@@ -329,6 +366,9 @@ export function createdRestPrTarget(event: any, repository: string): CreatedPrTa
   }
   const record = receipt && typeof receipt === "object" && !Array.isArray(receipt)
     ? receipt as Record<string, unknown> : undefined;
+  if (pipeline && (!record || Object.keys(record).length !== 4 || !Number.isSafeInteger(record.number)
+    || typeof record.html_url !== 'string' || typeof record.head !== 'string' || !/^[0-9a-f]{40}$/.test(record.head)
+    || typeof record.base !== 'string' || !['main', 'master', 'develop'].includes(record.base))) return undefined;
   const url = typeof receipt === "string" ? receipt : record?.html_url ?? record?.url;
   if (typeof url !== "string" || !prWebUrl.test(url)) return undefined;
   const target = createdPrTarget(url);

@@ -700,11 +700,36 @@ describe('Pi marker-or-dialog review ingress', () => {
 
   const restCommand = 'gh api -X POST repos/owner/repo/pulls';
   const restReceipt = '{"number":42,"html_url":"https://github.com/owner/repo/pull/42"}';
+  const projectedReceipt = (head = 'a'.repeat(40)) => JSON.stringify({
+    number: 42, html_url: 'https://github.com/owner/repo/pull/42', head, base: 'main',
+  });
+  const bodyPipeline = [
+    'set -euo pipefail; r=repos/owner/repo; h=' + 'a'.repeat(40) + '; b=' + 'b'.repeat(40),
+    'test "$(gh api "$r/git/ref/heads/develop" --jq .object.sha)" = "$h"; test "$(gh api "$r/git/ref/heads/main" --jq .object.sha)" = "$b"',
+    'jq -n --rawfile body /dev/stdin \'{title:"Fix",head:"develop",base:"main",body:$body}\' <<\'EOF\' | gh api -X POST "$r/pulls" --input - --jq \'{number,html_url,head:.head.sha,base:.base.ref}\'',
+    'Review body',
+    'EOF',
+  ].join('\n');
+
+  it('launches exact PR Review through the selector for a jq request-body pipeline', async () => {
+    const input = fixture();
+    const queryPr = vi.fn(async () => input.pr);
+    const app = await harness(input, [], { queryPr }, async () => 'local');
+    app.ctx.cwd = dirname(input.repo);
+    rememberActiveRepo(input.repo);
+    await app.emit('tool_result', boundary(bodyPipeline, 'jq-pr-create', projectedReceipt(input.head)));
+    expect(queryPr).toHaveBeenCalledWith(input.repo, 'https://github.com/owner/repo/pull/42');
+    expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan']);
+    expect(app.sent[0]?.details).toMatchObject({ ciEvent: 'pr-create', head: input.head });
+  });
 
   it.each([
     ['compound command', boundary(`git status --short && ${restCommand}`, 'compound', restReceipt)],
     ['background command', boundary(`${restCommand} &`, 'background', restReceipt)],
     ['projected output', boundary(`${restCommand} --jq .html_url`, 'projected', 'https://github.com/owner/repo/pull/42')],
+    ['pipeline with unrelated prefix', boundary(`git status; ${bodyPipeline}`, 'pipeline-prefix', projectedReceipt())],
+    ['pipeline with synthetic receipt projection', boundary(bodyPipeline.replace('number,html_url,head:', 'number,html_url:"https://github.com/owner/repo/pull/42",head:'), 'pipeline-projection', projectedReceipt())],
+    ['pipeline with invalid projected receipt', boundary(bodyPipeline, 'pipeline-bad-receipt', restReceipt)],
     ['batch tool output', { ...boundary(restCommand, 'batch', restReceipt), toolName: 'functions.ctx_batch',
       input: { commands: [restCommand, 'git status --short'] } }],
     ['multiple response records', boundary(restCommand, 'multiple', `${restReceipt}\n${restReceipt}`)],
