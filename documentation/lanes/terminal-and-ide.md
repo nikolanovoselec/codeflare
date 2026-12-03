@@ -202,7 +202,8 @@ Use these checks for the handoff header in [REQ-AGENT-272](../../sdd/spec/agents
 - For a full-height conversation at 1200 CSS px wide with 900 CSS px left below the header, expect an 800 × 720 CSS px frame. At 900 px wide with 1600 px left below the header, expect 720 × 1200 CSS px.
 - At 1440 CSS px wide with 900 CSS px left below the header, expect a 1200 × 720 CSS px frame. Check the split separately with the workspace chevron below.
 - At 390 and 640 CSS px, verify the single outer header stays at the top edge, inside the safe area, for compact and full Chat. Full Chat fills the remaining area without gutters, border, or rounding.
-- With empty Chat and both side panes closed, rotate a phone from landscape to portrait without opening the keyboard. The compact panel stays centered and edge to edge in portrait, with a gray outline and the complete copyright and token/context footer visible. Opening and dismissing the keyboard must not be necessary to reveal it.
+- With empty Chat and both side panes closed, rotate a phone from landscape to portrait without opening the keyboard.
+- In portrait, the compact panel stays centered and edge to edge, with a gray outline and the complete copyright and token/context footer visible. The footer must not require a keyboard cycle.
 - At 641 CSS px, verify the centered header and frame return.
 - Above the phone breakpoint, compare workspace widths of 760 and 761 CSS px at a height above 480 px. Expect 12 px gutters plus safe-area insets at 760 px and proportional sizing at 761 px.
 - With workspace width above 760 px, compare workspace heights of 480 and 481 CSS px. Expect gutters at 480 px and proportional sizing at 481 px. Both cases retain the size caps.
@@ -268,11 +269,11 @@ The [Chat wrapper tests](../../web-ui/src/__tests__/components/PiWebChat.test.ts
 
 For [REQ-AGENT-292](../../sdd/spec/agents.md#req-agent-292-tablet-chat-keyboard-fit), use Samsung Browser on a physical tablet. Record the keyboard-closed frame bounds, then focus the prompt. With the keyboard open, verify that the header stays attached. In populated Chat, verify that the top gutter halves without losing safe-area clearance and that history uses the available space up to the frame height cap.
 
-For the empty-Chat comparison, keep the same ready, empty conversation with no dialog. In both viewports, keep a coarse pointer and a width above 640 CSS pixels, and confirm the workspace has `data-chat-keyboard="open"`. In browser inspection, compare the composer and status slots’ combined `offsetHeight` with the iframe’s `offsetHeight` minus the `chat-view` element’s `offsetHeight`. Both slot heights must be positive.
+For the empty-Chat comparison, keep the same ready, empty conversation with no dialog. In both viewports, keep a coarse pointer and a width above 640 CSS pixels, and confirm the workspace has `data-chat-keyboard="open"`. In browser inspection, compare the composer and status slots’ combined height with the effective compact measurement as described below. Both slot heights must be positive.
 
 - **Compact:** When the controls fit, verify that the workspace sets `--chat-compact-height` and the header and compact Chat sit together just above the keyboard without blank history.
-- **Set up capture:** In remote DevTools, add a non-pausing logpoint on the final `compact(...)` call in `watchCompactHistory` in `PiWebChat.tsx`. Log `[remaining, composerHeight, statusHeight]` before the call changes the cap.
-- **Trigger fallback:** Constrain the viewport, for example with split-screen. Look for a sample with two positive control heights whose sum exceeds `remaining`. Confirm the cap clears while tablet fit stays active and the controls remain reachable.
+- **Set up capture:** In remote DevTools, add a non-pausing logpoint on the final `compact(...)` call in `watchCompactHistory` in `PiWebChat.tsx`. Log `[height, composerHeight, statusHeight]` before the call changes the cap.
+- **Trigger fallback:** Constrain the viewport, for example with split-screen. Look for a sample with two positive control heights whose sum exceeds `height`. Confirm the cap clears while tablet fit stays active and the controls remain reachable.
 - **Record the result:** If you cannot capture the shortfall and observe the resulting fallback, mark the case unexercised. An unset cap alone is not a pass.
 
 Dismiss the keyboard and compare the frame bounds to the starting size. Check that the same composer remains focused, then reopen the keyboard and verify the draft and transcript are unchanged. Check for jumps or reloads during both transitions. Repeat with reduced motion: Chat should follow the keyboard’s viewport changes without its own eased sizing transition or continued settling after the viewport stops changing. Mark unavailable device cases unexercised.

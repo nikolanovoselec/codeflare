@@ -197,15 +197,17 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
         compact();
         return;
       }
-      const frameHeight = frame.offsetHeight;
-      const historyHeight = chat.offsetHeight;
+      const frameHeight = frame.getBoundingClientRect().height;
+      const historyHeight = chat.getBoundingClientRect().height;
       const composerHeight = parts.find(part => part.slot === 'composer')?.offsetHeight ?? 0;
       const status = parts.find(part => part.slot === 'status');
       const statusHeight = status?.offsetHeight ?? 0;
       // At a narrower breakpoint the stock tab row can grow while the empty
       // history is already at zero. Include any footer overflow in the cap.
-      const footerOverflow = Math.max(0, Math.ceil((status?.getBoundingClientRect().bottom ?? 0) - frame.clientHeight));
-      const remaining = frameHeight - historyHeight + footerOverflow;
+      const { borderTopWidth, borderBottomWidth } = getComputedStyle(frame);
+      const borderHeight = (parseFloat(borderTopWidth) || 0) + (parseFloat(borderBottomWidth) || 0);
+      const footerBottom = status?.getBoundingClientRect().bottom ?? 0;
+      const remaining = Math.max(frameHeight, footerBottom + borderHeight) - historyHeight;
       // Add the keyboard margin back to the outer cap. Keep the previous
       // measurement only while the keyboard leaves too little room to remeasure.
       const inset = props.keyboardInset;
@@ -213,7 +215,7 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
         ? measuredCompactHeight : remaining;
       measuredCompactHeight = composerHeight > 0 && statusHeight > 0 && height >= composerHeight + statusHeight
         ? height : undefined;
-      compact(measuredCompactHeight === undefined ? undefined : measuredCompactHeight + inset);
+      compact(measuredCompactHeight === undefined ? undefined : Math.ceil(measuredCompactHeight + inset));
     };
     if (app.shadowRoot) dom.observe(app.shadowRoot, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
     layout?.observe(frame);

@@ -278,7 +278,11 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       const chat = Object.assign(shell.querySelector('chat-view')!, { sessionId: new URL(frame.src).searchParams.get('session'),
         historyReady: true, messageTotal: 0, messages: [] });
       for (const [part, value] of [[frame, 560], [chat, 400], [shell.querySelector('[slot="composer"]')!, 100],
-        [shell.querySelector('[slot="status"]')!, 20]] as const) Object.defineProperty(part, 'offsetHeight', { value });
+        [shell.querySelector('[slot="status"]')!, 20]] as const) {
+        Object.defineProperty(part, 'offsetHeight', { value });
+      }
+      frame.getBoundingClientRect = () => new DOMRect(0, 0, 300, 560);
+      chat.getBoundingClientRect = () => new DOMRect(0, 0, 300, 400);
       await vi.advanceTimersByTimeAsync(100);
       expect(openSizes).toEqual([160]);
       expect(chatFrame()).toBe(frame);
@@ -387,8 +391,8 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
         control.slot = slot;
         Object.defineProperty(control, 'offsetHeight', { get: () => controlsMeasurable ? size : 0 });
       }
-      Object.defineProperty(chat, 'offsetHeight', { get: () => historyHeight });
-      Object.defineProperty(frame, 'offsetHeight', { value: 560 });
+      chat.getBoundingClientRect = () => new DOMRect(0, 0, 300, historyHeight);
+      frame.getBoundingClientRect = () => new DOMRect(0, 0, 300, 560);
       Object.defineProperty(frame, 'contentDocument', { value: doc });
       fireEvent.load(frame);
       expect(panel.style.maxHeight).toBe('');
@@ -497,7 +501,11 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view><div slot="composer"></div><div slot="status"></div></conversation-layout></main>';
       const chat = Object.assign(shell.querySelector('chat-view')!, { historyReady: false, messageTotal: 0, messages: [] });
       for (const [part, value] of [[frame, 560], [chat, 400], [shell.querySelector('[slot="composer"]')!, 100],
-        [shell.querySelector('[slot="status"]')!, 20]] as const) Object.defineProperty(part, 'offsetHeight', { value });
+        [shell.querySelector('[slot="status"]')!, 20]] as const) {
+        Object.defineProperty(part, 'offsetHeight', { value });
+      }
+      frame.getBoundingClientRect = () => new DOMRect(0, 0, 300, 560);
+      chat.getBoundingClientRect = () => new DOMRect(0, 0, 300, 400);
       Object.defineProperty(frame, 'contentDocument', { value: doc });
       fireEvent.load(frame);
       await vi.advanceTimersByTimeAsync(30_000);
@@ -535,8 +543,8 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       const shell = doc.body.appendChild(doc.createElement('pi-web-app')).attachShadow({ mode: 'open' });
       shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view></conversation-layout></main>';
       const chat = Object.assign(shell.querySelector('chat-view')!, { historyReady: true, messageTotal: 0, messages: [] });
-      Object.defineProperty(frame, 'offsetHeight', { value: 560 });
-      Object.defineProperty(chat, 'offsetHeight', { value: 400 });
+      frame.getBoundingClientRect = () => new DOMRect(0, 0, 300, 560);
+      chat.getBoundingClientRect = () => new DOMRect(0, 0, 300, 400);
       Object.defineProperty(frame, 'contentDocument', { value: doc });
       fireEvent.load(frame);
       let measured = false;
@@ -607,14 +615,18 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
         control.slot = slot;
         Object.defineProperty(control, 'offsetHeight', { get: () => slot === 'composer' ? composerHeight : 20 });
         if (slot === 'status') control.getBoundingClientRect = () =>
-          new DOMRect(0, chat.offsetHeight + composerHeight + 40 + extraChromeHeight, 300, 20);
+          new DOMRect(0, historyHeight() + composerHeight + 40 + extraChromeHeight, 300, 20);
       }
       // Model only the relevant flex geometry: the keyboard margin takes space
       // inside the outer cap, and only the stock history can flex down to zero.
-      Object.defineProperty(frame, 'offsetHeight', { get: () => Math.min(availableFrameHeight, Math.max(0,
-        parseFloat(panel.style.maxHeight || '560') - parseFloat(region.style.marginBlockEnd))) });
-      Object.defineProperty(frame, 'clientHeight', { get: () => frame.offsetHeight });
-      Object.defineProperty(chat, 'offsetHeight', { get: () => Math.max(0, frame.offsetHeight - composerHeight - 60 - extraChromeHeight) });
+      const frameHeight = () => Math.min(availableFrameHeight, Math.max(0,
+        parseFloat(panel.style.maxHeight || '560') - parseFloat(region.style.marginBlockEnd)));
+      const historyHeight = () => Math.max(0, frameHeight() - composerHeight - 60 - extraChromeHeight);
+      frame.getBoundingClientRect = () => new DOMRect(0, 0, 300, frameHeight());
+      chat.getBoundingClientRect = () => new DOMRect(0, 0, 300, historyHeight());
+      Object.defineProperty(frame, 'offsetHeight', { get: () => Math.round(frameHeight()) });
+      Object.defineProperty(frame, 'clientHeight', { get: () => Math.round(frameHeight()) });
+      Object.defineProperty(chat, 'offsetHeight', { get: () => Math.round(historyHeight()) });
       Object.defineProperty(frame, 'contentDocument', { value: doc });
       fireEvent.load(frame);
       expect(panel.style.maxHeight).toBe('160px');
@@ -622,11 +634,14 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       if (!tablet) {
         // Rotating an already open frame adds the phone chrome before the
         // keyboard has ever opened. The old cap clips the status row.
-        extraChromeHeight = 44;
+        extraChromeHeight = 44.375;
         shell.querySelector('main')!.classList.add('portrait');
         await Promise.resolve();
-        expect(frame.offsetHeight).toBe(204);
-        expect(chat.offsetHeight).toBe(0);
+        expect(frameHeight()).toBe(205);
+        expect(historyHeight()).toBeLessThan(1);
+        shell.querySelector('main')!.classList.add('resampled');
+        await Promise.resolve();
+        expect(frameHeight()).toBe(205);
         extraChromeHeight = 0;
         shell.querySelector('main')!.classList.remove('portrait');
         await Promise.resolve();
