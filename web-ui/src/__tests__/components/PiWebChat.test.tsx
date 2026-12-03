@@ -610,48 +610,54 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       let composerHeight = 100;
       let availableFrameHeight = Infinity;
       let extraChromeHeight = 0;
+      const borderHeight = tablet ? 2 : 0;
+      frame.style.border = tablet ? '1px solid gray' : '0';
+      const footerBottom = () => historyHeight() + composerHeight + 60 + extraChromeHeight;
       for (const slot of ['composer', 'status'] as const) {
         const control = chat.parentElement!.appendChild(doc.createElement('div'));
         control.slot = slot;
         Object.defineProperty(control, 'offsetHeight', { get: () => slot === 'composer' ? composerHeight : 20 });
         if (slot === 'status') control.getBoundingClientRect = () =>
-          new DOMRect(0, historyHeight() + composerHeight + 40 + extraChromeHeight, 300, 20);
+          new DOMRect(0, footerBottom() - 20, 300, 20);
       }
       // Model only the relevant flex geometry: the keyboard margin takes space
       // inside the outer cap, and only the stock history can flex down to zero.
       const frameHeight = () => Math.min(availableFrameHeight, Math.max(0,
         parseFloat(panel.style.maxHeight || '560') - parseFloat(region.style.marginBlockEnd)));
-      const historyHeight = () => Math.max(0, frameHeight() - composerHeight - 60 - extraChromeHeight);
+      const viewportHeight = () => frameHeight() - borderHeight;
+      const historyHeight = () => Math.max(0, viewportHeight() - composerHeight - 60 - extraChromeHeight);
       frame.getBoundingClientRect = () => new DOMRect(0, 0, 300, frameHeight());
       chat.getBoundingClientRect = () => new DOMRect(0, 0, 300, historyHeight());
       Object.defineProperty(frame, 'offsetHeight', { get: () => Math.round(frameHeight()) });
-      Object.defineProperty(frame, 'clientHeight', { get: () => Math.round(frameHeight()) });
+      Object.defineProperty(frame, 'clientHeight', { get: () => Math.round(viewportHeight()) });
       Object.defineProperty(chat, 'offsetHeight', { get: () => Math.round(historyHeight()) });
       Object.defineProperty(frame, 'contentDocument', { value: doc });
       fireEvent.load(frame);
-      expect(panel.style.maxHeight).toBe('160px');
+      const initialHeight = 160 + borderHeight;
+      expect(frameHeight()).toBe(initialHeight);
 
-      if (!tablet) {
-        // Rotating an already open frame adds the phone chrome before the
-        // keyboard has ever opened. The old cap clips the status row.
-        extraChromeHeight = 44.375;
-        shell.querySelector('main')!.classList.add('portrait');
-        await Promise.resolve();
-        expect(frameHeight()).toBe(205);
-        expect(historyHeight()).toBeLessThan(1);
-        shell.querySelector('main')!.classList.add('resampled');
-        await Promise.resolve();
-        expect(frameHeight()).toBe(205);
-        extraChromeHeight = 0;
-        shell.querySelector('main')!.classList.remove('portrait');
-        await Promise.resolve();
-        expect(frame.offsetHeight).toBe(160);
-      }
+      // Rotation adds chrome before the keyboard has ever opened. Test both
+      // the borderless phone and the tablet's smaller inner viewport.
+      const main = shell.querySelector('main')!;
+      extraChromeHeight = 44.375;
+      main.classList.add('portrait');
+      await Promise.resolve();
+      expect(frameHeight()).toBe(initialHeight + 45);
+      expect(footerBottom()).toBeLessThanOrEqual(viewportHeight());
+      expect(historyHeight()).toBeLessThan(1);
+      main.classList.add('resampled');
+      await Promise.resolve();
+      expect(frameHeight()).toBe(initialHeight + 45);
+      expect(footerBottom()).toBeLessThanOrEqual(viewportHeight());
+      extraChromeHeight = 0;
+      main.classList.remove('portrait');
+      await Promise.resolve();
+      expect(frameHeight()).toBe(initialHeight);
 
       for (const inset of [260, 300, 0, 260]) {
         viewport.height = window.innerHeight - inset;
         viewport.dispatchEvent(new Event('resize'));
-        expect(frame.offsetHeight).toBe(160);
+        expect(frameHeight()).toBe(initialHeight);
         expect(chat.offsetHeight).toBe(0);
       }
 
