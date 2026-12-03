@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { Worker } from 'node:worker_threads';
+import { MessageChannel, Worker } from 'node:worker_threads';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -273,36 +273,57 @@ test('REQ-MEM-046: foreground memory writes can finish before a message-heavy tr
   const input = join(f.tmp, 'transcript.jsonl');
   const database = join(f.tmp, 'sessions.db');
   const n = 3500;
-  writeFileSync(input, header + Array.from({ length: n }, (_, i) => message(`msg${i}`, `searchable marker ${i} ` + 'alpha bravo charlie delta echo foxtrot golf hotel '.repeat(24))).join(''));
+  const transcript = header + Array.from({ length: n }, (_, i) => message(`msg${i}`, `searchable marker ${i} ` + 'alpha bravo charlie delta echo foxtrot golf hotel '.repeat(24))).join('');
+  writeFileSync(input, transcript);
   const Database = f.require('better-sqlite3');
   const db = new Database(database, { timeout: 100 });
   t.after(() => db.close());
   db.exec(readFileSync(join(f.pkg, 'src/store/schema.ts'), 'utf8').split('export const SCHEMA_SQL = `')[1].split('`;')[0]);
   db.pragma('journal_mode = WAL');
-  const worker = new Worker(join(f.pkg, 'src/handlers/codeflare-live-index-worker.mjs'));
-  t.after(() => worker.terminate());
+
+  // Park only at the worker's first existing yield. Polling for partial rows
+  // races the worker's next write transaction and can starve the fixture's INSERT.
+  const entry = join(f.pkg, 'src/handlers/codeflare-live-index-worker.mjs');
+  const boundary = "import { setTimeout as yieldToWriter } from 'node:timers/promises';";
+  const source = readFileSync(entry, 'utf8');
+  assert.equal(source.split(boundary).length, 2, 'fixture yield boundary changed');
+  writeFileSync(entry, source.replace(boundary, `
+    import { setTimeout as sleep } from 'node:timers/promises';
+    let parked = false;
+    async function yieldToWriter(ms) {
+      if (parked) return sleep(ms);
+      parked = true;
+      const gate = workerData.gate;
+      await new Promise(resolve => {
+        gate.once('message', resolve);
+        gate.postMessage('parked');
+      });
+      gate.close();
+    }
+  `));
+  const { port1, port2 } = new MessageChannel();
+  const worker = new Worker(entry, { workerData: { gate: port2 }, transferList: [port2] });
+  t.after(() => { port1.close(); return worker.terminate(); });
   const complete = new Promise((ok, fail) => {
     worker.once('message', response => response.error ? fail(new Error(response.error)) : ok(response));
     worker.once('error', fail);
   });
-  let done = false;
-  complete.then(() => { done = true; }, () => { done = true; });
+  const parked = new Promise(resolve => port1.once('message', resolve));
   worker.postMessage({ input, database, sessionId: 'fixture' });
-  let savedBeforeCompletion = false;
-  while (!done) {
+  try {
+    assert.equal(await Promise.race([parked, complete]), 'parked');
     const rows = db.prepare('SELECT COUNT(*) FROM messages').pluck().get();
-    if (rows > 0 && rows < n) {
-      db.prepare(`INSERT INTO memories (target, content, created, last_referenced) VALUES ('memory', ?, ?, ?)`)
-        .run('foreground fact', ts, ts);
-      savedBeforeCompletion = db.prepare('SELECT COUNT(*) FROM session_files WHERE size >= 0').pluck().get() === 0;
-      break;
-    }
-    await sleep(2);
+    assert.ok(rows > 0 && rows < n, 'the transcript rebuild is still in progress');
+    db.prepare(`INSERT INTO memories (target, content, created, last_referenced) VALUES ('memory', ?, ?, ?)`)
+      .run('foreground fact', ts, ts);
+    assert.equal(db.prepare('SELECT COUNT(*) FROM session_files WHERE size >= 0').pluck().get(), 0);
+  } finally {
+    port1.postMessage('continue');
   }
   await complete;
-  assert.equal(savedBeforeCompletion, true);
   assert.equal(db.prepare('SELECT COUNT(*) FROM messages').pluck().get(), n);
   assert.equal(db.prepare('SELECT content FROM memories').pluck().get(), 'foreground fact');
+  assert.equal(readFileSync(input, 'utf8'), transcript);
 });
 
 test('a worker that exits during shutdown is replaced before the final transcript job', { timeout: 10000 }, async t => {
