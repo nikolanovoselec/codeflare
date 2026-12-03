@@ -542,7 +542,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Dependencies:** [REQ-AGENT-294](#req-agent-294-managed-goal-continuation-safety)
 
-**Verification:** Automated: [Prepared Goal runtime](../../host/__tests__/pi-goal-review-control-patch.test.js), [SDK and CLI cancellation](../../scripts/ci/smoke-pi-web-handoff.mjs)
+**Verification:** Automated: [Prepared Goal runtime](../../host/__tests__/pi-goal-review-control-patch.test.js), [SDK and CLI cancellation](../../scripts/ci/smoke-pi-web-handoff.mjs); Manual: [Vibe Goal reminder acceptance](../../documentation/lanes/preseed.md#vibe-goal-reminder-acceptance)
 
 **Status:** Implemented
 

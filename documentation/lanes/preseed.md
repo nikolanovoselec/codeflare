@@ -110,6 +110,12 @@ Herdr now owns completion timing. The host reads every Pi or Claude pane across 
 
 The Pi extension does not infer completion or failure from turn settlement. Classic has no task-completion producer. Eligible Herdr completion displays `Ready for input` for Pi and `Task completed` for Claude ([REQ-TERM-039](../../sdd/spec/terminal.md#req-term-039-herdr-completion-delivery-is-readiness-oriented)). <!-- @impl: web-ui/src/lib/agent-notifications.ts::showGrantedAgentEvent -->
 
+#### Vibe Goal reminder acceptance
+
+1. In a disposable Vibe session on Integration, open Pi Web’s **Notifications** bar and confirm it has no **Goal reminder fired** entries. Start a test Goal with a distinctive marker and instruct it to leave work open after its first turn and not repeat the marker.
+2. Let Pi settle without sending another message. After one automatic continuation runs, open **Notifications** and confirm exactly one new entry reads **Goal reminder fired**, with no objective text or marker. Confirm the reminder prompt did not appear in chat.
+3. Pause the test Goal before another reminder is due. Record the deployment SHA, automatic continuation timestamp, and observed entry count and text.
+
 <a id="pi-notification-acceptance-evidence"></a>
 Historical notification receipts remain in [Git history](https://github.com/nikolanovoselec/codeflare/blob/911196bc525c5ad9ab7ecf86480f3113b408a48c/documentation/lanes/preseed.md#pi-notification-acceptance-evidence). They do not qualify the current Herdr completion trigger; input-required and completion behavior are distinct contracts above.
 
