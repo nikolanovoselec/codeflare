@@ -112,9 +112,13 @@ The Pi extension does not infer completion or failure from turn settlement. Clas
 
 #### Vibe Goal reminder acceptance
 
-1. In a disposable Vibe session on Integration, open Pi Web’s **Notifications** bar and confirm it has no **Goal reminder fired** entries. Start a test Goal with a distinctive marker and instruct it to leave work open after its first turn and not repeat the marker.
-2. Let Pi settle without sending another message. After one automatic continuation runs, open **Notifications** and confirm exactly one new entry reads **Goal reminder fired**, with no objective text or marker. Confirm the reminder prompt did not appear in chat.
-3. Pause the test Goal before another reminder is due. Record the deployment SHA, automatic continuation timestamp, and observed entry count and text.
+Verify [REQ-AGENT-299 AC7](../../sdd/spec/agents.md#req-agent-299-silent-goal-reminders) in a disposable Vibe session on Integration with the default three-minute Goal reminder interval.
+
+1. Open Pi Web’s **Notifications** bar and confirm it has no **Goal reminder fired** entries.
+2. Start a test Goal with a distinctive marker. Instruct it to leave work open after its first turn and not repeat the marker.
+3. Let Pi settle without sending another message. Observe for up to five minutes after settlement. If no automatic continuation runs within that window, record a failure.
+4. After the first continuation, pass only if **Notifications** contains exactly one new **Goal reminder fired** entry with no objective text or marker, and the reminder prompt is absent from chat.
+5. Pause the test Goal on either outcome. Record the deployment SHA, continuation timestamp if present, observed entry count and text, and result.
 
 <a id="pi-notification-acceptance-evidence"></a>
 Historical notification receipts remain in [Git history](https://github.com/nikolanovoselec/codeflare/blob/911196bc525c5ad9ab7ecf86480f3113b408a48c/documentation/lanes/preseed.md#pi-notification-acceptance-evidence). They do not qualify the current Herdr completion trigger; input-required and completion behavior are distinct contracts above.
