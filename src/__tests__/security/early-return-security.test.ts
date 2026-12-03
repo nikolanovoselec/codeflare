@@ -12,6 +12,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
+import { renderVscodeStandaloneRecovery } from '../../lib/vscode-standalone-recovery';
 
 // Controllable terminal route mock: tests flip these between cases.
 const wsRouteState = vi.hoisted(() => ({
@@ -44,6 +45,7 @@ vi.mock('../../routes/vault', () => ({
     (vaultRouteState.request as (...a: unknown[]) => unknown)?.(...args),
 }));
 vi.mock('../../routes/vscode', () => ({
+  VSCODE_STANDALONE_RECOVERY_PATH: '/_codeflare-standalone',
   validateVscodeRoute: (req: Request) =>
     (vscodeRouteState.validate as (r: Request) => unknown)?.(req) ?? { isVscodeRoute: false },
   handleVscodeRequest: (...args: unknown[]) =>
@@ -159,6 +161,26 @@ describe('CF-001: security headers on pre-Hono early-return responses', () => {
     expect(res.headers.get('X-Frame-Options')).toBe('SAMEORIGIN');
     expect(res.headers.get('Content-Security-Policy')).toBe("frame-ancestors 'self'");
     expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+  });
+
+  it('REQ-IDE-067: Worker recovery retains matching nonce CSP and denies framing', async () => {
+    const sessionId = 'abcd1234';
+    const remainingPath = '/_codeflare-standalone';
+    const nonce = 'test-recovery-nonce';
+    vscodeRouteState.validate = () => ({ isVscodeRoute: true, sessionId, remainingPath });
+    vscodeRouteState.request = () => new Response(renderVscodeStandaloneRecovery(sessionId, nonce), {
+      headers: { 'Content-Type': 'text/html', 'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'` },
+    });
+
+    const { env, ctx } = createBaseEnv();
+    const response = await worker.fetch(new Request(`https://example.com/api/vscode/${sessionId}${remainingPath}`), env, ctx);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('X-Frame-Options')).toBe('DENY');
+    const csp = response.headers.get('Content-Security-Policy');
+    const deliveredNonce = csp?.match(/default-src 'none'; script-src 'nonce-([a-z0-9-]+)'/)?.[1];
+    expect(deliveredNonce).toBe(nonce);
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(await response.text()).toContain(`<script nonce="${deliveredNonce}">`);
   });
 
   // CF-001: vault validation errorResponse carries the headers

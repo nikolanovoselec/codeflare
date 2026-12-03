@@ -553,7 +553,9 @@ Implements [REQ-MEM-001](../../sdd/spec/memory.md#req-mem-001-conversation-conte
 
 ### Durable Pi facts
 
-Advanced Pi uses the pinned, unmodified `pi-hermes-memory` package in `policy-only` mode behind a Codeflare lifecycle adapter ([REQ-MEM-035](../../sdd/spec/memory.md#req-mem-035-durable-pi-facts-with-disposable-local-search), [REQ-MEM-036](../../sdd/spec/memory.md#req-mem-036-search-based-pi-fact-recall)). The adapter owns qualified initialization, foreground scope and shutdown receipts; native Hermes supplies memory policy and tools. Package auto-discovery remains disabled for Hermes so it cannot initialize alongside the adapter. Default mode is unchanged.
+Advanced Pi uses the pinned `pi-hermes-memory` package in `policy-only` mode behind a Codeflare lifecycle adapter ([REQ-MEM-035](../../sdd/spec/memory.md#req-mem-035-durable-pi-facts-with-disposable-local-search), [REQ-MEM-036](../../sdd/spec/memory.md#req-mem-036-search-based-pi-fact-recall)). The adapter owns qualified initialization, foreground scope and shutdown receipts; native Hermes supplies memory policy and tools. Package auto-discovery remains disabled for Hermes so it cannot initialize alongside the adapter. Default mode is unchanged.
+
+Live transcript search reads appended JSONL records on a background worker; a changed file can require a rebuild. [Search can temporarily omit](../../sdd/spec/memory.md#req-mem-046-responsive-live-transcript-search) a transcript whose index update is incomplete. If Pi opens a different conversation after an interruption, the affected transcript can stay out of search until it is reopened and indexed. The transcript itself is unchanged. Automatic review, correction capture, and memory flush still use the live conversation branch. <!-- @impl: scripts/hermes-live-index-worker.mjs::index -->
 
 | Content | Location |
 |---|---|
@@ -642,6 +644,14 @@ This is a manual verification method for [REQ-MEM-035](../../sdd/spec/memory.md#
 #### 1. Delivered guidance and loading
 
 Inspect the delivered Constitution and effective package registration. Require the existing recall rule to say saved facts are not assumed to be in context, recall precedes context-dependent planning/action and repeated-information questions, queries use concrete scoped terms, and current instructions/source outrank recalled data. Confirm native search/write tools are registered after the authorized full Pi restart, with only the adapter initializing Hermes. Confirm default-mode delivery is unchanged. Source/generated-instruction inspection proves policy delivery, not model compliance.
+
+#### Transcript search under tool output
+
+For [REQ-MEM-046](../../sdd/spec/memory.md#req-mem-046-responsive-live-transcript-search), use a disposable Advanced Code conversation that reproduces the baseline stall. Initialize Hermes with `memory_search`, then submit a fresh, unique, nonsecret marker in a prompt that runs a harmless tool command. Use a different marker for each run. As it finishes, type an unsent probe.
+
+Use a timestamped desktop recording to count the frames between each probe keypress and its appearance in the prompt. Match container resources, transcript fixture, viewport, and workload between baseline and candidate. Report missed keys and median and worst echo delay; this comparison does not imply a performance guarantee.
+
+Clear the probe. Before shutdown or reload, invoke `session_search` for the submitted marker. It must return the correct conversation. The unsent probe and raw tool output are not search markers.
 
 #### 2. Recall and data preservation
 

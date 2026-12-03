@@ -241,7 +241,7 @@ describe('REQ-OPS-038: deployment coding-agent selection', () => {
       // The host overlay uses the default; the independently pinned IDE copy
       // needs its own expected version when represented by a temporary path.
       const docker = readFileSync(join(ROOT, 'Dockerfile'), 'utf8');
-      const expectedVersions = ['NODE_TAR_VERSION', 'CODE_SERVER_IDE_TAR_VERSION']
+      const expectedVersions = ['NODE_TAR_VERSION', 'IDE_TAR_OVERLAY_VERSION']
         .map(name => docker.match(new RegExp(`${name}="([^"]+)"`))[1]);
       for (const [index, runtimePath] of runtimePaths.entries()) {
         const packagePath = join(runtimePath, 'package.json');

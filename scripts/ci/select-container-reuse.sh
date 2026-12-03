@@ -28,6 +28,10 @@ esac
 PINNED_URI="${IMAGE_REPO}@${DIGEST}"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 if "$SCRIPT_DIR/verify-container-provenance.sh" "$PINNED_URI" "$REPOSITORY" "$SIGNER_WORKFLOW"; then
+  if ! node "$SCRIPT_DIR/validate-trivy-result.mjs" --check-reuse; then
+    echo '::warning::Current Trivy exception policy does not authorize reuse — building fresh'
+    exit 0
+  fi
   printf 'reused=true\ndigest=%s\n' "$DIGEST" >> "$OUTPUT_PATH"
   echo "Identical-input image and provenance verified: ${PINNED_URI} — skipping build/scan/push"
 else

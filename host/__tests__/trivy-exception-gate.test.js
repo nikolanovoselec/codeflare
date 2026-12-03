@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -68,9 +68,62 @@ function report(results = [{ Target: 'Node.js', Vulnerabilities: [] }]) {
   return { Results: results };
 }
 
+const npmTarPath = 'usr/local/lib/node_modules/npm/node_modules/tar/package.json';
+function npmTarReport() {
+  const ids = [234, 235, 236, 238, 239, 240, 241, 244, 245, 246, 247, 248, 249, 250, 251, 252];
+  return report([{ Target: 'Node.js', Vulnerabilities: ids.map(id => vulnerability({
+    VulnerabilityID: `CVE-2026-140${id}`, PkgName: 'tar', PkgPath: npmTarPath,
+    InstalledVersion: '7.5.24', FixedVersion: id === 240 ? '8.0.2' : '8.0.0',
+    PkgIdentifier: { PURL: 'pkg:npm/tar@7.5.24' },
+  })) }]);
+}
+
 describe('REQ-SEC-011 + REQ-OPS-002: Trivy bounded exception gate', () => {
+  it('accepts only the reviewed npm tar findings before expiry', () => {
+    const beforeExpiry = new Date('2026-12-08T23:59:59Z');
+    const scan = npmTarReport();
+    const result = validateTrivyResult(scan, undefined, beforeExpiry);
+    assert.equal(result.evidence.length, 16);
+    for (const change of [
+      { PkgPath: 'opt/code-server/lib/vscode/node_modules/tar/package.json' },
+      { InstalledVersion: '7.5.23' }, { FixedVersion: '8.0.1' }, { Severity: 'CRITICAL' },
+      { VulnerabilityID: 'CVE-2026-140242' }, { PkgIdentifier: { PURL: 'pkg:npm/tar@7.5.23' } },
+    ]) {
+      const drifted = npmTarReport();
+      Object.assign(drifted.Results[0].Vulnerabilities[0], change);
+      assert.throws(() => validateTrivyResult(drifted, undefined, beforeExpiry), /unexpected HIGH\/CRITICAL finding/);
+    }
+    assert.throws(() => validateTrivyResult(scan, undefined, new Date('2026-12-09T00:00:00Z')), /expired reviewed finding/);
+    scan.Results[0].Vulnerabilities.pop();
+    assert.throws(() => validateTrivyResult(scan, undefined, beforeExpiry), /missing reviewed finding/);
+  });
+
+  it('refuses retained-image reuse at the scan exception deadline', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'trivy-reuse-'));
+    try {
+      writeFileSync(join(directory, 'gh'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      const selector = join(ROOT, 'scripts', 'ci', 'select-container-reuse.sh');
+      const digest = `sha256:${'a'.repeat(64)}`;
+      for (const [index, time] of ['2026-12-08T23:59:59Z', '2026-12-09T00:00:00Z'].entries()) {
+        const output = join(directory, `output-${index}`);
+        const clock = `globalThis.Date = class extends Date { constructor(...args) { super(...(args.length ? args : [${JSON.stringify(time)}])); }};`;
+        const result = spawnSync('bash', [selector], { encoding: 'utf8', env: {
+          ...process.env, PATH: `${directory}:${process.env.PATH}`, GITHUB_OUTPUT: output,
+          NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(clock)}`,
+          REGISTRY: 'dockerhub', DIGEST: digest, DOCKERHUB_USER: 'account', IMAGE_NAME: 'image',
+          REPOSITORY: 'owner/repo', SIGNER_WORKFLOW: 'owner/repo/.github/workflows/container-image.yml',
+        } });
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(existsSync(output) ? readFileSync(output, 'utf8') : '', index === 0 ? `reused=true\ndigest=${digest}\n` : '');
+        if (index === 1) assert.match(result.stdout, /building fresh/);
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it('accepts a patched image without the retired basic-ftp finding', () => {
-    assert.deepEqual(validateTrivyResult(report()), { accepted: [], evidence: [] });
+    assert.deepEqual(validateTrivyResult(report(), []), { accepted: [], evidence: [] });
   });
 
   it('rejects recurrence of the retired basic-ftp finding with scanner identities', () => {
@@ -81,7 +134,7 @@ describe('REQ-SEC-011 + REQ-OPS-002: Trivy bounded exception gate', () => {
   });
 
   it('REQ-SEC-011 AC7: emits scanner path and PURL for every accepted fixture occurrence', () => {
-    // Controlled policy fixture only: production has no active exceptions.
+    // Controlled policy fixture, independent of production exceptions.
     const first = {
       vulnerabilityId: 'CVE-2099-0001', packageName: 'reviewed-fixture', target: 'Node.js',
       packagePath: 'fixtures/first/package.json', packagePurl: 'pkg:npm/reviewed-fixture@1.0.0',
@@ -132,7 +185,9 @@ describe('REQ-SEC-011 + REQ-OPS-002: Trivy bounded exception gate', () => {
       const reportPath = join(directory, 'report.json');
       writeFileSync(reportPath, JSON.stringify(input));
 
-      const output = execFileSync(process.execPath, [VALIDATOR, reportPath], { encoding: 'utf8' });
+      const script = `import { main } from ${JSON.stringify(pathToFileURL(VALIDATOR).href)};`
+        + `await main(${JSON.stringify(reportPath)}, []);`;
+      const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
       const identities = output.split('\n').filter((line) => line.startsWith('Observed reviewed Trivy identity:'));
       assert.deepEqual(identities, []);
     } finally {
@@ -261,7 +316,7 @@ describe('REQ-SEC-011 + REQ-OPS-002: Trivy bounded exception gate', () => {
   });
 
   it('accepts a patched image without the retired npm brace finding', () => {
-    assert.doesNotThrow(() => validateTrivyResult(report()));
+    assert.doesNotThrow(() => validateTrivyResult(report(), []));
   });
 
   it('rejects recurrence of the retired npm brace vulnerability', () => {

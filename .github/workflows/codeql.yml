@@ -24,9 +24,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - shard: actions
+            language: actions
+            build-mode: none
+            category: /language:actions
           - shard: worker
+            language: javascript-typescript
+            category: /language:javascript-typescript/worker
             config: ./.github/codeql/codeql-worker.yml
           - shard: container-ui
+            language: javascript-typescript
+            category: /language:javascript-typescript/container-ui
             config: ./.github/codeql/codeql-container-ui.yml
     runs-on: ${{ vars.RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
@@ -45,16 +53,18 @@ jobs:
       - name: Initialize CodeQL
         uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4
         with:
-          languages: javascript-typescript
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
           config-file: ${{ matrix.config }}
 
       - name: Autobuild
+        if: matrix.language != 'actions'
         uses: github/codeql-action/autobuild@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4
         with:
-          category: /language:javascript-typescript/${{ matrix.shard }}
+          category: ${{ matrix.category }}
 
   gate:
     name: Analyze

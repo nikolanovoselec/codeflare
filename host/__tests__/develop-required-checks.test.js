@@ -36,14 +36,26 @@ describe('REQ-OPS-018/019: protected branch required-check triggers', () => {
     assert.equal(new Set(versions).size, 1);
   });
 
-  it('runs two disjoint CodeQL source shards behind the stable Analyze gate', () => {
+  it('scans Actions and both disjoint CodeQL source shards behind the stable Analyze gate', () => {
     const workflow = readWorkflow('codeql.yml');
     assert.deepEqual(workflow.jobs.analyze.strategy.matrix.include, [
-      { shard: 'worker', config: './.github/codeql/codeql-worker.yml' },
-      { shard: 'container-ui', config: './.github/codeql/codeql-container-ui.yml' },
+      { shard: 'actions', language: 'actions', 'build-mode': 'none', category: '/language:actions' },
+      { shard: 'worker', language: 'javascript-typescript', category: '/language:javascript-typescript/worker', config: './.github/codeql/codeql-worker.yml' },
+      { shard: 'container-ui', language: 'javascript-typescript', category: '/language:javascript-typescript/container-ui', config: './.github/codeql/codeql-container-ui.yml' },
     ]);
-    assert.equal(workflow.jobs.analyze.steps.at(-1).with.category, '/language:javascript-typescript/${{ matrix.shard }}');
+    assert.equal(workflow.jobs.analyze.steps.at(-1).with.category, '${{ matrix.category }}');
     assert.equal(workflow.jobs.gate.needs, 'analyze');
+
+    const steps = workflow.jobs.analyze.steps;
+    assert.equal(steps.find(step => step.name === 'Initialize CodeQL').with.languages, '${{ matrix.language }}');
+    assert.equal(steps.find(step => step.name === 'Initialize CodeQL').with['build-mode'], '${{ matrix.build-mode }}');
+    assert.equal(steps.find(step => step.name === 'Autobuild').if, "matrix.language != 'actions'");
+    const gate = workflow.jobs.gate.steps[0];
+    assert.equal(gate.env.RESULT, '${{ needs.analyze.result }}');
+    for (const result of ['success', 'failure', 'cancelled', 'skipped']) {
+      const check = spawnSync('bash', ['-e', '-c', gate.run], { env: { ...process.env, RESULT: result } });
+      assert.equal(check.status, result === 'success' ? 0 : 1, result);
+    }
 
     const worker = parseYaml(readFileSync(resolve(__dirname, '../../.github/codeql/codeql-worker.yml'), 'utf8'));
     const containerUi = parseYaml(readFileSync(resolve(__dirname, '../../.github/codeql/codeql-container-ui.yml'), 'utf8'));

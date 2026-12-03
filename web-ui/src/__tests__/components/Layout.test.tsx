@@ -439,7 +439,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       mockSessions = [{ ...mockSessions[0], status: 'running' }];
       bumpSessionStoreVersion();
       expect(screen.getByTestId('startup-progress')).toBe(pane);
-      expect(screen.queryByText('Loading Chat')).not.toBeInTheDocument();
+      expect(screen.queryByText('Loading Vibes')).not.toBeInTheDocument();
       if (hiddenPicker) expect(screen.queryByRole('button', { name: /^Workspace mode:/ })).not.toBeInTheDocument();
       else expect(screen.getByRole('button', { name: /^Workspace mode:/ })).toBeDisabled();
       confirmSurface(Response.json({ phase: 'active', surface: 'terminal' }));
@@ -936,7 +936,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         render(() => <Layout />);
         fireEvent.click(screen.getByRole('button', { name: creating ? 'Start fresh Vibe' : 'Start session' }));
         if (retrying) {
-          await vi.waitFor(() => expect(screen.getAllByText('Loading Chat', { exact: true })[0]).toBeInTheDocument());
+          await vi.waitFor(() => expect(screen.getByText('Loading Vibes', { selector: 'p' })).toBeVisible());
           expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
           expect(screen.queryByText('Could not switch Pi surfaces.')).not.toBeInTheDocument();
           expect(screen.queryByRole('button', { name: /reload chat|retry switch/i })).not.toBeInTheDocument();
@@ -973,7 +973,8 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
             fireEvent.click(screen.getByRole('button', { name: 'Return to session' }));
             await vi.advanceTimersByTimeAsync(15_000);
             expect(retryCount).toBe(rejected ? 1 : 2);
-            expect(screen.getAllByText('Loading Chat', { exact: true })[0]).toBeInTheDocument();
+            expect(screen.getByText('Loading Vibes', { selector: 'p' })).toBeVisible();
+            expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
             return;
           }
           expect(retryCount).toBe(waitsForStatus ? 2 : 1);
@@ -2340,7 +2341,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       mockSessions = [createMockSession({ id: sessionId, status: 'running' })];
       mockActiveSessionId = sessionId;
       mockPreferences = { sessionMode: 'advanced' };
-      const handle = { closed: false, focus: vi.fn(), close: vi.fn() } as unknown as Window;
+      const handle = { closed: false, location: new URL(`/api/vscode/${sessionId}/`, window.location.origin), focus: vi.fn(), close: vi.fn() } as unknown as Window;
       let invokingHandler = false;
       const openSpy = vi.spyOn(window, 'open').mockImplementation(() => {
         expect(invokingHandler).toBe(true);
@@ -2368,8 +2369,8 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       mockActiveSessionId = sessionId;
       mockPreferences = { sessionMode: 'advanced' };
       const openSpy = vi.spyOn(window, 'open')
-        .mockReturnValueOnce({ closed: false, focus: vi.fn() } as unknown as Window)
-        .mockReturnValueOnce({ closed: false, focus: vi.fn() } as unknown as Window);
+        .mockReturnValueOnce({ closed: false, location: new URL(`/api/vscode/${sessionId}/`, window.location.origin), focus: vi.fn() } as unknown as Window)
+        .mockReturnValueOnce({ closed: false, location: new URL(`/api/vscode/${sessionId}/`, window.location.origin), focus: vi.fn() } as unknown as Window);
 
       try {
         render(() => <Layout />);
@@ -2414,7 +2415,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       mockSessions = [createMockSession({ id: sessionId, status: 'running' })];
       mockActiveSessionId = sessionId;
       mockPreferences = { sessionMode: 'advanced' };
-      const handle = { closed: false, focus: vi.fn(), close: vi.fn() } as unknown as Window;
+      const handle = { closed: false, location: new URL(`/api/vscode/${sessionId}/`, window.location.origin), focus: vi.fn(), close: vi.fn() } as unknown as Window;
       const openSpy = vi.spyOn(window, 'open').mockImplementation(() => handle);
 
       try {
@@ -2565,7 +2566,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         mockSessions = [{ ...mockSessions[0], name }];
         bumpSessionStoreVersion();
       });
-      const open = vi.spyOn(window, 'open').mockReturnValue({ closed: false, focus: () => {} } as Window);
+      const open = vi.spyOn(window, 'open').mockReturnValue({ closed: false, location: new URL(`/api/vscode/${id}/`, window.location.origin), focus: () => {} } as unknown as Window);
       try {
         render(() => <Layout />);
         const card = () => within(screen.getByTestId(`session-stat-card-${id}`));

@@ -245,8 +245,9 @@ app.get('/startup-status', async (c) => {
       // Container not running yet
       response.stage = 'starting';
       response.progress = 10;
-      response.message = `Container is starting... (status: ${containerState?.status || 'unknown'})`;
-      response.details.containerStatus = containerState?.status || 'unknown';
+      const status = containerState?.status || 'unknown';
+      response.message = status === 'stopped' ? 'Container is starting...' : `Container is starting... (status: ${status})`;
+      response.details.containerStatus = status;
       return c.json(response);
     }
 

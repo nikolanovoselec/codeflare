@@ -103,6 +103,8 @@ These compatibility anchors resolve dated changelog references to retired review
 1. Pi receives dedicated image-build pre-warming. <!-- @impl: Dockerfile::NODE_COMPILE_CACHE --> <!-- @manual -->
 2. Pi extension npm dependencies are available from the image cache without overwriting restored user package metadata. <!-- @impl: entrypoint.sh::warm_pi_npm_dependencies --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-001: Pi npm warm cache seeds dependencies without overwriting user package metadata) -->
 3. The image build fails if either committed pre-warmed Pi SDK dependency/override pin differs from the lock-backed runtime-agent pin or installed version. <!-- @impl: Dockerfile::verify-pi-lockstep --> <!-- @impl: scripts/verify-pi-lockstep.mjs::verifyPiLockstep --> <!-- @test: host/__tests__/pi-lockstep.test.js (REQ-AGENT-001 AC6: Pi image lockstep fails closed) -->
+4. The build rejects missing or mismatched managed package installations and any difference between Pi's discovered managed npm entrypoints and the managed npm portion of the warm list. <!-- @impl: scripts/verify-pi-lockstep.mjs::verifyJitiInventory --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-AGENT-271 AC4: the warm inventory rejects a missing package or omitted entrypoint) -->
+5. Image qualification requires a fresh offline Hermes indexing worker to hit the baked cache without opening a conversation. <!-- @impl: scripts/verify-pi-lockstep.mjs::warmHermesWorker --> <!-- @test: host/__tests__/pi-hermes-live-index.test.js (REQ-AGENT-271 AC5: a fresh Hermes worker reuses the disk cache without a transcript) -->
 
 **Constraints:** Selection excludes only the shared agent launcher; the platform-owned prewarm remains under [REQ-OPS-039](operations.md#req-ops-039-reduced-image-capability-preservation).
 
@@ -110,7 +112,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Dependencies:** [REQ-AGENT-233](#req-agent-233-agent-image-bake-exclusions-and-ide-inventory), [REQ-OPS-039](operations.md#req-ops-039-reduced-image-capability-preservation)
 
-**Verification:** Automated: [entrypoint-runtime-behavior.test.js](../../host/__tests__/entrypoint-runtime-behavior.test.js), [pi-lockstep.test.js](../../host/__tests__/pi-lockstep.test.js); Manual: [Selected agent image acceptance](../../documentation/lanes/container.md#selected-agent-image-acceptance)
+**Verification:** Automated: [entrypoint-runtime-behavior.test.js](../../host/__tests__/entrypoint-runtime-behavior.test.js), [pi-lockstep.test.js](../../host/__tests__/pi-lockstep.test.js), [pi-hermes-live-index.test.js](../../host/__tests__/pi-hermes-live-index.test.js); Manual: [Selected agent image acceptance](../../documentation/lanes/container.md#selected-agent-image-acceptance)
 
 **Status:** Implemented
 
@@ -481,6 +483,7 @@ These compatibility anchors resolve dated changelog references to retired review
 4. A reminder waits the full interval after Pi settles. Busy time does not count toward the next reminder. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchPiGoalRuntimeSource --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC4: the idle interval starts at settlement, not agent end) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC4: an ordinary turn restarts the full idle interval on settlement) -->
 5. Startup sets the stalled-run limit to five in valid Goal settings. <!-- @impl: entrypoint.sh::configure_pi_goal_defaults --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-293: repairs disabled or legacy stall safety even when cadence is already correct) -->
 6. Submitted user input resets the stall streak even without objective progress. Extension notifications do not reset it. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressLifecycle --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC6: ${source} input clears a stalled streak even without progress) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/129: polling, failed tools, extraction and arbitrary notifications cannot reset the stall streak) -->
+7. When an ordinary turn reports progress for a Goal it activated mid-turn, and that Goal is still active and owned by the same session, the report gives next-turn guidance without recording progress, including on a native retry. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressActivationTools --> <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preserveProgressActivationOnRetry --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC7: explains mid-turn Goal activation without recording progress) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC7: a native retry retains mid-turn Goal guidance without recording progress) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC7: an unrelated notification run does not get mid-turn Goal guidance) --> <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressRuntime --> <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchProgressActivationRuntime --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC7: rejects mid-turn progress after the Goal is paused) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-294 AC7: rejects mid-turn progress reported by a different session) -->
 
 **Constraints:** None.
 
@@ -752,7 +755,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Acceptance Criteria:**
 
-1. Successful executable checked-out-branch `git push`, `gh pr create`, and `gh pr reopen` delivery boundaries launch automatically without consent. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful push) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful PR creation without requiring UI) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (automatically emits review and CI launch instructions after push, PR creation, and PR reopen) -->
+1. Successful executable checked-out-branch `git push`, `gh pr create`, and `gh pr reopen` delivery boundaries launch automatically without consent. In Pi, a verified REST creation also qualifies under [REQ-AGENT-036 AC1](#req-agent-036-pr-boundary-review-trigger-conditions). <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful push) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful PR creation without requiring UI) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (automatically emits review and CI launch instructions after push, PR creation, and PR reopen) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (qualifies gh api %s %s only with exact creation evidence (%s)) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (uses only matching REST creation receipts in Enterprise (%s, %s)) --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::createdRestPrTarget --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (does not launch local Review for unattributed REST evidence: %s) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (does not stage remote Review for unattributed REST evidence: %s) -->
 2. A successful delivery command launches automatically only when the checked-out branch has an open protected-base PR whose authoritative head exactly equals local `HEAD`. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::currentReview --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (rejects delivery commands targeting another branch, PR, or repository) -->
 3. Cancelling clone consent asks again without launching or acknowledging the head. <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/git-push-review-reminder.sh::DIRECTIVE --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (repeats after cancellation and stays silent after marking complete) -->
 4. Choosing `Mark review complete` revalidates the live PR identity and atomically writes its user-scoped exact marker. <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/git-push-review-reminder.sh::DIRECTIVE --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (repeats after cancellation and stays silent after marking complete) -->
@@ -763,7 +766,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Dependencies:** [REQ-AGENT-036](#req-agent-036-pr-boundary-review-trigger-conditions), [REQ-AGENT-122](#req-agent-122-per-pr-review-checkpoints), [REQ-AGENT-168](#req-agent-168-review-boundary-classification), [REQ-AGENT-171](#req-agent-171-user-scoped-review-completion-and-common-consent)
 
-**Verification:** Automated: [git-push-review-reminder.test.js](../../host/__tests__/git-push-review-reminder.test.js), [review-enforcement.test.ts](../../src/__tests__/lib/review-enforcement.test.ts)
+**Verification:** Automated: [git-push-review-reminder.test.js](../../host/__tests__/git-push-review-reminder.test.js), [review-enforcement.test.ts](../../src/__tests__/lib/review-enforcement.test.ts), [operator-review-remote.test.ts](../../src/__tests__/lib/operator-review-remote.test.ts)
 
 **Status:** Implemented
 
@@ -1136,6 +1139,28 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 ---
 
+### REQ-AGENT-310: Empty Vibe picker sizing
+
+**Intent:** Give dialogs room without abandoning the compact empty transcript.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Empty Vibe uses its normal height while a modal picker or active extension dialog is open, including model, reasoning and `/advisor`. On dismissal it can return to compact height without reloading if no visible history, open side pane or remaining dialog requires the normal height. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+
+**Constraints:** None.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-287](#req-agent-287-empty-and-restored-vibe-layout)
+
+**Verification:** Manual: [Check desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+
+**Status:** Implemented
+
+---
+
 ### REQ-AGENT-305: Side-by-side Files in Vibe
 
 **Intent:** Let users inspect workspace files without leaving Chat on wide desktops.
@@ -1414,6 +1439,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 5. Page exit discards all parked Chat frames. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (switches between two running Chats without replacing either frame or requesting a writer, then handles %s) -->
 
 6. A settled Chat with a retained frame and no switch attempt or mutation suppresses the first network or server status-read failure. A consecutive failure is shown without replacing the frame. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps the open Chat stable across a transient status failure without hiding sustained failure) -->
+7. On browser return online, retrying the attention connection for a retained Chat does not replace its frame. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (suppresses events after a cancelled switch and recovers in place after going online) -->
 
 **Constraints:** Keep at most two mounted Chat frames in the workspace; never show both at once.
 
@@ -1421,7 +1447,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Dependencies:** [REQ-AGENT-273](#req-agent-273-pi-handoff-continuity)
 
-**Verification:** Automated: [Layout](../../web-ui/src/__tests__/components/Layout.test.tsx); Manual: [Return from Profile Usage](../../documentation/lanes/terminal-and-ide.md#return-from-profile-usage), [Switch between two running Chats](../../documentation/lanes/terminal-and-ide.md#switch-between-two-running-chats)
+**Verification:** Automated: [Layout](../../web-ui/src/__tests__/components/Layout.test.tsx), [Vibe component](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Return from Profile Usage](../../documentation/lanes/terminal-and-ide.md#return-from-profile-usage), [Switch between two running Chats](../../documentation/lanes/terminal-and-ide.md#switch-between-two-running-chats)
 
 **Status:** Planned
 
@@ -1655,6 +1681,8 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Constraints:**
 
+- The proxy preserves the stock status and body of `dialogs/answer` and `dialogs/cancel` even when the response exceeds the 1 MiB settlement inspection limit. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyDialogSettlementTransport) -->
+
 - Non-attachment prompt metadata remains bounded at 1 MiB; stock Pi still processes inline images under its model limits.
 - [REQ-AGENT-304](#req-agent-304-vibe-provider-sign-in) owns provider sign-in.
 
@@ -1669,7 +1697,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
 
-**Verification:** Automated: [Workspace attachments and inline-image submissions](../../scripts/ci/smoke-pi-web-host-handoff.mjs); Manual: [Stock controls, composer attachments, and native questions](../../documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions), [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Automated: [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs); Manual: [Stock controls, composer attachments, and native questions](../../documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions), [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Planned
 
@@ -1856,6 +1884,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Acceptance Criteria:**
 
 1. The left end of Vibe’s main token and context bar displays `© <year> Coreflare Inc.` using the browser’s current calendar year, updating on January 1 without a reload. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+2. The copyright text matches the context readout’s font family and size. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.codeflare-copyright --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 
 **Constraints:** None.
 
@@ -3186,19 +3215,21 @@ None.
 
 **Acceptance Criteria:**
 
-1. Successful executable push, PR-create, and clone boundaries request one authoritative branch-state evaluation. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful push) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful PR creation without requiring UI) -->
+1. Successful executable push, PR-create, and clone boundaries request one authoritative branch-state evaluation. In Pi, a successful standalone explicit POST to a repository’s pull request collection qualifies only with one attributable receipt identifying the created PR’s web URL in that repository. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful push) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful PR creation without requiring UI) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (qualifies gh api %s %s only with exact creation evidence (%s)) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (uses only matching REST creation receipts in Enterprise (%s, %s)) --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::createdRestPrTarget --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (does not launch local Review for unattributed REST evidence: %s) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (does not stage remote Review for unattributed REST evidence: %s) --> <!-- @test: src/__tests__/lib/operator-review-selector.test.ts (does not dispatch unattributed REST evidence to either Review owner) -->
 2. Evaluation resolves the checked-out branch and local full `HEAD`, then queries that branch's PR without deriving refs from command arguments. Stale discovery cannot replace local identity. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::currentReview --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::queryBranch --> <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::selectOperatorReviewApplicability --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-AGENT-036: stale GraphQL discovery cannot replace the pushed local head) --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-AGENT-036: matching stale remote views cannot authorize a different local head) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (rejects delivery commands targeting another branch, PR, or repository) -->
 3. Review launches only when the PR is open, targets `main`, `master`, or `develop`, names the checked-out branch, and reports local `HEAD` as its exact head. A changed checkout invalidates an in-flight selection. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::currentReview --> <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::selectOperatorReviewApplicability --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-AGENT-036: checkout ${name} change during lookup discards selection) --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-AGENT-036: discovery for a different branch cannot select this checkout) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (fails closed for child sessions, GitHub outages, closed PRs, and detached HEAD) -->
 4. Failed commands other than bounded ambiguous `gh pr create` reconciliation, quoted examples, absent PRs, detached HEAD, ineligible checkouts, unsynchronized remote heads, and acknowledged heads request no work. The Enterprise selector also treats failed tool results as inert instead of reporting a new unavailable boundary. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::registerOperatorReviewSelector --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-AGENT-036: ${name} from ${command} creates no review boundary) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (fails closed for child sessions, GitHub outages, and unrelated pushes) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (fails closed for child sessions, GitHub outages, closed PRs, and detached HEAD) -->
 5. Root and nested SDD layouts suppress review only while transition is true and the layout-resolved import-triage queue contains an open item; ordinary review queues never suspend transition review. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::isReviewTransitionSuspended --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-092/REQ-AGENT-047: suspends root and nested SDD layouts only during an open transition) -->
 6. Passive lifecycle and child sessions cannot start or complete review. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (fails closed for child sessions, GitHub outages, and unrelated pushes) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (fails closed for child sessions, GitHub outages, closed PRs, and detached HEAD) -->
-7. Each candidate remains paired with its executable shell segment and resolved repository. <!-- @impl: preseed/agents/pi/extensions/active-repo-memory.ts::shellInvocations --> <!-- @impl: preseed/agents/pi/extensions/active-repo-memory.ts::resolveShellInvocationRepo --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::currentReview --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (rejects delivery commands targeting another branch, PR, or repository) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (resolves a successful clone destination before repository lookup) -->
+7. Each candidate remains paired with its executable shell segment and resolved repository. <!-- @impl: preseed/agents/pi/extensions/active-repo-memory.ts::shellInvocations --> <!-- @impl: preseed/agents/pi/extensions/active-repo-memory.ts::resolveShellInvocationRepo --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::currentReview --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (rejects delivery commands targeting another branch, PR, or repository) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (resolves a successful clone destination before repository lookup) --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::attributableReviewInvocation --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (launches Review for a successful push before an unattributable REST receipt) -->
 
 
 **Constraints:**
 
 - Command parsing only detects candidates as defined by [REQ-AGENT-063](#req-agent-063-pr-boundary-candidate-detection).
 - Authoritative branch and PR state determine eligibility.
+- An unrelated REST creation leaves the active remote Review running. <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::registerOperatorReviewSelector --> <!-- @test: src/__tests__/lib/operator-review-selector.test.ts (preserves active remote Review on REST selection %s) -->
+- A verified REST candidate gets an unavailable notice only if the checkout still matches; the notice leaves the active remote round running. <!-- @test: src/__tests__/lib/operator-review-selector.test.ts (trusts only a parent-verified exact PR selection, and treats broken/ambiguous response as unavailable) --> <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::registerOperatorReviewSelector --> <!-- @test: src/__tests__/lib/operator-review-selector.test.ts (preserves active remote Review on REST selection %s) -->
 - Background clone submissions, failed transitions and ineligible transitions emit no boundary or warning. Confirmed absence of an open protected-base PR remains silent even if enrollment is unavailable. <!-- @impl: preseed/agents/pi/extensions/active-repo-memory.ts::commandInvocations --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-OPERATOR-053 AC3: ${name} does not expose a Review boundary) --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-OPERATOR-053 AC3: unavailable enrollment with ${name} warns only for an unresolved boundary) --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-OPERATOR-053 AC3: default sessions do not warn or start either Review path) -->
 - Boundary review is disabled unless the checked-out repository contains `sdd/README.md`. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::reviewEnabled --> <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/git-push-review-reminder.sh::sdd/README.md --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (ignores protected-base delivery in a repository without SDD) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (ignores protected-base delivery in a repository without SDD) -->
 - Draft protected-base PRs remain eligible.
@@ -3208,7 +3239,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-021](#req-agent-021-pro-mode-sdd-workflow-preseed-and-tool-surface-portability), [REQ-AGENT-063](#req-agent-063-pr-boundary-candidate-detection), [REQ-AGENT-168](#req-agent-168-review-boundary-classification)
 
-**Verification:** Automated: [operator-review-selection.test.mjs](../../preseed/agents/pi/test/operator-review-selection.test.mjs), [git-push-review-reminder.test.js](../../host/__tests__/git-push-review-reminder.test.js), [review-enforcement.test.ts](../../src/__tests__/lib/review-enforcement.test.ts), [review-helpers.test.ts](../../src/__tests__/lib/review-helpers.test.ts)
+**Verification:** Automated: [operator-review-selection.test.mjs](../../preseed/agents/pi/test/operator-review-selection.test.mjs), [git-push-review-reminder.test.js](../../host/__tests__/git-push-review-reminder.test.js), [review-enforcement.test.ts](../../src/__tests__/lib/review-enforcement.test.ts), [review-helpers.test.ts](../../src/__tests__/lib/review-helpers.test.ts), [operator-review-remote.test.ts](../../src/__tests__/lib/operator-review-remote.test.ts), [operator-review-selector.test.ts](../../src/__tests__/lib/operator-review-selector.test.ts)
 
 **Status:** Implemented
 
@@ -7415,19 +7446,22 @@ None.
 
 **Acceptance Criteria:**
 
-1. Executable `git push`, `gh pr create`, and `gh pr reopen` commands are automatic delivery boundaries. Reopen uses the existing `pr-create` CI event because both commands expose an opened PR at its exact head. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/lib/boundary-classifier.cjs::boundaryOf --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (automatically emits review and CI launch instructions after push, PR creation, and PR reopen) -->
+1. Executable `git push`, `gh pr create`, and `gh pr reopen` commands are automatic delivery boundaries. Pi also recognizes verified REST creation under [REQ-AGENT-036 AC1](#req-agent-036-pr-boundary-review-trigger-conditions). Reopen uses the existing `pr-create` CI event because both commands expose an opened PR at its exact head. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/lib/boundary-classifier.cjs::boundaryOf --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (automatically emits review and CI launch instructions after push, PR creation, and PR reopen) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (qualifies gh api %s %s only with exact creation evidence (%s)) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (uses only matching REST creation receipts in Enterprise (%s, %s)) --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::createdRestPrTarget --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (does not launch local Review for unattributed REST evidence: %s) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (does not stage remote Review for unattributed REST evidence: %s) -->
 2. Executable `git clone` and `gh repo clone` commands are consent boundaries keyed to each normalized target. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::recordCloneTargetState --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/lib/boundary-classifier.cjs::boundaryOf --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (resolves a successful clone destination before repository lookup) -->
 3. Executable branch switch, branch checkout, PR checkout, and pull commands are non-delivery consent candidates. A successful executable `git merge` or `gh pr merge` is also a non-delivery candidate only when it changes the active checkout or full `HEAD`. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::isReviewMergeCommand --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/lib/boundary-classifier.cjs::isReviewMergeCommand --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (asks only when a successful PR merge changes checkout identity into an unacknowledged open PR) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (asks only after a PR merge changes checkout identity into an unacknowledged open PR) -->
 4. Every remaining Git or GitHub command is inert for review ingress. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/lib/boundary-classifier.cjs::boundaryOf --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (asks on non-delivery exposures but keeps inert commands silent) -->
 5. Inert activity creates no recovery state. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (clears stopped work without a recovery message or marker) --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (clears stopped or failed work without missing-work output) -->
 
-**Constraints:** PreTool mutation blocking remains independent from Stop and post-tool ingress.
+**Constraints:**
+
+- PreTool mutation blocking remains independent from Stop and post-tool ingress.
+- Pi does not offer merge consent when the same tool call ends in a REST PR creation with an unattributable result. <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::registerOperatorReviewSelector --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (keeps a merge followed by an unattributable REST creation result inert in Pi) -->
 
 **Priority:** P1
 
 **Dependencies:** [REQ-AGENT-063](#req-agent-063-pr-boundary-candidate-detection)
 
-**Verification:** Automated: [enforce-review-spawn.test.js](../../host/__tests__/enforce-review-spawn.test.js), [git-push-review-reminder.test.js](../../host/__tests__/git-push-review-reminder.test.js), [review-enforcement.test.ts](../../src/__tests__/lib/review-enforcement.test.ts)
+**Verification:** Automated: [enforce-review-spawn.test.js](../../host/__tests__/enforce-review-spawn.test.js), [git-push-review-reminder.test.js](../../host/__tests__/git-push-review-reminder.test.js), [review-enforcement.test.ts](../../src/__tests__/lib/review-enforcement.test.ts), [operator-review-remote.test.ts](../../src/__tests__/lib/operator-review-remote.test.ts)
 
 **Status:** Implemented
 

@@ -252,6 +252,7 @@ RUN apt-get -o Acquire::Retries=0 update && apt-get -o Acquire::Retries=0 upgrad
     libpcre2-8-0 \
     libexpat1 \
     libde265-0 \
+    libheif1 \
     libevent-core-2.1-7 \
     # Process utilities
     procps \
@@ -286,6 +287,7 @@ RUN apt-get -o Acquire::Retries=0 update && apt-get -o Acquire::Retries=0 upgrad
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libssh2-1)" ge '1.10.0-3+deb12u1' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libgit2-1.5)" ge '1.5.1+ds-1+deb12u2' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libde265-0)" ge '1.0.11-1+deb12u3' \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libheif1)" ge '1.15.1-1+deb12u2' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libevent-core-2.1-7)" ge '2.1.12-stable-8+deb12u1' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' imagemagick)" ge '8:6.9.11.60+dfsg-1.6+deb12u15' \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' imagemagick-6-common)" ge '8:6.9.11.60+dfsg-1.6+deb12u15' \
@@ -329,9 +331,9 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
 # The pinned code-server archive supplies js-yaml 5.5.0 in its upstream 5.x
 # range; do not downgrade it with the former 4.x overlay. Retain the independent
 # tar and pacote overlays pending their separate runtime verification.
-# The immutable Node artifact carries vulnerable node-tar; the integrity-pinned
-# tar overlay replaces npm's copy only. code-server retains its upstream fixed
-# IDE tar 7.5.22, independently smoke-tested. The Node image's bundled npm also carries pacote
+# Replace the IDE's bundled tar and ws with integrity-pinned artifacts.
+# npm's tar is pinned separately because its consumers use the 7.x stream API.
+# The Node image's bundled npm also carries pacote
 # 21.5.0 affected by CVE-2026-9496; an integrity-pinned 21.5.2 artifact replaces
 # that runtime copy. code-server's basic-ftp 6.2.3 is replaced with 6.2.5 for
 # GHSA-5pm8-86m8-9m6r, preserving its CommonJS API for the get-uri consumer.
@@ -345,8 +347,12 @@ RUN CODE_SERVER_VERSION="4.146.0" && \
     CODE_SERVER_VSCODE_COMMIT="69047191fc427f2f92828279aae1d90d8eeda7ab" && \
     CODE_SERVER_JS_YAML_VERSION="5.5.0" && \
     CODE_SERVER_IDE_TAR_VERSION="7.5.22" && \
-    NODE_TAR_VERSION="7.5.23" && \
-    NODE_TAR_SHA512="964ba4cdda069e06472595f15b84bf138169f608530e5c995eb40644da09fcb5ef0ca717513ab6b20e7241eef8a68ed5a1e6ba9ff20dd3dfb013f42f24c8a27c" && \
+    NODE_TAR_VERSION="7.5.24" && \
+    NODE_TAR_SHA512="b68fcec6e0a4e4379538d7238ce0d3eda7a846ae4d20f3e57cf734b4d30bfb02e59dfeaee41709cfded4ba4bf7a53de3ce8ae416151ebf296402206bf99995db" && \
+    IDE_TAR_OVERLAY_VERSION="8.0.5" && \
+    IDE_TAR_OVERLAY_SHA512="898ae8487bff895b3905fcbbb97099553c9eeb8a1e72a1044cfde3bf192c0dc2657fc13786b787632853f90bbb6fe2609e2762b4b6906e4e19ba33409cf117f7" && \
+    CODE_SERVER_WS_VERSION="8.23.1" && \
+    CODE_SERVER_WS_SHA512="d6bcd60d237434e8b7b69c201ec404c63591a0a506b630a427681945a691b738582dba0ccad388f698fd3d4ef20a0637edabaa75de0ec8ba1f6436e47ae6663c" && \
     BRACE_EXPANSION_VERSION="5.1.0" && \
     BRACE_EXPANSION_SHA512="69ad750efe3dd462a762ac5aba5dda449d2ccdec3bc8c24c7d93e7a83e383631ab657a23eb6978d4e1030e97690b8784d8ff3cbc115f2ee4b2461a46f75354be" && \
     UNDICI_NPM_VERSION="6.29.1" && \
@@ -411,7 +417,15 @@ RUN CODE_SERVER_VERSION="4.146.0" && \
     curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 300 \
       "https://registry.npmjs.org/cross-spawn/-/cross-spawn-${CROSS_SPAWN_VERSION}.tgz" -o /tmp/cross-spawn.tgz && \
     echo "${CROSS_SPAWN_SHA512}  /tmp/cross-spawn.tgz" | sha512sum -c - && \
+    curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 300 \
+      "https://registry.npmjs.org/ws/-/ws-${CODE_SERVER_WS_VERSION}.tgz" -o /tmp/code-server-ws.tgz && \
+    echo "${CODE_SERVER_WS_SHA512}  /tmp/code-server-ws.tgz" | sha512sum -c - && \
+    curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 300 \
+      "https://registry.npmjs.org/tar/-/tar-${IDE_TAR_OVERLAY_VERSION}.tgz" -o /tmp/code-server-tar.tgz && \
+    echo "${IDE_TAR_OVERLAY_SHA512}  /tmp/code-server-tar.tgz" | sha512sum -c - && \
     for SECURITY_PAIR in \
+      '/tmp/code-server-tar.tgz:/opt/code-server/lib/vscode/node_modules/tar' \
+      '/tmp/code-server-ws.tgz:/opt/code-server/lib/vscode/node_modules/ws' \
       '/tmp/cross-spawn.tgz:/opt/code-server/node_modules/cross-spawn' \
       '/tmp/basic-ftp.tgz:/opt/code-server/node_modules/basic-ftp' \
       '/tmp/follow-redirects.tgz:/opt/code-server/node_modules/follow-redirects' \
@@ -424,6 +438,9 @@ RUN CODE_SERVER_VERSION="4.146.0" && \
       rm -rf "$SECURITY_DIR" && mkdir -p "$SECURITY_DIR" && \
       tar -xzf "$SECURITY_ARCHIVE" -C "$SECURITY_DIR" --strip-components=1 || exit 1; \
     done && \
+    test "$(jq -r .version /opt/code-server/lib/vscode/node_modules/ws/package.json)" = "$CODE_SERVER_WS_VERSION" && \
+    test "$(jq -r .version /opt/code-server/lib/vscode/node_modules/tar/package.json)" = "$IDE_TAR_OVERLAY_VERSION" && \
+    rm -f /tmp/code-server-ws.tgz /tmp/code-server-tar.tgz && \
     test "$(jq -r .version /opt/code-server/node_modules/cross-spawn/package.json)" = "$CROSS_SPAWN_VERSION" && \
     rm -f /tmp/cross-spawn.tgz && \
     test "$(jq -r .version /opt/code-server/lib/vscode/node_modules/shell-quote/package.json)" = "$SHELL_QUOTE_VERSION" && \
@@ -641,6 +658,7 @@ RUN if node /opt/codeflare/scripts/coding-agent-selection.mjs has "$CODEFLARE_CO
 # would run a slow npm install on first launch (~90s on mobile). Entrypoint
 # symlinks node_modules to this cache (instant, zero-copy).
 COPY preseed/agents/pi/package.json preseed/agents/pi/package-lock.json /opt/codeflare/pi-agent/npm/
+COPY scripts/patch-pi-hermes-live-index.mjs scripts/hermes-live-index.mjs scripts/hermes-live-index-worker.mjs /opt/codeflare/scripts/
 COPY scripts/verify-pi-lockstep.mjs scripts/patch-pi-goal-review-control.mjs scripts/patch-pi-plan-mode-tool-policy.mjs scripts/patch-pi-todo-loop-default-pause.mjs scripts/patch-pi-native-model-display.mjs scripts/patch-pi-subagents-notifications.mjs scripts/patch-rpiv-host-peers.mjs scripts/patch-rpiv-advisor-picker.mjs scripts/patch-rpiv-question-timeout.mjs scripts/rpiv-question-timeout.mjs /opt/codeflare/scripts/
 # better-sqlite3 / bufferutil / utf-8-validate are native (node-gyp) modules. Their
 # prebuilt-binary fetch is best-effort and falls back to a source compile, which needs
@@ -657,6 +675,7 @@ RUN cd /opt/codeflare/pi-agent/npm && \
     apt-get update && \
     apt-get install -y --no-install-recommends make gcc g++ && \
     npm ci --omit=dev --no-audit --no-fund && \
+    node /opt/codeflare/scripts/patch-pi-hermes-live-index.mjs ./node_modules/pi-hermes-memory && \
     node /opt/codeflare/scripts/patch-pi-todo-loop-default-pause.mjs ./node_modules/@dumbmice/pi-todo-loop && \
     node /opt/codeflare/scripts/patch-pi-subagents-notifications.mjs ./node_modules/@gotgenes/pi-subagents && \
     GOAL_VERSION="$(node -p 'require("./package.json").dependencies["@narumitw/pi-goal"]')" && \
@@ -686,7 +705,7 @@ RUN cd /opt/codeflare/pi-agent/npm && \
     rm -rf /root/.npm /var/lib/apt/lists/*
 
 # REQ-MEM-035: qualify Hermes's actual native binding on the shipped Node ABI.
-# better-sqlite3 13 includes prebuilds; no runtime install or Hermes patch is needed.
+# better-sqlite3 13 includes prebuilds; no runtime installation is needed.
 RUN cd /opt/codeflare/pi-agent/npm && node <<'NODE'
 const assert = require('node:assert/strict');
 const { createRequire } = require('node:module');
@@ -977,6 +996,10 @@ RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent &&
     smart_compact_source="/opt/codeflare/pi-agent/npm/node_modules/pi-smart-compact/dist/index.js" && \
     context_source="/opt/codeflare/pi-agent/npm/node_modules/context-mode/pi/index.js" && \
     hermes_source="/opt/codeflare/pi-agent/npm/node_modules/pi-hermes-memory/src/index.ts" && \
+    set -- "$todo_loop_source" "$goal_source" "$plan_source" "$open_tui_source" "$evaluate_source" "$codex_fast_source" "$subagents_source" "$mcp_source" \
+      "$advisor_source" "$ask_user_source" "$todo_source" "$web_source" "$smart_compact_source" "$context_source" && \
+    HOME=/home/user PI_OFFLINE=1 node /opt/codeflare/scripts/verify-pi-lockstep.mjs --verify-jiti-inventory \
+      /opt/codeflare/pi-agent/npm/node_modules/@earendil-works/pi-coding-agent/dist/index.js /home/user/.pi/agent "$@" "$hermes_source" && \
     pi_warm=/opt/codeflare/pi-agent/npm/node_modules/.bin/pi && \
     if [ -x /usr/local/bin/pi ]; then pi_warm=/usr/local/bin/pi; fi && \
     hermes_session=hermeswarmer && \
@@ -993,8 +1016,7 @@ RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent &&
     TMPDIR=/opt/codeflare/jiti-warm-tmp HOME=/home/user PI_CODING_AGENT_DIR=/home/user/.pi/agent PI_OFFLINE=1 PI_SKIP_VERSION_CHECK=1 \
       SESSION_ID="$hermes_session" CODEFLARE_RUNTIME_ROOT="$hermes_run" CODEFLARE_HERMES_PERSISTENCE=new \
       node /opt/codeflare/scripts/verify-pi-lockstep.mjs --warm-jiti-entrypoints \
-      "$pi_warm" /opt/codeflare/jiti-warm-tmp/jiti "$todo_loop_source" "$goal_source" "$plan_source" "$open_tui_source" "$evaluate_source" "$codex_fast_source" "$subagents_source" "$mcp_source" \
-      "$advisor_source" "$ask_user_source" "$todo_source" "$web_source" "$smart_compact_source" "$context_source" /home/user/.pi/agent/extensions/*.ts \
+      "$pi_warm" /opt/codeflare/jiti-warm-tmp/jiti "$@" /home/user/.pi/agent/extensions/*.ts \
       /opt/codeflare/pi-web/handoff-extension.ts \
       --dependencies /home/user/.pi/agent/extensions/transcript-trim/engine.mjs "$hermes_source" && \
     mv /opt/codeflare/jiti-warm-tmp/jiti /opt/codeflare/jiti-cache && \
@@ -1012,6 +1034,14 @@ RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent &&
     mcp_hit="$(node /opt/codeflare/scripts/verify-pi-lockstep.mjs --verify-jiti-cache "$mcp_source" /opt/codeflare/jiti-cache)" && \
     rm -rf /opt/codeflare/jiti-warm-tmp /home/user/.pi /home/user/Vault "$hermes_cache" && \
     echo "[Dockerfile] JITI cache reuse verified: local extensions, managed TypeScript packages, and admitted Hermes; context-mode imports natively"
+
+# Hermes launches this worker only when a transcript needs indexing; Pi's
+# extension replay does not boot it. Reuse the same image cache and Node worker.
+RUN --network=none set -eu; \
+    worker_tmp=$(mktemp -d); trap 'rm -rf "$worker_tmp"' EXIT; \
+    ln -s /opt/codeflare/jiti-cache "$worker_tmp/jiti"; \
+    TMPDIR="$worker_tmp" node /opt/codeflare/scripts/verify-pi-lockstep.mjs --warm-hermes-worker \
+      /opt/codeflare/pi-agent/npm/node_modules/pi-hermes-memory/src/handlers/codeflare-live-index-worker.mjs
 
 # Pre-initialize OpenCode's SQLite database to skip Goose migrations on first launch.
 # OpenCode stores its DB at ~/.local/share/opencode/opencode.db (XDG data dir) and runs

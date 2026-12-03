@@ -23,6 +23,64 @@ function chatFrame(): HTMLIFrameElement {
   return frame;
 }
 
+describe('Vibe attention recovery', () => {
+  it('suppresses events after a cancelled switch and recovers in place after going online', async () => {
+    vi.useFakeTimers();
+    const clients: AttentionSocket[] = [];
+    class AttentionSocket {
+      static OPEN = 1;
+      static CLOSED = 3;
+      readyState = 1;
+      onmessage?: (event: { data: string }) => void;
+      onclose?: () => void;
+      send = vi.fn();
+      constructor(readonly url: URL) { clients.push(this); }
+      close() { this.readyState = 3; this.onclose?.(); }
+    }
+    vi.stubGlobal('WebSocket', AttentionSocket);
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const [status, setStatus] = createSignal<typeof active | typeof waiting | typeof cancelled>(active);
+    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={status()} onCancel={() => {}} />);
+    try {
+      const frame = chatFrame();
+      vi.spyOn(screen.getByRole('region', { name: 'Pi Chat' }), 'getClientRects')
+        .mockReturnValue({ length: 1 } as DOMRectList);
+      setStatus(waiting);
+      setStatus(cancelled);
+      const notify = () => clients[clients.length - 1]?.onmessage?.({ data: JSON.stringify({
+        type: 'agent-event', eventId: 'attention', kind: 'input-required',
+      }) });
+      notify();
+      expect(clients[clients.length - 1]?.send).toHaveBeenLastCalledWith(JSON.stringify({
+        type: 'agent-event-disposition', eventId: 'attention', disposition: 'suppress',
+      }));
+      for (let i = 0; i < 2; i++) {
+        clients[clients.length - 1]?.close();
+        await vi.advanceTimersByTimeAsync(3000);
+      }
+      const before = clients.length;
+      const finalAttempt = clients[clients.length - 1]!;
+      finalAttempt.readyState = 0; // CONNECTING
+      window.dispatchEvent(new Event('online'));
+      expect(clients).toHaveLength(before);
+      finalAttempt.close();
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(clients).toHaveLength(before + 1);
+      expect(clients[clients.length - 1]?.url.pathname).toBe(`${SCOPE}_attention`);
+      notify();
+      expect(clients[clients.length - 1]?.send).toHaveBeenCalledOnce();
+      expect(chatFrame()).toBe(frame);
+    } finally {
+      view.unmount();
+      focus.mockRestore();
+      visibility.mockRestore();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('stock Chat theme startup (REQ-AGENT-288 AC1–3)', () => {
   // Pi Web 1.202611.5 reads this browser preference before applying its gateway default.
   const themeKey = 'pi-web-app-theme';
@@ -337,6 +395,31 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       chat.historyReady = true;
       await vi.advanceTimersByTimeAsync(200);
       expect(panel.style.maxHeight).toBe('160px');
+
+      // Stock mounts each picker host before its nested native dialog opens.
+      // Do not dispatch focus, click, or a resize to make the frame react.
+      for (const tag of ['model-picker', 'command-picker', 'auth-dialog']) {
+        const parent = tag === 'auth-dialog' ? shell : conversation.parentElement!;
+        const picker = parent.appendChild(doc.createElement(tag));
+        await Promise.resolve();
+        expect(panel.style.maxHeight).toBe('');
+        picker.remove();
+        await Promise.resolve();
+        expect(panel.style.maxHeight).toBe('160px');
+        expect(chatFrame()).toBe(frame);
+      }
+
+      let modalOpen = false;
+      Object.assign(doc.querySelector('pi-web-app')!, { isRenderedModalOpen: () => modalOpen });
+      modalOpen = true;
+      doc.dispatchEvent(new Event('focusin'));
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('');
+      modalOpen = false;
+      doc.dispatchEvent(new Event('focusout'));
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('160px');
+      expect(chatFrame()).toBe(frame);
 
       const split = doc.createElement('div');
       split.className = 'shell';

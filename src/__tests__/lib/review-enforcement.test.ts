@@ -225,7 +225,7 @@ async function harness(
   input: ReturnType<typeof fixture>,
   decisions: Array<string | undefined> = ['Launch review'],
   dependencyOverrides: Record<string, any> = {},
-  route?: (event: any) => Promise<'local' | 'remote' | 'unavailable' | 'none'>,
+  route?: (event: any) => ReturnType<typeof import('../../../preseed/agents/pi/extensions/operator-review-selector').selectOperatorReviewApplicability>,
 ) {
   process.env.HOME = input.home;
   process.env.CODEFLARE_SYNC_DAEMON_PIDFILE = join(input.home, 'missing.pid');
@@ -429,6 +429,31 @@ describe('Pi marker-or-dialog review ingress', () => {
       options: ['Mark review complete', 'Launch review'],
     }]);
     expect(app.sent).toHaveLength(0);
+  });
+
+  it('keeps a merge followed by an unattributable REST creation result inert in Pi', async () => {
+    const input = fixture();
+    const mergedHead = 'a'.repeat(40);
+    const checkoutReads: string[] = [];
+    let head = input.head;
+    const app = await harness(input, [], {
+      queryBranch: async () => { checkoutReads.push('branch'); return input.pr.headRefName; },
+      queryHead: async () => { checkoutReads.push('HEAD'); return head; },
+      queryPr: async () => head === mergedHead ? { ...input.pr, headRefOid: head } : undefined,
+    }, async () => 'local');
+    await app.emit('session_start');
+    checkoutReads.length = 0;
+    const event = boundary('git merge --ff-only origin/develop && gh api -X POST repos/owner/repo/pulls',
+      'merge-before-rest', '{"number":42,"html_url":"https://github.com/owner/repo/pull/42"}');
+    await app.emit('tool_execution_start', {
+      type: 'tool_execution_start', toolCallId: event.toolCallId, toolName: event.toolName, args: event.args,
+    });
+    await app.emit('tool_call', event);
+    expect(checkoutReads).toEqual([]);
+    head = mergedHead;
+    await app.emit('tool_result', event);
+    expect(app.prompts).toEqual([]);
+    expect(app.sent).toEqual([]);
   });
 
   it('keeps PR merge commands silent without a successful checkout transition or with an exact marker', async () => {
@@ -649,6 +674,54 @@ describe('Pi marker-or-dialog review ingress', () => {
 
   it('automatically emits the exact review plan after successful PR creation without requiring UI', async () => {
     await expectAutomaticDeliveryPlan('gh pr create --base main', false);
+  });
+
+  it.each([
+    ['POST', 'repos/owner/repo/pulls', '{"number":42,"url":"https://github.com/owner/repo/pull/42"}', true],
+    ['POST', 'repos/owner/repo/pulls', '{"html_url":"https://github.com/owner/repo/pull/42"}', true],
+    ['POST', 'repos/owner/repo/pulls', 'https://github.com/owner/repo/pull/42', true],
+    ['POST', 'repos/owner/repo/pulls', '"https://github.com/owner/repo/pull/42"', true],
+    ['POST', 'repos/owner/repo/pulls', '{\n  "html_url":"https://github.com/owner/repo/pull/42"\n}', true],
+    ['POST', 'repos/owner/repo/pulls', 'ok', false],
+    ['POST', 'repos/other/repo/pulls', 'https://github.com/owner/repo/pull/42', false],
+    ['POST', 'repos/owner/repo/pulls', 'https://github.com/other/repo/pull/42', false],
+    ['GET', 'repos/owner/repo/pulls', 'https://github.com/owner/repo/pull/42', false],
+    ['PATCH', 'repos/owner/repo/pulls/42', 'https://github.com/owner/repo/pull/42', false],
+  ] as const)('qualifies gh api %s %s only with exact creation evidence (%s)', async (method, endpoint, output, expected) => {
+    const input = fixture();
+    const queryPr = vi.fn(async () => input.pr);
+    const app = await harness(input, [], { queryPr });
+    app.ctx.cwd = dirname(input.repo);
+    rememberActiveRepo(input.repo);
+    await app.emit('tool_result', boundary(`gh api --hostname github.com -X ${method} ${endpoint} --input -`, 'api-create', output));
+    expect(app.sent.map(message => message.customType)).toEqual(expected ? ['pr-boundary-launch-plan'] : []);
+    if (expected) expect(queryPr).toHaveBeenCalledWith(input.repo, 'https://github.com/owner/repo/pull/42');
+  });
+
+  const restCommand = 'gh api -X POST repos/owner/repo/pulls';
+  const restReceipt = '{"number":42,"html_url":"https://github.com/owner/repo/pull/42"}';
+
+  it.each([
+    ['compound command', boundary(`git status --short && ${restCommand}`, 'compound', restReceipt)],
+    ['background command', boundary(`${restCommand} &`, 'background', restReceipt)],
+    ['projected output', boundary(`${restCommand} --jq .html_url`, 'projected', 'https://github.com/owner/repo/pull/42')],
+    ['batch tool output', { ...boundary(restCommand, 'batch', restReceipt), toolName: 'functions.ctx_batch',
+      input: { commands: [restCommand, 'git status --short'] } }],
+    ['multiple response records', boundary(restCommand, 'multiple', `${restReceipt}\n${restReceipt}`)],
+    ['diagnostic-only output', { ...boundary(restCommand, 'diagnostic'), result: { stderr: restReceipt } }],
+  ] as const)('does not launch local Review for unattributed REST evidence: %s', async (_label, event) => {
+    const input = fixture();
+    const app = await harness(input, []);
+    await app.emit('tool_result', event);
+    expect(app.sent).toEqual([]);
+  });
+
+  it('launches Review for a successful push before an unattributable REST receipt', async () => {
+    const input = fixture();
+    const app = await harness(input, [], {}, async () => 'local');
+    await app.emit('tool_result', boundary(`git push origin feature && ${restCommand}`, 'push-before-rest', restReceipt));
+    expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan']);
+    expect(app.sent[0]?.details).toMatchObject({ ciEvent: 'push', head: input.head });
   });
 
   it('uses the exact created PR URL with the remembered checkout from a workspace CWD', async () => {

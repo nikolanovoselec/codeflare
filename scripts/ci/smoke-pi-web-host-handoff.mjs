@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import http, { createServer } from 'node:http';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { basename, dirname, join } from 'node:path';
-import { Readable } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createActivityTracker } from '../../host/dist/activity-tracker.js';
 import { createPiWebProxy } from '../../host/dist/pi-web-proxy.js';
@@ -258,13 +258,22 @@ async function qualify(ambiguous) {
     cwd, home, runtimeDir, profileRestored: () => profileRestored, cloneRestored: () => false });
   const activity = createActivityTracker();
   const lastInput = () => activity.getActivityInfo(null).lastInputAt;
-  const proxy = createPiWebProxy({ sessionId, runtime, recordInput: activity.recordInput });
+  let onAttentionSettlement;
+  let onSettlementBrowserClose;
+  const proxy = createPiWebProxy({ sessionId, runtime, recordInput: activity.recordInput,
+    attentionSession: () => ({ captureAgentEventCancellation: kind => () => onAttentionSettlement?.(kind) }) });
   let activeApp = appPrefix;
   let refuseFirstFrame = exerciseStartupWaits;
   const server = createServer((req, res) => {
     if (refuseFirstFrame && req.method === 'GET' && req.url?.startsWith(`${activeApp}/?`)) {
       refuseFirstFrame = false;
       res.writeHead(503).end();
+      return;
+    }
+    if (onSettlementBrowserClose && req.url === `${activeApp}${onSettlementBrowserClose.path}`) {
+      const { closed, finished } = onSettlementBrowserClose;
+      res.once('close', closed);
+      void proxy.handle(req, res).finally(finished);
       return;
     }
     void proxy.handle(req, res);
@@ -454,6 +463,147 @@ export default function (pi) {
     const browserHeaders = {
       'x-forwarded-host': new URL(origin).host, 'x-forwarded-proto': 'http', 'x-codeflare-pi-generation': String(generation),
     };
+    // REQ-TERM-028 AC7 and REQ-AGENT-274: use the real stock dialog close once
+    // per endpoint, then vary only the response transport on harmless stale calls.
+    async function verifyDialogSettlementTransport(action, body) {
+      const path = `/api/sessions/${encodeURIComponent(id)}/dialogs/${action}`;
+      const oversized = Buffer.from(`{ "result": "closed", "padding": "${'x'.repeat(1024 * 1024)}" }`);
+      const settledKinds = [];
+      const attachment = Object.getOwnPropertyDescriptor(runtime, 'attachment');
+      const previousRequest = http.request;
+      const markUnconfirmed = runtime.markWebRequestUnconfirmed;
+      const admit = runtime.handoff.admit;
+      runtime.handoff.admit = (surface, kind) => {
+        const finish = admit(surface, kind);
+        const observing = fixture;
+        if (!finish || kind !== 'settle' || !observing) return finish;
+        return () => { finish(); observing.onRelease(); };
+      };
+      const unconfirmed = [];
+      let fixture;
+      onAttentionSettlement = kind => settledKinds.push(kind);
+      // Observe uncertainty without poisoning the later, real handoff. That
+      // handoff also fails if any of these admitted requests are left pending.
+      runtime.markWebRequestUnconfirmed = () => { unconfirmed.push(fixture?.variant); };
+      http.request = (options, receive) => {
+        if (!fixture || options.hostname !== '127.0.0.1' || options.port !== PI_WEB_PORT ||
+            options.path !== path || options.method !== 'POST') return previousRequest(options, receive);
+        const { variant, browserClosed, dispatched, onAbort, onReceiptEnd } = fixture;
+        options.signal?.addEventListener('abort', onAbort, { once: true });
+        if (variant === 'no-headers') {
+          const upstream = new PassThrough();
+          options.signal?.addEventListener('abort', () => {
+            // Hold cleanup briefly so admission must be released by the deadline itself.
+            setTimeout(() => upstream.destroy(new Error('Fixture upstream aborted')), 200);
+          }, { once: true });
+          dispatched.resolve();
+          return upstream;
+        }
+        const upstream = previousRequest(options, response => {
+          void (async () => {
+            const chunks = [];
+            for await (const chunk of response) chunks.push(chunk);
+            const receipt = Buffer.concat(chunks);
+            assert.equal(JSON.parse(receipt).result, variant === 'committed' ? 'closed' : 'stale');
+            let stream;
+            if (variant === 'stalled') {
+              stream = new PassThrough();
+              stream.write(Buffer.from('{'));
+            } else if (variant === 'replaced') {
+              const replacement = randomUUID();
+              Object.defineProperty(runtime, 'attachment', { ...attachment, get: () => replacement });
+              stream = Readable.from([Buffer.from('{"result":"closed"}')]);
+            } else {
+              const bytes = variant.startsWith('oversized') ? oversized
+                : variant === 'malformed' ? Buffer.from('{"result":"closed"') : receipt;
+              stream = Readable.from((async function* () {
+                yield bytes.subarray(0, 1);
+                if (variant !== 'oversized-attached') await browserClosed.promise;
+                yield bytes.subarray(1);
+              })());
+            }
+            stream.once('end', onReceiptEnd);
+            receive(Object.assign(stream, { statusCode: response.statusCode, headers: response.headers }));
+          })().catch(error => upstream.destroy(error));
+        });
+        return upstream;
+      };
+      try {
+        for (const variant of ['committed', 'oversized-attached', 'oversized-detached', 'malformed', 'stalled', 'no-headers', 'replaced']) {
+          const label = `${action}: ${variant}`;
+          const browser = new AbortController();
+          const browserClosed = Promise.withResolvers();
+          const dispatched = Promise.withResolvers();
+          let disconnectedAt, abortedAt, releasedAt, releasedBeforeCleanup, finished = false, receiptEnded = false;
+          fixture = { variant, browserClosed, dispatched, onAbort: () => { abortedAt = performance.now(); },
+            onReceiptEnd: () => { receiptEnded = true; }, onRelease: () => {
+              releasedAt ??= performance.now();
+              if (releasedBeforeCleanup === undefined) releasedBeforeCleanup = !finished;
+            } };
+          onSettlementBrowserClose = { path, closed: () => {
+            disconnectedAt = performance.now();
+            browserClosed.resolve();
+          }, finished: () => { finished = true; } };
+          const result = nativeFetch(`${origin}${activeApp}${path}`, {
+            method: 'POST', signal: AbortSignal.any([browser.signal, AbortSignal.timeout(8000)]),
+            headers: { ...browserHeaders, Origin: origin, 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          void result.catch(() => {});
+          try {
+            if (variant === 'no-headers') {
+              assert.equal(await Promise.race([dispatched.promise, result]), undefined, `${label}: dispatch before disconnect`);
+            } else {
+              const response = await result;
+              assert.equal(response.status, 200, label);
+              if (variant === 'oversized-attached') {
+                assert.ok(Buffer.from(await response.arrayBuffer()).equals(oversized), `${label}: forward all stock bytes`);
+              } else if (variant === 'replaced') {
+                assert.equal((await response.json()).result, 'closed', label);
+              } else {
+                assert.deepEqual(settledKinds, variant === 'committed' ? [] : ['input-required'], `${label}: a partial receipt clears nothing`);
+              }
+            }
+            const detached = variant !== 'oversized-attached' && variant !== 'replaced';
+            if (detached) {
+              assert.equal(finished, false, `${label}: receipt must still be in flight when the browser leaves`);
+              browser.abort();
+            }
+            const stalled = variant === 'stalled' || variant === 'no-headers';
+            if (stalled) {
+              await until(`${label}: abort upstream`, () => abortedAt !== undefined, 6000);
+              const elapsed = abortedAt - disconnectedAt;
+              assert.ok(elapsed >= 4900 && elapsed <= 5600, `${label}: expected a five-second upstream abort deadline, got ${elapsed} ms`);
+            }
+            if (stalled) {
+              await until(`${label}: Host releases admission`, () => releasedAt !== undefined, 6000);
+              assert.ok(Math.abs(releasedAt - abortedAt) < 100, `${label}: release admission at the deadline`);
+              if (variant === 'no-headers') assert.equal(releasedBeforeCleanup, true, label);
+            }
+            await until(`${label}: Host finishes admitted request`, () => finished, 2000);
+            if (detached) assert.notEqual(disconnectedAt, undefined, `${label}: Host observes browser disconnect`);
+            assert.equal(receiptEnded, !stalled, `${label}: the proxy drains complete receipts to EOF`);
+            if (!stalled) assert.equal(abortedAt, undefined, `${label}: browser disconnect must not abort a complete receipt`);
+            assert.deepEqual(settledKinds, ['input-required'], `${label}: only a confirmed current close clears captured input alerts`);
+          } finally {
+            browser.abort();
+            browserClosed.resolve();
+            Object.defineProperty(runtime, 'attachment', attachment);
+          }
+        }
+        fixture = undefined;
+        onSettlementBrowserClose = undefined;
+        assert.equal((await api(path, 200, body)).result, 'stale');
+        assert.deepEqual(settledKinds, ['input-required'], `${action}: a stale receipt clears no attention`);
+        assert.deepEqual(unconfirmed, ['no-headers'], `${action}: pre-headers timeout marks the mutation unconfirmed`);
+      } finally {
+        onSettlementBrowserClose = undefined;
+        onAttentionSettlement = undefined;
+        http.request = previousRequest;
+        runtime.markWebRequestUnconfirmed = markUnconfirmed;
+        runtime.handoff.admit = admit;
+      }
+    }
     if (exerciseStartupWaits) {
       // A failed initial document navigation must keep the attachment available.
       const firstFrame = await nativeFetch(deepLink, { headers: browserHeaders });
@@ -566,8 +716,7 @@ export default function (pi) {
       assert.deepEqual(calls, [], 'waiting for a startup answer must not admit a turn');
       assert.equal(owner().terminalTicket, undefined, 'settling a startup question cannot grant a Terminal writer');
       beforeWriter = performance.now();
-      const closed = await api(`${ref}/dialogs/answer`, 200, { cwd, dialogId: question.dialogId, value: true });
-      assert.equal(closed.result, 'closed');
+      await verifyDialogSettlementTransport('answer', { cwd, dialogId: question.dialogId, value: true });
       await until('original Pi extension receives the answer', () => existsSync(startupAnswer));
       assert.equal(readFileSync(startupAnswer, 'utf8'), 'yes');
       startupEvents.close();
@@ -812,7 +961,7 @@ export default function (pi) {
       await answer(firstPage, firstPage.options.find(option => option.includes('Next page')));
       const nextPage = await dialog('Advisor Tool', firstPage.dialogId);
       assert.ok(nextPage.options.some(option => option.includes('Previous page')));
-      await cancel(nextPage);
+      await verifyDialogSettlementTransport('cancel', { cwd, dialogId: nextPage.dialogId });
       assert.equal(existsSync(configPath), false);
       const savedId = 'advisor-fixture-25';
       const selected = await findAdvisor(savedId);

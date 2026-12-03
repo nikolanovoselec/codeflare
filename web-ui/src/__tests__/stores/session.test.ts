@@ -2280,7 +2280,7 @@ describe('Session Store', () => {
       expect(sessionStore.isSessionInitializing('session-1')).toBe(false);
     });
 
-    it('REQ-TERM-043 AC7: preserves observed startup durations when the Code progress view remounts', async () => {
+    it('REQ-TERM-043 AC7: preserves completed Code startup durations on remount and clears them for a fast new Start', async () => {
       const id = 'code-timing';
       mockGetSessions.mockResolvedValue([{
         id, name: 'Code', workspace: 'terminal', status: 'stopped', lifecycle: 'stopped', generation: 6, revision: 1,
@@ -2296,10 +2296,12 @@ describe('Session Store', () => {
         return () => {};
       };
       vi.mocked(api.startSession).mockImplementationOnce(captureStart).mockImplementationOnce(captureStart);
+      const [connecting, setConnecting] = createSignal<string | undefined>('Connecting Terminal');
       const mount = () => render(() => createComponent(InitProgress, {
         sessionName: 'Code', get progress() { return sessionStore.getInitProgressForSession(id); },
-        connectingTerminal: 'Connecting Terminal',
+        get connectingTerminal() { return connecting(); },
       }));
+      const surfaceDuration = () => screen.getByTestId('init-progress-step-4-time');
       try {
         now.mockReturnValue(1000);
         const starting = sessionStore.startSession(id);
@@ -2314,18 +2316,27 @@ describe('Session Store', () => {
         progress({ stage: 'ready', progress: 100, message: 'Ready', startedAt: 1000, effectivePiSurface: 'terminal' });
         ready(7, 12);
         await starting;
-        const [connecting, setConnecting] = createSignal<string | undefined>('Connecting Terminal');
-        render(() => createComponent(InitProgress, {
-          sessionName: 'Code', get progress() { return sessionStore.getInitProgressForSession(id); },
-          get connectingTerminal() { return connecting(); },
-        }));
+        const attaching = mount();
         expect(screen.getByTestId('init-progress-step-0-time')).toHaveTextContent('2.0s');
         expect(screen.getByTestId('init-progress-step-1-time')).toHaveTextContent('3.0s');
         expect(screen.getByTestId('init-progress-step-3-time')).toHaveTextContent('4.0s');
-        expect(screen.getByText('Connecting Terminal', { selector: '.init-progress-stage-label' })).toBeVisible();
+        expect(screen.getByText('Loading Terminal', { selector: '.init-progress-stage-label' })).toBeVisible();
+        now.mockReturnValue(11250);
         setConnecting(undefined);
-        expect(screen.getByText('Started in 9.0s')).toBeVisible();
+        expect(surfaceDuration()).toHaveTextContent(/^1\.3s$/);
+        expect(screen.getByText('Started in 10.3s')).toBeVisible();
+        now.mockReturnValue(11500);
+        setConnecting('Connecting Terminal');
+        now.mockReturnValue(11800);
+        setConnecting(undefined);
+        expect(surfaceDuration()).toHaveTextContent(/^1\.3s$/);
+        expect(screen.getByText('Started in 10.3s')).toBeVisible();
+        attaching.unmount();
         now.mockReturnValue(12000);
+        const completed = mount();
+        expect(screen.getByRole('button', { name: 'Open' })).toBeVisible();
+        expect(surfaceDuration()).toHaveTextContent(/^1\.3s$/);
+        expect(screen.getByText('Started in 10.3s')).toBeVisible();
         const restarted = sessionStore.startSession(id);
         progress({ stage: 'mounting', progress: 90, message: 'Preparing', startedAt: 12000 });
         expect(screen.getByTestId('init-progress-step-0-time')).toHaveTextContent(/^$/);
@@ -2334,6 +2345,11 @@ describe('Session Store', () => {
         ready(8, 13);
         await restarted;
         expect(screen.getByText('Started in 3.0s')).toBeVisible();
+        expect(surfaceDuration().textContent).toBe('');
+        completed.unmount();
+        mount();
+        expect(screen.getByRole('button', { name: 'Open' })).toBeVisible();
+        expect(surfaceDuration().textContent).toBe('');
       } finally {
         now.mockRestore();
         cleanup();
@@ -2395,8 +2411,9 @@ describe('Session Store', () => {
         } });
         await sessionStore.refreshSessionStatuses();
         expect(confirmed()).toMatchObject({ generation: 7, lifecycle: 'running', effectivePiSurface });
-        expect(screen.getByText('Ready to open', { selector: '.init-progress-stage-label' })).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+        const open = screen.getByRole('button', { name: 'Open' });
+        expect(open).toBeVisible();
+        fireEvent.click(open);
         expect(screen.queryByTestId('init-progress')).not.toBeInTheDocument();
         expect(sessionStore.sessions.find(session => session.id === id)?.status).toBe('running');
       } finally {

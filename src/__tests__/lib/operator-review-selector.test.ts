@@ -11,7 +11,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 type Mode = 'local' | 'remote' | 'unavailable' | 'none';
 const remoteCandidate = async () => 'remote-candidate' as const;
-function harness(verdicts: Record<string, Mode>, applicability?: (event: any, ctx: any) => Promise<Mode>) {
+function harness(verdicts: Record<string, Mode>, applicability?: (event: any, ctx: any) => ReturnType<typeof selectOperatorReviewApplicability>) {
   const handlers = new Map<string, Array<(event: any, ctx: any) => Promise<void> | void>>();
   const messages: string[] = [];
   const pi = {
@@ -314,23 +314,36 @@ describe('REQ-OPERATOR-053: exclusive local versus dedicated remote Review exten
       const head = 'a'.repeat(40);
       const event = { toolName: 'bash', input: { command: 'git push origin feature' } };
       const ctx = { cwd: repo };
-      const runner = (mode: string, responseHead = head, repeatHeader = false) =>
-        (async (_program: string, args: string[]) => {
-          if (_program === 'git') return { stdout: args[0] === 'config' ? '' : args[0] === 'rev-parse' ? head : args[0] === 'symbolic-ref' ? 'feature' : 'origin\thttps://github.com/owner/repo.git (fetch)\n' };
+      const runner = (mode: string, responseHead = head, repeatHeader = false, changeHead = false) => {
+        let localHead = head;
+        return (async (_program: string, args: string[]) => {
+          if (_program === 'git') return { stdout: args[0] === 'config' ? '' : args[0] === 'rev-parse' ? localHead : args[0] === 'symbolic-ref' ? 'feature' : 'origin\thttps://github.com/owner/repo.git (fetch)\n' };
           if (args[0] === 'pr') return { stdout: JSON.stringify({ number: 42, state: 'OPEN',
             baseRefName: 'main', headRefOid: head, headRefName: 'feature', url: 'https://github.com/owner/repo/pull/42' }) };
           if (args[0] === 'repo') return { stdout: JSON.stringify({ nameWithOwner: 'owner/repo',
             url: 'https://github.com/owner/repo' }) };
           if (!args.includes('--include')) return { stdout: '138' };
+          if (changeHead) localHead = 'b'.repeat(40);
           const header = `x-codeflare-operator-boundary-selection: ${mode}`;
           return { stdout: `HTTP/2 200\n${header}${repeatHeader ? `\n${header}` : ''}\n\n`
             + JSON.stringify({ number: 42, head: { sha: responseHead, ref: 'feature' } }) };
         }) as never;
+      };
       expect(await selectOperatorReviewApplicability(event, ctx, runner('remote'), remoteCandidate)).toBe('remote');
       expect(await selectOperatorReviewApplicability(event, ctx, runner('local'), remoteCandidate)).toBe('local');
       expect(await selectOperatorReviewApplicability(event, ctx, runner('remote', head, true), remoteCandidate)).toBe('unavailable');
       expect(await selectOperatorReviewApplicability(event, ctx, runner('remote', 'b'.repeat(40)), remoteCandidate)).toBe('unavailable');
       expect(await selectOperatorReviewApplicability(event, ctx, runner('unavailable'), remoteCandidate)).toBe('unavailable');
+      const rest = { ...event, input: { command: 'gh api -X POST repos/owner/repo/pulls' },
+        content: [{ type: 'text', text: '{"html_url":"https://github.com/owner/repo/pull/42"}' }] };
+      expect(await selectOperatorReviewApplicability({ ...rest,
+        input: { command: `git status --short && ${rest.input.command}` },
+      }, ctx, runner('remote'), remoteCandidate)).toBe('none');
+      expect(await selectOperatorReviewApplicability({ ...rest,
+        input: { command: `${event.input.command} && ${rest.input.command}` },
+      }, ctx, runner('remote'), remoteCandidate)).toBe('remote');
+      expect(await selectOperatorReviewApplicability(rest, ctx, runner('unavailable'), remoteCandidate)).toBe('rest-unavailable');
+      expect(await selectOperatorReviewApplicability(rest, ctx, runner('unavailable', head, false, true), remoteCandidate)).toBe('none');
     } finally { rmSync(repo, { recursive: true, force: true }); }
   });
   it.each(['git clone https://github.com/owner/target.git copied', 'gh repo clone owner/target copied',
@@ -453,6 +466,41 @@ describe('REQ-OPERATOR-053: exclusive local versus dedicated remote Review exten
     expect(app.messages).not.toContain('remote-result');
     expect(app.messages).toContain('pr-boundary-remote-unavailable');
   });
+  it('does not dispatch unattributed REST evidence to either Review owner', async () => {
+    const app = harness({ '/remote': 'remote', '/local': 'local' });
+    const command = 'gh api -X POST repos/owner/repo/pulls';
+    const content = [{ type: 'text', text: '{"html_url":"https://github.com/owner/repo/pull/42"}' }];
+    await app.emit('session_start', '/remote');
+    await app.emit('tool_result', '/remote', { input: { command: `${command}; git status --short` }, content });
+    await app.emit('tool_result', '/local', { toolName: 'functions.ctx_batch', input: { commands: [command] }, content });
+    expect(app.messages).toEqual(['remote-start']);
+    await app.emit('tool_result', '/remote', { input: { command }, content });
+    expect(app.messages).toEqual(['remote-start', 'remote-result']);
+  });
+
+  it.each(['none', 'unavailable', 'rest-unavailable'] as const)('preserves active remote Review on REST selection %s', async verdict => {
+    const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+    const messages: string[] = [];
+    const pi = { on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => {
+      handlers.set(name, handler); return () => handlers.delete(name);
+    }, sendMessage: (message: { customType: string }) => { messages.push(message.customType); } };
+    registerOperatorReviewSelector(pi as never, {
+      applicability: async event => (event as { input?: { command?: string } }).input?.command?.startsWith('gh api') ? verdict : 'remote',
+      local: () => {},
+      remote: reviewPi => {
+        reviewPi.on('session_start', () => { messages.push('started'); });
+        reviewPi.on('session_shutdown', () => { messages.push('stopped'); });
+        reviewPi.on('agent_end', () => { messages.push('continued'); });
+      },
+    });
+    const ctx = { cwd: '/checkout' };
+    await handlers.get('session_start')?.({}, ctx);
+    await handlers.get('tool_result')?.({ toolName: 'bash', input: { command: 'gh api -X POST repos/other/repo/pulls' },
+      content: [{ type: 'text', text: '{"html_url":"https://github.com/other/repo/pull/42"}' }] }, ctx);
+    await handlers.get('agent_end')?.({}, ctx);
+    expect(messages).toEqual(['started', ...(verdict === 'rest-unavailable' ? ['pr-boundary-remote-unavailable'] : []), 'continued']);
+  });
+
   it('stops the remote lifecycle before selecting local or unavailable in the same Pi session', async () => {
     const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
     const messages: string[] = [];

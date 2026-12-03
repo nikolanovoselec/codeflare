@@ -28,6 +28,7 @@ vi.mock('../routes/vault', async () => ({
   handleVaultRequest: vi.fn(),
 }));
 vi.mock('../routes/vscode', async () => ({
+  VSCODE_STANDALONE_RECOVERY_PATH: '/_codeflare-standalone',
   validateVscodeRoute: (await import('../routes/vscode-validation')).validateVscodeRoute,
   handleVscodeRequest: vi.fn(),
 }));

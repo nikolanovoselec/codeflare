@@ -2,10 +2,11 @@
 // helper seam. Never import upstream's private stores/handlers or Pi's loader.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { importPiExtension } from './pi-extension-module.mjs';
 
 const [scenario, home, repo] = process.argv.slice(2);
@@ -52,6 +53,7 @@ sdk.initTheme();
 const { default: stock } = await import(pathToFileURL(join(home, 'stock.mjs')).href);
 const { attachHermesMemoryToForeground } = await importPiExtension('hermes-memory-runtime');
 const registry = {}, errors = [], requests = [], sessions = [], primaryMemoryWrites = [], notifications = [];
+const liveIndex = scenario === 'live-index' || scenario === 'web-live-index';
 let sequence = 0, reviewSaved = false, correctionSaved = false;
 let contextPhase = 'ordinary', contextReply = 0;
 let childMode = false;
@@ -173,7 +175,7 @@ async function start({ parentSession, context = false, managed = false, web = fa
         async handler(args, ctx) {
           const { name, params } = JSON.parse(args);
           assert.ok(['memory_add', 'memory_replace', 'memory_remove'].includes(name));
-          assert.ok(['large', 'web'].includes(scenario), 'automatic capture qualification never invokes primary writes');
+          assert.ok(liveIndex || ['large', 'web'].includes(scenario), 'automatic capture qualification never invokes primary writes');
           const definitions = loader.getExtensions().extensions.map(extension => extension.tools.get(name)).filter(Boolean);
           assert.equal(definitions.length, 1);
           queryResult = await definitions[0].definition.execute('hermes-native-tool', params, undefined, undefined, ctx);
@@ -184,9 +186,11 @@ async function start({ parentSession, context = false, managed = false, web = fa
         async handler(args, ctx) {
           // getExtensions() is the public ResourceLoader snapshot. This is NOT
           // model-issued dispatch; it proves zero-provider native search.
-          const definitions = loader.getExtensions().extensions.map(extension => extension.tools.get('memory_search')).filter(Boolean);
+          const { name, params } = JSON.parse(args);
+          assert.ok(name === 'memory_search' || (liveIndex && name === 'session_search'));
+          const definitions = loader.getExtensions().extensions.map(extension => extension.tools.get(name)).filter(Boolean);
           assert.equal(definitions.length, 1);
-          queryResult = await definitions[0].definition.execute('hermes-native-search', JSON.parse(args), undefined, undefined, ctx);
+          queryResult = await definitions[0].definition.execute('hermes-native-search', params, undefined, undefined, ctx);
         },
       });
     }] });
@@ -203,7 +207,9 @@ async function start({ parentSession, context = false, managed = false, web = fa
   const model = modelRuntime.getModel('hermes-fixture', expectedModel);
   assert.ok(model);
   const services = { cwd: sessionCwd, agentDir, resourceLoader: loader, settingsManager, modelRuntime, diagnostics: [] };
-  const sessionManager = sdk.SessionManager.inMemory(sessionCwd, parentSession ? { parentSession } : undefined);
+  const sessionManager = liveIndex
+    ? sdk.SessionManager.create(sessionCwd, join(agentDir, 'sessions/fixture'))
+    : sdk.SessionManager.inMemory(sessionCwd, parentSession ? { parentSession } : undefined);
   const create = async () => ({ ...await sdk.createAgentSessionFromServices({ services, model, sessionManager, noTools: 'builtin' }), services });
   const runtime = web ? await sdk.createAgentSessionRuntime(create, { cwd: sessionCwd, agentDir, sessionManager }) : undefined;
   const session = runtime?.session ?? (await create()).session;
@@ -228,9 +234,9 @@ async function start({ parentSession, context = false, managed = false, web = fa
       assert.equal(queryResult.details.success, true, JSON.stringify(queryResult));
       return queryResult;
     },
-    async search(args) {
+    async search(params, name = 'memory_search') {
       queryResult = undefined;
-      await session.prompt(`/hermes-native-search ${JSON.stringify(args)}`);
+      await session.prompt(`/hermes-native-search ${JSON.stringify({ name, params })}`);
       assert.ok(queryResult, 'public command executed actual stock search');
       assert.equal(queryResult.isError ?? false, false);
       assert.equal(queryResult.details.success, true, JSON.stringify(queryResult));
@@ -276,6 +282,91 @@ async function verifySearch(f, { corrected = false } = {}) {
 }
 
 async function run() {
+  if (liveIndex) {
+    const web = scenario === 'web-live-index';
+    if (web) process.env.CODEFLARE_PI_WEB_DAEMON = '1';
+    const f = await start({ managed: true, web });
+    assert.ok((await f.search({ query: facts.global.split(' ')[0] })).details.output.includes(facts.global));
+    const marker = 'TranscriptQuartz';
+    await promptText(f, `${marker} is searchable before shutdown.`);
+    const db = openDatabase();
+    try {
+      await until(() => db.prepare('SELECT rowid FROM message_fts WHERE message_fts MATCH ?').get(marker),
+        'the live foreground transcript to become searchable');
+    } finally { db.close(); }
+    await until(async () => {
+      const indexed = await f.search({ query: marker }, 'session_search');
+      return indexed.details.count === 1 && indexed.content.some(part =>
+        part.type === 'text' && part.text.includes(`${marker} is searchable before shutdown.`));
+    }, 'session_search to return the persisted message before shutdown');
+    await promptText(f, 'BeforeReloadQuartz remains searchable when the index drains.');
+    await f.session.reload();
+    const drained = openDatabase();
+    const manager = f.session.sessionManager;
+    const transcript = manager.getSessionFile();
+    assert.ok(transcript);
+    const recovered = 'InterruptedQuartz';
+    // Simulate the durable receipt and complete on-disk entry left by an
+    // interrupted pass; the new owner has not initialized Hermes yet.
+    try {
+      assert.ok(drained.prepare('SELECT rowid FROM message_fts WHERE message_fts MATCH ?').get('BeforeReloadQuartz'));
+      assert.equal(drained.prepare('UPDATE session_files SET size = -1 WHERE path = ?').run(transcript).changes, 1);
+      appendFileSync(transcript, JSON.stringify({ type: 'message', id: 'recovery1', timestamp: new Date().toISOString(),
+        message: { role: 'user', content: `${recovered} was saved before the interruption.` } }) + '\n');
+      assert.equal(drained.prepare('SELECT rowid FROM message_fts WHERE message_fts MATCH ?').get(recovered), undefined);
+      assert.ok((await f.search({ query: facts.global.split(' ')[0] })).details.output.includes(facts.global));
+      await until(() => drained.prepare(`SELECT rowid FROM message_fts WHERE message_fts MATCH ?
+        AND EXISTS (SELECT 1 FROM session_files WHERE path = ? AND size >= 0)`).get(recovered, transcript),
+      'managed initialization to recover the current transcript before another conversation turn');
+    } finally { drained.close(); }
+    await promptText(f, 'AfterReloadQuartz is indexed by the new foreground owner.');
+    const reopened = openDatabase();
+    try {
+      await until(() => reopened.prepare('SELECT rowid FROM message_fts WHERE message_fts MATCH ?').get('AfterReloadQuartz'),
+        'the first post-reload entry to be searchable');
+    } finally { reopened.close(); }
+    if (web) {
+      const marker = 'WebForegroundQuartz';
+      const fact = `${marker} is saved from the bound Web session.`;
+      assert.equal((await f.mutate('memory_add', { target: 'project', content: fact })).details.warning, undefined);
+      assert.ok(markdown().workspace.includes(fact));
+      assert.ok((await f.search({ query: marker, target: 'project' })).details.output.includes(fact));
+      await f.close();
+      return { searchableBeforeShutdown: true };
+    }
+    const input = join(home, 'overlap.jsonl');
+    const ts = new Date().toISOString();
+    const header = { type: 'session', id: 'overlap-fixture', timestamp: ts, cwd };
+    writeFileSync(input, [header, ...Array.from({ length: 6000 }, (_, i) => ({
+      type: 'message', id: `overlap${i}`, timestamp: ts,
+      message: { role: 'user', content: `overlap ${i} ` + 'alpha bravo charlie delta echo foxtrot golf hotel '.repeat(24) },
+    }))].map(row => JSON.stringify(row) + '\n').join(''));
+    const writer = new Worker(join(agentDir, 'npm/node_modules/pi-hermes-memory/src/handlers/codeflare-live-index-worker.mjs'));
+    const complete = new Promise((ok, fail) => {
+      writer.once('error', fail);
+      writer.once('message', result => result.error ? fail(new Error(result.error)) : ok(result));
+    });
+    void complete.catch(() => {});
+    const overlap = openDatabase();
+    try {
+      const count = overlap.prepare('SELECT COUNT(*) FROM messages WHERE session_id = ?').pluck();
+      writer.postMessage({ input, database: databasePath, sessionId: header.id });
+      await until(() => count.get(header.id) > 0 && count.get(header.id) < 6000, 'a rebuild to publish its first batch');
+      for (let i = 0; i < 10; i++) {
+        const token = `ForegroundQuartz${i}`;
+        const fact = `${token} remains writable during transcript indexing.`;
+        const saved = await f.mutate('memory_add', { target: 'project', content: fact });
+        assert.ok(markdown().workspace.includes(fact));
+        assert.equal(saved.details.warning, undefined, JSON.stringify(saved.details));
+        assert.ok((await f.search({ query: token, target: 'project' })).details.output?.includes(fact),
+          'the foreground save must be searchable, not just written to Markdown');
+        if (i === 0) assert.ok(count.get(header.id) < 6000, 'the first fact becomes searchable before the final batch');
+      }
+      await complete;
+      assert.equal(count.get(header.id), 6000);
+    } finally { overlap.close(); await writer.terminate(); }
+    return { searchableBeforeShutdown: true };
+  }
   if (scenario === 'capture' || scenario === 'web-capture') {
     const web = scenario === 'web-capture';
     if (web) process.env.CODEFLARE_PI_WEB_DAEMON = '1';

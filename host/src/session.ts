@@ -120,6 +120,8 @@ export class Session {
   resizeAuthorityClient: WebSocket | null;
   private readonly clientResizeRequests: Map<WebSocket, { cols: number; rows: number }>;
   private readonly agentEventParser: OscAgentEventParser;
+  private readonly attachOnlyClients = new Set<WebSocket>();
+  private readonly attentionClients = new Set<WebSocket>();
   private readonly agentEventQueue: AgentEventQueue;
 
   // Injected dependencies
@@ -262,31 +264,29 @@ export class Session {
       env: this.buildPtyEnv(terminalId ?? '1'),
     });
 
+    const display = (data: string) => {
+      for (const client of this.clients) {
+        if (client.readyState !== WebSocket.OPEN) continue;
+        if (this.attachOnlyClients.has(client)) client.send(data, { binary: true });
+        else client.send(data);
+      }
+    };
+
     this.ptyProcess.onData((data: string) => {
       this.headlessTerminal.write(data);
 
       if (this.terminalId === '1') {
         for (const kind of this.agentEventParser.push(data)) {
-          const clients = [...this.clients].filter((client) => client.readyState === WebSocket.OPEN);
-          this.applyAgentEventActions(this.agentEventQueue.enqueue(kind, clients).actions);
+          this.enqueueAgentEvent(kind);
         }
       }
-
-      for (const client of this.clients) {
-        if (client.readyState === WebSocket.OPEN) {
-          client.send(data);
-        }
-      }
+      display(data);
     });
 
     this.ptyProcess.onExit(({ exitCode, signal }: { exitCode: number; signal?: number }) => {
       this._log('info', 'PTY exited', { session: this.id, exitCode, signal, connectedClients: this.clients.size });
       this._logWsEvent(this.id, 'pty_exit', { exitCode, signal, connectedClients: this.clients.size });
-      for (const client of this.clients) {
-        if (client.readyState === WebSocket.OPEN) {
-          client.send(`\r\n[Process exited with code ${exitCode}]\r\n`);
-        }
-      }
+      display(`\r\n[Process exited with code ${exitCode}]\r\n`);
       this.ptyProcess = null;
       if (this.processNameInterval) {
         clearInterval(this.processNameInterval);
@@ -311,7 +311,8 @@ export class Session {
   /**
    * Attach a WebSocket client to this session
    */
-  attach(ws: WebSocket): void {
+  attach(ws: WebSocket, attachOnly = false): void {
+    if (attachOnly) this.attachOnlyClients.add(ws);
     this.clients.add(ws);
     this.applyAgentEventActions(this.agentEventQueue.reconcileClient(ws).actions);
     if (!this.resizeAuthorityClient) {
@@ -359,6 +360,7 @@ export class Session {
    */
   detach(ws: WebSocket, sessionManager: SessionManagerLike | null = null): void {
     this.clients.delete(ws);
+    this.attachOnlyClients.delete(ws);
     this.clientResizeRequests.delete(ws);
     if (this.resizeAuthorityClient === ws) {
       this.resizeAuthorityClient = this.clients.values().next().value ?? null;
@@ -412,26 +414,41 @@ export class Session {
     }
   }
 
+  attachAttentionClient(ws: WebSocket): void {
+    this.attentionClients.add(ws);
+    ws.once('close', () => this.attentionClients.delete(ws));
+    this.applyAgentEventActions(this.agentEventQueue.reconcileClient(ws).actions);
+  }
+
+  private hasAgentEventClient(ws: WebSocket): boolean {
+    return this.clients.has(ws) || this.attentionClients.has(ws);
+  }
+
+  captureAgentEventCancellation(kind?: AgentEventKind): () => void {
+    const ids = new Set(this.agentEventQueue.pendingIds(kind));
+    return () => this.applyAgentEventActions(this.agentEventQueue.cancelForPresence(ids).actions);
+  }
+
   submitAgentEventDisposition(
     eventId: string,
     ws: WebSocket,
     disposition: AgentEventDisposition,
   ): boolean {
-    if (!this.clients.has(ws)) return false;
+    if (!this.hasAgentEventClient(ws)) return false;
     const result = this.agentEventQueue.submitDisposition(eventId, ws, disposition);
     this.applyAgentEventActions(result.actions);
     return result.accepted;
   }
 
   confirmAgentEventDisplay(eventId: string, ws: WebSocket): boolean {
-    if (!this.clients.has(ws)) return false;
+    if (!this.hasAgentEventClient(ws)) return false;
     const result = this.agentEventQueue.confirmDisplay(eventId, ws);
     this.applyAgentEventActions(result.actions);
     return result.accepted;
   }
 
   enqueueAgentEvent(kind: AgentEventKind): void {
-    const clients = [...this.clients].filter((client) => client.readyState === WebSocket.OPEN);
+    const clients = [...this.clients, ...this.attentionClients].filter((client) => client.readyState === WebSocket.OPEN);
     this.applyAgentEventActions(this.agentEventQueue.enqueue(kind, clients).actions);
   }
 
@@ -470,7 +487,7 @@ export class Session {
   private sendAgentEventControl(clients: readonly object[], message: string): void {
     for (const client of clients) {
       const ws = client as WebSocket;
-      if (this.clients.has(ws) && ws.readyState === WebSocket.OPEN) {
+      if (this.hasAgentEventClient(ws) && ws.readyState === WebSocket.OPEN) {
         ws.send(message);
       }
     }
@@ -543,6 +560,9 @@ export class Session {
       client.close(1000, 'Session terminated');
     }
     this.clients.clear();
+    this.attachOnlyClients.clear();
+    for (const client of this.attentionClients) client.close(1000, 'Session terminated');
+    this.attentionClients.clear();
     this.resizeAuthorityClient = null;
     this.clientResizeRequests.clear();
     this.disconnectedAt = null;

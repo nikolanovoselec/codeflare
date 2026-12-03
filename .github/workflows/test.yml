@@ -206,6 +206,8 @@ jobs:
               - 'src/lib/bedrock-anthropic-native-adapter.ts'
               - 'src/lib/reasoning-profiles.ts'
               - 'src/lib/ai-capability-discovery/**'
+              - 'scripts/patch-pi-hermes-live-index.mjs'
+              - 'scripts/hermes-live-index*.mjs'
               - 'scripts/patch-pi-goal-review-control.mjs'
               - 'scripts/patch-pi-plan-mode-tool-policy.mjs'
               - 'scripts/patch-pi-todo-loop-default-pause.mjs'
@@ -245,6 +247,8 @@ jobs:
               - *shared
               - 'image/impeccable-engine*.json'
               - 'image/r2-restore-quarantine.mjs'
+              - 'scripts/patch-pi-hermes-live-index.mjs'
+              - 'scripts/hermes-live-index*.mjs'
               - 'scripts/patch-impeccable-engine.py'
               - 'scripts/impeccable-launcher.mjs'
               - 'scripts/update-impeccable-skill.mjs'
@@ -1823,6 +1827,9 @@ jobs:
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: always()
@@ -1863,28 +1870,18 @@ jobs:
           echo "All lanes green (skipped = not affected)"
 
       - name: Download suite reports
-        id: suite_reports
-        if: always()
-        # A retried blob request can leave an upstream socket open for 180s
-        # after successful extraction: actions/toolkit#2575.
+        if: ${{ !cancelled() }}
         timeout-minutes: 1
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: '{backend-*,frontend-*,landing,browser-ide}'
-          path: /tmp/test-artifacts
-
-      - name: Discard incomplete suite reports
-        if: ${{ !cancelled() && steps.suite_reports.outcome == 'failure' }}
-        run: rm -rf /tmp/test-artifacts
-
-      - name: Retry suite report download
-        if: ${{ !cancelled() && steps.suite_reports.outcome == 'failure' }}
-        timeout-minutes: 1
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: '{backend-*,frontend-*,landing,browser-ide}'
-          path: /tmp/test-artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Avoid the post-download socket hang in actions/toolkit#2575.
+          # Each attempt publishes only a complete, digest-verified report tree.
+          collect() {
+            timeout --kill-after=2s 20s python3 scripts/ci/download-suite-reports.py \
+              "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" /tmp/test-artifacts
+          }
+          collect || collect
 
       - name: Reconcile suite coverage against the tree
         # Fail-closed: every test file in every suite's tree must appear in some

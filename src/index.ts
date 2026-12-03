@@ -8,7 +8,7 @@ import containerRoutes from './routes/container/index';
 import sessionRoutes from './routes/session/index';
 import terminalRoutes, { validateWebSocketRoute, handleWebSocketUpgrade } from './routes/terminal';
 import vaultRoutes, { validateVaultRoute, handleVaultRequest } from './routes/vault';
-import { validateVscodeRoute, handleVscodeRequest } from './routes/vscode';
+import { validateVscodeRoute, handleVscodeRequest, VSCODE_STANDALONE_RECOVERY_PATH } from './routes/vscode';
 import { handlePiWebRequest } from './routes/pi-web';
 import { isPiWebPath } from './container/pi-web';
 import usersRoutes from './routes/users';
@@ -449,10 +449,11 @@ const requestRouter = {
       if (vscodeRouteResult.errorResponse) {
         return withSecurityHeaders(vscodeRouteResult.errorResponse);
       }
-      return withSecurityHeaders(await handleVscodeRequest(request, env, ctx, vscodeRouteResult), {
-        csp: false,
-        frame: 'sameorigin',
-      });
+      const response = await handleVscodeRequest(request, env, ctx, vscodeRouteResult);
+      if (vscodeRouteResult.remainingPath === VSCODE_STANDALONE_RECOVERY_PATH && response.ok) {
+        return withSecurityHeaders(response, { csp: 'preserve' });
+      }
+      return withSecurityHeaders(response, { csp: false, frame: 'sameorigin' });
     }
 
     if (isPiWebPath(url.pathname)) {

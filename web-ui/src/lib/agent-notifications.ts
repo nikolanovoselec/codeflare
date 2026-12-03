@@ -149,7 +149,7 @@ export type AgentNotificationSwitchState = 'on' | 'off' | 'denied' | 'unavailabl
 
 export interface GrantedAgentEvent {
   readonly eventId: string;
-  readonly kind: 'input-required' | 'task-completed' | 'task-failed';
+  readonly kind: 'input-required' | 'task-completed' | 'task-failed' | 'goal-blocked';
   readonly agent: 'Pi' | 'Claude Code';
   readonly sessionName: string;
   readonly sessionPath: string;
@@ -310,6 +310,7 @@ export async function showGrantedAgentEvent(
     'input-required': 'Needs your input',
     'task-completed': 'Task completed',
     'task-failed': 'Task failed',
+    'goal-blocked': 'Goal blocked',
   });
   const body = event.agent === 'Pi' && event.kind === 'task-completed'
     ? 'Ready for input'

@@ -23,7 +23,7 @@ export const SECURITY_PIN_OWNERS = Object.freeze({
   hono: {},
   '@hono/node-server': {},
   protobufjs: {},
-  ws: {},
+  ws: { overlay: 'CODE_SERVER_WS', smokeRequire: 'requireFromIde' },
 });
 const MANIFESTS = ['package.json', 'preseed/agents/pi/package.json', 'preseed/npm-tools/package.json',
   'preseed/agents/claude/browser-run-mcp/package.json', '.github/npm-tools/wrangler/package.json'];

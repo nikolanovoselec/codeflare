@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
-export type AgentEventKind = 'input-required' | 'task-completed' | 'task-failed';
+export type AgentEventKind = 'input-required' | 'task-completed' | 'task-failed' | 'goal-blocked';
 export type AgentEventState =
   | 'pending'
   | 'awaiting-display-confirmation'
@@ -46,11 +46,13 @@ export const AGENT_EVENT_LIMITS = Object.freeze({
 });
 
 export const AGENT_EVENT_FRAMES = Object.freeze({
+  piGoalBlocked: '\x1b]777;notify;Pi;Goal blocked\x07',
   piInputRequired: '\x1b]777;notify;Pi;Agent needs your input\x07',
   claudeInputRequired: '\x1b]777;notify;Claude Code;Claude needs your permission\x07',
 });
 
 const AGENT_EVENT_KINDS_BY_FRAME = new Map<string, AgentEventKind>([
+  [AGENT_EVENT_FRAMES.piGoalBlocked, 'goal-blocked'],
   [AGENT_EVENT_FRAMES.piInputRequired, 'input-required'],
   [AGENT_EVENT_FRAMES.claudeInputRequired, 'input-required'],
 ]);
@@ -315,8 +317,13 @@ export class AgentEventQueue {
     return actions;
   }
 
-  cancelForPresence(): { readonly cancelledCount: number; readonly actions: readonly AgentEventAction[] } {
-    return this.cancelMatching(() => true);
+  pendingIds(kind?: AgentEventKind): string[] {
+    return [...this.events.values()].flatMap(({ event }) => event.state !== 'cancelled'
+      && (kind === undefined || kind === event.kind) ? [event.eventId] : []);
+  }
+
+  cancelForPresence(ids?: ReadonlySet<string>): { readonly cancelledCount: number; readonly actions: readonly AgentEventAction[] } {
+    return this.cancelMatching(event => ids === undefined || ids.has(event.eventId));
   }
 
   cancelKind(kind: AgentEventKind): {

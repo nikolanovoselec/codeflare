@@ -155,12 +155,12 @@ app.get('/owned-repo-counts', reposRateLimiter, async (c) => {
 app.get('/repos', reposRateLimiter, async (c) => {
   if (!githubFeatureEnabled(c.env)) return c.json({ error: 'GitHub integration disabled', code: 'GITHUB_DISABLED' }, 403);
 
-  const token = await resolveGithubToken(c.env, c.get('bucketName'));
-  if (token === GITHUB_REFRESH_UNAVAILABLE) {
-    return c.json({ error: 'GitHub token refresh temporarily unavailable.', code: 'GITHUB_REFRESH_UNAVAILABLE' }, 503);
-  }
+  const bucketName = c.get('bucketName');
+  const refreshUnavailable = () => c.json({ error: 'GitHub token refresh temporarily unavailable.', code: 'GITHUB_REFRESH_UNAVAILABLE' }, 503);
+  const grant = await resolveGithubToken(c.env, bucketName);
+  if (grant === GITHUB_REFRESH_UNAVAILABLE) return refreshUnavailable();
   // Codeflare authentication already passed; the missing GitHub credential is a connection conflict.
-  if (!token) return c.json({ error: 'Connect GitHub to load repositories.', code: 'NOT_CONNECTED' }, 409);
+  if (!grant) return c.json({ error: 'Connect GitHub to load repositories.', code: 'NOT_CONNECTED' }, 409);
 
   const page = Math.max(1, Number(c.req.query('page') ?? '1') || 1);
   const apiHost = c.env.GITHUB_API_HOST?.trim() || 'api.github.com';
@@ -171,17 +171,24 @@ app.get('/repos', reposRateLimiter, async (c) => {
     affiliation: 'owner,collaborator,organization_member',
   });
 
+  const fetchRepos = (accessToken: string) => fetch(`https://${apiHost}/user/repos?${params.toString()}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'Codeflare',
+    },
+    signal: AbortSignal.timeout(10_000),
+  });
+
   let upstream: Response;
   try {
-    upstream = await fetch(`https://${apiHost}/user/repos?${params.toString()}`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': 'Codeflare',
-      },
-      signal: AbortSignal.timeout(10_000),
-    });
+    upstream = await fetchRepos(grant.accessToken);
+    if (upstream.status === 401 && !grant.renewed) {
+      const refreshed = await resolveGithubToken(c.env, bucketName, grant.accessToken);
+      if (refreshed === GITHUB_REFRESH_UNAVAILABLE) return refreshUnavailable();
+      if (refreshed && refreshed.accessToken !== grant.accessToken) upstream = await fetchRepos(refreshed.accessToken);
+    }
   } catch (err) {
     logger.error('GitHub repo list fetch failed', toError(err));
     return c.json({ error: 'Failed to reach GitHub', code: 'UPSTREAM_ERROR' }, 502);

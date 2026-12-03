@@ -186,6 +186,20 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
     }
   });
 
+  it('keeps ws outside the advisory range in the root and workflow Wrangler locks', () => {
+    for (const directory of ['../../', '../../.github/npm-tools/wrangler/']) {
+      const base = new URL(directory, import.meta.url);
+      const manifest = JSON.parse(readFileSync(new URL('package.json', base), 'utf8'));
+      const lock = JSON.parse(readFileSync(new URL('package-lock.json', base), 'utf8'));
+      const pin = manifest.overrides.ws;
+      assert.match(pin, /^8\.\d+\.\d+$/);
+      assert.ok(Number(pin.split('.')[1]) >= 23);
+      const entries = Object.entries(lock.packages).filter(([path]) => /(?:^|\/)node_modules\/ws$/.test(path));
+      assert.ok(entries.length > 0, directory);
+      for (const [path, entry] of entries) assert.equal(entry.version, pin, `${directory}:${path}`);
+    }
+  });
+
   it('fails closed for malformed lockfiles', () => {
     const directory = mkdtempSync(join(tmpdir(), 'codeflare-security-lock-'));
     const lockPath = join(directory, 'package-lock.json');

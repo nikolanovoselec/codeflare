@@ -290,12 +290,27 @@ function runImageWarmFixture(omitPackage = '', wrongLocalPath = false, omitHando
       const source = `${NPM_ROOT}/${name}/${entrypoint}`.replace('/opt/codeflare', imageRoot);
       mkdirSync(dirname(source), { recursive: true });
       writeFileSync(source, `export const name: string = ${JSON.stringify(name)};\n`);
+      writeJson(join(npmRoot, 'node_modules', name, 'package.json'), { name, version: piPackage.dependencies[name] });
       return { source, name };
     });
     const hermesSource = join(npmRoot, 'node_modules/pi-hermes-memory/src/index.ts');
     mkdirSync(dirname(hermesSource), { recursive: true });
     writeFileSync(hermesSource, 'export const name: string = "pi-hermes-memory";\n');
+    writeJson(join(npmRoot, 'node_modules/pi-hermes-memory/package.json'), { name: 'pi-hermes-memory', version: piPackage.dependencies['pi-hermes-memory'] });
     writeJson(join(npmRoot, 'package.json'), piPackage);
+    // This fixture isolates the Docker shell and Pi replay; the actual package
+    // resolver is exercised separately against a directory manifest.
+    const sdk = join(npmRoot, 'node_modules/@earendil-works/pi-coding-agent/dist/index.js');
+    mkdirSync(dirname(sdk), { recursive: true });
+    writeFileSync(sdk, `
+      export const SettingsManager = { inMemory: (settings) => settings };
+      export class DefaultPackageManager {
+        async resolve() {
+          return { extensions: ${JSON.stringify([...sources.map(entry => entry.source), hermesSource])}
+            .map(path => ({ path, enabled: true, metadata: { origin: 'package' } })) };
+        }
+      }
+    `);
     mkdirSync(join(npmRoot, 'node_modules/.bin'), { recursive: true });
     mkdirSync(join(directory, 'bin'));
     const pi = join(npmRoot, 'fixture-pi.mjs');

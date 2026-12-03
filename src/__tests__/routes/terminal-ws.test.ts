@@ -133,6 +133,18 @@ describe('handleWebSocketUpgrade', () => {
     expect(body.code).toBe('INVALID_ROUTING');
   });
 
+  it('REQ-IDE-065: refuses IDE attachment to a stale generation without forwarding', async () => {
+    const key = 'session:test-bucket:testsession123';
+    const stored = await mockKV.get(key, 'json') as Session;
+    mockKV._set(key, { ...stored, agentType: 'pi', workspace: 'terminal', lifecycleState: 'running', lifecycleGeneration: 7 });
+    const request = new Request('https://example.com/api/terminal/testsession123-1/ws?attachGeneration=6', {
+      headers: { Upgrade: 'websocket', Origin: 'https://example.com' },
+    });
+    const response = await handleWebSocketUpgrade(request, mockEnv, mockCtx, validateWebSocketRoute(request));
+    expect(response.status).toBe(409);
+    expect(mockContainerFetch).not.toHaveBeenCalled();
+  });
+
   it('authenticates user and forwards to container on success', async () => {
     const request = createRequest();
     const routeResult = validateWebSocketRoute(request);

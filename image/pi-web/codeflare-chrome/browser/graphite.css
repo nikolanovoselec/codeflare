@@ -89,7 +89,7 @@ html, body {
 :host(chat-view) .history-boundary small,
 :host(prompt-editor) .markdown-editor .cm-editor,
 :host(prompt-editor) .select-model,
-:host(status-bar) .bar > :is(span:nth-child(-n+2), .context) {
+:host(status-bar) .bar > :is(span:nth-child(-n+2), .context, .codeflare-copyright) {
   font-size: 14px;
 }
 

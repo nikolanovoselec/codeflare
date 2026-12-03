@@ -48,9 +48,9 @@ A full code-server browser editor for an advanced running session. The editor op
 **Constraints:**
 
 - The editor reuses the session container and existing authenticated proxy boundary.
-- Authorized WebSocket upgrades use native Durable Object `Stub.fetch` response transport, not RPC serialization.
+- Authorized WebSocket upgrades use native Durable Object `Stub.fetch` response transport, not RPC serialization. <!-- @impl: src/routes/vscode.ts::handleVscodeRequest --> <!-- @impl: src/container/index.ts::fetch --> <!-- @test: src/__tests__/routes/vscode-auth-chain.test.ts (REQ-IDE-001 AC3/AC6: %s native DO fetch returns a live 101 and echoes 256 KiB beneath the exact session URL) --> <!-- @test: src/__tests__/container/index.test.ts (REQ-IDE-001 AC3/AC6 / REQ-SESSION-012 AC4: native %s upgrade survives SDK running=%s without restarting) -->
 - The Container fetch path forwards only to the existing private port and never starts a replacement runtime.
-- HTTP requests retain existing-port RPC forwarding. <!-- @impl: src/routes/vscode.ts::handleVscodeRequest --> <!-- @impl: src/container/index.ts::fetch --> <!-- @test: src/__tests__/routes/vscode-auth-chain.test.ts (REQ-IDE-001 AC3/AC6: %s native DO fetch returns a live 101 and echoes 256 KiB beneath the exact session URL) --> <!-- @test: src/__tests__/container/index.test.ts (REQ-IDE-001 AC3/AC6 / REQ-SESSION-012 AC4: native %s upgrade survives SDK running=%s without restarting) -->
+- Ordinary IDE HTTP requests retain existing-port RPC forwarding. The authenticated [standalone recovery document](#req-ide-067-live-pi-attachment-selection-in-the-browser-ide) is served by the Worker without forwarding. <!-- @impl: src/routes/vscode.ts::handleVscodeRequest --> <!-- @impl: src/container/index.ts::fetch --> <!-- @test: src/__tests__/routes/vscode-auth-chain.test.ts (REQ-SESSION-012 AC4: an owning IDE session is forwarded without the auto-starting SDK fetch) --> <!-- @test: src/__tests__/routes/vscode-auth-chain.test.ts (recovers the selected tab without replaying its Pi selection or forwarding to the editor) -->
 - The editor listens only inside the container; it has no independently reachable network surface.
 - The pinned MIT-licensed code-server release remains unmodified under [AD119](../../documentation/decisions/README.md#ad119-replace-openvscode-with-pinned-code-server-behind-the-existing-session-proxy).
 
@@ -1489,13 +1489,13 @@ A full code-server browser editor for an advanced running session. The editor op
 6. A VS Code workspace automatically creates at most one `Codeflare Session Agent` terminal per container across window activations and code-server generations. Hydration reuses the existing terminal; an atomic container claim limits creation to the first window without one. <!-- @impl: openvscode/agent-sidebar/src/welcome-extension.ts::activate --> <!-- @test: openvscode/agent-sidebar/test/welcome-extension.test.ts (REQ-IDE-048 AC4: restored terminal hydration wins before activation creates a replacement) --> <!-- @test: openvscode/agent-sidebar/test/welcome-extension.test.ts (REQ-IDE-048 AC4: reconnect creates exactly one managed session-agent terminal) --> <!-- @test: openvscode/agent-sidebar/test/welcome-extension.test.ts (REQ-IDE-048 AC4: separate browser windows and server generations share one container-scoped terminal claim) -->
 7. A Terminal workbench creates no agent terminal automatically. <!-- @impl: openvscode/agent-sidebar/src/welcome-extension.ts::activate --> <!-- @test: openvscode/agent-sidebar/test/welcome-extension.test.ts (REQ-IDE-048 AC6: non-VS Code workspaces never create or focus an agent terminal) -->
 
-**Constraints:** The terminal profiles reuse existing shell initialization; they do not add another launcher, shell script, or agent process.
+**Constraints:** Both profiles reuse the managed login shell. In a managed Code/Vibe workspace, explicitly opening the agent profile launches Pi independently of the primary writer and its bound transcript. <!-- @impl: entrypoint.sh::configure_tab_autostart --> <!-- @test: host/__tests__/entrypoint-tab-autostart.test.js (REQ-IDE-047 AC3: the named IDE profile opens independent Pi in a managed ${surface} workspace) -->
 
 **Priority:** P1
 
 **Dependencies:** [REQ-TERM-005](terminal.md#req-term-005-tab-1-auto-starts-the-configured-agent)
 
-**Verification:** Automated: [welcome-extension.test.ts](../../openvscode/agent-sidebar/test/welcome-extension.test.ts), [managed-settings.test.mjs](../../openvscode/claude/test/managed-settings.test.mjs)
+**Verification:** Automated: [welcome-extension.test.ts](../../openvscode/agent-sidebar/test/welcome-extension.test.ts), [managed-settings.test.mjs](../../openvscode/claude/test/managed-settings.test.mjs), [Integrated profile launch](../../host/__tests__/entrypoint-tab-autostart.test.js)
 
 **Status:** Implemented
 
@@ -1598,7 +1598,7 @@ A full code-server browser editor for an advanced running session. The editor op
 6. Opening Settings from the dashboard leaves dashboard storage and terminal ownership unchanged. <!-- @impl: web-ui/src/components/Layout.tsx::handleSettingsClick --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-IDE-050 AC6: keeps Settings dashboard-owned without opening the terminal Storage panel) -->
 7. Browser IDE requests retain the existing session proxy authentication boundary. <!-- @impl: src/routes/vscode.ts::handleVscodeRequest --> <!-- @test: src/__tests__/routes/vscode-auth-chain.test.ts (REQ-IDE-050 AC7 / REQ-IDE-001: rejects an unauthenticated Browser IDE request) --> <!-- @test: src/__tests__/routes/vscode-auth-chain.test.ts (REQ-IDE-050 AC7: rejects a Browser IDE request from an inactive SaaS tier) --> <!-- @test: src/__tests__/routes/vscode-auth-chain.test.ts (REQ-IDE-050 AC7: rejects a Browser IDE request for a session the user does not own) -->
 
-**Constraints:** No new API, origin, agent launcher, or persistence system is introduced.
+**Constraints:** The Worker-only standalone recovery path serves a navigation document, not a programmatic editor API. No new programmatic API, origin, agent launcher, or persistence system is introduced.
 
 **Priority:** P1
 
@@ -1717,3 +1717,77 @@ A full code-server browser editor for an advanced running session. The editor op
 **Status:** Implemented
 
 ---
+
+---
+
+### REQ-IDE-067: Live Pi attachment selection in the Browser IDE
+
+**Intent:** An explicit IDE launch selects the intended live Code or Vibe attachment without changing other editor windows.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Live Pi launch or reattach affects only the selected editor. A blocked launch leaves other editors unchanged. <!-- @impl: web-ui/src/lib/browser-ide-window.ts::createBrowserIdeWindowOpener --> <!-- @test: web-ui/src/__tests__/lib/browser-ide-window.test.ts (delivers launch and reattach only to the selected editor and leaves both editors unchanged when blocked) -->
+2. An editor opened without live intent does not attach to Pi, even when reusing an editor. <!-- @impl: web-ui/src/lib/browser-ide-window.ts::createBrowserIdeWindowOpener --> <!-- @test: web-ui/src/__tests__/lib/browser-ide-window.test.ts (clears the previous Pi selection when a fresh opener reuses the named editor without intent) -->
+3. If attachment selection cannot be shared, the editor still opens without attaching to Pi. <!-- @impl: web-ui/src/lib/browser-ide-window.ts::createBrowserIdeWindowOpener --> <!-- @impl: openvscode/agent-sidebar/src/welcome.ts::livePiScript --> <!-- @test: web-ui/src/__tests__/lib/browser-ide-window.test.ts (opens the editor even when it cannot deliver the live attachment selection) --> <!-- @test: host/__tests__/browser-ide-live-vibe.test.js (leaves the ordinary editor welcome usable when attachment selection is unavailable) --> <!-- @test: web-ui/src/__tests__/lib/browser-ide-window.test.ts (does not leave a readable previous selection when a replacement write fails) --> <!-- @test: web-ui/src/__tests__/lib/browser-ide-window.test.ts (returns a retained window that navigated away to the editor without reusing Pi intent) --> <!-- @impl: src/routes/vscode.ts::handleVscodeRequest --> <!-- @test: host/__tests__/browser-ide-live-vibe.test.js (standalone recovery clears only the selected session before Welcome can read it) --> <!-- @test: web-ui/src/__tests__/lib/browser-ide-window.test.ts (returns a cross-origin retained tab through standalone recovery before the editor can read old intent) -->
+4. When revalidation confirms the same live Vibe attachment, the selected editor keeps its existing Chat mounted. <!-- @impl: web-ui/src/lib/browser-ide-window.ts::createBrowserIdeWindowOpener --> <!-- @impl: openvscode/agent-sidebar/src/welcome.ts::livePiScript --> <!-- @test: host/__tests__/browser-ide-live-vibe.test.js (a replaced Vibe selection refreshes once without remounting the existing attachment) -->
+
+**Constraints:** Selection does not grant attachment authority. The recovery document’s final response restricts its script by nonce and denies framing. <!-- @impl: src/index.ts::withSecurityHeaders --> <!-- @test: src/__tests__/security/early-return-security.test.ts (REQ-IDE-067: Worker recovery retains matching nonce CSP and denies framing) -->
+
+**Priority:** P1
+
+**Dependencies:** [REQ-IDE-063](#req-ide-063-retained-browser-editor-window-ownership)
+
+**Verification:** Automated: [Browser IDE windows](../../web-ui/src/__tests__/lib/browser-ide-window.test.ts), [Live editor fallback](../../host/__tests__/browser-ide-live-vibe.test.js), [Final recovery headers](../../src/__tests__/security/early-return-security.test.ts)
+
+**Status:** Implemented
+
+---
+
+### REQ-IDE-065: Attach IDE to the running Code terminal
+
+**Intent:** Drive the current Code session from the IDE without starting a second Pi.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. An IDE terminal attached to Code shows the existing primary terminal's scrollback and output, and sends input to that same terminal. <!-- @impl: openvscode/agent-sidebar/src/welcome-extension.ts::liveCodeTerminal --> <!-- @test: host/__tests__/browser-ide-live-vibe.test.js (REQ-IDE-065: browser relays existing PTY restore, output, and input for the selected Code terminal) --> <!-- @test: openvscode/agent-sidebar/test/welcome-extension.test.ts (REQ-IDE-065: Live Code terminal relays shared output and detaches on close) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#browser-ide-native-manual-acceptance --> <!-- @test: host/__tests__/session-wire-protocol.test.js (REQ-IDE-065: existing IDE clients receive binary PTY output and exit status; ordinary clients keep text) -->
+2. An attachment can neither start nor kill the primary PTY. <!-- @impl: host/src/terminal-ws.ts::attachTerminalConnectionHandler --> <!-- @test: host/__tests__/terminal-agent-events.test.js (REQ-IDE-065: existing-only IDE attachment cannot open, kill, or write to a stale primary) -->
+3. An attachment requires the same-origin session owner, current generation, and current Code writer. A replaced writer cannot receive input from the old attachment. <!-- @impl: src/routes/terminal.ts::handleWebSocketUpgrade --> <!-- @impl: host/src/pi-web-runtime.ts::codeAttachmentTicket --> <!-- @test: src/__tests__/routes/terminal-ws.test.ts (REQ-IDE-065: refuses IDE attachment to a stale generation without forwarding) --> <!-- @test: host/__tests__/terminal-agent-events.test.js (REQ-IDE-065: existing-only IDE attachment cannot open, kill, or write to a stale primary) --> <!-- @test: host/__tests__/terminal-agent-events.test.js (REQ-IDE-065: a real writer process exiting fences input even while the primary PTY survives) -->
+
+**Constraints:** Dedicated IDE workspaces and the independent Session Agent profile do not use this attachment.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-IDE-002](#req-ide-002-session-isolated-ide-not-bucket-stable), [REQ-AGENT-272](agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff)
+
+**Verification:** Automated: [Terminal upgrade](../../src/__tests__/routes/terminal-ws.test.ts), [Host terminal connection](../../host/__tests__/terminal-agent-events.test.js), [PTY framing](../../host/__tests__/session-wire-protocol.test.js), [Browser bridge](../../host/__tests__/browser-ide-live-vibe.test.js), [IDE terminal](../../openvscode/agent-sidebar/test/welcome-extension.test.ts); Manual: [Live Code acceptance](../../documentation/lanes/terminal-and-ide.md#browser-ide-native-manual-acceptance)
+
+**Status:** Planned
+
+---
+
+### REQ-IDE-066: Attach IDE to the running Vibe conversation
+
+**Intent:** Use the same live Vibe conversation from the Browser IDE without starting another Pi.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. An IDE opened from Vibe embeds the current stock Chat attachment. <!-- @impl: openvscode/agent-sidebar/src/welcome.ts::renderWelcomeHtml --> <!-- @test: host/__tests__/browser-ide-live-vibe.test.js (REQ-IDE-066: IDE renders the current stock Vibe attachment without switching or starting Pi) -->
+2. The IDE does not open a stale, unconfirmed, or cross-origin attachment. <!-- @impl: openvscode/agent-sidebar/src/welcome.ts::renderWelcomeHtml --> <!-- @test: host/__tests__/browser-ide-live-vibe.test.js (REQ-IDE-066: refuses mismatched attachments and leaves dedicated IDE launches alone) -->
+3. Both views show the same transcript and replies. <!-- @impl: openvscode/agent-sidebar/src/welcome.ts::livePiScript --> <!-- @manual: documentation/lanes/terminal-and-ide.md#browser-ide-native-manual-acceptance -->
+4. A prompt from either view reaches that conversation. <!-- @impl: openvscode/agent-sidebar/src/welcome.ts::livePiScript --> <!-- @manual: documentation/lanes/terminal-and-ide.md#browser-ide-native-manual-acceptance -->
+
+**Constraints:** Launch intent grants no authority. The stock requests retain normal session ownership, same-origin and generation checks. Dedicated IDE startup remains independent.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-IDE-002](#req-ide-002-session-isolated-ide-not-bucket-stable), [REQ-AGENT-272](agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff)
+
+**Verification:** Automated: [Vibe webview bootstrap](../../host/__tests__/browser-ide-live-vibe.test.js); Manual: [Live Vibe acceptance](../../documentation/lanes/terminal-and-ide.md#browser-ide-native-manual-acceptance)
+
+**Status:** Planned

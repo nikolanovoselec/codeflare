@@ -225,12 +225,12 @@
   text-align: right;
 }
 
-.init-progress-stage--completed .init-progress-stage-time {
-  color: var(--color-success);
-}
-
 .init-progress-stage--active .init-progress-stage-time {
   color: var(--color-accent);
+}
+
+.init-progress-stage--completed .init-progress-stage-time {
+  color: var(--color-success);
 }
 
 .init-progress-details-section {
@@ -336,7 +336,7 @@
   font-weight: var(--font-medium);
 }
 
-/* Loading Chat uses the same accent as other active stages. */
+/* Loading Vibes uses the same accent as other active stages. */
 .init-progress-stage--active[data-stage="ready"]:not([data-loading-chat]) {
   color: var(--color-success);
 }

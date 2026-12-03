@@ -18,7 +18,7 @@ const ALLOWED_PUSH_HOSTS = new Set([
   'web.push.apple.com',
 ]);
 
-type AgentEventKind = 'input-required' | 'task-completed' | 'task-failed';
+type AgentEventKind = 'input-required' | 'task-completed' | 'task-failed' | 'goal-blocked';
 type PushAgentName = 'Pi' | 'Claude Code';
 
 export interface AgentEventForPush {
@@ -105,6 +105,7 @@ function isAgentEvent(value: AgentEventForPush): boolean {
       value.kind === 'input-required'
       || value.kind === 'task-completed'
       || value.kind === 'task-failed'
+      || value.kind === 'goal-blocked'
     )
     && Number.isSafeInteger(value.createdAt)
     && value.createdAt >= 0;

@@ -1,6 +1,9 @@
 import { Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from 'solid-js';
 import { piWebPrefix, type PiWebStatus } from '../api/pi-web';
 import { disableVirtualKeyboardOverlay } from '../lib/mobile';
+import { showGrantedAgentEvent } from '../lib/agent-notifications';
+import { sessionStore } from '../stores/session';
+import { parseControlMessage } from '../stores/terminal-protocol';
 import PiWebSwitchControls from './PiWebSwitchControls';
 
 export type ChatPanelSize = { compactHeight?: number; expanding?: boolean };
@@ -30,6 +33,8 @@ interface PiWebChatProps extends ConversationFeedback {
   onKeyboardInset?: (inset: number) => void;
   fitTabletKeyboard?: boolean;
 }
+
+type StockApp = Element & { isRenderedModalOpen?(): boolean };
 
 type StockHistory = HTMLElement & {
   sessionId?: string; historyReady?: boolean; messageTotal?: number; messages?: unknown[]; hasMore?: boolean;
@@ -129,7 +134,7 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
     if (animate) expansionTimer = setTimeout(() => props.onPanelSize?.(), 300);
   };
 
-  const watchCompactHistory = (frame: HTMLIFrameElement, doc: Document, app: Element) => {
+  const watchCompactHistory = (frame: HTMLIFrameElement, doc: Document, app: StockApp) => {
     // The embedded client reflects history readiness even when the empty
     // transcript has no DOM changes. Brief sampling also covers older frames.
     let checkedChat: StockHistory | null | undefined;
@@ -139,13 +144,14 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
       .filter((part): part is HTMLElement => part instanceof (doc.defaultView?.HTMLElement ?? HTMLElement)
         && (part.slot === 'composer' || part.slot === 'status'));
     let complete = false;
+    let disposed = false;
     let checks = 0;
     let sampling: ReturnType<typeof setInterval> | undefined;
     const dom = new MutationObserver(() => sample());
     const layout = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => sample());
     const stopSampling = () => { clearInterval(sampling); sampling = undefined; };
     const sample = () => {
-      if (complete || !frame.isConnected || frame.contentDocument !== doc) return;
+      if (disposed || complete || !frame.isConnected || frame.contentDocument !== doc) return;
       const chat = app.shadowRoot?.querySelector<StockHistory>('main.chat-view > conversation-layout > chat-view') ?? null;
       if (chat !== checkedChat) {
         measuredCompactHeight = undefined;
@@ -173,9 +179,14 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
       const visibleMessage = (message: unknown) => !message || typeof message !== 'object'
         || !('role' in message) || message.role !== 'system';
       if (chat.messageTotal > chat.messages.length || chat.messages.some(visibleMessage)) complete = true;
-      if (complete || chat.pendingDialogs?.length || chat.closedDialogs?.length) {
+      // Stock mounts these hosts only while their pickers are requested. The
+      // native dialog opens later in a nested shadow root this watcher cannot see.
+      const picker = app.shadowRoot?.querySelector(
+        'main.chat-view > :is(model-picker, command-picker), auth-dialog',
+      );
+      if (complete || picker || app.isRenderedModalOpen?.() || chat.pendingDialogs?.length || chat.closedDialogs?.length) {
         compact(undefined, complete);
-        if (complete) { stopSampling(); dom.disconnect(); layout?.disconnect(); }
+        if (complete) stopCompactWatch?.();
         return;
       }
       // Keep the stock Files and Sessions panes usable before the first message.
@@ -202,8 +213,20 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
     };
     if (app.shadowRoot) dom.observe(app.shadowRoot, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
     layout?.observe(frame);
+    // Native modal focus changes can happen entirely inside stock shadow roots.
+    const modalFocusChanged = () => queueMicrotask(sample);
+    doc.addEventListener('focusin', modalFocusChanged);
+    doc.addEventListener('focusout', modalFocusChanged);
     sampleCompactHistory = sample;
-    stopCompactWatch = () => { sampleCompactHistory = undefined; stopSampling(); dom.disconnect(); layout?.disconnect(); };
+    stopCompactWatch = () => {
+      disposed = true;
+      sampleCompactHistory = undefined;
+      stopSampling();
+      dom.disconnect();
+      layout?.disconnect();
+      doc.removeEventListener('focusin', modalFocusChanged);
+      doc.removeEventListener('focusout', modalFocusChanged);
+    };
     sampling = setInterval(() => {
       sample();
       if (++checks >= 50) stopSampling();
@@ -423,6 +446,76 @@ export default function PiWebChat(props: PiWebChatProps) {
     }
   });
 
+  const attentionSource = createMemo(() => {
+    const { phase, surface } = props.status;
+    return surface === 'chat' && ['active', 'complete', 'cancelled', 'failed', 'waiting', 'stopping'].includes(phase)
+      ? frameUrl() : undefined;
+  });
+  let chatSection: HTMLElement | undefined;
+  createEffect(() => {
+    const source = attentionSource();
+    if (!source) return;
+    const url = new URL('_attention', source);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    let socket: WebSocket | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let disposed = false;
+    let attempts = 0;
+    const active = () => document.visibilityState === 'visible' && document.hasFocus() && !!chatSection
+      && !chatSection.closest('[inert]') && chatSection.getClientRects().length > 0
+      && getComputedStyle(chatSection).visibility === 'visible';
+    const connect = () => {
+      if (disposed || ++attempts > 3) return;
+      try { socket = new WebSocket(url); }
+      catch { return; }
+      const client = socket;
+      const cancelled = new Set<string>();
+      const send = (payload: object) => {
+        if (!disposed && client.readyState === WebSocket.OPEN) client.send(JSON.stringify(payload));
+      };
+      const disposition = (eventId: string) => send({ type: 'agent-event-disposition', eventId,
+        disposition: active() ? 'suppress' : 'display-request' });
+      client.onopen = () => { attempts = 0; };
+      client.onclose = () => { if (!disposed) retry = setTimeout(connect, 3_000); };
+      client.onmessage = async event => {
+        if (disposed || typeof event.data !== 'string') return;
+        const parsed = parseControlMessage(event.data);
+        if (parsed.kind !== 'agent-event' || !parsed.message) return;
+        const message = parsed.message;
+        if (message.type === 'agent-event') { disposition(message.eventId); return; }
+        if (message.type === 'agent-event-cancelled') {
+          cancelled.add(message.eventId);
+          if (cancelled.size > 64) cancelled.delete(cancelled.values().next().value!);
+          return;
+        }
+        if (cancelled.has(message.eventId)) return;
+        if (active()) { disposition(message.eventId); return; }
+        const session = sessionStore.sessions.find(item => item.id === props.sessionId);
+        if (!session || session.agentType !== 'pi') return;
+        const displayed = await showGrantedAgentEvent({ eventId: message.eventId, kind: message.kind,
+          agent: 'Pi', sessionName: session.name, sessionPath: `/app/session/${session.id}` });
+        if (displayed && !cancelled.has(message.eventId)) {
+          if (active()) disposition(message.eventId);
+          else send({ type: 'agent-event-displayed', eventId: message.eventId });
+        }
+      };
+    };
+    const recover = () => {
+      attempts = 0;
+      if (socket && socket.readyState !== WebSocket.CLOSED) return;
+      clearTimeout(retry);
+      connect();
+    };
+    window.addEventListener('online', recover);
+    connect();
+    onCleanup(() => {
+      disposed = true;
+      clearTimeout(retry);
+      window.removeEventListener('online', recover);
+      socket?.close();
+    });
+  });
+
   const frame = createMemo(() => {
     const src = frameUrl();
     frameRevision();
@@ -449,7 +542,7 @@ export default function PiWebChat(props: PiWebChatProps) {
   });
 
   return (
-    <section class="pi-web-chat" aria-label="Pi Chat" style={{ 'margin-block-end': `${innerKeyboardInset()}px` }}>
+    <section ref={chatSection} class="pi-web-chat" aria-label="Pi Chat" style={{ 'margin-block-end': `${innerKeyboardInset()}px` }}>
       <PiWebSwitchControls progressInMenu={props.progressInMenu} phase={props.status.phase} target={props.switchingTarget ?? props.status.target}
         switching={!!props.switchingTarget} problem={props.problem}
         canCancel={props.canCancel} onCancel={props.onCancel} onRetry={props.onRetry} />

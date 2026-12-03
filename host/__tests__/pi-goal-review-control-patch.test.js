@@ -208,7 +208,7 @@ function createExtensionHarness() {
 
 // Behavioral driver uses only registered commands/tools, lifecycle events,
 // persisted session state and delivered prompts, never runtime internals.
-async function createStallScenario(t, version, limits = {}, preferences = {}) {
+async function createStallScenario(t, version, limits = {}, preferences = {}, startImmediately = true) {
   const root = prepareGoal(t, version);
   const settingsPath = join(root, 'settings.json');
   writeFileSync(settingsPath, JSON.stringify({ ...preferences, toolVisibility: 'after-first-goal', continuationLimits: {
@@ -255,8 +255,9 @@ async function createStallScenario(t, version, limits = {}, preferences = {}) {
     t.mock.timers.tick(1);
     await begin();
   };
-  await harness.commands.get('goal').handler('Finish the complete approved objective', harness.ctx);
-  return { harness, state, tool, report, begin, finish, next };
+  const start = () => harness.commands.get('goal').handler('Finish the complete approved objective', harness.ctx);
+  if (startImmediately) await start();
+  return { harness, state, tool, report, begin, finish, next, start };
 }
 
 for (const version of Object.keys(GOAL_FIXTURES)) {
@@ -386,6 +387,8 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       await s.begin();
       await s.report('advanced');
       await s.finish('Prepared the objective fixture.');
+      const blockedSignals = [];
+      s.harness.api.events.on('codeflare:goal:stalled-blocked', signal => blockedSignals.push(signal));
       const paraphrases = ['Still awaiting upstream.', 'The external result has not arrived.',
         'No change at the service.', 'Waiting for the requested event.', 'The prerequisite remains unavailable.'];
       for (let index = 0; index < paraphrases.length; index++) {
@@ -394,6 +397,7 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
         await s.finish(paraphrases[index], 3);
         assert.equal(s.state().status, index === 4 ? 'blocked' : 'active');
         assert.equal(s.state().toolFreeRepeatCount, index + 1, 'upstream public progress counter projects verified stalled runs');
+        assert.equal(blockedSignals.length, index === 4 ? 1 : 0);
         // Duplicate delivery of the same completion boundary is not another run.
         await s.harness.dispatch('agent_end', { messages: [{ role: 'assistant',
           content: [{ type: 'text', text: paraphrases[index] }], stopReason: 'stop' }] });
@@ -404,6 +408,7 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       t.mock.timers.tick(3_600_000);
       await s.harness.dispatch('agent_settled');
       assert.equal(s.harness.messages.length, 0, 'blocked Goal never queues another automatic prompt');
+      assert.deepEqual(blockedSignals, [undefined], 'duplicate boundaries do not resend the content-free signal');
       assert.equal((await s.harness.dispatch('tool_call', { toolName: 'read', input: {} }))?.block, true);
       // Intentional shared workflow protocol: another workflow can acquire after
       // terminal Goal cleanup, not merely after a compensating resume/clear.
@@ -881,6 +886,8 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
     for (const origin of ['manual', 'automatic']) {
       it(`REQ-AGENT-293 AC3/AC4: blocker requires four completed stalls and an evidenced automatic fifth (${origin})`, async t => {
         const s = await createStallScenario(t, version);
+        const signals = [];
+        s.harness.api.events.on('codeflare:goal:stalled-blocked', signal => signals.push(signal));
         const block = repeated_turns => s.tool('goal_blocked').execute('blocked', { goal_id: s.state().id, repeated_turns,
           reason: 'External prerequisite must be completed.', evidence: 'Service still reports pending.' },
         undefined, undefined, s.harness.ctx);
@@ -912,6 +919,7 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
           assert.equal(result.details.repeated_turns, 5);
           assert.equal(s.state().status, 'blocked');
         }
+        assert.deepEqual(signals, origin === 'automatic' ? [undefined] : []);
       });
     }
 
@@ -966,6 +974,90 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       const afterShutdown = structuredClone(s.state());
       assert.match((await s.report('advanced')).content[0].text, /rejected/i);
       assert.deepEqual(s.state(), afterShutdown);
+    });
+
+    it('REQ-AGENT-294 AC7: explains mid-turn Goal activation without recording progress', async t => {
+      const s = await createStallScenario(t, version, {}, {}, false);
+      await s.begin('Ordinary turn already in progress');
+      s.harness.ctx.isIdle = () => false;
+      await s.start();
+      const goal = structuredClone(s.state());
+      const writes = s.harness.entries.length;
+      assert.match((await s.report('advanced', 'Valid evidence', 'stale-id')).content[0].text, /rejected.*goal_id/);
+      assert.equal((await s.report('advanced')).content[0].text,
+        'The Goal is active. Nothing failed. The next Goal turn will run under it.');
+      assert.equal(s.harness.entries.length, writes);
+      assert.deepEqual(s.state(), goal);
+      s.harness.ctx.isIdle = () => true;
+      await s.finish();
+      assert.match((await s.report('advanced')).content[0].text, /rejected.*does not own/);
+      await s.begin();
+      assert.equal((await s.report('advanced')).content[0].text, 'Goal progress recorded: advanced.');
+    });
+
+    it('REQ-AGENT-294 AC7: a native retry retains mid-turn Goal guidance without recording progress', async t => {
+      const s = await createStallScenario(t, version, {}, {}, false);
+      await s.begin('Ordinary turn before provider retry');
+      s.harness.ctx.isIdle = () => false;
+      await s.start();
+      const goal = structuredClone(s.state());
+      const writes = s.harness.entries.length;
+      await s.finish('Provider failed', 1, '503 service unavailable', false);
+      await s.harness.dispatch('agent_start'); // Pi retries without before_agent_start.
+      assert.equal((await s.report('advanced')).content[0].text,
+        'The Goal is active. Nothing failed. The next Goal turn will run under it.');
+      assert.equal(s.harness.entries.length, writes);
+      assert.deepEqual(s.state(), goal);
+      s.harness.ctx.isIdle = () => true;
+      await s.finish();
+      assert.match((await s.report('advanced')).content[0].text, /rejected.*does not own/);
+      await s.begin();
+      assert.equal((await s.report('advanced')).content[0].text, 'Goal progress recorded: advanced.');
+    });
+
+    it('REQ-AGENT-294 AC7: an unrelated notification run does not get mid-turn Goal guidance', async t => {
+      const s = await createStallScenario(t, version, {}, {}, false);
+      s.harness.ctx.isIdle = () => false;
+      await s.begin({ content: 'Notification', custom: { role: 'custom', customType: 'external-notification', content: 'Notification' } });
+      await s.start();
+      const before = structuredClone(s.state());
+      assert.match((await s.report('advanced')).content[0].text, /rejected.*does not own/);
+      assert.deepEqual(s.state(), before);
+    });
+
+    it('REQ-AGENT-294 AC7: rejects mid-turn progress after the Goal is paused', async t => {
+      const s = await createStallScenario(t, version, {}, {}, false);
+      await s.begin('Ordinary turn before pause');
+      s.harness.ctx.isIdle = () => false;
+      await s.start();
+      const id = s.state().id;
+      await s.harness.commands.get('goal').handler('pause', s.harness.ctx);
+      const paused = structuredClone(s.state());
+      assert.equal(paused.status, 'paused');
+      const writes = s.harness.entries.length;
+      const result = await s.report('advanced', 'Valid evidence', id);
+      assert.match(result.content[0].text, /^goal_progress rejected: no active goal\./);
+      assert.doesNotMatch(result.content[0].text, /next Goal turn/);
+      assert.equal(s.harness.entries.length, writes);
+      assert.deepEqual(s.state(), paused);
+    });
+
+    it('REQ-AGENT-294 AC7: rejects mid-turn progress reported by a different session', async t => {
+      const s = await createStallScenario(t, version, {}, {}, false);
+      await s.begin('Ordinary turn in the owning session');
+      s.harness.ctx.isIdle = () => false;
+      await s.start();
+      const goal = structuredClone(s.state());
+      const writes = s.harness.entries.length;
+      const result = await s.tool('goal_progress').execute('foreign-session',
+        { goal_id: goal.id, state: 'advanced', evidence: 'Valid evidence' }, undefined, undefined,
+        { ...s.harness.ctx, sessionManager: createExtensionHarness().ctx.sessionManager });
+      assert.match(result.content[0].text, /^goal_progress rejected: current run does not own/);
+      assert.doesNotMatch(result.content[0].text, /next Goal turn/);
+      const own = await s.report('advanced');
+      assert.match(own.content[0].text, /The next Goal turn will run under it\./);
+      assert.equal(s.harness.entries.length, writes);
+      assert.deepEqual(s.state(), goal);
     });
 
     for (const errorMessage of ['503 service unavailable', 'usage limit exceeded', 'input exceeds the context window']) {
@@ -1196,6 +1288,8 @@ it('Goal review pause never aborts the caller and settings rollback does not pub
   runtime.activeGoal = structuredClone(active);
   runtime.beginAgentRun(active.id, 'automatic');
   const publications = [];
+  const attention = [];
+  harness.api.events.on('codeflare:goal:stalled-blocked', signal => attention.push(signal));
   runtime.setGoalStateSink(snapshot => publications.push(snapshot));
   const previousSettings = structuredClone(runtime.settings);
   const previousMessages = structuredClone(harness.messages);
@@ -1212,6 +1306,7 @@ it('Goal review pause never aborts the caller and settings rollback does not pub
   assert.deepEqual(stored, previousSettings);
   assert.equal(aborted, false, 'failed settings must discard deferred abort');
   assert.deepEqual(publications, [], 'failed settings must discard terminal publication');
+  assert.deepEqual(attention, [], 'failed settings must discard blocked attention');
   assert.equal(runtime.ownsWorkflow(), true, 'rollback retains workflow authority');
   assert.deepEqual(harness.messages, previousMessages, 'failed settings send no additional Goal prompt');
   applyGoalSettings(runtime, { ...previousSettings, retryUsageLimits: true }, harness.ctx, { save });
@@ -1219,6 +1314,7 @@ it('Goal review pause never aborts the caller and settings rollback does not pub
   assert.equal(aborted, true);
   assert.equal(stored.retryUsageLimits, true);
   assert.equal(publications.at(-1).status, 'blocked');
+  assert.deepEqual(attention, [undefined], 'the committed block emits one attention signal');
   assert.equal(runtime.acquireWorkflow(), true, 'committed terminal transition releases authority');
   runtime.releaseWorkflow();
 });

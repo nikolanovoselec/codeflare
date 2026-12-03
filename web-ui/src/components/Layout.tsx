@@ -801,7 +801,13 @@ const Layout: Component<LayoutProps> = (props) => {
   // Keep browser opening synchronous and isolated behind one explicit gesture
   // seam. Startup, selection, readiness, and routing never call this.
   const openVscodeSession = (sessionId: string) => {
-    const result = openBrowserIdeWindow(sessionId);
+    const session = piWebSession();
+    const status = piWebStatus();
+    const surface = status?.surface;
+    const intent = session?.id === sessionId && session.status === 'running' && session.generation
+      && status && surface && ['active', 'complete', 'cancelled', 'failed'].includes(status.phase)
+      ? { surface, generation: session.generation } : undefined;
+    const result = openBrowserIdeWindow(sessionId, intent);
     if (result === 'blocked') {
       setTerminalError(BROWSER_IDE_POPUP_BLOCKED_ERROR);
     } else if (result === 'invalid-session') {

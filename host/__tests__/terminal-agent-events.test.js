@@ -1,6 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, realpathSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createPiWebRuntime } from '../dist/pi-web-runtime.js';
 import { attachTerminalConnectionHandler } from '../dist/terminal-ws.js';
 
 class FakeSocket extends EventEmitter {
@@ -46,11 +51,12 @@ function fakeSession(id, acceptedEventIds = new Set()) {
   };
 }
 
-function harness(sessions, readiness = () => ({ initFlagObserved: true, terminalServiceReady: true })) {
+function harness(sessions, readiness = () => ({ initFlagObserved: true, terminalServiceReady: true }), primaryAttachment) {
   const wss = new EventEmitter();
   const sessionManager = {
     sessions: new Map(Object.entries(sessions)),
     clients: new Map(),
+    get(id) { return this.sessions.get(id); },
     getOrCreate(id) { return sessions[id] ?? null; },
   };
   attachTerminalConnectionHandler(wss, {
@@ -58,17 +64,92 @@ function harness(sessions, readiness = () => ({ initFlagObserved: true, terminal
     log() {},
     logWsEvent() {},
     readiness,
+    primaryAttachment,
     keepalivePingMs: 60_000,
     maxControlMsgLength: 512,
   });
   return { wss, sessionManager };
 }
 
-function connect(wss, sessionId) {
+function connect(wss, sessionId, query = '') {
   const ws = new FakeSocket();
-  wss.emit('connection', ws, { url: `/?session=${encodeURIComponent(sessionId)}` });
+  wss.emit('connection', ws, { url: `/?session=${encodeURIComponent(sessionId)}${query}` });
   return ws;
 }
+
+it('REQ-IDE-065: existing-only IDE attachment cannot open, kill, or write to a stale primary', t => {
+  const id = 'workspace1-1';
+  const session = fakeSession(id);
+  const input = [];
+  let alive = false;
+  let ticket = 'writer-1';
+  session.isPtyAlive = () => alive;
+  session.write = value => input.push(value);
+  session.kill = () => assert.fail('an IDE attachment cannot kill the shared PTY');
+  const { wss, sessionManager } = harness({}, undefined, (target, generation) => target === id && generation === 7 ? ticket : undefined);
+  sessionManager.getOrCreate = () => assert.fail('an IDE attachment cannot create or adopt a PTY');
+  assert.equal(connect(wss, id, '&attachGeneration=7').closes[0]?.code, 1008);
+  sessionManager.sessions.set(id, session);
+  assert.equal(connect(wss, id, '&attachGeneration=7').closes[0]?.code, 1008);
+  alive = true;
+  assert.equal(connect(wss, id, '&attachGeneration=6').closes[0]?.code, 1008);
+  const ws = connect(wss, id, '&attachGeneration=7');
+  t.after(() => ws.emit('close', 1000, Buffer.alloc(0)));
+  assert.equal(session.clients.has(ws), true);
+  const paste = 'long quoted "prompt" Ω\r'.repeat(100);
+  ws.emit('message', Buffer.from(paste), true);
+  ws.emit('message', Buffer.from('{"type":"unknown-control","data":"must not write"}'), false);
+  ws.emit('message', Buffer.from('unknown text must not write'.repeat(30)), false);
+  ws.emit('message', Buffer.from('{"type":"kill"}'));
+  assert.deepEqual(input, [paste]);
+  ticket = 'writer-2'; // Same PTY and generation, different writer.
+  ws.emit('message', Buffer.from('stale input'), true);
+  assert.equal(ws.closes[0]?.code, 1008);
+  assert.deepEqual(input, [paste]);
+});
+
+it('REQ-IDE-065: a real writer process exiting fences input even while the primary PTY survives', async t => {
+  const home = mkdtempSync(join(realpathSync(tmpdir()), 'ide-code-writer-'));
+  const cwd = join(home, 'workspace');
+  const runtimeDir = join(home, 'pi-web');
+  const sessionId = 'workspace1';
+  const generation = 7;
+  const runtime = createPiWebRuntime({ home, cwd, runtimeDir, sessionId, generation, initialSurface: 'terminal', terminalMode: 'classic',
+    profileRestored: () => true, cloneRestored: () => true });
+  const writer = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { stdio: ['pipe', 'ignore', 'ignore'] });
+  const exited = once(writer, 'exit');
+  t.after(async () => {
+    writer.stdin.end();
+    await exited;
+    await runtime.close().catch(() => {});
+    rmSync(home, { recursive: true, force: true });
+  });
+  await once(writer, 'spawn');
+  await runtime.initialize();
+  const stat = readFileSync(`/proc/${writer.pid}/stat`, 'utf8');
+  const startTime = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
+  const id = 'native-conversation';
+  const path = join(home, '.pi/agent/sessions', `--${cwd.slice(1).replaceAll('/', '-')}--`, `fixture_${id}.jsonl`);
+  writeFileSync(join(runtimeDir, 'terminal.json'), JSON.stringify({
+    generation, ticket: 'initial', pid: writer.pid, startTime, instance: 'fixture-writer', id, cwd, path,
+  }));
+  const terminalId = `${sessionId}-1`;
+  const session = fakeSession(terminalId);
+  const input = [];
+  session.write = value => input.push(value);
+  const { wss } = harness({ [terminalId]: session }, undefined,
+    (target, version) => target === terminalId && version === generation ? runtime.codeAttachmentTicket() : undefined);
+  const ws = connect(wss, terminalId, '&attachGeneration=7');
+  t.after(() => ws.emit('close', 1000, Buffer.alloc(0)));
+  ws.emit('message', Buffer.from('before exit'), true);
+  assert.deepEqual(input, ['before exit']);
+  writer.stdin.end();
+  await exited;
+  assert.equal(session.isPtyAlive(), true);
+  ws.emit('message', Buffer.from('after exit'), true);
+  assert.equal(ws.closes[0]?.code, 1008);
+  assert.deepEqual(input, ['before exit']);
+});
 
 describe('REQ-TERM-023 AC2/AC3: terminal WS event coordination protocol', () => {
   it('REQ-SESSION-015 AC4: rejects an unregistered prewarm with 1013 then accepts after registration', t => {
@@ -108,7 +189,14 @@ describe('REQ-TERM-023 AC2/AC3: terminal WS event coordination protocol', () => 
     assert.deepEqual(writes, []);
     ws.emit('message', Buffer.from(JSON.stringify({ type: 'data', data: 'typed command\r' })));
     ws.emit('message', Buffer.from('raw command\r'));
-    assert.deepEqual(writes, ['typed command\r', 'raw command\r']);
+    const boundedTypedInput = length => {
+      const skeleton = JSON.stringify({ type: 'unknown-control', data: '' });
+      return JSON.stringify({ type: 'unknown-control', data: 'x'.repeat(length - skeleton.length) });
+    };
+    ws.emit('message', Buffer.from(boundedTypedInput(512)));
+    const outside = boundedTypedInput(513);
+    ws.emit('message', Buffer.from(outside));
+    assert.deepEqual(writes, ['typed command\r', 'raw command\r', outside]);
   });
 
   it('REQ-TERM-019 AC3: keepalive emits protocol pings without application JSON heartbeat', t => {

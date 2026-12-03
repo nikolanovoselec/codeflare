@@ -9,4 +9,7 @@ permissions:
 
 jobs:
   full-matrix:
+    permissions:
+      actions: read
+      contents: read
     uses: $/.github/workflows/test.yml

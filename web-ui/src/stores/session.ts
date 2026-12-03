@@ -981,7 +981,7 @@ function startSession(id: string, surface?: PiSurface, freshChat = false): Promi
     };
 
     let readyProgress: InitProgress | undefined;
-    const startAttempt = Symbol();
+    const startAttempt = {};
     let stageStartedAt: NonNullable<InitProgress['stageStartedAt']> = {};
     const cleanup = api.startSession(
       id,

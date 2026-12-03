@@ -137,12 +137,14 @@ Persisted Herdr state and runtime lifetime are documented in [Sessions & Runtime
 **Acceptance Criteria:**
 
 1. Out-of-band control messages (resize, process-name, restore, and client-requested PTY termination) are encoded as JSON objects identifiable by a leading type-discriminator field. <!-- @impl: host/src/session.ts::Session --> <!-- @impl: host/src/terminal-ws.ts::attachTerminalConnectionHandler --> <!-- @impl: web-ui/src/stores/terminal.ts::dispose --> <!-- @test: host/__tests__/session-wire-protocol.test.js (REQ-TERM-019 AC1: host-originated control frames are typed JSON) -->
-2. The host ignores unknown typed JSON within its bounded control-message parsing window; input outside that window remains raw terminal input. The browser treats unknown typed messages as raw output. <!-- @impl: web-ui/src/stores/terminal-protocol.ts::parseControlMessage --> <!-- @impl: host/src/terminal-ws.ts::attachTerminalConnectionHandler --> <!-- @test: host/__tests__/ws-input-classification.test.js (WS input classification) --> <!-- @test: host/__tests__/terminal-agent-events.test.js (REQ-TERM-019 AC2: unknown typed JSON is dropped while terminal input reaches the bound Session) -->
+2. For ordinary terminal connections, the host ignores unknown typed JSON within its bounded control-message parsing window; input outside that window remains raw terminal input. <!-- @impl: host/src/terminal-ws.ts::attachTerminalConnectionHandler --> <!-- @test: host/__tests__/terminal-agent-events.test.js (REQ-TERM-019 AC2: unknown typed JSON is dropped while terminal input reaches the bound Session) -->
 3. No application-level ping/pong is implemented; the transport layer handles WebSocket keepalive on its own. <!-- @impl: host/src/session.ts::Session --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (useTerminal hook) --> <!-- @test: host/__tests__/terminal-agent-events.test.js (REQ-TERM-019 AC3: keepalive emits protocol pings without application JSON heartbeat) -->
 4. Optional emulator-generated VT reports, including color-scheme responses and pushes, do not enter the PTY input stream. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (should disable xterm color-scheme reporting so no CSI ?997 report can reach the PTY) -->
+5. In ordinary terminals, the browser displays unknown typed messages as raw output. <!-- @impl: web-ui/src/stores/terminal-protocol.ts::parseControlMessage --> <!-- @test: web-ui/src/__tests__/stores/terminal.test.ts (should write unknown JSON control messages (e.g. pong) as raw terminal data) -->
 
 **Constraints:**
 
+- [IDE attach-only connections](browser-ide.md#req-ide-065-attach-ide-to-the-running-code-terminal) carry PTY input and display output as binary UTF-8 frames. Text is reserved for recognized controls; unknown text cannot reach the PTY or appear as terminal output. <!-- @impl: host/src/terminal-ws.ts::attachTerminalConnectionHandler --> <!-- @impl: host/src/session.ts::start --> <!-- @impl: openvscode/agent-sidebar/src/welcome.ts::livePiScript --> <!-- @test: host/__tests__/terminal-agent-events.test.js (REQ-IDE-065: existing-only IDE attachment cannot open, kill, or write to a stale primary) --> <!-- @test: host/__tests__/browser-ide-live-vibe.test.js (REQ-IDE-065: browser relays existing PTY restore, output, and input for the selected Code terminal) -->
 - Control messages are JSON-framed out-of-band data; PTY output remains raw bytes.
 - Protocol keepalive and browser/emulator guard behavior may require integration/manual verification when no genuine unit-test seam exists.
 
@@ -150,7 +152,7 @@ Persisted Herdr state and runtime lifetime are documented in [Sessions & Runtime
 
 **Dependencies:** [REQ-TERM-002](#req-term-002-websocket-connection-to-container-pty)
 
-**Verification:** Automated: [session-wire-protocol.test.js](../../host/__tests__/session-wire-protocol.test.js), [terminal.test.ts](../../web-ui/src/__tests__/stores/terminal.test.ts), [useTerminal.test.ts](../../web-ui/src/__tests__/hooks/useTerminal.test.ts), [terminal-agent-events.test.js](../../host/__tests__/terminal-agent-events.test.js)
+**Verification:** Automated: [session-wire-protocol.test.js](../../host/__tests__/session-wire-protocol.test.js), [terminal.test.ts](../../web-ui/src/__tests__/stores/terminal.test.ts), [useTerminal.test.ts](../../web-ui/src/__tests__/hooks/useTerminal.test.ts), [terminal-agent-events.test.js](../../host/__tests__/terminal-agent-events.test.js), [IDE bridge](../../host/__tests__/browser-ide-live-vibe.test.js)
 
 **Status:** Implemented
 
@@ -562,9 +564,9 @@ None.
 **Acceptance Criteria:**
 
 1. One Syncing workspace row stays active through verification, then progresses to Preparing environment. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (keeps a single workspace sync row active through verification) -->
-2. Vibe shows Loading Chat with the standard one-decimal elapsed counter while it waits for its Open gate, then retains Loading Chat and its final duration. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (counts elapsed Chat preparation without showing Ready or Open prematurely) -->
-3. The loading hero spins during Loading Chat unless reduced motion is requested. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @manual: documentation/lanes/terminal-and-ide.md#choose-the-starting-writer -->
-4. The Loading Chat label and icon use the active theme accent styling and switch to success styling when Open becomes available. <!-- @impl: web-ui/src/styles/init-progress.css::.init-progress-stage--active --> <!-- @manual: documentation/lanes/terminal-and-ide.md#choose-the-starting-writer -->
+2. Loading Vibes shows a one-decimal timer during the wait and freezes it in success green at Open. If no wait was observed, the row shows no duration. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (counts elapsed Chat preparation without showing Ready or Open prematurely) --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (keeps all five rows through a fast %s transition) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#choose-the-starting-writer -->
+3. The loading hero spins during Loading Vibes unless reduced motion is requested. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @manual: documentation/lanes/terminal-and-ide.md#choose-the-starting-writer -->
+4. The Loading Vibes label and icon use the active theme accent styling and switch to success styling when Open becomes available. <!-- @impl: web-ui/src/styles/init-progress.css::.init-progress-stage--active --> <!-- @manual: documentation/lanes/terminal-and-ide.md#choose-the-starting-writer -->
 5. A matching Ready response for a Chat start supplies the runtime generation and revision for Chat status observation without waiting for the next session-list poll. <!-- @impl: web-ui/src/stores/session.ts::startSession --> <!-- @test: web-ui/src/__tests__/stores/session.test.ts (REQ-TERM-043: matching Ready keeps Open available for surface %s) --> <!-- @test: web-ui/src/__tests__/stores/session.test.ts (confirms Stop immediately after Chat Ready without a batch refresh) --> <!-- @test: web-ui/src/__tests__/stores/session.test.ts (advances Chat Ready past an older revision for the same generation) -->
 6. A transient lower-stage probe does not rewind the visible progress of the same Code or Vibe Start. Confirmed failure or termination still ends startup. <!-- @impl: web-ui/src/api/client.ts::startSession --> <!-- @test: web-ui/src/__tests__/api/client.test.ts (keeps %s Start progress from rolling back on a transient probe) -->
 
@@ -580,6 +582,34 @@ None.
 
 ---
 
+### REQ-TERM-050: Workspace startup display
+
+**Intent:** Show measured progress and relevant details without redundant readiness copy.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Vibe displays a dash when environment preparation was not timed. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (shows observed environment timing and omits the terminal detail in Vibe (skipped: %s)) -->
+2. The Open button signals completion without a separate readiness subtitle. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (shows no elapsed placeholder if the workspace was already ready) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#choose-the-starting-writer -->
+3. Vibe omits Terminal from startup Details. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (shows observed environment timing and omits the terminal detail in Vibe (skipped: %s)) -->
+4. Startup Details caps the displayed User email at 26 characters, including `...` when truncated. Other detail values are not truncated by this rule. <!-- @impl: web-ui/src/components/InitProgress.tsx::displayUserEmail --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (limits only the startup User email to 26 characters including the ellipsis) -->
+5. Code and Vibe keep the surface-loading row visible as the fifth row from startup through Open. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (should apply pending class to pending steps) --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (keeps all five rows through a fast %s transition) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#choose-the-starting-writer -->
+6. The surface-loading row in Code and Vibe exposes the applicable Pending, Loading, Completed, or Error description. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (should apply pending class to pending steps) --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (keeps all five rows through a fast %s transition) --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (counts elapsed Chat preparation without showing Ready or Open prematurely) --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (times Loading Terminal until the terminal attaches and freezes the elapsed time) --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (shows the startup error and describes %s as Error) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#choose-the-starting-writer -->
+7. Loading Terminal’s one-decimal timer freezes in success green at Open. An already-attached terminal shows no duration. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (times Loading Terminal until the terminal attaches and freezes the elapsed time) --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (keeps all five rows through a fast %s transition) --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (shows no elapsed placeholder if the workspace was already ready) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#choose-the-starting-writer --> <!-- @test: web-ui/src/__tests__/stores/session.test.ts (REQ-TERM-043 AC7: preserves completed Code startup durations on remount and clears them for a fast new Start) -->
+
+**Constraints:** None.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-TERM-049](#req-term-049-shared-workspace-startup-progress)
+
+**Verification:** Automated: [InitProgress test](../../web-ui/src/__tests__/components/InitProgress.test.tsx); Manual: [Choose the starting writer](../../documentation/lanes/terminal-and-ide.md#choose-the-starting-writer)
+
+**Status:** Implemented
+
+---
+
 ### REQ-TERM-043: Visible terminal readiness gating
 
 **Intent:** Explicit readiness acknowledgement controls when the selected terminal pane is displayed and focused.
@@ -592,9 +622,9 @@ None.
 2. Ready for the current Start makes OPEN available; the single-pane Terminal waits for its browser attachment to connect as well. Managed Classic Pi Code startup uses the native readiness gate in [REQ-SESSION-015 AC7](session-lifecycle.md#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition). OPEN displays the already-mounted selected pane without replacing its attachment. <!-- @impl: web-ui/src/stores/session.ts::startSession --> <!-- @test: web-ui/src/__tests__/stores/session.test.ts (REQ-TERM-043: matching Ready keeps Open available for surface %s) --> <!-- @impl: web-ui/src/components/Terminal.tsx::Terminal --> <!-- @test: web-ui/src/__tests__/components/Terminal.test.tsx (REQ-TERM-043 AC4; REQ-TERM-044 AC2: OPEN reveals and focuses the already-mounted terminal) -->
 3. OPEN leaves terminal panes belonging to other sessions unchanged. <!-- @impl: web-ui/src/components/Layout.tsx::handleOpenSessionById --> <!-- @impl: web-ui/src/components/Terminal.tsx::Terminal --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-TERM-043 AC6: OPEN dismisses readiness without directly manipulating transport) --> <!-- @test: web-ui/src/__tests__/components/Terminal.test.tsx (REQ-TERM-043 AC6: OPEN leaves foreign-session terminal instances unchanged) -->
 4. After OPEN, the selected terminal pane receives focus. <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @test: web-ui/src/__tests__/components/Terminal.test.tsx (REQ-TERM-043 AC4; REQ-TERM-044 AC2: OPEN reveals and focuses the already-mounted terminal) -->
-5. Single-pane startup shows Connecting Terminal until the browser attaches, then Ready to open. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (shows Connecting Terminal before the attachment is ready to open) --> <!-- @test: web-ui/src/__tests__/components/Terminal.test.tsx (REQ-TERM-043 AC4; REQ-TERM-044 AC2: OPEN reveals and focuses the already-mounted terminal) -->
+5. Single-pane startup shows Connecting Terminal while the browser attaches. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (times Loading Terminal until the terminal attaches and freezes the elapsed time) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#choose-the-starting-writer -->
 6. A Code start, whether selected explicitly or used by default, keeps its current-generation startup pane mounted while the first Pi surface status for that generation is pending. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps the Code startup pane mounted while the first surface status is pending (default: %s, action: %s, settings: %j)) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps Code startup visible while the Host has not identified a writer) -->
-7. Observed completed step durations survive a startup view remount within the same Start and are reset for a new Start. <!-- @impl: web-ui/src/stores/session.ts::startSession --> <!-- @impl: web-ui/src/hooks/useStageTimings.ts::useStageTimings --> <!-- @test: web-ui/src/__tests__/stores/session.test.ts (REQ-TERM-043 AC7: preserves observed startup durations when the Code progress view remounts) -->
+7. Observed completed step durations survive a startup view remount within the same Start and are reset for a new Start. <!-- @impl: web-ui/src/stores/session.ts::startSession --> <!-- @impl: web-ui/src/hooks/useStageTimings.ts::useStageTimings --> <!-- @test: web-ui/src/__tests__/stores/session.test.ts (REQ-TERM-043 AC7: preserves completed Code startup durations on remount and clears them for a fast new Start) -->
 
 **Constraints:** OPEN does not transfer transport ownership from [REQ-TERM-046](#req-term-046-visible-terminal-startup-connection).
 
@@ -602,7 +632,7 @@ None.
 
 **Dependencies:** [REQ-TERM-046](#req-term-046-visible-terminal-startup-connection)
 
-**Verification:** Automated: [Startup status](../../web-ui/src/__tests__/components/InitProgress.test.tsx), [useTerminal.test.ts](../../web-ui/src/__tests__/hooks/useTerminal.test.ts), [Terminal.test.tsx](../../web-ui/src/__tests__/components/Terminal.test.tsx), [Layout.test.tsx](../../web-ui/src/__tests__/components/Layout.test.tsx), [session.test.ts](../../web-ui/src/__tests__/stores/session.test.ts)
+**Verification:** Automated: [Startup status](../../web-ui/src/__tests__/components/InitProgress.test.tsx), [useTerminal.test.ts](../../web-ui/src/__tests__/hooks/useTerminal.test.ts), [Terminal.test.tsx](../../web-ui/src/__tests__/components/Terminal.test.tsx), [Layout.test.tsx](../../web-ui/src/__tests__/components/Layout.test.tsx), [session.test.ts](../../web-ui/src/__tests__/stores/session.test.ts); Manual: [Choose the starting writer](../../documentation/lanes/terminal-and-ide.md#choose-the-starting-writer)
 
 **Status:** Implemented
 
@@ -948,14 +978,14 @@ None.
 
 **Acceptance Criteria:**
 
-1. Managed Pi and Claude producers preserve their fixed attention events inside Herdr, while non-Herdr terminals retain existing native behavior. <!-- @impl: preseed/agents/pi/extensions/native-notifications.ts::emitInputNeeded --> <!-- @impl: entrypoint.sh::HERDR_NOTIFICATION_HOOKS --> <!-- @test: src/__tests__/lib/pi-native-notifications.test.ts (uses the fixed loopback helper instead of OSC bytes inside Herdr) --> <!-- @test: host/__tests__/entrypoint-hooks-merge.test.js (REQ-TERM-026 AC1: Claude keeps native Ghostty notifications and adds only the fixed Herdr permission hook) -->
+1. Managed Pi and Claude producers preserve their fixed attention events inside Herdr, while non-Herdr terminals retain existing native behavior. <!-- @impl: preseed/agents/pi/extensions/native-notifications.ts::emitAttention --> <!-- @impl: entrypoint.sh::HERDR_NOTIFICATION_HOOKS --> <!-- @test: src/__tests__/lib/pi-native-notifications.test.ts (uses the fixed loopback helper instead of OSC bytes inside Herdr) --> <!-- @test: src/__tests__/lib/pi-native-notifications.test.ts (uses the fixed ingress for Goal blocked in Herdr) --> <!-- @test: host/__tests__/entrypoint-hooks-merge.test.js (REQ-TERM-026 AC1: Claude keeps native Ghostty notifications and adds only the fixed Herdr permission hook) -->
 2. Only authenticated fixed-kind events from the primary runtime enter notification coordination; malformed, unknown, oversized, or non-primary events are rejected. <!-- @impl: host/src/request-router.ts::createRequestHandler --> <!-- @test: host/__tests__/request-router.test.js (rejects missing auth, unknown kinds, non-primary identity, extra and duplicate keys) --> <!-- @test: host/__tests__/request-router.test.js (rejects oversized bodies before enqueue) -->
 3. Accepted events retain existing suppression, grant, fallback, cancellation, expiry, and idle-isolation behavior without carrying display prose. <!-- @impl: host/src/session.ts::enqueueAgentEvent --> <!-- @impl: host/src/agent-events.ts::AgentEventQueue --> <!-- @test: host/__tests__/request-router.test.js (accepts one fixed primary-runtime kind without recording arbitrary prose) --> <!-- @test: host/__tests__/agent-events.test.js (classified input cancels pending, eligible, and drained-unacknowledged events) -->
 
 **Constraints:**
 
 - Herdr mode is selected only by `HERDR_ENV=1`; managed producers invoke `/usr/local/bin/codeflare-agent-event` rather than inner OSC 777.
-- The helper and Bearer-protected loopback ingress accept only `input-required`, in an enum-only request for terminal ID `1`.
+- The helper and Bearer-protected loopback ingress accept `input-required` and `goal-blocked`, in an enum-only request for terminal ID `1`. <!-- @impl: image/herdr/codeflare-agent-event::goal-blocked --> <!-- @impl: host/src/request-router.ts::createRequestHandler -->
 - Completion and failure state belong to the Herdr status monitor, not this helper ingress.
 - Prompts, output, paths, credentials, arbitrary display text, user activity, and terminal content never cross or are logged by ingress.
 
@@ -963,7 +993,7 @@ None.
 
 **Dependencies:** [REQ-TERM-023](#req-term-023-away-only-agent-notification-delivery), [REQ-SEC-024](security.md#req-sec-024-agent-notification-delivery-trust-boundaries)
 
-**Verification:** Automated: [pi-native-notifications.test.ts](../../src/__tests__/lib/pi-native-notifications.test.ts), [entrypoint-hooks-merge.test.js](../../host/__tests__/entrypoint-hooks-merge.test.js), [request-router.test.js](../../host/__tests__/request-router.test.js), [agent-events.test.js](../../host/__tests__/agent-events.test.js)
+**Verification:** Automated: [Pi producers](../../src/__tests__/lib/pi-native-notifications.test.ts), [entrypoint-hooks-merge.test.js](../../host/__tests__/entrypoint-hooks-merge.test.js), [request-router.test.js](../../host/__tests__/request-router.test.js), [agent-events.test.js](../../host/__tests__/agent-events.test.js)
 
 **Status:** Implemented
 
@@ -1167,7 +1197,7 @@ None.
 2. Attached clients submit event-specific dispositions. Initial or granted-client late suppression cancels undelivered fallback and confirmation; cancellation during notification-worker lookup does not prevent the later local display call. <!-- @impl: host/src/agent-events.ts::AgentEventQueue --> <!-- @impl: host/src/terminal-ws.ts::attachTerminalConnectionHandler --> <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @test: host/__tests__/agent-events.test.js (lets one active client suppress every device before any display grant) --> <!-- @test: host/__tests__/agent-events.test.js (accepts a late suppress from the granted client and never makes the event drain-eligible) --> <!-- @test: host/__tests__/terminal-agent-events.test.js (cannot use a socket attached to another Session to affect the originating queue) --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (REQ-TERM-023 AC2: submits late suppression when presence changes during display) --> <!-- @manual -->
 3. When every snapshotted client reports away, the host grants one local display; only the grantee displays and confirms, and absent confirmation enables fallback. <!-- @impl: host/src/agent-events.ts::AgentEventQueue --> <!-- @impl: web-ui/src/lib/agent-notifications.ts::showGrantedAgentEvent --> <!-- @impl: web-ui/src/hooks/useTerminal.ts::useTerminal --> <!-- @test: host/__tests__/agent-events.test.js (grants exactly one display only after every snapshotted client reports away) --> <!-- @test: web-ui/src/__tests__/lib/agent-notifications.test.ts (REQ-TERM-023 AC3/AC5: granted local display) --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (native agent notifications / REQ-TERM-023 AC2/AC3) --> <!-- @manual -->
 4. Zero-client and timed-out events enter the authenticated DO drain and remain re-offered while retained, until processed, acknowledged, or expired after 15 minutes. <!-- @impl: host/src/agent-events.ts::AgentEventQueue --> <!-- @impl: host/src/request-router.ts::createRequestHandler --> <!-- @impl: src/container/container-metrics.ts::collectMetrics --> <!-- @test: host/__tests__/agent-events.test.js (REQ-TERM-023 AC2-AC4 / H2-H3: global client coordination) --> <!-- @test: src/__tests__/container-metrics.test.ts (REQ-TERM-023 AC4 / D2-D4: drains, validates, enriches, sends, then ACK-clears on every running tick) --> <!-- @manual -->
-5. Every notification contains fixed reason text plus trusted Session identity; terminal or agent prose, names, paths, output, tool data, and arbitrary links never reach display. <!-- @impl: web-ui/src/lib/agent-notifications.ts::showGrantedAgentEvent --> <!-- @impl: src/lib/push-sender.ts::sendAgentEventPushes --> <!-- @test: web-ui/src/__tests__/lib/agent-notifications.test.ts (REQ-TERM-023 AC3/AC5: granted local display) --> <!-- @test: src/__tests__/lib/push-sender.test.ts (sends only the fixed seven-field payload enriched from the DO-owned Session) --> <!-- @manual -->
+5. Every notification contains fixed reason text plus trusted Session identity; terminal or agent prose, names, paths, output, tool data, and arbitrary links never reach display. <!-- @impl: web-ui/src/lib/agent-notifications.ts::showGrantedAgentEvent --> <!-- @impl: src/lib/push-sender.ts::sendAgentEventPushes --> <!-- @test: web-ui/src/__tests__/lib/agent-notifications.test.ts (REQ-TERM-023 AC3/AC5: granted local display) --> <!-- @test: src/__tests__/lib/push-sender.test.ts (sends only the fixed seven-field payload enriched from the DO-owned Session) --> <!-- @test: web-ui/src/__tests__/lib/agent-notification-worker.test.ts (displays the fixed Goal blocked push reason for Pi) --> <!-- @manual -->
 6. Notification coordination, polling, delivery, and worker handling never mutate user activity, extend idle time, wake a stopped container, or create notification history. <!-- @impl: host/src/agent-events.ts::AgentEventQueue --> <!-- @impl: src/container/container-metrics.ts::collectMetrics --> <!-- @impl: web-ui/public/agent-notifications-sw.js::push --> <!-- @test: src/__tests__/container-metrics.test.ts (REQ-TERM-023 AC5: a stalled push provider cannot stop metrics or alarm re-arming) --> <!-- @test: src/__tests__/container-metrics.test.ts (D3/D4: delivered notifications preserve parsed activity and cannot extend the idle deadline) --> <!-- @test: web-ui/src/__tests__/lib/agent-notification-worker.test.ts (registers no fetch, cache, or sync handlers) --> <!-- @manual -->
 
 **Constraints:**
@@ -1200,9 +1230,14 @@ None.
 2. Attachment without a suppress disposition preserves the event's fallback eligibility. <!-- @impl: host/src/agent-events.ts::AgentEventQueue --> <!-- @test: host/__tests__/agent-events.test.js (reconciles a newly attached away client without discarding unresolved fallback) --> <!-- @manual -->
 3. A newly attached client's event-specific suppress disposition cancels local display and undelivered fallback globally. <!-- @impl: host/src/agent-events.ts::AgentEventQueue --> <!-- @impl: host/src/session.ts::Session --> <!-- @test: host/__tests__/agent-events.test.js (lets a newly attached active client suppress an unresolved fallback event) --> <!-- @test: host/__tests__/session-wire-protocol.test.js (a new attachment reconciles the pending event before active presence can suppress it) --> <!-- @manual -->
 4. Classified user input cancels pending, eligible, and drained-unacknowledged events. <!-- @impl: host/src/session.ts::Session --> <!-- @impl: host/src/agent-events.ts::AgentEventQueue --> <!-- @test: host/__tests__/agent-events.test.js (classified input cancels pending, eligible, and drained-unacknowledged events) --> <!-- @test: host/__tests__/session-wire-protocol.test.js (classified user input cancels pending and drained-unacknowledged events) --> <!-- @manual -->
+5. Vibe uses the same away-only delivery queue as Code, without gaining PTY access. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @impl: host/src/session.ts::attachAttentionClient --> <!-- @test: host/__tests__/session-wire-protocol.test.js (coordinates Vibe attention alongside Code and never grants PTY authority to Vibe) --> <!-- @test: host/__tests__/session-wire-protocol.test.js (REQ-TERM-028 AC5: Host attention WebSocket handles dispositions, not PTY traffic, and refuses stale attachments) -->
+6. When Vibe keeps the same ready attachment after a cancelled switch, its attention connection remains available. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (suppresses events after a cancelled switch and recovers in place after going online) -->
+7. For Vibe dialog answer and cancel requests, a confirmed close clears only input alerts pending at dispatch for the same attachment, even if the browser disconnects before receiving the receipt. A stale, incomplete, or unconfirmed receipt, or one for a replaced attachment, clears nothing. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: host/__tests__/session-wire-protocol.test.js (confirmed dialog settlement cannot clear a later or unrelated attention event) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyDialogSettlementTransport) --> <!-- @test: host/__tests__/session-wire-protocol.test.js (REQ-TERM-028 AC7: detached Cancel clears only the input alert captured at dispatch) -->
 
 **Constraints:**
 
+- After browser disconnect, the Host releases admission when the request finishes or at the five-second disconnect deadline, whichever comes first, aborting unfinished upstream work at the deadline even if headers have not arrived. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyDialogSettlementTransport) -->
+- The normal upstream timeout may end settlement earlier when armed, but during Chat opening the startup signal replaces that timeout. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy -->
 - Reconciliation remains event-specific and Session-bound.
 - Already copied or provider-accepted delivery remains bounded pickup residue.
 
@@ -1210,7 +1245,7 @@ None.
 
 **Dependencies:** [REQ-TERM-023](#req-term-023-away-only-agent-notification-delivery), [REQ-SEC-024](security.md#req-sec-024-agent-notification-delivery-trust-boundaries)
 
-**Verification:** Manual: [Notification device and deployment acceptance](../../documentation/lanes/security.md#notification-device-and-deployment-acceptance)
+**Verification:** Automated: [Session wire protocol](../../host/__tests__/session-wire-protocol.test.js), [Vibe component](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs); Manual: [Notification device and deployment acceptance](../../documentation/lanes/security.md#notification-device-and-deployment-acceptance)
 
 **Status:** Implemented
 
@@ -1280,7 +1315,7 @@ None.
 <a id="req-term-024-native-agent-terminal-notification-producers"></a>
 ### REQ-TERM-024: Pi native terminal notification producer
 
-**Intent:** Pi emits only its fixed, immediate input-required signal and does not infer completion or interfere with RPC transport.
+**Intent:** Pi produces fixed attention signals for validated questions and blocked Goals, without inferring completion.
 
 **Applies To:** User
 
@@ -1288,7 +1323,9 @@ None.
 
 1. Pi emits one fixed `input-required` signal for the validated ask-user event and ignores question content. <!-- @impl: preseed/agents/pi/extensions/native-notifications.ts::nativeNotifications --> <!-- @test: src/__tests__/lib/pi-native-notifications.test.ts (REQ-TERM-024 AC1: emits one fixed input-required frame without question content) -->
 2. One foreground run emits at most one input-required signal. <!-- @impl: preseed/agents/pi/extensions/native-notifications.ts::nativeNotifications --> <!-- @test: src/__tests__/lib/pi-native-notifications.test.ts (emits at most one needs-input event per foreground run) -->
-3. Pi registers no notification behavior and writes no terminal bytes in RPC mode. <!-- @impl: preseed/agents/pi/extensions/native-notifications.ts::nativeNotifications --> <!-- @test: src/__tests__/lib/pi-native-notifications.test.ts (REQ-TERM-024 AC3: registers nothing and writes no bytes in RPC mode) -->
+3. Unmanaged RPC registers no notification behavior and does not write notification bytes. <!-- @impl: preseed/agents/pi/extensions/native-notifications.ts::nativeNotifications --> <!-- @test: src/__tests__/lib/pi-native-notifications.test.ts (REQ-TERM-024 AC3: registers nothing and writes no bytes in RPC mode) -->
+4. The fifth stalled automatic Goal reminder emits one fixed Goal blocked attention signal when the transition commits. The signal has no Goal content. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchGoalBlockedAttention --> <!-- @impl: preseed/agents/pi/extensions/native-notifications.ts::nativeNotifications --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (Goal review pause never aborts the caller and settings rollback does not publish or abort a blocked goal) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/129/178: fifth paraphrased stalled automatic run blocks, cancels queued work and releases workflow) --> <!-- @test: src/__tests__/lib/pi-native-notifications.test.ts (emits the fixed Goal blocked frame without using the event payload) -->
+5. Managed Vibe sends fixed attention kinds for its current writable conversation over private Host ingress without writing RPC stdout. <!-- @impl: preseed/agents/pi/extensions/native-notifications.ts::nativeNotifications --> <!-- @impl: host/src/pi-web-attention-ingress.ts::listenForPiWebAttention --> <!-- @test: host/__tests__/pi-web-attention-ingress.test.js (Vibe attention admits fixed signals only for the current writable conversation) --> <!-- @test: src/__tests__/lib/pi-native-notifications.test.ts (sends fixed Vibe signals for the current conversation without writing RPC stdout) -->
 
 **Notes:** Herdr completion authority is documented at [Herdr attention and completion](../../documentation/lanes/terminal-and-ide.md#herdr-attention-and-completion). Deployed interactive-run verification remains separate from the extension tests.
 
@@ -1298,7 +1335,7 @@ None.
 
 **Dependencies:** [REQ-TERM-005](#req-term-005-herdr-runtime-and-configured-agent-startup), [REQ-TERM-023](#req-term-023-away-only-agent-notification-delivery)
 
-**Verification:** Automated: [pi-native-notifications.test.ts](../../src/__tests__/lib/pi-native-notifications.test.ts)
+**Verification:** Automated: [Pi producers](../../src/__tests__/lib/pi-native-notifications.test.ts), [Goal runtime](../../host/__tests__/pi-goal-review-control-patch.test.js), [Vibe ingress](../../host/__tests__/pi-web-attention-ingress.test.js)
 
 **Status:** Implemented
 

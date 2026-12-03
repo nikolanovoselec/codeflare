@@ -48,6 +48,7 @@ describe('REQ-TERM-023 AC1 / H1: bounded stream-safe OSC 777 parser', () => {
     const parser = new OscAgentEventParser();
     const frames = [
       [AGENT_EVENT_FRAMES.piInputRequired, 'input-required'],
+      ['\x1b]777;notify;Pi;Goal blocked\x07', 'goal-blocked'],
       [AGENT_EVENT_FRAMES.claudeInputRequired, 'input-required'],
     ];
     for (const [frame, kind] of frames) {

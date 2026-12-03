@@ -3,23 +3,27 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
-import { createReviewEnforcement, resultText, successful, type ReviewEnforcementController } from './review-enforcement';
+import { createReviewEnforcement, successful, type ReviewEnforcementController } from './review-enforcement';
 import { createOperatorReviewRemote, githubRepository, type OperatorReviewRemoteController } from './operator-review-remote';
 import { findGitRoot, recallActiveRepo, resolveShellInvocationRepo, shellInvocations, type ShellInvocation } from './active-repo-memory';
 import { cloneTargetHadGit, cloneTargetPath, rememberCloneTargetHadGit } from './graphify-helpers';
-import { classifyReviewBoundaryCommand, isReviewTransitionSuspended } from './review-helpers';
+import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdRestPrTarget, isReviewTransitionSuspended, resultText, reviewApiPrCreationRepository } from './review-helpers';
 
 const execFile = promisify(execFileCallback);
 type Mode = 'local' | 'remote' | 'unavailable' | 'none';
+type Applicability = Mode | 'rest-unavailable';
 type Handler = (event: unknown, ctx: unknown) => unknown;
 type ReviewFactory<T> = (pi: any) => T | void;
 type SelectorPi = Pick<ExtensionAPI, 'on' | 'sendMessage'>;
 type Dependencies = { local: ReviewFactory<ReviewEnforcementController>; remote: ReviewFactory<OperatorReviewRemoteController>;
-  applicability: (event: unknown, ctx: any) => Promise<Mode> };
+  applicability: (event: unknown, ctx: any) => Promise<Applicability> };
 
 function invocationRepo(invocation: ShellInvocation, event: unknown): string | undefined {
   if (!invocation.certain) return undefined;
-  if (!classifyReviewBoundaryCommand(invocation.command).clone) return resolveShellInvocationRepo(invocation);
+  if (!classifyReviewBoundaryCommand(invocation.command).clone) {
+    return resolveShellInvocationRepo(invocation) ?? (reviewApiPrCreationRepository(invocation.command)
+      && !findGitRoot(invocation.cwd) ? recallActiveRepo() : undefined);
+  }
   const target = cloneTargetPath(invocation.command, invocation.cwd, resultText(event));
   return target && existsSync(join(target, '.git')) ? findGitRoot(target) : undefined;
 }
@@ -61,21 +65,34 @@ export function registerOperatorReviewSelector(pi: SelectorPi, dependencies: Dep
     }
     if (clones.length && name === 'tool_result'
       && ((event as any)?.isError === true || (event as any)?.result?.isError === true)) return;
-    const isBoundary = (name === 'tool_call' || name === 'tool_result')
-      && shellInvocations(event, (ctx as { cwd: string }).cwd).some(invocation =>
-        Boolean(classifyReviewBoundaryCommand(invocation.command).kind));
-    if (name === 'session_start' || isBoundary) {
+    const candidates = (name === 'tool_call' || name === 'tool_execution_start' || name === 'tool_result')
+      ? shellInvocations(event, (ctx as { cwd: string }).cwd)
+        .filter(item => Boolean(classifyReviewBoundaryCommand(item.command).kind))
+      : [];
+    const attributed = attributableReviewInvocation(event, candidates, name === 'tool_result');
+    const last = candidates.at(-1);
+    if (!attributed && last && reviewApiPrCreationRepository(last.command)) return;
+    const invocation = name === 'tool_execution_start' ? undefined : attributed;
+    const apiRepository = invocation && reviewApiPrCreationRepository(invocation.command);
+    if (name === 'session_start' || invocation) {
       const revision = ++selectionEpoch;
-      const next = await dependencies.applicability(event, ctx).catch(() => 'unavailable' as const);
+      const applicability = await dependencies.applicability(event, ctx).catch(() => 'unavailable' as const);
       if (revision !== selectionEpoch) return;
-      const invocation = isBoundary ? shellInvocations(event, (ctx as { cwd: string }).cwd)
-        .filter(item => Boolean(classifyReviewBoundaryCommand(item.command).kind)).at(-1) : undefined;
       const repo = invocation ? invocationRepo(invocation, event)
         : name === 'session_start' ? findGitRoot((ctx as { cwd: string }).cwd)
           ?? (recallActiveRepo() ? findGitRoot(recallActiveRepo()!) : undefined)
           ?? (ctx as any).sessionManager?.getBranch?.().filter((entry: any) => entry?.type === 'custom'
             && (entry.customType === 'operator-review-remote-round'
               || entry.customType === 'operator-review-remote-pending')).at(-1)?.data?.repo : undefined;
+      if (applicability === 'rest-unavailable' && selected === 'remote') {
+        pi.sendMessage({ customType: 'pr-boundary-remote-unavailable',
+          content: 'Review applicability is unavailable for the created pull request. The active Review remains unchanged.',
+          display: true });
+        return;
+      }
+      const next = applicability === 'rest-unavailable' ? 'unavailable' : applicability;
+      if (apiRepository && selected === 'remote' && (next === 'none' || next === 'unavailable'
+        || (selectedRepo && selectedRepo !== repo))) return;
       const remoteChanged = selected === 'remote' && (next !== 'remote'
         || Boolean(repo && selectedRepo && repo !== selectedRepo));
       if (remoteChanged) {
@@ -110,7 +127,7 @@ export function registerOperatorReviewSelector(pi: SelectorPi, dependencies: Dep
     // Confirmed absence grants no authority to the unrelated boundary.
     if (selected === 'none') return;
     if (selected === 'unavailable') {
-      if (!unavailableReported && ((isBoundary && name === 'tool_result')
+      if (!unavailableReported && ((invocation && name === 'tool_result')
         || name === 'session_start' && Boolean(findGitRoot((ctx as { cwd: string }).cwd)))) {
         unavailableReported = true;
         pi.sendMessage({ customType: 'pr-boundary-remote-unavailable',
@@ -229,12 +246,16 @@ async function localReviewRepository(repo: string, runner: typeof execFile): Pro
 
 export async function selectOperatorReviewApplicability(event: any, ctx: any,
   runner: typeof execFile = execFile,
-  enrollment: (repository: string) => Promise<Enrollment> = readReviewEnrollment): Promise<Mode> {
+  enrollment: (repository: string) => Promise<Enrollment> = readReviewEnrollment): Promise<Applicability> {
   if (process.env.SESSION_MODE === 'default') return 'none';
-  if (process.env.ENTERPRISE_MODE !== 'active') return 'local';
   const invocations = shellInvocations(event, ctx.cwd);
-  const boundary = invocations.filter(invocation =>
-    Boolean(classifyReviewBoundaryCommand(invocation.command).kind)).at(-1);
+  const candidates = invocations.filter(invocation => Boolean(classifyReviewBoundaryCommand(invocation.command).kind));
+  const boundary = attributableReviewInvocation(event, candidates);
+  if (!boundary && candidates.length) return 'none';
+  const apiRepository = boundary && reviewApiPrCreationRepository(boundary.command);
+  const created = apiRepository ? createdRestPrTarget(event, apiRepository) : undefined;
+  if (apiRepository && !created) return 'none';
+  if (process.env.ENTERPRISE_MODE !== 'active') return 'local';
   // Unrelated shell output cannot choose a Review path. Keep the previously
   // selected path by querying the current checkout only at actual boundaries.
   const previous = !boundary && typeof ctx.sessionManager?.getBranch === 'function'
@@ -246,12 +267,18 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
       ?? (recallActiveRepo() ? findGitRoot(recallActiveRepo()!) : undefined);
   if (!repo) return boundary && classifyReviewBoundaryCommand(boundary.command).clone ? 'unavailable' : 'none';
   if (!existsSync(join(repo, 'sdd', 'README.md'))) return 'none';
+  let restCheckoutStillMatches: (() => Promise<boolean>) | undefined;
+  const unavailable = async (): Promise<Applicability> => {
+    if (!restCheckoutStillMatches) return 'unavailable';
+    return await restCheckoutStillMatches().catch(() => false) ? 'rest-unavailable' : 'none';
+  };
   try {
     if (isReviewTransitionSuspended(repo)) return 'none';
     const repository = await localReviewRepository(repo, runner);
     if (!repository) return 'unavailable';
+    if (created && (created.gitHost !== 'github.com' || created.repository !== repository)) return 'none';
     const disposition = await enrollment(repository);
-    if (disposition === 'local') return 'local';
+    if (disposition === 'local' && !created) return 'local';
     // Even when enrollment is unknown, a confirmed non-candidate is inert.
     // Only an enrolled candidate can proceed to protected Action discovery.
     const readCheckout = async () => {
@@ -271,7 +298,7 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
     if (!checkout.branch || !sha.test(checkout.head)) return 'unavailable';
     let prText: unknown;
     try {
-      const response = await runner('gh', ['pr', 'view', '--json', 'number,state,baseRefName,headRefOid,headRefName,url'],
+      const response = await runner('gh', ['pr', 'view', ...(created ? [created.url] : []), '--json', 'number,state,baseRefName,headRefOid,headRefName,url'],
         { cwd: repo, encoding: 'utf8', timeout: 10_000 });
       prText = response.stdout;
     } catch (error) {
@@ -282,15 +309,22 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
     const pr = JSON.parse(String(prText));
     if (!Number.isSafeInteger(pr.number) || pr.number < 1 || !['OPEN', 'CLOSED', 'MERGED'].includes(pr.state)
       || typeof pr.baseRefName !== 'string' || !pr.baseRefName.trim() || !sha.test(pr.headRefOid)) return 'unavailable';
+    if (created && (pr.number !== created.number || pr.headRefName !== checkout.branch || pr.headRefOid !== checkout.head)) return 'none';
     if (pr.state !== 'OPEN' || !['main', 'master', 'develop'].includes(pr.baseRefName)) return 'none';
-    if (disposition !== 'remote-candidate' || pr.headRefName !== checkout.branch) return 'unavailable';
+    if (pr.headRefName !== checkout.branch) return 'unavailable';
     const target = new URL(pr.url);
     if (target.origin !== 'https://github.com' || target.username || target.password || target.search || target.hash
       || target.pathname.toLowerCase() !== `/${repository}/pull/${pr.number}`) return 'unavailable';
+    if (created) restCheckoutStillMatches = async () => {
+      const current = await readCheckout();
+      return current?.branch === checkout.branch && current.head === checkout.head;
+    };
+    if (disposition === 'local') return 'local';
+    if (disposition !== 'remote-candidate') return unavailable();
     const { stdout: idText } = await runner('gh', ['api', '--hostname', 'github.com', `repos/${repository}`, '--jq', '.id'],
       { cwd: repo, encoding: 'utf8', timeout: 10_000 });
     const id = Number(String(idText).trim());
-    if (!Number.isSafeInteger(id) || id < 1) return 'unavailable';
+    if (!Number.isSafeInteger(id) || id < 1) return unavailable();
     const encoded = Buffer.from(JSON.stringify({ repositoryId: id, pullRequest: pr.number,
       acknowledgedHead: null, targetHead: checkout.head,
       payload: { range: null, rejectedFindingsStatus: 'unavailable' } }), 'utf8').toString('base64');
@@ -299,19 +333,19 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
       '-H', `x-codeflare-operator-boundary-input: ${encoded}`,
       `repos/${repository}/pulls/${pr.number}`], { cwd: repo, encoding: 'utf8', timeout: 20_000 });
     const output = String(stdout).replace(/\r\n/g, '\n');
-    if (output.length > 256 * 1024) return 'unavailable';
+    if (output.length > 256 * 1024) return unavailable();
     const split = output.indexOf('\n\n');
-    if (split < 0 || !/^HTTP\/(?:1\.1|2(?:\.0)?|3) 200(?:\s|$)/.test(output)) return 'unavailable';
+    if (split < 0 || !/^HTTP\/(?:1\.1|2(?:\.0)?|3) 200(?:\s|$)/.test(output)) return unavailable();
     const headers = output.slice(0, split).split('\n').filter(line => /^x-codeflare-operator-boundary-selection:/i.test(line));
-    if (headers.length !== 1) return 'unavailable';
+    if (headers.length !== 1) return unavailable();
     const mode = headers[0]!.split(':').slice(1).join(':').trim();
-    if (mode !== 'remote' && mode !== 'local') return 'unavailable';
+    if (mode !== 'remote' && mode !== 'local') return unavailable();
     const response = JSON.parse(output.slice(split + 2));
     const current = await readCheckout();
-    if (!current || current.branch !== checkout.branch || current.head !== checkout.head) return 'unavailable';
+    if (!current || current.branch !== checkout.branch || current.head !== checkout.head) return created ? 'none' : 'unavailable';
     return response.number === pr.number && response.head?.sha === checkout.head
-      && response.head?.ref === checkout.branch ? mode : 'unavailable';
-  } catch { return 'unavailable'; }
+      && response.head?.ref === checkout.branch ? mode : unavailable();
+  } catch { return unavailable(); }
 }
 
 export default function operatorReviewSelector(pi: ExtensionAPI): void {

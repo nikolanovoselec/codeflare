@@ -203,6 +203,160 @@ export function isReviewMergeCommand(command: string): boolean {
   });
 }
 
+function apiPrCreationRepository(args: string[], requireSingleResponse = false): string | undefined {
+  if (args[0] !== "api") return undefined;
+  // Recognize a literal collection endpoint with an explicit POST. Reads,
+  // inferred methods, GraphQL, and mutations of a numbered PR are not creation.
+  const valueOptions = new Set(["--hostname", "--input", "--header", "-H", "--field", "-F",
+    "--raw-field", "-f", "--jq", "-q", "--template", "-t", "--cache", "--preview"]);
+  const switches = new Set(["--paginate", "--slurp", "--include", "-i", "--silent", "--verbose"]);
+  let endpoint: string | undefined;
+  let method: string | undefined;
+  for (let index = 1; index < args.length; index += 1) {
+    const arg = args[index]!;
+    if (/^\d*[<>]&\d+$/.test(arg)) continue;
+    const equal = arg.indexOf("=");
+    const name = equal === -1 ? arg : arg.slice(0, equal);
+    if (requireSingleResponse && (["--jq", "-q", "--template", "-t", "--cache"].includes(name)
+      || /^-[qt].+/.test(name))) return undefined;
+    if (name === "-X" || name === "--method" || /^-X[^=]+$/.test(name)) {
+      if (method !== undefined) return undefined;
+      method = name.length > 2 && name.startsWith("-X") ? name.slice(2)
+        : equal === -1 ? args[++index] : arg.slice(equal + 1);
+      if (!method) return undefined;
+    } else if (valueOptions.has(name)) {
+      if (equal === -1 && args[++index] === undefined) return undefined;
+    } else if (switches.has(name) || /^-[HFfqt].+/.test(arg)) {
+      if (requireSingleResponse && (name === "--paginate" || name === "--slurp")) return undefined;
+      continue;
+    } else if (arg.startsWith("-") || endpoint !== undefined) {
+      return undefined;
+    } else {
+      endpoint = arg;
+    }
+  }
+  return method === "POST"
+    ? /^\/?repos\/([a-z0-9_.-]+\/[a-z0-9_.-]+)\/pulls$/i.exec(endpoint ?? "")?.[1]?.toLowerCase()
+    : undefined;
+}
+
+export function reviewApiPrCreationRepository(command: string): string | undefined {
+  for (const words of executableShellCommands(command).reverse()) {
+    if (shellCommandExecutable(words) !== "gh") continue;
+    const repository = apiPrCreationRepository(shellCommandArguments(words, "gh"));
+    if (repository) return repository;
+  }
+  return undefined;
+}
+
+export type CreatedPrTarget = {
+  url: string;
+  gitHost: string;
+  repository: string;
+  number: number;
+};
+
+export function resultText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.map(resultText).join("\n");
+  if (!value || typeof value !== "object") return "";
+  const record = value as Record<string, unknown>;
+  return ["text", "content", "message", "stdout", "stderr", "error", "result"]
+    .map((key) => resultText(record[key])).filter(Boolean).join("\n");
+}
+
+const prWebUrl = /^https:\/\/[^/\s]+\/[^/\s]+\/[^/\s]+\/pull\/[1-9]\d*\/?$/;
+
+export function createdPrTarget(event: unknown): CreatedPrTarget | undefined {
+  const urls = [...new Set(resultText(event).split(/\r?\n/).map(line => line.trim()).filter(line => prWebUrl.test(line)))];
+  if (urls.length !== 1) return undefined;
+
+  try {
+    const url = new URL(urls[0]!);
+    if (url.username || url.password || url.port || url.search || url.hash) return undefined;
+    const [, owner, repository, , number] = url.pathname.split("/");
+    return {
+      url: url.href,
+      gitHost: url.hostname.toLowerCase(),
+      repository: `${owner}/${repository}`.toLowerCase(),
+      number: Number(number),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function successfulShellResult(event: any): boolean {
+  return event?.isError !== true && event?.result?.isError !== true
+    && (event?.exitCode == null || event.exitCode === 0)
+    && (event?.result?.exitCode == null || event.result.exitCode === 0);
+}
+
+function standaloneShellSource(event: any): string | undefined {
+  const input = event?.input ?? event?.args;
+  const name = String(event?.toolName ?? "");
+  return name === "bash" || name === "Bash" ? input?.command
+    : name.endsWith("ctx_execute") ? input?.code : undefined;
+}
+
+/** Aggregate tool success and output are attributable only to a standalone REST POST. */
+export function createdRestPrTarget(event: any, repository: string): CreatedPrTarget | undefined {
+  if (!successfulShellResult(event)) return undefined;
+  const result = event?.result;
+  const command = standaloneShellSource(event);
+  if (typeof command !== "string") return undefined; // Batches have no per-invocation receipt.
+  const [segment, ...rest] = executableShellSegments(command);
+  if (!segment || rest.length || (segment.separatorAfter && ![";", "\n"].includes(segment.separatorAfter))
+    || !/^(?:[A-Za-z_][A-Za-z0-9_]*=\S+[ \t]+)*(?:(?:command|exec)[ \t]+|env[ \t]+(?:[A-Za-z_][A-Za-z0-9_]*=\S+[ \t]+)*)?gh[ \t]+/.test(segment.command)) return undefined;
+  const commands = executableShellCommands(command);
+  const words = commands[0];
+  if (commands.length !== 1 || !words || shellCommandExecutable(words) !== "gh"
+    || apiPrCreationRepository(shellCommandArguments(words, "gh"), true) !== repository) return undefined;
+
+  // Do not stitch diagnostics, multiple content blocks or multiple records into a receipt.
+  const output = [event.content, event.stdout, event.text, result?.content, result?.stdout, result?.text,
+    typeof result === "string" ? result : undefined]
+    .filter(value => value != null && value !== "");
+  if (output.length !== 1) return undefined;
+  const source = output[0];
+  const text = typeof source === "string" ? source
+    : Array.isArray(source) && source.length === 1 && source[0]?.type === "text" ? source[0].text : undefined;
+  if (typeof text !== "string") return undefined;
+  const body = text.trim().replace(/\r\n/g, "\n").replace(/^HTTP\/(?:1\.[01]|2(?:\.0)?|3(?:\.0)?) 201(?:[ \t][^\n]*)?\n(?:[\w-]+:[^\n]*\n)*\n/, "").trim();
+  let receipt: unknown = body;
+  if (!prWebUrl.test(body)) {
+    try { receipt = JSON.parse(body); } catch { return undefined; }
+  }
+  const record = receipt && typeof receipt === "object" && !Array.isArray(receipt)
+    ? receipt as Record<string, unknown> : undefined;
+  const url = typeof receipt === "string" ? receipt : record?.html_url ?? record?.url;
+  if (typeof url !== "string" || !prWebUrl.test(url)) return undefined;
+  const target = createdPrTarget(url);
+  return target?.repository === repository && (record?.number === undefined || record.number === target.number)
+    ? target : undefined;
+}
+
+/** Drop unattributed REST candidates without swallowing a proven earlier push. */
+export function attributableReviewInvocation<T extends { command: string; certain: boolean }>(
+  event: unknown, candidates: T[], isResult = true,
+): T | undefined {
+  const last = candidates.at(-1);
+  if (!last) return undefined;
+  const repository = reviewApiPrCreationRepository(last.command);
+  if (!repository) return last;
+  if (!isResult || !successfulShellResult(event)) return undefined;
+  if (createdRestPrTarget(event, repository)) return last;
+  const command = standaloneShellSource(event);
+  if (typeof command !== "string") return undefined;
+  const [push, rest, ...more] = executableShellSegments(command);
+  // Only a straight-line, successful push && POST proves the push completed.
+  if (!push || !rest || more.length || push.separatorAfter !== "&&"
+    || (rest.separatorAfter && ![";", "\n"].includes(rest.separatorAfter))
+    || rest.command !== last.command || !/^git[ \t]+push(?:[ \t]|$)/.test(push.command)
+    || executableShellCommands(push.command).length !== 1) return undefined;
+  return candidates.find(item => item.certain && item.command === push.command);
+}
+
 export function classifyReviewBoundaryCommand(command: string): BoundarySurfaces {
   let exposure: BoundarySurfaces = { reminder: false, settled: false };
   for (const words of executableShellCommands(command)) {
@@ -224,7 +378,7 @@ export function classifyReviewBoundaryCommand(command: string): BoundarySurfaces
       exposure = { reminder: true, settled: true, kind: "pull" };
     } else if (executable === "git" && args[0] === "push") {
       exposure = { reminder: true, settled: true, event: "push", kind: "push" };
-    } else if (executable === "gh" && args[0] === "pr" && args[1] === "create") {
+    } else if (executable === "gh" && ((args[0] === "pr" && args[1] === "create") || apiPrCreationRepository(args))) {
       exposure = { reminder: true, settled: true, event: "pr-create", kind: "pr-create" };
     } else if (executable === "gh" && args[0] === "pr" && args[1] === "reopen") {
       exposure = { reminder: true, settled: true, event: "pr-create", kind: "pr-reopen" };

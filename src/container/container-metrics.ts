@@ -357,6 +357,7 @@ const AGENT_EVENT_KINDS = new Set<AgentEventForPush['kind']>([
   'input-required',
   'task-completed',
   'task-failed',
+  'goal-blocked',
 ]);
 
 type TrustedTickSession = {

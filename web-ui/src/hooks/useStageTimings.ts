@@ -7,51 +7,66 @@ interface StageTime {
   elapsed: number;
 }
 
+interface SurfaceCompletion {
+  startedAt: number;
+  completedAt: number;
+}
+
+// Keep observed completions for the lifetime of the Start, not the view.
+const surfaceCompletions = new WeakMap<object, SurfaceCompletion>();
+
 const stageKeys: InitStage[] = ['creating', 'starting', 'syncing', 'verifying', 'mounting', 'ready'];
 
 export function useStageTimings(
   stage: () => InitStage | undefined,
   progress: () => { stage: string } & Pick<InitProgress, 'startedAt' | 'stageStartedAt' | 'startAttempt'> | null,
-  preparingChat: () => boolean = () => false,
+  preparingSurface: () => boolean = () => false,
 ) {
   const [stageTimes, setStageTimes] = createSignal<Record<string, StageTime>>({});
   const [currentTime, setCurrentTime] = createSignal(Date.now());
   const [startTime, setStartTime] = createSignal<number>(0);
   const [totalTime, setTotalTime] = createSignal<number | null>(null);
-  const [completedChatTime, setCompletedChatTime] = createSignal<number | null>(null);
-  let chatStartedAt: number | undefined;
-  let startAttempt: symbol | undefined;
+  const [surfaceCompletion, setSurfaceCompletion] = createSignal<SurfaceCompletion>();
+  const completedSurfaceTime = () => {
+    const completion = surfaceCompletion();
+    return completion ? (completion.completedAt - completion.startedAt) / 1000 : null;
+  };
+  let surfaceStartedAt: number | undefined;
+  let startAttempt: InitProgress['startAttempt'];
   createEffect(() => {
     const next = progress()?.startAttempt;
     if (next === startAttempt) return;
     startAttempt = next;
-    chatStartedAt = undefined;
+    surfaceStartedAt = undefined;
     setStageTimes({});
     setStartTime(0);
     setTotalTime(null);
-    setCompletedChatTime(null);
+    setSurfaceCompletion(next && surfaceCompletions.get(next));
   });
 
   // Update current time every 100ms for live elapsed display
   let timerInterval: number | undefined;
   createEffect(() => {
     const currentStage = stage();
-    const loadingChat = preparingChat();
-    if (loadingChat) {
-      chatStartedAt ??= Date.now();
-      setCompletedChatTime(null);
-    } else if (chatStartedAt !== undefined) {
-      if (currentStage === 'ready') setCompletedChatTime((Date.now() - chatStartedAt) / 1000);
-      chatStartedAt = undefined;
+    const loadingSurface = preparingSurface();
+    if (loadingSurface) {
+      if (!surfaceCompletion()) surfaceStartedAt ??= Date.now();
+    } else if (surfaceStartedAt !== undefined) {
+      if (currentStage === 'ready') {
+        const completion = { startedAt: surfaceStartedAt, completedAt: Date.now() };
+        if (startAttempt) surfaceCompletions.set(startAttempt, completion);
+        setSurfaceCompletion(completion);
+      }
+      surfaceStartedAt = undefined;
     }
-    if (!currentStage || (currentStage === 'ready' && !loadingChat) || currentStage === 'error') {
+    if (!currentStage || (currentStage === 'ready' && !loadingSurface) || currentStage === 'error') {
       if (timerInterval) {
         clearInterval(timerInterval);
         timerInterval = undefined;
       }
       // Calculate total time when ready (only if startTime was captured)
       if (currentStage === 'ready' && totalTime() === null && startTime() > 0) {
-        const readyAt = completedChatTime() === null ? progress()?.stageStartedAt?.ready : undefined;
+        const readyAt = surfaceCompletion()?.completedAt ?? progress()?.stageStartedAt?.ready;
         setTotalTime(((readyAt ?? Date.now()) - startTime()) / 1000);
       }
       return;
@@ -109,9 +124,12 @@ export function useStageTimings(
   });
 
   const getElapsedTime = (stageKey: InitStage, getStatus: (key: InitStage) => string): string => {
-    if (stageKey === 'ready' && !preparingChat()) {
-      const elapsed = completedChatTime();
-      return stage() === 'ready' && elapsed !== null ? `${elapsed.toFixed(1)}s` : '';
+    if (stageKey === 'ready') {
+      if (stage() !== 'ready') return '';
+      const elapsed = completedSurfaceTime();
+      if (elapsed !== null) return `${elapsed.toFixed(1)}s`;
+      if (preparingSurface()) return `${(Math.max(0, currentTime() - (surfaceStartedAt ?? currentTime())) / 1000).toFixed(1)}s`;
+      return '';
     }
 
     const status = getStatus(stageKey);
@@ -124,8 +142,7 @@ export function useStageTimings(
         return next === undefined ? '' : `${(Math.max(0, observed[next]! - observedStart) / 1000).toFixed(1)}s`;
       }
       if (status === 'active') {
-        const startedAt = stageKey === 'ready' ? chatStartedAt ?? observedStart : observedStart;
-        return `${(Math.max(0, currentTime() - startedAt) / 1000).toFixed(1)}s`;
+        return `${(Math.max(0, currentTime() - observedStart) / 1000).toFixed(1)}s`;
       }
       return '';
     }
@@ -136,8 +153,7 @@ export function useStageTimings(
       return `${stageTime.elapsed.toFixed(1)}s`;
     }
     if (status === 'active') {
-      const startedAt = stageKey === 'ready' ? chatStartedAt ?? stageTime.start : stageTime.start;
-      const elapsed = Math.max(0, currentTime() - startedAt) / 1000;
+      const elapsed = Math.max(0, currentTime() - stageTime.start) / 1000;
       return `${elapsed.toFixed(1)}s`;
     }
     return '';
@@ -155,7 +171,7 @@ export function useStageTimings(
     startTime,
     totalTime,
     getElapsedTime,
-    completedChatTime,
+    completedSurfaceTime,
     formatTotalTime,
   };
 }

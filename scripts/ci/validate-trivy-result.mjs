@@ -3,9 +3,24 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
-// No active bounded exceptions. The image overlays code-server's basic-ftp
-// with 6.2.3; recurrence of CVE-2026-102990 must fail the gate.
-const REVIEWED_FINDINGS = [];
+// Owner-authorized temporary exception for npm's bundled copy only. npm and
+// pacote still require tar 7's Node stream API. Remove these entries once the
+// image can ship a compatible fixed npm runtime. The IDE copy is patched.
+const REVIEWED_FINDINGS = [234, 235, 236, 238, 239, 240, 241, 244, 245, 246, 247, 248, 249, 250, 251, 252].map(id => ({
+  target: 'Node.js',
+  vulnerabilityId: `CVE-2026-140${id}`,
+  packageName: 'tar',
+  packagePath: 'usr/local/lib/node_modules/npm/node_modules/tar/package.json',
+  packagePurl: 'pkg:npm/tar@7.5.24',
+  installedVersion: '7.5.24',
+  fixedVersion: id === 240 ? '8.0.2' : '8.0.0',
+  severity: 'HIGH',
+  expiresAt: '2026-12-09T00:00:00Z',
+}));
+
+function isExpired({ expiresAt }, now) {
+  return expiresAt !== undefined && !(now < new Date(expiresAt));
+}
 
 function matchesReviewedFinding(reviewed, finding) {
   const targetMatches = reviewed.targetPattern
@@ -21,7 +36,7 @@ function matchesReviewedFinding(reviewed, finding) {
     && reviewed.severity === finding.severity;
 }
 
-export function validateTrivyResult(report, reviewedFindings = REVIEWED_FINDINGS) {
+export function validateTrivyResult(report, reviewedFindings = REVIEWED_FINDINGS, now = new Date()) {
   if (!report || typeof report !== 'object' || !Array.isArray(report.Results)) {
     throw new Error('Trivy report must contain a Results array');
   }
@@ -75,6 +90,10 @@ export function validateTrivyResult(report, reviewedFindings = REVIEWED_FINDINGS
         );
       } else {
         seen[reviewedIndex] += 1;
+        if (isExpired(reviewedFindings[reviewedIndex], now)) {
+          findings.push(`expired reviewed finding: ${finding.vulnerabilityId} ${finding.packageName} at ${finding.packagePath}`);
+          continue;
+        }
         evidence.push(
           `${finding.vulnerabilityId} ${finding.packageName} ${finding.installedVersion} at ${finding.target} `
           + `[path=${finding.packagePath ?? '<unavailable>'}; purl=${finding.packagePurl ?? '<unavailable>'}]`,
@@ -115,8 +134,15 @@ export async function main(path = process.argv[2], reviewedFindings = REVIEWED_F
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((error) => {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
-  });
+  if (process.argv[2] === '--check-reuse') {
+    // The policy is part of the image input hash, and a passing scan requires
+    // every listed identity, so retained images under it share this cutoff.
+    const now = new Date();
+    if (REVIEWED_FINDINGS.some(finding => isExpired(finding, now))) process.exitCode = 1;
+  } else {
+    main().catch((error) => {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    });
+  }
 }
