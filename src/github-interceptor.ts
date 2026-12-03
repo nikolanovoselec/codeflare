@@ -534,6 +534,8 @@ export class GitHubInterceptor extends WorkerEntrypoint<Env> {
             if (prepared && ['prepared', 'claimed'].includes(prepared.phase)
               && prepared.ownerKey === await operatorOwnerKey(authority.human)
               && prepared.revision.head === input.targetHead && prepared.repositoryId === input.repositoryId
+              && prepared.protectedRef === `refs/heads/${metadata.base!.ref!}`
+              && prepared.revision.base === metadata.base!.sha
               && prepared.pullRequest === input.pullRequest && /^[A-Za-z0-9_-]{1,128}$/.test(prepared.activityId)) {
               selectedActivity = prepared.activityId;
             }

@@ -59,7 +59,7 @@ describe('REQ-OPERATOR-053: Pi boundary data travels through the existing sessio
     const response = await client.fetch(new Request('https://api.github.com/repos/owner/repo/pulls/34', {
       headers: { 'x-codeflare-operator-boundary-input': btoa(JSON.stringify({ ...input, targetBase })) },
     }));
-    expect((await response.json()).base.ref).toBe('develop');
+    expect(await response.json()).toMatchObject({ base: { ref: 'develop' } });
     await Promise.all(waiting);
     expect(staged).toEqual(accepted ? [expect.objectContaining({ input: { ...input, targetBase } })] : []);
   });

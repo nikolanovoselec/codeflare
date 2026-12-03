@@ -2,6 +2,7 @@ import { execFile as execFileCallback } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { createReviewEnforcement, successful, type ReviewEnforcementController } from './review-enforcement';
 import { createOperatorReviewRemote, githubRepository, type OperatorReviewRemoteController } from './operator-review-remote';
@@ -296,21 +297,34 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
     const checkout = await readCheckout();
     if (!checkout) return 'none';
     if (!checkout.branch || !sha.test(checkout.head)) return 'unavailable';
-    let prText: unknown;
-    try {
-      const response = await runner('gh', ['pr', 'view', ...(created ? [created.url] : []), '--json', 'number,state,baseRefName,headRefOid,headRefName,url'],
-        { cwd: repo, encoding: 'utf8', timeout: 10_000 });
-      prText = response.stdout;
-    } catch (error) {
-      const stderr = String((error as { stderr?: unknown })?.stderr ?? '');
-      if (/no pull requests found|could not resolve to a pullrequest/i.test(stderr)) return 'none';
-      throw error;
+    if (created?.revision && created.revision.head !== checkout.head) return 'none';
+    const readPr = async () => {
+      try {
+        const response = await runner('gh', ['pr', 'view', ...(created ? [created.url] : []), '--json', 'number,state,baseRefName,headRefOid,headRefName,url'],
+          { cwd: repo, encoding: 'utf8', timeout: 10_000 });
+        return JSON.parse(String(response.stdout));
+      } catch (error) {
+        const stderr = String((error as { stderr?: unknown }).stderr ?? '');
+        if (/no pull requests found|could not resolve to a pullrequest/i.test(stderr)) return null;
+        throw error;
+      }
+    };
+    let pr = await readPr();
+    for (const wait of [250, 1_000, 0]) {
+      if (!pr) return 'none';
+      if (!Number.isSafeInteger(pr.number) || pr.number < 1 || !['OPEN', 'CLOSED', 'MERGED'].includes(pr.state)
+        || typeof pr.baseRefName !== 'string' || !pr.baseRefName.trim() || !sha.test(pr.headRefOid)) return 'unavailable';
+      if (pr.state !== 'OPEN' || !['main', 'master', 'develop'].includes(pr.baseRefName)) return 'none';
+      if (created && (pr.number !== created.number || pr.headRefName !== checkout.branch
+        || (created.revision && pr.baseRefName !== created.revision.base))) return 'none';
+      if (!created || pr.headRefOid === checkout.head) break;
+      if (!created.revision || !wait) return 'none';
+      await delay(wait);
+      const current = await readCheckout();
+      if (current?.branch !== checkout.branch || current.head !== checkout.head) return 'none';
+      pr = await readPr();
     }
-    const pr = JSON.parse(String(prText));
-    if (!Number.isSafeInteger(pr.number) || pr.number < 1 || !['OPEN', 'CLOSED', 'MERGED'].includes(pr.state)
-      || typeof pr.baseRefName !== 'string' || !pr.baseRefName.trim() || !sha.test(pr.headRefOid)) return 'unavailable';
-    if (created && (!matchesCreatedPr(created, pr) || pr.headRefName !== checkout.branch || pr.headRefOid !== checkout.head)) return 'none';
-    if (pr.state !== 'OPEN' || !['main', 'master', 'develop'].includes(pr.baseRefName)) return 'none';
+    if (created && !matchesCreatedPr(created, pr)) return 'none';
     if (pr.headRefName !== checkout.branch) return 'unavailable';
     const target = new URL(pr.url);
     if (target.origin !== 'https://github.com' || target.username || target.password || target.search || target.hash

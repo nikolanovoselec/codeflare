@@ -188,7 +188,7 @@ Describe the change here.
 EOF
 ```
 
-The result must be one JSON object with the PR number and matching web URL, full head SHA, and protected base. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::createdRestPrTarget --> Review independently verifies the checkout and PR, including the receipt’s head and base. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::matchesCreatedPr -->
+The result must be one JSON object with the PR number and matching web URL, full head SHA, and protected base. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::createdRestPrTarget --> Review independently verifies the checkout and PR, including the receipt’s head and base. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::matchesCreatedPr --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::currentReview --> <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::selectOperatorReviewApplicability -->
 
 Run a consent-eligible merge in its own Pi tool call ([REQ-AGENT-168](../../sdd/spec/agents.md#req-agent-168-review-boundary-classification)). <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::registerOperatorReviewSelector -->
 

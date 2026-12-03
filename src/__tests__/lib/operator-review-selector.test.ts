@@ -466,6 +466,34 @@ describe('REQ-OPERATOR-053: exclusive local versus dedicated remote Review exten
     expect(app.messages).not.toContain('remote-result');
     expect(app.messages).toContain('pr-boundary-remote-unavailable');
   });
+  it('dispatches piped PR creation after the Enterprise selector sees GitHub catch up', async () => {
+    vi.stubEnv('ENTERPRISE_MODE', 'active');
+    vi.stubEnv('SESSION_MODE', 'advanced');
+    const repo = mkdtempSync(join(tmpdir(), 'selector-rest-head-sync-'));
+    try {
+      mkdirSync(join(repo, '.git'));
+      mkdirSync(join(repo, 'sdd'));
+      writeFileSync(join(repo, 'sdd/README.md'), 'requirements');
+      const head = 'a'.repeat(40);
+      const url = 'https://github.com/owner/repo/pull/42';
+      let firstRead = true;
+      const runner = (async (program: string, args: string[]) => {
+        if (program === 'git') return { stdout: args[0] === 'config' ? '' : args[0] === 'rev-parse' ? head
+          : args[0] === 'symbolic-ref' ? 'feature' : 'origin\thttps://github.com/owner/repo.git (fetch)\n' };
+        if (args[0] !== 'pr') throw Error('Unexpected GitHub request');
+        const headRefOid = firstRead ? 'b'.repeat(40) : head;
+        firstRead = false;
+        return { stdout: JSON.stringify({ number: 42, state: 'OPEN', baseRefName: 'main', headRefName: 'feature', headRefOid, url }) };
+      }) as never;
+      const app = harness({}, (event, ctx) => selectOperatorReviewApplicability(event, ctx, runner, async () => 'local'));
+      const command = `jq -n --rawfile body /dev/stdin '{body:$body}' <<'EOF' | gh api -X POST repos/owner/repo/pulls --input - --jq '{number,html_url,head:.head.sha,base:.base.ref}'\nNotes\nEOF`;
+      await app.emit('tool_result', repo, { input: { command }, result: { content: [{ type: 'text',
+        text: JSON.stringify({ number: 42, html_url: url, head, base: 'main' }) }] } });
+      expect(app.messages).toContain('local-result');
+      expect(app.messages).not.toContain('remote-result');
+    } finally { rmSync(repo, { recursive: true, force: true }); }
+  });
+
   it('does not dispatch unattributed REST evidence to either Review owner', async () => {
     const app = harness({ '/remote': 'remote', '/local': 'local' });
     const command = 'gh api -X POST repos/owner/repo/pulls';

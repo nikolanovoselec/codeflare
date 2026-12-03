@@ -449,6 +449,29 @@ describe('REQ-OPERATOR-053: dedicated remote Operator Review result consumer', (
     } finally { vi.useRealTimers(); }
   });
 
+  it('keeps the piped creation base when replacing an unpinned pending push', async () => {
+    vi.useFakeTimers();
+    try {
+      let verifiedBase = 'main';
+      const app = harness(published, async (input, readOnly) => {
+        if (!readOnly) return { mode: 'remote' };
+        const { targetBase } = input as { targetBase?: string };
+        return targetBase && targetBase !== verifiedBase ? { mode: 'unavailable' }
+          : { mode: 'remote', activityId: 'activity-1' };
+      }, async (_head, event) => ({ repository: 'owner/repo', repositoryId: 138, pullRequest: 42,
+        repo: '/workspace/repo', head, ...((event as { input?: { command?: string } }).input?.command?.startsWith('gh api')
+          && { targetBase: 'main' }) }));
+      await app.emit('tool_result', { toolName: 'bash', input: { command: 'git push origin feature' } });
+      await app.emit('tool_result', { toolName: 'bash', input: { command: 'gh api -X POST repos/owner/repo/pulls' } });
+      verifiedBase = 'develop';
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(app.messages.map(({ customType }) => customType)).toEqual([
+        'pr-boundary-remote-pending', 'pr-boundary-remote-pending', 'pr-boundary-remote-unavailable',
+      ]);
+      await app.emit('session_shutdown');
+    } finally { vi.useRealTimers(); }
+  });
+
   it('starts required exact-head CI follow-up when asynchronous admission arrives on idle Pi', async () => {
     vi.useFakeTimers();
     try {

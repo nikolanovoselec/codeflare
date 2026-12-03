@@ -57,7 +57,7 @@ function branchMarker(ctx: any): Round | undefined {
 }
 function samePending(a: Pending | undefined, b: Pending): boolean {
   return a?.repository === b.repository && a?.repositoryId === b.repositoryId
-    && a?.pullRequest === b.pullRequest && a?.head === b.head
+    && a?.pullRequest === b.pullRequest && a?.head === b.head && a?.targetBase === b.targetBase
     && a?.sessionFile === b.sessionFile && a?.startedAt === b.startedAt
     && (a?.ciRequired !== false) === (b.ciRequired !== false);
 }
@@ -279,13 +279,14 @@ export function registerOperatorReviewRemote(pi: ReviewPi, dependencies: Depende
     const current = await dependencies.currentBoundary(event, ctx);
     if (!isCurrent() || observedEpoch !== epoch || revision !== submissionEpoch || !current
       || current.repo !== boundary.repo || current.repository !== boundary.repository || current.repositoryId !== boundary.repositoryId
-      || current.pullRequest !== boundary.pullRequest || current.head !== boundary.head) return;
+      || current.pullRequest !== boundary.pullRequest || current.head !== boundary.head
+      || current.targetBase !== boundary.targetBase) return;
     if (!selected.activityId) {
       const prior = pendingMarker(ctx);
       const next: Pending = prior && prior.repository === boundary.repository
         && prior.repositoryId === boundary.repositoryId && prior.repo === boundary.repo
         && prior.pullRequest === boundary.pullRequest && prior.head === boundary.head
-        && prior.sessionFile === ctx.sessionManager.getSessionFile?.()
+        && prior.targetBase === boundary.targetBase && prior.sessionFile === ctx.sessionManager.getSessionFile?.()
         ? { ...prior, ciRequired: prior.ciRequired !== false || boundary.ciRequired !== false }
         : { ...boundary, sessionFile: ctx.sessionManager.getSessionFile?.(), startedAt: Date.now() };
       if (!samePending(prior, next)) {

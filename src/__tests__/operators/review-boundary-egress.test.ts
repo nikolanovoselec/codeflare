@@ -1,3 +1,4 @@
+import { operatorOwnerKey } from '../../operators/browser-activity';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../../types';
 import { getBucketName } from '../../lib/access';
@@ -40,7 +41,7 @@ function fixture(options: { denied?: boolean; moved?: boolean; graphqlRejected?:
   execution?: 'not-found' | 'disabled' | 'other-profile' | 'installation-disabled' | 'operator-disabled'
     | 'other-invoker' | 'unreadable' | 'artifact-unapproved' | 'stale-controls';
   workflowLookup?: 'forbidden' | 'malformed';
-  nonEnterprise?: boolean; requireUserAgent?: boolean } = {}) {
+  nonEnterprise?: boolean; requireUserAgent?: boolean; retainedRevision?: { ref: string; base: string } } = {}) {
   let piEvidence = !options.piFirst;
   let stagedInput: unknown = options.missingInput || options.piFirst ? null : boundaryInput;
   const actionPath = options.customActionPath
@@ -90,7 +91,12 @@ function fixture(options: { denied?: boolean; moved?: boolean; graphqlRejected?:
       prepared = { activityId: 'reserved-activity', contextDigest: request.contextDigest };
       return { ok: true, value: { activityId: prepared.activityId, created: true } };
     },
-    getBoundaryPreparation: async () => prepared,
+    getBoundaryPreparation: async () => options.retainedRevision ? {
+      phase: 'prepared', activityId: 'retained-activity', contextDigest: 'f'.repeat(64), repositoryId: 138, pullRequest: 34,
+      protectedRef: options.retainedRevision.ref, revision: { head, base: options.retainedRevision.base },
+      ownerKey: await operatorOwnerKey({ subject: 'human', email: 'owner@example.test',
+        issuer: 'https://team.cloudflareaccess.com', audiences: ['aud'] }),
+    } : prepared,
     upsertOwnedActivity: async (_owner: string, summary: typeof visible) => { visible = summary; },
     getOwnedActivity: async () => visible,
     markBoundaryPrepared: async () => !options.handoffUncertain,
@@ -200,6 +206,21 @@ function fixture(options: { denied?: boolean; moved?: boolean; graphqlRejected?:
 }
 
 describe('REQ-OPERATOR-053: authenticated Git push prepares exactly one visible boundary reservation', () => {
+  it.each([
+    ['refs/heads/main', base, 'retained-activity'],
+    ['refs/heads/develop', base, null],
+    ['refs/heads/main', mergeBase, null],
+  ] as const)('reports a retained Activity only for the verified base revision (%s, %s)', async (ref, baseSha, expected) => {
+    const { client, container } = fixture({ piFirst: true, retainedRevision: { ref, base: baseSha } });
+    const response = await client.fetch(new Request('https://api.github.com/repos/owner/repo/pulls/34', {
+      headers: { 'x-codeflare-operator-boundary-select': 'check',
+        'x-codeflare-operator-boundary-input': btoa(JSON.stringify({ ...boundaryInput, targetBase: 'main' })) },
+    }));
+    expect(response.headers.get('x-codeflare-operator-boundary-selection')).toBe('remote');
+    expect(response.headers.get('x-codeflare-operator-boundary-activity')).toBe(expected);
+    expect(await container.getBoundaryInput()).toBeNull();
+  });
+
   it.each([
     { name: 'confirmed absent Action selects local', selection: 'local',
       options: { denied: true, noAuthority: true, missingGeneration: true, missingSessionId: true, missingActivity: true } },
