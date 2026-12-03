@@ -679,6 +679,7 @@ describe('Pi marker-or-dialog review ingress', () => {
   it.each([
     ['compound command', boundary(`git status --short && ${restCommand}`, 'compound', restReceipt)],
     ['background command', boundary(`${restCommand} &`, 'background', restReceipt)],
+    ['projected output', boundary(`${restCommand} --jq .html_url`, 'projected', 'https://github.com/owner/repo/pull/42')],
     ['batch tool output', { ...boundary(restCommand, 'batch', restReceipt), toolName: 'functions.ctx_batch',
       input: { commands: [restCommand, 'git status --short'] } }],
     ['multiple response records', boundary(restCommand, 'multiple', `${restReceipt}\n${restReceipt}`)],
@@ -688,6 +689,10 @@ describe('Pi marker-or-dialog review ingress', () => {
     const app = await harness(input, []);
     await app.emit('tool_result', event);
     expect(app.sent).toEqual([]);
+  });
+
+  it('launches Review for a successful push before an unattributable REST receipt', async () => {
+    await expectAutomaticDeliveryPlan(`git push origin feature && ${restCommand}`, false);
   });
 
   it('uses the exact created PR URL with the remembered checkout from a workspace CWD', async () => {

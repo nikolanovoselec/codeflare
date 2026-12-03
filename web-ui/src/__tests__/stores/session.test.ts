@@ -2325,6 +2325,12 @@ describe('Session Store', () => {
         setConnecting(undefined);
         expect(surfaceDuration()).toHaveTextContent(/^1\.3s$/);
         expect(screen.getByText('Started in 10.3s')).toBeVisible();
+        now.mockReturnValue(11500);
+        setConnecting('Connecting Terminal');
+        now.mockReturnValue(11800);
+        setConnecting(undefined);
+        expect(surfaceDuration()).toHaveTextContent(/^1\.3s$/);
+        expect(screen.getByText('Started in 10.3s')).toBeVisible();
         attaching.unmount();
         now.mockReturnValue(12000);
         const completed = mount();
@@ -2339,11 +2345,11 @@ describe('Session Store', () => {
         ready(8, 13);
         await restarted;
         expect(screen.getByText('Started in 3.0s')).toBeVisible();
-        expect(surfaceDuration()).toBeEmptyDOMElement();
+        expect(surfaceDuration().textContent).toBe('');
         completed.unmount();
         mount();
         expect(screen.getByRole('button', { name: 'Open' })).toBeVisible();
-        expect(surfaceDuration()).toBeEmptyDOMElement();
+        expect(surfaceDuration().textContent).toBe('');
       } finally {
         now.mockRestore();
         cleanup();

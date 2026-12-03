@@ -173,6 +173,7 @@ describe('remote Review concrete operation and exact checkout applicability', ()
     ['multiple response records', 'bash', { command: restCommand }, `${restReceipt}\n${restReceipt}`],
     ['non-creation HTTP status', 'bash', { command: `${restCommand} --include` }, `HTTP/2 200\n\n${restReceipt}`],
     ['paginated response', 'bash', { command: `${restCommand} --paginate` }, restReceipt],
+    ['projected output', 'bash', { command: `${restCommand} --jq .html_url` }, 'https://github.com/owner/repo/pull/42'],
     ['slurped response', 'bash', { command: `${restCommand} --slurp` }, restReceipt],
   ] as const)('does not stage remote Review for unattributed REST evidence: %s', async (_label, toolName, input, text) => {
     const app = boundaryFixture();
@@ -186,6 +187,7 @@ describe('remote Review concrete operation and exact checkout applicability', ()
   it.each([
     ['bash', { command: `${restCommand} --include` }, `HTTP/2 201\r\ncontent-type: application/json\r\n\r\n${restReceipt}`],
     ['functions.ctx_execute', { language: 'shell', code: `${restCommand} --input request.json` }, restReceipt],
+    ['bash', { command: `env GH_PROMPT_DISABLED=1 ${restCommand}` }, restReceipt],
   ] as const)('accepts a single attributable REST receipt from %s', async (toolName, input, text) => {
     const app = boundaryFixture();
     try {

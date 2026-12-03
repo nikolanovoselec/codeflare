@@ -7,7 +7,7 @@ import { createReviewEnforcement, successful, type ReviewEnforcementController }
 import { createOperatorReviewRemote, githubRepository, type OperatorReviewRemoteController } from './operator-review-remote';
 import { findGitRoot, recallActiveRepo, resolveShellInvocationRepo, shellInvocations, type ShellInvocation } from './active-repo-memory';
 import { cloneTargetHadGit, cloneTargetPath, rememberCloneTargetHadGit } from './graphify-helpers';
-import { classifyReviewBoundaryCommand, createdRestPrTarget, isReviewTransitionSuspended, resultText, reviewApiPrCreationRepository } from './review-helpers';
+import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdRestPrTarget, isReviewTransitionSuspended, resultText, reviewApiPrCreationRepository } from './review-helpers';
 
 const execFile = promisify(execFileCallback);
 type Mode = 'local' | 'remote' | 'unavailable' | 'none';
@@ -66,11 +66,9 @@ export function registerOperatorReviewSelector(pi: SelectorPi, dependencies: Dep
     if (clones.length && name === 'tool_result'
       && ((event as any)?.isError === true || (event as any)?.result?.isError === true)) return;
     const invocation = (name === 'tool_call' || name === 'tool_result')
-      ? shellInvocations(event, (ctx as { cwd: string }).cwd)
-        .filter(item => Boolean(classifyReviewBoundaryCommand(item.command).kind)).at(-1)
+      ? attributableReviewInvocation(event, shellInvocations(event, (ctx as { cwd: string }).cwd)
+        .filter(item => Boolean(classifyReviewBoundaryCommand(item.command).kind)), name === 'tool_result')
       : undefined;
-    const apiRepository = invocation && reviewApiPrCreationRepository(invocation.command);
-    if (apiRepository && (name !== 'tool_result' || !createdRestPrTarget(event, apiRepository))) return;
     if (name === 'session_start' || invocation) {
       const revision = ++selectionEpoch;
       const applicability = await dependencies.applicability(event, ctx).catch(() => 'unavailable' as const);
@@ -246,8 +244,9 @@ export async function selectOperatorReviewApplicability(event: any, ctx: any,
   enrollment: (repository: string) => Promise<Enrollment> = readReviewEnrollment): Promise<Applicability> {
   if (process.env.SESSION_MODE === 'default') return 'none';
   const invocations = shellInvocations(event, ctx.cwd);
-  const boundary = invocations.filter(invocation =>
-    Boolean(classifyReviewBoundaryCommand(invocation.command).kind)).at(-1);
+  const candidates = invocations.filter(invocation => Boolean(classifyReviewBoundaryCommand(invocation.command).kind));
+  const boundary = attributableReviewInvocation(event, candidates);
+  if (!boundary && candidates.length) return 'none';
   const apiRepository = boundary && reviewApiPrCreationRepository(boundary.command);
   const created = apiRepository ? createdRestPrTarget(event, apiRepository) : undefined;
   if (apiRepository && !created) return 'none';

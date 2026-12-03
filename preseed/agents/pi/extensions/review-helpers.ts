@@ -217,6 +217,8 @@ function apiPrCreationRepository(args: string[], requireSingleResponse = false):
     if (/^\d*[<>]&\d+$/.test(arg)) continue;
     const equal = arg.indexOf("=");
     const name = equal === -1 ? arg : arg.slice(0, equal);
+    if (requireSingleResponse && (["--jq", "-q", "--template", "-t", "--cache"].includes(name)
+      || /^-[qt].+/.test(name))) return undefined;
     if (name === "-X" || name === "--method" || /^-X[^=]+$/.test(name)) {
       if (method !== undefined) return undefined;
       method = name.length > 2 && name.startsWith("-X") ? name.slice(2)
@@ -284,20 +286,28 @@ export function createdPrTarget(event: unknown): CreatedPrTarget | undefined {
   }
 }
 
-/** Aggregate tool success and output are attributable only to a standalone REST POST. */
-export function createdRestPrTarget(event: any, repository: string): CreatedPrTarget | undefined {
-  const result = event?.result;
-  if (event?.isError === true || result?.isError === true
-    || (event?.exitCode != null && event.exitCode !== 0)
-    || (result?.exitCode != null && result.exitCode !== 0)) return undefined;
+function successfulShellResult(event: any): boolean {
+  return event?.isError !== true && event?.result?.isError !== true
+    && (event?.exitCode == null || event.exitCode === 0)
+    && (event?.result?.exitCode == null || event.result.exitCode === 0);
+}
+
+function standaloneShellSource(event: any): string | undefined {
   const input = event?.input ?? event?.args;
   const name = String(event?.toolName ?? "");
-  const command = name === "bash" || name === "Bash" ? input?.command
+  return name === "bash" || name === "Bash" ? input?.command
     : name.endsWith("ctx_execute") ? input?.code : undefined;
+}
+
+/** Aggregate tool success and output are attributable only to a standalone REST POST. */
+export function createdRestPrTarget(event: any, repository: string): CreatedPrTarget | undefined {
+  if (!successfulShellResult(event)) return undefined;
+  const result = event?.result;
+  const command = standaloneShellSource(event);
   if (typeof command !== "string") return undefined; // Batches have no per-invocation receipt.
   const [segment, ...rest] = executableShellSegments(command);
   if (!segment || rest.length || (segment.separatorAfter && ![";", "\n"].includes(segment.separatorAfter))
-    || !/^(?:[A-Za-z_][A-Za-z0-9_]*=\S+[ \t]+)*(?:(?:command|env|exec)[ \t]+)?gh[ \t]+/.test(segment.command)) return undefined;
+    || !/^(?:[A-Za-z_][A-Za-z0-9_]*=\S+[ \t]+)*(?:(?:command|exec)[ \t]+|env[ \t]+(?:[A-Za-z_][A-Za-z0-9_]*=\S+[ \t]+)*)?gh[ \t]+/.test(segment.command)) return undefined;
   const commands = executableShellCommands(command);
   const words = commands[0];
   if (commands.length !== 1 || !words || shellCommandExecutable(words) !== "gh"
@@ -324,6 +334,27 @@ export function createdRestPrTarget(event: any, repository: string): CreatedPrTa
   const target = createdPrTarget(url);
   return target?.repository === repository && (record?.number === undefined || record.number === target.number)
     ? target : undefined;
+}
+
+/** Drop unattributed REST candidates without swallowing a proven earlier push. */
+export function attributableReviewInvocation<T extends { command: string; certain: boolean }>(
+  event: unknown, candidates: T[], isResult = true,
+): T | undefined {
+  const last = candidates.at(-1);
+  if (!last) return undefined;
+  const repository = reviewApiPrCreationRepository(last.command);
+  if (!repository) return last;
+  if (!isResult || !successfulShellResult(event)) return undefined;
+  if (createdRestPrTarget(event, repository)) return last;
+  const command = standaloneShellSource(event);
+  if (typeof command !== "string") return undefined;
+  const [push, rest, ...more] = executableShellSegments(command);
+  // Only a straight-line, successful push && POST proves the push completed.
+  if (!push || !rest || more.length || push.separatorAfter !== "&&"
+    || (rest.separatorAfter && ![";", "\n"].includes(rest.separatorAfter))
+    || rest.command !== last.command || !/^git[ \t]+push(?:[ \t]|$)/.test(push.command)
+    || executableShellCommands(push.command).length !== 1) return undefined;
+  return candidates.find(item => item.certain && item.command === push.command);
 }
 
 export function classifyReviewBoundaryCommand(command: string): BoundarySurfaces {

@@ -50,8 +50,7 @@ export function useStageTimings(
     const currentStage = stage();
     const loadingSurface = preparingSurface();
     if (loadingSurface) {
-      surfaceStartedAt ??= Date.now();
-      setSurfaceCompletion(undefined);
+      if (!surfaceCompletion()) surfaceStartedAt ??= Date.now();
     } else if (surfaceStartedAt !== undefined) {
       if (currentStage === 'ready') {
         const completion = { startedAt: surfaceStartedAt, completedAt: Date.now() };
@@ -127,9 +126,10 @@ export function useStageTimings(
   const getElapsedTime = (stageKey: InitStage, getStatus: (key: InitStage) => string): string => {
     if (stageKey === 'ready') {
       if (stage() !== 'ready') return '';
-      if (preparingSurface()) return `${(Math.max(0, currentTime() - (surfaceStartedAt ?? currentTime())) / 1000).toFixed(1)}s`;
       const elapsed = completedSurfaceTime();
-      return elapsed === null ? '' : `${elapsed.toFixed(1)}s`;
+      if (elapsed !== null) return `${elapsed.toFixed(1)}s`;
+      if (preparingSurface()) return `${(Math.max(0, currentTime() - (surfaceStartedAt ?? currentTime())) / 1000).toFixed(1)}s`;
+      return '';
     }
 
     const status = getStatus(stageKey);

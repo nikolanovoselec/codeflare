@@ -339,6 +339,9 @@ describe('REQ-OPERATOR-053: exclusive local versus dedicated remote Review exten
       expect(await selectOperatorReviewApplicability({ ...rest,
         input: { command: `git status --short && ${rest.input.command}` },
       }, ctx, runner('remote'), remoteCandidate)).toBe('none');
+      expect(await selectOperatorReviewApplicability({ ...rest,
+        input: { command: `${event.input.command} && ${rest.input.command}` },
+      }, ctx, runner('remote'), remoteCandidate)).toBe('remote');
       expect(await selectOperatorReviewApplicability(rest, ctx, runner('unavailable'), remoteCandidate)).toBe('rest-unavailable');
       expect(await selectOperatorReviewApplicability(rest, ctx, runner('unavailable', head, false, true), remoteCandidate)).toBe('none');
     } finally { rmSync(repo, { recursive: true, force: true }); }

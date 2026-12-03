@@ -620,7 +620,7 @@ After deployment, create fresh Terminal and VS Code sessions. Confirm Terminal u
 
 ### Attach Browser IDE to live Pi
 
-The implementation and automated coverage are in place. Native Code and Vibe attachment acceptance remains pending; the behavior below is the intended contract, not a rollout claim.
+Qualify live Code and Vibe attachment before rollout using [Browser IDE native manual acceptance](#browser-ide-native-manual-acceptance).
 
 Opening VS Code from eligible [Code](../../sdd/spec/browser-ide.md#req-ide-065-attach-ide-to-the-running-code-terminal) shows **Live Code Pi**, which shares the existing terminal output and input. Closing that view detaches it. Opening from eligible [Vibe](../../sdd/spec/browser-ide.md#req-ide-066-attach-ide-to-the-running-vibe-conversation) embeds the current Chat. Live attachment requires a current writer and browser session storage. Welcome in the selected editor must first read the launch within three minutes; that window does not expire an established attachment. If Welcome was closed, run **Codeflare: Open Welcome**, then launch VS Code again from the active session. Neither path starts another Pi or switches the session. A dedicated VS Code workspace still starts its own agent; the **Codeflare Session Agent** profile remains a separate launch. <!-- @impl: openvscode/agent-sidebar/src/welcome-extension.ts::liveCodeTerminal --> <!-- @impl: openvscode/agent-sidebar/src/welcome.ts::livePiScript -->
 

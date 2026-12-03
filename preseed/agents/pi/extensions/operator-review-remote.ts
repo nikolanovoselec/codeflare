@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import type { ConsentedReview } from './review-enforcement';
 import { findGitRoot, recallActiveRepo, shellInvocations, resolveShellInvocationRepo } from './active-repo-memory';
-import { classifyReviewBoundaryCommand, createdPrTarget, createdRestPrTarget, exposureTargetsCheckedOutBranch, reviewApiPrCreationRepository, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
+import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdPrTarget, createdRestPrTarget, exposureTargetsCheckedOutBranch, reviewApiPrCreationRepository, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
 import { executableShellCommands, shellCommandArguments, shellCommandExecutable } from './guard-helpers';
 
 const execFile = promisify(execFileCallback);
@@ -392,9 +392,10 @@ export function githubRepository(value: string): string | undefined {
 }
 export async function currentOperatorBoundary(event: any, ctx: any,
   runner: typeof execFile = execFile): Promise<Boundary | undefined> {
-  const invocation = shellInvocations(event, ctx.cwd).filter(item =>
-    Boolean(classifyReviewBoundaryCommand(item.command).event)).at(-1);
-  if (event?.type === 'tool_result' && !invocation) return;
+  const candidates = shellInvocations(event, ctx.cwd).filter(item =>
+    Boolean(classifyReviewBoundaryCommand(item.command).event));
+  const invocation = attributableReviewInvocation(event, candidates);
+  if (!invocation && (event?.type === 'tool_result' || candidates.length)) return;
   const operation = invocation && classifyReviewBoundaryCommand(invocation.command).kind;
   const apiRepository = invocation && reviewApiPrCreationRepository(invocation.command);
   const created = apiRepository ? createdRestPrTarget(event, apiRepository)

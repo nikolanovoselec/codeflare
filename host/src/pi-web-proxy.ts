@@ -227,6 +227,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     let snapshotHeadersMs: number | null = null;
     let dispatched = false;
     let upstreamSettled = false;
+    let detachedDeadlineReached = false;
     let cleanupDetachedDialog: (() => void) | undefined;
     try {
       let body: string | undefined;
@@ -307,6 +308,11 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         let timeout: ReturnType<typeof setTimeout> | undefined;
         const startDeadline = () => {
           timeout = setTimeout(() => {
+            detachedDeadlineReached = true;
+            // Preserve writer uncertainty before releasing admission: aborting the
+            // private request does not prove stock rejected the mutation.
+            if (!upstreamSettled && !startup?.aborted) runtime.markWebRequestUnconfirmed();
+            finish();
             detached.abort();
             dialogResponse?.destroy();
           }, detachedDialogDrainMs);
@@ -387,7 +393,11 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         return;
       }
       upstreamSettled = true;
-      const confirmedSettlement = () => { options.recordInput(); cancelOnSettlement(); };
+      const confirmedSettlement = () => {
+        if (detachedDeadlineReached) return;
+        options.recordInput();
+        cancelOnSettlement();
+      };
       const inspectSettlement = ok && (dialogSettlement || settlement === 'commands/respond');
       // Stock ask acknowledgements confirm acceptance; abort returns aborted:true.
       if (ok && settlement && !inspectSettlement) confirmedSettlement();
@@ -422,7 +432,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     } catch {
       // Cancelling fetch is not proof that sessiond cancelled getOrOpen or
       // accepted work. Preserve exclusivity even if the private hop timed out.
-      if (!profileLogin && dispatched && !upstreamSettled && !startup?.aborted && path.startsWith('/api/')) {
+      if (!detachedDeadlineReached && !profileLogin && dispatched && !upstreamSettled && !startup?.aborted && path.startsWith('/api/')) {
         runtime.markWebRequestUnconfirmed();
       }
       if (!res.destroyed && !res.headersSent) send(res, 503, { error: 'Chat service unavailable' });

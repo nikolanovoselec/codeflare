@@ -472,6 +472,13 @@ export default function (pi) {
       const attachment = Object.getOwnPropertyDescriptor(runtime, 'attachment');
       const previousRequest = http.request;
       const markUnconfirmed = runtime.markWebRequestUnconfirmed;
+      const admit = runtime.handoff.admit;
+      runtime.handoff.admit = (surface, kind) => {
+        const finish = admit(surface, kind);
+        const observing = fixture;
+        if (!finish || kind !== 'settle' || !observing) return finish;
+        return () => { finish(); observing.onRelease(); };
+      };
       const unconfirmed = [];
       let fixture;
       onAttentionSettlement = kind => settledKinds.push(kind);
@@ -485,7 +492,10 @@ export default function (pi) {
         options.signal?.addEventListener('abort', onAbort, { once: true });
         if (variant === 'no-headers') {
           const upstream = new PassThrough();
-          options.signal?.addEventListener('abort', () => upstream.destroy(new Error('Fixture upstream aborted')), { once: true });
+          options.signal?.addEventListener('abort', () => {
+            // Hold cleanup briefly so admission must be released by the deadline itself.
+            setTimeout(() => upstream.destroy(new Error('Fixture upstream aborted')), 200);
+          }, { once: true });
           dispatched.resolve();
           return upstream;
         }
@@ -524,9 +534,12 @@ export default function (pi) {
           const browser = new AbortController();
           const browserClosed = Promise.withResolvers();
           const dispatched = Promise.withResolvers();
-          let disconnectedAt, abortedAt, finished = false, receiptEnded = false;
+          let disconnectedAt, abortedAt, releasedAt, releasedBeforeCleanup, finished = false, receiptEnded = false;
           fixture = { variant, browserClosed, dispatched, onAbort: () => { abortedAt = performance.now(); },
-            onReceiptEnd: () => { receiptEnded = true; } };
+            onReceiptEnd: () => { receiptEnded = true; }, onRelease: () => {
+              releasedAt ??= performance.now();
+              if (releasedBeforeCleanup === undefined) releasedBeforeCleanup = !finished;
+            } };
           onSettlementBrowserClose = { path, closed: () => {
             disconnectedAt = performance.now();
             browserClosed.resolve();
@@ -562,6 +575,11 @@ export default function (pi) {
               const elapsed = abortedAt - disconnectedAt;
               assert.ok(elapsed >= 4900 && elapsed <= 5600, `${label}: expected a five-second upstream abort deadline, got ${elapsed} ms`);
             }
+            if (stalled) {
+              await until(`${label}: Host releases admission`, () => releasedAt !== undefined, 6000);
+              assert.ok(Math.abs(releasedAt - abortedAt) < 100, `${label}: release admission at the deadline`);
+              if (variant === 'no-headers') assert.equal(releasedBeforeCleanup, true, label);
+            }
             await until(`${label}: Host finishes admitted request`, () => finished, 2000);
             if (detached) assert.notEqual(disconnectedAt, undefined, `${label}: Host observes browser disconnect`);
             assert.equal(receiptEnded, !stalled, `${label}: the proxy drains complete receipts to EOF`);
@@ -583,6 +601,7 @@ export default function (pi) {
         onAttentionSettlement = undefined;
         http.request = previousRequest;
         runtime.markWebRequestUnconfirmed = markUnconfirmed;
+        runtime.handoff.admit = admit;
       }
     }
     if (exerciseStartupWaits) {

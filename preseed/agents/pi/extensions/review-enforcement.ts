@@ -33,6 +33,7 @@ import {
   reviewApiPrCreationRepository,
   createdPrTarget,
   createdRestPrTarget,
+  attributableReviewInvocation,
   resultText,
   type CreatedPrTarget,
   reviewTranscriptFacts,
@@ -242,7 +243,7 @@ type ClassifiedBoundary = {
 function latestBoundary(event: any, sessionCwd: string): ClassifiedBoundary | undefined {
   const toolUseId = typeof event?.toolCallId === "string" ? event.toolCallId : undefined;
   if (!toolUseId) return undefined;
-  return shellInvocations(event, sessionCwd)
+  const boundaries = shellInvocations(event, sessionCwd)
     .map((invocation) => {
       const classification = classifyReviewBoundaryCommand(invocation.command);
       const clonedPath = classification.clone
@@ -257,8 +258,9 @@ function latestBoundary(event: any, sessionCwd: string): ClassifiedBoundary | un
           && cloneTargetHadGit(toolUseId, clonedPath) === true,
       };
     })
-    .filter(({ classification, repo }) => classification.reminder && (!classification.clone || repo))
-    .at(-1);
+    .filter(({ classification, repo }) => classification.reminder && (!classification.clone || repo));
+  const invocation = attributableReviewInvocation(event, boundaries.map(item => item.invocation));
+  return boundaries.find(item => item.invocation === invocation);
 }
 
 export function successful(event: any): boolean {
