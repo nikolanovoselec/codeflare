@@ -1499,7 +1499,9 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 6. In the Codeflare theme, the session-start summary, composer, model label, and footer token and context counters match the regular message body font size. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 7. In the Codeflare theme, the beginning-of-session summary has space above it. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-**Constraints:** Keep the required Terminal plugin loaded and unmodified. Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-embedded-chat-chrome).
+**Constraints:** Keep the required Terminal plugin loaded and unmodified.
+
+Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-embedded-chat-chrome).
 
 **Priority:** P1
 
@@ -1557,7 +1559,9 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Constraints:**
 
 - Chat, Files, Sessions, New session, and the sidebar toggle remain available.
-- Embedded Chat reads the selected notification inbox after the transcript snapshot and does not request Terminal badge inventory. Standalone Pi Web startup is unchanged. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+- Embedded Chat reads the selected notification inbox after receiving its transcript snapshot. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+- Embedded Chat does not request Terminal badge inventory. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+- Standalone startup retains Terminal badge inventory and does not wait for the snapshot before reading the inbox. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStandaloneStartup) -->
 - Writer admission and transcript persistence are unchanged.
 
 **Priority:** P2

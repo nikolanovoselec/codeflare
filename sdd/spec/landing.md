@@ -97,6 +97,8 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 1. Backgrounding on a coarse-pointer device retires the flare permanently. <!-- @impl: landing/src/scripts/splash.ts::initFlareFluid --> <!-- @test: landing/src/__tests__/splash.script.test.ts (retires the decorative canvas when a touch page is backgrounded) -->
 2. Losing WebGL context retires the flare on any device and leaves the dark CSS page surface visible. <!-- @impl: landing/src/scripts/splash.ts::initFlareFluid --> <!-- @impl: landing/src/styles/global.css::html --> <!-- @test: landing/src/__tests__/splash.script.test.ts (falls back to the stable dark CSS background when the WebGL context is lost) -->
 
+3. The active flare follows the shared draw pacing and idle stop/wake behavior in [REQ-MOB-018 AC4–5](terminal.md#req-mob-018-decorative-webgl-retirement-on-mobile-background-and-context-loss). <!-- @impl: landing/src/lib/splash-cursor-logic.ts::createSplashFrameLoop --> <!-- @test: web-ui/src/__tests__/lib/splash-frame-loop.test.ts (bounds draws at %i Hz, stops after idle, and wakes on new input) --> <!-- @test: web-ui/src/__tests__/lib/splash-lib-sync.test.ts (splash-cursor vendored library stays in sync between web-ui and landing (DEAD-001)) -->
+
 **Constraints:**
 
 - The flare is decorative and does not request context restoration after retirement.
@@ -105,7 +107,7 @@ Public enterprise marketing landing page (codeflare.ch), its mode-aware serving,
 
 **Dependencies:** [REQ-LANDING-001](#req-landing-001-mode-aware-public-landing-serving)
 
-**Verification:** Automated: [splash.script.test.ts](../../landing/src/__tests__/splash.script.test.ts)
+**Verification:** Automated: [splash.script.test.ts](../../landing/src/__tests__/splash.script.test.ts), [Shared timing](../../web-ui/src/__tests__/lib/splash-frame-loop.test.ts), [Vendor parity](../../web-ui/src/__tests__/lib/splash-lib-sync.test.ts)
 
 **Status:** Implemented
 

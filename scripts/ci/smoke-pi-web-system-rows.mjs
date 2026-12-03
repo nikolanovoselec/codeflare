@@ -739,6 +739,7 @@ await fetch('/fixture-result', { method: 'POST', body: result });
 // not claim a writer was transferred (the packaged Host smoke covers that).
 const generation = 17;
 const attachment = '/api/pi-web/browserfixture/g/17/a/f3bbca20-f953-4113-b03d-3aa71a866b40/';
+const standalone = '/standalone/';
 const cwd = '/home/user/workspace';
 const [bound, savedPointer, savedKeyboard] = [
   'a0000000-0000-4000-8000-000000000001',
@@ -767,12 +768,13 @@ const gateway = new Map(Object.entries({
     created, modified: created, persisted: true, messageCount: 0, firstMessage: '',
   })),
   'pi-web-plugins/manifest.json': {
-    lifecycleVersion: 2, terminalMode: 'recovery-disabled',
+    lifecycleVersion: 2, terminalMode: 'required',
     plugins: [
+      { id: 'pi-web.terminal', module: './pi-web.terminal/fixture.js', machineSpecific: true,
+        scope: 'bundled', source: 'bundled', backendRevision: 'fixture-terminal', pairedRequestVersion: 1, pairedChannelVersion: 1 },
       { id: 'codeflare-chrome', module: './codeflare-chrome/fixture.js', machineSpecific: false },
       { id: 'files', module: './files-fixture.js', machineSpecific: false },
       { id: 'code-highlight', module: './code-highlight/pi-web-plugin.js', machineSpecific: false },
-      { id: 'pi-web.terminal', module: './pi-web.terminal/pi-web-plugin.js', machineSpecific: true },
     ],
   },
 }));
@@ -813,7 +815,8 @@ const server = createServer(async (req, res) => {
     return;
   }
   const pathname = new URL(req.url, 'http://fixture').pathname;
-  const scoped = pathname.startsWith(attachment) ? pathname.slice(attachment.length) : undefined;
+  const prefix = [attachment, standalone].find(prefix => pathname.startsWith(prefix));
+  const scoped = prefix ? pathname.slice(prefix.length) : undefined;
   if (req.method === 'POST' && scoped === '_intent') {
     req.resume();
     res.writeHead(unchangedIntent ? 204 : 202).end();
@@ -850,6 +853,7 @@ const server = createServer(async (req, res) => {
   }
   const snapshot = /^api\/machines\/local\/sessions\/([\w-]+)\/transcript-snapshot$/.exec(scoped)?.[1];
   if (req.method === 'GET' && ids.includes(snapshot)) {
+    if (prefix === standalone) await delay(100);
     const status = { sessionId: snapshot, persisted: true, isStreaming: false, isCompacting: false, isBashRunning: false,
       pendingMessageCount: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0 };
     res.writeHead(200, { 'content-type': 'application/json' })
@@ -863,6 +867,19 @@ const server = createServer(async (req, res) => {
       summary: { sessionId: inbox, cwd, inboxRevision: 0, retainedCount: 0, discardedCount: 0 },
       notifications: [], dismissThrough: { order: 0, overflowWatermark: 0 },
     }));
+    return;
+  }
+  if (scoped === 'pi-web-plugins/pi-web.terminal/fixture.js') {
+    res.writeHead(200, { 'content-type': 'application/javascript' }).end(`import plugin from './pi-web-plugin.js';
+export default { ...plugin, activate(context) {
+  const terminal = plugin.activate(context);
+  return { ...terminal, start(args) { terminal.start(args); window.fixtureTerminalStarted = true; } };
+} };`);
+    return;
+  }
+  if (req.method === 'POST' && scoped?.endsWith('/terminal.list')) {
+    req.resume();
+    res.writeHead(200, { 'content-type': 'application/json' }).end('[]');
     return;
   }
   if (scoped === 'pi-web-plugins/codeflare-chrome/fixture.js') {
@@ -943,7 +960,7 @@ async function verifyStockTranscriptControls(child, origin) {
     if (method === 'Network.requestWillBeSent') {
       const { requestId, request: { method, url, postData, headers } } = params;
       const { pathname } = new URL(url);
-      if (pathname.startsWith(attachment) && /\/(?:transcript-snapshot|notifications|unread|terminal\.list|pi-web\.terminal\/pi-web-plugin\.js)$/.test(pathname)) {
+      if ((pathname.startsWith(attachment) || pathname.startsWith(standalone)) && /\/(?:transcript-snapshot|notifications|unread|terminal\.list)$/.test(pathname)) {
         startupRequests.set(requestId, pathname);
         startupEvents.push({ pathname });
       }
@@ -1089,14 +1106,13 @@ async function verifyStockTranscriptControls(child, origin) {
   await navigate(savedPointer);
   await verifyPassive('deep link to another conversation');
   await navigate(bound);
-  await until('terminal plugin, unread catalog and bound notification read', () => startupEvents, events =>
-    events.some(event => event.pathname.endsWith('/pi-web.terminal/pi-web-plugin.js') && event.status === 200)
-    && events.some(event => event.pathname.endsWith('/sessions/unread') && event.status === 200)
+  await until('stock Terminal activation', () => page('window.fixtureTerminalStarted'), Boolean);
+  await until('unread catalog and bound notification read', () => startupEvents, events =>
+    events.some(event => event.pathname.endsWith('/sessions/unread') && event.status === 200)
     && events.some(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === 200));
   const snapshotReady = startupEvents.findIndex(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.status === 200);
   const firstInbox = startupEvents.findIndex(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === undefined);
   assert.ok(snapshotReady >= 0 && snapshotReady < firstInbox, 'request the bound inbox after the transcript snapshot');
-  assert.ok(!startupEvents.some(event => event.pathname.endsWith('/terminal.list')), 'embedded startup does not request terminal inventory');
   await verifyGatewayModelLabels(page, until);
   await page(`(() => {
     history.pushState(null, '', ${JSON.stringify(app(savedPointer))});
@@ -1378,6 +1394,22 @@ async function verifyStockTranscriptControls(child, origin) {
   await send('Page.reload');
   await until('the saved open Files pane is restored on reload', async () =>
     (await state()).loadedAt !== loadedAt && await split(), Boolean);
+  assert.ok(!startupEvents.some(event => event.pathname.endsWith('/terminal.list')), 'embedded startup does not request terminal inventory');
+  await verifyStandaloneStartup();
+
+  async function verifyStandaloneStartup() {
+    const { errorText } = await send('Page.navigate', { url: app(bound).replace(attachment, standalone) });
+    assert.equal(errorText, undefined);
+    const events = await until('standalone terminal inventory and notification inbox',
+      () => startupEvents.filter(event => event.pathname.startsWith(standalone)), rows =>
+        rows.some(event => event.pathname.endsWith('/terminal.list'))
+        && rows.some(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === 200)
+        && rows.some(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.status === 200));
+    assert.ok(events.findIndex(event => event.pathname.endsWith(`/${bound}/notifications`))
+      < events.findIndex(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.status === 200),
+    'standalone starts the inbox read without waiting for the transcript snapshot');
+  }
+
 }
 
 // REQ-ENTERPRISE-082: use the stock dialog and the real selection/default UI.

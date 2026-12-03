@@ -8,6 +8,9 @@ import type { PiWebRuntime } from './pi-web-runtime.js';
 const hostname = '127.0.0.1';
 const root = `http://${hostname}:${PI_WEB_PORT}`;
 const maxBody = 1024 * 1024;
+// Pinned stock unread catalog: 1,000 rows, up to 32 KiB cwd, 512-char ID,
+// and 64-char timestamp per row. Allow six bytes per UTF-16 unit for JSON escaping.
+const maxUnreadSnapshotBytes = 1000 * (6 * (32 * 1024 + 512 + 64) + 128) + 4096;
 const maxAttachmentBytes = 50_000_000;
 const detachedDialogDrainMs = 5_000;
 class BodyTooLarge extends Error {}
@@ -408,7 +411,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       // Stock ask acknowledgements confirm acceptance; abort returns aborted:true.
       if (ok && settlement && !inspectSettlement) confirmedSettlement();
       if (ok && unreadSnapshot) {
-        const snapshot = await readJson(result) as Record<string, unknown> | null;
+        const snapshot = await readJson(result, maxUnreadSnapshotBytes) as Record<string, unknown> | null;
         if (!snapshot || typeof snapshot.catalogId !== 'string' || !Number.isSafeInteger(snapshot.catalogRevision)
           || !Array.isArray(snapshot.sessions)) throw new Error('Invalid stock unread catalog');
         const sessions = unreadBinding && attachment === runtime.attachment && unreadBinding === runtime.binding?.id

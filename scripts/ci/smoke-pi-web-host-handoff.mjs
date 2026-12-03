@@ -1178,7 +1178,27 @@ export default function (pi) {
       for (const sessionId of [id, foreignId]) {
         await request(stock, `/api/sessions/${sessionId}/unread`, 200, { cwd });
       }
-      const unread = await api('/api/machines/local/sessions/unread');
+      // Simulate a populated stock catalog without creating unrelated transcripts.
+      const previousRequest = http.request;
+      http.request = (options, receive) => previousRequest(options, response => {
+        if (options.port !== PI_WEB_PORT || options.path !== '/api/machines/local/sessions/unread') {
+          receive(response);
+          return;
+        }
+        void (async () => {
+          const chunks = [];
+          for await (const chunk of response) chunks.push(chunk);
+          const catalog = JSON.parse(Buffer.concat(chunks));
+          for (let i = 0; i < 40; i++) {
+            catalog.sessions.push({ sessionId: randomUUID(), cwd: '/' + 'x'.repeat(30_000),
+              completionOrder: 100 + i, completedAt: new Date().toISOString() });
+          }
+          const payload = JSON.stringify(catalog);
+          assert.ok(Buffer.byteLength(payload) > 1024 * 1024);
+          receive(Object.assign(Readable.from([payload]), { statusCode: response.statusCode, headers: response.headers }));
+        })().catch(error => receive(Readable.from((async function* () { throw error; })())));
+      });
+      const unread = await api('/api/machines/local/sessions/unread').finally(() => { http.request = previousRequest; });
       assert.deepEqual(unread.sessions.map(row => ({ id: row.sessionId, cwd: row.cwd })), [{ id, cwd }]);
       const acknowledged = await api(`/api/machines/local/sessions/${id}/unread/acknowledge`, 200, {
         cwd, catalogId: unread.catalogId, throughCompletionOrder: unread.sessions[0].completionOrder,
