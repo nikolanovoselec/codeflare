@@ -949,19 +949,21 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     expect(await screen.findByTestId('github-tier-dialog')).toBeVisible();
   });
 
-  it('REQ-GITHUB-332: shows reconnect over cached shortcuts when GitHub rejects the credential', async () => {
+  it.each(['shortcuts', 'counts'])('REQ-GITHUB-332: shows reconnect over cached %s when GitHub rejects the credential', async cached => {
     (githubStore as any)._setEnabled(true);
     (githubStore as any)._setLogin('octocat');
     githubFixture._setRepos([newestRepo]);
     githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
-    const counts = vi.spyOn(githubApi, 'getGithubOwnedRepoCounts').mockResolvedValue({ counts: null });
+    const counts = vi.spyOn(githubApi, 'getGithubOwnedRepoCounts').mockResolvedValue({ login: 'octocat', counts: cached === 'counts' ? { public: 3, private: 8, total: 11 } : null });
     try {
       render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
       const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
-      expect(await details.findByRole('button', { name: 'Clone into a session: team/newest' })).toBeVisible();
+      if (cached === 'counts') expect(await details.findByText('11', { exact: true })).toBeVisible();
+      else expect(await details.findByRole('button', { name: 'Clone into a session: team/newest' })).toBeVisible();
       githubFixture._setRepoPage({ ...initialRepoPage, page: 1, error: 'GitHub repo list failed', repoErrorCode: 'GITHUB_CREDENTIAL_REJECTED' });
       expect(await details.findByRole('button', { name: 'CLICK HERE TO RECONNECT GITHUB' })).toBeVisible();
       expect(details.queryByRole('button', { name: 'Clone into a session: team/newest' })).not.toBeInTheDocument();
+      expect(details.queryByText('11', { exact: true })).not.toBeInTheDocument();
     } finally { counts.mockRestore(); }
   });
 

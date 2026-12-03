@@ -113,6 +113,11 @@ describe('Dashboard GitHub listing freshness', () => {
     expect(githubStore.repoErrorCode).toBe('GITHUB_CREDENTIAL_REJECTED');
     expect(githubStore.error).toBe('GitHub repo list failed');
     expect(githubStore.canRetryInitialRepos).toBe(false);
+    repos.mockResolvedValueOnce({ repos: [repo('owner/should-not-load')], page: 1, hasMore: false });
+    await vi.advanceTimersByTimeAsync(300_000);
+    await githubStore.loadStatus();
+    expect(githubStore.repoErrorCode).toBe('GITHUB_CREDENTIAL_REJECTED');
+    expect(githubStore.repos.map(row => row.full_name)).toEqual(['owner/cached']);
   });
 
   it('does not offer automatic first-page retry for a rejected GitHub credential', async () => {
