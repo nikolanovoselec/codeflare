@@ -434,16 +434,22 @@ describe('Pi marker-or-dialog review ingress', () => {
   it('keeps a merge followed by an unattributable REST creation result inert in Pi', async () => {
     const input = fixture();
     const mergedHead = 'a'.repeat(40);
+    const checkoutReads: string[] = [];
     let head = input.head;
     const app = await harness(input, [], {
-      queryHead: async () => head,
+      queryBranch: async () => { checkoutReads.push('branch'); return input.pr.headRefName; },
+      queryHead: async () => { checkoutReads.push('HEAD'); return head; },
       queryPr: async () => head === mergedHead ? { ...input.pr, headRefOid: head } : undefined,
     }, async () => 'local');
     await app.emit('session_start');
+    checkoutReads.length = 0;
     const event = boundary('git merge --ff-only origin/develop && gh api -X POST repos/owner/repo/pulls',
       'merge-before-rest', '{"number":42,"html_url":"https://github.com/owner/repo/pull/42"}');
+    await app.emit('tool_execution_start', {
+      type: 'tool_execution_start', toolCallId: event.toolCallId, toolName: event.toolName, args: event.args,
+    });
     await app.emit('tool_call', event);
-    await app.emit('tool_execution_start', event);
+    expect(checkoutReads).toEqual([]);
     head = mergedHead;
     await app.emit('tool_result', event);
     expect(app.prompts).toEqual([]);
