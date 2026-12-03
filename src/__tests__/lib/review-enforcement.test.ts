@@ -751,10 +751,13 @@ describe('Pi marker-or-dialog review ingress', () => {
       });
       try {
         await app.emit('tool_result', boundary(restCommand, 'standalone-rest', restReceipt));
-        await app.emit('tool_result', boundary(bodyPipeline, 'no-enterprise-pipeline', projectedReceipt(input.head)));
         expect(submissions).toMatchObject([{ repository: 'owner/repo', pullRequest: 42, head: input.head }]);
         expect(app.sent).toMatchObject([{ customType: 'pr-boundary-remote-plan',
           details: { repository: 'owner/repo', pr: 42, head: input.head } }]);
+
+        await app.emit('tool_result', boundary(bodyPipeline, 'no-enterprise-pipeline', projectedReceipt(input.head)));
+        expect(submissions).toHaveLength(1);
+        expect(app.sent).toHaveLength(1);
         expect(app.prompts).toEqual([]);
       } finally { await app.emit('session_shutdown'); }
     } finally {
