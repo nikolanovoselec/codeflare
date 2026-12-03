@@ -4,7 +4,6 @@ export interface BoundaryInput {
   pullRequest: number;
   acknowledgedHead: string | null;
   targetHead: string;
-  targetBase?: string;
   payload: Record<string, unknown>;
 }
 
@@ -18,9 +17,7 @@ function record(value: unknown): value is Record<string, unknown> {
 
 /** Staging accepts bounded data; it does not assert a repository, ancestry or principal. */
 export function parseBoundedBoundaryInput(value: unknown): BoundaryInput {
-  if (!record(value) || Object.keys(value).length !== FIELDS.length + Number(Object.hasOwn(value, 'targetBase'))
-    || (Object.hasOwn(value, 'targetBase') && (typeof value.targetBase !== 'string'
-      || !/^(main|master|develop)$/.test(value.targetBase)))
+  if (!record(value) || Object.keys(value).length !== FIELDS.length
     || FIELDS.some(field => !Object.hasOwn(value, field))
     || typeof value.repositoryId !== 'number' || !Number.isSafeInteger(value.repositoryId) || value.repositoryId <= 0
     || typeof value.pullRequest !== 'number' || !Number.isSafeInteger(value.pullRequest) || value.pullRequest <= 0

@@ -195,13 +195,13 @@ function commandInvocations(command: string, cwd: string, allowBodyPipeline = fa
   }).filter(invocation => invocation !== undefined);
 }
 
-export function shellInvocations(event: any, sessionCwd: string): ShellInvocation[] {
+export function shellInvocations(event: any, sessionCwd: string, localRestPipeline = false): ShellInvocation[] {
   const input = event?.input ?? event?.args;
   const name = String(event?.toolName ?? "");
   if (!input || typeof input !== "object") return [];
   const cwd = typeof input.cwd === "string" ? resolve(sessionCwd, input.cwd) : sessionCwd;
   if ((name === "bash" || name === "Bash") && typeof input.command === "string") {
-    return commandInvocations(input.command, cwd, true);
+    return commandInvocations(input.command, cwd, localRestPipeline);
   }
   if (name.endsWith("ctx_execute") && ["shell", "sh", "bash", "zsh", "dash", "ksh", "fish"].includes(input.language) && typeof input.code === "string") {
     return commandInvocations(input.code, cwd);

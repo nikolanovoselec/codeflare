@@ -714,13 +714,29 @@ describe('Pi marker-or-dialog review ingress', () => {
   it('launches exact PR Review through the selector for a jq request-body pipeline', async () => {
     const input = fixture();
     const queryPr = vi.fn(async () => input.pr);
-    const app = await harness(input, [], { queryPr }, async () => 'local');
+    const { selectOperatorReviewApplicability } = await import('../../../preseed/agents/pi/extensions/operator-review-selector');
+    const app = await harness(input, [], { queryPr }, selectOperatorReviewApplicability);
     app.ctx.cwd = dirname(input.repo);
     rememberActiveRepo(input.repo);
     await app.emit('tool_result', boundary(bodyPipeline, 'jq-pr-create', projectedReceipt(input.head)));
     expect(queryPr).toHaveBeenCalledWith(input.repo, 'https://github.com/owner/repo/pull/42');
     expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan']);
     expect(app.sent[0]?.details).toMatchObject({ ciEvent: 'pr-create', head: input.head });
+  });
+
+  it('keeps the local PR creation pipeline inert in Enterprise mode', async () => {
+    const input = fixture();
+    const previous = process.env.ENTERPRISE_MODE;
+    process.env.ENTERPRISE_MODE = 'active';
+    try {
+      const app = await harness(input, [], {}, async () => 'remote');
+      await app.emit('tool_result', boundary(bodyPipeline, 'no-enterprise-pipeline', projectedReceipt(input.head)));
+      expect(app.sent).toEqual([]);
+      expect(app.prompts).toEqual([]);
+    } finally {
+      if (previous === undefined) delete process.env.ENTERPRISE_MODE;
+      else process.env.ENTERPRISE_MODE = previous;
+    }
   });
 
   it.each(['head', 'base'] as const)('does not launch Review for a pipeline receipt with a stale %s', async field => {

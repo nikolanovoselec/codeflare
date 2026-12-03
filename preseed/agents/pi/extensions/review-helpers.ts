@@ -347,12 +347,12 @@ export function reviewRestBodyPipeline(command: string): { index: number; comman
 }
 
 /** Admit one REST response, never aggregate output from multiple commands. */
-export function createdRestPrTarget(event: any, repository: string): CreatedPrTarget | undefined {
+export function createdRestPrTarget(event: any, repository: string, localRestPipeline = false): CreatedPrTarget | undefined {
   if (!successfulShellResult(event)) return undefined;
   const result = event?.result;
   const command = standaloneShellSource(event);
   if (typeof command !== "string") return undefined; // Batches have no per-invocation receipt.
-  const pipeline = event?.toolName === 'bash' || event?.toolName === 'Bash'
+  const pipeline = localRestPipeline && (event?.toolName === 'bash' || event?.toolName === 'Bash')
     ? reviewRestBodyPipeline(command) : undefined;
   const receiptCommand = pipeline?.command ?? command;
   const [segment, ...rest] = executableShellSegments(receiptCommand);
@@ -391,14 +391,14 @@ export function createdRestPrTarget(event: any, repository: string): CreatedPrTa
 
 /** Drop unattributed REST candidates without swallowing a proven earlier push. */
 export function attributableReviewInvocation<T extends { command: string; certain: boolean }>(
-  event: unknown, candidates: T[], isResult = true,
+  event: unknown, candidates: T[], isResult = true, localRestPipeline = false,
 ): T | undefined {
   const last = candidates.at(-1);
   if (!last) return undefined;
   const repository = reviewApiPrCreationRepository(last.command);
   if (!repository) return last;
   if (!isResult || !successfulShellResult(event)) return undefined;
-  if (createdRestPrTarget(event, repository)) return last;
+  if (createdRestPrTarget(event, repository, localRestPipeline)) return last;
   const command = standaloneShellSource(event);
   if (typeof command !== "string") return undefined;
   const [push, rest, ...more] = executableShellSegments(command);

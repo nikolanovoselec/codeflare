@@ -3,14 +3,14 @@ import { promisify } from 'node:util';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import type { ConsentedReview } from './review-enforcement';
 import { findGitRoot, recallActiveRepo, shellInvocations, resolveShellInvocationRepo } from './active-repo-memory';
-import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdPrTarget, createdRestPrTarget, matchesCreatedPr, REVIEW_HEAD_RETRY_DELAYS_MS, exposureTargetsCheckedOutBranch, reviewApiPrCreationRepository, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
+import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdPrTarget, createdRestPrTarget, exposureTargetsCheckedOutBranch, reviewApiPrCreationRepository, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
 import { executableShellCommands, shellCommandArguments, shellCommandExecutable } from './guard-helpers';
 
 const execFile = promisify(execFileCallback);
 type RejectedFinding = { findingId: string; priorActivityId: string; priorRound: number;
   priorHead: string; originalReportDigest: string; rationale: string; evidence: string };
 type Boundary = { repository: string; repositoryId: number; pullRequest: number; head: string; repo: string;
-  targetBase?: string; rejectedFindings?: RejectedFinding[]; ciRequired?: boolean };
+  rejectedFindings?: RejectedFinding[]; ciRequired?: boolean };
 export type OperatorReviewRemoteController = {
   launchConsented(review: ConsentedReview, ctx: any, isCurrent: () => boolean): Promise<void>;
 };
@@ -57,7 +57,7 @@ function branchMarker(ctx: any): Round | undefined {
 }
 function samePending(a: Pending | undefined, b: Pending): boolean {
   return a?.repository === b.repository && a?.repositoryId === b.repositoryId
-    && a?.pullRequest === b.pullRequest && a?.head === b.head && a?.targetBase === b.targetBase
+    && a?.pullRequest === b.pullRequest && a?.head === b.head
     && a?.sessionFile === b.sessionFile && a?.startedAt === b.startedAt
     && (a?.ciRequired !== false) === (b.ciRequired !== false);
 }
@@ -279,14 +279,13 @@ export function registerOperatorReviewRemote(pi: ReviewPi, dependencies: Depende
     const current = await dependencies.currentBoundary(event, ctx);
     if (!isCurrent() || observedEpoch !== epoch || revision !== submissionEpoch || !current
       || current.repo !== boundary.repo || current.repository !== boundary.repository || current.repositoryId !== boundary.repositoryId
-      || current.pullRequest !== boundary.pullRequest || current.head !== boundary.head
-      || current.targetBase !== boundary.targetBase) return;
+      || current.pullRequest !== boundary.pullRequest || current.head !== boundary.head) return;
     if (!selected.activityId) {
       const prior = pendingMarker(ctx);
       const next: Pending = prior && prior.repository === boundary.repository
         && prior.repositoryId === boundary.repositoryId && prior.repo === boundary.repo
         && prior.pullRequest === boundary.pullRequest && prior.head === boundary.head
-        && prior.targetBase === boundary.targetBase && prior.sessionFile === ctx.sessionManager.getSessionFile?.()
+        && prior.sessionFile === ctx.sessionManager.getSessionFile?.()
         ? { ...prior, ciRequired: prior.ciRequired !== false || boundary.ciRequired !== false }
         : { ...boundary, sessionFile: ctx.sessionManager.getSessionFile?.(), startedAt: Date.now() };
       if (!samePending(prior, next)) {
@@ -420,7 +419,7 @@ export async function currentOperatorBoundary(event: any, ctx: any,
       runner('gh', ['api', 'repos/{owner}/{repo}', '--jq', '.id'], options),
     ]);
     const branch = String(branchText).trim(), localHead = String(headText).trim();
-    if (!branch || !sha.test(localHead) || (created?.revision && created.revision.head !== localHead)) return;
+    if (!branch || !sha.test(localHead)) return;
     const target = JSON.parse(String(identity));
     const words = invocation && executableShellCommands(invocation.command).filter(row =>
       ['git', 'gh'].includes(shellCommandExecutable(row) ?? '')).at(-1);
@@ -450,29 +449,9 @@ export async function currentOperatorBoundary(event: any, ctx: any,
       if (selector.startsWith('https://') && (!selector.startsWith('https://github.com/')
         || !/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/[1-9]\d*\/?$/.test(selector))) return;
     }
-    const readPr = async () => {
-      const { stdout } = await runner('gh', ['pr', 'view', selector, '--json',
-        'number,state,baseRefName,headRefName,headRefOid,headRepository'], options);
-      return JSON.parse(String(stdout));
-    };
-    const checkoutStillMatches = async () => {
-      const [currentBranch, currentHead] = await Promise.all([
-        runner('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], options),
-        runner('git', ['rev-parse', 'HEAD'], options),
-      ]);
-      return String(currentBranch.stdout).trim() === branch && String(currentHead.stdout).trim() === localHead;
-    };
-    let pr = await readPr();
-    if (created?.revision) {
-      for (const wait of REVIEW_HEAD_RETRY_DELAYS_MS.slice(1)) {
-        if (pr?.headRefOid === localHead) break;
-        if (pr?.number !== created.number || pr.state !== 'OPEN' || pr.headRefName !== branch
-          || pr.baseRefName !== created.revision.base || !sha.test(pr.headRefOid ?? '')) return;
-        await new Promise<void>(resolve => setTimeout(resolve, wait));
-        if (!await checkoutStillMatches()) return;
-        pr = await readPr();
-      }
-    }
+    const { stdout: prText } = await runner('gh', ['pr', 'view', selector, '--json',
+      'number,state,baseRefName,headRefName,headRefOid,headRepository'], options);
+    const pr = JSON.parse(String(prText));
     const repositoryId = Number(String(idText).trim());
     if (new URL(target.url).hostname !== 'github.com'
       || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(target.nameWithOwner)
@@ -480,7 +459,7 @@ export async function currentOperatorBoundary(event: any, ctx: any,
       || !Number.isSafeInteger(pr.number) || pr.number < 1 || pr.state !== 'OPEN'
       || !['main', 'master', 'develop'].includes(pr.baseRefName) || !sha.test(pr.headRefOid)
       || pr.headRefName !== branch || pr.headRefOid !== localHead
-      || created && !matchesCreatedPr(created, pr)
+      || created && pr.number !== created.number
       || invocation && !exposureTargetsCheckedOutBranch(invocation.command,
         { branch, pr: pr.number, repository: target.nameWithOwner })) return;
     if (operation === 'pr-create' && !apiRepository) {
@@ -514,9 +493,8 @@ export async function currentOperatorBoundary(event: any, ctx: any,
         : String((await runner('git', ['remote', 'get-url', '--push', remote], options)).stdout).trim();
       if (githubRepository(url) !== (pr.headRepository?.nameWithOwner ?? target.nameWithOwner).toLowerCase()) return;
     }
-    if (created?.revision && !await checkoutStillMatches()) return;
     return { repository: target.nameWithOwner, repositoryId, pullRequest: pr.number,
-      head: pr.headRefOid, repo, ...(created?.revision && { targetBase: created.revision.base }) };
+      head: pr.headRefOid, repo };
   } catch { return; }
 }
 function parseSelection(output: string, boundary: Boundary): Selection {
@@ -549,7 +527,7 @@ export async function selectOperatorBoundary(boundary: Boundary,
     && rejected.every(row => row.priorHead === rejected[0]!.priorHead);
   const encoded = Buffer.from(JSON.stringify({ repositoryId: boundary.repositoryId,
     pullRequest: boundary.pullRequest, acknowledgedHead: valid ? rejected[0]!.priorHead : null,
-    targetHead: boundary.head, ...(boundary.targetBase && { targetBase: boundary.targetBase }), payload: { range: null,
+    targetHead: boundary.head, payload: { range: null,
       ...(valid ? { rejectedFindings: rejected.map(row => ({ findingId: row.findingId,
         priorActivityId: row.priorActivityId, priorRound: row.priorRound, priorHead: row.priorHead,
         originalReportDigest: row.originalReportDigest, rationale: row.rationale, evidence: row.evidence })) }

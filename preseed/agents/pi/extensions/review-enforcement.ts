@@ -220,6 +220,13 @@ async function currentReview(
       continue;
     }
     if (createdPr && !matchesCreatedPr(createdPr, pr)) return undefined;
+    if (createdPr?.revision) {
+      const [currentBranch, currentHead] = await Promise.all([
+        (dependencies.queryBranch ?? queryBranch)(root),
+        (dependencies.queryHead ?? queryHead)(root, "HEAD"),
+      ]);
+      if (currentBranch !== branch || currentHead !== head) return undefined;
+    }
     return {
       repo: root,
       file,
@@ -249,7 +256,8 @@ type ClassifiedBoundary = {
 function latestBoundary(event: any, sessionCwd: string): ClassifiedBoundary | undefined {
   const toolUseId = typeof event?.toolCallId === "string" ? event.toolCallId : undefined;
   if (!toolUseId) return undefined;
-  const boundaries = shellInvocations(event, sessionCwd)
+  const localRestPipeline = process.env.ENTERPRISE_MODE !== "active";
+  const boundaries = shellInvocations(event, sessionCwd, localRestPipeline)
     .map((invocation) => {
       const classification = classifyReviewBoundaryCommand(invocation.command);
       const clonedPath = classification.clone
@@ -265,7 +273,7 @@ function latestBoundary(event: any, sessionCwd: string): ClassifiedBoundary | un
       };
     })
     .filter(({ classification, repo }) => classification.reminder && (!classification.clone || repo));
-  const invocation = attributableReviewInvocation(event, boundaries.map(item => item.invocation));
+  const invocation = attributableReviewInvocation(event, boundaries.map(item => item.invocation), true, localRestPipeline);
   return boundaries.find(item => item.invocation === invocation);
 }
 
@@ -793,7 +801,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (boundary.cloneTargetPreexisted) return;
       const invocation = boundary.invocation;
       const apiRepository = reviewApiPrCreationRepository(invocation.command);
-      const createdPr = apiRepository ? createdRestPrTarget(event, apiRepository)
+      const createdPr = apiRepository ? createdRestPrTarget(event, apiRepository, process.env.ENTERPRISE_MODE !== "active")
         : boundary.classification.kind === "pr-create" ? createdPrTarget(event) : undefined;
       if (apiRepository && !createdPr) return;
       let repo = boundary.repo ?? resolveShellInvocationRepo(invocation);

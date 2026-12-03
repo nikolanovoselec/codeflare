@@ -51,18 +51,6 @@ describe('REQ-OPERATOR-053: Pi boundary data travels through the existing sessio
     expect(outbound?.headers.has('cf-access-jwt-assertion')).toBe(false);
     expect(staged).toMatchObject([{ sessionId: 'review1234', input }]);
   });
-  it.each([['main', false], ['develop', true]] as const)('stages same-head evidence only for the expected base (%s)', async (targetBase, accepted) => {
-    const { client, staged, waiting } = interceptor();
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ number: 34,
-      head: { sha: head, ref: 'feature' }, base: { ref: 'develop' },
-    }));
-    const response = await client.fetch(new Request('https://api.github.com/repos/owner/repo/pulls/34', {
-      headers: { 'x-codeflare-operator-boundary-input': btoa(JSON.stringify({ ...input, targetBase })) },
-    }));
-    expect(await response.json()).toMatchObject({ base: { ref: 'develop' } });
-    await Promise.all(waiting);
-    expect(staged).toEqual(accepted ? [expect.objectContaining({ input: { ...input, targetBase } })] : []);
-  });
   it('does not stage oversized, unmatched or failed GitHub reads', async () => {
     const { client, staged } = interceptor();
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 502 }));

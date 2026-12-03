@@ -107,21 +107,6 @@ function fixture(options: { denied?: boolean; inactiveAction?: boolean; executio
 }
 
 describe('REQ-OPERATOR-053: authenticated Git push prepares exactly one visible boundary reservation', () => {
-  it.each([['main', 'local'], ['develop', 'unavailable']] as const)(
-    'rejects a same-head PR when the staged request expects a different base (%s)', async (targetBase, expected) => {
-      const { client, container, registry, waiting } = fixture({ denied: true, piFirst: true,
-        missingGeneration: true, noAuthority: true, missingActivity: true, unavailableSession: true });
-      const encoded = btoa(JSON.stringify({ repositoryId: 138, pullRequest: 34,
-        acknowledgedHead: null, targetHead: head, targetBase, payload: {} }));
-      const response = await client.fetch(new Request('https://api.github.com/repos/owner/repo/pulls/34', {
-        headers: { 'x-codeflare-operator-boundary-select': '1', 'x-codeflare-operator-boundary-input': encoded },
-      }));
-      expect(response.headers.get('x-codeflare-operator-boundary-selection')).toBe(expected);
-      await Promise.all(waiting);
-      expect(await container.getBoundaryInput()).toBeNull();
-      expect(await registry.getBoundaryPreparation()).toBeNull();
-    });
-
   it.each([
     { name: 'absent Action', options: { denied: true }, expected: 'local' },
     { name: 'inactive Action', options: { inactiveAction: true }, expected: 'local' },
