@@ -941,7 +941,7 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 5. An ordinary provider settings save that omits the override preserves it. <!-- @impl: src/lib/admin-configuration.ts::executeConfigurationTask --> <!-- @test: src/__tests__/routes/admin-configuration-preview.test.ts (REQ-SETUP-030: edits and resets active GitHub fallback scopes without blocking provider settings) -->
 
 6. When GitHub provider resolution cannot be verified, Environment keeps saved scopes resettable without marking them active. <!-- @impl: src/routes/admin/configuration.ts::app --> <!-- @test: src/__tests__/routes/admin-configuration-preview.test.ts (REQ-SETUP-030: settings stay readable when the selected GitHub secret cannot be decrypted) --> <!-- @test: web-ui/src/__tests__/components/EnvironmentAreaFields.test.tsx (REQ-SETUP-030: displays and resets saved scopes with GitHub App selected and active state %s) -->
-7. Reading custom scope settings does not migrate saved GitHub secrets. <!-- @impl: src/lib/github-token.ts::inspectGithubProviderSource --> <!-- @test: src/__tests__/routes/admin-configuration-preview.test.ts (REQ-SETUP-030: inspecting saved GitHub scopes does not migrate a legacy Setup secret) -->
+7. Reading custom scope settings does not migrate saved GitHub secrets. <!-- @impl: src/lib/github-token.ts::inspectGithubProviderSource --> <!-- @test: src/__tests__/routes/admin-configuration-preview.test.ts (REQ-SEC-006: GitHub Setup secret remains unchanged after %s) -->
 
 **Constraints:**
 

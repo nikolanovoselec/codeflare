@@ -255,7 +255,14 @@ Use Cloudflare IDs such as `workers-scripts.admin` (`workers-scripts:admin` also
 
 Users go straight to the provider when they choose **Connect** or **Re-authorize**. Applying the setting does not modify existing grants. Turn off the toggle and apply to restore the default tier flow. <!-- @impl: web-ui/src/components/connect/OAuthConnectCard.tsx::OAuthConnectCard -->
 
-Selecting **GitHub App** without a complete registration can leave the deployment OAuth App in use. The notice reflects saved settings, not your draft. If the saved provider still uses a custom OAuth list, the GitHub editor displays **GitHub Connect currently uses an OAuth App with these custom scopes**. If your draft makes the fallback active only after Apply, choose **Reload current settings** to see the notice. To restore default scopes without changing providers, select **Reset custom OAuth scopes**, then **Review changes → Apply change**. Leave it unchecked to keep the list. A complete GitHub App ignores it. If Administration cannot verify the current provider, it still lets you reset the saved list without claiming it is active. <!-- @impl: web-ui/src/components/admin/EnvironmentAreaFields.tsx::EnvironmentAreaFields --> <!-- @impl: src/routes/admin/configuration.ts::app -->
+Selecting **GitHub App** without a complete registration can leave deployment OAuth in use. The GitHub editor reports the saved provider state, not your draft. If the fallback becomes active only after Apply, choose **Reload current settings**. <!-- @impl: src/routes/admin/configuration.ts::app -->
+
+To clear saved GitHub scopes:
+
+- With **OAuth App** selected, turn off **Custom scope definition**.
+- With **GitHub App** selected, check **Reset custom OAuth scopes** if shown. It appears when the saved override is active or Administration cannot verify the provider. A complete GitHub App ignores the list.
+
+In either case choose **Review changes → Apply change**. Existing grants are unchanged. <!-- @impl: web-ui/src/components/admin/EnvironmentAreaFields.tsx::EnvironmentAreaFields -->
 
 ### GitHub Integration
 
@@ -272,7 +279,9 @@ In Vibe’s GitHub Details, use **NOT CONNECTED. CONNECT GITHUB.** For the full 
 
 Press Escape. The dialog closes, the drawer remains open, and focus returns to the opener. Verify no request to `/api/github/connect` or `/api/github/disconnect`. Repeat on mobile, tablet, and desktop with a keyboard. The component test checks event handling; this checks native dismissal ([REQ-GITHUB-336 AC2](../../sdd/spec/github.md#req-github-336-dashboard-corporate-github-sign-in)).
 
-A Setup secret that fails decryption with a configured key makes that provider unavailable and permits environment fallback. If reading the saved value throws, resolution fails without switching providers. That includes a JSON read of encrypted data with no configured key. Administration inspects the provider without migrating secrets. A resolution error leaves the active provider unknown there; it does not enable fallback in Connect. `ENCRYPTION_KEY` is immutable for the deployment: changing it requires wiping and redeploying, not credential migration.
+For GitHub Connect, a malformed saved secret or one that fails decryption with a configured key makes that registration unusable, allowing the configured deployment fallback. A rejected KV read, including a JSON read of ciphertext without a key, stops resolution without fallback ([REQ-GITHUB-318 AC2](../../sdd/spec/github.md#req-github-318-runtime-selection-of-the-setup-github-provider)).
+
+When a GitHub custom scope list is saved, Administration inspects the effective provider. If resolution errors, Administration reports it as unknown and keeps the list resettable ([REQ-SETUP-030 AC6–7](../../sdd/spec/setup.md#req-setup-030-custom-integration-oauth-scopes)). GitHub Setup reads do not rewrite legacy secrets; an explicit replacement is encrypted on save. Do not rotate the deployment's immutable `ENCRYPTION_KEY` to correct a credential error. <!-- @impl: src/lib/github-token.ts::getProviderFromKv -->
 
 **Provider configuration (Initialization within Administration → KV; admin, any mode)** ([REQ-GITHUB-008](../../sdd/spec/github.md#req-github-008-enterprise-github-provider-configuration-via-setup)). The provider and credentials are configured in Initialization in **every** mode (originally enterprise-only; enterprise admins additionally have no GitHub-Actions/Cloudflare-secret access). An admin picks GitHub App or OAuth App and enters the client ID (stored plain) and client secret (stored encrypted) under dedicated KV keys. `getGithubProvider` (async) resolves these KV values first in every mode, falling back to the env-var pairs below only when KV is unconfigured. Separate key pairs per provider mean switching providers preserves the other's credentials.
 

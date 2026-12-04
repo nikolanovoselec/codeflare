@@ -163,7 +163,7 @@ describe('POST /admin/configuration-previews (REQ-SETUP-018)', () => {
     expect([...kv._store]).toEqual(before);
   });
 
-  it('REQ-SETUP-030: inspecting saved GitHub scopes does not migrate a legacy Setup secret', async () => {
+  it.each(['/admin/configuration', '/api/github/connect'])('REQ-SEC-006: GitHub Setup secret remains unchanged after %s', async (path) => {
     const { app, kv } = createApp({ ENCRYPTION_KEY: Buffer.alloc(32, 11).toString('base64') });
     await kv.put(SETUP_KEYS.GITHUB_PROVIDER_TYPE, 'oauth');
     await kv.put(SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID, 'saved-client');
@@ -171,12 +171,25 @@ describe('POST /admin/configuration-previews (REQ-SETUP-018)', () => {
     const legacyRecord = JSON.stringify({ secret: 'synthetic-legacy-secret' });
     await kv.put(secretKey, legacyRecord);
     await kv.put(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES, 'repo');
-    const response = await app.request('/admin/configuration');
-    expect(response.status).toBe(200);
-    const body = await response.text();
-    expect(JSON.parse(body)).toMatchObject({ sections: { github: { customScopes: 'repo', customScopesActive: true } } });
-    expect(body).not.toContain('synthetic-legacy-secret');
-    expect(await kv.get(secretKey)).toBe(legacyRecord);
+    // Use an immediate synthetic encryption result so any queued write completes
+    // before the next event-loop turn. The assertion is on the persisted value.
+    const encrypt = vi.spyOn(crypto.subtle, 'encrypt').mockResolvedValue(new ArrayBuffer(16));
+    try {
+      const response = await app.request(path);
+      if (path === '/admin/configuration') {
+        expect(response.status).toBe(200);
+        const body = await response.text();
+        expect(JSON.parse(body)).toMatchObject({ sections: { github: { customScopes: 'repo', customScopesActive: true } } });
+        expect(body).not.toContain('synthetic-legacy-secret');
+      } else {
+        expect(response.status).toBe(302);
+        expect(new URL(response.headers.get('location')!).searchParams.get('client_id')).toBe('saved-client');
+      }
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      expect(await kv.get(secretKey)).toBe(legacyRecord);
+    } finally {
+      encrypt.mockRestore();
+    }
   });
 
   it('REQ-SETUP-030: edits and resets active GitHub fallback scopes without blocking provider settings', async () => {

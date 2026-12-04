@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -71,10 +71,16 @@ describe('shadow-pin workflow forward-only routing', () => {
     const directory = mkdtempSync(join(tmpdir(), 'smart-compact-pin-'));
     const output = join(directory, 'github-output');
     try {
+      const manifest = join(directory, 'preseed/agents/pi/package.json');
+      const comparator = join(directory, 'scripts/ci/semver-forward.mjs');
+      mkdirSync(dirname(manifest), { recursive: true });
+      mkdirSync(dirname(comparator), { recursive: true });
+      writeFileSync(manifest, JSON.stringify({ dependencies: { 'pi-smart-compact': '10.8.1' } }));
+      copyFileSync(resolve(__dirname, '../../scripts/ci/semver-forward.mjs'), comparator);
       for (const version of ['10.9.0', '10.9.1']) {
         writeFileSync(output, '');
         const result = spawnSync('bash', ['-c', step.run], {
-          cwd: resolve(__dirname, '../..'), encoding: 'utf8',
+          cwd: directory, encoding: 'utf8',
           env: { ...process.env, PKG: 'pi-smart-compact', COOLDOWN_VERSION: version, GITHUB_OUTPUT: output },
         });
         assert.equal(result.status, 0, result.stderr);

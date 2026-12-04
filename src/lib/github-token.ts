@@ -13,7 +13,7 @@
  */
 import type { Env } from '../types';
 import { getDeployKeysKey, getGithubDeployKeysKey, SETUP_KEYS } from './kv-keys';
-import { getAndDecrypt, encryptAndStore, getOrImportKey, readCredentialValue } from './kv-crypto';
+import { encryptAndStore, getOrImportKey, readCredentialValue } from './kv-crypto';
 import { createLogger } from './logger';
 import { readGithubDeployKeys, clearRevokedLegacyGithubGrant, type GithubDeployKeys } from './deploy-credentials';
 import { AppError } from './error-types';
@@ -334,15 +334,10 @@ type ConfiguredGithubProvider = GitHubAppUserProvider | OAuthAppProvider;
  * Resolve the admin-configured provider from Setup→KV (REQ-GITHUB-008). Set by an
  * admin in the Setup wizard, which is admin-gated in ANY mode (enterprise AND
  * non-enterprise), so this path applies everywhere. GITHUB_PROVIDER_TYPE selects
- * the pair; the client id is plain, the secret encrypted. Fails closed (null) when
- * the selected provider's id/secret are not both present, or the secret cannot be
- * decrypted (no ENCRYPTION_KEY) — never an ambiguous provider.
+ * the pair; the client ID is plain, and replacement secrets are encrypted on save.
+ * A read must not migrate a legacy value: its write could clobber a later rotation.
  */
-async function getProviderFromKv(
-  env: Env,
-  source?: 'app' | 'oauth',
-  readSecret = getAndDecrypt<StoredGithubSecret>,
-): Promise<ConfiguredGithubProvider | null> {
+async function getProviderFromKv(env: Env, source?: 'app' | 'oauth'): Promise<ConfiguredGithubProvider | null> {
   const type = source ?? await env.KV.get(SETUP_KEYS.GITHUB_PROVIDER_TYPE);
   if (type !== 'app' && type !== 'oauth') return null;
   const idKey = type === 'app' ? SETUP_KEYS.GITHUB_APP_CLIENT_ID : SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID;
@@ -350,8 +345,11 @@ async function getProviderFromKv(
   const clientId = (await env.KV.get(idKey))?.trim();
   if (!clientId) return null;
   const cryptoKey = await getOrImportKey(env);
-  const stored = await readSecret(env.KV, secretKey, cryptoKey);
-  const clientSecret = stored?.secret?.trim();
+  // Without a key, preserve the KV JSON read's rejection of encrypted records.
+  const stored = cryptoKey
+    ? await readCredentialValue<StoredGithubSecret>(env.KV, secretKey, cryptoKey)
+    : await env.KV.get<StoredGithubSecret>(secretKey, 'json');
+  const clientSecret = typeof stored?.secret === 'string' ? stored.secret.trim() : '';
   if (!clientSecret) return null;
   return type === 'app'
     ? new GitHubAppUserProvider(env, clientId, clientSecret)
@@ -365,23 +363,16 @@ async function getProviderFromKv(
  * non-enterprise deployments without a Setup config keep relying on. Neither ⇒ null.
  */
 export async function getGithubProvider(env: Env): Promise<GithubOAuthProvider | null> {
-  return await getProviderFromKv(env) ?? getDeploymentGithubProvider(env);
+  return await getProviderFromKv(env) ?? getProviderFromEnv(env, 'app') ?? getProviderFromEnv(env, 'oauth');
 }
 
 /** Administration reports unknown when Connect could not resolve a provider. Never migrate on this read. */
 export async function inspectGithubProviderSource(env: Env): Promise<'app' | 'oauth' | null | undefined> {
   try {
-    const configured = await getProviderFromKv(env, undefined, (kv, key, cryptoKey) => cryptoKey
-      ? readCredentialValue<StoredGithubSecret>(kv, key, cryptoKey)
-      : kv.get<StoredGithubSecret>(key, 'json'));
-    return (configured ?? getDeploymentGithubProvider(env))?.source ?? null;
+    return (await getGithubProvider(env))?.source ?? null;
   } catch {
     return undefined;
   }
-}
-
-function getDeploymentGithubProvider(env: Env): ConfiguredGithubProvider | null {
-  return getProviderFromEnv(env, 'app') ?? getProviderFromEnv(env, 'oauth');
 }
 
 function getProviderFromEnv(env: Env, source: 'app' | 'oauth'): ConfiguredGithubProvider | null {

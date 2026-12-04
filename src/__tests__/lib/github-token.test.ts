@@ -260,6 +260,15 @@ describe('getGithubProvider', () => {
     // No secret stored ⇒ KV resolution fails closed ⇒ env fallback.
     expect((await getGithubProvider(env({ ENTERPRISE_MODE: 'active', ...OAUTH_ENV })))?.source).toBe('oauth');
   });
+  it('REQ-GITHUB-001 AC5: a non-string Setup secret uses the configured deployment fallback', async () => {
+    await mockKV.put(SETUP_KEYS.GITHUB_PROVIDER_TYPE, 'app');
+    await mockKV.put(SETUP_KEYS.GITHUB_APP_CLIENT_ID, 'synthetic-setup-app-id');
+    await mockKV.put(SETUP_KEYS.GITHUB_APP_CLIENT_SECRET, JSON.stringify({ secret: 42 }));
+    const provider = await getGithubProvider(env(OAUTH_ENV));
+    expect(provider?.source).toBe('oauth');
+    const url = new URL(provider!.authorizeUrl({ state: 'synthetic-state', redirectUri: 'https://example.test/callback' }));
+    expect(url.searchParams.get('client_id')).toBe(OAUTH_ENV.OAUTH_CLIENT_ID);
+  });
   it.each([false, true])('REQ-GITHUB-008 AC4: unreadable Setup ciphertext uses only an available environment provider (fallback=%s)', async (withFallback) => {
     const ENCRYPTION_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(11)));
     const cryptoKey = await importEncryptionKey(ENCRYPTION_KEY);
