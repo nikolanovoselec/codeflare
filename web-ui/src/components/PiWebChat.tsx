@@ -136,6 +136,7 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
     // The embedded client reflects history readiness even when the empty
     // transcript has no DOM changes. Brief sampling also covers older frames.
     let checkedChat: StockHistory | null | undefined;
+    let observedRoots: ShadowRoot[] = [];
     let measuredCompactHeight: number | undefined;
     let observedControls: HTMLElement[] = [];
     const controls = (chat: StockHistory | null) => Array.from(chat?.parentElement?.children ?? [])
@@ -151,16 +152,23 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
     const sample = () => {
       if (disposed || complete || !frame.isConnected || frame.contentDocument !== doc) return;
       const chat = app.shadowRoot?.querySelector<StockHistory>('main.chat-view > conversation-layout > chat-view') ?? null;
-      if (chat !== checkedChat) {
-        measuredCompactHeight = undefined;
+      const parts = controls(chat);
+      // The autocomplete and notification hosts stay mounted when empty.
+      // Their rendered content changes behind separate stock shadow roots.
+      const editor = parts.find(part => part.slot === 'composer')?.querySelector('prompt-editor')?.shadowRoot;
+      const suggestions = editor?.querySelector('autocomplete-menu')?.shadowRoot;
+      const notifications = chat?.parentElement?.parentElement?.querySelector(':scope > notification-area')?.shadowRoot;
+      const roots = [chat?.shadowRoot, editor, suggestions, notifications].filter((root): root is ShadowRoot => !!root);
+      if (chat !== checkedChat || roots.length !== observedRoots.length || roots.some((root, i) => root !== observedRoots[i])) {
+        if (chat !== checkedChat) measuredCompactHeight = undefined;
         dom.disconnect();
         dom.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-pi-web-loading'] });
         if (app.shadowRoot) dom.observe(app.shadowRoot, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
         if (chat) dom.observe(chat, { attributes: true, attributeFilter: ['data-codeflare-history-ready'] });
-        if (chat?.shadowRoot) dom.observe(chat.shadowRoot, { subtree: true, childList: true });
+        for (const root of roots) dom.observe(root, { subtree: true, childList: true });
         checkedChat = chat;
+        observedRoots = roots;
       }
-      const parts = controls(chat);
       // Stock can add the composer/status slots after mounting chat-view.
       // Watch their layout even if the transcript element never changes.
       if (layout) {
@@ -182,7 +190,8 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
       const picker = app.shadowRoot?.querySelector(
         'main.chat-view > :is(model-picker, command-picker), auth-dialog',
       );
-      if (complete || picker || app.isRenderedModalOpen?.() || chat.pendingDialogs?.length || chat.closedDialogs?.length) {
+      if (complete || picker || app.isRenderedModalOpen?.() || chat.pendingDialogs?.length || chat.closedDialogs?.length
+        || suggestions?.querySelector('[data-ui-context="completions"]') || notifications?.querySelector('.notification-tray')) {
         compact(undefined, complete);
         if (complete) stopCompactWatch?.();
         return;
@@ -215,7 +224,6 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
         ? height : undefined;
       compact(measuredCompactHeight === undefined ? undefined : Math.ceil(measuredCompactHeight + inset));
     };
-    if (app.shadowRoot) dom.observe(app.shadowRoot, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
     layout?.observe(frame);
     // Native modal focus changes can happen entirely inside stock shadow roots.
     const modalFocusChanged = () => queueMicrotask(sample);

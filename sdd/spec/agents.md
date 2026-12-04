@@ -1193,13 +1193,15 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 ### REQ-AGENT-310: Empty Vibe picker sizing
 
-**Intent:** Give dialogs room without abandoning the compact empty transcript.
+**Intent:** Give transient controls and feedback room without abandoning the compact empty transcript.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. Empty Vibe uses its normal height while a modal picker or active extension dialog is open, including model, reasoning and `/advisor`. On dismissal it can return to compact height without reloading if no visible history, open side pane or remaining dialog requires the normal height. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+1. Empty Vibe uses its normal height while a modal picker or active extension dialog is open, including model, reasoning and `/advisor`. After dismissal it returns to compact height without reloading when nothing else requires normal height. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+2. Typing a slash prefix in empty Vibe expands the frame as soon as suggestions appear, so options can be read and selected. Dismissing the list restores compact height if nothing else needs the space. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+3. A notification in empty Vibe expands the frame without covering the composer or footer. The same frame returns to compact height when the notification tray closes and nothing else needs the space. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
 **Constraints:** None.
 

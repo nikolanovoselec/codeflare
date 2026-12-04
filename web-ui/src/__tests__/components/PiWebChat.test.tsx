@@ -391,6 +391,13 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
         control.slot = slot;
         Object.defineProperty(control, 'offsetHeight', { get: () => controlsMeasurable ? size : 0 });
       }
+      // The stock hosts stay mounted even when their nested content is empty.
+      const editor = conversation.querySelector('[slot="composer"]')!
+        .appendChild(doc.createElement('prompt-editor')).attachShadow({ mode: 'open' });
+      const suggestions = editor.appendChild(doc.createElement('autocomplete-menu')).attachShadow({ mode: 'open' });
+      const tray = doc.createElement('notification-area');
+      conversation.before(tray);
+      const notifications = tray.attachShadow({ mode: 'open' });
       chat.getBoundingClientRect = () => new DOMRect(0, 0, 300, historyHeight);
       frame.getBoundingClientRect = () => new DOMRect(0, 0, 300, 560);
       Object.defineProperty(frame, 'contentDocument', { value: doc });
@@ -399,6 +406,28 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       chat.historyReady = true;
       await vi.advanceTimersByTimeAsync(200);
       expect(panel.style.maxHeight).toBe('160px');
+
+      // Typing /codex updates the menu inside the composer without changing history.
+      suggestions.innerHTML = '<div data-ui-context="completions" popover="auto"><button>/codex-fast</button><button>/codex-ultrafast</button></div>';
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('');
+      suggestions.replaceChildren();
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('160px');
+
+      // Running the command renders a stock notification without a chat message.
+      notifications.innerHTML = '<section class="notification-tray">Fast mode enabled.</section>';
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('');
+      suggestions.innerHTML = '<div data-ui-context="completions" popover="auto"><button>/codex-fast</button></div>';
+      await Promise.resolve();
+      notifications.replaceChildren();
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('');
+      suggestions.replaceChildren();
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('160px');
+      expect(chatFrame()).toBe(frame);
 
       // Stock mounts each picker host before its nested native dialog opens.
       // Do not dispatch focus, click, or a resize to make the frame react.

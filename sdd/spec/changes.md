@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-04: Empty Vibe command feedback
+
+- [Empty Vibe](agents.md#req-agent-310-empty-vibe-picker-sizing) expands for slash suggestions and notifications so they do not crowd the composer or footer. It compacts again after dismissal if no other content needs the space.
+
 ## 2026-12-04: Vibe and Code switch feedback
 
 - [Switching between Vibe and Code](agents.md#req-agent-312-workspace-switch-shade) shows a centered loading message on a dimmed workspace while keeping [header navigation](agents.md#req-agent-278-narrow-workspace-header-fallback) available. The shade blocks keyboard access to covered terminal tabs and clears on reveal or failure.
