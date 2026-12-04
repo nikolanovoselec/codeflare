@@ -252,14 +252,24 @@ describe('getGithubProvider', () => {
     const ENCRYPTION_KEY = Buffer.alloc(32, 11).toString('base64');
     const key = await importEncryptionKey(ENCRYPTION_KEY);
     const secretKey = SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET;
-    const ciphertext = await encryptForKV(JSON.stringify({ secret: 'synthetic-setup-secret' }), key, secretKey);
+    const setupSecret = 'synthetic-setup-secret';
+    const ciphertext = await encryptForKV(JSON.stringify({ secret: setupSecret }), key, secretKey);
     await mockKV.put(SETUP_KEYS.GITHUB_PROVIDER_TYPE, 'oauth');
     await mockKV.put(SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID, 'kv-oauth-cid');
     await mockKV.put(secretKey, ciphertext);
     const provider = await getGithubProvider(env({ ENTERPRISE_MODE: 'active', ...APP_ENV, ENCRYPTION_KEY }));
     expect(provider?.source).toBe('oauth');
-    const url = new URL(provider!.authorizeUrl({ state: 'synthetic-state', redirectUri: 'https://example.test/callback' }));
+    const redirectUri = 'https://example.test/callback';
+    const url = new URL(provider!.authorizeUrl({ state: 'synthetic-state', redirectUri }));
     expect(url.searchParams.get('client_id')).toBe('kv-oauth-cid');
+    mockFetch.mockImplementationOnce(async (endpoint: string, request: RequestInit) => {
+      const submitted = JSON.parse(String(request.body));
+      return endpoint === 'https://github.com/login/oauth/access_token'
+        && submitted.client_id === 'kv-oauth-cid' && submitted.client_secret === setupSecret
+        ? ok({ access_token: 'synthetic-access-token' })
+        : ok({ error: 'incorrect_client_credentials' });
+    });
+    await expect(provider!.exchangeCode('synthetic-code', redirectUri)).resolves.toMatchObject({ accessToken: 'synthetic-access-token' });
     expect(await mockKV.get(secretKey)).toBe(ciphertext);
   });
   it('enterprise falls back to env when the KV config is incomplete (missing secret)', async () => {
