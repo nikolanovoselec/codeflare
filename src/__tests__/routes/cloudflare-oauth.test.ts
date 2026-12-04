@@ -92,6 +92,18 @@ describe('GET /api/cloudflare/connect', () => {
     expect((await res.json() as Record<string, unknown>).code).toBe('CLOUDFLARE_NOT_CONFIGURED');
   });
 
+  it('REQ-SETUP-030: uses only the saved Cloudflare scopes for Connect and reports custom mode', async () => {
+    configureClient();
+    await mockKV.put(SETUP_KEYS.CLOUDFLARE_OAUTH_CUSTOM_SCOPES, 'workers-scripts.edit\nzone.read');
+    const app = createTestApp(BASE_ENV);
+    const response = await app.request('/api/cloudflare/connect?tier=advanced&scope=workers-scripts.admin');
+    expect(response.status).toBe(302);
+    expect(new URL(response.headers.get('location')!).searchParams.get('scope')).toBe('workers-scripts.edit zone.read');
+    const status = await (await app.request('/api/cloudflare/status')).json();
+    expect(status).toMatchObject({ customScopesEnabled: true });
+    expect(JSON.stringify(status)).not.toContain('workers-scripts.edit');
+  });
+
   it('REQ-AGENT-064 AC5: requests Workers Admin, Analytics read and offline access in every Cloudflare tier', async () => {
     configureClient();
     const locations = await Promise.all(

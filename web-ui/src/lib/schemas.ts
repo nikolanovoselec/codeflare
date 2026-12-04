@@ -639,6 +639,7 @@ export const SessionsSyncResponseSchema = z.object({
 // is false the panel renders nothing; the other fields describe the
 // current connection (source = which credential backs it).
 export const GithubStatusResponseSchema = z.object({
+  customScopesEnabled: z.boolean().optional(),
   enabled: z.boolean(),
   configured: z.boolean().optional(),
   connected: z.boolean(),
@@ -651,6 +652,7 @@ export const GithubStatusResponseSchema = z.object({
 // selected account (the picker case). Connect is NOT tier-gated, so there is no
 // `enabled` flag (unlike GitHub's repo-browser panel).
 export const CloudflareStatusResponseSchema = z.object({
+  customScopesEnabled: z.boolean().optional(),
   configured: z.boolean(),
   connected: z.boolean(),
   accountId: z.string().optional(),

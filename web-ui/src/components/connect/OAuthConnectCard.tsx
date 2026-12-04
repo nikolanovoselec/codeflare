@@ -43,6 +43,7 @@ interface OAuthConnectCardProps {
   description?: string;
   /** Scope-tier selector for Connect, Re-authorize and authorization retry. */
   tierOptions?: OAuthTierOptions;
+  customScopesEnabled?: boolean;
   /** Guided Setup only: offer a non-destructive retry after an OAuth error. */
   retryAuthorization?: boolean;
   /** Account picker shown in the connected state (Cloudflare multi-account). */
@@ -84,7 +85,7 @@ const OAuthConnectCard: Component<OAuthConnectCardProps> = (props) => {
   };
 
   const href = (tier?: ScopeTier) => {
-    if (!tier) return props.connectUrl;
+    if (props.customScopesEnabled || !tier) return props.connectUrl;
     const sep = props.connectUrl.includes('?') ? '&' : '?';
     return `${props.connectUrl}${sep}tier=${encodeURIComponent(tier)}`;
   };
@@ -171,12 +172,13 @@ const OAuthConnectCard: Component<OAuthConnectCardProps> = (props) => {
         </Show>
       </Show>
 
-      <Show when={props.status === 'connected' && (props.compact || (props.retryAuthorization && props.tierOptions))}>
-        <Show when={reauthorizing() ? props.tierOptions : undefined} fallback={
+      <Show when={props.status === 'connected' && (props.compact || (props.retryAuthorization && (props.tierOptions || props.customScopesEnabled)))}>
+        <Show when={reauthorizing() && !props.customScopesEnabled ? props.tierOptions : undefined} fallback={
           <div class={connectedActionsClass()}>
-            <Show when={props.tierOptions}>
+            <Show when={props.tierOptions || props.customScopesEnabled}>
               <button type="button" class={primaryActionClass()} ref={reauthorizeButton} disabled={reloadingAccounts()}
                 onClick={() => {
+                  if (props.customScopesEnabled) { window.location.href = href(); return; }
                   setReauthorizationTier(undefined);
                   setReauthorizing(true);
                   queueMicrotask(() => reauthorizePrompt?.focus());
@@ -214,7 +216,7 @@ const OAuthConnectCard: Component<OAuthConnectCardProps> = (props) => {
       <Show when={props.status === 'disconnected'}>
         <div class="oauth-connect-body">
           <Show when={props.description}><span class="oauth-connect-identity">{props.description}</span></Show>
-          <Show when={props.tierOptions}>{(tier) => <TierSelector {...tier()} />}</Show>
+          <Show when={!props.customScopesEnabled && props.tierOptions}>{(tier) => <TierSelector {...tier()} />}</Show>
           <button
             type="button"
             class="oauth-connect-btn oauth-connect-btn--connect"

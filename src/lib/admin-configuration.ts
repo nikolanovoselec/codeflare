@@ -95,6 +95,24 @@ const reasoning = z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'm
 const domain = z.string().trim().toLowerCase().regex(/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i);
 const replacementSecret = z.string().max(2_048).optional().default('');
 
+// Absence preserves older clients' settings. Null explicitly restores tier defaults.
+function customScopesSchema(provider: 'github' | 'cloudflare') {
+  return z.string().max(4096).transform((text, ctx) => {
+    const scopes = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const cloudflare = provider === 'cloudflare';
+    const pattern = cloudflare
+      ? /^(?:offline_access|openid|[a-z0-9_-]+\.[a-z0-9_-]+)$/
+      : /^[a-z][a-z0-9_-]*(?::[a-z][a-z0-9_-]*)?$/;
+    const normalized = cloudflare ? scopes.map(scope => scope.replace(':', '.')) : scopes;
+    if (!normalized.length || normalized.some(scope => scope.length > 128 || !pattern.test(scope))
+      || new Set(normalized).size !== normalized.length) {
+      ctx.addIssue({ code: 'custom', message: 'Enter one valid, unique OAuth scope per line.' });
+      return z.NEVER;
+    }
+    return normalized.join('\n');
+  }).nullable().optional();
+}
+
 const accessSchema = z.object({
   adminUsers: z.array(email).min(1),
   allowedUsers: z.array(email).optional(),
@@ -186,11 +204,13 @@ const sectionSchemas: Record<ConfigurationSection, z.ZodType<ConfigurationValues
     appReplacementSecret: replacementSecret,
     oauthClientId: z.string().trim().max(256),
     oauthReplacementSecret: replacementSecret,
+    customScopes: customScopesSchema('github'),
     signInUrl: z.string().trim().max(2048).optional(),
   }).strict(),
   cloudflareConnection: z.object({
     clientId: z.string().trim().max(256),
     replacementSecret,
+    customScopes: customScopesSchema('cloudflare'),
   }).strict(),
   usageReports: z.discriminatedUnion('enabled', [
     z.object({ enabled: z.literal(false) }).strict(),
@@ -570,9 +590,13 @@ async function readCurrentConfigurationValues(
         appClientId: (await env.KV.get(SETUP_KEYS.GITHUB_APP_CLIENT_ID)) ?? '',
         oauthClientId: (await env.KV.get(SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID)) ?? '',
         signInUrl: (await readGithubSignInUrl(env)) ?? '',
+        customScopes: await env.KV.get(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES),
       };
     case 'cloudflareConnection':
-      return { clientId: (await env.KV.get(SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_ID)) ?? '' };
+      return {
+        clientId: (await env.KV.get(SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_ID)) ?? '',
+        customScopes: await env.KV.get(SETUP_KEYS.CLOUDFLARE_OAUTH_CUSTOM_SCOPES),
+      };
     case 'usageReports':
       return parseJson(await env.KV.get(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS), { enabled: false }) as ConfigurationValues;
   }
@@ -748,10 +772,21 @@ export async function validateConfigurationValues(
     }
   }
   if (section === 'github') {
+    if (typeof values.customScopes === 'string') {
+      const savedClient = values.oauthClientId && ((values.oauthReplacementSecret as string).trim() || await env.KV.get(SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET));
+      const deploymentClient = env.OAUTH_CLIENT_ID && env.OAUTH_CLIENT_SECRET && !(env.GITHUB_APP_CLIENT_ID && env.GITHUB_APP_CLIENT_SECRET);
+      if (values.providerType !== 'oauth' || (!savedClient && !deploymentClient)) {
+        return { fieldErrors: { customScopes: ['Configure a GitHub OAuth App before enabling custom scopes.'] } };
+      }
+    }
     const replacing = Boolean((values.appReplacementSecret as string).trim() || (values.oauthReplacementSecret as string).trim());
     if (replacing && !(await getOrImportKey(env))) {
       return { fieldErrors: { credentials: ['ENCRYPTION_KEY is required to replace GitHub credentials'] } };
     }
+  }
+  if (section === 'cloudflareConnection' && typeof values.customScopes === 'string'
+    && (!values.clientId || (!(values.replacementSecret as string).trim() && !(await env.KV.get(SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_SECRET))))) {
+    return { fieldErrors: { customScopes: ['Configure a Cloudflare OAuth client before enabling custom scopes.'] } };
   }
   if (section === 'cloudflareConnection' && (values.replacementSecret as string).trim() && !(await getOrImportKey(env))) {
     return { fieldErrors: { credentials: ['ENCRYPTION_KEY is required to replace Cloudflare credentials'] } };
@@ -1105,6 +1140,8 @@ export async function executeConfigurationTask(
         if (appSecret) await encryptAndStore(env.KV, SETUP_KEYS.GITHUB_APP_CLIENT_SECRET, { secret: appSecret }, key);
         if (oauthSecret) await encryptAndStore(env.KV, SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET, { secret: oauthSecret }, key);
       }
+      if (typeof values.customScopes === 'string') await env.KV.put(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES, values.customScopes);
+      else if (values.customScopes === null) await env.KV.delete(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES);
       // Setup and older clients omit this field; only an explicit blank clears it.
       if (typeof values.signInUrl === 'string') {
         if (values.signInUrl) await env.KV.put(SETUP_KEYS.GITHUB_SIGN_IN_URL, values.signInUrl);
@@ -1122,6 +1159,8 @@ export async function executeConfigurationTask(
         if (!key) throw new Error('Encryption key unavailable');
         await encryptAndStore(env.KV, SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_SECRET, { secret }, key);
       }
+      if (typeof values.customScopes === 'string') await env.KV.put(SETUP_KEYS.CLOUDFLARE_OAUTH_CUSTOM_SCOPES, values.customScopes);
+      else if (values.customScopes === null) await env.KV.delete(SETUP_KEYS.CLOUDFLARE_OAUTH_CUSTOM_SCOPES);
       return;
     }
     case 'configure_usage_reports': {

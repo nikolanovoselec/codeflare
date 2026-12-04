@@ -42,6 +42,7 @@ const DeployKeysSection: Component<{ accountSelectionReturn?: boolean }> = (prop
           accounts={conn.cloudflare().accounts}
           selectedAccountId={conn.cloudflare().accountId}
           onSelectAccount={(id) => { void conn.selectCloudflareAccount(id); }}
+          customScopesEnabled={conn.cloudflare().customScopesEnabled}
           tierOptions={{ tiers: CLOUDFLARE_TIERS, selected: cfTier(), onSelect: (v) => setCfTier(v) }}
           onRetryAccounts={props.accountSelectionReturn
             ? () => conn.refreshCloudflare({ retryAccounts: true }) : undefined}

@@ -84,6 +84,8 @@ app.get('/', requireAdmin, async (c) => {
     githubSignInUrl,
     cloudflareOauthClientId,
     cloudflareOauthClientSecret,
+    githubCustomScopes,
+    cloudflareCustomScopes,
     usageReportsRaw,
   ] = await Promise.all([
     c.env.KV.get(ADMIN_CONFIGURATION_KEYS.REVISION),
@@ -99,6 +101,8 @@ app.get('/', requireAdmin, async (c) => {
     readGithubSignInUrl(c.env),
     c.env.KV.get(SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_ID),
     c.env.KV.get(SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_SECRET),
+    c.env.KV.get(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES),
+    c.env.KV.get(SETUP_KEYS.CLOUDFLARE_OAUTH_CUSTOM_SCOPES),
     c.env.KV.get(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS),
   ]);
 
@@ -118,10 +122,12 @@ app.get('/', requireAdmin, async (c) => {
       oauthClientId: githubOauthClientId ?? '',
       oauthClientSecretState: secretState(githubOauthClientSecret),
       signInUrl: githubSignInUrl ?? '',
+      ...(githubCustomScopes !== null && { customScopes: githubCustomScopes }),
     },
     cloudflareConnection: {
       clientId: cloudflareOauthClientId ?? '',
       clientSecretState: secretState(cloudflareOauthClientSecret),
+      ...(cloudflareCustomScopes !== null && { customScopes: cloudflareCustomScopes }),
     },
     usageReports: parseObject(usageReportsRaw),
   };

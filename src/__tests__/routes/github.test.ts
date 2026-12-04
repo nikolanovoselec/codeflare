@@ -5,6 +5,7 @@ import { createMockKV } from '../helpers/mock-kv';
 import { createMockSessionD1 } from '../helpers/mock-session-d1';
 import { AppError, AuthError } from '../../lib/error-types';
 import { authenticateRequest } from '../../lib/access';
+import { SETUP_KEYS } from '../../lib/kv-keys';
 import { getValidGithubToken } from '../../lib/github-token';
 
 vi.mock('../../lib/logger', () => ({
@@ -449,6 +450,22 @@ describe('GET /api/github/connect', () => {
       (await createTestApp(env).request('/api/github/connect?tier=minimal')).headers.get('location')!,
     );
     expect(minimal.searchParams.get('scope')).not.toContain('admin:repo_hook');
+  });
+
+  it('REQ-SETUP-030: uses only saved scopes for GitHub OAuth Apps and never for GitHub Apps', async () => {
+    await mockKV.put(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES, 'public_repo\nuser:email');
+    const oauthEnv = { OAUTH_CLIENT_ID: 'oauth-cid', OAUTH_CLIENT_SECRET: 'oauth-sec', OAUTH_JWT_SECRET: 'state-secret' };
+    for (const [env, expected] of [
+      [oauthEnv, 'public_repo user:email'],
+      [{ ...oauthEnv, GITHUB_APP_CLIENT_ID: 'app-id', GITHUB_APP_CLIENT_SECRET: 'app-secret' }, null],
+    ] as const) {
+      const app = createTestApp(env);
+      const response = await app.request('/api/github/connect?tier=advanced&scope=repo');
+      expect(response.status).toBe(302);
+      expect(new URL(response.headers.get('location')!).searchParams.get('scope')).toBe(expected);
+      const status = await (await app.request('/api/github/status')).json() as { customScopesEnabled?: boolean };
+      expect(status.customScopesEnabled).toBe(expected ? true : undefined);
+    }
   });
 
   it.each(['minimal', 'recommended', 'advanced', 'default'])('REQ-GITHUB-317 AC5: requests read:user for the %s OAuth-App connection', async tier => {

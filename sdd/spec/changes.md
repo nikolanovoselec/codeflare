@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-04: Custom integration scopes
+
+- [Administration](setup.md#req-setup-030-custom-integration-oauth-scopes) can replace the default tiers separately for Cloudflare and GitHub OAuth App. Connect skips tier selection when an override is enabled.
+
 ## 2026-12-04: Cloudflare Workers OAuth permission
 
 - [Cloudflare Connect](agents.md#req-agent-064-connect-to-cloudflare-via-oauth) requests Workers Admin instead of Workers Scripts Write in all three tiers. Register the new scope before rollout; existing grants do not gain it automatically.

@@ -275,6 +275,7 @@ export const SETUP_KEYS = {
   GITHUB_APP_CLIENT_SECRET: 'setup:github_app_client_secret',
   GITHUB_OAUTH_CLIENT_ID: 'setup:github_oauth_client_id',
   GITHUB_SIGN_IN_URL: 'setup:github_sign_in_url',
+  GITHUB_OAUTH_CUSTOM_SCOPES: 'setup:github_oauth_custom_scopes',
   GITHUB_OAUTH_CLIENT_SECRET: 'setup:github_oauth_client_secret',
   // Connect-to-Cloudflare OAuth client, admin-configured in the Setup wizard so a
   // user can authorize their OWN Cloudflare account (3-legged OAuth) instead of
@@ -283,6 +284,7 @@ export const SETUP_KEYS = {
   // getCloudflareProvider. Non-enterprise only — enterprise has no per-user CF
   // deploy flow (it uses BROWSER_RENDER_TOKEN), so these are never set there.
   CLOUDFLARE_OAUTH_CLIENT_ID: 'setup:cloudflare_oauth_client_id',
+  CLOUDFLARE_OAUTH_CUSTOM_SCOPES: 'setup:cloudflare_oauth_custom_scopes',
   CLOUDFLARE_OAUTH_CLIENT_SECRET: 'setup:cloudflare_oauth_client_secret',
   // Deployment-level managed environment. The public trust selection is
   // committed last; PAT and freshness records are configuration-fingerprint scoped

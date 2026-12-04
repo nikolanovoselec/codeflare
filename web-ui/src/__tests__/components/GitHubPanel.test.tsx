@@ -148,6 +148,19 @@ describe('GitHubPanel Component', () => {
     Object.defineProperty(window, 'location', { value: originalLocation, writable: true });
   });
 
+  it('REQ-SETUP-030: connects directly from the GitHub panel when custom scopes are enabled', async () => {
+    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: false, customScopesEnabled: true });
+    const originalLocation = window.location;
+    const mockLocation = { href: '', search: '', pathname: '/app/' };
+    Object.defineProperty(window, 'location', { value: mockLocation, writable: true });
+    try {
+      render(() => <GitHubPanel />);
+      fireEvent.click(await screen.findByTestId('github-connect-btn'));
+      expect(screen.queryByTestId('github-tier-dialog')).not.toBeInTheDocument();
+      expect(mockLocation.href).toBe('/api/github/connect');
+    } finally { Object.defineProperty(window, 'location', { value: originalLocation, writable: true }); }
+  });
+
   it('connects directly with a bare URL and never opens the tier dialog in enterprise mode', async () => {
     sessionStore.setEnterpriseMode(true);
     try {

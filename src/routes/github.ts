@@ -16,7 +16,7 @@ import { getContainer } from '@cloudflare/containers';
 import type { Env } from '../types';
 import { authMiddleware, AuthVariables } from '../middleware/auth';
 import { createRateLimiter } from '../middleware/rate-limit';
-import { getBaseUrl } from '../lib/kv-keys';
+import { getBaseUrl, SETUP_KEYS } from '../lib/kv-keys';
 import { D1SessionRepository } from '../lib/session-repository';
 import { signOauthState } from '../lib/oauth-state';
 import { githubScopeForTier } from '../lib/oauth-scopes';
@@ -111,7 +111,9 @@ app.get('/status', async (c) => {
   const [status, provider, signInUrl] = await Promise.all([
     getGithubConnectionStatus(c.env, c.get('bucketName')), getGithubProvider(c.env), readGithubSignInUrl(c.env),
   ]);
-  return c.json({ enabled: true, configured: provider !== null, ...status, ...(signInUrl && { signInUrl }) });
+  const customScopesEnabled = provider?.source === 'oauth' && (await c.env.KV.get(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES)) !== null;
+  return c.json({ enabled: true, configured: provider !== null, ...status, ...(signInUrl && { signInUrl }),
+    ...(customScopesEnabled && { customScopesEnabled }) });
 });
 
 const OwnedRepoProfile = z.object({
@@ -222,9 +224,9 @@ app.get('/connect', connectRateLimiter, async (c) => {
   // bucket (the callback re-derives identity from the ambient cookie).
   const state = await signOauthState(secret, c.get('bucketName'));
   const redirectUri = `${base}${CONNECT_CALLBACK_PATH}`;
-  // Scope tier (minimal|recommended|advanced) from the connect URL; the OAuth-App
-  // path honours it, the GitHub App path ignores it (fixed App permissions).
-  const scope = githubScopeForTier(c.req.query('tier'));
+  // GitHub Apps use fixed permissions and ignore both tiers and custom scopes.
+  const custom = provider.source === 'oauth' ? await c.env.KV.get(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES) : null;
+  const scope = custom?.replaceAll('\n', ' ') ?? githubScopeForTier(c.req.query('tier'));
   return c.redirect(provider.authorizeUrl({ state, redirectUri, scope }));
 });
 

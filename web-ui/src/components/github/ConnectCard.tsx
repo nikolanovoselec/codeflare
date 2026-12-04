@@ -20,9 +20,10 @@ const ConnectCard: Component<{ compact?: boolean; connected?: boolean; reconnect
   const [tier, setTier] = createSignal<ScopeTier>('recommended');
   const [btnRef, setBtnRef] = createSignal<HTMLButtonElement>();
 
+  const directConnect = () => sessionStore.enterpriseMode || githubStore.status?.customScopesEnabled;
   const connect = (t?: ScopeTier) => {
     const base = githubConnectUrl();
-    if (sessionStore.enterpriseMode || !t) {
+    if (directConnect() || !t) {
       window.location.href = base;
       return;
     }
@@ -33,7 +34,7 @@ const ConnectCard: Component<{ compact?: boolean; connected?: boolean; reconnect
   let signInDialog: HTMLDialogElement | undefined;
   let openedSignInUrl: string | undefined;
   const continueConnect = () => {
-    if (sessionStore.enterpriseMode) {
+    if (directConnect()) {
       connect();
       return;
     }
@@ -116,7 +117,7 @@ const ConnectCard: Component<{ compact?: boolean; connected?: boolean; reconnect
           how Dashboard.tsx mounts CreateSessionDialog — the "+ New Session"
           picker). Without it the popover/bottom-sheet positions against the
           panel box instead of the viewport. */}
-      <Show when={!sessionStore.enterpriseMode}>
+      <Show when={!directConnect()}>
         <Portal>
           <TierChooserDialog
             open={dialogOpen()}

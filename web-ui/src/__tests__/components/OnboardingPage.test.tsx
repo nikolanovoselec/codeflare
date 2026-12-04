@@ -163,6 +163,18 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
     expect(cloudflare.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('REQ-SETUP-030: opens OAuth directly without tier inputs when custom scopes are enabled', async () => {
+    mockGetGithubStatus.mockResolvedValue({ enabled: true, connected: false, customScopesEnabled: true });
+    mockGetCloudflareStatus.mockResolvedValue({ configured: true, connected: false, customScopesEnabled: true });
+    render(() => <OnboardingPage />);
+    for (const provider of ['github', 'cloudflare']) {
+      const button = await screen.findByTestId(`${provider}-connect-btn`);
+      await waitFor(() => expect(screen.queryByTestId(`${provider}-tier`)).not.toBeInTheDocument());
+      fireEvent.click(button);
+      expect(mockLocation.href).toBe(`/api/${provider}/connect`);
+    }
+  });
+
   // REQ-AGENT-028: both provider parents own the recommended default and selected-tier navigation.
   it('shows the connect affordance (with the connect URL) for both providers when disconnected', async () => {
     render(() => <OnboardingPage />);

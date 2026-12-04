@@ -91,6 +91,41 @@ describe('POST /admin/configuration-previews (REQ-SETUP-018)', () => {
     mockAuthReject = false;
   });
 
+  it.each([
+    ['cloudflareConnection', { clientId: 'cf-client', replacementSecret: 'test-secret' },
+      ' workers-scripts:edit \r\nzone.read', 'workers-scripts.edit\nzone.read'],
+    ['github', { providerType: 'oauth', appClientId: '', oauthClientId: 'gh-client', oauthReplacementSecret: 'test-secret' },
+      ' public_repo \r\nuser:email', 'public_repo\nuser:email'],
+  ] as const)('REQ-SETUP-030: reviews, applies and disables %s custom scopes', async (section, client, input, canonical) => {
+    const { app } = createApp({ ENCRYPTION_KEY: Buffer.alloc(32, 11).toString('base64') });
+    const request = { section, baseRevision: 0, values: { ...client, customScopes: input } };
+    for (const customScopes of ['', 'read:user repo', 'repo\nrepo']) {
+      expect((await post(app, { ...request, values: { ...client, customScopes } })).status).toBe(400);
+    }
+    const apply = (baseRevision: number, customScopes: string | null) => app.request('/admin/configuration-runs', { method: 'POST',
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify({ section, baseRevision, values: { ...client, customScopes } }) });
+    mockRole = 'user';
+    expect((await post(app, request)).status).toBe(403);
+    expect((await apply(0, input)).status).toBe(403);
+    mockRole = 'admin';
+    const preview = await post(app, request);
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toMatchObject({ changes: expect.arrayContaining([
+      expect.objectContaining({ field: 'customScopes', after: canonical }),
+    ]) });
+    const reload = async () => (await (await app.request('/admin/configuration')).json()) as { sections: Record<string, { customScopes?: string }> };
+    expect((await reload()).sections[section].customScopes).toBeUndefined();
+    for (const [revision, submitted, saved] of [[0, input, canonical], [1, null, undefined]] as const) {
+      const response = await apply(revision, submitted);
+      expect(response.status).toBe(200);
+      const events = (await response.text()).trim().split('\n');
+      expect(JSON.parse(events.at(-1)!)).toMatchObject({ run: { state: 'succeeded' } });
+      const { sections } = await reload();
+      expect(sections[section].customScopes).toBe(saved);
+      expect(sections[section === 'github' ? 'cloudflareConnection' : 'github'].customScopes).toBeUndefined();
+    }
+  });
+
   it.each(administrationModes)('REQ-SETUP-017/018/024: %s Integrations previews, directly applies and reloads encrypted OAuth registration with blank-secret preservation', async (_mode, overrides) => {
     const encryptionKey = Buffer.alloc(32, 11).toString('base64');
     const { app, kv } = createApp({ ...overrides, ENCRYPTION_KEY: encryptionKey });

@@ -926,6 +926,30 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 
 ---
 
+### REQ-SETUP-030: Custom integration OAuth scopes
+
+**Intent:** Let administrators match a configured integration's OAuth client permissions without changing the default scope tiers.
+
+**Applies To:** Admin
+
+**Acceptance Criteria:**
+
+1. In Environment → Integrations, administrators can enable a separate custom scope list for Cloudflare and GitHub OAuth App. The input appears only while enabled. Review does not save; Apply saves the normalized list or turns it off. <!-- @impl: src/lib/admin-configuration.ts::validateConfigurationValues --> <!-- @impl: src/lib/admin-configuration.ts::executeConfigurationTask --> <!-- @impl: web-ui/src/components/admin/EnvironmentAreaFields.tsx::CustomScopeFields --> <!-- @test: src/__tests__/routes/admin-configuration-preview.test.ts (REQ-SETUP-030: reviews, applies and disables %s custom scopes) --> <!-- @test: web-ui/src/__tests__/components/EnvironmentAreaFields.test.tsx (REQ-SETUP-030: %s shows scope input only when enabled and submits the edited list) -->
+2. For a configured custom list, the server sends only the saved scopes to the provider, ignoring the user's tier choice or scope query. GitHub Apps retain their fixed permissions. <!-- @impl: src/routes/cloudflare.ts::app --> <!-- @impl: src/routes/github.ts::app --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-SETUP-030: uses only the saved Cloudflare scopes for Connect and reports custom mode) --> <!-- @test: src/__tests__/routes/github.test.ts (REQ-SETUP-030: uses only saved scopes for GitHub OAuth Apps and never for GitHub Apps) -->
+3. With custom scopes enabled, Connect and Re-authorize skip level selection. Ordinary connection status exposes the enabled flag, not the scope list. <!-- @impl: web-ui/src/components/connect/OAuthConnectCard.tsx::OAuthConnectCard --> <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/OnboardingPage.test.tsx (REQ-SETUP-030: opens OAuth directly without tier inputs when custom scopes are enabled) --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-SETUP-030: connects directly from the GitHub panel when custom scopes are enabled) --> <!-- @test: web-ui/src/__tests__/components/settings/DeployKeysSection.test.tsx (REQ-SETUP-030: reauthorizes with custom scopes without a picker or disconnect) -->
+
+**Constraints:** Use one provider scope per line. Cloudflare accepts colon shorthand for dot IDs. A custom list does not inherit any tier scopes; existing grants are not rewritten. Turning it off restores the default flow.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-SETUP-018](#req-setup-018-stateless-environment-preview-and-bounded-execution), [REQ-AGENT-028](agents.md#req-agent-028-deploy-credential-token-creation-ux)
+
+**Verification:** Automated: [Admin preview and apply](../../src/__tests__/routes/admin-configuration-preview.test.ts), [Cloudflare redirects](../../src/__tests__/routes/cloudflare-oauth.test.ts), [GitHub redirects](../../src/__tests__/routes/github.test.ts), [Admin editor](../../web-ui/src/__tests__/components/EnvironmentAreaFields.test.tsx), [Guided Setup](../../web-ui/src/__tests__/components/OnboardingPage.test.tsx), [GitHub panel](../../web-ui/src/__tests__/components/GitHubPanel.test.tsx), [Connect settings](../../web-ui/src/__tests__/components/settings/DeployKeysSection.test.tsx)
+
+**Status:** Implemented
+
+---
+
 ### REQ-SETUP-025: Responsive Administration scrolling
 
 **Intent:** Administrators can reach routine controls at every supported viewport size.

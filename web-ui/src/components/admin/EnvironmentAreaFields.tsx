@@ -21,10 +21,32 @@ function text(value: unknown): string { return typeof value === 'string' ? value
 function list(value: unknown): string[] { return Array.isArray(value) ? value.map(String) : []; }
 function lines(value: unknown): string { return list(value).join('\n'); }
 
+const CustomScopeFields: Component<{ saved: string; cloudflare?: boolean }> = props => {
+  const [enabled, setEnabled] = createSignal(Boolean(props.saved));
+  const [scopes, setScopes] = createSignal(props.saved);
+  return <div class="admin-form-wide">
+    <label class="admin-toggle-field">
+      <input name="customScopesEnabled" type="checkbox" checked={enabled()} onChange={event => setEnabled(event.currentTarget.checked)} />
+      <span>Custom scope definition</span>
+    </label>
+    <Show when={enabled()}>
+      <label class="admin-form-field"><span>OAuth scopes, one per line</span>
+        <textarea name="customScopes" rows="4" required maxLength={4096} value={scopes()}
+          onInput={event => setScopes(event.currentTarget.value)} />
+      </label>
+      <p class="admin-help-text">New connections request only these scopes. {props.cloudflare
+        ? 'Use Cloudflare scope IDs such as workers-scripts.admin (or workers-scripts:admin). Include offline_access if you need token refresh.'
+        : 'Use GitHub OAuth App scopes such as repo or read:user.'}</p>
+    </Show>
+  </div>;
+};
+
 const EnvironmentAreaFields: Component<Props> = (props) => {
   const current = () => record(props.current);
   const jwtCurrent = () => record(current().jwtStamping);
   const [jwtMode, setJwtMode] = createSignal(text(jwtCurrent().mode) || 'off');
+  const [githubProvider, setGithubProvider] = createSignal(text(current().providerType) || 'app');
+  const [cloudflareClientId, setCloudflareClientId] = createSignal(text(current().clientId));
   const field = (name: string, label: string, type = 'text', value: unknown = current()[name]) => (
     <label class="admin-form-field"><span>{label}</span><input name={name} type={type} value={value === null || value === undefined ? '' : String(value)} /></label>
   );
@@ -87,11 +109,18 @@ const EnvironmentAreaFields: Component<Props> = (props) => {
       {toggle('enabled', 'Enable managed environment', current().enabled === true)}{field('repository', 'Curation repository')}{field('personalAccessToken', 'Replacement personal access token', 'password', '')}{field('publicKey', 'Ed25519 public key (hex)', 'text', '')}{toggle('immutableResources', 'Keep managed resources immutable')}{toggle('disableUserCreatedResources', 'Disable user-created resources')}
     </Match>
     <Match when={props.section === 'github'}>
-      <label class="admin-form-field"><span>Provider</span><select name="providerType" value={text(current().providerType) || 'app'}><option value="app">GitHub App</option><option value="oauth">OAuth App</option></select></label>
+      <label class="admin-form-field"><span>Provider</span><select name="providerType" value={githubProvider()} onChange={event => setGithubProvider(event.currentTarget.value)}><option value="app">GitHub App</option><option value="oauth">OAuth App</option></select></label>
       {field('signInUrl', 'Corporate GitHub sign-in URL (optional)', 'url')}
       {field('appClientId', 'GitHub App client ID')}{field('appReplacementSecret', 'Replacement App secret', 'password', '')}{field('oauthClientId', 'OAuth client ID')}{field('oauthReplacementSecret', 'Replacement OAuth secret', 'password', '')}
+      <Show when={githubProvider() === 'oauth'}><CustomScopeFields saved={text(current().customScopes)} /></Show>
     </Match>
-    <Match when={props.section === 'cloudflareConnection'}>{field('clientId', 'Cloudflare OAuth client ID')}{field('replacementSecret', 'Replacement client secret', 'password', '')}</Match>
+    <Match when={props.section === 'cloudflareConnection'}>
+      <label class="admin-form-field"><span>Cloudflare OAuth client ID</span>
+        <input name="clientId" value={cloudflareClientId()} onInput={event => setCloudflareClientId(event.currentTarget.value)} />
+      </label>
+      {field('replacementSecret', 'Replacement client secret', 'password', '')}
+      <Show when={cloudflareClientId().trim()}><CustomScopeFields cloudflare saved={text(current().customScopes)} /></Show>
+    </Match>
     <Match when={props.section === 'usageReports'}>
       {toggle('enabled', 'Enable monthly reports', current().enabled === true)}{textarea('recipients', 'Recipients, one email per line', lines(current().recipients))}{field('day', 'Local delivery day (1–31)', 'number', current().day ?? 1)}{field('hour', 'Local delivery hour (0–23)', 'number', current().hour ?? 9)}
       <label class="admin-form-field"><span>IANA timezone</span><select name="timezone" value={text(current().timezone) || 'UTC'}><For each={ianaTimezoneOptions(text(current().timezone) || 'UTC')}>{(timezone) => <option value={timezone}>{timezone}</option>}</For></select></label>
@@ -147,8 +176,10 @@ export function environmentValues(section: ConfigurationSection, mode: Administr
       syncPolicyMode: checked(data, 'syncPolicyMode') ? 'include' : 'exclude',
     };
     case 'managedEnvironment': return checked(data, 'enabled') ? { enabled: true, repository: value(data, 'repository'), personalAccessToken: value(data, 'personalAccessToken'), publicKey: value(data, 'publicKey'), immutableResources: checked(data, 'immutableResources'), disableUserCreatedResources: checked(data, 'disableUserCreatedResources') } : { enabled: false };
-    case 'github': return { providerType: value(data, 'providerType'), appClientId: value(data, 'appClientId'), appReplacementSecret: value(data, 'appReplacementSecret'), oauthClientId: value(data, 'oauthClientId'), oauthReplacementSecret: value(data, 'oauthReplacementSecret'), signInUrl: value(data, 'signInUrl') };
-    case 'cloudflareConnection': return { clientId: value(data, 'clientId'), replacementSecret: value(data, 'replacementSecret') };
+    case 'github': return { providerType: value(data, 'providerType'), appClientId: value(data, 'appClientId'), appReplacementSecret: value(data, 'appReplacementSecret'), oauthClientId: value(data, 'oauthClientId'), oauthReplacementSecret: value(data, 'oauthReplacementSecret'), signInUrl: value(data, 'signInUrl'),
+      ...(value(data, 'providerType') === 'oauth' && { customScopes: checked(data, 'customScopesEnabled') ? value(data, 'customScopes') : null }) };
+    case 'cloudflareConnection': return { clientId: value(data, 'clientId'), replacementSecret: value(data, 'replacementSecret'),
+      customScopes: checked(data, 'customScopesEnabled') ? value(data, 'customScopes') : null };
     case 'usageReports': return checked(data, 'enabled') ? { enabled: true, recipients: split(data.get('recipients')), day: Number(value(data, 'day')), hour: Number(value(data, 'hour')), timezone: value(data, 'timezone') } : { enabled: false };
   }
 }

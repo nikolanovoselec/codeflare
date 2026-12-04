@@ -108,6 +108,15 @@ describe('DeployKeysSection (Settings Integrations)', () => {
     }
   });
 
+  it('REQ-SETUP-030: reauthorizes with custom scopes without a picker or disconnect', async () => {
+    mockGetCloudflareStatus.mockResolvedValue({ configured: true, connected: true, accountId: 'selected', customScopesEnabled: true });
+    render(() => <DeployKeysSection />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Re-authorize' }));
+    expect(screen.queryByRole('radiogroup', { name: 'Access level' })).not.toBeInTheDocument();
+    expect(mockDisconnectCloudflare).not.toHaveBeenCalled();
+    expect(location.href).toBe('/api/cloudflare/connect');
+  });
+
   it('keeps account selection and refreshed selected identity for connected users', async () => {
     const accounts = [{ id: 'a', name: 'Acct A' }, { id: 'b', name: 'Acct B' }];
     mockGetCloudflareStatus.mockResolvedValue({ configured: true, connected: true, accounts });
