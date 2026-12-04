@@ -757,13 +757,15 @@ const gatewayModels = [
   { provider: 'codeflare-gateway', id: 'dynamic-0002', name: 'Dynamic Route - Approved dynamic route' },
 ];
 const modelWrites = [];
+const projectsPath = 'api/machines/local/projects';
+const workspacesPath = `${projectsPath}/fixture-project/workspaces`;
 const gateway = new Map(Object.entries({
   'api/config': { config: {}, effectiveConfig: {}, configSources: {}, enforcedSettings: {} },
   'api/machines': { machines: [{ id: 'local', name: 'Codeflare', kind: 'local', status: 'online', createdAt: created, updatedAt: created }] },
   'api/machines/local/health': { machineId: 'local', ok: true, status: 'online', checkedAt: created },
   'api/machines/local/sessions/unread': { catalogId: bound, catalogRevision: 0, sessions: [] },
-  'api/machines/local/projects': [{ id: 'fixture-project', name: 'Fixture', path: cwd, createdAt: created }],
-  'api/machines/local/projects/fixture-project/workspaces': {
+  [projectsPath]: [{ id: 'fixture-project', name: 'Fixture', path: cwd, createdAt: created }],
+  [workspacesPath]: {
     status: 'folder', projectId: 'fixture-project', diagnostics: [],
     workspaces: [{ id: 'fixture-workspace', projectId: 'fixture-project', label: 'Fixture', path: cwd, isMain: true, effectiveConfig: {} }],
   },
@@ -798,6 +800,7 @@ let terminalCount = 1;
 let fixtureLoads = 0;
 let servedModules = 0;
 let unchangedIntent = false;
+let startupDiscovery;
 const server = createServer(async (req, res) => {
   if (req.method === 'POST' && req.url === '/fixture-result') {
     const chunks = [];
@@ -833,6 +836,16 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (req.method === 'GET' && gateway.has(scoped)) {
+    const probe = startupDiscovery;
+    if (probe && prefix === attachment && (scoped === projectsPath || scoped === workspacesPath)) {
+      const rejectWorkspace = scoped === workspacesPath && probe.rejectEarly;
+      if (rejectWorkspace) probe.rejectEarly = false;
+      await probe.release;
+      if (rejectWorkspace) {
+        res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Fixture workspace resolution unavailable' }));
+        return;
+      }
+    }
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(gateway.get(scoped)));
     return;
   }
@@ -1119,12 +1132,7 @@ async function verifyStockTranscriptControls(child, origin) {
   }))`);
   await navigate(savedPointer);
   await verifyPassive('deep link to another conversation');
-  const startupOffset = startupEvents.length;
-  await navigate(bound);
-  const navigationReads = startupEvents.slice(startupOffset);
-  const workspaceRead = navigationReads.findIndex(event => event.pathname.endsWith('/projects/fixture-project/workspaces') && event.requested);
-  const projectsLoaded = navigationReads.findIndex(event => event.pathname.endsWith('/api/machines/local/projects') && event.finished);
-  assert.ok(workspaceRead >= 0 && projectsLoaded > workspaceRead, 'embedded startup overlaps workspace resolution with project discovery');
+  await verifyEmbeddedDiscovery(false);
   await until('stock Terminal activation', () => page('window.fixtureTerminalStarted'), Boolean);
   await until('unread catalog and bound notification read', () => startupEvents, events =>
     events.some(event => event.pathname.endsWith('/sessions/unread') && event.status === 200)
@@ -1418,6 +1426,40 @@ async function verifyStockTranscriptControls(child, origin) {
   assert.deepEqual(startupEvents.filter(event => event.pathname.endsWith('/terminal.list') && event.requested), [],
     'embedded startup and explicit invalidation do not request terminal inventory');
   await verifyStandaloneStartup();
+  await verifyEmbeddedDiscovery(true);
+
+  async function verifyEmbeddedDiscovery(rejectEarly) {
+    const offset = startupEvents.length;
+    const reads = () => startupEvents.slice(offset);
+    const workspace = event => event.pathname === attachment + workspacesPath;
+    const snapshot = event => event.pathname === `${attachment}api/machines/local/sessions/${bound}/transcript-snapshot`;
+    let release;
+    startupDiscovery = { rejectEarly, release: new Promise(resolve => { release = resolve; }) };
+    try {
+      const { errorText } = await send('Page.navigate', { url: app(bound) });
+      assert.equal(errorText, undefined);
+      // Neither response is released until both requests have started.
+      await until('parallel embedded project and workspace reads', reads, events =>
+        events.some(event => event.pathname === attachment + projectsPath && event.requested)
+        && events.some(event => workspace(event) && event.requested));
+      release();
+      await waitCurrent('embedded discovery selects the bound conversation', bound);
+      await until('bound transcript is ready', () => page(`(() => {
+        const chat = document.querySelector('pi-web-app')?.shadowRoot
+          ?.querySelector('main.chat-view > conversation-layout > chat-view[data-codeflare-history-ready]');
+        return chat?.sessionId === ${JSON.stringify(bound)};
+      })()`), Boolean);
+      const events = reads();
+      const snapshotStart = events.findIndex(event => snapshot(event) && event.requested);
+      assert.ok(snapshotStart >= 0, 'fetch the bound transcript');
+      const workspaceReads = events.slice(0, snapshotStart).filter(workspace);
+      assert.equal(workspaceReads.filter(event => event.requested).length, rejectEarly ? 2 : 1);
+      assert.deepEqual(workspaceReads.flatMap(event => event.status === undefined ? [] : [event.status]), rejectEarly ? [503, 200] : [200]);
+    } finally {
+      release();
+      startupDiscovery = undefined;
+    }
+  }
 
   async function verifyStandaloneStartup() {
     const { errorText } = await send('Page.navigate', { url: app(bound).replace(attachment, standalone) });
@@ -1427,8 +1469,8 @@ async function verifyStockTranscriptControls(child, origin) {
         rows.some(event => event.pathname.endsWith('/terminal.list') && event.finished)
         && rows.some(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === 200)
         && rows.some(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished));
-    const projectsLoaded = events.findIndex(event => event.pathname.endsWith('/api/machines/local/projects') && event.finished);
-    const workspaceRead = events.findIndex(event => event.pathname.endsWith('/projects/fixture-project/workspaces') && event.requested);
+    const projectsLoaded = events.findIndex(event => event.pathname === standalone + projectsPath && event.finished);
+    const workspaceRead = events.findIndex(event => event.pathname === standalone + workspacesPath && event.requested);
     assert.ok(projectsLoaded >= 0 && workspaceRead > projectsLoaded, 'standalone keeps normal discovery order');
     assert.ok(events.findIndex(event => event.pathname.endsWith(`/${bound}/notifications`))
       < events.findIndex(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished),
