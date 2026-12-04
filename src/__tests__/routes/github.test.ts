@@ -220,9 +220,9 @@ describe('REQ-GITHUB-002: safe GitHub card diagnostics', () => {
   const secret = 'private-token-canary';
   const privateData = `https://private.example/owner/repo?code=${secret}`;
   const warning = (outcome: string, operation = 'repos', fields = {}) => {
-    expect(logs.warn.mock.calls).toContainEqual(['GitHub panel outcome', {
-      requestId: 'fixture-request', operation, outcome, ...fields,
-    }]);
+    const matching = logs.warn.mock.calls.filter(([message, data]) => message === 'GitHub panel outcome'
+      && data?.requestId === 'fixture-request' && data.operation === operation && data.outcome === outcome);
+    expect(matching).toEqual([['GitHub panel outcome', { requestId: 'fixture-request', operation, outcome, ...fields }]]);
     const emitted = JSON.stringify([logs.info.mock.calls, logs.warn.mock.calls, logs.error.mock.calls]);
     expect(emitted).not.toContain(secret);
     expect(emitted).not.toContain('private.example');
@@ -290,15 +290,17 @@ describe('REQ-GITHUB-002: safe GitHub card diagnostics', () => {
     expect(unhandled.map(error => error.message)).toEqual(['GitHub connection status lookup failed']);
   });
 
-  it('preserves the original 401 when reactive renewal fails before receiving a response', async () => {
+  it.each([undefined, 503])('preserves the original 401 and the reactive renewal status (%s)', async (renewalStatus) => {
     mockKV._set(KEY, { githubToken: secret, githubTokenSource: 'app', githubLogin: 'private-github-login',
       githubRefreshToken: 'private-refresh-canary', githubTokenExpiresAt: Date.now() + 3_600_000 });
-    mockFetch.mockResolvedValueOnce(new Response(privateData, { status: 401 })).mockRejectedValueOnce(new Error(privateData));
+    mockFetch.mockResolvedValueOnce(new Response(privateData, { status: 401 }));
+    if (renewalStatus === undefined) mockFetch.mockRejectedValueOnce(new Error(privateData));
+    else mockFetch.mockResolvedValueOnce(new Response(privateData, { status: renewalStatus }));
     const response = await createTestApp(ENT).request('/api/github/repos');
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ code: 'GITHUB_REFRESH_UNAVAILABLE' });
     warning('credential_rejected', 'repos', { upstreamStatus: 401 });
-    warning('refresh_unavailable');
+    warning('refresh_unavailable', 'repos', renewalStatus === undefined ? {} : { upstreamStatus: renewalStatus });
   });
 
   it('records a failed grant lookup separately from no usable grant', async () => {

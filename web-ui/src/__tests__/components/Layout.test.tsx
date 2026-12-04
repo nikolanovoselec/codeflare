@@ -576,12 +576,10 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       render(() => <Layout />);
       const mode = await screen.findByRole('button', { name: `Workspace mode: ${label}` });
       expect(mode).toBeDisabled();
-      if (surface === 'terminal') {
-        expect(await screen.findByTestId('workspace-content')).toBeVisible();
-        expect(screen.queryByText('Checking Pi surface…')).not.toBeInTheDocument();
-      } else {
-        expect(await screen.findByText('Checking Pi surface…')).toBeVisible();
-      }
+      if (surface === 'terminal') expect(await screen.findByTestId('workspace-content')).toBeVisible();
+      expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
+      expect(screen.queryByText('Checking Pi surface…')).not.toBeInTheDocument();
+      expect(screen.queryByRole('status', { name: /^LOADING (VIBES|TERMINAL)$/ })).not.toBeInTheDocument();
       confirm(Response.json({ phase: 'active', surface: hostSurface, ...(hostSurface === 'chat' && { chatUrl }) }));
       const confirmedLabel = hostSurface === 'chat' ? 'Vibe Mode' : 'Code Mode';
       await waitFor(() => expect(screen.getByRole('button', { name: `Workspace mode: ${confirmedLabel}` })).toBeEnabled());
@@ -3965,7 +3963,9 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         } else fireEvent.click(await screen.findByRole('button', { name: 'Clone into a session: team/newest' }));
         fireEvent.click(await screen.findByRole('button', { name: /^New Pi session/ }));
         await waitFor(() => expect(window.location.pathname).toBe(`/app/session/${id}`));
-        expect(await screen.findByText('Preparing Chat…')).toBeInTheDocument();
+        expect(screen.queryByText('Preparing Chat…')).not.toBeInTheDocument();
+        expect(screen.queryByRole('status', { name: /^LOADING (VIBES|TERMINAL)$/ })).not.toBeInTheDocument();
+        expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
         const nextPath = '/app/session/fedcba9876543210';
         if (outcome === 'newer route') window.history.pushState(null, '', nextPath);
         if (outcome === 'back then forward') {
@@ -3974,7 +3974,8 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
           expect(window.location.pathname).toBe('/app/');
           window.history.forward();
           await waitFor(() => expect(window.location.pathname).toBe(`/app/session/${id}`));
-          expect(await screen.findByText('Preparing Chat…')).toBeInTheDocument();
+          expect(screen.queryByText('Preparing Chat…')).not.toBeInTheDocument();
+          expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
         }
         finishStart();
         if (outcome === 'ready') expect(await screen.findByTitle('Pi Chat')).toBeInTheDocument();

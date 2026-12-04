@@ -134,6 +134,7 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - Check the [workspace switch shade](../../sdd/spec/agents.md#req-agent-312-workspace-switch-shade) during streaming or a queued follow-up.
 - Expect a 50% black shade over the workspace only, with centered, stacked **LOADING VIBES** or **LOADING TERMINAL** on solid black labels. The words shuffle unless reduced motion is requested.
 - At 1920px and default text size, check for 54px text. At 320px, both words should fit without clipping.
+- Open a new or existing Pi session without switching modes. Verify that neither the switch shade nor the **Preparing Chat…** or **Checking Pi surface…** placeholder appears. [REQ-AGENT-312](../../sdd/spec/agents.md#req-agent-312-workspace-switch-shade) <!-- @impl: web-ui/src/components/Layout.tsx::Layout -->
 - The shade clears on reveal or failure. After failure, input is available only on a confirmed source.
 - If Chat presents a native startup question during the switch, verify the shade is absent and the question accepts input before the destination is ready.
 - Start Code-to-Vibe with a secondary terminal tab. While the shade and picker are visible, click the shade over the tab’s close button. The picker closes, the tab stays open, and the switch continues.

@@ -4,9 +4,9 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
-## 2026-12-04: Larger workspace switch text
+## 2026-12-04: Workspace switch and opening feedback
 
-- [Workspace switch labels](agents.md#req-agent-312-workspace-switch-shade) are three times larger on desktop and scale down on narrow screens.
+- [Workspace switch labels](agents.md#req-agent-312-workspace-switch-shade) are three times larger on desktop and scale down on narrow screens. Ordinary session opening omits the shade and redundant preparation messages.
 
 ## 2026-12-04: Enterprise privacy and idle dashboard traffic
 

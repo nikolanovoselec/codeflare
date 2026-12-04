@@ -1595,8 +1595,8 @@ const Layout: Component<LayoutProps> = (props) => {
                       switching={!!piWebSwitchingTarget()} problem={piWebProblem()}
                       onRetry={retryPiConversation()} />
                   </Show>
-                  <Show when={!piWebStatus() && !piWebProblem()}>
-                    <div class="pi-web-chat__space"><p role="status">{unavailableVibe() ? 'Vibe is unavailable under the current workspace policy.' : awaitingChatStart() ? 'Preparing Chat…' : 'Checking Pi surface…'}</p></div>
+                  <Show when={!piWebStatus() && !piWebProblem() && unavailableVibe()}>
+                    <div class="pi-web-chat__space"><p role="status">Vibe is unavailable under the current workspace policy.</p></div>
                   </Show>
                 </div>
               </Show>

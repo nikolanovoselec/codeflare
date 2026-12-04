@@ -878,11 +878,13 @@ Check current session authority, the transport error and any unresolved mutation
 
 ## GitHub Integration
 
-When the GitHub card appears disconnected, note the time and the affected request’s `X-Request-ID` if available. On the affected Worker, look for a **GitHub panel outcome** with the matching `requestId`. If no event matches, you can’t tell whether the grant is healthy or was deleted.
+When the GitHub card appears disconnected, note the time and the affected request’s `X-Request-ID` if available. On the affected Worker, search Info and Warn for **GitHub panel outcome** and match its `requestId` when available. An absent event does not establish whether the grant is healthy or deleted. <!-- @impl: src/routes/github.ts::logGithubPanelOutcome -->
 
-Compare `operation`, `outcome`, and `upstreamStatus` (when present). `credential_rejected` records a GitHub `401`; `grant_unavailable` means the request did not find a grant usable for that operation. A subsequent renewal failure uses the same request ID, but its status belongs to the renewal step, not to the original repository response.
+Compare `operation`, `outcome`, and `upstreamStatus` when present. `grant_unavailable` means the step found no usable grant. `credential_rejected` records a GitHub `401`; `upstream_http_error` records a different non-success HTTP status. `upstream_transport_error` means the request failed before a reply. `upstream_response_error` means a reply was unusable even if its status was `200`. <!-- @impl: src/routes/github.ts::app -->
 
-Collect only the request ID and these fixed diagnostic fields. Do not collect response bodies, other headers, or credentials. ([REQ-GITHUB-002](../../sdd/spec/github.md#req-github-002-github-panel-and-repository-listing)) <!-- @impl: src/routes/github.ts::logGithubPanelOutcome --> <!-- @impl: src/lib/github-token.ts::resolveGithubToken -->
+A subsequent `refresh_*` failure shares the repository request ID. Its status, if present, belongs to the renewal step, not to the original repository rejection. <!-- @impl: src/routes/github.ts::app --> <!-- @impl: src/lib/github-token.ts::resolveGithubToken -->
+
+Collect only the request ID and these fixed diagnostic fields. Do not collect response bodies, other headers, or credentials. ([REQ-GITHUB-002](../../sdd/spec/github.md#req-github-002-github-panel-and-repository-listing))
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
