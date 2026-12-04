@@ -1152,7 +1152,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Constraints:**
 
 - Ordinary opening preserves [attachment gating](#req-agent-280-attachment-gated-workspace-reveal) and [Start warnings](#req-agent-279-direct-vibe-session-launch).
-- Retain the surface-read error when polling reports unavailability after an observed status or during explicit Chat startup. <!-- @impl: web-ui/src/components/Layout.tsx::piWebProblem --> <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface -->
+- When polling reports unavailability, retain the surface-read diagnostic after an observed status or during explicit Chat startup. Startup progress can hide it. The first transient miss in settled Chat stays silent. <!-- @impl: web-ui/src/components/Layout.tsx::piWebProblem --> <!-- @impl: web-ui/src/components/TerminalArea.tsx::TerminalArea --> <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps the open Chat stable across a transient status failure without hiding sustained failure) -->
 - Retain the error when the visible Chat panel rejects a supplied attachment. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272 AC5: never mounts an old, foreign, or malformed Chat frame for the current generation) -->
 - [Automatic Chat frame retries](#req-agent-275-classic-pi-chat-startup) do not show a recovery message or button.
 
