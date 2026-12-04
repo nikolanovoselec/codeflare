@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-04: Smart Compact package rollback
+
+- [Managed Smart Compact](agents.md#req-agent-222-pi-smart-compact-defaults) returns to 10.8.1 with the startup profile unchanged. Bump Shadow Pins skips 10.9.0, not later releases.
+
 ## 2026-12-04: Custom integration scopes
 
 - [Administration](setup.md#req-setup-030-custom-integration-oauth-scopes) can replace the default tiers separately for Cloudflare and GitHub OAuth App. Connect skips tier selection when an override is enabled.

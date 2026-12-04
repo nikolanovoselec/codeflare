@@ -255,7 +255,7 @@ Use Cloudflare IDs such as `workers-scripts.admin` (`workers-scripts:admin` also
 
 Users go straight to the provider when they choose **Connect** or **Re-authorize**. Applying the setting does not modify existing grants. Turn off the toggle and apply to restore the default tier flow. <!-- @impl: web-ui/src/components/connect/OAuthConnectCard.tsx::OAuthConnectCard -->
 
-Selecting **GitHub App** without a complete registration can leave the deployment OAuth App in use. If that OAuth App still uses a saved list, the GitHub editor displays **GitHub Connect currently uses an OAuth App with these custom scopes**. To restore default scopes without changing providers, select **Reset custom OAuth scopes**, then **Review changes → Apply change**. Leave it unchecked to keep the list; a complete GitHub App ignores the list. <!-- @impl: web-ui/src/components/admin/EnvironmentAreaFields.tsx::EnvironmentAreaFields --> <!-- @impl: src/routes/admin/configuration.ts::app -->
+Selecting **GitHub App** without a complete registration can leave the deployment OAuth App in use. The notice reflects saved settings, not your draft. If the saved provider still uses a custom OAuth list, the GitHub editor displays **GitHub Connect currently uses an OAuth App with these custom scopes**. If your draft makes the fallback active only after Apply, choose **Reload current settings** to see the notice. To restore default scopes without changing providers, select **Reset custom OAuth scopes**, then **Review changes → Apply change**. Leave it unchecked to keep the list; a complete GitHub App ignores the list. <!-- @impl: web-ui/src/components/admin/EnvironmentAreaFields.tsx::EnvironmentAreaFields --> <!-- @impl: src/routes/admin/configuration.ts::app -->
 
 ### GitHub Integration
 
@@ -573,7 +573,7 @@ Users connect GitHub through the dashboard or Guided Setup. Both skip tier selec
 
 After a failed GitHub authorization, retry from the surface you are using:
 
-- **Vibe:** Open the GitHub and Storage drawer. Under **GitHub Details**, choose **NOT CONNECTED. CONNECT GITHUB.** If the card instead says **CLICK HERE TO RECONNECT GITHUB**, use that control.
+- **Vibe:** Open the GitHub and Storage drawer. Under **GitHub Details**, choose **NOT CONNECTED. CONNECT GITHUB.** If the card instead says **CLICK HERE TO RECONNECT GITHUB**, use it. If the account still appears connected, open **GitHub Browser** in the same drawer: use **Manage GitHub connection** when corporate sign-in is configured, or **Reconnect GitHub** if shown after a credential error.
 - **Code:** In the **GitHub** panel, choose **Connect GitHub** when disconnected. If still connected and corporate sign-in is configured, use **Manage GitHub connection**.
 - **Guided Setup:** Use **Connect GitHub** on the GitHub card when disconnected. A connected card has no authorization retry button; finish Guided Setup to return to the dashboard.
 

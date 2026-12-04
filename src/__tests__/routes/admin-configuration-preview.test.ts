@@ -143,6 +143,20 @@ describe('POST /admin/configuration-previews (REQ-SETUP-018)', () => {
     expect([...kv._store]).toEqual(before);
   });
 
+  it('REQ-SETUP-030: settings stay readable when the selected GitHub secret cannot be decrypted', async () => {
+    const { app, kv } = createApp({ OAUTH_CLIENT_ID: 'deployment-client', OAUTH_CLIENT_SECRET: 'test-secret' });
+    const encryptionEnv = { KV: kv, ENCRYPTION_KEY: Buffer.alloc(32, 11).toString('base64') } as unknown as Env;
+    await kv.put(SETUP_KEYS.GITHUB_PROVIDER_TYPE, 'app');
+    await kv.put(SETUP_KEYS.GITHUB_APP_CLIENT_ID, 'saved-app');
+    await encryptAndStore(encryptionEnv.KV, SETUP_KEYS.GITHUB_APP_CLIENT_SECRET, { secret: 'saved-secret' }, await getOrImportKey(encryptionEnv));
+    await kv.put(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES, 'repo');
+    const before = [...kv._store];
+    const response = await app.request('/admin/configuration');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ sections: { github: { providerType: 'app', customScopes: 'repo', customScopesActive: true } } });
+    expect([...kv._store]).toEqual(before);
+  });
+
   it('REQ-SETUP-030: edits and resets active GitHub fallback scopes without blocking provider settings', async () => {
     const { app, kv } = createApp({ OAUTH_CLIENT_ID: 'deployment-client', OAUTH_CLIENT_SECRET: 'test-secret', OAUTH_JWT_SECRET: 'state-secret' });
     await kv.put(SETUP_KEYS.GITHUB_PROVIDER_TYPE, 'oauth');

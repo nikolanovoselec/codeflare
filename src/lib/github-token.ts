@@ -13,7 +13,7 @@
  */
 import type { Env } from '../types';
 import { getDeployKeysKey, getGithubDeployKeysKey, SETUP_KEYS } from './kv-keys';
-import { getAndDecrypt, encryptAndStore, getOrImportKey, readCredentialValue } from './kv-crypto';
+import { encryptAndStore, getOrImportKey, readCredentialValue } from './kv-crypto';
 import { createLogger } from './logger';
 import { readGithubDeployKeys, clearRevokedLegacyGithubGrant, type GithubDeployKeys } from './deploy-credentials';
 import { AppError } from './error-types';
@@ -346,8 +346,8 @@ async function getProviderFromKv(env: Env, source?: 'app' | 'oauth'): Promise<Co
   const clientId = (await env.KV.get(idKey))?.trim();
   if (!clientId) return null;
   const cryptoKey = await getOrImportKey(env);
-  const stored = await getAndDecrypt<StoredGithubSecret>(env.KV, secretKey, cryptoKey);
-  const clientSecret = stored?.secret?.trim();
+  const stored = await readCredentialValue<StoredGithubSecret>(env.KV, secretKey, cryptoKey);
+  const clientSecret = typeof stored?.secret === 'string' ? stored.secret.trim() : '';
   if (!clientSecret) return null;
   return type === 'app'
     ? new GitHubAppUserProvider(env, clientId, clientSecret)

@@ -4489,21 +4489,40 @@ None.
 5. With custom scopes off, the server maps the connect URL's `tier` to the OAuth `scope`, with every tier requesting `workers-scripts.admin` instead of `workers-scripts.write`, plus `analytics.read` for zone analytics and `offline_access` for refresh. <!-- @impl: src/lib/oauth-scopes.ts::cloudflareScopeForTier --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-064 AC5: requests Workers Admin, Analytics read and offline access in every Cloudflare tier) -->
 6. Enterprise supports configured owner Cloudflare OAuth, including its visibility in Settings, independently of administrator Browser Run configuration ([REQ-BROWSER-007](browser-run.md#req-browser-007-enterprise-admin-configured-browser-rendering-token)). <!-- @impl: src/lib/cloudflare-token.ts::getCloudflareProvider --> <!-- @impl: src/routes/cloudflare.ts::app --> <!-- @impl: src/routes/cloudflare-auth.ts::app --> <!-- @impl: src/lib/browser-render-token.ts::applyEnterpriseBrowserToken --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (resolves the configured OAuth client in every deployment mode: %j) --> <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @test: web-ui/src/__tests__/components/enterprise-surface-suppression.test.tsx (REQ-AGENT-018/064: Integrations is not Enterprise-suppressed) -->
 7. The callback rejects forged, expired, or replayed OAuth state before exchanging the code. Valid state is signed, single-use and bound to the initiating owner's bucket. <!-- @impl: src/routes/cloudflare-auth.ts::app --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (GET /auth/cloudflare/connect/callback) -->
-8. With custom scopes enabled, the Cloudflare authorization redirect requests exactly the saved list, ignoring `tier` and `scope` query parameters. <!-- @impl: src/routes/cloudflare.ts::app --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-SETUP-030: uses only the saved Cloudflare scopes for Connect and reports custom mode) -->
-9. Cloudflare connection status reports that custom scopes apply without returning the saved list. <!-- @impl: src/routes/cloudflare.ts::app --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-SETUP-030: uses only the saved Cloudflare scopes for Connect and reports custom mode) -->
 
 **Constraints:**
 
 - One OAuth client per operator account; each user authorizes their own Cloudflare account.
 - The operator's OAuth client must be registered with `token_endpoint_auth_method = client_secret_post`.
 - Only the secret returned at Cloudflare OAuth client creation authenticates; rotated secrets do not.
-- [REQ-SETUP-030](setup.md#req-setup-030-custom-integration-oauth-scopes) governs custom scope requests. The exact OAuth scope set must be granted on the operator's client — see the [Configuration](../../documentation/lanes/configuration.md) lane and verify against `GET /client/v4/oauth/scopes`.
+- [REQ-AGENT-313](#req-agent-313-cloudflare-custom-oauth-scope-requests) governs custom scope requests. The exact OAuth scope set must be granted on the operator's client — see the [Configuration](../../documentation/lanes/configuration.md) lane and verify against `GET /client/v4/oauth/scopes`.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-AGENT-029](#req-agent-029-deploy-credential-propagation-to-container), [REQ-AGENT-235](#req-agent-235-cloudflare-oauth-storage-and-exchange-compatibility)
 
 **Verification:** Automated: [cloudflare-token.test.ts](../../src/__tests__/lib/cloudflare-token.test.ts), [cloudflare-oauth.test.ts](../../src/__tests__/routes/cloudflare-oauth.test.ts), [enterprise-surface-suppression.test.tsx](../../web-ui/src/__tests__/components/enterprise-surface-suppression.test.tsx)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-313: Cloudflare custom OAuth scope requests
+
+**Intent:** Use the administrator's saved Cloudflare scope list without adding defaults or exposing the list in connection status.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. With custom scopes enabled, the Cloudflare authorization redirect requests exactly the saved list, ignoring `tier` and `scope` query parameters. <!-- @impl: src/routes/cloudflare.ts::app --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-SETUP-030: uses only the saved Cloudflare scopes for Connect and reports custom mode) -->
+2. Cloudflare connection status reports that custom scopes apply without returning the saved list. <!-- @impl: src/routes/cloudflare.ts::app --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-SETUP-030: uses only the saved Cloudflare scopes for Connect and reports custom mode) -->
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-064](#req-agent-064-connect-to-cloudflare-via-oauth), [REQ-SETUP-030](setup.md#req-setup-030-custom-integration-oauth-scopes)
+
+**Verification:** Automated: [cloudflare-oauth.test.ts](../../src/__tests__/routes/cloudflare-oauth.test.ts)
 
 **Status:** Implemented
 
