@@ -595,6 +595,33 @@ describe('cleanupUserData', () => {
     expect(await mockKV.get(`deploy-github:${bucketName}`)).toBeNull();
   });
 
+  it.each([false, true])('revokes a legacy GitHub grant only during offboarding and retains it on failure (current grant: %s)', async current => {
+    const legacyKey = `deploy-keys:${bucketName}`;
+    const currentKey = `deploy-github:${bucketName}`;
+    mockKV._set(`user:${email}`, { role: 'user' });
+    mockKV._set(legacyKey, { githubToken: 'old-oauth-grant', githubTokenSource: 'oauth' });
+    if (current) mockKV._set(currentKey, { githubToken: 'current-oauth-grant', githubTokenSource: 'oauth' });
+    const env = createEnv({ OAUTH_CLIENT_ID: 'oauth-cid', OAUTH_CLIENT_SECRET: 'oauth-sec' });
+    const revocations: string[] = [];
+    let allowLegacyRevoke = false;
+    mockFetch.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      if (!String(input).includes('/applications/oauth-cid/token')) return new Response('{}');
+      const token = JSON.parse(String(init?.body)).access_token as string;
+      revocations.push(token);
+      return new Response(null, { status: token === 'old-oauth-grant' && !allowLegacyRevoke ? 503 : 204 });
+    });
+
+    await expect(cleanupUserData(email, env)).rejects.toThrow();
+    expect(await mockKV.get(legacyKey, 'json')).toMatchObject({ githubToken: 'old-oauth-grant' });
+    expect(await mockKV.get(`user:${email}`)).not.toBeNull();
+    allowLegacyRevoke = true;
+    await cleanupUserData(email, env);
+    expect(revocations).toEqual([...(current ? ['current-oauth-grant'] : []), 'old-oauth-grant', 'old-oauth-grant']);
+    expect(await mockKV.get(legacyKey)).toBeNull();
+    expect(await mockKV.get(currentKey)).toBeNull();
+    expect(await mockKV.get(`user:${email}`)).toBeNull();
+  });
+
   it('REQ-AUTH-018 AC3: offboarding retains provider retry credentials and user after failed revocation', async () => {
     mockKV._set(`user:${email}`, { role: 'user' });
     mockKV._set(`deploy-github:${bucketName}`, { githubToken: 'gho_retry', githubTokenSource: 'oauth' });

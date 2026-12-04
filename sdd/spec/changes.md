@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-04: Independent deploy credentials
 
-- [Cloudflare credential saves](agents.md#req-agent-235-cloudflare-oauth-storage-and-exchange-compatibility) no longer overwrite a concurrent GitHub reconnect. Existing Cloudflare grants remain usable. GitHub connections from before the split require one reconnect; Codeflare does not reuse the old token.
+- [Cloudflare credential saves](agents.md#req-agent-235-cloudflare-oauth-storage-and-exchange-compatibility) no longer overwrite a concurrent GitHub reconnect. [Pre-cutover GitHub connections](github.md#req-github-001-github-token-capture-and-storage) require one reconnect or PAT re-entry; existing Cloudflare grants remain usable on the supported upgrade path.
 
 ## 2026-12-04: Deploy receipt lookup recovery
 

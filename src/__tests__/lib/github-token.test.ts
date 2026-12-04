@@ -430,12 +430,13 @@ describe('disconnectGithub', () => {
       githubToken: 'gho_x',
       githubTokenSource: 'oauth',
       githubLogin: 'octo',
-      cloudflareApiToken: 'cf_token',
     } satisfies DeployKeys);
+    mockKV._set(LEGACY_KEY, { cloudflareApiToken: 'cf_token' });
 
     await disconnectGithub(env(), BUCKET);
 
-    expect(await mockKV.get(KEY, 'json')).toEqual({ cloudflareApiToken: 'cf_token' });
+    expect(await getValidGithubToken(env(), BUCKET)).toBeNull();
+    expect(await mockKV.get(LEGACY_KEY, 'json')).toEqual({ cloudflareApiToken: 'cf_token' });
   });
 
   it('fails open and clears an OAuth token when provider configuration is unavailable', async () => {
@@ -467,15 +468,17 @@ describe('disconnectGithub', () => {
 
   it.each(['unconfigured', 'HTTP503', 'transport'] as const)(
     'REQ-AUTH-018 AC3: strict offboarding retains credentials after %s and retry converges', async failure => {
-      const original = { githubToken: 'gho_retry', githubTokenSource: 'oauth', cloudflareApiToken: 'unrelated' } satisfies DeployKeys;
+      const original = { githubToken: 'gho_retry', githubTokenSource: 'oauth' } satisfies DeployKeys;
       mockKV._set(KEY, original);
+      mockKV._set(LEGACY_KEY, { cloudflareApiToken: 'unrelated' });
       if (failure === 'HTTP503') mockFetch.mockResolvedValueOnce({ ok: false, status: 503 });
       if (failure === 'transport') mockFetch.mockRejectedValueOnce(new Error('uncertain revoke'));
       await expect(disconnectGithub(env(failure === 'unconfigured' ? {} : OAUTH_ENV), BUCKET, { strictOffboarding: true })).rejects.toThrow();
       expect(await mockKV.get(KEY, 'json')).toEqual(original);
       mockFetch.mockResolvedValueOnce({ ok: true, status: 204 });
       await disconnectGithub(env(OAUTH_ENV), BUCKET, { strictOffboarding: true });
-      expect(await mockKV.get(KEY, 'json')).toEqual({ cloudflareApiToken: 'unrelated' });
+      expect(await mockKV.get(KEY)).toBeNull();
+      expect(await mockKV.get(LEGACY_KEY, 'json')).toEqual({ cloudflareApiToken: 'unrelated' });
     });
 
   it('does NOT call GitHub revoke for a manually-pasted PAT but still clears it', async () => {

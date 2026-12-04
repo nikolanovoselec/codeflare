@@ -743,18 +743,23 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
   it.each(['PUT', 'DELETE'] as const)('reports the completed provider when a combined %s cannot confirm GitHub', async method => {
     mockKV._set('deploy-github:test-bucket', { githubToken: 'github-old' });
     mockKV._set('deploy-keys:test-bucket', { cloudflareApiToken: 'cloudflare-old' });
-    const error = new Error('storage failure fixture');
+    function failGithubOnce(key: string) {
+      if (key !== 'deploy-github:test-bucket' || failed) return;
+      failed = true;
+      throw new Error('storage failure fixture');
+    }
+    let failed = false;
     if (method === 'PUT') {
       allowProviderValidation();
       const put = mockKV.put.getMockImplementation()!;
       mockKV.put.mockImplementation(async (...args) => {
-        if (args[0] === 'deploy-github:test-bucket') throw error;
+        failGithubOnce(args[0]);
         await put(...args);
       });
     } else {
       const remove = mockKV.delete.getMockImplementation()!;
       mockKV.delete.mockImplementation(async key => {
-        if (key === 'deploy-github:test-bucket') throw error;
+        failGithubOnce(key);
         await remove(key);
       });
     }

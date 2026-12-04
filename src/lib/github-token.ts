@@ -11,11 +11,11 @@
  * The container never holds the real token in enterprise mode (the interceptor injects
  * it at the github.com boundary); this module is the single server-side source of truth.
  */
-import type { Env } from '../types';
-import { getGithubDeployKeysKey, SETUP_KEYS } from './kv-keys';
-import { getAndDecrypt, encryptAndStore, getOrImportKey } from './kv-crypto';
+import type { DeployKeys, Env } from '../types';
+import { getDeployKeysKey, getGithubDeployKeysKey, SETUP_KEYS } from './kv-keys';
+import { getAndDecrypt, encryptAndStore, getOrImportKey, readCredentialValue } from './kv-crypto';
 import { createLogger } from './logger';
-import { readGithubDeployKeys, type GithubDeployKeys } from './deploy-credentials';
+import { readGithubDeployKeys, writeCloudflareDeployKeys, type GithubDeployKeys } from './deploy-credentials';
 import { githubScopeForTier } from './oauth-scopes';
 
 const logger = createLogger('github-token');
@@ -458,18 +458,39 @@ export async function connectGithub(
   return conn;
 }
 
+async function revokeGithubConnection(env: Env, token: string): Promise<void> {
+  const provider = await getGithubProvider(env);
+  if (!provider) throw new Error('GitHub provider unavailable');
+  await provider.revoke(token);
+}
+
+/** Only strict offboarding may read the retired GitHub fields, and only to revoke them. */
+async function revokeLegacyGithubConnection(env: Env, bucketName: string, alreadyRevoked?: string): Promise<void> {
+  const key = await getOrImportKey(env);
+  const legacyKey = getDeployKeysKey(bucketName);
+  const legacy = await readCredentialValue<GithubDeployKeys>(env.KV, legacyKey, key);
+  const conn = readConnection(legacy);
+  if (!conn || conn.source === 'pat') return;
+  if (conn.accessToken !== alreadyRevoked) await revokeGithubConnection(env, conn.accessToken);
+  // Don't repeat a confirmed revoke if later offboarding fails. Keep Cloudflare's
+  // fields available for its separate provider handoff.
+  const current = await readCredentialValue<DeployKeys>(env.KV, legacyKey, key);
+  if (current?.githubToken === conn.accessToken) await writeCloudflareDeployKeys(env, bucketName, current);
+}
+
 /** Ordinary disconnect clears locally on provider failure; strict offboarding retains retry authority. */
 export async function disconnectGithub(env: Env, bucketName: string, options: { strictOffboarding?: boolean } = {}): Promise<void> {
   const conn = readConnection(await readDeployKeys(env, bucketName));
   if (conn && conn.source !== 'pat') {
     try {
-      const provider = await getGithubProvider(env);
-      if (!provider) throw new Error('GitHub provider unavailable');
-      await provider.revoke(conn.accessToken);
+      await revokeGithubConnection(env, conn.accessToken);
     } catch (err) {
       if (options.strictOffboarding) throw err;
       logger.warn('GitHub token revocation failed; clearing local credentials', { err: String(err) });
     }
   }
   await clearGithubConnection(env, bucketName);
+  if (options.strictOffboarding) {
+    await revokeLegacyGithubConnection(env, bucketName, conn?.source === 'pat' ? undefined : conn?.accessToken);
+  }
 }

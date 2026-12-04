@@ -773,7 +773,7 @@ it.each([['default', {}], ['saas', { SAAS_MODE: 'active' }], ['enterprise', ENT]
     });
     const env = { ...mode, OAUTH_CLIENT_ID: 'oauth-cid', OAUTH_CLIENT_SECRET: 'oauth-sec', OAUTH_JWT_SECRET: 'state-secret' };
     const app = createTestApp(env);
-    mockKV._set(KEY, { cloudflareApiToken: 'prior-cloudflare-grant', cloudflareAccountId: 'account' } satisfies DeployKeys);
+    mockKV._set('deploy-keys:test-bucket', { cloudflareApiToken: 'prior-cloudflare-grant', cloudflareAccountId: 'account' } satisfies DeployKeys);
     const before = await mockKV.get(KEY);
     const connect = await app.request('/api/github/connect');
     expect(connect.status).toBe(302);
@@ -795,11 +795,12 @@ it.each([['default', {}], ['saas', { SAAS_MODE: 'active' }], ['enterprise', ENT]
     expect(connected.headers.get('location')).toContain('github=connected');
     expect(connected.headers.get('set-cookie')).toBeNull();
     expect(await getValidGithubToken({ KV: mockKV, ...env } as Env, 'test-bucket')).toBe('gho_added_grant');
-    expect(await mockKV.get(KEY, 'json')).toMatchObject({ cloudflareApiToken: 'prior-cloudflare-grant', cloudflareAccountId: 'account',
-      githubToken: 'gho_added_grant', githubLogin: 'octo' });
+    expect(await mockKV.get(KEY, 'json')).toMatchObject({ githubToken: 'gho_added_grant', githubLogin: 'octo' });
+    expect(await mockKV.get('deploy-keys:test-bucket', 'json')).toEqual({ cloudflareApiToken: 'prior-cloudflare-grant', cloudflareAccountId: 'account' });
     mockFetch.mockResolvedValueOnce(ok({}));
     const disconnected = await app.request('/api/github/disconnect', { method: 'POST' });
     expect(disconnected.status).toBe(200);
     expect(await disconnected.json()).toEqual({ success: true });
-    expect(await mockKV.get(KEY, 'json')).toEqual({ cloudflareApiToken: 'prior-cloudflare-grant', cloudflareAccountId: 'account' });
+    expect(await getValidGithubToken({ KV: mockKV, ...env } as Env, 'test-bucket')).toBeNull();
+    expect(await mockKV.get('deploy-keys:test-bucket', 'json')).toEqual({ cloudflareApiToken: 'prior-cloudflare-grant', cloudflareAccountId: 'account' });
   });
