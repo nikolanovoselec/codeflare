@@ -1410,12 +1410,12 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7 })];
     window.history.replaceState(null, '', `/app/session/${id}`);
     let failure: 'network' | 'server' | undefined;
-    let finishSwitch: (() => void) | undefined;
+    let finishSwitch: ((response: Response) => void) | undefined;
     vi.useFakeTimers();
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       if (url === `${prefix}_switch` && init?.method === 'POST') {
         return new Promise<Response>(resolve => {
-          finishSwitch = () => resolve(Response.json({ phase: 'active', surface: 'chat', chatUrl }));
+          finishSwitch = resolve;
         });
       }
       if (url !== `${prefix}_switch?generation=7`) return Response.json({});
@@ -1451,9 +1451,15 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       await vi.advanceTimersByTimeAsync(0);
       expect(screen.getByText(problem)).toBeInTheDocument();
       expect(screen.getByTitle('Pi Chat')).toBe(frame);
+
+      finishSwitch!(Response.json({ error: 'fixture unavailable' }, { status: 503 }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(screen.getAllByRole('status').find(node => node.textContent === 'Could not confirm the switch.')).toBeVisible();
+      expect(screen.queryByText(problem)).not.toBeInTheDocument();
+      expect(screen.getByTitle('Pi Chat')).toBe(frame);
     } finally {
       cleanup();
-      finishSwitch?.();
+      finishSwitch?.(Response.json({ phase: 'active', surface: 'chat', chatUrl }));
       vi.unstubAllGlobals();
       vi.useRealTimers();
     }
@@ -1793,17 +1799,33 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     const id = 'abcdef0123456789';
     mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7 })];
     window.history.replaceState(null, '', `/app/session/${id}`);
-    vi.stubGlobal('fetch', async (url: string) => url.startsWith(`/api/pi-web/${id}/_switch`)
-      ? Response.json({ phase: 'failed', surface: null, target: 'chat', recovery: 'reopen-session',
-        requestId: 'd00c2f0c-c268-44ad-a23a-384e27941ad1' })
-      : Response.json({}));
+    let statusUnavailable = false;
+    let failedStatusRead = false;
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url !== `/api/pi-web/${id}/_switch?generation=7`) return Response.json({});
+      if (statusUnavailable) {
+        failedStatusRead = true;
+        return Response.json({ error: 'fixture unavailable' }, { status: 503 });
+      }
+      return Response.json({ phase: 'failed', surface: null, target: 'chat', recovery: 'reopen-session',
+        requestId: 'd00c2f0c-c268-44ad-a23a-384e27941ad1' });
+    });
     try {
       render(() => <Layout />);
-      const guidance = await screen.findAllByText('Stop and reopen the session to continue.');
-      expect(guidance.some(node => node.getAttribute('role') === 'status')).toBe(true);
+      await vi.advanceTimersByTimeAsync(0);
+      const guidance = 'Stop and reopen the session to continue.';
+      expect(screen.getAllByText(guidance).some(node => node.getAttribute('role') === 'status')).toBe(true);
       expect(screen.queryByRole('button', { name: /^(retry switch|retry conversation|open chat)$/i })).not.toBeInTheDocument();
       expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
-    } finally { cleanup(); vi.unstubAllGlobals(); }
+
+      statusUnavailable = true;
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(failedStatusRead).toBe(true);
+      expect(screen.getAllByRole('status').find(node => node.textContent === guidance)).toBeVisible();
+      expect(screen.queryByText('Could not read the current Pi surface.')).not.toBeInTheDocument();
+    } finally { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); }
   });
 
   it('keeps the original native terminal reachable while the Host waits for a new launcher registration', async () => {
