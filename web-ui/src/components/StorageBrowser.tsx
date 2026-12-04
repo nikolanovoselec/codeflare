@@ -1,7 +1,7 @@
-import { Component, Show, on, createSignal, createMemo, createEffect } from 'solid-js';
+import { Component, Show, on, onCleanup, createSignal, createMemo, createEffect } from 'solid-js';
 import { storageStore } from '../stores/storage';
 import { sessionStore } from '../stores/session';
-import { downloadFile, type DownloadResult } from '../lib/download';
+import { createStorageDownloadPolicy, downloadFile, type DownloadResult } from '../lib/download';
 import { extractFilesFromDrop } from '../lib/file-upload';
 import { ALWAYS_VISIBLE_SPECIAL_PREFIXES } from '../lib/special-folders';
 import Button from './ui/Button';
@@ -11,7 +11,7 @@ import FileList from './storage/FileList';
 import UploadQueue from './storage/UploadQueue';
 import '../styles/storage-browser.css';
 
-const StorageBrowser: Component<{ active?: boolean; onEntry?: () => Promise<boolean> | undefined }> = (props) => {
+const StorageBrowser: Component<{ active?: boolean; onEntry?: () => Promise<boolean>; verifyPolicy?: () => boolean | Promise<boolean> }> = (props) => {
   const [isDragOver, setIsDragOver] = createSignal(false);
   // SEARCH UI DISABLED 2026-05-18 (sync-v2): the setter is unused at
   // runtime because the toolbar button that flipped it was removed.
@@ -25,14 +25,20 @@ const StorageBrowser: Component<{ active?: boolean; onEntry?: () => Promise<bool
   const workspaceSyncEnabled = createMemo(() => sessionStore.preferences.workspaceSyncEnabled === true);
 
   let searchInputRef: HTMLInputElement | undefined;
-  let entryPolicy: Promise<boolean> | undefined;
+  const storagePolicy = createStorageDownloadPolicy(() => props.onEntry?.());
 
   createEffect(on(() => props.active !== false, (active) => {
-    entryPolicy = active ? props.onEntry?.() : undefined;
+    storagePolicy.setActive(active);
     if (!active) return;
     void storageStore.refreshListingOnReturn();
     void storageStore.fetchStats();
   }));
+
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+    storagePolicy.setActive(false);
+  });
 
   const isHiddenPath = (path: string): boolean =>
     path.split('/').filter(Boolean).some((segment) => segment.startsWith('.'));
@@ -224,21 +230,24 @@ const StorageBrowser: Component<{ active?: boolean; onEntry?: () => Promise<bool
   };
 
   const handleDownloadSelected = async () => {
-    const policy = entryPolicy;
-    if (policy && (!await policy || policy !== entryPolicy)) return;
+    const keys = [...storageStore.selectedKeys];
     if (props.active === false) return;
-    // View-only storage: show the notice once instead of looping into per-file
-    // failures (which would also raise the aggregate "downloads failed" alert).
+    const verified = (props.verifyPolicy ?? storagePolicy.verify)();
+    if (verified !== true && !await verified) return;
+    const selectionIsCurrent = () => !disposed && props.active !== false
+      && keys.length === storageStore.selectedKeys.length && keys.every((key, index) => key === storageStore.selectedKeys[index]);
+    if (!selectionIsCurrent()) return;
+    // View-only storage: show the notice once instead of looping into per-file failures.
     if (storageStore.downloadsDisabled) {
       storageStore.showDownloadsNotice();
       return;
     }
-    const keys = [...storageStore.selectedKeys];
     let failed = 0;
     for (const key of keys) {
       // 'blocked' already surfaced the friendly notice; only genuine failures count.
       if ((await triggerDownload(key)) === 'failed') failed += 1;
     }
+    if (selectionIsCurrent()) setSelectionModeEnabled(false);
     if (failed > 0) {
       // No global toast component is wired up yet; the per-file logger.error
       // calls capture the detail and the alert surfaces the aggregate to the
@@ -286,10 +295,7 @@ const StorageBrowser: Component<{ active?: boolean; onEntry?: () => Promise<bool
             storageStore.deleteSelected();
             setSelectionModeEnabled(false);
           }}
-          onDownloadSelected={async () => {
-            await handleDownloadSelected();
-            setSelectionModeEnabled(false);
-          }}
+          onDownloadSelected={handleDownloadSelected}
         />
       </div>
 

@@ -12,7 +12,7 @@ import type { SessionWithStatus, AgentType, TabConfig, PiSurface } from '../type
 import { storageStore } from '../stores/storage';
 import { recreateAgentConfigs } from '../api/storage';
 import type { MigrationRetry } from './MigrationRetryNotice';
-import { downloadFile } from '../lib/download';
+import { createStorageDownloadPolicy, downloadFile } from '../lib/download';
 import { getGravatarUrl, gravatarExists } from '../lib/gravatar';
 import SessionStatCard from './SessionStatCard';
 import SessionContextMenu from './SessionContextMenu';
@@ -529,22 +529,21 @@ const Dashboard: Component<DashboardProps> = (props) => {
 
   const storageVisible = () => props.viewState === 'dashboard' && !browsersClosed()
     && (!flipBrowsers() || effectiveFace() === 'storage');
-  let storageEntryPolicy: Promise<boolean> | undefined;
-  createEffect(on(() => storageVisible() && sessionStore.r2Ready, active => {
-    storageEntryPolicy = active ? props.onStorageEntry?.() : undefined;
-  }));
+  const storagePolicy = createStorageDownloadPolicy(() => props.onStorageEntry?.());
+  createEffect(on(() => storageVisible() && sessionStore.r2Ready, storagePolicy.setActive));
+  onCleanup(() => storagePolicy.setActive(false));
 
   const handlePreviewDownload = async () => {
-    const policy = storageEntryPolicy;
-    if (policy && (!await policy || policy !== storageEntryPolicy)) return;
-    if (!storageVisible()) return;
+    const file = storageStore.previewFile;
+    if (!file || !storageVisible()) return;
+    const verified = storagePolicy.verify();
+    if (verified !== true && !await verified) return;
+    if (storageStore.previewFile !== file || !storageVisible()) return;
     // View-only storage: surface the friendly notice instead of a raw failure.
     if (storageStore.downloadsDisabled) {
       storageStore.showDownloadsNotice();
       return;
     }
-    const file = storageStore.previewFile;
-    if (!file) return;
     // Fetch-based (via the shared helper) so a stale flag + a server 403 still shows
     // the notice rather than a broken-looking download.
     if ((await downloadFile(file.key)) === 'blocked') storageStore.showDownloadsNotice();
@@ -1020,7 +1019,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                 <div class="storage-skeleton-message">Setting up your storage...</div>
               </div>
             }>
-              <Show when={storageStore.previewFile} fallback={<StorageBrowser onEntry={() => storageEntryPolicy} active={storageVisible()} />}>
+              <Show when={storageStore.previewFile} fallback={<StorageBrowser verifyPolicy={storagePolicy.verify} active={storageVisible()} />}>
                 <FilePreview file={storageStore.previewFile} onBack={handlePreviewBack} onDownload={handlePreviewDownload} downloadsDisabled={storageStore.downloadsDisabled} />
               </Show>
             </Show>

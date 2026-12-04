@@ -36,9 +36,9 @@ Operational guidance remains in [Configuration](../../documentation/lanes/config
 - Verify hosted OAuth/SSO, renewal/revocation, CIMD reachability and log confidentiality separately.
 - No shared/admin grants, Access-JWT substitution, cookie copying or new issuer/channel.
 - TLS remains verified.
-- Check recovery once on authenticated entry/resume, never on an idle timer. <!-- @impl: web-ui/src/lib/mcp-portal-recovery.ts::createMcpPortalRecovery --> <!-- @test: web-ui/src/__tests__/lib/mcp-portal-recovery.test.ts (REQ-AGENT-226 AC6: a visible idle app does not repeat MCP discovery or recovery) -->
+- No idle discovery or recovery; check once on authenticated entry/resume. <!-- @impl: web-ui/src/lib/mcp-portal-recovery.ts::createMcpPortalRecovery --> <!-- @test: web-ui/src/__tests__/lib/mcp-portal-recovery.test.ts (REQ-AGENT-226 AC6: a visible idle app does not repeat MCP discovery or recovery) -->
 - Never auto-connect initial/replaced destinations or undo Disconnect.
-- Never prompt on transient failures or loop after cancellation.
+- Never initiate OAuth or prompt on transient failures; cancellation never loops.
 - Required reauthorization names the portal and its Settings action. <!-- @impl: src/mcp-portal-interceptor.ts::forwardMcpPortal -->
 - Provider login, consent and MFA remain authoritative.
 - Check ownership before restoration; never replay MCP writes.

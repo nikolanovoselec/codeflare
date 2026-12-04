@@ -450,6 +450,62 @@ describe('cleanupUserData', () => {
     }
   });
 
+  it('REQ-AGENT-018: concurrent Cloudflare callers reuse one committed renewal', async () => {
+    const env = createEnv();
+    const queued = deferred();
+    let refreshCalls = 0;
+    const owners = await attachMcpOwners(env, { before(method) {
+      if (method === 'refreshOwnedCloudflareDeployKeys' && ++refreshCalls === 2) queued.resolve();
+    } });
+    await owners.claim(bucketName, email);
+    mockKV._store.set('setup:cloudflare_oauth_client_id', 'cf-client');
+    mockKV._set('setup:cloudflare_oauth_client_secret', { secret: 'cf-secret' });
+    await storeCloudflareConnection(env, bucketName, { source: 'oauth', accessToken: 'expired',
+      refreshToken: 'previous-refresh', expiresAt: Date.now() - 1000 });
+    const entered = deferred();
+    const release = deferred();
+    const exchanges: string[] = [];
+    mockFetch.mockImplementation(async (input: string) => {
+      exchanges.push(new URL(input).pathname);
+      entered.resolve();
+      await release.promise;
+      return Response.json({ access_token: 'renewed', refresh_token: 'next-refresh', expires_in: 3600 });
+    });
+    const first = getValidCloudflareToken(env, bucketName);
+    await entered.promise;
+    const second = getValidCloudflareToken(env, bucketName);
+    try { await queued.promise; }
+    finally { release.resolve(); }
+    expect(await Promise.all([first, second])).toEqual(['renewed', 'renewed']);
+    expect(exchanges).toEqual(['/oauth2/token']);
+  });
+
+  it('REQ-AGENT-018: Disconnect reconciles a pending write without a status request', async () => {
+    const env = createEnv();
+    mockKV._store.set('setup:cloudflare_oauth_client_id', 'cf-client');
+    mockKV._set('setup:cloudflare_oauth_client_secret', { secret: 'cf-secret' });
+    mockKV.put.mockRejectedValueOnce(new Error('KV temporarily unavailable'));
+    await expect(storeCloudflareConnection(env, bucketName, { source: 'oauth', accessToken: 'pending-access',
+      refreshToken: 'pending-refresh' })).rejects.toThrow();
+    await disconnectCloudflare(env, bucketName);
+    expect(await getCloudflareConnectionStatus(env, bucketName)).toEqual({ connected: false });
+    expect(mockFetch.mock.calls.map(([url, init]) => [new URL(String(url)).pathname,
+      new URLSearchParams(String(init?.body)).get('token')])).toEqual([['/oauth2/revoke', 'pending-refresh']]);
+  });
+
+  it('REQ-AGENT-018: failed retirement after revocation does not restore the grant', async () => {
+    const env = createEnv();
+    mockKV._store.set('setup:cloudflare_oauth_client_id', 'cf-client');
+    mockKV._set('setup:cloudflare_oauth_client_secret', { secret: 'cf-secret' });
+    await storeCloudflareConnection(env, bucketName, { source: 'oauth', accessToken: 'active' });
+    mockKV.delete.mockRejectedValueOnce(new Error('KV retirement temporarily unavailable'));
+    await expect(disconnectCloudflare(env, bucketName)).rejects.toThrow();
+    expect(await getCloudflareConnectionStatus(env, bucketName)).toEqual({ connected: false });
+    expect(await getValidCloudflareToken(env, bucketName)).toBeNull();
+    await disconnectCloudflare(env, bucketName);
+    expect(mockFetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/oauth2/revoke']);
+  });
+
   it('REQ-AUTH-018 AC3: bucket cleanup can retry after a versioned Cloudflare grant is revoked', async () => {
     mockKV._store.set('setup:account_id', 'test-account-id');
     mockKV._store.set('setup:cloudflare_oauth_client_id', 'cf-client');

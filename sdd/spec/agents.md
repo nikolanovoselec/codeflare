@@ -1632,6 +1632,29 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 ---
 
+### REQ-AGENT-314: Chat composer branding
+
+**Intent:** Identify the Codeflare composer without changing its shortcuts.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. The English composer hint starts with “Message Codeflare...” and retains the `/`, `@`, `@ space`, and `#` help. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::brandComposer --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
+2. The accessible editor name is “Message Codeflare” and its accessible hint matches the visible copy. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::brandComposer --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
+
+**Constraints:** No change to Pi Web’s installed client.
+
+**Priority:** P2
+
+**Dependencies:** None.
+
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs)
+
+**Status:** Implemented
+
+---
+
 ### REQ-AGENT-290: Embedded mobile workspace context
 
 **Intent:** Remove redundant workspace context from the narrow Chat header.
@@ -2547,10 +2570,12 @@ None.
 
 - Confirm revocation before clearing. <!-- @impl: src/lib/cloudflare-token.ts::disconnectCloudflare -->
 - Reject stale credential reads and writes after the owner changes the revision. <!-- @impl: src/lib/deploy-credentials.ts::readCloudflareDeployKeys --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-018: confirmed Disconnect stays disconnected when KV serves the previous grant) --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-018: a late Disconnect leaves a newer authorization connected) --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (REQ-AGENT-018: an in-flight refresh cannot restore a disconnected Cloudflare grant) -->
-- Preserve the committed credential until replacement is confirmed and resolve interrupted writes before reporting Disconnect success. <!-- @impl: src/lib/deploy-credentials.ts::CloudflareCredentialStore --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (REQ-AGENT-018: lost KV acknowledgement leaves credential state recoverable (connected=%s)) -->
+- Keep the committed grant until its replacement is confirmed. Status retries staged writes without a new exchange. <!-- @impl: src/lib/cloudflare-token.ts::getCloudflareConnectionStatus --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-018: an unconfirmed first grant does not report connected or disconnected) --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (REQ-AGENT-018: lost KV acknowledgement leaves credential state recoverable (connected=%s)) -->
+- Settle a pending grant before Disconnect reports success. <!-- @impl: src/container/index.ts::disconnectOwnedCloudflareDeployKeys --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (REQ-AGENT-018: Disconnect reconciles a pending write without a status request) -->
 - Check the owner’s current credential before revocation or renewal; account changes cannot interrupt those operations. <!-- @impl: src/container/index.ts::withCloudflareCredentialWrite --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (REQ-AGENT-018: the owner fences account edits during %s) -->
 - A confirmed authorization not yet visible in KV reports temporary unavailability, not disconnection. <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-018: status does not claim disconnected before the new authorization is visible in KV) -->
-- Failed Disconnect retains the connection for retry and is visible in Settings. <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-018: failed revocation does not disconnect the saved grant) --> <!-- @test: web-ui/src/__tests__/components/settings/DeployKeysSection.test.tsx (REQ-AGENT-018: failed Disconnect shows an error without hiding the connected grant) -->
+- Provider revocation failure retains the connection for retry and is visible in Settings. <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-018: failed revocation does not disconnect the saved grant) --> <!-- @test: web-ui/src/__tests__/components/settings/DeployKeysSection.test.tsx (REQ-AGENT-018: failed Disconnect shows an error without hiding the connected grant) -->
+- Failure retiring storage after revocation cannot restore the disconnected grant. <!-- @impl: src/lib/deploy-credentials.ts::CloudflareCredentialStore --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (REQ-AGENT-018: failed retirement after revocation does not restore the grant) -->
 - Must comply with [CON-SEC-003](constraints.md#con-sec-003-credentials-encrypted-at-rest-when-encryption_key-configured)
 
 **Priority:** P1

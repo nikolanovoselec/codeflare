@@ -6,6 +6,7 @@ import { AppError } from './error-types';
 export type CloudflareDeployKeys = Pick<DeployKeys, 'cloudflareApiToken' | 'cloudflareAccountId'
   | 'cloudflareTokenSource' | 'cloudflareRefreshToken' | 'cloudflareTokenExpiresAt'>;
 export type CloudflareCredentialRevision = { id: string; connected: boolean };
+export type CloudflareRefreshResult = string | { revisionChanged: true } | null;
 type CloudflareCredentialSnapshot = { revision: CloudflareCredentialRevision | null; pending: boolean };
 type CloudflareCredentialState = {
   revision: CloudflareCredentialRevision | null;

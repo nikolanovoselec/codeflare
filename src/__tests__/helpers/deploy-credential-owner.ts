@@ -14,7 +14,7 @@ function queueWrite<T>(kv: Env['KV'], owner: string, operation: () => Promise<T>
 }
 
 /** Transport stub for credential tests; cleanup tests use the real bucket owner. */
-export function withDeployCredentialOwner(kv: Env['KV'], overrides: Partial<Env> = {}): Env {
+export function withDeployCredentialOwner(kv: Env['KV'], overrides: Partial<Env> = {}, onWrite?: () => void): Env {
   const states = statesByKv.get(kv) ?? new Map<string, unknown>();
   statesByKv.set(kv, states);
   const env = { KV: kv, ...overrides } as Env;
@@ -27,6 +27,7 @@ export function withDeployCredentialOwner(kv: Env['KV'], overrides: Partial<Env>
       readOwnedCloudflareEpoch: async () => 'test-epoch',
       readOwnedCloudflareRevision: (owner: string) => storeFor(owner).snapshot(),
       writeOwnedCloudflareDeployKeys(owner: string, keys: CloudflareDeployKeys, _expectedEpoch?: string, expectedRevision?: string | null) {
+        onWrite?.();
         return queueWrite(kv, owner, async () => {
           const store = storeFor(owner);
           const revision = await store.settle();
@@ -45,7 +46,7 @@ export function withDeployCredentialOwner(kv: Env['KV'], overrides: Partial<Env>
         return queueWrite(kv, owner, async () => {
           const store = storeFor(owner);
           const revision = await store.settle();
-          if (expectedRevision !== (revision?.id ?? null)) return null;
+          if (expectedRevision !== (revision?.id ?? null)) return { revisionChanged: true as const };
           const keys = await readCloudflareKeysForCleanup(env, owner, revision);
           const next = keys && await refreshCloudflareDeployKeys(env, keys);
           if (!next?.cloudflareApiToken) return null;

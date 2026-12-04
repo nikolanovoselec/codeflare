@@ -1935,7 +1935,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     vi.useRealTimers();
   });
 
-  it('REQ-ENTERPRISE-019 AC2: reopening a cached preview checks the current policy before downloading', async () => {
+  it.each(['blocked', 'retargeted', 'retry'] as const)('REQ-ENTERPRISE-019 AC2: reopening a cached preview checks the current policy before downloading (%s)', async outcome => {
     navigationRendering.realTerminalArea = navigationRendering.realDashboard = true;
     mockPreferences = { defaultPiSurface: 'chat' };
     const { storageStore, _resetForTests } = await import('../../stores/storage');
@@ -1945,13 +1945,15 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
       const url = String(input);
       requests.push(url);
+      if (url.startsWith('/api/storage/download?')) return Response.json({ code: 'DOWNLOADS_DISABLED' }, { status: 403 });
       if (url.startsWith('/api/storage/preview?')) return Response.json({ type: 'text', content: 'fixture', size: 7, lastModified: '2026-12-01T00:00:00Z' });
       if (url === '/api/storage/browse') return Response.json({ objects: [], prefixes: [], isTruncated: false });
       if (url === '/api/storage/stats') return Response.json({ totalFiles: 0, totalFolders: 0, totalSizeBytes: 0 });
       return Response.json({});
     });
     let publishPolicy!: (value: typeof profile) => void;
-    const policy = new Promise<typeof profile>(resolve => { publishPolicy = resolve; });
+    let failPolicy!: (error: Error) => void;
+    const policy = new Promise<typeof profile>((resolve, reject) => { publishPolicy = resolve; failPolicy = reject; });
     _resetForTests();
     window.history.replaceState(null, '', '/app/');
     try {
@@ -1966,8 +1968,24 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       fireEvent.click(screen.getByTestId('file-preview-download'));
       expect(screen.queryByRole('alertdialog', { name: 'Downloads disabled' })).not.toBeInTheDocument();
       expect(requests.some(url => url.startsWith('/api/storage/download?'))).toBe(false);
-      publishPolicy({ ...profile, downloadsDisabled: true });
-      expect(await screen.findByRole('alertdialog', { name: 'Downloads disabled' })).toBeVisible();
+      if (outcome === 'retry') {
+        failPolicy(new Error('Profile temporarily unavailable'));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(requests.some(url => url.startsWith('/api/storage/download?'))).toBe(false);
+        appAuth.getUser.mockResolvedValueOnce({ ...profile, downloadsDisabled: true });
+        fireEvent.click(screen.getByTestId('file-preview-download'));
+        expect(await screen.findByRole('alertdialog', { name: 'Downloads disabled' })).toBeVisible();
+      } else if (outcome === 'retargeted') {
+        storageStore.closePreview();
+        await storageStore.openPreview('different.txt');
+        expect(screen.getByTestId('file-preview-name')).toHaveTextContent('different.txt');
+        publishPolicy(profile);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(screen.queryByRole('alertdialog', { name: 'Downloads disabled' })).not.toBeInTheDocument();
+      } else {
+        publishPolicy({ ...profile, downloadsDisabled: true });
+        expect(await screen.findByRole('alertdialog', { name: 'Downloads disabled' })).toBeVisible();
+      }
       expect(requests.some(url => url.startsWith('/api/storage/download?'))).toBe(false);
     } finally { cleanup(); fetch.mockRestore(); _resetForTests(); }
   });

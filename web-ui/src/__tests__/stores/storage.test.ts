@@ -165,6 +165,29 @@ describe('Storage Store', () => {
       }
     });
 
+    it('REQ-ENTERPRISE-019 AC2: changing the selection cancels a download waiting on policy', async () => {
+      const policy = deferred<boolean>();
+      mockBrowseStorage.mockResolvedValueOnce({ objects: ['first.txt', 'second.txt'].map(key => ({ key, size: 1,
+        lastModified: '2026-12-01T00:00:00Z' })), prefixes: [], isTruncated: false });
+      const requests: string[] = [];
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+        requests.push(String(input));
+        return Response.json({ code: 'DOWNLOADS_DISABLED' }, { status: 403 });
+      });
+      try {
+        render(() => createComponent(StorageBrowser, { onEntry: () => policy.promise }));
+        const first = await screen.findByText('first.txt');
+        fireEvent.click(screen.getByTitle('Selection mode'));
+        fireEvent.click(first);
+        fireEvent.click(screen.getByTestId('storage-download-selected'));
+        fireEvent.click(first);
+        fireEvent.click(screen.getByText('second.txt'));
+        policy.resolve(true);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(requests.filter(url => url.startsWith('/api/storage/download?'))).toEqual([]);
+      } finally { cleanup(); fetch.mockRestore(); }
+    });
+
   });
 
   describe('browse()', () => {

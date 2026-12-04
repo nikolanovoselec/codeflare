@@ -36,14 +36,14 @@ const DEFAULT_ENV: Partial<Env> = { OAUTH_JWT_SECRET: STATE_SECRET };
 let mockKV: ReturnType<typeof createMockKV>;
 const readGrant = () => readCloudflareDeployKeys(withDeployCredentialOwner(mockKV as unknown as Env['KV']), 'test-bucket');
 
-function createTestApp(env: Partial<Env>) {
+function createTestApp(env: Partial<Env>, onWrite?: () => void) {
   const app = new Hono<{ Bindings: Env }>();
   app.onError((err, c) => {
     if (err instanceof AppError) return c.json(err.toJSON(), err.statusCode as never);
     return c.json({ error: 'Unexpected error' }, 500);
   });
   app.use('*', async (c, next) => {
-    c.env = withDeployCredentialOwner(mockKV as unknown as Env['KV'], env);
+    c.env = withDeployCredentialOwner(mockKV as unknown as Env['KV'], env, onWrite);
     return next();
   });
   app.route('/api/cloudflare', cloudflareRoutes);
@@ -221,14 +221,17 @@ describe('POST /api/cloudflare/disconnect', () => {
     const revokeStarted = new Promise<void>(resolve => { started = resolve; });
     const revokeReleased = new Promise<void>(resolve => { release = resolve; });
     mockFetch.mockImplementationOnce(async () => { started(); await revokeReleased; return ok({}); });
-    const app = createTestApp(BASE_ENV);
+    let reachedWrite!: () => void;
+    const write = new Promise<void>(resolve => { reachedWrite = resolve; });
+    const app = createTestApp(BASE_ENV, reachedWrite);
     const disconnect = app.request('/api/cloudflare/disconnect', { method: 'POST' });
     await revokeStarted;
     mockFetch.mockResolvedValueOnce(ok({ access_token: 'cf-replacement', expires_in: 3600 }))
       .mockResolvedValueOnce(ok({ success: true, result: [{ id: 'new-account', name: 'New' }] }));
     const state = await signOauthState(STATE_SECRET, 'test-bucket');
     const callback = app.request(`/auth/cloudflare/connect/callback?code=replacement&state=${encodeURIComponent(state)}`);
-    release();
+    try { expect(await Promise.race([write.then(() => 'write'), callback.then(() => 'response')])).toBe('write'); }
+    finally { release(); }
     expect((await disconnect).ok).toBe(true);
     expect((await callback).headers.get('location')).toContain('cloudflare=connected');
     expect(await (await app.request('/api/cloudflare/status')).json()).toMatchObject({ connected: true, accountId: 'new-account' });
