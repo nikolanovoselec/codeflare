@@ -878,6 +878,8 @@ Check current session authority, the transport error and any unresolved mutation
 
 ## GitHub Integration
 
+When the GitHub card appears disconnected, note the time and the affected request’s `X-Request-ID` if available. On the affected Worker, find **GitHub panel outcome** and match its `requestId`. Compare `operation`, `outcome`, and `upstreamStatus` (when present): `credential_rejected` means GitHub returned `401`; `upstream_http_error` is another non-success status. `grant_unavailable` means storage did not yield a usable grant, not proof it was deleted. `refresh_*`, transport, and response errors are logged separately. Do not collect response bodies, headers other than the request ID, or credentials. ([REQ-GITHUB-002](../../sdd/spec/github.md#req-github-002-github-panel-and-repository-listing)) <!-- @impl: src/routes/github.ts::logGithubPanelOutcome --> <!-- @impl: src/lib/github-token.ts::resolveGithubToken -->
+
 | Symptom | Cause | Fix |
 |---------|-------|-----|
 | GitHub panel not visible while `GET /api/github/status` returns `{ enabled: true }` | The current Dashboard renders the GitHub face whenever GitHub is enabled, with no session-tier gate ([REQ-GITHUB-002](../../sdd/spec/github.md#req-github-002-github-panel-and-repository-listing), [REQ-GITHUB-007](../../sdd/spec/github.md#req-github-007-broaden-the-panel-gate-beyond-enterprise)). A missing face indicates stale frontend assets/state rather than Standard versus Advanced mode. | Reload the current deployment assets and reopen the session/dashboard. Verify the deployed head contains the current GitHub panel and that the backend remains enabled; changing session tier is not a fix. |

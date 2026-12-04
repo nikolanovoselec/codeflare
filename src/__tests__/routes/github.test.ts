@@ -8,9 +8,8 @@ import { authenticateRequest } from '../../lib/access';
 import { SETUP_KEYS } from '../../lib/kv-keys';
 import { getValidGithubToken } from '../../lib/github-token';
 
-vi.mock('../../lib/logger', () => ({
-  createLogger: () => ({ info: vi.fn(), error: vi.fn(), debug: vi.fn(), warn: vi.fn() }),
-}));
+const logs = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), debug: vi.fn(), warn: vi.fn() }));
+vi.mock('../../lib/logger', () => ({ createLogger: () => logs }));
 
 // authMiddleware authenticates via this; pin a stable identity + bucket.
 vi.mock('../../lib/access', () => ({
@@ -50,13 +49,14 @@ let mockKV: ReturnType<typeof createMockKV>;
 let mockD1: D1Database;
 
 function createTestApp(env: Partial<Env>) {
-  const app = new Hono<{ Bindings: Env }>();
+  const app = new Hono<{ Bindings: Env; Variables: { requestId: string } }>();
   app.onError((err, c) => {
     if (err instanceof AppError) return c.json(err.toJSON(), err.statusCode as never);
     return c.json({ error: 'Unexpected error' }, 500);
   });
   app.use('*', async (c, next) => {
     (c.env as unknown) = { KV: mockKV, USAGE_DB: mockD1, ...env };
+    c.set('requestId', 'fixture-request');
     return next();
   });
   app.route('/api/github', githubRoutes);
@@ -211,6 +211,87 @@ describe('GitHub Details owned repository counts', () => {
     const response = await createTestApp(ENT).request('/api/github/owned-repo-counts');
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(expected);
+  });
+});
+
+// These assertions cover the diagnostic payload contract, not logger internals.
+describe('REQ-GITHUB-002: safe GitHub card diagnostics', () => {
+  const secret = 'private-token-canary';
+  const privateData = `https://private.example/owner/repo?code=${secret}`;
+  const warning = (outcome: string, operation = 'repos', fields = {}) => {
+    expect(logs.warn.mock.calls).toContainEqual(['GitHub panel outcome', {
+      requestId: 'fixture-request', operation, outcome, ...fields,
+    }]);
+    const emitted = JSON.stringify([logs.info.mock.calls, logs.warn.mock.calls, logs.error.mock.calls]);
+    expect(emitted).not.toContain(secret);
+    expect(emitted).not.toContain('private.example');
+    expect(emitted).not.toContain('private-github-login');
+  };
+
+  it('records when no usable grant is found', async () => {
+    const app = createTestApp(ENT);
+    expect(await (await app.request('/api/github/status')).json()).toMatchObject({ connected: false });
+    expect(logs.info.mock.calls).toContainEqual(['GitHub panel outcome', {
+      requestId: 'fixture-request', operation: 'status', outcome: 'grant_unavailable',
+    }]);
+    const response = await app.request('/api/github/repos');
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'NOT_CONNECTED' });
+    warning('grant_unavailable');
+  });
+
+  it.each([[401, 'credential_rejected', 'GITHUB_CREDENTIAL_REJECTED'], [502, 'upstream_http_error', 'UPSTREAM_ERROR']] as const)(
+    'records only the safe repository failure category and upstream %s', async (upstreamStatus, outcome, code) => {
+      mockKV._set(KEY, { githubToken: secret, githubTokenSource: 'oauth', githubLogin: 'private-github-login' });
+      mockFetch.mockResolvedValueOnce(new Response(privateData, { status: upstreamStatus }));
+      const response = await createTestApp(ENT).request('/api/github/repos');
+      expect(response.status).toBe(502);
+      expect(await response.json()).toMatchObject({ code });
+      warning(outcome, 'repos', { upstreamStatus });
+    },
+  );
+
+  it('records a counts credential rejection without renewing or exposing the response body', async () => {
+    mockKV._set(KEY, { githubToken: secret, githubTokenSource: 'oauth', githubLogin: 'private-github-login' });
+    mockFetch.mockResolvedValueOnce(new Response(privateData, { status: 401 }));
+    const response = await createTestApp(ENT).request('/api/github/owned-repo-counts');
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'GITHUB_CREDENTIAL_REJECTED' });
+    warning('credential_rejected', 'owned-repo-counts', { upstreamStatus: 401 });
+  });
+
+  it('records a failed grant lookup separately from no usable grant', async () => {
+    const get = mockKV.get.getMockImplementation()!;
+    mockKV.get.mockImplementation((key, type) => key === KEY ? Promise.reject(new Error(privateData)) : get(key, type));
+    expect((await createTestApp(ENT).request('/api/github/repos')).status).toBe(500);
+    warning('grant_lookup_failed');
+  });
+
+  it('records an upstream transport failure without the raw exception', async () => {
+    mockKV._set(KEY, { githubToken: secret, githubTokenSource: 'oauth', githubLogin: 'private-github-login' });
+    mockFetch.mockRejectedValueOnce(new Error(privateData));
+    const response = await createTestApp(ENT).request('/api/github/repos');
+    expect(response.status).toBe(502);
+    expect(await response.json()).toMatchObject({ code: 'UPSTREAM_ERROR' });
+    warning('upstream_transport_error');
+  });
+
+  it('records an unreadable provider reply separately from a transport failure', async () => {
+    mockKV._set(KEY, { githubToken: secret, githubTokenSource: 'oauth' });
+    mockFetch.mockResolvedValueOnce(new Response(privateData, { status: 200 }));
+    expect((await createTestApp(ENT).request('/api/github/repos')).status).toBe(500);
+    warning('upstream_response_error', 'repos', { upstreamStatus: 200 });
+  });
+
+  it('records request-correlated refresh failures without provider text or credentials', async () => {
+    mockKV._set(KEY, { githubToken: secret, githubTokenSource: 'app', githubLogin: 'private-github-login',
+      githubRefreshToken: 'private-refresh-canary', githubTokenExpiresAt: Date.now() - 1000 });
+    mockFetch.mockResolvedValueOnce(Response.json({ error: privateData, error_description: 'private-refresh-canary' }));
+    const response = await createTestApp(ENT).request('/api/github/repos');
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'NOT_CONNECTED' });
+    warning('refresh_rejected', 'repos', { upstreamStatus: 200 });
+    expect(JSON.stringify([logs.info.mock.calls, logs.warn.mock.calls, logs.error.mock.calls])).not.toContain('private-refresh-canary');
   });
 });
 

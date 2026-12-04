@@ -156,10 +156,19 @@ interface TokenResponse {
   expires_in?: number; // seconds
   scope?: string;
   error?: string;
-  error_description?: string;
 }
 
-class GithubTokenEndpointUnavailable extends Error {}
+type GithubTokenEndpointOutcome = 'rejected' | 'unavailable' | 'invalid_response';
+
+class GithubTokenEndpointError extends Error {
+  constructor(readonly outcome: GithubTokenEndpointOutcome, readonly upstreamStatus?: number) {
+    super(`GitHub token endpoint: ${outcome}`);
+  }
+}
+
+class GithubTokenEndpointUnavailable extends GithubTokenEndpointError {
+  constructor(upstreamStatus?: number) { super('unavailable', upstreamStatus); }
+}
 
 async function postToken(env: Env, body: Record<string, string>): Promise<TokenResponse> {
   let res: Response;
@@ -171,25 +180,26 @@ async function postToken(env: Env, body: Record<string, string>): Promise<TokenR
       signal: AbortSignal.timeout(10000),
     });
   } catch {
-    throw new GithubTokenEndpointUnavailable('GitHub token endpoint unavailable');
+    throw new GithubTokenEndpointUnavailable();
   }
   if (res.status === 429 || res.status >= 500) {
-    throw new GithubTokenEndpointUnavailable(`GitHub token endpoint returned ${res.status}`);
+    throw new GithubTokenEndpointUnavailable(res.status);
   }
-  if (!res.ok) throw new Error(`GitHub token endpoint returned ${res.status}`);
+  if (!res.ok) throw new GithubTokenEndpointError('rejected', res.status);
   let data: TokenResponse;
   try {
     data = (await res.json()) as TokenResponse;
   } catch (err) {
     // Invalid JSON is not a transport interruption.
-    if (err instanceof SyntaxError) throw err;
-    throw new GithubTokenEndpointUnavailable('GitHub token response body unavailable');
+    if (err instanceof SyntaxError) throw new GithubTokenEndpointError('invalid_response', res.status);
+    throw new GithubTokenEndpointUnavailable(res.status);
   }
+  if (!data) throw new GithubTokenEndpointError('invalid_response', res.status);
   if (data.error === 'temporarily_unavailable' || data.error === 'server_error') {
-    throw new GithubTokenEndpointUnavailable('GitHub token endpoint temporarily unavailable');
+    throw new GithubTokenEndpointUnavailable(res.status);
   }
   if (data.error || !data.access_token) {
-    throw new Error(`GitHub token exchange failed: ${data.error ?? 'no access_token'}`);
+    throw new GithubTokenEndpointError(data.error ? 'rejected' : 'invalid_response', res.status);
   }
   return data;
 }
@@ -390,6 +400,9 @@ function getProviderFromEnv(env: Env, source: 'app' | 'oauth'): ConfiguredGithub
 export const GITHUB_REFRESH_UNAVAILABLE = Symbol('GitHub refresh unavailable');
 type GithubTokenResolution = { accessToken: string; renewed: boolean } | null | typeof GITHUB_REFRESH_UNAVAILABLE;
 
+export type GithubGrantOutcome = `refresh_${GithubTokenEndpointOutcome}` | 'grant_unavailable' | 'refresh_token_missing'
+  | 'refresh_provider_unavailable' | 'grant_changed' | 'refresh_configuration_error' | 'refresh_storage_error' | 'refresh_failed';
+
 function needsAppRenewal(connection: GithubConnection): boolean {
   return connection.source === 'app' && !!connection.expiresAt
     && !(Date.now() < connection.expiresAt - REFRESH_SKEW_MS);
@@ -421,9 +434,10 @@ export async function resolveGithubToken(
   env: Env,
   bucketName: string,
   rejectedAccessToken?: string,
+  report?: (outcome: GithubGrantOutcome, upstreamStatus?: number) => void,
 ): Promise<GithubTokenResolution> {
   const conn = readConnection(await readDeployKeys(env, bucketName));
-  if (!conn) return null;
+  if (!conn) { report?.('grant_unavailable'); return null; }
   if (rejectedAccessToken === undefined) {
     if (!needsAppRenewal(conn)) return { accessToken: conn.accessToken, renewed: false };
   } else if (conn.accessToken !== rejectedAccessToken || conn.source !== 'app' || !conn.expiresAt) {
@@ -432,10 +446,12 @@ export async function resolveGithubToken(
   }
 
   const refreshToken = conn.refreshToken;
-  if (!refreshToken) return null;
+  if (!refreshToken) { report?.('refresh_token_missing'); return null; }
+  let phase: 'configuration' | 'exchange' | 'storage' = 'configuration';
   try {
     const provider = await getGithubProvider(env);
-    if (!provider || provider.source !== 'app') return null;
+    if (!provider || provider.source !== 'app') { report?.('refresh_provider_unavailable'); return null; }
+    phase = 'exchange';
     let refreshed: GithubConnection;
     try {
       refreshed = await provider.refresh(refreshToken);
@@ -449,19 +465,25 @@ export async function resolveGithubToken(
       if (winner) return { accessToken: winner, renewed: true };
       throw err;
     }
+    phase = 'storage';
     const currentKeys = await readDeployKeys(env, bucketName);
     const current = readConnection(currentKeys);
     // Write from the checked record, not another reread. KV is not an atomic write fence.
     if (!currentKeys || current?.source !== 'app' || current.refreshToken !== refreshToken
         || current.accessToken !== conn.accessToken || current.login !== conn.login) {
-      if (rejectedAccessToken !== undefined) return null;
-      const winner = renewedGrant(conn, current);
-      return winner ? { accessToken: winner, renewed: true } : null;
+      const winner = rejectedAccessToken === undefined ? renewedGrant(conn, current) : null;
+      if (winner) return { accessToken: winner, renewed: true };
+      report?.('grant_changed');
+      return null;
     }
     await writeDeployKeys(env, bucketName, withGithubConnection(currentKeys, refreshed));
     return { accessToken: refreshed.accessToken, renewed: true };
   } catch (err) {
-    logger.warn('GitHub App token refresh failed; failing closed', { err: String(err) });
+    const outcome: GithubGrantOutcome = err instanceof GithubTokenEndpointError ? `refresh_${err.outcome}`
+      : phase === 'storage' ? 'refresh_storage_error' : phase === 'configuration' ? 'refresh_configuration_error' : 'refresh_failed';
+    const upstreamStatus = err instanceof GithubTokenEndpointError ? err.upstreamStatus : undefined;
+    if (report) report(outcome, upstreamStatus);
+    else logger.warn('GitHub App token refresh failed; failing closed', { outcome, ...(upstreamStatus !== undefined && { upstreamStatus }) });
     return err instanceof GithubTokenEndpointUnavailable ? GITHUB_REFRESH_UNAVAILABLE : null;
   }
 }
