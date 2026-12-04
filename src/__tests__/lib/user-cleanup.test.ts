@@ -167,7 +167,7 @@ describe('cleanupUserData', () => {
     const owned = [
       `session:${bucketName}:abcdef0123456789`,
       `storage-stats:${bucketName}`, `presets:${bucketName}`, `user-prefs:${bucketName}`,
-      `llm-keys:${bucketName}`, `deploy-keys:${bucketName}`, `deploy-cloudflare:${bucketName}`, `timekeeper:${bucketName}`,
+      `llm-keys:${bucketName}`, `deploy-keys:${bucketName}`, `deploy-github:${bucketName}`, `timekeeper:${bucketName}`,
       `r2-regime:${bucketName}`, `pushsub:${bucketName}:subscription`, `r2token:${email}`,
     ];
     const user = { role: 'user', addedBy: 'setup', addedAt: '2025-01-01' };
@@ -485,13 +485,14 @@ describe('cleanupUserData', () => {
 
   it.each(['success', 'github', 'cloudflare'] as const)(
     'REQ-AUTH-018 AC3 / REQ-SEC-003 AC6: provider %s preserves storage authority until revocation and retry converges', async failure => {
-      // Real provider helpers read this shared KV entry (not an R2 object).
-      const credentials = {
-        githubToken: 'gho_retry', githubTokenSource: 'oauth',
+      // Real provider helpers read these per-provider KV records, not R2.
+      const github = { githubToken: 'gho_retry', githubTokenSource: 'oauth' };
+      const cloudflare = {
         cloudflareApiToken: 'cf_access', cloudflareTokenSource: 'oauth',
         cloudflareRefreshToken: 'cf_refresh', cloudflareAccountId: 'user-account',
       };
-      mockKV._set(`deploy-keys:${bucketName}`, credentials);
+      mockKV._set(`deploy-keys:${bucketName}`, cloudflare);
+      mockKV._set(`deploy-github:${bucketName}`, github);
       mockKV._set(`user:${email}`, { role: 'user' });
       mockKV._set(`r2token:${email}`, { tokenId: 'retry-token', bucketName });
       mockKV._store.set('setup:cloudflare_oauth_client_id', 'cf-client');
@@ -554,11 +555,8 @@ describe('cleanupUserData', () => {
         expect(scopedTokenActive).toBe(true);
         expect(await mockKV.get(`r2token:${email}`, 'json')).toMatchObject({ tokenId: 'retry-token' });
         expect(await mockKV.get(`user:${email}`)).not.toBeNull();
-        expect(await mockKV.get(`deploy-keys:${bucketName}`, 'json')).toMatchObject(
-          failure === 'github' ? credentials : {
-            cloudflareApiToken: 'cf_access', cloudflareRefreshToken: 'cf_refresh',
-          },
-        );
+        expect(await mockKV.get(`deploy-keys:${bucketName}`, 'json')).toEqual(cloudflare);
+        expect(await mockKV.get(`deploy-github:${bucketName}`, 'json')).toEqual(failure === 'github' ? github : null);
         failedProvider = null;
       }
 
@@ -578,11 +576,11 @@ describe('cleanupUserData', () => {
 
   // REQ-GITHUB-005: offboarding revokes the user's GitHub token AT GitHub (same
   // revoke+clear as POST /api/github/disconnect), not just a local KV delete.
-  it('REQ-GITHUB-005: revokes the GitHub token at GitHub, then deletes the deploy-keys entry', async () => {
+  it('REQ-GITHUB-005: revokes the GitHub token at GitHub, then deletes the deploy-github entry', async () => {
     mockKV._store.set('setup:account_id', 'test-account-id');
-    // A connected GitHub token (app source) lives in the deploy-keys entry.
-    // Stored plaintext — no ENCRYPTION_KEY in the test env (getAndDecrypt reads it back).
-    mockKV._set(`deploy-keys:${bucketName}`, { githubToken: 'gho_secret', githubTokenSource: 'app' });
+    // A connected GitHub token (app source) lives in the deploy-github entry.
+    // Stored plaintext — no ENCRYPTION_KEY in the test env (the credential reader reads it back).
+    mockKV._set(`deploy-github:${bucketName}`, { githubToken: 'gho_secret', githubTokenSource: 'app' });
 
     const env = createEnv({ GITHUB_APP_CLIENT_ID: 'app-cid', GITHUB_APP_CLIENT_SECRET: 'app-sec' } as Partial<Env>);
     await cleanupUserData(email, env);
@@ -593,23 +591,23 @@ describe('cleanupUserData', () => {
     );
     expect(revokeCall).toBeDefined();
     expect((revokeCall![1] as RequestInit).method).toBe('DELETE');
-    // The deploy-keys entry holding the token is removed.
-    expect(await mockKV.get(`deploy-keys:${bucketName}`)).toBeNull();
+    // The deploy-github entry holding the token is removed.
+    expect(await mockKV.get(`deploy-github:${bucketName}`)).toBeNull();
   });
 
   it('REQ-AUTH-018 AC3: offboarding retains provider retry credentials and user after failed revocation', async () => {
     mockKV._set(`user:${email}`, { role: 'user' });
-    mockKV._set(`deploy-keys:${bucketName}`, { githubToken: 'gho_retry', githubTokenSource: 'oauth' });
+    mockKV._set(`deploy-github:${bucketName}`, { githubToken: 'gho_retry', githubTokenSource: 'oauth' });
     mockFetch.mockImplementation((input: string | URL | Request) => Promise.resolve(new Response('{}', {
       status: String(input).includes('/applications/') ? 503 : 200,
     })));
     const env = createEnv({ OAUTH_CLIENT_ID: 'oauth-cid', OAUTH_CLIENT_SECRET: 'oauth-sec' } as Partial<Env>);
     await expect(cleanupUserData(email, env)).rejects.toThrow();
-    expect(await mockKV.get(`deploy-keys:${bucketName}`, 'json')).toMatchObject({ githubToken: 'gho_retry' });
+    expect(await mockKV.get(`deploy-github:${bucketName}`, 'json')).toMatchObject({ githubToken: 'gho_retry' });
     expect(await mockKV.get(`user:${email}`)).not.toBeNull();
     mockFetch.mockResolvedValue(new Response('{}', { status: 200 }));
     await cleanupUserData(email, env);
-    expect(await mockKV.get(`deploy-keys:${bucketName}`)).toBeNull();
+    expect(await mockKV.get(`deploy-github:${bucketName}`)).toBeNull();
     expect(await mockKV.get(`user:${email}`)).toBeNull();
   });
 

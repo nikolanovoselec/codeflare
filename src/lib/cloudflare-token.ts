@@ -97,7 +97,7 @@ export async function storeCloudflareConnection(
   return accountId;
 }
 
-/** Shadow any legacy Cloudflare credential without touching GitHub. */
+/** Clear Cloudflare without touching the current GitHub grant. */
 export async function clearCloudflareConnection(env: Env, bucketName: string): Promise<void> {
   await writeCloudflareDeployKeys(env, bucketName, {});
 }

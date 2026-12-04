@@ -282,23 +282,21 @@ describe('Container Lifecycle - Scoped R2 Tokens', () => {
   });
 
   it.each([['current', 'cloudflare-new', 'new-account'], ['cleared', null, null]] as const)(
-    'propagates the %s Cloudflare grant at startup without replacing GitHub', async (state, token, account) => {
+    'propagates the %s Cloudflare grant at startup without restoring legacy GitHub', async (state, token, account) => {
       const bucket = 'codeflare-test-example-com';
       mockKV._set(`session:${bucket}:test-session`, {
         id: 'test-session', name: 'Test', status: 'stopped', createdAt: '2024-01-01T00:00:00Z',
       } satisfies Partial<Session>);
-      mockKV._set(`deploy-keys:${bucket}`, {
-        githubToken: 'github-keep', cloudflareApiToken: 'cloudflare-old', cloudflareAccountId: 'old-account',
+      if (state === 'current') mockKV._set(`deploy-keys:${bucket}`, {
+        githubToken: 'github-legacy', cloudflareApiToken: token, cloudflareAccountId: account,
       });
-      mockKV._set(`deploy-cloudflare:${bucket}`, state === 'current'
-        ? { cloudflareApiToken: token, cloudflareAccountId: account } : null);
       mockGetOrCreateScopedR2Token.mockResolvedValue({ accessKeyId: 'scoped-ak', secretAccessKey: 'scoped-sk', tokenId: 'scoped' });
 
       const res = await createTestApp().request('/container/start?sessionId=test-session', { method: 'POST' });
       expect(res.status).toBe(200);
       const call = mockContainerStub.fetch.mock.calls.find(([req]) => (req as Request).url.includes('setBucketName'));
       expect(await new Request(call![0]).clone().json()).toMatchObject({
-        githubToken: 'github-keep', cloudflareApiToken: token, cloudflareAccountId: account,
+        githubToken: null, cloudflareApiToken: token, cloudflareAccountId: account,
       });
     },
   );

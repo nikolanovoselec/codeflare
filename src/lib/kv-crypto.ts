@@ -111,10 +111,10 @@ async function decodeStoredValue<T>(stored: string, cryptoKey: CryptoKey | null,
   }
 }
 
-/** Read without a write-back that could replace a newer value. Undefined means the key is absent. */
-export async function readCredentialValue<T>(kv: KVNamespace, kvKey: string, cryptoKey: CryptoKey | null): Promise<T | null | undefined> {
+/** Read without a write-back that could replace a newer value. */
+export async function readCredentialValue<T>(kv: KVNamespace, kvKey: string, cryptoKey: CryptoKey | null): Promise<T | null> {
   const stored = await kv.get(kvKey, 'text');
-  return stored === null ? undefined : decodeStoredValue<T>(stored, cryptoKey, kvKey);
+  return stored === null ? null : decodeStoredValue<T>(stored, cryptoKey, kvKey);
 }
 
 /**

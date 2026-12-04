@@ -1,11 +1,8 @@
 /**
  * GitHub token store + OAuth/App token providers.
  *
- * The per-user GitHub token lives in the EXISTING deploy-keys KV entry
- * (`DeployKeys.githubToken`, `getDeployKeysKey(bucketName)`) — no new KV key — so it
- * already flows to the container as `GH_TOKEN` for non-enterprise modes and is read
- * by the enterprise egress interceptor. "Connect GitHub" populates the same field the
- * manual PAT UI fills (which marks source `'pat'`).
+ * The per-user GitHub grant lives in a dedicated record. Legacy shared-record
+ * GitHub fields are not reused; Connect and manual PAT entry save here.
  *
  * Two providers behind one seam, selected by deploy config:
  *  - GitHubAppUserProvider (enterprise / EMU): user-to-server tokens, ~8h, refreshable.
@@ -14,11 +11,11 @@
  * The container never holds the real token in enterprise mode (the interceptor injects
  * it at the github.com boundary); this module is the single server-side source of truth.
  */
-import type { DeployKeys, Env } from '../types';
-import { getDeployKeysKey, SETUP_KEYS } from './kv-keys';
+import type { Env } from '../types';
+import { getGithubDeployKeysKey, SETUP_KEYS } from './kv-keys';
 import { getAndDecrypt, encryptAndStore, getOrImportKey } from './kv-crypto';
 import { createLogger } from './logger';
-import { readLegacyDeployKeys } from './deploy-credentials';
+import { readGithubDeployKeys, type GithubDeployKeys } from './deploy-credentials';
 import { githubScopeForTier } from './oauth-scopes';
 
 const logger = createLogger('github-token');
@@ -78,19 +75,19 @@ function apiHost(env: Env): string {
   return env.GITHUB_API_HOST?.trim() || 'api.github.com';
 }
 
-// --- storage (the one existing deploy-keys entry) --------------------------
+// --- storage (GitHub-only credential record) --------------------------
 
-async function readDeployKeys(env: Env, bucketName: string): Promise<DeployKeys | null> {
+async function readDeployKeys(env: Env, bucketName: string): Promise<GithubDeployKeys | null> {
   const cryptoKey = await getOrImportKey(env);
-  return readLegacyDeployKeys(env, bucketName, cryptoKey);
+  return readGithubDeployKeys(env, bucketName, cryptoKey);
 }
 
-async function writeDeployKeys(env: Env, bucketName: string, value: DeployKeys): Promise<void> {
+async function writeDeployKeys(env: Env, bucketName: string, value: GithubDeployKeys): Promise<void> {
   const cryptoKey = await getOrImportKey(env);
-  await encryptAndStore(env.KV, getDeployKeysKey(bucketName), value, cryptoKey);
+  await encryptAndStore(env.KV, getGithubDeployKeysKey(bucketName), value, cryptoKey);
 }
 
-function readConnection(dk: DeployKeys | null): GithubConnection | null {
+function readConnection(dk: GithubDeployKeys | null): GithubConnection | null {
   if (!dk?.githubToken) return null;
   return {
     accessToken: dk.githubToken,
@@ -101,23 +98,22 @@ function readConnection(dk: DeployKeys | null): GithubConnection | null {
   };
 }
 
-/**
- * Persist a GitHub connection into the deploy-keys entry, preserving the Cloudflare
- * deploy fields. Shared write path for the App + OAuth providers (manual PAT writes
- * go through the deploy-keys route, which sets source `'pat'`).
- */
+/** Save an App, OAuth or manual PAT connection without writing Cloudflare. */
 export async function storeGithubConnection(
   env: Env,
   bucketName: string,
   conn: GithubConnection,
 ): Promise<void> {
+  if (conn.source === 'pat') {
+    await writeDeployKeys(env, bucketName, { githubToken: conn.accessToken, githubTokenSource: 'pat' });
+    return;
+  }
   const existing = (await readDeployKeys(env, bucketName)) ?? {};
   await writeDeployKeys(env, bucketName, withGithubConnection(existing, conn));
 }
 
-function withGithubConnection(existing: DeployKeys, conn: GithubConnection): DeployKeys {
+function withGithubConnection(existing: GithubDeployKeys, conn: GithubConnection): GithubDeployKeys {
   return {
-    ...existing,
     githubToken: conn.accessToken,
     githubTokenSource: conn.source,
     githubRefreshToken: conn.refreshToken ?? null,
@@ -126,21 +122,8 @@ function withGithubConnection(existing: DeployKeys, conn: GithubConnection): Dep
   };
 }
 
-/** Remove all GitHub fields; delete the entry entirely if nothing else remains. */
 export async function clearGithubConnection(env: Env, bucketName: string): Promise<void> {
-  const existing = await readDeployKeys(env, bucketName);
-  if (!existing) return;
-  const remaining: DeployKeys = { ...existing };
-  delete remaining.githubToken;
-  delete remaining.githubTokenSource;
-  delete remaining.githubRefreshToken;
-  delete remaining.githubTokenExpiresAt;
-  delete remaining.githubLogin;
-  if (!remaining.cloudflareApiToken && !remaining.cloudflareAccountId) {
-    await env.KV.delete(getDeployKeysKey(bucketName));
-    return;
-  }
-  await writeDeployKeys(env, bucketName, remaining);
+  await env.KV.delete(getGithubDeployKeysKey(bucketName));
 }
 
 /** Non-secret connection status for the panel. */

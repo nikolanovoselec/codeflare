@@ -37,7 +37,7 @@ import { configureContainerDO } from '../../routes/container/lifecycle-init';
 import type { Logger } from '../../lib/logger';
 import { getContainer } from '@cloudflare/containers';
 
-const KEY = 'deploy-keys:test-bucket';
+const KEY = 'deploy-github:test-bucket';
 const ENT: Partial<Env> = {
   ENTERPRISE_MODE: 'active',
   GITHUB_APP_CLIENT_ID: 'app-cid',

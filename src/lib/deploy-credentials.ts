@@ -1,57 +1,43 @@
 import type { DeployKeys, Env } from '../types';
-import { getDeployKeysKey } from './kv-keys';
+import { getDeployKeysKey, getGithubDeployKeysKey } from './kv-keys';
 import { encryptAndStore, getOrImportKey, readCredentialValue } from './kv-crypto';
 
 type CloudflareDeployKeys = Pick<DeployKeys, 'cloudflareApiToken' | 'cloudflareAccountId'
   | 'cloudflareTokenSource' | 'cloudflareRefreshToken' | 'cloudflareTokenExpiresAt'>;
+export type GithubDeployKeys = Pick<DeployKeys, 'githubToken' | 'githubTokenSource'
+  | 'githubRefreshToken' | 'githubTokenExpiresAt' | 'githubLogin'>;
 
-function cloudflareKey(bucketName: string): string {
-  return `deploy-cloudflare:${bucketName}`;
+export async function readGithubDeployKeys(env: Env, bucketName: string, cryptoKey: CryptoKey | null): Promise<GithubDeployKeys | null> {
+  // Legacy GitHub fields are intentionally not used. Reconnect creates the new grant.
+  return readCredentialValue<GithubDeployKeys>(env.KV, getGithubDeployKeysKey(bucketName), cryptoKey);
 }
 
-export async function readLegacyDeployKeys(env: Env, bucketName: string, cryptoKey: CryptoKey | null): Promise<DeployKeys | null> {
-  return await readCredentialValue<DeployKeys>(env.KV, getDeployKeysKey(bucketName), cryptoKey) ?? null;
-}
-
-export async function readCloudflareDeployKeys(env: Env, bucketName: string): Promise<CloudflareDeployKeys | null> {
-  const cryptoKey = await getOrImportKey(env);
-  const current = await readCredentialValue<CloudflareDeployKeys>(env.KV, cloudflareKey(bucketName), cryptoKey);
-  // Only absence permits legacy reads. Null represents a clear or an unreadable value.
-  return current === undefined ? readLegacyDeployKeys(env, bucketName, cryptoKey) : current;
+export async function readCloudflareDeployKeys(env: Env, bucketName: string, cryptoKey?: CryptoKey | null): Promise<CloudflareDeployKeys | null> {
+  const key = cryptoKey === undefined ? await getOrImportKey(env) : cryptoKey;
+  const stored = await readCredentialValue<CloudflareDeployKeys>(env.KV, getDeployKeysKey(bucketName), key);
+  if (!stored) return null;
+  const { cloudflareApiToken, cloudflareAccountId, cloudflareTokenSource, cloudflareRefreshToken, cloudflareTokenExpiresAt } = stored;
+  return { cloudflareApiToken, cloudflareAccountId, cloudflareTokenSource, cloudflareRefreshToken, cloudflareTokenExpiresAt };
 }
 
 export async function readDeployCredentials(env: Env, bucketName: string, cryptoKey: CryptoKey | null): Promise<DeployKeys | null> {
-  const [legacy, current] = await Promise.all([
-    readLegacyDeployKeys(env, bucketName, cryptoKey),
-    readCredentialValue<CloudflareDeployKeys>(env.KV, cloudflareKey(bucketName), cryptoKey),
+  const [github, cloudflare] = await Promise.all([
+    readGithubDeployKeys(env, bucketName, cryptoKey),
+    readCloudflareDeployKeys(env, bucketName, cryptoKey),
   ]);
-  if (current === undefined) return legacy;
-  if (!legacy && !current) return null;
-  // Never mix individual fields from two grants, including on clear or decrypt failure.
-  return {
-    ...legacy,
-    cloudflareApiToken: current?.cloudflareApiToken,
-    cloudflareAccountId: current?.cloudflareAccountId,
-    cloudflareTokenSource: current?.cloudflareTokenSource,
-    cloudflareRefreshToken: current?.cloudflareRefreshToken,
-    cloudflareTokenExpiresAt: current?.cloudflareTokenExpiresAt,
-  };
+  return github || cloudflare ? { ...github, ...cloudflare } : null;
 }
 
 export async function writeCloudflareDeployKeys(env: Env, bucketName: string, keys: CloudflareDeployKeys): Promise<void> {
-  const value = keys.cloudflareApiToken ? {
-    cloudflareApiToken: keys.cloudflareApiToken,
-    cloudflareAccountId: keys.cloudflareAccountId,
-    cloudflareTokenSource: keys.cloudflareTokenSource,
-    cloudflareRefreshToken: keys.cloudflareRefreshToken,
-    cloudflareTokenExpiresAt: keys.cloudflareTokenExpiresAt,
-  } : null;
-  await encryptAndStore(env.KV, cloudflareKey(bucketName), value, await getOrImportKey(env));
+  const kvKey = getDeployKeysKey(bucketName);
+  if (!keys.cloudflareApiToken) return env.KV.delete(kvKey);
+  const { cloudflareApiToken, cloudflareAccountId, cloudflareTokenSource, cloudflareRefreshToken, cloudflareTokenExpiresAt } = keys;
+  await encryptAndStore(env.KV, kvKey, {
+    cloudflareApiToken, cloudflareAccountId, cloudflareTokenSource, cloudflareRefreshToken, cloudflareTokenExpiresAt,
+  }, await getOrImportKey(env));
 }
 
-// Account cleanup (with the owner excluded) erases both records. Ordinary disconnects
-// retain the null provider record to keep legacy fields from being used again.
 export async function deleteOwnerDeployCredentials(env: Env, bucketName: string): Promise<void> {
   await env.KV.delete(getDeployKeysKey(bucketName));
-  await env.KV.delete(cloudflareKey(bucketName));
+  await env.KV.delete(getGithubDeployKeysKey(bucketName));
 }

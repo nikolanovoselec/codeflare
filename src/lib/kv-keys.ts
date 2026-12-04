@@ -87,6 +87,10 @@ export function getDeployKeysKey(bucketName: string): string {
   return `deploy-keys:${bucketName}`;
 }
 
+export function getGithubDeployKeysKey(bucketName: string): string {
+  return `deploy-github:${bucketName}`;
+}
+
 /**
  * Get KV key for subscription tier configuration
  */

@@ -21,7 +21,8 @@ const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
 
 const BUCKET = 'test-bucket';
-const KEY = `deploy-keys:${BUCKET}`;
+const KEY = `deploy-github:${BUCKET}`;
+const LEGACY_KEY = `deploy-keys:${BUCKET}`;
 const APP_ENV = { GITHUB_APP_CLIENT_ID: 'app-cid', GITHUB_APP_CLIENT_SECRET: 'app-sec' };
 const OAUTH_ENV = { OAUTH_CLIENT_ID: 'oauth-cid', OAUTH_CLIENT_SECRET: 'oauth-sec' };
 
@@ -63,33 +64,17 @@ describe('github-token storage & status / REQ-GITHUB-001', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it('preserves the Cloudflare deploy fields when storing a github connection', async () => {
-    mockKV._set(KEY, { cloudflareApiToken: 'cf', cloudflareAccountId: 'acct' } satisfies DeployKeys);
+  it('does not reuse legacy GitHub credentials before reconnect or after disconnect', async () => {
+    const cloudflare = { cloudflareApiToken: 'cf', cloudflareAccountId: 'acct' };
+    mockKV._set(LEGACY_KEY, { ...cloudflare, githubToken: 'legacy-gh', githubTokenSource: 'oauth' });
+    expect(await getGithubConnectionStatus(env(), BUCKET)).toEqual({ connected: false });
+    expect(await getValidGithubToken(env(), BUCKET)).toBeNull();
 
-    await storeGithubConnection(env(), BUCKET, { accessToken: 'gho_b', source: 'oauth' });
-
-    const raw = (await mockKV.get(KEY, 'json')) as DeployKeys;
-    expect(raw.githubToken).toBe('gho_b');
-    expect(raw.githubTokenSource).toBe('oauth');
-    expect(raw.cloudflareApiToken).toBe('cf');
-    expect(raw.cloudflareAccountId).toBe('acct');
-  });
-
-  it('clearing removes the github fields but keeps the Cloudflare fields', async () => {
-    mockKV._set(KEY, {
-      githubToken: 'x',
-      githubTokenSource: 'app',
-      githubRefreshToken: 'r',
-      cloudflareApiToken: 'cf',
-    } satisfies DeployKeys);
-
+    await storeGithubConnection(env(), BUCKET, { accessToken: 'current-gh', source: 'oauth' });
+    expect(await getValidGithubToken(env(), BUCKET)).toBe('current-gh');
     await clearGithubConnection(env(), BUCKET);
-
-    const raw = (await mockKV.get(KEY, 'json')) as DeployKeys;
-    expect(raw.githubToken).toBeUndefined();
-    expect(raw.githubTokenSource).toBeUndefined();
-    expect(raw.githubRefreshToken).toBeUndefined();
-    expect(raw.cloudflareApiToken).toBe('cf');
+    expect(await getValidGithubToken(env(), BUCKET)).toBeNull();
+    expect(await mockKV.get(LEGACY_KEY, 'json')).toMatchObject(cloudflare);
   });
 
   it('clearing deletes the entry entirely when nothing else remains', async () => {

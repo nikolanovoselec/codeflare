@@ -5,12 +5,12 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Env, DeployKeys } from '../types';
-import { getDeployKeysKey } from '../lib/kv-keys';
 import { authMiddleware, AuthVariables } from '../middleware/auth';
-import { ForbiddenError, ValidationError } from '../lib/error-types';
+import { AppError, ForbiddenError, ValidationError } from '../lib/error-types';
 import { isEnterpriseMode } from '../lib/subscription';
-import { encryptAndStore, getOrImportKey } from '../lib/kv-crypto';
-import { readDeployCredentials, readLegacyDeployKeys, writeCloudflareDeployKeys } from '../lib/deploy-credentials';
+import { getOrImportKey } from '../lib/kv-crypto';
+import { readDeployCredentials, writeCloudflareDeployKeys } from '../lib/deploy-credentials';
+import { clearGithubConnection, storeGithubConnection } from '../lib/github-token';
 import { maskSecret, parseJsonBody } from '../lib/request-helpers';
 import { createRateLimiter } from '../middleware/rate-limit';
 
@@ -86,6 +86,16 @@ const mutationRateLimiter = createRateLimiter({
   failClosed: false,
 });
 
+async function confirmGithubWrite(write: () => Promise<void>, cloudflareSaved: boolean): Promise<void> {
+  try {
+    await write();
+  } catch (error) {
+    if (!cloudflareSaved) throw error;
+    throw new AppError('DEPLOY_CREDENTIALS_PARTIAL_UPDATE', 503,
+      'Cloudflare credential change saved; GitHub credential change could not be confirmed.');
+  }
+}
+
 /**
  * GET /api/deploy-keys
  * Returns masked tokens (never full tokens) + plain account ID
@@ -114,7 +124,6 @@ app.put('/', mutationRateLimiter, async (c) => {
   const bucketName = c.get('bucketName');
   const body = await parseJsonBody(c, UpdateDeployKeysBody);
 
-  const kvKey = getDeployKeysKey(bucketName);
   const cryptoKey = await getOrImportKey(c.env);
   const existing = await readDeployCredentials(c.env, bucketName, cryptoKey) ?? {};
   const updated: DeployKeys = { ...existing };
@@ -160,28 +169,14 @@ app.put('/', mutationRateLimiter, async (c) => {
 
   // Validate the full request before writing either provider. A Cloudflare-only
   // update must never put a snapshot of the GitHub grant back into KV.
-  if (body.cloudflareApiToken !== undefined || body.cloudflareAccountId !== undefined) {
-    await writeCloudflareDeployKeys(c.env, bucketName, updated);
-  }
-  if (body.githubToken !== undefined) {
-    if (body.githubToken === null && body.cloudflareApiToken === null) {
-      await c.env.KV.delete(kvKey);
-    } else {
-      const legacy = await readLegacyDeployKeys(c.env, bucketName, cryptoKey) ?? {};
-      delete legacy.githubLogin;
-      delete legacy.githubRefreshToken;
-      delete legacy.githubTokenExpiresAt;
-      if (body.githubToken === null) {
-        delete legacy.githubToken;
-        delete legacy.githubTokenSource;
-      } else {
-        legacy.githubToken = body.githubToken;
-        legacy.githubTokenSource = 'pat';
-      }
-      if (!legacy.githubToken && !legacy.cloudflareApiToken) await c.env.KV.delete(kvKey);
-      else await encryptAndStore(c.env.KV, kvKey, legacy, cryptoKey);
-    }
-    updated.githubToken = body.githubToken;
+  const updateCloudflare = body.cloudflareApiToken !== undefined || body.cloudflareAccountId !== undefined;
+  if (updateCloudflare) await writeCloudflareDeployKeys(c.env, bucketName, updated);
+  const githubToken = body.githubToken;
+  if (githubToken !== undefined) {
+    await confirmGithubWrite(() => githubToken === null
+      ? clearGithubConnection(c.env, bucketName)
+      : storeGithubConnection(c.env, bucketName, { accessToken: githubToken, source: 'pat' }), updateCloudflare);
+    updated.githubToken = githubToken;
   }
 
   return c.json({
@@ -202,7 +197,7 @@ app.put('/', mutationRateLimiter, async (c) => {
 app.delete('/', mutationRateLimiter, async (c) => {
   const bucketName = c.get('bucketName');
   await writeCloudflareDeployKeys(c.env, bucketName, {});
-  await c.env.KV.delete(getDeployKeysKey(bucketName));
+  await confirmGithubWrite(() => clearGithubConnection(c.env, bucketName), true);
 
   return c.json({ success: true });
 });

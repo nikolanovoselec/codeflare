@@ -28,7 +28,7 @@ vi.stubGlobal('fetch', mockFetch);
 
 const BUCKET = 'test-bucket';
 const KEY = `deploy-keys:${BUCKET}`;
-const CLOUDFLARE_KEY = `deploy-cloudflare:${BUCKET}`;
+const GITHUB_KEY = `deploy-github:${BUCKET}`;
 
 let mockKV: ReturnType<typeof createMockKV>;
 
@@ -77,7 +77,7 @@ describe('cloudflare-token storage & status', () => {
   });
 
   it('preserves the GitHub deploy fields when storing a cloudflare connection', async () => {
-    mockKV._set(KEY, { githubToken: 'gho', githubTokenSource: 'oauth' } satisfies DeployKeys);
+    mockKV._set(GITHUB_KEY, { githubToken: 'gho', githubTokenSource: 'oauth' } satisfies DeployKeys);
 
     await storeCloudflareConnection(env(), BUCKET, { accessToken: 'cf_b', source: 'oauth' });
 
@@ -116,37 +116,49 @@ describe('cloudflare-token storage & status', () => {
     expect(await getValidGithubToken(owner, BUCKET)).toBe('github-new');
   });
 
-  it('reads both legacy plaintext deploy credentials when encryption is configured', async () => {
+  it('a legacy plaintext read cannot overwrite a newer encrypted deploy credential', async () => {
     const owner = env({ ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') });
-    const legacy = JSON.stringify({ githubToken: 'github-keep', cloudflareApiToken: 'legacy-cf' });
-    await owner.KV.put(KEY, legacy);
-    expect(await readDeployCredentials(owner, BUCKET, await getOrImportKey(owner))).toEqual(JSON.parse(legacy));
-    expect(await getValidCloudflareToken(owner, BUCKET)).toBe('legacy-cf');
-    expect(await getValidGithubToken(owner, BUCKET)).toBe('github-keep');
-  });
-
-  it.each(['cleared', 'unreadable'] as const)('does not reuse a legacy Cloudflare grant after its current record is %s', async state => {
-    const owner = env({ ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') });
-    await encryptAndStore(owner.KV, KEY, { githubToken: 'github-keep', cloudflareApiToken: 'legacy-cf',
-      cloudflareTokenSource: 'oauth', cloudflareAccountId: 'legacy-account' }, await getOrImportKey(owner));
-    expect(await getValidCloudflareToken(owner, BUCKET)).toBe('legacy-cf');
-    if (state === 'cleared') {
-      await clearCloudflareConnection(owner, BUCKET);
-    } else {
-      await owner.KV.put(CLOUDFLARE_KEY, 'v1:invalid-ciphertext');
+    const legacy = { cloudflareApiToken: 'cloudflare-old' };
+    mockKV._set(KEY, legacy);
+    const key = await getOrImportKey(owner);
+    let allowLegacyEncryption!: () => void;
+    let legacyWriteFinished!: () => void;
+    const encryptionAllowed = new Promise<void>(resolve => { allowLegacyEncryption = resolve; });
+    const legacyWritten = new Promise<void>(resolve => { legacyWriteFinished = resolve; });
+    const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+    let legacyEncryptionStarted = false;
+    const spy = vi.spyOn(crypto.subtle, 'encrypt').mockImplementationOnce(async (...args) => {
+      legacyEncryptionStarted = true;
+      await encryptionAllowed;
+      return encrypt(...args);
+    });
+    try {
+      expect(await readDeployCredentials(owner, BUCKET, key)).toEqual(legacy);
+    } finally {
+      spy.mockRestore();
     }
-    expect(await getCloudflareConnectionStatus(owner, BUCKET)).toEqual({ connected: false });
-    expect(await getValidCloudflareToken(owner, BUCKET)).toBeNull();
-    expect(await getValidGithubToken(owner, BUCKET)).toBe('github-keep');
+    try {
+      await storeCloudflareConnection(owner, BUCKET, { accessToken: 'cloudflare-new', source: 'oauth' });
+    } finally {
+      if (legacyEncryptionStarted) {
+        const put = mockKV.put.getMockImplementation()!;
+        mockKV.put.mockImplementationOnce(async (...args) => {
+          try { await put(...args); } finally { legacyWriteFinished(); }
+        });
+      }
+      allowLegacyEncryption();
+      if (legacyEncryptionStarted) await legacyWritten;
+    }
+    expect(await getValidCloudflareToken(owner, BUCKET)).toBe('cloudflare-new');
   });
 
   it('clearing removes the cloudflare fields but keeps the GitHub fields', async () => {
+    mockKV._set(GITHUB_KEY, { githubToken: 'gho' });
     mockKV._set(KEY, {
       cloudflareApiToken: 'cf',
       cloudflareTokenSource: 'oauth',
       cloudflareRefreshToken: 'r',
       cloudflareAccountId: 'acct',
-      githubToken: 'gho',
     } satisfies DeployKeys);
 
     await clearCloudflareConnection(env(), BUCKET);
@@ -550,7 +562,7 @@ describe('Enterprise encrypted Cloudflare owner grants', () => {
     await mockKV.put(SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_ID, 'cf-cid');
     await encryptAndStore(enterprise.KV, SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_SECRET, { secret: 'enterprise-client-secret' }, key);
     await encryptAndStore(enterprise.KV, SETUP_KEYS.BROWSER_RENDER_TOKEN, { token: 'admin-browser-token' }, key);
-    await encryptAndStore(enterprise.KV, KEY, { githubToken: 'retained-github' }, key);
+    await encryptAndStore(enterprise.KV, GITHUB_KEY, { githubToken: 'retained-github' }, key);
     await encryptAndStore(enterprise.KV, 'deploy-keys:foreign', { cloudflareApiToken: 'foreign-pat', cloudflareTokenSource: 'pat' }, key);
     const foreign = await mockKV.get('deploy-keys:foreign');
     const browser = await mockKV.get(SETUP_KEYS.BROWSER_RENDER_TOKEN);
@@ -564,7 +576,7 @@ describe('Enterprise encrypted Cloudflare owner grants', () => {
     expect(exchange.get('client_secret')).toBe('enterprise-client-secret');
     expect(exchange.get('grant_type')).toBe('authorization_code');
     expect(exchange.get('code')).toBe('owner-code');
-    const ciphertext = await mockKV.get(CLOUDFLARE_KEY) as string;
+    const ciphertext = await mockKV.get(KEY) as string;
     expect(ciphertext.startsWith('v1:')).toBe(true);
     expect(ciphertext).not.toContain('owner-access');
     expect(ciphertext).not.toContain('owner-refresh');
@@ -586,7 +598,7 @@ describe('Enterprise encrypted Cloudflare owner grants', () => {
     await disconnectCloudflare(enterprise, BUCKET);
     const revoke = mockFetch.mock.calls.find(([url]) => String(url).endsWith('/oauth2/revoke'))!;
     expect(form((revoke[1] as RequestInit).body).get('token')).toBe('rotated-refresh');
-    expect(await getAndDecrypt<DeployKeys>(enterprise.KV, KEY, key)).toEqual({ githubToken: 'retained-github' });
+    expect(await getAndDecrypt<DeployKeys>(enterprise.KV, GITHUB_KEY, key)).toEqual({ githubToken: 'retained-github' });
     expect(await getCloudflareConnectionStatus(enterprise, BUCKET)).toEqual({ connected: false });
     expect(await mockKV.get('deploy-keys:foreign')).toBe(foreign);
     expect(await mockKV.get(SETUP_KEYS.BROWSER_RENDER_TOKEN)).toBe(browser);

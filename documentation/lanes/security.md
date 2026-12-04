@@ -130,7 +130,7 @@ When `ENCRYPTION_KEY` is configured, R2 uses SSE-C unless the bucket's governed-
 
 Vault derives a bucket-specific browser key through HKDF using the stable verified bucket identity, never a mutable email address or caller-selected bucket. <!-- @impl: src/routes/vault/crypto.ts::getVaultEncryptionKey -->
 
-Transparent reads migrate supported legacy plaintext KV entries after successful decryption/write conditions. <!-- @impl: src/lib/kv-crypto.ts::getAndDecrypt -->
+Transparent reads migrate supported legacy plaintext KV entries. Deploy credential reads are the exception: they never write back an old snapshot. Existing plaintext deploy credentials remain plaintext until explicitly rewritten with encryption configured or removed. <!-- @impl: src/lib/kv-crypto.ts::getAndDecrypt --> <!-- @impl: src/lib/kv-crypto.ts::readCredentialValue -->
 
 AD32 permits plaintext fallback for covered legacy values when the optional key is absent; current source emits a critical warning. Vault bootstrap requires the key and fails without it. Provider client-secret save paths that require encryption reject plaintext storage rather than silently widening exposure. `ENCRYPTION_KEY` is immutable for a deployment. Changing it requires wiping and redeploying Codeflare; no encryption-key rotation or migration path is supported.
 
