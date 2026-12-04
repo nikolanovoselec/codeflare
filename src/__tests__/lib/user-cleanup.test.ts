@@ -37,6 +37,7 @@ const containerState = vi.hoisted(() => ({
 import { cleanupUserData } from '../../lib/user-cleanup';
 import type { Env } from '../../types';
 import { clearCloudflareConnection, connectCloudflare, storeCloudflareConnection } from '../../lib/cloudflare-token';
+import { beginCloudflareCredentialWrite } from '../../lib/deploy-credentials';
 import { getContainer } from '@cloudflare/containers';
 
 const mockGetContainer = vi.mocked(getContainer);
@@ -651,7 +652,7 @@ describe('cleanupUserData', () => {
     expect(mockEmptyR2Bucket).not.toHaveBeenCalled();
   });
 
-  it('offboarding rejects a Cloudflare exchange that completes in the retired owner epoch', async () => {
+  it.each(['accessible account', 'lookup failure', 'no accounts'] as const)('offboarding rejects a Cloudflare exchange that completes in the retired owner epoch (%s)', async discovery => {
     const key = `deploy-keys:${bucketName}`;
     const userKey = `user:${email}`;
     mockKV._set(userKey, { role: 'user' });
@@ -668,7 +669,8 @@ describe('cleanupUserData', () => {
         return Response.json({ access_token: 'late-access', refresh_token: 'late-refresh', expires_in: 3600 });
       }
       if (url.pathname === '/client/v4/accounts') {
-        return Response.json({ success: true, result: [{ id: 'account', name: 'Account' }] });
+        if (discovery === 'lookup failure') return new Response(null, { status: 503 });
+        return Response.json({ success: true, result: discovery === 'no accounts' ? [] : [{ id: 'account', name: 'Account' }] });
       }
       if (url.pathname === '/oauth2/revoke') revoked.push(new URLSearchParams(String(init?.body)).get('token')!);
       return new Response('{}');
@@ -700,20 +702,26 @@ describe('cleanupUserData', () => {
     await owners.claim(bucketName, email);
     mockKV._set(userKey, { role: 'user' });
     mockKV._set(key, { githubToken: 'legacy-oauth', githubTokenSource: 'oauth', cloudflareApiToken: 'prior-pat' });
-    const revoked = deferred();
     const effects: string[] = [];
+    // Synchronous fixture boundary at the start of the deletion preflight.
+    const usage = env.USAGE_DB;
+    let preflightSeen = false;
+    Object.defineProperty(env, 'USAGE_DB', { configurable: true, get() {
+      if (!preflightSeen) effects.push('cleanup preflight');
+      preflightSeen = true;
+      return usage;
+    } });
     mockFetch.mockImplementation(async (input: string | URL | Request) => {
-      if (String(input).includes('/applications/oauth-cid/token')) {
-        effects.push('revoke');
-        revoked.resolve();
-      }
+      if (String(input).includes('/applications/oauth-cid/token')) effects.push('revoke');
       return new Response('{}');
     });
     const paused = deferred();
     const release = deferred();
     const put = mockKV.put.getMockImplementation()!;
+    let pauseNextWrite = true;
     mockKV.put.mockImplementation(async (...args) => {
-      if (args[0] === key && String(args[1]).includes('paused-pat')) {
+      if (pauseNextWrite && args[0] === key) {
+        pauseNextWrite = false;
         paused.resolve();
         await release.promise;
         await put(...args);
@@ -726,26 +734,20 @@ describe('cleanupUserData', () => {
     await paused.promise;
     const cleanup = cleanupUserData(email, env);
     await enteredCleanup.promise;
-    let admitted = false;
     try {
-      // The old path allows another save; let it finish cleanup before releasing
-      // the stale write so the final absence assertion observes resurrection.
-      admitted = await storeCloudflareConnection(env, bucketName, { source: 'pat', accessToken: 'late-pat' })
-        .then(() => true, () => false);
-      if (admitted) await cleanup;
-      // Give cleanup a chance to enter revocation with the KV write still held.
-      // Without the drain revocation has no dependency on the release gate.
-      const first = await Promise.race([
-        revoked.promise.then(() => 'revocation'),
-        new Promise<string>(resolve => setTimeout(() => resolve('still waiting'), 50)),
-      ]);
-      expect(first).toBe('still waiting');
+      await expect(storeCloudflareConnection(env, bucketName, { source: 'pat', accessToken: 'late-pat' }))
+        .rejects.toMatchObject({ code: 'user_cleanup_incomplete' });
+      // The later epoch probe must pass through the owner's native identity
+      // read before it can refuse. By then cleanup has passed its own identity
+      // read, so without the drain it has already entered preflight.
+      await expect(beginCloudflareCredentialWrite(env, bucketName)).rejects.toMatchObject({ code: 'user_cleanup_incomplete' });
+      expect(effects).toEqual([]);
     } finally {
       release.resolve();
-      await Promise.all([save, cleanup]);
+      try { await Promise.all([save, cleanup]); }
+      finally { Object.defineProperty(env, 'USAGE_DB', { configurable: true, writable: true, value: usage }); }
     }
-    expect(admitted).toBe(false);
-    expect(effects).toEqual(['save', 'revoke']);
+    expect(effects).toEqual(['save', 'cleanup preflight', 'revoke']);
     expect(await mockKV.get(key)).toBeNull();
     expect(await mockKV.get(userKey)).toBeNull();
   });

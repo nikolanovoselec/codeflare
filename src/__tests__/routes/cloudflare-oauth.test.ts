@@ -285,12 +285,23 @@ describe('GET /auth/cloudflare/connect/callback', () => {
   ] as const)('REQ-AGENT-239 AC2/3: %s leaves the existing grant usable', async (_scenario, outcome, pages) => {
     configureClient();
     mockKV._set(KEY, { cloudflareApiToken: 'old-token', cloudflareTokenSource: 'oauth', cloudflareAccountId: 'old-account' } satisfies DeployKeys);
-    mockFetch.mockResolvedValueOnce(ok({ access_token: 'replacement', refresh_token: 'new-refresh', expires_in: 3_600 }));
-    for (const page of pages) mockFetch.mockResolvedValueOnce(page);
+    const pendingPages = [...pages];
+    const revoked: string[] = [];
+    mockFetch.mockImplementation(async (input: string, init?: RequestInit) => {
+      const path = new URL(input).pathname;
+      if (path === '/oauth2/token') return ok({ access_token: 'replacement', refresh_token: 'new-refresh', expires_in: 3_600 });
+      if (path === '/client/v4/accounts') return pendingPages.shift();
+      if (path === '/oauth2/revoke') {
+        revoked.push(new URLSearchParams(String(init?.body)).get('token')!);
+        return { ok: false, status: 503 }; // Cleanup failure must not change the callback result.
+      }
+      throw new Error('Unexpected provider request');
+    });
     const app = createTestApp(BASE_ENV);
     const state = await validState();
     const callback = await app.request(`/auth/cloudflare/connect/callback?code=abc&state=${encodeURIComponent(state)}`);
-    mockFetch.mockReset(); // A rejected first page leaves later responses unused.
+    expect(revoked).toEqual(['new-refresh']);
+    mockFetch.mockReset();
     expect(callback.status).toBe(302);
     expect(new URL(callback.headers.get('location')!).searchParams.get('cloudflare')).toBe(outcome);
     expect(await (await app.request('/api/cloudflare/status')).json()).toEqual({

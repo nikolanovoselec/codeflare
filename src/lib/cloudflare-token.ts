@@ -385,18 +385,20 @@ export async function connectCloudflare(
   const epoch = await beginCloudflareCredentialWrite(env, bucketName);
   const conn = await provider.exchangeCode(code, redirectUri);
 
-  // Do not replace a saved grant unless the new grant exposes an account.
-  const accounts = await fetchCloudflareAccounts(conn.accessToken);
-  if (accounts.length === 0) throw new CloudflareNoAccountsError('Cloudflare authorization returned no accessible accounts');
+  let writeAttempted = false;
   try {
+    // Do not replace a saved grant unless the new grant exposes an account.
+    const accounts = await fetchCloudflareAccounts(conn.accessToken);
+    if (accounts.length === 0) throw new CloudflareNoAccountsError('Cloudflare authorization returned no accessible accounts');
+    writeAttempted = true;
     const accountId = await storeCloudflareConnection(env, bucketName, conn, accounts, epoch);
     return { accounts, accountId };
   } catch (error) {
-    // A confirmed refusal cannot have published this grant. An RPC error might
-    // be an uncertain acknowledgment, so don't revoke on a transport failure.
-    if (error instanceof CloudflareCredentialWriteRefused) {
+    // No write or a definite refusal means this grant was never published.
+    // An uncertain acknowledgment is not a reason to revoke it.
+    if (!writeAttempted || error instanceof CloudflareCredentialWriteRefused) {
       try { await provider.revoke(conn.refreshToken ?? conn.accessToken); }
-      catch { logger.warn('Cloudflare could not revoke an exchanged grant after the owner refused the write'); }
+      catch { logger.warn('Cloudflare could not revoke an unpublished grant'); }
     }
     throw error;
   }
