@@ -17,7 +17,7 @@ import { z } from 'zod';
 import type { DeployKeys, Env } from '../types';
 import { SETUP_KEYS } from './kv-keys';
 import { getAndDecrypt, getOrImportKey } from './kv-crypto';
-import { readCloudflareDeployKeys, writeCloudflareDeployKeys } from './deploy-credentials';
+import { beginCloudflareCredentialWrite, CloudflareCredentialWriteRefused, readCloudflareDeployKeys, writeCloudflareDeployKeys } from './deploy-credentials';
 import { CLOUDFLARE_OAUTH_TOKEN_PLACEHOLDER } from './constants';
 import { isEnterpriseMode } from './subscription';
 import { createLogger } from './logger';
@@ -77,6 +77,7 @@ export async function storeCloudflareConnection(
   bucketName: string,
   conn: CloudflareConnection,
   accessibleAccounts?: readonly CloudflareAccount[],
+  expectedEpoch?: string,
 ): Promise<string | undefined> {
   const existing = (await readCloudflareDeployKeys(env, bucketName)) ?? {};
   const previousAccountId = existing.cloudflareAccountId ?? undefined;
@@ -93,7 +94,7 @@ export async function storeCloudflareConnection(
     cloudflareTokenExpiresAt: conn.expiresAt ?? null,
     cloudflareAccountId: accountId ?? null,
   };
-  await writeCloudflareDeployKeys(env, bucketName, updated);
+  await writeCloudflareDeployKeys(env, bucketName, updated, expectedEpoch);
   return accountId;
 }
 
@@ -381,13 +382,24 @@ export async function connectCloudflare(
 ): Promise<{ accounts: CloudflareAccount[]; accountId?: string }> {
   const provider = await getCloudflareProvider(env);
   if (!provider) throw new Error('Cloudflare integration not configured');
+  const epoch = await beginCloudflareCredentialWrite(env, bucketName);
   const conn = await provider.exchangeCode(code, redirectUri);
 
   // Do not replace a saved grant unless the new grant exposes an account.
   const accounts = await fetchCloudflareAccounts(conn.accessToken);
   if (accounts.length === 0) throw new CloudflareNoAccountsError('Cloudflare authorization returned no accessible accounts');
-  const accountId = await storeCloudflareConnection(env, bucketName, conn, accounts);
-  return { accounts, accountId };
+  try {
+    const accountId = await storeCloudflareConnection(env, bucketName, conn, accounts, epoch);
+    return { accounts, accountId };
+  } catch (error) {
+    // A confirmed refusal cannot have published this grant. An RPC error might
+    // be an uncertain acknowledgment, so don't revoke on a transport failure.
+    if (error instanceof CloudflareCredentialWriteRefused) {
+      try { await provider.revoke(conn.refreshToken ?? conn.accessToken); }
+      catch { logger.warn('Cloudflare could not revoke an exchanged grant after the owner refused the write'); }
+    }
+    throw error;
+  }
 }
 
 export class CloudflareNoAccountsError extends Error {}

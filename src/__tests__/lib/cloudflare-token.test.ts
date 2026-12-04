@@ -15,7 +15,7 @@ import {
   disconnectCloudflare,
 } from '../../lib/cloudflare-token';
 import { getValidGithubToken, storeGithubConnection } from '../../lib/github-token';
-import { readDeployCredentials } from '../../lib/deploy-credentials';
+import { persistCloudflareDeployKeys, readDeployCredentials, type CloudflareDeployKeys } from '../../lib/deploy-credentials';
 import { encryptAndStore, getAndDecrypt, getOrImportKey } from '../../lib/kv-crypto';
 import { SETUP_KEYS } from '../../lib/kv-keys';
 import { CLOUDFLARE_OAUTH_TOKEN_PLACEHOLDER } from '../../lib/constants';
@@ -492,6 +492,29 @@ describe('connectCloudflare', () => {
     const raw = (await readDeployCredentials(env(), BUCKET, null))!;
     expect(raw.cloudflareApiToken).toBe('cf_t');
     expect(raw.cloudflareAccountId ?? null).toBeNull();
+  });
+
+  it('does not revoke the exchanged grant when the write result is uncertain', async () => {
+    configureClient();
+    const owner = env();
+    owner.CONTAINER = { getByName: () => ({
+      readOwnedCloudflareEpoch: async () => 'current-epoch',
+      async writeOwnedCloudflareDeployKeys(bucket: string, keys: CloudflareDeployKeys) {
+        await persistCloudflareDeployKeys(owner, bucket, keys);
+        throw new Error('Write result unavailable');
+      },
+    }) } as unknown as Env['CONTAINER'];
+    const calls: string[] = [];
+    mockFetch.mockImplementation(async (input: string) => {
+      const path = new URL(input).pathname;
+      calls.push(path);
+      return path === '/oauth2/token'
+        ? ok({ access_token: 'cf_t', refresh_token: 'cf_r', expires_in: 3600 })
+        : ok({ success: true, result: [{ id: 'only-acct', name: 'Only' }] });
+    });
+    await expect(connectCloudflare(owner, BUCKET, 'code', 'https://app/cb')).rejects.toThrow('Write result unavailable');
+    expect(calls).toEqual(['/oauth2/token', '/client/v4/accounts']);
+    expect(await getValidCloudflareToken(owner, BUCKET)).toBe('cf_t');
   });
 
   it('throws when no provider is configured', async () => {

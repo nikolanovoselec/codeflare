@@ -36,7 +36,7 @@ const containerState = vi.hoisted(() => ({
 
 import { cleanupUserData } from '../../lib/user-cleanup';
 import type { Env } from '../../types';
-import { clearCloudflareConnection, storeCloudflareConnection } from '../../lib/cloudflare-token';
+import { clearCloudflareConnection, connectCloudflare, storeCloudflareConnection } from '../../lib/cloudflare-token';
 import { getContainer } from '@cloudflare/containers';
 
 const mockGetContainer = vi.mocked(getContainer);
@@ -651,6 +651,44 @@ describe('cleanupUserData', () => {
     expect(mockEmptyR2Bucket).not.toHaveBeenCalled();
   });
 
+  it('offboarding rejects a Cloudflare exchange that completes in the retired owner epoch', async () => {
+    const key = `deploy-keys:${bucketName}`;
+    const userKey = `user:${email}`;
+    mockKV._set(userKey, { role: 'user' });
+    mockKV._store.set('setup:cloudflare_oauth_client_id', 'cf-client');
+    mockKV._set('setup:cloudflare_oauth_client_secret', { secret: 'cf-secret' });
+    const exchangeStarted = deferred();
+    const releaseExchange = deferred();
+    const revoked: string[] = [];
+    mockFetch.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.pathname === '/oauth2/token') {
+        exchangeStarted.resolve();
+        await releaseExchange.promise;
+        return Response.json({ access_token: 'late-access', refresh_token: 'late-refresh', expires_in: 3600 });
+      }
+      if (url.pathname === '/client/v4/accounts') {
+        return Response.json({ success: true, result: [{ id: 'account', name: 'Account' }] });
+      }
+      if (url.pathname === '/oauth2/revoke') revoked.push(new URLSearchParams(String(init?.body)).get('token')!);
+      return new Response('{}');
+    });
+    const env = createEnv();
+    const connection = connectCloudflare(env, bucketName, 'authorization-code', 'https://app/callback')
+      .then(() => 'saved', () => 'rejected');
+    try {
+      await exchangeStarted.promise;
+      await cleanupUserData(email, env);
+    } finally {
+      releaseExchange.resolve();
+      await connection;
+    }
+    expect(await connection).toBe('rejected');
+    expect(revoked).toEqual(['late-refresh']);
+    expect(await mockKV.get(key)).toBeNull();
+    expect(await mockKV.get(userKey)).toBeNull();
+  });
+
   it('offboarding drains a paused Cloudflare write before removing the shared credential record', async () => {
     const key = `deploy-keys:${bucketName}`;
     const userKey = `user:${email}`;
@@ -662,6 +700,15 @@ describe('cleanupUserData', () => {
     await owners.claim(bucketName, email);
     mockKV._set(userKey, { role: 'user' });
     mockKV._set(key, { githubToken: 'legacy-oauth', githubTokenSource: 'oauth', cloudflareApiToken: 'prior-pat' });
+    const revoked = deferred();
+    const effects: string[] = [];
+    mockFetch.mockImplementation(async (input: string | URL | Request) => {
+      if (String(input).includes('/applications/oauth-cid/token')) {
+        effects.push('revoke');
+        revoked.resolve();
+      }
+      return new Response('{}');
+    });
     const paused = deferred();
     const release = deferred();
     const put = mockKV.put.getMockImplementation()!;
@@ -669,6 +716,9 @@ describe('cleanupUserData', () => {
       if (args[0] === key && String(args[1]).includes('paused-pat')) {
         paused.resolve();
         await release.promise;
+        await put(...args);
+        effects.push('save');
+        return;
       }
       return put(...args);
     });
@@ -683,11 +733,19 @@ describe('cleanupUserData', () => {
       admitted = await storeCloudflareConnection(env, bucketName, { source: 'pat', accessToken: 'late-pat' })
         .then(() => true, () => false);
       if (admitted) await cleanup;
+      // Give cleanup a chance to enter revocation with the KV write still held.
+      // Without the drain revocation has no dependency on the release gate.
+      const first = await Promise.race([
+        revoked.promise.then(() => 'revocation'),
+        new Promise<string>(resolve => setTimeout(() => resolve('still waiting'), 50)),
+      ]);
+      expect(first).toBe('still waiting');
     } finally {
       release.resolve();
       await Promise.all([save, cleanup]);
     }
     expect(admitted).toBe(false);
+    expect(effects).toEqual(['save', 'revoke']);
     expect(await mockKV.get(key)).toBeNull();
     expect(await mockKV.get(userKey)).toBeNull();
   });

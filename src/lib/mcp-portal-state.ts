@@ -148,8 +148,11 @@ export class McpPortalState {
     if (!result) throw new Error(CLOSED);
     return result;
   }
-  async isOffboarding(): Promise<boolean> {
-    return !!(await this.storage.get<OwnerState>(META))?.operationId;
+  activeOwnerEpoch(): Promise<string | null> {
+    return this.storage.transaction(async txn => {
+      const meta = await this.metadata(txn);
+      return meta.operationId ? null : meta.epoch;
+    });
   }
   beginOffboarding(): Promise<{ operationId: string; epoch: string }> {
     return this.storage.transaction(async txn => {

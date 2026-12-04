@@ -6,6 +6,7 @@ export function withDeployCredentialOwner(kv: Env['KV'], overrides: Partial<Env>
   const env = { KV: kv, ...overrides } as Env;
   env.CONTAINER = {
     getByName: () => ({
+      readOwnedCloudflareEpoch: async () => 'test-epoch',
       async writeOwnedCloudflareDeployKeys(owner: string, keys: CloudflareDeployKeys) {
         await persistCloudflareDeployKeys(env, owner, keys);
         return true;

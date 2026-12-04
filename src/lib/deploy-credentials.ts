@@ -32,10 +32,27 @@ export async function readDeployCredentials(env: Env, bucketName: string, crypto
   return github || cloudflare ? { ...github, ...cloudflare } : null;
 }
 
-export async function writeCloudflareDeployKeys(env: Env, bucketName: string, keys: CloudflareDeployKeys): Promise<void> {
-  const owner = env.CONTAINER.getByName(`bucket-owner:${bucketName}`) as unknown as Pick<import('../container/index').container, 'writeOwnedCloudflareDeployKeys'>;
-  if (!await owner.writeOwnedCloudflareDeployKeys(bucketName, cloudflareFields(keys))) {
-    throw new AppError('user_cleanup_incomplete', 503, 'Cloudflare credential write refused during offboarding');
+export class CloudflareCredentialWriteRefused extends AppError {
+  constructor() {
+    super('user_cleanup_incomplete', 503, 'Cloudflare credential write refused during offboarding or after the owner epoch changed');
+  }
+}
+
+function cloudflareCredentialOwner(env: Env, bucketName: string) {
+  return env.CONTAINER.getByName(`bucket-owner:${bucketName}`) as unknown as Pick<import('../container/index').container,
+    'readOwnedCloudflareEpoch' | 'writeOwnedCloudflareDeployKeys'>;
+}
+
+export async function beginCloudflareCredentialWrite(env: Env, bucketName: string): Promise<string> {
+  const epoch = await cloudflareCredentialOwner(env, bucketName).readOwnedCloudflareEpoch(bucketName);
+  if (!epoch) throw new CloudflareCredentialWriteRefused();
+  return epoch;
+}
+
+export async function writeCloudflareDeployKeys(env: Env, bucketName: string, keys: CloudflareDeployKeys, expectedEpoch?: string): Promise<void> {
+  const owner = cloudflareCredentialOwner(env, bucketName);
+  if (!await owner.writeOwnedCloudflareDeployKeys(bucketName, cloudflareFields(keys), expectedEpoch)) {
+    throw new CloudflareCredentialWriteRefused();
   }
 }
 

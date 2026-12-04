@@ -1165,11 +1165,18 @@ export class container extends Container<Env> implements ContainerEnvState {
     if (this.mcpCleanupActive) return false;
     return new McpPortalState(this.ctx.storage).completeOffboarding(operationId);
   }
-  async writeOwnedCloudflareDeployKeys(owner: string, keys: CloudflareDeployKeys): Promise<boolean> {
+  async readOwnedCloudflareEpoch(owner: string): Promise<string | null> {
+    await this.verifyMcpOwner(owner);
+    if (this.mcpCleanupActive) return null;
+    return new McpPortalState(this.ctx.storage).activeOwnerEpoch();
+  }
+
+  async writeOwnedCloudflareDeployKeys(owner: string, keys: CloudflareDeployKeys, expectedEpoch?: string): Promise<boolean> {
     if (this.mcpCleanupActive) return false;
     const write = (async () => {
       await this.verifyMcpOwner(owner);
-      if (await new McpPortalState(this.ctx.storage).isOffboarding()) return false;
+      const epoch = await new McpPortalState(this.ctx.storage).activeOwnerEpoch();
+      if (!epoch || (expectedEpoch !== undefined && expectedEpoch !== epoch)) return false;
       await persistCloudflareDeployKeys(this.env, owner, keys);
       return true;
     })();
