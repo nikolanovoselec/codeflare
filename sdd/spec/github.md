@@ -135,7 +135,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 5. The sign-in link opens in a new tab, leaving the Dashboard intact. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) -->
 6. After opening the sign-in tab, pressing the opener again resumes authorization; Continue resumes it directly. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) -->
-7. Outside Enterprise, resuming authorization still opens the tier chooser. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) -->
+7. Outside Enterprise, resuming authorization opens the tier chooser when custom scopes are off. With [custom scopes](setup.md#req-setup-030-custom-integration-oauth-scopes), both resume paths go directly to OAuth. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (handles the configured corporate sign-in flow (%s)) -->
 
 **Constraints:**
 
@@ -602,7 +602,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 **Constraints:**
 
 - Removing a stored secret from the UI is not a v1 affordance (mirrors the browser-rendering token); re-registering with a new secret replaces it.
-- The OAuth-App `scope` is tier-derived per connect ([REQ-GITHUB-317](#req-github-317-additive-github-connection-and-scope-contract) AC4); this REQ covers only the provider client credentials, not the per-connect scope.
+- This requirement covers provider credentials. OAuth App scopes use the [default tiers](#req-github-317-additive-github-connection-and-scope-contract) or a [saved custom list](setup.md#req-setup-030-custom-integration-oauth-scopes).
 
 **Priority:** P1
 

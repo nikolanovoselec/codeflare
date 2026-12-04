@@ -711,6 +711,8 @@ For `GET /api/user`, current workers return `allowedAgents`. During a rolling up
 
 For [corporate GitHub sign-in](../../sdd/spec/github.md#req-github-337-corporate-github-sign-in-configuration), configuration GET returns `sections.github.signInUrl` as a validated URL or `""`. <!-- @impl: src/routes/admin/configuration.ts::app.get('/', --> GitHub previews and runs accept optional `values.signInUrl`; on apply, omission preserves the setting and `""` clears it.
 
+For [custom OAuth scopes](../../sdd/spec/setup.md#req-setup-030-custom-integration-oauth-scopes), the admin configuration GET includes `sections.github.customScopes` and `sections.cloudflareConnection.customScopes` when saved. Preview and Apply accept `values.customScopes`: omit it to preserve the saved list, pass `null` to restore default tiers, or send a nonempty string with one scope per line to replace it. Ordinary connection status exposes only the enabled flag. <!-- @impl: src/routes/admin/configuration.ts::app --> <!-- @impl: src/lib/admin-configuration.ts::executeConfigurationTask -->
+
 Saved portal registrations apply on a subsequent Standard or Advanced Pi startup; the admin PUT does not reconfigure a running session. [REQ-AGENT-228](../../sdd/spec/mcp.md#req-agent-228-owner-pi-mcp-configuration-and-discovery) AC1/AC3; see [MCP configuration and migration](mcp.md#client-configuration-and-migration). <!-- @impl: entrypoint.sh::configure_pi_mcp_portals -->
 
 The metadata route takes the configured custom-domain origin, falling back to the request origin if there is no valid configured domain. The selected origin must pass public HTTPS validation and match the incoming origin; a mismatch returns `404`. <!-- @impl: src/lib/kv-keys.ts::getBaseUrl --> <!-- @impl: src/routes/mcp-oauth.ts::createMcpOAuthRoutes --> Provider advertisement governs whether the OAuth client uses this metadata, not whether the route serves it. <!-- @impl: src/lib/mcp-portal-token.ts::beginMcpPortalConnect -->
@@ -779,7 +781,7 @@ The GitHub panel (Connect, repository list, clone) is mounted at `/api/github` (
 
 The token is never returned to the browser; `/repos` proxies GitHub server-side, for repositories accessible to the connection ([REQ-GITHUB-002](../../sdd/spec/github.md#req-github-002-github-panel-and-repository-listing)). <!-- @impl: src/routes/github.ts::app -->
 
-For OAuth Apps, Recommended and Advanced request `read:org`; Minimal does not. GitHub Apps use their fixed permissions ([REQ-GITHUB-317](../../sdd/spec/github.md#req-github-317-additive-github-connection-and-scope-contract) AC4). <!-- @impl: src/lib/oauth-scopes.ts::githubScopeForTier -->
+In the default OAuth App flow, Recommended and Advanced request `read:org`; Minimal does not. GitHub Apps use their fixed permissions ([REQ-GITHUB-317](../../sdd/spec/github.md#req-github-317-additive-github-connection-and-scope-contract) AC4). <!-- @impl: src/lib/oauth-scopes.ts::githubScopeForTier -->
 
 | Method | Path | Auth | Implements | Description |
 |--------|----------|------|------------|-------------|

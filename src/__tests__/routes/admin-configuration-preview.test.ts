@@ -126,6 +126,31 @@ describe('POST /admin/configuration-previews (REQ-SETUP-018)', () => {
     }
   });
 
+  it.each([
+    ['cloudflareConnection', SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_SECRET, { clientId: 'cf-client', customScopes: 'zone.read' }],
+    ['github', SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET, { providerType: 'oauth', appClientId: '', oauthClientId: 'gh-client', customScopes: 'repo' }],
+  ] as const)('REQ-SETUP-030: %s rejects unreadable preserved OAuth credentials without mutation', async (section, key, values) => {
+    const { app, kv } = createApp({ ENCRYPTION_KEY: Buffer.alloc(32, 11).toString('base64') });
+    await kv.put(key, 'v1:invalid');
+    const before = [...kv._store];
+    const request = { section, baseRevision: 0, values };
+    expect((await post(app, request)).status).toBe(400);
+    expect((await app.request('/admin/configuration-runs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) })).status).toBe(400);
+    expect([...kv._store]).toEqual(before);
+  });
+
+  it('REQ-SETUP-030: rejects a GitHub provider switch that would hide active fallback scopes', async () => {
+    const { app, kv } = createApp({ OAUTH_CLIENT_ID: 'deployment-client', OAUTH_CLIENT_SECRET: 'test-secret' });
+    await kv.put(SETUP_KEYS.GITHUB_PROVIDER_TYPE, 'oauth');
+    await kv.put(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES, 'repo');
+    const request = { section: 'github', baseRevision: 0, values: { providerType: 'app', appClientId: '', oauthClientId: '' } };
+    expect((await post(app, request)).status).toBe(400);
+    expect((await app.request('/admin/configuration-runs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) })).status).toBe(400);
+    expect((await post(app, { ...request, values: { ...request.values, customScopes: null } })).status).toBe(200);
+    const settings = await (await app.request('/admin/configuration')).json();
+    expect(settings).toMatchObject({ sections: { github: { providerType: 'oauth', customScopes: 'repo' } } });
+  });
+
   it.each(administrationModes)('REQ-SETUP-017/018/024: %s Integrations previews, directly applies and reloads encrypted OAuth registration with blank-secret preservation', async (_mode, overrides) => {
     const encryptionKey = Buffer.alloc(32, 11).toString('base64');
     const { app, kv } = createApp({ ...overrides, ENCRYPTION_KEY: encryptionKey });

@@ -465,6 +465,7 @@ describe('GET /api/github/connect', () => {
       expect(new URL(response.headers.get('location')!).searchParams.get('scope')).toBe(expected);
       const status = await (await app.request('/api/github/status')).json() as { customScopesEnabled?: boolean };
       expect(status.customScopesEnabled).toBe(expected ? true : undefined);
+      expect(JSON.stringify(status)).not.toMatch(/public_repo|user:email/);
     }
   });
 

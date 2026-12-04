@@ -6,7 +6,7 @@ import { getAllUsers } from './access-policy';
 import { parseAccessGroups, resolveBucketName } from './access';
 import { CONFIGURABLE_ENTERPRISE_AGENTS, installedAgents } from './agent-allowlist';
 import { ADMIN_CONFIGURATION_KEYS, SETUP_KEYS, getPreferencesKey, getUsageReportNextKey } from './kv-keys';
-import { encryptAndStore, getOrImportKey } from './kv-crypto';
+import { encryptAndStore, getOrImportKey, readCredentialValue } from './kv-crypto';
 import { isOnboardingLandingPageActive, isSaasModeActive, isSessionOidcMode } from './onboarding';
 import { isEnterpriseMode } from './subscription';
 import { parseGithubSignInUrl, readGithubSignInUrl } from './github-token';
@@ -602,6 +602,12 @@ async function readCurrentConfigurationValues(
   }
 }
 
+async function hasUsableOAuthSecret(env: Env, key: string, replacement: string): Promise<boolean> {
+  if (replacement.trim()) return true; // The existing encryption-key check covers replacement writes.
+  const saved = await readCredentialValue<{ secret?: unknown }>(env.KV, key, await getOrImportKey(env));
+  return typeof saved?.secret === 'string' && Boolean(saved.secret.trim());
+}
+
 export interface PreviewValidationResult {
   values?: ConfigurationValues;
   fieldErrors?: Record<string, string[]>;
@@ -772,12 +778,20 @@ export async function validateConfigurationValues(
     }
   }
   if (section === 'github') {
+    const deploymentApp = Boolean(env.GITHUB_APP_CLIENT_ID && env.GITHUB_APP_CLIENT_SECRET);
+    const deploymentOAuth = !deploymentApp && Boolean(env.OAUTH_CLIENT_ID && env.OAUTH_CLIENT_SECRET);
     if (typeof values.customScopes === 'string') {
-      const savedClient = values.oauthClientId && ((values.oauthReplacementSecret as string).trim() || await env.KV.get(SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET));
-      const deploymentClient = env.OAUTH_CLIENT_ID && env.OAUTH_CLIENT_SECRET && !(env.GITHUB_APP_CLIENT_ID && env.GITHUB_APP_CLIENT_SECRET);
-      if (values.providerType !== 'oauth' || (!savedClient && !deploymentClient)) {
-        return { fieldErrors: { customScopes: ['Configure a GitHub OAuth App before enabling custom scopes.'] } };
+      const usableClient = values.oauthClientId
+        ? await hasUsableOAuthSecret(env, SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET, values.oauthReplacementSecret as string)
+        : deploymentOAuth;
+      if (values.providerType !== 'oauth' || !usableClient) {
+        return { fieldErrors: { customScopes: ['Configure a GitHub OAuth App with a usable secret, or enter a replacement secret.'] } };
       }
+    }
+    if (values.providerType === 'app' && values.customScopes === undefined && deploymentOAuth
+      && await env.KV.get(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES)) {
+      const usableApp = values.appClientId && await hasUsableOAuthSecret(env, SETUP_KEYS.GITHUB_APP_CLIENT_SECRET, values.appReplacementSecret as string);
+      if (!usableApp) return { fieldErrors: { customScopes: ['Complete the GitHub App registration or turn off custom scopes under OAuth App before switching.'] } };
     }
     const replacing = Boolean((values.appReplacementSecret as string).trim() || (values.oauthReplacementSecret as string).trim());
     if (replacing && !(await getOrImportKey(env))) {
@@ -785,8 +799,8 @@ export async function validateConfigurationValues(
     }
   }
   if (section === 'cloudflareConnection' && typeof values.customScopes === 'string'
-    && (!values.clientId || (!(values.replacementSecret as string).trim() && !(await env.KV.get(SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_SECRET))))) {
-    return { fieldErrors: { customScopes: ['Configure a Cloudflare OAuth client before enabling custom scopes.'] } };
+    && (!values.clientId || !(await hasUsableOAuthSecret(env, SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_SECRET, values.replacementSecret as string)))) {
+    return { fieldErrors: { customScopes: ['Configure a Cloudflare OAuth client with a usable secret, or enter a replacement secret.'] } };
   }
   if (section === 'cloudflareConnection' && (values.replacementSecret as string).trim() && !(await getOrImportKey(env))) {
     return { fieldErrors: { credentials: ['ENCRYPTION_KEY is required to replace Cloudflare credentials'] } };

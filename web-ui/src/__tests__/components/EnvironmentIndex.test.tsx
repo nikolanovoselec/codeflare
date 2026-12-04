@@ -185,11 +185,11 @@ describe('REQ-SETUP-017/018/024 and REQ-AGENT-064: Integrations configuration', 
     await fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
     expect(await screen.findByText('Preserve saved secret')).toBeVisible();
     expect(screen.getByText('Update Cloudflare connection')).toBeVisible();
-    expect(api.preview).toHaveBeenCalledWith('cloudflareConnection', 7, { clientId: 'next-client', replacementSecret: '' });
+    expect(api.preview).toHaveBeenCalledWith('cloudflareConnection', 7, { clientId: 'next-client', replacementSecret: '', customScopes: null });
     expect(api.start).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole('button', { name: 'Apply change' }));
     expect(await screen.findByRole('heading', { name: 'Execution succeeded' })).toBeVisible();
-    expect(api.start).toHaveBeenCalledWith('cloudflareConnection', 7, { clientId: 'next-client', replacementSecret: '' }, []);
+    expect(api.start).toHaveBeenCalledWith('cloudflareConnection', 7, { clientId: 'next-client', replacementSecret: '', customScopes: null }, []);
     expect(screen.getByText('Integrations updated. Revision 8 is active.')).toBeVisible();
   });
 
@@ -212,7 +212,7 @@ describe('REQ-SETUP-017/018/024 and REQ-AGENT-064: Integrations configuration', 
     await fireEvent.click(screen.getByRole('checkbox', { name: /Confirm warning/ }));
     await fireEvent.click(apply);
     expect(api.start).toHaveBeenCalledWith('cloudflareConnection', 7,
-      { clientId: 'next-client', replacementSecret: 'replacement-test-secret' }, [warning.code]);
+      { clientId: 'next-client', replacementSecret: 'replacement-test-secret', customScopes: null }, [warning.code]);
     expect(await screen.findByRole('alert')).toHaveTextContent('Reload current settings before applying again.');
     expect(screen.queryByRole('heading', { name: 'Execution succeeded' })).not.toBeInTheDocument();
   });

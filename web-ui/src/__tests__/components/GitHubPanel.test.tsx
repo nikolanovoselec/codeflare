@@ -186,12 +186,13 @@ describe('GitHubPanel Component', () => {
     }
   });
 
-  it.each(['sign-in link', 'already signed in', 'sign-in link with tier chooser', 'continue with tier chooser', 'escape', 'connected resume', 'connected cancel', 'connected disconnect'])('handles the configured corporate sign-in flow (%s)', async (action) => {
+  it.each(['sign-in link', 'already signed in', 'sign-in link with tier chooser', 'continue with tier chooser', 'sign-in link with custom scopes', 'continue with custom scopes', 'escape', 'connected resume', 'connected cancel', 'connected disconnect'])('handles the configured corporate sign-in flow (%s)', async (action) => {
     const url = 'https://github.com/example-org';
     const usesTierChooser = action.endsWith('with tier chooser');
-    sessionStore.setEnterpriseMode(!usesTierChooser);
+    const customScopesEnabled = action.endsWith('with custom scopes');
+    sessionStore.setEnterpriseMode(!usesTierChooser && !customScopesEnabled);
     const connected = action.startsWith('connected ');
-    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected, login: connected ? 'octocat' : undefined, signInUrl: url });
+    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected, login: connected ? 'octocat' : undefined, signInUrl: url, customScopesEnabled });
     const originalLocation = window.location;
     const mockLocation = { href: '', search: '', pathname: '/app/' };
     const prototype = HTMLDialogElement.prototype;
@@ -243,7 +244,7 @@ describe('GitHubPanel Component', () => {
         }
         return;
       }
-      if (action === 'sign-in link' || action === 'sign-in link with tier chooser' || action === 'connected resume') {
+      if (action.startsWith('sign-in link') || action === 'connected resume') {
         link.addEventListener('click', (event) => event.preventDefault(), { once: true });
         fireEvent.click(link);
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -258,6 +259,7 @@ describe('GitHubPanel Component', () => {
         fireEvent.click(screen.getByTestId('github-tier-advanced'));
         expect(mockLocation.href).toBe('/api/github/connect?tier=advanced');
       } else {
+        expect(screen.queryByTestId('github-tier-dialog')).not.toBeInTheDocument();
         expect(mockLocation.href).toBe('/api/github/connect');
       }
       expect(mockDisconnectGithub).not.toHaveBeenCalled();
