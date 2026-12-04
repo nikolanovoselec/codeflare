@@ -255,6 +255,8 @@ Vibe can begin attaching to Chat once the restored Host starts admitting request
 
 The prepared Chat document starts fetching the locked client’s static startup modules before its entrypoint executes. This overlaps requests on the attachment URL without prefetching conversation data or bypassing writer admission ([REQ-AGENT-275](../../sdd/spec/agents.md#req-agent-275-classic-pi-chat-startup)). <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDocument -->
 
+An embedded local Chat deep link resolves its named workspace while project discovery runs. Stock still validates the selection and opens the transcript through its normal subscription ([REQ-AGENT-275](../../sdd/spec/agents.md#req-agent-275-classic-pi-chat-startup)). Standalone discovery is unchanged. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDiscovery -->
+
 For a stock Pi Web service boot failure ([REQ-AGENT-283 AC3](../../sdd/spec/agents.md#req-agent-283-initial-chat-service-recovery)), look for `[pi-web] service boot failed` in Host logs. The record names the failed preparation operation and elapsed time, with safe failure codes when available. It excludes restored profile data, process output, and private API bodies. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices -->
 
 Shutdown-caused cancellation does not emit this warning. Other errors that reach the boot failure handler are logged even during shutdown. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices -->

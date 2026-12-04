@@ -970,7 +970,7 @@ async function verifyStockTranscriptControls(child, origin) {
     if (method === 'Network.requestWillBeSent') {
       const { requestId, request: { method, url, postData, headers } } = params;
       const { pathname } = new URL(url);
-      if ((pathname.startsWith(attachment) || pathname.startsWith(standalone)) && /\/(?:transcript-snapshot|notifications|unread|terminal\.list)$/.test(pathname)) {
+      if ((pathname.startsWith(attachment) || pathname.startsWith(standalone)) && /\/(?:projects|workspaces|transcript-snapshot|notifications|unread|terminal\.list)$/.test(pathname)) {
         startupRequests.set(requestId, pathname);
         startupEvents.push({ pathname, requested: true, initiator: pathname.endsWith('/terminal.list')
           ? params.initiator.stack?.callFrames.map(frame => frame.functionName).filter(Boolean) : undefined });
@@ -1119,7 +1119,12 @@ async function verifyStockTranscriptControls(child, origin) {
   }))`);
   await navigate(savedPointer);
   await verifyPassive('deep link to another conversation');
+  const startupOffset = startupEvents.length;
   await navigate(bound);
+  const navigationReads = startupEvents.slice(startupOffset);
+  const workspaceRead = navigationReads.findIndex(event => event.pathname.endsWith('/projects/fixture-project/workspaces') && event.requested);
+  const projectsLoaded = navigationReads.findIndex(event => event.pathname.endsWith('/api/machines/local/projects') && event.finished);
+  assert.ok(workspaceRead >= 0 && projectsLoaded > workspaceRead, 'embedded startup overlaps workspace resolution with project discovery');
   await until('stock Terminal activation', () => page('window.fixtureTerminalStarted'), Boolean);
   await until('unread catalog and bound notification read', () => startupEvents, events =>
     events.some(event => event.pathname.endsWith('/sessions/unread') && event.status === 200)
@@ -1422,6 +1427,9 @@ async function verifyStockTranscriptControls(child, origin) {
         rows.some(event => event.pathname.endsWith('/terminal.list') && event.finished)
         && rows.some(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === 200)
         && rows.some(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished));
+    const projectsLoaded = events.findIndex(event => event.pathname.endsWith('/api/machines/local/projects') && event.finished);
+    const workspaceRead = events.findIndex(event => event.pathname.endsWith('/projects/fixture-project/workspaces') && event.requested);
+    assert.ok(projectsLoaded >= 0 && workspaceRead > projectsLoaded, 'standalone keeps normal discovery order');
     assert.ok(events.findIndex(event => event.pathname.endsWith(`/${bound}/notifications`))
       < events.findIndex(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished),
     'standalone starts the inbox read without waiting for the transcript snapshot');

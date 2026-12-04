@@ -965,7 +965,8 @@ transfer_pi_hermes_memory() {
                 cat "$MANAGED_RESOURCE_FILTER_FILE" "$RECOVERY_FILTER_FILE" &&
                 printf '%s\n' "$changed" | sed 's|^|+ /|' && printf '%s\n' '- **'
             } > "$filter" || return 1
-        else
+        elif [ -z "$baseline" ]; then
+            # Consolidation restores already validated this exact inventory above.
             listed=$(timeout "$((deadline - SECONDS))" rclone lsf "$source" --recursive --files-only "${args[@]}") || return 1
             if [ "$layout" = v197 ] && [ -z "$listed" ]; then
                 # An unedited v197 store has no checkpoint. Do not mistake a

@@ -4,6 +4,11 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-04: Faster startup discovery and Resume
+
+- [Vibe startup](agents.md#req-agent-275-classic-pi-chat-startup) overlaps project and workspace discovery before loading the selected conversation.
+- [Hermes Resume](memory.md#req-mem-044-consolidate-hermes-on-graceful-shutdown) skips a duplicate inventory for saved stores with a consolidation baseline.
+
 ## 2026-12-03: Best-effort repository restore
 
 - [Resume](github.md#req-github-016-tracked-repository-restoration) fetches available branches and recovers a usable checkout when a saved branch or tag cannot be checked out.
