@@ -1149,7 +1149,12 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 6. Ordinary session opening shows neither the switch shade nor the preparation or surface-check placeholders. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (shows provisional %s on a fresh page with Dashboard default %s (%s, effective: %s), then Host %s) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (navigates to the new Vibe clone from the %s picker (%s)) -->
 7. On the shade, center stacked **LOADING VIBES** or **LOADING TERMINAL** on black labels. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/styles/session-status-label.css::.session-status-label__word = #000 --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
 
-**Constraints:** Ordinary opening preserves [attachment gating](#req-agent-280-attachment-gated-workspace-reveal) and existing error reporting, including [Start warnings](#req-agent-279-direct-vibe-session-launch). [Chat startup recovery](#req-agent-275-classic-pi-chat-startup) remains quiet.
+**Constraints:**
+
+- Ordinary opening preserves [attachment gating](#req-agent-280-attachment-gated-workspace-reveal) and [Start warnings](#req-agent-279-direct-vibe-session-launch).
+- Retain the surface-read error when polling reports unavailability after an observed status or during explicit Chat startup. <!-- @impl: web-ui/src/components/Layout.tsx::piWebProblem --> <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface -->
+- Retain the error when the visible Chat panel rejects a supplied attachment. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272 AC5: never mounts an old, foreign, or malformed Chat frame for the current generation) -->
+- [Automatic Chat frame retries](#req-agent-275-classic-pi-chat-startup) do not show a recovery message or button.
 
 **Priority:** P1
 
