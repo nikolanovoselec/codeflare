@@ -306,7 +306,10 @@ export async function getValidMcpPortalToken(env: Env, owner: string, portal: Mc
   if (!lease) {
     try {
       const current = await winner();
-      if (renewedGrant(current, grant)) return current.tokens.access_token;
+      if (renewedGrant(current, grant)) {
+        diagnosticStage = 'winner-lookup';
+        return renewed(current.tokens.access_token, 'reused-current');
+      }
     } catch { /* No current committed grant to reuse. */ }
     return fail('concurrent-change');
   }

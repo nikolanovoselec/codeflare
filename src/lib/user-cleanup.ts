@@ -20,7 +20,7 @@ import { tombstoneUsageUser } from './admin-usage';
 import { getAndDecrypt, getOrImportKey } from './kv-crypto';
 import { disconnectGithub } from './github-token';
 import { revokeCloudflareConnection } from './cloudflare-token';
-import { deleteOwnerDeployCredentials, persistCloudflareDeployKeys, readCloudflareKeysForCleanup, type CloudflareCredentialRevision } from './deploy-credentials';
+import { deleteOwnerDeployCredentials, readCloudflareKeysForCleanup, type CloudflareCredentialRevision } from './deploy-credentials';
 
 const logger = createLogger('user-cleanup');
 
@@ -206,7 +206,7 @@ export async function cleanupUserData(email: string, env: Env): Promise<CleanupR
 
 /** Internal runner: the verified owner closes admission after preflight, before destruction. */
 export async function runOwnedUserCleanup(normalizedEmail: string, bucketName: string, env: Env,
-  beginOffboarding: () => Promise<void>, cloudflareRevision: CloudflareCredentialRevision | null,
+  beginOffboarding: () => Promise<CloudflareCredentialRevision | null>,
   markCloudflareCleared: () => Promise<void>): Promise<CleanupResult> {
   try {
     await tombstoneUsageUser(env.USAGE_DB, normalizedEmail, new Date().toISOString());
@@ -227,15 +227,15 @@ export async function runOwnedUserCleanup(normalizedEmail: string, bucketName: s
   const cryptoKey = await getOrImportKey(env);
   const r2TokenData = await getAndDecrypt<{ tokenId?: string; accessKeyId?: string; secretAccessKey?: string }>(env.KV, `r2token:${normalizedEmail}`, cryptoKey);
 
-  await beginOffboarding();
-  const cloudflareKeys = await readCloudflareKeysForCleanup(env, bucketName, cloudflareRevision);
+  const cloudflareKeys = await beginOffboarding().then(revision => readCloudflareKeysForCleanup(env, bucketName, revision)).catch(() => {
+    throw new AppError('user_cleanup_incomplete', 503, 'Cloudflare credential could not be verified for cleanup');
+  });
   const deletedSessions = await deleteSessionsAndContainers(bucketName, env);
   // Confirm provider revocation before destroying storage or its scoped access.
   // A provider failure must retain credentials and data for an authorized retry.
   await disconnectGithub(env, bucketName, { strictOffboarding: true });
   await revokeCloudflareConnection(env, cloudflareKeys);
   await markCloudflareCleared();
-  await persistCloudflareDeployKeys(env, bucketName, {});
   const tokenDeleted = await deleteR2Token(accountId, r2TokenData, env);
   const bucketDeleted = await deleteR2Bucket(bucketName, accountId, normalizedEmail, env);
   if (!bucketDeleted) {

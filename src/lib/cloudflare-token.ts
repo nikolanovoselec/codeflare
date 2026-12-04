@@ -17,7 +17,7 @@ import { z } from 'zod';
 import type { DeployKeys, Env } from '../types';
 import { SETUP_KEYS } from './kv-keys';
 import { getAndDecrypt, getOrImportKey } from './kv-crypto';
-import { beginCloudflareCredentialWrite, CloudflareCredentialWriteRefused, readCloudflareCredential, readCloudflareDeployKeys, writeCloudflareDeployKeys, type CloudflareDeployKeys } from './deploy-credentials';
+import { beginCloudflareCredentialWrite, CloudflareCredentialWriteRefused, cloudflareCredentialOwner, readCloudflareCredential, readCloudflareDeployKeys, writeCloudflareDeployKeys, type CloudflareDeployKeys } from './deploy-credentials';
 import { CLOUDFLARE_OAUTH_TOKEN_PLACEHOLDER } from './constants';
 import { isEnterpriseMode } from './subscription';
 import { createLogger } from './logger';
@@ -109,8 +109,14 @@ export async function getCloudflareConnectionStatus(
   env: Env,
   bucketName: string,
 ): Promise<{ connected: boolean; accountId?: string; source?: CloudflareTokenSource }> {
-  const { keys, awaitingVisibility } = await readCloudflareCredential(env, bucketName);
-  if (awaitingVisibility) throw new CloudflareCredentialWriteRefused();
+  let { keys, awaitingVisibility, pending } = await readCloudflareCredential(env, bucketName);
+  if (pending) {
+    if (!await cloudflareCredentialOwner(env, bucketName).settleOwnedCloudflareDeployKeys(bucketName)) {
+      throw new CloudflareCredentialWriteRefused();
+    }
+    ({ keys, awaitingVisibility, pending } = await readCloudflareCredential(env, bucketName));
+  }
+  if (pending || awaitingVisibility) throw new CloudflareCredentialWriteRefused();
   const conn = readConnection(keys);
   if (!conn) return { connected: false };
   return { connected: true, accountId: conn.accountId, source: conn.source };
@@ -333,25 +339,25 @@ export async function getValidCloudflareToken(env: Env, bucketName: string): Pro
   const { keys, revision } = await readCloudflareCredential(env, bucketName);
   const conn = readConnection(keys);
   if (!conn) return null;
-
-  // Manual PAT and OAuth tokens without an expiry have nothing to refresh.
-  if (conn.source !== 'oauth' || !conn.expiresAt) return conn.accessToken;
-
-  if (Date.now() < conn.expiresAt - REFRESH_SKEW_MS) return conn.accessToken;
-
+  if (!needsCloudflareRefresh(conn)) return conn.accessToken;
   if (!conn.refreshToken) return null;
+  try { return await cloudflareCredentialOwner(env, bucketName).refreshOwnedCloudflareDeployKeys(bucketName, revision); }
+  catch { logger.warn('Cloudflare token refresh failed; failing closed'); return null; }
+}
+
+function needsCloudflareRefresh(conn: CloudflareConnection): boolean {
+  return conn.source === 'oauth' && !!conn.expiresAt && Date.now() >= conn.expiresAt - REFRESH_SKEW_MS;
+}
+
+/** Runs only inside the credential owner with the mutation queue held. */
+export async function refreshCloudflareDeployKeys(env: Env, keys: CloudflareDeployKeys): Promise<CloudflareDeployKeys | null> {
+  const conn = readConnection(keys);
+  if (!conn?.refreshToken || !needsCloudflareRefresh(conn)) return null;
   const provider = await getCloudflareProvider(env);
   if (!provider) return null;
-  try {
-    const refreshed = await provider.refresh(conn.refreshToken);
-    // Preserve the selected account across a refresh.
-    refreshed.accountId = conn.accountId;
-    await storeCloudflareConnection(env, bucketName, refreshed, undefined, undefined, revision);
-    return refreshed.accessToken;
-  } catch (err) {
-    logger.warn('Cloudflare token refresh failed; failing closed', { err: String(err) });
-    return null;
-  }
+  const next = await provider.refresh(conn.refreshToken);
+  return { ...keys, cloudflareApiToken: next.accessToken, cloudflareRefreshToken: next.refreshToken ?? null,
+    cloudflareTokenExpiresAt: next.expiresAt ?? null };
 }
 
 /**
@@ -454,10 +460,7 @@ export async function revokeCloudflareConnection(env: Env, keys: CloudflareDeplo
 }
 
 export async function disconnectCloudflare(env: Env, bucketName: string): Promise<void> {
-  const { keys, revision, awaitingVisibility } = await readCloudflareCredential(env, bucketName);
-  if (awaitingVisibility) throw new CloudflareCredentialWriteRefused();
-  const conn = readConnection(keys);
-  if (!conn) return;
-  await revokeConnection(env, conn);
-  await writeCloudflareDeployKeys(env, bucketName, {}, undefined, revision);
+  if (!await cloudflareCredentialOwner(env, bucketName).disconnectOwnedCloudflareDeployKeys(bucketName)) {
+    throw new CloudflareCredentialWriteRefused();
+  }
 }

@@ -11,7 +11,7 @@ import FileList from './storage/FileList';
 import UploadQueue from './storage/UploadQueue';
 import '../styles/storage-browser.css';
 
-const StorageBrowser: Component<{ active?: boolean }> = (props) => {
+const StorageBrowser: Component<{ active?: boolean; onEntry?: () => Promise<boolean> | undefined }> = (props) => {
   const [isDragOver, setIsDragOver] = createSignal(false);
   // SEARCH UI DISABLED 2026-05-18 (sync-v2): the setter is unused at
   // runtime because the toolbar button that flipped it was removed.
@@ -25,8 +25,10 @@ const StorageBrowser: Component<{ active?: boolean }> = (props) => {
   const workspaceSyncEnabled = createMemo(() => sessionStore.preferences.workspaceSyncEnabled === true);
 
   let searchInputRef: HTMLInputElement | undefined;
+  let entryPolicy: Promise<boolean> | undefined;
 
   createEffect(on(() => props.active !== false, (active) => {
+    entryPolicy = active ? props.onEntry?.() : undefined;
     if (!active) return;
     void storageStore.refreshListingOnReturn();
     void storageStore.fetchStats();
@@ -222,6 +224,9 @@ const StorageBrowser: Component<{ active?: boolean }> = (props) => {
   };
 
   const handleDownloadSelected = async () => {
+    const policy = entryPolicy;
+    if (policy && (!await policy || policy !== entryPolicy)) return;
+    if (props.active === false) return;
     // View-only storage: show the notice once instead of looping into per-file
     // failures (which would also raise the aggregate "downloads failed" alert).
     if (storageStore.downloadsDisabled) {

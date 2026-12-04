@@ -115,13 +115,16 @@ describe('Storage Store', () => {
       // Only network bytes and the unrelated storage listing are controlled.
       const client = await vi.importActual<typeof import('../../api/client')>('../../api/client');
       const requests: string[] = [];
+      let downloadsDisabled = false;
+      const policyReply = deferred<void>();
       const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
         const url = String(input);
         requests.push(url);
         if (url !== '/api/user') throw new Error(`Unexpected network request: ${url}`);
+        if (downloadsDisabled) await policyReply.promise;
         return new Response(JSON.stringify({
           email: 'viewer@example.com', authenticated: true, bucketName: 'fixture-bucket',
-          enterpriseMode: true, downloadsDisabled: true,
+          enterpriseMode: true, downloadsDisabled,
         }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       });
       // Use a root object so the listing is visible without workspace sync.
@@ -131,25 +134,31 @@ describe('Storage Store', () => {
       });
       try {
         expect(storageStore.downloadsDisabled).toBe(false);
-        storageStore.setDownloadsDisabled((await client.getUser()).downloadsDisabled === true);
-        render(() => [createComponent(StorageBrowser, {}), createComponent(DownloadsDisabledPopup, {})]);
-        await waitFor(() => {
-          expect(screen.getByText('policy.txt')).toBeInTheDocument();
-          expect(storageStore.downloadsDisabled).toBe(true);
-        });
+        const [visible, setVisible] = createSignal(false);
+        render(() => [createComponent(StorageBrowser, {
+          get active() { return visible(); },
+          onEntry: async () => { storageStore.setDownloadsDisabled((await client.getUser()).downloadsDisabled === true); return true; },
+        }), createComponent(DownloadsDisabledPopup, {})]);
+        expect(requests).toEqual([]);
+        setVisible(true);
+        expect(await screen.findByText('policy.txt')).toBeVisible();
+        setVisible(false);
+        downloadsDisabled = true;
+        setVisible(true);
         fireEvent.click(screen.getByTitle('Selection mode'));
         fireEvent.click(screen.getByText('policy.txt'));
         const download = screen.getByTestId('storage-download-selected');
         // Intentional UI contract: blocked-looking, but still operable for notice.
-        expect(download).toHaveClass('storage-action-btn--blocked');
         expect(download).toBeEnabled();
-        expect(download).toHaveAttribute('title', 'Downloads are disabled by your administrator');
         fireEvent.click(download);
-        expect(screen.getByRole('alertdialog', { name: 'Downloads disabled' })).toHaveTextContent(
+        expect(requests).toEqual(['/api/user', '/api/user']);
+        expect(screen.queryByRole('alertdialog', { name: 'Downloads disabled' })).not.toBeInTheDocument();
+        policyReply.resolve();
+        expect(await screen.findByRole('alertdialog', { name: 'Downloads disabled' })).toHaveTextContent(
           'Downloading files is disabled by your administrator.',
         );
         // Wire boundary: profile delivery happened, no download request escaped.
-        expect(requests).toEqual(['/api/user']);
+        expect(requests).toEqual(['/api/user', '/api/user']);
       } finally {
         cleanup();
         fetch.mockRestore();

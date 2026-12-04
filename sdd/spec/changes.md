@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-04: Enterprise privacy and idle dashboard traffic
+
+- Enterprise uses [local avatars](authentication.md#req-auth-017-gravatar-integration) rather than sending an email hash to Gravatar. [Storage stats](storage.md#req-stor-056-background-statistics-preserve-the-file-listing) load on demand instead of polling an idle dashboard.
+
 ## 2026-12-04: GitHub Setup credential reads
 
 - Reading legacy [GitHub Setup secrets](security.md#req-sec-006-transparent-kv-encryption-migration) no longer rewrites them. [GitHub Connect](github.md#req-github-318-runtime-selection-of-the-setup-github-provider) can use deployment fallback when a successfully read record has an unusable secret; a rejected KV read still stops resolution.

@@ -224,14 +224,13 @@ describe('POST /api/cloudflare/disconnect', () => {
     const app = createTestApp(BASE_ENV);
     const disconnect = app.request('/api/cloudflare/disconnect', { method: 'POST' });
     await revokeStarted;
-    try {
-      mockFetch.mockResolvedValueOnce(ok({ access_token: 'cf-replacement', expires_in: 3600 }))
-        .mockResolvedValueOnce(ok({ success: true, result: [{ id: 'new-account', name: 'New' }] }));
-      const state = await signOauthState(STATE_SECRET, 'test-bucket');
-      const callback = await app.request(`/auth/cloudflare/connect/callback?code=replacement&state=${encodeURIComponent(state)}`);
-      expect(callback.headers.get('location')).toContain('cloudflare=connected');
-    } finally { release(); }
-    expect((await disconnect).ok).toBe(false);
+    mockFetch.mockResolvedValueOnce(ok({ access_token: 'cf-replacement', expires_in: 3600 }))
+      .mockResolvedValueOnce(ok({ success: true, result: [{ id: 'new-account', name: 'New' }] }));
+    const state = await signOauthState(STATE_SECRET, 'test-bucket');
+    const callback = app.request(`/auth/cloudflare/connect/callback?code=replacement&state=${encodeURIComponent(state)}`);
+    release();
+    expect((await disconnect).ok).toBe(true);
+    expect((await callback).headers.get('location')).toContain('cloudflare=connected');
     expect(await (await app.request('/api/cloudflare/status')).json()).toMatchObject({ connected: true, accountId: 'new-account' });
     expect(await readGrant()).toMatchObject({ cloudflareApiToken: 'cf-replacement' });
   });
@@ -245,7 +244,7 @@ describe('POST /api/cloudflare/disconnect', () => {
     const callback = await app.request(`/auth/cloudflare/connect/callback?code=new&state=${encodeURIComponent(state)}`);
     expect(callback.headers.get('location')).toContain('cloudflare=connected');
     const read = mockKV.get.getMockImplementation()!;
-    mockKV.get.mockImplementation((key, type) => key === KEY ? Promise.resolve(null) : read(key, type));
+    mockKV.get.mockImplementation((key, type) => key.startsWith(`${KEY}:cloudflare:`) ? Promise.resolve(null) : read(key, type));
     expect((await app.request('/api/cloudflare/status')).status).toBe(503);
     mockKV.get.mockImplementation(read);
     expect(await (await app.request('/api/cloudflare/status')).json()).toMatchObject({ connected: true, accountId: 'new-account' });
@@ -284,8 +283,8 @@ describe('GET /auth/cloudflare/connect/callback', () => {
     const state = await validState();
     const put = mockKV.put.getMockImplementation()!;
     mockKV.put.mockImplementation(async (key, value, options) => {
+      if (key.startsWith(`${KEY}:cloudflare:`)) throw new Error('KV write unavailable');
       await put(key, value, options);
-      if (key === KEY) throw new Error('KV write acknowledgement lost');
     });
     mockFetch.mockResolvedValueOnce(ok({ access_token: 'cf-unconfirmed', expires_in: 3600 }))
       .mockResolvedValueOnce(ok({ success: true, result: [{ id: 'new-account', name: 'New' }] }));
@@ -293,8 +292,9 @@ describe('GET /auth/cloudflare/connect/callback', () => {
     const callback = await app.request(`/auth/cloudflare/connect/callback?code=new&state=${encodeURIComponent(state)}`);
     expect(callback.headers.get('location')).toContain('cloudflare=error');
     expect((await app.request('/api/cloudflare/status')).status).toBe(503);
-    expect((await app.request('/api/cloudflare/disconnect', { method: 'POST' })).status).toBe(503);
     expect(await readGrant()).toBeNull();
+    mockKV.put.mockImplementation(put);
+    expect(await (await app.request('/api/cloudflare/status')).json()).toMatchObject({ connected: true, accountId: 'new-account' });
     expect(mockFetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/oauth2/token', '/client/v4/accounts']);
   });
 

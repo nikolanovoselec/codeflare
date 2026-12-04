@@ -13,6 +13,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { AccessUser, DeployKeys, Env } from '../../types';
 import { withMockStartClaim } from '../helpers/mock-session-stop';
+import { withDeployCredentialOwner } from '../helpers/deploy-credential-owner';
 import { createMockKV } from '../helpers/mock-kv';
 import { createTestApp } from '../helpers/test-app';
 
@@ -173,7 +174,7 @@ describe('REQ-SESSION-003: R2 bucket mounted and synced on start', () => {
     const app = createTestApp({
       routes: [{ path: '/container', handler: lifecycleRoutes }, { path: '/seed', handler: seedRoutes }],
       mockKV,
-      envOverrides: { CLOUDFLARE_API_TOKEN: 'test-token', ...extraEnv } as Partial<Env>,
+      envOverrides: { CLOUDFLARE_API_TOKEN: 'test-token', CONTAINER: withDeployCredentialOwner(mockKV as unknown as Env['KV']).CONTAINER, ...extraEnv } as Partial<Env>,
       ...(user && { user }),
     });
     return (path: string, init?: RequestInit) => {

@@ -1511,6 +1511,14 @@ async function verifyGatewayModelLabels(page, until) {
   const dialog = `${app}?.querySelector('model-picker')?.shadowRoot`;
   const button = `${app}?.querySelector('prompt-editor')?.shadowRoot?.querySelector('.select-model:not(:disabled)')`;
   await until('model picker control', () => page(`Boolean(${button})`), Boolean);
+  const editor = `${app}?.querySelector('prompt-editor')?.shadowRoot`;
+  const hint = 'Message Codeflare... Use / for commands, @ for tracked files, @ space for all files, # for models';
+  const composerLabels = await until('Codeflare composer copy', () => page(`[
+    ${editor}?.querySelector('.prompt-placeholder')?.getAttribute('data-placeholder'),
+    ${editor}?.querySelector('.cm-content')?.getAttribute('aria-placeholder'),
+    ${editor}?.querySelector('.cm-content')?.getAttribute('aria-label'),
+  ]`), labels => labels?.[0] === hint && labels[1] === hint && labels[2] === 'Message Codeflare');
+  assert.deepEqual(composerLabels, [hint, hint, 'Message Codeflare']);
   await page(`${button}.click()`);
   const rows = () => page(`Array.from(${dialog}?.querySelectorAll('.options button.ui-selection-option > span') ?? [], element => element.textContent.trim())`);
   const expected = ['Native Route - Approved native model', 'Dynamic Route - Approved dynamic route'];

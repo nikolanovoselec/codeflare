@@ -55,6 +55,7 @@ interface TerminalAreaProps {
   onTerminalError: Setter<string | null>;
   error: string | null;
   onDismissError: () => void;
+  onStorageEntry?: () => Promise<boolean>;
   viewState: 'dashboard' | 'expanding' | 'terminal' | 'collapsing';
   userName?: string;
   onSettingsClick?: () => void;
@@ -351,6 +352,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
       {/* Dashboard: shown when no active terminal */}
       <Show when={!props.showTerminal}>
         <Dashboard
+          onStorageEntry={props.onStorageEntry}
           workspaceMode={props.workspaceMode}
           renderSessionVault={props.renderSessionVault}
           launchingVibe={props.launchingVibe}

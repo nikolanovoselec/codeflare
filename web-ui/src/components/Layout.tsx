@@ -60,6 +60,7 @@ function pruneNonRunningSessionState<T>(
 }
 
 interface LayoutProps {
+  onStorageEntry?: () => Promise<boolean>;
   userName?: string;
   userRole?: 'admin' | 'user';
   userSubscriptionTier?: import('../types').SubscriptionTier;
@@ -1649,6 +1650,7 @@ const Layout: Component<LayoutProps> = (props) => {
             onDeleteSession={handleDeleteSession}
             onTerminalError={setTerminalError}
             error={activeVibeStartError() || sessionStore.error || terminalError()}
+            onStorageEntry={props.onStorageEntry}
             onDismissError={handleDismissError}
             viewState={viewState()}
             userName={props.userName}
@@ -1668,7 +1670,7 @@ const Layout: Component<LayoutProps> = (props) => {
       <SettingsPanel isOpen={isSettingsOpen()} onClose={handleSettingsClose} currentUserEmail={props.userName} currentUserRole={props.userRole} enterpriseMode={props.enterpriseMode} mcpReturnOutcome={props.mcpReturnOutcome} cloudflareReturn={cloudflareReturn()} />
 
       {/* Storage Panel - slides in from right */}
-      <StoragePanel isOpen={isStoragePanelOpen()} onClose={handleStoragePanelClose} />
+      <StoragePanel isOpen={isStoragePanelOpen()} onClose={handleStoragePanelClose} onStorageEntry={props.onStorageEntry} />
 
     </div>
   );

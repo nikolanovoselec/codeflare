@@ -1,5 +1,5 @@
 import { isPiWebSession } from '../lib/pi-web-session';
-import { Component, Show, For, onMount, onCleanup, createSignal, createMemo, createEffect, createRenderEffect, createUniqueId, createResource, type JSX } from 'solid-js';
+import { Component, Show, For, onMount, onCleanup, createSignal, createMemo, createEffect, on, createRenderEffect, createUniqueId, createResource, type JSX } from 'solid-js';
 import PiWorkspaceMode, { type PiWorkspaceModeBinding } from './PiWorkspaceMode';
 import ConnectCard from './github/ConnectCard';
 import ClonePicker from './github/ClonePicker';
@@ -42,6 +42,7 @@ import OperatorActivityButton from './OperatorActivityButton';
 import '../styles/dashboard.css';
 
 interface DashboardProps {
+  onStorageEntry?: () => Promise<boolean>;
   workspaceMode?: PiWorkspaceModeBinding;
   renderSessionVault?: (session: SessionWithStatus) => JSX.Element;
   launchingVibe?: boolean;
@@ -526,7 +527,17 @@ const Dashboard: Component<DashboardProps> = (props) => {
     storageStore.closePreview();
   };
 
+  const storageVisible = () => props.viewState === 'dashboard' && !browsersClosed()
+    && (!flipBrowsers() || effectiveFace() === 'storage');
+  let storageEntryPolicy: Promise<boolean> | undefined;
+  createEffect(on(() => storageVisible() && sessionStore.r2Ready, active => {
+    storageEntryPolicy = active ? props.onStorageEntry?.() : undefined;
+  }));
+
   const handlePreviewDownload = async () => {
+    const policy = storageEntryPolicy;
+    if (policy && (!await policy || policy !== storageEntryPolicy)) return;
+    if (!storageVisible()) return;
     // View-only storage: surface the friendly notice instead of a raw failure.
     if (storageStore.downloadsDisabled) {
       storageStore.showDownloadsNotice();
@@ -1009,8 +1020,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                 <div class="storage-skeleton-message">Setting up your storage...</div>
               </div>
             }>
-              <Show when={storageStore.previewFile} fallback={<StorageBrowser active={props.viewState === 'dashboard' && !browsersClosed()
-                && (!flipBrowsers() || effectiveFace() === 'storage')} />}>
+              <Show when={storageStore.previewFile} fallback={<StorageBrowser onEntry={() => storageEntryPolicy} active={storageVisible()} />}>
                 <FilePreview file={storageStore.previewFile} onBack={handlePreviewBack} onDownload={handlePreviewDownload} downloadsDisabled={storageStore.downloadsDisabled} />
               </Show>
             </Show>

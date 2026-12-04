@@ -90,12 +90,48 @@ function markStockControl({ lifetimeSignal }, selector, attribute, matches) {
   }, { once: true });
 }
 
+// The pinned composer exposes its visible hint and accessible labels in its open shadow root.
+function brandComposer({ lifetimeSignal }) {
+  const shell = document.querySelector('pi-web-app')?.shadowRoot;
+  if (!shell) return;
+  let editor;
+  const update = () => {
+    for (const [selector, name] of [
+      ['.prompt-placeholder', 'data-placeholder'], ['.cm-content', 'aria-placeholder'],
+      ['.cm-content, .markdown-editor', 'aria-label'],
+    ]) {
+      for (const element of editor?.querySelectorAll(selector) ?? []) {
+        const value = element.getAttribute(name);
+        if (value === 'Message pi' || value?.startsWith('Message pi...')) {
+          element.setAttribute(name, 'Message Codeflare' + value.slice('Message pi'.length));
+        }
+      }
+    }
+  };
+  const observer = new MutationObserver(update);
+  const attach = () => {
+    const next = shell.querySelector('prompt-editor')?.shadowRoot;
+    if (editor === next) return;
+    observer.disconnect();
+    editor = next;
+    if (!editor) return;
+    observer.observe(editor, { childList: true, subtree: true, attributes: true,
+      attributeFilter: ['data-placeholder', 'aria-placeholder', 'aria-label'] });
+    update();
+  };
+  const shellObserver = new MutationObserver(attach);
+  shellObserver.observe(shell, { childList: true, subtree: true });
+  attach();
+  lifetimeSignal.addEventListener('abort', () => { observer.disconnect(); shellObserver.disconnect(); }, { once: true });
+}
+
 export default {
   apiVersion: 5,
   name: 'Codeflare Chat presentation',
   activate(context) {
     activateTranscriptIntent(context);
     activateStatusBars(context);
+    brandComposer(context);
     hideStaleConversationNotice(context);
     hideEmptySessionTitle(context);
     fixVibeNavigation(context);

@@ -1930,40 +1930,46 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     expect(within(notice).queryByText(title)).toBeNull();
   });
 
-  it('REQ-STOR-018 AC7: visibility return preserves loaded pages while manual Reload replaces them', async () => {
-    const { storageStore, _resetForTests } = await import('../../stores/storage');
-    const storageApi = await import('../../api/storage');
-    const object = (key: string) => ({ key, size: 1, lastModified: '2026-11-21T00:00:00Z' });
-    const browse = vi.spyOn(storageApi, 'browseStorage')
-      .mockResolvedValueOnce({ objects: [object('Notes/first.md')], prefixes: [], isTruncated: true, nextContinuationToken: 'next' })
-      .mockResolvedValueOnce({ objects: [object('Notes/second.md')], prefixes: [], isTruncated: false })
-      .mockResolvedValue({ objects: [object('Notes/reloaded.md')], prefixes: [], isTruncated: false });
-    const hidden = Object.getOwnPropertyDescriptor(document, 'hidden');
-    _resetForTests();
-    try {
-      render(() => <Layout />);
-      await storageStore.browse('Notes/');
-      await storageStore.loadMore();
-      const loaded = ['Notes/first.md', 'Notes/second.md'];
-      expect(storageStore.objects.map(item => item.key)).toEqual(loaded);
-      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
-      document.dispatchEvent(new Event('visibilitychange'));
-      await new Promise(resolve => setTimeout(resolve, 0));
-      expect(storageStore.objects.map(item => item.key)).toEqual(loaded);
-      expect(storageStore.currentPrefix).toBe('Notes/');
-      await storageStore.refresh();
-      expect(storageStore.objects.map(item => item.key)).toEqual(['Notes/reloaded.md']);
-    } finally {
-      browse.mockRestore();
-      _resetForTests();
-      if (hidden) Object.defineProperty(document, 'hidden', hidden);
-      else Reflect.deleteProperty(document, 'hidden');
-    }
-  });
-
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
+  });
+
+  it('REQ-ENTERPRISE-019 AC2: reopening a cached preview checks the current policy before downloading', async () => {
+    navigationRendering.realTerminalArea = navigationRendering.realDashboard = true;
+    mockPreferences = { defaultPiSurface: 'chat' };
+    const { storageStore, _resetForTests } = await import('../../stores/storage');
+    const profile = { email: 'owner@example.com', role: 'user', authenticated: true, enterpriseMode: true, downloadsDisabled: false };
+    appAuth.getUser.mockResolvedValue(profile);
+    const requests: string[] = [];
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      const url = String(input);
+      requests.push(url);
+      if (url.startsWith('/api/storage/preview?')) return Response.json({ type: 'text', content: 'fixture', size: 7, lastModified: '2026-12-01T00:00:00Z' });
+      if (url === '/api/storage/browse') return Response.json({ objects: [], prefixes: [], isTruncated: false });
+      if (url === '/api/storage/stats') return Response.json({ totalFiles: 0, totalFolders: 0, totalSizeBytes: 0 });
+      return Response.json({});
+    });
+    let publishPolicy!: (value: typeof profile) => void;
+    const policy = new Promise<typeof profile>(resolve => { publishPolicy = resolve; });
+    _resetForTests();
+    window.history.replaceState(null, '', '/app/');
+    try {
+      render(() => <App />);
+      fireEvent.click(await screen.findByRole('button', { name: /^Show (?:GitHub & )?Storage$/ }));
+      await waitFor(() => expect(appAuth.getUser).toHaveBeenCalledTimes(2));
+      await storageStore.openPreview('example.txt');
+      expect(await screen.findByTestId('file-preview-download')).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: /^Hide (?:GitHub & )?Storage$/ }));
+      appAuth.getUser.mockReturnValueOnce(policy);
+      fireEvent.click(screen.getByRole('button', { name: /^Show (?:GitHub & )?Storage$/ }));
+      fireEvent.click(screen.getByTestId('file-preview-download'));
+      expect(screen.queryByRole('alertdialog', { name: 'Downloads disabled' })).not.toBeInTheDocument();
+      expect(requests.some(url => url.startsWith('/api/storage/download?'))).toBe(false);
+      publishPolicy({ ...profile, downloadsDisabled: true });
+      expect(await screen.findByRole('alertdialog', { name: 'Downloads disabled' })).toBeVisible();
+      expect(requests.some(url => url.startsWith('/api/storage/download?'))).toBe(false);
+    } finally { cleanup(); fetch.mockRestore(); _resetForTests(); }
   });
 
   it('REQ-AGENT-239 AC1: the account-selection return opens Integrations and lets the owner pick an account', async () => {

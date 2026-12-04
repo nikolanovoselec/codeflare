@@ -1338,13 +1338,21 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     });
   });
 
-  it('REQ-STOR-006 AC3: renders cached storage statistics without a Dashboard mount fetch', () => {
+  it('REQ-STOR-006 AC3: renders cached storage statistics without a Dashboard mount fetch', async () => {
     const refreshedStats = { totalSize: 4096, objectCount: 7, folderCount: 2 };
     (storageStore as any)._setStats(refreshedStats);
-
-    render(() => <Dashboard {...defaultProps} />);
-
-    expect(screen.getByTestId('stat-cards')).toHaveAttribute('data-stats', JSON.stringify(refreshedStats));
+    const { getStats } = await vi.importActual<typeof import('../../api/storage')>('../../api/storage');
+    const requests: string[] = [];
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      requests.push(String(input));
+      return Response.json({ totalFiles: 7, totalFolders: 2, totalSizeBytes: 4096 });
+    });
+    vi.mocked(storageStore.fetchStats).mockImplementation(async () => { await getStats(); });
+    try {
+      render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
+      expect(screen.getByTestId('stat-cards')).toHaveAttribute('data-stats', JSON.stringify(refreshedStats));
+      expect(requests).not.toContain('/api/storage/stats');
+    } finally { fetch.mockRestore(); }
   });
 
   it('REQ-STOR-001: transitions from storage setup to the browser when mount polling reports ready', async () => {

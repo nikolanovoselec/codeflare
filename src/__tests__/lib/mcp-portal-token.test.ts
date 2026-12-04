@@ -318,8 +318,11 @@ describe('Worker-owned MCP portal OAuth', () => {
   it('REQ-AGENT-226 AC6: an expired committed winner is unusable by a delayed refresh', async () => {
     const f = await mcpPortalFixture(); f.expiry(30); await f.begin(); await f.finish();
     const reached = deferred(); const release = deferred();
-    const loser = getValidMcpPortalToken(f.env, 'owner', portal, async (input, init) => {
-      const response = await f.send(input, init); reached.resolve(); await release.promise; return response;
+    f.beforeRefreshClaim(async () => { reached.resolve(); await release.promise; });
+    let duplicateExchanges = 0;
+    const loser = getValidMcpPortalToken(f.env, 'owner', portal, async () => {
+      duplicateExchanges++;
+      throw new Error('An obsolete claim must not start another exchange');
     });
     await reached.promise;
     try {
@@ -328,6 +331,7 @@ describe('Worker-owned MCP portal OAuth', () => {
       try { release.resolve(); expect(await loser).toBeNull(); }
       finally { clock.mockRestore(); }
     } finally { release.resolve(); }
+    expect(duplicateExchanges).toBe(0);
   });
 
   it('REQ-AGENT-226 AC6: rotating refresh rejection before winner publication never falls back to the old token', async () => {
@@ -616,15 +620,19 @@ describe('MCP OAuth fixed-stage confidentiality contract', () => {
   it('records observed same-generation renewal reuse without replaying provider effects', async () => {
     const f = await mcpPortalFixture(); f.expiry(30); await f.begin(); await f.finish(); f.expiry(3600);
     const records = await capture(async () => {
-      expect(await getValidMcpPortalToken(f.env, 'owner', portal, async (input, init) => {
-        const response = await f.send(input, init);
-        expect(await getValidMcpPortalToken(f.env, 'owner', portal, f.send)).toBe(`${access}-ROTATED`);
-        return response;
-      })).toBe(`${access}-ROTATED`);
+      const reached = deferred(); const release = deferred();
+      f.beforeRefreshClaim(async () => { reached.resolve(); await release.promise; });
+      const delayed = getValidMcpPortalToken(f.env, 'owner', portal, async () => {
+        throw new Error('An obsolete claim must not start another exchange');
+      });
+      await reached.promise;
+      try { expect(await getValidMcpPortalToken(f.env, 'owner', portal, f.send)).toBe(`${access}-ROTATED`); }
+      finally { release.resolve(); }
+      expect(await delayed).toBe(`${access}-ROTATED`);
     });
     expect(records).toEqual([
       { operation: 'renewal', stage: 'readback', outcome: 'completed' },
-      { operation: 'renewal', stage: 'publication-check', outcome: 'reused-current' },
+      { operation: 'renewal', stage: 'winner-lookup', outcome: 'reused-current' },
     ]);
   });
 

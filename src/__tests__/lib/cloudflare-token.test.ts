@@ -15,7 +15,7 @@ import {
   disconnectCloudflare,
 } from '../../lib/cloudflare-token';
 import { getValidGithubToken, storeGithubConnection } from '../../lib/github-token';
-import { persistCloudflareDeployKeys, readDeployCredentials, type CloudflareDeployKeys } from '../../lib/deploy-credentials';
+import { readDeployCredentials, type CloudflareDeployKeys } from '../../lib/deploy-credentials';
 import { encryptAndStore, getAndDecrypt, getOrImportKey } from '../../lib/kv-crypto';
 import { SETUP_KEYS } from '../../lib/kv-keys';
 import { CLOUDFLARE_OAUTH_TOKEN_PLACEHOLDER } from '../../lib/constants';
@@ -262,9 +262,12 @@ describe('getValidCloudflareToken', () => {
     }).mockResolvedValueOnce(ok({}));
     const pending = getValidCloudflareToken(owner, BUCKET);
     await refreshStarted;
-    try { await disconnectCloudflare(owner, BUCKET); }
-    finally { release(); }
-    expect(await pending).toBeNull();
+    const disconnect = disconnectCloudflare(owner, BUCKET);
+    release();
+    expect(await pending).toBe('cf-late');
+    await disconnect;
+    const revoke = mockFetch.mock.calls.find(([url]) => String(url).endsWith('/oauth2/revoke'))!;
+    expect(form((revoke[1] as RequestInit).body).get('token')).toBe('late-refresh');
     expect(await getCloudflareConnectionStatus(owner, BUCKET)).toEqual({ connected: false });
   });
 
@@ -518,14 +521,15 @@ describe('connectCloudflare', () => {
   it('does not revoke the exchanged grant when the write result is uncertain', async () => {
     configureClient();
     const owner = env();
-    owner.CONTAINER = { getByName: () => ({
-      readOwnedCloudflareEpoch: async () => 'current-epoch',
-      readOwnedCloudflareRevision: async () => null,
-      async writeOwnedCloudflareDeployKeys(bucket: string, keys: CloudflareDeployKeys) {
-        await persistCloudflareDeployKeys(owner, bucket, keys);
+    const getByName = owner.CONTAINER.getByName.bind(owner.CONTAINER);
+    owner.CONTAINER = { getByName: (name: string) => {
+      const stub = getByName(name) as unknown as Pick<import('../../container/index').container,
+        'readOwnedCloudflareEpoch' | 'readOwnedCloudflareRevision' | 'writeOwnedCloudflareDeployKeys'>;
+      return { ...stub, async writeOwnedCloudflareDeployKeys(bucket: string, keys: CloudflareDeployKeys) {
+        await stub.writeOwnedCloudflareDeployKeys(bucket, keys);
         throw new Error('Write result unavailable');
-      },
-    }) } as unknown as Env['CONTAINER'];
+      } };
+    } } as unknown as Env['CONTAINER'];
     const calls: string[] = [];
     mockFetch.mockImplementation(async (input: string) => {
       const path = new URL(input).pathname;
@@ -631,7 +635,9 @@ describe('Enterprise encrypted Cloudflare owner grants', () => {
     expect(exchange.get('client_secret')).toBe('enterprise-client-secret');
     expect(exchange.get('grant_type')).toBe('authorization_code');
     expect(exchange.get('code')).toBe('owner-code');
-    const ciphertext = await mockKV.get(KEY) as string;
+    const { keys: records } = await mockKV.list({ prefix: `${KEY}:cloudflare:` });
+    expect(records).toHaveLength(1);
+    const ciphertext = await mockKV.get(records[0]!.name) as string;
     expect(ciphertext.startsWith('v1:')).toBe(true);
     expect(ciphertext).not.toContain('owner-access');
     expect(ciphertext).not.toContain('owner-refresh');

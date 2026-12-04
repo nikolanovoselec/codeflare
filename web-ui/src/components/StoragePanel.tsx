@@ -5,6 +5,7 @@ import StorageBrowser from './StorageBrowser';
 import '../styles/storage-panel.css';
 
 interface StoragePanelProps {
+  onStorageEntry?: () => Promise<boolean>;
   isOpen: boolean;
   onClose: () => void;
 }
@@ -60,7 +61,7 @@ const StoragePanel: Component<StoragePanelProps> = (props) => {
 
         {/* Content */}
         <div class="storage-panel-content">
-          <StorageBrowser active={props.isOpen} />
+          <StorageBrowser active={props.isOpen} onEntry={props.onStorageEntry} />
         </div>
       </aside>
     </>

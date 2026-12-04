@@ -243,7 +243,7 @@ A classic OAuth App allows one callback URL, so each deployment domain needs its
 
 ### "Connect to Cloudflare" Fails with `401 invalid_client` Even After Re-saving / Rotating the Secret
 
-**Symptom:** In a non-enterprise mode, "Connect to Cloudflare" ([REQ-AGENT-064](../../sdd/spec/agents.md#req-agent-064-connect-to-cloudflare-via-oauth)) never completes. The consent screen works and Cloudflare returns a real authorization code, but the server-side token exchange fails with `401 invalid_client` ("Client authentication failed…"), surfaced in the connect logs via Cloudflare's `error_description` ([REQ-AGENT-235 AC3](../../sdd/spec/agents.md#req-agent-235-cloudflare-oauth-storage-and-exchange-compatibility)). Re-entering the secret in the Setup wizard, or rotating it in the Cloudflare dashboard, does not help — it stays unconnected.
+**Symptom:** In a non-enterprise mode, "Connect to Cloudflare" ([REQ-AGENT-064](../../sdd/spec/agents.md#req-agent-064-connect-to-cloudflare-via-oauth)) never completes. The consent screen works and Cloudflare returns a real authorization code, but the server-side token exchange fails with `401 invalid_client` , surfaced as a safe category and HTTP status in the connect logs ([REQ-AGENT-235 AC3](../../sdd/spec/agents.md#req-agent-235-cloudflare-oauth-storage-and-exchange-compatibility)). Re-entering the secret in the Setup wizard, or rotating it in the Cloudflare dashboard, does not help — it stays unconnected.
 
 **Cause:** Two independent failure modes apply:
 
@@ -252,7 +252,7 @@ A classic OAuth App allows one callback URL, so each deployment domain needs its
 
 **Known rotation limitation.** [REQ-AGENT-230](../../sdd/spec/setup.md#req-agent-230-administrator-cloudflare-oauth-client-configuration) records creation-secret authentication and failed rotated secrets. That limitation does not establish permanent global client bricking or irreversible public visibility.
 
-**Diagnose:** Use the application log’s OAuth error category, provider HTTP status, and request ID to correlate the failure. Codeflare does not log the provider’s raw error description. Cloudflare’s automatic request metadata can still contain the callback query; do not copy it into tickets or diagnostics. Successful consent alone is not exchange evidence.
+**Diagnose:** Use the callback outcome and request ID when available. Token-endpoint errors also include an allowlisted OAuth category and provider HTTP status. <!-- @impl: src/routes/cloudflare-auth.ts::app --> <!-- @impl: src/lib/cloudflare-token.ts::CloudflareTokenEndpointError --> Codeflare does not log the provider’s raw error description. Cloudflare’s automatic request metadata can still contain the callback query; do not copy it into tickets or diagnostics. Successful consent alone is not exchange evidence.
 
 **Fix:** Correct the method through an authorized operator; do not switch methods or replay real codes as a probe. For the known rotation case, use the approved provider recovery/client-replacement procedure and save the intended client id/creation secret in admin Setup. Credential replacement and leaked-secret incident handling require explicit authorization, not repeated rotation as a presumed fix. Visibility/publisher changes belong to current provider documentation.
 

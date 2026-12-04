@@ -112,6 +112,7 @@ export async function mcpPortalFixture(overrides: Partial<Env> = {}, existingKv?
   // Opaque encrypted read views model KV propagation without decrypting grants.
   const connectionKey = 'mcp-portal:owner:owner:portal:fixture';
   let connectionView: string | null | undefined;
+  let beforeRefreshClaim: (() => Promise<void>) | undefined;
   let beforeConnectionWrite: (() => Promise<void>) | undefined;
   let afterConnectionWrite: (() => Promise<void>) | undefined;
   let publicationFailure: Error | undefined;
@@ -136,7 +137,13 @@ export async function mcpPortalFixture(overrides: Partial<Env> = {}, existingKv?
   const env = { KV: kv, ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
     R2_ACCOUNT_ID: 'fixture-account', R2_ENDPOINT: 'https://r2.example.test', ...overrides } as unknown as Env;
   const owners = await attachMcpOwners(env, {
-    async before(method) { if (method === 'mcpPortalPublish') await beforePublication(); },
+    async before(method) {
+      if (method === 'mcpPortalPublish') await beforePublication();
+      if (method === 'mcpPortalClaimRefresh') {
+        const action = beforeRefreshClaim; beforeRefreshClaim = undefined;
+        await action?.();
+      }
+    },
     async after(method, result) {
       if (method === 'mcpPortalPublish' && result && afterConnectionWrite) {
         const action = afterConnectionWrite; afterConnectionWrite = undefined; await action();
@@ -230,6 +237,7 @@ export async function mcpPortalFixture(overrides: Partial<Env> = {}, existingKv?
     withoutRefreshToken() { noRefreshToken = true; },
     expiry(seconds: number) { expiresIn = seconds; }, rejectRefresh() { rejectRefresh = true; },
     resource(value: string) { resource = value; }, issuer(value: string) { issuer = value; },
+    beforeRefreshClaim(value: () => Promise<void>) { beforeRefreshClaim = value; },
     beforeToken(value: () => Promise<void>) { beforeToken = value; },
     beforeDiscovery(value: () => Promise<void>) { beforeDiscovery = value; },
     rotateRefresh() { rotatingRefresh = true; },

@@ -690,7 +690,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
         });
         mockKV._set(SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_ID, 'client');
         mockKV._set(SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_SECRET, { secret: 'secret' });
-        const env = { KV: mockKV } as unknown as Env;
+        const env = withDeployCredentialOwner(mockKV as unknown as Env['KV']);
         expect(await getValidCloudflareToken(env, 'test-bucket')).toBe('replacement-pat');
         expect(providerPaths).toEqual([]);
       },

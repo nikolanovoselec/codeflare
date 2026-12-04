@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Env, Session } from '../../types';
+import { withDeployCredentialOwner } from '../helpers/deploy-credential-owner';
 import { createMockKV } from '../helpers/mock-kv';
 import { createTestApp } from '../helpers/test-app';
 import { createMockSessionD1 } from '../helpers/mock-session-d1';
@@ -117,7 +118,7 @@ describe('Container Lifecycle Routes', () => {
       routes: [{ path: '/container', handler: lifecycleRoutes }],
       mockKV,
       bucketName,
-      envOverrides: { CLOUDFLARE_API_TOKEN: 'test-token', ...extraEnv } as Partial<Env>,
+      envOverrides: { CLOUDFLARE_API_TOKEN: 'test-token', CONTAINER: withDeployCredentialOwner(mockKV as unknown as Env['KV']).CONTAINER, ...extraEnv } as Partial<Env>,
     });
 
     // Return a fetch helper that includes ExecutionContext

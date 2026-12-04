@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import type { Env, Session } from '../../../types';
 import type { AuthVariables } from '../../../middleware/auth';
+import { withDeployCredentialOwner } from '../../helpers/deploy-credential-owner';
 import { createMockKV } from '../../helpers/mock-kv';
 import { withMockStartClaim } from '../../helpers/mock-session-stop';
 import { D1SessionRepository } from '../../../lib/session-repository';
@@ -182,7 +183,7 @@ describe('Container Lifecycle - Scoped R2 Tokens', () => {
         CLOUDFLARE_API_TOKEN: 'test-api-token',
         R2_ACCESS_KEY_ID: 'account-level-ak',
         R2_SECRET_ACCESS_KEY: 'account-level-sk',
-        CONTAINER: {} as any,
+        CONTAINER: withDeployCredentialOwner(mockKV as unknown as Env['KV']).CONTAINER,
         ...envOverrides,
       } as unknown as Env;
       c.set('user' as any, { email: 'test@example.com', authenticated: true, role: 'admin' });
@@ -455,7 +456,7 @@ describe('Container Lifecycle - Scoped R2 Tokens', () => {
         CLOUDFLARE_API_TOKEN: 'test-api-token',
         R2_ACCESS_KEY_ID: 'account-level-ak',
         R2_SECRET_ACCESS_KEY: 'account-level-sk',
-        CONTAINER: {} as any,
+        CONTAINER: withDeployCredentialOwner(mockKV as unknown as Env['KV']).CONTAINER,
         ...envOverrides,
       } as unknown as Env;
       c.set('user' as any, { email: 'test@example.com', authenticated: true, role: 'admin' });

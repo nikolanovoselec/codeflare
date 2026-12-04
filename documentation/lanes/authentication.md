@@ -399,7 +399,7 @@ For REQ-AUTH-013 AC4, use the existing agent-driven browser-e2e lane against the
 
 Enterprise uses the local account-shield avatar in Header and Dashboard. It does not send an email hash to Gravatar ([REQ-AUTH-017 AC5](../../sdd/spec/authentication.md#req-auth-017-gravatar-integration)).
 
-For REQ-AUTH-017 AC2, use an approved existing identity with no Gravatar. Open Header and Dashboard and let avatar lookup finish. Pass only if both show the account-shield fallback, not a broken image or blank avatar. Do not alter Gravatar profiles, expose the address or simulate network failure as proof of the no-Gravatar case.
+For REQ-AUTH-017 AC2, use a non-Enterprise deployment and an approved existing identity with no Gravatar. Open Header and Dashboard and let avatar lookup finish. Pass only if both show the account-shield fallback, not a broken image or blank avatar. Do not alter Gravatar profiles, expose the address or simulate network failure as proof of the no-Gravatar case.
 
 ### Admin user panel acceptance
 

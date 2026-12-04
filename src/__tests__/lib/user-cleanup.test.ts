@@ -36,8 +36,8 @@ const containerState = vi.hoisted(() => ({
 
 import { cleanupUserData } from '../../lib/user-cleanup';
 import type { Env } from '../../types';
-import { clearCloudflareConnection, connectCloudflare, storeCloudflareConnection } from '../../lib/cloudflare-token';
-import { beginCloudflareCredentialWrite } from '../../lib/deploy-credentials';
+import { clearCloudflareConnection, connectCloudflare, disconnectCloudflare, getCloudflareConnectionStatus, getValidCloudflareToken, storeCloudflareConnection } from '../../lib/cloudflare-token';
+import { beginCloudflareCredentialWrite, readCloudflareCredential, writeCloudflareDeployKeys } from '../../lib/deploy-credentials';
 import { getContainer } from '@cloudflare/containers';
 
 const mockGetContainer = vi.mocked(getContainer);
@@ -364,6 +364,90 @@ describe('cleanupUserData', () => {
     await cleanupUserData(email, createEnv());
     expect(await mockKV.get(`user:${email}`)).toBeNull();
     expect(await mockKV.get(`r2token:${email}`)).toBeNull();
+  });
+
+  it.each([true, false])('REQ-AGENT-018: lost KV acknowledgement leaves credential state recoverable (connected=%s)', async connected => {
+    const env = createEnv();
+    if (connected) await storeCloudflareConnection(env, bucketName, { source: 'pat', accessToken: 'cf-existing', accountId: 'original' });
+    else await clearCloudflareConnection(env, bucketName);
+    mockKV._store.set('setup:cloudflare_oauth_client_id', 'cf-client');
+    mockKV._set('setup:cloudflare_oauth_client_secret', { secret: 'cf-secret' });
+    const put = mockKV.put.getMockImplementation()!;
+    mockKV.put.mockImplementation(async (key, value, options) => {
+      await put(key, value, options);
+      if (String(value).includes('candidate-access')) throw new Error('KV write acknowledgement lost');
+    });
+    try {
+      await expect(storeCloudflareConnection(env, bucketName, { source: 'oauth', accessToken: 'candidate-access',
+        refreshToken: 'candidate-refresh', accountId: 'candidate-account' })).rejects.toThrow();
+      if (connected) expect((await readCloudflareCredential(env, bucketName)).keys).toMatchObject({ cloudflareAccountId: 'original' });
+    } finally { mockKV.put.mockImplementation(put); }
+    await expect(getCloudflareConnectionStatus(env, bucketName)).resolves.toMatchObject({ connected: true, accountId: 'candidate-account' });
+    await disconnectCloudflare(env, bucketName);
+    expect(await getCloudflareConnectionStatus(env, bucketName)).toEqual({ connected: false });
+    const revoked = mockFetch.mock.calls.filter(([url]) => String(url).endsWith('/oauth2/revoke'))
+      .map(([, init]) => new URLSearchParams(String(init?.body)).get('token'));
+    expect(revoked).toEqual(['candidate-refresh']);
+  });
+
+  it('REQ-AGENT-018: a delayed KV read cannot return a grant after Disconnect', async () => {
+    const env = createEnv();
+    await storeCloudflareConnection(env, bucketName, { source: 'pat', accessToken: 'stale-access' });
+    const entered = deferred();
+    const release = deferred();
+    const read = mockKV.get.getMockImplementation()!;
+    let held = false;
+    mockKV.get.mockImplementation(async (key, type) => {
+      const value = await read(key, type);
+      if (!held && key.startsWith(`deploy-keys:${bucketName}:cloudflare:`)) {
+        held = true;
+        entered.resolve();
+        await release.promise;
+      }
+      return value;
+    });
+    const delayedRead = getValidCloudflareToken(env, bucketName);
+    await entered.promise;
+    try { await disconnectCloudflare(env, bucketName); }
+    finally { release.resolve(); }
+    expect(await delayedRead).toBeNull();
+  });
+
+  it.each(['refresh', 'disconnect'] as const)('REQ-AGENT-018: the owner fences account edits during %s', async operation => {
+    const env = createEnv();
+    const editArrived = deferred();
+    let watchEdit = false;
+    const owners = await attachMcpOwners(env, { before(method) {
+      if (watchEdit && method === 'writeOwnedCloudflareDeployKeys') editArrived.resolve();
+    } });
+    await owners.claim(bucketName, email);
+    mockKV._store.set('setup:cloudflare_oauth_client_id', 'cf-client');
+    mockKV._set('setup:cloudflare_oauth_client_secret', { secret: 'cf-secret' });
+    await storeCloudflareConnection(env, bucketName, { source: 'oauth', accessToken: 'original-access',
+      refreshToken: 'original-refresh', accountId: 'original', expiresAt: Date.now() - 1000 });
+    const providerArrived = deferred();
+    const release = deferred();
+    mockFetch.mockImplementation(async () => {
+      providerArrived.resolve();
+      await release.promise;
+      return Response.json({ access_token: 'rotated-access', refresh_token: 'rotated-refresh', expires_in: 3600 });
+    });
+    const pending = operation === 'refresh' ? getValidCloudflareToken(env, bucketName) : disconnectCloudflare(env, bucketName);
+    await providerArrived.promise;
+    const before = await readCloudflareCredential(env, bucketName);
+    watchEdit = true;
+    const edit = writeCloudflareDeployKeys(env, bucketName, { ...before.keys, cloudflareAccountId: 'other' }, undefined, before.revision)
+      .then(() => 'saved', (error: unknown) => error);
+    try { await editArrived.promise; }
+    finally { release.resolve(); }
+    expect(await edit).toMatchObject({ statusCode: 503, code: 'user_cleanup_incomplete' });
+    if (operation === 'refresh') {
+      expect(await pending).toBe('rotated-access');
+      expect((await readCloudflareCredential(env, bucketName)).keys).toMatchObject({ cloudflareAccountId: 'original', cloudflareRefreshToken: 'rotated-refresh' });
+    } else {
+      await pending;
+      expect(await getCloudflareConnectionStatus(env, bucketName)).toEqual({ connected: false });
+    }
   });
 
   it('REQ-AUTH-018 AC3: bucket cleanup can retry after a versioned Cloudflare grant is revoked', async () => {
@@ -739,7 +823,7 @@ describe('cleanupUserData', () => {
     const put = mockKV.put.getMockImplementation()!;
     let pauseNextWrite = true;
     mockKV.put.mockImplementation(async (...args) => {
-      if (pauseNextWrite && args[0] === key) {
+      if (pauseNextWrite && args[0].startsWith(`${key}:cloudflare:`)) {
         pauseNextWrite = false;
         paused.resolve();
         await release.promise;
