@@ -6,7 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-04: Vibe and Code switch feedback
 
-- [Switching between Vibe and Code](agents.md#req-agent-312-workspace-switch-shade) shows a centered loading message on a dimmed workspace while keeping [header navigation](agents.md#req-agent-278-narrow-workspace-header-fallback) available. The shade clears on reveal or failure. [Cancel switch](agents.md#req-agent-280-attachment-gated-workspace-reveal) is no longer offered in the browser; API cancellation is unchanged.
+- [Switching between Vibe and Code](agents.md#req-agent-312-workspace-switch-shade) shows a centered loading message on a dimmed workspace while keeping [header navigation](agents.md#req-agent-278-narrow-workspace-header-fallback) available. The shade blocks keyboard access to covered terminal tabs and clears on reveal or failure.
+- [Cancel switch](agents.md#req-agent-280-attachment-gated-workspace-reveal) is no longer offered in the browser; API cancellation is unchanged.
 
 ## 2026-12-04: Independent deploy credentials
 

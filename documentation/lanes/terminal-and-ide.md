@@ -136,8 +136,9 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - The shade clears on reveal or failure. After failure, input is available only on a confirmed source.
 - If Chat presents a native startup question during the switch, verify the shade is absent and the question accepts input before the destination is ready.
 - Start Code-to-Vibe with a secondary terminal tab. While the shade and picker are visible, click the shade over the tab’s close button. The picker closes, the tab stays open, and the switch continues.
-- While shaded, Tab and Shift+Tab must skip the terminal tabs and still reach the header. If the switch fails with Code still open, verify the tabs become reachable again.
-- For [REQ-AGENT-278 AC7](../../sdd/spec/agents.md#req-agent-278-narrow-workspace-header-fallback), click the header’s **Dashboard** button while the switch is pending and the picker is open. Verify the picker closes and Dashboard opens on that click.
+- While shaded, Tab and Shift+Tab must skip the terminal tabs and still reach the header.
+- If a reproducible failure leaves Code open, verify the tabs become reachable again. Otherwise mark keyboard recovery unexercised. The [Layout regression](../../web-ui/src/__tests__/components/Layout.test.tsx#L1849-L1885) supplies the failure status and checks removal of the tab lock, not browser focus traversal.
+- For [REQ-AGENT-278 AC7](../../sdd/spec/agents.md#req-agent-278-narrow-workspace-header-fallback), start a fresh switch and leave the picker open while it’s pending. Click **Dashboard** in the header. Verify the picker closes and Dashboard opens on that click.
 - With a screen reader, verify the pending destination is announced once without reading the scrambled characters.
 - During the switch, verify automatic native Abort and rejection of fresh prompts.
 - For [REQ-AGENT-280](../../sdd/spec/agents.md#req-agent-280-attachment-gated-workspace-reveal), keep the outgoing view until Code connects or Vibe clears the stock loader. A native startup question can appear early.
