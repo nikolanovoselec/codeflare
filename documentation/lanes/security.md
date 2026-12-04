@@ -336,6 +336,8 @@ The image-wide CVE-2026-111181 (body-parser) exception, renewed November 2, expi
 
 The required runtime security floors are `libpcre2-8-0` at `10.42-1+deb12u2`, `libde265-0` at `1.0.11-1+deb12u3`, `libevent-core-2.1-7` at `2.1.12-stable-8+deb12u1`, and `libgit2-1.5` at `1.5.1+ds-1+deb12u2`. A runtime below any floor fails before image push under [REQ-SEC-011](../../sdd/spec/security.md#req-sec-011-container-image-scanned-for-cves-before-deploy).
 
+The runtime image requires Debian Bookworm’s `libtiff6` at `4.5.0-6+deb12u5` or newer for [CVE-2026-12912](https://security-tracker.debian.org/tracker/CVE-2026-12912) and [CVE-2026-52490](https://security-tracker.debian.org/tracker/CVE-2026-52490). The build and packaged smoke check the installed version. <!-- @impl: Dockerfile::4.5.0-6+deb12u5 --> <!-- @impl: scripts/ci/smoke-openvscode-sidebar-image.mjs::verifyCodeServerRuntime -->
+
 The image also requires `librsvg2-2` and `librsvg2-bin` at `2.54.7+dfsg-1~deb12u2` or newer to address CVE-2026-96889 ([REQ-SEC-011 AC3](../../sdd/spec/security.md#req-sec-011-container-image-scanned-for-cves-before-deploy)). The scan remains required before publication ([REQ-SEC-011 AC4](../../sdd/spec/security.md#req-sec-011-container-image-scanned-for-cves-before-deploy)).
 
 The image requires Debian Bookworm's `libzstd1` at `1.5.4+dfsg2-5+deb12u1` or newer for [CVE-2026-124851](https://security-tracker.debian.org/tracker/CVE-2026-124851). The build rejects an older version before scanning or publishing the image ([REQ-SEC-011 AC3](../../sdd/spec/security.md#req-sec-011-container-image-scanned-for-cves-before-deploy)). <!-- @impl: Dockerfile::1.5.4+dfsg2-5+deb12u1 -->

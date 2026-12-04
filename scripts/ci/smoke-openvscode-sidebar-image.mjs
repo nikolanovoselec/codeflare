@@ -713,6 +713,7 @@ async function verifyCodeServerRuntime() {
   for (const [packageName, minimumVersion] of [
     ['libexpat1', '2.5.0-1+deb12u5'],
     ['libde265-0', '1.0.11-1+deb12u3'],
+    ['libtiff6', '4.5.0-6+deb12u5'],
     ['libevent-core-2.1-7', '2.1.12-stable-8+deb12u1'],
   ]) {
     const version = execFileSync('dpkg-query', ['-W', '-f=${Version}', packageName], {
