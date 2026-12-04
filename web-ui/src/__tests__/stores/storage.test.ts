@@ -165,7 +165,7 @@ describe('Storage Store', () => {
       }
     });
 
-    it('REQ-ENTERPRISE-019 AC2: changing the selection cancels a download waiting on policy', async () => {
+    it.each(['first.txt', 'second.txt'])('REQ-ENTERPRISE-019 AC2: rebuilding the selection with %s cancels a pending download', async next => {
       const policy = deferred<boolean>();
       mockBrowseStorage.mockResolvedValueOnce({ objects: ['first.txt', 'second.txt'].map(key => ({ key, size: 1,
         lastModified: '2026-12-01T00:00:00Z' })), prefixes: [], isTruncated: false });
@@ -181,7 +181,7 @@ describe('Storage Store', () => {
         fireEvent.click(first);
         fireEvent.click(screen.getByTestId('storage-download-selected'));
         fireEvent.click(first);
-        fireEvent.click(screen.getByText('second.txt'));
+        fireEvent.click(screen.getByText(next));
         policy.resolve(true);
         await new Promise(resolve => setTimeout(resolve, 0));
         expect(requests.filter(url => url.startsWith('/api/storage/download?'))).toEqual([]);

@@ -230,7 +230,7 @@ describe('POST /api/cloudflare/disconnect', () => {
       .mockResolvedValueOnce(ok({ success: true, result: [{ id: 'new-account', name: 'New' }] }));
     const state = await signOauthState(STATE_SECRET, 'test-bucket');
     const callback = app.request(`/auth/cloudflare/connect/callback?code=replacement&state=${encodeURIComponent(state)}`);
-    try { expect(await Promise.race([write.then(() => 'write'), callback.then(() => 'response')])).toBe('write'); }
+    try { expect(await Promise.race([write.then(() => 'write'), Promise.resolve(callback).then(() => 'response')])).toBe('write'); }
     finally { release(); }
     expect((await disconnect).ok).toBe(true);
     expect((await callback).headers.get('location')).toContain('cloudflare=connected');

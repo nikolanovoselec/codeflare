@@ -341,13 +341,8 @@ export async function getValidCloudflareToken(env: Env, bucketName: string): Pro
   if (!conn) return null;
   if (!needsCloudflareRefresh(conn)) return conn.accessToken;
   if (!conn.refreshToken) return null;
-  try {
-    const result = await cloudflareCredentialOwner(env, bucketName).refreshOwnedCloudflareDeployKeys(bucketName, revision);
-    if (!result || typeof result === 'string') return result;
-    // A queued caller may observe a committed renewal; never repeat the old exchange.
-    const current = readConnection((await readCloudflareCredential(env, bucketName)).keys);
-    return current && (!current.expiresAt || current.expiresAt > Date.now()) ? current.accessToken : null;
-  } catch { logger.warn('Cloudflare token refresh failed; failing closed'); return null; }
+  try { return await cloudflareCredentialOwner(env, bucketName).refreshOwnedCloudflareDeployKeys(bucketName, revision); }
+  catch { logger.warn('Cloudflare token refresh failed; failing closed'); return null; }
 }
 
 function needsCloudflareRefresh(conn: CloudflareConnection): boolean {

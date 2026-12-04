@@ -46,11 +46,11 @@ export function withDeployCredentialOwner(kv: Env['KV'], overrides: Partial<Env>
         return queueWrite(kv, owner, async () => {
           const store = storeFor(owner);
           const revision = await store.settle();
-          if (expectedRevision !== (revision?.id ?? null)) return { revisionChanged: true as const };
+          if (expectedRevision !== (revision?.id ?? null)) return store.reuseRenewal(expectedRevision);
           const keys = await readCloudflareKeysForCleanup(env, owner, revision);
           const next = keys && await refreshCloudflareDeployKeys(env, keys);
           if (!next?.cloudflareApiToken) return null;
-          await store.commit(next);
+          await store.commit(next, expectedRevision);
           return next.cloudflareApiToken;
         });
       },

@@ -450,12 +450,16 @@ describe('cleanupUserData', () => {
     }
   });
 
-  it('REQ-AGENT-018: concurrent Cloudflare callers reuse one committed renewal', async () => {
+  it.each(['lagging KV', 'cleared', 'superseded'] as const)('REQ-AGENT-018: concurrent Cloudflare callers reuse only a current renewal (%s)', async outcome => {
     const env = createEnv();
     const queued = deferred();
+    const admit = deferred();
     let refreshCalls = 0;
-    const owners = await attachMcpOwners(env, { before(method) {
-      if (method === 'refreshOwnedCloudflareDeployKeys' && ++refreshCalls === 2) queued.resolve();
+    const owners = await attachMcpOwners(env, { async before(method) {
+      if (method === 'refreshOwnedCloudflareDeployKeys' && ++refreshCalls === 2) {
+        queued.resolve();
+        await admit.promise;
+      }
     } });
     await owners.claim(bucketName, email);
     mockKV._store.set('setup:cloudflare_oauth_client_id', 'cf-client');
@@ -476,8 +480,19 @@ describe('cleanupUserData', () => {
     const second = getValidCloudflareToken(env, bucketName);
     try { await queued.promise; }
     finally { release.resolve(); }
-    expect(await Promise.all([first, second])).toEqual(['renewed', 'renewed']);
-    expect(exchanges).toEqual(['/oauth2/token']);
+    try {
+      expect(await first).toBe('renewed');
+      if (outcome === 'lagging KV') {
+        const read = mockKV.get.getMockImplementation()!;
+        mockKV.get.mockImplementation(async (key, type) => key.startsWith(`deploy-keys:${bucketName}:cloudflare:`) ? null : read(key, type));
+      } else if (outcome === 'cleared') {
+        await disconnectCloudflare(env, bucketName);
+      } else {
+        await storeCloudflareConnection(env, bucketName, { source: 'pat', accessToken: 'replacement' });
+      }
+    } finally { admit.resolve(); }
+    expect(await second).toBe(outcome === 'lagging KV' ? 'renewed' : null);
+    expect(exchanges).toEqual(outcome === 'cleared' ? ['/oauth2/token', '/oauth2/revoke'] : ['/oauth2/token']);
   });
 
   it('REQ-AGENT-018: Disconnect reconciles a pending write without a status request', async () => {

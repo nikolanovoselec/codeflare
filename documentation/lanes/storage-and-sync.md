@@ -426,13 +426,15 @@ The Worker returns one page from the signed-in owner's bucket, with R2's continu
 
 The [Storage stats read](../../sdd/spec/storage.md#req-stor-056-background-statistics-preserve-the-file-listing) runs on visible entry, explicit Reload, or a change that invalidates totals, not on a timer. Entry requests stats independently of the listing freshness check. A failed stats read leaves the current folder visible. <!-- @impl: web-ui/src/components/StorageBrowser.tsx::StorageBrowser --> <!-- @impl: web-ui/src/stores/storage.ts::fetchStats -->
 
-<a id="enterprise-download-policy-on-entry"></a>
-**Enterprise download policy.** Entering visible Storage checks the current owner’s profile. A download waits for that check and is canceled if its target or surface changes. If verification fails, the click makes no download request; click again to retry. A verified view-only policy shows the administrator-disabled notice. The server independently enforces the configured policy. <!-- @impl: web-ui/src/App.tsx::AppContent --> <!-- @impl: web-ui/src/lib/download.ts::createStorageDownloadPolicy -->
-
 **Traversal safety.** The browse endpoint (`src/routes/storage/validation.ts::validateKey`)
 validates every requested prefix and rejects parent-directory (`../`) references, so a
 probe cannot escape the user's bucket root — a rejected prefix causes the endpoint to
 return an error response (4xx) rather than any listing.
+
+<a id="enterprise-download-policy-on-entry"></a>
+### Enterprise download policy ([REQ-ENTERPRISE-019 AC2](../../sdd/spec/storage.md#req-enterprise-019-view-only-storage-download-disable))
+
+Entering visible Storage checks the current owner’s profile. Discard a pending click if its target or surface changes while the policy is being checked. If verification fails, the click makes no download request; click again to retry. A verified view-only policy shows the administrator-disabled notice. The server independently enforces the configured policy. <!-- @impl: web-ui/src/App.tsx::AppContent --> <!-- @impl: web-ui/src/lib/download.ts::createStorageDownloadPolicy -->
 
 ---
 

@@ -1,16 +1,16 @@
 import type { DeployKeys, Env } from '../types';
 import { getDeployKeysKey, getGithubDeployKeysKey } from './kv-keys';
-import { encryptAndStore, encryptForKV, getOrImportKey, readCredentialValue } from './kv-crypto';
+import { decryptFromKV, encryptAndStore, encryptForKV, getOrImportKey, readCredentialValue } from './kv-crypto';
 import { AppError } from './error-types';
 
 export type CloudflareDeployKeys = Pick<DeployKeys, 'cloudflareApiToken' | 'cloudflareAccountId'
   | 'cloudflareTokenSource' | 'cloudflareRefreshToken' | 'cloudflareTokenExpiresAt'>;
 export type CloudflareCredentialRevision = { id: string; connected: boolean };
-export type CloudflareRefreshResult = string | { revisionChanged: true } | null;
 type CloudflareCredentialSnapshot = { revision: CloudflareCredentialRevision | null; pending: boolean };
 type CloudflareCredentialState = {
   revision: CloudflareCredentialRevision | null;
-  work?: { next: CloudflareCredentialRevision; value: string } | { retire: CloudflareCredentialRevision | null };
+  renewal?: { from: string | null; value: string };
+  work?: { next: CloudflareCredentialRevision; value: string; renewedFrom?: string | null } | { retire: CloudflareCredentialRevision | null };
 };
 const CLOUDFLARE_STATE = 'cloudflareCredentialState';
 const revisionKey = (bucketName: string, id: string) => `${getDeployKeysKey(bucketName)}:cloudflare:${id}`;
@@ -121,7 +121,7 @@ export class CloudflareCredentialStore {
   }
 
   async settle(): Promise<CloudflareCredentialRevision | null> {
-    let { revision, work } = await this.state();
+    let { revision, work, renewal } = await this.state();
     if (!work) return revision;
     if ('next' in work) {
       const key = revisionKey(this.owner, work.next.id);
@@ -129,19 +129,31 @@ export class CloudflareCredentialStore {
       if (await this.env.KV.get(key, 'text') !== work.value) await this.env.KV.put(key, work.value);
       const retire = revision;
       revision = work.next;
+      renewal = work.renewedFrom === undefined ? undefined : { from: work.renewedFrom, value: work.value };
       work = { retire };
-      await this.storage.put<CloudflareCredentialState>(CLOUDFLARE_STATE, { revision, work });
+      await this.storage.put<CloudflareCredentialState>(CLOUDFLARE_STATE, { revision, renewal, work });
     }
     if (work.retire?.connected) {
       await this.env.KV.delete(revisionKey(this.owner, work.retire.id));
     } else if (work.retire === null) {
       await clearLegacyCloudflareKeys(this.env, this.owner);
     }
-    await this.storage.put<CloudflareCredentialState>(CLOUDFLARE_STATE, { revision });
+    await this.storage.put<CloudflareCredentialState>(CLOUDFLARE_STATE, { revision, renewal });
     return revision;
   }
 
-  async commit(keys: CloudflareDeployKeys): Promise<void> {
+  // Only waiters for the immediately preceding revision may reuse this committed renewal.
+  async reuseRenewal(expectedRevision: string | null): Promise<string | null> {
+    const { revision, renewal } = await this.state();
+    if (!revision?.connected || !renewal || renewal.from !== expectedRevision) return null;
+    const key = await getOrImportKey(this.env);
+    const json = key ? await decryptFromKV(renewal.value.slice(3), key, revisionKey(this.owner, revision.id)) : renewal.value;
+    const keys = JSON.parse(json) as CloudflareDeployKeys;
+    const expires = keys.cloudflareTokenExpiresAt;
+    return expires == null || expires > Date.now() ? keys.cloudflareApiToken ?? null : null;
+  }
+
+  async commit(keys: CloudflareDeployKeys, renewedFrom?: string | null): Promise<void> {
     const { revision } = await this.state();
     const key = await getOrImportKey(this.env);
     // Do not discard an unreadable legacy record that may contain revocation retry data.
@@ -150,7 +162,7 @@ export class CloudflareCredentialStore {
     if (next.connected) {
       const json = JSON.stringify(cloudflareFields(keys));
       const value = key ? await encryptForKV(json, key, revisionKey(this.owner, next.id)) : json;
-      await this.storage.put<CloudflareCredentialState>(CLOUDFLARE_STATE, { revision, work: { next, value } });
+      await this.storage.put<CloudflareCredentialState>(CLOUDFLARE_STATE, { revision, work: { next, value, renewedFrom } });
     } else {
       // A revoked grant is no longer usable even if deleting its old KV key is interrupted.
       await this.storage.put<CloudflareCredentialState>(CLOUDFLARE_STATE, { revision: next, work: { retire: revision } });

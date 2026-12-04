@@ -4523,6 +4523,7 @@ None.
 
 **Constraints:**
 
+- Concurrent requests for the same grant reuse one committed renewal without another exchange. <!-- @impl: src/container/index.ts::refreshOwnedCloudflareDeployKeys --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (REQ-AGENT-018: concurrent Cloudflare callers reuse only a current renewal (%s)) -->
 - One OAuth client per operator account; each user authorizes their own Cloudflare account.
 - The operator's OAuth client must be registered with `token_endpoint_auth_method = client_secret_post`.
 - Only the secret returned at Cloudflare OAuth client creation authenticates; rotated secrets do not.

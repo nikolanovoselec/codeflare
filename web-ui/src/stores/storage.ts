@@ -61,6 +61,7 @@ interface StorageState {
   hasListing: boolean;
   error: string | null;
   uploads: UploadItem[];
+  selectionRevision: number;
   selectedKeys: string[];
   selectedPrefixes: string[];
   isTruncated: boolean;
@@ -97,6 +98,7 @@ const initialState: StorageState = {
   hasListing: false,
   error: null,
   uploads: [],
+  selectionRevision: 0,
   selectedKeys: [],
   selectedPrefixes: [],
   isTruncated: false,
@@ -207,6 +209,7 @@ export const storageStore = {
   get browseGeneration() { return state.browseGeneration; },
   get error() { return state.error; },
   get uploads() { return state.uploads; },
+  get selectionRevision() { return state.selectionRevision; },
   get selectedKeys() { return state.selectedKeys; },
   get selectedPrefixes() { return state.selectedPrefixes; },
   get isTruncated() { return state.isTruncated; },
@@ -346,8 +349,7 @@ export const storageStore = {
   },
 
   async navigateTo(prefix: string) {
-    setState('selectedKeys', []);
-    setState('selectedPrefixes', []);
+    storageStore.setSelection([], []);
     await storageStore.browse(prefix);
   },
 
@@ -501,8 +503,7 @@ export const storageStore = {
       const keys = state.selectedKeys.length > 0 ? [...state.selectedKeys] : undefined;
       const prefixes = state.selectedPrefixes.length > 0 ? [...state.selectedPrefixes] : undefined;
       await storageApi.deleteFiles(keys, prefixes);
-      setState('selectedKeys', []);
-      setState('selectedPrefixes', []);
+      storageStore.setSelection([], []);
       await storageStore.refresh();
     } catch (err) {
       setState('error', err instanceof Error ? err.message : String(err));
@@ -512,6 +513,7 @@ export const storageStore = {
 
   toggleSelect(key: string) {
     setState(produce((s) => {
+      s.selectionRevision++;
       const idx = s.selectedKeys.indexOf(key);
       if (idx >= 0) {
         s.selectedKeys.splice(idx, 1);
@@ -523,6 +525,7 @@ export const storageStore = {
 
   toggleSelectPrefix(prefix: string) {
     setState(produce((s) => {
+      s.selectionRevision++;
       const idx = s.selectedPrefixes.indexOf(prefix);
       if (idx >= 0) {
         s.selectedPrefixes.splice(idx, 1);
@@ -533,18 +536,15 @@ export const storageStore = {
   },
 
   setSelection(keys: string[], prefixes: string[]) {
-    setState('selectedKeys', keys);
-    setState('selectedPrefixes', prefixes);
+    setState({ selectedKeys: keys, selectedPrefixes: prefixes, selectionRevision: state.selectionRevision + 1 });
   },
 
   selectAll() {
-    setState('selectedKeys', state.objects.map((o) => o.key));
-    setState('selectedPrefixes', state.prefixes.slice());
+    storageStore.setSelection(state.objects.map(o => o.key), state.prefixes.slice());
   },
 
   clearSelection() {
-    setState('selectedKeys', []);
-    setState('selectedPrefixes', []);
+    storageStore.setSelection([], []);
   },
 
   async fetchStats() {

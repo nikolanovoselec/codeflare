@@ -231,11 +231,12 @@ const StorageBrowser: Component<{ active?: boolean; onEntry?: () => Promise<bool
 
   const handleDownloadSelected = async () => {
     const keys = [...storageStore.selectedKeys];
+    const selectionRevision = storageStore.selectionRevision;
     if (props.active === false) return;
     const verified = (props.verifyPolicy ?? storagePolicy.verify)();
     if (verified !== true && !await verified) return;
     const selectionIsCurrent = () => !disposed && props.active !== false
-      && keys.length === storageStore.selectedKeys.length && keys.every((key, index) => key === storageStore.selectedKeys[index]);
+      && storageStore.selectionRevision === selectionRevision;
     if (!selectionIsCurrent()) return;
     // View-only storage: show the notice once instead of looping into per-file failures.
     if (storageStore.downloadsDisabled) {

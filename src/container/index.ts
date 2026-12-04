@@ -30,7 +30,7 @@ import { parseStoredSyncPolicyMode } from '../lib/sync-policy';
 import { McpPortalState, decryptMcpRecord, mcpRecordContext, type McpFence, type McpPendingInput, type McpCallbackBinding } from '../lib/mcp-portal-state';
 import { runOwnedUserCleanup, type CleanupResult } from '../lib/user-cleanup';
 import { refreshCloudflareDeployKeys, revokeCloudflareConnection } from '../lib/cloudflare-token';
-import { CloudflareCredentialStore, CloudflareCredentialWriteRefused, readCloudflareKeysForCleanup, type CloudflareCredentialRevision, type CloudflareDeployKeys, type CloudflareRefreshResult } from '../lib/deploy-credentials';
+import { CloudflareCredentialStore, CloudflareCredentialWriteRefused, readCloudflareKeysForCleanup, type CloudflareCredentialRevision, type CloudflareDeployKeys } from '../lib/deploy-credentials';
 import { Container } from '@cloudflare/containers';
 import { captureRawValue } from '../../host/src/operator-raw-logging';
 import { DispatcherSdkStorageError, handleDispatcherSdkCredentials, type DispatcherSdkCredentialResult, type SdkStorageScope, type SdkCredentialAuthority } from '../operators/dispatcher-sdk-storage';
@@ -1217,14 +1217,14 @@ export class container extends Container<Env> implements ContainerEnvState {
     return this.withCloudflareCredentialWrite(owner, false, async () => true);
   }
 
-  async refreshOwnedCloudflareDeployKeys(owner: string, expectedRevision: string | null): Promise<CloudflareRefreshResult> {
-    return this.withCloudflareCredentialWrite<CloudflareRefreshResult>(owner, null, async (store, current) => {
-      if (expectedRevision !== (current?.id ?? null)) return { revisionChanged: true };
+  async refreshOwnedCloudflareDeployKeys(owner: string, expectedRevision: string | null): Promise<string | null> {
+    return this.withCloudflareCredentialWrite<string | null>(owner, null, async (store, current) => {
+      if (expectedRevision !== (current?.id ?? null)) return store.reuseRenewal(expectedRevision);
       const keys = await readCloudflareKeysForCleanup(this.env, owner, current);
       if (!keys) return null;
       const refreshed = await refreshCloudflareDeployKeys(this.env, keys);
       if (!refreshed?.cloudflareApiToken) return null;
-      await store.commit(refreshed);
+      await store.commit(refreshed, expectedRevision);
       return refreshed.cloudflareApiToken;
     });
   }
