@@ -248,11 +248,19 @@ describe('getGithubProvider', () => {
     mockKV.put(SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET, JSON.stringify({ secret: 'kv-oauth-sec' }));
     expect((await getGithubProvider(env({ ENTERPRISE_MODE: 'active' })))?.source).toBe('oauth');
   });
-  it('enterprise KV config wins over deploy env vars', async () => {
-    mockKV.put(SETUP_KEYS.GITHUB_PROVIDER_TYPE, 'oauth');
-    mockKV.put(SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID, 'kv-oauth-cid');
-    mockKV.put(SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET, JSON.stringify({ secret: 'kv-oauth-sec' }));
-    expect((await getGithubProvider(env({ ENTERPRISE_MODE: 'active', ...APP_ENV })))?.source).toBe('oauth');
+  it('REQ-GITHUB-318 AC1: encrypted Setup credentials take precedence over deployment credentials', async () => {
+    const ENCRYPTION_KEY = Buffer.alloc(32, 11).toString('base64');
+    const key = await importEncryptionKey(ENCRYPTION_KEY);
+    const secretKey = SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET;
+    const ciphertext = await encryptForKV(JSON.stringify({ secret: 'synthetic-setup-secret' }), key, secretKey);
+    await mockKV.put(SETUP_KEYS.GITHUB_PROVIDER_TYPE, 'oauth');
+    await mockKV.put(SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID, 'kv-oauth-cid');
+    await mockKV.put(secretKey, ciphertext);
+    const provider = await getGithubProvider(env({ ENTERPRISE_MODE: 'active', ...APP_ENV, ENCRYPTION_KEY }));
+    expect(provider?.source).toBe('oauth');
+    const url = new URL(provider!.authorizeUrl({ state: 'synthetic-state', redirectUri: 'https://example.test/callback' }));
+    expect(url.searchParams.get('client_id')).toBe('kv-oauth-cid');
+    expect(await mockKV.get(secretKey)).toBe(ciphertext);
   });
   it('enterprise falls back to env when the KV config is incomplete (missing secret)', async () => {
     mockKV.put(SETUP_KEYS.GITHUB_PROVIDER_TYPE, 'app');

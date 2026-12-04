@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-04: GitHub Setup credential reads
+
+- Reading legacy [GitHub Setup secrets](security.md#req-sec-006-transparent-kv-encryption-migration) no longer rewrites them. [GitHub Connect](github.md#req-github-318-runtime-selection-of-the-setup-github-provider) can use deployment fallback when a successfully read record has an unusable secret; a rejected KV read still stops resolution.
+
 ## 2026-12-04: Smart Compact package rollback
 
 - [Managed Smart Compact](agents.md#req-agent-222-pi-smart-compact-defaults) returns to 10.8.1 with the startup profile unchanged. [Bump Shadow Pins](operations.md#req-ops-025-pi-preseed-bump-artifact-coherence) skips 10.9.0, not later releases.
