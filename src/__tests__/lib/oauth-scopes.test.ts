@@ -167,21 +167,9 @@ describe('REQ-BROWSER-002: Browser Rendering scope in the Cloudflare token templ
     }
   });
 
-  // REQ-AGENT-079 AC1/AC3: this exact-set assertion is the advanced-tier scope-catalog guard —
-  // the non-Browser-Rendering advanced set must equal the finalized catalog exactly (pins
-  // logs.write, both the combined and granular Access ids, and the absence of the
-  // no-OAuth-scope permissions).
-  it('REQ-AGENT-079 AC1/AC3: non-Browser-Rendering advanced scopes match the finalized catalog', () => {
-    // offline_access requests refresh tokens and is not a Cloudflare capability.
+  it('REQ-AGENT-079 AC1/AC3: requests exactly the finalized advanced OAuth catalog', () => {
     const advancedScopes = cloudflareScopeForTier('advanced').split(' ');
-    const nonBrowserCore = advancedScopes
-      .filter((s) => s !== BROWSER_RENDERING_EDIT)
-      .filter((s) => s !== 'offline_access');
-
-    // Same membership, no removals (every known core present) and no additions
-    // (no scope outside the known core set).
-    expect(new Set(nonBrowserCore)).toEqual(new Set(KNOWN_CORE_SCOPES));
-    // No duplicates introduced.
-    expect(nonBrowserCore.length).toBe(KNOWN_CORE_SCOPES.length);
+    expect(advancedScopes).toHaveLength(64);
+    expect(new Set(advancedScopes)).toEqual(new Set([...KNOWN_CORE_SCOPES, BROWSER_RENDERING_EDIT, 'offline_access']));
   });
 });

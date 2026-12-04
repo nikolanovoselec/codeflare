@@ -542,7 +542,9 @@ Users connect their Cloudflare account through OAuth Connect in Settings or Guid
 
 **Operator setup.** The OAuth client must be registered with the full **Advanced superset** above — a per-connect request can only narrow within the client's registered scopes ([REQ-AGENT-064](../../sdd/spec/agents.md#req-agent-064-connect-to-cloudflare-via-oauth)). Three requested capabilities have **no OAuth scope** and are intentionally omitted (they need a classic API token): **OAuth Clients: Edit**, **API Tokens: Edit**, **Network flow: Admin**. `Logs: Edit` resolves to `logs.write` (the account-scoped `account-logs.write` is rejected by the authorize flow); `Firewall (Magic): Edit` uses `magic-firewall.write`. Advanced is a superset of Recommended: it keeps the two combined Access scopes (`zone-access.write`/`access-acct.write`) and adds the granular ones. See [REQ-AGENT-079](../../sdd/spec/agents.md#req-agent-079-advanced-cloudflare-oauth-tier-scope-catalog) for the authoritative catalog.
 
-Before rolling out this scope change, add **Workers Admin** to the Cloudflare OAuth client allowlist. Codeflare no longer requests `workers-scripts.write`. If the client still requires that older scope, adjust the client registration if you no longer want to require it at consent. Users need to reconnect to obtain the new permission; existing grants are not upgraded automatically.
+Before rollout, add **Workers Admin** (`workers-scripts.admin`) to the Cloudflare OAuth client allowlist. The new build does not request `workers-scripts.write`. Keep the legacy scope **allowed** while the prior build is a rollback target, or restore it before rolling back. It does not need to be **required** at consent. See the [operator OAuth runbook](https://github.com/nikolanovoselec/codeflare-private/blob/main/docs/integrations/user-oauth.md) for client setup and rollback.
+
+Users must reconnect to obtain Workers Admin; refreshing an existing grant does not request new scopes. See [REQ-AGENT-064 AC3–5](../../sdd/spec/agents.md#req-agent-064-connect-to-cloudflare-via-oauth). <!-- @impl: src/lib/cloudflare-token.ts::CloudflareOAuthProvider -->
 
 Additional details:
 
