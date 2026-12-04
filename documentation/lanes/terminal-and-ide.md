@@ -266,7 +266,7 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - With empty Vibe visibly compact and Sessions and Files closed, type `/codex` without submitting. Verify the frame expands to normal height and the suggestions are readable and selectable ([REQ-AGENT-310 AC2](../../sdd/spec/agents.md#req-agent-310-empty-vibe-picker-sizing)).
 - Close the suggestions without selecting a command. The same frame returns to compact height.
 - For [REQ-AGENT-310 AC3](../../sdd/spec/agents.md#req-agent-310-empty-vibe-picker-sizing), open a new Vibe conversation with disposable Pi settings. Start with compact Chat, Sessions and Files closed, and no notification tray header.
-- If the tray header is already visible, start a fresh notification context. Run `/codex-fast` only after confirming no tray header is visible.
+- If the tray header is still visible in the new conversation, skip `/codex-fast` and mark AC3 **unexercised**. Otherwise, run `/codex-fast`.
 - Verify the frame expands to normal height and the notification does not cover the composer or clip the footer branding and counters.
 - Choose **Collapse notifications**, not **Clear displayed notifications**. Verify the same frame compacts while the tray header remains. Choose **Expand notifications** and verify the frame expands again.
 - On dismissal of a picker, the same frame returns to compact height if nothing else needs the space ([REQ-AGENT-310 AC1](../../sdd/spec/agents.md#req-agent-310-empty-vibe-picker-sizing)).
