@@ -1143,7 +1143,10 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 2. When no automatically discovered receipt validates, manual deployment runs PR Checks inline. <!-- @impl: scripts/ci/validate-pr-checks-run.mjs::resolveReusablePrChecksRun --> <!-- @impl: .github/workflows/deploy.yml::verify --> <!-- @test: host/__tests__/validate-pr-checks-run.test.js (automatic exact-tree PR Checks CLI resolution) --> <!-- @test: host/__tests__/deploy-requires-tests.test.js (manual deploys cannot skip tests) --> <!-- @test: src/__tests__/ci/suite-gates.test.ts (REQ-OPS-029 AC2: inline deploy verification grants every reusable-workflow permission) -->
 3. An optional explicit run id checks only that run and fails closed instead of falling back. <!-- @impl: scripts/ci/validate-pr-checks-run.mjs::resolveReusablePrChecksRun --> <!-- @impl: .github/workflows/deploy.yml::verify-existing --> <!-- @test: host/__tests__/validate-pr-checks-run.test.js (automatic exact-tree PR Checks CLI resolution) --> <!-- @test: host/__tests__/deploy-requires-tests.test.js (manual deploys cannot skip tests) -->
 
-**Constraints:** Reuse requires the expected repository, workflow, head, required summary, receipt identity, and tested tree; status alone is insufficient.
+**Constraints:**
+
+- Reuse requires the expected repository, workflow, head, required summary, receipt identity, and tested tree; status alone is insufficient.
+- After a jobs-list gateway error, reuse still requires the successful summary job for the exact run, head, and receipt attempt. <!-- @impl: scripts/ci/validate-pr-checks-run.mjs::loadJobs --> <!-- @impl: scripts/ci/validate-pr-checks-run.mjs::validatePrChecksRun --> <!-- @test: host/__tests__/validate-pr-checks-run.test.js (REQ-OPS-029: jobs-list gateway failure) -->
 
 **Priority:** P0
 

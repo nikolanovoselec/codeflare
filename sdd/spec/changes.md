@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-04: Deploy receipt lookup recovery
+
+- [Deploy verification](operations.md#req-ops-029-automatic-manual-deploy-verification-reuse) verifies the exact required summary job directly when GitHub’s jobs list returns a gateway error.
+
 ## 2026-12-04: Faster startup discovery and Resume
 
 - [Vibe startup](agents.md#req-agent-275-classic-pi-chat-startup) overlaps project and workspace discovery before loading the selected conversation.

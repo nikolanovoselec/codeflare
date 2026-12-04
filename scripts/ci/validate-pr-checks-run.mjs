@@ -19,10 +19,19 @@ export function validatePrChecksRun(run, jobsResponse, receipt, expected) {
   if (run?.head_repository?.full_name !== expected.repo) throw new Error('PR Checks run belongs to another repository');
   if (run?.path !== '.github/workflows/test.yml') throw new Error('Run is not the PR Checks workflow');
 
-  const jobs = Array.isArray(jobsResponse?.jobs) ? jobsResponse.jobs : [];
-  if (jobsResponse?.total_count !== jobs.length) throw new Error('PR Checks jobs response is incomplete');
-  if (!jobs.some((job) => job?.name === 'test' && job?.conclusion === 'success')) {
-    throw new Error('Required test summary is not successful');
+  const summary = jobsResponse?.summaryJob;
+  if (summary) {
+    if (summary.name !== 'test' || summary.status !== 'completed' || summary.conclusion !== 'success'
+      || String(summary.run_id) !== expected.runId || summary.head_sha !== expected.sha
+      || summary.run_attempt !== run.run_attempt || summary.run_attempt !== receipt?.runAttempt) {
+      throw new Error('Required test summary does not verify this run and attempt');
+    }
+  } else {
+    const jobs = Array.isArray(jobsResponse?.jobs) ? jobsResponse.jobs : [];
+    if (jobsResponse?.total_count !== jobs.length) throw new Error('PR Checks jobs response is incomplete');
+    if (!jobs.some((job) => job?.name === 'test' && job?.conclusion === 'success')) {
+      throw new Error('Required test summary is not successful');
+    }
   }
 
   if (receipt?.schema !== 'codeflare.pr-checks-receipt.v3') throw new Error('Verification receipt schema mismatch');
@@ -54,6 +63,7 @@ export function resolveReusablePrChecksRun(candidateRunIds, explicitRunId, expec
 
 function ghApi(repo, endpoint) {
   return JSON.parse(execFileSync('gh', ['api', `repos/${repo}/${endpoint}`], {
+    stdio: ['ignore', 'pipe', 'pipe'],
     encoding: 'utf8',
     maxBuffer: 10 * 1024 * 1024,
   }));
@@ -81,6 +91,30 @@ function discoverSuccessfulRunIds(repo, sha) {
   return [...new Set(candidates.map((run) => run.runId))];
 }
 
+function loadJobs(repo, runId, run) {
+  try {
+    return ghApi(repo, `actions/runs/${runId}/jobs?per_page=100`);
+  } catch (error) {
+    if (!/^gh: [^\r\n]*\(HTTP 50[234]\)\r?$/m.test(error.stderr ?? '')
+      || !Number.isSafeInteger(run?.check_suite_id) || run.check_suite_id < 1) throw error;
+  }
+
+  // The check finds the job; only the Actions job can prove the run and attempt.
+  process.stderr.write(`PR Checks run ${runId}: jobs list unavailable; verifying the test job directly.\n`);
+  const checks = ghApi(repo, `check-suites/${run.check_suite_id}/check-runs?check_name=test`);
+  const check = checks?.check_runs?.[0];
+  const prefix = `https://github.com/${repo}/actions/runs/${runId}/job/`;
+  const jobId = typeof check?.details_url === 'string' && check.details_url.startsWith(prefix)
+    ? check.details_url.slice(prefix.length) : '';
+  if (checks?.total_count !== 1 || checks.check_runs?.length !== 1 || check?.name !== 'test'
+    || check.app?.slug !== 'github-actions' || !RUN_ID_PATTERN.test(jobId)) {
+    throw new Error('Could not identify the required test summary for this PR Checks run');
+  }
+  const summaryJob = ghApi(repo, `actions/jobs/${jobId}`);
+  if (String(summaryJob?.id) !== jobId) throw new Error('Required test summary job id does not match');
+  return { summaryJob };
+}
+
 function loadRunEvidence(repo, runId) {
   const receiptRoot = mkdtempSync(join(tmpdir(), `pr-checks-${runId}-`));
   try {
@@ -90,9 +124,10 @@ function loadRunEvidence(repo, runId) {
       '--name', `pr-checks-receipt-${runId}`,
       '--dir', receiptRoot,
     ], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const run = ghApi(repo, `actions/runs/${runId}`);
     return {
-      run: ghApi(repo, `actions/runs/${runId}`),
-      jobs: ghApi(repo, `actions/runs/${runId}/jobs?per_page=100`),
+      run,
+      jobs: loadJobs(repo, runId, run),
       receipt: JSON.parse(readFileSync(join(receiptRoot, 'pr-checks-receipt.json'), 'utf8')),
     };
   } finally {
@@ -130,7 +165,7 @@ function main() {
   }
   if (!RUN_ID_PATTERN.test(runId)) throw new Error('PR Checks run id must be numeric');
   const run = ghApi(repo, `actions/runs/${runId}`);
-  const jobs = ghApi(repo, `actions/runs/${runId}/jobs?per_page=100`);
+  const jobs = loadJobs(repo, runId, run);
   const receipt = JSON.parse(readFileSync(receiptPath, 'utf8'));
   validatePrChecksRun(run, jobs, receipt, { runId, repo, sha, tree });
   process.stdout.write(`Validated PR Checks run ${runId} for ${sha} (tree ${tree})\n`);
