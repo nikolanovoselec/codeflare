@@ -4,10 +4,6 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
-## 2026-12-04: GitHub card diagnostics
-
-- [GitHub card logs](github.md#req-github-002-github-panel-and-repository-listing) distinguish grant, renewal, and provider failures without recording private request or response data.
-
 ## 2026-12-04: Larger workspace switch text
 
 - [Workspace switch labels](agents.md#req-agent-312-workspace-switch-shade) are three times larger on desktop and scale down on narrow screens.

@@ -878,7 +878,11 @@ Check current session authority, the transport error and any unresolved mutation
 
 ## GitHub Integration
 
-When the GitHub card appears disconnected, note the time and the affected request’s `X-Request-ID` if available. On the affected Worker, find **GitHub panel outcome** and match its `requestId`. Compare `operation`, `outcome`, and `upstreamStatus` (when present): `credential_rejected` means GitHub returned `401`; `upstream_http_error` is another non-success status. `grant_unavailable` means storage did not yield a usable grant, not proof it was deleted. `refresh_*`, transport, and response errors are logged separately. Do not collect response bodies, headers other than the request ID, or credentials. ([REQ-GITHUB-002](../../sdd/spec/github.md#req-github-002-github-panel-and-repository-listing)) <!-- @impl: src/routes/github.ts::logGithubPanelOutcome --> <!-- @impl: src/lib/github-token.ts::resolveGithubToken -->
+When the GitHub card appears disconnected, note the time and the affected request’s `X-Request-ID` if available. On the affected Worker, look for a **GitHub panel outcome** with the matching `requestId`. If no event matches, you can’t tell whether the grant is healthy or was deleted.
+
+Compare `operation`, `outcome`, and `upstreamStatus` (when present). `credential_rejected` records a GitHub `401`; `grant_unavailable` means the request did not find a grant usable for that operation. A subsequent renewal failure uses the same request ID, but its status belongs to the renewal step, not to the original repository response.
+
+Collect only the request ID and these fixed diagnostic fields. Do not collect response bodies, other headers, or credentials. ([REQ-GITHUB-002](../../sdd/spec/github.md#req-github-002-github-panel-and-repository-listing)) <!-- @impl: src/routes/github.ts::logGithubPanelOutcome --> <!-- @impl: src/lib/github-token.ts::resolveGithubToken -->
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|

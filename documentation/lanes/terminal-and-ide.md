@@ -132,7 +132,8 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - Record matching identities as equality results. Do not record actual transcript IDs, paths, or content.
 - Start Chat-first and switch after prewarm orphan expiry without previously opening Terminal. The healthy primary is still available without counting as user activity. A secondary Classic Pi tab owns a different conversation.
 - Check the [workspace switch shade](../../sdd/spec/agents.md#req-agent-312-workspace-switch-shade) during streaming or a queued follow-up.
-- Expect a 50% black shade over the workspace only, with centered, stacked **LOADING VIBES** or **LOADING TERMINAL** on solid black labels. At 1920px, check for 54px text; at 320px, both words should fit without clipping. The words shuffle unless reduced motion is requested.
+- Expect a 50% black shade over the workspace only, with centered, stacked **LOADING VIBES** or **LOADING TERMINAL** on solid black labels. The words shuffle unless reduced motion is requested.
+- At 1920px and default text size, check for 54px text. At 320px, both words should fit without clipping.
 - The shade clears on reveal or failure. After failure, input is available only on a confirmed source.
 - If Chat presents a native startup question during the switch, verify the shade is absent and the question accepts input before the destination is ready.
 - Start Code-to-Vibe with a secondary terminal tab. While the shade and picker are visible, click the shade over the tab’s close button. The picker closes, the tab stays open, and the switch continues.

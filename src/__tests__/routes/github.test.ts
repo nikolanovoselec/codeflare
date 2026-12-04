@@ -48,10 +48,11 @@ const ENT: Partial<Env> = {
 let mockKV: ReturnType<typeof createMockKV>;
 let mockD1: D1Database;
 
-function createTestApp(env: Partial<Env>) {
+function createTestApp(env: Partial<Env>, onUnhandled?: (error: Error) => void) {
   const app = new Hono<{ Bindings: Env; Variables: { requestId: string } }>();
   app.onError((err, c) => {
     if (err instanceof AppError) return c.json(err.toJSON(), err.statusCode as never);
+    onUnhandled?.(err);
     return c.json({ error: 'Unexpected error' }, 500);
   });
   app.use('*', async (c, next) => {
@@ -252,12 +253,52 @@ describe('REQ-GITHUB-002: safe GitHub card diagnostics', () => {
   );
 
   it('records a counts credential rejection without renewing or exposing the response body', async () => {
-    mockKV._set(KEY, { githubToken: secret, githubTokenSource: 'oauth', githubLogin: 'private-github-login' });
-    mockFetch.mockResolvedValueOnce(new Response(privateData, { status: 401 }));
+    mockKV._set(KEY, { githubToken: secret, githubTokenSource: 'app', githubLogin: 'private-github-login',
+      githubRefreshToken: 'private-refresh-canary', githubTokenExpiresAt: Date.now() + 3_600_000 });
+    const paths: string[] = [];
+    mockFetch.mockImplementation(async (url: string) => {
+      paths.push(new URL(url).pathname);
+      return new Response(privateData, { status: 401 });
+    });
     const response = await createTestApp(ENT).request('/api/github/owned-repo-counts');
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: 'GITHUB_CREDENTIAL_REJECTED' });
     warning('credential_rejected', 'owned-repo-counts', { upstreamStatus: 401 });
+    expect(paths).toEqual(['/user']);
+  });
+
+  it('distinguishes a counts grant fallback from a provider profile fallback', async () => {
+    const app = createTestApp(ENT);
+    expect(await (await app.request('/api/github/owned-repo-counts')).json()).toEqual({ counts: null });
+    expect(logs.info.mock.calls).toContainEqual(['GitHub panel outcome', {
+      requestId: 'fixture-request', operation: 'owned-repo-counts', outcome: 'grant_unavailable',
+    }]);
+    mockKV._set(KEY, { githubToken: secret, githubTokenSource: 'app', githubLogin: 'private-github-login' });
+    mockFetch.mockResolvedValueOnce(Response.json({ login: privateData, public_repos: 2 }));
+    expect(await (await app.request('/api/github/owned-repo-counts')).json()).toEqual({ counts: null });
+    warning('upstream_response_error', 'owned-repo-counts', { upstreamStatus: 200 });
+  });
+
+  it('sanitizes an OAuth custom-scope lookup error before it reaches the global handler', async () => {
+    const get = mockKV.get.getMockImplementation()!;
+    mockKV.get.mockImplementation((key, type) => key === SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES
+      ? Promise.reject(new Error(privateData)) : get(key, type));
+    const unhandled: Error[] = [];
+    const app = createTestApp({ OAUTH_CLIENT_ID: 'oauth-id', OAUTH_CLIENT_SECRET: 'oauth-secret' }, error => unhandled.push(error));
+    expect((await app.request('/api/github/status')).status).toBe(500);
+    warning('status_lookup_failed', 'status');
+    expect(unhandled.map(error => error.message)).toEqual(['GitHub connection status lookup failed']);
+  });
+
+  it('preserves the original 401 when reactive renewal fails before receiving a response', async () => {
+    mockKV._set(KEY, { githubToken: secret, githubTokenSource: 'app', githubLogin: 'private-github-login',
+      githubRefreshToken: 'private-refresh-canary', githubTokenExpiresAt: Date.now() + 3_600_000 });
+    mockFetch.mockResolvedValueOnce(new Response(privateData, { status: 401 })).mockRejectedValueOnce(new Error(privateData));
+    const response = await createTestApp(ENT).request('/api/github/repos');
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: 'GITHUB_REFRESH_UNAVAILABLE' });
+    warning('credential_rejected', 'repos', { upstreamStatus: 401 });
+    warning('refresh_unavailable');
   });
 
   it('records a failed grant lookup separately from no usable grant', async () => {
