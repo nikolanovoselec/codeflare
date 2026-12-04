@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-04: Cloudflare Workers OAuth permission
+
+- [Cloudflare Connect](agents.md#req-agent-064-connect-to-cloudflare-via-oauth) requests Workers Admin instead of Workers Scripts Write in all three tiers. Register the new scope before rollout; existing grants do not gain it automatically.
+
 ## 2026-12-04: Empty Vibe command feedback
 
 - [Empty Vibe](agents.md#req-agent-310-empty-vibe-picker-sizing) expands for slash suggestions and notifications so they do not crowd the composer or footer. It compacts again after dismissal if no other content needs the space.

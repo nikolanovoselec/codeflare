@@ -74,7 +74,7 @@ describe('REQ-BROWSER-002: Browser Rendering scope in the Cloudflare token templ
   // access-idp/access-group).
   const KNOWN_CORE_SCOPES = [
     // minimal
-    'workers-scripts.write',
+    'workers-scripts.admin',
     'workers-kv-storage.write',
     'workers-r2.write',
     'd1.write',

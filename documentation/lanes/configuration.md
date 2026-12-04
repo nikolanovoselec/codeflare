@@ -243,7 +243,7 @@ For active grants, `getValidCloudflareToken` refreshes on expiry and fails close
 
 For `invalid_client` symptoms, registration causes and remediation, see [Troubleshooting — Cloudflare OAuth](troubleshooting.md#connect-to-cloudflare-fails-with-401-invalid_client-even-after-re-saving--rotating-the-secret). Registration/exchange compatibility is owned by [REQ-AGENT-235 AC2/3](../../sdd/spec/agents.md#req-agent-235-cloudflare-oauth-storage-and-exchange-compatibility); this registration requirement does not establish live provider acceptance.
 
-**Scopes.** The connect URL carries a tier (minimal/recommended/advanced); the server maps it to the OAuth `scope` using **dot-notation scope IDs** from Cloudflare's OAuth catalog (`GET /client/v4/oauth/scopes` — `<resource>.<read|write>` form, e.g. `workers-scripts.write`, `account-settings.read`, `ai.write`; **not** the colon-style API-token permission-group keys), always including `offline_access` for a refresh token, from the server-side catalog in `src/lib/oauth-scopes.ts`. The operator's OAuth client must be registered with at least the **Advanced superset**, since per-connect requests can only narrow within the registered scopes.
+**Scopes.** The connect URL carries a tier (minimal/recommended/advanced); the server maps it to the OAuth `scope` using **dot-notation scope IDs** from Cloudflare's OAuth catalog (`GET /client/v4/oauth/scopes` — e.g. `workers-scripts.admin`, `account-settings.read`, `ai.write`; **not** the colon-style API-token permission-group keys), always including `offline_access` for a refresh token, from the server-side catalog in `src/lib/oauth-scopes.ts`. The operator's OAuth client must be registered with at least the **Advanced superset**, since per-connect requests can only narrow within the registered scopes.
 
 For a per-scope dashboard display-name lookup (Cloudflare's picker shows descriptive names; the scope ID appears only after saving) and the `zone-access.write` vs `access.write` duplicate-label gotcha, see the [OAuth scope registration table](#cloudflare-api-token-user) above.
 
@@ -476,7 +476,7 @@ Users connect their Cloudflare account through OAuth Connect in Settings or Guid
 
 | Scope | Scope ID | Minimal | Recommended | Advanced | Why |
 |---|---|---|---|---|---|
-| **Workers Scripts: Edit** | `workers-scripts.write` | yes | yes | yes | Deploy Workers and manage secrets |
+| **Workers Admin** | `workers-scripts.admin` | yes | yes | yes | Create, deploy, and delete Workers, and manage their secrets |
 | **Workers KV Storage: Edit** | `workers-kv-storage.write` | yes | yes | yes | KV namespace management |
 | **Workers R2 Storage: Edit** | `workers-r2.write` | yes | yes | yes | Object storage for user data |
 | **D1: Edit** | `d1.write` | yes | yes | yes | SQL database management |
@@ -541,6 +541,8 @@ Users connect their Cloudflare account through OAuth Connect in Settings or Guid
 | **Zone WAF: Edit** | `zone-waf.write` | - | - | yes | Zone-level WAF |
 
 **Operator setup.** The OAuth client must be registered with the full **Advanced superset** above — a per-connect request can only narrow within the client's registered scopes ([REQ-AGENT-064](../../sdd/spec/agents.md#req-agent-064-connect-to-cloudflare-via-oauth)). Three requested capabilities have **no OAuth scope** and are intentionally omitted (they need a classic API token): **OAuth Clients: Edit**, **API Tokens: Edit**, **Network flow: Admin**. `Logs: Edit` resolves to `logs.write` (the account-scoped `account-logs.write` is rejected by the authorize flow); `Firewall (Magic): Edit` uses `magic-firewall.write`. Advanced is a superset of Recommended: it keeps the two combined Access scopes (`zone-access.write`/`access-acct.write`) and adds the granular ones. See [REQ-AGENT-079](../../sdd/spec/agents.md#req-agent-079-advanced-cloudflare-oauth-tier-scope-catalog) for the authoritative catalog.
+
+Before rolling out this scope change, add **Workers Admin** to the Cloudflare OAuth client allowlist. Codeflare no longer requests `workers-scripts.write`. If the client still requires that older scope, adjust the client registration if you no longer want to require it at consent. Users need to reconnect to obtain the new permission; existing grants are not upgraded automatically.
 
 Additional details:
 
