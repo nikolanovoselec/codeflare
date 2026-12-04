@@ -126,6 +126,32 @@ describe('Pi workspace mode selector', () => {
     expect(screen.getByRole('button', { name: `Workspace mode: ${code}` })).toHaveFocus();
   });
 
+  it.each(['workspace', 'Dashboard'] as const)('dismisses the pending dropdown on %s pointer input without consuming the action', async outside => {
+    const [target, setTarget] = createSignal<PiSurface>();
+    const navigate = vi.fn();
+    render(() => <>
+      <header>
+        <PiWorkspaceMode value="chat" disabled={!!target()} pendingTarget={target()} onSelect={setTarget} />
+        <button onClick={navigate}>Dashboard</button>
+      </header>
+      <main>Workspace</main>
+    </>);
+    await fireEvent.click(screen.getByRole('button', { name: `Workspace mode: ${name}` }));
+    await fireEvent.click(screen.getByRole('button', { name: code }));
+    const popup = screen.getByRole('group', { name: 'Workspace mode options' });
+    fireEvent.pointerDown(popup);
+    expect(popup).toBeVisible();
+    const element = outside === 'Dashboard' ? screen.getByRole('button', { name: 'Dashboard' }) : screen.getByRole('main');
+    const pointer = new Event('pointerdown', { bubbles: true, cancelable: true });
+    expect(element.dispatchEvent(pointer)).toBe(true);
+    expect(screen.queryByRole('group', { name: 'Workspace mode options' })).not.toBeInTheDocument();
+    if (outside === 'Dashboard') {
+      fireEvent.click(element);
+      expect(navigate).toHaveBeenCalledOnce();
+    }
+    expect(screen.getByRole('status')).toHaveTextContent('Switching to Code Mode');
+  });
+
   it('dismisses the compact picker on Escape and restores the trigger focus', async () => {
     render(() => <PiWorkspaceMode presentation="icon" value="chat" onSelect={() => {}} />);
     const trigger = screen.getByRole('button', { name: `Workspace mode: ${name}` });

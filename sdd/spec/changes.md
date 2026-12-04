@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-04: Vibe and Code switch feedback
+
+- [Switching between Vibe and Code](agents.md#req-agent-280-attachment-gated-workspace-reveal) shows a centered loading message on a dimmed workspace while keeping header navigation available. The shade clears on reveal or failure.
+
 ## 2026-12-04: Independent deploy credentials
 
 - [Cloudflare credential saves](agents.md#req-agent-235-cloudflare-oauth-storage-and-exchange-compatibility) no longer overwrite a concurrent GitHub reconnect. [Pre-cutover GitHub connections](github.md#req-github-001-github-token-capture-and-storage) require one reconnect or PAT re-entry; existing Cloudflare grants remain usable on the supported upgrade path.

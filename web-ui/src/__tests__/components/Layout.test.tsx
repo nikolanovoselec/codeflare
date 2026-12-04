@@ -1488,6 +1488,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       document.dispatchEvent(new Event('visibilitychange'));
       await waitFor(() => expect(screen.queryByRole('status', { name: 'LOADING TERMINAL' })).not.toBeInTheDocument());
       expect(screen.queryByRole('group', { name: 'Workspace mode options' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Workspace mode: Vibe Mode' })).toHaveFocus();
       expect(screen.getByTitle('Pi Chat')).toBe(frame);
       expect(frame.closest('[inert]')).toBeNull();
     } finally { cleanup(); vi.unstubAllGlobals(); }
