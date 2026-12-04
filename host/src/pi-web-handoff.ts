@@ -17,6 +17,7 @@ export interface PiSwitchStatus {
   target?: PiSurface;
   requestId?: string;
   recovery?: 'reopen-session';
+  resumedFromSavedBranch?: true;
 }
 interface RebindAttempt {
   requestId: string;
@@ -43,6 +44,7 @@ export function createPiWebHandoff(options: Options) {
   let state: PiSwitchStatus = { phase: 'active', surface: options.initialSurface };
   let current: { input: PiSwitchRequest; abort: AbortController; result: Promise<PiSwitchStatus> } | undefined;
   let released: PiTranscript | undefined;
+  let forcedRelease = false;
   let retirement: Promise<void> | undefined;
   let rebindAttempt: RebindAttempt | undefined;
   let explicitRequest: string | undefined;
@@ -83,7 +85,7 @@ export function createPiWebHandoff(options: Options) {
     // An observation may adopt the exact existing writer, never acquire one.
     if (!current && state.phase === 'uncertain' && target && requestId && released
       && options.confirmOpen?.(target, released)) {
-      set({ requestId, target, phase: 'complete', surface: target });
+      set({ requestId, target, phase: 'complete', surface: target, ...(forcedRelease && { resumedFromSavedBranch: true }) });
       rememberMode(requestId, target);
       released = undefined;
       rebindAttempt = undefined;
@@ -117,6 +119,7 @@ export function createPiWebHandoff(options: Options) {
     const source = state.surface;
     if (!source && rebind && !rebind.destination) throw new Error('The requested Pi transcript is unavailable');
     if (source) {
+      forcedRelease = false;
       rebindAttempt = rebind;
       explicitRequest = explicit && source !== target ? requestId : undefined;
     }
@@ -175,6 +178,7 @@ export function createPiWebHandoff(options: Options) {
             try {
               await fenceRelease();
               released = await options.terminateChat();
+              forcedRelease = true;
             } catch {
               set({ ...attempt, phase: 'uncertain', surface: null });
               return status();
@@ -216,7 +220,8 @@ export function createPiWebHandoff(options: Options) {
         set({ phase: 'active', surface: 'terminal' });
         released = undefined;
       } else {
-        set({ ...attempt, phase: opened ? 'complete' : 'failed', surface: opened ? target : null });
+        set({ ...attempt, phase: opened ? 'complete' : 'failed', surface: opened ? target : null,
+          ...(opened && forcedRelease && { resumedFromSavedBranch: true }) });
         if (opened) { rememberMode(requestId, target); released = undefined; rebindAttempt = undefined; }
       }
       return status();

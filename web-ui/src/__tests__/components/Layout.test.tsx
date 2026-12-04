@@ -1674,10 +1674,10 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     try {
       render(() => <Layout />);
       const frame = await screen.findByTitle('Pi Chat');
-      expect(screen.queryByRole('button', { name: 'Retry switch' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^(retry switch|retry conversation|open chat)$/i })).not.toBeInTheDocument();
       mockPreferences = preferences;
       bumpSessionStoreVersion();
-      expect(screen.queryByRole('button', { name: 'Retry switch' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^(retry switch|retry conversation|open chat)$/i })).not.toBeInTheDocument();
       expect(requests).toEqual([]);
       expect(screen.getByTitle('Pi Chat')).toBe(frame);
     } finally { cleanup(); vi.unstubAllGlobals(); }
@@ -1782,7 +1782,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       render(() => <Layout />);
       const guidance = await screen.findAllByText('Stop and reopen the session to continue.');
       expect(guidance.some(node => node.getAttribute('role') === 'status')).toBe(true);
-      expect(screen.queryByRole('button', { name: 'Retry switch' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^(retry switch|retry conversation|open chat)$/i })).not.toBeInTheDocument();
       expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
     } finally { cleanup(); vi.unstubAllGlobals(); }
   });
@@ -1795,19 +1795,26 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     window.history.replaceState(null, '', `/app/session/${sessionId}`);
     const requestId = 'd00c2f0c-c268-44ad-a23a-384e27941ad1';
     const requests: Array<Record<string, unknown>> = [];
+    let completed = false;
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       if (url !== `/api/pi-web/${sessionId}/_switch?generation=7` && url !== `/api/pi-web/${sessionId}/_switch`) {
         return Response.json({});
       }
       if (init?.method === 'POST') requests.push(JSON.parse(String(init.body)));
-      return Response.json({ phase: 'failed', target: 'terminal', surface: null, requestId });
+      return Response.json(completed
+        ? { phase: 'complete', target: 'terminal', surface: 'terminal', requestId, resumedFromSavedBranch: true }
+        : { phase: 'failed', target: 'terminal', surface: null, requestId });
     });
     try {
       render(() => <Layout />);
       await screen.findAllByText('Code did not open.');
       expect(screen.getByTestId('workspace-content')).toBeVisible();
       expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Retry switch' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^(retry switch|retry conversation|open chat)$/i })).not.toBeInTheDocument();
+      completed = true;
+      document.dispatchEvent(new Event('visibilitychange'));
+      const notice = await screen.findByText('Chat was stopped. Code opened the last saved branch.');
+      expect(notice).toHaveAttribute('role', 'status');
       expect(requests).toEqual([]);
     } finally { cleanup(); vi.unstubAllGlobals(); }
   });

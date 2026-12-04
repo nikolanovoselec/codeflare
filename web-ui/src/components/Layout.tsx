@@ -1575,8 +1575,9 @@ const Layout: Component<LayoutProps> = (props) => {
             parkedTerminalPane={!showTerminal() ? parkedTerminalPane() : undefined}
             piWebTerminalStatus={
               <PiWebSwitchControls progressInMenu={modeAvailable()} phase={piWebStatus()?.phase} surface={piWebStatus()?.surface} target={piWebSwitchingTarget() ?? piWebStatus()?.target}
-                switching={!!piWebSwitchingTarget()} problem={piWebProblem()} canCancel={canCancelPiWeb()}
-                onCancel={cancelPiWeb} onRetry={retryPiConversation()} />
+                switching={!!piWebSwitchingTarget()}
+                problem={piWebStatus()?.resumedFromSavedBranch ? 'Chat was stopped. Code opened the last saved branch.' : piWebProblem()}
+                canCancel={canCancelPiWeb()} onCancel={cancelPiWeb} onRetry={retryPiConversation()} />
             }
             piWebPanel={
               <>

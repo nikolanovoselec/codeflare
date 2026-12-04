@@ -12,6 +12,7 @@ const statusSchema = z.object({
   chatUrl: z.string().optional(),
   startupQuestion: z.boolean().optional(),
   recovery: z.literal('reopen-session').optional(),
+  resumedFromSavedBranch: z.literal(true).optional(),
 });
 
 export type PiWebStatus = z.infer<typeof statusSchema>;

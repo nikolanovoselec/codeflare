@@ -172,30 +172,41 @@ test('REQ-AGENT-272 AC3: newly observed work at the final release fence keeps th
   assert.equal(f.writer, 'terminal');
 });
 
-test('REQ-AGENT-272: an explicit Vibe switch recovers a transient stop failure without opening another writer', async () => {
-  let writer = 'chat';
-  let available = false;
-  const unavailable = new Error('temporary private transport failure');
-  const handoff = createPiWebHandoff({ generation, initialSurface: 'chat',
-    canRetryStop: error => error === unavailable,
-    async stopWork() {
+for (const failures of ['abort', 'idle', 'abort and idle']) {
+  test(`Vibe-to-Code shares one transient retry across Abort and idle observation (${failures})`, async () => {
+    let writer = 'chat';
+    let abortAccepted = failures === 'idle';
+    let observed = failures === 'abort';
+    const unavailable = new Error('temporary private transport failure');
+    const handoff = createPiWebHandoff({ generation, initialSurface: 'chat',
+      canRetryStop: error => error === unavailable,
+      async stopWork() {
+        assert.equal(writer, 'chat');
+        if (!abortAccepted) { abortAccepted = true; throw unavailable; }
+      },
+      async waitForIdle() {
+        assert.equal(writer, 'chat');
+        if (!observed) { observed = true; throw unavailable; }
+      },
+      async release() { writer = null; return binding; },
+      async open(surface, ref) {
+        assert.equal(writer, null);
+        assert.deepEqual(ref, binding);
+        writer = surface;
+        return true;
+      },
+    });
+    const result = await handoff.switchWorkspace({ generation, requestId: 'auto-recover', target: 'terminal' });
+    if (failures === 'abort and idle') {
+      assert.equal(result.phase, 'failed');
       assert.equal(writer, 'chat');
-      if (!available) { available = true; throw unavailable; }
-    },
-    async waitForIdle() {},
-    async release() { writer = null; return binding; },
-    async open(surface, ref) {
-      assert.equal(writer, null);
-      assert.deepEqual(ref, binding);
-      writer = surface;
-      return true;
-    },
+    } else {
+      assert.equal(result.phase, 'complete');
+      assert.equal(writer, 'terminal');
+      assert.equal(handoff.permits('chat', 'work'), false);
+    }
   });
-  const result = await handoff.switchWorkspace({ generation, requestId: 'auto-recover', target: 'terminal' });
-  assert.equal(result.phase, 'complete');
-  assert.equal(writer, 'terminal');
-  assert.equal(handoff.permits('chat', 'work'), false);
-});
+}
 
 test('REQ-AGENT-272: an explicit Code switch terminates stuck Chat and resumes its saved conversation', async () => {
   let writer = 'chat';
@@ -224,7 +235,8 @@ test('REQ-AGENT-272: an explicit Code switch terminates stuck Chat and resumes i
   assert.equal(writer, 'chat');
   assert.equal(handoff.permits('terminal', 'work'), false);
   confirmExit();
-  assert.equal((await pending).phase, 'complete');
+  assert.deepEqual(await pending, { phase: 'complete', requestId: 'terminate-stuck-chat',
+    target: 'terminal', surface: 'terminal', resumedFromSavedBranch: true });
   assert.equal(writer, 'terminal');
 });
 

@@ -801,6 +801,8 @@ export default function (pi) {
       return response;
     };
     let failedLoginRequest;
+    let losePromptAcknowledgment = false;
+    let failProjectRead = false;
     {
       // Decorate a real response at the local transport boundary, as the
       // fixture must not change the pinned stock artifact or its policies.
@@ -813,13 +815,18 @@ export default function (pi) {
           return upstream;
         }
         if (options.hostname === '127.0.0.1' && options.port === PI_WEB_PORT && options.path === '/api/projects') {
+          if (failProjectRead) {
+            const request = new PassThrough();
+            request.once('finish', () => request.emit('error', Object.assign(new Error('fixture reset'), { code: 'ECONNRESET' })));
+            return request;
+          }
           return nativeHttpRequest(options, response => {
             response.headers['content-security-policy'] = ["default-src 'none'", 'sandbox'];
             response.headers['x-frame-options'] = ['SAMEORIGIN', 'DENY'];
             receive(response);
           });
         }
-        if (!ambiguous || options.path !== `${ref}/prompt` || options.method !== 'POST') {
+        if (!losePromptAcknowledgment || options.path !== `${ref}/prompt` || options.method !== 'POST') {
           return nativeHttpRequest(options, receive);
         }
         // Lose only the browser proxy's prompt acknowledgment, after the genuine stock call accepts it.
@@ -1030,6 +1037,25 @@ export default function (pi) {
         assert.equal(lastInput(), beforeTree, 'read-only Tree does not advance the idle input clock');
       }
     }
+    if (ambiguous) {
+      for (let turn = 0; turn < 2; turn++) {
+        assert.equal((await prompt(seed)).accepted, true);
+        await until('two saved branches can be distinguished', async () => await writer() === 'idle' &&
+          messages(readFileSync(path, 'utf8')).filter(message => message.role === 'assistant').length === turn + 1);
+      }
+      const entries = readFileSync(path, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line));
+      const firstReply = entries.find(entry => entry.type === 'message' && entry.message.role === 'assistant');
+      const diskTail = entries.at(-1).id;
+      await until('Chat reports the latest branch before navigation', () => chat().leaf === diskTail);
+      await api(`${ref}/tree/navigate`, 200, { cwd, targetId: firstReply.id, expectedLeafId: diskTail, summary: { mode: 'none' } });
+      await until('Chat selects an older branch without changing the disk tail', () => chat().leaf === firstReply.id);
+      assert.equal(JSON.parse(readFileSync(path, 'utf8').trimEnd().split('\n').at(-1)).id, diskTail);
+      losePromptAcknowledgment = true;
+    } else {
+      failProjectRead = true;
+      await api('/api/projects', 503);
+      failProjectRead = false;
+    }
     const saved = readFileSync(path, 'utf8');
     const requestId = randomUUID();
     assert.equal((await prompt(held, ambiguous ? 503 : 200)).accepted, ambiguous ? undefined : true);
@@ -1055,9 +1081,13 @@ export default function (pi) {
       assert.deepEqual(ticket.binding, identity(source));
       await assert.rejects(nativeFetch(`${stock}/api/sessiond/health`, { signal: AbortSignal.timeout(2000) }));
       assert.equal(readFileSync(path, 'utf8'), saved);
-      assert.deepEqual(calls, []);
-      await reopenTerminal(cwd, ticket, source, readSwitch, async (stdin, native) => {
-        assert.equal((await readSwitch()).surface, 'terminal');
+      assert.deepEqual(calls, [seed, seed]);
+      const savedLeaf = JSON.parse(saved.trimEnd().split('\n').at(-1)).id;
+      assert.notEqual(chat().leaf, savedLeaf);
+      await reopenTerminal(cwd, ticket, { leaf: savedLeaf }, readSwitch, async (stdin, native) => {
+        const state = await readSwitch();
+        assert.equal(state.surface, 'terminal');
+        assert.equal(state.resumedFromSavedBranch, true);
         stdin.write('\x04');
         await until('Code quits normally after forced Chat termination', () => terminal().instance === native.instance && terminal().quit === true);
       }, null);

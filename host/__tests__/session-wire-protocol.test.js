@@ -305,6 +305,7 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
   let uncertain = false;
   let promptAttempts = 0;
   let unreadUnavailable = false;
+  let losePromptAck = false;
   t.mock.method(http, 'request', (options, receive) => {
     if (options.port !== PI_WEB_PORT) return nativeRequest(options, receive);
     const request = new PassThrough();
@@ -312,7 +313,7 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
     request.once('finish', () => {
       if (options.path.endsWith('/prompt')) promptAttempts++;
       const reset = options.path === '/assets/still-down.js' ? ++unavailableAttempts <= 2
-        : options.path.endsWith('/prompt') || (unreadUnavailable && options.path === '/api/sessions/unread') || options.agent !== false;
+        : (losePromptAck && options.path.endsWith('/prompt')) || (unreadUnavailable && options.path === '/api/sessions/unread') || options.agent !== false;
       if (reset) {
         request.emit('error', Object.assign(new Error('fixture reset'), { code: 'ECONNRESET' }));
         return;
@@ -347,12 +348,18 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
   assert.equal(snapshot.status, 200);
   await snapshot.text();
   assert.equal(uncertain, false);
-  const prompt = await fetch(origin + app + '/api/sessions/pi-session/prompt', {
+  const sendPrompt = () => fetch(origin + app + '/api/sessions/pi-session/prompt', {
     method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify({ cwd: runtime.cwd, text: 'fixture' }),
   });
+  const accepted = await sendPrompt();
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(await accepted.json(), { accepted: true });
+  assert.equal(uncertain, false);
+  losePromptAck = true;
+  const prompt = await sendPrompt();
   assert.equal(prompt.status, 503);
-  assert.equal(promptAttempts, 1);
+  assert.equal(promptAttempts, 2);
   assert.equal(uncertain, true);
   assert.deepEqual(await prompt.json(), { error: 'Chat service unavailable' });
 });

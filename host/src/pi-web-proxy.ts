@@ -211,7 +211,6 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     const loginFlow = providerLoginFlow.exec(path);
     const login = req.method === 'POST' && (path === '/api/auth/oauth' || path === '/api/auth/api-key/interactive'
       ? 'start' : loginFlow?.[1]);
-    const profileLogin = login || (read && (path === '/api/auth/providers' || (loginFlow && !loginFlow[1])));
     if (login && (req.headers.origin !== origin || url.search)) {
       send(res, 403, { error: 'Provider login requires the same origin and an exact route' }); return;
     }
@@ -219,6 +218,9 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     // Stock can open a writer on these reads. Use a fresh socket on the first
     // dispatch instead of replaying an operation that may already be admitted.
     const writerDispatch = !!endpoint && (!read || writerReads.has(endpoint));
+    // Notification metadata can change without acquiring or settling the writer.
+    const writerUncertainty = writerDispatch && endpoint !== 'unread' && endpoint !== 'unread/acknowledge'
+      && endpoint !== 'notifications/dismiss' && endpoint !== 'notifications/dismiss-all';
     const opening = runtime.opening;
     const startup = runtime.chatStartupSignal;
     if ((!runtime.ready && (!opening || kind === 'work')) || !isScoped(path, url, unreadCatalog)
@@ -397,7 +399,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       }
       const status = result.statusCode;
       const ok = status >= 200 && status < 300;
-      if (endpoint && status >= 500 && !startup?.aborted) runtime.markWebRequestUnconfirmed();
+      if (writerUncertainty && status >= 500 && !startup?.aborted) runtime.markWebRequestUnconfirmed();
       if (endpoint === 'prompt' && ok) {
         const acknowledgment = await readJson(result);
         if (!acknowledgment || typeof acknowledgment !== 'object' || !('accepted' in acknowledgment)
@@ -470,7 +472,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     } catch (error) {
       // Cancelling fetch is not proof that sessiond cancelled getOrOpen or
       // accepted work. Preserve exclusivity even if the private hop timed out.
-      if (!detachedDeadlineReached && !profileLogin && dispatched && !upstreamSettled && !startup?.aborted && !unreadCatalog && path.startsWith('/api/')) {
+      if (!detachedDeadlineReached && writerUncertainty && dispatched && !upstreamSettled && !startup?.aborted) {
         runtime.markWebRequestUnconfirmed();
       }
       if (!res.destroyed && !res.headersSent) {

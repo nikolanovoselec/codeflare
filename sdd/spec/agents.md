@@ -1025,10 +1025,6 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 5. Only the authenticated owner using the current eligible generation reaches that generation’s Chat transport. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (REQ-AGENT-272 AC5: submits, reads, and cancels only the owned generation’s exact handoff request) --> <!-- @test: src/__tests__/container/terminal-ws-relay.test.ts (REQ-AGENT-272 AC5: reconnect after Pi web’s private process exits cannot start a new generation) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (REQ-AGENT-272 AC5: stale stock prompts and reconnects cannot attach to a replacement writer) -->
 6. Cancel switch can preserve the current turn only before Abort is committed. <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272 AC6: cancellation before abort keeps the turn; after abort it cannot undo the stop) --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-272 AC3+AC6: stopping fences the terminal and aborts the admitted pre-stream turn before release) -->
 7. Chat opens even when the restored profile contains the bundled Pi Web Workflows registration. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (verifyRestoredBundledWorkflows) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#pi-chat-handoff-acceptance -->
-8. During an explicit Vibe-to-Code switch, the Host retries a transient Abort or idle-observation failure once under the same request, without replaying user work or opening Code before release. <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272: an explicit Vibe switch recovers a transient stop failure without opening another writer) --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272: an unconfirmed Chat operation keeps Code fenced) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
-9. A Code switch waiting for a normally quit Pi to be relaunched resumes the same request when the original pane registers a valid launcher, without a manual switch retry. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps the original native terminal reachable while the Host waits for a new launcher registration) -->
-10. Status observation confirms a late Code launch only with the original writer receipt; it never requests another writer. <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272: a late exact Code receipt completes the switch without another launch) -->
-11. If an explicit Vibe-to-Code switch cannot close Chat normally, terminate the workspace-owned Chat services and resume the last persisted branch only after those services exit and the same saved transcript is verified; never replay interrupted work. <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272: an explicit Code switch terminates stuck Chat and resumes its saved conversation) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
 
 **Constraints:**
 
@@ -1039,6 +1035,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 - Use the pinned Pi Web server and installed Pi runtime without changing writer admission or transcript persistence.
 - A live turn does not move between processes.
 - Default open paths, independently opened panes and VS Code retain their behavior and Git capabilities.
+- [REQ-AGENT-311](#req-agent-311-vibe-to-code-switch-recovery) owns recovery after an interrupted switch.
 - [REQ-AGENT-273](#req-agent-273-pi-handoff-continuity) owns handoff feedback and native re-entry.
 - [REQ-AGENT-274](#req-agent-274-stock-pi-chat-controls) owns retained stock controls.
 - [REQ-AGENT-275](#req-agent-275-classic-pi-chat-startup) owns startup readiness and frame reload.
@@ -1069,7 +1066,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 4. Terminal text recovered by Abort returns as an editable, unsent draft. <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
 5. Ordinary quit returns to a usable shell in the same Terminal pane. <!-- @manual: documentation/lanes/terminal-and-ide.md#quit-and-reopen-native-pi -->
 6. Explicit Terminal re-entry opens the exact saved transcript after the previous writer exits. If interrupted, the shell stays selected and re-entry is retryable only after the unused launch is safely revoked. <!-- @impl: host/src/pi-web-runtime.ts::rearmSelectedTerminal --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-273: a safely revoked native re-entry leaves Terminal selected) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#quit-and-reopen-native-pi -->
-7. Returning from Chat after an ordinary quit resumes the exact transcript only when a fresh launcher is ready in the original Terminal pane. <!-- @impl: host/src/pi-web-runtime.ts::waitingWrapper --> <!-- @manual: documentation/lanes/terminal-and-ide.md#quit-and-reopen-native-pi -->
+7. Returning from Chat after an ordinary quit resumes the original switch and exact transcript when a fresh launcher registers in the original Terminal pane, without a separate retry click. <!-- @impl: host/src/pi-web-runtime.ts::rearmSelectedTerminal --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps the original native terminal reachable while the Host waits for a new launcher registration) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#quit-and-reopen-native-pi -->
 
 **Constraints:** [REQ-AGENT-280](#req-agent-280-attachment-gated-workspace-reveal) owns destination display readiness.
 
@@ -1077,9 +1074,34 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
 
-**Verification:** Automated: [Mode dropdown](../../web-ui/src/__tests__/components/PiWorkspaceMode.test.tsx), [Workspace panes](../../web-ui/src/__tests__/components/Layout.test.tsx), [Chat panel](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Host handoff coordinator](../../host/__tests__/pi-web-handoff.test.js), [DO relay](../../src/__tests__/container/terminal-ws-relay.test.ts); Manual: [Switch one writer at a time](../../documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time), [Quit and reopen native Pi](../../documentation/lanes/terminal-and-ide.md#quit-and-reopen-native-pi)
+**Verification:** Automated: [Mode dropdown](../../web-ui/src/__tests__/components/PiWorkspaceMode.test.tsx), [Workspace panes](../../web-ui/src/__tests__/components/Layout.test.tsx), [Chat panel](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Host handoff coordinator](../../host/__tests__/pi-web-handoff.test.js), [DO relay](../../src/__tests__/container/terminal-ws-relay.test.ts), [Packaged handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs); Manual: [Switch one writer at a time](../../documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time), [Quit and reopen native Pi](../../documentation/lanes/terminal-and-ide.md#quit-and-reopen-native-pi)
 
 **Status:** Planned
+
+---
+
+### REQ-AGENT-311: Vibe-to-Code switch recovery
+
+**Intent:** Cancel interrupted Chat work and recover Code without asking the user to retry the same switch.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. An explicit switch shares one retry across transient Abort and idle-observation failures, only when no Chat operation is unconfirmed. <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @test: host/__tests__/pi-web-handoff.test.js (Vibe-to-Code shares one transient retry across Abort and idle observation (${failures})) -->
+2. If normal release fails, the Host confirms exit of the workspace-owned Chat services and verifies the same saved transcript before opening Code on its last saved branch without replaying work. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272: Code stays closed if fallback cannot confirm Chat exited) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
+3. Forced recovery reports the last saved branch in Code, without a manual switch retry. <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272: an explicit Code switch terminates stuck Chat and resumes its saved conversation) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps the original native terminal reachable while the Host waits for a new launcher registration) -->
+4. Status observation confirms a late Code launch only with the original writer receipt and never requests another writer. <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272: a late exact Code receipt completes the switch without another launch) -->
+
+**Constraints:** A passive metadata fetch failure does not mark Chat work unconfirmed. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
+
+**Verification:** Automated: [Host coordinator](../../host/__tests__/pi-web-handoff.test.js), [Packaged handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Workspace layout](../../web-ui/src/__tests__/components/Layout.test.tsx)
+
+**Status:** Implemented
 
 ---
 
