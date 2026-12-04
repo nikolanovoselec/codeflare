@@ -4523,7 +4523,7 @@ None.
 
 **Constraints:**
 
-- Concurrent requests for the same grant reuse one committed renewal without another exchange. <!-- @impl: src/container/index.ts::refreshOwnedCloudflareDeployKeys --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (REQ-AGENT-018: concurrent Cloudflare callers reuse only a current renewal (%s)) -->
+- Waiting requests for the preceding revision reuse the committed renewal without another exchange only while it remains current and valid. <!-- @impl: src/container/index.ts::refreshOwnedCloudflareDeployKeys --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (REQ-AGENT-018: concurrent Cloudflare callers reuse only a current renewal (%s)) -->
 - One OAuth client per operator account; each user authorizes their own Cloudflare account.
 - The operator's OAuth client must be registered with `token_endpoint_auth_method = client_secret_post`.
 - Only the secret returned at Cloudflare OAuth client creation authenticates; rotated secrets do not.
@@ -4535,7 +4535,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-029](#req-agent-029-deploy-credential-propagation-to-container), [REQ-AGENT-235](#req-agent-235-cloudflare-oauth-storage-and-exchange-compatibility)
 
-**Verification:** Automated: [cloudflare-token.test.ts](../../src/__tests__/lib/cloudflare-token.test.ts), [cloudflare-oauth.test.ts](../../src/__tests__/routes/cloudflare-oauth.test.ts), [enterprise-surface-suppression.test.tsx](../../web-ui/src/__tests__/components/enterprise-surface-suppression.test.tsx)
+**Verification:** Automated: [cloudflare-token.test.ts](../../src/__tests__/lib/cloudflare-token.test.ts), [cloudflare-oauth.test.ts](../../src/__tests__/routes/cloudflare-oauth.test.ts), [enterprise-surface-suppression.test.tsx](../../web-ui/src/__tests__/components/enterprise-surface-suppression.test.tsx), [Credential owner tests](../../src/__tests__/lib/user-cleanup.test.ts)
 
 **Status:** Implemented
 

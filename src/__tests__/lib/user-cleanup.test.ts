@@ -450,8 +450,10 @@ describe('cleanupUserData', () => {
     }
   });
 
-  it.each(['lagging KV', 'cleared', 'superseded'] as const)('REQ-AGENT-018: concurrent Cloudflare callers reuse only a current renewal (%s)', async outcome => {
-    const env = createEnv();
+  it.each(['lagging KV', 'encrypted lagging KV', 'cleared', 'superseded'] as const)('REQ-AGENT-018: concurrent Cloudflare callers reuse only a current renewal (%s)', async outcome => {
+    const env = createEnv(outcome === 'encrypted lagging KV'
+      ? { ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' } : undefined);
+    const lagging = outcome.endsWith('lagging KV');
     const queued = deferred();
     const admit = deferred();
     let refreshCalls = 0;
@@ -482,7 +484,7 @@ describe('cleanupUserData', () => {
     finally { release.resolve(); }
     try {
       expect(await first).toBe('renewed');
-      if (outcome === 'lagging KV') {
+      if (lagging) {
         const read = mockKV.get.getMockImplementation()!;
         mockKV.get.mockImplementation(async (key, type) => key.startsWith(`deploy-keys:${bucketName}:cloudflare:`) ? null : read(key, type));
       } else if (outcome === 'cleared') {
@@ -491,7 +493,7 @@ describe('cleanupUserData', () => {
         await storeCloudflareConnection(env, bucketName, { source: 'pat', accessToken: 'replacement' });
       }
     } finally { admit.resolve(); }
-    expect(await second).toBe(outcome === 'lagging KV' ? 'renewed' : null);
+    expect(await second).toBe(lagging ? 'renewed' : null);
     expect(exchanges).toEqual(outcome === 'cleared' ? ['/oauth2/token', '/oauth2/revoke'] : ['/oauth2/token']);
   });
 

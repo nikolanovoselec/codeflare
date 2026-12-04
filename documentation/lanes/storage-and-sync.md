@@ -434,7 +434,7 @@ return an error response (4xx) rather than any listing.
 <a id="enterprise-download-policy-on-entry"></a>
 ### Enterprise download policy ([REQ-ENTERPRISE-019 AC2](../../sdd/spec/storage.md#req-enterprise-019-view-only-storage-download-disable))
 
-Entering visible Storage checks the current owner’s profile. Discard a pending click if its target or surface changes while the policy is being checked. If verification fails, the click makes no download request; click again to retry. A verified view-only policy shows the administrator-disabled notice. The server independently enforces the configured policy. <!-- @impl: web-ui/src/App.tsx::AppContent --> <!-- @impl: web-ui/src/lib/download.ts::createStorageDownloadPolicy -->
+Entering visible Storage checks the current owner’s profile. Storage cancels a pending download if its target or surface changes during verification. Changing a bulk selection cancels it even if you select the same files again. If verification fails, the click makes no download request; click again to retry. A verified view-only policy shows the administrator-disabled notice. The server independently enforces the configured policy. <!-- @impl: web-ui/src/App.tsx::AppContent --> <!-- @impl: web-ui/src/lib/download.ts::createStorageDownloadPolicy -->
 
 ---
 

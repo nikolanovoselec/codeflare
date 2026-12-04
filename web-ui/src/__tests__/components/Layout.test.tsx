@@ -1935,7 +1935,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     vi.useRealTimers();
   });
 
-  it.each(['blocked', 'retargeted', 'retry'] as const)('REQ-ENTERPRISE-019 AC2: reopening a cached preview checks the current policy before downloading (%s)', async outcome => {
+  it.each(['blocked', 'retargeted', 'closed while allowed', 'closed while blocked', 'retry'] as const)('REQ-ENTERPRISE-019 AC2: reopening a cached preview checks the current policy before downloading (%s)', async outcome => {
     navigationRendering.realTerminalArea = navigationRendering.realDashboard = true;
     mockPreferences = { defaultPiSurface: 'chat' };
     const { storageStore, _resetForTests } = await import('../../stores/storage');
@@ -1982,9 +1982,15 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         publishPolicy(profile);
         await new Promise(resolve => setTimeout(resolve, 0));
         expect(screen.queryByRole('alertdialog', { name: 'Downloads disabled' })).not.toBeInTheDocument();
+      } else if (outcome === 'closed while allowed' || outcome === 'closed while blocked') {
+        fireEvent.click(screen.getByRole('button', { name: /^Hide (?:GitHub & )?Storage$/ }));
+        publishPolicy({ ...profile, downloadsDisabled: outcome === 'closed while blocked' });
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(screen.queryByTestId('downloads-disabled-popup')).not.toBeInTheDocument();
       } else {
         publishPolicy({ ...profile, downloadsDisabled: true });
         expect(await screen.findByRole('alertdialog', { name: 'Downloads disabled' })).toBeVisible();
+        expect(screen.getByTestId('file-preview-download')).toHaveAttribute('aria-disabled', 'true');
       }
       expect(requests.some(url => url.startsWith('/api/storage/download?'))).toBe(false);
     } finally { cleanup(); fetch.mockRestore(); _resetForTests(); }
