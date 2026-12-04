@@ -12,12 +12,15 @@ export async function readGithubDeployKeys(env: Env, bucketName: string, cryptoK
   return readCredentialValue<GithubDeployKeys>(env.KV, getGithubDeployKeysKey(bucketName), cryptoKey);
 }
 
+function cloudflareFields(keys: CloudflareDeployKeys): CloudflareDeployKeys {
+  const { cloudflareApiToken, cloudflareAccountId, cloudflareTokenSource, cloudflareRefreshToken, cloudflareTokenExpiresAt } = keys;
+  return { cloudflareApiToken, cloudflareAccountId, cloudflareTokenSource, cloudflareRefreshToken, cloudflareTokenExpiresAt };
+}
+
 export async function readCloudflareDeployKeys(env: Env, bucketName: string, cryptoKey?: CryptoKey | null): Promise<CloudflareDeployKeys | null> {
   const key = cryptoKey === undefined ? await getOrImportKey(env) : cryptoKey;
   const stored = await readCredentialValue<CloudflareDeployKeys>(env.KV, getDeployKeysKey(bucketName), key);
-  if (!stored) return null;
-  const { cloudflareApiToken, cloudflareAccountId, cloudflareTokenSource, cloudflareRefreshToken, cloudflareTokenExpiresAt } = stored;
-  return { cloudflareApiToken, cloudflareAccountId, cloudflareTokenSource, cloudflareRefreshToken, cloudflareTokenExpiresAt };
+  return stored?.cloudflareApiToken ? cloudflareFields(stored) : null;
 }
 
 export async function readDeployCredentials(env: Env, bucketName: string, cryptoKey: CryptoKey | null): Promise<DeployKeys | null> {
@@ -30,11 +33,27 @@ export async function readDeployCredentials(env: Env, bucketName: string, crypto
 
 export async function writeCloudflareDeployKeys(env: Env, bucketName: string, keys: CloudflareDeployKeys): Promise<void> {
   const kvKey = getDeployKeysKey(bucketName);
-  if (!keys.cloudflareApiToken) return env.KV.delete(kvKey);
-  const { cloudflareApiToken, cloudflareAccountId, cloudflareTokenSource, cloudflareRefreshToken, cloudflareTokenExpiresAt } = keys;
+  const key = await getOrImportKey(env);
+  const legacy = await readCredentialValue<DeployKeys>(env.KV, kvKey, key, true);
+  // Keep retired grants only as offboarding retry data, never as GitHub authentication.
+  const retainGithub = legacy?.githubToken && (legacy.githubTokenSource === 'app' || legacy.githubTokenSource === 'oauth');
+  if (!keys.cloudflareApiToken && !retainGithub) return env.KV.delete(kvKey);
   await encryptAndStore(env.KV, kvKey, {
-    cloudflareApiToken, cloudflareAccountId, cloudflareTokenSource, cloudflareRefreshToken, cloudflareTokenExpiresAt,
-  }, await getOrImportKey(env));
+    ...(retainGithub && {
+      githubToken: legacy.githubToken, githubTokenSource: legacy.githubTokenSource,
+      githubRefreshToken: legacy.githubRefreshToken, githubTokenExpiresAt: legacy.githubTokenExpiresAt, githubLogin: legacy.githubLogin,
+    }),
+    ...(keys.cloudflareApiToken && cloudflareFields(keys)),
+  }, key);
+}
+
+/** Remove the confirmed revoked grant but leave the latest Cloudflare fields intact. */
+export async function clearRevokedLegacyGithubGrant(env: Env, bucketName: string, key: CryptoKey | null, token: string): Promise<void> {
+  const kvKey = getDeployKeysKey(bucketName);
+  const current = await readCredentialValue<DeployKeys>(env.KV, kvKey, key, true);
+  if (current?.githubToken !== token) return;
+  if (!current.cloudflareApiToken) return env.KV.delete(kvKey);
+  await encryptAndStore(env.KV, kvKey, cloudflareFields(current), key);
 }
 
 export async function deleteOwnerDeployCredentials(env: Env, bucketName: string): Promise<void> {

@@ -439,6 +439,16 @@ describe('disconnectGithub', () => {
     expect(await mockKV.get(LEGACY_KEY, 'json')).toEqual({ cloudflareApiToken: 'cf_token' });
   });
 
+  it('ordinary disconnect neither revokes nor removes a retired OAuth grant', async () => {
+    const legacy = { githubToken: 'retired-oauth', githubTokenSource: 'oauth' } satisfies DeployKeys;
+    mockKV._set(LEGACY_KEY, legacy);
+    mockFetch.mockImplementation(async () => { throw new Error('Unexpected GitHub request'); });
+    await disconnectGithub(env(OAUTH_ENV), BUCKET);
+    expect(await mockKV.get(LEGACY_KEY, 'json')).toEqual(legacy);
+    expect(await getValidGithubToken(env(OAUTH_ENV), BUCKET)).toBeNull();
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   it('fails open and clears an OAuth token when provider configuration is unavailable', async () => {
     mockKV._set(KEY, { githubToken: 'gho_x', githubTokenSource: 'oauth' } satisfies DeployKeys);
 

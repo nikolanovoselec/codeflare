@@ -100,21 +100,26 @@ export async function decryptFromKV(encrypted: string, key: CryptoKey, kvKey: st
   return new TextDecoder().decode(decrypted);
 }
 
-async function decodeStoredValue<T>(stored: string, cryptoKey: CryptoKey | null, kvKey: string): Promise<T | null> {
+async function decodeStoredValue<T>(stored: string, cryptoKey: CryptoKey | null, kvKey: string, strict = false): Promise<T | null> {
   try {
     const json = stored.startsWith(V1_PREFIX) && cryptoKey
       ? await decryptFromKV(stored.slice(V1_PREFIX.length), cryptoKey, kvKey)
       : stored;
-    return JSON.parse(json) as T;
+    const value: unknown = JSON.parse(json);
+    if (strict && (!value || typeof value !== 'object' || Array.isArray(value))) {
+      throw new Error('Invalid credential record');
+    }
+    return value as T;
   } catch {
+    if (strict) throw new Error('Stored credential record is unreadable');
     return null;
   }
 }
 
 /** Read without a write-back that could replace a newer value. */
-export async function readCredentialValue<T>(kv: KVNamespace, kvKey: string, cryptoKey: CryptoKey | null): Promise<T | null> {
+export async function readCredentialValue<T>(kv: KVNamespace, kvKey: string, cryptoKey: CryptoKey | null, strict = false): Promise<T | null> {
   const stored = await kv.get(kvKey, 'text');
-  return stored === null ? null : decodeStoredValue<T>(stored, cryptoKey, kvKey);
+  return stored === null ? null : decodeStoredValue<T>(stored, cryptoKey, kvKey, strict);
 }
 
 /**

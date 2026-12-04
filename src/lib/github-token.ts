@@ -11,11 +11,12 @@
  * The container never holds the real token in enterprise mode (the interceptor injects
  * it at the github.com boundary); this module is the single server-side source of truth.
  */
-import type { DeployKeys, Env } from '../types';
+import type { Env } from '../types';
 import { getDeployKeysKey, getGithubDeployKeysKey, SETUP_KEYS } from './kv-keys';
 import { getAndDecrypt, encryptAndStore, getOrImportKey, readCredentialValue } from './kv-crypto';
 import { createLogger } from './logger';
-import { readGithubDeployKeys, writeCloudflareDeployKeys, type GithubDeployKeys } from './deploy-credentials';
+import { readGithubDeployKeys, clearRevokedLegacyGithubGrant, type GithubDeployKeys } from './deploy-credentials';
+import { AppError } from './error-types';
 import { githubScopeForTier } from './oauth-scopes';
 
 const logger = createLogger('github-token');
@@ -329,8 +330,8 @@ interface StoredGithubSecret {
  * the selected provider's id/secret are not both present, or the secret cannot be
  * decrypted (no ENCRYPTION_KEY) — never an ambiguous provider.
  */
-async function getProviderFromKv(env: Env): Promise<GithubOAuthProvider | null> {
-  const type = await env.KV.get(SETUP_KEYS.GITHUB_PROVIDER_TYPE);
+async function getProviderFromKv(env: Env, source?: 'app' | 'oauth'): Promise<GithubOAuthProvider | null> {
+  const type = source ?? await env.KV.get(SETUP_KEYS.GITHUB_PROVIDER_TYPE);
   if (type !== 'app' && type !== 'oauth') return null;
   const idKey = type === 'app' ? SETUP_KEYS.GITHUB_APP_CLIENT_ID : SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID;
   const secretKey = type === 'app' ? SETUP_KEYS.GITHUB_APP_CLIENT_SECRET : SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET;
@@ -352,12 +353,14 @@ async function getProviderFromKv(env: Env): Promise<GithubOAuthProvider | null> 
  * non-enterprise deployments without a Setup config keep relying on. Neither ⇒ null.
  */
 export async function getGithubProvider(env: Env): Promise<GithubOAuthProvider | null> {
-  const fromKv = await getProviderFromKv(env);
-  if (fromKv) return fromKv;
-  if (env.GITHUB_APP_CLIENT_ID && env.GITHUB_APP_CLIENT_SECRET) {
+  return await getProviderFromKv(env) ?? getProviderFromEnv(env, 'app') ?? getProviderFromEnv(env, 'oauth');
+}
+
+function getProviderFromEnv(env: Env, source: 'app' | 'oauth'): GithubOAuthProvider | null {
+  if (source === 'app' && env.GITHUB_APP_CLIENT_ID && env.GITHUB_APP_CLIENT_SECRET) {
     return new GitHubAppUserProvider(env, env.GITHUB_APP_CLIENT_ID, env.GITHUB_APP_CLIENT_SECRET);
   }
-  if (env.OAUTH_CLIENT_ID && env.OAUTH_CLIENT_SECRET) {
+  if (source === 'oauth' && env.OAUTH_CLIENT_ID && env.OAUTH_CLIENT_SECRET) {
     return new OAuthAppProvider(env, env.OAUTH_CLIENT_ID, env.OAUTH_CLIENT_SECRET);
   }
   return null;
@@ -466,16 +469,23 @@ async function revokeGithubConnection(env: Env, token: string): Promise<void> {
 
 /** Only strict offboarding may read the retired GitHub fields, and only to revoke them. */
 async function revokeLegacyGithubConnection(env: Env, bucketName: string, alreadyRevoked?: string): Promise<void> {
-  const key = await getOrImportKey(env);
-  const legacyKey = getDeployKeysKey(bucketName);
-  const legacy = await readCredentialValue<GithubDeployKeys>(env.KV, legacyKey, key);
+  let key: CryptoKey | null;
+  let legacy: GithubDeployKeys | null;
+  try {
+    key = await getOrImportKey(env);
+    legacy = await readCredentialValue<GithubDeployKeys>(env.KV, getDeployKeysKey(bucketName), key, true);
+  } catch {
+    throw new AppError('user_cleanup_incomplete', 503, 'Legacy deploy credentials could not be read');
+  }
   const conn = readConnection(legacy);
   if (!conn || conn.source === 'pat') return;
-  if (conn.accessToken !== alreadyRevoked) await revokeGithubConnection(env, conn.accessToken);
-  // Don't repeat a confirmed revoke if later offboarding fails. Keep Cloudflare's
-  // fields available for its separate provider handoff.
-  const current = await readCredentialValue<DeployKeys>(env.KV, legacyKey, key);
-  if (current?.githubToken === conn.accessToken) await writeCloudflareDeployKeys(env, bucketName, current);
+  if (conn.accessToken !== alreadyRevoked) {
+    const provider = await getProviderFromKv(env, conn.source) ?? getProviderFromEnv(env, conn.source);
+    if (!provider) throw new AppError('user_cleanup_incomplete', 503, 'Matching GitHub revocation provider unavailable');
+    await provider.revoke(conn.accessToken);
+  }
+  // Don't repeat a confirmed revoke if later offboarding fails.
+  await clearRevokedLegacyGithubGrant(env, bucketName, key, conn.accessToken);
 }
 
 /** Ordinary disconnect clears locally on provider failure; strict offboarding retains retry authority. */

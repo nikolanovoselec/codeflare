@@ -483,15 +483,14 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 2. Disconnect clears local GitHub fields even when provider configuration, network access, or revocation fails. <!-- @impl: src/lib/github-token.ts::disconnectGithub --> <!-- @test: src/__tests__/lib/github-token.test.ts (REQ-GITHUB-005 AC2: provider failure clears GitHub fields while preserving unrelated deploy keys) --> <!-- @test: src/__tests__/lib/github-token.test.ts (fails open and clears an OAuth token when provider revocation returns non-success) --> <!-- @test: src/__tests__/lib/github-token.test.ts (fails open and clears an OAuth token when provider revocation rejects) -->
 3. Disconnect removes the GitHub-only credential record. <!-- @impl: src/lib/github-token.ts::disconnectGithub --> <!-- @test: src/__tests__/lib/github-token.test.ts (fails open and clears an OAuth token when provider configuration is unavailable) -->
 4. A manually-pasted PAT is cleared but not sent to the GitHub revoke endpoint. <!-- @impl: src/lib/github-token.ts::disconnectGithub --> <!-- @test: src/__tests__/lib/github-token.test.ts (does NOT call GitHub revoke for a manually-pasted PAT but still clears it) -->
-5. Strict offboarding attempts revocation of any still-stored pre-cutover App/OAuth grant and retains it for retry on failure; normal disconnect and authentication do not read that grant. <!-- @impl: src/lib/github-token.ts::revokeLegacyGithubConnection --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (revokes a legacy GitHub grant only during offboarding and retains it on failure (current grant: %s)) -->
 
-**Constraints:** Administrator-requested offboarding uses the strict revocation contract in [REQ-AUTH-026](authentication.md#req-auth-026-admin-user-offboarding), not ordinary disconnect.
+**Constraints:** Administrator-requested offboarding uses the strict revocation contract in [REQ-AUTH-026](authentication.md#req-auth-026-admin-user-offboarding), not ordinary disconnect. Ordinary disconnect leaves retired grants untouched. <!-- @test: src/__tests__/lib/github-token.test.ts (ordinary disconnect neither revokes nor removes a retired OAuth grant) -->
 
 **Priority:** P1
 
 **Dependencies:** [REQ-GITHUB-001](#req-github-001-github-token-capture-and-storage)
 
-**Verification:** Automated: [github-token.test.ts](../../src/__tests__/lib/github-token.test.ts), [github.test.ts](../../src/__tests__/routes/github.test.ts), [user-cleanup.test.ts](../../src/__tests__/lib/user-cleanup.test.ts)
+**Verification:** Automated: [github-token.test.ts](../../src/__tests__/lib/github-token.test.ts), [github.test.ts](../../src/__tests__/routes/github.test.ts)
 
 **Status:** Implemented
 

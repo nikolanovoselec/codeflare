@@ -36,6 +36,7 @@ const containerState = vi.hoisted(() => ({
 
 import { cleanupUserData } from '../../lib/user-cleanup';
 import type { Env } from '../../types';
+import { clearCloudflareConnection, storeCloudflareConnection } from '../../lib/cloudflare-token';
 import { getContainer } from '@cloudflare/containers';
 
 const mockGetContainer = vi.mocked(getContainer);
@@ -595,31 +596,55 @@ describe('cleanupUserData', () => {
     expect(await mockKV.get(`deploy-github:${bucketName}`)).toBeNull();
   });
 
-  it.each([false, true])('revokes a legacy GitHub grant only during offboarding and retains it on failure (current grant: %s)', async current => {
+  it.each(['update', 'clear'] as const)('offboarding after a Cloudflare %s revokes both GitHub grants and retains failed revocations', async change => {
     const legacyKey = `deploy-keys:${bucketName}`;
     const currentKey = `deploy-github:${bucketName}`;
-    mockKV._set(`user:${email}`, { role: 'user' });
-    mockKV._set(legacyKey, { githubToken: 'old-oauth-grant', githubTokenSource: 'oauth' });
-    if (current) mockKV._set(currentKey, { githubToken: 'current-oauth-grant', githubTokenSource: 'oauth' });
-    const env = createEnv({ OAUTH_CLIENT_ID: 'oauth-cid', OAUTH_CLIENT_SECRET: 'oauth-sec' });
-    const revocations: string[] = [];
+    const userKey = `user:${email}`;
+    mockKV._set(userKey, { role: 'user' });
+    mockKV._set(legacyKey, { githubToken: 'old-oauth-grant', githubTokenSource: 'oauth', cloudflareApiToken: 'old-cf-pat' });
+    mockKV._set(currentKey, { githubToken: 'current-app-grant', githubTokenSource: 'app' });
+    const appEnv = { GITHUB_APP_CLIENT_ID: 'app-cid', GITHUB_APP_CLIENT_SECRET: 'app-sec' };
+    const env = createEnv(appEnv);
+    if (change === 'clear') await clearCloudflareConnection(env, bucketName);
+    else await storeCloudflareConnection(env, bucketName, { accessToken: 'new-cf-pat', source: 'pat' });
+    const revocations: string[][] = [];
     let allowLegacyRevoke = false;
     mockFetch.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
-      if (!String(input).includes('/applications/oauth-cid/token')) return new Response('{}');
+      const match = new URL(input instanceof Request ? input.url : String(input)).pathname.match(/^\/applications\/([^/]+)\/token$/);
+      if (!match) return new Response('{}');
       const token = JSON.parse(String(init?.body)).access_token as string;
-      revocations.push(token);
-      return new Response(null, { status: token === 'old-oauth-grant' && !allowLegacyRevoke ? 503 : 204 });
+      revocations.push([match[1]!, token]);
+      const accepted = token === 'old-oauth-grant' ? match[1] === 'oauth-cid' && allowLegacyRevoke
+        : token === 'current-app-grant' && match[1] === 'app-cid';
+      return new Response(null, { status: accepted ? 204 : 503 });
     });
 
+    await expect(cleanupUserData(email, env)).rejects.toMatchObject({ code: 'user_cleanup_incomplete' });
+    expect(revocations).toEqual([['app-cid', 'current-app-grant']]);
+    expect(await mockKV.get(legacyKey, 'json')).toMatchObject({ githubToken: 'old-oauth-grant' });
+    expect(await mockKV.get(userKey)).not.toBeNull();
+    mockKV._store.set('setup:github_oauth_client_id', 'oauth-cid');
+    mockKV._set('setup:github_oauth_client_secret', { secret: 'oauth-sec' });
     await expect(cleanupUserData(email, env)).rejects.toThrow();
     expect(await mockKV.get(legacyKey, 'json')).toMatchObject({ githubToken: 'old-oauth-grant' });
-    expect(await mockKV.get(`user:${email}`)).not.toBeNull();
+    expect(await mockKV.get(userKey)).not.toBeNull();
     allowLegacyRevoke = true;
     await cleanupUserData(email, env);
-    expect(revocations).toEqual([...(current ? ['current-oauth-grant'] : []), 'old-oauth-grant', 'old-oauth-grant']);
+    expect(revocations).toEqual([['app-cid', 'current-app-grant'], ['oauth-cid', 'old-oauth-grant'], ['oauth-cid', 'old-oauth-grant']]);
     expect(await mockKV.get(legacyKey)).toBeNull();
     expect(await mockKV.get(currentKey)).toBeNull();
-    expect(await mockKV.get(`user:${email}`)).toBeNull();
+    expect(await mockKV.get(userKey)).toBeNull();
+  });
+
+  it('an unreadable legacy credential stops offboarding and preserves retry data', async () => {
+    const legacyKey = `deploy-keys:${bucketName}`;
+    const userKey = `user:${email}`;
+    const ciphertext = 'v1:unreadable-fixture';
+    mockKV._set(userKey, { role: 'user' });
+    mockKV._store.set(legacyKey, ciphertext);
+    await expect(cleanupUserData(email, createEnv())).rejects.toMatchObject({ code: 'user_cleanup_incomplete' });
+    expect(await mockKV.get(legacyKey)).toBe(ciphertext);
+    expect(await mockKV.get(userKey)).not.toBeNull();
   });
 
   it('REQ-AUTH-018 AC3: offboarding retains provider retry credentials and user after failed revocation', async () => {
