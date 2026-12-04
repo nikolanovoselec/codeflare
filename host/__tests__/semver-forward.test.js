@@ -66,6 +66,30 @@ describe('shadow-pin workflow forward-only routing', () => {
     }
   });
 
+  it('REQ-OPS-025: skips Smart Compact 10.9.0 but admits a later release', () => {
+    const step = workflow.jobs['pi-extensions'].steps.find((candidate) => candidate.id === 'ver');
+    const directory = mkdtempSync(join(tmpdir(), 'smart-compact-pin-'));
+    const output = join(directory, 'github-output');
+    try {
+      for (const version of ['10.9.0', '10.9.1']) {
+        writeFileSync(output, '');
+        const result = spawnSync('bash', ['-c', step.run], {
+          cwd: resolve(__dirname, '../..'), encoding: 'utf8',
+          env: { ...process.env, PKG: 'pi-smart-compact', COOLDOWN_VERSION: version, GITHUB_OUTPUT: output },
+        });
+        assert.equal(result.status, 0, result.stderr);
+        const outputs = readFileSync(output, 'utf8');
+        if (version === '10.9.0') assert.equal(outputs, 'skip=true\n');
+        else {
+          assert.doesNotMatch(outputs, /^skip=true$/m);
+          assert.match(outputs, /^latest=10\.9\.1$/m);
+        }
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it('fails every cooldown route when the comparator rejects malformed input', () => {
     const directory = mkdtempSync(join(tmpdir(), 'semver-forward-'));
     const node = join(directory, 'node');

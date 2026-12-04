@@ -150,11 +150,33 @@ describe('POST /admin/configuration-previews (REQ-SETUP-018)', () => {
     await kv.put(SETUP_KEYS.GITHUB_APP_CLIENT_ID, 'saved-app');
     await encryptAndStore(encryptionEnv.KV, SETUP_KEYS.GITHUB_APP_CLIENT_SECRET, { secret: 'saved-secret' }, await getOrImportKey(encryptionEnv));
     await kv.put(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES, 'repo');
+    const ciphertext = await kv.get(SETUP_KEYS.GITHUB_APP_CLIENT_SECRET);
+    const read = kv.get.getMockImplementation()!;
+    kv.get.mockImplementation(async (key, type) => {
+      if (key === SETUP_KEYS.GITHUB_APP_CLIENT_SECRET && type === 'json') return JSON.parse(ciphertext as string);
+      return read(key, type);
+    });
     const before = [...kv._store];
     const response = await app.request('/admin/configuration');
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ sections: { github: { providerType: 'app', customScopes: 'repo', customScopesActive: true } } });
+    expect(await response.json()).toMatchObject({ sections: { github: { providerType: 'app', customScopes: 'repo', customScopesActive: null } } });
     expect([...kv._store]).toEqual(before);
+  });
+
+  it('REQ-SETUP-030: inspecting saved GitHub scopes does not migrate a legacy Setup secret', async () => {
+    const { app, kv } = createApp({ ENCRYPTION_KEY: Buffer.alloc(32, 11).toString('base64') });
+    await kv.put(SETUP_KEYS.GITHUB_PROVIDER_TYPE, 'oauth');
+    await kv.put(SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID, 'saved-client');
+    const secretKey = SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET;
+    const legacyRecord = JSON.stringify({ secret: 'synthetic-legacy-secret' });
+    await kv.put(secretKey, legacyRecord);
+    await kv.put(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES, 'repo');
+    const response = await app.request('/admin/configuration');
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(JSON.parse(body)).toMatchObject({ sections: { github: { customScopes: 'repo', customScopesActive: true } } });
+    expect(body).not.toContain('synthetic-legacy-secret');
+    expect(await kv.get(secretKey)).toBe(legacyRecord);
   });
 
   it('REQ-SETUP-030: edits and resets active GitHub fallback scopes without blocking provider settings', async () => {

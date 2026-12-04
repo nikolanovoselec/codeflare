@@ -4518,6 +4518,8 @@ None.
 1. With custom scopes enabled, the Cloudflare authorization redirect requests exactly the saved list, ignoring `tier` and `scope` query parameters. <!-- @impl: src/routes/cloudflare.ts::app --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-SETUP-030: uses only the saved Cloudflare scopes for Connect and reports custom mode) -->
 2. Cloudflare connection status reports that custom scopes apply without returning the saved list. <!-- @impl: src/routes/cloudflare.ts::app --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-SETUP-030: uses only the saved Cloudflare scopes for Connect and reports custom mode) -->
 
+**Constraints:** None.
+
 **Priority:** P1
 
 **Dependencies:** [REQ-AGENT-064](#req-agent-064-connect-to-cloudflare-via-oauth), [REQ-SETUP-030](setup.md#req-setup-030-custom-integration-oauth-scopes)

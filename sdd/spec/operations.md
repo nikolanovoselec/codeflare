@@ -911,6 +911,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 **Constraints:**
 
+- Skip Smart Compact 10.9.0 only; later releases remain subject to the normal bump gates. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @test: host/__tests__/semver-forward.test.js (REQ-OPS-025: skips Smart Compact 10.9.0 but admits a later release) -->
 - Plan Mode releases without a reviewed archive defer before branch creation, bump application, or PR publication. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @manual: Inspect the hosted deferral result; a local test of the gate output alone does not establish that later steps were skipped. -->
 - Plan Mode’s locked version and integrity must match its reviewed archive before candidate installation. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @test: src/__tests__/ci/suite-gates.test.ts (REQ-AGENT-152: Plan Mode shadow bumps execute the locked tool-policy preflight) -->
 - Qualification binds inputs before isolated candidate execution; a fresh publisher reconstructs the bump, rejects receipt mismatches, and binds the publication token only for push and PR creation. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions-publish --> <!-- @test: host/__tests__/rpiv-bump-gate.test.js (REQ-OPS-025: rejects candidate-modified locks before publication) --> <!-- @test: src/__tests__/ci/suite-gates.test.ts (REQ-OPS-025: Plan Mode qualification must succeed before publishing) --> <!-- @manual: Inspect the hosted input-binding order, container boundary and matching publication receipt. -->
@@ -924,7 +925,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 **Dependencies:** [REQ-OPS-020](#req-ops-020-shadow-pin-version-bump-automation), [REQ-OPS-033](#req-ops-033-lock-backed-npm-bump-coherence), [REQ-AGENT-006](agents.md#req-agent-006-preseed-configs-generated-from-single-source-of-truth)
 
-**Verification:** Automated: [npm-package-lock-regeneration.test.js](../../host/__tests__/npm-package-lock-regeneration.test.js), [npm-tool-manifest-update.test.js](../../host/__tests__/npm-tool-manifest-update.test.js), [suite-gates.test.ts](../../src/__tests__/ci/suite-gates.test.ts); Manual: [Shadow pin acceptance record inspection](../../documentation/lanes/ci-cd.md#shadow-pin-acceptance-record-inspection)
+**Verification:** Automated: [npm-package-lock-regeneration.test.js](../../host/__tests__/npm-package-lock-regeneration.test.js), [npm-tool-manifest-update.test.js](../../host/__tests__/npm-tool-manifest-update.test.js), [suite-gates.test.ts](../../src/__tests__/ci/suite-gates.test.ts), [semver-forward.test.js](../../host/__tests__/semver-forward.test.js); Manual: [Shadow pin acceptance record inspection](../../documentation/lanes/ci-cd.md#shadow-pin-acceptance-record-inspection)
 
 **Status:** Implemented
 

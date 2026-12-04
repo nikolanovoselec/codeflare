@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { getGithubProvider, readGithubSignInUrl } from '../../lib/github-token';
+import { inspectGithubProviderSource, readGithubSignInUrl } from '../../lib/github-token';
 import { readSyncPolicyMode } from '../../lib/sync-policy';
 import { getConfiguredMcpPortals, validateMcpPortals } from '../../lib/mcp-portals';
 import type { Env } from '../../types';
@@ -106,7 +106,8 @@ app.get('/', requireAdmin, async (c) => {
     c.env.KV.get(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS),
   ]);
 
-  const githubCustomScopesActive = githubCustomScopes !== null && (await getGithubProvider(c.env))?.source === 'oauth';
+  const githubProviderSource = githubCustomScopes !== null ? await inspectGithubProviderSource(c.env) : null;
+  const githubCustomScopesActive = githubProviderSource === undefined ? null : githubProviderSource === 'oauth';
 
   const sections: Partial<Record<ConfigurationSection, unknown>> = {
     access: {

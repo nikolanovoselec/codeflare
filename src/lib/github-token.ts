@@ -13,7 +13,7 @@
  */
 import type { Env } from '../types';
 import { getDeployKeysKey, getGithubDeployKeysKey, SETUP_KEYS } from './kv-keys';
-import { encryptAndStore, getOrImportKey, readCredentialValue } from './kv-crypto';
+import { getAndDecrypt, encryptAndStore, getOrImportKey, readCredentialValue } from './kv-crypto';
 import { createLogger } from './logger';
 import { readGithubDeployKeys, clearRevokedLegacyGithubGrant, type GithubDeployKeys } from './deploy-credentials';
 import { AppError } from './error-types';
@@ -338,7 +338,11 @@ type ConfiguredGithubProvider = GitHubAppUserProvider | OAuthAppProvider;
  * the selected provider's id/secret are not both present, or the secret cannot be
  * decrypted (no ENCRYPTION_KEY) — never an ambiguous provider.
  */
-async function getProviderFromKv(env: Env, source?: 'app' | 'oauth'): Promise<ConfiguredGithubProvider | null> {
+async function getProviderFromKv(
+  env: Env,
+  source?: 'app' | 'oauth',
+  readSecret = getAndDecrypt<StoredGithubSecret>,
+): Promise<ConfiguredGithubProvider | null> {
   const type = source ?? await env.KV.get(SETUP_KEYS.GITHUB_PROVIDER_TYPE);
   if (type !== 'app' && type !== 'oauth') return null;
   const idKey = type === 'app' ? SETUP_KEYS.GITHUB_APP_CLIENT_ID : SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID;
@@ -346,8 +350,8 @@ async function getProviderFromKv(env: Env, source?: 'app' | 'oauth'): Promise<Co
   const clientId = (await env.KV.get(idKey))?.trim();
   if (!clientId) return null;
   const cryptoKey = await getOrImportKey(env);
-  const stored = await readCredentialValue<StoredGithubSecret>(env.KV, secretKey, cryptoKey);
-  const clientSecret = typeof stored?.secret === 'string' ? stored.secret.trim() : '';
+  const stored = await readSecret(env.KV, secretKey, cryptoKey);
+  const clientSecret = stored?.secret?.trim();
   if (!clientSecret) return null;
   return type === 'app'
     ? new GitHubAppUserProvider(env, clientId, clientSecret)
@@ -361,7 +365,23 @@ async function getProviderFromKv(env: Env, source?: 'app' | 'oauth'): Promise<Co
  * non-enterprise deployments without a Setup config keep relying on. Neither ⇒ null.
  */
 export async function getGithubProvider(env: Env): Promise<GithubOAuthProvider | null> {
-  return await getProviderFromKv(env) ?? getProviderFromEnv(env, 'app') ?? getProviderFromEnv(env, 'oauth');
+  return await getProviderFromKv(env) ?? getDeploymentGithubProvider(env);
+}
+
+/** Administration reports unknown when Connect could not resolve a provider. Never migrate on this read. */
+export async function inspectGithubProviderSource(env: Env): Promise<'app' | 'oauth' | null | undefined> {
+  try {
+    const configured = await getProviderFromKv(env, undefined, (kv, key, cryptoKey) => cryptoKey
+      ? readCredentialValue<StoredGithubSecret>(kv, key, cryptoKey)
+      : kv.get<StoredGithubSecret>(key, 'json'));
+    return (configured ?? getDeploymentGithubProvider(env))?.source ?? null;
+  } catch {
+    return undefined;
+  }
+}
+
+function getDeploymentGithubProvider(env: Env): ConfiguredGithubProvider | null {
+  return getProviderFromEnv(env, 'app') ?? getProviderFromEnv(env, 'oauth');
 }
 
 function getProviderFromEnv(env: Env, source: 'app' | 'oauth'): ConfiguredGithubProvider | null {

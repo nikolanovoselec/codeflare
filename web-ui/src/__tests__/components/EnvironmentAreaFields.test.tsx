@@ -192,11 +192,15 @@ it.each([
 });
 
 
-it('REQ-SETUP-030: exposes and explicitly resets an active GitHub OAuth override when GitHub App is selected', () => {
-  const current = { providerType: 'app', customScopes: 'public_repo', customScopesActive: true };
+it.each([true, null])('REQ-SETUP-030: displays and resets saved scopes with GitHub App selected and active state %s', customScopesActive => {
+  const current = { providerType: 'app', customScopes: 'public_repo', customScopesActive };
   const { container } = render(() => <form><EnvironmentAreaFields section="github" mode="enterprise" current={current} /></form>);
   const read = () => environmentValues('github', 'enterprise', new FormData(container.querySelector('form')!));
   expect(screen.getByText('public_repo')).toBeVisible();
+  if (customScopesActive === null) {
+    expect(screen.getByText(/could not verify which GitHub provider/)).toBeVisible();
+    expect(screen.queryByText(/currently uses an OAuth App/)).not.toBeInTheDocument();
+  }
   expect(read()).not.toHaveProperty('customScopes');
   fireEvent.click(screen.getByRole('checkbox', { name: 'Reset custom OAuth scopes' }));
   expect(read()).toHaveProperty('customScopes', null);

@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-04: Smart Compact package rollback
 
-- [Managed Smart Compact](agents.md#req-agent-222-pi-smart-compact-defaults) returns to 10.8.1 with the startup profile unchanged. Bump Shadow Pins skips 10.9.0, not later releases.
+- [Managed Smart Compact](agents.md#req-agent-222-pi-smart-compact-defaults) returns to 10.8.1 with the startup profile unchanged. [Bump Shadow Pins](operations.md#req-ops-025-pi-preseed-bump-artifact-coherence) skips 10.9.0, not later releases.
 
 ## 2026-12-04: Custom integration scopes
 

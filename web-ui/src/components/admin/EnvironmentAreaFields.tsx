@@ -113,9 +113,11 @@ const EnvironmentAreaFields: Component<Props> = (props) => {
       {field('signInUrl', 'Corporate GitHub sign-in URL (optional)', 'url')}
       {field('appClientId', 'GitHub App client ID')}{field('appReplacementSecret', 'Replacement App secret', 'password', '')}{field('oauthClientId', 'OAuth client ID')}{field('oauthReplacementSecret', 'Replacement OAuth secret', 'password', '')}
       <Show when={githubProvider() === 'oauth'}><CustomScopeFields saved={text(current().customScopes)} /></Show>
-      <Show when={githubProvider() === 'app' && current().customScopesActive === true}>
+      <Show when={githubProvider() === 'app' && (current().customScopesActive === true || current().customScopesActive === null)}>
         <div class="admin-form-wide">
-          <p class="admin-help-text">GitHub Connect currently uses an OAuth App with these custom scopes: <code>{text(current().customScopes).split('\n').join(', ')}</code>.</p>
+          <p class="admin-help-text">{current().customScopesActive === true
+            ? 'GitHub Connect currently uses an OAuth App with these custom scopes:'
+            : 'Codeflare could not verify which GitHub provider is active. Saved custom scopes:'} <code>{text(current().customScopes).split('\n').join(', ')}</code>.</p>
           {toggle('resetCustomScopes', 'Reset custom OAuth scopes')}
         </div>
       </Show>
