@@ -274,7 +274,7 @@ class CloudflareOAuthProvider implements CloudflareOAuthProviderInterface {
       });
       if (!response.ok) throw new Error(`Cloudflare token revocation failed with HTTP ${response.status}`);
     } catch (err) {
-      logger.warn('Cloudflare token revoke failed; retaining local retry state', { err: String(err) });
+      logger.warn('Cloudflare token revoke failed', { err: String(err) });
       throw err;
     }
   }
