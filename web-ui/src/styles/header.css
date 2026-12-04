@@ -671,3 +671,13 @@
   background: var(--color-accent);
   color: var(--color-accent-contrast);
 }
+
+/* The workspace provides its own shade during a switch. Keep header links usable. */
+.header-user-dropdown-overlay.workspace-mode-overlay--pending {
+  pointer-events: none;
+  background: transparent;
+}
+
+.workspace-mode-overlay--pending > .header-user-dropdown {
+  pointer-events: auto;
+}

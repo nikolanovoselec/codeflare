@@ -83,6 +83,11 @@ export default function PiWorkspaceMode(props: PiWorkspaceModeBinding & { presen
     if (active !== previous && open()) close();
     return active;
   }, props.value);
+  createEffect((previous?: PiSurface) => {
+    const pending = props.pendingTarget;
+    if (previous && !pending && open()) close();
+    return pending;
+  });
   const toggle = () => {
     if (open()) { close(); return; }
     const rect = trigger?.getBoundingClientRect();
@@ -120,7 +125,8 @@ export default function PiWorkspaceMode(props: PiWorkspaceModeBinding & { presen
       </span>
       <Show when={open()}>
         <Portal>
-          <div class="header-user-dropdown-overlay" data-testid="workspace-mode-overlay"
+          <div class="header-user-dropdown-overlay"
+            classList={{ 'workspace-mode-overlay--pending': !!props.pendingTarget }} data-testid="workspace-mode-overlay"
             onClick={event => { if (event.target === event.currentTarget) close(); }}>
             <div ref={element => {
               popup = element;

@@ -3,6 +3,7 @@ import Header from './Header';
 import TerminalArea from './TerminalArea';
 import PiWebChat, { type ChatConversationAction, type ChatPanelSize } from './PiWebChat';
 import PiWebSwitchControls from './PiWebSwitchControls';
+import ScrambleText from './ScrambleText';
 import { createPiWebSurface, isPiWebSwitchPending } from '../hooks/usePiWebSurface';
 import type { PiWebStatus } from '../api/pi-web';
 import { canChoosePiSurface, isPiWebSession } from '../lib/pi-web-session';
@@ -11,6 +12,7 @@ import SettingsPanel from './SettingsPanel';
 import StoragePanel from './StoragePanel';
 import SplashCursor from './SplashCursor';
 import '../styles/layout.css';
+import '../styles/session-status-label.css';
 import { sessionStore, isAtUsageQuota, getUsageWarningLevel, getDismissedQuotaLevel, setDismissedQuotaLevel } from '../stores/session';
 import { isStartingChatClone } from '../stores/clone-attempts';
 import { clearVibeStartWarning, getVibeStartWarning, withVibeStartWarning } from '../stores/vibe-start-warnings';
@@ -387,6 +389,13 @@ const Layout: Component<LayoutProps> = (props) => {
     if (!shown || status?.phase === 'failed' || status?.phase === 'uncertain') return undefined;
     return piWebSwitchingTarget() ?? (isPiWebSwitchPending(status) ? status?.target :
       status?.phase === 'complete' && status.surface !== shown ? status.surface ?? undefined : undefined);
+  };
+  const switchLoadingWord = () => {
+    const target = handoffTarget();
+    // Conversation selection isn't a surface switch. A native question must
+    // remain interactive while the destination is still opening.
+    if (!showTerminal() || !target || target === displayedPi().surface || piWebStatus()?.startupQuestion) return;
+    return target === 'chat' ? 'VIBES' : 'TERMINAL';
   };
   const prepareNativeTerminal = () => (handoffTarget() === 'terminal' && piWebStatus()?.surface === 'terminal')
     || (handoffTarget() === 'chat' && displayedPi().surface === 'terminal' && !!piWebStatus()?.startupQuestion);
@@ -1649,6 +1658,12 @@ const Layout: Component<LayoutProps> = (props) => {
             onSettingsClick={handleSettingsClick}
             enterpriseMode={props.enterpriseMode}
           />
+          <Show when={switchLoadingWord()}>{word => (
+            <div class="layout-switch-shade session-status-label" role="status" aria-live="off" aria-label={`LOADING ${word()}`}>
+              <span class="session-status-label__word" aria-hidden="true"><ScrambleText text="LOADING" skipInitialHold /></span>
+              <span class="session-status-label__word" aria-hidden="true"><ScrambleText text={word()} skipInitialHold /></span>
+            </div>
+          )}</Show>
         </div>
       </div>
 

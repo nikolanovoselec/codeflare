@@ -1479,7 +1479,17 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       fireEvent.click(screen.getByRole('button', { name: 'Code Mode' }));
       await waitFor(() => expect(screen.getByRole('button', { name: 'Code Mode' })).toBeDisabled());
       expect(screen.queryByRole('button', { name: 'Cancel switch' })).not.toBeInTheDocument();
+      const shade = await screen.findByRole('status', { name: 'LOADING TERMINAL' });
+      expect(shade).toBeVisible();
+      expect(screen.getByRole('banner')).not.toContainElement(shade);
+      expect(screen.getByRole('button', { name: 'Dashboard' })).toBeEnabled();
       expect(screen.getByTitle('Pi Chat')).toBe(frame);
+      phase = 'failed';
+      document.dispatchEvent(new Event('visibilitychange'));
+      await waitFor(() => expect(screen.queryByRole('status', { name: 'LOADING TERMINAL' })).not.toBeInTheDocument());
+      expect(screen.queryByRole('group', { name: 'Workspace mode options' })).not.toBeInTheDocument();
+      expect(screen.getByTitle('Pi Chat')).toBe(frame);
+      expect(frame.closest('[inert]')).toBeNull();
     } finally { cleanup(); vi.unstubAllGlobals(); }
   });
 
@@ -1525,6 +1535,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
       try { document.dispatchEvent(new Event('visibilitychange')); } finally { visible.mockRestore(); }
       expect(reconnectOnVisibilityReturn).toHaveBeenCalledWith(undefined, [`${id}:1`]);
+      expect(screen.getByRole('status', { name: 'LOADING TERMINAL' })).toBeVisible();
       expect(pane).not.toBeVisible();
       expect(pane).toHaveAttribute('data-focused', 'false');
       expect(source).toBeVisible();
@@ -1532,6 +1543,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       expect(screen.getByRole('button', { name: 'Code Mode' })).toBeDisabled();
       setConnection('connected');
       await waitFor(() => expect(pane).toBeVisible());
+      expect(screen.queryByRole('status', { name: 'LOADING TERMINAL' })).not.toBeInTheDocument();
       expect(pane).toHaveAttribute('data-focused', 'true');
       expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
       expect(screen.queryByRole('group', { name: 'Vibe Chat' })).not.toBeInTheDocument();
@@ -1601,6 +1613,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       if (!(waiting instanceof HTMLIFrameElement)) throw new Error('Expected the replacement stock Chat frame');
       expect(waiting).not.toBe(original);
       expect(waiting).not.toBeVisible();
+      expect(screen.getByRole('status', { name: 'LOADING VIBES' })).toBeVisible();
       expect(screen.getByTestId('workspace-content')).toBeVisible();
       vi.useFakeTimers();
       const attachDocument = (frame: HTMLIFrameElement) => {
@@ -1629,6 +1642,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
           await vi.advanceTimersByTimeAsync(2000);
           expect(screen.getByTitle('Pi Chat')).toBe(frame);
           expect(frame).toBeVisible();
+          expect(screen.queryByRole('status', { name: 'LOADING VIBES' })).not.toBeInTheDocument();
           expect(screen.queryByTestId('workspace-content')).not.toBeInTheDocument();
           expect(screen.getByRole('button', { name: 'Workspace mode: Vibe Mode' })).toBeEnabled();
           expect(screen.queryByRole('button', { name: /reload chat|retry switch/i })).not.toBeInTheDocument();
@@ -1648,6 +1662,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       await Promise.resolve();
       await vi.advanceTimersByTimeAsync(5000);
       expect(waiting).toBeVisible();
+      expect(screen.queryByRole('status', { name: 'LOADING VIBES' })).not.toBeInTheDocument();
       expect(screen.queryByTestId('workspace-content')).not.toBeInTheDocument();
       expect(notice).toBeVisible();
       const { sessionStore } = await import('../../stores/session');
@@ -1820,7 +1835,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       statusUnavailable = true;
       document.dispatchEvent(new Event('visibilitychange'));
       expect(await screen.findByText('Could not read the current Pi surface.')).toBeVisible();
-      expect(notice).not.toBeInTheDocument();
+      expect(screen.queryByText('Chat was stopped. Code opened the last saved branch.')).not.toBeInTheDocument();
       expect(requests).toEqual([]);
     } finally { cleanup(); vi.unstubAllGlobals(); }
   });

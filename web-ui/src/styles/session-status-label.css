@@ -1,0 +1,22 @@
+:where(.session-status-label) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding-inline: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xl);
+  line-height: 1.125;
+  font-weight: var(--font-semibold);
+  text-transform: uppercase;
+}
+
+.session-status-label__word {
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  text-align: center;
+  background: #000;
+  padding: var(--space-1) var(--space-2);
+}

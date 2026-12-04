@@ -10,6 +10,7 @@ import { getSleepTimerInfo } from '../lib/sleep-timer';
 import { isShutdownInProgress, sessionCardStatus, terminalPresentation, vscodePresentation, type BackendLifecycle } from '../lib/session-presentation';
 import '../styles/stat-cards.css';
 import '../styles/session-stat-card.css';
+import '../styles/session-status-label.css';
 
 const statusDotVariant: Record<SessionStatus, 'success' | 'warning' | 'error' | 'default' | 'idle'> = {
   running: 'success',
@@ -216,10 +217,10 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
       </div>
 
       <Show when={shutdownLabel()}>{label => (
-        <div class="session-stat-card__shutdown-notice" classList={{ 'session-stat-card__shutdown-notice--model': showDefaultModelHint() }}
+        <div class="session-stat-card__shutdown-notice session-status-label" classList={{ 'session-stat-card__shutdown-notice--model': showDefaultModelHint() }}
           role="status" aria-label={showDefaultModelHint() ? 'Memory failed. Set default /model.' : label()}>
           <For each={showDefaultModelHint() ? ['MEMORY FAILED', 'SET DEFAULT /MODEL'] : label().split(' ')}>{word => (
-            <span class="session-stat-card__subtitle-word"><span>{word}</span></span>
+            <span class="session-status-label__word"><span>{word}</span></span>
           )}</For>
         </div>
       )}</Show>

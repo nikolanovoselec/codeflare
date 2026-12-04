@@ -30,6 +30,18 @@ html, body {
   position: relative;
 }
 
+.layout-middle:has(> .layout-switch-shade) > .layout-main {
+  isolation: isolate;
+}
+
+.layout-switch-shade {
+  position: absolute;
+  z-index: 40;
+  inset: 0;
+  background: rgb(0 0 0 / 50%);
+  color: #fff;
+}
+
 .layout-main {
   flex: 1;
   display: flex;
