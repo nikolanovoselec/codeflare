@@ -95,7 +95,7 @@ function loadJobs(repo, runId, run) {
   try {
     return ghApi(repo, `actions/runs/${runId}/jobs?per_page=100`);
   } catch (error) {
-    if (!/^gh: [^\r\n]*\(HTTP 50[234]\)\r?$/m.test(error.stderr ?? '')
+    if (!/^gh: (?:HTTP 50[234]|[^\r\n]*\(HTTP 50[234]\))\r?$/m.test(error.stderr ?? '')
       || !Number.isSafeInteger(run?.check_suite_id) || run.check_suite_id < 1) throw error;
   }
 
