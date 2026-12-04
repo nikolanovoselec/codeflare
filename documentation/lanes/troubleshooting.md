@@ -252,7 +252,7 @@ A classic OAuth App allows one callback URL, so each deployment domain needs its
 
 **Known rotation limitation.** [REQ-AGENT-230](../../sdd/spec/setup.md#req-agent-230-administrator-cloudflare-oauth-client-configuration) records creation-secret authentication and failed rotated secrets. That limitation does not establish permanent global client bricking or irreversible public visibility.
 
-**Diagnose:** Inspect the existing provider `error_description` without exposing codes, tokens or secrets. Successful consent alone is not exchange evidence.
+**Diagnose:** Use the application log’s OAuth error category, provider HTTP status, and request ID to correlate the failure. Codeflare does not log the provider’s raw error description. Cloudflare’s automatic request metadata can still contain the callback query; do not copy it into tickets or diagnostics. Successful consent alone is not exchange evidence.
 
 **Fix:** Correct the method through an authorized operator; do not switch methods or replay real codes as a probe. For the known rotation case, use the approved provider recovery/client-replacement procedure and save the intended client id/creation secret in admin Setup. Credential replacement and leaked-secret incident handling require explicit authorization, not repeated rotation as a presumed fix. Visibility/publisher changes belong to current provider documentation.
 

@@ -366,6 +366,25 @@ describe('cleanupUserData', () => {
     expect(await mockKV.get(`r2token:${email}`)).toBeNull();
   });
 
+  it('REQ-AUTH-018 AC3: bucket cleanup can retry after a versioned Cloudflare grant is revoked', async () => {
+    mockKV._store.set('setup:account_id', 'test-account-id');
+    mockKV._store.set('setup:cloudflare_oauth_client_id', 'cf-client');
+    mockKV._set('setup:cloudflare_oauth_client_secret', { secret: 'cf-secret' });
+    const env = createEnv();
+    await storeCloudflareConnection(env, bucketName, { source: 'oauth', accessToken: 'cf-before-cleanup' });
+    const requests: string[] = [];
+    mockFetch.mockImplementation(async (input: string) => {
+      const path = new URL(input).pathname;
+      requests.push(path);
+      if (path === '/oauth2/revoke') return new Response(null, { status: 200 });
+      return new Response(null, { status: requests.length === 2 ? 409 : 404 });
+    });
+    await expect(cleanupUserData(email, env)).rejects.toThrow('Bucket deletion could not be confirmed');
+    expect(await mockKV.get(`deploy-keys:${bucketName}`)).toBeNull();
+    await expect(cleanupUserData(email, env)).resolves.toMatchObject({ bucketDeleted: true });
+    expect(requests.filter(path => path === '/oauth2/revoke')).toEqual(['/oauth2/revoke']);
+  });
+
   it('retries bucket deletion when objects were emptied and first DELETE returns BucketNotEmpty', async () => {
     mockKV._store.set('setup:account_id', 'test-account-id');
     // emptyR2Bucket deleted objects, triggering retry logic

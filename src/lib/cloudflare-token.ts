@@ -17,7 +17,7 @@ import { z } from 'zod';
 import type { DeployKeys, Env } from '../types';
 import { SETUP_KEYS } from './kv-keys';
 import { getAndDecrypt, getOrImportKey } from './kv-crypto';
-import { beginCloudflareCredentialWrite, CloudflareCredentialWriteRefused, readCloudflareDeployKeys, writeCloudflareDeployKeys } from './deploy-credentials';
+import { beginCloudflareCredentialWrite, CloudflareCredentialWriteRefused, readCloudflareCredential, readCloudflareDeployKeys, writeCloudflareDeployKeys, type CloudflareDeployKeys } from './deploy-credentials';
 import { CLOUDFLARE_OAUTH_TOKEN_PLACEHOLDER } from './constants';
 import { isEnterpriseMode } from './subscription';
 import { createLogger } from './logger';
@@ -78,6 +78,7 @@ export async function storeCloudflareConnection(
   conn: CloudflareConnection,
   accessibleAccounts?: readonly CloudflareAccount[],
   expectedEpoch?: string,
+  expectedRevision?: string | null,
 ): Promise<string | undefined> {
   const existing = (await readCloudflareDeployKeys(env, bucketName)) ?? {};
   const previousAccountId = existing.cloudflareAccountId ?? undefined;
@@ -94,7 +95,7 @@ export async function storeCloudflareConnection(
     cloudflareTokenExpiresAt: conn.expiresAt ?? null,
     cloudflareAccountId: accountId ?? null,
   };
-  await writeCloudflareDeployKeys(env, bucketName, updated, expectedEpoch);
+  await writeCloudflareDeployKeys(env, bucketName, updated, expectedEpoch, expectedRevision);
   return accountId;
 }
 
@@ -108,7 +109,9 @@ export async function getCloudflareConnectionStatus(
   env: Env,
   bucketName: string,
 ): Promise<{ connected: boolean; accountId?: string; source?: CloudflareTokenSource }> {
-  const conn = readConnection(await readCloudflareDeployKeys(env, bucketName));
+  const { keys, awaitingVisibility } = await readCloudflareCredential(env, bucketName);
+  if (awaitingVisibility) throw new CloudflareCredentialWriteRefused();
+  const conn = readConnection(keys);
   if (!conn) return { connected: false };
   return { connected: true, accountId: conn.accountId, source: conn.source };
 }
@@ -183,7 +186,21 @@ interface TokenResponse {
   token_type?: string;
   scope?: string;
   error?: string;
-  error_description?: string;
+}
+
+const TOKEN_ERROR_CODES = new Set([
+  'invalid_request', 'invalid_client', 'invalid_grant', 'unauthorized_client',
+  'unsupported_grant_type', 'invalid_scope', 'server_error', 'temporarily_unavailable',
+]);
+
+export class CloudflareTokenEndpointError extends Error {
+  readonly providerCode: string;
+  constructor(readonly providerStatus: number, error: unknown) {
+    const code = typeof error === 'string' && TOKEN_ERROR_CODES.has(error) ? error : 'unexpected_response';
+    const hint = code === 'invalid_client' ? '; verify the registered client and client_secret_post authentication' : '';
+    super(`Cloudflare token endpoint error: ${code} (HTTP ${providerStatus})${hint}`);
+    this.providerCode = code;
+  }
 }
 
 /** Standard OAuth2 token-endpoint POST (client_secret_post, form-encoded). */
@@ -194,12 +211,7 @@ async function postToken(body: Record<string, string>): Promise<TokenResponse> {
     body: new URLSearchParams(body).toString(),
     signal: AbortSignal.timeout(10000),
   });
-  // Parse the JSON body even on a non-2xx: Cloudflare returns an RFC 6749 OAuth error
-  // (`error` + `error_description`) that names the actual cause — e.g. `invalid_client`
-  // "...client supports 'none', but 'client_secret_post' was requested; configure the
-  // OAuth client's token_endpoint_auth_method...". Surfacing it turns an opaque
-  // "returned 401" into an actionable message in the connect logs (the failure that made
-  // this a mystery). The auth method itself is unchanged — still client_secret_post.
+  // Keep the standard OAuth category on non-2xx; provider descriptions can echo secrets.
   let data: TokenResponse = {};
   try {
     data = (await res.json()) as TokenResponse;
@@ -207,8 +219,7 @@ async function postToken(body: Record<string, string>): Promise<TokenResponse> {
     // Non-JSON body (unexpected) — fall back to the status code in the throw below.
   }
   if (!res.ok || data.error || !data.access_token) {
-    const detail = data.error_description || data.error || `HTTP ${res.status}`;
-    throw new Error(`Cloudflare token endpoint error: ${detail}`);
+    throw new CloudflareTokenEndpointError(res.status, data.error);
   }
   return data;
 }
@@ -319,7 +330,8 @@ export { connectStateSecret } from './github-token';
  * token cannot be refreshed — fail closed: never returns a stale token.
  */
 export async function getValidCloudflareToken(env: Env, bucketName: string): Promise<string | null> {
-  const conn = readConnection(await readCloudflareDeployKeys(env, bucketName));
+  const { keys, revision } = await readCloudflareCredential(env, bucketName);
+  const conn = readConnection(keys);
   if (!conn) return null;
 
   // Manual PAT and OAuth tokens without an expiry have nothing to refresh.
@@ -334,7 +346,7 @@ export async function getValidCloudflareToken(env: Env, bucketName: string): Pro
     const refreshed = await provider.refresh(conn.refreshToken);
     // Preserve the selected account across a refresh.
     refreshed.accountId = conn.accountId;
-    await storeCloudflareConnection(env, bucketName, refreshed);
+    await storeCloudflareConnection(env, bucketName, refreshed, undefined, undefined, revision);
     return refreshed.accessToken;
   } catch (err) {
     logger.warn('Cloudflare token refresh failed; failing closed', { err: String(err) });
@@ -421,26 +433,31 @@ export async function setCloudflareAccount(
   if (!token) return false;
   const accounts = await fetchCloudflareAccounts(token).catch(() => null);
   if (!accounts || !accounts.some((a) => a.id === accountId)) return false;
-  // Re-read AFTER the refresh so a rotated token is not clobbered by a stale copy.
-  const conn = readConnection(await readCloudflareDeployKeys(env, bucketName));
-  if (!conn) return false;
-  await storeCloudflareConnection(env, bucketName, { ...conn, accountId });
+  // Re-read after refresh and bind selection to the token whose accounts were checked.
+  const { keys, revision } = await readCloudflareCredential(env, bucketName);
+  const conn = readConnection(keys);
+  if (!conn || conn.accessToken !== token) return false;
+  await storeCloudflareConnection(env, bucketName, { ...conn, accountId }, undefined, undefined, revision);
   return true;
 }
 
-/** Confirm provider revocation before clearing the stored grant. */
-export async function revokeCloudflareConnection(env: Env, bucketName: string): Promise<void> {
-  const conn = readConnection(await readCloudflareDeployKeys(env, bucketName));
-  if (conn && conn.source === 'oauth') {
-    const provider = await getCloudflareProvider(env);
-    // Revoke the refresh token when present — per RFC 7009 that invalidates the whole
-    // grant family, not just the short-lived access token.
-    if (!provider) throw new Error('Cloudflare provider unavailable; retaining local retry state');
-    await provider.revoke(conn.refreshToken ?? conn.accessToken);
-  }
+async function revokeConnection(env: Env, conn: CloudflareConnection | null): Promise<void> {
+  if (conn?.source !== 'oauth') return;
+  const provider = await getCloudflareProvider(env);
+  if (!provider) throw new Error('Cloudflare provider unavailable; retaining local retry state');
+  await provider.revoke(conn.refreshToken ?? conn.accessToken);
+}
+
+/** Cleanup owns the write gate and revokes before erasing the retained record. */
+export async function revokeCloudflareConnection(env: Env, keys: CloudflareDeployKeys | null): Promise<void> {
+  await revokeConnection(env, readConnection(keys));
 }
 
 export async function disconnectCloudflare(env: Env, bucketName: string): Promise<void> {
-  await revokeCloudflareConnection(env, bucketName);
-  await clearCloudflareConnection(env, bucketName);
+  const { keys, revision, awaitingVisibility } = await readCloudflareCredential(env, bucketName);
+  if (awaitingVisibility) throw new CloudflareCredentialWriteRefused();
+  const conn = readConnection(keys);
+  if (!conn) return;
+  await revokeConnection(env, conn);
+  await writeCloudflareDeployKeys(env, bucketName, {}, undefined, revision);
 }

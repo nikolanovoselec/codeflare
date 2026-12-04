@@ -246,6 +246,28 @@ describe('getValidCloudflareToken', () => {
     expect(raw.cloudflareAccountId).toBe('acct-keep');
   });
 
+  it('REQ-AGENT-018: an in-flight refresh cannot restore a disconnected Cloudflare grant', async () => {
+    configureClient();
+    const owner = env();
+    await storeCloudflareConnection(owner, BUCKET, { accessToken: 'cf-old', source: 'oauth',
+      refreshToken: 'old-refresh', expiresAt: Date.now() - 1000 });
+    let started!: () => void;
+    let release!: () => void;
+    const refreshStarted = new Promise<void>(resolve => { started = resolve; });
+    const refreshReleased = new Promise<void>(resolve => { release = resolve; });
+    mockFetch.mockImplementationOnce(async () => {
+      started();
+      await refreshReleased;
+      return ok({ access_token: 'cf-late', refresh_token: 'late-refresh', expires_in: 3600 });
+    }).mockResolvedValueOnce(ok({}));
+    const pending = getValidCloudflareToken(owner, BUCKET);
+    await refreshStarted;
+    try { await disconnectCloudflare(owner, BUCKET); }
+    finally { release(); }
+    expect(await pending).toBeNull();
+    expect(await getCloudflareConnectionStatus(owner, BUCKET)).toEqual({ connected: false });
+  });
+
   it('fails closed (null) when an expired oauth token has no refresh token', async () => {
     mockKV._set(KEY, {
       cloudflareApiToken: 'cf_dead',
@@ -423,9 +445,7 @@ describe('CloudflareOAuthProvider', () => {
     await expect(p!.exchangeCode('bad', 'https://app/cb')).rejects.toThrow();
   });
 
-  it('surfaces Cloudflare error_description from a non-2xx response (invalid_client diagnosability)', async () => {
-    // Previously a non-ok response threw an opaque "returned 401" WITHOUT reading the body,
-    // hiding the actual cause. The body must now be parsed and its error_description surfaced.
+  it('reports a safe invalid_client diagnostic without exposing the provider description', async () => {
     configureClient();
     const p = await getCloudflareProvider(env());
     mockFetch.mockResolvedValueOnce({
@@ -433,12 +453,13 @@ describe('CloudflareOAuthProvider', () => {
       status: 401,
       json: async () => ({
         error: 'invalid_client',
-        error_description: "the client supports 'none', but 'client_secret_post' was requested",
+        error_description: 'synthetic-private-provider-text',
       }),
     });
-    // Asserts the server's diagnostic propagates (a contract value), not the opaque status —
-    // reverting to "returned 401" (no body read) fails this.
-    await expect(p!.exchangeCode('code', 'https://app/cb')).rejects.toThrow(/client_secret_post/);
+    const failure = await p!.exchangeCode('code', 'https://app/cb').catch((error: unknown) => error);
+    expect(failure).toMatchObject({ providerCode: 'invalid_client', providerStatus: 401 });
+    expect((failure as Error).message).toContain('client_secret_post');
+    expect((failure as Error).message).not.toContain('synthetic-private-provider-text');
   });
 });
 
@@ -499,6 +520,7 @@ describe('connectCloudflare', () => {
     const owner = env();
     owner.CONTAINER = { getByName: () => ({
       readOwnedCloudflareEpoch: async () => 'current-epoch',
+      readOwnedCloudflareRevision: async () => null,
       async writeOwnedCloudflareDeployKeys(bucket: string, keys: CloudflareDeployKeys) {
         await persistCloudflareDeployKeys(owner, bucket, keys);
         throw new Error('Write result unavailable');

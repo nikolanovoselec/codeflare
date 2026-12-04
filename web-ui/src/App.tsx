@@ -104,6 +104,7 @@ const AppContent: Component = () => {
         window.location.assign('/app/');
         return;
       }
+      storageStore.setDownloadsDisabled(user.downloadsDisabled === true);
       recoverPortals(user.email);
     } catch (err) {
       markAuthRedirect(err);

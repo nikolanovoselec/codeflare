@@ -9,7 +9,7 @@ import { authMiddleware, AuthVariables } from '../middleware/auth';
 import { AppError, ForbiddenError, ValidationError } from '../lib/error-types';
 import { isEnterpriseMode } from '../lib/subscription';
 import { getOrImportKey } from '../lib/kv-crypto';
-import { readDeployCredentials, writeCloudflareDeployKeys } from '../lib/deploy-credentials';
+import { CloudflareCredentialWriteRefused, readCloudflareCredential, readDeployCredentials, readGithubDeployKeys, writeCloudflareDeployKeys } from '../lib/deploy-credentials';
 import { clearGithubConnection, storeGithubConnection } from '../lib/github-token';
 import { maskSecret, parseJsonBody } from '../lib/request-helpers';
 import { createRateLimiter } from '../middleware/rate-limit';
@@ -125,8 +125,14 @@ app.put('/', mutationRateLimiter, async (c) => {
   const body = await parseJsonBody(c, UpdateDeployKeysBody);
 
   const cryptoKey = await getOrImportKey(c.env);
-  const existing = await readDeployCredentials(c.env, bucketName, cryptoKey) ?? {};
-  const updated: DeployKeys = { ...existing };
+  // An account-only edit must not save a credential read before a concurrent Disconnect.
+  const accountOnly = body.cloudflareApiToken === undefined && body.cloudflareAccountId !== undefined;
+  const [github, cloudflare] = await Promise.all([
+    accountOnly ? readGithubDeployKeys(c.env, bucketName, cryptoKey) : readDeployCredentials(c.env, bucketName, cryptoKey),
+    accountOnly ? readCloudflareCredential(c.env, bucketName, cryptoKey) : null,
+  ]);
+  if (cloudflare?.awaitingVisibility) throw new CloudflareCredentialWriteRefused();
+  const updated: DeployKeys = { ...github, ...cloudflare?.keys };
   let validatedCloudflareAccounts: CloudflareAccount[] | undefined;
 
   if (typeof body.githubToken === 'string') await validateGithubToken(body.githubToken);
@@ -170,7 +176,7 @@ app.put('/', mutationRateLimiter, async (c) => {
   // Validate the full request before writing either provider. A Cloudflare-only
   // update must never put a snapshot of the GitHub grant back into KV.
   const updateCloudflare = body.cloudflareApiToken !== undefined || body.cloudflareAccountId !== undefined;
-  if (updateCloudflare) await writeCloudflareDeployKeys(c.env, bucketName, updated);
+  if (updateCloudflare) await writeCloudflareDeployKeys(c.env, bucketName, updated, undefined, cloudflare?.revision);
   const githubToken = body.githubToken;
   if (githubToken !== undefined) {
     await confirmGithubWrite(() => githubToken === null

@@ -2545,6 +2545,9 @@ None.
 
 **Constraints:**
 
+- Confirm revocation before clearing. A stale record cannot restore a disconnected grant, and delayed Disconnect or renewal cannot overwrite a newer revision. <!-- @impl: src/lib/deploy-credentials.ts::readCloudflareDeployKeys --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-018: confirmed Disconnect stays disconnected when KV serves the previous grant) --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-018: a late Disconnect leaves a newer authorization connected) --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (REQ-AGENT-018: an in-flight refresh cannot restore a disconnected Cloudflare grant) -->
+- A confirmed authorization not yet visible in KV reports temporary unavailability, not disconnection. <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-018: status does not claim disconnected before the new authorization is visible in KV) -->
+- Failed Disconnect retains the connection for retry and is visible in Settings. <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-018: failed revocation does not disconnect the saved grant) --> <!-- @test: web-ui/src/__tests__/components/settings/DeployKeysSection.test.tsx (REQ-AGENT-018: failed Disconnect shows an error without hiding the connected grant) -->
 - Must comply with [CON-SEC-003](constraints.md#con-sec-003-credentials-encrypted-at-rest-when-encryption_key-configured)
 
 **Priority:** P1
@@ -4496,6 +4499,7 @@ None.
 - The operator's OAuth client must be registered with `token_endpoint_auth_method = client_secret_post`.
 - Only the secret returned at Cloudflare OAuth client creation authenticates; rotated secrets do not.
 - [REQ-AGENT-313](#req-agent-313-cloudflare-custom-oauth-scope-requests) governs custom scope requests. The exact OAuth scope set must be granted on the operator's client — see the [Configuration](../../documentation/lanes/configuration.md) lane and verify against `GET /client/v4/oauth/scopes`.
+- Cloudflare Connect callback error messages log only allowlisted OAuth diagnostics and the request ID when available; they exclude provider text, authorization codes and state. Cloudflare’s automatic request-URL retention is outside this application guarantee. <!-- @impl: src/routes/cloudflare-auth.ts::app --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (OAuth callback diagnostics exclude provider text, the code, and state) -->
 
 **Priority:** P1
 

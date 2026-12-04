@@ -1,4 +1,4 @@
-import { Component, Show, onMount, onCleanup, createSignal, createMemo, createEffect } from 'solid-js';
+import { Component, Show, on, createSignal, createMemo, createEffect } from 'solid-js';
 import { storageStore } from '../stores/storage';
 import { sessionStore } from '../stores/session';
 import { downloadFile, type DownloadResult } from '../lib/download';
@@ -11,7 +11,7 @@ import FileList from './storage/FileList';
 import UploadQueue from './storage/UploadQueue';
 import '../styles/storage-browser.css';
 
-const StorageBrowser: Component = () => {
+const StorageBrowser: Component<{ active?: boolean }> = (props) => {
   const [isDragOver, setIsDragOver] = createSignal(false);
   // SEARCH UI DISABLED 2026-05-18 (sync-v2): the setter is unused at
   // runtime because the toolbar button that flipped it was removed.
@@ -26,27 +26,11 @@ const StorageBrowser: Component = () => {
 
   let searchInputRef: HTMLInputElement | undefined;
 
-  onMount(() => {
+  createEffect(on(() => props.active !== false, (active) => {
+    if (!active) return;
     void storageStore.refreshListingOnReturn();
-    // Re-pull the view-only flag so the Download button reflects a toggle flipped
-    // after the app loaded (the flag is otherwise set once at startup).
-    void storageStore.refreshDownloadsDisabled();
-
-    // Keep periodic quota/stats updates independent of the file listing.
-    const refreshInterval = setInterval(() => {
-      const hasActiveUploads = storageStore.uploads.some(
-        (u) => u.status === 'uploading' || u.status === 'pending'
-      );
-      const hasSelections = storageStore.selectedKeys.length > 0 ||
-                           storageStore.selectedPrefixes.length > 0;
-
-      if (!hasActiveUploads && !hasSelections && !storageStore.loading) {
-        void storageStore.fetchStats();
-      }
-    }, 30_000);
-
-    onCleanup(() => clearInterval(refreshInterval));
-  });
+    void storageStore.fetchStats();
+  }));
 
   const isHiddenPath = (path: string): boolean =>
     path.split('/').filter(Boolean).some((segment) => segment.startsWith('.'));

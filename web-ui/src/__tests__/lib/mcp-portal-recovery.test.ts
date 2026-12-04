@@ -84,20 +84,23 @@ describe('transparent MCP portal SSO recovery', () => {
     expect(navigations).toEqual([]);
   });
 
-  it('checks only while visible and schedules the next visible check after 60 seconds', async () => {
-    let rootState: Result = authorization();
-    recover.mockImplementation(async () => rootState);
+  it('REQ-AGENT-226 AC6: a visible idle app does not repeat MCP discovery or recovery', async () => {
+    const requests: string[] = [];
+    statuses.mockImplementation(async () => { requests.push('list'); return [first]; });
+    let rootState: Result = { state: 'unavailable' };
+    recover.mockImplementation(async () => { requests.push('recover'); return rootState; });
     const helper = create();
     visibility = 'hidden';
     await helper.check();
-    expect(navigations).toEqual([]);
+    expect(requests).toEqual([]);
     visibility = 'visible';
-    rootState = { state: 'unavailable' };
     await helper.check();
+    expect(requests).toEqual(['list', 'recover']);
     rootState = authorization();
-    await vi.advanceTimersByTimeAsync(59_999);
+    await vi.advanceTimersByTimeAsync(360_000);
+    expect(requests).toEqual(['list', 'recover']);
     expect(navigations).toEqual([]);
-    await vi.advanceTimersByTimeAsync(1);
+    await helper.check();
     expect(navigations).toEqual([SSO]);
   });
 
@@ -120,19 +123,6 @@ describe('transparent MCP portal SSO recovery', () => {
     pending.resolve(authorization());
     await Promise.all([checking, concurrent]);
     expect(overlap).toBe(false);
-    expect(navigations).toEqual([SSO]);
-  });
-
-  it('pause cancels the scheduled retry but allows a later explicit check', async () => {
-    let result: Result = { state: 'unavailable' };
-    recover.mockImplementation(async () => result);
-    const helper = create();
-    await helper.check();
-    helper.pause();
-    result = authorization();
-    await vi.advanceTimersByTimeAsync(180_000);
-    expect(navigations).toEqual([]);
-    await helper.check();
     expect(navigations).toEqual([SSO]);
   });
 

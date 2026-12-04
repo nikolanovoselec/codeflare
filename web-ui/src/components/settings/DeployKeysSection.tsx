@@ -12,6 +12,18 @@ const DeployKeysSection: Component<{ accountSelectionReturn?: boolean }> = (prop
   const conn = createConnections();
   const [cfTier, setCfTier] = createSignal<ScopeTier>('recommended');
 
+  const [disconnectError, setDisconnectError] = createSignal(false);
+  let disconnecting = false;
+
+  const disconnect = async () => {
+    if (disconnecting) return;
+    disconnecting = true;
+    setDisconnectError(false);
+    try { await conn.disconnectCloudflare(); }
+    catch { setDisconnectError(true); }
+    finally { disconnecting = false; }
+  };
+
   onMount(() => { void conn.refreshCloudflare(); });
 
   return (
@@ -38,7 +50,7 @@ const DeployKeysSection: Component<{ accountSelectionReturn?: boolean }> = (prop
           identity={conn.cloudflare().identity}
           identityLabel="Account ID"
           connectUrl={cloudflareConnectUrl()}
-          onDisconnect={() => { void conn.disconnectCloudflare(); }}
+          onDisconnect={() => { void disconnect(); }}
           accounts={conn.cloudflare().accounts}
           selectedAccountId={conn.cloudflare().accountId}
           onSelectAccount={(id) => { void conn.selectCloudflareAccount(id); }}
@@ -47,6 +59,10 @@ const DeployKeysSection: Component<{ accountSelectionReturn?: boolean }> = (prop
           onRetryAccounts={props.accountSelectionReturn
             ? () => conn.refreshCloudflare({ retryAccounts: true }) : undefined}
         />
+
+        <Show when={disconnectError()}>
+          <p class="settings-hint type-hint" role="alert">Could not disconnect Cloudflare. Reload to check the connection, then try again.</p>
+        </Show>
 
         <div class="setting-row setting-row--column-gap">
           <span class="settings-hint type-hint" data-testid="deploy-keys-hint">

@@ -35,7 +35,7 @@ import { authenticateRequest } from '../../lib/access';
 // REQ-AGENT-010: Deploy Credential Storage (GitHub PAT, CF API Token)
 describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () => {
   let mockKV: ReturnType<typeof createMockKV>;
-  const readCredentials = () => readDeployCredentials({ KV: mockKV } as unknown as Env, 'test-bucket', null);
+  const readCredentials = () => readDeployCredentials(withDeployCredentialOwner(mockKV as unknown as Env['KV']), 'test-bucket', null);
 
   function createTestApp(envOverrides: Partial<Env> = {}) {
     const app = new Hono<{ Bindings: Env }>();
@@ -776,7 +776,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
       code: 'DEPLOY_CREDENTIALS_PARTIAL_UPDATE',
       error: 'Cloudflare credential change saved; GitHub credential change could not be confirmed.',
     });
-    expect(await getValidCloudflareToken({ KV: mockKV } as unknown as Env, 'test-bucket'))
+    expect(await getValidCloudflareToken(withDeployCredentialOwner(mockKV as unknown as Env['KV']), 'test-bucket'))
       .toBe(method === 'PUT' ? 'cloudflare-new' : null);
     expect((await readCredentials())?.githubToken).toBe('github-old');
   });

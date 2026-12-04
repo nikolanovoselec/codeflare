@@ -32,6 +32,7 @@ import '../styles/header.css';
 interface HeaderProps {
   workspaceMode?: PiWorkspaceModeBinding;
   userName?: string;
+  enterpriseMode?: boolean;
   onSettingsClick?: () => void;
   onStoragePanelToggle?: () => void;
   onVaultOpen?: () => void;
@@ -68,7 +69,7 @@ const Header: Component<HeaderProps> = (props) => {
   // Probe Gravatar existence once via fetch (no <img onError> console noise).
   createEffect(() => {
     const email = props.userName;
-    if (!email) { setGravatarOk(false); return; }
+    if (props.enterpriseMode || !email) { setGravatarOk(false); return; }
     gravatarExists(email, 48).then(setGravatarOk);
   });
   const [showTimerDropdown, setShowTimerDropdown] = createSignal(false);
@@ -253,7 +254,7 @@ const Header: Component<HeaderProps> = (props) => {
             title="User menu"
             onClick={() => setShowUserMenu(!showUserMenu())}
           >
-            <Show when={props.userName && gravatarOk()} fallback={<Icon path={mdiShieldAccount} size={24} class="header-user-avatar" />}>
+            <Show when={!props.enterpriseMode && props.userName && gravatarOk()} fallback={<Icon path={mdiShieldAccount} size={24} class="header-user-avatar" />}>
               <img
                 src={getGravatarUrl(props.userName!, 48)}
                 alt="Avatar"

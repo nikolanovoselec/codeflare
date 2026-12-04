@@ -1,14 +1,14 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import type { Env } from './types';
 import { getConfiguredMcpPortals, type McpPortal } from './lib/mcp-portals';
-import { getValidMcpPortalToken } from './lib/mcp-portal-token';
+import { getValidMcpPortalToken, type McpPortalTokenFailure } from './lib/mcp-portal-token';
 
 import { createLogger } from './lib/logger';
 
 const logger = createLogger('mcp-portal-interceptor');
 
 export interface McpPortalInterceptorProps { bucket: string; portals: McpPortal[]; strict?: boolean; operator?: boolean }
-const denied = (status: number, code: string) => Response.json({ code, error: 'MCP portal unavailable. Connect or reconnect this portal in Settings.' },
+const denied = (status: number, code: string, error = 'MCP portal unavailable.') => Response.json({ code, error },
   { status, headers: { 'Cache-Control': 'no-store' } });
 
 /** No JSON-RPC parsing/buffering/replay: preserve real upstream streams and statuses. */
@@ -22,12 +22,21 @@ export async function forwardMcpPortal(request: Request, env: Env, props: McpPor
   if (!(await getConfiguredMcpPortals(env.KV)).some(p => p.name === portal.name && p.url === portal.url)) return denied(403, 'MCP_CONFIGURATION_CHANGED');
   if (props.strict && !env.EGRESS) return denied(503, 'MCP_EGRESS_UNAVAILABLE');
   let token: string | null;
+  let failure: McpPortalTokenFailure | undefined;
+  const temporarilyUnavailable = () => denied(503, 'MCP_CREDENTIAL_UNAVAILABLE', 'MCP portal credentials are temporarily unavailable. Try again.');
   try {
-    token = await getValidMcpPortalToken(env, props.bucket, portal, send, failure => {
-      logger.warn('MCP credential unavailable', { portalId: portal.name, ...failure });
+    token = await getValidMcpPortalToken(env, props.bucket, portal, send, outcome => {
+      failure = outcome;
+      logger.warn('MCP credential unavailable', { portalId: portal.name, ...outcome });
     });
-  } catch { return denied(401, 'MCP_RECONNECT_REQUIRED'); }
-  if (!token) return denied(401, 'MCP_RECONNECT_REQUIRED');
+  } catch { return temporarilyUnavailable(); }
+  if (!token) {
+    if (failure?.reason === 'lookup-unavailable' || failure?.reason === 'no-refresh-token'
+        || (failure?.reason === 'refresh-error' && failure.detail === 'invalid_grant')) {
+      return denied(401, 'MCP_RECONNECT_REQUIRED', `Connect or re-authorize MCP portal ${portal.name} in Settings → Model Context Protocol.`);
+    }
+    return temporarilyUnavailable();
+  }
   const headers = new Headers();
   // Forward MCP transport context, never agent-asserted identity/credentials.
   for (const key of ['accept', 'content-type', 'mcp-session-id', 'mcp-protocol-version', 'last-event-id']) {

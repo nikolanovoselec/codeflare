@@ -11,6 +11,10 @@ interface GrantState { revision: number; ciphertext: string | null }
 interface PendingState extends McpPending { expiresAt: number }
 const META = 'mcp:owner';
 const GRANT = 'mcp:grant:';
+const REFRESH = 'mcp:refresh:';
+// The provider request has a 10s timeout. Reclaim a lease after an abandoned invocation.
+const REFRESH_LEASE_MS = 30_000;
+interface RefreshLease { id: string; expiresAt: number }
 const PENDING = 'mcp:pending:';
 const MAX_PENDING_AUTHORIZATIONS = 128;
 const CLOSED = 'MCP offboarding in progress';
@@ -77,22 +81,46 @@ export class McpPortalState {
     if (!result) throw new Error(CLOSED);
     return result;
   }
-  private replace(name: string, expected: McpFence, ciphertext: string, importing: boolean): Promise<McpSnapshot | null> {
+  claimRefresh(name: string, expected: McpFence): Promise<string | null> {
+    portalName(name);
+    return this.storage.transaction(async txn => {
+      const meta = await this.metadata(txn);
+      if (meta.operationId) return null;
+      const current = await this.snapshot(txn, meta, name);
+      if (!current.ciphertext || !sameFence(current.fence, expected)) return null;
+      const key = REFRESH + name;
+      const previous = await txn.get<RefreshLease>(key);
+      if (previous && previous.expiresAt > Date.now()) return null;
+      const id = crypto.randomUUID();
+      await txn.put(key, { id, expiresAt: Date.now() + REFRESH_LEASE_MS } satisfies RefreshLease);
+      return id;
+    });
+  }
+  async releaseRefresh(name: string, id: string): Promise<void> {
+    portalName(name);
+    await this.storage.transaction(async txn => {
+      const key = REFRESH + name;
+      if ((await txn.get<RefreshLease>(key))?.id === id) await txn.delete(key);
+    });
+  }
+  private replace(name: string, expected: McpFence, ciphertext: string, importing: boolean, refreshLease?: string): Promise<McpSnapshot | null> {
     portalName(name); ciphertextOnly(ciphertext);
     return this.storage.transaction(async txn => {
       const meta = await this.metadata(txn);
       if (meta.operationId) return null;
       const before = await this.snapshot(txn, meta, name);
       if (!sameFence(before.fence, expected) || (importing && !before.legacyImportEligible)) return null;
+      if (refreshLease !== undefined && (await txn.get<RefreshLease>(REFRESH + name))?.id !== refreshLease) return null;
       await txn.put(GRANT + name, { revision: before.fence.revision + 1, ciphertext });
+      await txn.delete(REFRESH + name);
       return this.snapshot(txn, meta, name);
     });
   }
   import(name: string, expected: McpFence, ciphertext: string): Promise<McpSnapshot | null> {
     return this.replace(name, expected, ciphertext, true);
   }
-  publish(name: string, expected: McpFence, ciphertext: string): Promise<McpSnapshot | null> {
-    return this.replace(name, expected, ciphertext, false);
+  publish(name: string, expected: McpFence, ciphertext: string, refreshLease?: string): Promise<McpSnapshot | null> {
+    return this.replace(name, expected, ciphertext, false, refreshLease);
   }
   private async prunePending(txn: DurableObjectTransaction): Promise<number> {
     const now = Date.now();
@@ -143,6 +171,7 @@ export class McpPortalState {
       if (meta.operationId) return null;
       const previous = await this.snapshot(txn, meta, name);
       await txn.put(GRANT + name, { revision: previous.fence.revision + 1, ciphertext: null });
+      await txn.delete(REFRESH + name);
       return { previous, current: await this.snapshot(txn, meta, name) };
     });
     if (!result) throw new Error(CLOSED);
@@ -157,7 +186,7 @@ export class McpPortalState {
   beginOffboarding(): Promise<{ operationId: string; epoch: string }> {
     return this.storage.transaction(async txn => {
       const next = { epoch: crypto.randomUUID(), operationId: crypto.randomUUID(), legacyClosed: true };
-      for (const prefix of [GRANT, PENDING]) {
+      for (const prefix of [GRANT, PENDING, REFRESH]) {
         const records = await txn.list({ prefix });
         const keys = [...records.keys()];
         // Durable Object multi-key deletion accepts at most 128 keys per call.

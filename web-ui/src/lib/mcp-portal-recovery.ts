@@ -45,9 +45,7 @@ export function createMcpPortalRecovery(owner: string, navigate: (url: string) =
 
   let disposed = false;
   let navigating = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let inFlight: Promise<void> | undefined;
-  const pause = () => { if (timer !== undefined) clearTimeout(timer); timer = undefined; };
   const active = () => !disposed && !navigating && document.visibilityState !== 'hidden';
   const run = async () => {
     try {
@@ -84,18 +82,14 @@ export function createMcpPortalRecovery(owner: string, navigate: (url: string) =
         disposed = true;
         onAuthError(error);
       }
-      // Transient errors wait for the next visible pass; never manufacture an OAuth redirect.
+      // Transient errors wait for the next authenticated entry or resume.
     }
   };
   const check = (): Promise<void> => {
-    pause();
     if (!active()) return Promise.resolve();
     if (inFlight) return inFlight;
-    inFlight = run().finally(() => {
-      inFlight = undefined;
-      if (active()) timer = setTimeout(() => { void check(); }, 60_000);
-    });
+    inFlight = run().finally(() => { inFlight = undefined; });
     return inFlight;
   };
-  return { check, pause, dispose() { disposed = true; pause(); } };
+  return { check, dispose() { disposed = true; } };
 }

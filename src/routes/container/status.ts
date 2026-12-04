@@ -179,7 +179,6 @@ app.get('/startup-status', async (c) => {
       bucketName: string;
       container: string;
       path: string;
-      email?: string;
       containerStatus?: string;
       syncStatus?: string;
       syncError?: string | null;
@@ -202,7 +201,6 @@ app.get('/startup-status', async (c) => {
   };
 
   try {
-    const user = c.get('user');
     const { bucketName, sessionId, containerId, container } = getContainerContext(c);
     const repository = new D1SessionRepository(c.env.USAGE_DB);
     const session = await repository.getSession(bucketName, sessionId);
@@ -221,7 +219,6 @@ app.get('/startup-status', async (c) => {
     // Populate response details now that we have context
     response.details.bucketName = bucketName;
     response.details.container = `container-${containerId.substring(0, 24)}`;
-    response.details.email = user.email;
 
     if (session?.lifecycleState === 'stopped') {
       return c.json({ ...response, confirmedStopped: true });

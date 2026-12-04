@@ -532,10 +532,12 @@ None.
 
 **Acceptance Criteria:**
 
-1. The header displays the current user's Gravatar. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (REQ-AUTH-017 AC1: renders the Gravatar belonging to the displayed user) -->
+1. Outside Enterprise, the header displays the current user's Gravatar. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (REQ-AUTH-017 AC1: renders the Gravatar belonging to the displayed user) -->
 2. Falls back to the account-shield icon when no Gravatar exists. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @manual: Use an address with no Gravatar and confirm both Header and Dashboard render the account-shield fallback. -->
 3. The hashed normalized email is used for the Gravatar lookup. <!-- @impl: web-ui/src/lib/gravatar.ts::getGravatarUrl --> <!-- @test: web-ui/src/__tests__/lib/gravatar.test.ts (getGravatarUrl / REQ-AUTH-017 AC3 (MD5 of email used for Gravatar lookup)) -->
-4. The dashboard displays the current user's Gravatar. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-AUTH-017 AC1: renders the Gravatar belonging to the dashboard user) -->
+4. Outside Enterprise, the dashboard displays the current user's Gravatar. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-AUTH-017 AC1: renders the Gravatar belonging to the dashboard user) -->
+
+5. Enterprise Header and Dashboard use the local account-shield avatar without contacting Gravatar. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (REQ-AUTH-017 AC5: Enterprise uses a local avatar without contacting Gravatar) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-AUTH-017 AC5: Enterprise uses a local avatar without contacting Gravatar) -->
 
 **Constraints:**
 

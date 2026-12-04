@@ -1338,11 +1338,9 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     });
   });
 
-  it('REQ-STOR-006 AC3: renders storage statistics returned by the mount refresh', () => {
+  it('REQ-STOR-006 AC3: renders cached storage statistics without a Dashboard mount fetch', () => {
     const refreshedStats = { totalSize: 4096, objectCount: 7, folderCount: 2 };
-    vi.mocked(storageStore.fetchStats).mockImplementationOnce(async () => {
-      (storageStore as any)._setStats(refreshedStats);
-    });
+    (storageStore as any)._setStats(refreshedStats);
 
     render(() => <Dashboard {...defaultProps} />);
 
@@ -1415,6 +1413,19 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     render(() => <Dashboard {...defaultProps} />);
 
     expect(screen.getByText('Codeflare')).toBeInTheDocument();
+  });
+
+  it('REQ-AUTH-017 AC5: Enterprise uses a local avatar without contacting Gravatar', () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 200 }));
+    try {
+      for (let mount = 0; mount < 2; mount++) {
+        const view = render(() => <Dashboard {...defaultProps} enterpriseMode userName="user@example.com" />);
+        expect(screen.getByRole('button', { name: 'User menu' }).querySelector('svg')).toBeInTheDocument();
+        expect(screen.queryByRole('img', { name: 'Avatar' })).not.toBeInTheDocument();
+        view.unmount();
+      }
+      expect(request.mock.calls.some(([url]) => String(url).startsWith('https://www.gravatar.com/'))).toBe(false);
+    } finally { request.mockRestore(); }
   });
 
   it('REQ-AUTH-017 AC1: renders the Gravatar belonging to the dashboard user', async () => {

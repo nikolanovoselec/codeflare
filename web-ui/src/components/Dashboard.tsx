@@ -235,7 +235,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
   // Probe Gravatar existence once via fetch (no <img onError> console noise).
   createEffect(() => {
     const email = props.userName;
-    if (!email) { setGravatarOk(false); return; }
+    if (props.enterpriseMode || !email) { setGravatarOk(false); return; }
     gravatarExists(email, 48).then(setGravatarOk);
   });
   const [profileEmail, setProfileEmail] = createSignal<HTMLDivElement>();
@@ -464,7 +464,6 @@ const Dashboard: Component<DashboardProps> = (props) => {
   onMount(() => {
     setGithubReturnError(consumeGithubConnectReturn());
     sessionStore.startR2Polling();
-    storageStore.fetchStats();
 
     // Load GitHub status here, OUTSIDE the GitHub panel. The right-column GitHub
     // face only renders when `githubStore.enabled`, and `enabled` is set by
@@ -581,7 +580,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                 title="User menu"
                 onClick={() => setShowUserMenu(!showUserMenu())}
               >
-                <Show when={props.userName && gravatarOk()} fallback={<Icon path={mdiShieldAccount} size={24} class="header-user-avatar" />}>
+                <Show when={!props.enterpriseMode && props.userName && gravatarOk()} fallback={<Icon path={mdiShieldAccount} size={24} class="header-user-avatar" />}>
                   <img src={getGravatarUrl(props.userName!, 48)} alt="Avatar" class="header-user-avatar-img" width={24} height={24} />
                 </Show>
               </button>
@@ -1010,7 +1009,8 @@ const Dashboard: Component<DashboardProps> = (props) => {
                 <div class="storage-skeleton-message">Setting up your storage...</div>
               </div>
             }>
-              <Show when={storageStore.previewFile} fallback={<StorageBrowser />}>
+              <Show when={storageStore.previewFile} fallback={<StorageBrowser active={props.viewState === 'dashboard' && !browsersClosed()
+                && (!flipBrowsers() || effectiveFace() === 'storage')} />}>
                 <FilePreview file={storageStore.previewFile} onBack={handlePreviewBack} onDownload={handlePreviewDownload} downloadsDisabled={storageStore.downloadsDisabled} />
               </Show>
             </Show>

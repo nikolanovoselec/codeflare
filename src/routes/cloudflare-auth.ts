@@ -10,13 +10,13 @@
 import { Hono } from 'hono';
 import type { Env } from '../types';
 import { createLogger } from '../lib/logger';
-import { toError } from '../lib/error-types';
 import { getBaseUrl } from '../lib/kv-keys';
 import { verifyOauthState, parseOauthState, claimOauthNonce } from '../lib/oauth-state';
 import { createRateLimiter } from '../middleware/rate-limit';
 import { authenticateRequest } from '../lib/access';
 import {
   CloudflareNoAccountsError,
+  CloudflareTokenEndpointError,
   connectCloudflare,
   getCloudflareProvider,
   connectStateSecret,
@@ -25,7 +25,7 @@ import {
 
 const logger = createLogger('cloudflare-auth');
 
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<{ Bindings: Env; Variables: { requestId?: string } }>();
 
 /** Rate limit the callback to prevent token-endpoint exhaustion (10 req/min per IP). */
 const callbackRateLimiter = createRateLimiter({
@@ -79,7 +79,13 @@ app.get('/connect/callback', callbackRateLimiter, async (c) => {
     return c.redirect(`${appUrl}?cloudflare=${accountId ? 'connected' : 'select-account'}`);
   } catch (err) {
     if (err instanceof CloudflareNoAccountsError) return c.redirect(`${appUrl}?cloudflare=no-accounts`);
-    logger.error('Cloudflare connect failed', toError(err));
+    const requestId = c.get('requestId');
+    logger.error('Cloudflare connect failed', undefined, {
+      ...(requestId ? { requestId } : {}),
+      ...(err instanceof CloudflareTokenEndpointError
+        ? { outcome: 'token_exchange_failed', providerCode: err.providerCode, providerStatus: err.providerStatus }
+        : { outcome: 'connection_failed' }),
+    });
     return c.redirect(`${appUrl}?cloudflare=error`);
   }
 });

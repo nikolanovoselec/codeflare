@@ -150,7 +150,6 @@ export async function mcpPortalFixture(overrides: Partial<Env> = {}, existingKv?
   let resource = 'https://portal.example/mcp', issuer = 'https://portal.example', cimd = false, dcr = true;
   let beforeToken: (() => Promise<void>) | undefined;
   let beforeDiscovery: (() => Promise<void>) | undefined;
-  let beforeRefreshRejection: (() => Promise<void>) | undefined;
   let rotatingRefresh = false, currentRefresh = refresh, noRefreshToken = false;
   const issuedByCode = new Map<string, { resource: string; clientId: string }>();
   const send: typeof fetch = async (input, init) => {
@@ -179,7 +178,6 @@ export async function mcpPortalFixture(overrides: Partial<Env> = {}, existingKv?
       if (body.get('resource') !== resource) return Response.json({ error: 'invalid_target' }, { status: 400 });
       if (body.get('grant_type') === 'refresh_token') {
         if (rejectRefresh || body.get('refresh_token') !== currentRefresh) {
-          if (beforeRefreshRejection) await beforeRefreshRejection();
           return Response.json({ error: 'invalid_grant' }, { status: 400 });
         }
         if (rotatingRefresh) currentRefresh += '-ROTATED';
@@ -234,7 +232,6 @@ export async function mcpPortalFixture(overrides: Partial<Env> = {}, existingKv?
     resource(value: string) { resource = value; }, issuer(value: string) { issuer = value; },
     beforeToken(value: () => Promise<void>) { beforeToken = value; },
     beforeDiscovery(value: () => Promise<void>) { beforeDiscovery = value; },
-    beforeRefreshRejection(value: () => Promise<void>) { beforeRefreshRejection = value; },
     rotateRefresh() { rotatingRefresh = true; },
     issuedForCode(code: string) { return issuedByCode.get(code); },
   };

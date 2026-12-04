@@ -16,7 +16,6 @@ import '../styles/session-status-label.css';
 import { sessionStore, isAtUsageQuota, getUsageWarningLevel, getDismissedQuotaLevel, setDismissedQuotaLevel } from '../stores/session';
 import { isStartingChatClone } from '../stores/clone-attempts';
 import { clearVibeStartWarning, getVibeStartWarning, withVibeStartWarning } from '../stores/vibe-start-warnings';
-import { storageStore } from '../stores/storage';
 import { terminalStore, reconnectDisconnectedTerminals, reconnectOnVisibilityReturn, scheduleDisconnect, cancelScheduledDisconnect } from '../stores/terminal';
 import { terminalWorkspaceStore } from '../stores/terminal-workspace';
 import { forceResetKeyboardState, enableVirtualKeyboardOverlay, isSamsungBrowser, cleanupDebugOverlay } from '../lib/mobile';
@@ -950,7 +949,6 @@ const Layout: Component<LayoutProps> = (props) => {
   // refreshSessionStatuses() updates in-place and won't trigger viewState flips.
   onMount(() => {
     sessionStore.startSessionListPolling();
-    storageStore.fetchStats();
   });
 
   const visibleTerminalKeys = createMemo(() => {
@@ -962,12 +960,11 @@ const Layout: Component<LayoutProps> = (props) => {
     return terminalWorkspaceStore.getVisiblePanes().map((pane) => `${pane.sessionId}:${pane.terminalId}`);
   });
 
-  // Auto-refresh sessions + storage when tab returns from background
+  // Refresh session state when the tab returns from the background
   const handleVisibilityChange = () => {
     setChatForeground(!document.hidden);
     if (!document.hidden) {
       sessionStore.refreshSessionStatuses?.();
-      void storageStore.refreshListingOnReturn?.();
     }
   };
   onMount(() => document.addEventListener('visibilitychange', handleVisibilityChange));
@@ -1485,6 +1482,7 @@ const Layout: Component<LayoutProps> = (props) => {
         <Show when={!showDashboard()}>
           <Header
             userName={props.userName}
+            enterpriseMode={props.enterpriseMode}
             onSettingsClick={handleSettingsClick}
             onStoragePanelToggle={handleStoragePanelToggle}
             onVaultOpen={sessionStore.activeSessionId && advancedVaultMode()

@@ -530,6 +530,19 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
     });
   });
 
+  it('REQ-AUTH-017 AC5: Enterprise uses a local avatar without contacting Gravatar', () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 200 }));
+    try {
+      for (let mount = 0; mount < 2; mount++) {
+        const view = render(() => <Header {...defaultSessionProps} enterpriseMode userName="user@example.com" />);
+        expect(screen.getByRole('button', { name: 'User menu' }).querySelector('svg')).toBeInTheDocument();
+        expect(screen.queryByRole('img', { name: 'Avatar' })).not.toBeInTheDocument();
+        view.unmount();
+      }
+      expect(request.mock.calls.some(([url]) => String(url).startsWith('https://www.gravatar.com/'))).toBe(false);
+    } finally { request.mockRestore(); }
+  });
+
   it('REQ-AUTH-017 AC1: renders the Gravatar belonging to the displayed user', async () => {
     const probe = vi.spyOn(gravatar, 'gravatarExists').mockResolvedValue(true);
     try {

@@ -59,10 +59,6 @@ export function mapStartupDetailsToProgress(status: StartupStatusResponse): Init
       status: terminalStatus,
     });
 
-    // User email
-    if (status.details.email) {
-      details.push({ key: 'User', value: status.details.email, status: 'ok' });
-    }
   }
 
   return {
