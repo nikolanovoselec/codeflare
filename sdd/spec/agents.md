@@ -1149,7 +1149,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 6. Ordinary session opening shows neither the switch shade nor the preparation or surface-check placeholders. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (shows provisional %s on a fresh page with Dashboard default %s (%s, effective: %s), then Host %s) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (navigates to the new Vibe clone from the %s picker (%s)) -->
 7. On the shade, center stacked **LOADING VIBES** or **LOADING TERMINAL** on black labels. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/styles/session-status-label.css::.session-status-label__word = #000 --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
 
-**Constraints:** Preserve [attachment gating](#req-agent-280-attachment-gated-workspace-reveal) and visible errors throughout ordinary session opening, including [Start failures](#req-agent-279-direct-vibe-session-launch), surface-read failures, and attachment failures.
+**Constraints:** Ordinary opening preserves [attachment gating](#req-agent-280-attachment-gated-workspace-reveal) and existing error reporting, including [Start warnings](#req-agent-279-direct-vibe-session-launch). [Chat startup recovery](#req-agent-275-classic-pi-chat-startup) remains quiet.
 
 **Priority:** P1
 
