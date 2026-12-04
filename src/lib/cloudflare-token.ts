@@ -414,8 +414,8 @@ export async function setCloudflareAccount(
   return true;
 }
 
-/** Disconnect: revoke at Cloudflare (oauth only) and clear the stored fields. */
-export async function disconnectCloudflare(env: Env, bucketName: string): Promise<void> {
+/** Confirm provider revocation before clearing the stored grant. */
+export async function revokeCloudflareConnection(env: Env, bucketName: string): Promise<void> {
   const conn = readConnection(await readCloudflareDeployKeys(env, bucketName));
   if (conn && conn.source === 'oauth') {
     const provider = await getCloudflareProvider(env);
@@ -424,5 +424,9 @@ export async function disconnectCloudflare(env: Env, bucketName: string): Promis
     if (!provider) throw new Error('Cloudflare provider unavailable; retaining local retry state');
     await provider.revoke(conn.refreshToken ?? conn.accessToken);
   }
+}
+
+export async function disconnectCloudflare(env: Env, bucketName: string): Promise<void> {
+  await revokeCloudflareConnection(env, bucketName);
   await clearCloudflareConnection(env, bucketName);
 }

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Env, DeployKeys } from '../../types';
+import { withDeployCredentialOwner } from '../helpers/deploy-credential-owner';
 import { createMockKV } from '../helpers/mock-kv';
 import {
   storeCloudflareConnection,
@@ -33,7 +34,7 @@ const GITHUB_KEY = `deploy-github:${BUCKET}`;
 let mockKV: ReturnType<typeof createMockKV>;
 
 function env(over: Partial<Env> = {}): Env {
-  return { KV: mockKV, ...over } as Env;
+  return withDeployCredentialOwner(mockKV as unknown as Env['KV'], over);
 }
 function ok(json: unknown) {
   return { ok: true, status: 200, json: async () => json };
@@ -169,6 +170,15 @@ describe('cloudflare-token storage & status', () => {
     expect(raw.cloudflareRefreshToken).toBeUndefined();
     expect(raw.cloudflareAccountId).toBeUndefined();
     expect(raw.githubToken).toBe('gho');
+  });
+
+  it.each(['save', 'clear'] as const)('a Cloudflare %s leaves an unreadable shared record intact', async action => {
+    const ciphertext = 'v1:unreadable-fixture';
+    mockKV._store.set(KEY, ciphertext);
+    const mutation = action === 'clear' ? clearCloudflareConnection(env(), BUCKET)
+      : storeCloudflareConnection(env(), BUCKET, { accessToken: 'replacement-pat', source: 'pat' });
+    await expect(mutation).rejects.toThrow();
+    expect(await mockKV.get(KEY)).toBe(ciphertext);
   });
 
   it('clears a Cloudflare-only legacy connection', async () => {

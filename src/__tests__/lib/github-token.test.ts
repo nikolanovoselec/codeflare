@@ -491,6 +491,28 @@ describe('disconnectGithub', () => {
       expect(await mockKV.get(LEGACY_KEY, 'json')).toEqual({ cloudflareApiToken: 'unrelated' });
     });
 
+  it.each([404, 503] as const)('only a definitive client mismatch (%s) permits trying the other OAuth client', async status => {
+    mockKV._set(LEGACY_KEY, { githubToken: 'env-issued', githubTokenSource: 'oauth', cloudflareApiToken: 'cf-keep' });
+    mockKV._store.set(SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID, 'other-oauth-client');
+    mockKV._set(SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET, { secret: 'other-oauth-secret' });
+    const clients: string[] = [];
+    mockFetch.mockImplementation(async (input: string) => {
+      const path = new URL(input).pathname;
+      clients.push(path);
+      return new Response(null, { status: path === '/applications/oauth-cid/token' ? 204 : status });
+    });
+    const revoke = disconnectGithub(env(OAUTH_ENV), BUCKET, { strictOffboarding: true });
+    if (status === 404) {
+      await revoke;
+      expect(clients).toEqual(['/applications/other-oauth-client/token', '/applications/oauth-cid/token']);
+      expect(await mockKV.get(LEGACY_KEY, 'json')).toEqual({ cloudflareApiToken: 'cf-keep' });
+    } else {
+      await expect(revoke).rejects.toThrow();
+      expect(clients).toEqual(['/applications/other-oauth-client/token']);
+      expect(await mockKV.get(LEGACY_KEY, 'json')).toMatchObject({ githubToken: 'env-issued' });
+    }
+  });
+
   it('does NOT call GitHub revoke for a manually-pasted PAT but still clears it', async () => {
     mockKV._set(KEY, { githubToken: 'ghp_pat', githubTokenSource: 'pat' } satisfies DeployKeys);
 

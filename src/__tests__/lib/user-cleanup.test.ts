@@ -636,15 +636,60 @@ describe('cleanupUserData', () => {
     expect(await mockKV.get(userKey)).toBeNull();
   });
 
-  it('an unreadable legacy credential stops offboarding and preserves retry data', async () => {
-    const legacyKey = `deploy-keys:${bucketName}`;
+  it.each(['deploy-keys', 'deploy-github'])('an unreadable %s record stops offboarding and preserves retry data', async prefix => {
+    const key = `${prefix}:${bucketName}`;
     const userKey = `user:${email}`;
+    const r2Key = `r2token:${email}`;
     const ciphertext = 'v1:unreadable-fixture';
     mockKV._set(userKey, { role: 'user' });
-    mockKV._store.set(legacyKey, ciphertext);
+    mockKV._set(r2Key, { tokenId: 'scoped-retry', bucketName });
+    mockKV._store.set(key, ciphertext);
     await expect(cleanupUserData(email, createEnv())).rejects.toMatchObject({ code: 'user_cleanup_incomplete' });
-    expect(await mockKV.get(legacyKey)).toBe(ciphertext);
+    expect(await mockKV.get(key)).toBe(ciphertext);
     expect(await mockKV.get(userKey)).not.toBeNull();
+    expect(await mockKV.get(r2Key, 'json')).toMatchObject({ tokenId: 'scoped-retry' });
+    expect(mockEmptyR2Bucket).not.toHaveBeenCalled();
+  });
+
+  it('offboarding drains a paused Cloudflare write before removing the shared credential record', async () => {
+    const key = `deploy-keys:${bucketName}`;
+    const userKey = `user:${email}`;
+    const enteredCleanup = deferred();
+    const env = createEnv({ OAUTH_CLIENT_ID: 'oauth-cid', OAUTH_CLIENT_SECRET: 'oauth-sec' });
+    const owners = await attachMcpOwners(env, { before(method) {
+      if (method === 'cleanupOwnedUser') enteredCleanup.resolve();
+    } });
+    await owners.claim(bucketName, email);
+    mockKV._set(userKey, { role: 'user' });
+    mockKV._set(key, { githubToken: 'legacy-oauth', githubTokenSource: 'oauth', cloudflareApiToken: 'prior-pat' });
+    const paused = deferred();
+    const release = deferred();
+    const put = mockKV.put.getMockImplementation()!;
+    mockKV.put.mockImplementation(async (...args) => {
+      if (args[0] === key && String(args[1]).includes('paused-pat')) {
+        paused.resolve();
+        await release.promise;
+      }
+      return put(...args);
+    });
+    const save = storeCloudflareConnection(env, bucketName, { source: 'pat', accessToken: 'paused-pat' });
+    await paused.promise;
+    const cleanup = cleanupUserData(email, env);
+    await enteredCleanup.promise;
+    let admitted = false;
+    try {
+      // The old path allows another save; let it finish cleanup before releasing
+      // the stale write so the final absence assertion observes resurrection.
+      admitted = await storeCloudflareConnection(env, bucketName, { source: 'pat', accessToken: 'late-pat' })
+        .then(() => true, () => false);
+      if (admitted) await cleanup;
+    } finally {
+      release.resolve();
+      await Promise.all([save, cleanup]);
+    }
+    expect(admitted).toBe(false);
+    expect(await mockKV.get(key)).toBeNull();
+    expect(await mockKV.get(userKey)).toBeNull();
   });
 
   it('REQ-AUTH-018 AC3: offboarding retains provider retry credentials and user after failed revocation', async () => {

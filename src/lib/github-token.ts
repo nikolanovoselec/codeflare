@@ -212,6 +212,12 @@ async function fetchLogin(env: Env, accessToken: string): Promise<string | undef
   }
 }
 
+class GithubRevocationError extends Error {
+  constructor(readonly status: number) {
+    super(`GitHub token revocation failed with HTTP ${status}`);
+  }
+}
+
 async function revokeAtGithub(
   env: Env,
   clientId: string,
@@ -229,12 +235,12 @@ async function revokeAtGithub(
     body: JSON.stringify({ access_token: accessToken }),
     signal: AbortSignal.timeout(8000),
   });
-  if (!response.ok) throw new Error(`GitHub token revocation failed with HTTP ${response.status}`);
+  if (!response.ok) throw new GithubRevocationError(response.status);
 }
 
 class GitHubAppUserProvider implements GithubOAuthProvider {
   readonly source = 'app' as const;
-  constructor(private env: Env, private clientId: string, private clientSecret: string) {}
+  constructor(private env: Env, readonly clientId: string, private clientSecret: string) {}
 
   authorizeUrl({ state, redirectUri }: { state: string; redirectUri: string; scope?: string }): string {
     // GitHub App user-to-server: scopes come from the App's installed permissions,
@@ -282,7 +288,7 @@ class GitHubAppUserProvider implements GithubOAuthProvider {
 
 class OAuthAppProvider implements GithubOAuthProvider {
   readonly source = 'oauth' as const;
-  constructor(private env: Env, private clientId: string, private clientSecret: string) {}
+  constructor(private env: Env, readonly clientId: string, private clientSecret: string) {}
 
   authorizeUrl({ state, redirectUri, scope }: { state: string; redirectUri: string; scope?: string }): string {
     const p = new URLSearchParams({
@@ -322,6 +328,8 @@ interface StoredGithubSecret {
   secret: string;
 }
 
+type ConfiguredGithubProvider = GitHubAppUserProvider | OAuthAppProvider;
+
 /**
  * Resolve the admin-configured provider from Setup→KV (REQ-GITHUB-008). Set by an
  * admin in the Setup wizard, which is admin-gated in ANY mode (enterprise AND
@@ -330,7 +338,7 @@ interface StoredGithubSecret {
  * the selected provider's id/secret are not both present, or the secret cannot be
  * decrypted (no ENCRYPTION_KEY) — never an ambiguous provider.
  */
-async function getProviderFromKv(env: Env, source?: 'app' | 'oauth'): Promise<GithubOAuthProvider | null> {
+async function getProviderFromKv(env: Env, source?: 'app' | 'oauth'): Promise<ConfiguredGithubProvider | null> {
   const type = source ?? await env.KV.get(SETUP_KEYS.GITHUB_PROVIDER_TYPE);
   if (type !== 'app' && type !== 'oauth') return null;
   const idKey = type === 'app' ? SETUP_KEYS.GITHUB_APP_CLIENT_ID : SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID;
@@ -356,7 +364,7 @@ export async function getGithubProvider(env: Env): Promise<GithubOAuthProvider |
   return await getProviderFromKv(env) ?? getProviderFromEnv(env, 'app') ?? getProviderFromEnv(env, 'oauth');
 }
 
-function getProviderFromEnv(env: Env, source: 'app' | 'oauth'): GithubOAuthProvider | null {
+function getProviderFromEnv(env: Env, source: 'app' | 'oauth'): ConfiguredGithubProvider | null {
   if (source === 'app' && env.GITHUB_APP_CLIENT_ID && env.GITHUB_APP_CLIENT_SECRET) {
     return new GitHubAppUserProvider(env, env.GITHUB_APP_CLIENT_ID, env.GITHUB_APP_CLIENT_SECRET);
   }
@@ -467,30 +475,46 @@ async function revokeGithubConnection(env: Env, token: string): Promise<void> {
   await provider.revoke(token);
 }
 
+async function readGithubGrantForOffboarding(env: Env, kvKey: string, key: CryptoKey | null) {
+  try {
+    return await readCredentialValue<GithubDeployKeys>(env.KV, kvKey, key, true);
+  } catch {
+    throw new AppError('user_cleanup_incomplete', 503, 'Stored GitHub credentials could not be read');
+  }
+}
+
+async function revokeRetiredGrant(env: Env, token: string, source: 'app' | 'oauth'): Promise<void> {
+  const setup = await getProviderFromKv(env, source);
+  const deployment = getProviderFromEnv(env, source);
+  const provider = setup ?? deployment;
+  if (!provider) throw new AppError('user_cleanup_incomplete', 503, 'Matching GitHub revocation provider unavailable');
+  try {
+    await provider.revoke(token);
+  } catch (error) {
+    // 404 means the addressed client/token pair was not found. Never retry an
+    // uncertain transport or server failure under a different application.
+    if (!(error instanceof GithubRevocationError) || error.status !== 404
+      || !deployment || deployment.clientId === provider.clientId) throw error;
+    await deployment.revoke(token);
+  }
+}
+
 /** Only strict offboarding may read the retired GitHub fields, and only to revoke them. */
 async function revokeLegacyGithubConnection(env: Env, bucketName: string, alreadyRevoked?: string): Promise<void> {
-  let key: CryptoKey | null;
-  let legacy: GithubDeployKeys | null;
-  try {
-    key = await getOrImportKey(env);
-    legacy = await readCredentialValue<GithubDeployKeys>(env.KV, getDeployKeysKey(bucketName), key, true);
-  } catch {
-    throw new AppError('user_cleanup_incomplete', 503, 'Legacy deploy credentials could not be read');
-  }
+  const key = await getOrImportKey(env);
+  const legacy = await readGithubGrantForOffboarding(env, getDeployKeysKey(bucketName), key);
   const conn = readConnection(legacy);
   if (!conn || conn.source === 'pat') return;
-  if (conn.accessToken !== alreadyRevoked) {
-    const provider = await getProviderFromKv(env, conn.source) ?? getProviderFromEnv(env, conn.source);
-    if (!provider) throw new AppError('user_cleanup_incomplete', 503, 'Matching GitHub revocation provider unavailable');
-    await provider.revoke(conn.accessToken);
-  }
+  if (conn.accessToken !== alreadyRevoked) await revokeRetiredGrant(env, conn.accessToken, conn.source);
   // Don't repeat a confirmed revoke if later offboarding fails.
   await clearRevokedLegacyGithubGrant(env, bucketName, key, conn.accessToken);
 }
 
 /** Ordinary disconnect clears locally on provider failure; strict offboarding retains retry authority. */
 export async function disconnectGithub(env: Env, bucketName: string, options: { strictOffboarding?: boolean } = {}): Promise<void> {
-  const conn = readConnection(await readDeployKeys(env, bucketName));
+  const conn = readConnection(options.strictOffboarding
+    ? await readGithubGrantForOffboarding(env, getGithubDeployKeysKey(bucketName), await getOrImportKey(env))
+    : await readDeployKeys(env, bucketName));
   if (conn && conn.source !== 'pat') {
     try {
       await revokeGithubConnection(env, conn.accessToken);

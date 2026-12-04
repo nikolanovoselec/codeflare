@@ -10,6 +10,7 @@ import type { Env } from '../../types';
 import { CLOUDFLARE_OAUTH_TOKEN_PLACEHOLDER, ENTERPRISE_BROWSER_TOKEN_PLACEHOLDER,
   ENTERPRISE_GH_TOKEN_PLACEHOLDER, ENTERPRISE_R2_KEY_PLACEHOLDER } from '../../lib/constants';
 import { setBucketName, type ContainerHost } from '../../container/container-config';
+import { withDeployCredentialOwner } from '../helpers/deploy-credential-owner';
 import { createMockKV } from '../helpers/mock-kv';
 import { SETUP_KEYS } from '../../lib/kv-keys';
 import { readDeployCredentials } from '../../lib/deploy-credentials';
@@ -799,7 +800,7 @@ describe('REQ-BROWSER-008/REQ-AGENT-078: Enterprise startup with a connected own
     { configuredBrowser: false, expired: true },
   ])('keeps Browser env and owner grant separate: %j', async ({ configuredBrowser, expired }) => {
     const kv = createMockKV();
-    const env = { KV: kv, ENTERPRISE_MODE: 'active' } as unknown as Env;
+    const env = withDeployCredentialOwner(kv as unknown as Env['KV'], { ENTERPRISE_MODE: 'active' });
     if (configuredBrowser) {
       kv._set(SETUP_KEYS.BROWSER_RENDER_TOKEN, { token: 'admin-browser-secret' });
       kv._store.set(SETUP_KEYS.BROWSER_RENDER_ACCOUNT_ID, 'admin-browser-account');

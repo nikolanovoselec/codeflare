@@ -29,6 +29,7 @@
 import { parseStoredSyncPolicyMode } from '../lib/sync-policy';
 import { McpPortalState, decryptMcpRecord, mcpRecordContext, type McpFence, type McpPendingInput, type McpCallbackBinding } from '../lib/mcp-portal-state';
 import { runOwnedUserCleanup, type CleanupResult } from '../lib/user-cleanup';
+import { persistCloudflareDeployKeys, type CloudflareDeployKeys } from '../lib/deploy-credentials';
 import { Container } from '@cloudflare/containers';
 import { captureRawValue } from '../../host/src/operator-raw-logging';
 import { DispatcherSdkStorageError, handleDispatcherSdkCredentials, type DispatcherSdkCredentialResult, type SdkStorageScope, type SdkCredentialAuthority } from '../operators/dispatcher-sdk-storage';
@@ -962,6 +963,7 @@ export class container extends Container<Env> implements ContainerEnvState {
   }
 
   private mcpCleanupActive = false;
+  private readonly cloudflareCredentialWrites = new Set<Promise<boolean>>();
   private hermesRetention?: HermesRetention;
 
   private async writeHermesSettlement(txn: DurableObjectTransaction, sessionId: string, generation: number,
@@ -1163,6 +1165,19 @@ export class container extends Container<Env> implements ContainerEnvState {
     if (this.mcpCleanupActive) return false;
     return new McpPortalState(this.ctx.storage).completeOffboarding(operationId);
   }
+  async writeOwnedCloudflareDeployKeys(owner: string, keys: CloudflareDeployKeys): Promise<boolean> {
+    if (this.mcpCleanupActive) return false;
+    const write = (async () => {
+      await this.verifyMcpOwner(owner);
+      if (await new McpPortalState(this.ctx.storage).isOffboarding()) return false;
+      await persistCloudflareDeployKeys(this.env, owner, keys);
+      return true;
+    })();
+    this.cloudflareCredentialWrites.add(write);
+    try { return await write; }
+    finally { this.cloudflareCredentialWrites.delete(write); }
+  }
+
   async cleanupOwnedUser(owner: string, email: string): Promise<CleanupResult> {
     // Set before the first await: another live deletion cannot outlast this one
     // and erase a newly provisioned account after its completion.
@@ -1171,6 +1186,8 @@ export class container extends Container<Env> implements ContainerEnvState {
       if (!admitted) throw new AppError('user_cleanup_incomplete', 503, 'User cleanup already in progress');
       this.mcpCleanupActive = true;
       await this.verifyMcpOwner(owner, email);
+      // No new shared-record writes can start; drain admitted writes before revoking or erasing grants.
+      await Promise.allSettled(this.cloudflareCredentialWrites);
       const state = new McpPortalState(this.ctx.storage);
       let operationId: string | undefined;
       const result = await runOwnedUserCleanup(email.trim().toLowerCase(), owner, this.env, async () => {

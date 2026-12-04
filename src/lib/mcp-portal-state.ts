@@ -148,6 +148,9 @@ export class McpPortalState {
     if (!result) throw new Error(CLOSED);
     return result;
   }
+  async isOffboarding(): Promise<boolean> {
+    return !!(await this.storage.get<OwnerState>(META))?.operationId;
+  }
   beginOffboarding(): Promise<{ operationId: string; epoch: string }> {
     return this.storage.transaction(async txn => {
       const next = { epoch: crypto.randomUUID(), operationId: crypto.randomUUID(), legacyClosed: true };

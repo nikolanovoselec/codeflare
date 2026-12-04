@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import type { Env, DeployKeys } from '../../types';
+import { withDeployCredentialOwner } from '../helpers/deploy-credential-owner';
 import { createMockKV } from '../helpers/mock-kv';
 import { AppError, AuthError } from '../../lib/error-types';
 import { getValidCloudflareToken } from '../../lib/cloudflare-token';
@@ -45,7 +46,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
       return c.json({ error: 'Unexpected error' }, 500);
     });
     app.use('*', async (c, next) => {
-      (c.env as any) = { KV: mockKV, ...envOverrides };
+      c.env = withDeployCredentialOwner(mockKV as unknown as Env['KV'], envOverrides);
       return next();
     });
     app.route('/api/deploy-keys', deployKeysRoutes);
@@ -799,7 +800,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
         return c.json({ error: 'Unexpected error' }, 500);
       });
       app.use('*', async (c, next) => {
-        (c.env as any) = { KV: mockKV, ENCRYPTION_KEY: stableBase64Key };
+        c.env = withDeployCredentialOwner(mockKV as unknown as Env['KV'], { ENCRYPTION_KEY: stableBase64Key });
         return next();
       });
       app.route('/api/deploy-keys', deployKeysRoutes);

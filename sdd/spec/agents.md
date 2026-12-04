@@ -4518,6 +4518,7 @@ None.
 4. Existing Cloudflare grants from the shared-record layout remain usable without reauthorization. <!-- @impl: src/lib/deploy-credentials.ts::readCloudflareDeployKeys --> <!-- @test: src/__tests__/routes/container/lifecycle.test.ts (propagates the %s Cloudflare grant at startup without restoring legacy GitHub) --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (returns an oauth token without an expiry verbatim, no network) --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (returns a fresh oauth token without refreshing) -->
 5. Startup selects the same owner Cloudflare grant as the Worker before applying mode-specific credential projection. <!-- @impl: src/lib/deploy-credentials.ts::readDeployCredentials --> <!-- @test: src/__tests__/routes/container/lifecycle.test.ts (propagates the %s Cloudflare grant at startup without restoring legacy GitHub) --> <!-- @test: src/__tests__/container/container-env.test.ts (keeps Browser env and owner grant separate: %j) -->
 6. Clearing Cloudflare leaves the current GitHub grant usable. <!-- @impl: src/lib/deploy-credentials.ts::writeCloudflareDeployKeys --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (clearing removes the cloudflare fields but keeps the GitHub fields) -->
+7. Cloudflare saves and clears preserve retired GitHub App/OAuth grants for offboarding. An unreadable shared record rejects the mutation without replacing the record. <!-- @impl: src/lib/deploy-credentials.ts::persistCloudflareDeployKeys --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (offboarding after a Cloudflare %s revokes both GitHub grants and retains failed revocations) --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (a Cloudflare %s leaves an unreadable shared record intact) -->
 
 **Constraints:**
 
@@ -4530,7 +4531,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-029](#req-agent-029-deploy-credential-propagation-to-container)
 
-**Verification:** Automated: [cloudflare-token.test.ts](../../src/__tests__/lib/cloudflare-token.test.ts), [cloudflare-oauth.test.ts](../../src/__tests__/routes/cloudflare-oauth.test.ts), [lifecycle.test.ts](../../src/__tests__/routes/container/lifecycle.test.ts), [container-env.test.ts](../../src/__tests__/container/container-env.test.ts)
+**Verification:** Automated: [cloudflare-token.test.ts](../../src/__tests__/lib/cloudflare-token.test.ts), [cloudflare-oauth.test.ts](../../src/__tests__/routes/cloudflare-oauth.test.ts), [lifecycle.test.ts](../../src/__tests__/routes/container/lifecycle.test.ts), [container-env.test.ts](../../src/__tests__/container/container-env.test.ts), [user-cleanup.test.ts](../../src/__tests__/lib/user-cleanup.test.ts)
 
 **Status:** Implemented
 

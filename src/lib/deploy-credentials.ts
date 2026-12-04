@@ -1,8 +1,9 @@
 import type { DeployKeys, Env } from '../types';
 import { getDeployKeysKey, getGithubDeployKeysKey } from './kv-keys';
 import { encryptAndStore, getOrImportKey, readCredentialValue } from './kv-crypto';
+import { AppError } from './error-types';
 
-type CloudflareDeployKeys = Pick<DeployKeys, 'cloudflareApiToken' | 'cloudflareAccountId'
+export type CloudflareDeployKeys = Pick<DeployKeys, 'cloudflareApiToken' | 'cloudflareAccountId'
   | 'cloudflareTokenSource' | 'cloudflareRefreshToken' | 'cloudflareTokenExpiresAt'>;
 export type GithubDeployKeys = Pick<DeployKeys, 'githubToken' | 'githubTokenSource'
   | 'githubRefreshToken' | 'githubTokenExpiresAt' | 'githubLogin'>;
@@ -32,6 +33,14 @@ export async function readDeployCredentials(env: Env, bucketName: string, crypto
 }
 
 export async function writeCloudflareDeployKeys(env: Env, bucketName: string, keys: CloudflareDeployKeys): Promise<void> {
+  const owner = env.CONTAINER.getByName(`bucket-owner:${bucketName}`) as unknown as Pick<import('../container/index').container, 'writeOwnedCloudflareDeployKeys'>;
+  if (!await owner.writeOwnedCloudflareDeployKeys(bucketName, cloudflareFields(keys))) {
+    throw new AppError('user_cleanup_incomplete', 503, 'Cloudflare credential write refused during offboarding');
+  }
+}
+
+/** Shared-record write, called only by the bucket owner (including its cleanup). */
+export async function persistCloudflareDeployKeys(env: Env, bucketName: string, keys: CloudflareDeployKeys): Promise<void> {
   const kvKey = getDeployKeysKey(bucketName);
   const key = await getOrImportKey(env);
   const legacy = await readCredentialValue<DeployKeys>(env.KV, kvKey, key, true);
