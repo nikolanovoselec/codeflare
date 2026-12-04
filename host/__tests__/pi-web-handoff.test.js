@@ -254,12 +254,15 @@ test('REQ-AGENT-272: Code stays closed if fallback cannot confirm Chat exited', 
 });
 
 test('REQ-AGENT-272: an unconfirmed Chat operation keeps Code fenced', async () => {
+  let firstObservation = true;
   const handoff = createPiWebHandoff({ generation, initialSurface: 'chat',
     canRetryStop: () => false,
     async stopWork() {},
-    async waitForIdle() { throw new Error('Chat mutation unconfirmed'); },
-    async release() { assert.fail('unconfirmed source must not be released'); },
-    async open() { assert.fail('Code must not become a second writer'); },
+    async waitForIdle() {
+      if (firstObservation) { firstObservation = false; throw new Error('Chat mutation unconfirmed'); }
+    },
+    async release() { return binding; },
+    async open() { return true; },
   });
   const result = await handoff.switchWorkspace({ generation, requestId: 'uncertain-source', target: 'terminal' });
   assert.equal(result.phase, 'failed');

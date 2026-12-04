@@ -1796,11 +1796,13 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     const requestId = 'd00c2f0c-c268-44ad-a23a-384e27941ad1';
     const requests: Array<Record<string, unknown>> = [];
     let completed = false;
+    let statusUnavailable = false;
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       if (url !== `/api/pi-web/${sessionId}/_switch?generation=7` && url !== `/api/pi-web/${sessionId}/_switch`) {
         return Response.json({});
       }
       if (init?.method === 'POST') requests.push(JSON.parse(String(init.body)));
+      if (statusUnavailable) return Response.json({ error: 'fixture unavailable' }, { status: 503 });
       return Response.json(completed
         ? { phase: 'complete', target: 'terminal', surface: 'terminal', requestId, resumedFromSavedBranch: true }
         : { phase: 'failed', target: 'terminal', surface: null, requestId });
@@ -1815,6 +1817,10 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       document.dispatchEvent(new Event('visibilitychange'));
       const notice = await screen.findByText('Chat was stopped. Code opened the last saved branch.');
       expect(notice).toHaveAttribute('role', 'status');
+      statusUnavailable = true;
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(await screen.findByText('Could not read the current Pi surface.')).toBeVisible();
+      expect(notice).not.toBeInTheDocument();
       expect(requests).toEqual([]);
     } finally { cleanup(); vi.unstubAllGlobals(); }
   });

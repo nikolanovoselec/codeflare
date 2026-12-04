@@ -803,6 +803,7 @@ export default function (pi) {
     let failedLoginRequest;
     let losePromptAcknowledgment = false;
     let failProjectRead = false;
+    let failMetadataWrites = false;
     {
       // Decorate a real response at the local transport boundary, as the
       // fixture must not change the pinned stock artifact or its policies.
@@ -825,6 +826,18 @@ export default function (pi) {
             response.headers['x-frame-options'] = ['SAMEORIGIN', 'DENY'];
             receive(response);
           });
+        }
+        if (failMetadataWrites && options.port === PI_WEB_PORT && options.method === 'POST'
+            && (options.path === `${ref}/unread/acknowledge` || options.path === `${ref}/notifications/dismiss`)) {
+          const request = new PassThrough();
+          request.once('finish', () => {
+            if (options.path.endsWith('/acknowledge')) {
+              receive(Object.assign(Readable.from(['{"error":"fixture temporarily unavailable"}']), { statusCode: 503, headers: {} }));
+            } else {
+              request.emit('error', Object.assign(new Error('fixture lost response'), { code: 'ECONNRESET' }));
+            }
+          });
+          return request;
         }
         if (!losePromptAcknowledgment || options.path !== `${ref}/prompt` || options.method !== 'POST') {
           return nativeHttpRequest(options, receive);
@@ -1055,6 +1068,10 @@ export default function (pi) {
       failProjectRead = true;
       await api('/api/projects', 503);
       failProjectRead = false;
+      failMetadataWrites = true;
+      await api(`${ref}/unread/acknowledge`, 503, { cwd, catalogId: 'fixture', throughCompletionOrder: 1 });
+      await api(`${ref}/notifications/dismiss`, 503, { cwd, daemonInstanceId: 'fixture', notificationId: 'fixture' });
+      failMetadataWrites = false;
     }
     const saved = readFileSync(path, 'utf8');
     const requestId = randomUUID();
@@ -1135,7 +1152,9 @@ export default function (pi) {
     assert.ok(transcript.startsWith(saved), 'release preserves the previous transcript bytes');
 
     const { leaf, expectedCalls } = await reopenTerminal(cwd, ticket, released, readSwitch, async (stdin, native) => {
-      assert.equal((await readSwitch()).surface, 'terminal');
+      const state = await readSwitch();
+      assert.equal(state.surface, 'terminal');
+      assert.equal(state.resumedFromSavedBranch, undefined, 'metadata failures must not force Chat termination');
       const settled = await nativeFetch(`${origin}${prefix}/_switch?generation=${generation}`, { headers: {
         'x-forwarded-host': new URL(origin).host, 'x-forwarded-proto': 'http', 'x-codeflare-pi-generation': String(generation),
       }, signal: AbortSignal.timeout(8000) });
