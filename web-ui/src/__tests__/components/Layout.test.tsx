@@ -3941,17 +3941,27 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       });
       let finishStart!: () => void;
       const pendingStart = new Promise<void>(resolve => { finishStart = resolve; });
+      const [initializing, setInitializing] = createSignal(false);
+      vi.mocked(sessionStore.isSessionInitializing).mockImplementation(sessionId => sessionId === id && initializing());
+      const expectPendingStartup = async () => {
+        expect(await screen.findByRole('heading', { name: 'Starting "Vibe clone"' })).toBeVisible();
+        expect(screen.queryByText('Preparing Chat…')).not.toBeInTheDocument();
+        expect(screen.queryByRole('status', { name: /^LOADING (VIBES|TERMINAL)$/ })).not.toBeInTheDocument();
+        expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
+      };
       vi.mocked(sessionStore.createSessionWithClone).mockImplementationOnce(async (repo, _agent, surface) => {
         const attempt = cloneAttempt(repo, surface);
         if (attempt?.phase !== 'creating') throw new Error('Missing clone launch');
         setCloneAttempt(repo, { ...attempt, sessionId: id }, surface);
-        mockSessions = [...mockSessions, createMockSession({ id, status: 'stopped', agentType: 'pi', workspace: 'terminal' })];
+        mockSessions = [...mockSessions, createMockSession({ id, name: 'Vibe clone', status: 'stopped', agentType: 'pi', workspace: 'terminal' })];
         sessionStore.setActiveSession(id);
         mockSessions = mockSessions.map(session => session.id === id ? { ...session, status: 'initializing' } : session);
+        setInitializing(true);
         bumpSessionStoreVersion();
         await pendingStart;
         const status = outcome === 'ready' ? 'running' : outcome === 'stopped' ? 'stopped' : 'error';
         mockSessions = mockSessions.map(session => session.id === id ? { ...session, status, generation: 7 } : session);
+        setInitializing(false);
         bumpSessionStoreVersion();
         return { sessionId: id, started: outcome === 'ready' };
       });
@@ -3963,9 +3973,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         } else fireEvent.click(await screen.findByRole('button', { name: 'Clone into a session: team/newest' }));
         fireEvent.click(await screen.findByRole('button', { name: /^New Pi session/ }));
         await waitFor(() => expect(window.location.pathname).toBe(`/app/session/${id}`));
-        expect(screen.queryByText('Preparing Chat…')).not.toBeInTheDocument();
-        expect(screen.queryByRole('status', { name: /^LOADING (VIBES|TERMINAL)$/ })).not.toBeInTheDocument();
-        expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
+        await expectPendingStartup();
         const nextPath = '/app/session/fedcba9876543210';
         if (outcome === 'newer route') window.history.pushState(null, '', nextPath);
         if (outcome === 'back then forward') {
@@ -3974,8 +3982,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
           expect(window.location.pathname).toBe('/app/');
           window.history.forward();
           await waitFor(() => expect(window.location.pathname).toBe(`/app/session/${id}`));
-          expect(screen.queryByText('Preparing Chat…')).not.toBeInTheDocument();
-          expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
+          await expectPendingStartup();
         }
         finishStart();
         if (outcome === 'ready') expect(await screen.findByTitle('Pi Chat')).toBeInTheDocument();
@@ -3986,6 +3993,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       } finally {
         finishStart();
         cleanup();
+        vi.mocked(sessionStore.isSessionInitializing).mockReturnValue(false);
         setCloneAttempt('team/newest', undefined, 'chat');
         resetGithub();
         vi.unstubAllGlobals();
