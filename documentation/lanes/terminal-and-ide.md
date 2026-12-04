@@ -134,7 +134,8 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - Switch during streaming or a queued follow-up. Expect a 50% black shade over the workspace only, with centered, stacked **LOADING VIBES** or **LOADING TERMINAL** text. The words shuffle unless reduced motion is requested.
 - The shade clears on reveal or failure. After failure, input is available only on a confirmed source.
 - If Chat presents a native startup question during the switch, verify the shade is absent and the question accepts input before the destination is ready.
-- During a waiting switch, tap outside the picker to dismiss it, then repeat using the Dashboard header button. With the picker unavailable, click the inline **Cancel switch** through the shade while cancellation is still allowed.
+- Start Code-to-Vibe with a secondary terminal tab. While the shade and picker are visible, click the shade over the tab’s close button. The picker closes, the tab stays open, and the switch continues.
+- On a fresh pending switch with the picker open, click the header’s **Dashboard** button. Verify the picker closes and Dashboard opens on that click.
 - With a screen reader, verify the pending destination is announced once without reading the scrambled characters.
 - During the switch, verify automatic native Abort and rejection of fresh prompts.
 - For [REQ-AGENT-280](../../sdd/spec/agents.md#req-agent-280-attachment-gated-workspace-reveal), keep the outgoing view until Code connects or Vibe clears the stock loader. A native startup question can appear early.
@@ -152,9 +153,9 @@ For [REQ-AGENT-280 AC4](../../sdd/spec/agents.md#req-agent-280-attachment-gated-
 - For [REQ-AGENT-286 AC7](../../sdd/spec/agents.md#req-agent-286-classic-chat-conversation-selection), the [Host coordinator test](../../host/__tests__/pi-web-handoff.test.js#L403-L418) injects a preparation failure after release and verifies that no replacement writer opens.
 - The [Stop and reopen guidance test](../../web-ui/src/__tests__/components/Layout.test.tsx#L1788-L1804) supplies that failure status and verifies **Stop and reopen** guidance without offering **Retry conversation** or **Open Chat**. It does not observe native writer ownership.
 - The manual post-release failure case remains unexercised until a reproducible fixture can trigger the failure and observe writer ownership. Failing frame navigation does not exercise this case.
-- The workspace mode menu does not offer browser cancellation.
+- The browser does not offer **Cancel switch**, even when the mode menu is unavailable.
 - The [Host test](../../host/__tests__/pi-web-handoff.test.js) holds the request before Abort and verifies whether the turn survives ([REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff) AC6).
-- The [Layout test](../../web-ui/src/__tests__/components/Layout.test.tsx) simulates `waiting` and verifies the source remains mounted without **Cancel switch** in the mode menu ([REQ-AGENT-280](../../sdd/spec/agents.md#req-agent-280-attachment-gated-workspace-reveal) AC3).
+- The [Layout test](../../web-ui/src/__tests__/components/Layout.test.tsx) simulates `waiting` and verifies the source remains mounted without **Cancel switch** ([REQ-AGENT-280](../../sdd/spec/agents.md#req-agent-280-attachment-gated-workspace-reveal) AC3).
 - Repeat with an input hook held before streaming. Neither an idle-looking status nor an Abort acknowledgment can transfer ownership while the hook is active.
 - Verify saved history appears without automatic prompt or queue replay. Text recovered by Abort returns to Terminal as an editable, unsent draft.
 - In one disposable Classic workspace, use the stock Sessions **+** to create A, B, and C. Give each distinctive text and verify the Codeflare session stays unchanged ([REQ-AGENT-286](../../sdd/spec/agents.md#req-agent-286-classic-chat-conversation-selection)).

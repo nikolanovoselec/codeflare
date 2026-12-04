@@ -27,13 +27,12 @@ function fixture(send: (action: string, body: Record<string, unknown>) => Respon
   }));
 }
 
-it('observes passively, offers cancellation only for the waiting attempt, and sends its exact identity', async () => {
-  const f = fixture((action, body): Response => f.status({ surface: 'terminal', target: 'chat',
-    phase: action === '_cancel' ? 'cancelled' : 'waiting', requestId: body.requestId as string }));
+it('observes passively and sends only one switch with the exact pending request identity', async () => {
+  const f = fixture((_, body): Response => f.status({ surface: 'terminal', target: 'chat',
+    phase: 'waiting', requestId: body.requestId as string }));
   const { observer, mutations } = f;
   try {
     await vi.waitFor(() => expect(observer.status()?.phase).toBe('active'));
-    observer.cancel();
     observer.select('terminal');
     expect(mutations).toEqual([]);
     observer.select('chat');
@@ -41,10 +40,11 @@ it('observes passively, offers cancellation only for the waiting attempt, and se
     await vi.waitFor(() => expect(observer.status()?.phase).toBe('waiting'));
     const id = observer.status()?.requestId;
     expect(mutations).toEqual([{ action: '_switch', body: { generation, requestId: id, target: 'chat' } }]);
-    observer.cancel();
-    await vi.waitFor(() => expect(observer.status()?.phase).toBe('cancelled'));
-    expect(mutations[1]).toEqual({ action: '_cancel', body: { generation, requestId: id } });
+    f.status({ phase: 'complete', requestId: id, surface: 'chat', target: 'chat' });
+    await observer.refresh();
+    expect(observer.status()?.surface).toBe('chat');
     expect(observer.canRetry()).toBe(false);
+    expect(mutations).toHaveLength(1);
   } finally { f.dispose(); }
 });
 
@@ -121,7 +121,7 @@ it('REQ-AGENT-273: reconciles a locally pending switch in a continuously visible
     await vi.advanceTimersByTimeAsync(0);
     f.observer.select('chat');
     await vi.advanceTimersByTimeAsync(0);
-    expect(f.observer.mutation()).toBeUndefined();
+    expect(f.observer.mutation()).toBe(false);
     expect(f.observer.switchingTarget()).toBe('chat');
     expect(f.observer.status()?.surface).toBe('terminal');
 

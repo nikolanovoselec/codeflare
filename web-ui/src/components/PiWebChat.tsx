@@ -19,10 +19,8 @@ interface PiWebChatProps extends ConversationFeedback {
   sessionId: string;
   generation: number;
   status: PiWebStatus;
-  onCancel: () => void;
   onRetry?: () => void;
   problem?: string;
-  canCancel?: boolean;
   progressInMenu?: boolean;
   switchingTarget?: PiWebStatus['target'];
   onStartupReady?: (ready: boolean, focusPrompt?: () => void) => void;
@@ -550,8 +548,7 @@ export default function PiWebChat(props: PiWebChatProps) {
   return (
     <section ref={chatSection} class="pi-web-chat" aria-label="Pi Chat" style={{ 'margin-block-end': `${innerKeyboardInset()}px` }}>
       <PiWebSwitchControls progressInMenu={props.progressInMenu} phase={props.status.phase} surface={props.status.surface} target={props.switchingTarget ?? props.status.target}
-        switching={!!props.switchingTarget} problem={props.problem}
-        canCancel={props.canCancel} onCancel={props.onCancel} onRetry={props.onRetry} />
+        switching={!!props.switchingTarget} problem={props.problem} onRetry={props.onRetry} />
       <div class="pi-web-chat__space">
         <Show when={frame()} keyed
           fallback={<p role="status">{props.status.chatUrl ? 'Chat could not be opened.' : 'Preparing Chat…'}</p>}>

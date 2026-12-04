@@ -237,11 +237,11 @@ const Layout: Component<LayoutProps> = (props) => {
       // Keep only the outstanding network command alive across navigation.
       // Once settled, only the request identity is needed for late publication.
       if (submitting.rejectedSwitchId() === entry.requestId) interruptedChat.delete(id);
-      else if (submitting.mutation() === 'switch') keep.add(submitting);
+      else if (submitting.mutation()) keep.add(submitting);
       else entry.submitting = undefined;
     }
     for (const scope of startupSubmissions.keys()) {
-      if (scope.mutation() === 'switch') keep.add(scope);
+      if (scope.mutation()) keep.add(scope);
       else startupSubmissions.delete(scope);
     }
     for (const [scope, dispose] of observers) {
@@ -524,7 +524,6 @@ const Layout: Component<LayoutProps> = (props) => {
     ? 'Stop and reopen the session to continue.'
     : piWeb()?.mutationError()
       ?? (piWeb()?.showUnavailable() && (piWebStatus() || awaitingChatStart()) ? 'Could not read the current Pi surface.' : undefined);
-  const canCancelPiWeb = () => !!piWebStatus()?.requestId && piWeb()?.mutation() !== 'cancel';
   const retryPiConversation = () => {
     const handoff = piWeb();
     const state = handoff?.status();
@@ -561,7 +560,6 @@ const Layout: Component<LayoutProps> = (props) => {
     }, 1000 * (record.attempts + 1));
     onCleanup(() => clearTimeout(retry));
   });
-  const cancelPiWeb = () => piWeb()?.cancel();
   const saveMode = (target: PiSurface) => {
     if (modeAvailable()) void sessionStore.updatePreferences({ defaultPiSurface: target });
   };
@@ -569,7 +567,7 @@ const Layout: Component<LayoutProps> = (props) => {
     const session = piWebSession();
     if (session?.status !== 'running' || !piWebStatus()?.surface) return false;
     const interrupted = interruptedChat.get(session.id);
-    const submitting = interrupted && interrupted.generation === session.generation && interrupted.submitting?.mutation() === 'switch';
+    const submitting = interrupted && interrupted.generation === session.generation && interrupted.submitting?.mutation();
     return !submitting && !handoffTarget() && !isPiWebSwitchPending(piWebStatus()) && !piWeb()?.mutation() && !retryPiConversation();
   };
   const dashboardWorkspaceMode = () => modeAvailable()
@@ -1586,7 +1584,7 @@ const Layout: Component<LayoutProps> = (props) => {
               <PiWebSwitchControls progressInMenu={modeAvailable()} phase={piWebStatus()?.phase} surface={piWebStatus()?.surface} target={piWebSwitchingTarget() ?? piWebStatus()?.target}
                 switching={!!piWebSwitchingTarget()}
                 problem={piWebProblem() ?? (piWebStatus()?.resumedFromSavedBranch ? 'Chat was stopped. Code opened the last saved branch.' : undefined)}
-                canCancel={canCancelPiWeb()} onCancel={cancelPiWeb} onRetry={retryPiConversation()} />
+                onRetry={retryPiConversation()} />
             }
             piWebPanel={
               <>
@@ -1594,8 +1592,8 @@ const Layout: Component<LayoutProps> = (props) => {
                 <div class="pi-web-chat">
                   <Show when={!retryableChatStart()}>
                     <PiWebSwitchControls progressInMenu={modeAvailable()} phase={piWebStatus()?.phase} surface={piWebStatus()?.surface} target={piWebSwitchingTarget() ?? piWebStatus()?.target}
-                      switching={!!piWebSwitchingTarget()} problem={piWebProblem()} canCancel={canCancelPiWeb()}
-                      onCancel={cancelPiWeb} onRetry={retryPiConversation()} />
+                      switching={!!piWebSwitchingTarget()} problem={piWebProblem()}
+                      onRetry={retryPiConversation()} />
                   </Show>
                   <Show when={!piWebStatus() && !piWebProblem()}>
                     <div class="pi-web-chat__space"><p role="status">{unavailableVibe() ? 'Vibe is unavailable under the current workspace policy.' : awaitingChatStart() ? 'Preparing Chat…' : 'Checking Pi surface…'}</p></div>
@@ -1617,7 +1615,7 @@ const Layout: Component<LayoutProps> = (props) => {
                   style={{ display: selected() || showOutgoing() ? undefined : 'none', visibility: preloading() ? 'hidden' : undefined }}
                   inert={preloading() || showOutgoing()}>
                   <PiWebChat sessionId={frame.id} generation={frame.generation} status={selected() ? shownChatStatus().status! : showOutgoing() ? conversationChange()!.status : parked}
-                    progressInMenu={modeAvailable()} onCancel={cancelPiWeb} onRetry={selected() ? retryPiConversation() : undefined}
+                    progressInMenu={modeAvailable()} onRetry={selected() ? retryPiConversation() : undefined}
                     conversationAction={(selected() || showOutgoing()) && conversationChange()?.frame.scope === frame.scope ? conversationChange()?.action : undefined}
                     onConversationChange={(action, phase) => {
                       if (!selected() || frame.scope !== piWeb()) return;
@@ -1631,7 +1629,7 @@ const Layout: Component<LayoutProps> = (props) => {
                     recoveryEnabled={selected() && showTerminal()} retryBudget={retryBudget}
                     onStartupReady={(ready, focus) => reportChatLoad(frame, ready, focus)}
                     onFrameExhausted={() => { if (selected()) setExhaustedChatFrame(frame); }}
-                    problem={selected() ? piWebProblem() : undefined} canCancel={selected() && canCancelPiWeb()}
+                    problem={selected() ? piWebProblem() : undefined}
                     switchingTarget={selected() ? piWebSwitchingTarget() : undefined} />
                 </div>;
               }}</For>

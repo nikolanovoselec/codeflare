@@ -35,9 +35,3 @@ export function requestPiWebSwitch(sessionId: string, generation: number, target
     method: 'POST', body: JSON.stringify({ generation, target, requestId }), signal,
   }, options);
 }
-
-export function cancelPiWebSwitch(sessionId: string, generation: number, requestId: string, signal: AbortSignal): Promise<PiWebStatus> {
-  return baseFetch(`${piWebPrefix(sessionId)}_cancel`, {
-    method: 'POST', body: JSON.stringify({ generation, requestId }), signal,
-  }, options);
-}
