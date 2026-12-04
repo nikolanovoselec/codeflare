@@ -253,7 +253,9 @@ In **Administration → Environment → Integrations**, open the Cloudflare OAut
 
 Use Cloudflare IDs such as `workers-scripts.admin` (`workers-scripts:admin` also works) and GitHub OAuth App scopes such as `read:user`. The Cloudflare OAuth client must allow each requested scope. Codeflare requests only the saved list: include `offline_access` yourself if Cloudflare token refresh is needed. Any features requiring omitted scopes may stop working after reconnect. <!-- @impl: src/routes/cloudflare.ts::app --> <!-- @impl: src/routes/github.ts::app -->
 
-Users go straight to the provider when they choose **Connect** or **Re-authorize**. Applying the setting does not modify existing grants. Turn off the toggle and apply to restore the default tier flow. Before switching GitHub providers, finish the GitHub App registration or turn off the override if the deployment OAuth App would otherwise remain active. <!-- @impl: web-ui/src/components/connect/OAuthConnectCard.tsx::OAuthConnectCard -->
+Users go straight to the provider when they choose **Connect** or **Re-authorize**. Applying the setting does not modify existing grants. Turn off the toggle and apply to restore the default tier flow. <!-- @impl: web-ui/src/components/connect/OAuthConnectCard.tsx::OAuthConnectCard -->
+
+Selecting **GitHub App** without a complete registration can leave the deployment OAuth App in use. If that OAuth App still uses a saved list, the GitHub editor displays **GitHub Connect currently uses an OAuth App with these custom scopes**. To restore default scopes without changing providers, select **Reset custom OAuth scopes**, then **Review changes → Apply change**. Leave it unchecked to keep the list; a complete GitHub App ignores the list. <!-- @impl: web-ui/src/components/admin/EnvironmentAreaFields.tsx::EnvironmentAreaFields --> <!-- @impl: src/routes/admin/configuration.ts::app -->
 
 ### GitHub Integration
 
@@ -568,6 +570,14 @@ User-token storage discovers accessible accounts automatically. A sole account i
 ### GitHub OAuth Connect and Legacy PAT Guidance (User)
 
 Users connect GitHub through the dashboard or Guided Setup. Both skip tier selection with [custom scopes](#custom-integration-oauth-scopes). GitHub is not listed in Settings → Integrations. With custom scopes disabled, it shows Minimal, Recommended (default) and Advanced tier choices where the tier picker is offered. During authorization it shows connecting status; afterward it shows the connected identity and Disconnect action. The server supplies OAuth App scopes. A GitHub App uses registration/installation permissions, not tier-derived permission changes. The tiers describe workflow choices: ([REQ-AGENT-018](../../sdd/spec/agents.md#req-agent-018-integrations-connection-management-ui)).
+
+After a failed GitHub authorization, retry from the surface you are using:
+
+- **Vibe:** Open the GitHub and Storage drawer. Under **GitHub Details**, choose **NOT CONNECTED. CONNECT GITHUB.** If the card instead says **CLICK HERE TO RECONNECT GITHUB**, use that control.
+- **Code:** In the **GitHub** panel, choose **Connect GitHub** when disconnected. If still connected and corporate sign-in is configured, use **Manage GitHub connection**.
+- **Guided Setup:** Use **Connect GitHub** on the GitHub card when disconnected. A connected card has no authorization retry button; finish Guided Setup to return to the dashboard.
+
+On the dashboard, follow the [corporate sign-in prompt](#github-integration) if configured. Custom scopes skip only the tier picker. <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @impl: web-ui/src/components/OnboardingPage.tsx::OnboardingPage -->
 
 - **Minimal** -- push/pull existing repositories and manage gists
 - **Recommended** -- repository/PR/CI/deploy workflow and gists

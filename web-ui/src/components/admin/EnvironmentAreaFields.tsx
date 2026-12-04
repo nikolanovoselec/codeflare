@@ -113,6 +113,12 @@ const EnvironmentAreaFields: Component<Props> = (props) => {
       {field('signInUrl', 'Corporate GitHub sign-in URL (optional)', 'url')}
       {field('appClientId', 'GitHub App client ID')}{field('appReplacementSecret', 'Replacement App secret', 'password', '')}{field('oauthClientId', 'OAuth client ID')}{field('oauthReplacementSecret', 'Replacement OAuth secret', 'password', '')}
       <Show when={githubProvider() === 'oauth'}><CustomScopeFields saved={text(current().customScopes)} /></Show>
+      <Show when={githubProvider() === 'app' && current().customScopesActive === true}>
+        <div class="admin-form-wide">
+          <p class="admin-help-text">GitHub Connect currently uses an OAuth App with these custom scopes: <code>{text(current().customScopes).split('\n').join(', ')}</code>.</p>
+          {toggle('resetCustomScopes', 'Reset custom OAuth scopes')}
+        </div>
+      </Show>
     </Match>
     <Match when={props.section === 'cloudflareConnection'}>
       <label class="admin-form-field"><span>Cloudflare OAuth client ID</span>
@@ -177,7 +183,9 @@ export function environmentValues(section: ConfigurationSection, mode: Administr
     };
     case 'managedEnvironment': return checked(data, 'enabled') ? { enabled: true, repository: value(data, 'repository'), personalAccessToken: value(data, 'personalAccessToken'), publicKey: value(data, 'publicKey'), immutableResources: checked(data, 'immutableResources'), disableUserCreatedResources: checked(data, 'disableUserCreatedResources') } : { enabled: false };
     case 'github': return { providerType: value(data, 'providerType'), appClientId: value(data, 'appClientId'), appReplacementSecret: value(data, 'appReplacementSecret'), oauthClientId: value(data, 'oauthClientId'), oauthReplacementSecret: value(data, 'oauthReplacementSecret'), signInUrl: value(data, 'signInUrl'),
-      ...(value(data, 'providerType') === 'oauth' && { customScopes: checked(data, 'customScopesEnabled') ? value(data, 'customScopes') : null }) };
+      ...(value(data, 'providerType') === 'oauth'
+        ? { customScopes: checked(data, 'customScopesEnabled') ? value(data, 'customScopes') : null }
+        : checked(data, 'resetCustomScopes') ? { customScopes: null } : {}) };
     case 'cloudflareConnection': return { clientId: value(data, 'clientId'), replacementSecret: value(data, 'replacementSecret'),
       customScopes: checked(data, 'customScopesEnabled') ? value(data, 'customScopes') : null };
     case 'usageReports': return checked(data, 'enabled') ? { enabled: true, recipients: split(data.get('recipients')), day: Number(value(data, 'day')), hour: Number(value(data, 'hour')), timezone: value(data, 'timezone') } : { enabled: false };

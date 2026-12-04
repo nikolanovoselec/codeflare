@@ -778,20 +778,14 @@ export async function validateConfigurationValues(
     }
   }
   if (section === 'github') {
-    const deploymentApp = Boolean(env.GITHUB_APP_CLIENT_ID && env.GITHUB_APP_CLIENT_SECRET);
-    const deploymentOAuth = !deploymentApp && Boolean(env.OAUTH_CLIENT_ID && env.OAUTH_CLIENT_SECRET);
     if (typeof values.customScopes === 'string') {
-      const usableClient = values.oauthClientId
-        ? await hasUsableOAuthSecret(env, SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET, values.oauthReplacementSecret as string)
-        : deploymentOAuth;
+      const deploymentOAuth = env.OAUTH_CLIENT_ID && env.OAUTH_CLIENT_SECRET
+        && !(env.GITHUB_APP_CLIENT_ID && env.GITHUB_APP_CLIENT_SECRET);
+      const usableClient = deploymentOAuth || (values.oauthClientId
+        && await hasUsableOAuthSecret(env, SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET, values.oauthReplacementSecret as string));
       if (values.providerType !== 'oauth' || !usableClient) {
         return { fieldErrors: { customScopes: ['Configure a GitHub OAuth App with a usable secret, or enter a replacement secret.'] } };
       }
-    }
-    if (values.providerType === 'app' && values.customScopes === undefined && deploymentOAuth
-      && await env.KV.get(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES)) {
-      const usableApp = values.appClientId && await hasUsableOAuthSecret(env, SETUP_KEYS.GITHUB_APP_CLIENT_SECRET, values.appReplacementSecret as string);
-      if (!usableApp) return { fieldErrors: { customScopes: ['Complete the GitHub App registration or turn off custom scopes under OAuth App before switching.'] } };
     }
     const replacing = Boolean((values.appReplacementSecret as string).trim() || (values.oauthReplacementSecret as string).trim());
     if (replacing && !(await getOrImportKey(env))) {

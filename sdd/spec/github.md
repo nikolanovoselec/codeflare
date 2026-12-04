@@ -564,6 +564,8 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 3. GitHub uses additive OAuth and existing per-user token transport; enterprise retains egress injection ([REQ-GITHUB-001](#req-github-001-github-token-capture-and-storage), [REQ-GITHUB-003](#req-github-003-enterprise-egress-injected-github-credentials), [REQ-GITHUB-006](#req-github-006-other-mode-container-transport)). <!-- @test: src/__tests__/routes/github.test.ts (REQ-GITHUB-317 AC1+AC3: %s nonadvanced connection is additive and authentication guards every connection action) --> <!-- @test: src/__tests__/github-interceptor.test.ts (REQ-GITHUB-317 AC3: restricted Operator keeps GitHub credentials mediated in enterprise=%s) --> <!-- @impl: src/lib/github-token.ts::connectGithub --> <!-- @impl: src/container/container-env.ts::buildEnvVars --> <!-- @test: src/__tests__/container/container-env.test.ts (buildEnvVars (REQ-SESSION-016 AC3) / REQ-MEM-010 AC4 (USER_TIMEZONE feeds capture pipeline) / REQ-AGENT-031 (LLM API keys + agent-specific keys propagated to container env)) -->
 4. With custom scopes off, the server maps the connect URL's `tier` to the OAuth-App scope catalog. GitHub Apps use fixed permissions. <!-- @impl: src/lib/oauth-scopes.ts::githubScopeForTier --> <!-- @test: src/__tests__/routes/github.test.ts (feeds the scope tier into the OAuth-App authorize scope param) -->
 5. Every OAuth App connection tier requests `read:user` so GitHub can return account-owned repository counters. Existing grants are not modified automatically. <!-- @impl: src/lib/oauth-scopes.ts::githubScopeForTier --> <!-- @test: src/__tests__/routes/github.test.ts (REQ-GITHUB-317 AC5: requests read:user for the %s OAuth-App connection) -->
+6. With custom scopes enabled, the GitHub OAuth App authorization redirect requests exactly the saved list, ignoring `tier` and `scope` query parameters. <!-- @impl: src/routes/github.ts::app --> <!-- @test: src/__tests__/routes/github.test.ts (REQ-SETUP-030: uses only saved scopes for GitHub OAuth Apps and never for GitHub Apps) -->
+7. GitHub connection status reports when custom scopes apply without returning the saved list. <!-- @impl: src/routes/github.ts::app --> <!-- @test: src/__tests__/routes/github.test.ts (REQ-SETUP-030: uses only saved scopes for GitHub OAuth Apps and never for GitHub Apps) -->
 
 **Constraints:**
 
@@ -602,7 +604,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 **Constraints:**
 
 - Removing a stored secret from the UI is not a v1 affordance (mirrors the browser-rendering token); re-registering with a new secret replaces it.
-- This requirement covers provider credentials. OAuth App scopes use the [default tiers](#req-github-317-additive-github-connection-and-scope-contract) or a [saved custom list](setup.md#req-setup-030-custom-integration-oauth-scopes).
+- This requirement covers provider credentials only; OAuth App scopes use the [default tiers](#req-github-317-additive-github-connection-and-scope-contract) or a [saved custom list](setup.md#req-setup-030-custom-integration-oauth-scopes).
 
 **Priority:** P1
 

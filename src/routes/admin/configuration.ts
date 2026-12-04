@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { readGithubSignInUrl } from '../../lib/github-token';
+import { getGithubProvider, readGithubSignInUrl } from '../../lib/github-token';
 import { readSyncPolicyMode } from '../../lib/sync-policy';
 import { getConfiguredMcpPortals, validateMcpPortals } from '../../lib/mcp-portals';
 import type { Env } from '../../types';
@@ -106,6 +106,8 @@ app.get('/', requireAdmin, async (c) => {
     c.env.KV.get(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS),
   ]);
 
+  const githubCustomScopesActive = githubCustomScopes !== null && (await getGithubProvider(c.env))?.source === 'oauth';
+
   const sections: Partial<Record<ConfigurationSection, unknown>> = {
     access: {
       adminUsers: allUsers.filter((user) => user.role === 'admin').map((user) => user.email),
@@ -122,7 +124,7 @@ app.get('/', requireAdmin, async (c) => {
       oauthClientId: githubOauthClientId ?? '',
       oauthClientSecretState: secretState(githubOauthClientSecret),
       signInUrl: githubSignInUrl ?? '',
-      ...(githubCustomScopes !== null && { customScopes: githubCustomScopes }),
+      ...(githubCustomScopes !== null && { customScopes: githubCustomScopes, customScopesActive: githubCustomScopesActive }),
     },
     cloudflareConnection: {
       clientId: cloudflareOauthClientId ?? '',

@@ -18,6 +18,8 @@ vi.mock('../../lib/ai-gateway-management', async (original) => ({
   loadActiveRouteVersion: vi.fn(async (_account: string, _gateway: string, route: string) => routingInventoryFixtures.get(route)),
 }));
 
+vi.mock('@cloudflare/containers', () => ({ getContainer: vi.fn() }));
+
 let mockRole = 'admin';
 let mockAuthReject = false;
 
@@ -37,6 +39,7 @@ vi.mock('../../middleware/auth', () => ({
 import configurationPreviewRoutes from '../../routes/admin/configuration-previews';
 import configurationRunRoutes from '../../routes/admin/configuration-runs';
 import adminConfigurationRoutes from '../../routes/admin/configuration';
+import githubRoutes from '../../routes/github';
 
 function createApp(envOverrides: Partial<Env> = {}) {
   const kv = createMockKV();
@@ -52,6 +55,7 @@ function createApp(envOverrides: Partial<Env> = {}) {
   app.route('/admin/configuration-previews', configurationPreviewRoutes);
   app.route('/admin/configuration-runs', configurationRunRoutes);
   app.route('/admin/configuration', adminConfigurationRoutes);
+  app.route('/api/github', githubRoutes);
   app.onError((err, c) => {
     if (err instanceof AppError) return c.json(err.toJSON(), err.statusCode as ContentfulStatusCode);
     return c.json({ error: String(err) }, 500);
@@ -139,16 +143,35 @@ describe('POST /admin/configuration-previews (REQ-SETUP-018)', () => {
     expect([...kv._store]).toEqual(before);
   });
 
-  it('REQ-SETUP-030: rejects a GitHub provider switch that would hide active fallback scopes', async () => {
-    const { app, kv } = createApp({ OAUTH_CLIENT_ID: 'deployment-client', OAUTH_CLIENT_SECRET: 'test-secret' });
+  it('REQ-SETUP-030: edits and resets active GitHub fallback scopes without blocking provider settings', async () => {
+    const { app, kv } = createApp({ OAUTH_CLIENT_ID: 'deployment-client', OAUTH_CLIENT_SECRET: 'test-secret', OAUTH_JWT_SECRET: 'state-secret' });
     await kv.put(SETUP_KEYS.GITHUB_PROVIDER_TYPE, 'oauth');
-    await kv.put(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES, 'repo');
-    const request = { section: 'github', baseRevision: 0, values: { providerType: 'app', appClientId: '', oauthClientId: '' } };
-    expect((await post(app, request)).status).toBe(400);
-    expect((await app.request('/admin/configuration-runs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) })).status).toBe(400);
-    expect((await post(app, { ...request, values: { ...request.values, customScopes: null } })).status).toBe(200);
+    await kv.put(SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID, 'incomplete-client');
+    const draft = { section: 'github', values: { providerType: 'oauth', appClientId: '', oauthClientId: 'incomplete-client', customScopes: 'public_repo' } };
+    const apply = async (baseRevision: number, values: Record<string, unknown>) => {
+      const request = { section: draft.section, baseRevision, values };
+      expect((await post(app, request)).status).toBe(200);
+      const response = await app.request('/admin/configuration-runs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) });
+      expect(response.status).toBe(200);
+      expect(JSON.parse((await response.text()).trim().split('\n').at(-1)!)).toMatchObject({ run: { state: 'succeeded' } });
+    };
+    const authorize = async () => {
+      const response = await app.request('/api/github/connect?tier=minimal');
+      expect(response.status).toBe(302);
+      const query = new URL(response.headers.get('location')!).searchParams;
+      expect(query.get('client_id')).toBe('deployment-client');
+      return query.get('scope');
+    };
+    await apply(0, draft.values);
+    expect(await authorize()).toBe('public_repo');
+    const incompleteApp = { providerType: 'app', appClientId: '', oauthClientId: 'incomplete-client' };
+    await apply(1, incompleteApp);
+    await apply(2, { ...incompleteApp, signInUrl: 'https://github.com/example-org' });
     const settings = await (await app.request('/admin/configuration')).json();
-    expect(settings).toMatchObject({ sections: { github: { providerType: 'oauth', customScopes: 'repo' } } });
+    expect(settings).toMatchObject({ sections: { github: { providerType: 'app', customScopes: 'public_repo', customScopesActive: true, signInUrl: 'https://github.com/example-org' } } });
+    expect(await authorize()).toBe('public_repo');
+    await apply(3, { ...incompleteApp, customScopes: null });
+    expect((await authorize())?.split(' ')).toContain('gist');
   });
 
   it.each(administrationModes)('REQ-SETUP-017/018/024: %s Integrations previews, directly applies and reloads encrypted OAuth registration with blank-secret preservation', async (_mode, overrides) => {
