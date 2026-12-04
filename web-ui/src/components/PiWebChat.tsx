@@ -157,7 +157,7 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
       // Their rendered content changes behind separate stock shadow roots.
       const editor = parts.find(part => part.slot === 'composer')?.querySelector('prompt-editor')?.shadowRoot;
       const suggestions = editor?.querySelector('autocomplete-menu')?.shadowRoot;
-      const notifications = chat?.parentElement?.parentElement?.querySelector(':scope > notification-area')?.shadowRoot;
+      const notifications = app.shadowRoot?.querySelector('main.chat-view > notification-area')?.shadowRoot;
       const roots = [chat?.shadowRoot, editor, suggestions, notifications].filter((root): root is ShadowRoot => !!root);
       if (chat !== checkedChat || roots.length !== observedRoots.length || roots.some((root, i) => root !== observedRoots[i])) {
         if (chat !== checkedChat) measuredCompactHeight = undefined;
@@ -165,7 +165,9 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
         dom.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-pi-web-loading'] });
         if (app.shadowRoot) dom.observe(app.shadowRoot, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
         if (chat) dom.observe(chat, { attributes: true, attributeFilter: ['data-codeflare-history-ready'] });
-        for (const root of roots) dom.observe(root, { subtree: true, childList: true });
+        for (const root of roots) {
+          dom.observe(root, { subtree: true, childList: true, ...(root === notifications && { attributeFilter: ['class'] }) });
+        }
         checkedChat = chat;
         observedRoots = roots;
       }
@@ -191,7 +193,7 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
         'main.chat-view > :is(model-picker, command-picker), auth-dialog',
       );
       if (complete || picker || app.isRenderedModalOpen?.() || chat.pendingDialogs?.length || chat.closedDialogs?.length
-        || suggestions?.querySelector('[data-ui-context="completions"]') || notifications?.querySelector('.notification-tray')) {
+        || suggestions?.querySelector('[data-ui-context="completions"]') || notifications?.querySelector('.notification-tray:not(.collapsed)')) {
         compact(undefined, complete);
         if (complete) stopCompactWatch?.();
         return;

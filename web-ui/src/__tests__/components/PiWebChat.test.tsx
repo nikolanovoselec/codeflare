@@ -416,7 +416,18 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       expect(panel.style.maxHeight).toBe('160px');
 
       // Running the command renders a stock notification without a chat message.
-      notifications.innerHTML = '<section class="notification-tray">Fast mode enabled.</section>';
+      notifications.innerHTML = '<section class="notification-tray"><div class="notification-list">Fast mode enabled.</div></section>';
+      const notificationTray = notifications.querySelector('.notification-tray')!;
+      const notificationList = notificationTray.querySelector('.notification-list')!;
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('');
+      notificationTray.classList.add('collapsed');
+      notificationList.setAttribute('hidden', '');
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('160px');
+      expect(chatFrame()).toBe(frame);
+      notificationTray.classList.remove('collapsed');
+      notificationList.removeAttribute('hidden');
       await Promise.resolve();
       expect(panel.style.maxHeight).toBe('');
       suggestions.innerHTML = '<div data-ui-context="completions" popover="auto"><button>/codex-fast</button></div>';
