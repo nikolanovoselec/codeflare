@@ -2217,7 +2217,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 4. Deploy credentials are persisted in durable storage scoped to the user's bucket and are encrypted at rest when platform-level credential encryption is configured. <!-- @impl: src/lib/kv-crypto.ts::encryptAndStore --> <!-- @test: src/__tests__/routes/deploy-keys.test.ts (Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)) -->
 5. Non-Enterprise direct credential management discovers Cloudflare accounts from the stored token without manual ID entry, automatically selecting a sole account and returning choices when multiple accounts are accessible. <!-- @impl: src/routes/deploy-keys.ts::app --> <!-- @test: src/__tests__/routes/deploy-keys.test.ts (stores Cloudflare token and auto-selects single account) --> <!-- @test: src/__tests__/routes/deploy-keys.test.ts (returns account list when multiple Cloudflare accounts) -->
 6. Non-Enterprise direct credential management persists an explicit Cloudflare account choice only after validating it against that token. <!-- @impl: src/routes/deploy-keys.ts::app --> <!-- @test: src/__tests__/routes/deploy-keys.test.ts (sets cloudflareAccountId after validating it against the stored token) --> <!-- @test: src/__tests__/routes/deploy-keys.test.ts (rejects a cloudflareAccountId not accessible with the stored token) -->
-7. A direct write that replaces an OAuth grant with a Cloudflare PAT or clears the grant stores none of the previous OAuth source, refresh token, or expiry. <!-- @impl: src/routes/deploy-keys.ts::app --> <!-- @test: src/__tests__/routes/deploy-keys.test.ts (REQ-AGENT-010: an expiring Cloudflare OAuth grant %s by a PAT cannot renew the old grant) -->
+7. A direct write that replaces an OAuth grant with a Cloudflare PAT or clears the grant does not retain the previous OAuth source, refresh token, or expiry in the effective Cloudflare record. <!-- @impl: src/routes/deploy-keys.ts::app --> <!-- @test: src/__tests__/routes/deploy-keys.test.ts (REQ-AGENT-010: an expiring Cloudflare OAuth grant %s by a PAT cannot renew the old grant) -->
 
 **Constraints:**
 
@@ -4505,15 +4505,16 @@ None.
 
 ### REQ-AGENT-235: Cloudflare OAuth storage and exchange compatibility
 
-**Intent:** Cloudflare OAuth retains existing encrypted deploy-key storage and its token-exchange authentication and failure diagnostics.
+**Intent:** Cloudflare OAuth preserves existing connections without letting a Cloudflare credential write replace the user's GitHub grant.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. OAuth credentials reuse the bucket deploy-key fields, preserving the stored GitHub connection; at-rest encryption applies when configured. <!-- @impl: src/lib/cloudflare-token.ts::storeCloudflareConnection --> <!-- @impl: src/lib/cloudflare-token.ts::writeDeployKeys --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (connects, refreshes, selects and revokes only the owner grant without touching Browser Run or legacy credentials) --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (preserves the GitHub deploy fields when storing a cloudflare connection) -->
+1. Saving a Cloudflare grant preserves a concurrently saved GitHub grant. Both remain readable, with at-rest encryption when configured. <!-- @impl: src/lib/deploy-credentials.ts::writeCloudflareDeployKeys --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (preserves a newly saved encrypted GitHub grant during a concurrent Cloudflare credential save) -->
 2. Exchanges use `client_secret_post`. <!-- @impl: src/lib/cloudflare-token.ts::postToken --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (CloudflareOAuthProvider) -->
 3. Exchanges surface Cloudflare `error_description` on failure. <!-- @impl: src/lib/cloudflare-token.ts::postToken --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (CloudflareOAuthProvider) -->
+4. Existing Cloudflare credentials work until replaced or cleared. A cleared or unreadable current record never reuses a legacy grant; startup uses the same effective credential as the Worker. <!-- @impl: src/lib/deploy-credentials.ts::readCloudflareDeployKeys --> <!-- @impl: src/lib/deploy-credentials.ts::readDeployCredentials --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (does not reuse a legacy Cloudflare grant after its current record is %s) --> <!-- @test: src/__tests__/routes/container/lifecycle.test.ts (propagates the %s Cloudflare grant at startup without replacing GitHub) -->
 
 **Constraints:**
 
@@ -4526,7 +4527,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-029](#req-agent-029-deploy-credential-propagation-to-container)
 
-**Verification:** Automated: [cloudflare-token.test.ts](../../src/__tests__/lib/cloudflare-token.test.ts), [cloudflare-oauth.test.ts](../../src/__tests__/routes/cloudflare-oauth.test.ts)
+**Verification:** Automated: [cloudflare-token.test.ts](../../src/__tests__/lib/cloudflare-token.test.ts), [cloudflare-oauth.test.ts](../../src/__tests__/routes/cloudflare-oauth.test.ts), [lifecycle.test.ts](../../src/__tests__/routes/container/lifecycle.test.ts)
 
 **Status:** Implemented
 

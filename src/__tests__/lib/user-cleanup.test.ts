@@ -167,7 +167,7 @@ describe('cleanupUserData', () => {
     const owned = [
       `session:${bucketName}:abcdef0123456789`,
       `storage-stats:${bucketName}`, `presets:${bucketName}`, `user-prefs:${bucketName}`,
-      `llm-keys:${bucketName}`, `deploy-keys:${bucketName}`, `timekeeper:${bucketName}`,
+      `llm-keys:${bucketName}`, `deploy-keys:${bucketName}`, `deploy-cloudflare:${bucketName}`, `timekeeper:${bucketName}`,
       `r2-regime:${bucketName}`, `pushsub:${bucketName}:subscription`, `r2token:${email}`,
     ];
     const user = { role: 'user', addedBy: 'setup', addedAt: '2025-01-01' };

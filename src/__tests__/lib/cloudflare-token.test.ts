@@ -13,6 +13,8 @@ import {
   setCloudflareAccount,
   disconnectCloudflare,
 } from '../../lib/cloudflare-token';
+import { getValidGithubToken, storeGithubConnection } from '../../lib/github-token';
+import { readDeployCredentials } from '../../lib/deploy-credentials';
 import { encryptAndStore, getAndDecrypt, getOrImportKey } from '../../lib/kv-crypto';
 import { SETUP_KEYS } from '../../lib/kv-keys';
 import { CLOUDFLARE_OAUTH_TOKEN_PLACEHOLDER } from '../../lib/constants';
@@ -26,6 +28,7 @@ vi.stubGlobal('fetch', mockFetch);
 
 const BUCKET = 'test-bucket';
 const KEY = `deploy-keys:${BUCKET}`;
+const CLOUDFLARE_KEY = `deploy-cloudflare:${BUCKET}`;
 
 let mockKV: ReturnType<typeof createMockKV>;
 
@@ -78,11 +81,63 @@ describe('cloudflare-token storage & status', () => {
 
     await storeCloudflareConnection(env(), BUCKET, { accessToken: 'cf_b', source: 'oauth' });
 
-    const raw = (await mockKV.get(KEY, 'json')) as DeployKeys;
+    const raw = (await readDeployCredentials(env(), BUCKET, null))!;
     expect(raw.cloudflareApiToken).toBe('cf_b');
     expect(raw.cloudflareTokenSource).toBe('oauth');
     expect(raw.githubToken).toBe('gho');
     expect(raw.githubTokenSource).toBe('oauth');
+  });
+
+  it('preserves a newly saved encrypted GitHub grant during a concurrent Cloudflare credential save', async () => {
+    const key = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
+    const owner = env({ ENCRYPTION_KEY: key });
+    await storeGithubConnection(owner, BUCKET, { accessToken: 'github-old', source: 'oauth' });
+
+    let markWriteReady!: () => void;
+    let allowWrite!: () => void;
+    const writeReady = new Promise<void>(resolve => { markWriteReady = resolve; });
+    const writeAllowed = new Promise<void>(resolve => { allowWrite = resolve; });
+    const put = mockKV.put.getMockImplementation()!;
+    mockKV.put.mockImplementationOnce(async (...args) => {
+      markWriteReady();
+      await writeAllowed;
+      await put(...args);
+    });
+    const cloudflareSave = storeCloudflareConnection(owner, BUCKET, { accessToken: 'cloudflare-new', source: 'oauth' });
+    try {
+      await writeReady;
+      await storeGithubConnection(owner, BUCKET, { accessToken: 'github-new', source: 'oauth' });
+      expect(await getValidGithubToken(owner, BUCKET)).toBe('github-new');
+    } finally {
+      allowWrite();
+      await cloudflareSave;
+    }
+    expect(await getValidCloudflareToken(owner, BUCKET)).toBe('cloudflare-new');
+    expect(await getValidGithubToken(owner, BUCKET)).toBe('github-new');
+  });
+
+  it('reads both legacy plaintext deploy credentials when encryption is configured', async () => {
+    const owner = env({ ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') });
+    const legacy = JSON.stringify({ githubToken: 'github-keep', cloudflareApiToken: 'legacy-cf' });
+    await owner.KV.put(KEY, legacy);
+    expect(await readDeployCredentials(owner, BUCKET, await getOrImportKey(owner))).toEqual(JSON.parse(legacy));
+    expect(await getValidCloudflareToken(owner, BUCKET)).toBe('legacy-cf');
+    expect(await getValidGithubToken(owner, BUCKET)).toBe('github-keep');
+  });
+
+  it.each(['cleared', 'unreadable'] as const)('does not reuse a legacy Cloudflare grant after its current record is %s', async state => {
+    const owner = env({ ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64') });
+    await encryptAndStore(owner.KV, KEY, { githubToken: 'github-keep', cloudflareApiToken: 'legacy-cf',
+      cloudflareTokenSource: 'oauth', cloudflareAccountId: 'legacy-account' }, await getOrImportKey(owner));
+    expect(await getValidCloudflareToken(owner, BUCKET)).toBe('legacy-cf');
+    if (state === 'cleared') {
+      await clearCloudflareConnection(owner, BUCKET);
+    } else {
+      await owner.KV.put(CLOUDFLARE_KEY, 'v1:invalid-ciphertext');
+    }
+    expect(await getCloudflareConnectionStatus(owner, BUCKET)).toEqual({ connected: false });
+    expect(await getValidCloudflareToken(owner, BUCKET)).toBeNull();
+    expect(await getValidGithubToken(owner, BUCKET)).toBe('github-keep');
   });
 
   it('clearing removes the cloudflare fields but keeps the GitHub fields', async () => {
@@ -96,7 +151,7 @@ describe('cloudflare-token storage & status', () => {
 
     await clearCloudflareConnection(env(), BUCKET);
 
-    const raw = (await mockKV.get(KEY, 'json')) as DeployKeys;
+    const raw = (await readDeployCredentials(env(), BUCKET, null))!;
     expect(raw.cloudflareApiToken).toBeUndefined();
     expect(raw.cloudflareTokenSource).toBeUndefined();
     expect(raw.cloudflareRefreshToken).toBeUndefined();
@@ -104,10 +159,10 @@ describe('cloudflare-token storage & status', () => {
     expect(raw.githubToken).toBe('gho');
   });
 
-  it('clearing deletes the entry entirely when no github fields remain', async () => {
+  it('clears a Cloudflare-only legacy connection', async () => {
     mockKV._set(KEY, { cloudflareApiToken: 'cf', cloudflareTokenSource: 'oauth' } satisfies DeployKeys);
     await clearCloudflareConnection(env(), BUCKET);
-    expect(await mockKV.get(KEY)).toBeNull();
+    expect(await getValidCloudflareToken(env(), BUCKET)).toBeNull();
   });
 });
 
@@ -162,7 +217,7 @@ describe('getValidCloudflareToken', () => {
     expect(body.get('refresh_token')).toBe('cfr_old');
     expect(body.get('client_secret')).toBe('cf-sec');
 
-    const raw = (await mockKV.get(KEY, 'json')) as DeployKeys;
+    const raw = (await readDeployCredentials(env(), BUCKET, null))!;
     expect(raw.cloudflareApiToken).toBe('cf_new');
     expect(raw.cloudflareRefreshToken).toBe('cfr_new');
     expect(raw.cloudflareTokenExpiresAt).toBe(now + 3_600 * 1000);
@@ -394,7 +449,7 @@ describe('connectCloudflare', () => {
     const res = await connectCloudflare(env(), BUCKET, 'code', 'https://app/cb');
 
     expect(res.accountId).toBe('only-acct');
-    const raw = (await mockKV.get(KEY, 'json')) as DeployKeys;
+    const raw = (await readDeployCredentials(env(), BUCKET, null))!;
     expect(raw.cloudflareApiToken).toBe('cf_t');
     expect(raw.cloudflareRefreshToken).toBe('cf_r');
     expect(raw.cloudflareTokenExpiresAt).toBe(now + 3_600 * 1000);
@@ -412,7 +467,7 @@ describe('connectCloudflare', () => {
 
     expect(res.accountId).toBeUndefined();
     expect(res.accounts).toHaveLength(2);
-    const raw = (await mockKV.get(KEY, 'json')) as DeployKeys;
+    const raw = (await readDeployCredentials(env(), BUCKET, null))!;
     expect(raw.cloudflareApiToken).toBe('cf_t');
     expect(raw.cloudflareAccountId ?? null).toBeNull();
   });
@@ -428,7 +483,7 @@ describe('setCloudflareAccount', () => {
     mockFetch.mockResolvedValue(ok({ success: true, result: [{ id: 'a', name: 'A' }] }));
 
     expect(await setCloudflareAccount(env(), BUCKET, 'a')).toBe(true);
-    expect(((await mockKV.get(KEY, 'json')) as DeployKeys).cloudflareAccountId).toBe('a');
+    expect(await getCloudflareConnectionStatus(env(), BUCKET)).toMatchObject({ accountId: 'a' });
 
     expect(await setCloudflareAccount(env(), BUCKET, 'nope')).toBe(false);
   });
@@ -451,7 +506,7 @@ describe('setCloudflareAccount', () => {
 
     // accounts fetched with the refreshed token, not the stale one (the bug this fixes)
     expect((mockFetch.mock.calls[1][1] as RequestInit).headers).toMatchObject({ Authorization: 'Bearer cf_new' });
-    const raw = (await mockKV.get(KEY, 'json')) as DeployKeys;
+    const raw = (await readDeployCredentials(env(), BUCKET, null))!;
     expect(raw.cloudflareAccountId).toBe('a');
     expect(raw.cloudflareApiToken).toBe('cf_new'); // rotated token not clobbered by the account write
   });
@@ -467,7 +522,7 @@ describe('disconnectCloudflare', () => {
 
     const [url] = mockFetch.mock.calls[0];
     expect(String(url)).toBe('https://dash.cloudflare.com/oauth2/revoke');
-    expect(await mockKV.get(KEY)).toBeNull();
+    expect(await getValidCloudflareToken(env(), BUCKET)).toBeNull();
   });
 
   it('revokes the refresh token (whole grant family) when one is stored', async () => {
@@ -483,7 +538,7 @@ describe('disconnectCloudflare', () => {
 
     const body = form((mockFetch.mock.calls[0][1] as RequestInit).body);
     expect(body.get('token')).toBe('cfr_a'); // the refresh token, not the access token
-    expect(await mockKV.get(KEY)).toBeNull();
+    expect(await getValidCloudflareToken(env(), BUCKET)).toBeNull();
   });
 });
 
@@ -509,7 +564,7 @@ describe('Enterprise encrypted Cloudflare owner grants', () => {
     expect(exchange.get('client_secret')).toBe('enterprise-client-secret');
     expect(exchange.get('grant_type')).toBe('authorization_code');
     expect(exchange.get('code')).toBe('owner-code');
-    const ciphertext = await mockKV.get(KEY) as string;
+    const ciphertext = await mockKV.get(CLOUDFLARE_KEY) as string;
     expect(ciphertext.startsWith('v1:')).toBe(true);
     expect(ciphertext).not.toContain('owner-access');
     expect(ciphertext).not.toContain('owner-refresh');
@@ -523,7 +578,7 @@ describe('Enterprise encrypted Cloudflare owner grants', () => {
     mockFetch.mockResolvedValue(ok({ success: true, result: [{ id: 'owner-account', name: 'Owner' }] }));
     expect(await setCloudflareAccount(enterprise, BUCKET, 'foreign-account')).toBe(false);
     expect(await setCloudflareAccount(enterprise, BUCKET, 'owner-account')).toBe(true);
-    expect(await getAndDecrypt<DeployKeys>(enterprise.KV, KEY, key)).toMatchObject({
+    expect(await readDeployCredentials(enterprise, BUCKET, key)).toMatchObject({
       cloudflareApiToken: 'rotated-access', cloudflareRefreshToken: 'rotated-refresh',
       cloudflareAccountId: 'owner-account', githubToken: 'retained-github',
     });

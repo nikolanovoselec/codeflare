@@ -9,7 +9,8 @@ import { getDeployKeysKey } from '../lib/kv-keys';
 import { authMiddleware, AuthVariables } from '../middleware/auth';
 import { ForbiddenError, ValidationError } from '../lib/error-types';
 import { isEnterpriseMode } from '../lib/subscription';
-import { getAndDecrypt, encryptAndStore, getOrImportKey } from '../lib/kv-crypto';
+import { encryptAndStore, getOrImportKey } from '../lib/kv-crypto';
+import { readDeployCredentials, readLegacyDeployKeys, writeCloudflareDeployKeys } from '../lib/deploy-credentials';
 import { maskSecret, parseJsonBody } from '../lib/request-helpers';
 import { createRateLimiter } from '../middleware/rate-limit';
 
@@ -91,9 +92,8 @@ const mutationRateLimiter = createRateLimiter({
  */
 app.get('/', async (c) => {
   const bucketName = c.get('bucketName');
-  const kvKey = getDeployKeysKey(bucketName);
   const cryptoKey = await getOrImportKey(c.env);
-  const stored = await getAndDecrypt<DeployKeys>(c.env.KV, kvKey, cryptoKey);
+  const stored = await readDeployCredentials(c.env, bucketName, cryptoKey);
 
   return c.json({
     githubToken: maskSecret(stored?.githubToken),
@@ -116,30 +116,11 @@ app.put('/', mutationRateLimiter, async (c) => {
 
   const kvKey = getDeployKeysKey(bucketName);
   const cryptoKey = await getOrImportKey(c.env);
-  const existing = await getAndDecrypt<DeployKeys>(c.env.KV, kvKey, cryptoKey) || {};
+  const existing = await readDeployCredentials(c.env, bucketName, cryptoKey) ?? {};
   const updated: DeployKeys = { ...existing };
   let validatedCloudflareAccounts: CloudflareAccount[] | undefined;
 
-  // GitHub token: null = delete, undefined = no change, string = validate + set.
-  // A manually-pasted token is marked source 'pat'; clearing also drops the
-  // OAuth/App-only fields so a later read/refresh can't act on stale metadata.
-  if (body.githubToken === null) {
-    delete updated.githubToken;
-    delete updated.githubTokenSource;
-    delete updated.githubRefreshToken;
-    delete updated.githubTokenExpiresAt;
-    delete updated.githubLogin;
-  } else if (typeof body.githubToken === 'string') {
-    await validateGithubToken(body.githubToken);
-    updated.githubToken = body.githubToken;
-    updated.githubTokenSource = 'pat';
-    delete updated.githubRefreshToken;
-    delete updated.githubTokenExpiresAt;
-    // Drop a prior OAuth/App login handle: a pasted PAT may be a different
-    // account, and a PAT has no login metadata, so a stale githubLogin would
-    // make /api/github/status report the wrong account.
-    delete updated.githubLogin;
-  }
+  if (typeof body.githubToken === 'string') await validateGithubToken(body.githubToken);
 
   // Cloudflare token: null = delete, undefined = no change, string = validate + set
   if (body.cloudflareApiToken !== undefined) {
@@ -177,11 +158,30 @@ app.put('/', mutationRateLimiter, async (c) => {
     updated.cloudflareAccountId = body.cloudflareAccountId;
   }
 
-  // If all keys are cleared, remove the KV entry entirely
-  if (!updated.githubToken && !updated.cloudflareApiToken) {
-    await c.env.KV.delete(kvKey);
-  } else {
-    await encryptAndStore(c.env.KV, kvKey, updated, cryptoKey);
+  // Validate the full request before writing either provider. A Cloudflare-only
+  // update must never put a snapshot of the GitHub grant back into KV.
+  if (body.cloudflareApiToken !== undefined || body.cloudflareAccountId !== undefined) {
+    await writeCloudflareDeployKeys(c.env, bucketName, updated);
+  }
+  if (body.githubToken !== undefined) {
+    if (body.githubToken === null && body.cloudflareApiToken === null) {
+      await c.env.KV.delete(kvKey);
+    } else {
+      const legacy = await readLegacyDeployKeys(c.env, bucketName, cryptoKey) ?? {};
+      delete legacy.githubLogin;
+      delete legacy.githubRefreshToken;
+      delete legacy.githubTokenExpiresAt;
+      if (body.githubToken === null) {
+        delete legacy.githubToken;
+        delete legacy.githubTokenSource;
+      } else {
+        legacy.githubToken = body.githubToken;
+        legacy.githubTokenSource = 'pat';
+      }
+      if (!legacy.githubToken && !legacy.cloudflareApiToken) await c.env.KV.delete(kvKey);
+      else await encryptAndStore(c.env.KV, kvKey, legacy, cryptoKey);
+    }
+    updated.githubToken = body.githubToken;
   }
 
   return c.json({
@@ -201,8 +201,8 @@ app.put('/', mutationRateLimiter, async (c) => {
  */
 app.delete('/', mutationRateLimiter, async (c) => {
   const bucketName = c.get('bucketName');
-  const kvKey = getDeployKeysKey(bucketName);
-  await c.env.KV.delete(kvKey);
+  await writeCloudflareDeployKeys(c.env, bucketName, {});
+  await c.env.KV.delete(getDeployKeysKey(bucketName));
 
   return c.json({ success: true });
 });

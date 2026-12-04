@@ -540,7 +540,7 @@ Enterprise disables consultation entirely: no key injection, API 403, hidden set
 
 Settings → Integrations uses the Cloudflare OAuth card, showing connection identity/status, Disconnect and account selection, not raw masked token fields. GitHub connection controls remain on the dashboard, and Guided Setup retains its existing flow. Scope-tier labels are frontend presentation; actual OAuth scopes are server-owned. Connections take effect on the next session start. <!-- @impl: web-ui/src/components/settings/DeployKeysSection.tsx::DeployKeysSection -->
 
-The [Deploy Keys API](api-reference.md#deploy-keys) stores optional PAT/API tokens in KV `deploy-keys:{bucketName}`: GET masks, PUT validates/merges individual slots, DELETE clears both ([REQ-AGENT-010](../../sdd/spec/agents.md#req-agent-010-deploy-credential-storage-github-pat-cf-api-token)).
+The [Deploy Keys API](api-reference.md#deploy-keys) stores optional PAT/API tokens in separate per-user GitHub and Cloudflare KV records: GET masks, PUT validates and updates only submitted provider fields, DELETE clears both ([REQ-AGENT-010](../../sdd/spec/agents.md#req-agent-010-deploy-credential-storage-github-pat-cf-api-token)).
 
 Startup reads current credentials and set-bucket carries `GH_TOKEN`, `CLOUDFLARE_API_TOKEN` and account ID, explicitly null when absent so revocation propagates. Git credential helper is configured only when GH token exists. Historical PAT/Copilot guidance is not the current Connect UI or its scope authority: Copilot checks `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, then `GITHUB_TOKEN`, and a token lacking Copilot permission can fail silently. See [GitHub Integration](../../sdd/spec/github.md) for current connection ownership.
 

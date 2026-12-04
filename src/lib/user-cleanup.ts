@@ -6,7 +6,7 @@
  */
 import type { Env } from '../types';
 import { getBucketOwnerStub, resolveBucketName } from './access';
-import { getPushSubPrefix, listAllKvKeys, getPreferencesKey, getLlmKeysKey, getDeployKeysKey, getTimekeeperKey, getRegimeStateKey, SETUP_KEYS } from './kv-keys';
+import { getPushSubPrefix, listAllKvKeys, getPreferencesKey, getLlmKeysKey, getTimekeeperKey, getRegimeStateKey, SETUP_KEYS } from './kv-keys';
 import { D1SessionRepository } from './session-repository';
 import { getContainerId } from './container-helpers';
 import { getContainer } from '@cloudflare/containers';
@@ -20,6 +20,7 @@ import { tombstoneUsageUser } from './admin-usage';
 import { getAndDecrypt, getOrImportKey } from './kv-crypto';
 import { disconnectGithub } from './github-token';
 import { disconnectCloudflare } from './cloudflare-token';
+import { deleteOwnerDeployCredentials } from './deploy-credentials';
 
 const logger = createLogger('user-cleanup');
 
@@ -66,7 +67,7 @@ async function deleteUserKvEntries(normalizedEmail: string, bucketName: string, 
     env.KV.delete(`presets:${bucketName}`),
     env.KV.delete(getPreferencesKey(bucketName)),
     env.KV.delete(getLlmKeysKey(bucketName)),
-    env.KV.delete(getDeployKeysKey(bucketName)),
+    deleteOwnerDeployCredentials(env, bucketName),
     env.KV.delete(getTimekeeperKey(bucketName)),
     env.KV.delete(getRegimeStateKey(bucketName)),
     ...pushSubscriptionKeys.map(({ name }) => env.KV.delete(name)),

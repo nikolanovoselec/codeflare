@@ -1,10 +1,7 @@
 /**
  * Cloudflare OAuth token store + provider ("Connect to Cloudflare").
  *
- * Mirrors github-token.ts. The per-user Cloudflare token lives in the EXISTING
- * deploy-keys KV entry (`DeployKeys.cloudflareApiToken` + `cloudflareAccountId`,
- * `getDeployKeysKey(bucketName)`) — no new KV key. "Connect to Cloudflare"
- * populates the same fields the (legacy) manual paste UI filled; OAuth access
+ * Persists owner Cloudflare credentials independently of GitHub. OAuth access
  * tokens remain Worker-held, with placeholders used for container credentials.
  *
  * Cloudflare's OAuth Applications feature (3-legged authorization_code, with
@@ -18,8 +15,9 @@
  */
 import { z } from 'zod';
 import type { DeployKeys, Env } from '../types';
-import { getDeployKeysKey, SETUP_KEYS } from './kv-keys';
-import { getAndDecrypt, encryptAndStore, getOrImportKey } from './kv-crypto';
+import { SETUP_KEYS } from './kv-keys';
+import { getAndDecrypt, getOrImportKey } from './kv-crypto';
+import { readCloudflareDeployKeys, writeCloudflareDeployKeys } from './deploy-credentials';
 import { CLOUDFLARE_OAUTH_TOKEN_PLACEHOLDER } from './constants';
 import { isEnterpriseMode } from './subscription';
 import { createLogger } from './logger';
@@ -57,17 +55,7 @@ export interface CloudflareAccount {
 /** Stable callback path for the Connect-Cloudflare flow (registered on the OAuth client). */
 export const CONNECT_CALLBACK_PATH = '/auth/cloudflare/connect/callback';
 
-// --- storage (the one existing deploy-keys entry) --------------------------
-
-async function readDeployKeys(env: Env, bucketName: string): Promise<DeployKeys | null> {
-  const cryptoKey = await getOrImportKey(env);
-  return getAndDecrypt<DeployKeys>(env.KV, getDeployKeysKey(bucketName), cryptoKey);
-}
-
-async function writeDeployKeys(env: Env, bucketName: string, value: DeployKeys): Promise<void> {
-  const cryptoKey = await getOrImportKey(env);
-  await encryptAndStore(env.KV, getDeployKeysKey(bucketName), value, cryptoKey);
-}
+// --- storage ---------------------------------------------------------------
 
 function readConnection(dk: DeployKeys | null): CloudflareConnection | null {
   if (!dk?.cloudflareApiToken) return null;
@@ -81,8 +69,8 @@ function readConnection(dk: DeployKeys | null): CloudflareConnection | null {
 }
 
 /**
- * Persist a Cloudflare connection into the deploy-keys entry, preserving the
- * GitHub fields. On a new grant, only select an account proven accessible by it.
+ * Save the Cloudflare grant without writing GitHub. On a new grant, only
+ * select an account proven accessible by it.
  */
 export async function storeCloudflareConnection(
   env: Env,
@@ -90,7 +78,7 @@ export async function storeCloudflareConnection(
   conn: CloudflareConnection,
   accessibleAccounts?: readonly CloudflareAccount[],
 ): Promise<string | undefined> {
-  const existing = (await readDeployKeys(env, bucketName)) ?? {};
+  const existing = (await readCloudflareDeployKeys(env, bucketName)) ?? {};
   const previousAccountId = existing.cloudflareAccountId ?? undefined;
   let accountId = conn.accountId ?? previousAccountId;
   if (accessibleAccounts) {
@@ -99,32 +87,19 @@ export async function storeCloudflareConnection(
       : accessibleAccounts.find(account => account.id === previousAccountId)?.id;
   }
   const updated: DeployKeys = {
-    ...existing,
     cloudflareApiToken: conn.accessToken,
     cloudflareTokenSource: conn.source,
     cloudflareRefreshToken: conn.refreshToken ?? null,
     cloudflareTokenExpiresAt: conn.expiresAt ?? null,
     cloudflareAccountId: accountId ?? null,
   };
-  await writeDeployKeys(env, bucketName, updated);
+  await writeCloudflareDeployKeys(env, bucketName, updated);
   return accountId;
 }
 
-/** Remove all Cloudflare fields; delete the entry entirely if nothing else remains. */
+/** Shadow any legacy Cloudflare credential without touching GitHub. */
 export async function clearCloudflareConnection(env: Env, bucketName: string): Promise<void> {
-  const existing = await readDeployKeys(env, bucketName);
-  if (!existing) return;
-  const remaining: DeployKeys = { ...existing };
-  delete remaining.cloudflareApiToken;
-  delete remaining.cloudflareTokenSource;
-  delete remaining.cloudflareRefreshToken;
-  delete remaining.cloudflareTokenExpiresAt;
-  delete remaining.cloudflareAccountId;
-  if (!remaining.githubToken) {
-    await env.KV.delete(getDeployKeysKey(bucketName));
-    return;
-  }
-  await writeDeployKeys(env, bucketName, remaining);
+  await writeCloudflareDeployKeys(env, bucketName, {});
 }
 
 /** Non-secret connection status for the panel/settings. */
@@ -132,7 +107,7 @@ export async function getCloudflareConnectionStatus(
   env: Env,
   bucketName: string,
 ): Promise<{ connected: boolean; accountId?: string; source?: CloudflareTokenSource }> {
-  const conn = readConnection(await readDeployKeys(env, bucketName));
+  const conn = readConnection(await readCloudflareDeployKeys(env, bucketName));
   if (!conn) return { connected: false };
   return { connected: true, accountId: conn.accountId, source: conn.source };
 }
@@ -343,7 +318,7 @@ export { connectStateSecret } from './github-token';
  * token cannot be refreshed — fail closed: never returns a stale token.
  */
 export async function getValidCloudflareToken(env: Env, bucketName: string): Promise<string | null> {
-  const conn = readConnection(await readDeployKeys(env, bucketName));
+  const conn = readConnection(await readCloudflareDeployKeys(env, bucketName));
   if (!conn) return null;
 
   // Manual PAT and OAuth tokens without an expiry have nothing to refresh.
@@ -433,7 +408,7 @@ export async function setCloudflareAccount(
   const accounts = await fetchCloudflareAccounts(token).catch(() => null);
   if (!accounts || !accounts.some((a) => a.id === accountId)) return false;
   // Re-read AFTER the refresh so a rotated token is not clobbered by a stale copy.
-  const conn = readConnection(await readDeployKeys(env, bucketName));
+  const conn = readConnection(await readCloudflareDeployKeys(env, bucketName));
   if (!conn) return false;
   await storeCloudflareConnection(env, bucketName, { ...conn, accountId });
   return true;
@@ -441,7 +416,7 @@ export async function setCloudflareAccount(
 
 /** Disconnect: revoke at Cloudflare (oauth only) and clear the stored fields. */
 export async function disconnectCloudflare(env: Env, bucketName: string): Promise<void> {
-  const conn = readConnection(await readDeployKeys(env, bucketName));
+  const conn = readConnection(await readCloudflareDeployKeys(env, bucketName));
   if (conn && conn.source === 'oauth') {
     const provider = await getCloudflareProvider(env);
     // Revoke the refresh token when present — per RFC 7009 that invalidates the whole

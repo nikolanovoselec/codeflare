@@ -18,6 +18,7 @@ import type { DeployKeys, Env } from '../types';
 import { getDeployKeysKey, SETUP_KEYS } from './kv-keys';
 import { getAndDecrypt, encryptAndStore, getOrImportKey } from './kv-crypto';
 import { createLogger } from './logger';
+import { readLegacyDeployKeys } from './deploy-credentials';
 import { githubScopeForTier } from './oauth-scopes';
 
 const logger = createLogger('github-token');
@@ -81,7 +82,7 @@ function apiHost(env: Env): string {
 
 async function readDeployKeys(env: Env, bucketName: string): Promise<DeployKeys | null> {
   const cryptoKey = await getOrImportKey(env);
-  return getAndDecrypt<DeployKeys>(env.KV, getDeployKeysKey(bucketName), cryptoKey);
+  return readLegacyDeployKeys(env, bucketName, cryptoKey);
 }
 
 async function writeDeployKeys(env: Env, bucketName: string, value: DeployKeys): Promise<void> {

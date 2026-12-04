@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-04: Independent deploy credentials
+
+- [Cloudflare credential saves](agents.md#req-agent-235-cloudflare-oauth-storage-and-exchange-compatibility) no longer overwrite a concurrent GitHub reconnect. Existing Cloudflare grants remain usable until replaced or cleared.
+
 ## 2026-12-04: Deploy receipt lookup recovery
 
 - [Deploy verification](operations.md#req-ops-029-automatic-manual-deploy-verification-reuse) verifies the exact required summary job directly when GitHub’s jobs list returns a gateway error.
