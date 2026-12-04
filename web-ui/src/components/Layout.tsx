@@ -516,13 +516,15 @@ const Layout: Component<LayoutProps> = (props) => {
     : piWeb()?.mutationError()
       ?? (piWeb()?.showUnavailable() && (piWebStatus() || awaitingChatStart()) ? 'Could not read the current Pi surface.' : undefined);
   const canCancelPiWeb = () => !!piWebStatus()?.requestId && piWeb()?.mutation() !== 'cancel';
-  const retryPiWeb = () => {
+  const retryPiConversation = () => {
     const handoff = piWeb();
-    if (!modeAvailable() || !handoff?.canRetry()) return undefined;
+    const state = handoff?.status();
+    if (!modeAvailable() || state?.phase !== 'failed' || state.target !== 'chat'
+      || !handoff?.canRetry()) return undefined;
     return () => { if (modeAvailable() && piWeb() === handoff) handoff.retry(); };
   };
   // A failed Chat start with no remaining writer can retry its original
-  // request. Never auto-retry an uncertain writer or a user surface switch.
+  // request. Surface-switch recovery belongs to the Host.
   const retryableChatStart = () => {
     const id = piWebSid();
     const status = piWebStatus();
@@ -559,7 +561,7 @@ const Layout: Component<LayoutProps> = (props) => {
     if (session?.status !== 'running' || !piWebStatus()?.surface) return false;
     const interrupted = interruptedChat.get(session.id);
     const submitting = interrupted && interrupted.generation === session.generation && interrupted.submitting?.mutation() === 'switch';
-    return !submitting && !handoffTarget() && !isPiWebSwitchPending(piWebStatus()) && !piWeb()?.mutation() && !retryPiWeb();
+    return !submitting && !handoffTarget() && !isPiWebSwitchPending(piWebStatus()) && !piWeb()?.mutation() && !retryPiConversation();
   };
   const dashboardWorkspaceMode = () => modeAvailable()
     ? { value: sessionStore.preferences.defaultPiSurface ?? 'terminal' as const, onSelect: saveMode }
@@ -1572,18 +1574,18 @@ const Layout: Component<LayoutProps> = (props) => {
             retainPiWebPanel={retainedChats().length > 0}
             parkedTerminalPane={!showTerminal() ? parkedTerminalPane() : undefined}
             piWebTerminalStatus={
-              <PiWebSwitchControls progressInMenu={modeAvailable()} phase={piWebStatus()?.phase} target={piWebSwitchingTarget() ?? piWebStatus()?.target}
+              <PiWebSwitchControls progressInMenu={modeAvailable()} phase={piWebStatus()?.phase} surface={piWebStatus()?.surface} target={piWebSwitchingTarget() ?? piWebStatus()?.target}
                 switching={!!piWebSwitchingTarget()} problem={piWebProblem()} canCancel={canCancelPiWeb()}
-                onCancel={cancelPiWeb} onRetry={retryPiWeb()} />
+                onCancel={cancelPiWeb} onRetry={retryPiConversation()} />
             }
             piWebPanel={
               <>
               <Show when={!shownChatStatus().frame && showTerminal() && (showPiWebPanel() || preparePiWebPanel())}>
                 <div class="pi-web-chat">
                   <Show when={!retryableChatStart()}>
-                    <PiWebSwitchControls progressInMenu={modeAvailable()} phase={piWebStatus()?.phase} target={piWebSwitchingTarget() ?? piWebStatus()?.target}
+                    <PiWebSwitchControls progressInMenu={modeAvailable()} phase={piWebStatus()?.phase} surface={piWebStatus()?.surface} target={piWebSwitchingTarget() ?? piWebStatus()?.target}
                       switching={!!piWebSwitchingTarget()} problem={piWebProblem()} canCancel={canCancelPiWeb()}
-                      onCancel={cancelPiWeb} onRetry={retryPiWeb()} />
+                      onCancel={cancelPiWeb} onRetry={retryPiConversation()} />
                   </Show>
                   <Show when={!piWebStatus() && !piWebProblem()}>
                     <div class="pi-web-chat__space"><p role="status">{unavailableVibe() ? 'Vibe is unavailable under the current workspace policy.' : awaitingChatStart() ? 'Preparing Chat…' : 'Checking Pi surface…'}</p></div>
@@ -1605,7 +1607,7 @@ const Layout: Component<LayoutProps> = (props) => {
                   style={{ display: selected() || showOutgoing() ? undefined : 'none', visibility: preloading() ? 'hidden' : undefined }}
                   inert={preloading() || showOutgoing()}>
                   <PiWebChat sessionId={frame.id} generation={frame.generation} status={selected() ? shownChatStatus().status! : showOutgoing() ? conversationChange()!.status : parked}
-                    progressInMenu={modeAvailable()} onCancel={cancelPiWeb} onRetry={selected() ? retryPiWeb() : undefined}
+                    progressInMenu={modeAvailable()} onCancel={cancelPiWeb} onRetry={selected() ? retryPiConversation() : undefined}
                     conversationAction={(selected() || showOutgoing()) && conversationChange()?.frame.scope === frame.scope ? conversationChange()?.action : undefined}
                     onConversationChange={(action, phase) => {
                       if (!selected() || frame.scope !== piWeb()) return;

@@ -870,6 +870,6 @@ it('offers the existing retry action without presenting an unconfirmed Chat writ
     {retried() && <output>Retry requested</output>}</>);
   expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
   expect(screen.getByText('Chat startup did not settle.')).toBeVisible();
-  await fireEvent.click(screen.getByRole('button', { name: 'Retry switch' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Open Chat' }));
   expect(screen.getByText('Retry requested')).toBeVisible();
 });

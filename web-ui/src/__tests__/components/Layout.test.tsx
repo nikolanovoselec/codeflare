@@ -1659,7 +1659,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     }
   }
 
-  it.each([{ herdrEnabled: true }, { defaultWorkspace: 'vscode' }])('withdraws switch retry without replacing the running Chat when settings change to %j', async preferences => {
+  it.each([{ herdrEnabled: true }, { defaultWorkspace: 'vscode' }])('keeps the running Chat without a manual switch retry when settings change to %j', async preferences => {
     navigationRendering.realTerminalArea = true;
     const id = 'abcdef0123456789';
     mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7 })];
@@ -1673,12 +1673,11 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     });
     try {
       render(() => <Layout />);
-      const retry = await screen.findByRole('button', { name: 'Retry switch' });
-      const frame = screen.getByTitle('Pi Chat');
+      const frame = await screen.findByTitle('Pi Chat');
+      expect(screen.queryByRole('button', { name: 'Retry switch' })).not.toBeInTheDocument();
       mockPreferences = preferences;
       bumpSessionStoreVersion();
       expect(screen.queryByRole('button', { name: 'Retry switch' })).not.toBeInTheDocument();
-      fireEvent.click(retry);
       expect(requests).toEqual([]);
       expect(screen.getByTitle('Pi Chat')).toBe(frame);
     } finally { cleanup(); vi.unstubAllGlobals(); }
@@ -1732,7 +1731,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       swapped = true;
       send('accepted');
       if (outcome === 'failed') {
-        await screen.findAllByText('Could not switch Pi surfaces.');
+        await screen.findAllByText('Your conversation stayed in Chat.');
         expect(doc.documentElement.hasAttribute('data-codeflare-conversation-change')).toBe(false);
         return;
       }
@@ -1788,7 +1787,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     } finally { cleanup(); vi.unstubAllGlobals(); }
   });
 
-  it('keeps the original native terminal reachable when a post-quit terminal switch needs a retry', async () => {
+  it('keeps the original native terminal reachable while the Host waits for a new launcher registration', async () => {
     navigationRendering.realTerminalArea = true;
     const sessionId = 'abcdef0123456789';
     mockSessions = [createMockSession({ id: sessionId, workspace: 'terminal', agentType: 'pi', generation: 7 })];
@@ -1805,11 +1804,11 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     });
     try {
       render(() => <Layout />);
-      const retry = await screen.findByRole('button', { name: 'Retry switch' });
+      await screen.findAllByText('Code did not open.');
       expect(screen.getByTestId('workspace-content')).toBeVisible();
       expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
-      fireEvent.click(retry);
-      await waitFor(() => expect(requests).toEqual([{ generation: 7, requestId, target: 'terminal' }]));
+      expect(screen.queryByRole('button', { name: 'Retry switch' })).not.toBeInTheDocument();
+      expect(requests).toEqual([]);
     } finally { cleanup(); vi.unstubAllGlobals(); }
   });
 

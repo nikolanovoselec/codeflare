@@ -169,7 +169,7 @@ export default pi => {
   }
 }
 
-async function reopenTerminal(cwd, owner, released, readSwitch, exercise) {
+async function reopenTerminal(cwd, owner, released, readSwitch, exercise, expectedOutput = reply) {
   // Consume the exact issued ticket in a real PTY, without depending on the
   // full Classic launcher or Herdr pane setup in this minimal image.
   assert.ok(existsSync('/usr/bin/script'), 'isolated image must provide the script PTY driver');
@@ -187,7 +187,7 @@ async function reopenTerminal(cwd, owner, released, readSwitch, exercise) {
   try {
     await until('native TUI opens the exact saved branch', async () => {
       if (cli.exitCode !== null) throw new Error('native Pi exited before opening');
-      return ['active', 'complete'].includes((await readSwitch()).phase) && existsSync(terminalPath) && output.includes(reply);
+      return ['active', 'complete'].includes((await readSwitch()).phase) && existsSync(terminalPath) && (!expectedOutput || output.includes(expectedOutput));
     });
     const terminal = json(terminalPath);
     assert.deepEqual(identity(terminal), owner.binding);
@@ -287,7 +287,6 @@ async function qualify(ambiguous) {
     proxy.upgrade(req, socket, head);
   });
   let startupEvents;
-  let expectUnconfirmedDispatch = false;
   let qualificationFailure;
   const occupiedGateway = createServer((_req, res) => res.writeHead(503).end());
   const startupLogs = [];
@@ -776,6 +775,7 @@ export default function (pi) {
     let stop;
     let nativePid, processAtChatOpen;
     const aborts = [];
+    let loseAbortAcknowledgment = !ambiguous;
     // Observe the real private control HTTP calls used by the coordinator.
     globalThis.fetch = async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input);
@@ -788,8 +788,14 @@ export default function (pi) {
       if (closing) stop = { beforeStop: owner() };
       const response = await nativeFetch(input, init);
       if (url.origin !== stock || !response.ok) return response;
-      if (url.pathname === `${ref}/abort`) aborts.push({ ...await response.clone().json(), body: JSON.parse(init.body),
-        parked: !existsSync(resume) });
+      if (url.pathname === `${ref}/abort`) {
+        if (loseAbortAcknowledgment) {
+          loseAbortAcknowledgment = false;
+          await response.body?.cancel();
+          return new Response(null, { status: 503 });
+        }
+        aborts.push({ ...await response.clone().json(), body: JSON.parse(init.body), parked: !existsSync(resume) });
+      }
       if (url.pathname === catalog && (await response.clone().json()).runtime === 'busy') busyChecks++;
       if (closing) stop.stopped = (await response.clone().json()).stopped;
       return response;
@@ -1036,23 +1042,26 @@ export default function (pi) {
       status.pendingDialogs?.length ?? 0], [false, false, false, 0, 0], 'ordinary status looks idle during a real input hook');
     assert.equal(await writer(), 'busy');
 
-    if (ambiguous) {
-      writeFileSync(resume, '');
-      await until('stock writer really returns to idle', async () => await writer() === 'idle');
-    }
-    // REQ-AGENT-272 AC2/AC3/AC6: only the real switch may stop and transfer the writer.
+    // Only the real switch may stop and transfer the writer.
     await api('/_switch', 202, { generation, requestId, target: 'terminal' });
     if (ambiguous) {
-      await until('ambiguous dispatch refuses transfer', async () => (await readSwitch()).phase === 'failed');
-      assert.equal((await readSwitch()).surface, 'chat');
-      assert.equal(await writer(), 'idle');
-      assert.equal((await health()).activeSessions, 1);
-      assert.equal(owner().terminalTicket, undefined);
-      assert.equal(stop, undefined);
-      assert.notEqual(chat().released, true);
+      // Leave the input hook parked. An unacknowledged prompt must not force
+      // the user to finish it before switching, or be replayed in Code.
+      const ticket = await until('Code opens after the owned Chat services exit', () => {
+        const current = owner();
+        return current.phase === 'opening' && current.target === 'terminal' && current.terminalTicket && current;
+      }, 35_000);
+      assert.equal(ticket.requestId, requestId);
+      assert.deepEqual(ticket.binding, identity(source));
+      await assert.rejects(nativeFetch(`${stock}/api/sessiond/health`, { signal: AbortSignal.timeout(2000) }));
       assert.equal(readFileSync(path, 'utf8'), saved);
       assert.deepEqual(calls, []);
-      expectUnconfirmedDispatch = true;
+      await reopenTerminal(cwd, ticket, source, readSwitch, async (stdin, native) => {
+        assert.equal((await readSwitch()).surface, 'terminal');
+        stdin.write('\x04');
+        await until('Code quits normally after forced Chat termination', () => terminal().instance === native.instance && terminal().quit === true);
+      }, null);
+      console.log('PI_WEB_HOST_AMBIGUOUS_DISPATCH_TERMINATED');
       return;
     }
 
@@ -1451,7 +1460,23 @@ export default function (pi) {
         return state.phase === 'failed' && state.requestId === rapidReturn;
       });
       assert.equal((await health()).activeSessions, 0);
-      await proxy.close(); // Both confirmed writers released; the rapid return did not start another.
+      const postQuitRelease = chat();
+      // Emulate rerunning the command printed in the original pane; the new
+      // launcher registers the old quit ticket without another browser POST.
+      writeFileSync(wrapperPath, JSON.stringify({ generation, pid: process.pid,
+        startTime: wrapperStat.slice(wrapperStat.lastIndexOf(')') + 2).split(' ')[19], pane: 'classic',
+        rearmTicket: quitTicket.terminalTicket }));
+      const reopenedTicket = await until('post-quit registration resumes the original Code switch', () => {
+        const state = owner();
+        return state.phase === 'opening' && state.requestId === rapidReturn
+          && state.terminalTicket !== quitTicket.terminalTicket && state;
+      });
+      await reopenTerminal(cwd, reopenedTicket, postQuitRelease, readSwitch, async (stdin, native) => {
+        assert.equal((await readSwitch()).surface, 'terminal');
+        stdin.write('\x04');
+        await until('rearmed Code quits with its own receipt', () => terminal().instance === native.instance && terminal().quit === true);
+      });
+      await proxy.close();
       console.log('PI_WEB_HOST_NATIVE_QUIT_OK');
     }
   } catch (error) {
@@ -1466,15 +1491,13 @@ export default function (pi) {
     writeFileSync(resume, '');
     writeFileSync(nativeResume, '');
     const retire = proxy.close();
-    const retirement = expectUnconfirmedDispatch ? assert.rejects(retire, { message: 'Could not retire the Pi writer' }) : retire;
     try {
-      await Promise.all([retirement, close(server), close(modelServer), close(occupiedGateway)]).catch(error => {
+      await Promise.all([retire, close(server), close(modelServer), close(occupiedGateway)]).catch(error => {
         if (qualificationFailure && qualificationFailure !== error) {
           throw new AggregateError([qualificationFailure, error], 'Host handoff and cleanup both failed');
         }
         throw error;
       });
-      if (expectUnconfirmedDispatch) console.log('PI_WEB_HOST_AMBIGUOUS_DISPATCH_BLOCKED');
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

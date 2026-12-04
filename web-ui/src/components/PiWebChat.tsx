@@ -549,7 +549,7 @@ export default function PiWebChat(props: PiWebChatProps) {
 
   return (
     <section ref={chatSection} class="pi-web-chat" aria-label="Pi Chat" style={{ 'margin-block-end': `${innerKeyboardInset()}px` }}>
-      <PiWebSwitchControls progressInMenu={props.progressInMenu} phase={props.status.phase} target={props.switchingTarget ?? props.status.target}
+      <PiWebSwitchControls progressInMenu={props.progressInMenu} phase={props.status.phase} surface={props.status.surface} target={props.switchingTarget ?? props.status.target}
         switching={!!props.switchingTarget} problem={props.problem}
         canCancel={props.canCancel} onCancel={props.onCancel} onRetry={props.onRetry} />
       <div class="pi-web-chat__space">

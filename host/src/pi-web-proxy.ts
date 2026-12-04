@@ -216,6 +216,9 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       send(res, 403, { error: 'Provider login requires the same origin and an exact route' }); return;
     }
     const kind = read ? 'read' : endpoint && settlers.has(endpoint) ? 'settle' : 'work';
+    // Stock can open a writer on these reads. Use a fresh socket on the first
+    // dispatch instead of replaying an operation that may already be admitted.
+    const writerDispatch = !!endpoint && (!read || writerReads.has(endpoint));
     const opening = runtime.opening;
     const startup = runtime.chatStartupSignal;
     if ((!runtime.ready && (!opening || kind === 'work')) || !isScoped(path, url, unreadCatalog)
@@ -356,7 +359,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         });
         upstream.end(body);
       });
-      const result = await dispatch(false).catch((error: unknown) => {
+      const result = await dispatch(writerDispatch).catch((error: unknown) => {
         // An idle keep-alive connection can close just as Node reuses it. Only
         // replay passive reads that cannot open a writer, on a fresh connection.
         if (reusedSocket && error instanceof Error && 'code' in error && error.code === 'ECONNRESET'
@@ -467,7 +470,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     } catch (error) {
       // Cancelling fetch is not proof that sessiond cancelled getOrOpen or
       // accepted work. Preserve exclusivity even if the private hop timed out.
-      if (!detachedDeadlineReached && !profileLogin && dispatched && !upstreamSettled && !startup?.aborted && path.startsWith('/api/')) {
+      if (!detachedDeadlineReached && !profileLogin && dispatched && !upstreamSettled && !startup?.aborted && !unreadCatalog && path.startsWith('/api/')) {
         runtime.markWebRequestUnconfirmed();
       }
       if (!res.destroyed && !res.headersSent) {

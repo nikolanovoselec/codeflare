@@ -26,6 +26,14 @@ class StockApiError extends Error {
   }
 }
 
+export function isTransientPiWebRequest(error: unknown): boolean {
+  if (error instanceof StockApiError) return [502, 503, 504].includes(error.status);
+  if (error instanceof DOMException && error.name === 'TimeoutError') return true;
+  const cause: unknown = error instanceof Error ? error.cause : undefined;
+  return cause instanceof Error && 'code' in cause
+    && ['ECONNREFUSED', 'ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET'].some(code => cause.code === code);
+}
+
 export function managedPiPackage(): string {
   const piPath = realpathSync('/usr/local/bin/pi');
   const piPackage = dirname(dirname(dirname(piPath)));

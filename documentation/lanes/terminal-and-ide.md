@@ -146,7 +146,7 @@ For [REQ-AGENT-280 AC4](../../sdd/spec/agents.md#req-agent-280-attachment-gated-
 - During Code-to-Vibe handoff, fail the first destination frame navigation. Keep Code visible during recovery. Clear the failure and verify Vibe reveals the same conversation only when ready, without another handoff.
 - If the Host confirms the switch but both frame retries fail, Vibe shows the same Chat attachment without marking it ready or showing recovery controls. The [exhaustion regression](../../web-ui/src/__tests__/components/Layout.test.tsx#L1523-L1549) verifies this reveal without another switch request; it does not observe native writer ownership.
 - For [REQ-AGENT-286 AC7](../../sdd/spec/agents.md#req-agent-286-classic-chat-conversation-selection), the [Host coordinator test](../../host/__tests__/pi-web-handoff.test.js#L280-L295) injects a preparation failure after release and verifies that no replacement writer opens.
-- The [Stop and reopen guidance test](../../web-ui/src/__tests__/components/Layout.test.tsx#L1597-L1613) supplies that failure status and verifies **Stop and reopen** guidance with no **Retry switch** button. It does not observe native writer ownership.
+- The [Stop and reopen guidance test](../../web-ui/src/__tests__/components/Layout.test.tsx#L1597-L1613) supplies that failure status and verifies **Stop and reopen** guidance without a retry action button. It does not observe native writer ownership.
 - The manual post-release failure case remains unexercised until a reproducible fixture can trigger the failure and observe writer ownership. Failing frame navigation does not exercise this case.
 - The workspace mode menu does not offer browser cancellation.
 - The [Host test](../../host/__tests__/pi-web-handoff.test.js) holds the request before Abort and verifies whether the turn survives ([REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff) AC6).
@@ -178,8 +178,8 @@ For [REQ-AGENT-277](../../sdd/spec/agents.md#req-agent-277-retained-chat-on-dash
 #### Quit and reopen native Pi
 
 - Quit Pi normally and run a harmless command in the same Terminal shell. Run the printed restart command there without opening Chat. The same transcript and branch reopen under a fresh writer, without replay.
-- Repeat the quit, switch to Chat after Pi exits, then switch back. When **Retry switch** appears, run the printed command in the original pane, then select **Retry switch**. The same conversation reopens without replay.
-- Use the [packaged Host handoff smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs) for the rapid-return race. It keeps the retiring registration live, then checks that the grant is unchanged and the attempt remains retryable. A manual timing attempt does not replace this check.
+- Repeat the quit, switch to Chat after Pi exits, then switch back. If Code did not open, run the printed command in the original pane. The Host resumes the same switch when the launcher registers, without another click or prompt replay.
+- Use the [packaged Host handoff smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs) for the rapid-return race. It keeps the retiring registration live, then checks that the grant is unchanged and that a new launcher registration resumes the same attempt. A manual timing attempt does not replace this check.
 - The [packaged launcher smoke](../../scripts/ci/smoke-pi-web-launchers.mjs) interrupts a pending launch, verifies a late claim cannot use the revoked grant, and reopens the transcript with a fresh invocation. It also verifies that a claim which won first prevents replacement.
 
 #### Verify SYSTEM rows are hidden in Chat

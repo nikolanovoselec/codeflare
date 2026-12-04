@@ -172,6 +172,89 @@ test('REQ-AGENT-272 AC3: newly observed work at the final release fence keeps th
   assert.equal(f.writer, 'terminal');
 });
 
+test('REQ-AGENT-272: an explicit Vibe switch recovers a transient stop failure without opening another writer', async () => {
+  let writer = 'chat';
+  let available = false;
+  const unavailable = new Error('temporary private transport failure');
+  const handoff = createPiWebHandoff({ generation, initialSurface: 'chat',
+    canRetryStop: error => error === unavailable,
+    async stopWork() {
+      assert.equal(writer, 'chat');
+      if (!available) { available = true; throw unavailable; }
+    },
+    async waitForIdle() {},
+    async release() { writer = null; return binding; },
+    async open(surface, ref) {
+      assert.equal(writer, null);
+      assert.deepEqual(ref, binding);
+      writer = surface;
+      return true;
+    },
+  });
+  const result = await handoff.switchWorkspace({ generation, requestId: 'auto-recover', target: 'terminal' });
+  assert.equal(result.phase, 'complete');
+  assert.equal(writer, 'terminal');
+  assert.equal(handoff.permits('chat', 'work'), false);
+});
+
+test('REQ-AGENT-272: an explicit Code switch terminates stuck Chat and resumes its saved conversation', async () => {
+  let writer = 'chat';
+  let confirmExit;
+  const exited = new Promise(resolve => { confirmExit = resolve; });
+  const handoff = createPiWebHandoff({ generation, initialSurface: 'chat',
+    async stopWork() {},
+    async waitForIdle() { throw new Error('Chat did not settle'); },
+    async release() { assert.fail('ordinary release requires a settled writer'); },
+    async terminateChat() {
+      assert.equal(handoff.admit('chat', 'work'), undefined);
+      assert.equal(handoff.admit('chat', 'read'), undefined);
+      await exited;
+      writer = null;
+      return binding;
+    },
+    async open(surface, ref) {
+      assert.equal(writer, null);
+      assert.deepEqual(ref, binding);
+      writer = surface;
+      return true;
+    },
+  });
+  const pending = handoff.switchWorkspace({ generation, requestId: 'terminate-stuck-chat', target: 'terminal' });
+  await waitForPhase(handoff, 'releasing');
+  assert.equal(writer, 'chat');
+  assert.equal(handoff.permits('terminal', 'work'), false);
+  confirmExit();
+  assert.equal((await pending).phase, 'complete');
+  assert.equal(writer, 'terminal');
+});
+
+test('REQ-AGENT-272: Code stays closed if fallback cannot confirm Chat exited', async () => {
+  const handoff = createPiWebHandoff({ generation, initialSurface: 'chat',
+    async stopWork() {},
+    async waitForIdle() { throw new Error('Chat did not settle'); },
+    async release() { assert.fail('ordinary release requires a settled writer'); },
+    async terminateChat() { throw new Error('Chat exit could not be confirmed'); },
+    async open() { assert.fail('Code must not become a second writer'); },
+  });
+  const result = await handoff.switchWorkspace({ generation, requestId: 'unconfirmed-exit', target: 'terminal' });
+  assert.equal(result.phase, 'uncertain');
+  assert.equal(handoff.permits('terminal', 'work'), false);
+});
+
+test('REQ-AGENT-272: an unconfirmed Chat operation keeps Code fenced', async () => {
+  const handoff = createPiWebHandoff({ generation, initialSurface: 'chat',
+    canRetryStop: () => false,
+    async stopWork() {},
+    async waitForIdle() { throw new Error('Chat mutation unconfirmed'); },
+    async release() { assert.fail('unconfirmed source must not be released'); },
+    async open() { assert.fail('Code must not become a second writer'); },
+  });
+  const result = await handoff.switchWorkspace({ generation, requestId: 'uncertain-source', target: 'terminal' });
+  assert.equal(result.phase, 'failed');
+  assert.equal(result.surface, 'chat');
+  assert.equal(handoff.permits('terminal', 'work'), false);
+});
+
 test('REQ-AGENT-272 AC2: an empty conversation switches without another prompt', async () => {
   const f = fixture('chat');
   const status = await f.handoff.switchTo({ generation, requestId: 'empty', target: 'terminal' });
@@ -227,6 +310,18 @@ test('REQ-AGENT-272 AC2: an ambiguous launch rejects new owners until the origin
   assert.equal((await f.handoff.switchTo(attempt)).phase, 'complete');
   assert.equal(f.handoff.permits('terminal', 'work'), true);
   assert.equal(f.handoff.permits('chat', 'read'), false);
+});
+
+test('REQ-AGENT-272: a late exact Code receipt completes the switch without another launch', async () => {
+  const f = fixture('chat');
+  f.setOpenOutcome('unknown');
+  const attempt = { generation, requestId: 'late-code', target: 'terminal' };
+  assert.equal((await f.handoff.switchWorkspace(attempt)).phase, 'uncertain');
+  assert.equal(f.handoff.observe().phase, 'uncertain');
+  assert.equal(f.handoff.permits('terminal', 'work'), false);
+  f.confirmLateOwner();
+  assert.deepEqual(f.handoff.observe(), { requestId: attempt.requestId, target: 'terminal', phase: 'complete', surface: 'terminal' });
+  assert.deepEqual(f.handoff.modeReceipt(), { generation, sequence: 1, surface: 'terminal' });
 });
 
 test('REQ-AGENT-272: timeout of the initial Chat writer exposes only the verified same-transcript retry', async () => {

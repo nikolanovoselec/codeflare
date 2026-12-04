@@ -294,7 +294,7 @@ it('REQ-TERM-028 AC7: detached Cancel clears only the input alert captured at di
   assert.deepEqual(pending(), [unrelated, later]);
 });
 
-it('recovers passive Chat reads from a stale socket without replaying writer requests', { timeout: 5000 }, async t => {
+it('recovers passive reads and sends writer requests once on a fresh socket', { timeout: 5000 }, async t => {
   const session = new Session('workspace-1');
   const { runtime, proxy, app } = attentionProxy(session);
   t.after(async () => { session.kill(); await proxy.close(); });
@@ -302,12 +302,17 @@ it('recovers passive Chat reads from a stale socket without replaying writer req
   const { origin, headers } = await listenOnLoopback(t, server);
   const nativeRequest = http.request;
   let unavailableAttempts = 0;
+  let uncertain = false;
+  let promptAttempts = 0;
+  let unreadUnavailable = false;
   t.mock.method(http, 'request', (options, receive) => {
     if (options.port !== PI_WEB_PORT) return nativeRequest(options, receive);
     const request = new PassThrough();
     request.reusedSocket = options.agent !== false && options.path !== '/assets/fresh.js';
     request.once('finish', () => {
-      const reset = options.path === '/assets/still-down.js' ? ++unavailableAttempts <= 2 : options.agent !== false;
+      if (options.path.endsWith('/prompt')) promptAttempts++;
+      const reset = options.path === '/assets/still-down.js' ? ++unavailableAttempts <= 2
+        : options.path.endsWith('/prompt') || (unreadUnavailable && options.path === '/api/sessions/unread') || options.agent !== false;
       if (reset) {
         request.emit('error', Object.assign(new Error('fixture reset'), { code: 'ECONNRESET' }));
         return;
@@ -320,7 +325,7 @@ it('recovers passive Chat reads from a stale socket without replaying writer req
     });
     return request;
   });
-  runtime.markWebRequestUnconfirmed = () => {};
+  runtime.markWebRequestUnconfirmed = () => { uncertain = true; };
 
   const asset = await fetch(origin + app + '/assets/main.js', { headers });
   assert.equal(asset.status, 200);
@@ -328,17 +333,27 @@ it('recovers passive Chat reads from a stale socket without replaying writer req
   const unread = await fetch(origin + app + '/api/sessions/unread', { headers });
   assert.equal(unread.status, 200);
   assert.deepEqual(await unread.json(), { catalogId: 'fixture', catalogRevision: 1, sessions: [] });
-  for (const path of ['/assets/fresh.js', '/assets/still-down.js', '/api/sessions/pi-session/transcript-snapshot']) {
+  for (const path of ['/assets/fresh.js', '/assets/still-down.js']) {
     const response = await fetch(origin + app + path, { headers });
     assert.equal(response.status, 503, path);
     assert.equal(response.headers.get('x-codeflare-pi-web-failure'), 'connection');
     assert.deepEqual(await response.json(), { error: 'Chat service unavailable' });
   }
+  unreadUnavailable = true;
+  const missedUnread = await fetch(origin + app + '/api/sessions/unread', { headers });
+  assert.equal(missedUnread.status, 503);
+  await missedUnread.text();
+  const snapshot = await fetch(origin + app + '/api/sessions/pi-session/transcript-snapshot', { headers });
+  assert.equal(snapshot.status, 200);
+  await snapshot.text();
+  assert.equal(uncertain, false);
   const prompt = await fetch(origin + app + '/api/sessions/pi-session/prompt', {
     method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify({ cwd: runtime.cwd, text: 'fixture' }),
   });
   assert.equal(prompt.status, 503);
+  assert.equal(promptAttempts, 1);
+  assert.equal(uncertain, true);
   assert.deepEqual(await prompt.json(), { error: 'Chat service unavailable' });
 });
 
