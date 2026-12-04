@@ -16,7 +16,7 @@ vi.mock('../../api/client', async importOriginal => ({
 }));
 vi.mock('../../api/mcp-portals', () => ({ getMcpPortalStatuses: async () => [] }));
 
-const navigationRendering = vi.hoisted(() => ({ realTerminalArea: false, realSettingsPanel: false, realDashboard: false, realHeader: false, terminalAutoFocus: false }));
+const navigationRendering = vi.hoisted(() => ({ realTerminalArea: false, realTerminalTabs: false, realSettingsPanel: false, realDashboard: false, realHeader: false, terminalAutoFocus: false }));
 const vaultRendering = vi.hoisted(() => ({ realLifecycle: false }));
 const cloudflare = vi.hoisted(() => ({ getStatus: vi.fn(), selectAccount: vi.fn() }));
 vi.mock('../../api/cloudflare', () => ({
@@ -65,7 +65,11 @@ vi.mock('../../components/Terminal', async () => {
     </Show>;
   } };
 });
-vi.mock('../../components/TerminalTabs', () => ({ default: () => <div role="tablist" aria-label="Terminals" /> }));
+vi.mock('../../components/TerminalTabs', async importOriginal => {
+  const ActualTabs = (await importOriginal<typeof import('../../components/TerminalTabs')>()).default;
+  return { default: (props: Parameters<typeof ActualTabs>[0]) => navigationRendering.realTerminalTabs
+    ? <ActualTabs {...props} /> : <div role="tablist" aria-label="Terminals" /> };
+});
 vi.mock('../../components/FloatingTerminalButtons', () => ({ default: () => <div /> }));
 
 // Existing isolated tests keep their lightweight child; navigation regressions
@@ -340,6 +344,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
   beforeEach(() => {
     vi.clearAllMocks();
     navigationRendering.realTerminalArea = false;
+    navigationRendering.realTerminalTabs = false;
     navigationRendering.realHeader = false;
     navigationRendering.realSettingsPanel = false;
     navigationRendering.realDashboard = false;
@@ -1838,6 +1843,44 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       expect(await screen.findByText('Could not read the current Pi surface.')).toBeVisible();
       expect(screen.queryByText('Chat was stopped. Code opened the last saved branch.')).not.toBeInTheDocument();
       expect(requests).toEqual([]);
+    } finally { cleanup(); vi.unstubAllGlobals(); }
+  });
+
+  it('locks the covered terminal tabs until a failed Vibe switch clears the shade', async () => {
+    navigationRendering.realTerminalArea = true;
+    navigationRendering.realTerminalTabs = true;
+    const id = 'abcdef0123456789';
+    const path = `/api/pi-web/${id}/_switch`;
+    mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7 })];
+    mockVisiblePanes = [{ sessionId: id, terminalId: '1' }];
+    mockTerminalsForSession = { tabs: [{ id: '1' }, { id: '2' }], activeTabId: '1' };
+    window.history.replaceState(null, '', `/app/session/${id}`);
+    let phase = 'active';
+    let requestId: string | undefined;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url === path && init?.method === 'POST') {
+        requestId = JSON.parse(String(init.body)).requestId;
+        phase = 'waiting';
+      } else if (url !== `${path}?generation=7`) return Response.json({});
+      return Response.json({ phase, surface: 'terminal', ...(requestId && { requestId, target: 'chat' }) });
+    });
+    try {
+      render(() => <Layout />);
+      const tab = await screen.findByTestId('terminal-tab-2');
+      const dashboard = screen.getByRole('button', { name: 'Dashboard' });
+      expect(tab.closest('[inert]')).toBeNull();
+      const mode = screen.getByRole('button', { name: 'Workspace mode: Code Mode' });
+      await waitFor(() => expect(mode).toBeEnabled());
+      fireEvent.click(mode);
+      fireEvent.click(screen.getByRole('button', { name: 'Vibe Mode' }));
+      expect(await screen.findByRole('status', { name: 'LOADING VIBES' })).toBeVisible();
+      expect(tab.closest('[inert]')).not.toBeNull();
+      expect(dashboard.closest('[inert]')).toBeNull();
+      phase = 'failed';
+      document.dispatchEvent(new Event('visibilitychange'));
+      await waitFor(() => expect(screen.queryByRole('status', { name: 'LOADING VIBES' })).not.toBeInTheDocument());
+      expect(screen.getByTestId('terminal-tab-2')).toBe(tab);
+      expect(tab.closest('[inert]')).toBeNull();
     } finally { cleanup(); vi.unstubAllGlobals(); }
   });
 

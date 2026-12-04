@@ -131,11 +131,13 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 - [Forced recovery](../../sdd/spec/agents.md#req-agent-311-vibe-to-code-switch-recovery) opens the last saved branch of the same transcript after Chat exits, without replay. The [packaged smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs) checks this with an older live selection.
 - Record matching identities as equality results. Do not record actual transcript IDs, paths, or content.
 - Start Chat-first and switch after prewarm orphan expiry without previously opening Terminal. The healthy primary is still available without counting as user activity. A secondary Classic Pi tab owns a different conversation.
-- Switch during streaming or a queued follow-up. Expect a 50% black shade over the workspace only, with centered, stacked **LOADING VIBES** or **LOADING TERMINAL** text. The words shuffle unless reduced motion is requested.
+- Check the [workspace switch shade](../../sdd/spec/agents.md#req-agent-312-workspace-switch-shade) during streaming or a queued follow-up.
+- Expect a 50% black shade over the workspace only, with centered, stacked **LOADING VIBES** or **LOADING TERMINAL** text. The words shuffle unless reduced motion is requested.
 - The shade clears on reveal or failure. After failure, input is available only on a confirmed source.
 - If Chat presents a native startup question during the switch, verify the shade is absent and the question accepts input before the destination is ready.
 - Start Code-to-Vibe with a secondary terminal tab. While the shade and picker are visible, click the shade over the tab’s close button. The picker closes, the tab stays open, and the switch continues.
-- On a fresh pending switch with the picker open, click the header’s **Dashboard** button. Verify the picker closes and Dashboard opens on that click.
+- While shaded, Tab and Shift+Tab must skip the terminal tabs and still reach the header. If the switch fails with Code still open, verify the tabs become reachable again.
+- For [REQ-AGENT-278 AC7](../../sdd/spec/agents.md#req-agent-278-narrow-workspace-header-fallback), click the header’s **Dashboard** button while the switch is pending and the picker is open. Verify the picker closes and Dashboard opens on that click.
 - With a screen reader, verify the pending destination is announced once without reading the scrambled characters.
 - During the switch, verify automatic native Abort and rejection of fresh prompts.
 - For [REQ-AGENT-280](../../sdd/spec/agents.md#req-agent-280-attachment-gated-workspace-reveal), keep the outgoing view until Code connects or Vibe clears the stock loader. A native startup question can appear early.
@@ -149,9 +151,9 @@ For [REQ-AGENT-280 AC4](../../sdd/spec/agents.md#req-agent-280-attachment-gated-
 - For the acknowledged case, also require exactly one POST. If Chat attached before return, or the outgoing status was not observed in the unpublished case, mark that case unexercised. The Layout regression controls publication timing deterministically.
 
 - During Code-to-Vibe handoff, fail the first destination frame navigation. Keep Code visible during recovery. Clear the failure and verify Vibe reveals the same conversation only when ready, without another handoff.
-- If the Host confirms the switch but both frame retries fail, Vibe shows the same Chat attachment without marking it ready or showing recovery controls. The [exhaustion regression](../../web-ui/src/__tests__/components/Layout.test.tsx#L1629-L1652) verifies this reveal without another switch request; it does not observe native writer ownership.
+- If the Host confirms the switch but both frame retries fail, Vibe shows the same Chat attachment without marking it ready or showing recovery controls. The [exhaustion regression](../../web-ui/src/__tests__/components/Layout.test.tsx#L1634-L1657) verifies this reveal without another switch request; it does not observe native writer ownership.
 - For [REQ-AGENT-286 AC7](../../sdd/spec/agents.md#req-agent-286-classic-chat-conversation-selection), the [Host coordinator test](../../host/__tests__/pi-web-handoff.test.js#L403-L418) injects a preparation failure after release and verifies that no replacement writer opens.
-- The [Stop and reopen guidance test](../../web-ui/src/__tests__/components/Layout.test.tsx#L1788-L1804) supplies that failure status and verifies **Stop and reopen** guidance without offering **Retry conversation** or **Open Chat**. It does not observe native writer ownership.
+- The [Stop and reopen guidance test](../../web-ui/src/__tests__/components/Layout.test.tsx#L1793-L1809) supplies that failure status and verifies **Stop and reopen** guidance without offering **Retry conversation** or **Open Chat**. It does not observe native writer ownership.
 - The manual post-release failure case remains unexercised until a reproducible fixture can trigger the failure and observe writer ownership. Failing frame navigation does not exercise this case.
 - The browser does not offer **Cancel switch**, even when the mode menu is unavailable.
 - The [Host test](../../host/__tests__/pi-web-handoff.test.js) holds the request before Abort and verifies whether the turn survives ([REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff) AC6).

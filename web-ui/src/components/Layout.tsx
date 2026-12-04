@@ -1573,6 +1573,7 @@ const Layout: Component<LayoutProps> = (props) => {
             codeAttachment={prepareNativeTerminal() ? prepareCodeAttachment() : undefined}
             preserveDomFocus={preserveModeFocusOnAttach}
             handoffPending={!!handoffTarget()}
+            switchShadeVisible={!!switchLoadingWord()}
             piWebTerminalConnect={handoffTarget() ? piWebStatus()?.surface === 'terminal' : undefined}
             piWebOpenReady={chatStartupReady() && piWebStatus()?.surface === 'chat' && !piWebStatus()?.startupQuestion}
             onOpenChatStartup={handleChatStartupOpen}
