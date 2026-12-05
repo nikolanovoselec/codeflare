@@ -18,7 +18,57 @@ concurrency:
 permissions: read-all
 
 jobs:
+  docs-only:
+    name: Docs-only CI decision
+    if: >-
+      github.event_name == 'pull_request' && github.base_ref == 'develop' && github.head_ref != 'main' && github.head_ref != 'develop' &&
+      github.event.pull_request.head.repo.id == github.repository_id && github.event.pull_request.base.repo.id == github.repository_id
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      skip: ${{ steps.docs_skip.outcome == 'success' }}
+    steps:
+      - name: Check out the exact PR base for the docs-only decision
+        id: docs_base
+        if: >-
+          github.event.action == 'synchronize'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .docs-ci-base
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+      - name: Evaluate docs-only CI from the PR base
+        id: docs_eval
+        if: steps.docs_base.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 1
+        working-directory: .docs-ci-base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # On rollout, older bases do not have this evaluator. Normal CI is the default.
+          if [ -f scripts/ci/docs-only-ci.mjs ]; then
+            node scripts/ci/docs-only-ci.mjs
+          fi
+      # These step names are the versioned Jobs API contract; see documentation/lanes/ci-cd.md.
+      - name: codeflare-docs-ci/v1 skip pr=${{ github.event.number }} head=${{ github.event.pull_request.head.sha }} base=${{ github.event.pull_request.base.sha }} before=${{ github.event.before }} run=${{ github.run_id }} attempt=${{ github.run_attempt }}
+        id: docs_skip
+        if: steps.docs_eval.outcome == 'success' && steps.docs_eval.outputs.skip == 'true'
+        run: 'true'
+      - name: codeflare-docs-ci/v1 normal pr=${{ github.event.number }} head=${{ github.event.pull_request.head.sha }} base=${{ github.event.pull_request.base.sha }} before=${{ github.event.before || '-' }} run=${{ github.run_id }} attempt=${{ github.run_attempt }}
+        if: >-
+          steps.docs_skip.outcome != 'success'
+        run: 'true'
+
   analyze:
+    needs: docs-only
+    if: ${{ !cancelled() && needs.docs-only.outputs.skip != 'true' }}
     name: Analyze (${{ matrix.shard }})
     strategy:
       fail-fast: false
@@ -68,8 +118,8 @@ jobs:
 
   gate:
     name: Analyze
-    if: always()
-    needs: analyze
+    if: always() && needs.docs-only.outputs.skip != 'true'
+    needs: [docs-only, analyze]
     permissions: {}
     runs-on: ${{ vars.RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 1

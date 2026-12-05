@@ -15,6 +15,22 @@ type ConversationFeedback = {
   onConversationChange?: (action: ChatConversationAction, phase: ChatConversationPhase) => void;
 };
 
+type WorkflowState = {
+  loop: 'enabled' | 'paused' | 'unavailable';
+  goal: 'active' | 'resumable' | 'none' | 'unavailable';
+};
+
+function parseWorkflowState(raw: string): WorkflowState | undefined {
+  if (raw.length > 128) return;
+  try {
+    const message = JSON.parse(raw);
+    if (message?.type !== 'workflow-state' || Object.keys(message).length !== 3) return;
+    const { loop, goal } = message;
+    if ((loop === 'enabled' || loop === 'paused' || loop === 'unavailable')
+      && (goal === 'active' || goal === 'resumable' || goal === 'none' || goal === 'unavailable')) return { loop, goal };
+  } catch { /* Invalid attention frames are ignored. */ }
+}
+
 interface PiWebChatProps extends ConversationFeedback {
   sessionId: string;
   generation: number;
@@ -78,7 +94,7 @@ function focusStockStartupPrompt(frame: HTMLIFrameElement, doc: Document, src: s
   } catch { /* The normal Open already revealed Chat. Never retry focus. */ }
 }
 
-function StockChatFrame(props: ConversationFeedback & { src: string; keyboardInset: number; startupQuestion?: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: boolean) => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
+function StockChatFrame(props: ConversationFeedback & { src: string; workflowState?: WorkflowState; workflowBlocked: boolean; keyboardInset: number; startupQuestion?: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: boolean) => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
   // Pi Web 1.202611.5 prefers a saved browser theme to the gateway default.
   // Return to the Codeflare default once per origin, before the stock frame reads storage.
   try {
@@ -269,6 +285,25 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
     doc.addEventListener('codeflare-conversation-change', receive);
     onCleanup(() => doc.removeEventListener('codeflare-conversation-change', receive));
   });
+  let loadedFrame: HTMLIFrameElement | undefined;
+  createEffect(() => {
+    const doc = feedbackDocument();
+    const state = props.workflowState;
+    const blocked = props.workflowBlocked;
+    if (!doc || loadedFrame?.contentDocument !== doc) return;
+    const root = doc.documentElement;
+    const clear = () => {
+      root.removeAttribute('data-codeflare-loop-state');
+      root.removeAttribute('data-codeflare-goal-state');
+      root.removeAttribute('data-codeflare-workflow-blocked');
+    };
+    if (state) {
+      root.setAttribute('data-codeflare-loop-state', state.loop);
+      root.setAttribute('data-codeflare-goal-state', state.goal);
+    } else clear();
+    root.toggleAttribute('data-codeflare-workflow-blocked', blocked);
+    onCleanup(clear);
+  });
   const loaded = (frame: HTMLIFrameElement) => {
     cancel();
     props.onStartupReady?.(false);
@@ -276,9 +311,12 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
     compact();
     props.onPanelSize?.();
     const doc = frame.contentDocument;
+    loadedFrame = frame;
     setFeedbackDocument(undefined);
+    const source = new URL(props.src);
+    const documentUrl = doc && new URL(doc.URL);
     const app = doc?.querySelector('pi-web-app');
-    if (!doc || new URL(doc.URL).pathname !== new URL(props.src).pathname || !app) {
+    if (!doc || documentUrl?.origin !== source.origin || documentUrl.pathname !== source.pathname || !app) {
       props.onStartupFailure?.(true);
       return;
     }
@@ -465,6 +503,7 @@ export default function PiWebChat(props: PiWebChatProps) {
     return surface === 'chat' && ['active', 'complete', 'cancelled', 'failed', 'waiting', 'stopping'].includes(phase)
       ? frameUrl() : undefined;
   });
+  const [workflowSnapshot, setWorkflowSnapshot] = createSignal<{ source: string; state: WorkflowState }>();
   let chatSection: HTMLElement | undefined;
   createEffect(() => {
     const source = attentionSource();
@@ -490,9 +529,15 @@ export default function PiWebChat(props: PiWebChatProps) {
       const disposition = (eventId: string) => send({ type: 'agent-event-disposition', eventId,
         disposition: active() ? 'suppress' : 'display-request' });
       client.onopen = () => { attempts = 0; };
-      client.onclose = () => { if (!disposed) retry = setTimeout(connect, 3_000); };
+      client.onclose = () => {
+        if (disposed || client !== socket) return;
+        setWorkflowSnapshot(undefined);
+        retry = setTimeout(connect, 3_000);
+      };
       client.onmessage = async event => {
-        if (disposed || typeof event.data !== 'string') return;
+        if (disposed || client !== socket || client.readyState !== WebSocket.OPEN || typeof event.data !== 'string') return;
+        const state = parseWorkflowState(event.data);
+        if (state) { setWorkflowSnapshot({ source, state }); return; }
         const parsed = parseControlMessage(event.data);
         if (parsed.kind !== 'agent-event' || !parsed.message) return;
         const message = parsed.message;
@@ -524,6 +569,7 @@ export default function PiWebChat(props: PiWebChatProps) {
     connect();
     onCleanup(() => {
       disposed = true;
+      setWorkflowSnapshot(undefined);
       clearTimeout(retry);
       window.removeEventListener('online', recover);
       socket?.close();
@@ -562,7 +608,10 @@ export default function PiWebChat(props: PiWebChatProps) {
       <div class="pi-web-chat__space">
         <Show when={frame()} keyed
           fallback={<p role="status">{props.status.chatUrl ? 'Chat could not be opened.' : 'Preparing Chat…'}</p>}>
-          {source => <StockChatFrame src={source.src} conversationAction={props.conversationAction}
+          {source => <StockChatFrame src={source.src} workflowState={workflowSnapshot()?.source === source.src ? workflowSnapshot()?.state : undefined}
+            workflowBlocked={!!props.switchingTarget || props.status.surface !== 'chat'
+              || !['active', 'complete', 'cancelled', 'failed'].includes(props.status.phase)}
+            conversationAction={props.conversationAction}
             onConversationChange={props.onConversationChange} keyboardInset={innerKeyboardInset()} startupQuestion={props.status.startupQuestion} onPanelSize={props.onPanelSize} onStartupReady={(...result) => {
             if (result[0]) source.budget.attempts = 0;
             props.onStartupReady?.(...result);

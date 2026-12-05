@@ -1,7 +1,7 @@
 // CI-only browser coverage of the pinned renderer; no real session or model.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -760,6 +760,8 @@ let snapshotFailures = [];
 let snapshotReads = [];
 let recoveryThinkingFixture = false;
 const modelWrites = [];
+const workflowCommands = [];
+let rejectWorkflowCommand = false;
 const projectsPath = 'api/machines/local/projects';
 const workspacesPath = `${projectsPath}/fixture-project/workspaces`;
 const gateway = new Map(Object.entries({
@@ -885,13 +887,22 @@ const server = createServer(async (req, res) => {
       }
     }
     const status = { sessionId: snapshot, persisted: true, isStreaming: false, isCompacting: false, isBashRunning: false,
-      pendingMessageCount: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0,
+      pendingMessageCount: 0, tokens: { input: 100, output: 30, cacheRead: 0, cacheWrite: 0, total: 130 }, cost: 0,
+      contextUsage: { tokens: 130, percent: 5, contextWindow: 2600 },
       ...(recoveryThinkingFixture && snapshot === bound ? { model: gatewayModels[0], thinkingLevel: 'low' } : {}),
     };
     res.writeHead(200, { 'content-type': 'application/json' });
     res.flushHeaders();
     if (prefix === standalone || snapshot === bound) await delay(100);
     res.end(JSON.stringify({ page: { messages: [], start: 0, total: 0 }, status, seq: 0, partial: false }));
+    return;
+  }
+  if (req.method === 'POST' && prefix === attachment && scoped === `api/machines/local/sessions/${bound}/commands/run`) {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    workflowCommands.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(rejectWorkflowCommand
+      ? { type: 'unsupported', message: 'Fixture rejection' } : { type: 'done' }));
     return;
   }
   const inbox = /^api\/machines\/local\/sessions\/([\w-]+)\/notifications$/.exec(scoped)?.[1];
@@ -1171,6 +1182,175 @@ async function verifyStockTranscriptControls(child, origin) {
   await reload();
   await verifyPassive('reload');
 
+  const workflowEditor = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('prompt-editor')";
+  const workflowButtons = `((${workflowEditor})?.shadowRoot)`;
+  const workflowButton = label => `${workflowButtons}?.querySelector('button[aria-label="${label}"]')`;
+  async function verifyWorkflowAppearance(directory) {
+    await mkdir(directory, { recursive: true });
+    const tokens = await readFile(new URL('../../web-ui/src/styles/design-tokens.css', import.meta.url), 'utf8');
+    await page(`(() => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(${JSON.stringify(`${tokens}\n${palette}`)});
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      const root = document.documentElement;
+      root.style.background = 'var(--color-bg-gradient)';
+      root.style.setProperty('--codeflare-prompt-focus', getComputedStyle(root).getPropertyValue('--color-accent').trim());
+    })()`);
+    const captures = [];
+    try {
+      for (const [viewport, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]]) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+        for (const active of [false, true]) {
+          await page(`Object.assign(document.documentElement.dataset, {codeflareLoopState: '${active ? 'enabled' : 'paused'}', codeflareGoalState: '${active ? 'active' : 'none'}'})`);
+          await afterRender();
+          const layout = await until(`${viewport}: composer controls visible`, () => page(`(() => {
+            const editor = ${workflowEditor};
+            const root = editor?.shadowRoot;
+            const controls = [root?.querySelector('[data-composer-action="thinking"]'), ${workflowButton('Loop')}, ${workflowButton('Goal')}];
+            if (!controls.every(button => button?.checkVisibility() && !button.disabled && button.querySelector('svg'))) return null;
+            const bounds = node => { const {x, y, width, height} = node.getBoundingClientRect(); return {x, y, width, height}; };
+            const sample = root.appendChild(document.createElement('span'));
+            sample.style.backgroundColor = 'color-mix(in srgb, #00baff 25%, transparent)';
+            sample.style.color = 'var(--pi-text)';
+            const background = getComputedStyle(sample).backgroundColor;
+            const text = getComputedStyle(sample).color;
+            sample.remove();
+            const dim = controls[0].querySelector('.gauge-bar:not(.gauge-bar-active)');
+            const attach = root.querySelector('[data-composer-action="attach"]:not(:disabled) svg');
+            const attachPath = attach?.querySelector('path');
+            if (!dim || !attachPath) return null;
+            const attachPaint = getComputedStyle(attachPath);
+            const enabledOpacity = Number(getComputedStyle(attach).opacity) * Number(attachPaint.opacity) * Number(attachPaint.strokeOpacity);
+            const buttons = controls.map(button => {
+              const svg = button.querySelector('svg');
+              const {x, y, width, height} = bounds(button);
+              const ink = svg.getBBox();
+              const path = svg.querySelector('path');
+              const paint = path && getComputedStyle(path);
+              const style = getComputedStyle(button);
+              const visible = svg.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !!paint
+                && paint.display !== 'none' && paint.visibility === 'visible' && Number(paint.opacity) > 0
+                && paint.fill === style.color && Number(paint.fillOpacity) > 0;
+              return { x, y, width, height, icon: bounds(svg), ink: [ink.x, ink.y, ink.width, ink.height], visible,
+                opacity: Number(getComputedStyle(svg).opacity) * Number(paint?.opacity ?? 1) * Number(paint?.fillOpacity ?? 1),
+                color: style.color, background: style.backgroundColor, hit: button.contains(root.elementFromPoint(x + width / 2, y + height / 2)) };
+            });
+            return { composer: bounds(editor), buttons, background, text, enabledOpacity, dim: Number(getComputedStyle(dim).opacity) };
+          })()`), Boolean);
+          const {x, y, width: w, height: h} = layout.composer;
+          const left = Math.max(0, Math.floor(x) - 6), top = Math.max(0, Math.floor(y) - 6);
+          const clip = {x: left, y: top, width: Math.min(width, Math.ceil(x + w) + 6) - left,
+            height: Math.min(height, Math.ceil(y + h) + 6) - top, scale: 1};
+          const { data } = await send('Page.captureScreenshot', { format: 'png', clip });
+          await writeFile(join(directory, `${viewport}-${active ? 'active' : 'inactive'}.png`), Buffer.from(data, 'base64'));
+          console.log(`Vibe composer ${viewport} ${active ? 'active' : 'inactive'}: ${JSON.stringify(layout.buttons)}`);
+          captures.push({ viewport, width, active, ...layout });
+        }
+      }
+    } finally {
+      await send('Emulation.clearDeviceMetricsOverride');
+    }
+    for (const { viewport, width, active, background, dim, text, enabledOpacity, buttons: [reasoning, loop, goal] } of captures) {
+      for (const button of [loop, goal]) {
+        assert.deepEqual([button.width, button.height], [reasoning.width, reasoning.height], `${viewport}: native button size`);
+        assert.deepEqual([button.icon.width, button.icon.height], [reasoning.icon.width, reasoning.icon.height], `${viewport}: native SVG box size`);
+        // Different glyphs have different shapes; reject collapsed ink rather than requiring identical bounds.
+        assert.ok(button.visible && button.ink[2] >= reasoning.ink[2] * 0.75 && button.ink[3] >= reasoning.ink[3] * 0.75,
+          `${viewport}: visible glyph with comparable bounds`);
+        assert.ok(button.hit && button.x >= 0 && button.x + button.width <= width && button.y === reasoning.y, `${viewport}: button fits in the toolbar`);
+        assert.equal(button.opacity, active ? enabledOpacity : dim, `${viewport}: native glyph opacity`);
+        assert.equal(button.background, active ? background : reasoning.background, `${viewport}: accent only on the active background`);
+        assert.equal(button.color, active ? text : reasoning.color, `${viewport}: neutral glyph color`);
+      }
+      assert.ok(reasoning.x < loop.x && loop.x < goal.x, `${viewport}: Reasoning, Loop, Goal order`);
+    }
+  }
+  const waitForWorkflowButtons = () => until('Loop and Goal sit next to Reasoning, disabled before a state snapshot', () => page(`(() => {
+    const thinking = ${workflowButtons}?.querySelector('[data-composer-action="thinking"]');
+    const loop = ${workflowButton('Loop')};
+    const goal = ${workflowButton('Goal')};
+    return !!loop && !!goal && thinking?.nextElementSibling === loop && loop.nextElementSibling === goal
+      && loop.disabled && goal.disabled;
+  })()`), Boolean);
+  await waitForWorkflowButtons();
+  if (process.env.CI_PI_WEB_COMPOSER_SCREENSHOTS) {
+    await verifyWorkflowAppearance(process.env.CI_PI_WEB_COMPOSER_SCREENSHOTS);
+    await reload();
+    await waitForWorkflowButtons();
+  }
+  await page(`(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--codeflare-prompt-focus', '#123456');
+    root.dataset.codeflareLoopState = 'enabled';
+    root.dataset.codeflareGoalState = 'none';
+  })()`);
+  await until('confirmed state controls the accent and pressed state', () => page(`(() => {
+    const loop = ${workflowButton('Loop')}, goal = ${workflowButton('Goal')};
+    if (!loop || !goal) return false;
+    const active = getComputedStyle(loop), inactive = getComputedStyle(goal);
+    return !loop.disabled && !goal.disabled && loop.getAttribute('aria-pressed') === 'true'
+      && goal.getAttribute('aria-pressed') === 'false' && active.backgroundColor !== inactive.backgroundColor
+      && active.color !== 'rgb(18, 52, 86)' && inactive.color !== 'rgb(18, 52, 86)';
+  })()`), Boolean);
+  const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
+  const press = async expression => {
+    await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    assert.ok(await page(`(() => { const button = ${expression}; if (!button?.checkVisibility()) return false; button.focus(); return document.hasFocus() && button.getRootNode().activeElement === button; })()`));
+    // Unlike the custom history-row keydown handler, native buttons need the
+    // Enter character event synthesized by CDP from the keydown text.
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', ...enter, text: '\r', unmodifiedText: '\r' });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
+  };
+  const inputOffset = sessionWrites.length;
+  await press(workflowButton('Goal'));
+  await until('Goal prefill keeps focus and puts the cursor after the command', () => page(`(() => {
+    const view = (${workflowEditor})?.view;
+    if (!view) return null;
+    return { focused: view.hasFocus, draft: view.state.doc.toString(), cursor: view.state.selection.main.head };
+  })()`), value => value?.focused && value.draft === '/goal ' && value.cursor === 6);
+  await page(`(${workflowEditor}).replaceText('Keep this draft'); ${workflowButton('Goal')}.click();`);
+  assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep this draft');
+  assert.deepEqual(sessionWrites.slice(inputOffset), [], 'Goal prefill never submits a prompt');
+  await page(`${workflowButton('Loop')}.click()`);
+  await until('Loop runs its native command on the attached conversation', () => workflowCommands.length, length => length === 1);
+  assert.deepEqual(workflowCommands[0], { cwd, text: '/loop pause' });
+  assert.equal(await page(`${workflowButton('Loop')}.getAttribute('aria-pressed')`), 'true', 'command acknowledgement cannot change state');
+  await page(`document.documentElement.dataset.codeflareLoopState = 'paused'; document.documentElement.dataset.codeflareGoalState = 'resumable';`);
+  await until('native changes update both controls', () => page(`(() => {
+    const loop = ${workflowButton('Loop')}, goal = ${workflowButton('Goal')};
+    return !loop.disabled && !goal.disabled && loop.getAttribute('aria-pressed') === 'false';
+  })()`), Boolean);
+  await page(`${workflowButton('Goal')}.click()`);
+  await until('Goal runs its native resume command', () => workflowCommands.length, length => length === 2);
+  assert.deepEqual(workflowCommands[1], { cwd, text: '/goal resume' });
+  assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep this draft');
+  await page(`document.documentElement.dataset.codeflareGoalState = 'active';`);
+  await until('confirmed Goal activation enables the pause action', () => page(`!${workflowButton('Goal')}.disabled
+    && ${workflowButton('Goal')}.getAttribute('aria-pressed') === 'true'`), Boolean);
+  await page(`${workflowButton('Loop')}.click(); ${workflowButton('Loop')}.click();`);
+  await until('Loop can resume without sending duplicate requests', () => workflowCommands.length, length => length >= 3);
+  await page(`${workflowButton('Goal')}.click()`);
+  await until('Goal runs its native pause command', () => workflowCommands.length, length => length >= 4);
+  assert.deepEqual(workflowCommands.slice(2), [{ cwd, text: '/loop resume' }, { cwd, text: '/goal pause' }]);
+  await page(`document.documentElement.setAttribute('data-codeflare-workflow-blocked', '');`);
+  await until('handoff disables actions without discarding confirmed state', () => page(`
+    ${workflowButton('Loop')}?.disabled && ${workflowButton('Goal')}?.disabled
+    && ${workflowButton('Goal')}.getAttribute('aria-pressed') === 'true'`), Boolean);
+  await page(`${workflowButton('Goal')}.click(); document.documentElement.removeAttribute('data-codeflare-workflow-blocked');`);
+  assert.equal(workflowCommands.length, 4);
+  rejectWorkflowCommand = true;
+  try {
+    await until('Goal becomes available when handoff is lifted', () => page(`!${workflowButton('Goal')}.disabled`), Boolean);
+    await page(`${workflowButton('Goal')}.click()`);
+    await until('a rejected command is announced', () => page(`${workflowButtons}?.querySelector('[role="alert"]')?.textContent`),
+      text => text === 'Goal command could not be confirmed.');
+    assert.equal(workflowCommands.length, 5);
+    assert.equal(await page(`${workflowButton('Goal')}.getAttribute('aria-pressed')`), 'true');
+    assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep this draft');
+  } finally { rejectWorkflowCommand = false; }
+  await page(`(${workflowEditor}).replaceText(''); delete document.documentElement.dataset.codeflareLoopState; delete document.documentElement.dataset.codeflareGoalState;`);
+  await until('state loss disables both workflow controls', () => page(`${workflowButton('Loop')}?.disabled && ${workflowButton('Goal')}?.disabled`), Boolean);
+
   async function click(selector) {
     const point = await until(`visible stock control ${selector}`, () => page(`(() => {
       const list = ${list};
@@ -1246,6 +1426,13 @@ async function verifyStockTranscriptControls(child, origin) {
     return caption.fontFamily === readout.fontFamily && caption.fontSize === readout.fontSize;
   })()`);
   await until('copyright typography matches the context readout', matchingStatusTypography, Boolean);
+  await until('footer hides cumulative token totals but still shows context usage', () => page(`(() => {
+    const bar = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('status-bar[slot="status"]')?.shadowRoot?.querySelector('.bar');
+    const totals = [...(bar?.querySelectorAll('span') ?? [])].filter(span => /^[↑↓]/.test(span.textContent.trim()));
+    const context = bar?.querySelector('.context');
+    return totals.length === 2 && totals.every(span => !span.checkVisibility())
+      && context?.checkVisibility() && context.textContent.includes('%');
+  })()`), Boolean);
   const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
     const RealDate = Date;
     const year = new RealDate().getFullYear();
@@ -1295,7 +1482,6 @@ async function verifyStockTranscriptControls(child, origin) {
     control?.focus();
     return !!control && list.activeElement === control;
   })()`), true, 'eligible history row must accept focus');
-  const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
   await send('Input.dispatchKeyEvent', { type: 'keyDown', ...enter });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
   await verifyIntent('trusted Enter on stock history', { generation, cwd, action: 'select', id: savedKeyboard });
@@ -1345,14 +1531,6 @@ async function verifyStockTranscriptControls(child, origin) {
   assert.equal((await setSummary({ messageCount: 0 })).visible, false, 'hide the sentinel even when only the summary count changes');
   assert.equal((await setSummary({ name: '(no messages)' })).visible, true, 'keep an authored name matching the sentinel even on an empty transcript');
   assert.equal((await setSummary({ name: null })).visible, false, 'return to the hidden sentinel without removing the picker');
-  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  const press = async expression => {
-    assert.ok(await page(`(() => { const button = ${expression}; if (!button?.checkVisibility()) return false; button.focus(); return document.hasFocus() && button.getRootNode().activeElement === button; })()`));
-    // Unlike the custom history-row keydown handler, native buttons need the
-    // Enter character event synthesized by CDP from the keydown text.
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', ...enter, text: '\r', unmodifiedText: '\r' });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
-  };
   const openSessions = async () => {
     await press(picker);
     const mobilePlus = `${appRoot}?.querySelector('main.navigation-view .mobile-navigation-panel app-navigation-panel')?.shadowRoot?.querySelector('session-list')?.shadowRoot?.querySelector('${plus}')`;

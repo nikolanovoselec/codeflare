@@ -391,7 +391,7 @@ These compatibility anchors resolve dated changelog references to retired review
 **Constraints:**
 
 - The upstream package is exact-pinned and SHA-512 integrity-locked. <!-- @impl: preseed/agents/pi/package-lock.json::node_modules/@dumbmice/pi-todo-loop -->
-- The version- and source-guarded transform changes only the initial pause, [review-wait guidance and waiting notice](#req-agent-302-todo-loop-review-waits).
+- The version- and source-guarded transform changes only the initial pause, [review-wait guidance and waiting notice](#req-agent-302-todo-loop-review-waits), and native state observation.
 - There is no fork or Goal compatibility bridge.
 - Todo Loop uses its stock settings behavior. It does not read `pi-goal.json` or inherit Goal's pacing, stalled-work limits, or tool-visibility policy. The registered Todo Loop tool follows normal capability discovery and activation, not a special bootstrap exception.
 - Lock-backed upgrades use the existing Pi-extension shadow-pin workflow.
@@ -1562,10 +1562,10 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 1. In a fresh browser, the stock navigation pins Chat and Files only on both desktop and phone. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions -->
 2. Vibe preserves saved browser navigation choices while displaying the fixed tabs in [REQ-AGENT-289 AC3](#req-agent-289-embedded-chat-chrome). <!-- @manual: documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (seeds stock navigation only when no browser preference exists (%s)) -->
-3. The stock Chat footer shows token and context usage without the USD display. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+3. The embedded Chat footer shows context usage without cumulative input/output token totals or USD cost. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.bar --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 4. Chat hides SYSTEM transcript rows from both live and saved history without changing the saved transcript. <!-- @manual: documentation/lanes/terminal-and-ide.md#verify-system-rows-are-hidden-in-chat -->
 5. Embedded Chat hides the stock Refresh and Actions controls on desktop and mobile without hiding direct tab and Sessions navigation. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-6. In the Codeflare theme, the session-start summary, composer, model label, and footer token and context counters match the regular message body font size. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+6. In the Codeflare theme, the session-start summary, composer, model label, and footer context readout match the regular message body font size. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 7. In the Codeflare theme, the beginning-of-session summary has space above it. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
 **Constraints:** Keep the required Terminal plugin loaded and unmodified.
@@ -1687,6 +1687,57 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs)
 
 **Status:** Implemented
+
+---
+
+### REQ-AGENT-316: Vibe Loop and Goal composer controls
+
+**Intent:** Let users control Loop and Goal in the current Chat without typing a command or losing their draft.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Keyboard-operable Loop (`repeat`) and Goal (`flag-checkered`) buttons match Reasoning and follow it in the Vibe composer. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+2. Confirmed enabled or active state, including waiting, uses an accent-tinted button background, a neutral glyph at native enabled opacity, and the pressed accessibility state. Inactive glyphs dim like Reasoning. Unknown or unavailable controls are disabled. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-workflow-button --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+3. The buttons run only the current-conversation pause or resume commands, with duplicate requests blocked while in flight. They do not change state on command acknowledgment. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+4. Handoff disables actions when Chat does not accept work. A rejected or failed command is announced accessibly, without changing confirmed state, altering the draft, or retrying. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection) -->
+5. With no current Goal or only a completed Goal, Goal focuses the composer and prefills `/goal ` only into an empty draft, without submitting. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+6. The controls use state only from the current same-origin Chat document. Disconnect or attachment replacement clears the old state. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection) -->
+
+**Constraints:** Use the existing attachment-scoped Chat connection and command route. Do not patch Pi Web, add polling, or change standalone Chat and Terminal.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-317](#req-agent-317-native-workflow-state-for-vibe-chat)
+
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Chat wrapper tests](../../web-ui/src/__tests__/components/PiWebChat.test.tsx)
+
+**Status:** Planned
+
+---
+
+### REQ-AGENT-317: Native workflow state for Vibe Chat
+
+**Intent:** Expose only the native workflow state of the attached Chat.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Loop reports paused, enabled (including while waiting), or unavailable for the current Pi session without requiring a command. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) -->
+2. Goal reports the canonical current-branch state on startup, reload, branch changes, and committed transitions, using the native resumability rule. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293/294: reports only canonical Goal workflow state) -->
+3. The existing Chat connection supplies initial and changed states only for the confirmed current attachment. Loss or invalidation of the writer receipt revokes the snapshot. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @impl: image/pi-web/handoff-extension.ts::publishWorkflow --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (REQ-AGENT-317: confines the attention upgrade to the current owner and generation) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) -->
+
+**Constraints:** Observation does not open or select a writer, expose workflow content, or alter continuation policy.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-111](#req-agent-111-native-todo-loop-workflow-in-pi-sessions), [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff), [REQ-AGENT-293](#req-agent-293-managed-goal-alongside-todo-loop)
+
+**Verification:** Automated: [Loop](../../host/__tests__/pi-todo-loop-default-pause.test.js), [Goal](../../host/__tests__/pi-goal-review-control-patch.test.js), [Chat handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs)
+
+**Status:** Planned
 
 ---
 
@@ -1985,7 +2036,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. Sessions shows “Creating conversation…” for `+` or “Opening conversation…” for a saved row, in a footer styled like Chat’s token and context bar. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-conversation-status --> <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+1. Sessions shows “Creating conversation…” for `+` or “Opening conversation…” for a saved row, in a footer styled like Chat’s context bar. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-conversation-status --> <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 2. Feedback persists through attachment replacement and clears when the destination is ready, the action fails, or the selection leaves the active conversation unchanged. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps conversation feedback across the attachment swap and checks immediately after acceptance (%s)) -->
 3. An accepted conversation change wakes the existing status observer immediately. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps conversation feedback across the attachment swap and checks immediately after acceptance (%s)) -->
 
@@ -2003,13 +2054,13 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 ### REQ-AGENT-309: Vibe status bar copyright
 
-**Intent:** Identify Coreflare in the Vibe interface without replacing the token and context display.
+**Intent:** Identify Coreflare in the Vibe interface without replacing the context display.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. The left end of Vibe’s main token and context bar displays `© <year> Coreflare Inc.` using the browser’s current calendar year, updating on January 1 without a reload. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+1. The left end of Vibe’s main context bar displays `© <year> Coreflare Inc.` using the browser’s current calendar year, updating on January 1 without a reload. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 2. The copyright text matches the context readout’s font family and size. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.codeflare-copyright --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 
 **Constraints:** None.
@@ -6000,12 +6051,14 @@ None.
 
 1. Transcript correlation recognizes a matching exact-head `ci-monitor` call independently from reviewer state. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-068: recognizes one matching CI launch independently of reviewer completion) -->
 2. After the final launch, the plan ends the turn without foreground waiting, polling, resuming, or retrieving in-flight agents; native terminal notifications drive later turns. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::sendLaunchMessage --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (launches current contextual reviewers and CI and suppresses dialogs while active) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (activates subagent and emits independent launch waves before ending the boundary turn) -->
+3. A feature push to an existing `develop` PR omits CI monitoring and the CI wait only when three affirmative docs-only skip decisions from successful current-attempt decision jobs match the PR, prior head, head and base. The workflow definitions and exact prose-only diff must be verified. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::verifiedDocsCiSkip --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (REQ-AGENT-080: chooses the boundary launch from exact hosted CI evidence (%s)) -->
+4. A verified skip preserves reviewer selection, round identity and reviewer completion gating. Missing, stale, or late proof retains normal monitoring. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::verifiedDocsCiSkip --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (REQ-AGENT-080: chooses the boundary launch from exact hosted CI evidence (%s)) -->
 
 **Constraints:**
 
 - Reviewer and CI lifecycles remain independent.
-- The root launches every reviewer together before CI.
-- The resolver's CI request is submitted unchanged once.
+- The root launches every reviewer together before any required CI monitoring.
+- When CI monitoring is required, the resolver's request is submitted unchanged once.
 - Git commands create no second CI trigger.
 - All launches use isolated public background subagents.
 - The dispatcher stores no durable job or result state.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import childProcess, { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http, { createServer } from 'node:http';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { basename, dirname, join } from 'node:path';
@@ -261,7 +261,7 @@ async function qualify(ambiguous) {
   let onAttentionSettlement;
   let onSettlementBrowserClose;
   const proxy = createPiWebProxy({ sessionId, runtime, recordInput: activity.recordInput,
-    attentionSession: () => ({ captureAgentEventCancellation: kind => () => onAttentionSettlement?.(kind) }) });
+    attentionSession: () => ({ attachAttentionClient() {}, captureAgentEventCancellation: kind => () => onAttentionSettlement?.(kind) }) });
   let activeApp = appPrefix;
   let refuseFirstFrame = exerciseStartupWaits;
   const server = createServer((req, res) => {
@@ -352,7 +352,15 @@ export default function (pi) {
       renameSync(receipt + '.tmp', receipt);
     },
   });
+  pi.registerCommand('codeflare-workflow-fixture', {
+    description: 'Report a fixed native fixture state',
+    handler: async (_args, ctx) => pi.events.emit('codeflare:workflow:goal', { session: ctx.sessionManager, state: 'active' }),
+  });
   pi.on('session_start', async (_event, ctx) => {
+    if (ctx.mode === 'rpc') {
+      pi.events.emit('codeflare:workflow:loop', { session: ctx.sessionManager, state: 'paused' });
+      pi.events.emit('codeflare:workflow:goal', { session: ctx.sessionManager, state: 'none' });
+    }
     if (ctx.mode === 'rpc' && existsSync(${JSON.stringify(holdWriterStartup)})) {
       writeFileSync(${JSON.stringify(heldWriterStartup)}, 'held');
       while (existsSync(${JSON.stringify(holdWriterStartup)})) await delay(25);
@@ -727,6 +735,65 @@ export default function (pi) {
     assert.equal((await snapshot(8000)).status.sessionId, id);
     http.request = nativeHttpRequest;
     restoreSpawn();
+    const connectAttention = (path = activeApp, headers = {}) => {
+      const client = new WebSocket(`${origin.replace('http:', 'ws:')}${path}/_attention`, { handshakeTimeout: 2000,
+        headers: { ...browserHeaders, origin, ...headers } });
+      client.on('error', () => {});
+      return client;
+    };
+    const workflowFrame = async client => {
+      const [raw] = await once(client, 'message', { signal: AbortSignal.timeout(3000) });
+      return JSON.parse(raw);
+    };
+    async function verifyWorkflowState() {
+      const sockets = [];
+      const connect = (...args) => {
+        const client = connectAttention(...args);
+        sockets.push(client);
+        return client;
+      };
+      const file = join(runtimeDir, 'chat-workflow.json');
+      const activeSessions = (await request(stock, '/api/sessiond/health')).activeSessions;
+      try {
+        await assert.rejects(once(connect(activeApp, { origin: 'https://foreign.example' }), 'open'), /409/);
+        await assert.rejects(once(connect(activeApp, { 'x-codeflare-pi-generation': String(generation - 1) }), 'open'), /409/);
+        await assert.rejects(once(connect(activeApp.replace(/[^/]+$/, randomUUID())), 'open'), /409/);
+        const client = connect();
+        assert.deepEqual(await workflowFrame(client), { type: 'workflow-state', loop: 'paused', goal: 'none' });
+        const changed = workflowFrame(client);
+        await api(`${ref}/commands/run`, 200, { cwd, text: '/codeflare-workflow-fixture' });
+        assert.deepEqual(await changed, { type: 'workflow-state', loop: 'paused', goal: 'active' });
+        const report = json(file);
+        for (const spoof of [{ instance: randomUUID() }, { id: 'foreign-transcript' }, { generation: generation - 1 }]) {
+          const staleClient = connect();
+          assert.deepEqual(await workflowFrame(staleClient), { type: 'workflow-state', loop: 'paused', goal: 'active' });
+          const revoked = once(staleClient, 'close', { signal: AbortSignal.timeout(3000) });
+          writeFileSync(`${file}.tmp`, JSON.stringify({ ...report, ...spoof }), { mode: 0o600 });
+          renameSync(`${file}.tmp`, file);
+          await revoked;
+          writeFileSync(`${file}.tmp`, JSON.stringify(report), { mode: 0o600 });
+          renameSync(`${file}.tmp`, file);
+        }
+        const receiptClient = connect();
+        assert.deepEqual(await workflowFrame(receiptClient), { type: 'workflow-state', loop: 'paused', goal: 'active' });
+        const receipt = join(runtimeDir, 'chat.json');
+        const revoked = once(receiptClient, 'close', { signal: AbortSignal.timeout(3000) });
+        // Keep the receipt unavailable across the native writer's next sample.
+        const savedReceipt = `${receipt}.saved`;
+        renameSync(receipt, savedReceipt);
+        mkdirSync(receipt);
+        try { await revoked; }
+        finally {
+          rmSync(receipt, { recursive: true });
+          renameSync(savedReceipt, receipt);
+        }
+        assert.equal((await request(stock, '/api/sessiond/health')).activeSessions, activeSessions);
+        assert.deepEqual(calls, [], 'observing workflow state must not start a turn');
+      } finally {
+        for (const client of sockets) client.terminate();
+      }
+    }
+    await verifyWorkflowState();
     console.info = info;
     globalThis.fetch = nativeFetch;
     const timings = (name, fields, missingField) => {
@@ -1272,8 +1339,11 @@ export default function (pi) {
       rmSync(startupQuestionSeen, { force: true });
       rmSync(startupAnswer, { force: true });
       await api('/_intent', 204, selectIntent(id));
+      const outgoingAttention = connectAttention(original);
+      assert.deepEqual(await workflowFrame(outgoingAttention), { type: 'workflow-state', loop: 'paused', goal: 'none' });
+      const attentionRevoked = once(outgoingAttention, 'close', { signal: AbortSignal.timeout(20_000) });
       await api('/_intent', 202, newIntent);
-      await revoked;
+      await Promise.all([revoked, attentionRevoked]);
       const opening = await until('explicit new Chat offers a different attachment', async () => {
         const state = await readSwitch();
         return state.phase === 'opening' && state.chatUrl && state;
@@ -1300,7 +1370,12 @@ export default function (pi) {
       const empty = await fresh;
       assert.equal(empty.status.sessionId, newId);
       assert.deepEqual(empty.page.messages, []);
-      await until('new Chat commit', () => runtime.ready);
+      await until('new Chat commit', async () => (await readSwitch()).surface === 'chat' && runtime.ready);
+      await assert.rejects(once(connectAttention(original), 'open'), /409/);
+      const incomingAttention = connectAttention();
+      try {
+        assert.deepEqual(await workflowFrame(incomingAttention), { type: 'workflow-state', loop: 'paused', goal: 'none' });
+      } finally { incomingAttention.terminate(); }
       const bindingFile = join(home, '.codeflare/classic/sessions', `cf-${sessionId}`, 'agent-session-id');
       assert.equal(readFileSync(bindingFile, 'utf8'), `${newId}\n`);
       const rows = await api(`/api/sessions?${query}`);

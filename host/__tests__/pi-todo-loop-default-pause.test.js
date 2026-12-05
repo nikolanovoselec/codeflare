@@ -38,10 +38,23 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
   const npmDir = join(agentDir, 'npm');
   const extensionDir = join(agentDir, 'extensions');
   const alias = join(repo, 'preseed/agents/pi/extensions/loop-command.ts');
+  const reports = [];
+  const workflow = Symbol.for('fixture.workflow-state');
+  globalThis[workflow] = reports;
+  t.after(() => { delete globalThis[workflow]; });
+  mkdirSync(extensionDir, { recursive: true });
+  writeFileSync(join(extensionDir, 'observe.ts'), `export default function(pi) {
+    pi.events.on('codeflare:workflow:loop', ({ session, state }) => {
+      globalThis[Symbol.for('fixture.workflow-state')].push({ session, state });
+    });
+  }`);
+  function expectState(session, state) {
+    assert.equal(reports.at(-1)?.state, state);
+    assert.ok(reports.at(-1)?.session === session.sessionManager, 'the report belongs to the exact SDK manager');
+  }
   const cwd = join(home, 'workspace');
   const sessions = join(home, 'sessions');
   mkdirSync(npmDir, { recursive: true });
-  mkdirSync(extensionDir);
   mkdirSync(cwd);
   if (existsSync(alias)) cpSync(alias, join(extensionDir, 'loop-command.ts'));
   // Same resolver path as a restored profile: settings are synced, npm modules are image-owned.
@@ -69,6 +82,7 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
   }, { cwd, agentDir, sessionManager });
 
   let replies = 0;
+  let blockNextTurn = false;
   const deliveredContinuations = new Set();
   const notifications = [];
   async function bind(session, mode) {
@@ -81,13 +95,16 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
       }
       replies++;
       const stream = createAssistantMessageEventStream();
+      const blocking = blockNextTurn;
+      blockNextTurn = false;
       const message = {
-        role: 'assistant', content: [{ type: 'text', text: 'Synthetic reply' }], api: model.api,
-        provider: model.provider, model: model.id, stopReason: 'stop', timestamp: Date.now(),
+        role: 'assistant', content: blocking ? [{ type: 'toolCall', id: 'loop-wait-fixture', name: 'todo_loop_block',
+          arguments: { reason: 'Waiting for an external check' } }] : [{ type: 'text', text: 'Synthetic reply' }], api: model.api,
+        provider: model.provider, model: model.id, stopReason: blocking ? 'toolUse' : 'stop', timestamp: Date.now(),
         usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
       };
-      stream.push({ type: 'done', reason: 'stop', message });
+      stream.push({ type: 'done', reason: message.stopReason, message });
       stream.end(message);
       return stream;
     };
@@ -151,13 +168,25 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
   const embedded = await createRuntime(SessionManager.open(originalSessionFile, sessions));
   try {
     await bind(embedded.session, 'rpc');
+    expectState(embedded.session, 'paused');
     await status(embedded.session, 'PAUSED', '/loop status');
     assert.match(notifications[0], /tasks open: 1 of 1/);
     await prompt(embedded.session, 1);
     await embedded.session.prompt('/loop resume');
+    expectState(embedded.session, 'enabled');
     await status(embedded.session, 'active');
+    embedded.session.setActiveToolsByName([...new Set([...embedded.session.getActiveToolNames(), 'todo_loop_block'])]);
+    blockNextTurn = true;
+    await prompt(embedded.session, 2);
+    expectState(embedded.session, 'enabled');
+    await status(embedded.session, 'waiting');
     await embedded.session.prompt('/todoloop pause');
+    expectState(embedded.session, 'paused');
     await status(embedded.session, 'PAUSED', '/loop status');
+    writeFileSync(join(agentDir, 'todo-loop-off'), '');
+    await prompt(embedded.session, 1);
+    expectState(embedded.session, 'unavailable');
+    await status(embedded.session, 'DISABLED', '/loop status');
   } finally {
     await embedded.dispose();
   }

@@ -24,6 +24,77 @@ function chatFrame(): HTMLIFrameElement {
 }
 
 describe('Vibe attention recovery', () => {
+  it('REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection', async () => {
+    vi.useFakeTimers();
+    const clients: AttentionSocket[] = [];
+    class AttentionSocket {
+      static OPEN = 1;
+      static CLOSED = 3;
+      readyState = 1;
+      onmessage?: (event: { data: string }) => void;
+      onclose?: () => void;
+      send = vi.fn();
+      constructor() { clients.push(this); }
+      close() { this.readyState = 3; this.onclose?.(); }
+      receive(payload: object) { this.onmessage?.({ data: JSON.stringify({ type: 'workflow-state', ...payload }) }); }
+    }
+    vi.stubGlobal('WebSocket', AttentionSocket);
+    const [status, setStatus] = createSignal<typeof active | typeof waiting>(active);
+    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={status()} />);
+    const attrs = (doc: Document) => ['loop', 'goal'].map(workflow => doc.documentElement.getAttribute(`data-codeflare-${workflow}-state`));
+    const load = (url = CHAT_URL) => {
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument('Chat');
+      Object.defineProperty(doc, 'URL', { value: new URL(url, location.origin).href });
+      doc.body.append(doc.createElement('pi-web-app'));
+      Object.defineProperty(frame, 'contentDocument', { configurable: true, value: doc });
+      fireEvent.load(frame);
+      return doc;
+    };
+    try {
+      const first = clients[0]!;
+      first.receive({ loop: 'paused', goal: 'none' });
+      const doc = load();
+      expect(attrs(doc)).toEqual(['paused', 'none']);
+      first.receive({ loop: 'enabled', goal: 'active' });
+      expect(attrs(doc)).toEqual(['enabled', 'active']);
+      setStatus(waiting);
+      expect(doc.documentElement.hasAttribute('data-codeflare-workflow-blocked')).toBe(true);
+      expect(attrs(doc)).toEqual(['enabled', 'active']);
+      setStatus(active);
+      expect(doc.documentElement.hasAttribute('data-codeflare-workflow-blocked')).toBe(false);
+      first.receive({ loop: 'paused', goal: 'unverified' });
+      first.receive({ loop: 'paused', goal: 'resumable', path: '/private' });
+      expect(attrs(doc)).toEqual(['enabled', 'active']);
+      const foreign = load(`https://foreign.example${CHAT_URL}`);
+      expect(attrs(foreign)).toEqual([null, null]);
+      expect(attrs(doc)).toEqual([null, null]);
+      const reloaded = load();
+      expect(attrs(reloaded)).toEqual(['enabled', 'active']);
+      first.close();
+      expect(attrs(reloaded)).toEqual([null, null]);
+      await vi.advanceTimersByTimeAsync(3000);
+      first.receive({ loop: 'paused', goal: 'none' });
+      expect(attrs(reloaded)).toEqual([null, null]);
+      const second = clients[1]!;
+      second.receive({ loop: 'paused', goal: 'resumable' });
+      expect(attrs(reloaded)).toEqual(['paused', 'resumable']);
+      const replacementUrl = CHAT_URL.replace(ATTACHMENT, '00000000-0000-4000-8000-000000000002').replace('native-pi-a', 'native-pi-b');
+      setStatus({ ...active, chatUrl: replacementUrl });
+      const replacement = load(replacementUrl);
+      second.receive({ loop: 'enabled', goal: 'active' });
+      expect(attrs(reloaded)).toEqual([null, null]);
+      expect(attrs(replacement)).toEqual([null, null]);
+      clients[2]!.receive({ loop: 'unavailable', goal: 'unavailable' });
+      expect(attrs(replacement)).toEqual(['unavailable', 'unavailable']);
+      expect(clients.every(client => client.send.mock.calls.length === 0)).toBe(true);
+    } finally {
+      view.unmount();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it('suppresses events after a cancelled switch and recovers in place after going online', async () => {
     vi.useFakeTimers();
     const clients: AttentionSocket[] = [];

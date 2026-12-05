@@ -131,7 +131,7 @@ function attentionProxy(session) {
   const runtime = {
     generation: 7, attachment: 'current', ready: true, cwd: '/fixture', binding: { id: 'pi-session' },
     handoff: { permits: () => true, admit: () => () => {} },
-    onRevokeAttachment() {}, async close() {},
+    onRevokeAttachment() {}, onWorkflowChange() {}, workflowState() {}, async close() {},
   };
   const proxy = createPiWebProxy({ sessionId: session.id, runtime, attentionSession: () => session, recordInput() {} });
   return { runtime, proxy, app: `/api/pi-web/${session.id}/g/7/a/current` };

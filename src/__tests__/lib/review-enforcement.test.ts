@@ -49,7 +49,7 @@ function write(repo: string, path: string, contents: string): void {
   writeFileSync(target, contents, 'utf8');
 }
 
-function fixture(options: { child?: boolean; sdd?: boolean } = {}) {
+function fixture(options: { child?: boolean; sdd?: boolean; docsCi?: boolean } = {}) {
   const home = tempRoot('review-home-');
   const repo = tempRoot('review-repo-');
   git(repo, 'init', '-q');
@@ -59,6 +59,9 @@ function fixture(options: { child?: boolean; sdd?: boolean } = {}) {
   git(repo, 'remote', 'add', 'origin', 'https://github.com/owner/repo.git');
   if (options.sdd !== false) write(repo, 'sdd/README.md', '# SDD\n');
   write(repo, 'README.md', '# Repo\n');
+  if (options.docsCi) for (const name of ['test', 'fuzz', 'codeql']) {
+    write(repo, `.github/workflows/${name}.yml`, `name: ${name}\n`);
+  }
   git(repo, 'add', '.');
   git(repo, 'commit', '-m', 'base');
   const base = git(repo, 'rev-parse', 'HEAD');
@@ -549,6 +552,93 @@ describe('Pi marker-or-dialog review ingress', () => {
   it('automatically emits the exact review plan after successful push', async () => {
     await expectAutomaticDeliveryPlan('git push origin feature');
   });
+
+  it.each(['skip', 'normal', 'pending', 'unfinished-job', 'failed-job', 'late', 'stale-attempt', 'stale-base', 'different-pr', 'different-before', 'changed-workflow', 'mixed-update', 'promotion'] as const)(
+    'REQ-AGENT-080: chooses the boundary launch from exact hosted CI evidence (%s)', async (scenario) => {
+      const input = fixture({ docsCi: true });
+      const base = input.base;
+      if (scenario === 'changed-workflow') {
+        write(input.repo, '.github/workflows/fuzz.yml', 'name: changed-workflow\n');
+        git(input.repo, 'add', '.github/workflows/fuzz.yml');
+        git(input.repo, 'commit', '-m', 'change workflow before prose follow-up');
+      }
+      const previous = git(input.repo, 'rev-parse', 'HEAD');
+      write(input.repo, 'documentation/notes.md', '# Updated notes\n');
+      if (scenario === 'mixed-update') write(input.repo, 'src/review.ts', 'export const changed = false;\n');
+      git(input.repo, 'add', 'documentation', 'src');
+      git(input.repo, 'commit', '-m', 'follow-up');
+      const head = git(input.repo, 'rev-parse', 'HEAD');
+      input.head = input.pr.headRefOid = input.identity.head = head;
+      const repo = { id: 100, full_name: 'owner/repo' };
+      const target = scenario === 'promotion' ? 'main' : 'develop';
+      input.pr.baseRefName = target;
+      input.identity.base = target;
+      const workflows = ['test.yml', 'fuzz.yml', 'codeql.yml'];
+      const runs = () => workflows.map((workflow, i) => ({
+        id: i + 101, run_attempt: i === 2 && scenario === 'stale-attempt' ? 2 : 1,
+        path: `.github/workflows/${workflow}`, event: 'pull_request', repository: repo, head_repository: repo,
+        head_sha: head, head_branch: 'feature', status: 'in_progress', conclusion: null, pull_requests: [],
+      }));
+      let now = 0;
+      const queryCiJson = async (_cwd: string, endpoint: string) => {
+        if (endpoint.endsWith('/pulls/42')) return {
+          number: 42, state: 'open', base: { ref: target, sha: base, repo }, head: { ref: 'feature', sha: head, repo },
+        };
+        if (endpoint.includes('/actions/runs?')) {
+          if (scenario === 'late') now += 30_001;
+          return { total_count: 3, workflow_runs: runs() };
+        }
+        const attempt = /\/actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs/.exec(endpoint);
+        if (!attempt) throw Error(`Unexpected evidence route: ${endpoint}`);
+        const id = Number(attempt[1]);
+        const run = runs().find(candidate => candidate.id === id)!;
+        const verdict = id === 103 && scenario === 'normal' ? 'normal' : 'skip';
+        const markerBase = id === 103 && scenario === 'stale-base' ? 'f'.repeat(40) : base;
+        const markerPr = id === 103 && scenario === 'different-pr' ? 41 : 42;
+        const before = id === 103 && scenario === 'different-before' ? 'b'.repeat(40) : previous;
+        const markerStatus = id === 103 && scenario === 'pending' ? 'queued' : 'completed';
+        const status = id === 103 && scenario === 'unfinished-job' ? 'in_progress' : markerStatus;
+        const conclusion = status === 'completed' ? id === 103 && scenario === 'failed-job' ? 'failure' : 'success' : null;
+        return { total_count: 1, jobs: [{
+          name: id === 101 ? 'Detect changed areas' : 'Docs-only CI decision', run_id: id,
+          run_attempt: run.run_attempt, head_sha: head, status, conclusion,
+          steps: [{ name: `codeflare-docs-ci/v1 ${verdict} pr=${markerPr} head=${head} base=${markerBase} before=${before} run=${id} attempt=1`,
+            status: markerStatus, conclusion: markerStatus === 'completed' ? 'success' : null }],
+        }] };
+      };
+      const app = await harness(input, [], { queryCiJson, ciSkipNow: () => now, sleep: async (ms: number) => { now += ms; } });
+      await app.emit('tool_result', boundary('git push origin feature', 'docs-ci-boundary'));
+      const plan = app.sent.find(message => message.customType === 'pr-boundary-launch-plan');
+      expect(plan?.details).toMatchObject({ boundaryToolUseId: 'docs-ci-boundary', boundaryEvent: 'push', prNumber: 42, head });
+      expect(plan?.content).toContain('Start reviewers together');
+      if (scenario === 'skip') {
+        expect(plan?.content).not.toContain('ci-monitor');
+        expect(plan?.content).not.toContain('terminal exact-head CI evidence');
+        const assignments = plan?.content?.match(/scope=diff\nreview_(?:range|base)=[^\n]+\noutput_file=[^\n]+/g) ?? [];
+        const lanes = plan?.details?.requiredLanes as ReviewLane[];
+        expect(lanes).toEqual(['code-reviewer', 'spec-reviewer', 'doc-updater']);
+        expect(assignments).toHaveLength(lanes.length);
+        for (const [index, lane] of lanes.entries()) {
+          const id = `docs-ci-review-${index}`;
+          append(input.sessionFile, toolCall(id, 'subagent', { subagent_type: lane, run_in_background: true,
+            inherit_context: false, prompt: assignments[index] }), toolResult(id, 'subagent'));
+          if (index < lanes.length - 1) append(input.sessionFile, notification(id));
+        }
+        append(input.sessionFile, triage());
+        await app.emit('agent_settled');
+        expect(readCompletion(input.identity).status).toBe('missing');
+        expect(app.markerAtFix).toEqual([]);
+
+        append(input.sessionFile, notification(`docs-ci-review-${lanes.length - 1}`), triage());
+        await app.emit('agent_settled');
+        expect(app.markerAtFix).toEqual(['complete']);
+        await app.emit('tool_result', boundary('git push origin feature', 'docs-ci-boundary'));
+        expect(app.sent.filter(message => message.customType === 'pr-boundary-launch-plan')).toHaveLength(1);
+      } else {
+        expect(plan?.content).toContain('ci-monitor');
+        expect(plan?.content).toContain('terminal exact-head CI evidence');
+      }
+    });
 
   it('REQ-AGENT-122 AC1: the boundary assigns the newest of two same-PR ancestors', async () => {
     const input = fixture();

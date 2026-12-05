@@ -93,13 +93,13 @@ const REVIEWED_0555 = {
   'src/goal-contract.ts': ['8add9c3b4715b09c79962e1aefe0279a9a83fabf3e4a998cef2fff2bc2f29d15'],
   'src/goal.ts': ['edfc9affd3b7b9492f31fea833a67590a97b51a94a68cf39e95908424cf4db3e', '12c9c560d54c1d455ecb69547454b356d2f3386acbe5c63920668e7f6bc8fbd0'],
   'src/index.ts': ['6ab0c01a44bf7bb78010c9d55713edbacb5a1bfbaa10d558835f906d589b6082'],
-  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898', 'b6c28b62e4392d84878af4507fc06f9611b6b0c402b7b6f12b49b4c58704d536', '8983470c4579e3eb37b92dd46ff3c4ab9e4e979fd60f7a4a94a56e1ac2dae0bb', '67548a689ea051c80f42436c4b3a84a9273bce873adde337dbcb2282ab75bead', 'dceebdcf943b208c83d533bb428b0545cc435b7119c6c361f68415823cd46ebc', 'bb4340b0fc2fb8aa7ffc8472b3ce73e2629fc528caac0b2fc82fc50e60c28caf'],
+  'src/lifecycle.ts': ['08ed365de82a77c273713849d8bef29b1618d09fb60c04f81b954dd49dce860e', '1740c0005e1fed749ed41dc89656021812701682d4b658b155628005fc5d4898', 'b6c28b62e4392d84878af4507fc06f9611b6b0c402b7b6f12b49b4c58704d536', '8983470c4579e3eb37b92dd46ff3c4ab9e4e979fd60f7a4a94a56e1ac2dae0bb', '67548a689ea051c80f42436c4b3a84a9273bce873adde337dbcb2282ab75bead', 'dceebdcf943b208c83d533bb428b0545cc435b7119c6c361f68415823cd46ebc', 'bb4340b0fc2fb8aa7ffc8472b3ce73e2629fc528caac0b2fc82fc50e60c28caf', '711e86e2bf6ea8e014bd580ec584ed675e7bbc2da707af5b87d3064b88da73d1'],
   'src/markers.ts': ['cfd25799640ac51230c7f11740cb7d8dd955d7ef7c461e0d3ca9286a7968d837'],
   'src/menu.ts': ['5a64f4eb6c1bc1d2cc02956df30b3f5eeaf9cedafaf7265704c1c958758fede4'],
   'src/persistence.ts': ['a8133d3e0c045bc1f1e7e92e0f1a39d29354a0544929bbf087e6bd87599289eb', '7534d0c683a977707c11e47ab6c65fada16026160f50eb5507f4a82c7bf8de89', '23dce41d29b14c749761a7be9102eadbf406b17b2143d066aeddf3d62cceb94f'],
   'src/prompts.ts': ['9aec92ac4d8319dd1086a072271c75be8f638a0692fd8a03d10fda4b9337c88c', 'f32fec7ff2b06897024610b420064f007191732c7f7559a79212ced6063f1f93', 'c0c33c9dfd8aa073dc8556c3ded2ad776042e339a3cc20218fb89c03fa803fdb'],
   'src/run-protocol.ts': ['05a387d77f28502eca06213460fdb375614d784741a306b7e66a7fff9bd3bba3'],
-  'src/runtime.ts': ['e4c63080a85a7059f906ce6342fe2b90eb2826d9afff0accb64b8d080f914fee', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01', '300b60e53fe9b5e03464a63dd95aca2b434ddd9239d98149eec947acac05506f', '4f1ff5b26b246756748dd7d0a001148a7b55faeb16f03b834b46a98916fb1f86', '7f457328e2e83940a9968d643579545d9b6f294c42df6180fb70fd0691f73dfc', '6c5a48d949abd0554ecf37f15165b044d77a11babe333372b6cc45c17975c138', '273dbaff0709b5fe98c918a51981208f3a5db22e28810e857806c9e7586ae2d1', '7743b727e007f3bfc7ad05bc55789062661058c5fe7536dceba4c5265ce5d26a', '9049df29f41adbd8dffbcd13bb4071d27e30cea7ddbd9803856b27563e597730'],
+  'src/runtime.ts': ['e4c63080a85a7059f906ce6342fe2b90eb2826d9afff0accb64b8d080f914fee', '6882478248ffd12849a1fbf6ccf2e91a0ec06426c86a3d1c19198898afcc8296', '4cd6904f27681c89b3a3daaf423b3011a4e7eaff3baf0df8952ef1b6746e3b01', '300b60e53fe9b5e03464a63dd95aca2b434ddd9239d98149eec947acac05506f', '4f1ff5b26b246756748dd7d0a001148a7b55faeb16f03b834b46a98916fb1f86', '7f457328e2e83940a9968d643579545d9b6f294c42df6180fb70fd0691f73dfc', '6c5a48d949abd0554ecf37f15165b044d77a11babe333372b6cc45c17975c138', '273dbaff0709b5fe98c918a51981208f3a5db22e28810e857806c9e7586ae2d1', '7743b727e007f3bfc7ad05bc55789062661058c5fe7536dceba4c5265ce5d26a', '9049df29f41adbd8dffbcd13bb4071d27e30cea7ddbd9803856b27563e597730', '91072c8cd2fb33466a2e474e13e9e5d15330c5315d02f05ea347aeb56b9a7328'],
   'src/safety.ts': ['e12c9fb224286697b4424c976a5c159c2a2bdca70feb34e756b208f92182b8e8', 'bbc3cf5eb62de385a45ba305234714ecaa6dc45388c4a5850c15f4afcc54934a', '9080f7f0d651318c57007b30da982355bd4bc838757bcb80b5731a373aed1a44'],
   'src/settings-ui.ts': ['f53f1bdd172677f94086e2337f70156fb32b96fdf5575bc990cb514aff6b46ca'],
   'src/settings.ts': ['13f44680f34aa5faf06e7fbb172afbed815d705dc225f57930435a4cb5a54dcd', 'fde069d225410345e89e6ec20ec0bf3a01294a76034f09a395d4823d8f8d8293', '581a46716081b85f0f43a3d2662fdfc0e258a9a77cab68104968b5bd5f5427cc'],
@@ -1517,9 +1517,40 @@ function clearProgressActivationAtTurnBoundary(source) {
   return replaceOnce(patched, settled, `${settled}${clear}\n`, 'clear activation on settlement');
 }
 
+const GOAL_WORKFLOW_RUNTIME = [
+  '\tprivate publishGoalState(snapshot: GoalStateSnapshot) {',
+  `	// Observe native transitions after their persistence / settings commit.
+	reportCodeflareWorkflowState(status?: GoalStateSnapshotStatus) {
+		if (!this.workflowSession) return;
+		const state = status === "active" ? "active" : status && status !== "cleared" && isResumableGoalStatus(status) ? "resumable" : "none";
+		try { this.pi.events.emit("codeflare:workflow:goal", { session: this.workflowSession, state }); } catch {}
+	}
+
+	private publishGoalState(snapshot: GoalStateSnapshot) {`,
+];
+const GOAL_WORKFLOW_COMMIT = [
+  '\t\t\tthis.goalStateSink?.(snapshot);',
+  '\t\t\tthis.reportCodeflareWorkflowState(snapshot.status);\n\t\t\tthis.goalStateSink?.(snapshot);',
+];
+const GOAL_WORKFLOW_LIFECYCLE = [
+  '\tpi.on("session_shutdown", (_event, ctx) => {',
+  `	const reportCodeflareBranchState = (_event: unknown, ctx: Parameters<typeof loadGoalStateFromSession>[0]) => {
+		runtime.reportCodeflareWorkflowState(loadGoalStateFromSession(ctx).goal?.status);
+	};
+	pi.on("session_start", reportCodeflareBranchState);
+	pi.on("session_tree", reportCodeflareBranchState);
+
+	pi.on("session_shutdown", (_event, ctx) => {`,
+];
+
+function patchWorkflowObservation(source, replacements) {
+  return replacements.reduce((result, [anchor, patched]) => result.includes(patched) ? result
+    : replaceOnce(result, anchor, patched, 'Goal workflow observation'), source);
+}
+
 // Pure source preparation is shared with the reviewed artifact-metadata step;
 // it never imports or executes the upstream package.
-export function preparePiGoalSources(originals) {
+export function preparePiGoalSources(originals, workflowObservation = false) {
   // Retain the parent patch's unchanged security/layout anchors on repeat
   // preparation too; the progress marker is not a bypass for those checks.
   const progress = (source, prepare, transform) => transform(prepare(source));
@@ -1528,7 +1559,7 @@ export function preparePiGoalSources(originals) {
     source => patchPiGoalStatusSource(patchPiGoalRuntimeSource(source)), patchProgressRuntime)));
   // The reviewed 0.55 lifecycle exposes the typed custom-run boundary.
   const supportsHiddenGoalMessages = lifecycle.includes('const continuationGoalId = continuation?.goalId;');
-  return {
+  const prepared = {
     commands: patchProgressActivationCommands(patchPiGoalCommandsSource(originals.commands)),
     goal: patchPiGoalEntrypointSource(originals.goal),
     lifecycle: clearProgressActivationAtTurnBoundary(supportsHiddenGoalMessages
@@ -1541,6 +1572,11 @@ export function preparePiGoalSources(originals) {
     safety: patchProgressSafety(originals.safety),
     persistence: patchProgressPersistence(originals.persistence),
   };
+  if (workflowObservation) {
+    prepared.runtime = patchWorkflowObservation(prepared.runtime, [GOAL_WORKFLOW_RUNTIME, GOAL_WORKFLOW_COMMIT]);
+    prepared.lifecycle = patchWorkflowObservation(prepared.lifecycle, [GOAL_WORKFLOW_LIFECYCLE]);
+  }
+  return prepared;
 }
 
 export function patchPiGoalDirectory(expectedVersion, directory) {
@@ -1622,7 +1658,7 @@ export function patchPiGoalDirectory(expectedVersion, directory) {
       originals[name] = originals[name].replace(/^(?:  )+/gm, (indent) => '\t'.repeat(indent.length / 2));
     }
   }
-  const patched = preparePiGoalSources(originals);
+  const patched = preparePiGoalSources(originals, expectedVersion === '0.55.5');
 
   const markers = {
     commands: COMMANDS_PATCH_MARKER,
