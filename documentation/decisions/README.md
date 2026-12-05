@@ -3125,7 +3125,7 @@ Because `--server-base-path` makes OpenVSCode base-path native, the Worker and h
 
 **Category:** Agents
 
-**Status:** Partially superseded by [AD144](#ad144-user-scoped-review-completion-uses-marker-or-dialog-ingress) on 2026-08-27 for persisted boundary/checkpoint recovery, clone-local acknowledgement, and bypass state. Parallel visible reviewers plus triage-before-FIX remain accepted. The historical notification-only rule below is superseded by [REQ-AGENT-053 AC2](../../sdd/spec/agents.md#req-agent-053-pi-native-review-result-correlation).
+**Status:** Partially superseded by [AD144](#ad144-user-scoped-review-completion-uses-marker-or-dialog-ingress) on 2026-08-27 for persisted boundary/checkpoint recovery, clone-local acknowledgement, and bypass state. Parallel visible reviewers plus triage-before-FIX remain accepted. The historical notification-only rule below is superseded by [REQ-AGENT-053 AC2](../../sdd/spec/agents.md#req-agent-053-pi-native-review-result-correlation). [REQ-AGENT-170](../../sdd/spec/agents.md#req-agent-170-joint-review-and-ci-triage) supersedes AD98’s tool-free assistant table with a structured Pi submission.
 
 **Supersedes:** [AD76](#ad76-durable-review-lanes-run-as-detached-headless-pi-processes), [AD80](#ad80-pi-pr-boundary-merge-gate-is-report-only-and-defended-in-depth)
 
@@ -4203,7 +4203,7 @@ Placeholder credentials remain inside the strict container. Streaming request bo
 
 **Category:** Agents, Architecture, Storage
 
-**Status:** Partially superseded. Accepted 2026-08-27. Supersedes [AD142](#ad142-review-ingress-is-delivery-only-and-completion-is-joint). The Goal pause/release clause was superseded on 2026-11-01 by independent review ([legacy REQ-AGENT-112](../../sdd/spec/agents.md#req-agent-112-goal-independent-pr-review)); the managed Goal workflow was later retired and then [restored independently of review](../references/pi-packages.md#goal). The exact-head marker and FIX rules remain under [REQ-AGENT-244](../../sdd/spec/agents.md#req-agent-244-exact-round-review-completion).
+**Status:** Partially superseded. Accepted 2026-08-27. Supersedes [AD142](#ad142-review-ingress-is-delivery-only-and-completion-is-joint). The Goal pause/release clause was superseded on 2026-11-01 by independent review ([legacy REQ-AGENT-112](../../sdd/spec/agents.md#req-agent-112-goal-independent-pr-review)); the managed Goal workflow was later retired and then [restored independently of review](../references/pi-packages.md#goal). The exact-head marker and FIX rules remain under [REQ-AGENT-244](../../sdd/spec/agents.md#req-agent-244-exact-round-review-completion). [REQ-AGENT-170](../../sdd/spec/agents.md#req-agent-170-joint-review-and-ci-triage) and [REQ-AGENT-214](../../sdd/spec/agents.md#req-agent-214-premature-review-triage-correction) supersede the historical local Pi table and malformed-row correction below.
 
 **Context:** Review completion used clone-local files under `.git`, so replacing a container or opening another clone erased a fact the user had already established. Recovery then tried to rebuild authority from old transcript windows and delivery commands. That machinery launched duplicate rounds after resume and could carry stale push authority into another checkout. A review gate that forgets completion but remembers half a launch has the priorities backwards.
 

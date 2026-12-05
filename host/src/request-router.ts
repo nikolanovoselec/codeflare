@@ -949,7 +949,8 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
       if (mergeSave) {
         if ((process.env.ENTERPRISE_MODE !== 'active' && process.env.CODEFLARE_HERMES_CONSOLIDATION !== 'active')
             || process.env.SESSION_MODE !== 'advanced'
-            || process.env.CODEFLARE_OPERATOR_SESSION || process.env.CODEFLARE_HERMES_RETRY_SNAPSHOT
+            || process.env.CODEFLARE_OPERATOR_SESSION || process.env.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION
+            || process.env.CODEFLARE_HERMES_RETRY_SNAPSHOT
             || (persistence !== 'new' && persistence !== 'existing')
             || !/^[a-z0-9]{8,24}$/.test(sessionId ?? '') || !/^[1-9][0-9]{0,15}$/.test(generation ?? '')
             || !Number.isSafeInteger(Number(generation))) {

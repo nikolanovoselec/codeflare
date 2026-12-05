@@ -25,8 +25,7 @@ export async function acceptShutdown(repository: D1SessionRepository, input: Shu
     // A timer requests Stop once. The queue owns the bounded save attempts.
     if (input.idle && job) return { accepted: false };
     if (input.retry) {
-      if (row.lifecycleState !== 'stopped' || !job?.snapshotId || job.snapshotUnavailable
-        || !snapshotPattern.test(job.snapshotId)) return { accepted: false };
+      if (row.lifecycleState !== 'stopped' || !job) return { accepted: false };
       if (job.phase === 'queued' && job.sourceGeneration !== undefined) return { accepted: true, projection: shutdownProjection(row) };
       if (!mergeNeedsRetry(job)) return { accepted: false };
       const next: SessionShutdown = { ...job, phase: 'queued', sourceGeneration: job.sourceGeneration ?? row.lifecycleGeneration,

@@ -305,7 +305,7 @@ const operatorInference = !process.env.CODEFLARE_OPERATOR_SESSION
   : null;
 
 const headlessHermesRetry = (process.env.ENTERPRISE_MODE === 'active' || process.env.CODEFLARE_HERMES_CONSOLIDATION === 'active')
-  && !!process.env.CODEFLARE_HERMES_RETRY_SNAPSHOT;
+  && !!(process.env.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION || process.env.CODEFLARE_HERMES_RETRY_SNAPSHOT);
 if (headlessHermesRetry) sessionManager.quiesceForHermesMerge();
 let hermesShutdown: ReturnType<typeof createHermesShutdownRuntime>;
 try { hermesShutdown = createHermesShutdownRuntime(process.env, SYNC_RUNTIME_DIR,

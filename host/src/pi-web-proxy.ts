@@ -262,6 +262,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     let snapshotStockReceivedMs: number | null = null;
     let snapshotHeadersMs: number | null = null;
     let dispatched = false;
+    let stockHeadersReceived = false;
     let upstreamSettled = false;
     let detachedDeadlineReached = false;
     let privateDeadline: AbortSignal | undefined;
@@ -393,6 +394,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         }
         throw error;
       });
+      stockHeadersReceived = true;
       if (detached) dialogResponse = result;
       if (measureSnapshot) {
         snapshotHeadersMs = elapsed();
@@ -503,7 +505,9 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
           : privateDeadline?.aborted ? 'timeout'
           : code === 'ECONNREFUSED' || code === 'ECONNRESET' || code === 'EPIPE' ? 'connection'
           : 'unclassified';
-        send(res, 503, { error: 'Chat service unavailable' }, { 'x-codeflare-pi-web-failure': cause });
+        const stage = !dispatched ? 'before-stock-dispatch' : stockHeadersReceived ? 'after-stock-headers' : 'awaiting-stock-headers';
+        send(res, 503, { error: 'Chat service unavailable' }, { 'x-codeflare-pi-web-failure': cause,
+          ...(endpoint === 'abort' && req.method === 'POST' && { 'x-codeflare-pi-web-stop-stage': stage }) });
       } else res.destroy();
     } finally {
       cleanupDetachedDialog?.();

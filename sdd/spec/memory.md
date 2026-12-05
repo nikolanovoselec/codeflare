@@ -732,8 +732,8 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 **Acceptance Criteria:**
 
-1. Generated Pi memory-capture and vault-extract agent definitions expose only Bash. <!-- @impl: scripts/agent-seed-core.mjs::adaptAgentFrontmatter --> <!-- @test: src/__tests__/lib/agent-seed-pi-memory.test.ts (REQ-MEM-018: Pi extraction agents expose bounded frontmatter (native + transformed)) -->
-2. Generated Pi memory-capture and vault-extract agent definitions use provider-neutral medium reasoning. <!-- @impl: scripts/agent-seed-core.mjs::adaptAgentFrontmatter --> <!-- @test: src/__tests__/lib/agent-seed-pi-memory.test.ts (REQ-MEM-018: Pi extraction agents expose bounded frontmatter (native + transformed)) -->
+1. Generated Pi memory-capture and vault-extract agent definitions expose only Bash. <!-- @impl: preseed/agents/pi/agents/memory-capture.md::tools --> <!-- @impl: preseed/agents/pi/agents/vault-extract.md::tools --> <!-- @test: src/__tests__/lib/agent-seed-pi-memory.test.ts (REQ-MEM-018: Pi extraction agents expose bounded frontmatter) -->
+2. Generated Pi memory-capture and vault-extract agent definitions use provider-neutral medium reasoning. <!-- @impl: preseed/agents/pi/agents/memory-capture.md::thinking --> <!-- @impl: preseed/agents/pi/agents/vault-extract.md::thinking --> <!-- @test: src/__tests__/lib/agent-seed-pi-memory.test.ts (REQ-MEM-018: Pi extraction agents expose bounded frontmatter) -->
 
 **Constraints:**
 

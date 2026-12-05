@@ -1356,16 +1356,17 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 4. Shutdown cancels in-flight stock service startup requests, including response-body reads, without emitting a boot-failure warning for the cancellation. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (verifyPendingBootRequestCancellation) -->
 5. On successful stock service boot, Host logs cumulative elapsed milliseconds to child launch, observed gateway and daemon listen markers, pair health, package listing, and service readiness. Unobserved listen markers are null and do not gate readiness. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyStockListenTimings) --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (verifyStartupWithoutDaemonMarker) -->
 6. On successful Chat writer confirmation, Host logs elapsed milliseconds for service wait, project/workspace setup, URL publication to first qualifying startup request admission, and admission to writer confirmation. Without observed admission, the last two durations are null, not zero. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) --> The read-only transcript lookup can run alongside project and workspace lookup; both must finish and pass validation before publishing the Chat URL. <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
-7. Worker info logs time successful Chat document GETs and sample other successful stock GETs. Worker warnings record classified private Chat proxy failures, excluding expected cancellations, without exposing the diagnostic header to the browser. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (reports bounded proxy timings only for a successful authorized document) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (samples successful stock GETs but does not time non-success responses) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (logs a bounded private Chat failure without disclosing its diagnostic header) --> <!-- @test: host/__tests__/session-wire-protocol.test.js (reports a private Chat deadline when the upstream command body stalls after headers) -->
+7. Worker info logs time successful Chat document GETs and sample other successful stock GETs. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (reports bounded proxy timings only for a successful authorized document) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (samples successful stock GETs but does not time non-success responses) -->
 
 **Constraints:**
 
 - Confirm the previous Chat startup attempt closed before retrying startup.
 - The first dispatch of a writer-opening Chat read or session mutation uses a fresh socket, and neither operation is replayed. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: host/__tests__/session-wire-protocol.test.js (recovers passive reads and sends writer requests once on a fresh socket) -->
 - After a pre-header reset on a reused socket, retry only a static asset or unread catalog GET once on a fresh socket; a failed passive unread GET does not create writer uncertainty. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: host/__tests__/session-wire-protocol.test.js (recovers passive reads and sends writer requests once on a fresh socket) -->
-- Do not log raw errors, child output, profile data or response bodies. Proxy failure warnings contain only the request category, bounded cause and dispatch duration.
+- Do not log raw errors, child output, profile data, or response bodies.
+- General proxy failures log only category, bounded cause, and dispatch duration; expected cancellations are excluded and the private header is not exposed. [REQ-AGENT-318](#req-agent-318-chat-stop-failure-diagnostics) owns the Stop-specific exception. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (logs a bounded private Chat failure without disclosing its diagnostic header) -->
 - Use `snapshot` as the request category for machine-local transcript-snapshot warnings. For buffered replies, classify a private deadline as `timeout` even after upstream headers arrive, provided downstream headers have not been sent.
-- Worker timing data contains only request category and separate durations for authentication, session eligibility, and authorized dispatch through receipt of response headers. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (reports bounded proxy timings only for a successful authorized document) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (samples successful stock GETs but does not time non-success responses) -->
+- Successful GET timing logs contain only request category and separate durations for authentication, session eligibility, and authorized dispatch through receipt of response headers. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (reports bounded proxy timings only for a successful authorized document) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (samples successful stock GETs but does not time non-success responses) -->
 
 **Priority:** P1
 
@@ -1374,6 +1375,32 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Verification:** Automated: [Handoff coordinator](../../host/__tests__/pi-web-handoff.test.js), [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Stock service smoke](../../scripts/ci/smoke-pi-web-services.mjs), [Worker proxy](../../src/__tests__/routes/pi-web-auth-chain.test.ts), [Host wire protocol](../../host/__tests__/session-wire-protocol.test.js)
 
 **Status:** Planned
+
+---
+
+### REQ-AGENT-318: Chat Stop failure diagnostics
+
+**Intent:** Diagnose an unconfirmed Stop without replaying it or disclosing request content.
+
+**Applies To:** Operator
+
+**Acceptance Criteria:**
+
+1. A recognized Stop returning 503 after authentication carries an opaque request ID matching its warning and a bounded failure category in browser Network, even if the warning is sampled out. <!-- @impl: src/routes/pi-web.ts::reportStopFailure --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (correlates an authorized Chat Stop 503 without leaking private diagnostic data or replaying Stop) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (reports an authenticated Stop admission failure even without a warning log) -->
+
+**Constraints:**
+
+- Warnings are limited to request ID, bounded cause and stage, and available dispatch duration.
+- Authority read failures stay distinct from missing runtime credentials and private-port failures. <!-- @impl: src/container/index.ts::forwardPrivatePort --> <!-- @test: src/__tests__/container/index.test.ts (reports Stop failure at the %s boundary without starting a writer) -->
+- No request paths, content, or raw errors appear in warnings or diagnostic headers.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-283](#req-agent-283-initial-chat-service-recovery)
+
+**Verification:** Automated: [Worker failure diagnostics](../../src/__tests__/routes/pi-web-auth-chain.test.ts), [Container failure classification](../../src/__tests__/container/index.test.ts)
+
+**Status:** Implemented
 
 ---
 
@@ -1629,8 +1656,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 - Chat, Files, Sessions, New session, and the sidebar toggle remain available.
 - Embedded Chat reads the selected notification inbox after receiving the complete transcript snapshot. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-- Embedded Chat makes no background Terminal inventory requests from the badge or panel invalidation. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-- Standalone Pi Web retains Terminal badge and invalidation inventory reads. Startup can read the inbox before the snapshot completes. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStandaloneStartup) -->
+- Standalone startup can read the inbox before the snapshot completes. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStandaloneStartup) -->
 - Writer admission and transcript persistence are unchanged.
 
 **Priority:** P2
@@ -1640,6 +1666,29 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Verification:** Automated: [Stock browser navigation](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Planned
+
+---
+
+### REQ-AGENT-319: Embedded Chat skips background Terminal reads
+
+**Intent:** Keep Terminal-only background reads out of an embedded Vibe conversation.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Embedded Vibe skips Terminal inventory during startup and panel invalidation. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+2. Embedded Vibe skips workspace deletion-run lookups during startup and browser resume. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+
+**Constraints:** Standalone Pi Web retains these reads. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStandaloneStartup) -->
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-289](#req-agent-289-embedded-chat-chrome)
+
+**Verification:** Automated: [Stock browser resume](../../scripts/ci/smoke-pi-web-system-rows.mjs)
+
+**Status:** Implemented
 
 ---
 
@@ -4369,7 +4418,7 @@ None.
 **Acceptance Criteria:**
 
 1. Only eligible public reviewer calls after the latest successful delivery-or-clone boundary can satisfy its review window; ordinary activity remains inside that window. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-055/REQ-AGENT-063: keeps ordinary GitHub activity inside the active delivery window) -->
-2. A reviewer lane becomes terminal at the first correlated successful notification, public result retrieval, or persisted native completion for its exact launch on the active branch; later equivalent evidence does not reopen that completion boundary. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-053/REQ-AGENT-059: correlates successful native notifications by XML tool-use-id) --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-098: first public reviewer result keeps triage complete after later terminal evidence) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (REQ-AGENT-053 AC2: recovers an exact reviewer completion without its notification) -->
+2. A reviewer lane becomes terminal at the first correlated successful notification, public result retrieval, or persisted native completion for its exact launch on the active branch; later equivalent evidence does not reopen that completion boundary. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-053/REQ-AGENT-059: correlates successful native notifications by XML tool-use-id) --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-098: first public reviewer result keeps published triage eligible after later terminal evidence) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (REQ-AGENT-053 AC2: recovers an exact reviewer completion without its notification) -->
 3. A reviewer call without correlated successful terminal evidence remains in flight without an age timeout. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-071/REQ-AGENT-074: keeps unmatched reviewer calls in flight until native terminal notification) -->
 4. Completion for an earlier reminder never acknowledges a replacement PR head. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (does not emit FIX when exact head drifts before marker write) -->
 5. Delayed successful completion acknowledges its reviewed head only while that head remains authoritative. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (stamps completion only after terminal evidence and canonical triage, then emits FIX) --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (does not emit FIX when exact head drifts before marker write) -->
@@ -4519,7 +4568,7 @@ None.
 
 **Constraints:**
 
-- Review correlates returned results to the exact launch for completion proof under [REQ-AGENT-053 AC2](#req-agent-053-pi-native-review-result-correlation). <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-098: first public reviewer result keeps triage complete after later terminal evidence) -->
+- Review correlates returned results to the exact launch for completion proof under [REQ-AGENT-053 AC2](#req-agent-053-pi-native-review-result-correlation). <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-098: first public reviewer result keeps published triage eligible after later terminal evidence) -->
 - The main session must retrieve any missing full findings from the exact finished launch before triage.
 - The Review plan explains how to activate the retrieval tool if needed and collect the exact finished launch’s result. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::sendLaunchMessage --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful push) -->
 - Main-session rules require waiting for every required reviewer before fixing, committing, or pushing.
@@ -6434,8 +6483,8 @@ None.
 **Acceptance Criteria:**
 
 1. A reviewer-bearing boundary plan renders `REVIEWERS → CI → JOINT TRIAGE → FIX`. Joint triage is mutation-free, and the reviewed-head acknowledgement/completion barrier must succeed before FIX; the barrier is not an extra rendered plan label. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::sendLaunchMessage --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful push) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (stamps completion only after terminal evidence and canonical triage, then emits FIX) -->
-2. Pi acknowledges and emits one boundary-cycle-correlated FIX follow-up only after every required reviewer result, a terminal exact-head CI result when required, and a structural joint triage table published after both. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (stamps completion only after terminal evidence and canonical triage, then emits FIX) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (treats every exact-head CI result as terminal and writes completion before FIX) -->
-3. Agent-end and settled enforcement provide fallback after eligible next-turn delivery under [REQ-AGENT-244 AC5](#req-agent-244-exact-round-review-completion). <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (keeps a fully terminal round until canonical triage arrives) -->
+2. Pi acknowledges and emits one boundary-cycle-correlated FIX follow-up only after every required reviewer result, a terminal exact-head CI result when required, and a visible report from the current round’s accepted structured submission. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (stamps completion only after terminal evidence and canonical triage, then emits FIX) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (treats every exact-head CI result as terminal and writes completion before FIX) -->
+3. If the next-turn handoff cannot save completion, later settlement can retry under [REQ-AGENT-244 AC6](#req-agent-244-exact-round-review-completion). <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-171: marker-write failure withholds FIX; retry persists before FIX and reload suppresses exact exposure) -->
 
 4. Local Pi review delivers the launch and FIX instructions to the agent without displaying either payload in chat. Where UI notifications are available, each delivery shows a short status with the PR number. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::sendLaunchMessage --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful push) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (treats every exact-head CI result as terminal and writes completion before FIX) -->
 
@@ -6445,7 +6494,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-053](#req-agent-053-pi-native-review-result-correlation), [REQ-AGENT-074](#req-agent-074-pi-settled-review-handoff), [REQ-AGENT-080](#req-agent-080-unified-pi-pr-boundary-launch-plan), [REQ-AGENT-082](#req-agent-082-pi-review-range-selection), [REQ-AGENT-170](#req-agent-170-joint-review-and-ci-triage)
 
-**Verification:** Automated: [review-enforcement.test.ts](../../src/__tests__/lib/review-enforcement.test.ts)
+**Verification:** Automated: [review-enforcement.test.ts](../../src/__tests__/lib/review-enforcement.test.ts), [FIX settlement recovery](../../host/__tests__/pi-review-protocol.test.js)
 
 **Status:** Implemented
 
@@ -6662,24 +6711,24 @@ None.
 
 **Acceptance Criteria:**
 
-1. The verdict demand requires a gate-matching table with one row per finding across all required lanes. A fully clean round still publishes the table shape but does not add redundant clean-lane rows. <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/git-push-review-reminder.sh::DIRECTIVE --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (blocks with canonical triage instruction when terminal evidence is untriaged) -->
-2. After acknowledgement, the Pi FIX directive states that review completion is saved, instructs applying only accepted minimal decisions from the preceding triage, and orders an automatic push once fixes are complete. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (stamps completion only after terminal evidence and canonical triage, then emits FIX) --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (writes marker immediately before separate FIX reminder after terminal triage) -->
+1. The Claude verdict demand requires a gate-matching table with one row per finding across all required lanes. A fully clean round still publishes the table shape but does not add redundant clean-lane rows. <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/git-push-review-reminder.sh::ROUND_DIRECTIVE --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (automatically emits review and CI launch instructions after push, PR creation, and PR reopen) --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (writes marker immediately before separate FIX reminder after terminal triage) -->
+2. After acknowledgement, the Pi FIX directive states that review completion is saved, includes only the accepted fixes, and orders a push once those fixes are complete. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (stamps completion only after terminal evidence and canonical triage, then emits FIX) --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (writes marker immediately before separate FIX reminder after terminal triage) -->
 3. Root commits and pushes accepted file changes without renewed consent under the fix-workflow delivery policy. <!-- @impl: preseed/agents/pi/skills/git-review-pipeline/SKILL.md::Triage and FIX --> <!-- @impl: preseed/agents/claude/rules/git-workflow.md::Hard obligations --> <!-- @manual: documentation/lanes/preseed.md#review-packet-and-ownership-acceptance -->
 4. Fix-workflow ordering waits first for this head's terminal CI result before committing and pushing accepted changes. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (stamps completion only after terminal evidence and canonical triage, then emits FIX) --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (writes marker immediately before separate FIX reminder after terminal triage) -->
 5. Fix-workflow policy never merges or creates a no-op commit. <!-- @impl: preseed/agents/pi/skills/git-review-pipeline/SKILL.md::Triage and FIX --> <!-- @impl: preseed/agents/claude/rules/git-workflow.md::Hard obligations --> <!-- @manual: documentation/lanes/preseed.md#review-packet-and-ownership-acceptance -->
 
 **Constraints:**
 
-- Verdicts require the stacked header and divider in tool-free assistant text. Clean successful rounds need no data row; failed or timed-out CI requires its exact result row.
-- Terminal records can precede notification; first Stop ends silently, with queued reports delivered before triage.
-- Retrieve via `Read` or `TaskOutput`; only the final verdict is tool-free and turn-ending.
+- Claude verdicts require the stacked header and divider in tool-free assistant text. Clean successful rounds need no data row; failed or timed-out CI requires its exact result row.
+- In Claude, terminal records can precede notification; first Stop ends silently, with queued reports delivered before triage.
+- In Claude, retrieve via `Read` or `TaskOutput`; only the final verdict is tool-free and turn-ending.
 - The Pi fix directive orders an automatic push after accepted fixes are complete.
 - The [root review pipeline](../../preseed/agents/pi/skills/git-review-pipeline/SKILL.md#triage-and-fix), not FIX copy, owns commits, no renewed consent and no no-op commits.
 - [Git workflow policy](../../preseed/agents/claude/rules/git-workflow.md#hard-obligations) prohibits automatic merge.
 - [REQ-AGENT-098](#req-agent-098-pi-review-triage-acknowledgement-barrier), not FIX copy, owns terminal-CI ordering.
 - Fix pushes automatically consent to review.
-- Both runtimes recognise the portable verdict-table shape.
-- Verdict enforcement occurs at Stop after required terminal evidence; it does not use the retired mid-turn refusal, bypass sentinel or five-call release mechanism.
+- Local Pi uses structured submission and reminder rules under [REQ-AGENT-170](#req-agent-170-joint-review-and-ci-triage) and [REQ-AGENT-214](#req-agent-214-premature-review-triage-correction).
+- Claude verdict enforcement occurs at Stop after required terminal evidence; it does not use the retired mid-turn refusal, bypass sentinel or five-call release mechanism.
 
 **Priority:** P1
 
@@ -7725,21 +7774,25 @@ None.
 
 **Acceptance Criteria:**
 
-1. Triage waits for every required reviewer and terminal success, failure, or timeout from the exact launched CI monitor for the same repository, PR, and head. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @impl: preseed/agents/pi/extensions/operator-review-remote.ts::registerOperatorReviewRemote --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (treats every exact-head CI result as terminal and writes completion before FIX) --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (writes marker immediately before separate FIX reminder after terminal triage) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (requires delivery CI after a same-head clone round is %s) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (preserves delivery CI through pending reconciliation and resume from a %s clone) --> <!-- @test: src/__tests__/lib/operator-review-selector.test.ts (REQ-AGENT-170 AC1: keeps the child checkout through %s delivery CI and FIX while cwd stays in its Git parent) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (REQ-AGENT-170 AC1: keeps pending delivery CI when later consent admits a previously $initial clone, resume=$resume) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (REQ-AGENT-170 AC1: does not inherit pending CI across a different $field) --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (REQ-AGENT-170 AC1: requires structured successful background CI launch and its exact terminal identity) -->
-2. CI failure or timeout requires a dedicated `Exact-head CI` triage row with the exact matching `CI_RESULT` token before acknowledgement; one outer Markdown code span does not change that token. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::triageTableIncludesRequiredCiResult --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (requires exact CI failure and timeout rows and accepts directive formatting) --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-053/REQ-AGENT-074/REQ-AGENT-098: requires exact-head CI terminal evidence before joint triage) -->
-3. The triage turn makes no mutation and ends before acknowledgement delivers FIX. Local Pi and Claude plans require independent checks and proportionate decisions. Defer valid low-impact findings when fixing them is not worth another cycle. The plans instruct agents to report material evidence gaps without a final table; Claude allows that report to end the turn without acknowledgement or FIX. <!-- @test: host/__tests__/enforce-review-spawn.test.js (REQ-AGENT-170 AC3: a material evidence gap pauses Claude review without completion or FIX) --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::sendLaunchMessage --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful push) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (automatically emits review and CI launch instructions after push, PR creation, and PR reopen) -->
+1. Triage waits for every required reviewer and terminal success, failure, or timeout from the exact launched CI monitor for the same repository, PR, and head. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @impl: preseed/agents/pi/extensions/operator-review-remote.ts::registerOperatorReviewRemote --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (treats every exact-head CI result as terminal and writes completion before FIX) --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (writes marker immediately before separate FIX reminder after terminal triage) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (requires delivery CI after a same-head clone round is %s) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (preserves delivery CI through pending reconciliation and resume from a %s clone) --> <!-- @test: src/__tests__/lib/operator-review-selector.test.ts (REQ-AGENT-170 AC1: keeps the child checkout through %s delivery CI and FIX while cwd stays in its Git parent) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (REQ-AGENT-170 AC1: keeps pending delivery CI when later consent admits a previously $initial clone, resume=$resume) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (REQ-AGENT-170 AC1: does not inherit pending CI across a different $field) --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (REQ-AGENT-170 AC1: requires structured successful background CI launch and its exact terminal identity) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-098/170: generic CI completion waits for the exact verdict on the active branch, then releases one FIX) -->
+2. Local Pi derives the visible exact-head CI row from its monitor result. Claude retains its own CI row contract. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (treats every exact-head CI result as terminal and writes completion before FIX) --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (requires exact CI failure and timeout rows and accepts directive formatting) -->
+3. The triage turn makes no mutation and ends before acknowledgement delivers FIX. Local Pi and Claude plans require independent checks and proportionate decisions. Defer valid low-impact findings when fixing them is not worth another cycle. The plans instruct agents to report material evidence gaps without completing triage; Claude allows that report to end the turn without acknowledgement or FIX. <!-- @test: host/__tests__/enforce-review-spawn.test.js (REQ-AGENT-170 AC3: a material evidence gap pauses Claude review without completion or FIX) --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::sendLaunchMessage --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful push) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (automatically emits review and CI launch instructions after push, PR creation, and PR reopen) -->
 4. Every Pi review plan emits each lane's exact scope, range or base, and deterministic temporary output-path assignments as standalone copy-ready lines, with no punctuation or Markdown added to assignment values. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::reviewerPromptContract --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (emits copy-ready standalone reviewer assignment contracts without punctuation) -->
-5. A clean successful CI round may use an empty triage table. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::triageTableIncludesRequiredCiResult --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-053/REQ-AGENT-074/REQ-AGENT-098: requires exact-head CI terminal evidence before joint triage) -->
-6. After terminal failed or timed-out CI evidence, a structurally valid table with a malformed CI row receives one correction follow-up and no acknowledgement or FIX. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::sendTriageCorrectionFollowUp --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (requests one canonical triage correction when a terminal CI failure row is malformed) -->
-7. A later canonical table completes the same review round. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (requests one canonical triage correction when a terminal CI failure row is malformed) -->
+5. A clean local Pi round accepts an empty findings list. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (treats every exact-head CI result as terminal and writes completion before FIX) -->
+6. Local Pi renders accepted structured triage once in Code and Vibe. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebReviewTriage --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (rejects premature and stale submissions without table or FIX, then uses only accepted decisions once) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) --> <!-- @test: preseed/agents/pi/test/review-triage-render.test.mjs (renders one readable triage in the native Code transcript) -->
+7. FIX receives only decisions marked `fix`, after the exact-head completion marker is saved. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::fixFollowUp --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (rejects premature and stale submissions without table or FIX, then uses only accepted decisions once) -->
 
-**Constraints:** Reviewer and CI execution remain independent and concurrent.
+**Constraints:**
+
+- Reviewer and CI execution remain independent and concurrent.
+- A generic CI completion supplies no verdict. An explicit watchdog timeout counts only for the exact native launch. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-098: credits only positive CI evidence (%s)) -->
+- The triage tool stays available when the owning root round opens and across its later runs, not in child sessions or exclusive tool modes. <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::registerInitialToolFilter --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170/214: the finalizer exposes triage only in the owning root round) --> <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::exposeReviewTriageInCurrentRun --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: a review opened during a run can submit triage without a second run start) -->
 
 **Priority:** P1
 
 **Dependencies:** [REQ-AGENT-053](#req-agent-053-pi-native-review-result-correlation), [REQ-AGENT-068](#req-agent-068-independent-pi-ci-monitoring), [REQ-AGENT-071](#req-agent-071-pr-boundary-review-agent-dispatch), [REQ-AGENT-177](#req-agent-177-canonical-reviewer-launch-evidence)
 
-**Verification:** Automated: [enforce-review-spawn.test.js](../../host/__tests__/enforce-review-spawn.test.js), [git-push-review-reminder.test.js](../../host/__tests__/git-push-review-reminder.test.js), [operator-review-remote.test.ts](../../src/__tests__/lib/operator-review-remote.test.ts), [operator-review-selector.test.ts](../../src/__tests__/lib/operator-review-selector.test.ts), [review-enforcement.test.ts](../../src/__tests__/lib/review-enforcement.test.ts), [review-helpers.test.ts](../../src/__tests__/lib/review-helpers.test.ts)
+**Verification:** Automated: [enforce-review-spawn.test.js](../../host/__tests__/enforce-review-spawn.test.js), [git-push-review-reminder.test.js](../../host/__tests__/git-push-review-reminder.test.js), [operator-review-remote.test.ts](../../src/__tests__/lib/operator-review-remote.test.ts), [operator-review-selector.test.ts](../../src/__tests__/lib/operator-review-selector.test.ts), [review-enforcement.test.ts](../../src/__tests__/lib/review-enforcement.test.ts), [review-helpers.test.ts](../../src/__tests__/lib/review-helpers.test.ts), [Native review protocol](../../host/__tests__/pi-review-protocol.test.js), [Vibe transcript](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Code transcript](../../preseed/agents/pi/test/review-triage-render.test.mjs)
 
 **Status:** Implemented
 
@@ -7747,18 +7800,19 @@ None.
 
 ### REQ-AGENT-214: Premature review triage correction
 
-**Intent:** A triage table cannot acknowledge review before the final required reviewer and CI evidence are terminal.
+**Intent:** Local Pi must not acknowledge review before all required evidence and accepted triage are present.
 
 **Applies To:** Agent
 
 **Acceptance Criteria:**
 
-1. A structurally valid triage table published before the final required reviewer or CI terminal evidence is identified as premature. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (requests one triage republish when the table predates the final terminal result) -->
-2. Once all required evidence is terminal, a premature table emits exactly one correction follow-up. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::sendEarlyTriageCorrectionFollowUp --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (requests one triage republish when the table predates the final terminal result) -->
-3. A premature table does not write acknowledgement or deliver FIX. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::settleRound --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (requests one triage republish when the table predates the final terminal result) -->
-4. A later canonical table completes the same review round. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (requests one triage republish when the table predates the final terminal result) -->
+1. A local submission is rejected before all required reviewer and CI results are terminal or when the authoritative PR head does not match. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (rejects premature and stale submissions without table or FIX, then uses only accepted decisions once) -->
+2. A completed tool-free turn with all required evidence but no accepted submission receives one visible reminder. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (reminds once when a completed tool-free turn omits submission, even with a Markdown table) -->
+3. An omitted or rejected submission does not write completion or deliver FIX. Model-authored Markdown is not a submission. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (reminds once when a completed tool-free turn omits submission, even with a Markdown table) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (rejects premature and stale submissions without table or FIX, then uses only accepted decisions once) -->
+4. A later valid submission completes the same active round. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (reminds once when a completed tool-free turn omits submission, even with a Markdown table) -->
+5. An interrupted submission that did not publish can be submitted again without acknowledging the interrupted attempt. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (allows retry after an interrupted submission without publishing or acknowledging it) -->
 
-**Constraints:** Reviewer and CI execution remain independent and concurrent; no timer or persisted recovery state is introduced.
+**Constraints:** No timer, Markdown fallback, or durable partial round is introduced.
 
 **Priority:** P1
 
@@ -7804,7 +7858,7 @@ None.
 **Acceptance Criteria:**
 
 1. Exact-round deduplication applies only within the live session. Failed, stopped, reloaded or replaced work leaves no durable partial coordination or missing-work follow-up; later exposures start fresh. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (clears stopped work without a recovery message or marker) --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (clears stopped or failed work without missing-work output) -->
-2. Canonical triage plus required terminal reviewer and exact-head CI evidence writes completion immediately before FIX; drift, missing triage, or write failure writes nothing. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (stamps completion only after terminal evidence and canonical triage, then emits FIX) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (delivers review and FIX through native completion) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (treats every exact-head CI result as terminal and writes completion before FIX) --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (writes marker immediately before separate FIX reminder after terminal triage) --> <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::registerOperatorReviewSelector --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (REQ-AGENT-244: unrelated PR creation cannot suppress the active exact-head FIX) -->
+2. Accepted triage plus required terminal reviewer and exact-head CI evidence writes completion immediately before FIX; drift, missing triage, or write failure writes nothing. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (stamps completion only after terminal evidence and canonical triage, then emits FIX) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (delivers review and FIX through native completion) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (treats every exact-head CI result as terminal and writes completion before FIX) --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (writes marker immediately before separate FIX reminder after terminal triage) --> <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::registerOperatorReviewSelector --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (REQ-AGENT-244: unrelated PR creation cannot suppress the active exact-head FIX) -->
 3. Pi and Claude use the same host-aware exact marker identity, 30-day expiry, and ten-marker repository-and-branch retention. Only root owns the marker. <!-- @impl: preseed/agents/pi/extensions/review-completion-state.ts::writeCompletion --> <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/lib/review-completion-state.mjs::writeCompletion --> <!-- @test: src/__tests__/lib/review-completion-state.test.ts (user-scoped review completion state) --> <!-- @test: host/__tests__/review-completion-state.test.js (Claude review completion helper parity) -->
 4. No executable review source reads, migrates, deletes, or writes legacy `.git/sdd-review-*` state. Linked worktrees and separate clones use the user-scoped marker root instead. <!-- @test: host/__tests__/enforce-review-spawn.test.js (REQ-AGENT-244 AC4: a separate clone honors the same user-scoped completion) --> <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/lib/review-completion-state.mjs::completionPath --> <!-- @impl: preseed/agents/pi/extensions/review-completion-state.ts::completionPath --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (supports linked worktrees and writes outside clone-local Git metadata) --> <!-- @test: host/__tests__/run-review-lane.test.js (never reads clone-local legacy acknowledgement state) -->
 5. A completed local Pi triage can deliver FIX on the next native turn without waiting for final settlement. It writes the same exact-head marker first and emits only once. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (REQ-AGENT-244: offers FIX on the next native turn without waiting for settlement (prior continuation=%s)) -->

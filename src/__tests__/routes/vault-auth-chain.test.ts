@@ -216,6 +216,31 @@ describe('handleVaultRequest auth chain (CF-002)', () => {
     expect(await response.text()).toBe('proxied');
   });
 
+  it('REQ-VAULT-015: stale browser file requests cannot read or change private agent memory', async () => {
+    for (const suffix of [
+      '/.fs/Memory/Sessions/fixture/Projects/workspace/MEMORY.md',
+      '/.fs/Memory/Sessions/fixture/global/sessions.db-shm',
+      '/.fs/%4demory%2fSessions/fixture/global/sessions.db-wal',
+      '/.fs/notes%2F..%2FMemory/MEMORY.md',
+      '/Memory/Projects/workspace/MEMORY.md',
+    ]) {
+      for (const method of ['GET', 'HEAD', 'PUT', 'DELETE']) {
+        const req = new Request(tokenRequest(suffix), { method });
+        const response = await handleVaultRequest(req, mockEnv, mockCtx, route(req));
+        expect(response.status, `${method} ${suffix}`).toBe(404);
+        expect(response.headers.get('Cache-Control')).toBe('no-store');
+        if (method === 'HEAD') expect(await response.text()).toBe('');
+        else expect(await response.json()).toMatchObject({ code: 'FILTERED_PATH' });
+      }
+    }
+    expect(mockContainerFetch).not.toHaveBeenCalled();
+    expect(mockAutoStartingFetch).not.toHaveBeenCalled();
+    const note = tokenRequest('/.fs/Notes/Memory/MEMORY.md');
+    const response = await handleVaultRequest(note, mockEnv, mockCtx, route(note));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('proxied');
+  });
+
   it('forwards to the container on the bucket-stable path when the full auth chain passes', async () => {
     const request = tokenRequest();
     const response = await handleVaultRequest(request, mockEnv, mockCtx, route(request));
@@ -328,17 +353,19 @@ describe('handleVaultRequest auth chain (CF-002)', () => {
     expect(mockContainerFetch).not.toHaveBeenCalled();
   });
 
-  it('returns 401 when authenticateRequest throws AuthError', async () => {
+  it.each([['GET', '/notes/foo.md'], ['GET', '/.fs/Memory/Sessions/fixture/notes.md'], ['PUT', '/Memory/MEMORY.md']])(
+    'returns 401 when authenticateRequest rejects %s %s', async (method, suffix) => {
     const { AuthError } = await import('../../lib/error-types');
-    mockAuthResult.error = new AuthError('Unauthorized');
+      mockAuthResult.error = new AuthError('Unauthorized');
 
-    const request = vaultRequest();
-    const response = await handleVaultRequest(request, mockEnv, mockCtx, route(request));
-    expect(response.status).toBe(401);
-    const body = await response.json() as { code: string };
-    expect(body.code).toBe('AUTH_FAILED');
-    expect(mockContainerFetch).not.toHaveBeenCalled();
-  });
+      const request = new Request(tokenRequest(suffix), { method });
+      const response = await handleVaultRequest(request, mockEnv, mockCtx, route(request));
+      expect(response.status).toBe(401);
+      const body = await response.json() as { code: string };
+      expect(body.code).toBe('AUTH_FAILED');
+      expect(mockContainerFetch).not.toHaveBeenCalled();
+    },
+  );
 
   it('returns 403 when authenticateRequest throws ForbiddenError', async () => {
     const { ForbiddenError } = await import('../../lib/error-types');
@@ -473,7 +500,10 @@ describe('handleVaultRequest auth chain (CF-002)', () => {
       const request = vaultRequest(`/api/vault/${SID}/service_worker.js`, { 'service-worker': 'script' });
       const response = await handleVaultRequest(request, mockEnv, mockCtx, route(request));
       expect(response.status).toBe(200);
-      expect(await response.text()).toBe(VAULT_NATIVE_SERVICE_WORKER_JS);
+      const body = await response.text();
+      expect(body).toBe(VAULT_NATIVE_SERVICE_WORKER_JS);
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body)));
+      expect(response.headers.get('X-Codeflare-Vault-Worker')).toBe(Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join(''));
       expect(mockContainerFetch).not.toHaveBeenCalled();
     });
 

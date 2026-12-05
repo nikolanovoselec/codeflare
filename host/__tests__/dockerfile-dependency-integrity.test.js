@@ -192,12 +192,12 @@ describe('REQ-OPS-033: build dependencies have committed integrity', () => {
     assert.match(rootLock.packages['node_modules/edgepush'].integrity, /^sha512-/);
   });
 
-  it('REQ-OPS-054: excludes the DOMPurify IN_PLACE advisory range', () => {
+  it('REQ-OPS-054: excludes the reviewed DOMPurify advisory ranges', () => {
     // Intentional generated-artifact security-floor contract, not a latest-release pin.
     const dompurify = versionsOf(readJson('host/package-lock.json'), 'dompurify');
     assert.ok(dompurify.length > 0);
-    assert.ok(dompurify.every(version => atLeast(version, '3.4.16')),
-      'GHSA-p98j-92pf-mc4p requires the patched IN_PLACE sanitization release');
+    assert.ok(dompurify.every(version => /^\d+\.\d+\.\d+$/.test(version) && atLeast(version, '3.5.0')),
+      'GHSA-qm7q-q8h9-jg8q and GHSA-hrxw-jjj6-2g2j require DOMPurify 3.5.0 or later');
   });
 
   it('REQ-OPS-054: excludes the six devalue serialization advisory ranges', () => {

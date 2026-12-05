@@ -224,6 +224,7 @@ Issue all required reviewer calls together. Each command is background. After fi
 | FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |
 |---|---|---|---|---|
 CI failure or timeout uses FINDING Exact-head CI and PROPOSED FIX CI_RESULT failure or CI_RESULT timeout.
+Include one row per finding across all required lanes; omit filler rows for clean lanes.
 For every finding:
 - verify that it is evidence-backed and in scope
 - judge the finding separately from its proposed fix

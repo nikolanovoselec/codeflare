@@ -1092,7 +1092,7 @@ function startSession(id: string, surface?: PiSurface, freshChat = false): Promi
 async function retryMemoryConsolidation(id: string): Promise<void> {
   const session = state.sessions.find(candidate => candidate.id === id);
   if (!session || sessionCardStatus(session) !== 'stopped' || session.shutdownPhase !== 'memory-not-merged'
-    || session.snapshotUnavailable || isMemoryRetryPending(id)) return;
+    || isMemoryRetryPending(id)) return;
   const token = Symbol();
   setState('memoryRetryAttempts', id, { token, generation: session.generation, revision: session.revision });
   rescheduleShutdownPolling();

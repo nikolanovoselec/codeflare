@@ -685,7 +685,7 @@ it('REQ-TERM-013: recovery Resume is disabled while selecting MultiView panes', 
   expect(select).toHaveBeenCalledWith(id);
 });
 
-it('REQ-SESSION-043: confirmed eviction after queued Retry disables Retry and leaves Resume available', async () => {
+it('REQ-SESSION-043: confirmed eviction after queued Retry keeps the recovery actions visible', async () => {
   project('stopped', 10, 'memory-not-merged', true);
   await sessionStore.loadSessions();
   renderDashboard();
@@ -695,7 +695,7 @@ it('REQ-SESSION-043: confirmed eviction after queued Retry disables Retry and le
     shutdownPhase: 'memory-not-merged', pendingDelete: true, snapshotUnavailable: true };
   await sessionStore.refreshSessionStatuses();
   expect(card().getByRole('status', { name: 'Memory consolidation failed' })).toBeVisible();
-  expect(retry()).toBeDisabled();
+  expect(retry()).toBeEnabled();
   expect(resume()).toBeEnabled();
 });
 
@@ -1000,9 +1000,9 @@ it('REQ-SESSION-043: late retry failure from the prior generation does not overw
 });
 
 
-it('REQ-SESSION-045: both cards show the two-line Pi default model recovery hint', async () => {
+it.each(['default-model', 'no-snapshot'] as const)('REQ-SESSION-045: both cards keep the same recovery for %s', async reason => {
   project('stopped', 12, 'memory-not-merged');
-  catalog = polled = { ...polled!, mergeFailure: 'default-model' };
+  catalog = polled = { ...polled!, mergeFailure: reason, snapshotUnavailable: reason === 'no-snapshot' };
   await sessionStore.loadSessions();
   renderDashboard();
   render(() => <SessionDropdown isOpen sessions={sessionStore.sessions} activeSessionId={id}
@@ -1011,21 +1011,11 @@ it('REQ-SESSION-045: both cards show the two-line Pi default model recovery hint
   const cards = screen.getAllByTestId(`session-stat-card-${id}`);
   expect(cards).toHaveLength(2);
   for (const node of cards) {
-    const message = within(node).getByRole('status', { name: 'Memory failed. Set default /model.' });
-    expect(within(message).getByText('MEMORY FAILED')).toBeVisible();
-    expect(within(message).getByText('SET DEFAULT /MODEL')).toBeVisible();
+    const surface = within(node);
+    expect(surface.getByRole('status', { name: 'Memory consolidation failed' })).toBeVisible();
+    expect(surface.getByRole('button', { name: 'Retry' })).toBeEnabled();
+    expect(surface.getByRole('button', { name: `Resume session ${name}` })).toBeEnabled();
   }
-  project('stopped', 13, 'memory-not-merged');
-  await sessionStore.refreshSessionStatuses();
-  for (const node of cards) expect(within(node).getByRole('status', { name: 'Memory consolidation failed' })).toBeVisible();
-});
-
-
-it('REQ-SESSION-045: a stopped card distinguishes skipped consolidation from failure', async () => {
-  project('stopped', 12, 'memory-not-merged');
-  catalog = polled = { ...polled!, mergeFailure: 'no-snapshot', snapshotUnavailable: true };
-  await sessionStore.loadSessions();
-  renderDashboard();
-  expect(card().getByRole('status', { name: 'Consolidation skipped' })).toBeVisible();
-  expect(retry()).toBeDisabled();
+  await awaitCommand('retryMemoryConsolidation', () => fireEvent.click(within(cards[0]!).getByRole('button', { name: 'Retry' })));
+  expect(operations).toContain(`POST ${sessionPath}/retry-memory-consolidation`);
 });

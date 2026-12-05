@@ -290,11 +290,8 @@ describe('Pi memory-vault behavioral tests (REQ-MEM-001/002/010, REQ-VAULT-003/0
     expect(shouldCapture(realUserPromptCount(atThreshold))).toBe(true);
   });
 
-  it('REQ-MEM-018: Pi extraction agents expose bounded frontmatter (native + transformed)', () => {
-    // Two delivery paths, one invariant set. vault-extract is transformed and
-    // gets these injected by the frontmatter adapter; memory-capture is a
-    // pi-native file emitted verbatim and carries them by hand. The identity
-    // line is per agent, so it is pinned per key rather than shared.
+  it('REQ-MEM-018: Pi extraction agents expose bounded frontmatter', () => {
+    // The projected native definitions must preserve the same execution profile.
     const expectedDescription = {
       '.pi/agent/agents/memory-capture.md': 'Visible Pi memory capture worker.',
       '.pi/agent/agents/vault-extract.md': 'Visible Pi Vault extraction worker.',
@@ -317,10 +314,6 @@ describe('Pi memory-vault behavioral tests (REQ-MEM-001/002/010, REQ-VAULT-003/0
       expect(parsed.run_in_background).toBe('true');
       expect(parsed.tools).toBe('bash');
       expect(parsed.thinking).toBe('medium');
-      // The pi-native file never reaches the adapter, so every invariant the
-      // adapter used to guarantee is pinned here instead -- the identity line
-      // included, since the deleted branch injected that too and a hand edit
-      // would otherwise drop or reword it with nothing failing.
       expect(parsed.prompt_mode).toBe('replace');
       expect(parsed.extensions).toBe('true');
       expect(parsed.description).toContain(description);

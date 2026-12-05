@@ -432,10 +432,20 @@ const requestRouter = {
         return withSecurityHeaders(vaultRouteResult.errorResponse);
       }
       if (vaultRouteResult.remainingPath !== '/status') {
-        return withSecurityHeaders(await handleVaultRequest(request, env, ctx, vaultRouteResult), {
+        const response = withSecurityHeaders(await handleVaultRequest(request, env, ctx, vaultRouteResult), {
           csp: false,
           frame: 'sameorigin',
         });
+        const destination = request.headers.get('Sec-Fetch-Dest');
+        const document = /^text\/html(?:;|$)/i.test(response.headers.get('Content-Type') ?? '');
+        if (response.ok && (document || destination === 'worker' || destination === 'sharedworker'
+          || destination === 'serviceworker' || vaultRouteResult.remainingPath === '/service_worker.js')) {
+          // Distinguish application policy from a header added after Worker exit.
+          // Report only presence, never the policy, request URL or report destination.
+          const reportOnly = response.headers.has('Content-Security-Policy-Report-Only') ? 'present' : 'absent';
+          response.headers.append('Server-Timing', `vault-csp;desc="worker-exit-report-only-${reportOnly}"`);
+        }
+        return response;
       }
     }
 

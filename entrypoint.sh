@@ -3260,7 +3260,7 @@ export_enterprise_ca_environment() {
 
 # A retry only serves the existing private merge operation. No workspace
 # restore, bisync daemon, editor or terminal is started for this runtime.
-if { [ "${ENTERPRISE_MODE:-}" = active ] || [ "${CODEFLARE_HERMES_CONSOLIDATION:-}" = active ]; } && [ -n "${CODEFLARE_HERMES_RETRY_SNAPSHOT:-}" ]; then
+if { [ "${ENTERPRISE_MODE:-}" = active ] || [ "${CODEFLARE_HERMES_CONSOLIDATION:-}" = active ]; } && [ -n "${CODEFLARE_HERMES_RETRY_SOURCE_GENERATION:-}${CODEFLARE_HERMES_RETRY_SNAPSHOT:-}" ]; then
     cd /app/host || exit 1
     if [ -f "$CF_CA_SRC" ]; then
         # Node's extra CA does not cover the rclone subprocess.

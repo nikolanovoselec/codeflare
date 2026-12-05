@@ -99,7 +99,9 @@ Inside the container, three sibling directories live under `/home/user/` alongsi
 
 `Memory/`, `Raw/`, `Notes/`, `References/`, and `graphify-out/` are where content lives. `Notes/` and `References/` are the user-facing priority areas promoted on the SilverBullet dashboard; `graphify-out/` is updated by the vault-extract agent after an eligible resumed-session or crossed 20-prompt hash check finds changed content. `.silverbullet/` is owned by the editor. `Library/Codeflare/` holds the plug files managed by Codeflare (pdf, treeview, github, graph) -- see [Preseed Integration](#preseed-integration-req-vault-007).
 
-Two classes of path are hidden from the SilverBullet client listing/sync ([REQ-VAULT-015](../../sdd/spec/vault.md#req-vault-015-vault-idb-lifecycle-and-listing-filters) AC1). Generated `Raw/Graphs/*.html` visualisations stay fetchable by direct link but are removed from the listing so the object index does not try to treat multi-MB HTML graph artifacts as documents. Machine-owned session-capture memory under `Raw/Sessions/` (written by the capture pipeline every 20 real user prompts and on resumed tails) is likewise hidden so IndexedDB does not churn on logs the user never opens, and client mutations to those hidden paths are rejected so a transitioning client cannot delete the on-disk memory.
+Generated and machine-owned paths are hidden from the SilverBullet client listing/sync ([REQ-VAULT-015](../../sdd/spec/vault.md#req-vault-015-vault-idb-lifecycle-and-listing-filters) AC1). Generated `Raw/Graphs/*.html` visualisations stay fetchable by direct link but are removed from the listing so the object index does not try to treat multi-MB HTML graph artifacts as documents. Machine-owned session-capture memory under `Raw/Sessions/` (written by the capture pipeline every 20 real user prompts and on resumed tails) is likewise hidden so IndexedDB does not churn on logs the user never opens, and client mutations to those hidden paths are rejected so a transitioning client cannot delete the on-disk memory.
+
+The root `Memory/` tree is private to the agent runtime: both listings and direct browser file requests exclude it, including stale requests for SQLite sidecars. After the updated service worker activates, encrypted copies synced by an older worker are not listed, served, or reconciled. This does not clear the browser database. Agent recall still uses the on-disk files. Workspace backup retains eligible durable Markdown, not the live SQLite database or its sidecars. See [REQ-VAULT-015 AC4–AC5](../../sdd/spec/vault.md#req-vault-015-vault-idb-lifecycle-and-listing-filters).
 
 **Codeflare-authoritative vs user-editable.** Three root pages (`README.md`, `CONFIG.md`, `STYLES.md`) are codeflare-authoritative: `init_user_vault()` overwrites them on every boot from `/opt/silverbullet-preseed/`, gated so identical files are not rewritten. Hand-editing them inside SilverBullet is futile - changes are silently reverted on the next session start.
 
@@ -156,7 +158,7 @@ The in-flight sentinel's TTL is 30 minutes. While a fresh sentinel exists, anoth
 
 Both runtimes skip file and directory symlinks, including contained, outside and dangling links; outside targets never acquire Vault provenance through a link.
 
-Both runtimes prune the root `Memory/` tree before hashing, including Hermes recovery files and any hand-written notes stored there. This affects extraction only: it does not change sync, Hermes recall, or existing graph entries. Nested `Notes/Memory/` and sibling `Memory-*` paths stay eligible, subject to the other exclusions. Literal Linux backslashes are preserved, not treated as path separators. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::VAULT_GENERATED_PREFIXES --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-manifest.py::_excluded -->
+Both runtimes prune the root `Memory/` tree before hashing, including Hermes recovery files and any hand-written notes stored there. This extraction filter does not change Hermes recall, eligible Markdown backup, or existing graph entries. The separate [editor boundary](#directory-layout) excludes root `Memory/` from browser sync. Nested `Notes/Memory/` and sibling `Memory-*` paths stay eligible, subject to the other exclusions. Literal Linux backslashes are preserved, not treated as path separators. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::VAULT_GENERATED_PREFIXES --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-manifest.py::_excluded -->
 
 The other excluded trees are `Raw/Sessions/` (captures and `Archive.md`), `Raw/Graphs/`, `graphify-out/`, `Library/Codeflare/`, and `.silverbullet/`. Pi's scanner uses `VAULT_GENERATED_PREFIXES` and `VAULT_PRESEED_ROOT_FILES`; Claude's `vault-manifest.py` uses the matching exclusion set. <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::VAULT_GENERATED_PREFIXES --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-manifest.py::_excluded -->
 
@@ -329,13 +331,18 @@ Without recovery, the key is gone before the shell boots and SB bounces to `.aut
 
 The verbatim upstream bytes are stored separately (`VAULT_NATIVE_SW_VERBATIM`) and SHA-256 drift-guarded. For [compatible releases](ci-cd.md#shadow-pin-ownership-and-mutation-boundaries), the SilverBullet shadow-pin job updates the server version, authoritative GitHub release-asset digest, and this worker atomically ([REQ-OPS-032](../../sdd/spec/operations.md#req-ops-032-silverbullet-coupled-release-automation)); graft-anchor and syntax tests fail closed when upstream minification or behavior moves. The upstream worker's `cache: "reload"` precache prevents a stale browser HTTP-cache entry from being installed into the service-worker cache and repeatedly triggering the client/server version-mismatch notification. AD69's historical `/.client/*` precache-auth observation gate is retained in the [immutable baseline](https://github.com/nikolanovoselec/codeflare/blob/6c1c11936740aa290266fc98fcbc360d3b5b3af1/documentation/lanes/vault.md#service-worker-registration-noop-bypass); it does not authorize a broader current authentication exemption. [REQ-VAULT-017](../../sdd/spec/vault.md#req-vault-017-silverbullet-native-service-worker) remains the native-SW contract.
 
+For repeated worker installs or activations, compare `X-Codeflare-Vault-Worker` on the `service_worker.js` registration responses. It hashes the actual served script: different values mean different script bytes; the same value does not prove which worker currently controls a tab. Check DevTools **Application → Service Workers** for the active registration and any **Update on reload** setting. <!-- @impl: src/routes/vault/index.ts::getVaultWorkerDigest -->
+
+Under [REQ-VAULT-025](../../sdd/spec/vault.md#req-vault-025-silverbullet-native-service-worker-runtime-graft), unconfigured connectivity ticks make no requests and idle key-retention checks are silent. Real activation and sync failures remain visible. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery -->
+
+<a id="vault-not-ready-sync-guard"></a>
 #### Not-ready sync guard ([REQ-VAULT-025](../../sdd/spec/vault.md#req-vault-025-silverbullet-native-service-worker-runtime-graft) AC2/AC5-AC7, [REQ-VAULT-035](../../sdd/spec/vault.md#req-vault-035-bucket-stable-vault-runtime-preservation) AC2)
 
 `graftVaultKeyRecovery` also guards the sync engine against a not-yet-ready SilverBullet server. The sync engine treats the remote (`secondary` -- the in-container SB server) as authoritative for deletions: a file present in the persistent local `sb_files_*` store and the sync snapshot but absent from the remote `fetchFileList()` is deleted from the local store. The console line is `File deleted on secondary, deleting from primary`.
 
 A warming server or unresolved session route can return an empty list or JSON error object instead of real metadata. Upstream rejects 5xx, authentication failures and JSON parse errors, but JSON 404/409 errors can reach the graft. Because [REQ-VAULT-021](../../sdd/spec/vault.md#req-vault-021-bucket-stable-vault-url-and-bucket-derived-key) makes the local store persistent, blindly reconciling an empty remote list could delete existing local files. Coercing an error object to `[]` could also falsely complete a fresh store's sync with no notes.
 
-The graft wraps the remote `s=` initializer of the full-sync cycle. Non-arrays always throw, even with empty local store and snapshot. Valid empty arrays also throw before reconciliation when the already-bound primary file list (`r`) or snapshot (`t.files`) contains files. `syncSpace` reports the error and rethrows; `run()` warns and retries later, resuming when real metadata arrives. Only a valid empty array with empty local store and snapshot remains a safe no-op. See [`graftVaultKeyRecovery`](../../src/routes/vault/native-sw.ts).
+The graft wraps the remote `s=` initializer of the full-sync cycle. Non-arrays always throw, even with empty local store and snapshot. Valid empty arrays also throw before reconciliation when the already-bound primary file list (`r`) or snapshot (`t.files`) contains browser-sync files; excluded agent memory does not count. `syncSpace` reports the error and rethrows; `run()` warns and retries later, resuming when real metadata arrives. Only a valid empty array with no browser-sync files in the local store or snapshot remains a safe no-op. See [`graftVaultKeyRecovery`](../../src/routes/vault/native-sw.ts).
 
 #### Deterministic preseed mtime stops the 2nd-session 'preparing' loop
 
@@ -349,7 +356,17 @@ The prewarm readiness gate (`injectVaultPrewarmBridge`: index queue empty for `r
 
 The actual 2nd-start fix is moving `Index.md` into the create-if-missing tier (below): once seeded, the client's normalized copy persists via R2 to a no-conflict fixed point. `syncIgnore`-ing the config pages was rejected because it trips the worker's "shouldn't sync" branch that `deleteFile()`s them from local IDB and drops them from the `.fs/` readiness listing, breaking both cold and warm start.
 
+When a server mtime changes but the file bytes do not, the native worker bypasses the HTTP cache for the sync pull so it records the current mtime. This prevents a stale 304 response from causing the same file to be processed again on every full sync. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery -->
+
+The stock connectivity ping is separate from full sync.
+
 Native-worker adoption and integration verification are recorded in [AD69](../decisions/README.md#ad69-silverbullet-vault-runs-its-native-service-worker-for-persistent-encrypted-client-indexing); proactive-flush suppression is recorded in [AD84](../decisions/README.md#ad84-retain-the-vault-sw-encryption-key-in-memory-neuter-the-proactive-flush-and-open-a-green-vault-button-directly). Bucket-stable store persistence under [REQ-VAULT-021](../../sdd/spec/vault.md#req-vault-021-bucket-stable-vault-url-and-bucket-derived-key) supersedes the historical conclusion in [AD83](../decisions/README.md#ad83-vault-indexeddb-cannot-be-persisted-across-sessions-by-keying-the-encryption-key-to-the-r2-bucket).
+
+### Report-only CSP diagnostics
+
+Under [REQ-SEC-008](../../sdd/spec/security.md#req-sec-008-security-headers-on-every-response), when the Vault console reports a CSP violation, inspect the affected document or worker response in DevTools Network. Successful Vault document and worker-script responses can include `Server-Timing: vault-csp`. Compare that marker with the final `Content-Security-Policy-Report-Only` header. A missing marker is inconclusive. A final report-only policy with `worker-exit-report-only-absent` was added after the Worker. Record the directive, collector hostname and `cf-ray`, not the complete URL, report query, nonces, or a full HAR. <!-- @impl: src/index.ts::dispatch -->
+
+Cloudflare [Continuous script monitoring](https://developers.cloudflare.com/client-side-security/reference/csp-header/) injects its report-only header on sampled responses; `/cdn-cgi/script_monitor/report` identifies the collector. Report-only messages do not enforce a block. Correct a confirmed zone rule at that rule’s owner; do not broaden enforced CSP or turn off zone-wide monitoring to silence Vault warnings without a separate decision.
 
 ### PUT body forwarding contract (REQ-VAULT-009)
 
@@ -917,6 +934,14 @@ AC1–4: Inspect an authorized fresh natural capture's request and committed not
 AC5: Inspect an existing failed extraction observation from a disposable run: the note remains on disk, successful progress is unchanged, Raw/Sessions stays excluded from Vault change detection, and only bounded memory delivery owns recovery. Do not inject faults into live capture or replay historical work. Without such failure evidence, record AC5 blocked.
 
 AC6: Inspect that same capture's tool/runner trace and installed capture configuration for absence of legacy MCP memory invocation or legacy JSONL graph reads. Require the current Vault path throughout. Do not treat lack of a legacy file alone as proof. The documented no-duplicate-headless-inference and request dedup boundaries remain prerequisites.
+
+### Qualify five-page native Pi extraction
+
+For [REQ-VAULT-038 AC4](../../sdd/spec/vault.md#req-vault-038-bounded-pi-vault-extraction-evidence), generate the six exact synthetic Markdown inputs from the [226,071-byte fixture](../../host/__tests__/vault-extraction-evidence.test.js) under `Notes/` in an authorized disposable Advanced session. Resume to emit the root request for those paths. If the first receipt is not `1/5`, correct the fixture or request scope before judging the extraction.
+
+1. Follow one request ID through five evidence calls and the sixth, commit call. Require every page and the final verified rename; stop if evidence is truncated or the child uses a seventh tool call.
+2. Before root promotion, confirm the canonical chunk covers every frozen document and that the graph publication reports success. Confirm the native task completes, not merely that the helper prepared a work chunk.
+3. Confirm the committed manifest equals the staged hash for that request and the root removes the completed request. A native timeout, retry, or missing publication does not pass.
 
 <a id="claude-extraction-failure-preservation"></a>
 ### Claude extraction failure preservation (REQ-VAULT-003 AC4/AC5)
