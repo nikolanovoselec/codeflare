@@ -760,6 +760,7 @@ let snapshotFailures = [];
 let snapshotReads = [];
 let recoveryThinkingFixture = false;
 let streamingFixture = false;
+let reviewTriageFixture = false;
 const stopRequests = [];
 const modelWrites = [];
 const workflowCommands = [];
@@ -900,7 +901,15 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.flushHeaders();
     if (prefix === standalone || snapshot === bound) await delay(100);
-    res.end(JSON.stringify({ page: { messages: [], start: 0, total: 0 }, status, seq: 0, partial: false }));
+    const messages = reviewTriageFixture && snapshot === bound && prefix === attachment ? [
+      // Persisted visible custom messages arrive without a display flag.
+      { role: 'custom', customType: 'pr-boundary-triage-report', entryId: 'triage-report',
+        content: '## PR boundary — joint triage\n\n| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |\n|---|---|---|---|---|\n| Stop diagnostics | Confirmed | Add request ID &#124; stage | Narrow | fix: Diagnose admission |' },
+      { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-reminder', content: 'Review is ready for triage. Call `submit_review_triage`.' },
+      { role: 'custom', customType: 'pr-boundary-fix-follow-up', entryId: 'triage-fix', display: false, content: 'Internal FIX handoff fixture' },
+      { role: 'custom', customType: 'unrelated-diagnostic', entryId: 'other-diagnostic', content: 'Unrelated system fixture' },
+    ] : [];
+    res.end(JSON.stringify({ page: { messages, start: 0, total: messages.length }, status, seq: 0, partial: false }));
     return;
   }
   if (req.method === 'POST' && prefix === attachment && scoped === `api/machines/local/sessions/${bound}/abort`) {
@@ -1668,6 +1677,24 @@ async function verifyStockTranscriptControls(child, origin) {
     await delay(700);
     assert.deepEqual(stopRequests, [{ cwd }], 'Stop sends one scoped request; an unconfirmed Stop is not replayed');
   } finally { streamingFixture = false; }
+
+  await verifyVisibleReviewTriage();
+  async function verifyVisibleReviewTriage() {
+    reviewTriageFixture = true;
+    try {
+      await navigate(bound);
+      await until('structured review triage renders as a table in embedded Vibe', () => page(`(() => {
+        const root = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view')?.shadowRoot;
+        const parts = [...(root?.querySelectorAll('formatted-text') ?? [])];
+        const table = parts.flatMap(part => [...(part.shadowRoot?.querySelectorAll('table') ?? [])])
+          .find(x => x.checkVisibility() && x.querySelectorAll('tbody td').length === 5
+            && x.textContent.includes('Stop diagnostics') && x.textContent.includes('Add request ID | stage'));
+        const reminder = parts.some(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('Review is ready for triage'));
+        const privateMessage = parts.some(part => part.checkVisibility() && /Internal FIX handoff fixture|Unrelated system fixture/.test(part.shadowRoot?.textContent ?? ''));
+        return !!table && reminder && !privateMessage;
+      })()`), Boolean);
+    } finally { reviewTriageFixture = false; }
+  }
 
   async function verifyTranscriptSnapshotRecovery() {
     const writeOffset = sessionWrites.length;

@@ -4,11 +4,14 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-05: Local Pi review triage
+
+- [Local review](agents.md#req-agent-170-joint-review-and-ci-triage) posts structured triage in Code and Vibe and hands only accepted fixes to a separate turn. Markdown formatting no longer controls FIX.
+
 ## 2026-12-05: Vibe and Vault reliability
 
-- Embedded [Vibe](agents.md#req-agent-289-embedded-chat-chrome) no longer refreshes Terminal workspace deletion runs. Failed [Stop generation](agents.md#req-agent-318-chat-stop-failure-diagnostics) requests report a bounded diagnostic category and request ID.
-- Browser [Vault sync](vault.md#req-vault-015-vault-idb-lifecycle-and-listing-filters) excludes agent-managed memory, including files an older worker had synced. Metadata-only changes no longer cause [repeated sync pulls](vault.md#req-vault-025-silverbullet-native-service-worker-runtime-graft).
-- [Vault extraction](vault.md#req-vault-038-bounded-pi-vault-extraction-evidence) reads complete evidence in bounded pages without spending its final turn on tool output.
+- [Vibe](agents.md#req-agent-319-embedded-chat-skips-background-terminal-reads) skips workspace-deletion lookups, and failed [Stop generation](agents.md#req-agent-318-chat-stop-failure-diagnostics) reports bounded diagnostics.
+- [Vault sync](vault.md#req-vault-015-vault-idb-lifecycle-and-listing-filters) excludes agent memory and avoids repeated [metadata-only pulls](vault.md#req-vault-025-silverbullet-native-service-worker-runtime-graft); [extraction evidence](vault.md#req-vault-038-bounded-pi-vault-extraction-evidence) is delivered in bounded pages.
 
 ## 2026-12-05: Vibe workflow controls and docs-only CI
 

@@ -303,7 +303,8 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
     try {
       upstreamStatus = 503;
       for (const [privateCause, expected] of [['timeout', 'timeout'], ['connection', 'connection'],
-        ['cancelled', 'cancelled'], ['container-not-ready', 'container-not-ready'], ['container-port', 'container-port'],
+        ['cancelled', 'cancelled'], ['container-not-ready', 'container-not-ready'], ['container-authority', 'container-authority'],
+        ['container-port', 'container-port'],
         ['private-fixture-value', 'upstream-503']] as const) {
         const expectedStage = ['timeout', 'connection', 'cancelled'].includes(expected) ? 'awaiting-stock-headers' : null;
         upstreamHeaders = { [header]: privateCause, [stage]: expectedStage ?? 'private-fixture-stage' };
@@ -328,9 +329,35 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
       expect(await failure.json()).toEqual({ error: 'Pi web unavailable' });
       expect(records.at(-1)).toEqual({ requestId, cause: 'worker-forward', stage: null, dispatchMs: expect.any(Number) });
       expect(ingress.slice(offset).map(({ request }) => request.method)).toEqual(['POST']);
-      expect(records).toHaveLength(7);
+      expect(records).toHaveLength(8);
     } finally {
       setLogLevel('silent');
+      warn.mockRestore();
+    }
+  });
+
+  it('reports an authenticated Stop admission failure even without a warning log', async () => {
+    setLogLevel('silent');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const prepare = env.USAGE_DB.prepare.bind(env.USAGE_DB);
+    const failure = vi.spyOn(env.USAGE_DB, 'prepare').mockImplementation(sql => {
+      if (sql === 'SELECT * FROM runtime_sessions WHERE owner_key=?1 AND session_id=?2') throw new Error('private-fixture-admission');
+      return prepare(sql);
+    });
+    const path = `${APP}a/${ATTEMPT}/api/machines/local/sessions/private-fixture-id/abort`;
+    try {
+      const denied = await handlePiWebRequest(request(path, { body: {}, headers: { Cookie: '' } }), env);
+      expect(denied.status).toBe(401);
+      expect(denied.headers.has('Server-Timing')).toBe(false);
+      const response = await handlePiWebRequest(request(path, { body: {} }), env);
+      expect(response.status).toBe(503);
+      expect(response.headers.get('X-Request-ID')).toMatch(/^[a-f0-9-]{36}$/);
+      expect(response.headers.get('Server-Timing')).toBe('pi-web-stop;desc="worker-admission"');
+      expect(await response.json()).toEqual({ error: 'Pi web unavailable' });
+      expect(ingress).toEqual([]);
+      expect(warn.mock.calls.some(([line]) => String(line).includes('Pi Web Stop failed'))).toBe(false);
+    } finally {
+      failure.mockRestore();
       warn.mockRestore();
     }
   });

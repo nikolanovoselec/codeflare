@@ -98,7 +98,7 @@ function scopedResponse(response: Response, url: URL, prefix: string): Response 
 }
 
 type StopFailure = 'timeout' | 'connection' | 'unclassified' | 'cancelled' | 'upstream-503'
-  | 'worker-admission' | 'worker-forward' | 'container-not-ready' | 'container-port';
+  | 'worker-admission' | 'worker-forward' | 'container-not-ready' | 'container-authority' | 'container-port';
 
 function reportStopFailure(response: Response, cause: StopFailure, dispatchMs: number | null, privateStage: string | null = null): Response {
   const requestId = crypto.randomUUID();
@@ -142,6 +142,7 @@ export async function handlePiWebRequest(request: Request, env: Env): Promise<Re
     // only after exact Origin validation, preserving any submitted CSRF token.
     const authenticatedRequest = maybeSynthesizeCsrfHeader(request, origin !== null);
     const { user, bucketName } = await authenticateRequest(authenticatedRequest, env);
+    stop = isPiWebStopRequest(url.pathname, request.method);
     const authenticatedAt = performance.now();
     if (isSessionOidcMode(env) && !isEnterpriseMode(env)
       && !isActiveTier(getEffectiveTier(user.subscriptionTier, user.accessTier, user.billingStatus, user.billingPeriodEnd, env))) {
@@ -161,7 +162,6 @@ export async function handlePiWebRequest(request: Request, env: Env): Promise<Re
     if (!matchesPiWebGeneration(url.pathname, sessionId, generation)) {
       return Response.json({ error: 'Pi web generation changed' }, { status: 409 });
     }
-    stop = isPiWebStopRequest(url.pathname, request.method);
     let controlBody: Uint8Array<ArrayBuffer> | undefined;
     const intent = /^g\/[1-9][0-9]*\/a\/[a-f0-9-]{36}\/_intent$/.test(path);
     const control = path === '_switch' || path === '_cancel' || intent;
@@ -251,7 +251,7 @@ export async function handlePiWebRequest(request: Request, env: Env): Promise<Re
       if (stop) {
         return reportStopFailure(scoped,
           cause === 'timeout' || cause === 'connection' || cause === 'unclassified' || cause === 'cancelled'
-            || cause === 'container-not-ready' || cause === 'container-port' ? cause : 'upstream-503',
+            || cause === 'container-not-ready' || cause === 'container-authority' || cause === 'container-port' ? cause : 'upstream-503',
           Math.round(headersReceivedAt - dispatchStartedAt), response.headers.get(PI_WEB_STOP_STAGE_HEADER));
       }
       if (cause === 'timeout' || cause === 'connection' || cause === 'unclassified') {

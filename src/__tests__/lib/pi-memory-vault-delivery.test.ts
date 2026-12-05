@@ -23,6 +23,7 @@ import {
   parseSessionEntries,
   realUserPromptCount,
   parseVaultExtractRequest,
+  vaultEvidenceSpoolRoot,
   type ExtractionJob,
   type PublicExtractionRequest,
   capTurn,
@@ -43,11 +44,15 @@ import { recallBlock } from '../../../preseed/agents/pi/extensions/post-compacti
 
 // Model an unreadable eligible file without relying on chmod under root.
 const readFailure = vi.hoisted(() => ({ path: '' }));
+const spoolFailure = vi.hoisted(() => ({ path: '' }));
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>();
   return { ...fs, readFileSync: (path: Parameters<typeof fs.readFileSync>[0], ...args: unknown[]) => {
     if (path === readFailure.path) throw Object.assign(new Error('fixture eligible-file read failed'), { code: 'EIO' });
     return Reflect.apply(fs.readFileSync, fs, [path, ...args]);
+  }, rmSync: (path: Parameters<typeof fs.rmSync>[0], ...args: unknown[]) => {
+    if (path === spoolFailure.path) throw Object.assign(new Error('fixture spool cleanup failed'), { code: 'EIO' });
+    return Reflect.apply(fs.rmSync, fs, [path, ...args]);
   } };
 });
 
@@ -2130,6 +2135,36 @@ describe('REQ-VAULT-027: transactional Pi Vault extraction delivery / REQ-VAULT-
     expect(replacement.changedFiles).toEqual([changed]);
     expect(latestLaunch(harness.pi, 'vault-extract').requestId).toBe(replacement.requestId);
     expect(readFileSync(harness.paths.vaultManifestFile)).toEqual(committedBefore);
+  });
+
+  it('retires a completed Vault request and launches the next edit even when spool cleanup fails', async () => {
+    const harness = makeHarness();
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await harness.emit('session_start');
+      const first = join(harness.paths.vaultRoot, 'Notes', 'first.md');
+      writeFileSync(first, 'first\n', 'utf8');
+      await triggerVaultCheck(harness);
+      await harness.emit('agent_settled');
+      const launch = latestLaunch(harness.pi, 'vault-extract');
+      spoolFailure.path = vaultEvidenceSpoolRoot(tmpdir(), launch.requestId);
+      writePostCommitChunk(harness, launch.requestId, [first]);
+      appendEntry(harness.sessionFile, toolCall('completed-with-spool-error', 'vault-extract', launch.request), notification('completed-with-spool-error', 'Done'));
+      await harness.emit('agent_settled');
+      expect(existsSync(vaultPointerPath(harness))).toBe(false);
+      expect(readVaultManifest(harness.paths.vaultManifestFile).files['Notes/first.md']).toBeTypeOf('string');
+      expect(warning.mock.calls.flat().join(' ')).toContain('Could not remove temporary Vault extraction evidence');
+
+      const next = join(harness.paths.vaultRoot, 'Notes', 'next.md');
+      writeFileSync(next, 'next\n', 'utf8');
+      await triggerVaultCheck(harness);
+      await harness.emit('agent_settled');
+      expect(latestLaunch(harness.pi, 'vault-extract').requestId).not.toBe(launch.requestId);
+      expect(readJson(activeExecutionPath(harness, 'vault-extract')).changedFiles).toEqual([next]);
+    } finally {
+      spoolFailure.path = '';
+      warning.mockRestore();
+    }
   });
 
   it('recovers a missing or corrupt successful stage with a new full-delta request', async () => {

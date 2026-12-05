@@ -50,19 +50,22 @@ function fixture(t) {
     const handlers = new Map();
     const messages = [];
     const prompts = [];
+    const tools = new Map();
+    const send = (message, options) => { messages.push({ ...message, options }); entries.push({ type: 'custom_message', ...message }); };
     let active = ['read', 'bash'];
     const pi = {
       on(name, handler) { handlers.set(name, [...(handlers.get(name) ?? []), handler]); },
       events: { emit() {} },
       appendEntry: (customType, data) => entries.push({ type: 'custom', customType, data }),
-      sendMessage: (message, options) => { messages.push({ ...message, options }); entries.push({ type: 'custom_message', ...message }); },
-      getAllTools: () => ['read', 'bash', 'subagent'].map(name => ({ name, description: name })),
+      sendMessage: send,
+      registerTool: tool => tools.set(tool.name, tool),
+      getAllTools: () => ['read', 'bash', 'subagent', ...tools.keys()].map(name => ({ name, description: name })),
       getActiveTools: () => active,
       setActiveTools: names => { active = names; },
     };
     const ctx = {
       cwd: repo, hasUI: true,
-      sessionManager: { getSessionFile: () => sessionFile, getHeader: () => ({}), getEntries: () => entries },
+      sessionManager: { getSessionFile: () => sessionFile, getHeader: () => ({}), getBranch: () => entries, getEntries: () => entries },
       ui: { select: async (title, options) => { prompts.push({ title, options }); return undefined; }, notify() {} },
     };
     registerReviewEnforcement(pi, {
@@ -72,14 +75,34 @@ function fixture(t) {
       queryPr: async () => ({ state: 'OPEN', baseRefName: identity.base, headRefOid: identity.head, headRefName: identity.branch, number: identity.pr }),
       headRetryDelaysMs: [0], ...overrides,
     });
-    return { ctx, messages, prompts, emit: async (name, event = {}) => {
-      for (const handler of handlers.get(name) ?? []) await handler(event, ctx);
+    const emit = async (name, event = {}) => {
+      let result;
+      for (const handler of handlers.get(name) ?? []) result = await handler(event, ctx) ?? result;
+      return result;
+    };
+    const turn = async (toolResults = []) => {
+      const draft = await emit('turn_end', { outcome: 'completed', entries: [], toolResults, continue: false });
+      for (const entry of draft?.entries ?? []) {
+        if (entry.type === 'custom_message') send(entry);
+      }
+    };
+    return { ctx, messages, prompts, emit, turn, submit: async () => {
+      const tool = tools.get('submit_review_triage');
+      const args = { rows: [] };
+      const toolCallId = 'structured-submission';
+      entries.push({ type: 'message', message: { role: 'assistant', content: [{
+        type: 'toolCall', id: toolCallId, name: tool.name, arguments: args,
+      }] } });
+      const result = await tool.execute(toolCallId, args, undefined, undefined, ctx);
+      assert.notEqual(result.isError, true);
+      const message = { role: 'toolResult', toolCallId, toolName: tool.name, ...result };
+      entries.push({ type: 'message', message });
+      await turn([message]);
     } };
   };
   f.push = id => ({ toolName: 'bash', toolCallId: id, input: { command: 'git push origin feature' }, result: { isError: false } });
   f.terminal = (plan) => {
-    // Public Pi transcript wire contract: launches, terminal task receipts and
-    // canonical triage are supplied, never a fabricated completion projection.
+    // Public Pi transcript wire contract: exact launches and their terminal receipts.
     for (const lane of plan.details.requiredLanes) {
       const id = `${plan.details.boundaryToolUseId}-${lane}`;
       entries.push(
@@ -99,7 +122,6 @@ function fixture(t) {
       } }] } },
       { type: 'message', message: { role: 'toolResult', toolCallId: ci, toolName: 'subagent', content: [{ type: 'text', text: 'accepted' }], isError: false } },
       { type: 'custom_message', customType: 'subagent-notification', content: `<task-notification><tool-use-id>${ci}</tool-use-id><status>Done</status><result>CI_RESULT success\npr=42 head=${plan.details.head} repo=owner/repo</result></task-notification>` },
-      { type: 'message', message: { role: 'assistant', content: [{ type: 'text', text: '| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |\n|---|---|---|---|---|' }] } },
     );
   };
   f.status = (id = identity) => readCompletion(id, { root: stateRoot }).status;
@@ -161,15 +183,16 @@ test('REQ-AGENT-153/171: overlapping terminal reconciliation emits one durable F
   } });
   await app.emit('tool_result', f.push('round'));
   f.terminal(app.messages[0]);
+  await app.submit();
   hold = true;
-  const first = app.emit('agent_settled');
+  const first = app.turn();
   await pending;
   await app.emit('agent_settled');
   release();
   await first;
   assert.equal(f.status(), 'complete');
   // Public protocol delivery contract: a completed round owns one FIX handoff.
-  assert.deepEqual(app.messages.map(message => message.customType), ['pr-boundary-launch-plan', 'pr-boundary-fix-follow-up']);
+  assert.deepEqual(app.messages.map(message => message.customType), ['pr-boundary-launch-plan', 'pr-boundary-triage-report', 'pr-boundary-fix-follow-up']);
 });
 
 test('REQ-AGENT-169: consent identity drift does not save either head or expose a launch', async t => {
@@ -189,11 +212,12 @@ test('REQ-AGENT-171: terminal identity drift before marker write withholds FIX a
   const app = f.application();
   await app.emit('tool_result', f.push('round'));
   f.terminal(app.messages[0]);
+  await app.submit();
   f.identity.head = 'b'.repeat(40);
-  await app.emit('agent_settled');
+  await app.turn();
   assert.equal(f.status(old), 'missing');
   assert.equal(f.status(), 'missing');
-  assert.deepEqual(app.messages.map(message => message.customType), ['pr-boundary-launch-plan']);
+  assert.deepEqual(app.messages.map(message => message.customType), ['pr-boundary-launch-plan', 'pr-boundary-triage-report']);
 });
 
 test('REQ-AGENT-171: marker-write failure withholds FIX; retry persists before FIX and reload suppresses exact exposure', async t => {
@@ -201,12 +225,13 @@ test('REQ-AGENT-171: marker-write failure withholds FIX; retry persists before F
   const app = f.application();
   await app.emit('tool_result', f.push('round'));
   f.terminal(app.messages[0]);
+  await app.submit();
   mkdirSync(join(f.home, '.codeflare'));
   const blocker = join(f.home, '.codeflare/review-state');
   writeFileSync(blocker, 'not a directory');
-  await app.emit('agent_settled');
+  await app.turn();
   assert.equal(f.status(), 'missing');
-  assert.deepEqual(app.messages.map(message => message.customType), ['pr-boundary-launch-plan']);
+  assert.deepEqual(app.messages.map(message => message.customType), ['pr-boundary-launch-plan', 'pr-boundary-triage-report']);
   rmSync(blocker);
   await app.emit('agent_settled');
   assert.equal(f.status(), 'complete');

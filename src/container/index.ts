@@ -1418,11 +1418,13 @@ export class container extends Container<Env> implements ContainerEnvState {
     stillOwned?: () => boolean): Promise<Response> {
     const url = new URL(request.url);
     const stop = isPiWebStopRequest(url.pathname, request.method);
-    const unavailable = (cause: 'container-not-ready' | 'container-port') => new Response('Existing container unavailable', {
+    const unavailable = (cause: 'container-not-ready' | 'container-authority' | 'container-port') => new Response('Existing container unavailable', {
       status: 503, ...(stop && { headers: { [PI_WEB_FAILURE_HEADER]: cause } }),
     });
     const token = await this.ctx.storage.get<string>('containerAuthToken');
     if (!this.ctx.container || !token) return unavailable('container-not-ready');
+    let atPort = false;
+    let response: Response | undefined;
     try {
       request.signal.throwIfAborted();
       // The private port accepts HTTP only. Preserve the public request's path,
@@ -1451,7 +1453,9 @@ export class container extends Container<Env> implements ContainerEnvState {
       forwarded.headers.set('Authorization', `Bearer ${token}`);
       // `running` can itself transiently read false after DO reconstruction.
       // Only an answer from the existing private port proves it survived.
-      const response = await this.ctx.container.getTcpPort(8080).fetch(forwarded);
+      atPort = true;
+      response = await this.ctx.container.getTcpPort(8080).fetch(forwarded);
+      atPort = false;
       if (piWeb && (!await this.admitsPiWeb(url, request.headers) || (stillOwned && !stillOwned()))) {
         if (response.webSocket) {
           response.webSocket.accept();
@@ -1470,8 +1474,9 @@ export class container extends Container<Env> implements ContainerEnvState {
       }
       return response;
     } catch (error) {
+      if (stop && response?.body) void response.body.cancel().catch(() => {});
       if (!stop) this.logger.warn('Existing container port unavailable', { error: toErrorMessage(error) });
-      return unavailable('container-port');
+      return unavailable(atPort ? 'container-port' : 'container-authority');
     }
   }
 

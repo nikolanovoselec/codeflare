@@ -1821,6 +1821,50 @@ describe('container DO class / REQ-SESSION-002 (one container per session) / REQ
       expect(response.status).toBe(503);
     });
 
+    it.each(['admission', 'port', 'revalidation'] as const)('reports Stop failure at the %s boundary without starting a writer', async failure => {
+      const owner = 'test-stop-bucket';
+      const sessionId = 'abcdef1234567890';
+      const kv = createMockKV();
+      kv._set(`session:${owner}:${sessionId}`, {
+        id: sessionId, userId: owner, status: 'running', lifecycleGeneration: 7,
+        agentType: 'pi', terminalMode: 'classic', workspace: 'terminal',
+        createdAt: '2026-01-01T00:00:00Z', lastAccessedAt: '2026-01-01T00:00:00Z',
+      });
+      const persisted = new Map<string, unknown>([
+        ['bucketName', owner], ['_sessionId', sessionId], ['lifecycleGeneration', 7], ['containerAuthToken', 'existing-token'],
+      ]);
+      mockContainerRuntime.running = false;
+      mockStorage.get.mockImplementation(async (key: string) => persisted.get(key) ?? null);
+      mockEnv.USAGE_DB = createMockSessionD1(kv);
+      let ready!: Promise<void>;
+      mockCtx.blockConcurrencyWhile.mockImplementation((work: () => Promise<void>) => { ready = work(); return ready; });
+      const instance = new ContainerClass(mockCtx as any, mockEnv);
+      await ready;
+      let reachedPort = false;
+      let cancelledResponse = false;
+      mockTcpPortFetch.mockImplementation(async () => {
+        reachedPort = true;
+        if (failure === 'port') throw new Error('test port unavailable');
+        return new Response(new ReadableStream({ cancel() { cancelledResponse = true; } }));
+      });
+      const get = mockStorage.get.getMockImplementation()!;
+      mockStorage.get.mockImplementation(async (key: string) => {
+        if (key === 'lifecycleGeneration' && (failure === 'admission' || failure === 'revalidation' && reachedPort)) {
+          throw new Error('test authority unavailable');
+        }
+        return get(key);
+      });
+      const stop = await instance.forwardExisting(new Request(
+        `https://codeflare.ch/api/pi-web/${sessionId}/g/7/a/12345678-1234-4234-8234-123456789abc/api/machines/local/sessions/test/abort`,
+        { method: 'POST', headers: { 'x-codeflare-pi-generation': '7', 'x-forwarded-host': 'codeflare.ch', 'x-forwarded-proto': 'https' } },
+      ));
+      expect(stop.status).toBe(503);
+      expect(stop.headers.get('x-codeflare-pi-web-failure')).toBe(failure === 'port' ? 'container-port' : 'container-authority');
+      expect(reachedPort).toBe(failure !== 'admission');
+      expect(cancelledResponse).toBe(failure === 'revalidation');
+      expect(mockContainerRuntime.running).toBe(false);
+    });
+
     async function assertNativeUpgrade(path: string, running: boolean) {
       mockContainerRuntime.running = running;
       const token = 'existing-token';

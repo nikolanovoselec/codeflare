@@ -47,9 +47,8 @@ export type TranscriptFacts = {
   ciRequired: boolean;
   ciTerminal: boolean;
   ciResult?: "success" | "failure" | "timeout";
-  triagePresent: boolean;
-  earlyTriagePresent: boolean;
-  triageComplete: boolean;
+  triageReady: boolean;
+  publishedTriageToolUseId?: string;
   fixDelivered: boolean;
   closedNotified: boolean;
   lanes: Record<ReviewLane, LaneFact>;
@@ -800,12 +799,8 @@ function messageContentText(entry: Record<string, any>): string {
   return Array.isArray(content) ? content.filter((part) => part?.type === "text").map((part) => part.text).join("\n") : "";
 }
 
-function messageText(entry: Record<string, any>, role: "assistant" | "user"): string {
-  return entry.type === "message" && entry.message?.role === role ? messageContentText(entry) : "";
-}
-
 function userText(entry: Record<string, any>): string {
-  return messageText(entry, "user");
+  return entry.type === "message" && entry.message?.role === "user" ? messageContentText(entry) : "";
 }
 
 function nativeNotification(entry: Record<string, any>): { toolUseId: string; succeeded: boolean; text: string } | undefined {
@@ -832,27 +827,14 @@ function ciTerminalResult(
     : undefined;
 }
 
-function triageTablePresent(text: string): boolean {
-  const lines = text.split("\n").map((line) => line.trim());
-  return lines.some((line, index) => line === REVIEW_TRIAGE_HEADER
-    && lines[index + 1] === REVIEW_TRIAGE_DIVIDER);
-}
-
-function triageTableIncludesRequiredCiResult(text: string, result: CiTerminalResult | undefined): boolean {
-  const lines = text.split("\n").map((line) => line.trim());
-  for (let index = 0; index < lines.length; index += 1) {
-    if (lines[index] !== REVIEW_TRIAGE_HEADER || lines[index + 1] !== REVIEW_TRIAGE_DIVIDER) continue;
-    if (result !== "failure" && result !== "timeout") return true;
-    for (let row = index + 2; row < lines.length && lines[row].startsWith("|"); row += 1) {
-      if (!lines[row].endsWith("|")) continue;
-      const cells = lines[row].slice(1, -1).split("|").map((cell) => cell.trim());
-      const proposedFix = /^`([^`]*)`$/.exec(cells[2] ?? "")?.[1] ?? cells[2];
-      if (cells.length === 5
-        && cells[0] === "Exact-head CI"
-        && proposedFix === `CI_RESULT ${result}`) return true;
-    }
-  }
-  return false;
+// Use entities for Markdown punctuation, including pipes and backticks, so a
+// cell stays literal regardless of Markdown or HTML interpretation.
+export function escapeReviewTriageCell(text: string): string {
+  return text.replace(/\s+/g, " ").replace(/[\x00-\x1f\x7f]/g, "").trim().replace(/[!-/:-@[-`{-~]/g, (char) => {
+    if (char === "<") return "&lt;";
+    if (char === ">") return "&gt;";
+    return `&#${char.charCodeAt(0)};`;
+  });
 }
 
 function completedPublicCiResult(
@@ -961,6 +943,7 @@ export function reviewTranscriptFacts(input: {
   const windows = entries
     .map((entry, index) => ({ value: reviewWindow(entry), index }))
     .filter(({ value }) => value?.boundaryToolUseId
+      && (!input.activeBoundaryToolUseId || value.boundaryToolUseId === input.activeBoundaryToolUseId)
       && (boundaries.has(value.boundaryToolUseId)
         || value.boundaryToolUseId === input.activeBoundaryToolUseId));
   const reviewHead = input.reviewHead ?? windows.at(-1)?.value?.head;
@@ -994,9 +977,7 @@ export function reviewTranscriptFacts(input: {
     ciLaunched: false,
     ciRequired: false,
     ciTerminal: false,
-    triagePresent: false,
-    earlyTriagePresent: false,
-    triageComplete: false,
+    triageReady: false,
     fixDelivered: false,
     closedNotified: false,
     lanes,
@@ -1149,11 +1130,12 @@ export function reviewTranscriptFacts(input: {
         const nativeResults = later.slice(entryIndex + 1)
           .map((candidate, offset) => ({ value: nativeNotification(candidate), index: entryIndex + offset + 1 }))
           .filter((candidate) => candidate.value?.toolUseId === call.id && candidate.value?.succeeded === true);
-        const nativeTerminal = nativeResults.find((candidate) => {
-          const notification = candidate.value!;
-          return ciTerminalResult(notification.text, ci) !== undefined
-            || /\bCommand timed out after \d+ seconds\b/i.test(notification.text);
+        const nativeTerminal = nativeResults.find(({ value }) => {
+          const text = value!.text;
+          return ciTerminalResult(text, ci) !== undefined
+            || (!/\bCI_RESULT\b/i.test(text) && /\bCommand timed out after \d+ seconds\b/i.test(text));
         });
+        const nativeCompletion = nativeResults.find(({ value }) => !/\bCI_RESULT\b/i.test(value!.text));
         const launchResult = later.find((candidate) => candidate.type === "message"
           && candidate.message?.role === "toolResult"
           && candidate.message?.toolCallId === call.id
@@ -1172,8 +1154,11 @@ export function reviewTranscriptFacts(input: {
           : [];
         const publicTerminal = publicResults.find(({ candidate }) =>
           completedPublicCiResult(messageContentText(candidate), ci) !== undefined);
-        const publicCompletion = publicResults.find(({ candidate }) =>
-          /^Type:\s*ci-monitor\s*\|\s*Status:\s*(?:completed|done)\b/mi.test(messageContentText(candidate)));
+        const publicCompletion = publicResults.find(({ candidate }) => {
+          const text = messageContentText(candidate);
+          return /^Type:\s*ci-monitor\s*\|\s*Status:\s*(?:completed|done)\b/mi.test(text)
+            && !/\bCI_RESULT\b/i.test(text);
+        });
         const terminal = nativeTerminal && publicTerminal
           ? nativeTerminal.index <= publicTerminal.index
             ? { index: nativeTerminal.index, result: ciTerminalResult(nativeTerminal.value!.text, ci)
@@ -1184,8 +1169,8 @@ export function reviewTranscriptFacts(input: {
               ?? "timeout" }
             : publicTerminal
               ? { index: publicTerminal.index, result: completedPublicCiResult(messageContentText(publicTerminal.candidate), ci)! }
-              : nativeResults[0]
-                ? { index: nativeResults[0].index, result: "timeout" as CiTerminalResult }
+              : nativeCompletion
+                ? { index: nativeCompletion.index, result: "timeout" as CiTerminalResult }
                 : publicCompletion
                   ? { index: publicCompletion.index, result: "timeout" as CiTerminalResult }
                   : undefined;
@@ -1205,21 +1190,12 @@ export function reviewTranscriptFacts(input: {
     || (ciRequired && ciTerminalIndex === undefined)
     ? undefined
     : Math.max(latestRequiredTerminalIndex, ciTerminalIndex ?? -1);
-  const earlyTriagePresent = completionIndex !== undefined && later.some((entry, index) =>
-    index < completionIndex
-    && toolCalls(entry).length === 0
-    && triageTablePresent(messageText(entry, "assistant")),
-  );
-  const triagePresent = completionIndex !== undefined && later.some((entry, index) =>
-    index > completionIndex
-    && toolCalls(entry).length === 0
-    && triageTablePresent(messageText(entry, "assistant")),
-  );
-  const triageComplete = completionIndex !== undefined && later.some((entry, index) =>
-    index > completionIndex
-    && toolCalls(entry).length === 0
-    && triageTableIncludesRequiredCiResult(messageText(entry, "assistant"), ciResult),
-  );
+  const publishedTriage = completionIndex !== undefined && input.activeBranchKnown
+    ? later.find((entry, index) => index > completionIndex
+      && entry.type === "custom_message" && entry.customType === "pr-boundary-triage-report" && entry.display === true
+      && entry.details?.head === window?.head && entry.details?.boundaryToolUseId === window?.boundaryToolUseId
+      && typeof entry.details?.submissionToolUseId === "string")
+    : undefined;
   const bypassed = later.some((entry) => /\bskip (?:the )?(?:review|verification)\b/i.test(userText(entry)));
   const fixDelivered = later.some((entry) => entry.type === "custom_message"
     && entry.customType === "pr-boundary-fix-follow-up"
@@ -1245,9 +1221,8 @@ export function reviewTranscriptFacts(input: {
     ciRequired,
     ciTerminal: ciTerminalIndex !== undefined,
     ciResult,
-    triagePresent,
-    earlyTriagePresent,
-    triageComplete,
+    triageReady: input.activeBranchKnown === true && completionIndex !== undefined,
+    publishedTriageToolUseId: publishedTriage?.details.submissionToolUseId,
     fixDelivered,
     closedNotified,
     lanes,

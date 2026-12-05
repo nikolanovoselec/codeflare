@@ -413,7 +413,12 @@ function absoluteChangedFiles(paths: MemoryVaultPaths, hashes: Record<string, st
 }
 
 function cleanupVaultEvidence(requestId: string): void {
-  rmSync(vaultEvidenceSpoolRoot(tmpdir(), requestId), { force: true, recursive: true });
+  try {
+    rmSync(vaultEvidenceSpoolRoot(tmpdir(), requestId), { force: true, recursive: true });
+  } catch {
+    // Temporary filesystem trouble cannot block retirement or the next extraction.
+    console.warn("Could not remove temporary Vault extraction evidence.");
+  }
 }
 
 function cleanupVaultRequest(paths: MemoryVaultPaths, active: ActiveVaultRequest, removePointer: boolean): void {

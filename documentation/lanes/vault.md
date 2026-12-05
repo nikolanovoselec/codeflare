@@ -331,8 +331,11 @@ Without recovery, the key is gone before the shell boots and SB bounces to `.aut
 
 The verbatim upstream bytes are stored separately (`VAULT_NATIVE_SW_VERBATIM`) and SHA-256 drift-guarded. For [compatible releases](ci-cd.md#shadow-pin-ownership-and-mutation-boundaries), the SilverBullet shadow-pin job updates the server version, authoritative GitHub release-asset digest, and this worker atomically ([REQ-OPS-032](../../sdd/spec/operations.md#req-ops-032-silverbullet-coupled-release-automation)); graft-anchor and syntax tests fail closed when upstream minification or behavior moves. The upstream worker's `cache: "reload"` precache prevents a stale browser HTTP-cache entry from being installed into the service-worker cache and repeatedly triggering the client/server version-mismatch notification. AD69's historical `/.client/*` precache-auth observation gate is retained in the [immutable baseline](https://github.com/nikolanovoselec/codeflare/blob/6c1c11936740aa290266fc98fcbc360d3b5b3af1/documentation/lanes/vault.md#service-worker-registration-noop-bypass); it does not authorize a broader current authentication exemption. [REQ-VAULT-017](../../sdd/spec/vault.md#req-vault-017-silverbullet-native-service-worker) remains the native-SW contract.
 
-For repeated worker installs or activations, compare `X-Codeflare-Vault-Worker` on the `service_worker.js` registration responses. It hashes the actual served script: different values mean different script bytes; the same value does not prove which worker currently controls a tab. Check DevTools **Application → Service Workers** for the active registration and any **Update on reload** setting. Unconfigured connectivity ticks do not make a request, and idle key-retention checks are silent. Real activation and sync failures remain visible. <!-- @impl: src/routes/vault/index.ts::getVaultWorkerDigest -->
+For repeated worker installs or activations, compare `X-Codeflare-Vault-Worker` on the `service_worker.js` registration responses. It hashes the actual served script: different values mean different script bytes; the same value does not prove which worker currently controls a tab. Check DevTools **Application → Service Workers** for the active registration and any **Update on reload** setting. <!-- @impl: src/routes/vault/index.ts::getVaultWorkerDigest -->
 
+Under [REQ-VAULT-025](../../sdd/spec/vault.md#req-vault-025-silverbullet-native-service-worker-runtime-graft), unconfigured connectivity ticks make no requests and idle key-retention checks are silent. Real activation and sync failures remain visible. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery -->
+
+<a id="vault-not-ready-sync-guard"></a>
 #### Not-ready sync guard ([REQ-VAULT-025](../../sdd/spec/vault.md#req-vault-025-silverbullet-native-service-worker-runtime-graft) AC2/AC5-AC7, [REQ-VAULT-035](../../sdd/spec/vault.md#req-vault-035-bucket-stable-vault-runtime-preservation) AC2)
 
 `graftVaultKeyRecovery` also guards the sync engine against a not-yet-ready SilverBullet server. The sync engine treats the remote (`secondary` -- the in-container SB server) as authoritative for deletions: a file present in the persistent local `sb_files_*` store and the sync snapshot but absent from the remote `fetchFileList()` is deleted from the local store. The console line is `File deleted on secondary, deleting from primary`.
@@ -353,13 +356,15 @@ The prewarm readiness gate (`injectVaultPrewarmBridge`: index queue empty for `r
 
 The actual 2nd-start fix is moving `Index.md` into the create-if-missing tier (below): once seeded, the client's normalized copy persists via R2 to a no-conflict fixed point. `syncIgnore`-ing the config pages was rejected because it trips the worker's "shouldn't sync" branch that `deleteFile()`s them from local IDB and drops them from the `.fs/` readiness listing, breaking both cold and warm start.
 
-When a server mtime changes but the file bytes do not, the native worker bypasses the HTTP cache for the sync pull so it records the current mtime. This prevents a stale 304 response from causing the same file to be processed again on every full sync. The independent connectivity ping does not start a full sync. <!-- @impl: src/routes/vault/native-sw.ts::ANCHOR_SYNC_FILE_READ -->
+When a server mtime changes but the file bytes do not, the native worker bypasses the HTTP cache for the sync pull so it records the current mtime. This prevents a stale 304 response from causing the same file to be processed again on every full sync. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery -->
+
+The stock connectivity ping is separate from full sync.
 
 Native-worker adoption and integration verification are recorded in [AD69](../decisions/README.md#ad69-silverbullet-vault-runs-its-native-service-worker-for-persistent-encrypted-client-indexing); proactive-flush suppression is recorded in [AD84](../decisions/README.md#ad84-retain-the-vault-sw-encryption-key-in-memory-neuter-the-proactive-flush-and-open-a-green-vault-button-directly). Bucket-stable store persistence under [REQ-VAULT-021](../../sdd/spec/vault.md#req-vault-021-bucket-stable-vault-url-and-bucket-derived-key) supersedes the historical conclusion in [AD83](../decisions/README.md#ad83-vault-indexeddb-cannot-be-persisted-across-sessions-by-keying-the-encryption-key-to-the-r2-bucket).
 
 ### Report-only CSP diagnostics
 
-When the Vault console reports a CSP violation, inspect the affected document or worker response in DevTools Network. Successful Vault document and worker-script responses can include `Server-Timing: vault-csp`. Compare that marker with the final `Content-Security-Policy-Report-Only` header. A missing marker is inconclusive. A final report-only policy with `worker-exit-report-only-absent` was added after the Worker. Record the directive, collector hostname and `cf-ray`, not the complete URL, report query, nonces, or a full HAR. <!-- @impl: src/index.ts::dispatch -->
+Under [REQ-SEC-008](../../sdd/spec/security.md#req-sec-008-security-headers-on-every-response), when the Vault console reports a CSP violation, inspect the affected document or worker response in DevTools Network. Successful Vault document and worker-script responses can include `Server-Timing: vault-csp`. Compare that marker with the final `Content-Security-Policy-Report-Only` header. A missing marker is inconclusive. A final report-only policy with `worker-exit-report-only-absent` was added after the Worker. Record the directive, collector hostname and `cf-ray`, not the complete URL, report query, nonces, or a full HAR. <!-- @impl: src/index.ts::dispatch -->
 
 Cloudflare [Continuous script monitoring](https://developers.cloudflare.com/client-side-security/reference/csp-header/) injects its report-only header on sampled responses; `/cdn-cgi/script_monitor/report` identifies the collector. Report-only messages do not enforce a block. Correct a confirmed zone rule at that rule’s owner; do not broaden enforced CSP or turn off zone-wide monitoring to silence Vault warnings without a separate decision.
 
@@ -930,15 +935,15 @@ AC5: Inspect an existing failed extraction observation from a disposable run: th
 
 AC6: Inspect that same capture's tool/runner trace and installed capture configuration for absence of legacy MCP memory invocation or legacy JSONL graph reads. Require the current Vault path throughout. Do not treat lack of a legacy file alone as proof. The documented no-duplicate-headless-inference and request dedup boundaries remain prerequisites.
 
-<a id="claude-extraction-failure-preservation"></a>
 ### Qualify five-page native Pi extraction
 
-In an authorized disposable Advanced session, put six synthetic Markdown notes totaling about 226 KB in `Notes/`. Include dense line breaks and multibyte text, and resume the session so the root emits a Vault extraction request for those exact paths.
+For [REQ-VAULT-038 AC4](../../sdd/spec/vault.md#req-vault-038-bounded-pi-vault-extraction-evidence), generate the six exact synthetic Markdown inputs from the [226,071-byte fixture](../../host/__tests__/vault-extraction-evidence.test.js) under `Notes/` in an authorized disposable Advanced session. Resume to emit the root request for those paths. If the first receipt is not `1/5`, correct the fixture or request scope before judging the extraction.
 
 1. Follow one request ID through five evidence calls and the sixth, commit call. Require every page and the final verified rename; stop if evidence is truncated or the child uses a seventh tool call.
 2. Before root promotion, confirm the canonical chunk covers every frozen document and that the graph publication reports success. Confirm the native task completes, not merely that the helper prepared a work chunk.
 3. Confirm the committed manifest equals the staged hash for that request and the root removes the completed request. A native timeout, retry, or missing publication does not pass.
 
+<a id="claude-extraction-failure-preservation"></a>
 ### Claude extraction failure preservation (REQ-VAULT-003 AC4/AC5)
 
 Use the existing named Claude `vault-extract` agent and its delivered prompt in a separately authorized disposable advanced-session Vault, never a user Vault or Pi substitute. Compare committed manifest bytes and dedup timestamp before and after a failed changed-file scan/read (the existing closed-Unix-socket fixture is an unopenable non-PDF input), and separately a rejected merge/publication.

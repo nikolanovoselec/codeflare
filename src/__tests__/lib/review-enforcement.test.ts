@@ -125,40 +125,14 @@ function notification(id: string, result = ''): Record<string, unknown> {
   };
 }
 
-function triage(ciResult?: 'failure' | 'timeout', formatted = false): Record<string, unknown> {
-  const result = ciResult ? `${formatted ? '`' : ''}CI_RESULT ${ciResult}${formatted ? '`' : ''}` : undefined;
+function markdownTriage(): Record<string, unknown> {
   return {
-    type: 'message',
-    id: `triage-${sequence += 1}`,
-    message: {
-      role: 'assistant',
-      content: [{
-        type: 'text',
-        text: [
-          '| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |',
-          '|---|---|---|---|---|',
-          ...(result ? [`| Exact-head CI | Valid | ${result} | Proportional | Fix CI |`] : []),
-        ].join('\n'),
-      }],
-    },
-  };
-}
-
-function malformedFailureTriage(): Record<string, unknown> {
-  return {
-    type: 'message',
-    id: `triage-${sequence += 1}`,
-    message: {
-      role: 'assistant',
-      content: [{
-        type: 'text',
-        text: [
-          '| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |',
-          '|---|---|---|---|---|',
-          '| Exact-head CI | Valid failure | CI_RESULT failure: fix the type error | Proportional | Fix CI |',
-        ].join('\n'),
-      }],
-    },
+    type: 'message', id: `triage-${sequence += 1}`,
+    message: { role: 'assistant', content: [{ type: 'text', text: [
+      '| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |',
+      '|---|---|---|---|---|',
+      '| Exact-head CI | Valid | CI_RESULT failure | Proportional | Fix CI |',
+    ].join('\n') }] },
   };
 }
 
@@ -189,7 +163,6 @@ function appendRoundResults(input: ReturnType<typeof fixture>, lanes: ReviewLane
   append(input.sessionFile,
     ...lanes.map((_, index) => notification(`${prefix}-review-${index}`)),
     notification(`${prefix}-ci`, `<result>CI_RESULT success\npr=42 head=${input.head} repo=owner/repo</result>`),
-    triage(),
   );
 }
 
@@ -241,17 +214,20 @@ async function harness(
     .map((line) => JSON.parse(line) as Record<string, unknown>).filter((entry) => entry.type !== 'session');
   const markerAtFix: string[] = [];
   const notices: string[] = [];
+  const tools = new Map<string, { name: string; execute: (...args: any[]) => Promise<any> }>();
+  const recordMessage = (message: typeof sent[number]) => {
+    if (message.customType === 'pr-boundary-fix-follow-up') markerAtFix.push(readCompletion(input.identity).status);
+    sent.push(message);
+    append(input.sessionFile, { type: 'custom_message', ...message });
+  };
   let activeTools = ['read', 'bash'];
   const pi = {
     on: (event: string, handler: Handler) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
     appendEntry: (customType: string, data: unknown) => append(input.sessionFile, { type: 'custom', customType, data }),
-    sendMessage: (message: { customType: string; content?: string; details?: Record<string, unknown> }) => {
-      if (message.customType === 'pr-boundary-fix-follow-up') markerAtFix.push(readCompletion(input.identity).status);
-      sent.push(message);
-      append(input.sessionFile, { type: 'custom_message', ...message });
-    },
+    sendMessage: recordMessage,
+    registerTool: (tool: { name: string; execute: (...args: any[]) => Promise<any> }) => { tools.set(tool.name, tool); },
     getActiveTools: () => activeTools,
-    getAllTools: () => [{ name: 'read', description: '' }, { name: 'bash', description: '' }, { name: 'subagent', description: '' }],
+    getAllTools: () => ['read', 'bash', 'subagent', ...tools.keys()].map(name => ({ name, description: '' })),
     setActiveTools: (names: string[]) => { activeTools = names; },
   };
   const ctx: TestContext = {
@@ -260,7 +236,7 @@ async function harness(
     sessionManager: {
       getSessionFile: () => input.sessionFile,
       getEntries: entries,
-      ...(remoteDependencies && { getBranch: entries }),
+      getBranch: entries,
       getHeader: () => optionsHeader(input),
     },
     ui: {
@@ -285,16 +261,31 @@ async function harness(
     registerOperatorReviewSelector(pi as never, { local: registerLocal,
       remote: reviewPi => remote && remote(reviewPi, remoteDependencies!), applicability: route });
   } else registerLocal(pi);
+  const emit = async (event: string, payload: any = {}) => {
+    let result: any;
+    for (const handler of handlers.get(event) ?? []) result = await handler(payload, ctx) ?? result;
+    return result;
+  };
+  const turn = async (options: { toolResults?: any[]; entries?: any[]; continue?: boolean; outcome?: string } = {}) => {
+    const response = await emit('turn_end', { outcome: 'completed', toolResults: [], entries: [],
+      continue: false, context: { canContinue: !!options.continue }, ...options });
+    for (const entry of (response?.entries ?? []).slice(options.entries?.length ?? 0)) {
+      if (entry.type === 'custom_message') recordMessage(entry);
+      else append(input.sessionFile, entry);
+    }
+    return response;
+  };
   return {
-    ctx,
-    sent,
-    prompts,
-    markerAtFix,
-    notices,
+    ctx, sent, prompts, markerAtFix, notices, emit, turn,
     activeTools: () => activeTools,
-    emit: async (event: string, payload: any = {}) => {
-      let result: unknown;
-      for (const handler of handlers.get(event) ?? []) result = await handler(payload, ctx) ?? result;
+    submit: async (params: Record<string, unknown> = { rows: [] }, outcome = 'completed') => {
+      const name = 'submit_review_triage';
+      const id = `submit-${sequence += 1}`;
+      append(input.sessionFile, toolCall(id, name, params));
+      const result = await tools.get(name)!.execute(id, params, undefined, undefined, ctx);
+      const message = { role: 'toolResult', toolCallId: id, toolName: name, ...result };
+      append(input.sessionFile, { type: 'message', message });
+      await turn({ toolResults: [message], outcome });
       return result;
     },
   };
@@ -536,7 +527,8 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(app.sent[0]?.content).toContain('prefer the smallest correction that reuses existing machinery');
     expect(app.sent[0]?.content).toContain('cheapest independent check');
     expect(app.sent[0]?.content).toContain('defer valid low-impact findings when another review cycle costs more than the fix delivers');
-    expect(app.sent[0]?.content).toContain('report the gap without publishing the final triage table');
+    expect(app.sent[0]?.content).toContain('report the gap without submitting triage');
+    expect(app.sent[0]?.content).toContain('`submit_review_triage`');
   }
 
   it('ignores protected-base delivery in a repository without SDD', async () => {
@@ -624,13 +616,17 @@ describe('Pi marker-or-dialog review ingress', () => {
             inherit_context: false, prompt: assignments[index] }), toolResult(id, 'subagent'));
           if (index < lanes.length - 1) append(input.sessionFile, notification(id));
         }
-        append(input.sessionFile, triage());
-        await app.emit('agent_settled');
+        expect(await app.submit()).toMatchObject({ isError: true });
+        await app.turn();
         expect(readCompletion(input.identity).status).toBe('missing');
         expect(app.markerAtFix).toEqual([]);
 
-        append(input.sessionFile, notification(`docs-ci-review-${lanes.length - 1}`), triage());
-        await app.emit('agent_settled');
+        append(input.sessionFile, notification(`docs-ci-review-${lanes.length - 1}`));
+        await app.submit();
+        const table = app.sent.find(message => message.customType === 'pr-boundary-triage-report');
+        expect(table?.content).toContain('| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |');
+        expect(table?.content).not.toContain('Exact-head CI');
+        await app.turn();
         expect(app.markerAtFix).toEqual(['complete']);
         await app.emit('tool_result', boundary('git push origin feature', 'docs-ci-boundary'));
         expect(app.sent.filter(message => message.customType === 'pr-boundary-launch-plan')).toHaveLength(1);
@@ -1055,7 +1051,8 @@ describe('Pi marker-or-dialog review ingress', () => {
 
   it('retains the exact created PR target through completion lookup', async () => {
     const input = fixture();
-    const queryPr = vi.fn(async () => input.pr);
+    const queryPr = async (_repo: string, target?: string) =>
+      target === 'https://github.com/owner/repo/pull/42' ? input.pr : { ...input.pr, number: 43 };
     const app = await harness(input, [], { queryPr });
     app.ctx.cwd = dirname(input.repo);
     rememberActiveRepo(input.repo);
@@ -1067,13 +1064,13 @@ describe('Pi marker-or-dialog review ingress', () => {
     ));
     await app.emit('agent_end');
     appendSuccessfulRound(input, ['code-reviewer', 'spec-reviewer', 'doc-updater'], 'workspace-completion');
-    await app.emit('agent_end');
+    await app.submit();
+    await app.turn();
 
-    expect(queryPr).toHaveBeenCalledTimes(3);
-    expect(queryPr).toHaveBeenNthCalledWith(3, input.repo, 'https://github.com/owner/repo/pull/42');
     expect(readCompletion(input.identity, { root: join(input.home, '.codeflare/review-state/v1') }).status).toBe('complete');
     expect(app.sent.map((message) => message.customType)).toEqual([
       'pr-boundary-launch-plan',
+      'pr-boundary-triage-report',
       'pr-boundary-fix-follow-up',
     ]);
   });
@@ -1444,7 +1441,8 @@ describe('Pi marker-or-dialog review ingress', () => {
     });
     if (scenario === 'recovered delivery') {
       expect(plan.details).toMatchObject({ head: input.head, ciEvent: 'push' });
-      append(input.sessionFile, ...launches, triage());
+      append(input.sessionFile, ...launches);
+      expect(await app.submit()).toMatchObject({ isError: true });
       await app.emit('agent_settled');
       expect(app.sent.filter(message => message.customType === 'pr-boundary-fix-follow-up')).toEqual([]);
       expect(readCompletion(input.identity).status).not.toBe('complete');
@@ -1460,7 +1458,6 @@ describe('Pi marker-or-dialog review ingress', () => {
       }),
       toolResult(ciId, 'subagent'),
       notification(ciId, `<result>CI_RESULT success\npr=42 head=${input.head} repo=owner/repo</result>`),
-      triage(),
     );
     const root = join(input.home, '.codeflare/review-state/v1');
     const markerDirectory = dirname(completionPath(input.identity, root));
@@ -1468,22 +1465,7 @@ describe('Pi marker-or-dialog review ingress', () => {
       mkdirSync(dirname(markerDirectory), { recursive: true });
       symlinkSync(input.repo, markerDirectory);
     }
-    settling = true;
-    if (scenario !== 'recovered delivery') await app.emit('agent_end');
-
-    if (scenario === 'unavailable lookup' || scenario === 'changed head' || scenario === 'unwritable marker') {
-      await app.emit('agent_settled');
-      expect(readCompletion(input.identity, { root }).status).not.toBe('complete');
-      expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan']);
-      expect(app.notices).toEqual(['Review plan sent · PR #42', expect.stringMatching(/FIX.+(?:unavailable|changed|save)/i)]);
-      settling = false;
-      if (scenario === 'unwritable marker') rmSync(markerDirectory);
-      await app.emit('agent_settled');
-      if (scenario === 'changed head') {
-        expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan']);
-        return;
-      }
-    }
+    await app.submit();
     if (scenario === 'recovered delivery') {
       const replacement = await harness(input, ['Launch review']);
       await replacement.emit('session_start');
@@ -1492,11 +1474,28 @@ describe('Pi marker-or-dialog review ingress', () => {
       expect(replacement.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan']);
       expect(readCompletion(input.identity, { root }).status).not.toBe('complete');
     }
+    settling = true;
+    await app.turn();
+
+    if (scenario === 'unavailable lookup' || scenario === 'changed head' || scenario === 'unwritable marker') {
+      await app.emit('agent_settled');
+      expect(readCompletion(input.identity, { root }).status).not.toBe('complete');
+      expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan', 'pr-boundary-triage-report']);
+      expect(app.notices).toEqual(['Review plan sent · PR #42', expect.stringMatching(/FIX.+(?:unavailable|changed|save)/i)]);
+      settling = false;
+      if (scenario === 'unwritable marker') rmSync(markerDirectory);
+      await app.emit('agent_settled');
+      if (scenario === 'changed head') {
+        expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan', 'pr-boundary-triage-report']);
+        return;
+      }
+    }
     await app.emit('agent_settled');
     expect(app.markerAtFix).toEqual(['complete']);
     expect(readCompletion(input.identity, { root: join(input.home, '.codeflare/review-state/v1') }).status).toBe('complete');
     expect(app.sent.map((message) => message.customType)).toEqual([
       'pr-boundary-launch-plan',
+      'pr-boundary-triage-report',
       'pr-boundary-fix-follow-up',
     ]);
   });
@@ -1530,9 +1529,13 @@ describe('Pi marker-or-dialog review ingress', () => {
         }),
         toolResult(`${result}-ci`, 'subagent'),
         notification(`${result}-ci`, `<result>CI_RESULT ${result}\npr=42 head=${input.head} repo=owner/repo</result>`),
-        triage(result === 'success' ? undefined : result, true),
       );
-      await app.emit('agent_end');
+      await app.submit();
+      expect(readCompletion(input.identity).status).not.toBe('complete');
+      const table = app.sent.find(message => message.customType === 'pr-boundary-triage-report');
+      expect(table).toMatchObject({ display: true });
+      expect(table?.content).toContain(`| Exact-head CI | Terminal exact-head ${result} | CI_RESULT ${result} | Required CI evidence | Status only |`);
+      await app.turn();
 
       const marker = readCompletion(input.identity, { root: join(input.home, '.codeflare/review-state/v1') });
       const fix = app.sent.find((message) => message.customType === 'pr-boundary-fix-follow-up');
@@ -1566,10 +1569,11 @@ describe('Pi marker-or-dialog review ingress', () => {
     await app.emit('tool_result', otherPr);
     await app.emit('agent_end');
     appendRoundResults(input, lanes, 'owned');
-    await app.emit('agent_settled');
+    await app.submit();
+    await app.turn();
     expect(readCompletion(input.identity, { root: join(input.home, '.codeflare/review-state/v1') }).status).toBe('complete');
     await app.emit('agent_end');
-    expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan', 'pr-boundary-fix-follow-up']);
+    expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan', 'pr-boundary-triage-report', 'pr-boundary-fix-follow-up']);
     expect(app.markerAtFix).toEqual(['complete']);
   });
 
@@ -1580,59 +1584,42 @@ describe('Pi marker-or-dialog review ingress', () => {
     await app.emit('agent_end');
     const lanes = app.sent[0]!.details?.requiredLanes as ReviewLane[];
     const entries = priorContinuation ? [{ type: 'custom_message', customType: 'todo-loop-continuation', content: 'Continue open work.', display: false }] : [];
-    const boundaryEvent = { outcome: 'completed', toolResults: [], entries, continue: priorContinuation,
-      context: { canContinue: priorContinuation } };
+    const boundaryEvent = { entries, continue: priorContinuation };
     appendRoundLaunches(input, lanes, 'timing');
-    expect(await app.emit('turn_end', boundaryEvent)).toBeUndefined();
+    expect(await app.turn(boundaryEvent)).toBeUndefined();
     appendRoundResults(input, lanes, 'timing');
-    const next = await app.emit('turn_end', boundaryEvent);
+    await app.submit();
+    const next = await app.turn(boundaryEvent);
     expect(readCompletion(input.identity).status).toBe('complete');
     expect(next).toEqual({ continue: true, entries: [...entries,
       expect.objectContaining({ type: 'custom_message', customType: 'pr-boundary-fix-follow-up', display: false,
         content: expect.stringContaining('Apply only accepted minimal decisions'),
         details: expect.objectContaining({ head: input.head }) })] });
-    expect(await app.emit('turn_end', boundaryEvent)).toBeUndefined();
+    expect(await app.turn(boundaryEvent)).toBeUndefined();
     await app.emit('agent_end');
     await app.emit('agent_settled');
-    expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan']);
+    expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan', 'pr-boundary-triage-report', 'pr-boundary-fix-follow-up']);
     expect(app.notices).toEqual(['Review plan sent · PR #42', 'Fix request sent · PR #42']);
   });
 
-  it('keeps a fully terminal round until canonical triage arrives', async () => {
+  it('reminds once when a completed tool-free turn omits submission, even with a Markdown table', async () => {
     const input = fixture();
     const app = await harness(input, []);
     await app.emit('tool_result', boundary('git push origin feature', 'push-awaiting-triage'));
     await app.emit('agent_end');
-    const lanes = app.sent[0]!.details?.requiredLanes as ReviewLane[];
-    append(input.sessionFile,
-      ...lanes.flatMap((lane, index) => {
-        const id = `awaiting-review-${index}`;
-        return [
-          toolCall(id, 'subagent', {
-            subagent_type: lane,
-            run_in_background: true,
-            inherit_context: false,
-            prompt: reviewerPrompt(input.head, lane),
-          }),
-          toolResult(id, 'subagent'),
-          notification(id),
-        ];
-      }),
-      toolCall('awaiting-ci', 'subagent', {
-        subagent_type: 'ci-monitor',
-        run_in_background: true,
-        inherit_context: false,
-        prompt: JSON.stringify({ repo: 'owner/repo', pr: 42, head: input.head, cwd: input.repo }),
-      }),
-      toolResult('awaiting-ci', 'subagent'),
-      notification('awaiting-ci', `<result>CI_RESULT success\npr=42 head=${input.head} repo=owner/repo</result>`),
-    );
-    await app.emit('agent_end');
-    expect(app.sent.some((message) => message.customType === 'pr-boundary-fix-follow-up')).toBe(false);
-
-    append(input.sessionFile, triage());
+    appendSuccessfulRound(input, app.sent[0]!.details?.requiredLanes as ReviewLane[], 'awaiting');
+    append(input.sessionFile, markdownTriage());
+    await app.turn({ outcome: 'aborted' });
+    expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan']);
+    await app.turn();
+    await app.turn();
     await app.emit('agent_settled');
-    expect(app.sent.some((message) => message.customType === 'pr-boundary-fix-follow-up')).toBe(true);
+    expect(app.sent.slice(1)).toEqual([expect.objectContaining({ customType: 'pr-boundary-triage-correction',
+      display: true, content: expect.stringContaining('submit_review_triage') })]);
+    expect(readCompletion(input.identity).status).not.toBe('complete');
+    await app.submit();
+    await app.turn();
+    expect(app.markerAtFix).toEqual(['complete']);
   });
 
   it('REQ-AGENT-053 AC2: recovers an exact reviewer completion without its notification', async () => {
@@ -1665,7 +1652,7 @@ describe('Pi marker-or-dialog review ingress', () => {
       toolResult('current-ci', 'subagent'),
       notification('current-ci', `<result>CI_RESULT success\npr=42 head=${input.head} repo=owner/repo</result>`),
       record('earlier-head', lane), record(agentId, lane === 'doc-updater' ? 'code-reviewer' : 'doc-updater'),
-      record(agentId, lane, 'stopped'), abandoned, triage(),
+      record(agentId, lane, 'stopped'), abandoned,
     );
     const completion = () => readCompletion(input.identity, { root: join(input.home, '.codeflare/review-state/v1') }).status;
     const expectNoFix = async () => {
@@ -1673,6 +1660,8 @@ describe('Pi marker-or-dialog review ingress', () => {
       expect(completion()).not.toBe('complete');
       expect(app.sent.some(message => message.customType === 'pr-boundary-fix-follow-up')).toBe(false);
     };
+    app.ctx.sessionManager.getBranch = undefined;
+    expect(await app.submit()).toMatchObject({ isError: true });
     await expectNoFix(); // Full history alone cannot establish branch membership.
     app.ctx.sessionManager.getBranch = () => app.ctx.sessionManager.getEntries().filter(entry => entry.id !== abandoned.id);
     await expectNoFix(); // A matching completion on another branch cannot authorize FIX.
@@ -1680,10 +1669,8 @@ describe('Pi marker-or-dialog review ingress', () => {
     append(input.sessionFile, record(agentId, lane));
     await app.emit('agent_settled');
     expect(completion()).not.toBe('complete');
-    expect(app.sent.at(-1)?.customType).toBe('pr-boundary-triage-correction');
-
-    append(input.sessionFile, triage());
-    await app.emit('agent_settled');
+    await app.submit();
+    await app.turn();
     expect(completion()).toBe('complete');
     expect(app.sent.at(-1)?.customType).toBe('pr-boundary-fix-follow-up');
   });
@@ -1736,130 +1723,78 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(app.sent).toHaveLength(4);
 
     appendSuccessfulRound(input, app.sent[0]!.details?.requiredLanes as ReviewLane[], 'corrected');
-    await app.emit('agent_settled');
+    await app.submit();
+    await app.turn();
     expect(app.sent.at(-1)?.customType).toBe('pr-boundary-fix-follow-up');
   });
 
-  it('requests one triage republish when the table predates the final terminal result', async () => {
+  it('rejects premature and stale submissions without table or FIX, then uses only accepted decisions once', async () => {
     const input = fixture();
-    const app = await harness(input, []);
-    await app.emit('tool_result', boundary('git push origin feature', 'push-early-triage'));
+    let head = input.head;
+    const app = await harness(input, [], { queryHead: async () => head });
+    await app.emit('tool_result', boundary('git push origin feature', 'push-structured-triage'));
     await app.emit('agent_end');
     const lanes = app.sent[0]!.details?.requiredLanes as ReviewLane[];
-    const codeId = 'early-code';
-    const specId = 'early-spec';
-    const docId = 'early-doc';
-    append(input.sessionFile,
-      ...[codeId, specId].flatMap((id, index) => {
-        const lane = lanes[index]!;
-        return [
-          toolCall(id, 'subagent', {
-            subagent_type: lane,
-            run_in_background: true,
-            inherit_context: false,
-            prompt: reviewerPrompt(input.head, lane),
-          }),
-          toolResult(id, 'subagent'),
-          notification(id),
-        ];
-      }),
-      toolCall(docId, 'subagent', {
-        subagent_type: lanes[2],
-        run_in_background: true,
-        inherit_context: false,
-        prompt: reviewerPrompt(input.head, lanes[2]!),
-      }),
-      toolResult(docId, 'subagent'),
-      toolCall('early-ci', 'subagent', {
-        subagent_type: 'ci-monitor',
-        run_in_background: true,
-        inherit_context: false,
-        prompt: JSON.stringify({ repo: 'owner/repo', pr: 42, head: input.head, cwd: input.repo }),
-      }),
-      toolResult('early-ci', 'subagent'),
-      notification('early-ci', `<result>CI_RESULT success\npr=42 head=${input.head} repo=owner/repo</result>`),
-      triage(),
-    );
+    appendRoundLaunches(input, lanes, 'structured');
+    append(input.sessionFile, ...lanes.map((_, index) => notification(`structured-review-${index}`)),
+      notification('wrong-launch', `<result>CI_RESULT success\npr=42 head=${input.head} repo=owner/repo</result>`));
+    expect(await app.submit()).toMatchObject({ isError: true });
+    append(input.sessionFile, notification('structured-ci', `<result>CI_RESULT failure\npr=42 head=${input.head} repo=owner/repo</result>`));
+    head = input.base;
+    expect(await app.submit()).toMatchObject({ isError: true });
+    head = input.head;
+    const row = { finding: 'pipes | <script>\nand `code`', validity: 'confirmed', proposedFix: 'Rewrite everything', proportionality: 'too broad' };
+    for (const invalid of [
+      { finding: 'Missing fields' },
+      { ...row, decision: { action: 'accept', text: 'Wrong action' } },
+      { ...row, decision: { action: 'fix', text: '   ' } },
+      { ...row, finding: 'Exact-head CI', decision: { action: 'fix', text: 'Invented CI status' } },
+    ]) expect(await app.submit({ rows: [invalid] })).toMatchObject({ isError: true });
+    expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan']);
+    expect(readCompletion(input.identity).status).not.toBe('complete');
 
+    await app.submit({ rows: [
+      { ...row, decision: { action: 'fix', text: 'Narrow accepted correction' } },
+      { ...row, finding: 'low impact', decision: { action: 'defer', text: 'Deferred correction' } },
+      { ...row, finding: 'unproven', decision: { action: 'reject', text: 'Rejected correction' } },
+    ] });
+    await app.submit();
+    await app.emit('agent_end');
     await app.emit('agent_settled');
-    expect(app.sent.map((message) => message.customType)).toEqual(['pr-boundary-launch-plan']);
-
-    append(input.sessionFile,
-      notification(docId),
-      { type: 'message', id: `unchanged-${sequence += 1}`, message: { role: 'assistant', content: [{ type: 'text', text: 'Triage remains unchanged.' }] } },
-    );
+    expect(readCompletion(input.identity).status).not.toBe('complete');
+    expect(app.sent.slice(1)).toEqual([expect.objectContaining({ customType: 'pr-boundary-triage-report', display: true,
+      content: expect.stringContaining('pipes &#124; &lt;script&gt; and &#96;code&#96;') })]);
+    expect(app.sent[1]?.content).toContain('| Exact-head CI | Terminal exact-head failure | CI_RESULT failure |');
+    await app.turn();
+    await app.turn();
     await app.emit('agent_settled');
-    await app.emit('agent_settled');
-    expect(app.sent.map((message) => message.customType)).toEqual([
-      'pr-boundary-launch-plan',
-      'pr-boundary-triage-correction',
-    ]);
-    expect(app.sent[1]?.content).toContain('published before the final result');
-    expect(readCompletion(input.identity, { root: join(input.home, '.codeflare/review-state/v1') }).status).not.toBe('complete');
-
-    append(input.sessionFile, triage());
-    await app.emit('agent_settled');
-    await app.emit('agent_settled');
-    expect(app.sent.map((message) => message.customType)).toEqual([
-      'pr-boundary-launch-plan',
-      'pr-boundary-triage-correction',
-      'pr-boundary-fix-follow-up',
-    ]);
-    expect(readCompletion(input.identity, { root: join(input.home, '.codeflare/review-state/v1') }).status).toBe('complete');
+    expect(app.markerAtFix).toEqual(['complete']);
+    const fix = app.sent.at(-1)!;
+    expect(fix.customType).toBe('pr-boundary-fix-follow-up');
+    expect(fix.content).toContain('Narrow accepted correction');
+    for (const text of ['Rewrite everything', 'Deferred correction', 'Rejected correction', 'CI_RESULT failure']) {
+      expect(fix.content).not.toContain(text);
+    }
   });
 
-  it('requests one canonical triage correction when a terminal CI failure row is malformed', async () => {
+  it('allows retry after an interrupted submission without publishing or acknowledging it', async () => {
     const input = fixture();
     const app = await harness(input, []);
-    await app.emit('tool_result', boundary('git push origin feature', 'push-correct-triage'));
+    await app.emit('tool_result', boundary('git push origin feature', 'push-interrupted-triage'));
     await app.emit('agent_end');
-    const lanes = app.sent[0]!.details?.requiredLanes as ReviewLane[];
-    append(input.sessionFile,
-      ...lanes.flatMap((lane, index) => {
-        const id = `correct-triage-review-${index}`;
-        return [
-          toolCall(id, 'subagent', {
-            subagent_type: lane,
-            run_in_background: true,
-            inherit_context: false,
-            prompt: reviewerPrompt(input.head, lane),
-          }),
-          toolResult(id, 'subagent'),
-          ...(index === lanes.length - 1 ? [] : [notification(id)]),
-        ];
-      }),
-      triage(),
-      notification('correct-triage-review-2'),
-      toolCall('correct-triage-ci', 'subagent', {
-        subagent_type: 'ci-monitor',
-        run_in_background: true,
-        inherit_context: false,
-        prompt: JSON.stringify({ repo: 'owner/repo', pr: 42, head: input.head, cwd: input.repo }),
-      }),
-      toolResult('correct-triage-ci', 'subagent'),
-      notification('correct-triage-ci', `<result>CI_RESULT failure\npr=42 head=${input.head} repo=owner/repo</result>`),
-      malformedFailureTriage(),
-    );
+    appendSuccessfulRound(input, app.sent[0]!.details?.requiredLanes as ReviewLane[], 'interrupted');
 
+    await app.submit({ rows: [] }, 'aborted');
     await app.emit('agent_end');
-    await app.emit('agent_settled');
-
-    expect(readCompletion(input.identity, { root: join(input.home, '.codeflare/review-state/v1') }).status).not.toBe('complete');
-    expect(app.sent.map((message) => message.customType)).toEqual([
-      'pr-boundary-launch-plan',
-      'pr-boundary-triage-correction',
+    // Retry must work even before final settlement of the interrupted turn.
+    expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan']);
+    expect(readCompletion(input.identity).status).toBe('missing');
+    expect(await app.submit()).not.toMatchObject({ isError: true });
+    await app.turn();
+    expect(app.sent.map(message => message.customType)).toEqual([
+      'pr-boundary-launch-plan', 'pr-boundary-triage-report', 'pr-boundary-fix-follow-up',
     ]);
-    expect(app.sent[1]?.content).toContain('| Exact-head CI | Terminal exact-head failure | `CI_RESULT failure` | Required exact contract | Address exact-head CI before FIX |');
-
-    append(input.sessionFile, triage('failure', true));
-    await app.emit('agent_settled');
-
-    expect(readCompletion(input.identity, { root: join(input.home, '.codeflare/review-state/v1') }).status).toBe('complete');
-    expect(app.sent.map((message) => message.customType)).toEqual([
-      'pr-boundary-launch-plan',
-      'pr-boundary-triage-correction',
-      'pr-boundary-fix-follow-up',
-    ]);
+    expect(app.markerAtFix).toEqual(['complete']);
   });
 
   it('delivers review and FIX through native completion', async () => {
@@ -1868,9 +1803,11 @@ describe('Pi marker-or-dialog review ingress', () => {
     await app.emit('tool_result', boundary('git push origin feature', 'push-completion'));
     await app.emit('agent_end');
     appendSuccessfulRound(input, app.sent[0]!.details?.requiredLanes as ReviewLane[], 'completion');
-    await app.emit('agent_end');
+    await app.submit();
+    await app.turn();
     expect(app.sent.map((message) => message.customType)).toEqual([
       'pr-boundary-launch-plan',
+      'pr-boundary-triage-report',
       'pr-boundary-fix-follow-up',
     ]);
     expect(readCompletion(input.identity, { root: join(input.home, '.codeflare/review-state/v1') }).status).toBe('complete');

@@ -774,7 +774,7 @@ Older sync consumers assumed `fetchFileList()` returned an array and threw on pa
 
 **Fix detail:**
 
-[`graftVaultKeyRecovery`](../../src/routes/vault/native-sw.ts) rejects every non-array remote list, including on an empty local store. Valid empty arrays also abort before deletion when the local store or snapshot has files; only valid empty arrays with both stores empty succeed. The sync loop reports the error and retries later ([REQ-VAULT-025](../../sdd/spec/vault.md#req-vault-025-silverbullet-native-service-worker-runtime-graft) AC2/AC5-AC7).
+[`graftVaultKeyRecovery`](../../src/routes/vault/native-sw.ts) rejects every non-array remote list, including on an empty local store. Valid empty arrays also abort before deletion when the local store or snapshot has browser-sync files. Old excluded agent-memory copies do not count; see [the not-ready sync guard](vault.md#vault-not-ready-sync-guard). The sync loop reports the error and retries later ([REQ-VAULT-025](../../sdd/spec/vault.md#req-vault-025-silverbullet-native-service-worker-runtime-graft) AC2/AC5-AC7).
 
 If it recurs, verify the proxy's file-list endpoint returns JSON arrays and is not behind an unexpected redirect. For unintended Access redirects, see the `isSessionOidcMode` setup fix above; listing validation does not replace authentication.
 

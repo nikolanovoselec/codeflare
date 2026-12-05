@@ -33,9 +33,8 @@ type TranscriptFacts = {
   ciRequired: boolean;
   ciTerminal: boolean;
   ciResult?: 'success' | 'failure' | 'timeout';
-  triagePresent: boolean;
-  earlyTriagePresent: boolean;
-  triageComplete: boolean;
+  triageReady: boolean;
+  publishedTriageToolUseId?: string;
   lanes: Record<ReviewLane, { state: 'missing' | 'in-flight' | 'terminal'; toolUseId?: string }>;
   launchIssues: Array<{ toolUseId: string; target: ReviewLane | 'ci-monitor'; problems: string[] }>;
 };
@@ -50,6 +49,7 @@ type PlannedReviewHelpers = {
   reviewTranscriptFacts(input: {
     sessionFile: string;
     entries?: Record<string, unknown>[];
+    activeBranchKnown?: boolean;
     requiredLanes: ReviewLane[];
     ci?: { repository: string; repo: string; prNumber: number; head: string };
   }): TranscriptFacts;
@@ -127,27 +127,9 @@ function userMessage(content: string, timestamp = '2026-07-12T12:00:30.000Z'): R
   return sessionEntry('message', { timestamp, message: { role: 'user', content, timestamp: Date.parse(timestamp) } });
 }
 
-function assistantText(content: string, timestamp = '2026-07-12T12:03:00.000Z'): Record<string, unknown> {
-  return sessionEntry('message', {
-    timestamp,
-    message: {
-      role: 'assistant',
-      content: [{ type: 'text', text: content }],
-      provider: 'anthropic',
-      model: 'fixture',
-      usage: {},
-      stopReason: 'stop',
-      timestamp: Date.parse(timestamp),
-    },
-  });
-}
-
-function triageHeaderMessage(): Record<string, unknown> {
-  return assistantText('| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |');
-}
-
-function triageMessage(): Record<string, unknown> {
-  return assistantText('| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |\n|---|---|---|---|---|');
+function publishedTriage(head: string, boundaryToolUseId = 'push-1') {
+  return sessionEntry('custom_message', { customType: 'pr-boundary-triage-report', display: true,
+    details: { head, boundaryToolUseId, submissionToolUseId: 'approved-submission' } });
 }
 
 function toolResult(
@@ -700,7 +682,7 @@ describe('native Pi transcript review facts', () => {
       notification('spec-1', 'Error'),
     ]);
 
-    const facts = reviewTranscriptFacts({ sessionFile, requiredLanes: ALL_LANES });
+    const facts = reviewTranscriptFacts({ sessionFile, requiredLanes: ALL_LANES, activeBranchKnown: true });
     expect(facts.lanes).toEqual({
       'code-reviewer': { state: 'in-flight', toolUseId: 'code-1' },
       'spec-reviewer': { state: 'missing' },
@@ -708,77 +690,34 @@ describe('native Pi transcript review facts', () => {
     });
   });
 
-  it('REQ-AGENT-098: recognizes structural triage only after all reviewer notifications', async () => {
+  it('REQ-AGENT-098: binds the published triage to the active branch and terminal round', async () => {
     const { reviewTranscriptFacts } = await plannedHelpers();
     const head = 'b'.repeat(40);
     const reviewRange = `${'a'.repeat(40)}..${head}`;
-    const calls = [
-      { lane: 'code-reviewer' as const, id: 'code-1' },
-      { lane: 'spec-reviewer' as const, id: 'spec-1' },
-      { lane: 'doc-updater' as const, id: 'doc-1' },
-    ].map(({ lane, id }) => assistantTool(id, 'subagent', {
-      subagent_type: lane,
-      run_in_background: true,
-      inherit_context: false,
-      prompt: reviewerPrompt(lane, head, `review_range=${reviewRange}`),
-    }));
-    const window = reviewReminder(head, reviewRange);
-    const beforeFinalNotification = writeSession([
-      assistantTool('push-1', 'bash', { command: 'git push origin pi' }),
-      toolResult('push-1', 'bash'),
-      window,
-      ...calls,
-      notification('code-1'),
-      notification('spec-1'),
-      triageMessage(),
-      notification('doc-1'),
-    ]);
-    const afterFinalHeaderOnly = writeSession([
-      assistantTool('push-1', 'bash', { command: 'git push origin pi' }),
-      toolResult('push-1', 'bash'),
-      window,
-      ...calls,
-      notification('code-1'),
-      notification('spec-1'),
-      notification('doc-1'),
-      triageHeaderMessage(),
-    ]);
-    const afterFinalNotification = writeSession([
-      assistantTool('push-1', 'bash', { command: 'git push origin pi' }),
-      toolResult('push-1', 'bash'),
-      window,
-      ...calls,
-      notification('code-1'),
-      notification('spec-1'),
-      notification('doc-1'),
-      triageMessage(),
-    ]);
-    const afterDuplicateNotification = writeSession([
-      assistantTool('push-1', 'bash', { command: 'git push origin pi' }),
-      toolResult('push-1', 'bash'),
-      window,
-      ...calls,
-      notification('code-1'),
-      notification('spec-1'),
-      notification('doc-1'),
-      triageMessage(),
-      notification('code-1'),
-      assistantTool('code-2', 'subagent', {
-        subagent_type: 'code-reviewer', run_in_background: true, inherit_context: false,
-        prompt: reviewerPrompt('code-reviewer', head, `review_range=${reviewRange}`),
-      }),
-      notification('code-2'),
-    ]);
-
-    expect(reviewTranscriptFacts({ sessionFile: beforeFinalNotification, requiredLanes: ALL_LANES }).earlyTriagePresent).toBe(true);
-    expect(reviewTranscriptFacts({ sessionFile: beforeFinalNotification, requiredLanes: ALL_LANES }).triageComplete).toBe(false);
-    expect(reviewTranscriptFacts({ sessionFile: afterFinalHeaderOnly, requiredLanes: ALL_LANES }).earlyTriagePresent).toBe(false);
-    expect(reviewTranscriptFacts({ sessionFile: afterFinalHeaderOnly, requiredLanes: ALL_LANES }).triageComplete).toBe(false);
-    expect(reviewTranscriptFacts({ sessionFile: afterFinalNotification, requiredLanes: ALL_LANES }).triageComplete).toBe(true);
-    expect(reviewTranscriptFacts({ sessionFile: afterDuplicateNotification, requiredLanes: ALL_LANES }).triageComplete).toBe(true);
+    const common = [
+      assistantTool('push-1', 'bash', { command: 'git push origin pi' }), toolResult('push-1', 'bash'),
+      reviewReminder(head, reviewRange),
+      ...ALL_LANES.map(lane => assistantTool(lane, 'subagent', {
+        subagent_type: lane, run_in_background: true, inherit_context: false,
+        prompt: reviewerPrompt(lane, head, `review_range=${reviewRange}`),
+      })),
+      notification('code-reviewer'), notification('spec-reviewer'),
+    ];
+    const facts = (tail: Record<string, unknown>[], activeBranchKnown = true) => reviewTranscriptFacts({
+      sessionFile: writeSession([...common, ...tail]), requiredLanes: ALL_LANES, activeBranchKnown,
+    });
+    const last = notification('doc-updater');
+    expect(facts([]).triageReady).toBe(false);
+    for (const tail of [[publishedTriage(head), last], [last, publishedTriage(head, 'other-round')],
+      [last, publishedTriage('a'.repeat(40))]]) {
+      expect(facts(tail).triageReady).toBe(true);
+      expect(facts(tail).publishedTriageToolUseId).toBeUndefined();
+    }
+    expect(facts([last, publishedTriage(head)], false).publishedTriageToolUseId).toBeUndefined();
+    expect(facts([last, publishedTriage(head)]).publishedTriageToolUseId).toBe('approved-submission');
   });
 
-  it('REQ-AGENT-098: first public reviewer result keeps triage complete after later terminal evidence', async () => {
+  it('REQ-AGENT-098: first public reviewer result keeps published triage eligible after later terminal evidence', async () => {
     const { reviewTranscriptFacts } = await plannedHelpers();
     const head = 'b'.repeat(40);
     const reviewRange = `${'a'.repeat(40)}..${head}`;
@@ -807,7 +746,7 @@ describe('native Pi transcript review facts', () => {
           text: `Agent: ${agentId}\nType: ${lane} | Status: completed\nResult: reviewed`,
         }),
       ]),
-      triageMessage(),
+      publishedTriage(head),
       assistantTool('result-code-late', 'get_subagent_result', { agent_id: 'agent-code', wait: true, verbose: false }),
       toolResult('result-code-late', 'get_subagent_result', false, {
         text: 'Agent: agent-code\nType: code-reviewer | Status: completed\nResult: reviewed again',
@@ -821,7 +760,7 @@ describe('native Pi transcript review facts', () => {
       'spec-reviewer': { state: 'terminal', toolUseId: 'spec-1' },
       'doc-updater': { state: 'terminal', toolUseId: 'doc-1' },
     });
-    expect(facts.triageComplete).toBe(true);
+    expect(facts.publishedTriageToolUseId).toBe('approved-submission');
   });
 
   it('REQ-AGENT-071/REQ-AGENT-074: keeps unmatched reviewer calls in flight until native terminal notification', async () => {
@@ -997,65 +936,16 @@ describe('native Pi transcript review facts', () => {
         }),
         toolResult('ci-current', 'subagent'),
       ];
-      const beforeTerminal = writeSession([...common, assistantText('| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |\n|---|---|---|---|---|')]);
-      const beforeFacts = reviewTranscriptFacts({
-        sessionFile: beforeTerminal,
-        requiredLanes: ALL_LANES,
+      const facts = (...tail: Record<string, unknown>[]) => reviewTranscriptFacts({
+        sessionFile: writeSession([...common, ...tail]),
+        requiredLanes: ALL_LANES, activeBranchKnown: true,
         ci: { repository: 'owner/repo', repo: '/repo with spaces', prNumber: 42, head },
       });
-      expect(beforeFacts.ciRequired).toBe(true);
-      expect(beforeFacts.ciTerminal).toBe(false);
-      expect(beforeFacts.triageComplete).toBe(false);
-
-      const afterTerminal = writeSession([
-        ...common,
-        assistantText('| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |\n|---|---|---|---|---|'),
-        ciNotification('ci-current', result, head),
-        assistantText('| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |\n|---|---|---|---|---|'),
-      ]);
-      const afterFacts = reviewTranscriptFacts({
-        sessionFile: afterTerminal,
-        requiredLanes: ALL_LANES,
-        ci: { repository: 'owner/repo', repo: '/repo with spaces', prNumber: 42, head },
+      expect(facts(publishedTriage(head))).toMatchObject({ ciRequired: true, ciTerminal: false, triageReady: false });
+      expect(facts(ciNotification('ci-current', result, 'c'.repeat(40))).triageReady).toBe(false);
+      expect(facts(ciNotification('ci-current', result, head))).toMatchObject({
+        ciTerminal: true, ciResult: result, triageReady: true,
       });
-      expect(afterFacts.ciTerminal).toBe(true);
-      expect(afterFacts.ciResult).toBe(result);
-      expect(afterFacts.triagePresent).toBe(true);
-      expect(afterFacts.triageComplete).toBe(result === 'success');
-
-      if (result !== 'success') {
-        for (const misleadingRow of [
-          `| Reviewer | VALID | CI parser ignored ${result} wording | proportional | none |`,
-          `| exact-head ci | VALID | CI_RESULT ${result} | proportional | none |`,
-          `| Exact-head CI | VALID | CI_RESULT ${result} was not observed | proportional | none |`,
-        ]) {
-          const misleading = writeSession([
-            ...common,
-            ciNotification('ci-current', result, head),
-            assistantText('| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |\n|---|---|---|---|---|\n' + misleadingRow),
-          ]);
-          const misleadingFacts = reviewTranscriptFacts({
-            sessionFile: misleading,
-            requiredLanes: ALL_LANES,
-            ci: { repository: 'owner/repo', repo: '/repo with spaces', prNumber: 42, head },
-          });
-          expect(misleadingFacts.triagePresent).toBe(true);
-          expect(misleadingFacts.triageComplete).toBe(false);
-        }
-
-        for (const proposedFix of [`CI_RESULT ${result}`, `\`CI_RESULT ${result}\``]) {
-          const withCiOutcome = writeSession([
-            ...common,
-            ciNotification('ci-current', result, head),
-            assistantText('| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |\n|---|---|---|---|---|\n| Exact-head CI | VALID | ' + proposedFix + ' | proportional | fix CI |'),
-          ]);
-          expect(reviewTranscriptFacts({
-            sessionFile: withCiOutcome,
-            requiredLanes: ALL_LANES,
-            ci: { repository: 'owner/repo', repo: '/repo with spaces', prNumber: 42, head },
-          }).triageComplete).toBe(true);
-        }
-      }
     }
   });
 
