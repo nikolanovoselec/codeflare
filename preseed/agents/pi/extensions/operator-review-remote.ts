@@ -239,9 +239,10 @@ export function registerOperatorReviewRemote(pi: ReviewPi, dependencies: Depende
   };
   pi.on('session_start', async (_event, ctx) => {
     stop();
-    const entry = ctx.sessionManager.getBranch().filter((item: any) => item.type === 'custom'
+    const entry = ctx.sessionManager.getBranch().filter(item => item.type === 'custom'
       && (item.customType === ROUND_ENTRY || item.customType === PENDING_ENTRY)).at(-1);
-    const saved = entry?.data as Pending | undefined;
+    if (!entry || entry.type !== 'custom') return;
+    const saved = entry.data as Pending | undefined;
     if (!saved || !sha.test(saved.head) || !Number.isSafeInteger(saved.startedAt)
       || saved.sessionFile && saved.sessionFile !== ctx.sessionManager.getSessionFile?.()) return;
     if (entry.customType === PENDING_ENTRY) {

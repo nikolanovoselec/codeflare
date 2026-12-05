@@ -726,7 +726,7 @@ describe('native Pi transcript review facts', () => {
       { lane: 'spec-reviewer', callId: 'spec-1', agentId: 'agent-spec', resultId: 'result-spec' },
       { lane: 'doc-updater', callId: 'doc-1', agentId: 'agent-doc', resultId: 'result-doc' },
     ];
-    const sessionFile = writeSession([
+    const entries = [
       assistantTool('push-1', 'bash', { command: 'git push origin pi' }),
       toolResult('push-1', 'bash'),
       reviewReminder(head, reviewRange),
@@ -752,9 +752,9 @@ describe('native Pi transcript review facts', () => {
         text: 'Agent: agent-code\nType: code-reviewer | Status: completed\nResult: reviewed again',
       }),
       notification('code-1'),
-    ]);
+    ];
 
-    const facts = reviewTranscriptFacts({ sessionFile, requiredLanes: ALL_LANES });
+    const facts = reviewTranscriptFacts({ sessionFile: writeSession(entries), entries, requiredLanes: ALL_LANES, activeBranchKnown: true });
     expect(facts.lanes).toEqual({
       'code-reviewer': { state: 'terminal', toolUseId: 'code-1' },
       'spec-reviewer': { state: 'terminal', toolUseId: 'spec-1' },

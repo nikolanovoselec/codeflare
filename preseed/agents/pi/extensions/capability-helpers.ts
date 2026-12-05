@@ -157,6 +157,18 @@ function activePlanTools(pi: ToolActivationPi, ctx: SessionContext): string[] | 
   return registeredTools(pi, [...allowedNames, ...PLAN_HELPER_TOOLS]);
 }
 
+function reviewTriageAllowed(ctx: SessionContext, active: ReadonlySet<string>, planActive: boolean): boolean {
+  return !ctx.sessionManager?.getHeader?.()?.parentSession && !planActive
+    && !isExclusiveActiveTool(active, INLINE_EDIT_RESULT_TOOL);
+}
+
+// A Git boundary can open Review after the run's initial filter has fired.
+export function exposeReviewTriageInCurrentRun(pi: ToolActivationPi, ctx: SessionContext): void {
+  if (reviewTriageAllowed(ctx, new Set(pi.getActiveTools()), activePlanTools(pi, ctx) !== undefined)) {
+    activateRegisteredTools(pi, [SUBMIT_REVIEW_TRIAGE]);
+  }
+}
+
 export function registerInitialToolFilter(
   pi: InitialToolFilterPi,
   goalToolVisibility: () => GoalToolVisibility | undefined = configuredGoalToolVisibility,
@@ -176,7 +188,7 @@ export function registerInitialToolFilter(
     const planTools = activePlanTools(pi, ctx);
     const tools = (planTools ?? (alwaysVisible || latestGoalStatus(ctx) !== undefined
       ? goalTools() : initialActiveTools(pi))).filter(name => name !== SUBMIT_REVIEW_TRIAGE);
-    if (!parentSession && !planTools) {
+    if (reviewTriageAllowed(ctx, activeBeforeFilter, planTools !== undefined)) {
       // Query the live owner on the session's event bus; independently loaded
       // extensions need not share JavaScript module state.
       const request: ReviewTriageExposureRequest = { ctx, includeTriage: () => { tools.push(SUBMIT_REVIEW_TRIAGE); } };

@@ -460,9 +460,11 @@ A Claude round runs headless lanes through `run-review-lane.sh`; caller `--range
 
 CI monitors wait for all observed exact-head terminal checks/workflows, then the complete terminal fingerprint across two polls, rather than returning on the first failed row. Failure evidence includes all failed/cancelled rows ([REQ-AGENT-068](../../sdd/spec/agents.md#req-agent-068-independent-pi-ci-monitoring), [REQ-AGENT-070](../../sdd/spec/agents.md#req-agent-070-claude-on-demand-ci-monitoring-policy), [REQ-AGENT-125](../../sdd/spec/agents.md#req-agent-125-pi-ci-result-and-launch-checkpoint)).
 
-If FIX is absent, verify every required reviewer and exact-head CI result. In local Pi, use `submit_review_triage`; the tool posts the table and fills the CI row. A table typed into chat does not unlock FIX ([REQ-AGENT-214](../../sdd/spec/agents.md#req-agent-214-premature-review-triage-correction)). Claude still requires the exact CI failure or timeout row in its verdict.
+If FIX is absent, verify every required reviewer result. For required CI, recover the exact monitor launch’s full result and check the `CI_RESULT` against the repository, PR, and head. A completed badge is not a timeout. If neither a matching verdict nor an explicit timeout in that launch’s native result is present, report missing evidence without submitting triage.
 
-After a valid Pi submission, a warning names any remaining FIX delivery failure ([REQ-AGENT-244 AC6](../../sdd/spec/agents.md#req-agent-244-exact-round-review-completion)). If GitHub verification or marker storage recovers, later settlement can continue the live round. A changed or ineligible identity discards it. Verify the exact identity and completion; do not infer completion from the warning.
+In local Pi, `submit_review_triage` posts the table and fills the CI row. End the following turn without tool calls so Pi can issue FIX. A table typed into chat does not unlock FIX ([REQ-AGENT-214](../../sdd/spec/agents.md#req-agent-214-premature-review-triage-correction)). Claude still requires the exact CI failure or timeout row in its verdict.
+
+At FIX delivery, Pi warns about PR revalidation or marker write/verification failures when UI notifications are available ([REQ-AGENT-244 AC6](../../sdd/spec/agents.md#req-agent-244-exact-round-review-completion)). If GitHub verification or marker storage recovers, later settlement can continue the live round. Head drift or lost eligibility discards it. Verify completion separately.
 
 Marker writes acknowledge locally before ordinary R2 cadence/final sync, with no review-specific sync. Another clone/device may ask again before convergence; that is safer than claiming undurable completion ([REQ-STOR-027](../../sdd/spec/storage.md#req-stor-027-review-completion-marker-sync)).
 

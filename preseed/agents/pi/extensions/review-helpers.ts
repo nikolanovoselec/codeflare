@@ -1131,7 +1131,7 @@ export function reviewTranscriptFacts(input: {
         };
         for (let index = entryIndex + 1; index < later.length; index += 1) {
           const notification = nativeNotification(later[index]!);
-          if (notification?.toolUseId !== call.id || !notification.succeeded) continue;
+          if (!notification || notification.toolUseId !== call.id || !notification.succeeded) continue;
           const result = /<result>([\s\S]*?)<\/result>/.exec(notification.text)?.[1];
           if (!result) continue;
           // If the monitor's own verdict is missing, only an explicit Bash

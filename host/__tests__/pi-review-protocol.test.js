@@ -185,6 +185,22 @@ test('REQ-AGENT-170/214: the finalizer exposes triage only in the owning root ro
   ]);
 });
 
+test('REQ-AGENT-170: a review opened during a run can submit triage without a second run start', async t => {
+  const f = fixture(t);
+  const app = f.application();
+  await app.emit('before_agent_start');
+  assert.ok(!app.activeTools().includes('submit_review_triage'));
+  await app.emit('tool_result', f.push('same-run'));
+  f.terminal(app.messages[0]);
+  assert.ok(app.activeTools().includes('submit_review_triage'));
+  await app.submit();
+  await app.turn();
+  assert.equal(f.status(), 'complete');
+  assert.deepEqual(app.messages.map(message => message.customType), [
+    'pr-boundary-launch-plan', 'pr-boundary-triage-report', 'pr-boundary-fix-follow-up',
+  ]);
+});
+
 test('REQ-AGENT-098/170: generic CI completion waits for the exact verdict on the active branch, then releases one FIX', async t => {
   const f = fixture(t);
   const app = f.application();

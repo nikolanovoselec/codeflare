@@ -1073,9 +1073,6 @@ jobs:
       - name: Type check Review against the lock-matched Pi SDK
         run: ./node_modules/.bin/tsc --project preseed/agents/pi/tsconfig.review.json
 
-      - name: Verify packed Pi prompt Review tool registration
-        run: node --test preseed/agents/pi/test/review-packaged-tools.test.mjs
-
       - name: Verify upstream Codex prompt-cache request behavior
         run: node --test preseed/agents/pi/test/codex-prompt-cache.test.mjs
 
@@ -1128,6 +1125,11 @@ jobs:
                 > "$RUNNER_TEMP/pi-runtime-context-$mode.json"
             )
           done
+
+      - name: Verify materialized Pi seed Review tool registration
+        env:
+          CODEFLARE_PI_REVIEW_SEED_ROOT: ${{ runner.temp }}/pi-seed
+        run: node --test preseed/agents/pi/test/review-packaged-tools.test.mjs
 
       - name: Verify real Pi runtime reports
         env:

@@ -18,6 +18,7 @@ import {
 } from "./active-repo-memory";
 import {
   activateRegisteredTools,
+  exposeReviewTriageInCurrentRun,
   REQUEST_REVIEW_TRIAGE_EXPOSURE,
   SUBMIT_REVIEW_TRIAGE,
   type ReviewTriageExposureRequest,
@@ -731,9 +732,11 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       const round = activeRound;
       if (!round || !ownsRound(ctx, round)) return message("No active local review round.", true);
       if (round.submission) return message("Triage already submitted for this round. End without further tool calls.");
-      if (!Value.Check(triageParameters, params)
-        || params.rows.some(({ finding }) => finding.trim().toLowerCase() === CI_FINDING.toLowerCase())) {
-        return message("Submit complete triage rows with a fix, defer, or reject decision. The Exact-head CI status row is generated automatically.", true);
+      if (!Value.Check(triageParameters, params)) return message("Submit complete triage rows with a fix, defer, or reject decision.", true);
+      // Backend TypeBox and the runtime SDK use different TypeBox versions.
+      const { rows } = params as Static<typeof triageParameters>;
+      if (rows.some(({ finding }) => finding.trim().toLowerCase() === CI_FINDING.toLowerCase())) {
+        return message("The Exact-head CI status row is generated automatically.", true);
       }
       if (!triageReady(round, roundFacts(ctx, round))) return message("Wait for the required reviewer and exact-head CI results before submitting.", true);
       const refreshed = await refreshRound(ctx, round);
@@ -744,7 +747,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (round.submission) return message("Triage already submitted for this round. End without further tool calls.");
       const facts = roundFacts(ctx, round);
       if (!triageReady(round, facts)) return message("The required reviewer and exact-head CI evidence is no longer available.", true);
-      round.submission = { toolUseId, rows: params.rows, ciResult: round.ciEvent ? facts.ciResult : undefined };
+      round.submission = { toolUseId, rows, ciResult: round.ciEvent ? facts.ciResult : undefined };
       return message("Triage submitted. End without further tool calls. Do not apply fixes until the separate FIX directive.");
     },
   });
@@ -912,6 +915,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         launchRejectionsDelivered: new Set(),
       };
       activeRound = round;
+      if (ownsRound(ctx, round)) exposeReviewTriageInCurrentRun(pi, ctx);
       sendLaunchMessage(pi, ctx, {
         repo: round.repo,
         pr: round.pr,
