@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import type { ExtensionAPI, TurnEndEvent, TurnEndEventResult } from "@earendil-works/pi-coding-agent";
 import { cloneTargetHadGit, cloneTargetPath, rememberCloneTargetHadGit } from "./graphify-helpers";
 import {
+  compoundRestPrCandidate,
   findGitRoot,
   recallActiveRepo,
   rememberActiveRepoFromToolResult,
@@ -36,6 +37,7 @@ import {
   matchesCreatedPr,
   REVIEW_HEAD_RETRY_DELAYS_MS,
   createdRestPrTarget,
+  restPrReceipt,
   attributableReviewInvocation,
   resultText,
   type CreatedPrTarget,
@@ -111,6 +113,7 @@ function fullSha(value: string | undefined): value is string {
 
 function isProtectedPr(pr: PrState | undefined): pr is PrState {
   return Boolean(pr
+    && Number.isSafeInteger(pr.number) && pr.number > 0
     && ["OPEN", "CLOSED", "MERGED"].includes(pr.state)
     && (pr.baseRefName === "main" || pr.baseRefName === "master" || pr.baseRefName === "develop")
     && fullSha(pr.headRefOid));
@@ -220,7 +223,7 @@ async function currentReview(
       continue;
     }
     if (createdPr && !matchesCreatedPr(createdPr, pr)) return undefined;
-    if (createdPr?.revision) {
+    if (createdPr) {
       const [currentBranch, currentHead] = await Promise.all([
         (dependencies.queryBranch ?? queryBranch)(root),
         (dependencies.queryHead ?? queryHead)(root, "HEAD"),
@@ -568,6 +571,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     command: string;
   }>>();
 
+  const beforeCreation = new Map<string, { repo: string; branch: string; head: string; priorNumber: number }>();
+
   const clearRound = (): void => {
     activeRound = undefined;
   };
@@ -581,6 +586,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     createdPr?: CreatedPrTarget,
     consentedLaunch?: ConsentedLaunch,
     isCurrent = () => true,
+    expectedCheckout?: { branch: string; head: string },
   ): Promise<void> => {
     const epoch = generation;
     const current = () => isCurrent() && generation === epoch;
@@ -602,6 +608,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     const discovered = await currentReview(ctx, dependencies, repo, ciEvent, command, createdPr,
       (branch, head) => { deliveryCheckout = { branch, head }; });
     if (!current()) return;
+    if (expectedCheckout && (deliveryCheckout?.branch !== expectedCheckout.branch
+      || deliveryCheckout?.head !== expectedCheckout.head)) return;
     if (discovered === PR_LOOKUP_FAILED && ciEvent) return reportLaunchBlocked();
     let review = discovered === PR_LOOKUP_FAILED ? undefined : discovered;
     let entries: Record<string, any>[] | undefined;
@@ -616,7 +624,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         || saved?.repo !== repo || saved.head !== deliveryCheckout?.head || saved.branch !== deliveryCheckout?.branch
         || (saved.event !== "push" && saved.event !== "pr-create") || typeof saved.command !== "string") continue;
       let target: CreatedPrTarget | undefined;
-      if (classifyReviewBoundaryCommand(saved.command).kind === "pr-create") {
+      if (typeof saved.createdPrUrl === 'string' || classifyReviewBoundaryCommand(saved.command).kind === "pr-create") {
         target = typeof saved.createdPrUrl === "string" ? createdPrTarget(saved.createdPrUrl) : undefined;
         if (!target) continue;
         // Legacy REST entries normalized pipelines to a standalone POST and lost the revision.
@@ -763,6 +771,22 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     ]).then(([branch, head]) => ({ repo, branch, head, command: invocation.command })));
   };
 
+  pi.on("tool_call", async (event, ctx) => {
+    if (process.env.ENTERPRISE_MODE === 'active' || !rootSessionFile(ctx)) return;
+    const id = event?.toolCallId;
+    const candidate = compoundRestPrCandidate(event, ctx.cwd);
+    if (typeof id !== 'string' || !candidate || !reviewEnabled(candidate.repo)) return;
+    const repo = candidate.repo;
+    const [branch, head] = await Promise.all([
+      (dependencies.queryBranch ?? queryBranch)(repo), (dependencies.queryHead ?? queryHead)(repo, 'HEAD'),
+    ]);
+    if (!branch || !fullSha(head)) return;
+    const prior = await dependencies.queryPr(repo, branch);
+    // gh pr view can return the most recent closed or merged PR on this branch.
+    if (prior === undefined || (prior !== PR_LOOKUP_FAILED && ['CLOSED', 'MERGED'].includes(prior.state))) {
+      beforeCreation.set(id, { repo, branch, head, priorNumber: prior?.number ?? 0 });
+    }
+  });
   pi.on("tool_call", recordCloneTargetState);
   pi.on("tool_call", recordMergeState);
   pi.on("tool_execution_start", recordCloneTargetState);
@@ -779,6 +803,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   pi.on("session_start", async (_event, ctx) => {
     generation += 1;
     dialogsInFlight.clear();
+    beforeCreation.clear();
     autonomyOverride = false;
     activeRound = undefined;
     if (!globalPrunePerformed && rootSessionFile(ctx)) {
@@ -793,7 +818,11 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     isCurrent = () => true): Promise<void> => {
     const toolUseId = event?.toolCallId ?? event?.toolUseId ?? event?.id;
     const beforePromise = typeof toolUseId === "string" ? mergeBefore.get(toolUseId) : undefined;
-    if (typeof toolUseId === "string") mergeBefore.delete(toolUseId);
+    const creationCheckout = typeof toolUseId === 'string' ? beforeCreation.get(toolUseId) : undefined;
+    if (typeof toolUseId === "string") {
+      mergeBefore.delete(toolUseId);
+      beforeCreation.delete(toolUseId);
+    }
     if (!successful(event)) return;
     rememberActiveRepoFromToolResult(event, ctx.cwd);
     const boundary = latestBoundary(event, ctx.cwd);
@@ -820,6 +849,17 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       }
       await evaluate(ctx, repo, boundary.toolUseId, boundary.classification.event, invocation.command, createdPr, consentedLaunch, isCurrent);
       return;
+    }
+    if (process.env.ENTERPRISE_MODE !== 'active' && typeof toolUseId === 'string') {
+      const candidate = compoundRestPrCandidate(event, ctx.cwd);
+      if (candidate) {
+        const receipt = restPrReceipt(event, candidate.repository);
+        if (receipt && creationCheckout?.repo === candidate.repo && receipt.number > creationCheckout.priorNumber) {
+          await evaluate(ctx, candidate.repo, toolUseId, 'pr-create', candidate.command, receipt,
+            consentedLaunch, isCurrent, creationCheckout);
+        }
+        return;
+      }
     }
     if (!beforePromise || typeof toolUseId !== "string") return;
     const before = await beforePromise;
@@ -969,7 +1009,9 @@ export async function queryPr(repo: string, runner: QueryRunner = execFileAsync,
     const args = ["pr", "view", ...(target ? [target] : []), "--json", "state,baseRefName,headRefOid,headRefName,number,isDraft,mergeCommit"];
     const { stdout } = await runner("gh", args, { cwd: repo, encoding: "utf8", timeout: 10_000 });
     const value = JSON.parse(String(stdout)) as PrState;
-    return isProtectedPr(value) ? value : undefined;
+    // Only an explicit GitHub miss proves absence. Existing PRs against
+    // unprotected bases must still count in a creation preflight.
+    return value && Number.isSafeInteger(value.number) && value.number > 0 ? value : PR_LOOKUP_FAILED;
   } catch (error) {
     const stderr = String((error as { stderr?: unknown })?.stderr ?? "");
     return /no pull requests found|could not resolve to a pullrequest/i.test(stderr) ? undefined : PR_LOOKUP_FAILED;

@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { createReviewEnforcement, successful, type ReviewEnforcementController } from './review-enforcement';
 import { createOperatorReviewRemote, githubRepository, type OperatorReviewRemoteController } from './operator-review-remote';
-import { findGitRoot, recallActiveRepo, resolveShellInvocationRepo, shellInvocations, type ShellInvocation } from './active-repo-memory';
+import { compoundRestPrCandidate, findGitRoot, recallActiveRepo, resolveShellInvocationRepo, shellInvocations, type ShellInvocation } from './active-repo-memory';
 import { cloneTargetHadGit, cloneTargetPath, rememberCloneTargetHadGit } from './graphify-helpers';
 import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdRestPrTarget, isReviewTransitionSuspended, resultText, reviewApiPrCreationRepository } from './review-helpers';
 
@@ -71,6 +71,11 @@ export function registerOperatorReviewSelector(pi: SelectorPi, dependencies: Dep
         .filter(item => Boolean(classifyReviewBoundaryCommand(item.command).kind))
       : [];
     const attributed = attributableReviewInvocation(event, candidates, name === 'tool_result', localRestPipeline);
+    if (!attributed && localRestPipeline && process.env.SESSION_MODE !== 'default'
+      && (name === 'tool_call' || name === 'tool_result') && compoundRestPrCandidate(event, (ctx as { cwd: string }).cwd)) {
+      for (const handler of handlers.local.get(name) ?? []) await handler(event, ctx);
+      return;
+    }
     const last = candidates.at(-1);
     if (!attributed && last && reviewApiPrCreationRepository(last.command)) return;
     const invocation = name === 'tool_execution_start' ? undefined : attributed;

@@ -346,10 +346,18 @@ export function reviewRestBodyPipeline(command: string): { index: number; comman
   return { index: segments.length - 1, command: `gh api -X POST ${endpoint}/pulls --input -` };
 }
 
+// The compound path only looks for one foreground PR POST. Other shell
+// segments and the response projection are not proof that creation happened.
+export function compoundRestPrCommand(segments: ExecutableShellSegment[]): string | undefined {
+  if (segments.length < 2 || segments.some(segment => segment.separatorAfter === '&')) return undefined;
+  const posts = segments.filter(segment => /^gh\s+api\s/.test(segment.command)
+    && reviewApiPrCreationRepository(segment.command.replace('repos/{owner}/{repo}/pulls', 'repos/placeholder/placeholder/pulls')));
+  return posts.length === 1 ? posts[0]?.command : undefined;
+}
+
 /** Admit one REST response, never aggregate output from multiple commands. */
 export function createdRestPrTarget(event: any, repository: string, localRestPipeline = false): CreatedPrTarget | undefined {
   if (!successfulShellResult(event)) return undefined;
-  const result = event?.result;
   const command = standaloneShellSource(event);
   if (typeof command !== "string") return undefined; // Batches have no per-invocation receipt.
   const pipeline = localRestPipeline && (event?.toolName === 'bash' || event?.toolName === 'Bash')
@@ -363,6 +371,12 @@ export function createdRestPrTarget(event: any, repository: string, localRestPip
   if (commands.length !== 1 || !words || shellCommandExecutable(words) !== "gh"
     || apiPrCreationRepository(shellCommandArguments(words, "gh"), true) !== repository) return undefined;
 
+  return restPrReceipt(event, repository, pipeline !== undefined);
+}
+
+export function restPrReceipt(event: any, repository?: string, requireRevision = false): CreatedPrTarget | undefined {
+  if (!successfulShellResult(event)) return undefined;
+  const result = event?.result;
   // Do not stitch diagnostics, multiple content blocks or multiple records into a receipt.
   const output = [event.content, event.stdout, event.text, result?.content, result?.stdout, result?.text,
     typeof result === "string" ? result : undefined]
@@ -379,13 +393,14 @@ export function createdRestPrTarget(event: any, repository: string, localRestPip
   }
   const record = receipt && typeof receipt === "object" && !Array.isArray(receipt)
     ? receipt as Record<string, unknown> : undefined;
-  const revision = pipeline ? createdPrRevision(record?.head, record?.base) : undefined;
-  if (pipeline && (!record || Object.keys(record).length !== 4 || !Number.isSafeInteger(record.number)
+  const revision = createdPrRevision(record?.head, record?.base);
+  if ((typeof record?.head === 'string' || typeof record?.base === 'string') && !revision) return undefined;
+  if (requireRevision && (!record || Object.keys(record).length !== 4 || !Number.isSafeInteger(record.number)
     || typeof record.html_url !== 'string' || !revision)) return undefined;
   const url = typeof receipt === "string" ? receipt : record?.html_url ?? record?.url;
   if (typeof url !== "string" || !prWebUrl.test(url)) return undefined;
   const target = createdPrTarget(url);
-  return target?.repository === repository && (record?.number === undefined || record.number === target.number)
+  return target && (!repository || target.repository === repository) && (record?.number === undefined || record.number === target.number)
     ? (revision ? { ...target, revision } : target) : undefined;
 }
 
