@@ -68,7 +68,7 @@ const ConnectCard: Component<{ compact?: boolean; connected?: boolean; reconnect
         type="button"
         ref={setBtnRef}
         class={props.connected ? 'icon-button' : props.compact ? 'dashboard-github-card__empty dashboard-github-card__connect' : 'github-connect-btn'}
-        aria-label={props.connected ? 'Manage GitHub connection' : props.compact && props.reconnect ? 'CLICK HERE TO RECONNECT GITHUB' : props.compact ? 'NOT CONNECTED. CONNECT GITHUB.' : undefined}
+        aria-label={props.connected ? 'Manage GitHub connection' : props.compact && props.reconnect ? 'CLICK HERE TO RECONNECT GITHUB' : props.compact ? 'NOT CONNECTED CONNECT GITHUB' : undefined}
         title={props.connected ? 'Manage GitHub connection' : undefined}
         data-testid={props.connected || props.compact ? undefined : 'github-connect-btn'}
         data-href={githubConnectUrl()}
@@ -80,8 +80,8 @@ const ConnectCard: Component<{ compact?: boolean; connected?: boolean; reconnect
             <Show when={!props.connected}><span>{props.reconnect ? 'Reconnect GitHub' : 'Connect GitHub'}</span></Show>
           </>
         }>
-          <span>{props.reconnect ? 'CLICK HERE TO' : 'NOT CONNECTED.'}</span>
-          <span>{props.reconnect ? 'RECONNECT GITHUB' : 'CONNECT GITHUB.'}</span>
+          <span>{props.reconnect ? 'CLICK HERE TO' : 'NOT CONNECTED'}</span>
+          <span>{props.reconnect ? 'RECONNECT GITHUB' : 'CONNECT GITHUB'}</span>
         </Show>
       </button>
       <Show when={githubStore.status?.signInUrl}>

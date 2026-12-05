@@ -506,7 +506,7 @@ Use an authorized account with GitHub enabled and select **Vibe**. Check [drawer
 
 At desktop and tablet widths, open and close the drawer with reduced motion off. Record the top edge of **+ New Session** before, during, and after both transitions. It stays vertically steady as closing reverses the opening motion ([REQ-GITHUB-331](../../sdd/spec/github.md#req-github-331-vibe-drawer-motion)).
 
-With GitHub enabled, check both a disconnected account and a `409 NOT_CONNECTED` list response. GitHub Details shows **NOT CONNECTED.** and **CONNECT GITHUB.** on two centered black strips. In a fixture with corporate sign-in configured, the button opens the corporate sign-in dialog ([REQ-GITHUB-332 AC7](../../sdd/spec/github.md#req-github-332-vibe-repository-list-recovery)).
+With GitHub enabled, check both a disconnected account and a `409 NOT_CONNECTED` list response. GitHub Details shows **NOT CONNECTED** and **CONNECT GITHUB** on two centered black strips. In a fixture with corporate sign-in configured, the button opens the corporate sign-in dialog ([REQ-GITHUB-332 AC7](../../sdd/spec/github.md#req-github-332-vibe-repository-list-recovery)).
 
 With a connected account, verify that clicking `@username` opens the profile in a new tab. For [Vibe repository shortcuts](../../sdd/spec/github.md#req-github-327-vibe-repository-shortcuts), use an authorized fixture with a settled owned-counts response of `{"counts":null}` and at least four loaded, accessible repositories with distinct activity timestamps. Shortcuts use `pushed_at` (any branch) when valid, otherwise `updated_at`, for both order and age. Confirm the loading notice is gone and no verified count is shown; a pending request or a verified public-only count does not qualify.
 
