@@ -113,6 +113,7 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
     const retryResult = gate<'merged' | 'pending' | 'skipped' | 'http-504'>('pending');
     const retryDestroy = holdRetryDestroy ? gate<void>(undefined) : undefined;
     let retrying = false;
+    let retrySnapshot: string | undefined;
     let snapshotLookupUnavailable = false;
     let mergeRequest: { intent: string; snapshotId: string; deadline: number; allowPersonalPiProviders: boolean } | undefined;
     let token = `fixture-token-${label}`;
@@ -122,7 +123,7 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
       interceptOutboundHttps: () => {},
       start: async ({ envVars }: { envVars: Record<string, string> }) => {
         expect(envVars.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION).toBe('1');
-        if (envVars.CODEFLARE_HERMES_RETRY_SNAPSHOT) expect(envVars.CODEFLARE_HERMES_RETRY_SNAPSHOT).toBe(snapshotId);
+        retrySnapshot = envVars.CODEFLARE_HERMES_RETRY_SNAPSHOT;
         token = envVars.CONTAINER_AUTH_TOKEN;
         retrying = true;
         trace.push(`${label}:headless-start`);
@@ -186,10 +187,16 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
         if (path === '/internal/hermes-saved-snapshot') {
           trace.push(`${label}:saved-snapshot`);
           if (snapshotLookupUnavailable) return new Response(null, { status: 503 });
-          return Response.json({ snapshotId: hasSnapshot && !disabledAtStartup ? snapshotId : null });
+          const saved = hasSnapshot && !disabledAtStartup ? snapshotId : null;
+          if (retrying && saved) retrySnapshot = saved;
+          return Response.json({ snapshotId: saved });
         }
         if (path === '/internal/hermes-merge') {
-          const body = mergeRequest = await request.json() as typeof mergeRequest & {};
+          const body = await request.json() as typeof mergeRequest & {};
+          if (retrying && (!retrySnapshot || retrySnapshot !== body.snapshotId)) {
+            return Response.json({ error: 'No matching confirmed save' }, { status: 409 });
+          }
+          mergeRequest = body;
           trace.push(`${label}:merge`);
           const status = await (retrying ? retryResult.promise : merge.promise);
           if (status === 'http-504') return new Response(null, { status: 504 });
@@ -1149,6 +1156,9 @@ it.each(['Retry', 'Resume', 'missing snapshot', 'lookup unavailable'] as const)(
     expect((await f.batch())[a]?.shutdownPhase).toBeUndefined();
     return;
   }
+  // This rig pauses native teardown cleanup for the exit-race tests. Let
+  // Retry reach native destroy and confirm its own generation's exit.
+  f.cleanup!.resume.release();
   A.exit.release();
   A.retryResult.release('merged');
   if (action === 'lookup unavailable') A.makeSnapshotLookupUnavailable();
