@@ -218,14 +218,14 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - At 1440 CSS px wide with 900 CSS px left below the header, expect a 1200 × 720 CSS px frame. Check the split separately with the workspace chevron below.
 - At 390 and 640 CSS px, verify the single outer header stays at the top edge, inside the safe area, for compact and full Chat. Full Chat fills the remaining area without gutters, border, or rounding.
 - With empty Chat and both side panes closed, rotate a phone from landscape to portrait without opening the keyboard.
-- In portrait, the compact panel stays centered and edge to edge, with a gray outline and the complete copyright and token/context footer visible. The footer must not require a keyboard cycle.
+- In portrait, the compact panel stays centered and edge to edge, with a gray outline and the complete copyright and context footer visible. The footer must not require a keyboard cycle.
 - At 641 CSS px, verify the centered header and frame return.
 - Above the phone breakpoint, compare workspace widths of 760 and 761 CSS px at a height above 480 px. Expect 12 px gutters plus safe-area insets at 760 px and proportional sizing at 761 px.
 - With workspace width above 760 px, compare workspace heights of 480 and 481 CSS px. Expect gutters at 480 px and proportional sizing at 481 px. Both cases retain the size caps.
 - In the narrower header, verify Profile overflow actions and keyboard focus remain usable. Select Code and verify focus returns to the same mode trigger once Code attaches.
 - Confirm the composer and controls stay reachable without a second page scrollbar at rest, with the mobile keyboard open, and with browser zoom.
 - Confirm the regular Dashboard, startup, and Code/Terminal layouts are unchanged. On returning to the same running Chat from Dashboard, confirm it reappears in the panel without reloading.
-- For [REQ-AGENT-282 AC3](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults), verify token and context usage remain visible without a USD amount.
+- For [REQ-AGENT-282 AC3](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults), verify context usage remains visible without cumulative input/output token totals or a USD amount.
 - On a disposable session, queue a harmless message during a turn and verify the nonzero queued count remains visible. Repeat the footer check with a different stock theme.
 - In the disposable Chat frame’s DevTools network log, inspect the successful scoped `GET …/api/machines` response. Verify the local machine is named **Codeflare**; the embedded label is hidden ([REQ-AGENT-274 AC5](../../sdd/spec/agents.md#req-agent-274-stock-pi-chat-controls)).
 - In stock Appearance, verify **Codeflare** is selected in **Theme** and shown as the current theme ([REQ-AGENT-288 AC1](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
@@ -260,7 +260,7 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - Compare the rendered button and icon bounds of Attach files with Send and Stop. Verify attachments still open the native picker ([REQ-AGENT-289 AC5–6](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome)).
 - Open empty Chat on mobile. Verify the header does not show **(no messages)** and that the Sessions picker remains labeled and keyboard-operable ([REQ-AGENT-289 AC7](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome)).
 - Send a first message and verify the title appears when stock supplies it. An authored **(no messages)** title stays visible.
-- With Codeflare active, verify the session-start summary and count, composer and placeholder, model label, and footer token and context counters match the normal message font size ([REQ-AGENT-282 AC6](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)).
+- With Codeflare active, verify the session-start summary and count, composer and placeholder, model label, and footer context readout match the normal message font size ([REQ-AGENT-282 AC6](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)).
 - Verify the session-start summary has top padding and the controls remain usable ([REQ-AGENT-282 AC7](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)).
 - Open a fresh Vibe conversation with the side pane closed. Verify zero-height history and a usable composer. Above the phone breakpoint the header stays immediately above the frame; on phones only the Chat frame centers below the top-edge header ([REQ-AGENT-287](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
 - Send the first message. Verify Chat grows up and down without replacing the frame or losing composer focus. On phones, confirm the same header stays at the top.
@@ -277,7 +277,7 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - On dismissal of a picker, the same frame returns to compact height if nothing else needs the space ([REQ-AGENT-310 AC1](../../sdd/spec/agents.md#req-agent-310-empty-vibe-picker-sizing)).
 - With an empty Chat, open Sessions and compare its height with Files open. Both use full height. Close both panes: the composer returns to compact height without reloading ([REQ-AGENT-296 AC3](../../sdd/spec/agents.md#req-agent-296-vibe-sessions-sidebar-preference)).
 - Use **+** and select a different, non-archived conversation in Sessions. Its footer shows **Creating conversation…** or **Opening conversation…**, then clears on Ready or failure ([REQ-AGENT-308](../../sdd/spec/agents.md#req-agent-308-vibe-conversation-switch-feedback)).
-- The main token/context bar shows `© <current year> Coreflare Inc.` at its left edge, using the browser’s calendar year ([REQ-AGENT-309](../../sdd/spec/agents.md#req-agent-309-vibe-status-bar-copyright)).
+- The main context bar shows `© <current year> Coreflare Inc.` at its left edge, using the browser’s calendar year ([REQ-AGENT-309](../../sdd/spec/agents.md#req-agent-309-vibe-status-bar-copyright)).
 - Use **Collapse workspace panel** and reopen it. Chat stays on the same conversation without a reload. Reload explicitly to check the saved choice, then resize to a narrow viewport where Chat and Files switch views.
 - On a phone, type without sending, then close and reopen the keyboard. History stays collapsed while the controls fit. Otherwise, Chat uses normal sizing without reloading ([REQ-AGENT-287 AC5](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
 - On mobile, switch between Chat and Files. The selected tab keeps its background shade but has no underline ([REQ-AGENT-289 AC9](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome)).

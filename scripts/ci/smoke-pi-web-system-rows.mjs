@@ -885,7 +885,8 @@ const server = createServer(async (req, res) => {
       }
     }
     const status = { sessionId: snapshot, persisted: true, isStreaming: false, isCompacting: false, isBashRunning: false,
-      pendingMessageCount: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0,
+      pendingMessageCount: 0, tokens: { input: 100, output: 30, cacheRead: 0, cacheWrite: 0, total: 130 }, cost: 0,
+      contextUsage: { percent: 5, contextWindow: 2600 },
       ...(recoveryThinkingFixture && snapshot === bound ? { model: gatewayModels[0], thinkingLevel: 'low' } : {}),
     };
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -1246,6 +1247,13 @@ async function verifyStockTranscriptControls(child, origin) {
     return caption.fontFamily === readout.fontFamily && caption.fontSize === readout.fontSize;
   })()`);
   await until('copyright typography matches the context readout', matchingStatusTypography, Boolean);
+  await until('footer hides cumulative token totals but still shows context usage', () => page(`(() => {
+    const bar = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('status-bar[slot="status"]')?.shadowRoot?.querySelector('.bar');
+    const totals = [...(bar?.querySelectorAll('span') ?? [])].filter(span => /^[↑↓]/.test(span.textContent.trim()));
+    const context = bar?.querySelector('.context');
+    return totals.length === 2 && totals.every(span => !span.checkVisibility())
+      && context?.checkVisibility() && context.textContent.includes('%');
+  })()`), Boolean);
   const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
     const RealDate = Date;
     const year = new RealDate().getFullYear();
