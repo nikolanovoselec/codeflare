@@ -621,9 +621,15 @@ describe('Pi marker-or-dialog review ingress', () => {
         for (const [index, lane] of lanes.entries()) {
           const id = `docs-ci-review-${index}`;
           append(input.sessionFile, toolCall(id, 'subagent', { subagent_type: lane, run_in_background: true,
-            inherit_context: false, prompt: assignments[index] }), toolResult(id, 'subagent'), notification(id));
+            inherit_context: false, prompt: assignments[index] }), toolResult(id, 'subagent'));
+          if (index < lanes.length - 1) append(input.sessionFile, notification(id));
         }
         append(input.sessionFile, triage());
+        await app.emit('agent_settled');
+        expect(readCompletion(input.identity).status).toBe('missing');
+        expect(app.markerAtFix).toEqual([]);
+
+        append(input.sessionFile, notification(`docs-ci-review-${lanes.length - 1}`), triage());
         await app.emit('agent_settled');
         expect(app.markerAtFix).toEqual(['complete']);
         await app.emit('tool_result', boundary('git push origin feature', 'docs-ci-boundary'));

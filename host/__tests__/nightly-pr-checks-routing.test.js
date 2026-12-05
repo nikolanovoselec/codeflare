@@ -176,14 +176,17 @@ describe('nightly PR Checks routing', () => {
       [fuzz.jobs['docs-only'], 'docs-only', 'skip', [fuzz.jobs.fuzz]],
       [codeql.jobs['docs-only'], 'docs-only', 'skip', [codeql.jobs.analyze, codeql.jobs.gate]],
     ];
-    for (const [missing] of cases) {
-      for (const [decision, jobId, output, workloads] of cases) {
-        const skipStep = decision.steps.find(step => step.id === 'docs_skip');
-        const steps = { docs_eval: { outcome: 'success', outputs: { skip: decision === missing ? '' : 'true' } } };
-        steps.docs_skip = { outcome: evaluate(skipStep.if, { steps }) ? 'success' : 'skipped' };
-        const value = String(evaluate(decision.outputs[output], { steps }));
-        const needs = { [jobId]: { outputs: { [output]: value } } };
-        for (const workload of workloads) assert.equal(evaluate(workload.if, { needs }), decision === missing);
+    const affirmative = { outcome: 'success', outputs: { skip: 'true' } };
+    for (const unverified of [{ outcome: 'success', outputs: { skip: '' } }, { ...affirmative, outcome: 'failure' }]) {
+      for (const [missing] of cases) {
+        for (const [decision, jobId, output, workloads] of cases) {
+          const skipStep = decision.steps.find(step => step.id === 'docs_skip');
+          const steps = { docs_eval: decision === missing ? unverified : affirmative };
+          steps.docs_skip = { outcome: evaluate(skipStep.if, { steps }) ? 'success' : 'skipped' };
+          const value = String(evaluate(decision.outputs[output], { steps }));
+          const needs = { [jobId]: { outputs: { [output]: value } } };
+          for (const workload of workloads) assert.equal(evaluate(workload.if, { needs }), decision === missing);
+        }
       }
     }
   });
