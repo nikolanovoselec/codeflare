@@ -46,9 +46,9 @@ describe('REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip', () =
       mkdirSync(runtime);
       const legacy = { theme: 'legacy', semanticCompact: { autoTrigger: false }, smartCompact: { maxContextTokens: 42 } };
       writeFileSync(join(remote, settings), JSON.stringify(legacy));
-      const helper = (op, root) => {
+      const helper = (op, root, expected = 0) => {
         const result = spawnSync(process.execPath, [scriptPath, op, root, runtime], { encoding: 'utf8' });
-        assert.equal(result.status, 0, result.stderr);
+        assert.equal(result.status, expected, result.stderr);
       };
       const config = join(fx, 'rclone.conf');
       writeFileSync(config, `[r2]\ntype = alias\nremote = ${fx}\n`);
@@ -84,7 +84,14 @@ describe('REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip', () =
       assert.deepEqual(JSON.parse(readFileSync(join(restored, settings), 'utf8')), { theme: 'legacy' });
       helper('stage', home);
       writeFileSync(join(home, projected), JSON.stringify({ theme: 'remote', smartCompact: { autoTrigger: false } }));
-      helper('apply', home);
+      const lock = join(home, `${settings}.lock`);
+      mkdirSync(lock);
+      helper('apply', home, 1);
+      helper('stage', home, 1);
+      assert.equal(JSON.parse(readFileSync(join(home, projected), 'utf8')).theme, 'remote');
+      rmSync(lock, { recursive: true });
+      helper('stage', home);
+      assert.deepEqual(JSON.parse(readFileSync(join(home, projected), 'utf8')), { theme: 'remote' });
       const merged = JSON.parse(readFileSync(join(home, settings), 'utf8'));
       assert.equal(merged.theme, 'remote');
       assert.deepEqual(merged.smartCompact, JSON.parse(live).smartCompact);

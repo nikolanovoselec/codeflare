@@ -616,8 +616,8 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
 
     // Create session
     if (pathname === '/sessions' && method === 'POST') {
-      if ((process.env.MANAGED_RESOURCE_POLICY === 'immutable' || process.env.MANAGED_RESOURCE_POLICY === 'exclusive')
-        && !deps.readiness().terminalServiceReady) {
+      if ((process.env.CODEFLARE_R2_RESTORE_FLAG_FILE || process.env.MANAGED_RESOURCE_POLICY === 'immutable'
+        || process.env.MANAGED_RESOURCE_POLICY === 'exclusive') && !deps.readiness().terminalServiceReady) {
         res.writeHead(503, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Terminal is not ready' }));
         return;

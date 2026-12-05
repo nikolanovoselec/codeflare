@@ -60,25 +60,40 @@ function syncSettings() {
   mkdirSync(agent, { recursive: true, mode: 0o700 });
   mkdirSync(lock, { mode: 0o700 });
   try {
-    const current = read(live);
-    const settings = current === undefined ? {} : parse(current);
-    if (operation === 'stage') {
-      const text = encode(preferences(settings));
-      // Keep the existing mtime if the projected bytes are already identical.
-      if (read(projected) !== text) write(projected, text);
-      write(checkpoint, digest(text));
-    } else if (operation === 'apply' || operation === 'restore') {
-      if (operation === 'apply' && read(checkpoint, 64) !== digest(encode(preferences(settings)))) return;
-      const incoming = read(projected) ?? (operation === 'restore' && legacy ? read(legacy) : undefined);
-      if (incoming === undefined) return;
-      const next = preferences(parse(incoming));
-      if (operation === 'apply') {
-        if (encode(next) === encode(preferences(settings))) return;
-        for (const key of managedKeys) if (Object.hasOwn(settings, key)) next[key] = settings[key];
-      }
-      // Protect writes by older extensions that do not honor Pi's lock.
+    let current = read(live);
+    let settings = current === undefined ? {} : parse(current);
+    const replaceLive = next => {
       const text = encode(next);
-      if (current !== text && current === read(live)) write(live, text);
+      if (current !== read(live)) throw new Error('settings changed while syncing');
+      if (current !== text) write(live, text);
+      current = text;
+      settings = next;
+    };
+    if (operation === 'stage' || operation === 'apply') {
+      // A pending checkpoint survives a busy lock or a failed apply. A new
+      // stage reconciles it first instead of overwriting the received copy.
+      const pending = read(checkpoint, 64);
+      if (pending !== undefined) {
+        if (pending === digest(encode(preferences(settings)))) {
+          const incoming = read(projected);
+          if (incoming !== undefined) {
+            const next = preferences(parse(incoming));
+            if (pending !== digest(encode(next))) {
+              for (const key of managedKeys) if (Object.hasOwn(settings, key)) next[key] = settings[key];
+              replaceLive(next);
+            }
+          }
+        }
+        remove(checkpoint);
+      }
+      if (operation === 'stage') {
+        const text = encode(preferences(settings));
+        if (read(projected) !== text) write(projected, text);
+        write(checkpoint, digest(text));
+      }
+    } else if (operation === 'restore') {
+      const incoming = read(projected) ?? (legacy ? read(legacy) : undefined);
+      if (incoming !== undefined) replaceLive(preferences(parse(incoming)));
     } else throw new Error('invalid settings sync operation');
   } finally { rmdirSync(lock); }
 }

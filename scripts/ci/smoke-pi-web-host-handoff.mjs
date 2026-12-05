@@ -203,8 +203,8 @@ async function reopenTerminal(cwd, owner, released, readSwitch, exercise, expect
   } finally { cli.stdin.end(); }
 }
 
-async function qualify(ambiguous) {
-  const exerciseStartupWaits = !ambiguous && !retryOnly;
+async function qualify(ambiguous, triageOnly = false) {
+  const exerciseStartupWaits = !ambiguous && !retryOnly && !triageOnly;
   const home = mkdtempSync('/tmp/pi-web-host-handoff-');
   const cwd = join(home, 'workspace');
   const agentDir = join(home, '.pi/agent');
@@ -355,7 +355,7 @@ export default function (pi) {
   });
   let triageEmitted = false;
   pi.on('turn_end', (event, ctx) => {
-    if (${!exerciseStartupWaits} || ctx.mode !== 'rpc' || triageEmitted || event.outcome !== 'completed'
+    if (${!triageOnly} || ctx.mode !== 'rpc' || triageEmitted || event.outcome !== 'completed'
       || event.message?.role !== 'assistant' || !event.message.content.some(part => part.type === 'text' && part.text === ${JSON.stringify(reply)})) return;
     triageEmitted = true;
     return { entries: [...event.entries, { type: 'custom_message', customType: 'pr-boundary-triage-report',
@@ -1114,7 +1114,7 @@ export default function (pi) {
       ] }, 30_000);
     }
     if (!ambiguous) {
-      const triageEvents = exerciseStartupWaits ? connectEvents() : undefined;
+      const triageEvents = triageOnly ? connectEvents() : undefined;
       const liveReports = [];
       try {
         if (triageEvents) {
@@ -1139,6 +1139,7 @@ export default function (pi) {
         }
       } finally { triageEvents?.terminate(); }
       assert.deepEqual(calls, [seed]);
+      if (triageOnly) return;
       if (!retryOnly) assert.equal(seedHadImage, true, 'the above-1 MiB JPEG reaches the model inline');
       if (!retryOnly) {
         const beforeTree = lastInput();
@@ -1663,4 +1664,7 @@ if (!retryOnly) {
   await verifyInitialCodePrompt(true);
 }
 await qualify(false);
-if (!retryOnly) await qualify(true);
+if (!retryOnly) {
+  await qualify(true);
+  await qualify(false, true);
+}

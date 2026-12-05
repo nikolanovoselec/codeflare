@@ -804,12 +804,16 @@ function userText(entry: Record<string, any>): string {
   return entry.type === "message" && entry.message?.role === "user" ? messageContentText(entry) : "";
 }
 
-function nativeNotification(entry: Record<string, any>): { toolUseId: string; succeeded: boolean; settled: boolean; text: string } | undefined {
+const stoppedStatus = /^Stopped(?: \([^\r\n]*\))?$/i;
+
+function nativeNotification(entry: Record<string, any>): { toolUseId: string; succeeded: boolean; stopped: boolean; settled: boolean; text: string } | undefined {
   if (entry.type !== "custom_message" || entry.customType !== "subagent-notification" || typeof entry.content !== "string") return undefined;
   const toolUseId = /<tool-use-id>([^<]+)<\/tool-use-id>/.exec(entry.content)?.[1];
   if (!toolUseId) return undefined;
   const status = /<status>([^<]+)<\/status>/.exec(entry.content)?.[1]?.trim() ?? "";
-  return { toolUseId, succeeded: /^(?:Done|Completed)$/i.test(status), settled: /^(?:Done|Completed|Failed|Error|Stopped(?: \(.*\))?|Canceled|Cancelled|Aborted|Interrupted|Timed out)$/i.test(status), text: entry.content };
+  const stopped = stoppedStatus.test(status);
+  return { toolUseId, succeeded: /^(?:Done|Completed)$/i.test(status), stopped,
+    settled: stopped || /^(?:Done|Completed|Failed|Error|Canceled|Cancelled|Aborted|Interrupted|Timed out)$/i.test(status), text: entry.content };
 }
 
 type CiTerminalResult = "success" | "failure" | "timeout";
@@ -832,9 +836,10 @@ export function escapeReviewTriageCell(text: string): string {
   return text.replace(/\s+/g, " ").replace(/[\x00-\x1f\x7f]/g, "").trim().replace(/[!-/:-@[-`{-~]/g, "\\$&");
 }
 
-function completedPublicCiMonitor(text: string, agentId: string): boolean {
+function terminalPublicCiMonitor(text: string, agentId: string): boolean {
+  const status = /^Type:[ \t]*ci-monitor[ \t]*\|[ \t]*Status:[ \t]*([^\r\n]+)/mi.exec(text)?.[1]?.trim();
   return /^Agent:\s*([^\r\n]+)/m.exec(text)?.[1]?.trim() === agentId
-    && /^Type:\s*ci-monitor\s*\|\s*Status:\s*(?:completed|done)\b/mi.test(text);
+    && status !== undefined && (/^(?:completed|done)$/i.test(status) || stoppedStatus.test(status));
 }
 
 type ReviewWindow = {
@@ -1131,12 +1136,12 @@ export function reviewTranscriptFacts(input: {
           const notification = nativeNotification(later[index]!);
           if (!notification || notification.toolUseId !== call.id) continue;
           ciMonitorSettled ||= notification.settled;
-          if (!notification.succeeded) continue;
+          if (!notification.succeeded && !notification.stopped) continue;
           const result = /<result>([\s\S]*?)<\/result>/.exec(notification.text)?.[1];
           if (!result) continue;
-          // If the monitor's own verdict is missing, only an explicit Bash
-          // timeout in this exact launch's native result can stand in for it.
-          terminal(index, ciTerminalResult(result, ci) ?? (!/\bCI_RESULT\b/i.test(result)
+          // A stop does not erase an already emitted exact verdict. It cannot
+          // turn a generic result or Bash timeout into terminal CI evidence.
+          terminal(index, ciTerminalResult(result, ci) ?? (notification.succeeded && !/\bCI_RESULT\b/i.test(result)
             && /^Command timed out after \d+ seconds\.?\s*$/m.test(result) ? "timeout" : undefined));
         }
         const launchResult = later.find((candidate) => candidate.type === "message"
@@ -1154,7 +1159,7 @@ export function reviewTranscriptFacts(input: {
             || candidate.message?.toolName !== "get_subagent_result" || candidate.message?.isError === true
             || resultRequests.get(candidate.message.toolCallId) !== launchedAgent) continue;
           const text = messageContentText(candidate);
-          if (!completedPublicCiMonitor(text, launchedAgent)) continue;
+          if (!terminalPublicCiMonitor(text, launchedAgent)) continue;
           ciMonitorSettled = true;
           terminal(index, ciTerminalResult(text, ci));
         }

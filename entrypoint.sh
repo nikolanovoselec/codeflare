@@ -1109,7 +1109,6 @@ persist_pi_hermes_memory() {
 
 sync_pi_preferences() {
     local agent="$USER_HOME/.pi/agent" action="$1"
-    [ ! -f "$CODEFLARE_RUNTIME_ROOT/sync/pi-settings-restore-incomplete" ] || return 0
     if [ "$action" != restore ] && [ ! -e "$agent/settings.json" ] && [ ! -L "$agent/settings.json" ] \
         && [ ! -e "$agent/settings.sync.json" ] && [ ! -L "$agent/settings.sync.json" ]; then
         return 0
@@ -1214,8 +1213,8 @@ initial_sync_from_r2() {
         return 0
     elif [ $SYNC_RESULT -eq 124 ]; then
         SYNC_ERROR="rclone sync timed out after ${SYNC_TIMEOUT}s"
-        echo "[entrypoint] WARNING: $SYNC_ERROR (continuing anyway)"
-        return 124  # Ordinary startup may proceed, but this does not authorize Hermes.
+        echo "[entrypoint] WARNING: $SYNC_ERROR"
+        return 124
     else
         SYNC_ERROR="rclone sync R2→local failed with code $SYNC_RESULT"
         echo "[entrypoint] WARNING: $SYNC_ERROR"
@@ -3263,9 +3262,15 @@ init_user_vault() {
 # MAIN EXECUTION
 # ============================================================================
 
-# Create rclone config (may fail if R2 vars missing, that's OK)
+# A previous boot cannot authorize this boot's prewarm or final sync.
+rm -f "$CODEFLARE_RUNTIME_ROOT/services/r2-restore-complete" "$SYNC_RUNTIME_DIR/bisync-initialized"
+# Startup without R2 configuration remains supported.
 if create_rclone_config; then
     RCLONE_CONFIG_RESULT=0
+elif [ -n "${R2_BUCKET_NAME:-}" ] && [ -n "${R2_ENDPOINT:-}" ] \
+    && [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ]; then
+    echo "[entrypoint] ERROR: required R2 configuration failed; workspace startup blocked" >&2
+    exit 1
 else
     RCLONE_CONFIG_RESULT=1
 fi
@@ -3281,6 +3286,10 @@ init_sync_log
 # for sync + prewarm) while moving the slow init work off the port-wait path.
 # ============================================================================
 export CODEFLARE_INIT_FLAG_FILE=$CODEFLARE_RUNTIME_ROOT/services/init-complete
+unset CODEFLARE_R2_RESTORE_FLAG_FILE
+if [ "$RCLONE_CONFIG_RESULT" -eq 0 ] && [ "${CODEFLARE_OPERATOR_SESSION:-}" != true ]; then
+    export CODEFLARE_R2_RESTORE_FLAG_FILE="$CODEFLARE_RUNTIME_ROOT/services/r2-restore-complete"
+fi
 export CODEFLARE_POLICY_STATUS_FILE=$CODEFLARE_RUNTIME_ROOT/services/managed-policy-status
 rm -f "$CODEFLARE_INIT_FLAG_FILE" "$CODEFLARE_POLICY_STATUS_FILE" "$SYNC_RUNTIME_DIR/hermes-ready" \
     "$SYNC_RUNTIME_DIR/hermes-restore-verified" "$SYNC_RUNTIME_DIR/hermes-restore-synced" "$SYNC_RUNTIME_DIR/hermes-disabled-at-startup" \
@@ -3415,19 +3424,20 @@ run_initial_r2_restore() {
         # Use && / || to prevent set -e from killing the script on non-zero exit
         wait $SYNC_PID && STEP1_RESULT=0 || STEP1_RESULT=$?
 
-        if [ "$STEP1_RESULT" -eq 0 ] || [ "$STEP1_RESULT" -eq 124 ]; then
-            mkdir -p "$USER_WORKSPACE"
-        fi
-        if [ "$STEP1_RESULT" -eq 0 ] && ! restore_pi_preferences; then
-            echo "[entrypoint] WARNING: Pi preferences restore incomplete; leaving the saved copy alone" >&2
-            touch "$CODEFLARE_RUNTIME_ROOT/sync/pi-settings-restore-incomplete" || return 1
-        fi
-        if [ "$STEP1_RESULT" -eq 0 ]; then
-            update_sync_status "success" "null"
-        else
+        if [ "$STEP1_RESULT" -ne 0 ]; then
             update_sync_status "failed" "${SYNC_ERROR:-Restore incomplete}"
-            # Continue anyway - servers should still start
+            echo "[entrypoint] ERROR: required R2 restore did not complete; workspace startup blocked" >&2
+            return "$STEP1_RESULT"
         fi
+        if ! restore_pi_preferences; then
+            update_sync_status "failed" "Pi preferences restore incomplete"
+            return 1
+        fi
+        mkdir -p "$USER_WORKSPACE"
+        if [ -n "${CODEFLARE_R2_RESTORE_FLAG_FILE:-}" ]; then
+            touch "$CODEFLARE_R2_RESTORE_FLAG_FILE" || return 1
+        fi
+        update_sync_status "success" "null"
     else
         update_sync_status "skipped" "$SYNC_ERROR"
     fi
@@ -6065,7 +6075,7 @@ complete_managed_curation_startup() {
     # Step 2: Establish bisync baseline IN BACKGROUND (don't block startup)
     # Runs AFTER all file modifications (.claude.json, .claude/settings.json,
     # .codex/version.json, .bashrc tab autostart) to avoid hash mismatches from files changing during --resync.
-    if [ "$RCLONE_CONFIG_RESULT" -eq 0 ] && { [ "${STEP1_RESULT:-1}" -eq 0 ] || [ "${STEP1_RESULT:-1}" -eq 124 ]; }; then
+    if [ "$RCLONE_CONFIG_RESULT" -eq 0 ] && [ "${STEP1_RESULT:-1}" -eq 0 ]; then
         (
             # REQ-STOR-017: deprioritize ALL background init (bisync --resync baseline, vault
             # seed, sync/vault daemons) so it yields CPU and disk priority to the pi PTY

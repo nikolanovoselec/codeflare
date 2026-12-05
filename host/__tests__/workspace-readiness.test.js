@@ -18,6 +18,8 @@ it('REQ-SESSION-015: the fallback bypasses an init flag but not protected policy
   assert.equal(workspaceStartupDecision(true, 'verified', true, false), 'initialized');
   assert.equal(workspaceStartupDecision(true, 'verified', false, true), 'degraded');
   assert.equal(workspaceStartupDecision(false, undefined, false, true), 'degraded');
+  assert.equal(workspaceStartupDecision(false, undefined, false, true, false), 'wait');
+  assert.equal(workspaceStartupDecision(false, undefined, true, false, false), 'wait');
 });
 
 describe('REQ-IDE-048 AC3: host workspace startup selection', () => {

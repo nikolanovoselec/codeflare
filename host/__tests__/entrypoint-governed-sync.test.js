@@ -511,11 +511,13 @@ describe('REQ-STOR-017 AC6: retired Pi review extensions stay outside R2 sync', 
         writeFileSync(join(fixture, target), 'excluded');
         mkdirSync(join(fixture, '.pi/agent'), { recursive: true });
         writeFileSync(join(fixture, '.pi/agent/settings.json'), '{}');
+        writeFileSync(join(fixture, '.pi/agent/settings.sync.json'), '{}');
         const listed = spawnSync('rclone', ['lsf', '-R', '--files-only', '--filter-from', filter, fixture], { encoding: 'utf8' });
         rmSync(fixture, { recursive: true, force: true });
         assert.equal(listed.status, 0, listed.stderr);
         assert.equal(listed.stdout.includes(target), false, `${call[0]} admitted ${target}`);
-        assert.ok(listed.stdout.includes('.pi/agent/settings.json'));
+        assert.ok(listed.stdout.includes('.pi/agent/settings.sync.json'));
+        assert.ok(!listed.stdout.includes('.pi/agent/settings.json'));
       }
     }
   });
@@ -542,11 +544,13 @@ describe('REQ-STOR-012: child transcripts stay outside R2 sync', () => {
         writeFileSync(join(fixture, target), 'excluded');
         mkdirSync(join(fixture, '.pi/agent'), { recursive: true });
         writeFileSync(join(fixture, '.pi/agent/settings.json'), '{}');
+        writeFileSync(join(fixture, '.pi/agent/settings.sync.json'), '{}');
         const listed = spawnSync('rclone', ['lsf', '-R', '--files-only', '--filter-from', filter, fixture], { encoding: 'utf8' });
         rmSync(fixture, { recursive: true, force: true });
         assert.equal(listed.status, 0, listed.stderr);
         assert.equal(listed.stdout.includes(target), false, `${call[0]} admitted ${target}`);
-        assert.ok(listed.stdout.includes('.pi/agent/settings.json'));
+        assert.ok(listed.stdout.includes('.pi/agent/settings.sync.json'));
+        assert.ok(!listed.stdout.includes('.pi/agent/settings.json'));
       }
     }
   });
@@ -573,7 +577,7 @@ describe('REQ-STOR-017 / AD88: bisync uses server-modtime + wider checkers (entr
 // it starves pi pre-warm and inflates startup latency. Scheduler config = contract.
 // ---------------------------------------------------------------------------
 const backgroundInitBlock = extractBetween(
-  'if [ "$RCLONE_CONFIG_RESULT" -eq 0 ] && { [ "${STEP1_RESULT:-1}" -eq 0 ] || [ "${STEP1_RESULT:-1}" -eq 124 ]; }; then',
+  'if [ "$RCLONE_CONFIG_RESULT" -eq 0 ] && [ "${STEP1_RESULT:-1}" -eq 0 ]; then',
   'BISYNC_INIT_PID=$!',
   'background-init subshell',
 );

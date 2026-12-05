@@ -949,10 +949,10 @@ describe('native Pi transcript review facts', () => {
     }
   });
 
-  it('REQ-AGENT-053/REQ-AGENT-074: accepts only completed public CI result retrieval', async () => {
+  it('REQ-AGENT-053/REQ-AGENT-074: accepts exact verdicts from completed or stopped public CI monitors', async () => {
     const { reviewTranscriptFacts } = await plannedHelpers();
     const head = 'b'.repeat(40);
-    for (const [status, terminal] of [['running', false], ['completed', true], ['done', true]] as const) {
+    for (const [status, terminal] of [['running', false], ['completed', true], ['done', true], ['stopped (stopped — user request)', true], ['failed', false]] as const) {
       const resultText = `Agent: agent-ci\nType: ci-monitor | Status: ${status}\nCI_RESULT failure\npr=42 head=${head} repo=owner/repo`;
       const sessionFile = writeSession([
         assistantTool('push-1', 'bash', { command: 'git push origin pi' }),
@@ -980,6 +980,10 @@ describe('native Pi transcript review facts', () => {
   it.each([
     ['public completion with no verdict', 'No output', undefined],
     ['native generic completion', '<result>Could not run monitor.</result>', undefined],
+    ['native stopped with an exact verdict', '<result>CI_RESULT failure\npr=42 head=HEAD repo=owner/repo\ncheck</result>', 'failure'],
+    ['native stopped with a wrong head', '<result>CI_RESULT failure\npr=42 head=WRONG repo=owner/repo</result>', undefined],
+    ['native stopped before the identity line', '<result>CI_RESULT failure</result>', undefined],
+    ['native stopped with only watchdog text', '<result>Command timed out after 900 seconds</result>', undefined],
     ['native timeout from another launch', '<result>Command timed out after 900 seconds</result>', undefined],
     ['native explicit timeout from the exact launch', '<result>Command timed out after 900 seconds</result>', 'timeout'],
   ] as const)('REQ-AGENT-098: credits only positive CI evidence (%s)', async (kind, output, expected) => {
@@ -999,7 +1003,7 @@ describe('native Pi transcript review facts', () => {
         toolResult('ci-result', 'get_subagent_result', false, {
           text: `Agent: agent-ci\nType: ci-monitor | Status: completed\n${output}`,
         }),
-      ] : [{ ...notification('unused'), content: `<task-notification><tool-use-id>${kind.includes('another') ? 'wrong-id' : 'ci-launch'}</tool-use-id><status>Done</status>${output}</task-notification>` }]),
+      ] : [{ ...notification('unused'), content: `<task-notification><tool-use-id>${kind.includes('another') ? 'wrong-id' : 'ci-launch'}</tool-use-id><status>${kind.startsWith('native stopped') ? 'Stopped (user request)' : 'Done'}</status>${output.replace('HEAD', head).replace('WRONG', 'c'.repeat(40))}</task-notification>` }]),
     ]);
 
     expect(reviewTranscriptFacts({

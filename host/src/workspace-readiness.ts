@@ -8,8 +8,11 @@ const EDITOR_READINESS_POLL_MS = 250;
 const EDITOR_PROBE_PATH = '/healthz';
 
 export function workspaceStartupDecision(
-  requiresPolicy: boolean, policy: string | undefined, initialized: boolean, deadlineReached: boolean,
+  requiresPolicy: boolean, policy: string | undefined, initialized: boolean, deadlineReached: boolean, restoreVerified = true,
 ): 'wait' | 'initialized' | 'degraded' | 'failed' | 'timeout' {
+  // PID 1 owns the restore deadline and exits on failure; the separate
+  // prewarm timer must not bypass an unverified restore.
+  if (!restoreVerified) return 'wait';
   if (requiresPolicy && policy !== 'verified') {
     if (policy === 'failed') return 'failed';
     return deadlineReached ? 'timeout' : 'wait';

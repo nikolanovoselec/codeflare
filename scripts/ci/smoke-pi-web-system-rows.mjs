@@ -1718,7 +1718,7 @@ async function verifyStockTranscriptControls(child, origin) {
   async function verifyVisibleReviewTriage() {
     reviewTriageFixture = true;
     try {
-      await navigate(bound);
+      await reload();
       const tableVisible = () => page(`(() => {
         const root = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view')?.shadowRoot;
         const parts = [...(root?.querySelectorAll('formatted-text') ?? [])];
@@ -1726,22 +1726,19 @@ async function verifyStockTranscriptControls(child, origin) {
           .filter(x => x.checkVisibility() && x.textContent.includes('Stop diagnostics'));
         const reminders = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('Review is ready for triage'));
         const privateMessage = parts.some(part => part.checkVisibility() && /Internal FIX handoff fixture|Unrelated system fixture/.test(part.shadowRoot?.textContent ?? ''));
-        return tables.length === 1 && tables[0].querySelectorAll('tbody td').length === 5
-          && tables[0].textContent.includes('Add request ID | stage') && reminders.length === 1 && !privateMessage;
+        return { ready: reminders.length === 1 && !privateMessage, reports: tables.length,
+          hasDecision: tables[0]?.querySelectorAll('tbody td').length === 5 && tables[0].textContent.includes('Add request ID | stage') };
       })()`);
-      await until('the bound Chat receives its initial snapshot', () => page(`(() => {
-        const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view[data-codeflare-history-ready]');
-        return chat?.sessionId === '${bound}';
-      })()`), Boolean);
-      await until('the bound Chat subscribes to live events', () => triageSockets.clients.size, size => size === 1);
-      assert.equal(await tableVisible(), false, 'the initial transcript does not contain the report');
+      await until('the fresh Chat shows its initial snapshot before the report', tableVisible,
+        view => view?.ready && view.reports === 0);
+      await until('the fresh Chat subscribes to live events', () => triageSockets.clients.size, size => size === 1);
       const load = (await state()).loadedAt;
       for (const socket of triageSockets.clients) socket.send(JSON.stringify({ type: 'message.append', message: triageReport, seq: 1 }));
-      await until('structured review triage renders inline without a reload', tableVisible, Boolean);
+      await until('structured review triage renders inline without a reload', tableVisible, view => view?.ready && view.reports === 1 && view.hasDecision);
       assert.equal((await state()).loadedAt, load);
       reviewTriageSaved = true;
       await reload();
-      await until('the committed triage report renders once after reconnect', tableVisible, Boolean);
+      await until('the committed triage report renders once after reconnect', tableVisible, view => view?.ready && view.reports === 1 && view.hasDecision);
     } finally {
       reviewTriageFixture = false;
       reviewTriageSaved = false;
