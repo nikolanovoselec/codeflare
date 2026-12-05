@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { parse as parseYaml } from 'yaml';
 
 const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -12,6 +13,15 @@ const WORKFLOWS = join(ROOT, '.github', 'workflows');
 const prChecks = parseYaml(readFileSync(join(WORKFLOWS, 'test.yml'), 'utf8'));
 const nightly = parseYaml(readFileSync(join(WORKFLOWS, 'nightly-pr-checks.yml'), 'utf8'));
 const deploy = parseYaml(readFileSync(join(WORKFLOWS, 'deploy.yml'), 'utf8'));
+const fuzz = parseYaml(readFileSync(join(WORKFLOWS, 'fuzz.yml'), 'utf8'));
+const codeql = parseYaml(readFileSync(join(WORKFLOWS, 'codeql.yml'), 'utf8'));
+
+// The workflow expressions below use the common boolean/property-access subset.
+function evaluate(expression, context) {
+  const js = expression.trim().replace(/^\$\{\{\s*(.*?)\s*\}\}$/, '$1')
+    .replaceAll('.docs-only.', "['docs-only'].");
+  return runInNewContext(js, { always: () => true, cancelled: () => false, ...context }, { timeout: 100 });
+}
 
 describe('nightly PR Checks routing', () => {
   it('keeps scheduled verification outside the deploy-triggering workflow identity', () => {
@@ -31,10 +41,12 @@ describe('nightly PR Checks routing', () => {
     assert.equal(nightly.jobs['full-matrix'].secrets, undefined);
 
     const changes = prChecks.jobs.changes;
-    assert.equal(changes.outputs.full, "${{ steps.filter.outcome == 'skipped' }}");
+    const steps = { docs_skip: { outcome: 'skipped' }, filter: { outcome: 'skipped' } };
+    assert.equal(evaluate(changes.outputs.full, { steps }), true);
     const filter = changes.steps.find((step) => step.id === 'filter');
-    assert.match(filter.if, /github\.event_name == 'pull_request'/);
-    assert.match(filter.if, /github\.event_name == 'push'/);
+    for (const [event_name, selectsPaths] of [['pull_request', true], ['push', true], ['schedule', false], ['workflow_dispatch', false]]) {
+      assert.equal(evaluate(filter.if, { steps, github: { event_name } }), selectsPaths, event_name);
+    }
   });
 
   it('routes the exact production lockfiles through the dependency gate', () => {
@@ -52,7 +64,7 @@ describe('nightly PR Checks routing', () => {
 
   it('falls back to a checked-out exact diff without weakening lane coverage when the PR files API fails', () => {
     const changes = prChecks.jobs.changes;
-    const checkout = changes.steps.find((step) => String(step.uses).startsWith('actions/checkout@'));
+    const checkout = changes.steps.find((step) => String(step.uses).startsWith('actions/checkout@') && !step.with.path);
     const filter = changes.steps.find((step) => step.id === 'filter');
     const fallback = changes.steps.find((step) => step.id === 'filter_fallback');
 
@@ -131,6 +143,30 @@ describe('nightly PR Checks routing', () => {
       assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: shallow, encoding: 'utf8' }).trim(), head);
     } finally {
       rmSync(repository, { recursive: true, force: true });
+    }
+  });
+
+  it('REQ-OPS-003: skips workloads and receipt only on an affirmative docs-only decision', () => {
+    const { changes, summary, 'dependency-review': dependency } = prChecks.jobs;
+    for (const skip of [true, false]) {
+      const github = { event_name: 'pull_request' };
+      const steps = {
+        docs_skip: { outcome: skip ? 'success' : 'skipped' },
+        filter: { outcome: skip ? 'skipped' : 'success', outputs: skip ? {} : { backend: 'true' } },
+        filter_fallback: { outputs: {} },
+      };
+      assert.equal(evaluate(changes.steps.find((step) => step.id === 'filter').if, { steps, github }), !skip);
+      assert.equal(evaluate(changes.outputs.full, { steps }), false);
+      for (const lane of ['backend', 'webui', 'landing', 'host', 'pi', 'ide', 'workflows', 'dependencies']) {
+        assert.equal(evaluate(changes.outputs[lane], { steps }), !skip && lane === 'backend' ? 'true' : undefined);
+      }
+      const docs_only = String(evaluate(changes.outputs.docs_only, { steps }));
+      const needs = { changes: { outputs: { docs_only } }, 'docs-only': { outputs: { skip: skip ? 'true' : '' } } };
+      assert.equal(evaluate(dependency.if, { github, needs }), !skip);
+      assert.equal(evaluate(summary.if, { needs }), !skip);
+      assert.equal(evaluate(fuzz.jobs.fuzz.if, { needs }), !skip);
+      assert.equal(evaluate(codeql.jobs.analyze.if, { needs }), !skip);
+      assert.equal(evaluate(codeql.jobs.gate.if, { needs }), !skip);
     }
   });
 

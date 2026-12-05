@@ -44,7 +44,7 @@ describe('REQ-OPS-018/019: protected branch required-check triggers', () => {
       { shard: 'container-ui', language: 'javascript-typescript', category: '/language:javascript-typescript/container-ui', config: './.github/codeql/codeql-container-ui.yml' },
     ]);
     assert.equal(workflow.jobs.analyze.steps.at(-1).with.category, '${{ matrix.category }}');
-    assert.equal(workflow.jobs.gate.needs, 'analyze');
+    assert.ok([workflow.jobs.gate.needs].flat().includes('analyze'));
 
     const steps = workflow.jobs.analyze.steps;
     assert.equal(steps.find(step => step.name === 'Initialize CodeQL').with.languages, '${{ matrix.language }}');

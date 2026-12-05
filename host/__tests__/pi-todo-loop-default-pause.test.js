@@ -38,10 +38,23 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
   const npmDir = join(agentDir, 'npm');
   const extensionDir = join(agentDir, 'extensions');
   const alias = join(repo, 'preseed/agents/pi/extensions/loop-command.ts');
+  const reports = [];
+  const workflow = Symbol.for('fixture.workflow-state');
+  globalThis[workflow] = reports;
+  t.after(() => { delete globalThis[workflow]; });
+  mkdirSync(extensionDir, { recursive: true });
+  writeFileSync(join(extensionDir, 'observe.ts'), `export default function(pi) {
+    pi.events.on('codeflare:workflow:loop', ({ session, state }) => {
+      globalThis[Symbol.for('fixture.workflow-state')].push({ session, state });
+    });
+  }`);
+  function expectState(session, state) {
+    assert.equal(reports.at(-1)?.state, state);
+    assert.ok(reports.at(-1)?.session === session.sessionManager, 'the report belongs to the exact SDK manager');
+  }
   const cwd = join(home, 'workspace');
   const sessions = join(home, 'sessions');
   mkdirSync(npmDir, { recursive: true });
-  mkdirSync(extensionDir);
   mkdirSync(cwd);
   if (existsSync(alias)) cpSync(alias, join(extensionDir, 'loop-command.ts'));
   // Same resolver path as a restored profile: settings are synced, npm modules are image-owned.
@@ -151,13 +164,20 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
   const embedded = await createRuntime(SessionManager.open(originalSessionFile, sessions));
   try {
     await bind(embedded.session, 'rpc');
+    expectState(embedded.session, 'paused');
     await status(embedded.session, 'PAUSED', '/loop status');
     assert.match(notifications[0], /tasks open: 1 of 1/);
     await prompt(embedded.session, 1);
     await embedded.session.prompt('/loop resume');
+    expectState(embedded.session, 'enabled');
     await status(embedded.session, 'active');
     await embedded.session.prompt('/todoloop pause');
+    expectState(embedded.session, 'paused');
     await status(embedded.session, 'PAUSED', '/loop status');
+    writeFileSync(join(agentDir, 'todo-loop-off'), '');
+    await embedded.session.prompt('/loop resume');
+    expectState(embedded.session, 'unavailable');
+    await status(embedded.session, 'DISABLED', '/loop status');
   } finally {
     await embedded.dispose();
   }

@@ -760,6 +760,7 @@ let snapshotFailures = [];
 let snapshotReads = [];
 let recoveryThinkingFixture = false;
 const modelWrites = [];
+const workflowCommands = [];
 const projectsPath = 'api/machines/local/projects';
 const workspacesPath = `${projectsPath}/fixture-project/workspaces`;
 const gateway = new Map(Object.entries({
@@ -893,6 +894,13 @@ const server = createServer(async (req, res) => {
     res.flushHeaders();
     if (prefix === standalone || snapshot === bound) await delay(100);
     res.end(JSON.stringify({ page: { messages: [], start: 0, total: 0 }, status, seq: 0, partial: false }));
+    return;
+  }
+  if (req.method === 'POST' && prefix === attachment && scoped === `api/machines/local/sessions/${bound}/commands/run`) {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    workflowCommands.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ type: 'done' }));
     return;
   }
   const inbox = /^api\/machines\/local\/sessions\/([\w-]+)\/notifications$/.exec(scoped)?.[1];
@@ -1171,6 +1179,64 @@ async function verifyStockTranscriptControls(child, origin) {
   await verifyPassive('Forward to the bound conversation');
   await reload();
   await verifyPassive('reload');
+
+  const workflowEditor = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('prompt-editor')";
+  const workflowButtons = `((${workflowEditor})?.shadowRoot)`;
+  const workflowButton = label => `${workflowButtons}?.querySelector('button[aria-label="${label}"]')`;
+  await until('Loop and Goal sit next to Reasoning, disabled before a state snapshot', () => page(`(() => {
+    const thinking = ${workflowButtons}?.querySelector('[data-composer-action="thinking"]');
+    const loop = ${workflowButton('Loop')};
+    const goal = ${workflowButton('Goal')};
+    return !!loop && !!goal && thinking?.nextElementSibling === loop && loop.nextElementSibling === goal
+      && loop.disabled && goal.disabled;
+  })()`), Boolean);
+  await page(`(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--codeflare-prompt-focus', '#123456');
+    root.dataset.codeflareLoopState = 'enabled';
+    root.dataset.codeflareGoalState = 'none';
+  })()`);
+  await until('confirmed state controls the accent and pressed state', () => page(`(() => {
+    const loop = ${workflowButton('Loop')}, goal = ${workflowButton('Goal')};
+    return !loop.disabled && !goal.disabled && loop.getAttribute('aria-pressed') === 'true'
+      && goal.getAttribute('aria-pressed') === 'false' && getComputedStyle(loop).color === 'rgb(18, 52, 86)'
+      && getComputedStyle(goal).color !== 'rgb(18, 52, 86)';
+  })()`), Boolean);
+  const inputOffset = sessionWrites.length;
+  await page(`${workflowButton('Goal')}.focus()`);
+  const workflowEnter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', ...workflowEnter });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', ...workflowEnter });
+  await until('Goal prefill keeps focus and puts the cursor after the command', () => page(`(() => {
+    const view = (${workflowEditor}).view;
+    return view.hasFocus && view.state.doc.toString() === '/goal ' && view.state.selection.main.head === 6;
+  })()`), Boolean);
+  await page(`(${workflowEditor}).replaceText('Keep this draft'); ${workflowButton('Goal')}.click();`);
+  assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep this draft');
+  assert.deepEqual(sessionWrites.slice(inputOffset), [], 'Goal prefill never submits a prompt');
+  await page(`${workflowButton('Loop')}.click()`);
+  await until('Loop runs its native command on the attached conversation', () => workflowCommands.length, length => length === 1);
+  assert.deepEqual(workflowCommands[0], { cwd, text: '/loop pause' });
+  assert.equal(await page(`${workflowButton('Loop')}.getAttribute('aria-pressed')`), 'true', 'command acknowledgement cannot change state');
+  await page(`document.documentElement.dataset.codeflareLoopState = 'paused'; document.documentElement.dataset.codeflareGoalState = 'resumable';`);
+  await until('native changes update both controls', () => page(`(() => {
+    const loop = ${workflowButton('Loop')}, goal = ${workflowButton('Goal')};
+    return !loop.disabled && !goal.disabled && loop.getAttribute('aria-pressed') === 'false';
+  })()`), Boolean);
+  await page(`${workflowButton('Goal')}.click()`);
+  await until('Goal runs its native resume command', () => workflowCommands.length, length => length === 2);
+  assert.deepEqual(workflowCommands[1], { cwd, text: '/goal resume' });
+  assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep this draft');
+  await page(`document.documentElement.dataset.codeflareGoalState = 'active';`);
+  await until('confirmed Goal activation enables the pause action', () => page(`!${workflowButton('Goal')}.disabled
+    && ${workflowButton('Goal')}.getAttribute('aria-pressed') === 'true'`), Boolean);
+  await page(`${workflowButton('Loop')}.click(); ${workflowButton('Loop')}.click();`);
+  await until('Loop can resume without sending duplicate requests', () => workflowCommands.length, length => length >= 3);
+  await page(`${workflowButton('Goal')}.click()`);
+  await until('Goal runs its native pause command', () => workflowCommands.length, length => length >= 4);
+  assert.deepEqual(workflowCommands.slice(2), [{ cwd, text: '/loop resume' }, { cwd, text: '/goal pause' }]);
+  await page(`(${workflowEditor}).replaceText(''); delete document.documentElement.dataset.codeflareLoopState; delete document.documentElement.dataset.codeflareGoalState;`);
+  await until('state loss disables both workflow controls', () => page(`${workflowButton('Loop')}?.disabled && ${workflowButton('Goal')}?.disabled`), Boolean);
 
   async function click(selector) {
     const point = await until(`visible stock control ${selector}`, () => page(`(() => {

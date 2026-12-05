@@ -125,6 +125,117 @@ function brandComposer({ lifetimeSignal }) {
   lifetimeSignal.addEventListener('abort', () => { observer.disconnect(); shellObserver.disconnect(); }, { once: true });
 }
 
+// Material Design Icons 7.4.47: repeat and flag-checkered, by Pictogrammers.
+// The two unmodified paths are distributed under LICENSE.mdi (Apache-2.0).
+function activateWorkflowButtons({ lifetimeSignal, selection }) {
+  const base = new URL(location.href);
+  const boundId = base.searchParams.get('session');
+  if (!selection || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,126}$/.test(boundId ?? '')
+    || !/^\/api\/pi-web\/[a-z0-9]+\/g\/[1-9][0-9]*\/a\/[a-f0-9-]{36}\/$/.test(base.pathname)) return;
+  const shell = document.querySelector('pi-web-app')?.shadowRoot;
+  if (!shell) return;
+  const page = document.documentElement;
+  const controls = [
+    { label: 'Loop', state: 'data-codeflare-loop-state', active: 'enabled', resume: 'paused',
+      path: 'M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z' },
+    { label: 'Goal', state: 'data-codeflare-goal-state', active: 'active', resume: 'resumable', empty: 'none',
+      path: 'M14.4,6H20V16H13L12.6,14H7V21H5V4H14L14.4,6M14,14H16V12H18V10H16V8H14V10L13,8V6H11V8H9V6H7V8H9V10H7V12H9V10H11V12H13V10L14,12V14M11,10V8H13V10H11M14,10H16V12H14V10Z' },
+  ];
+  let editor;
+  const current = () => {
+    const { selectedMachine, selectedSession } = selection.getSnapshot();
+    return selectedMachine?.id === 'local' && selectedSession?.id === boundId
+      && !selectedSession.archived && !selectedSession.pending && selectedSession.cwd
+      && !page.hasAttribute('data-codeflare-conversation-change') ? selectedSession : undefined;
+  };
+  const render = () => {
+    const session = current();
+    for (const control of controls) {
+      const state = session && page.getAttribute(control.state);
+      const active = state === control.active;
+      const emptyGoal = state === 'none';
+      control.button.disabled = !(active || state === control.resume || (emptyGoal && editor?.view)) || !!control.pending;
+      control.button.setAttribute('aria-pressed', String(active));
+      control.button.title = active ? `Pause ${control.label}` : state === control.resume
+        ? `Resume ${control.label}` : emptyGoal ? 'Set a goal' : `${control.label} unavailable`;
+    }
+  };
+  for (const control of controls) {
+    const button = control.button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ui-button ui-button--icon icon-button codeflare-workflow-button';
+    button.setAttribute('aria-label', control.label);
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', control.path);
+    svg.append(path);
+    button.append(svg);
+    button.addEventListener('click', async () => {
+      const session = current();
+      if (!session || button.disabled || !button.isConnected) return;
+      const state = page.getAttribute(control.state);
+      if (state === control.empty) {
+        const view = editor?.view;
+        if (!view) return;
+        if (view.state.doc.length === 0) {
+          view.dispatch({ changes: { from: 0, insert: '/goal ' }, selection: { anchor: 6 } });
+        }
+        view.focus();
+        return;
+      }
+      if (state !== control.active && state !== control.resume) return;
+      const text = `/${control.label.toLowerCase()} ${state === control.active ? 'pause' : 'resume'}`;
+      const endpoint = new URL(`api/machines/local/sessions/${encodeURIComponent(boundId)}/commands/run`, base);
+      control.pending = true;
+      render();
+      try {
+        await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cwd: session.cwd, text }), signal: lifetimeSignal });
+      } catch {
+        // Keep the last confirmed state and never replay an uncertain command.
+      } finally {
+        control.pending = false;
+        render();
+      }
+    }, { signal: lifetimeSignal });
+  }
+  const mount = () => {
+    const thinking = editor?.shadowRoot?.querySelector('[data-composer-action="thinking"]');
+    if (!thinking) return;
+    let previous = thinking;
+    for (const { button } of controls) {
+      if (previous.nextElementSibling !== button) previous.after(button);
+      previous = button;
+    }
+    render();
+  };
+  const editorObserver = new MutationObserver(mount);
+  const attach = () => {
+    const next = shell.querySelector('prompt-editor');
+    if (editor !== next) {
+      editorObserver.disconnect();
+      editor = next;
+      if (editor?.shadowRoot) editorObserver.observe(editor.shadowRoot, { childList: true, subtree: true });
+    }
+    mount();
+  };
+  const shellObserver = new MutationObserver(attach);
+  const stateObserver = new MutationObserver(render);
+  shellObserver.observe(shell, { childList: true, subtree: true });
+  stateObserver.observe(page, { attributes: true, attributeFilter: [...controls.map(control => control.state), 'data-codeflare-conversation-change'] });
+  const unsubscribe = selection.subscribe(render);
+  attach();
+  lifetimeSignal.addEventListener('abort', () => {
+    shellObserver.disconnect();
+    editorObserver.disconnect();
+    stateObserver.disconnect();
+    unsubscribe();
+    for (const { button } of controls) button.remove();
+  }, { once: true });
+}
+
 export default {
   apiVersion: 5,
   name: 'Codeflare Chat presentation',
@@ -132,6 +243,7 @@ export default {
     activateTranscriptIntent(context);
     activateStatusBars(context);
     brandComposer(context);
+    activateWorkflowButtons(context);
     hideStaleConversationNotice(context);
     hideEmptySessionTitle(context);
     fixVibeNavigation(context);

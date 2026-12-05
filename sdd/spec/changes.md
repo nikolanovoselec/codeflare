@@ -4,6 +4,11 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-05: Vibe workflow controls and docs-only CI
+
+- [Vibe Loop and Goal controls](agents.md#req-agent-316-vibe-loop-and-goal-composer-controls) use confirmed Pi state from the active Chat and run its existing commands. Goal can prefill an empty composer without sending a message. The footer keeps context usage without cumulative token totals.
+- [PR checks](operations.md#req-ops-003-pr-checks-run-lint-test-typecheck-and-security-audit), Fuzz, and CodeQL skip work for an allowlisted Markdown-only update to a same-repository feature PR into `develop` only after a normal green run of all three workflows for the immediately previous head and the same PR and base. Each workflow publishes the exact decision in Jobs API step metadata; [Pi Review](agents.md#req-agent-080-unified-pi-pr-boundary-launch-plan) omits its CI monitor and wait only on verified skips. No deployment receipt is issued for the skipped head; promotion and required checks on `main` are unchanged.
+
 ## 2026-12-04: Workspace switch and opening feedback
 
 - [Workspace switch labels](agents.md#req-agent-312-workspace-switch-shade) are three times larger on desktop and scale down on narrow screens. Ordinary session opening omits the shade and redundant preparation messages.

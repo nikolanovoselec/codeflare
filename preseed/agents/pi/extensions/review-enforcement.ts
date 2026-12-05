@@ -70,6 +70,8 @@ type Dependencies = {
   queryRepository?(repo: string): Promise<RepositoryIdentity | undefined>;
   sleep?(delayMs: number): Promise<void>;
   headRetryDelaysMs?: number[];
+  queryCiJson?(repo: string, endpoint: string, timeout: number): Promise<unknown>;
+  ciSkipNow?(): number;
 };
 
 type ReviewContext = {
@@ -164,6 +166,95 @@ type CurrentReview = {
   repository: string;
   createdPr?: CreatedPrTarget;
 };
+
+const docsCiDecisionJobs = new Map([
+  [".github/workflows/test.yml", "Detect changed areas"],
+  [".github/workflows/fuzz.yml", "Docs-only CI decision"],
+  [".github/workflows/codeql.yml", "Docs-only CI decision"],
+]);
+const docsCiMarker = /^codeflare-docs-ci\/v1 (skip|normal) pr=([1-9][0-9]*) head=([a-f0-9]{40}) base=([a-f0-9]{40}) before=([a-f0-9]{40}|-) run=([1-9][0-9]*) attempt=([1-9][0-9]*)$/;
+
+async function verifiedDocsCiSkip(review: CurrentReview, deps: Dependencies, current: () => boolean): Promise<boolean> {
+  const { identity, repo } = review;
+  const { pr, base, head, branch, gitHost, repository } = identity;
+  const query = deps.queryCiJson;
+  if (!query || gitHost !== "github.com" || base !== "develop" || ["main", "develop"].includes(branch)
+    || !/^[\w.-]+\/[\w.-]+$/.test(repository)) return false;
+  const now = deps.ciSkipNow ?? Date.now;
+  const deadline = now() + 30_000;
+  const read = async (tail: string) => {
+    if (!current() || now() >= deadline) throw new Error("CI decision lookup expired");
+    const value = await query(repo, `repos/${repository}/${tail}`, Math.min(5_000, deadline - now()));
+    if (!current() || now() >= deadline) throw new Error("CI decision lookup expired");
+    return value as Record<string, any>;
+  };
+  const listed = (data: Record<string, any>, key: string): Array<Record<string, any>> => {
+    if (!Array.isArray(data?.[key]) || data.total_count !== data[key].length) throw new Error("Incomplete CI decision evidence");
+    return data[key];
+  };
+  const positiveId = (id: unknown) => typeof id === "number" && Number.isSafeInteger(id) && id > 0;
+  const matchesRepo = (value: any, id: number) => value?.id === id && typeof value.full_name === "string"
+    && value.full_name.toLowerCase() === repository;
+  const readTarget = async () => {
+    const value = await read(`pulls/${pr}`);
+    const id = value?.base?.repo?.id;
+    if (!positiveId(id) || value?.number !== pr || value.state !== "open" || value.base?.ref !== base
+      || value.head?.ref !== branch || value.head?.sha !== head || !fullSha(value.base?.sha)
+      || !matchesRepo(value.base.repo, id) || !matchesRepo(value.head.repo, id)) throw new Error("CI decision target changed");
+    return { id, sha: value.base.sha };
+  };
+  try {
+    const target = await readTarget();
+    const readRuns = async () => {
+      const rows = listed(await read(`actions/runs?event=pull_request&head_sha=${head}&per_page=100`), "workflow_runs");
+      const result = new Map<string, Record<string, any>>();
+      for (const row of rows) {
+        if (!docsCiDecisionJobs.has(row?.path) || row.head_branch !== branch) continue;
+        if (result.has(row.path) || !positiveId(row.id) || !positiveId(row.run_attempt)
+          || row.head_sha !== head || row.event !== "pull_request" || !matchesRepo(row.repository, target.id)
+          || !matchesRepo(row.head_repository, target.id) || !Array.isArray(row.pull_requests)
+          || (row.pull_requests.length > 0 && !row.pull_requests.some((entry: any) => entry?.number === pr))) {
+          throw new Error("Ambiguous CI decision run");
+        }
+        result.set(row.path, row);
+      }
+      return result;
+    };
+    while (current() && now() < deadline) {
+      const runs = await readRuns();
+      const decisions = await Promise.all([...runs].map(async ([workflow, run]) => {
+        if (run.status === "completed" && run.conclusion !== "success") return false;
+        const jobs = listed(await read(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`), "jobs");
+        const matches = jobs.filter(job => job?.name === docsCiDecisionJobs.get(workflow));
+        if (!matches.length) return undefined;
+        const [job] = matches;
+        if (matches.length !== 1 || job.run_id !== run.id || job.run_attempt !== run.run_attempt || job.head_sha !== head
+          || (job.status === "completed" && job.conclusion !== "success") || !Array.isArray(job.steps)) return false;
+        const markers = job.steps.filter((step: any) => step?.status === "completed" && step.conclusion === "success"
+          && typeof step.name === "string" && step.name.startsWith("codeflare-docs-ci/v1 "));
+        if (!markers.length) return job.status === "completed" ? false : undefined;
+        const match = docsCiMarker.exec(markers[0].name);
+        if (markers.length !== 1 || !match || match[1] !== "skip" || match[2] !== String(pr) || match[3] !== head
+          || match[4] !== target.sha || !fullSha(match[5]) || match[5] === head
+          || match[6] !== String(run.id) || match[7] !== String(run.run_attempt)) return false;
+        return match[5];
+      }));
+      if (decisions.includes(false)) return false;
+      if (decisions.length === docsCiDecisionJobs.size && decisions.every(value => typeof value === "string")) {
+        if (new Set(decisions).size !== 1) return false;
+        const [fresh, latestTarget] = await Promise.all([readRuns(), readTarget()]);
+        return latestTarget.id === target.id && latestTarget.sha === target.sha && fresh.size === runs.size
+          && [...runs].every(([path, run]) => {
+            const latest = fresh.get(path);
+            return latest !== undefined && latest.id === run.id && latest.run_attempt === run.run_attempt
+              && (latest.status !== "completed" || latest.conclusion === "success");
+          });
+      }
+      await (deps.sleep ?? defaultSleep)(Math.min(2_000, Math.max(0, deadline - now())));
+    }
+  } catch { /* Missing, stale, and unreadable decisions retain normal monitoring. */ }
+  return false;
+}
 
 async function currentReview(
   ctx: ReviewContext,
@@ -323,6 +414,7 @@ type LaunchMessage = {
   ackHead?: string;
   range?: string;
   reviewers: ReviewLane[];
+  boundaryEvent?: ReviewBoundaryEvent;
   ciEvent?: ReviewBoundaryEvent;
   autonomyOverride?: boolean;
   roundLimitEvidence?: string[];
@@ -418,6 +510,7 @@ function sendLaunchMessage(pi: ReviewPi, ctx: ReviewContext, input: LaunchMessag
       scope: scopeContract("diff"),
       requiredLanes: input.reviewers,
       launchWaves: [input.reviewers, ...(input.ciEvent ? [["ci-monitor"]] : [])],
+      boundaryEvent: input.boundaryEvent ?? input.ciEvent,
       ciEvent: input.ciEvent,
     },
   }, { deliverAs: "followUp", triggerTurn: true });
@@ -691,6 +784,18 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         ciEvent = recovery.event;
         boundaryToolUseId = `recovery:${randomUUID()}`;
       }
+      const boundaryEvent = ciEvent;
+      if (ciEvent === "push" && refreshed.identity.base === "develop" && dependencies.queryCiJson) {
+        const skip = await verifiedDocsCiSkip(refreshed, dependencies, current);
+        if (!current()) return;
+        const latest = await currentReview(ctx, dependencies, refreshed.repo);
+        if (!current()) return;
+        if (latest === PR_LOOKUP_FAILED) return reportLaunchBlocked();
+        if (!latest || !sameIdentity(refreshed.identity, latest.identity)
+          || (activeRound && sameIdentity(activeRound.identity, refreshed.identity))
+          || readCompletion(refreshed.identity).status === "complete") return;
+        if (skip) ciEvent = undefined;
+      }
       const ancestor = latestAncestorCompletion(refreshed.identity, refreshed.repo);
       const ackHead = ancestor?.head;
       const range = reviewRange({ repo: refreshed.repo, ackHead, head: refreshed.identity.head });
@@ -735,6 +840,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         ackHead,
         range,
         reviewers,
+        boundaryEvent,
         ciEvent,
         autonomyOverride,
         roundLimitEvidence,
@@ -1025,6 +1131,10 @@ export function createReviewEnforcement(pi: ExtensionAPI): ReviewEnforcementCont
     queryBranch: (repo) => queryBranch(repo, execFileAsync),
     queryHead: (repo, revision) => queryHead(repo, revision, execFileAsync),
     queryRepository: (repo) => queryRepository(repo, execFileAsync),
+    queryCiJson: async (repo, endpoint, timeout) => {
+      const { stdout } = await execFileAsync("gh", ["api", "--hostname", "github.com", endpoint], { cwd: repo, encoding: "utf8", timeout });
+      return JSON.parse(String(stdout));
+    },
   });
 }
 

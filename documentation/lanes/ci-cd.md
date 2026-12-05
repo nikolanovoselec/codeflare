@@ -264,6 +264,25 @@ Zizmor gate exits nonzero on surviving findings; justified suppressions stay on 
 
 Actionlint 1.7.12 predates GitHub’s `$/…` self-repository syntax. The version-bound input bridge uses the locked YAML parser to change only actual action/reusable-workflow `uses` prefixes from `$` to `.` in memory. Original files, script text, comments and diagnostic positions stay intact; `-stdin-filename` retains original-path local metadata validation. Zizmor still audits untouched sources. There is no diagnostic suppression, binary patch or newer-version fallback. A pin change requires requalification. The audit lane checks valid references and negative target/input/expression/shell cases with the checksum-verified real binary. <!-- @impl: scripts/ci/actionlint-input.mjs::actionlintInput -->
 
+### Docs-only synchronization
+
+On `pull_request.synchronize` from a same-repository feature branch into `develop`, PR Checks, Fuzz, and CodeQL independently run the evaluator from the **exact event base**, using read-only contents and Actions access. It proves ancestry and compares the complete Git trees at the event's exact `before` and `after` commits. Both sides of a rename must qualify; only non-executable regular `.md` files under `documentation/` and `sdd/spec/` are eligible. Hidden paths, managed instructions/prompts, settings, scripts, and policy files are excluded.
+
+Each workflow checks the previous head's current run attempt, not the new head's CI. A successful attempt needs an exact normal PR/base marker plus genuine workload evidence: the successful `test` aggregate and its existing tested-tree receipt (the recorded merge has the exact base and prior head as parents), property-based fuzzing, and all CodeQL shards and `Analyze`. Missing or ambiguous evidence, base drift, a failed/pending attempt, or a previous skip keeps normal CI. The first runs without prior markers or without the evaluator on their exact base run normally. Workflow triggers, `main` protections, promotion, deployments, and the standalone Zizmor publisher do not change.
+
+**Jobs API contract.** Read the named job in `GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs`: `Detect changed areas` in `.github/workflows/test.yml`, `Docs-only CI decision` in `.github/workflows/fuzz.yml` and `.github/workflows/codeql.yml`. Use only a step with `status=completed` and `conclusion=success`. The decision job itself need not have completed when reading an early marker. The exact case-sensitive step names are:
+
+```text
+codeflare-docs-ci/v1 skip pr=<number> head=<sha> base=<sha> before=<sha> run=<id> attempt=<number>
+codeflare-docs-ci/v1 normal pr=<number> head=<sha> base=<sha> before=<sha-or-> run=<id> attempt=<number>
+```
+
+IDs and attempts are positive base-10 integers without leading zeros; SHAs are 40 lowercase hex digits. Only a normal marker may use `before=-` when the event lacks a previous head. Match the repository, workflow path, event, and head on the current run, and match the job's `run_id`, `run_attempt`, and `head_sha` and every applicable marker field. Ignore skipped marker steps; missing, duplicate, inconsistent, or stale evidence is not an affirmative decision. The marker supplies PR/base identity even when GitHub's structured `pull_requests` association is empty. Do not infer identity from timestamps or logs.
+
+For a feature push into an existing `develop` PR, the Pi Review launcher checks all three exact decisions before emitting its plan. Three affirmative markers for the same PR, current head, base and prior head launch reviewers only. Missing, mismatched, or late proof retains normal monitoring; a result arriving after the 30-second admission budget does not change the round.
+
+For hosted verification, inspect a real qualifying follow-up with the evaluator on its base and an exact prior normal green. Confirm the three successful current-attempt `skip` markers agree; confirm there are no selected PR Checks lanes, Dependency Review, `test` summary or receipt, fuzz job, or CodeQL shards or aggregate. Check a normal update separately for the existing gate behavior. Do not dispatch or create artificial updates for this inspection; absence of a real qualifying run leaves hosted skip acceptance unverified.
+
 ### Pipeline record inspection
 
 Read-only methods for [REQ-OPS-003](../../sdd/spec/operations.md#req-ops-003-pr-checks-run-lint-test-typecheck-and-security-audit) and [REQ-OPS-021](../../sdd/spec/operations.md#req-ops-021-workflow-file-static-analysis). Prerequisites: authorized access to retained Actions logs, artifacts and applicable Security analyses; the exact candidate SHA and workflow/package/tool-pin sources at that revision. Use existing completed records only. Do not dispatch, rerun, install tools, change controls or introduce defects. Existing approved negative-case records are required where rejection behavior is being accepted; this method authorizes no new negative runs.

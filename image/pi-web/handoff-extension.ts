@@ -112,6 +112,18 @@ function diskLeaf(binding: Binding): string | null {
 const claimsKey = Symbol.for("codeflare.pi-web.session-managers");
 const globalClaims = globalThis as typeof globalThis & { [claimsKey]?: WeakSet<object> };
 const claims = globalClaims[claimsKey] ??= new WeakSet<object>();
+const chatInstancesKey = Symbol.for("codeflare.pi-web.chat-instances");
+const globalInstances = globalThis as typeof globalThis & { [chatInstancesKey]?: WeakMap<object, string> };
+const chatInstances = globalInstances[chatInstancesKey] ??= new WeakMap<object, string>();
+
+type WorkflowState = {
+	loop: "enabled" | "paused" | "unavailable";
+	goal: "active" | "resumable" | "none" | "unavailable";
+};
+const workflowStates = {
+	loop: new Set(["enabled", "paused", "unavailable"]),
+	goal: new Set(["active", "resumable", "none", "unavailable"]),
+};
 
 export default function (pi: ExtensionAPI) {
 	const generation = Number(process.env.CODEFLARE_PI_GENERATION);
@@ -123,8 +135,11 @@ export default function (pi: ExtensionAPI) {
 
 	const startTime = processStartTime();
 	if (!startTime) return;
-	const instance = randomUUID();
+	let instance: string = randomUUID();
 	const reportPath = join(stateDir, `${surface}.json`);
+	const workflowPath = join(stateDir, "chat-workflow.json");
+	const observedWorkflows = new WeakMap<object, Partial<WorkflowState>>();
+	let publishedWorkflow: string | undefined;
 	const home = process.env.HOME ?? "";
 	const agentDir = process.env.PI_CODING_AGENT_DIR || join(home, ".pi/agent");
 	const sessionId = process.env.SESSION_ID ?? "";
@@ -274,6 +289,50 @@ export default function (pi: ExtensionAPI) {
 		try { sample(closing, startupOnly); } catch { /* no evidence */ }
 	}
 
+	function publishWorkflow() {
+		if (terminal || !ctx || !ready) return;
+		try {
+			const owner = readOwner(generation);
+			const binding = identity(ctx);
+			if (!accepts(owner) || !binding || !matchesBinding(owner?.binding, binding)) return;
+			const { id, cwd, path } = binding;
+			const state = observedWorkflows.get(ctx.sessionManager);
+			const report = JSON.stringify({ generation, pid: process.pid, startTime, instance, id, cwd, path,
+				loop: state?.loop ?? "unavailable", goal: state?.goal ?? "unavailable" }) + "\n";
+			if (report === publishedWorkflow) return;
+			atomicWrite(workflowPath, report);
+			publishedWorkflow = report;
+		} catch { retractWorkflow(); }
+	}
+
+	function retractWorkflow() {
+		if (publishedWorkflow === undefined) return;
+		try {
+			// Do not unlink another instance’s report during retirement.
+			const info = lstatSync(workflowPath);
+			if (info.isFile() && info.size === Buffer.byteLength(publishedWorkflow)
+				&& readFileSync(workflowPath, "utf8") === publishedWorkflow) {
+				rmSync(workflowPath, { force: true });
+			}
+		} catch { /* Reporting cannot interrupt native workflow transitions. */ }
+		publishedWorkflow = undefined;
+	}
+
+	function observeWorkflow<K extends keyof WorkflowState>(workflow: K) {
+		return pi.events.on(`codeflare:workflow:${workflow}`, (event: unknown) => {
+			if (!event || typeof event !== "object") return;
+			const { session, state } = event as { session?: object; state?: string };
+			if (!session || typeof session !== "object" || !state || !workflowStates[workflow].has(state)) return;
+			// The runners can dispatch startup in either order. Stage by exact
+			// native manager, and publish only for the claimed Chat context.
+			const current = observedWorkflows.get(session) ?? {};
+			current[workflow] = state as WorkflowState[K];
+			observedWorkflows.set(session, current);
+			if (session === ctx?.sessionManager) publishWorkflow();
+		});
+	}
+	const stopObserving = terminal ? [] : [observeWorkflow("loop"), observeWorkflow("goal")];
+
 	function fenceEditor(context: ExtensionContext) {
 		const ui = context.ui;
 		const previous = ui.getEditorComponent();
@@ -334,6 +393,11 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", (event, context) => {
 		if (context.mode !== (terminal ? "tui" : "rpc") || claims.has(context.sessionManager)) return;
 		claims.add(context.sessionManager);
+		if (!terminal) {
+			// Reload replaces extension code, not the native writer/manager.
+			if (event.reason === "reload") instance = chatInstances.get(context.sessionManager) ?? instance;
+			chatInstances.set(context.sessionManager, instance);
+		}
 		ctx = context;
 		const path = context.sessionManager.getSessionFile();
 		const initialPath = terminal ? process.env.CODEFLARE_PI_TERMINAL_SESSION_PATH : readOwner(generation)?.binding?.path;
@@ -346,6 +410,7 @@ export default function (pi: ExtensionAPI) {
 		if (terminal) fenceEditor(ctx);
 		ready = true;
 		publish();
+		publishWorkflow();
 		timer = setInterval(publish, 250);
 		timer.unref();
 	});
@@ -404,7 +469,9 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_before_fork", () => ctx && (!terminal || frozen()) ? { cancel: true } : undefined);
 	pi.on("session_before_tree", () => ctx && terminal && frozen() ? { cancel: true } : undefined);
 	pi.on("session_shutdown", (event) => {
+		for (const unsubscribe of stopObserving) unsubscribe();
 		if (!ctx) return;
+		retractWorkflow();
 		clearInterval(timer);
 		unsubscribe?.();
 		if (event.reason === "quit") publish(true);

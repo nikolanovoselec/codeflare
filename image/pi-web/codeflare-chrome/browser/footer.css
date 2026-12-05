@@ -63,6 +63,17 @@
   outline-color: var(--codeflare-prompt-focus, var(--pi-accent));
 }
 
+:host(prompt-editor) .codeflare-workflow-button[aria-pressed="true"] {
+  color: var(--codeflare-prompt-focus, var(--pi-accent));
+}
+
+:host(prompt-editor) .codeflare-workflow-button > svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  pointer-events: none;
+}
+
 /* Match the native primary composer toolbar (44px controls, 18px glyphs). */
 :host(prompt-editor) .editor-attach {
   width: 44px;

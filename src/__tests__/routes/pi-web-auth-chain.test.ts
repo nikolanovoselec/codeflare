@@ -418,6 +418,16 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
     expect(ingress).toEqual([]);
   });
 
+  it('REQ-AGENT-272 AC8: confines the attention upgrade to the current owner and generation', async () => {
+    const path = `${APP}a/${ATTEMPT}/_attention`;
+    const otherCookie = await loginCookie(OTHER_EMAIL);
+    expect((await handlePiWebRequest(request(path, { upgrade: true, headers: { Cookie: otherCookie } }), env)).status).toBe(404);
+    expect((await handlePiWebRequest(request(path, { upgrade: true, headers: { Origin: 'https://other.example' } }), env)).status).toBe(403);
+    const stale = `${PREFIX}g/${GENERATION - 1}/a/${ATTEMPT}/_attention`;
+    expect((await handlePiWebRequest(request(stale, { upgrade: true }), env)).status).toBe(409);
+    expect(ingress).toEqual([]);
+  });
+
   it('REQ-AGENT-272 AC5: rejects cross-origin mutations/upgrades and an authenticated mutation with a mismatched CSRF token', async () => {
     const body = { generation: GENERATION, target: 'terminal', requestId: ATTEMPT };
     const crossOrigin = { Origin: 'https://untrusted.example', 'Sec-Fetch-Site': 'cross-site' };

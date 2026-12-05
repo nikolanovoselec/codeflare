@@ -208,7 +208,7 @@ function createExtensionHarness() {
 
 // Behavioral driver uses only registered commands/tools, lifecycle events,
 // persisted session state and delivered prompts, never runtime internals.
-async function createStallScenario(t, version, limits = {}, preferences = {}, startImmediately = true) {
+async function createStallScenario(t, version, limits = {}, preferences = {}, startImmediately = true, observe = () => {}) {
   const root = prepareGoal(t, version);
   const settingsPath = join(root, 'settings.json');
   writeFileSync(settingsPath, JSON.stringify({ ...preferences, toolVisibility: 'after-first-goal', continuationLimits: {
@@ -217,6 +217,7 @@ async function createStallScenario(t, version, limits = {}, preferences = {}, st
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const { default: extension } = await loadFixture(t, root, manifest.pi.extensions[0]);
   const harness = createExtensionHarness();
+  observe(harness);
   extension(harness.api, { settingsPath });
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_800_000_000_000 });
   t.after(async () => {
@@ -260,6 +261,47 @@ async function createStallScenario(t, version, limits = {}, preferences = {}, st
   return { harness, state, tool, report, begin, finish, next, start };
 }
 
+it('REQ-AGENT-293/294: reports only canonical Goal workflow state', async t => {
+  const reports = [];
+  const s = await createStallScenario(t, LATEST, {}, {}, false, harness =>
+    harness.api.events.on('codeflare:workflow:goal', report => reports.push(report)));
+  const { harness } = s;
+  const expectState = state => assert.deepEqual(reports.at(-1), { session: harness.ctx.sessionManager, state });
+  expectState('none');
+  await s.start();
+  expectState('active');
+  const activeBranch = structuredClone(harness.entries);
+  await harness.commands.get('goal').handler('pause', harness.ctx);
+  expectState('resumable');
+  await harness.dispatch('session_shutdown', { reason: 'reload' });
+  reports.length = 0;
+  await harness.dispatch('session_start', { reason: 'reload' });
+  expectState('resumable');
+  await harness.commands.get('goal').handler('resume', harness.ctx);
+  expectState('active');
+  // Run the first manual turn plus five automatic stalls.
+  harness.messages.splice(0, harness.messages.length - 1);
+  await s.begin();
+  await s.report('advanced');
+  await s.finish();
+  for (let index = 0; index < 5; index++) {
+    await s.next();
+    await s.finish(`Stalled task item ${index}`);
+  }
+  assert.equal(s.state().status, 'blocked');
+  expectState('resumable');
+  await harness.commands.get('goal').handler('resume', harness.ctx);
+  await s.begin();
+  const result = await s.tool('goal_complete').execute('complete', {
+    goal_id: s.state().id, summary: 'Verified all requirements',
+  }, undefined, undefined, harness.ctx);
+  assert.equal(result.terminate, true);
+  expectState('none');
+  harness.ctx.sessionManager.getBranch = () => activeBranch;
+  await harness.dispatch('session_tree', { newLeafId: 'earlier-branch' });
+  expectState('active');
+});
+
 for (const version of Object.keys(GOAL_FIXTURES)) {
   describe(`Goal ${version}`, () => {
     it('REQ-AGENT-111 / REQ-OPS-020: prepares the exact release and repeats byte-identically', t => {
@@ -296,8 +338,10 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       const root = prepareGoal(t, version);
       const current = snapshot(root);
       const notice = '      try { ctx.ui.notify("Goal reminder fired", "info"); } catch { /* UI delivery must not retry the Goal. */ }';
-      const previous = current['src/runtime.ts'].toString('utf8').replace(notice,
-        `      if (ctx.mode === "rpc" && process.env.CODEFLARE_PI_WEB_DAEMON === "1") {\n  ${notice}\n      }`);
+      const previous = current['src/runtime.ts'].toString('utf8')
+        .replace(/  \/\/ Observe native transitions after their persistence \/ settings commit\.\n  reportCodeflareWorkflowState\([\s\S]+?\n  }\n\n/, '')
+        .replace('      this.reportCodeflareWorkflowState(snapshot.status);\n', '')
+        .replace(notice, `      if (ctx.mode === "rpc" && process.env.CODEFLARE_PI_WEB_DAEMON === "1") {\n  ${notice}\n      }`);
       // Verify the exact previously shipped artifact, not an approximation.
       assert.equal(createHash('sha256').update(previous).digest('hex'),
         '7743b727e007f3bfc7ad05bc55789062661058c5fe7536dceba4c5265ce5d26a');
