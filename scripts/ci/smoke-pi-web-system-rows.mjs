@@ -758,6 +758,7 @@ const gatewayModels = [
 ];
 let snapshotFailures = [];
 let snapshotReads = [];
+let recoveryThinkingFixture = false;
 const modelWrites = [];
 const projectsPath = 'api/machines/local/projects';
 const workspacesPath = `${projectsPath}/fixture-project/workspaces`;
@@ -867,7 +868,9 @@ const server = createServer(async (req, res) => {
       };
     } else if (kind === 'models') payload = { models: gatewayModels };
     else if (kind === 'models/catalog') payload = { models: gatewayModels.map(model => ({ ...model, enabled: true })), scope: 'manual' };
-    else if (kind === 'thinking-levels') payload = { levels: ['off'] };
+    else if (kind === 'thinking-levels') payload = {
+      levels: recoveryThinkingFixture && sessionId === bound ? ['off', 'low', 'high'] : ['off'],
+    };
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
     return;
   }
@@ -882,7 +885,9 @@ const server = createServer(async (req, res) => {
       }
     }
     const status = { sessionId: snapshot, persisted: true, isStreaming: false, isCompacting: false, isBashRunning: false,
-      pendingMessageCount: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0 };
+      pendingMessageCount: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0,
+      ...(recoveryThinkingFixture && snapshot === bound ? { model: gatewayModels[0], thinkingLevel: 'low' } : {}),
+    };
     res.writeHead(200, { 'content-type': 'application/json' });
     res.flushHeaders();
     if (prefix === standalone || snapshot === bound) await delay(100);
@@ -1463,6 +1468,7 @@ async function verifyStockTranscriptControls(child, origin) {
     assert.deepEqual(statuses().slice(0, 2), [503, 200]);
 
     const beforeReload = (await state()).loadedAt;
+    recoveryThinkingFixture = true;
     snapshotFailures = Array(4).fill(503);
     snapshotReads = [];
     await send('Page.reload');
@@ -1481,6 +1487,12 @@ async function verifyStockTranscriptControls(child, origin) {
     await until('manual refresh requests the same transcript', statuses, values => values.length >= 5);
     assert.deepEqual(statuses().slice(0, 5), [503, 503, 503, 503, 200]);
     await ready(bound);
+    await until('recovered composer shows the selected model’s two-level thinking scale', () => page(`(() => {
+      const gauge = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('prompt-editor')?.shadowRoot
+        ?.querySelector('.prompt-thinking-gauge');
+      return gauge?.querySelectorAll('rect').length === 2 && gauge.querySelectorAll('.gauge-bar-active').length === 1;
+    })()`), Boolean);
+    recoveryThinkingFixture = false;
 
     // Hold the first retry timer only after this fixture serves a snapshot 503.
     // Release it after changing selection so CI scheduling cannot race the switch.

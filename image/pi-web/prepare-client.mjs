@@ -245,7 +245,10 @@ function patchPiWebSnapshotRecovery(source) {
     const recoveredFirstSnapshot = ${embedded} && this.getState().conversationSync === \`interrupted\`
       && this.getState().conversationRefreshedAt === void 0;
     this.setState`).replace('this.initialSnapshotReady.complete())', `this.initialSnapshotReady.complete();
-    if (recoveredFirstSnapshot) this.onSelectedSessionReady?.({ machineId: e.machineId, session: e.session });
+    if (recoveredFirstSnapshot) {
+      this.refreshAvailableThinkingLevels();
+      this.onSelectedSessionReady?.({ machineId: e.machineId, session: e.session });
+    }
   })()`);
   return replaceReviewed(source, [
     [snapshot, `if(e.recoverNetwork!==!0&&!${embedded})await n();else{this.selectedSessionRecoveryTarget=e;try{await fh(n,()=>this.isCurrentRefreshTarget(e),${embedded})}`],
