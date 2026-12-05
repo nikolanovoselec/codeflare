@@ -202,6 +202,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
           <div class="terminal-init-overlay">
             <InitProgress
               sessionName={activeSession()?.name || 'Terminal'}
+              userName={props.userName}
               progress={sessionStore.getInitProgressForSession(activeSessionId()!)}
               openReady={props.piWebOpenReady === true}
               onOpen={event => {
@@ -266,6 +267,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
               <div class="terminal-init-overlay" style={{ display: showTiledStartupQuestion() ? 'none' : undefined }}>
                 <InitProgress
                   sessionName={activeSession()?.name || 'Terminal'}
+                  userName={props.userName}
                   progress={sessionStore.getInitProgressForSession(activeSessionId()!)}
                   onOpen={() => props.onOpenSessionById(activeSessionId()!)}
                 />
@@ -339,7 +341,8 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
           const session = () => terminalSessionsById().get(pane.sessionId);
           return (
             <Terminal sessionId={pane.sessionId} terminalId={pane.terminalId}
-              sessionName={session()?.name || 'Terminal'} terminalMode={resolveTerminalMode(session()?.terminalMode)}
+              sessionName={session()?.name || 'Terminal'} userName={props.userName}
+              terminalMode={resolveTerminalMode(session()?.terminalMode)}
               active={nativeInteractive()} visible={showNativeTerminal()}
               focused={nativeInteractive() && pane.id === focusedPaneId()} connect={nativeConnect(pane.terminalId)}
               preserveDomFocus={props.preserveDomFocus}

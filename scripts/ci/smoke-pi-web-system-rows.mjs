@@ -756,6 +756,9 @@ const gatewayModels = [
   { provider: 'codeflare-gateway', id: 'cf-native-0001', name: 'Native Route - Approved native model' },
   { provider: 'codeflare-gateway', id: 'dynamic-0002', name: 'Dynamic Route - Approved dynamic route' },
 ];
+let snapshotFailures = [];
+let snapshotReads = [];
+let recoveryThinkingFixture = false;
 const modelWrites = [];
 const projectsPath = 'api/machines/local/projects';
 const workspacesPath = `${projectsPath}/fixture-project/workspaces`;
@@ -865,14 +868,26 @@ const server = createServer(async (req, res) => {
       };
     } else if (kind === 'models') payload = { models: gatewayModels };
     else if (kind === 'models/catalog') payload = { models: gatewayModels.map(model => ({ ...model, enabled: true })), scope: 'manual' };
-    else if (kind === 'thinking-levels') payload = { levels: ['off'] };
+    else if (kind === 'thinking-levels') payload = {
+      levels: recoveryThinkingFixture && sessionId === bound ? ['off', 'low', 'high'] : ['off'],
+    };
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
     return;
   }
   const snapshot = /^api\/machines\/local\/sessions\/([\w-]+)\/transcript-snapshot$/.exec(scoped)?.[1];
   if (req.method === 'GET' && ids.includes(snapshot)) {
+    if (prefix === attachment && snapshot === bound) {
+      const failure = snapshotFailures.shift();
+      snapshotReads.push({ status: failure ?? 200, at: performance.now() });
+      if (failure) {
+        res.writeHead(failure, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Fixture snapshot failure' }));
+        return;
+      }
+    }
     const status = { sessionId: snapshot, persisted: true, isStreaming: false, isCompacting: false, isBashRunning: false,
-      pendingMessageCount: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0 };
+      pendingMessageCount: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0,
+      ...(recoveryThinkingFixture && snapshot === bound ? { model: gatewayModels[0], thinkingLevel: 'low' } : {}),
+    };
     res.writeHead(200, { 'content-type': 'application/json' });
     res.flushHeaders();
     if (prefix === standalone || snapshot === bound) await delay(100);
@@ -977,6 +992,7 @@ function connectDevTools(child, onEvent) {
 
 async function verifyStockTranscriptControls(child, origin) {
   const requests = [];
+  const sessionWrites = [];
   const startupRequests = new Map();
   const startupEvents = [];
   const cdp = connectDevTools(child, ({ method, params }) => {
@@ -988,6 +1004,7 @@ async function verifyStockTranscriptControls(child, origin) {
         startupEvents.push({ pathname, requested: true, initiator: pathname.endsWith('/terminal.list')
           ? params.initiator.stack?.callFrames.map(frame => frame.functionName).filter(Boolean) : undefined });
       }
+      if (method === 'POST' && /\/api\/machines\/local\/sessions\/[\w-]+\/prompt$/.test(pathname)) sessionWrites.push(pathname);
       if (pathname.endsWith('/_intent') || method === 'POST' && /\/api\/(?:machines\/local\/)?sessions$/.test(pathname)) {
         const contentType = Object.entries(headers).find(([name]) => name.toLowerCase() === 'content-type')?.[1];
         requests.push({ requestId, request: { method, url, postData, contentType } });
@@ -1080,8 +1097,8 @@ async function verifyStockTranscriptControls(child, origin) {
     await page("document.querySelectorAll('#retained-questionnaire, #next-questionnaire, #questionnaire-tail').forEach(element => element.remove())");
   }
   await verifyQuestionnaireCollapseCancellation();
-  const until = async (label, read, accepts) => {
-    const expires = Date.now() + 6000;
+  const until = async (label, read, accepts, timeoutMs = 6000) => {
+    const expires = Date.now() + timeoutMs;
     let last;
     do {
       try { last = await read(); }
@@ -1283,15 +1300,21 @@ async function verifyStockTranscriptControls(child, origin) {
   await send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
   await verifyIntent('trusted Enter on stock history', { generation, cwd, action: 'select', id: savedKeyboard });
 
-  const noticeSelector = "document.querySelector('pi-web-app').shadowRoot.querySelector('conversation-sync-notice')";
+  const noticeSelector = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('conversation-sync-notice')";
   // Drive the real pinned notice through its two warning states without a live upstream.
-  await page(`(() => { ${noticeSelector}.state = 'stale'; })()`);
+  const setNoticeState = value => until(`set mounted notice to ${value}`, () => page(`(() => {
+    const element = ${noticeSelector};
+    if (!element) return false;
+    element.state = ${JSON.stringify(value)};
+    return true;
+  })()`), Boolean);
+  await setNoticeState('stale');
   const notice = () => page(`(() => {
     const warning = ${noticeSelector}?.shadowRoot?.querySelector('[role="status"]');
-    return { text: warning?.textContent?.trim(), visible: !!warning?.getClientRects().length };
+    return { loadedAt: performance.timeOrigin, text: warning?.textContent?.trim(), visible: !!warning?.getClientRects().length };
   })()`);
   await until('stock stale notice rendered but hidden', notice, value => value?.text?.includes('Chat may be out of date.') && !value.visible);
-  await page(`(() => { ${noticeSelector}.state = 'interrupted'; })()`);
+  await setNoticeState('interrupted');
   await until('stock refresh failure remains visible', notice, value => value?.visible && value.text.includes('Could not refresh messages.'));
 
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
@@ -1427,6 +1450,94 @@ async function verifyStockTranscriptControls(child, origin) {
     'embedded startup and explicit invalidation do not request terminal inventory');
   await verifyStandaloneStartup();
   await verifyEmbeddedDiscovery(true);
+
+  await verifyTranscriptSnapshotRecovery();
+
+  async function verifyTranscriptSnapshotRecovery() {
+    const writeOffset = sessionWrites.length;
+    const statuses = () => snapshotReads.map(read => read.status);
+    const ready = (id, previousLoad) => until('selected transcript is ready', () => page(`(() => {
+      const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view[data-codeflare-history-ready]');
+      return performance.timeOrigin !== ${JSON.stringify(previousLoad ?? null)} && chat?.sessionId === ${JSON.stringify(id)};
+    })()`), Boolean);
+    const priorLoad = (await state()).loadedAt;
+    snapshotFailures = [503];
+    snapshotReads = [];
+    await send('Page.navigate', { url: app(bound) });
+    await ready(bound, priorLoad);
+    assert.deepEqual(statuses().slice(0, 2), [503, 200]);
+
+    const beforeReload = (await state()).loadedAt;
+    recoveryThinkingFixture = true;
+    snapshotFailures = Array(4).fill(503);
+    snapshotReads = [];
+    await send('Page.reload');
+    await until('exhausted refresh shows manual recovery', notice, value => value?.loadedAt !== beforeReload
+      && value?.visible && value.text.includes('Could not refresh messages.'), 10_000);
+    assert.deepEqual(statuses(), [503, 503, 503, 503]);
+    for (const [index, minimum] of [450, 1450, 2950].entries()) {
+      assert.ok(snapshotReads[index + 1].at - snapshotReads[index].at >= minimum, 'snapshot retries back off');
+    }
+    assert.equal(await page(`(() => {
+      const button = ${noticeSelector}?.shadowRoot?.querySelector('button');
+      if (!button?.checkVisibility() || button.disabled || button.textContent.trim() !== 'Refresh messages') return false;
+      button.click();
+      return true;
+    })()`), true);
+    await until('manual refresh requests the same transcript', statuses, values => values.length >= 5);
+    assert.deepEqual(statuses().slice(0, 5), [503, 503, 503, 503, 200]);
+    await ready(bound);
+    await until('recovered composer shows the selected model’s two-level thinking scale', () => page(`(() => {
+      const gauge = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('prompt-editor')?.shadowRoot
+        ?.querySelector('.prompt-thinking-gauge');
+      return gauge?.querySelectorAll('rect').length === 2 && gauge.querySelectorAll('.gauge-bar-active').length === 1;
+    })()`), Boolean);
+    recoveryThinkingFixture = false;
+
+    // Hold the first retry timer only after this fixture serves a snapshot 503.
+    // Release it after changing selection so CI scheduling cannot race the switch.
+    const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      const fetchSnapshot = window.fetch;
+      const schedule = window.setTimeout;
+      let failedSnapshot = false;
+      window.fetch = async (...args) => {
+        const response = await fetchSnapshot(...args);
+        if (response.status === 503 && new URL(response.url).pathname.endsWith('/transcript-snapshot')) {
+          failedSnapshot = true;
+        }
+        return response;
+      };
+      window.setTimeout = (callback, ms, ...args) => {
+        if (!failedSnapshot || ms !== 500) return schedule(callback, ms, ...args);
+        window.fetch = fetchSnapshot;
+        window.setTimeout = schedule;
+        const timer = schedule(callback, 60_000, ...args);
+        window.fixtureReleaseSnapshotRetry = () => { clearTimeout(timer); callback(...args); };
+        return timer;
+      };
+    })()` });
+    snapshotFailures = Array(4).fill(503);
+    snapshotReads = [];
+    try {
+      await send('Page.reload');
+      await until('old conversation retry is pending', () => page('typeof window.fixtureReleaseSnapshotRetry === "function"'), Boolean);
+      assert.deepEqual(statuses(), [503]);
+      const { loadedAt } = await state();
+      await page(`(() => {
+        history.pushState(null, '', ${JSON.stringify(app(savedPointer))});
+        dispatchEvent(new PopStateEvent('popstate'));
+      })()`);
+      await ready(savedPointer);
+      assert.equal((await state()).loadedAt, loadedAt, 'switch conversations without reloading the document');
+      await page('window.fixtureReleaseSnapshotRetry()');
+      await delay(500);
+      assert.deepEqual(statuses(), [503], 'switching conversations stops retries against the old transcript');
+    } finally {
+      await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    }
+    snapshotFailures = [];
+    assert.deepEqual(sessionWrites.slice(writeOffset), [], 'snapshot recovery never submits session input');
+  }
 
   async function verifyEmbeddedDiscovery(rejectEarly) {
     const offset = startupEvents.length;

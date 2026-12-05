@@ -125,6 +125,9 @@ const SYNC_RESULT_DISPLAY_MS = 4000;
 // `no-use-before-define` are satisfied and any future synchronous-init
 // caller cannot trip TDZ.
 let syncResultClearTimer: number | null = null;
+let statsRequest: Promise<void> | undefined;
+let statsReadSequence = 0;
+let publishedStatsRead = 0;
 
 // REQ-STOR-015 AC6: after fan-out triggers SIGUSR1 on each daemon, poll
 // /api/container/startup-status until every triggered session has left
@@ -547,13 +550,20 @@ export const storageStore = {
     storageStore.setSelection([], []);
   },
 
-  async fetchStats() {
-    try {
-      const stats = await storageApi.getStats();
+  fetchStats({ fresh = false } = {}) {
+    if (!fresh && statsRequest) return statsRequest;
+    const sequence = ++statsReadSequence;
+    const request: Promise<void> = Promise.resolve(storageApi.getStats()).then(stats => {
+      if (sequence <= publishedStatsRead) return;
+      publishedStatsRead = sequence;
       setState('stats', stats);
-    } catch {
+    }).catch(() => {
       // Background quota updates must not replace the folder listing or its error.
-    }
+    }).finally(() => {
+      if (statsRequest === request) statsRequest = undefined;
+    });
+    statsRequest = request;
+    return request;
   },
 
   async openPreview(key: string) {
@@ -589,7 +599,7 @@ export const storageStore = {
   },
 
   async refresh(options?: { silent?: boolean }) {
-    await Promise.all([storageStore.browse(undefined, options), storageStore.fetchStats()]);
+    await Promise.all([storageStore.browse(undefined, options), storageStore.fetchStats({ fresh: true })]);
   },
 
   /**

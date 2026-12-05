@@ -977,6 +977,37 @@ describe('Storage Store', () => {
       });
     });
 
+    it.each(['success', 'failure'])('keeps the newest successful stats when an explicit refresh ends in %s', async (outcome) => {
+      const client = await vi.importActual<typeof import('../../api/storage')>('../../api/storage');
+      const old = { totalFiles: 7, totalFolders: 2, totalSizeBytes: 4096 };
+      const current = { ...old, totalFiles: 8 };
+      let finishRead!: (response: Response) => void;
+      let reads = 0;
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+        expect(String(input)).toBe('/api/storage/stats');
+        if (++reads === 1) return new Promise<Response>(resolve => { finishRead = resolve; });
+        return outcome === 'success' ? Response.json(current) : new Response(null, { status: 503 });
+      });
+      mockBrowseStorage.mockResolvedValueOnce({ objects: [], prefixes: [], isTruncated: false });
+      const priorStats = mockGetStats.getMockImplementation();
+      mockGetStats.mockImplementation(client.getStats);
+      try {
+        const initialRead = storageStore.fetchStats();
+        const overlappingEntry = storageStore.fetchStats();
+        expect(reads).toBe(1);
+        await storageStore.refresh();
+        finishRead(Response.json(old));
+        await Promise.all([initialRead, overlappingEntry]);
+        expect(reads).toBe(2);
+        expect(storageStore.stats).toEqual(outcome === 'success' ? current : old);
+      } finally {
+        finishRead?.(Response.json(old));
+        fetch.mockRestore();
+        mockGetStats.mockReset();
+        if (priorStats) mockGetStats.mockImplementation(priorStats);
+      }
+    });
+
     it('REQ-STOR-056 AC1: reads Storage on visible entry, not on an idle timer', async () => {
       const client = await vi.importActual<typeof import('../../api/storage')>('../../api/storage');
       const file = { key: 'example.txt', size: 1, lastModified: '2026-11-20T12:00:00Z' };

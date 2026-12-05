@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { effectiveCwdForCommand } from "./graphify-helpers";
-import { classifyReviewBoundaryCommand, executableShellSegments, reviewRestBodyPipeline } from "./review-helpers";
+import { classifyReviewBoundaryCommand, compoundRestPrCommand, executableShellSegments, hasExecutableShellLineContinuation, reviewApiPrCreationRepository, reviewRestBodyPipeline } from "./review-helpers";
 import { executableShellCommands, shellCommandExecutable } from "./guard-helpers.js";
 
 const ACTIVE_REPO_KEY = Symbol.for("codeflare.activeRepo");
@@ -213,6 +213,20 @@ export function shellInvocations(event: any, sessionCwd: string, localRestPipeli
       .flatMap((command: string) => commandInvocations(command, cwd));
   }
   return [];
+}
+
+export function compoundRestPrCandidate(event: any, sessionCwd: string) {
+  const input = event?.input ?? event?.args;
+  if ((event?.toolName !== 'bash' && event?.toolName !== 'Bash') || typeof input?.command !== 'string') return undefined;
+  const segments = executableShellSegments(input.command);
+  const command = compoundRestPrCommand(segments);
+  // This receipt path does not interpret Bash line continuations.
+  if (!command || hasExecutableShellLineContinuation(input.command)) return undefined;
+  const cwd = typeof input.cwd === 'string' ? resolve(sessionCwd, input.cwd) : sessionCwd;
+  // A leading literal cd is a checkout hint, not proof the shell ran there.
+  const leadingDir = /^cd\s+(?:--\s+)?([\w./-]+)$/.exec(segments[0]?.command ?? '')?.[1];
+  const repo = findGitRoot(leadingDir ? resolve(cwd, leadingDir) : cwd);
+  return repo ? { repo, command, repository: reviewApiPrCreationRepository(command) } : undefined;
 }
 
 export function resolveShellInvocationRepo(invocation: ShellInvocation): string | undefined {

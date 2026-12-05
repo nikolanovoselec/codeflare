@@ -3945,6 +3945,8 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       navigationRendering.realDashboard = true;
       mockPreferences = { defaultPiSurface: 'chat' };
       const id = 'abcdef0123456789';
+      const verifiesProfile = entry === 'age' && outcome === 'ready';
+      if (verifiesProfile) appAuth.getUser.mockResolvedValueOnce({ email: 'owner@example.com', role: 'user', authenticated: true });
       mockSessions = [createMockSession({ id: 'fedcba9876543210', agentType: 'pi', workspace: 'terminal' })];
       const { _resetForTests: resetGithub } = await import('../../stores/github');
       const { cloneAttempt, setCloneAttempt } = await import('../../stores/clone-attempts');
@@ -3967,6 +3969,11 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       vi.mocked(sessionStore.isSessionInitializing).mockImplementation(sessionId => sessionId === id && initializing());
       const expectPendingStartup = async () => {
         expect(await screen.findByRole('heading', { name: 'Starting "Vibe clone"' })).toBeVisible();
+        if (verifiesProfile) {
+          const details = within(screen.getByTestId('init-progress'));
+          expect(details.getByText('User')).toBeVisible();
+          expect(details.getByText('owner@example.com')).toBeVisible();
+        }
         expect(screen.queryByText('Preparing Chat…')).not.toBeInTheDocument();
         expect(screen.queryByRole('status', { name: /^LOADING (VIBES|TERMINAL)$/ })).not.toBeInTheDocument();
         expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
@@ -3988,7 +3995,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         return { sessionId: id, started: outcome === 'ready' };
       });
       try {
-        render(() => <Layout />);
+        render(() => verifiesProfile ? <App /> : <Layout />);
         if (entry === 'drawer') {
           fireEvent.click(await screen.findByRole('button', { name: 'Show GitHub & Storage' }));
           fireEvent.click(await screen.findByRole('button', { name: 'Clone' }));

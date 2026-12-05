@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
 const extensions = new URL('../extensions/', import.meta.url);
@@ -25,8 +25,9 @@ const hooks = registerHooks({
     return nextResolve(target ? new URL(target, extensions).href : specifier, context);
   },
 });
-let registerOperatorReviewSelector, selectOperatorReviewApplicability;
+let registerOperatorReviewSelector, selectOperatorReviewApplicability, registerReviewEnforcement, PR_LOOKUP_FAILED;
 try {
+  ({ registerReviewEnforcement, PR_LOOKUP_FAILED } = await import(new URL('review-enforcement.ts', extensions).href));
   ({ registerOperatorReviewSelector, selectOperatorReviewApplicability } =
     await import(new URL('operator-review-selector.ts', extensions).href));
 } finally {
@@ -103,6 +104,7 @@ function fixture(t, enrollment = 'remote-candidate', target = 'owner/repo', loca
   const pi = {
     on: (name, handler) => { handlers.set(name, handler); return () => handlers.delete(name); },
     sendMessage: message => messages.push(message),
+    getAllTools: () => [], getActiveTools: () => [], setActiveTools: () => {},
   };
   // Probe the public handler boundary; selector and applicability remain the real implementation.
   const route = mode => api => {
@@ -119,15 +121,61 @@ function fixture(t, enrollment = 'remote-candidate', target = 'owner/repo', loca
   };
   const readEnrollment = async repository => typeof enrollment === 'function' ? enrollment(repository) : enrollment;
   registerOperatorReviewSelector(pi, {
-    local: route('local'), remote: route('remote'),
+    local: local.review ? api => registerReviewEnforcement(api, local.review) : route('local'), remote: route('remote'),
     applicability: (event, ctx) => selectOperatorReviewApplicability(event, ctx, runner, readEnrollment),
   });
-  const context = cwd => ({ cwd, sessionManager: { getBranch: () => [] } });
+  const context = cwd => ({ cwd, ...local.context, sessionManager: {
+    getBranch: () => [], getSessionFile: () => join(cwd, 'session.jsonl'), getHeader: () => ({}),
+  } });
   return {
     repo, messages, remoteActive: () => remoteActive,
     select: cwd => selectOperatorReviewApplicability(push, context(cwd), runner, readEnrollment),
     emit: (name, cwd, event = {}) => handlers.get(name)({ type: name, ...push, ...event }, context(cwd)),
   };
+}
+
+for (const scenario of ['new', 'replacement', 'other base', 'pre-existing', 'lookup unavailable', 'wrong repository', 'stale head', 'retargeted', 'raw response', 'raw retargeted', 'bare receipt', 'quoted title', 'literal body backslash', 'continued title', 'redirected receipt', 'extra output', 'Enterprise']) {
+  test(`REQ-AGENT-036: compound PR creation used by #1617 (${scenario})`, async t => {
+    const pr = { number: 42, state: 'OPEN', headRefName: 'feature', headRefOid: head, baseRefName: 'main' };
+    const prompts = [];
+    let livePr = scenario === 'replacement' ? { ...pr, number: 41, state: 'CLOSED' }
+      : scenario === 'other base' ? { ...pr, number: 41, baseRefName: 'topic' }
+      : scenario === 'pre-existing' ? pr : scenario === 'lookup unavailable' ? PR_LOOKUP_FAILED : undefined;
+    const app = fixture(t, 'remote-candidate', 'owner/repo', {
+      context: { hasUI: true, ui: { select: async (_message, options) => { prompts.push(options); }, notify: () => {} } },
+      review: {
+        queryBranch: async () => 'feature', queryHead: async () => head,
+        queryRepository: async () => ({ gitHost: 'github.com', repository: 'owner/repo' }),
+        queryPr: async () => livePr, headRetryDelaysMs: [0],
+      },
+    });
+    if (scenario !== 'Enterprise') delete process.env.ENTERPRISE_MODE;
+    const cwd = dirname(app.repo('compound', wire('remote')));
+    const command = `cd compound; set -e; body=$(mktemp); trap 'rm -f "$body"' EXIT; cat > "$body" <<'EOF'\nBody\nEOF\ngh api --method POST repos/{owner}/{repo}/pulls -f head=feature -f base=main -f 'title=Fix checkout' -F body=@"$body" --jq '{number,html_url,head:.head.sha,base:.base.ref}'`;
+    const html_url = `https://github.com/owner/${scenario === 'wrong repository' ? 'other' : 'repo'}/pull/42`;
+    const raw = scenario.startsWith('raw ');
+    const script = raw ? command.split(' --jq ')[0]
+      : scenario === 'extra output' ? command.replace('gh api ', 'echo receipt; gh api --silent ')
+        : scenario === 'quoted title' ? command.replace("'title=Fix checkout'", '"title=Values > 100"')
+          : scenario === 'literal body backslash' ? command.replace('Body\nEOF', 'Body \x5c\nEOF')
+            : scenario === 'continued title' ? command.replace("'title=Fix checkout'", '"title=Fix \x5c\ncheckout"')
+            : scenario === 'redirected receipt' ? `${command} >/dev/null` : command;
+    const event = { toolCallId: 'compound-create', input: { command: script },
+      result: { stdout: scenario === 'bare receipt' ? html_url : JSON.stringify({ number: 42, html_url,
+        ...(raw ? { head: { sha: head }, base: { ref: 'main' } } : { head, base: 'main' }),
+      }) } };
+    await app.emit('tool_call', cwd, event);
+    assert.deepEqual(app.messages, []);
+    assert.deepEqual(prompts, []);
+    livePr = { ...pr, headRefOid: scenario === 'stale head' ? 'b'.repeat(40) : head,
+      baseRefName: scenario.endsWith('retargeted') ? 'develop' : 'main' };
+    await app.emit('tool_result', cwd, event);
+    const launches = ['new', 'replacement', 'other base', 'raw response', 'quoted title', 'literal body backslash'].includes(scenario);
+    if (launches) await app.emit('tool_result', cwd, event);
+    assert.deepEqual(app.messages.map(({ customType, details }) => [customType, details.prNumber, details.head, details.ciEvent]),
+      launches ? [['pr-boundary-launch-plan', 42, head, 'pr-create']] : []);
+    assert.deepEqual(prompts, []);
+  });
 }
 
 // Absent and inactive enrollment share the parent's authoritative local wire verdict.

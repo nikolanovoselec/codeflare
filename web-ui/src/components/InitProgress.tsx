@@ -20,6 +20,7 @@ import '../styles/init-progress.css';
 
 interface InitProgressProps {
   sessionName: string;
+  userName?: string;
   sessionId?: string;
   progress: InitProgress | null;
   onOpen?: (event: MouseEvent) => void;
@@ -91,7 +92,9 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
   // Get details for the current stage, enriched with session info
   const stageDetails = () => {
     const baseDetails = props.progress?.details || [];
-    const enrichedDetails = baseDetails.filter(detail => !isVibeStartup() || detail.key !== 'Terminal');
+    const userName = props.userName;
+    const enrichedDetails = baseDetails.filter(detail => detail.key !== 'User' && (!isVibeStartup() || detail.key !== 'Terminal'));
+    if (userName) enrichedDetails.push({ key: 'User', value: userName });
 
     // Add session ID if available
     if (props.sessionId) {

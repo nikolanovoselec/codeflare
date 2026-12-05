@@ -9,6 +9,15 @@ describe('InitProgress Component', () => {
     cleanup();
   });
 
+  it.each([undefined, false])('shows the signed-in user without identity in progress data (openReady: %s)', openReady => {
+    const [userName, setUserName] = createSignal<string>();
+    render(() => <InitProgressComponent sessionName="Pi" progress={null} openReady={openReady} userName={userName()} />);
+    expect(screen.queryByText('User')).not.toBeInTheDocument();
+    setUserName('owner@example.com');
+    expect(screen.getByText('User')).toBeVisible();
+    expect(screen.getByText('owner@example.com')).toBeVisible();
+  });
+
   describe('Hero Icon', () => {
     it('should render hero icon with correct testid', () => {
       const progress: InitProgress = {
@@ -449,10 +458,11 @@ describe('InitProgress Component', () => {
     const longEmail = `${prefix}def@example.com`;
     const exactEmail = `${'a'.repeat(14)}@example.com`;
     const [email, setEmail] = createSignal(longEmail);
-    render(() => <InitProgressComponent sessionName="Pi" progress={{
+    render(() => <InitProgressComponent sessionName="Pi" userName={email()} progress={{
       stage: 'starting', progress: 10, message: 'Starting container',
-      details: [{ key: 'User', value: email() }, { key: 'Diagnostic', value: longEmail }],
+      details: [{ key: 'User', value: 'stale@example.com' }, { key: 'Diagnostic', value: longEmail }],
     }} />);
+    expect(screen.queryByText('stale@example.com')).not.toBeInTheDocument();
     expect(screen.getByText(`${prefix}...`)).toBeVisible();
     expect(screen.getByText(longEmail)).toBeVisible();
     setEmail(exactEmail);

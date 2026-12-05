@@ -62,6 +62,8 @@ Herdr image settings manage mobile layout, mouse capture, browser-owned clipboar
 
 [REQ-AGENT-275](../../sdd/spec/agents.md#req-agent-275-classic-pi-chat-startup) covers startup and frame recovery.
 
+Startup **Details** shows **User** when the signed-in profile is available ([REQ-TERM-050](../../sdd/spec/terminal.md#req-term-050-workspace-startup-display)). The startup-status response does not carry the email ([REQ-SESSION-017](../../sdd/spec/session-lifecycle.md#req-session-017-container-health-and-startup-status-api)). <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent -->
+
 In **Vibe**, **New Session** starts Pi Chat directly from Dashboard or the open session’s menu, without an agent picker. In **Code**, the session menu keeps the agent picker. See [REQ-AGENT-279](../../sdd/spec/agents.md#req-agent-279-direct-vibe-session-launch).
 
 Another direct launch stays locked until the first Start settles or you stop it. Existing creation limits still apply.
@@ -250,7 +252,8 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - Verify Vibe hides the navigation hamburger at every width. In Sessions, confirm the title and + remain, with no per-row overflow button, selector, count, or Clean up. Session rows still open conversations ([REQ-AGENT-289 AC8](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome)).
 - Open Vibe with previously saved unpinned or collapsed tabs. Verify Chat and Files stay available, the hamburger takes no space or keyboard focus, and opening Sessions through the picker does not bring it back.
 - The [stock browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs) compares the stored values before and after ([REQ-AGENT-289 AC3](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome)).
-- The [pinned browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks that the stale notice is hidden and an interrupted refresh is visible. It does not exercise live recovery ([REQ-AGENT-289 AC4](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome)).
+- The [browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) verifies stale and failed notice visibility ([REQ-AGENT-289 AC4](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome)).
+- That fixture simulates automatic transcript retry and the stock **Refresh messages** fallback from [pinned Pi Web](../../image/pi-web/package-lock.json), not live recovery ([REQ-AGENT-315](../../sdd/spec/agents.md#req-agent-315-embedded-chat-transcript-recovery)).
 - Live recovery is **unexercised**. Proceed only with a disposable Chat and an authorized browser control that can isolate its open session-scoped `/events` WebSocket and hold reconnects. No such control has been verified; blocking new requests alone is insufficient.
 - To count live recovery, require evidence that the original socket closed, reconnects stayed blocked until the same session independently recorded the reply as complete, and a post-reconnect `transcript-snapshot` restored that reply in the retained frame without a reload.
 - Check that Jump to top and Jump to end are absent from the composer and keyboard order.
