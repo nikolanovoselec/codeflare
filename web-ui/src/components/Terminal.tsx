@@ -12,6 +12,7 @@ interface TerminalProps {
   sessionId: string;
   terminalId: string;
   sessionName?: string;
+  userName?: string;
   terminalMode?: TerminalMode;
   active: boolean;
   visible?: boolean;
@@ -84,6 +85,7 @@ const TerminalInstance: Component<TerminalProps> = (props) => {
         <div class="terminal-init-overlay" style={{ display: showStartupQuestion() ? 'none' : undefined }}>
           <InitProgress
             sessionName={props.sessionName || 'Terminal'}
+            userName={props.userName}
             progress={initProgress()}
             connectingTerminal={connectingTerminal()}
             onOpen={props.onInitComplete}

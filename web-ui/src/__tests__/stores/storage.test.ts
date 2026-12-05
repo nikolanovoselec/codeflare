@@ -977,6 +977,35 @@ describe('Storage Store', () => {
       });
     });
 
+    it('shares an in-flight stats read without letting it overwrite a newer refresh', async () => {
+      const client = await vi.importActual<typeof import('../../api/storage')>('../../api/storage');
+      const old = { totalFiles: 7, totalFolders: 2, totalSizeBytes: 4096 };
+      const current = { ...old, totalFiles: 8 };
+      let finishRead!: (response: Response) => void;
+      let reads = 0;
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+        expect(String(input)).toBe('/api/storage/stats');
+        return ++reads === 1 ? new Promise<Response>(resolve => { finishRead = resolve; }) : Response.json(current);
+      });
+      const priorStats = mockGetStats.getMockImplementation();
+      mockGetStats.mockImplementation(client.getStats);
+      try {
+        const initialRead = storageStore.fetchStats();
+        const overlappingEntry = storageStore.fetchStats();
+        expect(reads).toBe(1);
+        await storageStore.fetchStats({ fresh: true });
+        finishRead(Response.json(old));
+        await Promise.all([initialRead, overlappingEntry]);
+        expect(reads).toBe(2);
+        expect(storageStore.stats).toEqual(current);
+      } finally {
+        finishRead?.(Response.json(old));
+        fetch.mockRestore();
+        mockGetStats.mockReset();
+        if (priorStats) mockGetStats.mockImplementation(priorStats);
+      }
+    });
+
     it('REQ-STOR-056 AC1: reads Storage on visible entry, not on an idle timer', async () => {
       const client = await vi.importActual<typeof import('../../api/storage')>('../../api/storage');
       const file = { key: 'example.txt', size: 1, lastModified: '2026-11-20T12:00:00Z' };

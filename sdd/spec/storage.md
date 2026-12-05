@@ -731,6 +731,8 @@ R2 persistence, rclone bisync, quotas, and file browser.
 
 1. Storage entry loads the listing and stats on demand. An idle Storage surface does not repeat either request. <!-- @impl: web-ui/src/components/StorageBrowser.tsx::StorageBrowser --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-056 AC1: reads Storage on visible entry, not on an idle timer) -->
 2. A failed statistics update does not hide the current file list. <!-- @impl: web-ui/src/stores/storage.ts::fetchStats --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018 AC7: a stats transport failure does not hide the current folder) -->
+3. When the Dashboard usage card is visible and R2 is ready, load missing statistics without opening the Storage Browser or polling. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-STOR-056: loads the visible Vibe usage card once when R2 becomes ready) -->
+4. Overlapping entry reads share a stats request; an older result cannot overwrite a newer explicit refresh. <!-- @impl: web-ui/src/stores/storage.ts::fetchStats --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (shares an in-flight stats read without letting it overwrite a newer refresh) -->
 
 **Constraints:** None.
 

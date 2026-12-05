@@ -531,6 +531,9 @@ const Dashboard: Component<DashboardProps> = (props) => {
     && (!flipBrowsers() || effectiveFace() === 'storage');
   const storagePolicy = createStorageDownloadPolicy(() => props.onStorageEntry?.());
   createEffect(on(() => storageVisible() && sessionStore.r2Ready, storagePolicy.setActive));
+  createEffect(on(() => props.viewState === 'dashboard' && sessionStore.r2Ready, (ready) => {
+    if (ready && !storageStore.stats) void storageStore.fetchStats();
+  }));
   onCleanup(() => storagePolicy.setActive(false));
 
   const handlePreviewDownload = async () => {

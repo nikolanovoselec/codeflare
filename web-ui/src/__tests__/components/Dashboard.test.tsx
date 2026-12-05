@@ -108,12 +108,6 @@ vi.mock('../../stores/github', async importOriginal => {
   };
 });
 
-vi.mock('../../components/StatCards', () => ({
-  default: (props: any) => (
-    <div data-testid="stat-cards" data-stats={JSON.stringify(props.stats)} />
-  )
-}));
-
 vi.mock('../../components/FilePreview', () => ({
   default: (props: any) => (
     <div data-testid="file-preview">
@@ -1339,7 +1333,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
   });
 
   it('REQ-STOR-006 AC3: renders cached storage statistics without a Dashboard mount fetch', async () => {
-    const refreshedStats = { totalSize: 4096, objectCount: 7, folderCount: 2 };
+    const refreshedStats = { totalSizeBytes: 4096, totalFiles: 7, totalFolders: 2 };
     (storageStore as any)._setStats(refreshedStats);
     const { getStats } = await vi.importActual<typeof import('../../api/storage')>('../../api/storage');
     const requests: string[] = [];
@@ -1350,9 +1344,36 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     vi.mocked(storageStore.fetchStats).mockImplementation(async () => { await getStats(); });
     try {
       render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-      expect(screen.getByTestId('stat-cards')).toHaveAttribute('data-stats', JSON.stringify(refreshedStats));
+      expect(within(screen.getByTestId('stat-card-files')).getByText('7')).toBeVisible();
       expect(requests).not.toContain('/api/storage/stats');
     } finally { fetch.mockRestore(); }
+  });
+
+  it('REQ-STOR-056: loads the visible Vibe usage card once when R2 becomes ready', async () => {
+    const { getStats } = await vi.importActual<typeof import('../../api/storage')>('../../api/storage');
+    const requests: string[] = [];
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      const path = String(input);
+      if (path.startsWith('/api/storage/')) requests.push(path);
+      return Response.json({ totalFiles: 7, totalFolders: 2, totalSizeBytes: 4096 });
+    });
+    vi.mocked(storageStore.fetchStats).mockImplementation(async () => {
+      (storageStore as typeof storageStore & { _setStats: (stats: unknown) => void })._setStats(await getStats());
+    });
+    (sessionStore as any)._setR2Ready(false);
+    vi.useFakeTimers();
+    try {
+      render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
+      expect(screen.getByTestId('stat-card-skeleton-0')).toBeVisible();
+      expect(requests).toEqual([]);
+      (sessionStore as any)._setR2Ready(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(within(screen.getByTestId('stat-card-files')).getByText('7')).toBeVisible();
+      await vi.advanceTimersByTimeAsync(360_000);
+      expect(requests).toEqual(['/api/storage/stats']);
+      (storageStore as typeof storageStore & { _setStats: (stats: unknown) => void })._setStats({ totalFiles: 9, totalFolders: 2, totalSizeBytes: 8192 });
+      expect(within(screen.getByTestId('stat-card-files')).getByText('9')).toBeVisible();
+    } finally { cleanup(); vi.useRealTimers(); fetch.mockRestore(); }
   });
 
   it('REQ-STOR-001: transitions from storage setup to the browser when mount polling reports ready', async () => {
