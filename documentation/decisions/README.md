@@ -4406,6 +4406,8 @@ Other interceptor routes and existing Conductor behavior remain unchanged. This 
 
 The compactor writes the local archive, relocates graph provenance, republishes the complete graph as `user_vault`, and deletes only the exact unchanged sources recorded in its manifest. One final bisync publishes the archive, graph update, and deletions together. A failed step leaves the UTC day unstamped for later synchronization and compaction attempts. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction --> <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/merge-vault-graph.py::relocate_node_link_provenance --> <!-- @impl: preseed/agents/pi/scripts/merge-vault-graph.py::relocate_node_link_provenance -->
 
+Current behavior: when the ordinary archive transfer completes, a separately incomplete Hermes or Pi preferences save does not invalidate the archive completion stamp. See the [Vault lane](../lanes/vault.md).
+
 Vault semantic extraction continues excluding all of `Raw/Sessions/`, including the archive, because its content was already represented when each capture was created. Agent lookup checks the hot individual files first and falls back to `Archive.md`; neither runtime may edit the archive or delete captures. This compacts storage shape only. Semantic summarization, relevance pruning, and graph evidence deletion remain out of scope.
 
 **Alternatives rejected:** Use mtime or file frontmatter for age; keep one archive per month; re-extract the archive; let agents summarize or prune old captures; or add a second sync daemon. These choices reintroduce restore-time age drift, unbounded file counts, duplicate semantics, unstable IDs, or competing persistence ownership.

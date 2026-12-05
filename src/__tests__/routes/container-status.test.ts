@@ -377,6 +377,22 @@ describe('Container Status Routes', () => {
       expect(await probe()).toMatchObject({ stage: 'ready', generation: 1, details: { effectivePiSurface: 'terminal' } });
     });
 
+    it.each(['chat', 'vscode'] as const)('keeps %s admission available after a verified restore and incomplete save', async surface => {
+      const id = 'abcdef1234567890abcdef12';
+      const app = createStatusApp();
+      mockKV._set(`session:test-bucket:${id}`, { id, name: 'Pi', status: 'running', lifecycleGeneration: 1,
+        workspace: surface === 'vscode' ? 'vscode' : 'terminal', terminalMode: 'classic', agentType: 'pi', piSurface: 'chat' });
+      testState.container!.getState.mockResolvedValue({ status: 'running' });
+      let health = { syncStatus: 'failed', syncError: 'Required restore failed', requiredRestoreVerified: false,
+        initFlagObserved: false, terminalServiceReady: false, prewarmReady: false, editorReady: false };
+      testState.container!.fetch.mockImplementation(async () => Response.json(health));
+      const probe = async () => (await app.request(`/container/startup-status${sessionQuery}`)).json();
+      expect(await probe()).toMatchObject({ stage: 'error' });
+      health = { ...health, syncError: 'Pi preferences persistence is incomplete', requiredRestoreVerified: true,
+        initFlagObserved: true, terminalServiceReady: true, editorReady: true };
+      expect(await probe()).toMatchObject({ stage: 'ready', details: { syncStatus: 'failed', syncError: health.syncError } });
+    });
+
     it('REQ-SESSION-017 AC4: current Host blocks failed restore and preserves later sync failure in Ready', async () => {
       const app = createStatusApp();
       testState.container!.getState.mockResolvedValue({ status: 'running' });

@@ -576,6 +576,8 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
           prewarmReady,
           nativeTerminalStartup,
           initFlagObserved,
+          requiredRestoreVerified: !!process.env.CODEFLARE_R2_RESTORE_FLAG_FILE
+            && fs.existsSync(process.env.CODEFLARE_R2_RESTORE_FLAG_FILE),
           terminalServiceReady,
           editorReady,
           editorReadyTimedOut,

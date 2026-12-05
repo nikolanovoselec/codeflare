@@ -27,7 +27,7 @@ MANAGED_RESOURCE_FILTER_FILE="$CODEFLARE_RUNTIME_ROOT/sync/managed.filter"
 RECOVERY_FILTER_FILE="$CODEFLARE_RUNTIME_ROOT/sync/recovery.filter"
 : > "$RECOVERY_FILTER_FILE"
 ${policyFunctions}
-compose_rclone_filters
+compose_rclone_filters bootstrap
 `;
 
 describe('REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip', () => {

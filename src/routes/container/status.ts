@@ -315,10 +315,10 @@ app.get('/startup-status', async (c) => {
       response.details.editorReady = healthData.editorReady === true;
       populateMetrics(response.details, healthData);
 
-      if (syncStatus === 'pending' || syncStatus === 'syncing') {
+      if (!healthData.requiredRestoreVerified && (syncStatus === 'pending' || syncStatus === 'syncing')) {
         return c.json(buildSyncingResponse(response, syncStatus, healthData, cStatus));
       }
-      if (syncStatus === 'failed') {
+      if (!healthData.requiredRestoreVerified && syncStatus === 'failed') {
         return c.json(buildSyncFailedResponse(response, healthData, cStatus));
       }
       if (!session || !await ownsReady() || !await repository.updateReadiness(
@@ -369,7 +369,7 @@ app.get('/startup-status', async (c) => {
       const eligiblePi = session !== null && session !== undefined && isPiWebEligible(session);
       const chatCanAttach = eligiblePi && surface === 'chat'
         && healthData.terminalServiceReady === true && healthData.initFlagObserved === true
-        && (syncStatus === 'success' || syncStatus === 'skipped');
+        && (healthData.requiredRestoreVerified || syncStatus === 'success' || syncStatus === 'skipped');
       // Older images do not report native readiness. A current Host's explicit
       // pending or wrong-generation result must not fall back to PTY output.
       const native = eligiblePi && surface !== 'chat' ? healthData.nativeTerminalStartup : undefined;

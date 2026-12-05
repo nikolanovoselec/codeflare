@@ -85,17 +85,19 @@ ${['initial_sync_from_r2', 'run_initial_r2_restore', 'validate_coding_agent_sele
 cleanup_main_transcripts() { :; }
 cleanup_remote_pi_transcript_conflicts() { :; }
 `;
+  const peer = {};
   const run = async commands => {
     try {
       return await exec('bash', ['-c', `${setup}\n${commands}`], {
         timeout: 45000, maxBuffer: 1024 * 1024,
-        env: { PATH: process.env.PATH, HOME: home, TMPDIR: directory, LANG: 'C.UTF-8' },
+        env: { PATH: process.env.PATH, HOME: home, TMPDIR: directory, R2_BUCKET_NAME: 'bucket', R2_ACCESS_KEY_ID: 'fixture',
+          R2_SECRET_ACCESS_KEY: 'fixture', R2_SSE_DISABLED: 'true', R2_ENDPOINT: peer.endpoint, LANG: 'C.UTF-8' },
       });
     } catch (error) {
       throw new Error(`Shell fixture failed (${error.code}):\n${error.stdout}\n${error.stderr}`);
     }
   };
-  return { directory, home, runtime, config, put, run };
+  return { directory, home, runtime, config, put, run, peer };
 }
 
 // Reuse the existing scripts/ci/rclone-bisync-s3.py boundary: rclone serve s3,
@@ -138,10 +140,23 @@ async function s3Fixture(t, fx) {
   assert.ok(ready, `Existing rclone S3 fixture unavailable: ${spawnError || serverLog}`);
   const reads = [];
   const writes = [];
+  let onProjectionRead;
+  let onProjectionWrite;
   const proxy = createServer((incoming, outgoing) => {
     const url = new URL(incoming.url, 'http://fixture');
     if (incoming.method === 'GET' && !url.searchParams.has('list-type') && !url.searchParams.has('delimiter')) {
       reads.push(decodeURIComponent(url.pathname));
+      if (url.pathname.endsWith('/.pi/agent/settings.sync.json') && onProjectionRead) {
+        const beforeRead = onProjectionRead;
+        onProjectionRead = undefined;
+        beforeRead();
+      }
+    }
+    if (incoming.method === 'PUT' && url.pathname.endsWith('/.pi/agent/settings.sync.json') && onProjectionWrite) {
+      const reply = onProjectionWrite;
+      onProjectionWrite = undefined;
+      reply(incoming, outgoing);
+      return;
     }
     if (incoming.method === 'PUT') writes.push({
       path: decodeURIComponent(url.pathname), time: incoming.headers['x-amz-meta-codeflare-hermes-written-at'],
@@ -162,8 +177,10 @@ async function s3Fixture(t, fx) {
   proxy.listen(0, '127.0.0.1');
   await once(proxy, 'listening');
   t.after(() => new Promise(resolve => proxy.close(resolve)));
+  fx.peer.endpoint = `http://127.0.0.1:${proxy.address().port}`;
   writeFileSync(fx.config, `[r2]\ntype = s3\nprovider = Other\naccess_key_id = fixture\nsecret_access_key = fixture\nendpoint = http://127.0.0.1:${proxy.address().port}\nforce_path_style = true\nno_check_bucket = true\n`);
-  return { reads, writes };
+  return { reads, writes, beforeProjectionRead: action => { onProjectionRead = action; },
+    interceptProjectionWrite: action => { onProjectionWrite = action; } };
 }
 
 it('REQ-MEM-042 AC2: scoped S3 upload stamps only new or changed Hermes bytes', async t => {
@@ -231,26 +248,55 @@ it('REQ-STOR-002 AC1/AC2/AC3: S3 restores ordinary, config, dotfile and full-wor
   }
 });
 
-it('a locked Pi settings save reports incomplete without blocking ordinary sync or replacing remote preferences', async t => {
+it('preserves remote-only Pi changes across a locked save and retries a blocked inbound apply', async t => {
   const fx = fixture(t);
-  await s3Fixture(t, fx);
+  const { beforeProjectionRead, interceptProjectionWrite } = await s3Fixture(t, fx);
   const live = '.pi/agent/settings.json';
   const projected = '.pi/agent/settings.sync.json';
+  const lock = join(fx.home, `${live}.lock`);
   const remote = async key => (await fx.run(`rclone cat r2:bucket/${key} --config "$RCLONE_CONFIG"`)).stdout;
+  const incomplete = () => fx.run('rc=0; bisync_with_r2 "" || rc=$?; test "$rc" = 65; test "$SYNC_ERROR" = "Files synced, but Pi preferences persistence is incomplete"');
+  const saveRemote = async theme => {
+    fx.put(fx.directory, 'incoming.json', JSON.stringify({ theme }));
+    await fx.run(`rclone copyto --ignore-times ${JSON.stringify(join(fx.directory, 'incoming.json'))} r2:bucket/${projected} --config "$RCLONE_CONFIG"`);
+    const { stdout } = await fx.run(`rclone lsjson --stat r2:bucket/${projected} --config "$RCLONE_CONFIG"`);
+    const time = new Date(JSON.parse(stdout).ModTime);
+    utimesSync(join(fx.home, projected), time, time);
+  };
   fx.put(fx.home, live, '{"theme":"saved"}');
   fx.put(fx.home, 'Uploads/sentinel.txt', 'unchanged');
   await fx.run('establish_bisync_baseline');
-  fx.put(fx.home, live, '{"theme":"latest"}');
-  fx.put(fx.home, projected, '{"theme":"stale-local-projection"}');
-  fx.put(fx.home, 'Uploads/ordinary.txt', 'ordinary file');
-  const lock = join(fx.home, `${live}.lock`);
+  await saveRemote('remote-only-update');
   mkdirSync(lock);
-  await fx.run('rc=0; bisync_with_r2 "" || rc=$?; test "$rc" = 65; test "$SYNC_ERROR" = "Files synced, but Pi preferences persistence is incomplete"');
+  fx.put(fx.home, 'Uploads/ordinary.txt', 'ordinary file');
+  await incomplete();
   assert.equal(await remote('Uploads/ordinary.txt'), 'ordinary file');
-  assert.deepEqual(JSON.parse(await remote(projected)), { theme: 'saved' });
+  assert.deepEqual(JSON.parse(await remote(projected)), { theme: 'remote-only-update' });
   rmSync(lock, { recursive: true });
   await fx.run('bisync_with_r2 ""');
-  assert.deepEqual(JSON.parse(await remote(projected)), { theme: 'latest' });
+  assert.equal(JSON.parse(readFileSync(join(fx.home, live))).theme, 'remote-only-update');
+
+  await saveRemote('pending-while-applying');
+  beforeProjectionRead(() => mkdirSync(lock));
+  await incomplete();
+  assert.equal(JSON.parse(readFileSync(join(fx.home, live))).theme, 'remote-only-update');
+  assert.deepEqual(JSON.parse(await remote(projected)), { theme: 'pending-while-applying' });
+  rmSync(lock, { recursive: true });
+  await fx.run('bisync_with_r2 ""');
+  assert.equal(JSON.parse(readFileSync(join(fx.home, live))).theme, 'pending-while-applying');
+
+  fx.put(fx.home, live, '{"theme":"local-edit"}');
+  let condition;
+  interceptProjectionWrite((req, res) => {
+    condition = req.headers['if-match'];
+    req.resume();
+    res.writeHead(412).end();
+  });
+  await incomplete();
+  assert.match(condition, /^"[a-f0-9]+"$/i);
+  assert.deepEqual(JSON.parse(await remote(projected)), { theme: 'pending-while-applying' });
+  await fx.run('bisync_with_r2 ""');
+  assert.deepEqual(JSON.parse(await remote(projected)), { theme: 'local-edit' });
 });
 
 it('REQ-STOR-256 AC2: checksum restore skips unchanged baked payload and downloads changed same-size remote bytes', async t => {
@@ -361,6 +407,26 @@ printf 'bisync-continued\\n' >> ${JSON.stringify(events)}
   assert.equal(outcomes[5], 'bisync-continued');
   assert.equal(readFileSync(hook, 'utf8'), '#!/bin/sh\nprintf restored-hook\n');
   assert.equal(statSync(hook).mode & 0o111, 0, 'failed repair did not make the hook executable');
+});
+
+it('publishes a locked startup baseline as incomplete before the daemon starts', async t => {
+  const fx = fixture(t);
+  await s3Fixture(t, fx);
+  fx.put(fx.home, 'Uploads/sentinel.txt', 'unchanged');
+  fx.put(fx.home, '.pi/agent/settings.json', '{"theme":"saved"}');
+  mkdirSync(join(fx.home, '.pi/agent/settings.json.lock'));
+  const start = source.indexOf('\n            if establish_bisync_baseline; then');
+  const end = source.indexOf('\n            start_sync_daemon', start);
+  assert.ok(start >= 0 && end > start);
+  const { stdout } = await fx.run(`BASELINE_SUCCEEDED=0
+update_sync_status success null
+init_user_vault() { :; }
+start_sync_daemon() { cat "$SYNC_RUNTIME_DIR/sync-status.json"; }
+${source.slice(start, end)}
+start_sync_daemon`);
+  const status = JSON.parse(stdout.slice(stdout.lastIndexOf('\n{') + 1));
+  assert.equal(status.status, 'failed');
+  assert.equal(status.error, 'Files synced, but Pi preferences persistence is incomplete');
 });
 
 it('REQ-STOR-004 AC7: exhausted ordinary baseline failure still starts a live sync daemon', async t => {

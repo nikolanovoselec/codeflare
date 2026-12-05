@@ -556,7 +556,7 @@ RCLONE_FILTERS_COMMON=(
     --filter "- .pi/agent/sessions/**/tasks/**"
 
     # Live Pi settings contain managed Smart Compact config. Only its filtered
-    # settings.sync.json sibling participates in restore and bisync.
+    # settings.sync.json sibling participates in restore and scoped saves.
     --filter "- /.pi/agent/settings.json"
     --filter "- /.pi/agent/settings.json.rclonelink"
     --filter "- /.pi/agent/settings.json.lock/"
@@ -868,7 +868,7 @@ restore_quarantine() {
 # Compose one flag family: rclone groups --filter ahead of --filter-from,
 # regardless of argv order. Never mix the two for a protected transfer.
 compose_rclone_filters() {
-    local phase="${1:-normal}" skip_pi_preferences="${2:-0}" rule_index
+    local phase="${1:-normal}" rule_index
     local effective="$CODEFLARE_RUNTIME_ROOT/sync/effective-${phase}.filter"
     if [ "$phase" != "bootstrap" ]; then
         prepare_managed_resource_filter || return 1
@@ -876,9 +876,6 @@ compose_rclone_filters() {
     local temporary
     temporary=$(mktemp "${effective}.XXXXXX") || return 1
     if (
-        if [ "$skip_pi_preferences" -eq 1 ]; then
-            printf '%s\n' '- /.pi/agent/settings.sync.json' || exit 1
-        fi
         if [ "$phase" != "bootstrap" ]; then
             cat "$MANAGED_RESOURCE_FILTER_FILE" || exit 1
             cat "$RECOVERY_FILTER_FILE" || exit 1
@@ -890,6 +887,10 @@ compose_rclone_filters() {
         elif [ -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-quarantine.json" ]; then
             restore_quarantine filters || exit 1
         fi
+        case "$phase" in
+            normal) printf '%s\n' '- /.pi/agent/settings.sync.json' '- /.pi/agent/settings.sync.json.rclonelink' || exit 1 ;;
+            preferences) printf '%s\n' '+ /.pi/agent/settings.sync.json' '- **' || exit 1; exit 0 ;;
+        esac
         for ((rule_index=1; rule_index<${#RCLONE_FILTERS[@]}; rule_index+=2)); do
             printf '%s\n' "${RCLONE_FILTERS[rule_index]}" || exit 1
         done
@@ -1119,6 +1120,23 @@ sync_pi_preferences() {
     node "${PI_SETTINGS_SYNC_HELPER:-/opt/codeflare/scripts/pi-settings-sync.mjs}" \
         "$action" "$USER_HOME" "$CODEFLARE_RUNTIME_ROOT/sync" "${2:-}"
 }
+
+save_pi_preferences() (
+    local agent="$USER_HOME/.pi/agent" scratch admitted
+    if [ ! -e "$agent/settings.json" ] && [ ! -L "$agent/settings.json" ] \
+        && [ ! -e "$agent/settings.sync.json" ] && [ ! -L "$agent/settings.sync.json" ]; then
+        return 0
+    fi
+    # Check the exact key against the same managed, recovery and quarantine
+    # vetoes before touching local settings or starting the R2 exchange.
+    compose_rclone_filters preferences || return 1
+    scratch=$(mktemp -d "$CODEFLARE_RUNTIME_ROOT/sync/pi-admission.XXXXXX") || return 1
+    trap 'rm -rf -- "$scratch"' EXIT
+    mkdir -p "$scratch/.pi/agent" && touch "$scratch/.pi/agent/settings.sync.json" || return 1
+    admitted=$(rclone lsf -R --files-only --config /dev/null "${RCLONE_EFFECTIVE_FILTERS[@]}" "$scratch") || return 1
+    [ "$admitted" = '.pi/agent/settings.sync.json' ] || return 0
+    sync_pi_preferences stage && sync_pi_preferences exchange && sync_pi_preferences apply
+)
 
 restore_pi_preferences() (
     local projected="$USER_HOME/.pi/agent/settings.sync.json" legacy rc=0
@@ -1420,18 +1438,12 @@ establish_bisync_baseline() {
     fi
     local BISYNC_TIMEOUT=600  # 10 minutes max for baseline (large buckets with many files)
     local MAX_RECOVERY=3
-    local hermes_result pi_staged
+    local hermes_result pi_result
 
     for recovery_attempt in $(seq 1 $MAX_RECOVERY); do
         echo "[entrypoint] Step 2: Establishing bisync baseline (max ${BISYNC_TIMEOUT}s, attempt $recovery_attempt/$MAX_RECOVERY)..." | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log
 
         compose_rclone_filters || return 1
-        pi_staged=0
-        if sync_pi_preferences stage; then
-            pi_staged=1
-        else
-            compose_rclone_filters normal 1 || return 1
-        fi
         BASELINE_OUTPUT=$(mktemp)
         # --use-server-modtime + --checkers 64: avoid the per-file mtime HEAD storm; see
         # the steady-state bisync below + AD88.
@@ -1476,7 +1488,8 @@ establish_bisync_baseline() {
 
         if [ $SYNC_RESULT -eq 0 ]; then
             rm -f "$BASELINE_OUTPUT"
-            if [ "$pi_staged" -eq 1 ]; then sync_pi_preferences apply || pi_staged=0; fi
+            pi_result=0
+            save_pi_preferences || pi_result=65
             echo "[entrypoint] Step 2 complete: Bisync baseline established" | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log
             touch "$CODEFLARE_RUNTIME_ROOT/sync/bisync-initialized"
             hermes_result=0
@@ -1487,7 +1500,7 @@ establish_bisync_baseline() {
                 SYNC_STATUS="failed"
                 return "$hermes_result"
             fi
-            if [ "$pi_staged" -eq 0 ]; then
+            if [ "$pi_result" -ne 0 ]; then
                 SYNC_ERROR="Files synced, but Pi preferences persistence is incomplete"
                 SYNC_STATUS="failed"
                 return 65
@@ -1603,12 +1616,6 @@ bisync_with_r2() {
     # Write output to known location so daemon can read it for recovery
     SYNC_OUTPUT="$CODEFLARE_RUNTIME_ROOT/sync/last-bisync-output.txt"
 
-    local pi_staged=0
-    if sync_pi_preferences stage; then
-        pi_staged=1
-    else
-        compose_rclone_filters normal 1 || return 1
-    fi
     # Run bisync (includes recovery filter for dynamically excluded vanished files).
     # --use-server-modtime: compare via R2 LastModified from the bulk --fast-list rather
     # than each object's mtime metadata, which would cost a HEAD per file — the dominant
@@ -1650,14 +1657,15 @@ bisync_with_r2() {
         # A sync that rewrote a hook from R2 dropped its exec bit; restore it here so
         # the window is seconds rather than the rest of the daemon cycle.
         repair_hook_exec_bits
-        if [ "$pi_staged" -eq 1 ]; then sync_pi_preferences apply || pi_staged=0; fi
+        local pi_result=0
+        save_pi_preferences || pi_result=65
         # Exit 65 means ordinary files transferred, but a preference or
         # Hermes save did not complete.
         if ! persist_pi_hermes_memory; then
             SYNC_ERROR="Files synced, but Hermes memory persistence is incomplete"
             return 65
         fi
-        if [ "$pi_staged" -eq 0 ]; then
+        if [ "$pi_result" -ne 0 ]; then
             SYNC_ERROR="Files synced, but Pi preferences persistence is incomplete"
             return 65
         fi
@@ -1739,7 +1747,11 @@ run_daily_vault_session_compaction() {
         return 1
     fi
     if [ "$transfer_result" -eq 65 ]; then
-        echo "[session-compaction] WARNING: archive synced; preference or memory persistence incomplete" >&2
+        if [ "${SYNC_ERROR:-}" = "Files synced, but Pi preferences persistence is incomplete" ]; then
+            echo "[session-compaction] WARNING: archive synced; Pi preferences persistence incomplete" >&2
+        else
+            echo "[session-compaction] WARNING: archive synced; Hermes persistence incomplete" >&2
+        fi
     fi
     rm -rf -- "$state_dir" || return 1
     printf '%s\n' "$today" > "${stamp}.tmp" && mv -f "${stamp}.tmp" "$stamp" || return 1
@@ -6114,10 +6126,12 @@ complete_managed_curation_startup() {
             if establish_bisync_baseline; then
                 BASELINE_SUCCEEDED=1
                 echo "[entrypoint] Bisync baseline established, starting daemon..."
-            elif [ "$?" -eq 124 ]; then
-                echo "[entrypoint] Bisync baseline did not complete successfully; session compaction deferred" | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log
             else
-                echo "[entrypoint] WARNING: Bisync baseline failed — starting daemon anyway (daemon has its own recovery)" | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log
+                case $? in
+                    124) echo "[entrypoint] Bisync baseline did not complete successfully; session compaction deferred" | tee -a "$CODEFLARE_RUNTIME_ROOT/sync/sync.log" ;;
+                    65) update_sync_status "failed" "$SYNC_ERROR" ;;
+                    *) echo "[entrypoint] WARNING: Bisync baseline failed — starting daemon anyway (daemon has its own recovery)" | tee -a "$CODEFLARE_RUNTIME_ROOT/sync/sync.log" ;;
+                esac
             fi
             # ----------------------------------------------------------------------
             # Vault skeleton + global graph seed (REQ-MEMORY-100, REQ-MEMORY-105)

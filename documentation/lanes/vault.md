@@ -130,7 +130,7 @@ On Pi, the worker writes the session note and the deterministic graph builder de
 
 #### Daily session capture compaction (REQ-MEM-023, REQ-VAULT-032)
 
-After a successful startup baseline or natural bisync cycle, the image-owned compactor is eligible once per UTC day per container-local completion stamp and approximates the latest-month hot set from each capture filename's leading calendar date. An unsuccessful archive transfer remains unstamped and can retry after a later qualifying sync. A successful archive transfer can still stamp the day when Hermes memory persistence is incomplete. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction -->
+After a successful startup baseline or natural bisync cycle, the image-owned compactor is eligible once per UTC day per container-local completion stamp and approximates the latest-month hot set from each capture filename's leading calendar date. An unsuccessful archive transfer remains unstamped and can retry after a later qualifying sync. A successful archive transfer can still stamp the day when Hermes memory or Pi preferences persistence is incomplete. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction -->
 
 It leaves files on or after the corresponding UTC day in the prior month (clamped to that month’s last day) and any unrecognized filename as individual hot files, then renders older captures in stable capture-date/name order into `Raw/Sessions/Archive.md`. Repeating the same inputs produces the same archive without duplicate source records. <!-- @impl: scripts/compact-session-captures.mjs::selectColdCaptures --> <!-- @impl: scripts/compact-session-captures.mjs::buildSessionArchive --> <!-- @impl: scripts/compact-session-captures.mjs::prepareArchive -->
 
