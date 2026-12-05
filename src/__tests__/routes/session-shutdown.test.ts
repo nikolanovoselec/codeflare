@@ -1170,7 +1170,9 @@ it.each(['Retry', 'Resume', 'missing snapshot', 'lookup unavailable'] as const)(
   expect(f.trace).not.toContain(`${a}:save`);
   if (action === 'missing snapshot' || action === 'lookup unavailable') {
     expect(A.mergeRequest).toBeUndefined();
-    expect((await f.batch())[a]?.shutdownPhase).toBe('memory-not-merged');
+    const recovery = (await f.batch())[a];
+    expect(recovery?.shutdownPhase).toBe('memory-not-merged');
+    if (action === 'lookup unavailable') expect(recovery?.snapshotUnavailable).toBeUndefined();
     expect((await repository.getSession(f.owner, a))?.mergedSnapshotId).toBeUndefined();
   } else {
     expect(A.mergeRequest?.snapshotId).toBe(snapshotId);
@@ -1410,7 +1412,9 @@ it('REQ-SESSION-043: stops a confirmed save without a trustworthy baseline but n
   await vi.waitFor(async () => {
     expect((await f.batch())[a]).toMatchObject({ status: 'stopped', generation: 2 });
     expect((await f.batch())[a]?.shutdownPhase).toBeUndefined();
-    expect((await repository.getSession(f.owner, a))?.mergedSnapshotId).toBe(snapshotId);
+    expect((await repository.getSession(f.owner, a))?.shutdown).toMatchObject({
+      phase: 'merged', mergeVerified: true, snapshotId,
+    });
   });
   const retryTrace = f.trace.slice(retryTraceStart);
   expect(retryTrace).toContain(`${a}:saved-snapshot`);
