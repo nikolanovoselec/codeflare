@@ -58,13 +58,11 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
   const phase = () => props.session.shutdownPhase;
   const shutdownLabel = () => {
     const current = phase();
-    if (current === 'memory-not-merged' && props.session.mergeFailure === 'no-snapshot') return 'Consolidation skipped';
     return current && shutdownLabels[current];
   };
   const shutdownInProgress = () => isShutdownInProgress(phase());
   const showsShutdownSubtitle = () => !!shutdownLabel();
   const memoryNotMerged = () => phase() === 'memory-not-merged';
-  const showDefaultModelHint = () => memoryNotMerged() && props.session.mergeFailure === 'default-model';
   const cardStatus = () => sessionCardStatus(props.session);
   const metrics = createMemo(() => {
     if (phase() === 'queued' && props.session.status === 'stopped') return undefined;
@@ -217,9 +215,8 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
       </div>
 
       <Show when={shutdownLabel()}>{label => (
-        <div class="session-stat-card__shutdown-notice session-status-label" classList={{ 'session-stat-card__shutdown-notice--model': showDefaultModelHint() }}
-          role="status" aria-label={showDefaultModelHint() ? 'Memory failed. Set default /model.' : label()}>
-          <For each={showDefaultModelHint() ? ['MEMORY FAILED', 'SET DEFAULT /MODEL'] : label().split(' ')}>{word => (
+        <div class="session-stat-card__shutdown-notice session-status-label" role="status" aria-label={label()}>
+          <For each={label().split(' ')}>{word => (
             <span class="session-status-label__word"><span>{word}</span></span>
           )}</For>
         </div>
@@ -263,7 +260,7 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
       </div>
       <Show when={memoryNotMerged()}>
         <div class="session-stat-card__retry">
-          <Button size="sm" disabled={props.selectionDisabled || !canRecoverMemory() || props.session.snapshotUnavailable}
+          <Button size="sm" disabled={props.selectionDisabled || !canRecoverMemory()}
             onClick={() => void sessionStore.retryMemoryConsolidation(props.session.id)}>
             Retry
           </Button>

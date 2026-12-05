@@ -48,7 +48,7 @@ import { createHash } from 'node:crypto';
 import { AGENTS_SEEDED_CONFIGS } from '../lib/agent-seed.generated';
 import { getBucketOwnerStub, loadEnterpriseRouteConfig } from '../lib/access';
 import { isEnterpriseMode } from '../lib/subscription';
-import { hasRetryInput, mergeNeedsRetry, queuedStopTrigger, snapshotPattern, terminalFenced } from '../lib/session-shutdown';
+import { mergeNeedsRetry, queuedStopTrigger, snapshotPattern, terminalFenced } from '../lib/session-shutdown';
 import { DEFAULT_ROUTE_CONTEXT_WINDOW, SESSION_ID_PATTERN } from '../lib/constants';
 import { HERMES_UPLOAD_HOST, HermesRetention, isHermesUploadKey, type HermesAdmission, type HermesWriter } from '../lib/hermes-retention';
 import { getR2Url } from '../lib/r2-client';
@@ -2033,9 +2033,9 @@ export class container extends Container<Env> implements ContainerEnvState {
     const row = await repository.getSession(bucket, sessionId);
     const job = row?.shutdown;
     if (!row || row.lifecycleState !== 'stopped' || row.lifecycleGeneration !== generation || job?.intent !== intent
-      || job.phase !== 'queued' || !hasRetryInput(job) || job.sourceGeneration === undefined) return;
+      || job.phase !== 'queued' || job.sourceGeneration === undefined) return;
     const { sourceGeneration } = job;
-    let { snapshotId } = job;
+    let snapshotId = snapshotPattern.test(job.snapshotId ?? '') ? job.snapshotId : undefined;
     const deadline = Date.now() + HERMES_MERGE_BUDGET_MS;
     const abort = new AbortController();
     const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(HERMES_MERGE_BUDGET_MS)]);
@@ -2115,18 +2115,14 @@ export class container extends Container<Env> implements ContainerEnvState {
       signal.throwIfAborted();
       if (!running || running.lifecycleGeneration !== active.generation || running.lifecycleState !== 'running'
         || running.shutdown?.intent !== intent || running.shutdown.phase !== 'consolidating') throw new Error('Hermes retry superseded');
-      if (job.snapshotDiscovery && !snapshotId) {
+      if (!snapshotId) {
         const saved = await this.#readDurableHermesSnapshot(signal);
-        if (saved === null) {
-          snapshotUnavailable = true;
-          throw new Error('No saved Hermes snapshot');
-        }
+        if (saved === null) throw new Error('No saved Hermes snapshot');
         snapshotId = saved;
         if (!await transitionShutdown(repository, active, intent, 'consolidating', current => ({
-          ...current, snapshotId: saved, snapshotDiscovery: undefined,
+          ...current, snapshotId: saved,
         }))) throw new Error('Hermes retry superseded');
       }
-      if (!snapshotId) throw new Error('No saved Hermes snapshot');
       const outcome = await this.#runHermesMerge(running, snapshotId, deadline, signal, abort.signal);
       if (outcome.phase === 'finishing-pending') await checkAfterFailure();
       abort.signal.throwIfAborted();

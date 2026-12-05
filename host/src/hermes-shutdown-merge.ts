@@ -213,7 +213,7 @@ export function createHermesMergeStorage({ bucket, configFile, home, env = proce
       await rename(temporary, path);
     } finally { await rm(staging, { recursive: true, force: true }); }
   };
-  const readSnapshot = async (sessionId: string, signal: AbortSignal, discovery = false) => {
+  const readSnapshot = async (sessionId: string, signal: AbortSignal) => {
     if (!/^[a-z0-9]{8,24}$/.test(sessionId)) throw new Error('Invalid Hermes session');
     const prefix = `${memoryRoot}Sessions/${sessionId}/`;
     const object = await read(`${prefix}baseline.json`, signal);
@@ -222,10 +222,7 @@ export function createHermesMergeStorage({ bucket, configFile, home, env = proce
     const active = {} as Store<Uint8Array>;
     for (const file of files) {
       const saved = await read(prefix + file, signal);
-      if (!saved) {
-        if (discovery) return null;
-        throw new Error('Incomplete Hermes snapshot');
-      }
+      if (!saved) throw new Error('Incomplete Hermes snapshot');
       active[file] = saved;
     }
     return { baseline, files: active, snapshotId: hermesSnapshotDigest(baseline, active) };
@@ -235,7 +232,7 @@ export function createHermesMergeStorage({ bucket, configFile, home, env = proce
       if (!/^[a-z0-9]{8,24}$/.test(sessionId)) return null;
       const marker = await read(`${memoryRoot}Sessions/${sessionId}/session-id`, signal, 128);
       if (!marker || decode(marker).trim() !== sessionId) return null;
-      const snapshot = await readSnapshot(sessionId, signal, true);
+      const snapshot = await readSnapshot(sessionId, signal);
       if (!snapshot) return null;
       for (const file of files) {
         entries(decode(snapshot.baseline[file]));

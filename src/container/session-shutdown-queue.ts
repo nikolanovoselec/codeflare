@@ -2,7 +2,7 @@ import { HERMES_FINAL_SAVE_BUDGET_MS } from './hermes-shutdown';
 import type { Env } from '../types';
 import { getContainerId } from '../lib/container-helpers';
 import { D1SessionRepository } from '../lib/session-repository';
-import { hasRetryInput, mergeNeedsRetry, shutdownProjection, snapshotPattern, type SessionShutdown, type ShutdownPhase } from '../lib/session-shutdown';
+import { mergeNeedsRetry, shutdownProjection, snapshotPattern, type SessionShutdown, type ShutdownPhase } from '../lib/session-shutdown';
 import type { SessionStopRequest } from './container-lifecycle';
 
 export type ShutdownRequest = SessionStopRequest & { delete: boolean; retry?: true; idle?: true };
@@ -25,7 +25,7 @@ export async function acceptShutdown(repository: D1SessionRepository, input: Shu
     // A timer requests Stop once. The queue owns the bounded save attempts.
     if (input.idle && job) return { accepted: false };
     if (input.retry) {
-      if (row.lifecycleState !== 'stopped' || !hasRetryInput(job) || job.snapshotUnavailable) return { accepted: false };
+      if (row.lifecycleState !== 'stopped' || !job) return { accepted: false };
       if (job.phase === 'queued' && job.sourceGeneration !== undefined) return { accepted: true, projection: shutdownProjection(row) };
       if (!mergeNeedsRetry(job)) return { accepted: false };
       const next: SessionShutdown = { ...job, phase: 'queued', sourceGeneration: job.sourceGeneration ?? row.lifecycleGeneration,

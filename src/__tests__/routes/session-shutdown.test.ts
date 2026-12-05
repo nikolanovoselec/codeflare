@@ -192,11 +192,10 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
           return Response.json({ snapshotId: saved });
         }
         if (path === '/internal/hermes-merge') {
-          const body = await request.json() as typeof mergeRequest & {};
+          const body = mergeRequest = await request.json() as typeof mergeRequest & {};
           if (retrying && (!retrySnapshot || retrySnapshot !== body.snapshotId)) {
             return Response.json({ error: 'No matching confirmed save' }, { status: 409 });
           }
-          mergeRequest = body;
           trace.push(`${label}:merge`);
           const status = await (retrying ? retryResult.promise : merge.promise);
           if (status === 'http-504') return new Response(null, { status: 504 });
@@ -633,7 +632,7 @@ it('REQ-SESSION-043: an expired save failure releases the queue without replay o
   A.exit.release();
   await f.wake();
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-    status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false, snapshotUnavailable: true, mergeFailure: 'no-snapshot',
+    status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false, mergeFailure: 'no-snapshot',
   }));
   expect(f.trace).toContain(`${a}:saved-snapshot`);
   expect(f.trace).not.toContain(`${a}:save`);
@@ -1168,14 +1167,9 @@ it.each(['Retry', 'Resume', 'missing snapshot', 'lookup unavailable'] as const)(
   expect(f.trace).toContain(`${a}:headless-start`);
   expect(f.trace).toContain(`${a}:saved-snapshot`);
   expect(f.trace).not.toContain(`${a}:save`);
-  if (action === 'missing snapshot') {
-    expect(A.mergeRequest).toBeUndefined();
-    expect((await f.batch())[a]).toMatchObject({ shutdownPhase: 'memory-not-merged', snapshotUnavailable: true });
-    expect((await f.retry(a)).status).toBe(409);
-  } else if (action === 'lookup unavailable') {
+  if (action === 'missing snapshot' || action === 'lookup unavailable') {
     expect(A.mergeRequest).toBeUndefined();
     expect((await f.batch())[a]?.shutdownPhase).toBe('memory-not-merged');
-    expect((await f.batch())[a]?.snapshotUnavailable).toBeUndefined();
   } else {
     expect(A.mergeRequest?.snapshotId).toBe(snapshotId);
     expect((await f.batch())[a]?.shutdownPhase).toBeUndefined();
@@ -1400,7 +1394,7 @@ it('REQ-SESSION-043: stops a confirmed save without a trustworthy baseline but n
   await expectAccepted(f.stop(a));
   A.save.release('saved'); A.exit.release();
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-    status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false, snapshotUnavailable: true, mergeFailure: 'no-snapshot',
+    status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false, mergeFailure: 'no-snapshot',
   }));
   expect(f.trace).not.toContain(`${a}:merge`);
   expect(f.audit(a)).toMatchObject({ outcome: 'completed' });

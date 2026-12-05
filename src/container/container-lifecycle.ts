@@ -781,7 +781,7 @@ export async function confirmMonitoredExit(
   const snapshotId = snapshotPattern.test(job?.snapshotId ?? '') ? job?.snapshotId : undefined;
   const recovery: SessionShutdown | undefined = interrupted ? {
     intent: job?.intent ?? monitorIntent, phase: 'memory-not-merged', delete: false,
-    ...(snapshotId ? { snapshotId } : { snapshotDiscovery: true }),
+    ...(snapshotId && { snapshotId }),
     ...(job?.sourceGeneration !== undefined && { sourceGeneration: job.sourceGeneration }),
     ...(job?.snapshotUnavailable && { snapshotUnavailable: true }),
     ...(job?.finalSaveConfirmed !== undefined && { finalSaveConfirmed: job.finalSaveConfirmed }),

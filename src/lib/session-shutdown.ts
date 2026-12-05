@@ -12,8 +12,6 @@ export interface SessionShutdown {
   idle?: true;
   snapshotId?: string;
   snapshotUnavailable?: true;
-  /** Confirmed exit before a digest could be pinned; Retry must identify the durable input first. */
-  snapshotDiscovery?: true;
   deadline?: number;
   finalSaveConfirmed?: boolean;
   mergeVerified?: true;
@@ -42,10 +40,6 @@ export function mergeNeedsRetry(job?: SessionShutdown): boolean {
   return job?.phase === 'memory-not-merged' || (job?.phase === 'merged' && job.revision !== undefined);
 }
 
-export function hasRetryInput(job?: SessionShutdown): job is SessionShutdown {
-  return !!job && (job.snapshotDiscovery === true || snapshotPattern.test(job.snapshotId ?? ''));
-}
-
 export function shutdownProjection(session: D1Session) {
   const job = session.shutdown;
   if (!job || (job.phase === 'merged' && !mergeNeedsRetry(job)) || (job.phase === 'uncertain' && job.resumed && session.lifecycleState !== 'stopped')) {
@@ -54,15 +48,13 @@ export function shutdownProjection(session: D1Session) {
   const shutdownPhase = job.phase === 'save-failed' || job.phase === 'recovering-save' ? 'save-unconfirmed'
     : job.phase === 'retry-save' ? 'saving' : job.phase === 'uncertain' || mergeNeedsRetry(job) ? 'memory-not-merged'
     : job.phase.startsWith('finishing') || job.phase.startsWith('killing') ? 'finishing' : job.phase;
-  const snapshotUnavailable = job.snapshotUnavailable || (session.lifecycleState === 'stopped'
-    && mergeNeedsRetry(job) && !hasRetryInput(job));
   const retryingMemory = job.sourceGeneration !== undefined && !mergeNeedsRetry(job) && job.phase !== 'uncertain';
   return {
     status: session.lifecycleState !== 'stopped' && terminalFenced(job) ? 'stopping' as const : session.lifecycleState,
     shutdownPhase,
     pendingDelete: job.delete,
     ...(shutdownPhase === 'memory-not-merged' && job.mergeFailure && { mergeFailure: job.mergeFailure }),
-    ...(snapshotUnavailable ? { snapshotUnavailable: true as const } : {}),
+    ...(job.snapshotUnavailable ? { snapshotUnavailable: true as const } : {}),
     ...(retryingMemory ? { retryingMemory: true as const } : {}),
   };
 }

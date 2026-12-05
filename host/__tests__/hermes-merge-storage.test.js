@@ -112,10 +112,7 @@ test('REQ-SESSION-043: best-effort snapshot requires the exact R2 owner marker a
   f.put(prefix + 'session-id', `${session}\n`);
   assert.equal(await f.storage.identifyDurableSnapshot(session, signal), f.source.snapshotId);
   rmSync(f.path(prefix + 'global/failures.md'));
-  assert.equal(await f.storage.identifyDurableSnapshot(session, signal), null);
-  await assert.rejects(f.storage.loadSnapshot(f.source, signal), /Incomplete Hermes snapshot/);
-  await assert.rejects(createHermesMergeStorage({ bucket, configFile: join(f.home, 'missing.conf'), home: f.home })
-    .identifyDurableSnapshot(session, signal), /Hermes rclone transfer failed/);
+  await assert.rejects(f.storage.identifyDurableSnapshot(session, signal), /Incomplete Hermes snapshot/);
 });
 
 test('REQ-MEM-044: crash Retry validates its saved R2 snapshot before allowing consolidation', async t => {
