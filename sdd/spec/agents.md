@@ -1356,16 +1356,16 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 4. Shutdown cancels in-flight stock service startup requests, including response-body reads, without emitting a boot-failure warning for the cancellation. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (verifyPendingBootRequestCancellation) -->
 5. On successful stock service boot, Host logs cumulative elapsed milliseconds to child launch, observed gateway and daemon listen markers, pair health, package listing, and service readiness. Unobserved listen markers are null and do not gate readiness. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyStockListenTimings) --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (verifyStartupWithoutDaemonMarker) -->
 6. On successful Chat writer confirmation, Host logs elapsed milliseconds for service wait, project/workspace setup, URL publication to first qualifying startup request admission, and admission to writer confirmation. Without observed admission, the last two durations are null, not zero. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) --> The read-only transcript lookup can run alongside project and workspace lookup; both must finish and pass validation before publishing the Chat URL. <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
-7. Worker info logs time successful Chat document GETs and sample other successful stock GETs. Worker warnings record classified private Chat proxy failures, excluding expected background cancellations, without exposing the diagnostic header to the browser. A failed Stop returning 503 includes an opaque request ID matching the warning and a bounded diagnostic category in browser Network timing, even if the warning is sampled out. Neither includes the request path or content. <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (correlates an authorized Chat Stop 503 without leaking private diagnostic data or replaying Stop) --> <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (reports bounded proxy timings only for a successful authorized document) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (samples successful stock GETs but does not time non-success responses) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (logs a bounded private Chat failure without disclosing its diagnostic header) --> <!-- @test: host/__tests__/session-wire-protocol.test.js (reports a private Chat deadline when the upstream command body stalls after headers) -->
+7. Worker info logs time successful Chat document GETs and sample other successful stock GETs. Worker warnings record classified private Chat proxy failures, excluding expected background cancellations, without exposing the diagnostic header to the browser. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (reports bounded proxy timings only for a successful authorized document) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (samples successful stock GETs but does not time non-success responses) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (logs a bounded private Chat failure without disclosing its diagnostic header) --> <!-- @test: host/__tests__/session-wire-protocol.test.js (reports a private Chat deadline when the upstream command body stalls after headers) -->
 
 **Constraints:**
 
 - Confirm the previous Chat startup attempt closed before retrying startup.
 - The first dispatch of a writer-opening Chat read or session mutation uses a fresh socket, and neither operation is replayed. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: host/__tests__/session-wire-protocol.test.js (recovers passive reads and sends writer requests once on a fresh socket) -->
 - After a pre-header reset on a reused socket, retry only a static asset or unread catalog GET once on a fresh socket; a failed passive unread GET does not create writer uncertainty. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: host/__tests__/session-wire-protocol.test.js (recovers passive reads and sends writer requests once on a fresh socket) -->
-- Do not log raw errors, child output, profile data or response bodies. Proxy failure warnings contain only the request category, bounded cause and dispatch duration.
+- Do not log raw errors, child output, profile data or response bodies. General proxy failure warnings contain only the request category, bounded cause and dispatch duration. [REQ-AGENT-318](#req-agent-318-chat-stop-failure-diagnostics) owns the Stop-specific warning.
 - Use `snapshot` as the request category for machine-local transcript-snapshot warnings. For buffered replies, classify a private deadline as `timeout` even after upstream headers arrive, provided downstream headers have not been sent.
-- Worker timing data contains only request category and separate durations for authentication, session eligibility, and authorized dispatch through receipt of response headers. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (reports bounded proxy timings only for a successful authorized document) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (samples successful stock GETs but does not time non-success responses) -->
+- Successful GET timing logs contain only request category and separate durations for authentication, session eligibility, and authorized dispatch through receipt of response headers. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (reports bounded proxy timings only for a successful authorized document) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (samples successful stock GETs but does not time non-success responses) -->
 
 **Priority:** P1
 
@@ -1374,6 +1374,30 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Verification:** Automated: [Handoff coordinator](../../host/__tests__/pi-web-handoff.test.js), [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Stock service smoke](../../scripts/ci/smoke-pi-web-services.mjs), [Worker proxy](../../src/__tests__/routes/pi-web-auth-chain.test.ts), [Host wire protocol](../../host/__tests__/session-wire-protocol.test.js)
 
 **Status:** Planned
+
+---
+
+### REQ-AGENT-318: Chat Stop failure diagnostics
+
+**Intent:** Diagnose an unconfirmed Stop without replaying it or disclosing request content.
+
+**Applies To:** User, Operator
+
+**Acceptance Criteria:**
+
+1. A recognized, authorized Stop returning 503 carries an opaque request ID matching its warning and a bounded failure category in browser Network, even if the warning is sampled out. <!-- @impl: src/routes/pi-web.ts::reportStopFailure --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (correlates an authorized Chat Stop 503 without leaking private diagnostic data or replaying Stop) -->
+
+**Constraints:**
+
+- The warning contains only the generated request ID, bounded failure category, bounded stage when known, and dispatch duration when available. Neither the warning nor the diagnostic headers contain request paths, content, or raw errors.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-283](#req-agent-283-initial-chat-service-recovery)
+
+**Verification:** Automated: [Worker failure diagnostics](../../src/__tests__/routes/pi-web-auth-chain.test.ts)
+
+**Status:** Implemented
 
 ---
 
@@ -1622,14 +1646,13 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 6. Attach files matches Send and Stop in both button and icon size. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 7. The embedded header hides only the empty-session `(no messages)` title. The Sessions picker and its accessible label remain available, and real titles appear when stock provides them, even when the text equals the placeholder. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::hideEmptySessionTitle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-8. Vibe hides per-session overflow buttons, bulk selection, counts, and cleanup. The Sessions title, session navigation, and New session remain available. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.action-menu-toggle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+8. Vibe hides per-session overflow buttons, bulk selection, counts, and cleanup. The Sessions title, session navigation, and New session remain available. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.action-menu-toggle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> Vibe makes no Terminal inventory or workspace deletion-run requests on browser resume. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads -->
 9. On mobile, the selected Chat or Files tab keeps its shaded background without an underline. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.mobile-tabs --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyMobileTabSelection) -->
 
 **Constraints:**
 
 - Chat, Files, Sessions, New session, and the sidebar toggle remain available.
 - Embedded Chat reads the selected notification inbox after receiving the complete transcript snapshot. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-- Embedded Chat makes no background Terminal inventory or workspace deletion-run requests, including on browser resume. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 - Standalone Pi Web retains Terminal inventory and workspace deletion-run reads. Startup can read the inbox before the snapshot completes. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStandaloneStartup) -->
 - Writer admission and transcript persistence are unchanged.
 

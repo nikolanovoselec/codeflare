@@ -353,17 +353,19 @@ describe('handleVaultRequest auth chain (CF-002)', () => {
     expect(mockContainerFetch).not.toHaveBeenCalled();
   });
 
-  it('returns 401 when authenticateRequest throws AuthError', async () => {
+  it.each([['GET', '/notes/foo.md'], ['GET', '/.fs/Memory/Sessions/fixture/notes.md'], ['PUT', '/Memory/MEMORY.md']])(
+    'returns 401 when authenticateRequest rejects %s %s', async (method, suffix) => {
     const { AuthError } = await import('../../lib/error-types');
-    mockAuthResult.error = new AuthError('Unauthorized');
+      mockAuthResult.error = new AuthError('Unauthorized');
 
-    const request = vaultRequest();
-    const response = await handleVaultRequest(request, mockEnv, mockCtx, route(request));
-    expect(response.status).toBe(401);
-    const body = await response.json() as { code: string };
-    expect(body.code).toBe('AUTH_FAILED');
-    expect(mockContainerFetch).not.toHaveBeenCalled();
-  });
+      const request = new Request(tokenRequest(suffix), { method });
+      const response = await handleVaultRequest(request, mockEnv, mockCtx, route(request));
+      expect(response.status).toBe(401);
+      const body = await response.json() as { code: string };
+      expect(body.code).toBe('AUTH_FAILED');
+      expect(mockContainerFetch).not.toHaveBeenCalled();
+    },
+  );
 
   it('returns 403 when authenticateRequest throws ForbiddenError', async () => {
     const { ForbiddenError } = await import('../../lib/error-types');

@@ -770,6 +770,9 @@ const gateway = new Map(Object.entries({
   'api/config': { config: {}, effectiveConfig: {}, configSources: {}, enforcedSettings: {} },
   'api/machines': { machines: [{ id: 'local', name: 'Codeflare', kind: 'local', status: 'online', createdAt: created, updatedAt: created }] },
   'api/machines/local/health': { machineId: 'local', ok: true, status: 'online', checkedAt: created },
+  'api/machines/local/navigation/projects': { ids: ['fixture-project'], revision: 0 },
+  'api/machines/local/navigation/projects/fixture-project/workspaces': { ids: ['fixture-workspace'], revision: 0 },
+  'api/machines/local/navigation/projects/fixture-project/workspaces/fixture-workspace/session-pins': { ids: [], revision: 0 },
   'api/machines/local/sessions/unread': { catalogId: bound, catalogRevision: 0, sessions: [] },
   [projectsPath]: [{ id: 'fixture-project', name: 'Fixture', path: cwd, createdAt: created }],
   [workspacesPath]: {
@@ -1646,7 +1649,7 @@ async function verifyStockTranscriptControls(child, origin) {
   await refreshAfterBrowserResume();
   assert.deepEqual(startupEvents.filter(event => event.pathname.startsWith(attachment)
     && event.pathname.endsWith('/terminal.list-runs') && event.requested), [],
-  'embedded startup and browser resume do not look up workspace deletion runs');
+    'embedded startup and browser resume do not look up workspace deletion runs');
   await verifyStandaloneStartup();
   await verifyEmbeddedDiscovery(true);
 
@@ -1657,8 +1660,12 @@ async function verifyStockTranscriptControls(child, origin) {
     const stop = `${workflowButtons}?.querySelector('[data-composer-action="stop"]')`;
     await until('Stop becomes available on the attached streaming conversation', () => page(`Boolean(${stop} && !${stop}.disabled)`), Boolean);
     await press(stop);
-    await until('Stop sends the selected conversation cwd', () => stopRequests[0], Boolean);
-    await afterRender();
+    await until('Chat surfaces the Stop failure', () => page(`(() => {
+      const area = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('notification-area');
+      return area?.shadowRoot?.textContent.includes('Chat service unavailable');
+    })()`), Boolean);
+    // Observe beyond the stock transport's initial 500 ms retry interval.
+    await delay(700);
     assert.deepEqual(stopRequests, [{ cwd }], 'Stop sends one scoped request; an unconfirmed Stop is not replayed');
   } finally { streamingFixture = false; }
 
@@ -1816,7 +1823,7 @@ async function verifyStockTranscriptControls(child, origin) {
     await refreshAfterBrowserResume();
     assert.ok(startupEvents.slice(beforeResume).some(event => event.pathname.startsWith(standalone)
       && event.pathname.endsWith('/terminal.list-runs') && event.requested),
-    'standalone browser resume still checks workspace deletion runs');
+      'standalone browser resume still checks workspace deletion runs');
   }
 
   async function refreshAfterBrowserResume() {

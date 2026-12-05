@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isAbsolute, relative, sep } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 
 export const MEMORY_EVERY_N_PROMPTS = 20;
 export const VAULT_EVERY_N_PROMPTS = 20;
@@ -8,6 +8,11 @@ export const MEMORY_CAPTURE_MAX_TURNS = 10;
 export const MEMORY_CAPTURE_MAX_TOTAL_CHARS = 200000;
 export const MEMORY_CAPTURE_MAX_TURN_CHARS = 10000;
 export const EXTRACTION_RUNNING_TTL_MS = 30 * 60 * 1000;
+
+export function vaultEvidenceSpoolRoot(tempRoot: string, requestId: string): string {
+  if (!validRequestId(requestId)) throw new Error("Invalid Vault extraction request ID");
+  return join(tempRoot, `codeflare-vault-evidence-${requestId}`);
+}
 
 const UTF8_REPLACEMENT_CHARACTER = String.fromCharCode(0xfffd);
 

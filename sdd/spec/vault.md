@@ -664,12 +664,12 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 **Acceptance Criteria:**
 
 1. Expected startup and idle states do not flood the console: unconfigured connectivity ticks and no-client key-retention checks are silent, while authentic sync failures remain visible. Auth-gated service-proxy resets and expected sync retries retain their existing handling. <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-025: idle workers do not ping before configuration or log every key-retention check) --> <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-025: served worker drops no-client info spam and downgrades expected auth/sync startup noise) -->
-2. Valid empty remote lists abort before deletion when the local store or snapshot contains files. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-023: AC2 %s rejects deletion after a real encrypted sync) -->
+2. Valid empty remote lists abort before deletion when the local store or snapshot contains browser-sync files. With no eligible files on either side, sync succeeds without transfers. Excluded agent memory does not count. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-023: AC2 %s rejects deletion after a real encrypted sync) --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-025: a genuinely empty native store and valid empty remote array publish successful empty sync) -->
 3. The worker graft introduces no duplicate lexical binding and always produces syntactically valid JavaScript. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (the served worker is syntactically valid JavaScript (graft introduces no parse error)) -->
 4. The served worker neuters the upstream's proactive key flush (wiping the key 5s after the last client disconnects): the graft retains the key for the worker's lifetime; cold-restart recovery is handled by the key-recovery helper ([REQ-VAULT-024](#req-vault-024-vault-bootstrap-hop-key-arming-and-service-worker-retention) AC5). <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @impl: src/routes/vault/native-sw.ts::ANCHOR_PROACTIVE_FLUSH --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (CF-045: vault-native-sw direct unit tests) -->
 5. Non-array remote lists abort synchronization even with an empty local store and snapshot. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-025: JSON %s on a fresh native store fails sync and a later valid listing restores note visibility) -->
 6. Rejected cycles retry later and resume normal reconciliation when a valid non-empty remote list becomes available. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-025: JSON %s on a fresh native store fails sync and a later valid listing restores note visibility) -->
-7. A valid empty remote list synchronizes successfully when both the local store and snapshot are empty. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-025: a genuinely empty native store and valid empty remote array publish successful empty sync) -->
+7. When Vault sync pulls a file whose content is unchanged but server modification time advanced, it uses current metadata and converges without repeatedly transferring the file. <!-- @impl: src/routes/vault/native-sw.ts::ANCHOR_SYNC_FILE_READ --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-025: a metadata-only change converges in one sync with a warm HTTP cache) -->
 
 **Constraints:**
 
@@ -677,7 +677,6 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 - Coupled SilverBullet release updates deliberately advance both upstream bytes and digest.
 - Incompatible graft anchors fail closed.
 - Cross-origin resource requests fall through to the browser. The Vault service worker does not create its own rejected fetch promise when the browser blocks a third-party resource. <!-- @impl: src/routes/vault/native-sw.ts::ANCHOR_FETCH_EVENT --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-025: leaves cross-origin resource fetches to the browser) -->
-- When Vault sync pulls a file whose content is unchanged but server modification time advanced, it uses current metadata and converges without repeatedly transferring the file. <!-- @impl: src/routes/vault/native-sw.ts::ANCHOR_SYNC_FILE_READ --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-025: a metadata-only change converges in one sync with a warm HTTP cache) -->
 
 **Priority:** P0
 
@@ -934,7 +933,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 **Acceptance Criteria:**
 
 1. Ordinary session cleanup preserves bucket-stable databases and canonical workers; only the versioned cutover may unregister them ([REQ-VAULT-029](#req-vault-029-canonical-browser-state-cutover-and-future-worker-safety)). <!-- @impl: web-ui/src/lib/vault-cache.ts::cleanupSessionVaultCache --> <!-- @impl: web-ui/src/lib/vault-cache.ts::sweepOrphanVaultCaches --> <!-- @test: web-ui/src/__tests__/lib/vault-cache.test.ts (cleanupSessionVaultCache (REQ-VAULT-015 AC3 / REQ-VAULT-023)) -->
-2. Sync never deletes a non-empty local store while the remote list is empty or unreadable; it aborts and retries later ([REQ-VAULT-025](#req-vault-025-silverbullet-native-service-worker-runtime-graft)). <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (CF-045: vault-native-sw direct unit tests) -->
+2. Sync never deletes browser-sync files from a non-empty local store while the remote list is empty or unreadable; it aborts and retries later ([REQ-VAULT-025](#req-vault-025-silverbullet-native-service-worker-runtime-graft)). <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (CF-045: vault-native-sw direct unit tests) -->
 
 **Constraints:**
 
@@ -1067,7 +1066,6 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 5. A crash after manifest promotion but before cleanup is recovered idempotently. <!-- @impl: preseed/agents/pi/extensions/vault-manifest-fs.ts::promoteVaultManifest --> <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (REQ-VAULT-027: recovers rename-before-cleanup only when committed bytes match) -->
 6. If the stage is missing or corrupt and promotion cannot be confirmed, Pi rescans against the committed manifest and creates a new full-delta request if changes remain. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (recovers a missing or corrupt successful stage with a new full-delta request) -->
 7. An older completion notification cannot suppress the full-delta follow-up from AC6. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::finalizeVaultSuccess --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (recovers a missing or corrupt successful stage with a new full-delta request) -->
-8. The Pi worker reads each frozen text path once and delivers all evidence without byte or line truncation in at most five Bash calls. Evidence that is unreadable, invalid UTF-8, or cannot fit the page budget fails closed; incomplete page delivery or incomplete document coverage cannot prepare a graph commit. The worker commits in one Bash call and finishes without tools, preserving the seven-turn native completion contract. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @impl: preseed/agents/pi/prompts/vault-extract-prompt.md::Execution budget --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-027: five Bash-sized pages losslessly deliver 226071 frozen bytes before commit) --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-027: rejects incomplete or out-of-scope evidence before emitting any page) -->
 
 **Notes:** Delivery ownership and transaction rationale are documented in [AD102](../../documentation/decisions/README.md#ad102-pi-extraction-delivery-is-root-owned-visible-and-transactional). Bounded agent execution is documented in [AD103](../../documentation/decisions/README.md#ad103-pi-extraction-agents-use-bounded-medium-reasoning-and-one-pass-inputs).
 
@@ -1082,9 +1080,36 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 
 **Dependencies:** [REQ-VAULT-003](#req-vault-003-user-curated-edits-use-bounded-prompt-cadenced-ingestion), [REQ-VAULT-026](#req-vault-026-vault-extract-change-detection-survives-container-restart-content-hash-manifest), [REQ-MEM-015](memory.md#req-mem-015-pi-extraction-transcript-visibility-and-child-session-guard), [REQ-MEM-016](memory.md#req-mem-016-pi-extraction-requests-have-a-bounded-execution-profile)
 
-**Verification:** Automated: [pi-memory-vault-delivery.test.ts](../../src/__tests__/lib/pi-memory-vault-delivery.test.ts), [vault-manifest-detection.test.ts](../../src/__tests__/lib/vault-manifest-detection.test.ts), [vault-extraction-evidence.test.js](../../host/__tests__/vault-extraction-evidence.test.js). Manual: In a disposable advanced Pi session, trigger one five-page Vault extraction; verify the child makes one commit call, makes no seventh tool call, reports native success, and the root promotes the matching staged manifest.
+**Verification:** Automated: [pi-memory-vault-delivery.test.ts](../../src/__tests__/lib/pi-memory-vault-delivery.test.ts), [vault-manifest-detection.test.ts](../../src/__tests__/lib/vault-manifest-detection.test.ts)
 
 **Status:** Implemented
+
+---
+
+### REQ-VAULT-038: Bounded Pi Vault extraction evidence
+
+**Intent:** Deliver complete frozen Vault evidence without using the final agent turn on a tool call.
+
+**Applies To:** Agent
+
+**Acceptance Criteria:**
+
+1. Read each frozen text input once and deliver it losslessly in at most five Bash calls. Unreadable, invalid UTF-8, and oversized inputs fail before any page is delivered. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-027: five Bash-sized pages losslessly deliver 226071 frozen bytes before commit) --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-027: rejects incomplete or out-of-scope evidence before emitting any page) -->
+2. Preparing a commit requires complete page delivery, a canonical graph covering every frozen input, and no provenance outside the frozen request. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-027: five Bash-sized pages losslessly deliver 226071 frozen bytes before commit) -->
+3. A retry removes unread pages of the abandoned attempt. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-027: five Bash-sized pages losslessly deliver 226071 frozen bytes before commit) -->
+4. A five-page native extraction publishes in one commit call and finishes without a seventh tool call. The root promotes the matching staged manifest after native success. <!-- @manual: documentation/lanes/vault.md#qualify-five-page-native-pi-extraction -->
+
+**Constraints:**
+
+- Pages are request-owned temporary data; the root removes them on give-up and request retirement.
+
+**Priority:** P0
+
+**Dependencies:** [REQ-VAULT-027](#req-vault-027-pi-vault-extraction-delivery-is-visible-and-transactional), [REQ-MEM-016](memory.md#req-mem-016-pi-extraction-requests-have-a-bounded-execution-profile)
+
+**Verification:** Automated: [Evidence delivery](../../host/__tests__/vault-extraction-evidence.test.js); Manual: [Native extraction qualification](../../documentation/lanes/vault.md#qualify-five-page-native-pi-extraction)
+
+**Status:** Planned
 
 ---
 

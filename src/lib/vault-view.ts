@@ -560,8 +560,8 @@ export function isAgentMemoryVaultPath(remainingPath: string): boolean {
   return isAgentMemoryName(segments.slice(offset).join('/'));
 }
 
-function isFilteredVaultListingName(name: string): boolean {
-  if (isAgentMemoryName(name) || name.startsWith('graphify-out/')) return true;
+function isGeneratedVaultListingName(name: string): boolean {
+  if (name.startsWith('graphify-out/')) return true;
   // Machine-owned session-capture memory. The capture pipeline rewrites
   // Raw/Sessions/ every ~15 messages; leaving it in the SB client listing made
   // the browser perpetually re-sync + re-index hundreds of logs the user never
@@ -574,7 +574,7 @@ function isFilteredVaultListingName(name: string): boolean {
 
 /**
  * Guard for client-originated mutations to filtered (machine-owned) paths.
- * Those paths are hidden from the client listing (isFilteredVaultListingName),
+ * Those paths are hidden from the client listing (isGeneratedVaultListingName),
  * so a client that stops seeing them on refresh could emit a sync-delete;
  * rejecting mutating methods to them keeps the on-disk memory the capture
  * pipeline owns safe. Reads (GET/HEAD) pass through untouched. The capture
@@ -584,7 +584,7 @@ function isFilteredVaultListingName(name: string): boolean {
 export function isFilteredVaultMutation(method: string, remainingPath: string): boolean {
   const m = method.toUpperCase();
   if (m !== 'PUT' && m !== 'DELETE' && m !== 'PATCH' && m !== 'POST') return false;
-  return isFilteredVaultListingName(remainingPath.replace(/^\/+/, ''));
+  return isGeneratedVaultListingName(remainingPath.replace(/^\/+/, ''));
 }
 
 export function filterVaultFsListing(body: string): string {
@@ -595,7 +595,7 @@ export function filterVaultFsListing(body: string): string {
       if (entry == null || typeof entry !== 'object') return true;
       const name = (entry as { name?: unknown }).name;
       if (typeof name !== 'string') return true;
-      return !isFilteredVaultListingName(name);
+      return !isAgentMemoryName(name) && !isGeneratedVaultListingName(name);
     });
     // Pass through the original body byte-for-byte when nothing was
     // filtered so any upstream ETag / cache-validation key the SB

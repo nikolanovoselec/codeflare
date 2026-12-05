@@ -88,8 +88,11 @@ test('REQ-VAULT-027: five Bash-sized pages losslessly deliver 226071 frozen byte
   const paths = [...files.keys(), metadataOnly];
   const start = h.start(paths);
   assert.ok(start.startsWith(readFileSync(prompt, 'utf8')));
-  const spool = /^VAULT SPOOL (.+)$/m.exec(start)[1];
+  const abandonedSpool = /^VAULT SPOOL (.+)$/m.exec(start)[1];
   const retry = h.start([...paths].reverse());
+  const spool = /^VAULT SPOOL (.+)$/m.exec(retry)[1];
+  assert.notEqual(spool, abandonedSpool);
+  assert.equal(existsSync(abandonedSpool), false, 'retry discards unread private pages');
   assert.equal(retry.replace(/^VAULT SPOOL .+$/m, 'VAULT SPOOL'), start.replace(/^VAULT SPOOL .+$/m, 'VAULT SPOOL'));
   for (const path of files.keys()) rmSync(path);
   let page = decodePage(start);
@@ -114,9 +117,20 @@ test('REQ-VAULT-027: five Bash-sized pages losslessly deliver 226071 frozen byte
   assert.throws(() => h.run(['prepare', spool, '0'.repeat(64)], extractionChunk(paths)), /receipt/i);
   assert.throws(() => h.run(['prepare', spool, page.receipt], '{"nodes":[]}'), /canonical/i);
   assert.throws(() => h.run(['prepare', spool, page.receipt], extractionChunk(paths.slice(1))), /coverage/i);
-  assert.equal(existsSync(h.workChunk), false);
-  h.run(['prepare', spool, page.receipt], extractionChunk(paths));
-  assert.deepEqual(JSON.parse(readFileSync(h.workChunk, 'utf8')), JSON.parse(extractionChunk(paths)));
+  const unlisted = join(h.vaultRoot, 'unlisted.md');
+  const valid = JSON.parse(extractionChunk(paths));
+  valid.nodes.push({ ...valid.nodes[0], id: 'concept-example', label: 'Example', file_type: 'concept', source_file: null });
+  const foreign = { source_file: unlisted, confidence: 'EXTRACTED', confidence_score: 1 };
+  for (const graph of [
+    JSON.parse(extractionChunk([...paths, unlisted])),
+    { ...valid, edges: [{ ...foreign, source: 'doc-0', target: 'doc-1', relation: 'contains', source_location: null, weight: 1 }] },
+    { ...valid, hyperedges: [{ ...foreign, id: 'group', label: 'Group', relation: 'form', nodes: ['doc-0'] }] },
+  ]) {
+    assert.throws(() => h.run(['prepare', spool, page.receipt], JSON.stringify(graph)), /provenance/i);
+    assert.equal(existsSync(h.workChunk), false);
+  }
+  h.run(['prepare', spool, page.receipt], JSON.stringify(valid));
+  assert.deepEqual(JSON.parse(readFileSync(h.workChunk, 'utf8')), valid);
   assert.equal(existsSync(spool), false);
 });
 

@@ -1,19 +1,18 @@
 import { createHash } from 'node:crypto';
 import {
-  closeSync, constants, fstatSync, mkdtempSync, openSync, readFileSync, readSync,
-  realpathSync, rmdirSync, unlinkSync, writeFileSync,
+  closeSync, constants, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync,
+  realpathSync, rmSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, normalize } from 'node:path';
+import { dirname, join, normalize } from 'node:path';
 import {
-  EXTRACTION_MAX_TURNS, isGraphifyExtractionChunk, isVaultExcludedPath, parseVaultExtractRequest,
+  EXTRACTION_MAX_TURNS, isGraphifyExtractionChunk, isVaultExcludedPath, parseVaultExtractRequest, vaultEvidenceSpoolRoot,
 } from '../extensions/memory-vault-helpers.ts';
 
 // Leave room below Pi Bash's 51,200-byte / 2,000-line bounds, including framing.
 const PAGE_BYTES = 50_500;
 const PAGE_LFS = 1_940;
 const PAGE_LIMIT = EXTRACTION_MAX_TURNS - 2; // Commit, then native tool-free finish.
-const SPOOL_PREFIX = 'codeflare-vault-evidence-';
 const TEXT_EXTENSION = /\.(?:md|txt|json|yaml|yml)$/i;
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const lineBreaks = (text) => text.split('\n').length - 1;
@@ -56,7 +55,7 @@ function foldMarkers(text) {
 
 function buildPages(request, prompt, tempRoot) {
   const framingBytes = Buffer.byteLength(pageStart(1, PAGE_LIMIT, '0'.repeat(64)) + pageEnd(1, PAGE_LIMIT));
-  const firstPrefix = prompt + spoolHeader(join(tempRoot, `${SPOOL_PREFIX}XXXXXX`));
+  const firstPrefix = prompt + spoolHeader(join(vaultEvidenceSpoolRoot(tempRoot, request.requestId), 'page-XXXXXX'));
   const pages = [{ body: '', bytes: framingBytes + Buffer.byteLength(firstPrefix), lfs: 2 + lineBreaks(firstPrefix) }];
   let page = pages[0];
   let readBudget = PAGE_BYTES * PAGE_LIMIT;
@@ -114,6 +113,8 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk }) {
         || path !== normalize(path) || isVaultExcludedPath(vaultRoot, path))) {
       throw new Error('Invalid Vault extraction snapshot');
     }
+    const root = vaultEvidenceSpoolRoot(tempRoot, request.requestId);
+    rmSync(root, { force: true, recursive: true });
     const prompt = readFileSync(first, 'utf8').trimEnd() + '\n';
     if (!request.changedFiles.length) {
       emit(prompt + 'VAULT EVIDENCE NO CHANGES\n');
@@ -122,19 +123,24 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk }) {
     // Build everything before releasing any bytes. Overflow, unreadable text,
     // or invalid UTF-8 cannot produce a partial successful delivery.
     const pages = buildPages(request, prompt, tempRoot);
-    const spool = mkdtempSync(join(tempRoot, SPOOL_PREFIX));
-    pages.slice(1).forEach(({ text }, i) => writeFileSync(join(spool, String(i + 2)), text));
-    emit(prompt + spoolHeader(spool) + pages[0].text);
-    writeFileSync(join(spool, 'state'), JSON.stringify({ request, seen: 1, receipts: pages.map(({ receipt }) => receipt) }));
+    mkdirSync(root, { mode: 0o700 });
+    try {
+      const spool = mkdtempSync(join(root, 'page-'));
+      pages.slice(1).forEach(({ text }, i) => writeFileSync(join(spool, String(i + 2)), text, { mode: 0o600 }));
+      writeFileSync(join(spool, 'state'), JSON.stringify({ request, seen: 1, receipts: pages.map(({ receipt }) => receipt) }), { mode: 0o600 });
+      emit(prompt + spoolHeader(spool) + pages[0].text);
+    } catch (error) {
+      rmSync(root, { force: true, recursive: true });
+      throw error;
+    }
     return;
   }
 
   if (!['next', 'prepare'].includes(operation) || args.length !== 3) throw new Error('Invalid Vault evidence command');
   const spool = first;
-  const prefix = join(tempRoot, SPOOL_PREFIX);
-  if (!spool.startsWith(prefix) || !/^[a-zA-Z0-9]{6}$/.test(spool.slice(prefix.length)) || realpathSync(spool) !== spool) {
-    throw new Error('Invalid Vault evidence spool');
-  }
+  const match = /^codeflare-vault-evidence-([a-f0-9-]{36})\/page-[a-zA-Z0-9]{6}$/i.exec(spool.slice(tempRoot.length + 1));
+  if (!spool.startsWith(`${tempRoot}/`) || !match || dirname(spool) !== vaultEvidenceSpoolRoot(tempRoot, match[1])
+    || realpathSync(spool) !== spool) throw new Error('Invalid Vault evidence spool');
   const statePath = join(spool, 'state');
   const state = JSON.parse(readFileSync(statePath, 'utf8'));
   if (second !== state.receipts[state.seen - 1]) throw new Error('Incorrect Vault evidence receipt');
@@ -150,13 +156,16 @@ export function runVaultEvidence(args, { vaultRoot, tempRoot, emit, chunk }) {
   if (state.seen !== state.receipts.length) throw new Error('Incomplete Vault evidence delivery');
   const graph = JSON.parse(chunk());
   if (!isGraphifyExtractionChunk(graph)) throw new Error('Invalid canonical Vault graph chunk');
+  const allowed = new Set(state.request.changedFiles);
+  if ([...graph.nodes, ...graph.edges, ...graph.hyperedges].some(({ source_file }) => source_file !== null && !allowed.has(source_file))) {
+    throw new Error('Vault graph provenance is outside the frozen request');
+  }
   const documents = new Set(graph.nodes.filter((node) => node.file_type === 'document').map((node) => node.source_file));
   if (!state.request.changedFiles.every((path) => documents.has(path))) throw new Error('Incomplete Vault document coverage');
   const path = join(vaultRoot, 'graphify-out', `.graphify_chunk_${state.request.requestId}.json.work`);
   const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
   try { writeFileSync(fd, JSON.stringify(graph)); } finally { closeSync(fd); }
-  unlinkSync(statePath);
-  rmdirSync(spool);
+  rmSync(dirname(spool), { force: true, recursive: true });
 }
 
 if (import.meta.main) {

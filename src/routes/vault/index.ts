@@ -153,12 +153,6 @@ export async function handleVaultRequest(
     );
   }
 
-  // A stale browser index can request agent memory by path without listing it.
-  if (isAgentMemoryVaultPath(remainingPath)) {
-    return new Response(request.method === 'HEAD' ? null : JSON.stringify({ error: 'Not found', code: 'FILTERED_PATH' }),
-      { status: 404, headers: { ...jsonHeaders, 'Cache-Control': 'no-store' } });
-  }
-
   // REQ-VAULT-015 AC1: machine-owned session captures and derived graph output
   // are hidden from the SB client listing. A client that stops
   // seeing them on refresh could emit a sync-delete; reject client mutations to
@@ -237,6 +231,12 @@ export async function handleVaultRequest(
 
     const tierRejection = assertActiveTier(user, env, jsonHeaders);
     if (tierRejection) return tierRejection;
+
+    // Block stale direct reads and mutations before any file access, after auth.
+    if (isAgentMemoryVaultPath(remainingPath)) {
+      return new Response(request.method === 'HEAD' ? null : JSON.stringify({ error: 'Not found', code: 'FILTERED_PATH' }),
+        { status: 404, headers: { ...jsonHeaders, 'Cache-Control': 'no-store' } });
+    }
 
     // REQ-VAULT-021: resolve the URL segment used for all SB URL-building (base-href,
     // SW scope, bootstrap hop, CSRF cookie) and the effective session id used only for
