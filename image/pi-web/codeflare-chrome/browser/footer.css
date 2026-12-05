@@ -64,7 +64,13 @@
 }
 
 :host(prompt-editor) .codeflare-workflow-button[aria-pressed="true"] {
-  color: var(--codeflare-prompt-focus, var(--pi-accent));
+  background-color: color-mix(in srgb, var(--codeflare-prompt-focus, var(--pi-accent)) 25%, transparent);
+  color: var(--pi-text);
+}
+
+/* Match the stock Reasoning gauge's inactive bars. */
+:host(prompt-editor) .codeflare-workflow-button[aria-pressed="false"] > svg {
+  opacity: .28;
 }
 
 :host(prompt-editor) .codeflare-workflow-error:not(:empty) {

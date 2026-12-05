@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-05: Vibe workflow controls and docs-only CI
 
-- [Vibe Loop and Goal controls](agents.md#req-agent-316-vibe-loop-and-goal-composer-controls) use confirmed Pi state from the active Chat and run its existing commands. Goal can prefill an empty composer without sending a message. The footer keeps context usage without cumulative token totals.
+- [Vibe Loop and Goal controls](agents.md#req-agent-316-vibe-loop-and-goal-composer-controls) use confirmed Pi state from the active Chat and run its existing commands. Inactive icons dim like Reasoning; active icons stay neutral on an accent-tinted button. Goal can prefill an empty composer without sending a message. The footer keeps context usage without cumulative token totals.
 - An allowlisted Markdown-only update into `develop` can skip work only after [PR Checks, Fuzz, and CodeQL](operations.md#req-ops-177-verified-docs-only-pr-updates) all passed normally for the exact prior head, PR and base. Each current workflow decides independently and runs normally if it cannot verify that proof. [Pi Review](agents.md#req-agent-080-unified-pi-pr-boundary-launch-plan) omits monitoring only when it verifies all three completed skip decisions. No deployment receipt is issued for the skipped head; promotion and required checks on `main` are unchanged.
 
 ## 2026-12-04: Workspace switch and opening feedback

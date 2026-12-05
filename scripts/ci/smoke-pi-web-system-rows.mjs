@@ -1209,19 +1209,33 @@ async function verifyStockTranscriptControls(child, origin) {
             const controls = [root?.querySelector('[data-composer-action="thinking"]'), ${workflowButton('Loop')}, ${workflowButton('Goal')}];
             if (!controls.every(button => button?.checkVisibility() && !button.disabled && button.querySelector('svg'))) return null;
             const bounds = node => { const {x, y, width, height} = node.getBoundingClientRect(); return {x, y, width, height}; };
+            const sample = root.appendChild(document.createElement('span'));
+            sample.style.backgroundColor = 'color-mix(in srgb, #00baff 25%, transparent)';
+            sample.style.color = 'var(--pi-text)';
+            const background = getComputedStyle(sample).backgroundColor;
+            const text = getComputedStyle(sample).color;
+            sample.remove();
+            const dim = controls[0].querySelector('.gauge-bar:not(.gauge-bar-active)');
+            const attach = root.querySelector('[data-composer-action="attach"]:not(:disabled) svg');
+            const attachPath = attach?.querySelector('path');
+            if (!dim || !attachPath) return null;
+            const attachPaint = getComputedStyle(attachPath);
+            const enabledOpacity = Number(getComputedStyle(attach).opacity) * Number(attachPaint.opacity) * Number(attachPaint.strokeOpacity);
             const buttons = controls.map(button => {
               const svg = button.querySelector('svg');
               const {x, y, width, height} = bounds(button);
               const ink = svg.getBBox();
               const path = svg.querySelector('path');
               const paint = path && getComputedStyle(path);
+              const style = getComputedStyle(button);
               const visible = svg.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !!paint
                 && paint.display !== 'none' && paint.visibility === 'visible' && Number(paint.opacity) > 0
-                && paint.fill === getComputedStyle(button).color && Number(paint.fillOpacity) > 0;
+                && paint.fill === style.color && Number(paint.fillOpacity) > 0;
               return { x, y, width, height, icon: bounds(svg), ink: [ink.x, ink.y, ink.width, ink.height], visible,
-                color: getComputedStyle(button).color, hit: button.contains(root.elementFromPoint(x + width / 2, y + height / 2)) };
+                opacity: Number(getComputedStyle(svg).opacity) * Number(paint?.opacity ?? 1) * Number(paint?.fillOpacity ?? 1),
+                color: style.color, background: style.backgroundColor, hit: button.contains(root.elementFromPoint(x + width / 2, y + height / 2)) };
             });
-            return { composer: bounds(editor), buttons };
+            return { composer: bounds(editor), buttons, background, text, enabledOpacity, dim: Number(getComputedStyle(dim).opacity) };
           })()`), Boolean);
           const {x, y, width: w, height: h} = layout.composer;
           const left = Math.max(0, Math.floor(x) - 6), top = Math.max(0, Math.floor(y) - 6);
@@ -1230,13 +1244,13 @@ async function verifyStockTranscriptControls(child, origin) {
           const { data } = await send('Page.captureScreenshot', { format: 'png', clip });
           await writeFile(join(directory, `${viewport}-${active ? 'active' : 'inactive'}.png`), Buffer.from(data, 'base64'));
           console.log(`Vibe composer ${viewport} ${active ? 'active' : 'inactive'}: ${JSON.stringify(layout.buttons)}`);
-          captures.push({ viewport, width, active, buttons: layout.buttons });
+          captures.push({ viewport, width, active, ...layout });
         }
       }
     } finally {
       await send('Emulation.clearDeviceMetricsOverride');
     }
-    for (const { viewport, width, active, buttons: [reasoning, loop, goal] } of captures) {
+    for (const { viewport, width, active, background, dim, text, enabledOpacity, buttons: [reasoning, loop, goal] } of captures) {
       for (const button of [loop, goal]) {
         assert.deepEqual([button.width, button.height], [reasoning.width, reasoning.height], `${viewport}: native button size`);
         assert.deepEqual([button.icon.width, button.icon.height], [reasoning.icon.width, reasoning.icon.height], `${viewport}: native SVG box size`);
@@ -1244,7 +1258,9 @@ async function verifyStockTranscriptControls(child, origin) {
         assert.ok(button.visible && button.ink[2] >= reasoning.ink[2] * 0.75 && button.ink[3] >= reasoning.ink[3] * 0.75,
           `${viewport}: visible glyph with comparable bounds`);
         assert.ok(button.hit && button.x >= 0 && button.x + button.width <= width && button.y === reasoning.y, `${viewport}: button fits in the toolbar`);
-        assert.equal(button.color, active ? 'rgb(0, 186, 255)' : reasoning.color, `${viewport}: ${active ? 'Codeflare accent' : 'native inactive color'}`);
+        assert.equal(button.opacity, active ? enabledOpacity : dim, `${viewport}: native glyph opacity`);
+        assert.equal(button.background, active ? background : reasoning.background, `${viewport}: accent only on the active background`);
+        assert.equal(button.color, active ? text : reasoning.color, `${viewport}: neutral glyph color`);
       }
       assert.ok(reasoning.x < loop.x && loop.x < goal.x, `${viewport}: Reasoning, Loop, Goal order`);
     }
@@ -1270,9 +1286,11 @@ async function verifyStockTranscriptControls(child, origin) {
   })()`);
   await until('confirmed state controls the accent and pressed state', () => page(`(() => {
     const loop = ${workflowButton('Loop')}, goal = ${workflowButton('Goal')};
+    if (!loop || !goal) return false;
+    const active = getComputedStyle(loop), inactive = getComputedStyle(goal);
     return !loop.disabled && !goal.disabled && loop.getAttribute('aria-pressed') === 'true'
-      && goal.getAttribute('aria-pressed') === 'false' && getComputedStyle(loop).color === 'rgb(18, 52, 86)'
-      && getComputedStyle(goal).color !== 'rgb(18, 52, 86)';
+      && goal.getAttribute('aria-pressed') === 'false' && active.backgroundColor !== inactive.backgroundColor
+      && active.color !== 'rgb(18, 52, 86)' && inactive.color !== 'rgb(18, 52, 86)';
   })()`), Boolean);
   const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
   const press = async expression => {
