@@ -76,6 +76,7 @@ type PrLookup = PrState | undefined | typeof PR_LOOKUP_FAILED;
 
 type Dependencies = {
   queryPr(repo: string, target?: string): Promise<PrLookup>;
+  checkoutClean?(repo: string): Promise<boolean>;
   queryHead?(repo: string, revision?: string): Promise<string | undefined>;
   queryBranch?(repo: string): Promise<string | undefined>;
   queryRepository?(repo: string): Promise<RepositoryIdentity | undefined>;
@@ -643,6 +644,7 @@ type ActiveRound = {
   ciEvent?: ReviewBoundaryEvent;
   ignoreAgentEnds: number;
   triageReminderDelivered?: boolean;
+  ciRecoveryNoticeDelivered?: boolean;
   submission?: TriageSubmission;
   fixEligible?: boolean;
   fixBlockedReason?: string;
@@ -710,6 +712,13 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   };
   const refreshRound = (ctx: ReviewContext, round: ActiveRound) =>
     currentReview(ctx, dependencies, round.repo, undefined, undefined, round.createdPr);
+  const checkoutClean = dependencies.checkoutClean ?? (async (repo: string) => {
+    try {
+      const { stdout } = await execFileAsync("git", ["status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"],
+        { cwd: repo, encoding: "utf8", timeout: 5_000 });
+      return String(stdout).length === 0;
+    } catch { return false; }
+  });
   const ownsRound = (ctx: SessionContext, round: ActiveRound) => activeRound === round && rootSessionFile(ctx) === round.file;
   const triageReady = (round: ActiveRound, facts: ReturnType<typeof roundFacts>) => facts.triageReady
     && facts.reviewBoundaryToolUseId === round.boundaryToolUseId
@@ -743,6 +752,9 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (signal?.aborted || !ownsRound(ctx, round) || !refreshed || refreshed === PR_LOOKUP_FAILED
         || !sameIdentity(refreshed.identity, round.identity)) {
         return message("The active review no longer has a verified exact PR head. No triage was accepted.", true);
+      }
+      if (!await checkoutClean(round.repo) || !ownsRound(ctx, round) || signal?.aborted) {
+        return message("Triage requires a verified clean index and worktree.", true);
       }
       if (round.submission) return message("Triage already submitted for this round. End without further tool calls.");
       const facts = roundFacts(ctx, round);
@@ -1070,6 +1082,13 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       return;
     }
     const facts = roundFacts(ctx, round);
+    if (facts.ciRequired && !facts.ciTerminal && facts.ciMonitorSettled) {
+      if (!round.ciRecoveryNoticeDelivered) {
+        round.ciRecoveryNoticeDelivered = true;
+        pi.sendMessage({ customType: "pr-boundary-triage-correction", display: true,
+          content: `PR #${round.pr.number} CI monitor ended without a verified verdict. Retrieve the completed monitor result; if none is recoverable, reopen the session and choose Launch review on the checkout. No review completion or FIX was recorded.` }, { deliverAs: "followUp", triggerTurn: false });
+      }
+    }
     const unresolvedLaunchIssues = facts.launchIssues.filter((issue) => issue.target === "ci-monitor"
       ? !facts.ciLaunched
       : facts.lanes[issue.target].state === "missing");
@@ -1126,7 +1145,15 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       reportFixBlocked("PR identity changed or is no longer eligible");
       return;
     }
-    if (roundFacts(ctx, round).publishedTriageToolUseId !== submission.toolUseId) return;
+    if (!await checkoutClean(round.repo)) {
+      if (ownsRound(ctx, round)) {
+        round.fixEligible = false;
+        reportFixBlocked("index or worktree is not verified clean");
+      }
+      return;
+    }
+    if (!ownsRound(ctx, round) || round.submission !== submission || !round.fixEligible
+      || roundFacts(ctx, round).publishedTriageToolUseId !== submission.toolUseId) return;
     try {
       writeCompletion(round.identity);
       if (readCompletion(round.identity).status !== "complete") {
@@ -1164,7 +1191,11 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (!round || !submission || !ownsRound(ctx, round)) return;
       const result = event.toolResults.find((result) => result.toolCallId === submission.toolUseId
         && result.toolName === SUBMIT_REVIEW_TRIAGE);
-      if (!result) return;
+      if (!result || event.toolResults.length !== 1 || event.continue) {
+        round.submission = undefined;
+        round.fixEligible = false;
+        return;
+      }
       const facts = roundFacts(ctx, round);
       if (facts.publishedTriageToolUseId) return;
       if (result.isError || !triageReady(round, facts)) {
@@ -1175,7 +1206,14 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       // report to that boundary, preserving any earlier proposals.
       return { entries: [...event.entries, { type: "custom_message", ...triageReport(round, submission) }] };
     }
-    if (event.message?.role === "assistant" && event.message.content.some((part) => part.type === "toolCall")) return;
+    if (event.message?.role === "assistant" && event.message.content.some((part) => part.type === "toolCall")) {
+      const round = activeRound;
+      if (round?.submission && ownsRound(ctx, round) && roundFacts(ctx, round).publishedTriageToolUseId) {
+        round.submission = undefined;
+        round.fixEligible = false;
+      }
+      return;
+    }
     // Only a later completed tool-free boundary may release FIX. Its message
     // supplies the non-assistant context Pi needs for a separate continuation.
     return settleRound(ctx, false, event);

@@ -44,6 +44,7 @@ export type TranscriptFacts = {
   reviewRequiredLanes?: ReviewLane[];
   bypassed: boolean;
   ciLaunched: boolean;
+  ciMonitorSettled: boolean;
   ciRequired: boolean;
   ciTerminal: boolean;
   ciResult?: "success" | "failure" | "timeout";
@@ -803,12 +804,12 @@ function userText(entry: Record<string, any>): string {
   return entry.type === "message" && entry.message?.role === "user" ? messageContentText(entry) : "";
 }
 
-function nativeNotification(entry: Record<string, any>): { toolUseId: string; succeeded: boolean; text: string } | undefined {
+function nativeNotification(entry: Record<string, any>): { toolUseId: string; succeeded: boolean; settled: boolean; text: string } | undefined {
   if (entry.type !== "custom_message" || entry.customType !== "subagent-notification" || typeof entry.content !== "string") return undefined;
   const toolUseId = /<tool-use-id>([^<]+)<\/tool-use-id>/.exec(entry.content)?.[1];
   if (!toolUseId) return undefined;
   const status = /<status>([^<]+)<\/status>/.exec(entry.content)?.[1]?.trim() ?? "";
-  return { toolUseId, succeeded: /^(?:Done|Completed)$/i.test(status), text: entry.content };
+  return { toolUseId, succeeded: /^(?:Done|Completed)$/i.test(status), settled: /^(?:Done|Completed|Failed|Error|Stopped(?: \(.*\))?|Canceled|Cancelled|Aborted|Interrupted|Timed out)$/i.test(status), text: entry.content };
 }
 
 type CiTerminalResult = "success" | "failure" | "timeout";
@@ -831,15 +832,9 @@ export function escapeReviewTriageCell(text: string): string {
   return text.replace(/\s+/g, " ").replace(/[\x00-\x1f\x7f]/g, "").trim().replace(/[!-/:-@[-`{-~]/g, "\\$&");
 }
 
-function completedPublicCiResult(
-  text: string,
-  agentId: string,
-  expected: { repository: string; prNumber: number; head: string },
-): CiTerminalResult | undefined {
+function completedPublicCiMonitor(text: string, agentId: string): boolean {
   return /^Agent:\s*([^\r\n]+)/m.exec(text)?.[1]?.trim() === agentId
-    && /^Type:\s*ci-monitor\s*\|\s*Status:\s*(?:completed|done)\b/mi.test(text)
-    ? ciTerminalResult(text, expected)
-    : undefined;
+    && /^Type:\s*ci-monitor\s*\|\s*Status:\s*(?:completed|done)\b/mi.test(text);
 }
 
 type ReviewWindow = {
@@ -971,6 +966,7 @@ export function reviewTranscriptFacts(input: {
     latestBoundary,
     bypassed: false,
     ciLaunched: false,
+    ciMonitorSettled: false,
     ciRequired: false,
     ciTerminal: false,
     triageReady: false,
@@ -1091,6 +1087,7 @@ export function reviewTranscriptFacts(input: {
   const ci = input.ci;
   const ciRequired = Boolean(window?.ciEvent);
   let ciLaunched = false;
+  let ciMonitorSettled = false;
   let ciTerminalIndex: number | undefined;
   let ciResult: CiTerminalResult | undefined;
   if (ci) {
@@ -1131,7 +1128,9 @@ export function reviewTranscriptFacts(input: {
         };
         for (let index = entryIndex + 1; index < later.length; index += 1) {
           const notification = nativeNotification(later[index]!);
-          if (!notification || notification.toolUseId !== call.id || !notification.succeeded) continue;
+          if (!notification || notification.toolUseId !== call.id) continue;
+          ciMonitorSettled ||= notification.settled;
+          if (!notification.succeeded) continue;
           const result = /<result>([\s\S]*?)<\/result>/.exec(notification.text)?.[1];
           if (!result) continue;
           // If the monitor's own verdict is missing, only an explicit Bash
@@ -1153,7 +1152,10 @@ export function reviewTranscriptFacts(input: {
           if (candidate.type !== "message" || candidate.message?.role !== "toolResult"
             || candidate.message?.toolName !== "get_subagent_result" || candidate.message?.isError === true
             || resultRequests.get(candidate.message.toolCallId) !== launchedAgent) continue;
-          terminal(index, completedPublicCiResult(messageContentText(candidate), launchedAgent, ci));
+          const text = messageContentText(candidate);
+          if (!completedPublicCiMonitor(text, launchedAgent)) continue;
+          ciMonitorSettled = true;
+          terminal(index, ciTerminalResult(text, ci));
         }
       }
     });
@@ -1195,6 +1197,7 @@ export function reviewTranscriptFacts(input: {
     reviewRequiredLanes: window?.requiredLanes,
     bypassed,
     ciLaunched,
+    ciMonitorSettled,
     ciRequired,
     ciTerminal: ciTerminalIndex !== undefined,
     ciResult,

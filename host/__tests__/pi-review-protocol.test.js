@@ -80,6 +80,7 @@ function fixture(t) {
       ui: { select: async (title, options) => { prompts.push({ title, options }); return undefined; }, notify() {} },
     };
     registerReviewEnforcement(pi, {
+      checkoutClean: async () => true,
       queryHead: async () => identity.head,
       queryBranch: async () => identity.branch,
       queryRepository: async () => ({ gitHost: identity.gitHost, repository: identity.repository }),
@@ -98,7 +99,7 @@ function fixture(t) {
         if (entry.type === 'custom_message') send(entry);
       }
     };
-    const submit = async ({ expectError = false } = {}) => {
+    const submit = async ({ expectError = false, siblings = [] } = {}) => {
       const tool = tools.get('submit_review_triage');
       const args = { rows: [] };
       const toolCallId = `structured-submission-${++submissions}`;
@@ -109,7 +110,7 @@ function fixture(t) {
       assert.equal(result.isError === true, expectError, result.content[0]?.text);
       const message = { role: 'toolResult', toolCallId, toolName: tool.name, ...result };
       entries.push({ type: 'message', message });
-      await turn([message]);
+      await turn([message, ...siblings]);
     };
     return { ctx, messages, prompts, emit, turn, submit,
       activeTools: pi.getActiveTools, setActiveTools: pi.setActiveTools };
@@ -215,7 +216,7 @@ test('REQ-AGENT-098/170: generic CI completion waits for the exact merge-conflic
   await app.turn();
   await app.emit('agent_settled');
   assert.equal(f.status(), 'missing');
-  assert.deepEqual(app.messages.map(message => message.customType), ['pr-boundary-launch-plan']);
+  assert.deepEqual(app.messages.map(message => message.customType), ['pr-boundary-launch-plan', 'pr-boundary-triage-correction']);
 
   // The actual verdict arrives later on the active branch, not merely in unfiltered history.
   f.entries.push({ ...verdict });
@@ -225,9 +226,41 @@ test('REQ-AGENT-098/170: generic CI completion waits for the exact merge-conflic
   await app.emit('agent_settled');
   assert.equal(f.status(), 'complete');
   assert.deepEqual(app.messages.map(message => message.customType), [
-    'pr-boundary-launch-plan', 'pr-boundary-triage-report', 'pr-boundary-fix-follow-up',
+    'pr-boundary-launch-plan', 'pr-boundary-triage-correction', 'pr-boundary-triage-report', 'pr-boundary-fix-follow-up',
   ]);
-  assert.match(app.messages[1].content, /CI_RESULT failure/);
+  assert.match(app.messages[2].content, /CI_RESULT failure/);
+});
+
+test('REQ-AGENT-170: mixed and intervening tool results cannot authorize FIX', async t => {
+  for (const mixed of [true, false]) {
+    const f = fixture(t);
+    const app = f.application();
+    await app.emit('tool_result', f.push('round'));
+    await app.emit('agent_end');
+    f.terminal(app.messages[0]);
+    const other = { role: 'toolResult', toolCallId: 'other', toolName: 'edit', content: [] };
+    await app.submit({ siblings: mixed ? [other] : [] });
+    if (!mixed) await app.turn([other]);
+    await app.turn();
+    await app.emit('agent_settled');
+    assert.equal(f.status(), 'missing');
+    assert.ok(!app.messages.some(message => message.customType === 'pr-boundary-fix-follow-up'));
+  }
+});
+
+test('REQ-AGENT-170: an index or worktree change after submission prevents FIX', async t => {
+  let clean = true;
+  const f = fixture(t);
+  const app = f.application({ checkoutClean: async () => clean });
+  await app.emit('tool_result', f.push('round'));
+  await app.emit('agent_end');
+  f.terminal(app.messages[0]);
+  await app.submit();
+  clean = false;
+  await app.turn();
+  await app.emit('agent_settled');
+  assert.equal(f.status(), 'missing');
+  assert.ok(!app.messages.some(message => message.customType === 'pr-boundary-fix-follow-up'));
 });
 
 test('REQ-AGENT-153: overlapping same-identity reconciliation exposes one exact-head launch plan', async t => {

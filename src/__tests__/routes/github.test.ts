@@ -254,7 +254,7 @@ describe('REQ-GITHUB-002: safe GitHub card diagnostics', () => {
 
   it.each(['oauth', 'app'] as const)('correlates repository rejections to the encrypted grant actually sent (%s)', async source => {
     const config = { ...ENT, ENCRYPTION_KEY: Buffer.alloc(32, 41).toString('base64') };
-    const env = { ...config, KV: mockKV } as Env;
+    const env = { ...config, KV: mockKV as unknown as KVNamespace } as Env;
     const replacement = 'replacement-token-canary';
     await storeGithubConnection(env, 'test-bucket', {
       accessToken: secret, source,
@@ -286,7 +286,7 @@ describe('REQ-GITHUB-002: safe GitHub card diagnostics', () => {
 
   it('does not report a grant persisted when KV rejects the write', async () => {
     mockKV.put.mockRejectedValueOnce(new Error('KV write failed'));
-    await expect(storeGithubConnection({ KV: mockKV } as Env, 'test-bucket', {
+    await expect(storeGithubConnection({ KV: mockKV as unknown as KVNamespace } as Env, 'test-bucket', {
       accessToken: secret, source: 'oauth',
     })).rejects.toThrow('KV write failed');
     expect(logs.info.mock.calls.filter(([message]) => message === 'GitHub grant persisted')).toEqual([]);

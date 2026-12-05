@@ -256,6 +256,10 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
       expect(await readCredentials()).toEqual({
         githubToken: 'synthetic-personal-github-token',
         githubTokenSource: 'pat',
+        grantRevision: expect.any(String),
+        cloudflareTokenSource: undefined,
+        cloudflareRefreshToken: undefined,
+        cloudflareTokenExpiresAt: undefined,
         cloudflareApiToken: 'synthetic-personal-cloudflare-token',
         cloudflareAccountId: 'synthetic-account-new',
       });
@@ -403,7 +407,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
       expect(rejected.status).toBe(400);
       expect(await rejected.json()).toMatchObject({ code: 'VALIDATION_ERROR' });
       expect(await mockKV.get('deploy-github:test-bucket', 'json')).toEqual({
-        githubToken: 'synthetic-github-valid', githubTokenSource: 'pat',
+        githubToken: 'synthetic-github-valid', githubTokenSource: 'pat', grantRevision: expect.any(String),
       });
     });
 

@@ -103,7 +103,7 @@ function cloneConsentFixture() {
     }, notify() {} } };
   registerOperatorReviewSelector(pi as never, {
     applicability: (event, context) => selectOperatorReviewApplicability(event, context, runner, remoteCandidate),
-    local: api => registerReviewEnforcement(api, { queryPr: (repo, select) => queryPr(repo, runner, select),
+    local: api => registerReviewEnforcement(api, { checkoutClean: async () => true, queryPr: (repo, select) => queryPr(repo, runner, select),
       queryHead: (repo, revision) => queryHead(repo, revision, runner),
       queryBranch: repo => queryBranch(repo, runner), queryRepository: repo => queryRepository(repo, runner) }),
     remote: api => registerOperatorReviewRemote(api, {

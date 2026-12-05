@@ -1135,9 +1135,9 @@ it('REQ-SESSION-025 AC2: monitor exit after the Stop intent is claimed preserves
   } finally { resume.release(); spy.mockRestore(); restore(); }
 });
 
-it.each(['Retry', 'Resume', 'missing snapshot', 'lookup unavailable'] as const)('REQ-SESSION-043: a confirmed unexpected exit before Stop retains memory recovery (%s)', async action => {
+it.each(['interrupted replacement', 'Resume'] as const)('REQ-SESSION-043: a confirmed unexpected exit before Stop retains memory recovery (%s)', async action => {
   const f = rig(true, true, false, false, 'exit first');
-  const A = await f.create(a, { hasSnapshot: action !== 'missing snapshot' });
+  const A = await f.create(a, { hasSnapshot: true });
   await f.idleTick(a);
   A.crash();
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
@@ -1156,28 +1156,18 @@ it.each(['Retry', 'Resume', 'missing snapshot', 'lookup unavailable'] as const)(
     expect((await f.batch())[a]?.shutdownPhase).toBeUndefined();
     return;
   }
-  // This rig pauses native teardown cleanup for the exit-race tests. Let
-  // Retry reach native destroy and confirm its own generation's exit.
-  f.cleanup!.resume.release();
-  A.exit.release();
-  A.retryResult.release('merged');
-  if (action === 'lookup unavailable') A.makeSnapshotLookupUnavailable();
+  // All remote objects are individually readable, but a crash may have
+  // interrupted their replacement before a generation-bound save completed.
   expect((await bounded(f.retry(a))).status).toBe(202);
-  await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({ status: 'stopped', generation: 2 }));
-  await vi.waitFor(async () => expect(await repository.shutdownHead(f.owner)).toBeNull());
-  expect(f.trace).toContain(`${a}:headless-start`);
-  expect(f.trace).toContain(`${a}:saved-snapshot`);
-  expect(f.trace).not.toContain(`${a}:save`);
-  if (action === 'missing snapshot' || action === 'lookup unavailable') {
-    expect(A.mergeRequest).toBeUndefined();
-    const recovery = (await f.batch())[a];
-    expect(recovery?.shutdownPhase).toBe('memory-not-merged');
-    if (action === 'lookup unavailable') expect(recovery?.snapshotUnavailable).toBeUndefined();
-    expect((await repository.getSession(f.owner, a))?.mergedSnapshotId).toBeUndefined();
-  } else {
-    expect(A.mergeRequest?.snapshotId).toBe(snapshotId);
-    expect((await f.batch())[a]?.shutdownPhase).toBeUndefined();
-  }
+  await vi.waitFor(async () => {
+    expect(await repository.shutdownHead(f.owner)).toBeNull();
+    expect((await f.batch())[a]).toMatchObject({ status: 'stopped', generation: 1, shutdownPhase: 'memory-not-merged' });
+  });
+  expect(f.trace).not.toContain(`${a}:headless-start`);
+  expect(f.trace).not.toContain(`${a}:saved-snapshot`);
+  expect(A.mergeRequest).toBeUndefined();
+  expect((await repository.getSession(f.owner, a))?.shutdown?.mergeVerified).toBeUndefined();
+  expect((await f.batch())[a]?.snapshotUnavailable).toBeUndefined();
 });
 
 it.each(['saving', 'consolidating'] as const)('REQ-SESSION-043: confirmed crash while %s retains recovery without a receipt and releases the queue', async phase => {
@@ -1420,6 +1410,25 @@ it('REQ-SESSION-043: stops a confirmed save without a trustworthy baseline but n
   expect(retryTrace).toContain(`${a}:saved-snapshot`);
   expect(retryTrace).not.toContain(`${a}:save`);
   expect(A.mergeRequest?.snapshotId).toBe(snapshotId);
+});
+
+it.each(['missing snapshot', 'lookup unavailable'] as const)('REQ-SESSION-043: unpinned Retry after confirmed save retains recovery (%s)', async outcome => {
+  const f = rig();
+  const A = await f.create(a, { hasSnapshot: false });
+  await expectAccepted(f.stop(a));
+  A.save.release('saved'); A.exit.release();
+  await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged' }));
+  if (outcome === 'lookup unavailable') A.makeSnapshotLookupUnavailable();
+  const start = f.trace.length;
+  await expectAccepted(f.retry(a));
+  await vi.waitFor(async () => {
+    expect(await repository.shutdownHead(f.owner)).toBeNull();
+    expect((await f.batch())[a]).toMatchObject({ status: 'stopped', generation: 2, shutdownPhase: 'memory-not-merged' });
+  });
+  expect(f.trace.slice(start)).toContain(`${a}:saved-snapshot`);
+  expect(A.mergeRequest).toBeUndefined();
+  expect((await repository.getSession(f.owner, a))?.shutdown?.mergeVerified).toBeUndefined();
+  expect((await f.batch())[a]?.snapshotUnavailable).toBeUndefined();
 });
 
 it.each(['uncertain', 'http-504', 'host-lost'] as const)('REQ-SESSION-043: unconfirmed master transfer (%s) retains the stopped card and releases the queue only after exit', async outcome => {

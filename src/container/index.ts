@@ -2051,12 +2051,18 @@ export class container extends Container<Env> implements ContainerEnvState {
       // A failed lookup does not establish eviction; the merge deadline is not the status lookup's budget.
       await checkSnapshot(checkSignal).catch(() => {});
     };
-    const failBeforeStart = (stage: 'admission' | 'storage-authority' | 'snapshot-retention' | 'startup') => {
+    const failBeforeStart = (stage: 'admission' | 'storage-authority' | 'snapshot-retention' | 'startup' | 'unconfirmed-checkpoint') => {
       this.logger.warn('Hermes retry did not reach merge', { sessionId, generation, intent, stage });
       return transitionShutdown(repository, input, intent, 'queued', current => ({
         ...current, phase: 'memory-not-merged', ...(snapshotUnavailable ? { snapshotUnavailable: true } : {}),
       }));
     };
+    // Hashing independently copied objects cannot establish that an
+    // unpinned checkpoint completed before this generation exited.
+    if (!snapshotId && job.finalSaveConfirmed !== true) {
+      await failBeforeStart('unconfirmed-checkpoint');
+      return;
+    }
     let active: SessionStopRequest | undefined;
     try {
       const email = this._userEmail;

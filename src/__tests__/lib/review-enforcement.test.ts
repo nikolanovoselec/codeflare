@@ -250,6 +250,7 @@ async function harness(
   };
   const registerLocal = (reviewPi: typeof pi) => registerReviewEnforcement(reviewPi as never, {
     queryPr: async () => input.pr,
+    checkoutClean: async () => true,
     queryHead: async () => input.head,
     queryBranch: async () => input.pr.headRefName,
     queryRepository: async () => ({ gitHost: 'github.com', repository: 'owner/repo' }),
