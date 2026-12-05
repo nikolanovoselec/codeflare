@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +9,7 @@ import { build } from 'esbuild';
 
 const extensions = fileURLToPath(new URL('../../preseed/agents/pi/extensions/', import.meta.url));
 const bundleRoot = mkdtempSync(join(tmpdir(), 'pi-review-protocol-module-'));
-let registerReviewEnforcement, readCompletion;
+let registerReviewEnforcement, readCompletion, finalizeToolExposure;
 try {
   const output = join(bundleRoot, 'review.mjs');
   await build({
@@ -16,6 +17,11 @@ try {
     bundle: true, platform: 'node', format: 'esm', outfile: output, logLevel: 'silent',
   });
   ({ registerReviewEnforcement, readCompletion } = await import(pathToFileURL(output).href));
+  // Separate bundles model extension loaders that do not share module instances.
+  const finalizer = join(bundleRoot, 'finalizer.mjs');
+  await build({ entryPoints: [join(extensions, 'zz-tool-exposure-finalizer.ts')],
+    bundle: true, platform: 'node', format: 'esm', outfile: finalizer, logLevel: 'silent' });
+  ({ finalizeToolExposure } = await import(pathToFileURL(finalizer).href));
 } finally {
   rmSync(bundleRoot, { recursive: true, force: true });
 }
@@ -53,9 +59,14 @@ function fixture(t) {
     const tools = new Map();
     const send = (message, options) => { messages.push({ ...message, options }); entries.push({ type: 'custom_message', ...message }); };
     let active = ['read', 'bash'];
+    let submissions = 0;
+    const bus = new EventEmitter();
     const pi = {
       on(name, handler) { handlers.set(name, [...(handlers.get(name) ?? []), handler]); },
-      events: { emit() {} },
+      events: {
+        emit: (name, data) => bus.emit(name, data),
+        on: (name, handler) => { bus.on(name, handler); return () => bus.off(name, handler); },
+      },
       appendEntry: (customType, data) => entries.push({ type: 'custom', customType, data }),
       sendMessage: send,
       registerTool: tool => tools.set(tool.name, tool),
@@ -75,6 +86,7 @@ function fixture(t) {
       queryPr: async () => ({ state: 'OPEN', baseRefName: identity.base, headRefOid: identity.head, headRefName: identity.branch, number: identity.pr }),
       headRetryDelaysMs: [0], ...overrides,
     });
+    finalizeToolExposure(pi, () => undefined);
     const emit = async (name, event = {}) => {
       let result;
       for (const handler of handlers.get(name) ?? []) result = await handler(event, ctx) ?? result;
@@ -86,19 +98,21 @@ function fixture(t) {
         if (entry.type === 'custom_message') send(entry);
       }
     };
-    return { ctx, messages, prompts, emit, turn, submit: async () => {
+    const submit = async ({ expectError = false } = {}) => {
       const tool = tools.get('submit_review_triage');
       const args = { rows: [] };
-      const toolCallId = 'structured-submission';
+      const toolCallId = `structured-submission-${++submissions}`;
       entries.push({ type: 'message', message: { role: 'assistant', content: [{
         type: 'toolCall', id: toolCallId, name: tool.name, arguments: args,
       }] } });
       const result = await tool.execute(toolCallId, args, undefined, undefined, ctx);
-      assert.notEqual(result.isError, true);
+      assert.equal(result.isError === true, expectError, result.content[0]?.text);
       const message = { role: 'toolResult', toolCallId, toolName: tool.name, ...result };
       entries.push({ type: 'message', message });
       await turn([message]);
-    } };
+    };
+    return { ctx, messages, prompts, emit, turn, submit,
+      activeTools: pi.getActiveTools, setActiveTools: pi.setActiveTools };
   };
   f.push = id => ({ toolName: 'bash', toolCallId: id, input: { command: 'git push origin feature' }, result: { isError: false } });
   f.terminal = (plan) => {
@@ -127,6 +141,78 @@ function fixture(t) {
   f.status = (id = identity) => readCompletion(id, { root: stateRoot }).status;
   return f;
 }
+
+test('REQ-AGENT-170/214: the finalizer exposes triage only in the owning root round', async t => {
+  const f = fixture(t);
+  const app = f.application();
+  const triage = 'submit_review_triage';
+  await app.emit('before_agent_start');
+  assert.ok(!app.activeTools().includes(triage));
+  await app.emit('tool_result', f.push('round'));
+  await app.emit('agent_end');
+  await app.emit('before_agent_start'); // Plan starts a new run.
+  assert.ok(app.activeTools().includes(triage));
+
+  app.setActiveTools(['codeflare_submit_inline_result']);
+  await app.emit('before_agent_start');
+  assert.deepEqual(app.activeTools(), ['codeflare_submit_inline_result']);
+  app.setActiveTools(['read', 'bash']);
+  app.ctx.sessionManager.getHeader = () => ({ parentSession: '/parent.jsonl' });
+  await app.emit('before_agent_start');
+  assert.ok(!app.activeTools().includes(triage));
+  app.ctx.sessionManager.getHeader = () => ({});
+  app.ctx.sessionManager.getSessionFile = () => join(f.home, 'unrelated-root.jsonl');
+  await app.emit('before_agent_start');
+  assert.ok(!app.activeTools().includes(triage));
+
+  app.ctx.sessionManager.getSessionFile = () => f.sessionFile;
+  const planState = { type: 'custom', customType: 'plan-mode-state', data: { enabled: true,
+    workflowToolPolicy: { kind: 'explicit', resolved: true, allowedNames: ['read'], desiredNames: ['read'] } } };
+  f.entries.push(planState);
+  await app.emit('before_agent_start');
+  assert.deepEqual(app.activeTools(), ['read']);
+  f.entries.pop();
+  f.terminal(app.messages[0]);
+  await app.emit('before_agent_start'); // Notification starts another run.
+  assert.ok(app.activeTools().includes(triage));
+  await app.submit();
+  await app.turn();
+  await app.emit('before_agent_start');
+  assert.ok(!app.activeTools().includes(triage));
+  assert.equal(f.status(), 'complete');
+  assert.deepEqual(app.messages.map(message => message.customType), [
+    'pr-boundary-launch-plan', 'pr-boundary-triage-report', 'pr-boundary-fix-follow-up',
+  ]);
+});
+
+test('REQ-AGENT-098/170: generic CI completion waits for the exact verdict on the active branch, then releases one FIX', async t => {
+  const f = fixture(t);
+  const app = f.application();
+  await app.emit('tool_result', f.push('round'));
+  await app.emit('agent_end');
+  f.terminal(app.messages[0]);
+  const verdict = f.entries.at(-1);
+  const generic = { ...verdict, content: '<task-notification><tool-use-id>round-ci</tool-use-id><status>Done</status><result>Could not run monitor.</result></task-notification>' };
+  f.entries.splice(f.entries.length - 1, 0, generic);
+  app.ctx.sessionManager.getBranch = () => f.entries.filter(entry => entry !== verdict);
+  await app.submit({ expectError: true });
+  await app.turn();
+  await app.emit('agent_settled');
+  assert.equal(f.status(), 'missing');
+  assert.deepEqual(app.messages.map(message => message.customType), ['pr-boundary-launch-plan']);
+
+  // The actual verdict arrives later on the active branch, not merely in unfiltered history.
+  f.entries.push({ ...verdict });
+  await app.submit();
+  await app.turn();
+  await app.turn();
+  await app.emit('agent_settled');
+  assert.equal(f.status(), 'complete');
+  assert.deepEqual(app.messages.map(message => message.customType), [
+    'pr-boundary-launch-plan', 'pr-boundary-triage-report', 'pr-boundary-fix-follow-up',
+  ]);
+  assert.match(app.messages[1].content, /CI_RESULT success/);
+});
 
 test('REQ-AGENT-153: overlapping same-identity reconciliation exposes one exact-head launch plan', async t => {
   const f = fixture(t);

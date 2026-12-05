@@ -1421,7 +1421,13 @@ export class container extends Container<Env> implements ContainerEnvState {
     const unavailable = (cause: 'container-not-ready' | 'container-authority' | 'container-port') => new Response('Existing container unavailable', {
       status: 503, ...(stop && { headers: { [PI_WEB_FAILURE_HEADER]: cause } }),
     });
-    const token = await this.ctx.storage.get<string>('containerAuthToken');
+    let token: string | undefined;
+    try {
+      token = await this.ctx.storage.get<string>('containerAuthToken');
+    } catch (error) {
+      if (!stop) throw error;
+      return unavailable('container-authority');
+    }
     if (!this.ctx.container || !token) return unavailable('container-not-ready');
     let atPort = false;
     let response: Response | undefined;

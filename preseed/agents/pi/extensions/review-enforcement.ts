@@ -16,7 +16,14 @@ import {
   shellInvocations,
   type ShellInvocation,
 } from "./active-repo-memory";
-import { activateRegisteredTools, type ToolActivationPi } from "./capability-helpers";
+import {
+  activateRegisteredTools,
+  REQUEST_REVIEW_TRIAGE_EXPOSURE,
+  SUBMIT_REVIEW_TRIAGE,
+  type ReviewTriageExposureRequest,
+  type SessionContext,
+  type ToolActivationPi,
+} from "./capability-helpers";
 import {
   latestAncestorCompletion,
   pruneCompletionState,
@@ -84,7 +91,7 @@ type ReviewContext = {
     getSessionFile(): string | undefined;
     getBranch?(): Record<string, any>[];
     getEntries?(): Record<string, any>[];
-    getHeader?(): { parentSession?: string } | undefined;
+    getHeader?(): { parentSession?: string } | null | undefined;
   };
   ui?: {
     select(title: string, options: string[]): Promise<string | undefined>;
@@ -92,7 +99,7 @@ type ReviewContext = {
   };
 };
 
-type ReviewPi = ToolActivationPi & Pick<ExtensionAPI, "appendEntry" | "registerTool"> & {
+type ReviewPi = ToolActivationPi & Pick<ExtensionAPI, "appendEntry" | "events" | "registerTool"> & {
   on(event: "input" | "session_start" | "tool_call" | "tool_execution_start" | "tool_result" | "agent_end" | "agent_settled", handler: (event: any, ctx: ReviewContext) => void | Promise<void>): void;
   on(event: "turn_end", handler: (event: TurnEndEvent, ctx: ReviewContext) => Promise<TurnEndEventResult | undefined>): void;
   sendMessage(
@@ -108,7 +115,6 @@ type QueryRunner = (
 ) => Promise<{ stdout: string | Buffer }>;
 
 const execFileAsync = promisify(execFile) as unknown as QueryRunner;
-const SUBMIT_REVIEW_TRIAGE = "submit_review_triage";
 const triageText = Type.String({ pattern: "\\S" });
 const triageParameters = Type.Object({
   rows: Type.Array(Type.Object({
@@ -147,10 +153,10 @@ function isSddRepo(repo: string): boolean {
   return existsSync(join(repo, "sdd", "README.md"));
 }
 
-function rootSessionFile(ctx: ReviewContext): string | undefined {
-  const file = ctx.sessionManager.getSessionFile();
+function rootSessionFile(ctx: SessionContext): string | undefined {
+  const file = ctx.sessionManager?.getSessionFile?.();
   if (typeof file !== "string" || !file) return undefined;
-  const liveHeader = ctx.sessionManager.getHeader?.();
+  const liveHeader = ctx.sessionManager?.getHeader?.();
   if (liveHeader) return liveHeader.parentSession ? undefined : file;
   let descriptor: number | undefined;
   try {
@@ -703,20 +709,25 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   };
   const refreshRound = (ctx: ReviewContext, round: ActiveRound) =>
     currentReview(ctx, dependencies, round.repo, undefined, undefined, round.createdPr);
-  const ownsRound = (ctx: ReviewContext, round: ActiveRound) => activeRound === round && rootSessionFile(ctx) === round.file;
+  const ownsRound = (ctx: SessionContext, round: ActiveRound) => activeRound === round && rootSessionFile(ctx) === round.file;
   const triageReady = (round: ActiveRound, facts: ReturnType<typeof roundFacts>) => facts.triageReady
     && facts.reviewBoundaryToolUseId === round.boundaryToolUseId
     && facts.reviewHead === round.identity.head
     && (!round.ciEvent || (facts.ciRequired && facts.ciLaunched && facts.ciTerminal));
 
-  pi.registerTool({
+  pi.events.on(REQUEST_REVIEW_TRIAGE_EXPOSURE, (data) => {
+    const request = data as ReviewTriageExposureRequest;
+    if (activeRound && ownsRound(request.ctx, activeRound)) request.includeTriage();
+  });
+
+  pi.registerTool<typeof triageParameters>({
     name: SUBMIT_REVIEW_TRIAGE,
     label: "Submit review triage",
     description: "Submit mutation-free decisions for the active local PR review after all required reviewers and exact-head CI are terminal. Use an empty rows array if there are no findings.",
     parameters: triageParameters,
     defaultActive: false,
     async execute(toolUseId, params, signal, _update, ctx) {
-      const message = (text: string, isError = false) => ({ content: [{ type: "text" as const, text }], isError });
+      const message = (text: string, isError = false) => ({ content: [{ type: "text" as const, text }], details: undefined, isError });
       const round = activeRound;
       if (!round || !ownsRound(ctx, round)) return message("No active local review round.", true);
       if (round.submission) return message("Triage already submitted for this round. End without further tool calls.");
@@ -901,7 +912,6 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         launchRejectionsDelivered: new Set(),
       };
       activeRound = round;
-      activateRegisteredTools(pi, [SUBMIT_REVIEW_TRIAGE]);
       sendLaunchMessage(pi, ctx, {
         repo: round.repo,
         pr: round.pr,
@@ -1241,6 +1251,6 @@ export function createReviewEnforcement(pi: ExtensionAPI): ReviewEnforcementCont
   });
 }
 
-export default function reviewEnforcement(pi: ExtensionAPI): void {
-  createReviewEnforcement(pi);
-}
+// Pi discovers this helper file in a packed seed. The selector alone wires
+// the controller to the runtime; older standalone releases retain their own entrypoint.
+export default function reviewEnforcementSupport(): void {}

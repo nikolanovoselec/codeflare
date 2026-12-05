@@ -904,7 +904,7 @@ const server = createServer(async (req, res) => {
     const messages = reviewTriageFixture && snapshot === bound && prefix === attachment ? [
       // Persisted visible custom messages arrive without a display flag.
       { role: 'custom', customType: 'pr-boundary-triage-report', entryId: 'triage-report',
-        content: '## PR boundary — joint triage\n\n| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |\n|---|---|---|---|---|\n| Stop diagnostics | Confirmed | Add request ID &#124; stage | Narrow | fix: Diagnose admission |' },
+        content: '## PR boundary — joint triage\n\n| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |\n|---|---|---|---|---|\n| Stop diagnostics | Confirmed | Add request ID \\| stage | Narrow | fix: Diagnose admission |' },
       { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-reminder', content: 'Review is ready for triage. Call `submit_review_triage`.' },
       { role: 'custom', customType: 'pr-boundary-fix-follow-up', entryId: 'triage-fix', display: false, content: 'Internal FIX handoff fixture' },
       { role: 'custom', customType: 'unrelated-diagnostic', entryId: 'other-diagnostic', content: 'Unrelated system fixture' },
@@ -1686,12 +1686,12 @@ async function verifyStockTranscriptControls(child, origin) {
       await until('structured review triage renders as a table in embedded Vibe', () => page(`(() => {
         const root = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view')?.shadowRoot;
         const parts = [...(root?.querySelectorAll('formatted-text') ?? [])];
-        const table = parts.flatMap(part => [...(part.shadowRoot?.querySelectorAll('table') ?? [])])
-          .find(x => x.checkVisibility() && x.querySelectorAll('tbody td').length === 5
-            && x.textContent.includes('Stop diagnostics') && x.textContent.includes('Add request ID | stage'));
-        const reminder = parts.some(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('Review is ready for triage'));
+        const tables = parts.flatMap(part => [...(part.shadowRoot?.querySelectorAll('table') ?? [])])
+          .filter(x => x.checkVisibility() && x.textContent.includes('Stop diagnostics'));
+        const reminders = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('Review is ready for triage'));
         const privateMessage = parts.some(part => part.checkVisibility() && /Internal FIX handoff fixture|Unrelated system fixture/.test(part.shadowRoot?.textContent ?? ''));
-        return !!table && reminder && !privateMessage;
+        return tables.length === 1 && tables[0].querySelectorAll('tbody td').length === 5
+          && tables[0].textContent.includes('Add request ID | stage') && reminders.length === 1 && !privateMessage;
       })()`), Boolean);
     } finally { reviewTriageFixture = false; }
   }

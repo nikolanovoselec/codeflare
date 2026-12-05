@@ -817,31 +817,27 @@ function ciTerminalResult(
   text: string,
   expected: { repository: string; prNumber: number; head: string },
 ): CiTerminalResult | undefined {
-  const result = /(?:^|>)CI_RESULT\s+(success|failure|timeout)\b/mi.exec(text)?.[1] as CiTerminalResult | undefined;
-  const identity = /^pr=(\d+)\s+head=([0-9a-f]{40})\s+repo=([^\s<]+)(?:\s+[^<]*)?(?:<|$)/mi.exec(text);
-  return result
-    && Number(identity?.[1]) === expected.prNumber
-    && identity?.[2] === expected.head
-    && identity?.[3] === expected.repository
-    ? result
+  const verdict = /^CI_RESULT (success|failure|timeout)\r?\npr=(\d+) head=([0-9a-f]{40}) repo=([^\s<]+)(?:[ \t][^\r\n]*)?\r?$/m.exec(text);
+  return verdict
+    && Number(verdict[2]) === expected.prNumber
+    && verdict[3] === expected.head
+    && verdict[4] === expected.repository
+    ? verdict[1] as CiTerminalResult
     : undefined;
 }
 
-// Use entities for Markdown punctuation, including pipes and backticks, so a
-// cell stays literal regardless of Markdown or HTML interpretation.
+// Backslash escapes preserve punctuation in both Pi's TUI and Pi Web tables.
 export function escapeReviewTriageCell(text: string): string {
-  return text.replace(/\s+/g, " ").replace(/[\x00-\x1f\x7f]/g, "").trim().replace(/[!-/:-@[-`{-~]/g, (char) => {
-    if (char === "<") return "&lt;";
-    if (char === ">") return "&gt;";
-    return `&#${char.charCodeAt(0)};`;
-  });
+  return text.replace(/\s+/g, " ").replace(/[\x00-\x1f\x7f]/g, "").trim().replace(/[!-/:-@[-`{-~]/g, "\\$&");
 }
 
 function completedPublicCiResult(
   text: string,
+  agentId: string,
   expected: { repository: string; prNumber: number; head: string },
 ): CiTerminalResult | undefined {
-  return /^Type:\s*ci-monitor\s*\|\s*Status:\s*(?:completed|done)\b/mi.test(text)
+  return /^Agent:\s*([^\r\n]+)/m.exec(text)?.[1]?.trim() === agentId
+    && /^Type:\s*ci-monitor\s*\|\s*Status:\s*(?:completed|done)\b/mi.test(text)
     ? ciTerminalResult(text, expected)
     : undefined;
 }
@@ -1127,15 +1123,22 @@ export function reviewTranscriptFacts(input: {
         if (!successfulSubagentToolIds.has(call.id)) continue;
         ciLaunched = true;
 
-        const nativeResults = later.slice(entryIndex + 1)
-          .map((candidate, offset) => ({ value: nativeNotification(candidate), index: entryIndex + offset + 1 }))
-          .filter((candidate) => candidate.value?.toolUseId === call.id && candidate.value?.succeeded === true);
-        const nativeTerminal = nativeResults.find(({ value }) => {
-          const text = value!.text;
-          return ciTerminalResult(text, ci) !== undefined
-            || (!/\bCI_RESULT\b/i.test(text) && /\bCommand timed out after \d+ seconds\b/i.test(text));
-        });
-        const nativeCompletion = nativeResults.find(({ value }) => !/\bCI_RESULT\b/i.test(value!.text));
+        const terminal = (index: number, result: CiTerminalResult | undefined) => {
+          if (result !== undefined && (ciTerminalIndex === undefined || index < ciTerminalIndex)) {
+            ciTerminalIndex = index;
+            ciResult = result;
+          }
+        };
+        for (let index = entryIndex + 1; index < later.length; index += 1) {
+          const notification = nativeNotification(later[index]!);
+          if (notification?.toolUseId !== call.id || !notification.succeeded) continue;
+          const result = /<result>([\s\S]*?)<\/result>/.exec(notification.text)?.[1];
+          if (!result) continue;
+          // If the monitor's own verdict is missing, only an explicit Bash
+          // timeout in this exact launch's native result can stand in for it.
+          terminal(index, ciTerminalResult(result, ci) ?? (!/\bCI_RESULT\b/i.test(result)
+            && /^Command timed out after \d+ seconds\.?\s*$/m.test(result) ? "timeout" : undefined));
+        }
         const launchResult = later.find((candidate) => candidate.type === "message"
           && candidate.message?.role === "toolResult"
           && candidate.message?.toolCallId === call.id
@@ -1144,39 +1147,13 @@ export function reviewTranscriptFacts(input: {
         const launchedAgent = typeof launchResult?.message?.details?.agentId === "string"
           ? launchResult.message.details.agentId
           : undefined;
-        const publicResults = launchedAgent ? later
-          .map((candidate, index) => ({ candidate, index }))
-          .filter(({ candidate }) => candidate.type === "message"
-            && candidate.message?.role === "toolResult"
-            && candidate.message?.toolName === "get_subagent_result"
-            && candidate.message?.isError !== true
-            && resultRequests.get(candidate.message.toolCallId) === launchedAgent)
-          : [];
-        const publicTerminal = publicResults.find(({ candidate }) =>
-          completedPublicCiResult(messageContentText(candidate), ci) !== undefined);
-        const publicCompletion = publicResults.find(({ candidate }) => {
-          const text = messageContentText(candidate);
-          return /^Type:\s*ci-monitor\s*\|\s*Status:\s*(?:completed|done)\b/mi.test(text)
-            && !/\bCI_RESULT\b/i.test(text);
-        });
-        const terminal = nativeTerminal && publicTerminal
-          ? nativeTerminal.index <= publicTerminal.index
-            ? { index: nativeTerminal.index, result: ciTerminalResult(nativeTerminal.value!.text, ci)
-              ?? "timeout" }
-            : { index: publicTerminal.index, result: completedPublicCiResult(messageContentText(publicTerminal.candidate), ci)! }
-          : nativeTerminal
-            ? { index: nativeTerminal.index, result: ciTerminalResult(nativeTerminal.value!.text, ci)
-              ?? "timeout" }
-            : publicTerminal
-              ? { index: publicTerminal.index, result: completedPublicCiResult(messageContentText(publicTerminal.candidate), ci)! }
-              : nativeCompletion
-                ? { index: nativeCompletion.index, result: "timeout" as CiTerminalResult }
-                : publicCompletion
-                  ? { index: publicCompletion.index, result: "timeout" as CiTerminalResult }
-                  : undefined;
-        if (terminal && (ciTerminalIndex === undefined || terminal.index < ciTerminalIndex)) {
-          ciTerminalIndex = terminal.index;
-          ciResult = terminal.result;
+        if (!launchedAgent) continue;
+        for (let index = entryIndex + 1; index < later.length; index += 1) {
+          const candidate = later[index]!;
+          if (candidate.type !== "message" || candidate.message?.role !== "toolResult"
+            || candidate.message?.toolName !== "get_subagent_result" || candidate.message?.isError === true
+            || resultRequests.get(candidate.message.toolCallId) !== launchedAgent) continue;
+          terminal(index, completedPublicCiResult(messageContentText(candidate), launchedAgent, ci));
         }
       }
     });

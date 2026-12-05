@@ -977,7 +977,12 @@ describe('native Pi transcript review facts', () => {
     }
   });
 
-  it('treats an empty completed credited CI-monitor result as terminal timeout', async () => {
+  it.each([
+    ['public completion with no verdict', 'No output', undefined],
+    ['native generic completion', '<result>Could not run monitor.</result>', undefined],
+    ['native timeout from another launch', '<result>Command timed out after 900 seconds</result>', undefined],
+    ['native explicit timeout from the exact launch', '<result>Command timed out after 900 seconds</result>', 'timeout'],
+  ] as const)('REQ-AGENT-098: credits only positive CI evidence (%s)', async (kind, output, expected) => {
     const { reviewTranscriptFacts } = await plannedHelpers();
     const head = 'b'.repeat(40);
     const sessionFile = writeSession([
@@ -989,17 +994,19 @@ describe('native Pi transcript review facts', () => {
         prompt: JSON.stringify({ repo: 'owner/repo', pr: 42, head, cwd: '/repo' }),
       }),
       toolResult('ci-launch', 'subagent', false, { details: { agentId: 'agent-ci' } }),
-      assistantTool('ci-result', 'get_subagent_result', { agent_id: 'agent-ci' }),
-      toolResult('ci-result', 'get_subagent_result', false, {
-        text: 'Agent: agent-ci\nType: ci-monitor | Status: completed\nNo output',
-      }),
+      ...(kind.startsWith('public') ? [
+        assistantTool('ci-result', 'get_subagent_result', { agent_id: 'agent-ci' }),
+        toolResult('ci-result', 'get_subagent_result', false, {
+          text: `Agent: agent-ci\nType: ci-monitor | Status: completed\n${output}`,
+        }),
+      ] : [{ ...notification('unused'), content: `<task-notification><tool-use-id>${kind.includes('another') ? 'wrong-id' : 'ci-launch'}</tool-use-id><status>Done</status>${output}</task-notification>` }]),
     ]);
 
     expect(reviewTranscriptFacts({
       sessionFile,
       requiredLanes: [],
       ci: { repository: 'owner/repo', repo: '/repo', prNumber: 42, head },
-    })).toMatchObject({ ciLaunched: true, ciTerminal: true, ciResult: 'timeout' });
+    })).toMatchObject({ ciLaunched: true, ciTerminal: expected !== undefined, ciResult: expected });
   });
 
   it('REQ-AGENT-071: rejects reviewer calls that inherit or omit parent context isolation', async () => {

@@ -223,6 +223,7 @@ async function harness(
   let activeTools = ['read', 'bash'];
   const pi = {
     on: (event: string, handler: Handler) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
+    events: { on: () => () => {} },
     appendEntry: (customType: string, data: unknown) => append(input.sessionFile, { type: 'custom', customType, data }),
     sendMessage: recordMessage,
     registerTool: (tool: { name: string; execute: (...args: any[]) => Promise<any> }) => { tools.set(tool.name, tool); },
@@ -1763,7 +1764,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     await app.emit('agent_settled');
     expect(readCompletion(input.identity).status).not.toBe('complete');
     expect(app.sent.slice(1)).toEqual([expect.objectContaining({ customType: 'pr-boundary-triage-report', display: true,
-      content: expect.stringContaining('pipes &#124; &lt;script&gt; and &#96;code&#96;') })]);
+      content: expect.stringContaining('pipes \\| \\<script\\> and \\`code\\`') })]);
     expect(app.sent[1]?.content).toContain('| Exact-head CI | Terminal exact-head failure | CI_RESULT failure |');
     await app.turn();
     await app.turn();

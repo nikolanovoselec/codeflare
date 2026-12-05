@@ -1070,6 +1070,12 @@ jobs:
         working-directory: preseed/agents/pi
         run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
 
+      - name: Type check Review against the lock-matched Pi SDK
+        run: ./node_modules/.bin/tsc --project preseed/agents/pi/tsconfig.review.json
+
+      - name: Verify packed Pi prompt Review tool registration
+        run: node --test preseed/agents/pi/test/review-packaged-tools.test.mjs
+
       - name: Verify upstream Codex prompt-cache request behavior
         run: node --test preseed/agents/pi/test/codex-prompt-cache.test.mjs
 
@@ -1126,7 +1132,7 @@ jobs:
       - name: Verify real Pi runtime reports
         env:
           CODEFLARE_PI_REPORT_ROOT: ${{ runner.temp }}
-        run: node --test preseed/agents/pi/test/operator-review-selection.test.mjs preseed/agents/pi/test/runtime-projection.test.mjs preseed/agents/pi/test/questionnaire-timeout.test.mjs preseed/agents/pi/test/questionnaire-timeout-authorization.test.mjs preseed/agents/pi/test/enterprise-routing.test.mjs preseed/agents/pi/test/enterprise-model-display.test.mjs preseed/agents/pi/test/native-display-patch.test.mjs preseed/agents/pi/test/todo-isolation.test.mjs preseed/agents/pi/test/startup-header.test.mjs
+        run: node --test preseed/agents/pi/test/operator-review-selection.test.mjs preseed/agents/pi/test/runtime-projection.test.mjs preseed/agents/pi/test/questionnaire-timeout.test.mjs preseed/agents/pi/test/questionnaire-timeout-authorization.test.mjs preseed/agents/pi/test/enterprise-routing.test.mjs preseed/agents/pi/test/enterprise-model-display.test.mjs preseed/agents/pi/test/native-display-patch.test.mjs preseed/agents/pi/test/review-triage-render.test.mjs preseed/agents/pi/test/todo-isolation.test.mjs preseed/agents/pi/test/startup-header.test.mjs
 
       - name: Upload Pi prompt reports
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
