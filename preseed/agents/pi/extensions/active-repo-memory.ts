@@ -218,6 +218,8 @@ export function shellInvocations(event: any, sessionCwd: string, localRestPipeli
 export function compoundRestPrCandidate(event: any, sessionCwd: string) {
   const input = event?.input ?? event?.args;
   if ((event?.toolName !== 'bash' && event?.toolName !== 'Bash') || typeof input?.command !== 'string') return undefined;
+  // This receipt path does not interpret Bash line continuations.
+  if (/\\\r?\n/.test(input.command)) return undefined;
   const segments = executableShellSegments(input.command);
   const command = compoundRestPrCommand(segments);
   if (!command) return undefined;

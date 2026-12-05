@@ -134,7 +134,7 @@ function fixture(t, enrollment = 'remote-candidate', target = 'owner/repo', loca
   };
 }
 
-for (const scenario of ['new', 'replacement', 'other base', 'pre-existing', 'lookup unavailable', 'wrong repository', 'stale head', 'retargeted', 'raw response', 'raw retargeted', 'bare receipt', 'quoted title', 'redirected receipt', 'extra output', 'Enterprise']) {
+for (const scenario of ['new', 'replacement', 'other base', 'pre-existing', 'lookup unavailable', 'wrong repository', 'stale head', 'retargeted', 'raw response', 'raw retargeted', 'bare receipt', 'quoted title', 'continued title', 'redirected receipt', 'extra output', 'Enterprise']) {
   test(`REQ-AGENT-036: compound PR creation used by #1617 (${scenario})`, async t => {
     const pr = { number: 42, state: 'OPEN', headRefName: 'feature', headRefOid: head, baseRefName: 'main' };
     const prompts = [];
@@ -157,7 +157,8 @@ for (const scenario of ['new', 'replacement', 'other base', 'pre-existing', 'loo
     const script = raw ? command.split(' --jq ')[0]
       : scenario === 'extra output' ? command.replace('gh api ', 'echo receipt; gh api --silent ')
         : scenario === 'quoted title' ? command.replace("'title=Fix checkout'", '"title=Values > 100"')
-          : scenario === 'redirected receipt' ? `${command} >/dev/null` : command;
+          : scenario === 'continued title' ? command.replace("'title=Fix checkout'", '"title=Fix \x5c\ncheckout"')
+            : scenario === 'redirected receipt' ? `${command} >/dev/null` : command;
     const event = { toolCallId: 'compound-create', input: { command: script },
       result: { stdout: scenario === 'bare receipt' ? html_url : JSON.stringify({ number: 42, html_url,
         ...(raw ? { head: { sha: head }, base: { ref: 'main' } } : { head, base: 'main' }),

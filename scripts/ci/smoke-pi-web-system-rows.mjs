@@ -757,7 +757,7 @@ const gatewayModels = [
   { provider: 'codeflare-gateway', id: 'dynamic-0002', name: 'Dynamic Route - Approved dynamic route' },
 ];
 let snapshotFailures = [];
-let snapshotStatuses = [];
+let snapshotReads = [];
 const modelWrites = [];
 const projectsPath = 'api/machines/local/projects';
 const workspacesPath = `${projectsPath}/fixture-project/workspaces`;
@@ -875,7 +875,7 @@ const server = createServer(async (req, res) => {
   if (req.method === 'GET' && ids.includes(snapshot)) {
     if (prefix === attachment && snapshot === bound) {
       const failure = snapshotFailures.shift();
-      snapshotStatuses.push(failure ?? 200);
+      snapshotReads.push({ status: failure ?? 200, at: performance.now() });
       if (failure) {
         res.writeHead(failure, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Fixture snapshot failure' }));
         return;
@@ -1295,12 +1295,12 @@ async function verifyStockTranscriptControls(child, origin) {
   await send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
   await verifyIntent('trusted Enter on stock history', { generation, cwd, action: 'select', id: savedKeyboard });
 
-  const noticeSelector = "document.querySelector('pi-web-app').shadowRoot.querySelector('conversation-sync-notice')";
+  const noticeSelector = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('conversation-sync-notice')";
   // Drive the real pinned notice through its two warning states without a live upstream.
   await page(`(() => { ${noticeSelector}.state = 'stale'; })()`);
   const notice = () => page(`(() => {
     const warning = ${noticeSelector}?.shadowRoot?.querySelector('[role="status"]');
-    return { text: warning?.textContent?.trim(), visible: !!warning?.getClientRects().length };
+    return { loadedAt: performance.timeOrigin, text: warning?.textContent?.trim(), visible: !!warning?.getClientRects().length };
   })()`);
   await until('stock stale notice rendered but hidden', notice, value => value?.text?.includes('Chat may be out of date.') && !value.visible);
   await page(`(() => { ${noticeSelector}.state = 'interrupted'; })()`);
@@ -1444,45 +1444,52 @@ async function verifyStockTranscriptControls(child, origin) {
 
   async function verifyTranscriptSnapshotRecovery() {
     const writeOffset = sessionWrites.length;
+    const statuses = () => snapshotReads.map(read => read.status);
     const ready = (id, previousLoad) => until('selected transcript is ready', () => page(`(() => {
       const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view[data-codeflare-history-ready]');
       return performance.timeOrigin !== ${JSON.stringify(previousLoad ?? null)} && chat?.sessionId === ${JSON.stringify(id)};
     })()`), Boolean);
     const priorLoad = (await state()).loadedAt;
     snapshotFailures = [503];
-    snapshotStatuses = [];
+    snapshotReads = [];
     await send('Page.navigate', { url: app(bound) });
     await ready(bound, priorLoad);
-    assert.deepEqual(snapshotStatuses.slice(0, 2), [503, 200]);
+    assert.deepEqual(statuses().slice(0, 2), [503, 200]);
 
+    const beforeReload = (await state()).loadedAt;
     snapshotFailures = Array(4).fill(503);
-    snapshotStatuses = [];
+    snapshotReads = [];
     await send('Page.reload');
-    await until('exhausted refresh shows manual recovery', notice, value => value?.visible && value.text.includes('Could not refresh messages.'), 10_000);
-    assert.deepEqual(snapshotStatuses, [503, 503, 503, 503]);
+    await until('exhausted refresh shows manual recovery', notice, value => value?.loadedAt !== beforeReload
+      && value?.visible && value.text.includes('Could not refresh messages.'), 10_000);
+    assert.deepEqual(statuses(), [503, 503, 503, 503]);
+    for (const [index, minimum] of [450, 1450, 2950].entries()) {
+      assert.ok(snapshotReads[index + 1].at - snapshotReads[index].at >= minimum, 'snapshot retries back off');
+    }
     assert.equal(await page(`(() => {
       const button = ${noticeSelector}?.shadowRoot?.querySelector('button');
-      if (!button?.checkVisibility() || button.disabled) return false;
+      if (!button?.checkVisibility() || button.disabled || button.textContent.trim() !== 'Refresh messages') return false;
       button.click();
       return true;
     })()`), true);
     await ready(bound);
-    assert.deepEqual(snapshotStatuses.slice(0, 5), [503, 503, 503, 503, 200]);
+    assert.deepEqual(statuses().slice(0, 5), [503, 503, 503, 503, 200]);
 
     snapshotFailures = Array(4).fill(503);
-    snapshotStatuses = [];
+    snapshotReads = [];
     await send('Page.reload');
-    await until('old conversation snapshot fails', () => snapshotStatuses, statuses => statuses.length > 0);
+    await until('old conversation snapshot fails', statuses, values => values.length > 0);
+    const oldReads = statuses();
+    assert.deepEqual(oldReads, [503], 'switch while the first retry is pending');
     const { loadedAt } = await state();
     await page(`(() => {
       history.pushState(null, '', ${JSON.stringify(app(savedPointer))});
       dispatchEvent(new PopStateEvent('popstate'));
     })()`);
     await ready(savedPointer);
-    const oldReads = snapshotStatuses.length;
     assert.equal((await state()).loadedAt, loadedAt, 'switch conversations without reloading the document');
     await delay(3100);
-    assert.equal(snapshotStatuses.length, oldReads, 'switching conversations stops retries against the old transcript');
+    assert.deepEqual(statuses(), oldReads, 'switching conversations stops retries against the old transcript');
     snapshotFailures = [];
     assert.deepEqual(sessionWrites.slice(writeOffset), [], 'snapshot recovery never submits session input');
   }
