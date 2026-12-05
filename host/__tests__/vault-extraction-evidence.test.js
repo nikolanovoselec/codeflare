@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const helper = new URL('../../preseed/agents/pi/scripts/vault-extraction-evidence.mjs', import.meta.url);
+const prompt = fileURLToPath(new URL('../../preseed/agents/pi/prompts/vault-extract-prompt.md', import.meta.url));
+const requestId = '12345678-1234-4234-8234-123456789abc';
+
+async function fixture(t) {
+  const { runVaultEvidence } = await import(helper.href);
+  const dir = mkdtempSync(join(tmpdir(), 'vault-extraction-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const vaultRoot = join(dir, 'Vault');
+  mkdirSync(join(vaultRoot, 'graphify-out'), { recursive: true });
+  const vars = join(dir, 'request.json');
+  let output;
+  const run = (args, chunk) => {
+    output = '';
+    runVaultEvidence(args, { vaultRoot, tempRoot: dir, emit: (value) => { output += value; }, chunk: () => chunk });
+    return output;
+  };
+  const start = (changedFiles, id = requestId) => {
+    writeFileSync(vars, JSON.stringify({
+      version: 1, requestId, stagedManifestHash: 'a'.repeat(64), changedFiles,
+      ownerSessionId: 'root_session', createdAt: 0,
+    }));
+    return run(['start', prompt, vars, id]);
+  };
+  return { vaultRoot, vars, run, start, output: () => output,
+    workChunk: join(vaultRoot, 'graphify-out', `.graphify_chunk_${requestId}.json.work`) };
+}
+
+function decodePage(text) {
+  assert.ok(Buffer.byteLength(text) < 51_200);
+  assert.ok(text.split('\n').length < 2_000);
+  const start = /^VAULT EVIDENCE (\d)\/(\d) ([a-f0-9]{64})\n/m.exec(text);
+  assert.ok(start, 'page start and receipt');
+  const [header, number, total, receipt] = start;
+  const records = [];
+  const body = Buffer.from(text.slice(start.index + header.length));
+  let offset = 0;
+  while (body.subarray(offset, offset + 5).toString() === 'FILE ') {
+    const headerEnd = body.indexOf(10, offset);
+    const record = JSON.parse(body.subarray(offset + 5, headerEnd).toString());
+    const contentEnd = headerEnd + 1 + Number(record.bytes);
+    const payload = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+      .decode(body.subarray(headerEnd + 1, contentEnd));
+    assert.equal(body[contentEnd], 10);
+    let decoded = '';
+    for (let i = 0; i < payload.length; i++) {
+      const char = payload[i];
+      decoded += char === record.escape ? payload[++i] : char === record.newline ? '\n' : char;
+    }
+    records.push({ ...record, decoded });
+    offset = contentEnd + 1;
+  }
+  assert.equal(body.subarray(offset).toString(), `VAULT END ${number}/${total}\n`);
+  return { records, receipt, number: Number(number), total: Number(total) };
+}
+
+function extractionChunk(paths) {
+  return JSON.stringify({
+    nodes: paths.map((path, i) => ({
+      id: `doc-${i}`, label: path, file_type: 'document', source_file: path,
+      source_location: null, source_url: null, captured_at: null, author: null, contributor: null,
+    })), edges: [], hyperedges: [], input_tokens: 0, output_tokens: 0,
+  });
+}
+
+test('REQ-VAULT-027: five Bash-sized pages losslessly deliver 226071 frozen bytes before commit', async (t) => {
+  const h = await fixture(t);
+  const files = new Map();
+  for (let i = 0; i < 6; i++) {
+    const path = join(h.vaultRoot, `${i} résumé.md`);
+    const size = i === 5 ? 38286 : 37557;
+    const pattern = i === 0 ? '\r\né\n😀\n\n' : `## Citation REQ-VAULT-027 ${i} ~^|! % 😀 `;
+    const prefix = pattern.repeat(Math.floor(size / Buffer.byteLength(pattern)));
+    const bytes = Buffer.from(prefix + 'x'.repeat(size - Buffer.byteLength(prefix)));
+    writeFileSync(path, bytes);
+    files.set(path, bytes);
+  }
+  assert.equal([...files.values()].reduce((sum, bytes) => sum + bytes.length, 0), 226071);
+  const metadataOnly = join(h.vaultRoot, 'attachment.pdf');
+  const paths = [...files.keys(), metadataOnly];
+  const start = h.start(paths);
+  assert.ok(start.startsWith(readFileSync(prompt, 'utf8')));
+  const spool = /^VAULT SPOOL (.+)$/m.exec(start)[1];
+  const retry = h.start([...paths].reverse());
+  assert.equal(retry.replace(/^VAULT SPOOL .+$/m, 'VAULT SPOOL'), start.replace(/^VAULT SPOOL .+$/m, 'VAULT SPOOL'));
+  for (const path of files.keys()) rmSync(path);
+  let page = decodePage(start);
+  const received = new Map();
+  assert.equal(page.total, 5);
+  assert.throws(() => h.run(['prepare', spool, page.receipt], extractionChunk(paths)), /incomplete/i);
+  assert.throws(() => h.run(['next', spool, '0'.repeat(64)]), /receipt/i);
+  assert.equal(existsSync(h.workChunk), false);
+  for (let count = 1; count <= 5; count++) {
+    assert.equal(page.number, count);
+    for (const record of page.records) {
+      const previous = received.get(record.path) ?? '';
+      assert.equal(record.offset, Buffer.byteLength(previous));
+      received.set(record.path, previous + record.decoded);
+      if (record.path === metadataOnly) assert.equal(record.type, 'metadata');
+    }
+    if (count < 5) page = decodePage(h.run(['next', spool, page.receipt]));
+  }
+  assert.deepEqual([...received.keys()], paths);
+  for (const [path, bytes] of files) assert.deepEqual(Buffer.from(received.get(path)), bytes);
+  assert.equal(received.get(metadataOnly), '');
+  assert.throws(() => h.run(['prepare', spool, '0'.repeat(64)], extractionChunk(paths)), /receipt/i);
+  assert.throws(() => h.run(['prepare', spool, page.receipt], '{"nodes":[]}'), /canonical/i);
+  assert.throws(() => h.run(['prepare', spool, page.receipt], extractionChunk(paths.slice(1))), /coverage/i);
+  assert.equal(existsSync(h.workChunk), false);
+  h.run(['prepare', spool, page.receipt], extractionChunk(paths));
+  assert.deepEqual(JSON.parse(readFileSync(h.workChunk, 'utf8')), JSON.parse(extractionChunk(paths)));
+  assert.equal(existsSync(spool), false);
+});
+
+test('REQ-VAULT-027: rejects incomplete or out-of-scope evidence before emitting any page', async (t) => {
+  const h = await fixture(t);
+  const path = join(h.vaultRoot, 'notes.md');
+  // Below the raw five-page ceiling, but too large once prompt and framing are counted.
+  writeFileSync(path, 'x'.repeat(251_000));
+  assert.throws(() => h.start([path]), /five|budget/i);
+  assert.equal(h.output(), '');
+  writeFileSync(path, Buffer.from([0xc3, 0x28]));
+  assert.throws(() => h.start([path]), /UTF-8/i);
+  assert.equal(h.output(), '');
+  assert.throws(() => h.start([path], '87654321-1234-4234-8234-123456789abc'), /snapshot/i);
+  assert.throws(() => h.start([join(h.vaultRoot, 'Raw/Sessions/Archive.md')]), /snapshot/i);
+  assert.throws(() => h.start([join(h.vaultRoot, 'missing.md')]), /ENOENT/i);
+  assert.equal(h.output(), '');
+  assert.equal(existsSync(h.workChunk), false);
+  const noChanges = h.start([]);
+  assert.match(noChanges, /VAULT EVIDENCE NO CHANGES\n$/);
+  // The actual Bash entry point must not append a module warning after the footer.
+  const cli = spawnSync(process.execPath, ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', fileURLToPath(helper),
+    'start', prompt, h.vars, requestId], { encoding: 'utf8' });
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.equal(cli.stderr, '');
+  assert.equal(cli.stdout, noChanges);
+});

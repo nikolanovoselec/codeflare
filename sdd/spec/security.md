@@ -259,6 +259,7 @@ Security requirements for authentication enforcement, credential isolation, encr
 - Coverage of non-standard response paths (redirect responses, helper-emitted responses) lives in [REQ-SEC-021](#req-sec-021-hsts-coverage-on-redirect-response-paths).
 - Proxied SilverBullet vault content uses `X-Frame-Options: SAMEORIGIN` and `Content-Security-Policy: frame-ancestors 'self'` to permit same-origin prewarm and block cross-site framing.
 - Vault route-validation errors and `/api/vault/:sid/status` still carry the full default security header set.
+- Successful Vault documents and worker scripts report only whether a report-only CSP header was present at Worker exit. This marker neither rewrites the policy nor echoes its contents. <!-- @impl: src/index.ts::dispatch --> <!-- @test: src/__tests__/security/early-return-security.test.ts (reports whether CSP report-only policy on %s reached the Worker boundary) -->
 
 **Priority:** P0
 

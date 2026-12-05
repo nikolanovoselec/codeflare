@@ -1,6 +1,6 @@
 import { getContainer } from '@cloudflare/containers';
 import { z } from 'zod';
-import { isPiWebEligible, matchesPiWebGeneration, PI_WEB_GENERATION_HEADER, PI_WEB_ROOT, PiModeReceiptSchema, piWebAppPrefix, piWebSessionId } from '../container/pi-web';
+import { isPiWebEligible, isPiWebStopRequest, matchesPiWebGeneration, PI_WEB_FAILURE_HEADER, PI_WEB_GENERATION_HEADER, PI_WEB_ROOT, PiModeReceiptSchema, piWebAppPrefix, piWebSessionId } from '../container/pi-web';
 import { authenticateRequest } from '../lib/access';
 import { allowedAgents } from '../lib/agent-allowlist';
 import { WS_RATE_LIMIT_MAX_CONNECTIONS, WS_RATE_LIMIT_TTL_SECONDS, WS_RATE_LIMIT_WINDOW_MS } from '../lib/constants';
@@ -18,7 +18,7 @@ import { PiSurfaceSchema, type Env } from '../types';
 const logger = createLogger('pi-web');
 const CONTROL_BODY_LIMIT = 4096;
 const PI_MODE_RECEIPT_HEADER = 'x-codeflare-pi-mode-receipt';
-const PI_WEB_FAILURE_HEADER = 'x-codeflare-pi-web-failure';
+const PI_WEB_STOP_STAGE_HEADER = 'x-codeflare-pi-web-stop-stage';
 const SwitchAttempt = z.object({ generation: z.number().int().positive(), requestId: z.uuid() }).strict();
 const SwitchStatus = SwitchAttempt.partial({ requestId: true });
 const StartSwitch = SwitchAttempt.extend({ target: PiSurfaceSchema });
@@ -91,9 +91,26 @@ function scopedResponse(response: Response, url: URL, prefix: string): Response 
   const headers = new Headers(response.headers);
   for (const name of ['Set-Cookie', 'Set-Cookie2', 'Clear-Site-Data', 'Service-Worker-Allowed',
     'Access-Control-Allow-Origin', 'Access-Control-Allow-Credentials', 'CDN-Cache-Control', 'Cloudflare-CDN-Cache-Control',
-    PI_MODE_RECEIPT_HEADER, PI_WEB_FAILURE_HEADER]) headers.delete(name);
+    PI_MODE_RECEIPT_HEADER, PI_WEB_FAILURE_HEADER, PI_WEB_STOP_STAGE_HEADER]) headers.delete(name);
   if (response.webSocket) return new Response(null, { status: 101, headers, webSocket: response.webSocket });
   headers.set('Cache-Control', 'no-store');
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+type StopFailure = 'timeout' | 'connection' | 'unclassified' | 'cancelled' | 'upstream-503'
+  | 'worker-admission' | 'worker-forward' | 'container-not-ready' | 'container-port';
+
+function reportStopFailure(response: Response, cause: StopFailure, dispatchMs: number | null, privateStage: string | null = null): Response {
+  const requestId = crypto.randomUUID();
+  const stage = privateStage === 'before-stock-dispatch' || privateStage === 'awaiting-stock-headers'
+    || privateStage === 'after-stock-headers' ? privateStage : null;
+  logger.warn('Pi Web Stop failed', { requestId, cause, stage, dispatchMs });
+  const headers = new Headers(response.headers);
+  headers.set('X-Request-ID', requestId);
+  headers.set('Cache-Control', 'no-store');
+  // Production may sample out this invocation. Keep the same bounded
+  // classification in DevTools without exposing the private Host headers.
+  headers.set('Server-Timing', `pi-web-stop;desc="${cause}${stage ? `:${stage}` : ''}"${dispatchMs === null ? '' : `;dur=${dispatchMs}`}`);
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
@@ -117,6 +134,8 @@ export async function handlePiWebRequest(request: Request, env: Env): Promise<Re
     return Response.json({ error: 'Unsupported Pi web method' }, { status: 405 });
   }
 
+  let stop = false;
+  let stopDispatchStartedAt: number | undefined;
   try {
     const startedAt = performance.now();
     // The stock app does not set Codeflare's request marker. Synthesize it
@@ -142,6 +161,7 @@ export async function handlePiWebRequest(request: Request, env: Env): Promise<Re
     if (!matchesPiWebGeneration(url.pathname, sessionId, generation)) {
       return Response.json({ error: 'Pi web generation changed' }, { status: 409 });
     }
+    stop = isPiWebStopRequest(url.pathname, request.method);
     let controlBody: Uint8Array<ArrayBuffer> | undefined;
     const intent = /^g\/[1-9][0-9]*\/a\/[a-f0-9-]{36}\/_intent$/.test(path);
     const control = path === '_switch' || path === '_cancel' || intent;
@@ -189,6 +209,7 @@ export async function handlePiWebRequest(request: Request, env: Env): Promise<Re
       : new Request(authenticatedRequest, { headers, redirect: 'manual' });
     // 101 responses require native Stub.fetch rather than DO RPC serialization.
     const dispatchStartedAt = performance.now();
+    if (stop) stopDispatchStartedAt = dispatchStartedAt;
     const response = appRead ? await forwardPiWebRead(container, forwarded, { ...owner, generation })
       : upgrade ? await container.fetch(forwarded) : await forwardExisting(container, forwarded);
     const headersReceivedAt = performance.now();
@@ -227,6 +248,12 @@ export async function handlePiWebRequest(request: Request, env: Env): Promise<Re
     const scoped = scopedResponse(response, url, control ? prefix : appPrefix);
     if (!control && !upgrade && scoped.status === 503) {
       const cause = response.headers.get(PI_WEB_FAILURE_HEADER);
+      if (stop) {
+        return reportStopFailure(scoped,
+          cause === 'timeout' || cause === 'connection' || cause === 'unclassified' || cause === 'cancelled'
+            || cause === 'container-not-ready' || cause === 'container-port' ? cause : 'upstream-503',
+          Math.round(headersReceivedAt - dispatchStartedAt), response.headers.get(PI_WEB_STOP_STAGE_HEADER));
+      }
       if (cause === 'timeout' || cause === 'connection' || cause === 'unclassified') {
         const appPath = url.pathname.slice(appPrefix.length).replace(/^a\/[a-f0-9-]{36}\//, '');
         const endpoint = /^api\/(?:machines\/local\/)?sessions\/[^/]+\/(.+)$/.exec(appPath)?.[1];
@@ -252,8 +279,13 @@ export async function handlePiWebRequest(request: Request, env: Env): Promise<Re
     }
     return scoped;
   } catch (error) {
-    if (error instanceof AppError) return Response.json(error.toJSON(), { status: error.statusCode });
-    logger.warn('Pi web proxy unavailable');
-    return Response.json({ error: 'Pi web unavailable' }, { status: 503 });
+    const response = error instanceof AppError ? Response.json(error.toJSON(), { status: error.statusCode })
+      : Response.json({ error: 'Pi web unavailable' }, { status: 503 });
+    if (stop && response.status === 503) {
+      return stopDispatchStartedAt === undefined ? reportStopFailure(response, 'worker-admission', null)
+        : reportStopFailure(response, 'worker-forward', Math.round(performance.now() - stopDispatchStartedAt));
+    }
+    if (!(error instanceof AppError)) logger.warn('Pi web proxy unavailable');
+    return response;
   }
 }

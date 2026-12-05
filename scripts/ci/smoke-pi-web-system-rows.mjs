@@ -759,6 +759,8 @@ const gatewayModels = [
 let snapshotFailures = [];
 let snapshotReads = [];
 let recoveryThinkingFixture = false;
+let streamingFixture = false;
+const stopRequests = [];
 const modelWrites = [];
 const workflowCommands = [];
 let rejectWorkflowCommand = false;
@@ -886,7 +888,8 @@ const server = createServer(async (req, res) => {
         return;
       }
     }
-    const status = { sessionId: snapshot, persisted: true, isStreaming: false, isCompacting: false, isBashRunning: false,
+    const status = { sessionId: snapshot, persisted: true, isStreaming: streamingFixture && prefix === attachment && snapshot === bound,
+      isCompacting: false, isBashRunning: false,
       pendingMessageCount: 0, tokens: { input: 100, output: 30, cacheRead: 0, cacheWrite: 0, total: 130 }, cost: 0,
       contextUsage: { tokens: 130, percent: 5, contextWindow: 2600 },
       ...(recoveryThinkingFixture && snapshot === bound ? { model: gatewayModels[0], thinkingLevel: 'low' } : {}),
@@ -895,6 +898,13 @@ const server = createServer(async (req, res) => {
     res.flushHeaders();
     if (prefix === standalone || snapshot === bound) await delay(100);
     res.end(JSON.stringify({ page: { messages: [], start: 0, total: 0 }, status, seq: 0, partial: false }));
+    return;
+  }
+  if (req.method === 'POST' && prefix === attachment && scoped === `api/machines/local/sessions/${bound}/abort`) {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    stopRequests.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Chat service unavailable' }));
     return;
   }
   if (req.method === 'POST' && prefix === attachment && scoped === `api/machines/local/sessions/${bound}/commands/run`) {
@@ -920,6 +930,13 @@ export default { ...plugin, activate(context) {
   const terminal = plugin.activate(context);
   return { ...terminal, start(args) { terminal.start(args); window.fixtureTerminalStarted = true; } };
 } };`);
+    return;
+  }
+  if (req.method === 'POST' && scoped?.endsWith('/terminal.list-runs')) {
+    req.resume();
+    const embedded = prefix === attachment;
+    res.writeHead(embedded ? 409 : 200, { 'content-type': 'application/json' })
+      .end(JSON.stringify(embedded ? { error: 'Request is outside the active Chat conversation' } : []));
     return;
   }
   if (req.method === 'POST' && scoped?.endsWith('/terminal.list')) {
@@ -1010,7 +1027,7 @@ async function verifyStockTranscriptControls(child, origin) {
     if (method === 'Network.requestWillBeSent') {
       const { requestId, request: { method, url, postData, headers } } = params;
       const { pathname } = new URL(url);
-      if ((pathname.startsWith(attachment) || pathname.startsWith(standalone)) && /\/(?:projects|workspaces|transcript-snapshot|notifications|unread|terminal\.list)$/.test(pathname)) {
+      if ((pathname.startsWith(attachment) || pathname.startsWith(standalone)) && /\/(?:projects|workspaces|transcript-snapshot|notifications|unread|terminal\.list(?:-runs)?)$/.test(pathname)) {
         startupRequests.set(requestId, pathname);
         startupEvents.push({ pathname, requested: true, initiator: pathname.endsWith('/terminal.list')
           ? params.initiator.stack?.callFrames.map(frame => frame.functionName).filter(Boolean) : undefined });
@@ -1626,10 +1643,24 @@ async function verifyStockTranscriptControls(child, origin) {
   await invalidateTerminal();
   assert.deepEqual(startupEvents.filter(event => event.pathname.endsWith('/terminal.list') && event.requested), [],
     'embedded startup and explicit invalidation do not request terminal inventory');
+  await refreshAfterBrowserResume();
+  assert.deepEqual(startupEvents.filter(event => event.pathname.startsWith(attachment)
+    && event.pathname.endsWith('/terminal.list-runs') && event.requested), [],
+  'embedded startup and browser resume do not look up workspace deletion runs');
   await verifyStandaloneStartup();
   await verifyEmbeddedDiscovery(true);
 
   await verifyTranscriptSnapshotRecovery();
+  streamingFixture = true;
+  try {
+    await navigate(bound);
+    const stop = `${workflowButtons}?.querySelector('[data-composer-action="stop"]')`;
+    await until('Stop becomes available on the attached streaming conversation', () => page(`Boolean(${stop} && !${stop}.disabled)`), Boolean);
+    await press(stop);
+    await until('Stop sends the selected conversation cwd', () => stopRequests[0], Boolean);
+    await afterRender();
+    assert.deepEqual(stopRequests, [{ cwd }], 'Stop sends one scoped request; an unconfirmed Stop is not replayed');
+  } finally { streamingFixture = false; }
 
   async function verifyTranscriptSnapshotRecovery() {
     const writeOffset = sessionWrites.length;
@@ -1778,6 +1809,20 @@ async function verifyStockTranscriptControls(child, origin) {
       && event.pathname.endsWith('/terminal.list') && event.requested),
     'standalone Terminal invalidation refreshes inventory with the badge asleep');
     await until('standalone refreshed inventory reflected on the Terminal badge', terminalBadge, count => count === 2);
+    await until('standalone startup checks workspace deletion runs',
+      () => startupEvents.some(event => event.pathname.startsWith(standalone)
+        && event.pathname.endsWith('/terminal.list-runs') && event.finished), Boolean);
+    const beforeResume = startupEvents.length;
+    await refreshAfterBrowserResume();
+    assert.ok(startupEvents.slice(beforeResume).some(event => event.pathname.startsWith(standalone)
+      && event.pathname.endsWith('/terminal.list-runs') && event.requested),
+    'standalone browser resume still checks workspace deletion runs');
+  }
+
+  async function refreshAfterBrowserResume() {
+    // Run the stock resume refresh to completion without depending on focus timing.
+    await page(`document.querySelector('pi-web-app').refreshAfterBrowserResume()`);
+    await afterRender();
   }
 
   async function invalidateTerminal() {

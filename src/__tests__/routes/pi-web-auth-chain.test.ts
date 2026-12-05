@@ -48,6 +48,7 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
   let authorityDelayMs: number;
   let upstreamStatus: number;
   let upstreamHeaders: HeadersInit;
+  let upstreamFailure: Error | undefined;
   let switchStatus: { phase: string; surface: PiSurface } | undefined;
   let beforeSwitchStatus: (() => void) | undefined;
 
@@ -68,6 +69,7 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
     authorityDelayMs = 0;
     upstreamStatus = 200;
     upstreamHeaders = {};
+    upstreamFailure = undefined;
     switchStatus = undefined;
     beforeSwitchStatus = undefined;
     for (const email of [OWNER_EMAIL, OTHER_EMAIL]) {
@@ -103,6 +105,7 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
         forwardExisting: async (request: Request) => {
           if (new URL(request.url).pathname === '/health') return Response.json({ status: 'healthy', terminalServiceReady: true });
           push('http', name, request);
+          if (upstreamFailure) throw upstreamFailure;
           if (switchStatus && request.method === 'GET' && new URL(request.url).pathname === `${PREFIX}_switch`) {
             beforeSwitchStatus?.();
             return Response.json(switchStatus, { status: upstreamStatus, headers: upstreamHeaders });
@@ -282,6 +285,50 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
         expect(ignored.headers.get(header)).toBeNull();
       }
       expect(records).toHaveLength(2);
+    } finally {
+      setLogLevel('silent');
+      warn.mockRestore();
+    }
+  });
+
+  it('correlates an authorized Chat Stop 503 without leaking private diagnostic data or replaying Stop', async () => {
+    const records: Record<string, unknown>[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((output: string) => {
+      if (output.includes('Pi Web Stop failed')) records.push(JSON.parse(output).data);
+    });
+    const header = 'x-codeflare-pi-web-failure';
+    const stage = 'x-codeflare-pi-web-stop-stage';
+    const path = `${APP}a/${ATTEMPT}/api/machines/local/sessions/private-fixture-id/abort${QUERY}`;
+    setLogLevel('warn');
+    try {
+      upstreamStatus = 503;
+      for (const [privateCause, expected] of [['timeout', 'timeout'], ['connection', 'connection'],
+        ['cancelled', 'cancelled'], ['container-not-ready', 'container-not-ready'], ['container-port', 'container-port'],
+        ['private-fixture-value', 'upstream-503']] as const) {
+        const expectedStage = ['timeout', 'connection', 'cancelled'].includes(expected) ? 'awaiting-stock-headers' : null;
+        upstreamHeaders = { [header]: privateCause, [stage]: expectedStage ?? 'private-fixture-stage' };
+        const offset = ingress.length;
+        const response = await handlePiWebRequest(request(path, { body: { cwd: '/private-fixture-cwd' } }), env);
+        expect(response.status).toBe(503);
+        const requestId = response.headers.get('x-request-id');
+        expect(requestId).toMatch(/^[a-f0-9-]{36}$/);
+        expect(response.headers.has(header)).toBe(false);
+        expect(response.headers.has(stage)).toBe(false);
+        expect(response.headers.get('Server-Timing')).toMatch(new RegExp(`^pi-web-stop;desc="${expected}${expectedStage ? `:${expectedStage}` : ''}";dur=\\d+$`));
+        expect(records.at(-1)).toEqual({ requestId, cause: expected, stage: expectedStage, dispatchMs: expect.any(Number) });
+        expect(ingress.slice(offset).map(({ request }) => request.method)).toEqual(['POST']);
+      }
+      upstreamFailure = new Error('private-fixture-platform-detail');
+      const offset = ingress.length;
+      const failure = await handlePiWebRequest(request(path, { body: { cwd: '/private-fixture-cwd' } }), env);
+      expect(failure.status).toBe(503);
+      const requestId = failure.headers.get('x-request-id');
+      expect(requestId).toMatch(/^[a-f0-9-]{36}$/);
+      expect(failure.headers.get('Server-Timing')).toMatch(/^pi-web-stop;desc="worker-forward";dur=\d+$/);
+      expect(await failure.json()).toEqual({ error: 'Pi web unavailable' });
+      expect(records.at(-1)).toEqual({ requestId, cause: 'worker-forward', stage: null, dispatchMs: expect.any(Number) });
+      expect(ingress.slice(offset).map(({ request }) => request.method)).toEqual(['POST']);
+      expect(records).toHaveLength(7);
     } finally {
       setLogLevel('silent');
       warn.mockRestore();

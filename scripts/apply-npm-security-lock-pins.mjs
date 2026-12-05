@@ -16,6 +16,14 @@ const BRACE_EXPANSION_5_1_0 = Object.freeze({
   }
 });
 
+const DOMPURIFY_3_5_1 = Object.freeze({
+  version: "3.5.1",
+  resolved: "https://registry.npmjs.org/dompurify/-/dompurify-3.5.1.tgz",
+  integrity: "sha512-9fRTM0QJhaSDzR2y4Ym59AW3J3wvNIsQrFQmDilCsExEA/Daks2t5UXh75tE38PB7v8S2/3+JP1UT89Zo9YvEg==",
+  license: "(MPL-2.0 OR Apache-2.0)",
+  optionalDependencies: { "@types/trusted-types": "^2.0.7" }
+});
+
 const MINIMATCH_11_0_10 = Object.freeze({
   version: "11.0.10",
   resolved: "https://registry.npmjs.org/minimatch/-/minimatch-11.0.10.tgz",
@@ -100,6 +108,8 @@ function main() {
     let securityPin;
     if (packagePath === 'node_modules/brace-expansion' || packagePath.endsWith('/node_modules/brace-expansion')) {
       securityPin = BRACE_EXPANSION_5_1_0;
+    } else if (/(?:^|\/)node_modules\/dompurify$/.test(packagePath) && metadata.version.startsWith('3.')) {
+      securityPin = DOMPURIFY_3_5_1;
     } else if (/(?:^|\/)node_modules\/minimatch$/.test(packagePath) && metadata.version.startsWith('11.')) {
       securityPin = MINIMATCH_11_0_10;
     } else if (hasMinimatch11 && /(?:^|\/)node_modules\/@isaacs\/nonrecursive-glob-match$/.test(packagePath) && metadata.version.startsWith('1.')) {

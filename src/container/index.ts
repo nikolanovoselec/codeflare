@@ -35,7 +35,7 @@ import { Container } from '@cloudflare/containers';
 import { captureRawValue } from '../../host/src/operator-raw-logging';
 import { DispatcherSdkStorageError, handleDispatcherSdkCredentials, type DispatcherSdkCredentialResult, type SdkStorageScope, type SdkCredentialAuthority } from '../operators/dispatcher-sdk-storage';
 import { PiSurfaceSchema, type Env, type ManagedResourcePolicy, type PiSurface, type SessionWorkspace, type TabConfig, type TerminalMode, type UserPreferences } from '../types';
-import { isPiWebEligible, isPiWebPath, matchesPiWebGeneration, PI_WEB_GENERATION_HEADER, PI_MODE_RECEIPT_PATH, PiModeReceiptSchema, piWebAppPrefix, piWebSessionId } from './pi-web';
+import { isPiWebEligible, isPiWebPath, isPiWebStopRequest, matchesPiWebGeneration, PI_WEB_FAILURE_HEADER, PI_WEB_GENERATION_HEADER, PI_MODE_RECEIPT_PATH, PiModeReceiptSchema, piWebAppPrefix, piWebSessionId } from './pi-web';
 import type { PiDefaultSource } from '../lib/personal-pi-policy';
 import { getContainerId, type OperatorLoggingContext, type PiWebReadAuthority } from '../lib/container-helpers';
 import { readBoundedResponse } from '../lib/bounded-stream';
@@ -1416,13 +1416,17 @@ export class container extends Container<Env> implements ContainerEnvState {
   /** Low-level port forwarding cannot start a replacement or trust stale SDK state. */
   async #forwardPrivatePort(request: Request, loggingContext?: OperatorLoggingContext,
     stillOwned?: () => boolean): Promise<Response> {
+    const url = new URL(request.url);
+    const stop = isPiWebStopRequest(url.pathname, request.method);
+    const unavailable = (cause: 'container-not-ready' | 'container-port') => new Response('Existing container unavailable', {
+      status: 503, ...(stop && { headers: { [PI_WEB_FAILURE_HEADER]: cause } }),
+    });
     const token = await this.ctx.storage.get<string>('containerAuthToken');
-    if (!this.ctx.container || !token) return new Response('Existing container unavailable', { status: 503 });
+    if (!this.ctx.container || !token) return unavailable('container-not-ready');
     try {
       request.signal.throwIfAborted();
       // The private port accepts HTTP only. Preserve the public request's path,
       // query, method and upgrade headers, but never forward its HTTPS origin.
-      const url = new URL(request.url);
       const piWeb = isPiWebPath(url.pathname);
       if (piWeb && (!await this.admitsPiWeb(url, request.headers) || (stillOwned && !stillOwned()))) {
         return Response.json({ error: 'Pi web lifecycle no longer authorized' }, { status: 409 });
@@ -1466,8 +1470,8 @@ export class container extends Container<Env> implements ContainerEnvState {
       }
       return response;
     } catch (error) {
-      this.logger.warn('Existing container port unavailable', { error: toErrorMessage(error) });
-      return new Response('Existing container unavailable', { status: 503 });
+      if (!stop) this.logger.warn('Existing container port unavailable', { error: toErrorMessage(error) });
+      return unavailable('container-port');
     }
   }
 

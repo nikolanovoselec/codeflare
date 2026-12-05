@@ -1,7 +1,8 @@
 // Browser platform doubles only. The complete served SilverBullet bundle is
 // evaluated unchanged and all messages go through its registered listener.
 export function nativeWorkerRuntime(worker: string, transport: (input: RequestInfo | URL,
-  options?: RequestInit & { credentials?: 'omit' | 'same-origin' | 'include' }) => Promise<Response>) {
+  options?: RequestInit & { credentials?: 'omit' | 'same-origin' | 'include' }) => Promise<Response>,
+  previousStores?: ReadonlyMap<string, { rows: Map<string, unknown> }>) {
   class IDBRequest extends EventTarget {
     result: unknown;
     transaction?: IDBTransaction;
@@ -61,6 +62,11 @@ export function nativeWorkerRuntime(worker: string, transport: (input: RequestIn
     close() {}
   }
   const databases = new Map<string, IDBDatabase>();
+  for (const [name, store] of previousStores ?? []) {
+    const database = new IDBDatabase();
+    database.rows = structuredClone(store.rows);
+    databases.set(name, database);
+  }
   const indexedDB = {
     databases: async () => [...databases.keys()].map(name => ({ name })),
     deleteDatabase(name: string) {
@@ -126,8 +132,15 @@ export function nativeWorkerRuntime(worker: string, transport: (input: RequestIn
     clearTimeout: (id: ReturnType<typeof setTimeout>) => { clearTimeout(id); timeouts.delete(id); },
   };
   new Function(...Object.keys(platform), worker)(...Object.values(platform));
+  async function intercept(request: Request): Promise<Response | undefined> {
+    const listener = listeners.get('fetch');
+    if (!listener) throw new Error('Served worker did not register a fetch handler');
+    let response: Promise<Response> | undefined;
+    await listener({ request, respondWith(value: Promise<Response>) { response = value; } });
+    return response;
+  }
   return {
-    databases, logs, precacheRequests,
+    databases, logs, precacheRequests, intercept,
     async install() {
       const listener = listeners.get('install');
       if (!listener) throw new Error('Served worker did not register an install handler');
@@ -144,10 +157,7 @@ export function nativeWorkerRuntime(worker: string, transport: (input: RequestIn
       return () => { windows.delete(client); };
     },
     async fetch(request: Request): Promise<Response> {
-      const listener = listeners.get('fetch');
-      if (!listener) throw new Error('Served worker did not register a fetch handler');
-      let response: Promise<Response> | undefined;
-      await listener({ request, respondWith(value: Promise<Response>) { response = value; } });
+      const response = await intercept(request);
       if (!response) throw new Error('Served worker did not respond to fetch');
       return response;
     },

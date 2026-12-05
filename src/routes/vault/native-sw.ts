@@ -79,6 +79,7 @@ const ANCHOR_CONFIG_GATE = "case\"config\":{if(D.active)break;let t=ie,i=z,n=e.c
 const ANCHOR_NO_CLIENTS_INFO = "t.length===0&&console.info(\"No clients are listening for messages, dropping message\",o)";
 const ANCHOR_SERVICE_PROXY_ERROR = "console.error(\"[service proxy error]\",f,y),f===re.message&&g.reset(),b({type:\"auth-error\",message:f,actionOrRedirectHeader:y})";
 const ANCHOR_SYNC_SPACE_ERROR = "console.error(\"Sync space error\",n.message)";
+const ANCHOR_UNCONFIGURED_PING = 'else console.info("Sync engine not initialized yet, cannot check online status")';
 // Not-ready guard on the REMOTE file list. A full sync cycle binds
 // `r=await this.primary.fetchFileList()` (the persistent browser-local store) then
 // `s=await this.secondary.fetchFileList()` (the in-container SilverBullet server over
@@ -108,6 +109,17 @@ const ANCHOR_SYNC_SPACE_ERROR = "console.error(\"Sync space error\",n.message)";
 // enclosing `syncFiles(t)`, whose `.files` Map the cycle dereferences anyway).
 // ANCHOR_REMOTE_LIST_COERCE.
 const ANCHOR_REMOTE_LIST_COERCE = "s=await this.secondary.fetchFileList()";
+// A same-content ETag 304 can retain an old mtime in the browser HTTP cache.
+// Fetch both body and current file metadata when sync decides a pull is needed.
+const ANCHOR_SYNC_FILE_READ = 'async readFileWithHash(e){let t=await this.authenticatedFetch(`${this.url}/${O(e)}`,{method:"GET",headers:{Accept:"application/octet-stream"}});';
+// Older clients can already have an encrypted local copy. Keep that subtree
+// out of native reads, listings and reconciliation without clearing the store.
+const CF_PRIVATE_MEMORY = 'function __cfMemoryName(p){return p==="Memory"||p.startsWith("Memory/")}function __cfMemoryPath(p){try{let t=[];for(let s of decodeURIComponent(p).split("/")){if(s==="..")t.pop();else if(s&&s!==".")t.push(s)}return __cfMemoryName(t.slice(t[0]===".fs"?1:0).join("/"))}catch{return false}}';
+const ANCHOR_FETCH_EVENT = 'self.addEventListener("fetch",o=>{if(kt()||zi(),';
+const ANCHOR_SCOPED_FETCH = 'if(!c.href.startsWith(this.baseURI))return fetch(s);let a=await caches.match(r);';
+const ANCHOR_LOCAL_LIST = 'return new Response(JSON.stringify(t),{headers:{"Content-Type":"application/json"}})}async handleGet(t,i)';
+const ANCHOR_SYNC_PATHS = 'd=[...new Set([...t.files.keys(),...a.keys(),...l.keys()])];';
+const ANCHOR_SINGLE_SYNC = 'async syncSingleFile(t,i,n={type:"unknown"}){if(this.isSyncing)';
 
 /**
  * Apply the codeflare key-recovery graft to the verbatim SilverBullet worker:
@@ -125,7 +137,14 @@ export function graftVaultKeyRecovery(verbatim: string): string {
     ["NO_CLIENTS_INFO", ANCHOR_NO_CLIENTS_INFO],
     ["SERVICE_PROXY_ERROR", ANCHOR_SERVICE_PROXY_ERROR],
     ["SYNC_SPACE_ERROR", ANCHOR_SYNC_SPACE_ERROR],
+    ["UNCONFIGURED_PING", ANCHOR_UNCONFIGURED_PING],
     ["REMOTE_LIST_COERCE", ANCHOR_REMOTE_LIST_COERCE],
+    ["SYNC_FILE_READ", ANCHOR_SYNC_FILE_READ],
+    ["FETCH_EVENT", ANCHOR_FETCH_EVENT],
+    ["SCOPED_FETCH", ANCHOR_SCOPED_FETCH],
+    ["LOCAL_LIST", ANCHOR_LOCAL_LIST],
+    ["SYNC_PATHS", ANCHOR_SYNC_PATHS],
+    ["SINGLE_SYNC", ANCHOR_SINGLE_SYNC],
   ] as const) {
     if (!verbatim.includes(anchor)) {
       throw new Error(
@@ -135,11 +154,9 @@ export function graftVaultKeyRecovery(verbatim: string): string {
     }
   }
   return verbatim
-    .replace(ANCHOR_VARY, ";" + CF_RECOVER_HELPER + ANCHOR_VARY)
-    .replace(
-      ANCHOR_PROACTIVE_FLUSH,
-      'o.length===0&&console.info("No more clients; codeflare retains encryption key for recovery")',
-    )
+    .replace(ANCHOR_VARY, ";" + CF_RECOVER_HELPER + CF_PRIVATE_MEMORY + ANCHOR_VARY)
+    .replace(ANCHOR_PROACTIVE_FLUSH, 'void 0')
+    .replace(ANCHOR_UNCONFIGURED_PING, '')
     .replace(
       ANCHOR_GETKEY,
       'case"get-encryption-key":{if(D.active)break;let cft=ie;if(z===void 0)await __cfRecover();if(cft!==ie||D.active)break;o.source.postMessage({type:"encryption-key",key:z&&await Ge(z)});break}',
@@ -154,9 +171,18 @@ export function graftVaultKeyRecovery(verbatim: string): string {
       'f===re.message?console.info("[service proxy auth]",f):console.error("[service proxy error]",f,y),f===re.message&&g.reset(),b({type:"auth-error",message:f,actionOrRedirectHeader:y})',
     )
     .replace(ANCHOR_SYNC_SPACE_ERROR, 'console.warn("Sync space error",n.message)')
+    .replace(ANCHOR_SYNC_FILE_READ, ANCHOR_SYNC_FILE_READ.replace('method:"GET"', 'method:"GET",cache:"no-store"'))
+    // Leave external requests to the browser. Re-fetching them inside
+    // respondWith surfaces client-blocked requests as a rejected worker promise.
+    .replace(ANCHOR_FETCH_EVENT, ANCHOR_FETCH_EVENT.replace('if(kt()', 'if(new URL(o.request.url).origin!==location.origin)return;if(kt()'))
+    .replace(ANCHOR_SCOPED_FETCH, ANCHOR_SCOPED_FETCH.replace('let a=',
+      'if(__cfMemoryPath(c.pathname.substring(this.basePathName.length)))return new Response(null,{status:404,headers:{"Cache-Control":"no-store"}});let a='))
+    .replace(ANCHOR_LOCAL_LIST, ANCHOR_LOCAL_LIST.replace('JSON.stringify(t)', 'JSON.stringify(t.filter(({name})=>!__cfMemoryName(name)))'))
+    .replace(ANCHOR_SYNC_PATHS, ANCHOR_SYNC_PATHS.replace('];', '].filter(p=>!__cfMemoryName(p));'))
+    .replace(ANCHOR_SINGLE_SYNC, ANCHOR_SINGLE_SYNC.replace('if(this.isSyncing)', 'if(__cfMemoryName(t))return 0;if(this.isSyncing)'))
     .replace(
       ANCHOR_REMOTE_LIST_COERCE,
-      's=(cf=>{if(!Array.isArray(cf))throw new Error("[codeflare] vault secondary file list unreadable; skipping sync cycle");if(cf.length===0&&(r.length>0||t.files.size>0))throw new Error("[codeflare] vault secondary file list empty/unreadable while local store has files (SilverBullet server not ready); skipping sync cycle to avoid blind deletion");return cf})(await this.secondary.fetchFileList())',
+      's=(cf=>{if(!Array.isArray(cf))throw new Error("[codeflare] vault secondary file list unreadable; skipping sync cycle");cf=cf.filter(p=>!__cfMemoryName(p.name));if(cf.length===0&&(r.some(p=>!__cfMemoryName(p.name))||[...t.files.keys()].some(p=>!__cfMemoryName(p))))throw new Error("[codeflare] vault secondary file list empty/unreadable while local store has files (SilverBullet server not ready); skipping sync cycle to avoid blind deletion");return cf})(await this.secondary.fetchFileList())',
     );
 }
 

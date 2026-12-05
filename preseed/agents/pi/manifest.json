@@ -36,6 +36,11 @@
       "advanced"
     ]
   },
+  "agents/vault-extract.md": {
+    "modes": [
+      "advanced"
+    ]
+  },
   "extensions/00-mcp-adapter-config.ts": {
     "modes": [
       "default",
@@ -344,6 +349,11 @@
     ]
   },
   "scripts/safe-graphify-update.sh": {
+    "modes": [
+      "advanced"
+    ]
+  },
+  "scripts/vault-extraction-evidence.mjs": {
     "modes": [
       "advanced"
     ]

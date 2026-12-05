@@ -542,8 +542,26 @@ export function hasVaultBootstrapCookie(request: Request): boolean {
  *
  * Implements REQ-VAULT-015 AC1.
  */
+function isAgentMemoryName(name: string): boolean {
+  return name === 'Memory' || name.startsWith('Memory/');
+}
+
+/** Root agent memory is not part of the browser's Vault space, even for stale clients. */
+export function isAgentMemoryVaultPath(remainingPath: string): boolean {
+  let path: string;
+  try { path = decodeURIComponent(remainingPath); }
+  catch { return false; } // The upstream file router rejects invalid path escapes.
+  const segments: string[] = [];
+  for (const segment of path.split('/')) {
+    if (segment === '..') segments.pop();
+    else if (segment && segment !== '.') segments.push(segment);
+  }
+  const offset = segments[0] === '.fs' ? 1 : 0;
+  return isAgentMemoryName(segments.slice(offset).join('/'));
+}
+
 function isFilteredVaultListingName(name: string): boolean {
-  if (name.startsWith('graphify-out/')) return true;
+  if (isAgentMemoryName(name) || name.startsWith('graphify-out/')) return true;
   // Machine-owned session-capture memory. The capture pipeline rewrites
   // Raw/Sessions/ every ~15 messages; leaving it in the SB client listing made
   // the browser perpetually re-sync + re-index hundreds of logs the user never

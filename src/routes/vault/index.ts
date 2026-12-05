@@ -47,6 +47,7 @@ import {
   hasVaultBootstrapCookie,
   readVaultSidCookie,
   filterVaultFsListing,
+  isAgentMemoryVaultPath,
   isFilteredVaultMutation,
   getVaultPrewarmRedirectSearch,
   rewriteVaultHtmlResponse,
@@ -122,6 +123,12 @@ function isSilverBulletPrecacheRequest(request: Request, remainingPath: string):
   return cacheVersion !== null && /^cache-[0-9]+$/.test(cacheVersion);
 }
 
+let vaultWorkerDigest: Promise<string> | undefined;
+function getVaultWorkerDigest(): Promise<string> {
+  return vaultWorkerDigest ??= crypto.subtle.digest('SHA-256', new TextEncoder().encode(VAULT_NATIVE_SERVICE_WORKER_JS))
+    .then(digest => Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join(''));
+}
+
 export async function handleVaultRequest(
   request: Request,
   env: Env,
@@ -146,8 +153,14 @@ export async function handleVaultRequest(
     );
   }
 
-  // REQ-VAULT-015 AC1: machine-owned memory paths (session captures + derived
-  // graph output) are hidden from the SB client listing. A client that stops
+  // A stale browser index can request agent memory by path without listing it.
+  if (isAgentMemoryVaultPath(remainingPath)) {
+    return new Response(request.method === 'HEAD' ? null : JSON.stringify({ error: 'Not found', code: 'FILTERED_PATH' }),
+      { status: 404, headers: { ...jsonHeaders, 'Cache-Control': 'no-store' } });
+  }
+
+  // REQ-VAULT-015 AC1: machine-owned session captures and derived graph output
+  // are hidden from the SB client listing. A client that stops
   // seeing them on refresh could emit a sync-delete; reject client mutations to
   // those paths so the on-disk memory the capture pipeline owns is never removed
   // through the editor proxy (the pipeline writes them via the container FS, not
@@ -179,6 +192,7 @@ export async function handleVaultRequest(
         'Service-Worker-Allowed': '/',
         'Cache-Control': 'no-cache',
         'X-Request-ID': requestId,
+        'X-Codeflare-Vault-Worker': await getVaultWorkerDigest(),
       },
     });
   }

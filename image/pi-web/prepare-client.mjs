@@ -223,11 +223,15 @@ function patchPiWebStartupReads(source) {
   const terminal = `(${embedded}&&t.id===\`workspace.terminal\`)`;
   const badge = 'badge:i=>this.isContributionActive(e,n,i.machine.id,r)?t.badge?.(c(i)):void 0';
   const invalidate = 'onInvalidate:i=>this.isContributionActive(e,n,i.machine.id,r)?t.onInvalidate?.(c(i)):void 0';
+  // Workspace deletion is a standalone Terminal feature. Skip its shared
+  // refresh entry point, including on browser resume, without widening Host access.
+  const deletionRuns = 'async refreshWorkspaceDeletionRuns(){let e=M(this.state),t=this.state.selectedProject,n=vR(this.state);if(';
   return replaceReviewed(source, [
     [earlyInbox, `(${embedded}||${inbox}),this.selectedSessionRefreshes.request(t,async()=>`],
     [endSnapshot, `this.selectedSessionRecoveryTarget===e&&(this.selectedSessionRecoveryTarget=void 0)}}if(${embedded}&&this.isCurrentRefreshTarget(e))void this.refreshSessionNotifications(e.session,e.machineId)}).catch(t=>`],
     [badge, badge.replace('=>', `=>!${terminal}&&`)],
     [invalidate, invalidate.replace('=>', `=>!${terminal}&&`)],
+    [deletionRuns, `${deletionRuns}${embedded}||`],
   ]);
 }
 

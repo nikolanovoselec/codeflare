@@ -38,6 +38,11 @@ describe('CF-045: vault-html direct unit tests', () => {
         { name: 'Raw/Graphs/vault-graph.html' },
         { name: 'Raw/Graphs/Vault Graph.md' },
         { name: 'Raw/Sessions/2026-07-05T00-00-00+0200-abcd.md' },
+        { name: 'Memory/Sessions/fixture/Projects/workspace/MEMORY.md' },
+        { name: 'Memory/Sessions/fixture/global/sessions.db-wal' },
+        { name: 'Memory/Projects/workspace/MEMORY.md' },
+        { name: 'Memory/MEMORY.md' },
+        { name: 'Notes/Memory/MEMORY.md' },
         { name: 'Index.md' },
       ]);
       const filtered = JSON.parse(filterVaultFsListing(body)) as Array<{ name: string }>;
@@ -45,6 +50,7 @@ describe('CF-045: vault-html direct unit tests', () => {
         'Notes/foo.md',
         'Notes/Plans/2026-06-18-plan.md',
         'Raw/Graphs/Vault Graph.md',
+        'Notes/Memory/MEMORY.md',
         'Index.md',
       ]);
     });
