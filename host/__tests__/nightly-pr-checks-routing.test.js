@@ -171,11 +171,21 @@ describe('nightly PR Checks routing', () => {
   });
 
   it('REQ-OPS-177: a workflow with missing proof runs even if the other workflows skip', () => {
-    assert.equal(evaluate(prChecks.jobs.summary.if, { needs: { changes: { outputs: { docs_only: 'true' } } } }), false);
-    assert.equal(evaluate(fuzz.jobs.fuzz.if, { needs: { 'docs-only': { outputs: { skip: '' } } } }), true);
-    const needs = { 'docs-only': { outputs: { skip: 'true' } } };
-    assert.equal(evaluate(codeql.jobs.analyze.if, { needs }), false);
-    assert.equal(evaluate(codeql.jobs.gate.if, { needs }), false);
+    const cases = [
+      [prChecks.jobs.changes, 'changes', 'docs_only', [prChecks.jobs.summary]],
+      [fuzz.jobs['docs-only'], 'docs-only', 'skip', [fuzz.jobs.fuzz]],
+      [codeql.jobs['docs-only'], 'docs-only', 'skip', [codeql.jobs.analyze, codeql.jobs.gate]],
+    ];
+    for (const [missing] of cases) {
+      for (const [decision, jobId, output, workloads] of cases) {
+        const skipStep = decision.steps.find(step => step.id === 'docs_skip');
+        const steps = { docs_eval: { outcome: 'success', outputs: { skip: decision === missing ? '' : 'true' } } };
+        steps.docs_skip = { outcome: evaluate(skipStep.if, { steps }) ? 'success' : 'skipped' };
+        const value = String(evaluate(decision.outputs[output], { steps }));
+        const needs = { [jobId]: { outputs: { [output]: value } } };
+        for (const workload of workloads) assert.equal(evaluate(workload.if, { needs }), decision === missing);
+      }
+    }
   });
 
   it('preserves every direct and reusable PR Checks entry point', () => {

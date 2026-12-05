@@ -1204,15 +1204,22 @@ async function verifyStockTranscriptControls(child, origin) {
       && goal.getAttribute('aria-pressed') === 'false' && getComputedStyle(loop).color === 'rgb(18, 52, 86)'
       && getComputedStyle(goal).color !== 'rgb(18, 52, 86)';
   })()`), Boolean);
+  const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
+  const press = async expression => {
+    await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    assert.ok(await page(`(() => { const button = ${expression}; if (!button?.checkVisibility()) return false; button.focus(); return document.hasFocus() && button.getRootNode().activeElement === button; })()`));
+    // Unlike the custom history-row keydown handler, native buttons need the
+    // Enter character event synthesized by CDP from the keydown text.
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', ...enter, text: '\r', unmodifiedText: '\r' });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
+  };
   const inputOffset = sessionWrites.length;
-  await page(`${workflowButton('Goal')}.focus()`);
-  const workflowEnter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
-  await send('Input.dispatchKeyEvent', { type: 'keyDown', ...workflowEnter });
-  await send('Input.dispatchKeyEvent', { type: 'keyUp', ...workflowEnter });
+  await press(workflowButton('Goal'));
   await until('Goal prefill keeps focus and puts the cursor after the command', () => page(`(() => {
-    const view = (${workflowEditor}).view;
-    return view.hasFocus && view.state.doc.toString() === '/goal ' && view.state.selection.main.head === 6;
-  })()`), Boolean);
+    const view = (${workflowEditor})?.view;
+    if (!view) return null;
+    return { focused: view.hasFocus, draft: view.state.doc.toString(), cursor: view.state.selection.main.head };
+  })()`), value => value?.focused && value.draft === '/goal ' && value.cursor === 6);
   await page(`(${workflowEditor}).replaceText('Keep this draft'); ${workflowButton('Goal')}.click();`);
   assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep this draft');
   assert.deepEqual(sessionWrites.slice(inputOffset), [], 'Goal prefill never submits a prompt');
@@ -1387,7 +1394,6 @@ async function verifyStockTranscriptControls(child, origin) {
     control?.focus();
     return !!control && list.activeElement === control;
   })()`), true, 'eligible history row must accept focus');
-  const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
   await send('Input.dispatchKeyEvent', { type: 'keyDown', ...enter });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
   await verifyIntent('trusted Enter on stock history', { generation, cwd, action: 'select', id: savedKeyboard });
@@ -1437,14 +1443,6 @@ async function verifyStockTranscriptControls(child, origin) {
   assert.equal((await setSummary({ messageCount: 0 })).visible, false, 'hide the sentinel even when only the summary count changes');
   assert.equal((await setSummary({ name: '(no messages)' })).visible, true, 'keep an authored name matching the sentinel even on an empty transcript');
   assert.equal((await setSummary({ name: null })).visible, false, 'return to the hidden sentinel without removing the picker');
-  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  const press = async expression => {
-    assert.ok(await page(`(() => { const button = ${expression}; if (!button?.checkVisibility()) return false; button.focus(); return document.hasFocus() && button.getRootNode().activeElement === button; })()`));
-    // Unlike the custom history-row keydown handler, native buttons need the
-    // Enter character event synthesized by CDP from the keydown text.
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', ...enter, text: '\r', unmodifiedText: '\r' });
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
-  };
   const openSessions = async () => {
     await press(picker);
     const mobilePlus = `${appRoot}?.querySelector('main.navigation-view .mobile-navigation-panel app-navigation-panel')?.shadowRoot?.querySelector('session-list')?.shadowRoot?.querySelector('${plus}')`;

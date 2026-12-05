@@ -2000,9 +2000,9 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 **Acceptance Criteria:**
 
-1. A same-repository feature PR synchronization into `develop` qualifies only for an allowlisted Markdown diff from the exact previous head and verified normal green CI on that prior head for the same PR and base. <!-- @impl: scripts/ci/docs-only-ci.mjs::evaluateDocsOnly --> <!-- @test: host/__tests__/docs-only-ci.test.js (REQ-OPS-003: exact previous normal CI and docs-only synchronize) -->
+1. A same-repository feature PR synchronization into `develop` qualifies only for an allowlisted Markdown diff from the exact previous head, with all three workflows verified normal and green on that prior head for the same PR and base. <!-- @impl: scripts/ci/docs-only-ci.mjs::evaluateDocsOnly --> <!-- @test: host/__tests__/docs-only-ci.test.js (REQ-OPS-003: exact previous normal CI and docs-only synchronize) -->
 2. Each workflow skips only its own workloads on affirmative evidence; missing or ambiguous evidence runs that workflow normally. An affirmative PR Checks skip issues no `test` summary or deployment receipt. <!-- @impl: .github/workflows/test.yml::changes --> <!-- @impl: .github/workflows/fuzz.yml::docs-only --> <!-- @impl: .github/workflows/codeql.yml::docs-only --> <!-- @test: host/__tests__/nightly-pr-checks-routing.test.js (REQ-OPS-003: skips workloads and receipt only on an affirmative docs-only decision) --> <!-- @test: host/__tests__/nightly-pr-checks-routing.test.js (REQ-OPS-177: a workflow with missing proof runs even if the other workflows skip) -->
-3. Each eligible workflow publishes the exact decision in current-attempt Jobs API step metadata. <!-- @impl: .github/workflows/test.yml::docs_skip --> <!-- @impl: .github/workflows/fuzz.yml::docs_skip --> <!-- @impl: .github/workflows/codeql.yml::docs_skip --> <!-- @manual: documentation/lanes/ci-cd.md#docs-only-synchronization -->
+3. Each eligible workflow publishes its exact `normal` or `skip` decision in current-attempt Jobs API step metadata. <!-- @impl: .github/workflows/test.yml::changes --> <!-- @impl: .github/workflows/fuzz.yml::docs-only --> <!-- @impl: .github/workflows/codeql.yml::docs-only --> <!-- @manual: documentation/lanes/ci-cd.md#docs-only-synchronization -->
 
 **Constraints:**
 
