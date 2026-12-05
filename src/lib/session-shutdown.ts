@@ -60,3 +60,7 @@ export function shutdownProjection(session: D1Session) {
 }
 
 export const snapshotPattern = /^[a-f0-9]{64}$/;
+
+export function hasConfirmedRetrySnapshot(job: SessionShutdown): boolean {
+  return snapshotPattern.test(job.snapshotId ?? '') || job.finalSaveConfirmed === true;
+}

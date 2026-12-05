@@ -1158,7 +1158,9 @@ it.each(['interrupted replacement', 'Resume'] as const)('REQ-SESSION-043: a conf
   }
   // All remote objects are individually readable, but a crash may have
   // interrupted their replacement before a generation-bound save completed.
-  expect((await bounded(f.retry(a))).status).toBe(202);
+  const refused = await bounded(f.retry(a));
+  expect(refused.status).toBe(409);
+  expect(await refused.json()).toMatchObject({ error: expect.stringContaining('Resume') });
   await vi.waitFor(async () => {
     expect(await repository.shutdownHead(f.owner)).toBeNull();
     expect((await f.batch())[a]).toMatchObject({ status: 'stopped', generation: 1, shutdownPhase: 'memory-not-merged' });

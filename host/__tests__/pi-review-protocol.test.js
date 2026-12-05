@@ -203,32 +203,61 @@ test('REQ-AGENT-170: a review opened during a run can submit triage without a se
 });
 
 test('REQ-AGENT-098/170: generic CI completion waits for the exact merge-conflict verdict, then releases one FIX', async t => {
+  for (const replaceMonitor of [false, true]) await t.test(replaceMonitor ? 'replacement' : 'original', async t => {
+    const f = fixture(t);
+    const app = f.application();
+    await app.emit('tool_result', f.push('round'));
+    await app.emit('agent_end');
+    f.terminal(app.messages[0], 'failure');
+    const verdict = f.entries.at(-1);
+    const generic = { ...verdict, content: '<task-notification><tool-use-id>round-ci</tool-use-id><status>Done</status><result>Could not run monitor.</result></task-notification>' };
+    f.entries.splice(f.entries.length - 1, 0, generic);
+    app.ctx.sessionManager.getBranch = () => f.entries.filter(entry => entry !== verdict);
+    await app.submit({ expectError: true });
+    await app.turn();
+    await app.emit('agent_settled');
+    assert.equal(f.status(), 'missing');
+    assert.deepEqual(app.messages.map(message => message.customType), ['pr-boundary-launch-plan', 'pr-boundary-triage-correction']);
+
+    // Only a verdict correlated with an exact launch on the active branch counts.
+    if (replaceMonitor) {
+      const launch = f.entries.find(entry => entry.message?.content?.some(part => part.id === 'round-ci'));
+      const tool = f.entries.find(entry => entry.message?.toolCallId === 'round-ci');
+      f.entries.push(
+        { ...launch, message: { ...launch.message, content: [{ ...launch.message.content[0], id: 'replacement-ci' }] } },
+        { ...tool, message: { ...tool.message, toolCallId: 'replacement-ci' } },
+        { ...verdict, content: verdict.content.replace('round-ci', 'replacement-ci') },
+      );
+    } else f.entries.push({ ...verdict });
+    await app.submit();
+    await app.turn();
+    await app.turn();
+    await app.emit('agent_settled');
+    assert.equal(f.status(), 'complete');
+    assert.deepEqual(app.messages.map(message => message.customType), [
+      'pr-boundary-launch-plan', 'pr-boundary-triage-correction', 'pr-boundary-triage-report', 'pr-boundary-fix-follow-up',
+    ]);
+    assert.match(app.messages[2].content, /CI_RESULT failure/);
+  });
+});
+
+test('REQ-AGENT-170: reopening after a missing verdict retains exact-head CI', async t => {
   const f = fixture(t);
   const app = f.application();
   await app.emit('tool_result', f.push('round'));
   await app.emit('agent_end');
-  f.terminal(app.messages[0], 'failure');
-  const verdict = f.entries.at(-1);
-  const generic = { ...verdict, content: '<task-notification><tool-use-id>round-ci</tool-use-id><status>Done</status><result>Could not run monitor.</result></task-notification>' };
-  f.entries.splice(f.entries.length - 1, 0, generic);
-  app.ctx.sessionManager.getBranch = () => f.entries.filter(entry => entry !== verdict);
-  await app.submit({ expectError: true });
+  f.terminal(app.messages[0]);
+  f.entries.at(-1).content = '<task-notification><tool-use-id>round-ci</tool-use-id><status>Failed</status></task-notification>';
   await app.turn();
-  await app.emit('agent_settled');
+  const reopened = f.application();
+  reopened.ctx.ui.select = async (_title, options) => {
+    assert.deepEqual(options, ['Launch review']);
+    return 'Launch review';
+  };
+  await reopened.emit('session_start');
+  assert.match(reopened.messages[0].content, /Start CI immediately/);
+  await reopened.submit({ expectError: true });
   assert.equal(f.status(), 'missing');
-  assert.deepEqual(app.messages.map(message => message.customType), ['pr-boundary-launch-plan', 'pr-boundary-triage-correction']);
-
-  // The actual verdict arrives later on the active branch, not merely in unfiltered history.
-  f.entries.push({ ...verdict });
-  await app.submit();
-  await app.turn();
-  await app.turn();
-  await app.emit('agent_settled');
-  assert.equal(f.status(), 'complete');
-  assert.deepEqual(app.messages.map(message => message.customType), [
-    'pr-boundary-launch-plan', 'pr-boundary-triage-correction', 'pr-boundary-triage-report', 'pr-boundary-fix-follow-up',
-  ]);
-  assert.match(app.messages[2].content, /CI_RESULT failure/);
 });
 
 test('REQ-AGENT-170: mixed and intervening tool results cannot authorize FIX', async t => {
@@ -245,18 +274,21 @@ test('REQ-AGENT-170: mixed and intervening tool results cannot authorize FIX', a
     await app.emit('agent_settled');
     assert.equal(f.status(), 'missing');
     assert.ok(!app.messages.some(message => message.customType === 'pr-boundary-fix-follow-up'));
+    await app.submit();
+    await app.turn();
+    assert.equal(f.status(), 'complete', 'a fresh submission can authorize FIX in the same round');
   }
 });
 
-test('REQ-AGENT-170: an index or worktree change after submission prevents FIX', async t => {
-  let clean = true;
+test('REQ-AGENT-170: a clean checkout change after submission prevents FIX', async t => {
   const f = fixture(t);
-  const app = f.application({ checkoutClean: async () => clean });
+  let checkout = f.identity.head;
+  const app = f.application({ checkoutClean: async (_repo, expected) => checkout === expected.head });
   await app.emit('tool_result', f.push('round'));
   await app.emit('agent_end');
   f.terminal(app.messages[0]);
   await app.submit();
-  clean = false;
+  checkout = 'b'.repeat(40);
   await app.turn();
   await app.emit('agent_settled');
   assert.equal(f.status(), 'missing');

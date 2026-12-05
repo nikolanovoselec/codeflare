@@ -76,7 +76,7 @@ type PrLookup = PrState | undefined | typeof PR_LOOKUP_FAILED;
 
 type Dependencies = {
   queryPr(repo: string, target?: string): Promise<PrLookup>;
-  checkoutClean?(repo: string): Promise<boolean>;
+  checkoutClean?(repo: string, expected: Pick<ReviewIdentity, "branch" | "head">): Promise<boolean>;
   queryHead?(repo: string, revision?: string): Promise<string | undefined>;
   queryBranch?(repo: string): Promise<string | undefined>;
   queryRepository?(repo: string): Promise<RepositoryIdentity | undefined>;
@@ -645,6 +645,7 @@ type ActiveRound = {
   ignoreAgentEnds: number;
   triageReminderDelivered?: boolean;
   ciRecoveryNoticeDelivered?: boolean;
+  deliveryCommand?: string;
   submission?: TriageSubmission;
   fixEligible?: boolean;
   fixBlockedReason?: string;
@@ -676,6 +677,7 @@ function roundFacts(ctx: ReviewContext, round: ActiveRound) {
     },
     reviewHead: round.identity.head,
     activeBoundaryToolUseId: round.boundaryToolUseId,
+    activeTriageToolUseId: round.submission?.toolUseId,
   });
 }
 
@@ -712,11 +714,13 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   };
   const refreshRound = (ctx: ReviewContext, round: ActiveRound) =>
     currentReview(ctx, dependencies, round.repo, undefined, undefined, round.createdPr);
-  const checkoutClean = dependencies.checkoutClean ?? (async (repo: string) => {
+  const checkoutClean = dependencies.checkoutClean ?? (async (repo: string, expected: Pick<ReviewIdentity, "branch" | "head">) => {
     try {
-      const { stdout } = await execFileAsync("git", ["status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"],
-        { cwd: repo, encoding: "utf8", timeout: 5_000 });
-      return String(stdout).length === 0;
+      const { stdout } = await execFileAsync("git", ["--no-optional-locks", "status", "--porcelain=v2", "--branch",
+        "--no-ahead-behind", "--untracked-files=all", "--ignore-submodules=none"], { cwd: repo, encoding: "utf8", timeout: 5_000 });
+      const lines = String(stdout).trimEnd().split("\n");
+      return lines.includes(`# branch.oid ${expected.head}`) && lines.includes(`# branch.head ${expected.branch}`)
+        && lines.every(line => line.startsWith("# "));
     } catch { return false; }
   });
   const ownsRound = (ctx: SessionContext, round: ActiveRound) => activeRound === round && rootSessionFile(ctx) === round.file;
@@ -753,7 +757,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         || !sameIdentity(refreshed.identity, round.identity)) {
         return message("The active review no longer has a verified exact PR head. No triage was accepted.", true);
       }
-      if (!await checkoutClean(round.repo) || !ownsRound(ctx, round) || signal?.aborted) {
+      if (!await checkoutClean(round.repo, round.identity) || !ownsRound(ctx, round) || signal?.aborted) {
         return message("Triage requires a verified clean index and worktree.", true);
       }
       if (round.submission) return message("Triage already submitted for this round. End without further tool calls.");
@@ -827,6 +831,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
           || exact.identity.branch !== saved.branch) continue;
         review = exact;
       } else if (!review || !exposureTargetsCheckedOutBranch(saved.command, review.identity)) continue;
+      if (saved.pr !== undefined && (review.identity.pr !== saved.pr || review.identity.repository !== saved.repository)) continue;
       recovery = { event: saved.event, command: saved.command, createdPr: target };
       break;
     }
@@ -923,6 +928,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         range,
         reviewers,
         ciEvent,
+        deliveryCommand: recovery?.command ?? command,
         ignoreAgentEnds: 1,
         launchRejectionsDelivered: new Set(),
       };
@@ -1085,8 +1091,14 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     if (facts.ciRequired && !facts.ciTerminal && facts.ciMonitorSettled) {
       if (!round.ciRecoveryNoticeDelivered) {
         round.ciRecoveryNoticeDelivered = true;
+        if (round.ciEvent && round.deliveryCommand) {
+          pi.appendEntry("pr-boundary-launch-blocked", { repo: round.repo, branch: round.identity.branch, head: round.identity.head,
+            repository: round.repository, pr: round.pr.number, boundaryToolUseId: round.boundaryToolUseId,
+            event: round.ciEvent, command: round.deliveryCommand, createdPrUrl: round.createdPr?.url,
+            ...(round.createdPr && { createdPrRevision: round.createdPr.revision ?? null }) });
+        }
         pi.sendMessage({ customType: "pr-boundary-triage-correction", display: true,
-          content: `PR #${round.pr.number} CI monitor ended without a verified verdict. Retrieve the completed monitor result; if none is recoverable, reopen the session and choose Launch review on the checkout. No review completion or FIX was recorded.` }, { deliverAs: "followUp", triggerTurn: false });
+          content: `PR #${round.pr.number} CI monitor ended without a verified verdict. Retrieve the completed monitor result first. If none is recoverable, stay in this round and use step 2 of the original plan to replace only that monitor for ${round.identity.head}. No review completion or FIX was recorded.` }, { deliverAs: "followUp", triggerTurn: false });
       }
     }
     const unresolvedLaunchIssues = facts.launchIssues.filter((issue) => issue.target === "ci-monitor"
@@ -1145,10 +1157,11 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       reportFixBlocked("PR identity changed or is no longer eligible");
       return;
     }
-    if (!await checkoutClean(round.repo)) {
+    if (!await checkoutClean(round.repo, round.identity)) {
       if (ownsRound(ctx, round)) {
+        round.submission = undefined;
         round.fixEligible = false;
-        reportFixBlocked("index or worktree is not verified clean");
+        reportFixBlocked("checkout identity, index or worktree is not verified");
       }
       return;
     }
@@ -1191,7 +1204,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (!round || !submission || !ownsRound(ctx, round)) return;
       const result = event.toolResults.find((result) => result.toolCallId === submission.toolUseId
         && result.toolName === SUBMIT_REVIEW_TRIAGE);
-      if (!result || event.toolResults.length !== 1 || event.continue) {
+      if (!result || event.toolResults.length !== 1) {
         round.submission = undefined;
         round.fixEligible = false;
         return;

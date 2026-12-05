@@ -888,6 +888,7 @@ export function reviewTranscriptFacts(input: {
   ci?: { repository: string; repo: string; prNumber: number; head: string };
   reviewHead?: string;
   activeBoundaryToolUseId?: string;
+  activeTriageToolUseId?: string;
 }): TranscriptFacts {
   const entries = input.entries ?? readEntries(input.sessionFile);
   const successfulToolIds = new Set(entries
@@ -1173,7 +1174,8 @@ export function reviewTranscriptFacts(input: {
     ? later.find((entry, index) => index > completionIndex
       && entry.type === "custom_message" && entry.customType === "pr-boundary-triage-report" && entry.display === true
       && entry.details?.head === window?.head && entry.details?.boundaryToolUseId === window?.boundaryToolUseId
-      && typeof entry.details?.submissionToolUseId === "string")
+      && typeof entry.details?.submissionToolUseId === "string"
+      && (!input.activeTriageToolUseId || entry.details.submissionToolUseId === input.activeTriageToolUseId))
     : undefined;
   const bypassed = later.some((entry) => /\bskip (?:the )?(?:review|verification)\b/i.test(userText(entry)));
   const fixDelivered = later.some((entry) => entry.type === "custom_message"

@@ -6,7 +6,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-05: Session memory recovery
 
-- [Confirmed unexpected exit](session-lifecycle.md#req-session-046-memory-recovery-after-an-unexpected-exit) before Hermes consolidation finishes retains the session as **Memory consolidation failed**. Retry checks saved R2 memory when no snapshot was pinned. Both cards keep the same failure label and Retry or Resume options regardless of reason.
+- [Confirmed unexpected exit](session-lifecycle.md#req-session-046-memory-recovery-after-an-unexpected-exit) before Hermes consolidation finishes retains the session as **Memory consolidation failed**. Retry requires a pinned snapshot or confirmed final save. Without either, the card still reports failure and Retry directs the user to Resume.
 
 ## 2026-12-05: Local Pi review triage
 

@@ -157,6 +157,12 @@ test('REQ-AGENT-317: publishes committed Todo state on tool results and resumes 
   assert.ok(!JSON.stringify(f.workflow()).includes('private todo'));
   f.resume();
   assert.equal(f.workflow().todo, 'active');
+  f.commitTodoEntry(entry('completed'));
+  f.emit('tool_result', { toolName: 'todo' });
+  assert.equal(f.workflow().todo, 'none');
+  f.commitTodoEntry(entry('in_progress'));
+  f.emit('tool_result', { toolName: 'todo' });
+  assert.equal(f.workflow().todo, 'active');
   f.commitTodoEntry(entry('completed', 'deleted'));
   f.commitTodoEntry({ type: 'message', message: { role: 'toolResult', toolName: 'todo', details: state('in_progress') } });
   f.emit('tool_result', { toolName: 'todo' });

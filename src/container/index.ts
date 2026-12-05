@@ -48,7 +48,7 @@ import { createHash } from 'node:crypto';
 import { AGENTS_SEEDED_CONFIGS } from '../lib/agent-seed.generated';
 import { getBucketOwnerStub, loadEnterpriseRouteConfig } from '../lib/access';
 import { isEnterpriseMode } from '../lib/subscription';
-import { mergeNeedsRetry, queuedStopTrigger, snapshotPattern, terminalFenced } from '../lib/session-shutdown';
+import { hasConfirmedRetrySnapshot, mergeNeedsRetry, queuedStopTrigger, snapshotPattern, terminalFenced } from '../lib/session-shutdown';
 import { DEFAULT_ROUTE_CONTEXT_WINDOW, SESSION_ID_PATTERN } from '../lib/constants';
 import { HERMES_UPLOAD_HOST, HermesRetention, isHermesUploadKey, type HermesAdmission, type HermesWriter } from '../lib/hermes-retention';
 import { getR2Url } from '../lib/r2-client';
@@ -2059,7 +2059,7 @@ export class container extends Container<Env> implements ContainerEnvState {
     };
     // Hashing independently copied objects cannot establish that an
     // unpinned checkpoint completed before this generation exited.
-    if (!snapshotId && job.finalSaveConfirmed !== true) {
+    if (!hasConfirmedRetrySnapshot(job)) {
       await failBeforeStart('unconfirmed-checkpoint');
       return;
     }

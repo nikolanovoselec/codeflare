@@ -1760,7 +1760,6 @@ describe('Pi marker-or-dialog review ingress', () => {
       { ...row, finding: 'low impact', decision: { action: 'defer', text: 'Deferred correction' } },
       { ...row, finding: 'unproven', decision: { action: 'reject', text: 'Rejected correction' } },
     ] });
-    await app.submit();
     await app.emit('agent_end');
     await app.emit('agent_settled');
     expect(readCompletion(input.identity).status).not.toBe('complete');
