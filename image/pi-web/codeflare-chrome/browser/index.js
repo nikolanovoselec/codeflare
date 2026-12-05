@@ -142,6 +142,10 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
       path: 'M14.4,6H20V16H13L12.6,14H7V21H5V4H14L14.4,6M14,14H16V12H18V10H16V8H14V10L13,8V6H11V8H9V6H7V8H9V10H7V12H9V10H11V12H13V10L14,12V14M11,10V8H13V10H11M14,10H16V12H14V10Z' },
   ];
   let editor;
+  const error = document.createElement('span');
+  error.className = 'codeflare-workflow-error';
+  error.setAttribute('role', 'alert');
+  const blocked = () => page.hasAttribute('data-codeflare-workflow-blocked');
   const current = () => {
     const { selectedMachine, selectedSession } = selection.getSnapshot();
     return selectedMachine?.id === 'local' && selectedSession?.id === boundId
@@ -154,7 +158,7 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
       const state = session && page.getAttribute(control.state);
       const active = state === control.active;
       const emptyGoal = state === 'none';
-      control.button.disabled = !(active || state === control.resume || (emptyGoal && editor?.view)) || !!control.pending;
+      control.button.disabled = blocked() || !(active || state === control.resume || (emptyGoal && editor?.view)) || !!control.pending;
       control.button.setAttribute('aria-pressed', String(active));
       control.button.title = active ? `Pause ${control.label}` : state === control.resume
         ? `Resume ${control.label}` : emptyGoal ? 'Set a goal' : `${control.label} unavailable`;
@@ -174,7 +178,8 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
     button.append(svg);
     button.addEventListener('click', async () => {
       const session = current();
-      if (!session || button.disabled || !button.isConnected) return;
+      if (!session || blocked() || button.disabled || !button.isConnected) return;
+      error.textContent = '';
       const state = page.getAttribute(control.state);
       if (state === control.empty) {
         const view = editor?.view;
@@ -191,10 +196,12 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
       control.pending = true;
       render();
       try {
-        await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ cwd: session.cwd, text }), signal: lifetimeSignal });
+        if (!response.ok || (await response.json())?.type !== 'done') throw new Error('Unconfirmed command');
       } catch {
-        // Keep the last confirmed state and never replay an uncertain command.
+        // Keep confirmed state and do not replay an uncertain command.
+        if (!lifetimeSignal.aborted && current()) error.textContent = `${control.label} command could not be confirmed.`;
       } finally {
         control.pending = false;
         render();
@@ -204,6 +211,7 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
   const mount = () => {
     const thinking = editor?.shadowRoot?.querySelector('[data-composer-action="thinking"]');
     if (!thinking) return;
+    if (error.parentNode !== editor.shadowRoot) editor.shadowRoot.append(error);
     let previous = thinking;
     for (const { button } of controls) {
       if (previous.nextElementSibling !== button) previous.after(button);
@@ -224,7 +232,7 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
   const shellObserver = new MutationObserver(attach);
   const stateObserver = new MutationObserver(render);
   shellObserver.observe(shell, { childList: true, subtree: true });
-  stateObserver.observe(page, { attributes: true, attributeFilter: [...controls.map(control => control.state), 'data-codeflare-conversation-change'] });
+  stateObserver.observe(page, { attributes: true, attributeFilter: [...controls.map(control => control.state), 'data-codeflare-conversation-change', 'data-codeflare-workflow-blocked'] });
   const unsubscribe = selection.subscribe(render);
   attach();
   lifetimeSignal.addEventListener('abort', () => {
@@ -233,6 +241,7 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
     stateObserver.disconnect();
     unsubscribe();
     for (const { button } of controls) button.remove();
+    error.remove();
   }, { once: true });
 }
 

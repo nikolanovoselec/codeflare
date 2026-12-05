@@ -803,7 +803,7 @@ export function createPiWebRuntime(options: {
         // Observe the private atomic report using the existing watcher.
         wrapperWatch = watch(runtimeDir, { persistent: false }, (_, file) => {
           if (file === 'wrapper.json' || file === 'owner.json') void rearmSelectedTerminal().catch(() => {});
-          if (file === workflowFile || file === 'owner.json' || file === null) workflowChanged?.();
+          if (file === workflowFile || file === 'chat.json' || file === 'owner.json' || file === null) workflowChanged?.();
         });
         wrapperWatch.on('error', () => {
           wrapperWatch?.close();

@@ -82,6 +82,7 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
   }, { cwd, agentDir, sessionManager });
 
   let replies = 0;
+  let blockNextTurn = false;
   const deliveredContinuations = new Set();
   const notifications = [];
   async function bind(session, mode) {
@@ -94,13 +95,16 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
       }
       replies++;
       const stream = createAssistantMessageEventStream();
+      const blocking = blockNextTurn;
+      blockNextTurn = false;
       const message = {
-        role: 'assistant', content: [{ type: 'text', text: 'Synthetic reply' }], api: model.api,
-        provider: model.provider, model: model.id, stopReason: 'stop', timestamp: Date.now(),
+        role: 'assistant', content: blocking ? [{ type: 'toolCall', id: 'loop-wait-fixture', name: 'todo_loop_block',
+          arguments: { reason: 'Waiting for an external check' } }] : [{ type: 'text', text: 'Synthetic reply' }], api: model.api,
+        provider: model.provider, model: model.id, stopReason: blocking ? 'toolUse' : 'stop', timestamp: Date.now(),
         usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
       };
-      stream.push({ type: 'done', reason: 'stop', message });
+      stream.push({ type: 'done', reason: message.stopReason, message });
       stream.end(message);
       return stream;
     };
@@ -171,11 +175,16 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
     await embedded.session.prompt('/loop resume');
     expectState(embedded.session, 'enabled');
     await status(embedded.session, 'active');
+    embedded.session.setActiveToolsByName([...new Set([...embedded.session.getActiveToolNames(), 'todo_loop_block'])]);
+    blockNextTurn = true;
+    await prompt(embedded.session, 2);
+    expectState(embedded.session, 'enabled');
+    await status(embedded.session, 'waiting');
     await embedded.session.prompt('/todoloop pause');
     expectState(embedded.session, 'paused');
     await status(embedded.session, 'PAUSED', '/loop status');
     writeFileSync(join(agentDir, 'todo-loop-off'), '');
-    await embedded.session.prompt('/loop resume');
+    await prompt(embedded.session, 1);
     expectState(embedded.session, 'unavailable');
     await status(embedded.session, 'DISABLED', '/loop status');
   } finally {

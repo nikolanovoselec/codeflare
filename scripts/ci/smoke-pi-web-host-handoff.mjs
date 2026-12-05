@@ -774,7 +774,19 @@ export default function (pi) {
           writeFileSync(`${file}.tmp`, JSON.stringify(report), { mode: 0o600 });
           renameSync(`${file}.tmp`, file);
         }
-        assert.deepEqual(await workflowFrame(connect()), { type: 'workflow-state', loop: 'paused', goal: 'active' });
+        const receiptClient = connect();
+        assert.deepEqual(await workflowFrame(receiptClient), { type: 'workflow-state', loop: 'paused', goal: 'active' });
+        const receipt = join(runtimeDir, 'chat.json');
+        const revoked = once(receiptClient, 'close', { signal: AbortSignal.timeout(3000) });
+        // Keep the receipt unavailable across the native writer's next sample.
+        const savedReceipt = `${receipt}.saved`;
+        renameSync(receipt, savedReceipt);
+        mkdirSync(receipt);
+        try { await revoked; }
+        finally {
+          rmSync(receipt, { recursive: true });
+          renameSync(savedReceipt, receipt);
+        }
         assert.equal((await request(stock, '/api/sessiond/health')).activeSessions, activeSessions);
         assert.deepEqual(calls, [], 'observing workflow state must not start a turn');
       } finally {

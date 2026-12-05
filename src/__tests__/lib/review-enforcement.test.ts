@@ -49,7 +49,7 @@ function write(repo: string, path: string, contents: string): void {
   writeFileSync(target, contents, 'utf8');
 }
 
-function fixture(options: { child?: boolean; sdd?: boolean } = {}) {
+function fixture(options: { child?: boolean; sdd?: boolean; docsCi?: boolean } = {}) {
   const home = tempRoot('review-home-');
   const repo = tempRoot('review-repo-');
   git(repo, 'init', '-q');
@@ -59,6 +59,9 @@ function fixture(options: { child?: boolean; sdd?: boolean } = {}) {
   git(repo, 'remote', 'add', 'origin', 'https://github.com/owner/repo.git');
   if (options.sdd !== false) write(repo, 'sdd/README.md', '# SDD\n');
   write(repo, 'README.md', '# Repo\n');
+  if (options.docsCi) for (const name of ['test', 'fuzz', 'codeql']) {
+    write(repo, `.github/workflows/${name}.yml`, `name: ${name}\n`);
+  }
   git(repo, 'add', '.');
   git(repo, 'commit', '-m', 'base');
   const base = git(repo, 'rev-parse', 'HEAD');
@@ -550,12 +553,22 @@ describe('Pi marker-or-dialog review ingress', () => {
     await expectAutomaticDeliveryPlan('git push origin feature');
   });
 
-  it.each(['skip', 'normal', 'pending', 'late', 'stale-attempt', 'stale-base', 'different-pr', 'different-before', 'promotion'] as const)(
+  it.each(['skip', 'normal', 'pending', 'unfinished-job', 'failed-job', 'late', 'stale-attempt', 'stale-base', 'different-pr', 'different-before', 'changed-workflow', 'mixed-update', 'promotion'] as const)(
     'REQ-AGENT-080: chooses the boundary launch from exact hosted CI evidence (%s)', async (scenario) => {
-      const input = fixture();
+      const input = fixture({ docsCi: true });
       const base = input.base;
-      const head = input.head;
-      const previous = 'a'.repeat(40);
+      if (scenario === 'changed-workflow') {
+        write(input.repo, '.github/workflows/fuzz.yml', 'name: changed-workflow\n');
+        git(input.repo, 'add', '.github/workflows/fuzz.yml');
+        git(input.repo, 'commit', '-m', 'change workflow before prose follow-up');
+      }
+      const previous = git(input.repo, 'rev-parse', 'HEAD');
+      write(input.repo, 'documentation/notes.md', '# Updated notes\n');
+      if (scenario === 'mixed-update') write(input.repo, 'src/review.ts', 'export const changed = false;\n');
+      git(input.repo, 'add', 'documentation', 'src');
+      git(input.repo, 'commit', '-m', 'follow-up');
+      const head = git(input.repo, 'rev-parse', 'HEAD');
+      input.head = input.pr.headRefOid = input.identity.head = head;
       const repo = { id: 100, full_name: 'owner/repo' };
       const target = scenario === 'promotion' ? 'main' : 'develop';
       input.pr.baseRefName = target;
@@ -583,12 +596,14 @@ describe('Pi marker-or-dialog review ingress', () => {
         const markerBase = id === 103 && scenario === 'stale-base' ? 'f'.repeat(40) : base;
         const markerPr = id === 103 && scenario === 'different-pr' ? 41 : 42;
         const before = id === 103 && scenario === 'different-before' ? 'b'.repeat(40) : previous;
-        const status = id === 103 && scenario === 'pending' ? 'queued' : 'completed';
+        const markerStatus = id === 103 && scenario === 'pending' ? 'queued' : 'completed';
+        const status = id === 103 && scenario === 'unfinished-job' ? 'in_progress' : markerStatus;
+        const conclusion = status === 'completed' ? id === 103 && scenario === 'failed-job' ? 'failure' : 'success' : null;
         return { total_count: 1, jobs: [{
           name: id === 101 ? 'Detect changed areas' : 'Docs-only CI decision', run_id: id,
-          run_attempt: run.run_attempt, head_sha: head, status, conclusion: status === 'completed' ? 'success' : null,
+          run_attempt: run.run_attempt, head_sha: head, status, conclusion,
           steps: [{ name: `codeflare-docs-ci/v1 ${verdict} pr=${markerPr} head=${head} base=${markerBase} before=${before} run=${id} attempt=1`,
-            status, conclusion: status === 'completed' ? 'success' : null }],
+            status: markerStatus, conclusion: markerStatus === 'completed' ? 'success' : null }],
         }] };
       };
       const app = await harness(input, [], { queryCiJson, ciSkipNow: () => now, sleep: async (ms: number) => { now += ms; } });

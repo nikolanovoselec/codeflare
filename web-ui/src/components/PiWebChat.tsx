@@ -94,7 +94,7 @@ function focusStockStartupPrompt(frame: HTMLIFrameElement, doc: Document, src: s
   } catch { /* The normal Open already revealed Chat. Never retry focus. */ }
 }
 
-function StockChatFrame(props: ConversationFeedback & { src: string; workflowState?: WorkflowState; keyboardInset: number; startupQuestion?: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: boolean) => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
+function StockChatFrame(props: ConversationFeedback & { src: string; workflowState?: WorkflowState; workflowBlocked: boolean; keyboardInset: number; startupQuestion?: boolean; onStartupReady?: PiWebChatProps['onStartupReady']; onStartupFailure?: (failed: boolean) => void; onPanelSize?: PiWebChatProps['onPanelSize'] }) {
   // Pi Web 1.202611.5 prefers a saved browser theme to the gateway default.
   // Return to the Codeflare default once per origin, before the stock frame reads storage.
   try {
@@ -289,16 +289,19 @@ function StockChatFrame(props: ConversationFeedback & { src: string; workflowSta
   createEffect(() => {
     const doc = feedbackDocument();
     const state = props.workflowState;
+    const blocked = props.workflowBlocked;
     if (!doc || loadedFrame?.contentDocument !== doc) return;
     const root = doc.documentElement;
     const clear = () => {
       root.removeAttribute('data-codeflare-loop-state');
       root.removeAttribute('data-codeflare-goal-state');
+      root.removeAttribute('data-codeflare-workflow-blocked');
     };
     if (state) {
       root.setAttribute('data-codeflare-loop-state', state.loop);
       root.setAttribute('data-codeflare-goal-state', state.goal);
     } else clear();
+    root.toggleAttribute('data-codeflare-workflow-blocked', blocked);
     onCleanup(clear);
   });
   const loaded = (frame: HTMLIFrameElement) => {
@@ -606,6 +609,8 @@ export default function PiWebChat(props: PiWebChatProps) {
         <Show when={frame()} keyed
           fallback={<p role="status">{props.status.chatUrl ? 'Chat could not be opened.' : 'Preparing Chat…'}</p>}>
           {source => <StockChatFrame src={source.src} workflowState={workflowSnapshot()?.source === source.src ? workflowSnapshot()?.state : undefined}
+            workflowBlocked={!!props.switchingTarget || props.status.surface !== 'chat'
+              || !['active', 'complete', 'cancelled', 'failed'].includes(props.status.phase)}
             conversationAction={props.conversationAction}
             onConversationChange={props.onConversationChange} keyboardInset={innerKeyboardInset()} startupQuestion={props.status.startupQuestion} onPanelSize={props.onPanelSize} onStartupReady={(...result) => {
             if (result[0]) source.budget.attempts = 0;

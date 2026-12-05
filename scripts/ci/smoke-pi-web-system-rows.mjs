@@ -761,6 +761,7 @@ let snapshotReads = [];
 let recoveryThinkingFixture = false;
 const modelWrites = [];
 const workflowCommands = [];
+let rejectWorkflowCommand = false;
 const projectsPath = 'api/machines/local/projects';
 const workspacesPath = `${projectsPath}/fixture-project/workspaces`;
 const gateway = new Map(Object.entries({
@@ -887,7 +888,7 @@ const server = createServer(async (req, res) => {
     }
     const status = { sessionId: snapshot, persisted: true, isStreaming: false, isCompacting: false, isBashRunning: false,
       pendingMessageCount: 0, tokens: { input: 100, output: 30, cacheRead: 0, cacheWrite: 0, total: 130 }, cost: 0,
-      contextUsage: { percent: 5, contextWindow: 2600 },
+      contextUsage: { tokens: 130, percent: 5, contextWindow: 2600 },
       ...(recoveryThinkingFixture && snapshot === bound ? { model: gatewayModels[0], thinkingLevel: 'low' } : {}),
     };
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -900,7 +901,8 @@ const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     workflowCommands.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ type: 'done' }));
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(rejectWorkflowCommand
+      ? { type: 'unsupported', message: 'Fixture rejection' } : { type: 'done' }));
     return;
   }
   const inbox = /^api\/machines\/local\/sessions\/([\w-]+)\/notifications$/.exec(scoped)?.[1];
@@ -1235,6 +1237,22 @@ async function verifyStockTranscriptControls(child, origin) {
   await page(`${workflowButton('Goal')}.click()`);
   await until('Goal runs its native pause command', () => workflowCommands.length, length => length >= 4);
   assert.deepEqual(workflowCommands.slice(2), [{ cwd, text: '/loop resume' }, { cwd, text: '/goal pause' }]);
+  await page(`document.documentElement.setAttribute('data-codeflare-workflow-blocked', '');`);
+  await until('handoff disables actions without discarding confirmed state', () => page(`
+    ${workflowButton('Loop')}?.disabled && ${workflowButton('Goal')}?.disabled
+    && ${workflowButton('Goal')}.getAttribute('aria-pressed') === 'true'`), Boolean);
+  await page(`${workflowButton('Goal')}.click(); document.documentElement.removeAttribute('data-codeflare-workflow-blocked');`);
+  assert.equal(workflowCommands.length, 4);
+  rejectWorkflowCommand = true;
+  try {
+    await until('Goal becomes available when handoff is lifted', () => page(`!${workflowButton('Goal')}.disabled`), Boolean);
+    await page(`${workflowButton('Goal')}.click()`);
+    await until('a rejected command is announced', () => page(`${workflowButtons}?.querySelector('[role="alert"]')?.textContent`),
+      text => text === 'Goal command could not be confirmed.');
+    assert.equal(workflowCommands.length, 5);
+    assert.equal(await page(`${workflowButton('Goal')}.getAttribute('aria-pressed')`), 'true');
+    assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep this draft');
+  } finally { rejectWorkflowCommand = false; }
   await page(`(${workflowEditor}).replaceText(''); delete document.documentElement.dataset.codeflareLoopState; delete document.documentElement.dataset.codeflareGoalState;`);
   await until('state loss disables both workflow controls', () => page(`${workflowButton('Loop')}?.disabled && ${workflowButton('Goal')}?.disabled`), Boolean);
 

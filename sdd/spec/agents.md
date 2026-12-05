@@ -388,8 +388,6 @@ These compatibility anchors resolve dated changelog references to retired review
 
 7. Each new or reopened Pi session starts with Todo Loop paused. Automatic continuation requires explicit `/loop resume` or `/todoloop resume` in that running session. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) --> <!-- @manual: documentation/lanes/container.md#agent-packaged-runtime-acceptance -->
 
-8. The managed Loop reports the native paused, enabled (including waiting), or unavailable state for the current Pi session without invoking a command. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) -->
-
 **Constraints:**
 
 - The upstream package is exact-pinned and SHA-512 integrity-locked. <!-- @impl: preseed/agents/pi/package-lock.json::node_modules/@dumbmice/pi-todo-loop -->
@@ -450,8 +448,6 @@ These compatibility anchors resolve dated changelog references to retired review
 5. The compact Goal footer reports the state and shows accumulated duration only while active. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111 AC7: publishes concise Goal status without changing accounting or continuation details) --> <!-- @manual: Agent packaged-runtime acceptance -->
 6. Progress and completion may change only the current Goal in its owned run; stale or unrelated calls cannot change it. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/178: progress rejects an owned run whose workflow session has been replaced) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-111/178: progress rejects empty, oversized, invalid, stale, inactive and non-owned reports without mutation) --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293: the prepared entrypoint lazily exposes Goal tools and shares session ownership with Plan) -->
 7. Starting Goal while Plan owns the session, or starting Plan while Goal owns it, is refused without replacing the incumbent workflow. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293: the prepared entrypoint lazily exposes Goal tools and shares session ownership with Plan) -->
-
-8. The managed Goal reports the canonical current-branch state on startup, reload, branch changes, and committed transitions, including automatic stops and completion. Resumability uses Goal’s native predicate; observation grants no action or change to continuation safety. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293/294: reports only canonical Goal workflow state) -->
 
 **Constraints:**
 
@@ -1029,8 +1025,6 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 5. Only the authenticated owner using the current eligible generation reaches that generation’s Chat transport. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (REQ-AGENT-272 AC5: submits, reads, and cancels only the owned generation’s exact handoff request) --> <!-- @test: src/__tests__/container/terminal-ws-relay.test.ts (REQ-AGENT-272 AC5: reconnect after Pi web’s private process exits cannot start a new generation) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (REQ-AGENT-272 AC5: stale stock prompts and reconnects cannot attach to a replacement writer) -->
 6. A cancellation request to the handoff API can preserve the current turn only before Abort is committed. <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272 AC6: cancellation before abort keeps the turn; after abort it cannot undo the stop) --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-272 AC3+AC6: stopping fences the terminal and aborts the admitted pre-stream turn before release) -->
 7. Chat opens even when the restored profile contains the bundled Pi Web Workflows registration. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (verifyRestoredBundledWorkflows) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#pi-chat-handoff-acceptance -->
-
-8. The existing Chat attention connection delivers the initial and changed native Loop and Goal states only for the confirmed, current Chat attachment. The parent applies validated snapshots only to that attachment’s same-origin Chat document and clears them on disconnect or replacement. This read-only observation neither opens nor selects a writer and carries no workflow content. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @impl: image/pi-web/handoff-extension.ts::publishWorkflow --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (REQ-AGENT-272 AC8: confines the attention upgrade to the current owner and generation) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection) -->
 
 **Constraints:**
 
@@ -1704,17 +1698,44 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. Vibe displays keyboard-operable Loop (`repeat`) and Goal (`flag-checkered`) buttons after Reasoning in the same style. Confirmed enabled or active state, including waiting, uses the Codeflare accent and a pressed accessibility state; inactive uses the normal button color. Unknown or unavailable controls are disabled. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-2. The buttons submit only the existing current-conversation pause or resume commands, prevent duplicate in-flight requests, and show changes only from confirmed Pi state. With no resumable goal, Goal focuses the composer and inserts `/goal ` only into an empty draft, without submitting. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-3. The controls clear on disconnect and never use state from another attachment, even during replacement or reconnect. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection) -->
+1. Keyboard-operable Loop (`repeat`) and Goal (`flag-checkered`) buttons match Reasoning and follow it in the Vibe composer. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+2. Confirmed enabled or active state, including waiting, uses the Codeflare accent and pressed accessibility state. Inactive uses the normal button color; unknown or unavailable controls are disabled. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+3. The buttons run only the current-conversation pause or resume commands, with duplicate requests blocked while in flight. They do not change state on command acknowledgment. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+4. Handoff disables actions when Chat does not accept work. A rejected or failed command is announced accessibly, without changing confirmed state, altering the draft, or retrying. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection) -->
+5. With no current Goal or only a completed Goal, Goal focuses the composer and prefills `/goal ` only into an empty draft, without submitting. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateWorkflowButtons --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+6. The controls use state only from the current same-origin Chat document. Disconnect or attachment replacement clears the old state. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272: scopes workflow snapshots to the current Chat document and connection) -->
 
 **Constraints:** Use the existing attachment-scoped Chat connection and command route. Do not patch Pi Web, add polling, or change standalone Chat and Terminal.
 
 **Priority:** P2
 
-**Dependencies:** [REQ-AGENT-111](#req-agent-111-native-todo-loop-workflow-in-pi-sessions), [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff), [REQ-AGENT-293](#req-agent-293-managed-goal-alongside-todo-loop)
+**Dependencies:** [REQ-AGENT-317](#req-agent-317-native-workflow-state-for-vibe-chat)
 
 **Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Chat wrapper tests](../../web-ui/src/__tests__/components/PiWebChat.test.tsx)
+
+**Status:** Planned
+
+---
+
+### REQ-AGENT-317: Native workflow state for Vibe Chat
+
+**Intent:** Expose only the native workflow state of the attached Chat.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Loop reports paused, enabled (including while waiting), or unavailable for the current Pi session without requiring a command. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) -->
+2. Goal reports the canonical current-branch state on startup, reload, branch changes, and committed transitions, using the native resumability rule. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::preparePiGoalSources --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-293/294: reports only canonical Goal workflow state) -->
+3. The existing Chat connection supplies initial and changed states only for the confirmed current attachment. Loss or invalidation of the writer receipt revokes the snapshot. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @impl: image/pi-web/handoff-extension.ts::publishWorkflow --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (REQ-AGENT-317: confines the attention upgrade to the current owner and generation) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyWorkflowState) -->
+
+**Constraints:** Observation does not open or select a writer, expose workflow content, or alter continuation policy.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-111](#req-agent-111-native-todo-loop-workflow-in-pi-sessions), [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff), [REQ-AGENT-293](#req-agent-293-managed-goal-alongside-todo-loop)
+
+**Verification:** Automated: [Loop](../../host/__tests__/pi-todo-loop-default-pause.test.js), [Goal](../../host/__tests__/pi-goal-review-control-patch.test.js), [Chat handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs)
 
 **Status:** Planned
 
@@ -6030,7 +6051,8 @@ None.
 
 1. Transcript correlation recognizes a matching exact-head `ci-monitor` call independently from reviewer state. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-068: recognizes one matching CI launch independently of reviewer completion) -->
 2. After the final launch, the plan ends the turn without foreground waiting, polling, resuming, or retrieving in-flight agents; native terminal notifications drive later turns. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::sendLaunchMessage --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (launches current contextual reviewers and CI and suppresses dialogs while active) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (activates subagent and emits independent launch waves before ending the boundary turn) -->
-3. For an existing same-repository feature PR into `develop`, the push boundary omits the CI monitor and CI triage wait only when all three hosted workflows report an exact PR, prior head, current head, base and current-attempt docs-only skip. Missing, mismatched or late evidence retains normal monitoring. An eligible skip does not change the review round's identity, selection, or reviewer completion gate. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::verifiedDocsCiSkip --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (REQ-AGENT-080: chooses the boundary launch from exact hosted CI evidence (%s)) -->
+3. A feature push to an existing `develop` PR omits CI monitoring and the CI wait only for three successful current-attempt decisions that match the PR, prior head, head and base, with a trusted workflow definition and exact docs-only diff. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::verifiedDocsCiSkip --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (REQ-AGENT-080: chooses the boundary launch from exact hosted CI evidence (%s)) -->
+4. A verified skip preserves reviewer selection, round identity and reviewer completion gating. Missing, stale, or late proof retains normal monitoring. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::verifiedDocsCiSkip --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (REQ-AGENT-080: chooses the boundary launch from exact hosted CI evidence (%s)) -->
 
 **Constraints:**
 

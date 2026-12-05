@@ -138,7 +138,6 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 5. A PR that changes a production dependency lockfile cannot pass when the changed dependency set contains a high-severity vulnerability. <!-- @impl: .github/workflows/test.yml::dependency-review --> <!-- @impl: .github/workflows/test.yml::summary --> <!-- @test: host/__tests__/develop-required-checks.test.js (REQ-OPS-053: dependency-review evidence policy) --> <!-- @test: host/__tests__/required-check-covers-every-lane.test.js (lists every job except itself in needs, so no lane escapes the merge gate) --> <!-- @test: host/__tests__/npm-security-lock-pins.test.js (keeps host transport lock above the patched GHSA-vp8m-p9jh-q5pm floor) --> <!-- @test: host/__tests__/npm-security-lock-pins.test.js (keeps UI transport lock above the patched GHSA-vp8m-p9jh-q5pm floor) --> <!-- @manual -->
 6. A Browser IDE extension change cannot pass the required PR status unless its owned validation suite succeeds. <!-- @impl: .github/workflows/test.yml::browser-ide --> <!-- @impl: scripts/ci/suites.mjs::SUITES --> <!-- @test: src/__tests__/ci/suite-gates.test.ts (REQ-OPS-003 AC6: Browser IDE extension suite ownership) -->
 7. PR Checks never build, scan, run, or publish the session container image; the deployment image workflow owns the complete-image build, packaged smoke, vulnerability scan, SBOM, and push. <!-- @impl: .github/workflows/test.yml::summary --> <!-- @impl: .github/workflows/container-image.yml::image --> <!-- @test: src/__tests__/ci/suite-gates.test.ts (REQ-OPS-002 AC7 + REQ-OPS-003 AC7: PR Checks never build images and deployment runs every packaged smoke gate) -->
-8. A same-repository feature PR synchronization into `develop` skips PR Checks workloads, Dependency Review, the `test` summary/receipt, Fuzz, and every CodeQL shard and its gate only if the exact previous-to-new head diff is allowlisted Markdown prose and the immediately previous head passed all three normal workflows for that same PR and base. Each workflow publishes its decision in current-attempt Jobs API step metadata. Missing, stale, ambiguous, or skip-only evidence leaves normal CI enabled. <!-- @impl: scripts/ci/docs-only-ci.mjs::evaluateDocsOnly --> <!-- @impl: .github/workflows/test.yml::changes --> <!-- @impl: .github/workflows/fuzz.yml::docs-only --> <!-- @impl: .github/workflows/codeql.yml::docs-only --> <!-- @test: host/__tests__/docs-only-ci.test.js (REQ-OPS-003: exact previous normal CI and docs-only synchronize) --> <!-- @test: host/__tests__/nightly-pr-checks-routing.test.js (REQ-OPS-003: skips workloads and receipt only on an affirmative docs-only decision) --> <!-- @manual: documentation/lanes/ci-cd.md#docs-only-synchronization -->
 
 **Constraints:**
 
@@ -152,8 +151,8 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 - Diff fallback verifies exact local base/head commits and selects all lanes. <!-- @impl: scripts/ci/path-filter-fallback.sh::changed_files --> <!-- @test: host/__tests__/nightly-pr-checks-routing.test.js (REQ-OPS-003: executes the fallback against exact commits and emits every lane) -->
 - Three isolated processes cover Flue native cases without overlap, with fresh workerd per case and unchanged assertions/deadlines. <!-- @test: src/__tests__/ci/flue-case-shard.test.ts (REQ-OPS-003: parallel Flue case ownership) --> <!-- @impl: src/__tests__/operators/fixtures/flue-case-shard.ts::createFlueCaseShard -->
 - Dependency Review covers the PR tree/main squash; registry audits require explicit full dispatch.
-- Outside the docs-only exception, `summary` publishes required `test`: failures or cancellations fail. Only unaffected lanes may skip on filtered runs; full runs exempt only PR-only Dependency Review.
-- The docs-only exception runs the evaluator from the exact PR base with read-only credentials. It does not change triggers, promotion, deployments, required checks, or the standalone Zizmor publisher.
+- `summary` publishes `test`: failure and cancellation fail; full runs exempt only PR-only Dependency Review.
+- On filtered runs, only unaffected lanes or the [docs-only exception](#req-ops-177-verified-docs-only-pr-updates) may skip.
 - [REQ-OPS-023](#req-ops-023-suite-results-are-gated-on-machine-readable-reports) owns Host receipts and teardown evidence; Workers-pool concurrency is unchanged.
 - [REQ-OPS-022](#req-ops-022-coverage-threshold-gate-fails-closed-on-missing-evidence) gates backend/frontend coverage on affected paths or full runs.
 
@@ -161,7 +160,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 **Dependencies:** None.
 
-**Verification:** Automated: [required-check-covers-every-lane](../../host/__tests__/required-check-covers-every-lane.test.js), [nightly-pr-checks-routing](../../host/__tests__/nightly-pr-checks-routing.test.js), [ci-workflow-hardening](../../host/__tests__/ci-workflow-hardening.test.js), [develop-required-checks](../../host/__tests__/develop-required-checks.test.js), [npm-security-lock-pins](../../host/__tests__/npm-security-lock-pins.test.js), [ci-sandbox-packages](../../host/__tests__/ci-sandbox-packages.test.js), [suite-gates](../../src/__tests__/ci/suite-gates.test.ts), [docs-only-ci](../../host/__tests__/docs-only-ci.test.js); Manual: [PR quality record inspection](../../documentation/lanes/ci-cd.md#pr-quality-record-inspection), [docs-only synchronization](../../documentation/lanes/ci-cd.md#docs-only-synchronization)
+**Verification:** Automated: [required-check-covers-every-lane](../../host/__tests__/required-check-covers-every-lane.test.js), [nightly-pr-checks-routing](../../host/__tests__/nightly-pr-checks-routing.test.js), [ci-workflow-hardening](../../host/__tests__/ci-workflow-hardening.test.js), [develop-required-checks](../../host/__tests__/develop-required-checks.test.js), [npm-security-lock-pins](../../host/__tests__/npm-security-lock-pins.test.js), [ci-sandbox-packages](../../host/__tests__/ci-sandbox-packages.test.js), [suite-gates](../../src/__tests__/ci/suite-gates.test.ts); Manual: [PR quality record inspection](../../documentation/lanes/ci-cd.md#pr-quality-record-inspection)
 
 **Status:** Implemented
 
@@ -628,7 +627,10 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 4. The fuzz workflow supports `workflow_dispatch`. <!-- @manual -->
 5. Root, frontend, and host fuzz dependencies use the shared lock-keyed, bounded-retry installer before their suites execute. <!-- @impl: .github/actions/install-deps/action.yml::runs --> <!-- @impl: .github/workflows/fuzz.yml::fuzz --> <!-- @test: host/__tests__/ci-workflow-hardening.test.js (shared CI components) --> <!-- @test: host/__tests__/install-deps.test.js (shared dependency installer contract) -->
 
-**Constraints:** Extended runs retain the workflow timeout; dependency installation remains bounded and retryable. Only the exact docs-only exception in [REQ-OPS-003](#req-ops-003-pr-checks-run-lint-test-typecheck-and-security-audit) skips the fuzz job; the workflow trigger is unchanged.
+**Constraints:**
+
+- Extended runs retain the workflow timeout; dependency installation remains bounded and retryable.
+- The [docs-only exception](#req-ops-177-verified-docs-only-pr-updates) skips the fuzz job without changing its triggers.
 
 **Priority:** P1
 
@@ -680,7 +682,8 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 **Constraints:**
 
-- CodeQL runs independently of the per-PR quality gates. Only the exact docs-only exception in [REQ-OPS-003](#req-ops-003-pr-checks-run-lint-test-typecheck-and-security-audit) skips its jobs; the workflow trigger is unchanged.
+- CodeQL runs independently of the per-PR quality gates.
+- The [docs-only exception](#req-ops-177-verified-docs-only-pr-updates) skips CodeQL jobs without changing its triggers.
 - CodeQL supplies the required status on `main`; native CodeQL is distinct from the Actions `Analyze` aggregate.
 
 **Priority:** P1
@@ -1984,6 +1987,33 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 **Dependencies:** None.
 
 **Verification:** Automated: [basic-image-tooling.test.js](../../host/__tests__/basic-image-tooling.test.js)
+
+**Status:** Implemented
+
+---
+
+### REQ-OPS-177: Verified docs-only PR updates
+
+**Intent:** Skip repeated CI workloads on proven prose-only feature updates without weakening promotion.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. A same-repository feature PR synchronization into `develop` qualifies only for an allowlisted Markdown diff from the exact previous head and verified normal green CI on that prior head for the same PR and base. <!-- @impl: scripts/ci/docs-only-ci.mjs::evaluateDocsOnly --> <!-- @test: host/__tests__/docs-only-ci.test.js (REQ-OPS-003: exact previous normal CI and docs-only synchronize) -->
+2. Each workflow skips only its own workloads on affirmative evidence; missing or ambiguous evidence runs that workflow normally. An affirmative PR Checks skip issues no `test` summary or deployment receipt. <!-- @impl: .github/workflows/test.yml::changes --> <!-- @impl: .github/workflows/fuzz.yml::docs-only --> <!-- @impl: .github/workflows/codeql.yml::docs-only --> <!-- @test: host/__tests__/nightly-pr-checks-routing.test.js (REQ-OPS-003: skips workloads and receipt only on an affirmative docs-only decision) --> <!-- @test: host/__tests__/nightly-pr-checks-routing.test.js (REQ-OPS-177: a workflow with missing proof runs even if the other workflows skip) -->
+3. Each eligible workflow publishes the exact decision in current-attempt Jobs API step metadata. <!-- @impl: .github/workflows/test.yml::docs_skip --> <!-- @impl: .github/workflows/fuzz.yml::docs_skip --> <!-- @impl: .github/workflows/codeql.yml::docs_skip --> <!-- @manual: documentation/lanes/ci-cd.md#docs-only-synchronization -->
+
+**Constraints:**
+
+- The evaluator runs from the exact PR base with read-only credentials.
+- Preserve triggers, required checks, promotion, deployment, and standalone Zizmor behavior.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-OPS-003](#req-ops-003-pr-checks-run-lint-test-typecheck-and-security-audit)
+
+**Verification:** Automated: [Docs-only evaluator](../../host/__tests__/docs-only-ci.test.js), [PR Checks routing](../../host/__tests__/nightly-pr-checks-routing.test.js); Manual: [Docs-only synchronization](../../documentation/lanes/ci-cd.md#docs-only-synchronization)
 
 **Status:** Implemented
 

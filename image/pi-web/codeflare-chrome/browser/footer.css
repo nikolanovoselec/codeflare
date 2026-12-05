@@ -67,6 +67,12 @@
   color: var(--codeflare-prompt-focus, var(--pi-accent));
 }
 
+:host(prompt-editor) .codeflare-workflow-error:not(:empty) {
+  display: block;
+  padding: 4px 8px;
+  color: var(--pi-danger, var(--pi-fg));
+}
+
 :host(prompt-editor) .codeflare-workflow-button > svg {
   width: 18px;
   height: 18px;

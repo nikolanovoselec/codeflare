@@ -39,7 +39,7 @@ describe('Vibe attention recovery', () => {
       receive(payload: object) { this.onmessage?.({ data: JSON.stringify({ type: 'workflow-state', ...payload }) }); }
     }
     vi.stubGlobal('WebSocket', AttentionSocket);
-    const [status, setStatus] = createSignal(active);
+    const [status, setStatus] = createSignal<typeof active | typeof waiting>(active);
     const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={status()} />);
     const attrs = (doc: Document) => ['loop', 'goal'].map(workflow => doc.documentElement.getAttribute(`data-codeflare-${workflow}-state`));
     const load = (url = CHAT_URL) => {
@@ -58,6 +58,11 @@ describe('Vibe attention recovery', () => {
       expect(attrs(doc)).toEqual(['paused', 'none']);
       first.receive({ loop: 'enabled', goal: 'active' });
       expect(attrs(doc)).toEqual(['enabled', 'active']);
+      setStatus(waiting);
+      expect(doc.documentElement.hasAttribute('data-codeflare-workflow-blocked')).toBe(true);
+      expect(attrs(doc)).toEqual(['enabled', 'active']);
+      setStatus(active);
+      expect(doc.documentElement.hasAttribute('data-codeflare-workflow-blocked')).toBe(false);
       first.receive({ loop: 'paused', goal: 'unverified' });
       first.receive({ loop: 'paused', goal: 'resumable', path: '/private' });
       expect(attrs(doc)).toEqual(['enabled', 'active']);
