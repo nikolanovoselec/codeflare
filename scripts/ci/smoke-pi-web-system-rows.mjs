@@ -756,6 +756,8 @@ const gatewayModels = [
   { provider: 'codeflare-gateway', id: 'cf-native-0001', name: 'Native Route - Approved native model' },
   { provider: 'codeflare-gateway', id: 'dynamic-0002', name: 'Dynamic Route - Approved dynamic route' },
 ];
+let snapshotFailures = [];
+let snapshotStatuses = [];
 const modelWrites = [];
 const projectsPath = 'api/machines/local/projects';
 const workspacesPath = `${projectsPath}/fixture-project/workspaces`;
@@ -871,6 +873,14 @@ const server = createServer(async (req, res) => {
   }
   const snapshot = /^api\/machines\/local\/sessions\/([\w-]+)\/transcript-snapshot$/.exec(scoped)?.[1];
   if (req.method === 'GET' && ids.includes(snapshot)) {
+    if (prefix === attachment && snapshot === bound) {
+      const failure = snapshotFailures.shift();
+      snapshotStatuses.push(failure ?? 200);
+      if (failure) {
+        res.writeHead(failure, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Fixture snapshot failure' }));
+        return;
+      }
+    }
     const status = { sessionId: snapshot, persisted: true, isStreaming: false, isCompacting: false, isBashRunning: false,
       pendingMessageCount: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0 };
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -1427,6 +1437,18 @@ async function verifyStockTranscriptControls(child, origin) {
     'embedded startup and explicit invalidation do not request terminal inventory');
   await verifyStandaloneStartup();
   await verifyEmbeddedDiscovery(true);
+
+  await verifyTranscriptSnapshotRecovery();
+
+  async function verifyTranscriptSnapshotRecovery() {
+    snapshotFailures = [503];
+    snapshotStatuses = [];
+    await send('Page.navigate', { url: app(bound) });
+    await until('transient snapshot failure retries without a click', () => snapshotStatuses, statuses => statuses.length >= 2);
+    await until('retried transcript is ready', () => page(`!!document.querySelector('pi-web-app')?.shadowRoot
+      ?.querySelector('chat-view[data-codeflare-history-ready]')`), Boolean);
+    assert.deepEqual(snapshotStatuses.slice(0, 2), [503, 200]);
+  }
 
   async function verifyEmbeddedDiscovery(rejectEarly) {
     const offset = startupEvents.length;

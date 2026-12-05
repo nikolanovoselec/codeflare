@@ -782,8 +782,9 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     ]);
     if (!branch || !fullSha(head)) return;
     const prior = await dependencies.queryPr(repo, branch);
-    // gh pr view can return the most recent closed or merged PR on this branch.
-    if (prior === undefined || (prior !== PR_LOOKUP_FAILED && ['CLOSED', 'MERGED'].includes(prior.state))) {
+    // Branch lookup can return history or a PR to another base. Neither
+    // disqualifies a newly created PR with a higher repository-local number.
+    if (prior !== PR_LOOKUP_FAILED) {
       beforeCreation.set(id, { repo, branch, head, priorNumber: prior?.number ?? 0 });
     }
   });
@@ -853,7 +854,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     if (process.env.ENTERPRISE_MODE !== 'active' && typeof toolUseId === 'string') {
       const candidate = compoundRestPrCandidate(event, ctx.cwd);
       if (candidate) {
-        const receipt = restPrReceipt(event, candidate.repository);
+        const receipt = restPrReceipt(event, candidate.repository, 'compound');
         if (receipt && creationCheckout?.repo === candidate.repo && receipt.number > creationCheckout.priorNumber) {
           await evaluate(ctx, candidate.repo, toolUseId, 'pr-create', candidate.command, receipt,
             consentedLaunch, isCurrent, creationCheckout);

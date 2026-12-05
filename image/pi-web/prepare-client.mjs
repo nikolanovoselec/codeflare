@@ -231,6 +231,20 @@ function patchPiWebStartupReads(source) {
   ]);
 }
 
+function patchPiWebSnapshotRecovery(source) {
+  // Reuse the stock bounded backoff and selection guard. Only the embedded
+  // transcript GET gains HTTP retries; writes and standalone recovery do not.
+  const embedded = 'location.pathname.startsWith(`/api/pi-web/`)';
+  const snapshot = 'if(e.recoverNetwork!==!0)await n();else{this.selectedSessionRecoveryTarget=e;try{await fh(n,()=>this.isCurrentRefreshTarget(e))}';
+  const retry = 'async function fh(e,t){';
+  const eligible = 'if(!(e instanceof ne)||r===void 0)throw e;';
+  return replaceReviewed(source, [
+    [snapshot, `if(e.recoverNetwork!==!0&&!${embedded})await n();else{this.selectedSessionRecoveryTarget=e;try{await fh(n,()=>this.isCurrentRefreshTarget(e),${embedded})}`],
+    [retry, 'async function fh(e,t,retrySnapshotHttp){'],
+    [eligible, 'if(r===void 0||!(e instanceof ne||retrySnapshotHttp&&e?.name===`HttpRequestError`&&[408,500,502,503,504].includes(e.status)))throw e;'],
+  ]);
+}
+
 const source = readFileSync(path, 'utf8');
 // Empty history can become ready without changing any rendered rows. Let the
 // embedding layout observe the stock Lit property without polling indefinitely.
@@ -239,7 +253,8 @@ const reflectedReadiness = 'C({type:Boolean,reflect:!0,attribute:`data-codeflare
 const updateHistory = 'updated(e){const handoff=this.codeflarePendingHandoff;';
 const notifyHistory = updateHistory + 'if(e.has(`historyReady`)||e.has(`sessionId`))this.dispatchEvent(new Event(`codeflare-transcript-readiness`,{bubbles:!0,composed:!0}));';
 const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebDialogDismissal,
-  patchPiWebManualAnswerHandoff, patchPiWebFilesChevron, patchPiWebStartupDiscovery, patchPiWebStartupReads].reduce((asset, patch) => patch(asset), source);
+  patchPiWebManualAnswerHandoff, patchPiWebFilesChevron, patchPiWebStartupDiscovery, patchPiWebStartupReads,
+  patchPiWebSnapshotRecovery].reduce((asset, patch) => patch(asset), source);
 const patched = replaceReviewed(chromePatched, [[readiness, reflectedReadiness], [updateHistory, notifyHistory]]);
 function patchPiWebStartupDocument(documentSource) {
   const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));

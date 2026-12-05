@@ -134,11 +134,12 @@ function fixture(t, enrollment = 'remote-candidate', target = 'owner/repo', loca
   };
 }
 
-for (const scenario of ['new', 'replacement', 'pre-existing', 'lookup unavailable', 'wrong repository', 'stale head', 'retargeted', 'Enterprise']) {
+for (const scenario of ['new', 'replacement', 'other base', 'pre-existing', 'lookup unavailable', 'wrong repository', 'stale head', 'retargeted', 'raw response', 'raw retargeted', 'bare receipt', 'extra output', 'Enterprise']) {
   test(`REQ-AGENT-036: compound PR creation used by #1617 (${scenario})`, async t => {
     const pr = { number: 42, state: 'OPEN', headRefName: 'feature', headRefOid: head, baseRefName: 'main' };
     const prompts = [];
     let livePr = scenario === 'replacement' ? { ...pr, number: 41, state: 'CLOSED' }
+      : scenario === 'other base' ? { ...pr, number: 41, baseRefName: 'topic' }
       : scenario === 'pre-existing' ? pr : scenario === 'lookup unavailable' ? PR_LOOKUP_FAILED : undefined;
     const app = fixture(t, 'remote-candidate', 'owner/repo', {
       context: { hasUI: true, ui: { select: async (_message, options) => { prompts.push(options); }, notify: () => {} } },
@@ -151,14 +152,19 @@ for (const scenario of ['new', 'replacement', 'pre-existing', 'lookup unavailabl
     if (scenario !== 'Enterprise') delete process.env.ENTERPRISE_MODE;
     const cwd = dirname(app.repo('compound', wire('remote')));
     const command = `cd compound; set -e; body=$(mktemp); trap 'rm -f "$body"' EXIT; cat > "$body" <<'EOF'\nBody\nEOF\ngh api --method POST repos/{owner}/{repo}/pulls -f head=feature -f base=main -f 'title=Fix checkout' -F body=@"$body" --jq '{number,html_url,head:.head.sha,base:.base.ref}'`;
-    const event = { toolCallId: 'compound-create', input: { command }, result: { stdout: JSON.stringify({
-      number: 42, html_url: `https://github.com/owner/${scenario === 'wrong repository' ? 'other' : 'repo'}/pull/42`, head, base: 'main',
-    }) } };
+    const html_url = `https://github.com/owner/${scenario === 'wrong repository' ? 'other' : 'repo'}/pull/42`;
+    const raw = scenario.startsWith('raw ');
+    const script = raw ? command.split(' --jq ')[0]
+      : scenario === 'extra output' ? command.replace('gh api ', 'echo receipt; gh api --silent ') : command;
+    const event = { toolCallId: 'compound-create', input: { command: script },
+      result: { stdout: scenario === 'bare receipt' ? html_url : JSON.stringify({ number: 42, html_url,
+        ...(raw ? { head: { sha: head }, base: { ref: 'main' } } : { head, base: 'main' }),
+      }) } };
     await app.emit('tool_call', cwd, event);
     livePr = { ...pr, headRefOid: scenario === 'stale head' ? 'b'.repeat(40) : head,
-      baseRefName: scenario === 'retargeted' ? 'develop' : 'main' };
+      baseRefName: scenario.endsWith('retargeted') ? 'develop' : 'main' };
     await app.emit('tool_result', cwd, event);
-    const launches = scenario === 'new' || scenario === 'replacement';
+    const launches = ['new', 'replacement', 'other base', 'raw response'].includes(scenario);
     if (launches) await app.emit('tool_result', cwd, event);
     assert.deepEqual(app.messages.map(({ customType, details }) => [customType, details.prNumber, details.head, details.ciEvent]),
       launches ? [['pr-boundary-launch-plan', 42, head, 'pr-create']] : []);
