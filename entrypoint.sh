@@ -868,7 +868,7 @@ restore_quarantine() {
 # Compose one flag family: rclone groups --filter ahead of --filter-from,
 # regardless of argv order. Never mix the two for a protected transfer.
 compose_rclone_filters() {
-    local phase="${1:-normal}" rule_index
+    local phase="${1:-normal}" skip_pi_preferences="${2:-0}" rule_index
     local effective="$CODEFLARE_RUNTIME_ROOT/sync/effective-${phase}.filter"
     if [ "$phase" != "bootstrap" ]; then
         prepare_managed_resource_filter || return 1
@@ -876,6 +876,9 @@ compose_rclone_filters() {
     local temporary
     temporary=$(mktemp "${effective}.XXXXXX") || return 1
     if (
+        if [ "$skip_pi_preferences" -eq 1 ]; then
+            printf '%s\n' '- /.pi/agent/settings.sync.json' || exit 1
+        fi
         if [ "$phase" != "bootstrap" ]; then
             cat "$MANAGED_RESOURCE_FILTER_FILE" || exit 1
             cat "$RECOVERY_FILTER_FILE" || exit 1
@@ -1424,7 +1427,11 @@ establish_bisync_baseline() {
 
         compose_rclone_filters || return 1
         pi_staged=0
-        sync_pi_preferences stage && pi_staged=1
+        if sync_pi_preferences stage; then
+            pi_staged=1
+        else
+            compose_rclone_filters normal 1 || return 1
+        fi
         BASELINE_OUTPUT=$(mktemp)
         # --use-server-modtime + --checkers 64: avoid the per-file mtime HEAD storm; see
         # the steady-state bisync below + AD88.
@@ -1469,7 +1476,7 @@ establish_bisync_baseline() {
 
         if [ $SYNC_RESULT -eq 0 ]; then
             rm -f "$BASELINE_OUTPUT"
-            if [ "$pi_staged" -eq 1 ]; then sync_pi_preferences apply || true; fi
+            if [ "$pi_staged" -eq 1 ]; then sync_pi_preferences apply || pi_staged=0; fi
             echo "[entrypoint] Step 2 complete: Bisync baseline established" | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log
             touch "$CODEFLARE_RUNTIME_ROOT/sync/bisync-initialized"
             hermes_result=0
@@ -1479,6 +1486,11 @@ establish_bisync_baseline() {
                 echo "[sync] WARNING: $SYNC_ERROR" | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log >&2
                 SYNC_STATUS="failed"
                 return "$hermes_result"
+            fi
+            if [ "$pi_staged" -eq 0 ]; then
+                SYNC_ERROR="Files synced, but Pi preferences persistence is incomplete"
+                SYNC_STATUS="failed"
+                return 65
             fi
             SYNC_STATUS="success"
             return 0
@@ -1592,7 +1604,11 @@ bisync_with_r2() {
     SYNC_OUTPUT="$CODEFLARE_RUNTIME_ROOT/sync/last-bisync-output.txt"
 
     local pi_staged=0
-    sync_pi_preferences stage && pi_staged=1
+    if sync_pi_preferences stage; then
+        pi_staged=1
+    else
+        compose_rclone_filters normal 1 || return 1
+    fi
     # Run bisync (includes recovery filter for dynamically excluded vanished files).
     # --use-server-modtime: compare via R2 LastModified from the bulk --fast-list rather
     # than each object's mtime metadata, which would cost a HEAD per file — the dominant
@@ -1634,10 +1650,17 @@ bisync_with_r2() {
         # A sync that rewrote a hook from R2 dropped its exec bit; restore it here so
         # the window is seconds rather than the rest of the daemon cycle.
         repair_hook_exec_bits
-        if [ "$pi_staged" -eq 1 ]; then sync_pi_preferences apply || true; fi
-        # Exit 65 preserves the existing incomplete-sync contract: ordinary
-        # files transferred, but the exact Hermes transfer did not complete.
-        persist_pi_hermes_memory || return 65
+        if [ "$pi_staged" -eq 1 ]; then sync_pi_preferences apply || pi_staged=0; fi
+        # Exit 65 means ordinary files transferred, but a preference or
+        # Hermes save did not complete.
+        if ! persist_pi_hermes_memory; then
+            SYNC_ERROR="Files synced, but Hermes memory persistence is incomplete"
+            return 65
+        fi
+        if [ "$pi_staged" -eq 0 ]; then
+            SYNC_ERROR="Files synced, but Pi preferences persistence is incomplete"
+            return 65
+        fi
         return 0
     fi
     return $RESULT
@@ -1710,13 +1733,13 @@ run_daily_vault_session_compaction() {
 
     local transfer_result=0
     bisync_with_r2 "" || transfer_result=$?
-    # A failed Hermes transfer does not undo a successful archive transfer.
+    # Incomplete preferences or memory do not undo a successful archive transfer.
     if [ "$transfer_result" -ne 0 ] && [ "$transfer_result" -ne 65 ]; then
         echo "[session-compaction] WARNING: compaction bisync failed" >&2
         return 1
     fi
     if [ "$transfer_result" -eq 65 ]; then
-        echo "[session-compaction] WARNING: archive synced; Hermes persistence incomplete" >&2
+        echo "[session-compaction] WARNING: archive synced; preference or memory persistence incomplete" >&2
     fi
     rm -rf -- "$state_dir" || return 1
     printf '%s\n' "$today" > "${stamp}.tmp" && mv -f "${stamp}.tmp" "$stamp" || return 1
@@ -1869,7 +1892,7 @@ start_sync_daemon() {
             run_vault_session_compaction_after_sync "$BISYNC_CYCLE_TRIGGER"
         elif [ "$SYNC_RESULT" -eq 65 ]; then
             CONSECUTIVE_FAILURES=0
-            update_sync_status "failed" "Files synced, but Hermes memory persistence is incomplete"
+            update_sync_status "failed" "${SYNC_ERROR:-Files synced, but Hermes memory persistence is incomplete}"
         else
             if [ "${BISYNC_DISK_BLOCKED:-0}" = "1" ] || [ -f "$CODEFLARE_RUNTIME_ROOT/sync/disk-space-blocked" ]; then
                 update_sync_status "failed" "Local disk full. Free local disk space, then click the cloud Sync now button to retry." || echo "[sync] Cannot publish disk-space status; sync remains blocked" >&2
@@ -1895,7 +1918,7 @@ start_sync_daemon() {
                     continue
                 elif [ "$?" -eq 65 ]; then
                     CONSECUTIVE_FAILURES=0
-                    update_sync_status "failed" "Files synced, but Hermes memory persistence is incomplete"
+                    update_sync_status "failed" "${SYNC_ERROR:-Files synced, but Hermes memory persistence is incomplete}"
                     BISYNC_IN_FLIGHT=
                     continue
                 fi

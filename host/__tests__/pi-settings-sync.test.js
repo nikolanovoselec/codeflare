@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
@@ -86,6 +86,7 @@ describe('REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip', () =
       writeFileSync(join(home, projected), JSON.stringify({ theme: 'remote', smartCompact: { autoTrigger: false } }));
       const lock = join(home, `${settings}.lock`);
       mkdirSync(lock);
+      helper('restore', home, 1);
       helper('apply', home, 1);
       helper('stage', home, 1);
       assert.equal(JSON.parse(readFileSync(join(home, projected), 'utf8')).theme, 'remote');
@@ -100,6 +101,16 @@ describe('REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip', () =
       writeFileSync(join(home, settings), JSON.stringify({ ...merged, theme: 'edited while syncing' }));
       helper('apply', home);
       assert.equal(JSON.parse(readFileSync(join(home, settings), 'utf8')).theme, 'edited while syncing');
+      const past = new Date(Date.now() - 60_000);
+      mkdirSync(lock);
+      utimesSync(lock, past, past);
+      helper('restore', home);
+      assert.equal(JSON.parse(readFileSync(join(home, settings), 'utf8')).theme, 'other session');
+      helper('stage', home);
+      const savedProjection = readFileSync(join(home, projected));
+      writeFileSync(join(home, settings), JSON.stringify({ list: Array(700_000).fill(0) }));
+      helper('stage', home, 1);
+      assert.deepEqual(readFileSync(join(home, projected)), savedProjection);
     });
   }
 });

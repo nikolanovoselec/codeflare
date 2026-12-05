@@ -747,6 +747,26 @@ export default function (pi) {
     assert.equal((await snapshot(8000)).status.sessionId, id);
     http.request = nativeHttpRequest;
     restoreSpawn();
+    if (triageOnly) {
+      const events = connectEvents();
+      const liveReports = [];
+      try {
+        events.on('message', data => {
+          const event = JSON.parse(data.toString());
+          if (event.type === 'message.append' && event.message?.customType === 'pr-boundary-triage-report') liveReports.push(event.message);
+        });
+        await once(events, 'open', { signal: AbortSignal.timeout(5000) });
+        assert.equal((await api(`${ref}/prompt`, 200, { cwd, text: seed })).accepted, true);
+        await until('Chat receives the committed triage report live', () => liveReports.length);
+        await until('Chat settles the triage turn', async () => await writer() === 'idle');
+        const committed = (await snapshot()).page.messages.filter(message => message.customType === 'pr-boundary-triage-report');
+        assert.equal(committed.length, 1);
+        assert.deepEqual(liveReports.map(({ entryId, content }) => ({ entryId, content })),
+          [{ entryId: committed[0].entryId, content: liveTriage }]);
+        assert.deepEqual(calls, [seed]);
+      } finally { events.terminate(); }
+      return;
+    }
     const connectAttention = (path = activeApp, headers = {}) => {
       const client = new WebSocket(`${origin.replace('http:', 'ws:')}${path}/_attention`, { handshakeTimeout: 2000,
         headers: { ...browserHeaders, origin, ...headers } });
@@ -1114,32 +1134,13 @@ export default function (pi) {
       ] }, 30_000);
     }
     if (!ambiguous) {
-      const triageEvents = triageOnly ? connectEvents() : undefined;
-      const liveReports = [];
-      try {
-        if (triageEvents) {
-          triageEvents.on('message', data => {
-            const event = JSON.parse(data.toString());
-            if (event.type === 'message.append' && event.message?.customType === 'pr-boundary-triage-report') liveReports.push(event.message);
-          });
-          await once(triageEvents, 'open', { signal: AbortSignal.timeout(5000) });
-        }
-        const seedResult = retryOnly ? await prompt(seed) : await api(`${ref}/prompt`, 200, {
-          cwd, text: seed, attachments: [inlineImageFixture()],
-        });
-        assert.equal(seedResult.accepted, true);
-        await until('normal saved Chat reply', async () => await writer() === 'idle' &&
-          text(messages(readFileSync(path, 'utf8')).at(-1)?.content) === reply);
-        if (triageEvents) {
-          await until('Chat receives the committed triage report live', () => liveReports.length);
-          const committed = (await snapshot()).page.messages.filter(message => message.customType === 'pr-boundary-triage-report');
-          assert.equal(committed.length, 1);
-          assert.deepEqual(liveReports.map(({ entryId, content }) => ({ entryId, content })),
-            [{ entryId: committed[0].entryId, content: liveTriage }]);
-        }
-      } finally { triageEvents?.terminate(); }
+      const seedResult = retryOnly ? await prompt(seed) : await api(`${ref}/prompt`, 200, {
+        cwd, text: seed, attachments: [inlineImageFixture()],
+      });
+      assert.equal(seedResult.accepted, true);
+      await until('normal saved Chat reply', async () => await writer() === 'idle' &&
+        text(messages(readFileSync(path, 'utf8')).at(-1)?.content) === reply);
       assert.deepEqual(calls, [seed]);
-      if (triageOnly) return;
       if (!retryOnly) assert.equal(seedHadImage, true, 'the above-1 MiB JPEG reaches the model inline');
       if (!retryOnly) {
         const beforeTree = lastInput();

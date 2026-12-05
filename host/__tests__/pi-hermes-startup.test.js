@@ -425,11 +425,12 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
       ...['initial_sync_from_r2', 'run_initial_r2_restore', 'configure_pi_hermes_memory',
         'complete_managed_curation_startup', 'run_managed_curation_startup'].map(functionSource),
       'compose_rclone_filters() { RCLONE_EFFECTIVE_FILTERS=(); }',
-      `timeout() { return ${restoreExit}; }`,
+      `timeout() { touch "$USER_HOME/restore-attempted"; return ${restoreExit}; }`,
       'cleanup_rclone_conflicts() { return "$3"; }',
       'validate_coding_agent_selection() { :; }',
       'lay_down_agent_seed_preseed() { :; }',
       'update_sync_status() { :; }',
+      'restore_pi_preferences() { touch "$USER_HOME/preferences-restored"; }',
       'run_post_restore_startup() { printf started > "$USER_HOME/configured"; }',
       'establish_bisync_baseline() { printf started > "$USER_HOME/baseline"; }',
       'CODEFLARE_R2_RESTORE_FLAG_FILE="$CODEFLARE_RUNTIME_ROOT/restore-verified"',
@@ -446,9 +447,13 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
       CODEFLARE_RUNTIME_ROOT: fx.runtime, SESSION_MODE: 'advanced', SESSION_ID: sessionId,
       CODEFLARE_SESSION_WORKSPACE: 'terminal', CODEFLARE_OPERATOR_SESSION: '', CODEFLARE_POLICY_STATUS_FILE: '',
       CODEFLARE_HERMES_PERSISTENCE: 'new', PI_WARM_EXTENSIONS_DIR: imageAdapterDir,
-      REMOTE_CURATION_ACTIVE: 'false', ENTERPRISE_MODE: '',
+      REMOTE_CURATION_ACTIVE: 'false', ENTERPRISE_MODE: '', CODEFLARE_HERMES_UPLOAD_ENDPOINT: '',
+      MANAGED_RESOURCE_POLICY: 'mutable',
     } });
-    assert.notEqual(result.status, 0, result.stdout);
+    assert.equal(result.status, restoreExit === 124 ? 124 : 1, result.stderr);
+    assert.equal(existsSync(join(fx.home, 'restore-attempted')), true);
+    assert.match(result.stdout, restoreExit === 124 ? /rclone sync timed out/ : /rclone sync R2→local failed with code 7/);
+    assert.equal(existsSync(join(fx.home, 'preferences-restored')), false);
     assert.equal(existsSync(join(fx.home, 'configured')), false);
     assert.equal(existsSync(join(fx.home, 'release-result')), false);
     assert.equal(existsSync(join(fx.home, 'baseline')), false);

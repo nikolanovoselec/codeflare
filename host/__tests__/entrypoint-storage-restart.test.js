@@ -231,6 +231,28 @@ it('REQ-STOR-002 AC1/AC2/AC3: S3 restores ordinary, config, dotfile and full-wor
   }
 });
 
+it('a locked Pi settings save reports incomplete without blocking ordinary sync or replacing remote preferences', async t => {
+  const fx = fixture(t);
+  await s3Fixture(t, fx);
+  const live = '.pi/agent/settings.json';
+  const projected = '.pi/agent/settings.sync.json';
+  const remote = async key => (await fx.run(`rclone cat r2:bucket/${key} --config "$RCLONE_CONFIG"`)).stdout;
+  fx.put(fx.home, live, '{"theme":"saved"}');
+  fx.put(fx.home, 'Uploads/sentinel.txt', 'unchanged');
+  await fx.run('establish_bisync_baseline');
+  fx.put(fx.home, live, '{"theme":"latest"}');
+  fx.put(fx.home, projected, '{"theme":"stale-local-projection"}');
+  fx.put(fx.home, 'Uploads/ordinary.txt', 'ordinary file');
+  const lock = join(fx.home, `${live}.lock`);
+  mkdirSync(lock);
+  await fx.run('rc=0; bisync_with_r2 "" || rc=$?; test "$rc" = 65; test "$SYNC_ERROR" = "Files synced, but Pi preferences persistence is incomplete"');
+  assert.equal(await remote('Uploads/ordinary.txt'), 'ordinary file');
+  assert.deepEqual(JSON.parse(await remote(projected)), { theme: 'saved' });
+  rmSync(lock, { recursive: true });
+  await fx.run('bisync_with_r2 ""');
+  assert.deepEqual(JSON.parse(await remote(projected)), { theme: 'latest' });
+});
+
 it('REQ-STOR-256 AC2: checksum restore skips unchanged baked payload and downloads changed same-size remote bytes', async t => {
   const fx = fixture(t);
   const peer = await s3Fixture(t, fx);

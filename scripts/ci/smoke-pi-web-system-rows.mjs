@@ -762,6 +762,8 @@ let recoveryThinkingFixture = false;
 let streamingFixture = false;
 let reviewTriageFixture = false;
 let reviewTriageSaved = false;
+let reportSnapshots = 0;
+let allowTriageJoin;
 const { WebSocketServer } = stockRequire('ws');
 const triageSockets = new WebSocketServer({ noServer: true });
 const triageReport = { role: 'custom', customType: 'pr-boundary-triage-report', entryId: 'triage-report',
@@ -907,13 +909,15 @@ const server = createServer(async (req, res) => {
     res.flushHeaders();
     if (prefix === standalone || snapshot === bound) await delay(100);
     const messages = reviewTriageFixture && snapshot === bound && prefix === attachment ? [
-      // The same committed row is returned after reconnect.
-      ...(reviewTriageSaved ? [triageReport] : []),
       { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-reminder', content: 'Review is ready for triage. Call `submit_review_triage`.' },
       { role: 'custom', customType: 'pr-boundary-fix-follow-up', entryId: 'triage-fix', display: false, content: 'Internal FIX handoff fixture' },
       { role: 'custom', customType: 'unrelated-diagnostic', entryId: 'other-diagnostic', content: 'Unrelated system fixture' },
+      // The same committed live row is returned at the saved tail after reconnect.
+      ...(reviewTriageSaved ? [triageReport] : []),
     ] : [];
-    res.end(JSON.stringify({ page: { messages, start: 0, total: messages.length }, status, seq: messages.includes(triageReport) ? 1 : 0, partial: false }));
+    const includesReport = messages.includes(triageReport);
+    if (includesReport) reportSnapshots++;
+    res.end(JSON.stringify({ page: { messages, start: 0, total: messages.length }, status, seq: includesReport ? 1 : 0, partial: null }));
     return;
   }
   if (req.method === 'POST' && prefix === attachment && scoped === `api/machines/local/sessions/${bound}/abort`) {
@@ -1039,6 +1043,7 @@ async function verifyStockTranscriptControls(child, origin) {
   const sessionWrites = [];
   const startupRequests = new Map();
   const startupEvents = [];
+  const triageFrames = [];
   const cdp = connectDevTools(child, ({ method, params }) => {
     if (method === 'Network.requestWillBeSent') {
       const { requestId, request: { method, url, postData, headers } } = params;
@@ -1061,6 +1066,8 @@ async function verifyStockTranscriptControls(child, origin) {
     } else if (method === 'Network.loadingFinished') {
       const pathname = startupRequests.get(params.requestId);
       if (pathname) startupEvents.push({ pathname, finished: true });
+    } else if (method === 'Network.webSocketFrameReceived' && reviewTriageFixture && params.response.payloadData.includes(triageReport.entryId)) {
+      triageFrames.push(JSON.parse(params.response.payloadData));
     }
   });
   const { targetInfos } = await cdp('Target.getTargets');
@@ -1717,30 +1724,48 @@ async function verifyStockTranscriptControls(child, origin) {
   await verifyVisibleReviewTriage();
   async function verifyVisibleReviewTriage() {
     reviewTriageFixture = true;
+    reportSnapshots = 0;
+    const firstRequest = startupEvents.length;
+    let openSocket;
+    allowTriageJoin = new Promise(resolve => { openSocket = resolve; });
     try {
       await reload();
       const tableVisible = () => page(`(() => {
-        const root = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view')?.shadowRoot;
+        const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view');
+        const root = chat?.shadowRoot;
         const parts = [...(root?.querySelectorAll('formatted-text') ?? [])];
         const tables = parts.flatMap(part => [...(part.shadowRoot?.querySelectorAll('table') ?? [])])
           .filter(x => x.checkVisibility() && x.textContent.includes('Stop diagnostics'));
         const reminders = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('Review is ready for triage'));
         const privateMessage = parts.some(part => part.checkVisibility() && /Internal FIX handoff fixture|Unrelated system fixture/.test(part.shadowRoot?.textContent ?? ''));
         return { ready: reminders.length === 1 && !privateMessage, reports: tables.length,
+          received: chat?.messages?.filter(row => row.entryId === 'triage-report').map(row => row.role),
           hasDecision: tables[0]?.querySelectorAll('tbody td').length === 5 && tables[0].textContent.includes('Add request ID | stage') };
       })()`);
       await until('the fresh Chat shows its initial snapshot before the report', tableVisible,
         view => view?.ready && view.reports === 0);
+      openSocket();
       await until('the fresh Chat subscribes to live events', () => triageSockets.clients.size, size => size === 1);
+      // The stock client catches up after socket open; don't publish into the
+      // initial snapshot race. Wait for its post-open transcript refresh too.
+      await until('Chat completes its socket-join snapshot', () => startupEvents.slice(firstRequest)
+        .filter(event => event.finished && event.pathname.endsWith(`/${bound}/transcript-snapshot`)).length,
+        count => count >= 2);
       const load = (await state()).loadedAt;
-      for (const socket of triageSockets.clients) socket.send(JSON.stringify({ type: 'message.append', message: triageReport, seq: 1 }));
-      await until('structured review triage renders inline without a reload', tableVisible, view => view?.ready && view.reports === 1 && view.hasDecision);
-      assert.equal((await state()).loadedAt, load);
+      const frame = { type: 'message.append', message: triageReport, seq: 1 };
       reviewTriageSaved = true;
+      for (const socket of triageSockets.clients) socket.send(JSON.stringify(frame));
+      await until('Chromium receives the triage frame', () => triageFrames.length, count => count === 1);
+      assert.deepEqual(triageFrames[0], frame);
+      await until('structured review triage renders inline without a reload', tableVisible, view => view?.ready && view.reports === 1 && view.hasDecision);
+      assert.equal(reportSnapshots, 0, 'no snapshot may supply the report before live rendering');
+      assert.equal((await state()).loadedAt, load);
       await reload();
       await until('the committed triage report renders once after reconnect', tableVisible, view => view?.ready && view.reports === 1 && view.hasDecision);
     } finally {
       reviewTriageFixture = false;
+      openSocket();
+      allowTriageJoin = undefined;
       reviewTriageSaved = false;
       for (const socket of triageSockets.clients) socket.terminate();
     }
@@ -1976,7 +2001,10 @@ server.on('upgrade', (req, socket, head) => {
     socket.destroy();
     return;
   }
-  triageSockets.handleUpgrade(req, socket, head, () => {});
+  void (allowTriageJoin ?? Promise.resolve()).then(() => {
+    if (!reviewTriageFixture || socket.destroyed) { socket.destroy(); return; }
+    triageSockets.handleUpgrade(req, socket, head, () => {});
+  });
 });
 
 const profile = await mkdtemp(join(tmpdir(), 'pi-web-system-rows-'));

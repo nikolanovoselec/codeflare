@@ -417,9 +417,6 @@ R2 persistence, rclone bisync, quotas, and file browser.
 2. The full sync scope (`full`) syncs the entire workspace directory, excluding dependency-install directories. <!-- @impl: entrypoint.sh::SYNC_MODE --> <!-- @test: host/__tests__/entrypoint-hooks-merge.test.js (workspaceSyncEnabled scope (REQ-STOR-011)) -->
 3. The metadata sync scope (`metadata`) syncs only the agent-config files (per-repo agent instruction files and the per-repo agent rule directory). <!-- @impl: entrypoint.sh::SYNC_MODE --> <!-- @test: host/__tests__/entrypoint-hooks-merge.test.js (workspaceSyncEnabled scope (REQ-STOR-011)) -->
 4. Every sync scope excludes the [documented caches, logs, ephemeral data, root Pi work-evidence, dependency trees, build artifacts, regenerable state, vendor credential caches and disposable Temporary checkout/download paths](../../documentation/lanes/storage-and-sync.md#whats-synced-vs-excluded-req-stor-011). Ordinary Temporary and Uploads content remains persistent. <!-- @impl: entrypoint.sh::RCLONE_FILTERS_COMMON --> <!-- @test: host/__tests__/entrypoint-hooks-merge.test.js (workspaceSyncEnabled scope (REQ-STOR-011)) --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-011 AC4: excludes only root Pi work-evidence in every sync scope) --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-011 AC4: disposable agent checkouts never sync while user trays remain persistent) --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-011 AC4: excludes directories ending in node_modules in both persistence modes) -->
-5. Include and Exclude policies omit live Pi settings; the synced preferences copy excludes Smart Compact and its legacy alias. <!-- @impl: entrypoint.sh::compose_rclone_filters --> <!-- @impl: image/pi-settings-sync.mjs::syncSettings --> <!-- @test: host/__tests__/pi-settings-sync.test.js (REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip) -->
-6. When no preferences copy exists, restore imports unrelated preferences from legacy Pi settings without changing the legacy object. <!-- @impl: entrypoint.sh::restore_pi_preferences --> <!-- @test: host/__tests__/pi-settings-sync.test.js (REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip) -->
-7. Pending inbound preferences survive a busy settings lock and are reconciled before restaging, without replacing an intervening local edit. <!-- @impl: image/pi-settings-sync.mjs::syncSettings --> <!-- @test: host/__tests__/pi-settings-sync.test.js (REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip) -->
 
 **Constraints:**
 
@@ -2202,6 +2199,31 @@ The migration integrity, safe retry, termination and session-creation constraint
 **Dependencies:** [REQ-STOR-055](#req-stor-055-home-persistence-admission-and-scope-transitions)
 
 **Verification:** Automated: [Sync-policy matrix](../../host/__tests__/entrypoint-rclone-filters.test.js); Manual: [Check the Vibe Advisor picker](../../documentation/lanes/terminal-and-ide.md#check-the-vibe-advisor-picker)
+
+**Status:** Implemented
+
+---
+
+### REQ-STOR-264: Pi preferences persistence
+
+**Intent:** Restore unrelated Pi preferences without syncing the managed Smart Compact profile.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Include and Exclude policies omit live Pi settings; the synced preferences copy excludes Smart Compact and its legacy alias. <!-- @impl: entrypoint.sh::compose_rclone_filters --> <!-- @impl: image/pi-settings-sync.mjs::syncSettings --> <!-- @test: host/__tests__/pi-settings-sync.test.js (REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip) -->
+2. When no preferences copy exists, restore imports unrelated preferences from legacy Pi settings without changing the legacy object. <!-- @impl: entrypoint.sh::restore_pi_preferences --> <!-- @test: host/__tests__/pi-settings-sync.test.js (REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip) -->
+3. Pending inbound preferences survive a busy settings lock and are reconciled before restaging, without replacing an intervening local edit. <!-- @impl: image/pi-settings-sync.mjs::syncSettings --> <!-- @test: host/__tests__/pi-settings-sync.test.js (REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip) -->
+4. If settings cannot be staged, ordinary files can still sync, but the saved preferences copy stays unchanged and the save reports incomplete. <!-- @impl: entrypoint.sh::bisync_with_r2 --> <!-- @test: host/__tests__/entrypoint-storage-restart.test.js (a locked Pi settings save reports incomplete without blocking ordinary sync or replacing remote preferences) -->
+
+**Constraints:** Respect Pi's active settings lock and stale-lock policy. Never publish a projection beyond the restore reader's size limit. <!-- @impl: image/pi-settings-sync.mjs::acquireSettingsLock --> <!-- @impl: image/pi-settings-sync.mjs::write --> <!-- @test: host/__tests__/pi-settings-sync.test.js (REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip) -->
+
+**Priority:** P1
+
+**Dependencies:** [REQ-STOR-004](#req-stor-004-initial-sync-restores-files-on-container-start), [REQ-STOR-011](#req-stor-011-sync-mode-controls-workspace-scope)
+
+**Verification:** Automated: [Pi preferences round trip](../../host/__tests__/pi-settings-sync.test.js), [S3 restart and partial save](../../host/__tests__/entrypoint-storage-restart.test.js)
 
 **Status:** Implemented
 

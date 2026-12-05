@@ -377,29 +377,22 @@ describe('Container Status Routes', () => {
       expect(await probe()).toMatchObject({ stage: 'ready', generation: 1, details: { effectivePiSurface: 'terminal' } });
     });
 
-    it('REQ-SESSION-017 AC4: becomes ready after degraded prewarm while retaining failed sync status', async () => {
+    it('REQ-SESSION-017 AC4: current Host blocks failed restore and preserves later sync failure in Ready', async () => {
       const app = createStatusApp();
       testState.container!.getState.mockResolvedValue({ status: 'running' });
-      let prewarmReady = false;
-      testState.container!.fetch.mockImplementation(async (request: Request) =>
-        new Response(JSON.stringify(request.url.endsWith('/sessions') ? [] : {
-          status: 'ok', syncStatus: 'failed', syncError: 'R2 bucket not accessible', prewarmReady,
-        }), { status: 200 }));
-
-      const warming = await app.request(`/container/startup-status${sessionQuery}`);
-      expect(warming.status).toBe(200);
-      expect(await warming.json()).toMatchObject({
-        stage: 'mounting', progress: 90,
-        details: { syncStatus: 'failed', terminalServerOk: true },
-      });
-
-      prewarmReady = true;
-      const ready = await app.request(`/container/startup-status${sessionQuery}`);
-      expect(ready.status).toBe(200);
-      expect(await ready.json()).toMatchObject({
-        stage: 'ready', progress: 100,
-        details: { syncStatus: 'failed', syncError: 'R2 bucket not accessible', healthServerOk: true, terminalServerOk: true },
-      });
+      const syncError = 'R2 bucket not accessible';
+      let health = { syncStatus: 'failed', syncError, terminalServiceReady: false, prewarmReady: false };
+      testState.container!.fetch.mockImplementation(async () => Response.json(health));
+      const probe = async () => {
+        const response = await app.request(`/container/startup-status${sessionQuery}`);
+        expect(response.status).toBe(200);
+        return response.json();
+      };
+      expect(await probe()).toMatchObject({ stage: 'error', error: syncError, details: { syncStatus: 'failed', syncError } });
+      health = { syncStatus: 'success', syncError: '', terminalServiceReady: true, prewarmReady: true };
+      expect(await probe()).toMatchObject({ stage: 'ready', details: { syncStatus: 'success' } });
+      health = { ...health, syncStatus: 'failed', syncError };
+      expect(await probe()).toMatchObject({ stage: 'ready', details: { syncStatus: 'failed', syncError, terminalServerOk: true } });
     });
 
     it.each(['success', 'failed'])('shows a restore warning independently of %s sync', async syncStatus => {
