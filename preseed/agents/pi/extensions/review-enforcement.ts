@@ -1080,6 +1080,21 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   };
   pi.on("tool_result", handleToolResult);
 
+  const invalidateTriage = (ctx: ReviewContext, round: ActiveRound, boundary?: TurnEndEvent): TurnEndEventResult | undefined => {
+    const submission = round.submission;
+    if (!submission) return;
+    const published = roundFacts(ctx, round).publishedTriageToolUseId === submission.toolUseId;
+    round.submission = undefined;
+    round.fixEligible = false;
+    if (!published) return;
+    const correction = {
+      customType: "pr-boundary-triage-correction", display: true,
+      content: "The previous triage report is superseded. It cannot authorize FIX. Submit joint triage again on the verified clean checkout.",
+    };
+    if (boundary) return { entries: [...boundary.entries, { type: "custom_message", ...correction }] };
+    pi.sendMessage(correction, { deliverAs: "followUp", triggerTurn: false });
+  };
+
   const settleRound = async (ctx: ReviewContext, endOfTurn: boolean, boundary?: TurnEndEvent): Promise<TurnEndEventResult | undefined> => {
     const round = activeRound;
     if (!round || !ownsRound(ctx, round)) return;
@@ -1158,10 +1173,9 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       return;
     }
     if (!await checkoutClean(round.repo, round.identity)) {
-      if (ownsRound(ctx, round)) {
-        round.submission = undefined;
-        round.fixEligible = false;
+      if (ownsRound(ctx, round) && round.submission === submission) {
         reportFixBlocked("checkout identity, index or worktree is not verified");
+        return invalidateTriage(ctx, round, boundary);
       }
       return;
     }
@@ -1204,11 +1218,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (!round || !submission || !ownsRound(ctx, round)) return;
       const result = event.toolResults.find((result) => result.toolCallId === submission.toolUseId
         && result.toolName === SUBMIT_REVIEW_TRIAGE);
-      if (!result || event.toolResults.length !== 1) {
-        round.submission = undefined;
-        round.fixEligible = false;
-        return;
-      }
+      if (!result || event.toolResults.length !== 1) return invalidateTriage(ctx, round, event);
       const facts = roundFacts(ctx, round);
       if (facts.publishedTriageToolUseId) return;
       if (result.isError || !triageReady(round, facts)) {
@@ -1222,8 +1232,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     if (event.message?.role === "assistant" && event.message.content.some((part) => part.type === "toolCall")) {
       const round = activeRound;
       if (round?.submission && ownsRound(ctx, round) && roundFacts(ctx, round).publishedTriageToolUseId) {
-        round.submission = undefined;
-        round.fixEligible = false;
+        return invalidateTriage(ctx, round, event);
       }
       return;
     }

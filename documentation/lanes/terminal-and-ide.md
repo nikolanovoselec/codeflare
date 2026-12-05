@@ -274,7 +274,8 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - In a Vibe workspace narrower than 1440 CSS px, open Files and return before sending a message. Files gets the full panel. An early native question remains reachable without typing a message.
 - At 1440 CSS px in a fresh browser profile, verify the Files pane is closed. Use **Expand workspace panel**, choose Files, and preview a file beside empty Chat. The open pane uses the normal frame height ([REQ-AGENT-305](../../sdd/spec/agents.md#req-agent-305-side-by-side-files-in-vibe)).
 - In empty Vibe, open the model and reasoning pickers and submit `/model`, `/login`, and `/advisor`. Each picker expands the frame without clipping or a second click.
-- For [Vibe Todo and composer fit](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit), **Todo** is highlighted when any task is pending or in progress. Click it to add “list active todo tasks” or, when no tasks are open, “create todos from open tasks or pending issues” to your draft without sending.
+- For [Vibe Todo and composer fit](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit), **Todo** is highlighted when any task is pending or in progress.
+- Click **Todo** to append “list active todo tasks” or, when no tasks are open, “create todos from open tasks or pending issues”. Verify it neither replaces nor sends the draft.
 - Hover over Todo, Loop, or Goal for an explanation.
 - On a narrow screen, verify that a long provider/model label truncates from the left.
 - Beside Reasoning, use **Loop** to pause or resume. An active **Goal** pauses; a paused or otherwise resumable goal resumes ([REQ-AGENT-316](../../sdd/spec/agents.md#req-agent-316-vibe-loop-and-goal-composer-controls)).

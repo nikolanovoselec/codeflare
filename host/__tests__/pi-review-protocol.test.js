@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -41,8 +42,8 @@ function fixture(t) {
     rmSync(home, { recursive: true, force: true });
   });
   const repo = join(home, 'checkout');
-  // Checkout discovery is filesystem-based. Live Git/GitHub identity reads are
-  // external boundaries below; no Git mutation or reviewer is run by this suite.
+  // Most cases substitute checkout and GitHub reads; the Git-status case
+  // initializes this disposable checkout and uses the production verifier.
   mkdirSync(join(repo, '.git'), { recursive: true });
   mkdirSync(join(repo, 'sdd'));
   writeFileSync(join(repo, 'sdd/README.md'), '# SDD');
@@ -93,13 +94,13 @@ function fixture(t) {
       for (const handler of handlers.get(name) ?? []) result = await handler(event, ctx) ?? result;
       return result;
     };
-    const turn = async (toolResults = []) => {
-      const draft = await emit('turn_end', { outcome: 'completed', entries: [], toolResults, continue: false });
-      for (const entry of draft?.entries ?? []) {
+    const turn = async (toolResults = [], prior = {}) => {
+      const draft = await emit('turn_end', { outcome: 'completed', entries: [], toolResults, continue: false, ...prior });
+      for (const entry of draft?.entries ?? prior.entries ?? []) {
         if (entry.type === 'custom_message') send(entry);
       }
     };
-    const submit = async ({ expectError = false, siblings = [] } = {}) => {
+    const submit = async ({ expectError = false, siblings = [], prior } = {}) => {
       const tool = tools.get('submit_review_triage');
       const args = { rows: [] };
       const toolCallId = `structured-submission-${++submissions}`;
@@ -110,7 +111,7 @@ function fixture(t) {
       assert.equal(result.isError === true, expectError, result.content[0]?.text);
       const message = { role: 'toolResult', toolCallId, toolName: tool.name, ...result };
       entries.push({ type: 'message', message });
-      await turn([message, ...siblings]);
+      await turn([message, ...siblings], prior);
     };
     return { ctx, messages, prompts, emit, turn, submit,
       activeTools: pi.getActiveTools, setActiveTools: pi.setActiveTools };
@@ -274,9 +275,14 @@ test('REQ-AGENT-170: mixed and intervening tool results cannot authorize FIX', a
     await app.emit('agent_settled');
     assert.equal(f.status(), 'missing');
     assert.ok(!app.messages.some(message => message.customType === 'pr-boundary-fix-follow-up'));
+    const visible = app.messages.filter(message => message.customType === 'pr-boundary-triage-report'
+      || (message.customType === 'pr-boundary-triage-correction' && /superseded/i.test(message.content)));
+    assert.deepEqual(visible.map(message => message.customType), mixed ? [] : ['pr-boundary-triage-report', 'pr-boundary-triage-correction']);
+    if (!mixed) assert.match(visible[1].content, /previous triage report is superseded/i);
     await app.submit();
     await app.turn();
     assert.equal(f.status(), 'complete', 'a fresh submission can authorize FIX in the same round');
+    assert.equal(app.messages.filter(message => message.customType === 'pr-boundary-fix-follow-up').length, 1);
   }
 });
 
@@ -293,6 +299,48 @@ test('REQ-AGENT-170: a clean checkout change after submission prevents FIX', asy
   await app.emit('agent_settled');
   assert.equal(f.status(), 'missing');
   assert.ok(!app.messages.some(message => message.customType === 'pr-boundary-fix-follow-up'));
+});
+
+test('REQ-AGENT-170: triage preserves an earlier continuation draft without authorizing FIX early', async t => {
+  const f = fixture(t);
+  const app = f.application();
+  await app.emit('tool_result', f.push('round'));
+  await app.emit('agent_end');
+  f.terminal(app.messages[0]);
+  const draft = { type: 'custom_message', customType: 'earlier-continuation', content: 'Preserve this continuation', display: true };
+  await app.submit({ prior: { entries: [draft], continue: true, context: { canContinue: true } } });
+  assert.deepEqual(app.messages.slice(1).map(message => message.customType), ['earlier-continuation', 'pr-boundary-triage-report']);
+  assert.equal(app.messages[1].content, draft.content);
+  assert.equal(f.status(), 'missing');
+  await app.turn();
+  assert.equal(f.status(), 'complete');
+  assert.equal(app.messages.at(-1).customType, 'pr-boundary-fix-follow-up');
+});
+
+test('REQ-AGENT-170: Git verifies the exact clean branch and commit before FIX', async t => {
+  for (const state of ['exact', 'branch', 'head', 'staged', 'unstaged']) await t.test(state, async t => {
+    const f = fixture(t);
+    const git = (...args) => execFileSync('git', args, { cwd: f.repo, encoding: 'utf8', timeout: 5_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    git('init', '-b', f.identity.branch);
+    git('add', 'sdd/README.md');
+    const commit = (...args) => git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+      '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-m', 'fixture', ...args);
+    commit();
+    f.identity.head = git('rev-parse', 'HEAD');
+    const app = f.application({ checkoutClean: undefined });
+    await app.emit('tool_result', f.push('round'));
+    await app.emit('agent_end');
+    f.terminal(app.messages[0]);
+    await app.submit();
+    // Keep the earlier PR/checkout lookup fixed; test the final local read.
+    if (state === 'branch') git('switch', '-c', 'other');
+    if (state === 'head') commit('--allow-empty');
+    if (state === 'staged' || state === 'unstaged') writeFileSync(join(f.repo, 'sdd/README.md'), '# Changed');
+    if (state === 'staged') git('add', 'sdd/README.md');
+    await app.turn();
+    assert.equal(f.status(), state === 'exact' ? 'complete' : 'missing');
+    assert.equal(app.messages.some(message => message.customType === 'pr-boundary-fix-follow-up'), state === 'exact');
+  });
 });
 
 test('REQ-AGENT-153: overlapping same-identity reconciliation exposes one exact-head launch plan', async t => {
