@@ -158,7 +158,7 @@ Host admission is required for every terminal workspace. Reported native readine
 
 For a Vibe-first launch, browser **Open** still waits for Chat readiness. <!-- @impl: web-ui/src/components/Layout.tsx::Layout -->
 
-After verified restore, a pending, active, or failed save does not prevent first readiness in Terminal, Vibe, or VS Code. The applicable workspace gate still applies, and save errors remain visible in `details`. `details.restoreWarning` reports omitted files or unavailable restore status independently of `details.syncStatus` and `details.syncError`. Readiness does not certify a complete restore ([REQ-STOR-262](../../sdd/spec/storage.md#req-stor-262-isolated-unreadable-r2-objects)). <!-- @impl: src/routes/container/status.ts::app -->
+After verified restore, a pending, active, or failed save does not prevent first readiness in Terminal, Vibe, or VS Code. The workspace gate still applies. The `verifying`, `mounting`, and `ready` stages retain save errors in `details` when supplied by the Host. `details.restoreWarning` reports omitted files or unavailable restore status independently of `details.syncStatus` and `details.syncError`. Readiness does not certify a complete restore ([REQ-STOR-262](../../sdd/spec/storage.md#req-stor-262-isolated-unreadable-r2-objects)). <!-- @impl: src/routes/container/status.ts::app -->
 
 These are endpoint observations, not persisted lifecycle states. `details` identifies container, sync, host, terminal, editor (`editorReady`), and metric observations when available. A VS Code editor timeout returns retry guidance and persists `editorReadyError` for dashboard actions ([REQ-IDE-049](../../sdd/spec/browser-ide.md#req-ide-049-dashboard-vs-code-startup-and-recovery)).
 
@@ -1350,7 +1350,7 @@ Anonymous GET `/health` returns only `{ "status": "healthy" }` before protected 
 | `restoreWarning` | Optional warning about omitted files or unavailable restore status; independent of the sync result |
 | `prewarmReady` | Whether agent prewarm reached readiness |
 | `initFlagObserved` | Whether the container init-complete flag was observed |
-| `requiredRestoreVerified` | Whether the Host has a successful required R2 restore receipt for this boot; independent of subsequent saves |
+| `requiredRestoreVerified` | Whether the Host has a successful required R2 restore receipt for this boot, independent of subsequent saves. `false` means no receipt, including when no restore is required. <!-- @impl: host/src/request-router.ts::createRequestHandler --> |
 | `terminalServiceReady` | Whether the terminal service is ready |
 | `cpu` / `mem` / `hdd` | Host metric observations |
 | `timestamp` | Response-generation time in ISO-8601 form |

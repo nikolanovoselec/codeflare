@@ -250,7 +250,7 @@ it('REQ-STOR-002 AC1/AC2/AC3: S3 restores ordinary, config, dotfile and full-wor
 
 it('preserves remote-only Pi changes across a locked save and retries a blocked inbound apply', async t => {
   const fx = fixture(t);
-  const { beforeProjectionRead, interceptProjectionWrite } = await s3Fixture(t, fx);
+  const { beforeProjectionRead, interceptProjectionWrite, writes } = await s3Fixture(t, fx);
   const live = '.pi/agent/settings.json';
   const projected = '.pi/agent/settings.sync.json';
   const lock = join(fx.home, `${live}.lock`);
@@ -316,6 +316,15 @@ it('preserves remote-only Pi changes across a locked save and retries a blocked 
     assert.deepEqual(JSON.parse(readFileSync(join(fx.home, live))), { theme: 'concurrent-local-edit' });
     assert.deepEqual(JSON.parse(await remote(projected)), { theme: 'concurrent-remote-edit' });
   }
+
+  await saveRemote('concurrent-local-edit');
+  const before = await remote(projected);
+  const writeCount = writes.length;
+  const localBefore = readFileSync(join(fx.home, live));
+  await fx.run('bisync_with_r2 ""');
+  assert.equal(writes.length, writeCount, 'convergence needs no object upload');
+  assert.equal(await remote(projected), before);
+  assert.deepEqual(readFileSync(join(fx.home, live)), localBefore);
 });
 
 it('REQ-STOR-256 AC2: checksum restore skips unchanged baked payload and downloads changed same-size remote bytes', async t => {

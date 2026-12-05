@@ -397,6 +397,20 @@ describe('Container Status Routes', () => {
       expect(await probe()).toMatchObject({ stage: 'ready', details });
     });
 
+    it('REQ-SESSION-017 AC4: Terminal retains a failed save while prewarming', async () => {
+      const app = createStatusApp();
+      testState.container!.getState.mockResolvedValue({ status: 'running' });
+      const syncError = 'Pi preferences persistence is incomplete';
+      const health = { syncStatus: 'failed', syncError, requiredRestoreVerified: true,
+        initFlagObserved: true, terminalServiceReady: true, prewarmReady: false };
+      testState.container!.fetch.mockImplementation(async () => Response.json(health));
+      const probe = async () => (await app.request(`/container/startup-status${sessionQuery}`)).json();
+      const details = { syncStatus: 'failed', syncError, terminalServerOk: true };
+      expect(await probe()).toMatchObject({ stage: 'mounting', details });
+      health.prewarmReady = true;
+      expect(await probe()).toMatchObject({ stage: 'ready', details });
+    });
+
     it('REQ-SESSION-017 AC4: current Host blocks failed restore and preserves later sync failure in Ready', async () => {
       const app = createStatusApp();
       testState.container!.getState.mockResolvedValue({ status: 'running' });

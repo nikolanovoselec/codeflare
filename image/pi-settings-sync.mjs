@@ -151,12 +151,17 @@ async function syncSettings() {
           const incomingDigest = digest(encode(next));
           if (pending !== incomingDigest) {
             const liveDigest = digest(encode(preferences(settings)));
-            if (liveDigest !== incomingDigest) {
-              if (pending !== liveDigest) throw new Error('preferences diverged before apply');
+            if (liveDigest === incomingDigest) {
+              write(reconciled, incomingDigest);
+            } else if (pending === liveDigest) {
               for (const key of managedKeys) if (Object.hasOwn(settings, key)) next[key] = settings[key];
               replaceLive(next);
+              write(reconciled, incomingDigest);
+            } else if (operation === 'apply') {
+              throw new Error('preferences diverged before apply');
             }
-            write(reconciled, incomingDigest);
+            // On a retry, restage the live edit without advancing the base.
+            // The exchange checks current R2 contents instead of the stale download.
           }
         }
         remove(checkpoint);
