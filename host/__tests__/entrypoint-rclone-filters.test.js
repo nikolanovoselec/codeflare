@@ -570,13 +570,14 @@ describe('REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip', () =
           assert.equal(updated.theme, 'user-theme');
           assert.equal(Object.hasOwn(updated, 'semanticCompact'), false);
           assert.equal(updated.smartCompact.autoTrigger, true);
-          assert.equal(updated.smartCompact.autoTriggerStrategy, 'settled');
+          assert.equal(updated.smartCompact.autoTriggerStrategy, 'background');
+          assert.equal(updated.smartCompact.prepareContextPercent, 70);
           assert.equal(updated.smartCompact.maxContextTokens, 500000);
-          assert.equal(updated.smartCompact.maxLlmCalls, 0);
+          assert.equal(updated.smartCompact.maxLlmCalls, 10);
           assert.equal(updated.smartCompact.requireApproval, false);
           assert.equal(updated.smartCompact.scrubSecrets, true);
-          assert.equal(updated.smartCompact.agentToolAccess, 'disabled');
-          assert.equal(updated.smartCompact.toolLoading, 'eager');
+          assert.equal(updated.smartCompact.agentToolAccess, 'inherit');
+          assert.equal(updated.smartCompact.toolLoading, 'lazy');
           assert.equal(updated.smartCompact.contextGraphEnabled, true);
           const applied = readFileSync(join(restored, settings), 'utf8');
           assert.equal(configureSmartCompact(agent, true), true);

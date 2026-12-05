@@ -16,7 +16,7 @@ const CLOUDFLARE_STATE = 'cloudflareCredentialState';
 const revisionKey = (bucketName: string, id: string) => `${getDeployKeysKey(bucketName)}:cloudflare:${id}`;
 
 export type GithubDeployKeys = Pick<DeployKeys, 'githubToken' | 'githubTokenSource'
-  | 'githubRefreshToken' | 'githubTokenExpiresAt' | 'githubLogin'>;
+  | 'githubRefreshToken' | 'githubTokenExpiresAt' | 'githubLogin'> & { grantRevision?: string };
 
 export async function readGithubDeployKeys(env: Env, bucketName: string, cryptoKey: CryptoKey | null): Promise<GithubDeployKeys | null> {
   // Legacy GitHub fields are intentionally not used. Reconnect creates the new grant.

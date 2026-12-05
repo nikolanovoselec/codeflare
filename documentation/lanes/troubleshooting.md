@@ -888,7 +888,7 @@ Compare `operation`, `outcome`, and `upstreamStatus` when present. `grant_unavai
 
 A subsequent `refresh_*` failure shares the repository request ID. Its status, if present, belongs to the renewal step, not to the original repository rejection. <!-- @impl: src/routes/github.ts::app --> <!-- @impl: src/lib/github-token.ts::resolveGithubToken -->
 
-Collect only the request ID and these fixed diagnostic fields. Do not collect response bodies, other headers, or credentials. ([REQ-GITHUB-002](../../sdd/spec/github.md#req-github-002-github-panel-and-repository-listing))
+A repository rejection may include `grantRevision`, a random ID stored with the credential. Match it to **GitHub grant persisted** to identify which write supplied the rejected credential, including after a retry. Existing grants may have no revision. Collect only the request ID and these fixed diagnostic fields, never response bodies, other headers, or credentials. ([REQ-GITHUB-002](../../sdd/spec/github.md#req-github-002-github-panel-and-repository-listing)) <!-- @impl: src/lib/github-token.ts::writeDeployKeys -->
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|

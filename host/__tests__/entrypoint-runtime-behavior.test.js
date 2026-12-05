@@ -291,16 +291,32 @@ describe('entrypoint production helpers', () => {
     assert.equal(first.status, 0, first.stderr);
     const { smartCompact } = JSON.parse(readFileSync(settingsPath, 'utf8'));
     assert.deepEqual(smartCompact, {
-      summaryThinkingLevel: 'low', segmentationThinkingLevel: 'low', autoTrigger: true,
-      autoTriggerStrategy: 'settled', minContextPercent: 80, maxContextTokens: 500000,
-      maxLlmCalls: 0, requireApproval: false, backupEnabled: false, zeroCallEnabled: false,
-      promptCacheRoutingEnabled: false, onlineDamageMonitor: true, scrubSecrets: true,
-      contextHygieneEnabled: true, contextAnchorStatusEnabled: false, contextGuidanceEnabled: false,
-      adaptiveDamageFeedback: true, showStatus: false, agentToolAccess: 'disabled', toolLoading: 'eager',
-      contextGraphEnabled: true, memoryBackend: 'local',
+      mode: 'thorough', profile: 'balanced',
+      profiles: {
+        light: { summaryBudgetTokens: 10000, keepRecentTokens: 30000, minChunkTokens: 800, maxChunkTokens: 12000, singlePassMaxTokens: 40000, batchMaxTokens: 30000 },
+        balanced: { summaryBudgetTokens: 6000, keepRecentTokens: 20000, minChunkTokens: 500, maxChunkTokens: 8000, singlePassMaxTokens: 30000, batchMaxTokens: 24000 },
+        aggressive: { summaryBudgetTokens: 3000, keepRecentTokens: 10000, minChunkTokens: 300, maxChunkTokens: 6000, singlePassMaxTokens: 20000, batchMaxTokens: 18000 },
+      },
+      summaryModel: null, segmentationModel: null, verificationModel: null,
+      summaryThinkingLevel: 'low', segmentationThinkingLevel: 'low',
+      agentToolAccess: 'inherit', toolLoading: 'lazy', autoTrigger: true, showStatus: false,
+      autoTriggerStrategy: 'background', autoTriggerTimeoutMs: 300000,
+      backupEnabled: false, backupDir: '', minContextPercent: 80, prepareContextPercent: 70,
+      maxContextTokens: 500000, requireApproval: false, scrubSecrets: true, scrubPii: false,
+      maxLlmCalls: 10, maxLlmInputTokens: 0, codexMaxCallMs: 0, maxLatencyMs: 0,
+      pendingTtlMs: 300000, pendingFingerprintTtlMs: 0, focusWeighting: true,
+      zeroCallEnabled: false, contextGraphEnabled: true, compactionEngines: ['eesv'], memoryBackend: 'local',
+      hindsightBaseUrl: null, hindsightBankId: null, hindsightApiKeyEnv: null, hindsightTimeoutMs: 12000,
+      hindsightRecallMaxTokens: 2048, mnemopiDataDir: null, visualArchiveEnabled: false, artifactOffloadEnabled: true,
+      contextHygieneEnabled: true, contextPressureOnly: true, providerContextEditing: 'off',
+      autoTrimBreakEvenRequests: 24, autoTrimMinSavingChars: 16384, contextNavigationEnabled: true,
+      contextRecallEnabled: true, contextPivotEnabled: true, contextAnchorCacheEnabled: true,
+      contextAnchorStatusEnabled: false, contextGuidanceEnabled: true, promptCacheRoutingEnabled: false,
+      telemetryChannel: 'stable', adaptiveDamageFeedback: true, onlineDamageMonitor: true, pinPaths: [],
     });
     for (const restored of [
-      { smartCompact: { autoTrigger: false, maxContextTokens: 0 } },
+      { smartCompact: { autoTrigger: false, maxContextTokens: 0, summaryModel: 'user/model',
+        profiles: { balanced: { maxChunkTokens: 999 } }, hindsightApiKeyEnv: 'USER_OVERRIDE', unknown: true } },
       { smartCompact: null },
       { smartCompact: {}, semanticCompact: [] },
     ]) {

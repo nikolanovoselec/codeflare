@@ -86,7 +86,7 @@ function fakeClock() {
   };
 }
 
-function monitorRunner({ heads = [HEAD], checks = [], fallbackChecks = [] } = {}) {
+function monitorRunner({ heads = [HEAD], mergeable, checks = [], fallbackChecks = [] } = {}) {
   let headCalls = 0;
   let checkCalls = 0;
 
@@ -94,7 +94,7 @@ function monitorRunner({ heads = [HEAD], checks = [], fallbackChecks = [] } = {}
     if (args.includes('view')) {
       const headRefOid = heads[Math.min(headCalls, heads.length - 1)] ?? HEAD;
       headCalls += 1;
-      return commandResult({ headRefOid });
+      return commandResult({ headRefOid, mergeable });
     }
     if (args.includes('checks')) {
       const value = checks[Math.min(checkCalls, checks.length - 1)] ?? fallbackChecks;
@@ -317,6 +317,26 @@ test('REQ-AGENT-068 AC2: empty check rows retry and time out after five minutes 
   assert.ok(github.checkCalls() > 1);
   assert.match(output, /no_checks_registered/);
   assert.equal(time.elapsed(), 5 * 60_000);
+});
+
+test('REQ-AGENT-068: reports an exact-head merge conflict without waiting for checks', async () => {
+  const { output, github, time } = await runMonitor({ mergeable: 'CONFLICTING' });
+  assertResult(output, 'failure');
+  assert.match(output, /\bmerge_conflict\b/);
+  assert.equal(github.checkCalls(), 0);
+  assert.equal(time.elapsed(), 0);
+});
+
+test('REQ-AGENT-068: CLI no-checks output uses the empty deadline, unlike provider errors', async () => {
+  for (const [stderr, reason, deadline] of [
+    ["no checks reported on the 'develop' branch", 'no_checks_registered', 5 * 60_000],
+    ['HTTP 403: Forbidden', 'deadline_exceeded', MONITOR_LIMIT_MS],
+  ]) {
+    const { output, time } = await runMonitor({ fallbackChecks: { stdout: '', stderr, exitCode: 1 } });
+    assertResult(output, 'timeout');
+    assert.match(output, new RegExp(`\\b${reason}\\b`));
+    assert.equal(time.elapsed(), deadline);
+  }
 });
 
 test('REQ-AGENT-068 AC2: valid check JSON is parsed despite gh exit statuses 1 and 8', async () => {

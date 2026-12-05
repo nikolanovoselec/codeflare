@@ -54,15 +54,15 @@ function summary(status, { repo, pr, head, reason = '', currentHead = '', rows =
   return `${lines.join('\n')}\n`;
 }
 
-async function readHead({ repo, pr, runner, cwd, timeout = 60_000 }) {
+async function readPrState({ repo, pr, runner, cwd, timeout = 60_000 }) {
   try {
     const result = await runner(
       'gh',
-      ['pr', 'view', String(pr), '--repo', repo, '--json', 'headRefOid'],
+      ['pr', 'view', String(pr), '--repo', repo, '--json', 'headRefOid,mergeable'],
       { cwd, timeout },
     );
     const value = parseJson(result);
-    return typeof value?.headRefOid === 'string' ? value.headRefOid : null;
+    return result.exitCode === 0 && typeof value?.headRefOid === 'string' ? value : null;
   } catch {
     return null;
   }
@@ -127,7 +127,7 @@ export async function monitorCi({
   const waitForPoll = () => sleep(Math.min(POLL_MS, remainingMs()));
   if (!/^[0-9a-f]{40}$/i.test(head ?? '')) {
     const currentHead = /^[0-9a-f]{41}$/i.test(head ?? '')
-      ? await readHead({ repo, pr, runner, ...commandOptions() })
+      ? (await readPrState({ repo, pr, runner, ...commandOptions() }))?.headRefOid
       : null;
     if (!currentHead || head.slice(0, 40) !== currentHead) {
       return summary('timeout', { repo, pr, head, reason: 'invalid_request' });
@@ -137,7 +137,8 @@ export async function monitorCi({
   const base = { repo, pr, head };
 
   while (remainingMs() > 0) {
-    const beforeHead = await readHead({ repo, pr, runner, ...commandOptions() });
+    const before = await readPrState({ repo, pr, runner, ...commandOptions() });
+    const beforeHead = before?.headRefOid;
     if (remainingMs() === 0) break;
     if (beforeHead && beforeHead !== head) {
       return summary('timeout', { ...base, reason: 'superseded', currentHead: beforeHead });
@@ -146,6 +147,8 @@ export async function monitorCi({
       await waitForPoll();
       continue;
     }
+
+    if (before.mergeable === 'CONFLICTING') return summary('failure', { ...base, reason: 'merge_conflict' });
 
     let rows = null;
     try {
@@ -156,6 +159,8 @@ export async function monitorCi({
       );
       const parsed = parseJson(result);
       if (Array.isArray(parsed) && parsed.every(validCheckRow)) rows = parsed;
+      else if (result.exitCode === 1 && !result.stdout.trim()
+        && /^no checks reported on the '.+' branch$/.test(result.stderr.trim())) rows = [];
     } catch {
       rows = null;
     }
@@ -168,7 +173,8 @@ export async function monitorCi({
     if (rows?.length) {
       const terminal = rows.every((row) => row.bucket !== 'pending');
       if (terminal) {
-        const afterHead = await readHead({ repo, pr, runner, ...commandOptions() });
+        const after = await readPrState({ repo, pr, runner, ...commandOptions() });
+        const afterHead = after?.headRefOid;
         if (remainingMs() === 0) break;
         if (afterHead && afterHead !== head) {
           return summary('timeout', { ...base, reason: 'superseded', currentHead: afterHead });
@@ -177,6 +183,7 @@ export async function monitorCi({
           await waitForPoll();
           continue;
         }
+        if (after.mergeable === 'CONFLICTING') return summary('failure', { ...base, reason: 'merge_conflict' });
         const failing = rows.filter((row) => ['fail', 'cancel'].includes(row.bucket));
         return failing.length
           ? summary('failure', { ...base, rows: failing })

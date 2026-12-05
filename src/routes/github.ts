@@ -43,8 +43,9 @@ type GithubPanelOutcome = GithubGrantOutcome | 'status_lookup_failed' | 'grant_l
   | 'credential_rejected' | 'upstream_http_error' | 'upstream_transport_error' | 'upstream_response_error';
 
 function logGithubPanelOutcome(requestId: string | undefined, operation: 'status' | 'repos' | 'owned-repo-counts',
-  outcome: GithubPanelOutcome, upstreamStatus?: number): void {
-  const fields = { ...(requestId && { requestId }), operation, outcome, ...(upstreamStatus !== undefined && { upstreamStatus }) };
+  outcome: GithubPanelOutcome, upstreamStatus?: number, grantRevision?: string): void {
+  const fields = { ...(requestId && { requestId }), operation, outcome,
+    ...(upstreamStatus !== undefined && { upstreamStatus }), ...(grantRevision && { grantRevision }) };
   if (operation !== 'repos' && outcome === 'grant_unavailable') logger.info('GitHub panel outcome', fields);
   else logger.warn('GitHub panel outcome', fields);
 }
@@ -222,17 +223,22 @@ app.get('/repos', reposRateLimiter, async (c) => {
 
   let upstream: Response;
   let priorRejection: Response | undefined;
+  let attemptedGrant = grant;
+  const reportRejection = () => logGithubPanelOutcome(c.get('requestId'), 'repos', 'credential_rejected', 401, attemptedGrant.grantRevision);
   let phase: 'transport' | 'renewal' = 'transport';
   try {
     upstream = await fetchRepos(grant.accessToken);
     if (upstream.status === 401 && !grant.renewed) {
       priorRejection = upstream;
-      report('credential_rejected', upstream.status);
+      reportRejection();
       phase = 'renewal';
       const refreshed = await resolveGithubToken(c.env, bucketName, grant.accessToken, report);
       if (refreshed === GITHUB_REFRESH_UNAVAILABLE) return refreshUnavailable();
       phase = 'transport';
-      if (refreshed && refreshed.accessToken !== grant.accessToken) upstream = await fetchRepos(refreshed.accessToken);
+      if (refreshed && refreshed.accessToken !== grant.accessToken) {
+        attemptedGrant = refreshed;
+        upstream = await fetchRepos(refreshed.accessToken);
+      }
     }
   } catch {
     report(phase === 'renewal' ? 'grant_lookup_failed' : 'upstream_transport_error');
@@ -240,7 +246,8 @@ app.get('/repos', reposRateLimiter, async (c) => {
   }
   if (!upstream.ok) {
     const rejected = upstream.status === 401;
-    if (upstream !== priorRejection) report(rejected ? 'credential_rejected' : 'upstream_http_error', upstream.status);
+    if (!rejected) report('upstream_http_error', upstream.status);
+    else if (upstream !== priorRejection) reportRejection();
     return c.json({ error: 'GitHub repo list failed', code: rejected ? 'GITHUB_CREDENTIAL_REJECTED' : 'UPSTREAM_ERROR' }, 502);
   }
 
