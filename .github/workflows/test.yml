@@ -1216,12 +1216,23 @@ jobs:
               esac
             '
 
-      - name: Verify SYSTEM row visibility in stock Pi Web
+      - name: Verify SYSTEM rows and Vibe composer controls in Chromium
+        id: stock-browser
         if: matrix.lane == 'services'
         run: |
           set -euo pipefail
+          CI_PI_WEB_COMPOSER_SCREENSHOTS="$RUNNER_TEMP/pi-web-composer" \
           CI_CHROMIUM_EXECUTABLE="$(command -v google-chrome)" \
             node scripts/ci/smoke-pi-web-system-rows.mjs
+
+      - name: Upload Vibe composer visual evidence
+        if: ${{ !cancelled() && matrix.lane == 'services' && (steps.stock-browser.outcome == 'success' || steps.stock-browser.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pi-web-composer
+          path: ${{ runner.temp }}/pi-web-composer/*.png
+          retention-days: 7
+          if-no-files-found: warn
 
       - name: Verify native Pi and stock pi-web transcript interoperability
         if: matrix.lane == 'services'

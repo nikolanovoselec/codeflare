@@ -1,7 +1,7 @@
 // CI-only browser coverage of the pinned renderer; no real session or model.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -1185,6 +1185,62 @@ async function verifyStockTranscriptControls(child, origin) {
   const workflowEditor = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('prompt-editor')";
   const workflowButtons = `((${workflowEditor})?.shadowRoot)`;
   const workflowButton = label => `${workflowButtons}?.querySelector('button[aria-label="${label}"]')`;
+  async function verifyWorkflowAppearance(directory) {
+    await mkdir(directory, { recursive: true });
+    const tokens = await readFile(new URL('../../web-ui/src/styles/design-tokens.css', import.meta.url), 'utf8');
+    await page(`(() => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(${JSON.stringify(`${tokens}\n${palette}`)});
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      const root = document.documentElement;
+      root.style.background = 'var(--color-bg-gradient)';
+      root.style.setProperty('--codeflare-prompt-focus', getComputedStyle(root).getPropertyValue('--color-accent').trim());
+    })()`);
+    const captures = [];
+    try {
+      for (const [viewport, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]]) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+        for (const active of [false, true]) {
+          await page(`Object.assign(document.documentElement.dataset, {codeflareLoopState: '${active ? 'enabled' : 'paused'}', codeflareGoalState: '${active ? 'active' : 'none'}'})`);
+          await afterRender();
+          const layout = await until(`${viewport}: composer controls visible`, () => page(`(() => {
+            const editor = ${workflowEditor};
+            const root = editor?.shadowRoot;
+            const controls = [root?.querySelector('[data-composer-action="thinking"]'), ${workflowButton('Loop')}, ${workflowButton('Goal')}];
+            if (!controls.every(button => button?.checkVisibility() && !button.disabled && button.querySelector('svg'))) return null;
+            const bounds = node => { const {x, y, width, height} = node.getBoundingClientRect(); return {x, y, width, height}; };
+            const buttons = controls.map(button => {
+              const svg = button.querySelector('svg');
+              const {x, y, width, height} = bounds(button);
+              const ink = svg.getBBox();
+              return { x, y, width, height, icon: bounds(svg), ink: [ink.x, ink.y, ink.width, ink.height],
+                color: getComputedStyle(button).color, hit: button.contains(root.elementFromPoint(x + width / 2, y + height / 2)) };
+            });
+            return { composer: bounds(editor), buttons };
+          })()`), Boolean);
+          const {x, y, width: w, height: h} = layout.composer;
+          const left = Math.max(0, Math.floor(x) - 6), top = Math.max(0, Math.floor(y) - 6);
+          const clip = {x: left, y: top, width: Math.min(width, Math.ceil(x + w) + 6) - left,
+            height: Math.min(height, Math.ceil(y + h) + 6) - top, scale: 1};
+          const { data } = await send('Page.captureScreenshot', { format: 'png', clip });
+          await writeFile(join(directory, `${viewport}-${active ? 'active' : 'inactive'}.png`), Buffer.from(data, 'base64'));
+          console.log(`Vibe composer ${viewport} ${active ? 'active' : 'inactive'}: ${JSON.stringify(layout.buttons)}`);
+          captures.push({ viewport, width, active, buttons: layout.buttons });
+        }
+      }
+    } finally {
+      await send('Emulation.clearDeviceMetricsOverride');
+    }
+    for (const { viewport, width, active, buttons: [reasoning, loop, goal] } of captures) {
+      for (const button of [loop, goal]) {
+        assert.deepEqual([button.width, button.height], [reasoning.width, reasoning.height], `${viewport}: native button size`);
+        assert.deepEqual([button.icon.width, button.icon.height], [reasoning.icon.width, reasoning.icon.height], `${viewport}: native glyph size`);
+        assert.ok(button.hit && button.x >= 0 && button.x + button.width <= width && button.y === reasoning.y, `${viewport}: button fits in the toolbar`);
+        assert.equal(button.color, active ? 'rgb(0, 186, 255)' : reasoning.color, `${viewport}: ${active ? 'Codeflare accent' : 'native inactive color'}`);
+      }
+      assert.ok(reasoning.x < loop.x && loop.x < goal.x, `${viewport}: Reasoning, Loop, Goal order`);
+    }
+  }
   await until('Loop and Goal sit next to Reasoning, disabled before a state snapshot', () => page(`(() => {
     const thinking = ${workflowButtons}?.querySelector('[data-composer-action="thinking"]');
     const loop = ${workflowButton('Loop')};
@@ -1192,6 +1248,10 @@ async function verifyStockTranscriptControls(child, origin) {
     return !!loop && !!goal && thinking?.nextElementSibling === loop && loop.nextElementSibling === goal
       && loop.disabled && goal.disabled;
   })()`), Boolean);
+  if (process.env.CI_PI_WEB_COMPOSER_SCREENSHOTS) {
+    await verifyWorkflowAppearance(process.env.CI_PI_WEB_COMPOSER_SCREENSHOTS);
+    await reload();
+  }
   await page(`(() => {
     const root = document.documentElement;
     root.style.setProperty('--codeflare-prompt-focus', '#123456');
