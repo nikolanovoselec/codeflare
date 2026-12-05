@@ -115,6 +115,7 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
     let retrying = false;
     let retrySnapshot: string | undefined;
     let snapshotLookupUnavailable = false;
+    let savedSnapshotAvailable = hasSnapshot;
     let mergeRequest: { intent: string; snapshotId: string; deadline: number; allowPersonalPiProviders: boolean } | undefined;
     let token = `fixture-token-${label}`;
     const native = {
@@ -187,7 +188,7 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
         if (path === '/internal/hermes-saved-snapshot') {
           trace.push(`${label}:saved-snapshot`);
           if (snapshotLookupUnavailable) return new Response(null, { status: 503 });
-          const saved = hasSnapshot && !disabledAtStartup ? snapshotId : null;
+          const saved = savedSnapshotAvailable && !disabledAtStartup ? snapshotId : null;
           if (retrying && saved) retrySnapshot = saved;
           return Response.json({ snapshotId: saved });
         }
@@ -212,7 +213,7 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
       } }),
     };
     const crash = () => { running = false; monitorExit!.release(new Error('container exited with unexpected exit code: 137')); };
-    return { native, monitorExit, crash, makeSnapshotLookupUnavailable: () => { snapshotLookupUnavailable = true; }, directGeneration, idle, legacyStore, get token() { return token; }, save, exit, merge, retryResult, retryDestroy, get mergeRequest() { return mergeRequest; } };
+    return { native, monitorExit, crash, makeSavedSnapshotAvailable: () => { savedSnapshotAvailable = true; }, makeSnapshotLookupUnavailable: () => { snapshotLookupUnavailable = true; }, directGeneration, idle, legacyStore, get token() { return token; }, save, exit, merge, retryResult, retryDestroy, get mergeRequest() { return mergeRequest; } };
   }
 
   const idFromName = (name: string) => ({ toString: () => name, equals: (id: DurableObjectId) => id.toString() === name });
@@ -1170,6 +1171,7 @@ it.each(['Retry', 'Resume', 'missing snapshot', 'lookup unavailable'] as const)(
   if (action === 'missing snapshot' || action === 'lookup unavailable') {
     expect(A.mergeRequest).toBeUndefined();
     expect((await f.batch())[a]?.shutdownPhase).toBe('memory-not-merged');
+    expect((await repository.getSession(f.owner, a))?.mergedSnapshotId).toBeUndefined();
   } else {
     expect(A.mergeRequest?.snapshotId).toBe(snapshotId);
     expect((await f.batch())[a]?.shutdownPhase).toBeUndefined();
@@ -1399,6 +1401,21 @@ it('REQ-SESSION-043: stops a confirmed save without a trustworthy baseline but n
   expect(f.trace).not.toContain(`${a}:merge`);
   expect(f.audit(a)).toMatchObject({ outcome: 'completed' });
   expect((await f.app().request(f.path(a))).status).toBe(200);
+  expect((await repository.getSession(f.owner, a))?.shutdown?.snapshotId).toBeUndefined();
+
+  const retryTraceStart = f.trace.length;
+  A.makeSavedSnapshotAvailable();
+  A.retryResult.release('merged');
+  await expectAccepted(f.retry(a));
+  await vi.waitFor(async () => {
+    expect((await f.batch())[a]).toMatchObject({ status: 'stopped', generation: 2 });
+    expect((await f.batch())[a]?.shutdownPhase).toBeUndefined();
+    expect((await repository.getSession(f.owner, a))?.mergedSnapshotId).toBe(snapshotId);
+  });
+  const retryTrace = f.trace.slice(retryTraceStart);
+  expect(retryTrace).toContain(`${a}:saved-snapshot`);
+  expect(retryTrace).not.toContain(`${a}:save`);
+  expect(A.mergeRequest?.snapshotId).toBe(snapshotId);
 });
 
 it.each(['uncertain', 'http-504', 'host-lost'] as const)('REQ-SESSION-043: unconfirmed master transfer (%s) retains the stopped card and releases the queue only after exit', async outcome => {
