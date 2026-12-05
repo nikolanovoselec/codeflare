@@ -134,7 +134,7 @@ function fixture(t, enrollment = 'remote-candidate', target = 'owner/repo', loca
   };
 }
 
-for (const scenario of ['new', 'replacement', 'other base', 'pre-existing', 'lookup unavailable', 'wrong repository', 'stale head', 'retargeted', 'raw response', 'raw retargeted', 'bare receipt', 'extra output', 'Enterprise']) {
+for (const scenario of ['new', 'replacement', 'other base', 'pre-existing', 'lookup unavailable', 'wrong repository', 'stale head', 'retargeted', 'raw response', 'raw retargeted', 'bare receipt', 'quoted title', 'redirected receipt', 'extra output', 'Enterprise']) {
   test(`REQ-AGENT-036: compound PR creation used by #1617 (${scenario})`, async t => {
     const pr = { number: 42, state: 'OPEN', headRefName: 'feature', headRefOid: head, baseRefName: 'main' };
     const prompts = [];
@@ -155,16 +155,20 @@ for (const scenario of ['new', 'replacement', 'other base', 'pre-existing', 'loo
     const html_url = `https://github.com/owner/${scenario === 'wrong repository' ? 'other' : 'repo'}/pull/42`;
     const raw = scenario.startsWith('raw ');
     const script = raw ? command.split(' --jq ')[0]
-      : scenario === 'extra output' ? command.replace('gh api ', 'echo receipt; gh api --silent ') : command;
+      : scenario === 'extra output' ? command.replace('gh api ', 'echo receipt; gh api --silent ')
+        : scenario === 'quoted title' ? command.replace("'title=Fix checkout'", '"title=Values > 100"')
+          : scenario === 'redirected receipt' ? `${command} >/dev/null` : command;
     const event = { toolCallId: 'compound-create', input: { command: script },
       result: { stdout: scenario === 'bare receipt' ? html_url : JSON.stringify({ number: 42, html_url,
         ...(raw ? { head: { sha: head }, base: { ref: 'main' } } : { head, base: 'main' }),
       }) } };
     await app.emit('tool_call', cwd, event);
+    assert.deepEqual(app.messages, []);
+    assert.deepEqual(prompts, []);
     livePr = { ...pr, headRefOid: scenario === 'stale head' ? 'b'.repeat(40) : head,
       baseRefName: scenario.endsWith('retargeted') ? 'develop' : 'main' };
     await app.emit('tool_result', cwd, event);
-    const launches = ['new', 'replacement', 'other base', 'raw response'].includes(scenario);
+    const launches = ['new', 'replacement', 'other base', 'raw response', 'quoted title'].includes(scenario);
     if (launches) await app.emit('tool_result', cwd, event);
     assert.deepEqual(app.messages.map(({ customType, details }) => [customType, details.prNumber, details.head, details.ciEvent]),
       launches ? [['pr-boundary-launch-plan', 42, head, 'pr-create']] : []);

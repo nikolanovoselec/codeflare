@@ -1625,8 +1625,6 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 8. Vibe hides per-session overflow buttons, bulk selection, counts, and cleanup. The Sessions title, session navigation, and New session remain available. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.action-menu-toggle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 9. On mobile, the selected Chat or Files tab keeps its shaded background without an underline. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.mobile-tabs --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyMobileTabSelection) -->
 
-10. Embedded Chat retries transient transcript reads with bounded backoff while the same conversation remains selected. It never replays input. The manual refresh stays available if recovery fails. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebSnapshotRecovery --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyTranscriptSnapshotRecovery) -->
-
 **Constraints:**
 
 - Chat, Files, Sessions, New session, and the sidebar toggle remain available.
@@ -1642,6 +1640,29 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Verification:** Automated: [Stock browser navigation](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Planned
+
+---
+
+### REQ-AGENT-315: Embedded Chat transcript recovery
+
+**Intent:** Restore messages after a transient transcript read failure without resending input.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Embedded Chat retries transient transcript reads with bounded backoff only while the same conversation remains selected. It never resends input. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebSnapshotRecovery --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyTranscriptSnapshotRecovery) -->
+2. If retries are exhausted, the failed refresh notice offers **Refresh messages**, which can restore the selected transcript. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyTranscriptSnapshotRecovery) -->
+
+**Constraints:** Does not change standalone Pi Web recovery.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-289](#req-agent-289-embedded-chat-chrome)
+
+**Verification:** Automated: [Stock browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs).
+
+**Status:** Implemented
 
 ---
 
@@ -3340,7 +3361,7 @@ None.
 
 **Constraints:**
 
-- A compound REST creation needs a receipt from the final POST, including its creation head and base. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::compoundRestPrCommand -->
+- A compound REST creation needs a receipt from the final POST, including its creation head and base. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::compoundRestPrCommand --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::restPrReceipt --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::currentReview -->
 - Preflight records the prior PR number if present. A verified creation must have a higher number; unverified delivery neither launches nor requests consent. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-AGENT-036: compound PR creation used by #1617 (${scenario})) -->
 - Command parsing only detects candidates as defined by [REQ-AGENT-063](#req-agent-063-pr-boundary-candidate-detection).
 - Local Pi Review’s Bash pipeline requires a quoted heredoc feeding `jq`, the fixed four-field POST projection, and a receipt whose head and base match the verified PR. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewRestBodyPipeline --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (launches exact PR Review through the selector for a jq request-body pipeline) --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::matchesCreatedPr --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (does not launch Review for a pipeline receipt with a stale %s) -->
@@ -4501,7 +4522,7 @@ None.
 
 **Acceptance Criteria:**
 
-1. Only successful supported shell results can expose a launch candidate. Local Pi may read branch and PR state before a supported compound creation, but cannot launch at preflight. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/lib/boundary-classifier.cjs::boundaryOf --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-063 AC1/AC4: exposes boundary commands only from successful supported shell results) -->
+1. Only successful supported shell results can expose a launch candidate. Local Pi may read branch and PR state before a supported compound creation, but cannot launch at preflight. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/lib/boundary-classifier.cjs::boundaryOf --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-063 AC1/AC4: exposes boundary commands only from successful supported shell results) --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-AGENT-036: compound PR creation used by #1617 (${scenario})) -->
 2. Commands are recognized only at executable shell command boundaries, so quoted text and heredoc bodies remain inert. <!-- @impl: preseed/agents/pi/extensions/guard-helpers.ts::executableShellCommands --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @manual -->
 3. Candidate detection never decides PR eligibility; [REQ-AGENT-121](#req-agent-121-checked-out-branch-boundary-synchronization) performs the authoritative branch-and-head check. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::currentReview --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (rejects delivery commands targeting another branch, PR, or repository) -->
 4. Supported shell surfaces are Bash, shell `ctx_execute`, and `ctx_batch_execute`. <!-- @impl: preseed/agents/pi/extensions/active-repo-memory.ts::shellInvocations --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-063 AC1/AC4: exposes boundary commands only from successful supported shell results) -->
@@ -4515,7 +4536,7 @@ None.
 
 **Dependencies:** None.
 
-**Verification:** Automated: [git-push-review-reminder.test.js](../../host/__tests__/git-push-review-reminder.test.js), [review-helpers.test.ts](../../src/__tests__/lib/review-helpers.test.ts); Manual: [Review packet and ownership acceptance](../../documentation/lanes/preseed.md#review-packet-and-ownership-acceptance)
+**Verification:** Automated: [git-push-review-reminder.test.js](../../host/__tests__/git-push-review-reminder.test.js), [review-helpers.test.ts](../../src/__tests__/lib/review-helpers.test.ts), [Pi review selection](../../preseed/agents/pi/test/operator-review-selection.test.mjs); Manual: [Review packet and ownership acceptance](../../documentation/lanes/preseed.md#review-packet-and-ownership-acceptance)
 
 **Status:** Implemented
 

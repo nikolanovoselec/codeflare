@@ -346,6 +346,19 @@ export function reviewRestBodyPipeline(command: string): { index: number; comman
   return { index: segments.length - 1, command: `gh api -X POST ${endpoint}/pulls --input -` };
 }
 
+function hasExecutableShellRedirectOrSubstitution(command: string): boolean {
+  let quote = '';
+  for (let index = 0; index < command.length; index += 1) {
+    const char = command[index];
+    if (char === '\\' && quote !== "'") { index += 1; continue; }
+    if (quote && char === quote) { quote = ''; continue; }
+    if (!quote && (char === '"' || char === "'")) { quote = char; continue; }
+    if ((!quote && (char === '<' || char === '>'))
+      || (quote !== "'" && (char === '`' || (char === '$' && command[index + 1] === '(')))) return true;
+  }
+  return false;
+}
+
 // Only the final command can supply the receipt. Admit the known silent
 // temporary body preparation, not arbitrary scripts or shell output.
 export function compoundRestPrCommand(segments: ExecutableShellSegment[]): string | undefined {
@@ -361,7 +374,7 @@ export function compoundRestPrCommand(segments: ExecutableShellSegment[]): strin
     || !/^cat > "\$body" <<'[A-Za-z_][A-Za-z0-9_]*'$/.test(body?.command ?? '')) return undefined;
   const command = post.command.replace('repos/{owner}/{repo}/pulls', 'repos/placeholder/placeholder/pulls');
   const [words, ...more] = executableShellCommands(command);
-  if (!/^gh\s+api\s/.test(command) || /[<>`]|\$\(/.test(command) || !words || more.length) return undefined;
+  if (!/^gh\s+api\s/.test(command) || hasExecutableShellRedirectOrSubstitution(command) || !words || more.length) return undefined;
   const args = shellCommandArguments(words, 'gh');
   const projection = args.indexOf('--jq');
   if (projection !== -1 && args[projection + 1]?.replace(/[ \t]/g, '') !== creationProjection) return undefined;

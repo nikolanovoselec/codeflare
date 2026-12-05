@@ -987,6 +987,7 @@ function connectDevTools(child, onEvent) {
 
 async function verifyStockTranscriptControls(child, origin) {
   const requests = [];
+  const sessionWrites = [];
   const startupRequests = new Map();
   const startupEvents = [];
   const cdp = connectDevTools(child, ({ method, params }) => {
@@ -998,6 +999,7 @@ async function verifyStockTranscriptControls(child, origin) {
         startupEvents.push({ pathname, requested: true, initiator: pathname.endsWith('/terminal.list')
           ? params.initiator.stack?.callFrames.map(frame => frame.functionName).filter(Boolean) : undefined });
       }
+      if (method === 'POST' && /\/api\/machines\/local\/sessions\/[\w-]+\/prompt$/.test(pathname)) sessionWrites.push(pathname);
       if (pathname.endsWith('/_intent') || method === 'POST' && /\/api\/(?:machines\/local\/)?sessions$/.test(pathname)) {
         const contentType = Object.entries(headers).find(([name]) => name.toLowerCase() === 'content-type')?.[1];
         requests.push({ requestId, request: { method, url, postData, contentType } });
@@ -1090,8 +1092,8 @@ async function verifyStockTranscriptControls(child, origin) {
     await page("document.querySelectorAll('#retained-questionnaire, #next-questionnaire, #questionnaire-tail').forEach(element => element.remove())");
   }
   await verifyQuestionnaireCollapseCancellation();
-  const until = async (label, read, accepts) => {
-    const expires = Date.now() + 6000;
+  const until = async (label, read, accepts, timeoutMs = 6000) => {
+    const expires = Date.now() + timeoutMs;
     let last;
     do {
       try { last = await read(); }
@@ -1441,13 +1443,48 @@ async function verifyStockTranscriptControls(child, origin) {
   await verifyTranscriptSnapshotRecovery();
 
   async function verifyTranscriptSnapshotRecovery() {
+    const writeOffset = sessionWrites.length;
+    const ready = (id, previousLoad) => until('selected transcript is ready', () => page(`(() => {
+      const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view[data-codeflare-history-ready]');
+      return performance.timeOrigin !== ${JSON.stringify(previousLoad ?? null)} && chat?.sessionId === ${JSON.stringify(id)};
+    })()`), Boolean);
+    const priorLoad = (await state()).loadedAt;
     snapshotFailures = [503];
     snapshotStatuses = [];
     await send('Page.navigate', { url: app(bound) });
-    await until('transient snapshot failure retries without a click', () => snapshotStatuses, statuses => statuses.length >= 2);
-    await until('retried transcript is ready', () => page(`!!document.querySelector('pi-web-app')?.shadowRoot
-      ?.querySelector('chat-view[data-codeflare-history-ready]')`), Boolean);
+    await ready(bound, priorLoad);
     assert.deepEqual(snapshotStatuses.slice(0, 2), [503, 200]);
+
+    snapshotFailures = Array(4).fill(503);
+    snapshotStatuses = [];
+    await send('Page.reload');
+    await until('exhausted refresh shows manual recovery', notice, value => value?.visible && value.text.includes('Could not refresh messages.'), 10_000);
+    assert.deepEqual(snapshotStatuses, [503, 503, 503, 503]);
+    assert.equal(await page(`(() => {
+      const button = ${noticeSelector}?.shadowRoot?.querySelector('button');
+      if (!button?.checkVisibility() || button.disabled) return false;
+      button.click();
+      return true;
+    })()`), true);
+    await ready(bound);
+    assert.deepEqual(snapshotStatuses.slice(0, 5), [503, 503, 503, 503, 200]);
+
+    snapshotFailures = Array(4).fill(503);
+    snapshotStatuses = [];
+    await send('Page.reload');
+    await until('old conversation snapshot fails', () => snapshotStatuses, statuses => statuses.length > 0);
+    const { loadedAt } = await state();
+    await page(`(() => {
+      history.pushState(null, '', ${JSON.stringify(app(savedPointer))});
+      dispatchEvent(new PopStateEvent('popstate'));
+    })()`);
+    await ready(savedPointer);
+    const oldReads = snapshotStatuses.length;
+    assert.equal((await state()).loadedAt, loadedAt, 'switch conversations without reloading the document');
+    await delay(3100);
+    assert.equal(snapshotStatuses.length, oldReads, 'switching conversations stops retries against the old transcript');
+    snapshotFailures = [];
+    assert.deepEqual(sessionWrites.slice(writeOffset), [], 'snapshot recovery never submits session input');
   }
 
   async function verifyEmbeddedDiscovery(rejectEarly) {
