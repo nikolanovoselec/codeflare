@@ -731,8 +731,8 @@ R2 persistence, rclone bisync, quotas, and file browser.
 
 1. Storage entry loads the listing and stats on demand. An idle Storage surface does not repeat either request. <!-- @impl: web-ui/src/components/StorageBrowser.tsx::StorageBrowser --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-056 AC1: reads Storage on visible entry, not on an idle timer) -->
 2. A failed statistics update does not hide the current file list. <!-- @impl: web-ui/src/stores/storage.ts::fetchStats --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (REQ-STOR-018 AC7: a stats transport failure does not hide the current folder) -->
-3. When the Dashboard usage card is visible and R2 is ready, load missing statistics without opening the Storage Browser or polling. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-STOR-056: loads the visible Vibe usage card once when R2 becomes ready) -->
-4. Overlapping entry reads share a stats request; an older result cannot overwrite a newer explicit refresh. <!-- @impl: web-ui/src/stores/storage.ts::fetchStats --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (shares an in-flight stats read without letting it overwrite a newer refresh) -->
+3. When the Dashboard usage card is visible and R2 is ready, load missing statistics, including bucket and quota details not supplied by ancillary status without opening the Storage Browser or polling. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (REQ-STOR-056: loads visible Vibe usage details once when R2 becomes ready (%s)) -->
+4. Overlapping entry reads share a stats request; explicit refresh starts a new read, and a failed read cannot discard the newest successful result. <!-- @impl: web-ui/src/stores/storage.ts::fetchStats --> <!-- @impl: web-ui/src/stores/storage.ts::refresh --> <!-- @test: web-ui/src/__tests__/stores/storage.test.ts (keeps the newest successful stats when an explicit refresh ends in %s) -->
 
 **Constraints:** None.
 
@@ -740,7 +740,7 @@ R2 persistence, rclone bisync, quotas, and file browser.
 
 **Dependencies:** [REQ-STOR-018](#req-stor-018-file-browser-pagination-is-append-only-and-recoverable)
 
-**Verification:** Automated: [Storage store](../../web-ui/src/__tests__/stores/storage.test.ts)
+**Verification:** Automated: [Dashboard](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [Storage store](../../web-ui/src/__tests__/stores/storage.test.ts)
 
 **Status:** Implemented
 

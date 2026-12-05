@@ -1333,13 +1333,13 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
   });
 
   it('REQ-STOR-006 AC3: renders cached storage statistics without a Dashboard mount fetch', async () => {
-    const refreshedStats = { totalSizeBytes: 4096, totalFiles: 7, totalFolders: 2 };
+    const refreshedStats = { totalSizeBytes: 4096, totalFiles: 7, totalFolders: 2, bucketName: 'fixture', maxStorageBytes: null };
     (storageStore as any)._setStats(refreshedStats);
     const { getStats } = await vi.importActual<typeof import('../../api/storage')>('../../api/storage');
     const requests: string[] = [];
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
       requests.push(String(input));
-      return Response.json({ totalFiles: 7, totalFolders: 2, totalSizeBytes: 4096 });
+      return Response.json({ totalFiles: 7, totalFolders: 2, totalSizeBytes: 4096, bucketName: 'fixture', maxStorageBytes: 8192 });
     });
     vi.mocked(storageStore.fetchStats).mockImplementation(async () => { await getStats(); });
     try {
@@ -1349,13 +1349,13 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     } finally { fetch.mockRestore(); }
   });
 
-  it('REQ-STOR-056: loads the visible Vibe usage card once when R2 becomes ready', async () => {
+  it.each(['missing', 'ancillary'])('REQ-STOR-056: loads visible Vibe usage details once when R2 becomes ready (%s)', async (cached) => {
     const { getStats } = await vi.importActual<typeof import('../../api/storage')>('../../api/storage');
     const requests: string[] = [];
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
       const path = String(input);
       if (path.startsWith('/api/storage/')) requests.push(path);
-      return Response.json({ totalFiles: 7, totalFolders: 2, totalSizeBytes: 4096 });
+      return Response.json({ totalFiles: 7, totalFolders: 2, totalSizeBytes: 4096, bucketName: 'fixture', maxStorageBytes: 8192 });
     });
     vi.mocked(storageStore.fetchStats).mockImplementation(async () => {
       (storageStore as typeof storageStore & { _setStats: (stats: unknown) => void })._setStats(await getStats());
@@ -1364,11 +1364,16 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     vi.useFakeTimers();
     try {
       render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
-      expect(screen.getByTestId('stat-card-skeleton-0')).toBeVisible();
+      if (cached === 'ancillary') {
+        (storageStore as any)._setStats({ totalFiles: 6, totalFolders: 2, totalSizeBytes: 4096 });
+        expect(within(screen.getByTestId('stat-card-files')).getByText('6')).toBeVisible();
+      } else expect(screen.getByTestId('stat-card-skeleton-0')).toBeVisible();
       expect(requests).toEqual([]);
       (sessionStore as any)._setR2Ready(true);
       await vi.advanceTimersByTimeAsync(0);
       expect(within(screen.getByTestId('stat-card-files')).getByText('7')).toBeVisible();
+      expect(within(screen.getByTestId('stat-card-size')).getByText('4 KB / 8 KB')).toBeVisible();
+      expect(screen.getByText('FIXTURE')).toBeVisible();
       await vi.advanceTimersByTimeAsync(360_000);
       expect(requests).toEqual(['/api/storage/stats']);
       (storageStore as typeof storageStore & { _setStats: (stats: unknown) => void })._setStats({ totalFiles: 9, totalFolders: 2, totalSizeBytes: 8192 });

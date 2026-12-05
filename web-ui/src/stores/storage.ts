@@ -126,6 +126,8 @@ const SYNC_RESULT_DISPLAY_MS = 4000;
 // caller cannot trip TDZ.
 let syncResultClearTimer: number | null = null;
 let statsRequest: Promise<void> | undefined;
+let statsReadSequence = 0;
+let publishedStatsRead = 0;
 
 // REQ-STOR-015 AC6: after fan-out triggers SIGUSR1 on each daemon, poll
 // /api/container/startup-status until every triggered session has left
@@ -550,8 +552,11 @@ export const storageStore = {
 
   fetchStats({ fresh = false } = {}) {
     if (!fresh && statsRequest) return statsRequest;
+    const sequence = ++statsReadSequence;
     const request: Promise<void> = Promise.resolve(storageApi.getStats()).then(stats => {
-      if (statsRequest === request) setState('stats', stats);
+      if (sequence <= publishedStatsRead) return;
+      publishedStatsRead = sequence;
+      setState('stats', stats);
     }).catch(() => {
       // Background quota updates must not replace the folder listing or its error.
     }).finally(() => {

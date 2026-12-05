@@ -532,7 +532,9 @@ const Dashboard: Component<DashboardProps> = (props) => {
   const storagePolicy = createStorageDownloadPolicy(() => props.onStorageEntry?.());
   createEffect(on(() => storageVisible() && sessionStore.r2Ready, storagePolicy.setActive));
   createEffect(on(() => props.viewState === 'dashboard' && sessionStore.r2Ready, (ready) => {
-    if (ready && !storageStore.stats) void storageStore.fetchStats();
+    // Ancillary status can supply counts without the bucket name or quota.
+    const stats = storageStore.stats;
+    if (ready && (!stats?.bucketName || stats.maxStorageBytes === undefined)) void storageStore.fetchStats();
   }));
   onCleanup(() => storagePolicy.setActive(false));
 

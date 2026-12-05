@@ -62,7 +62,7 @@ Herdr image settings manage mobile layout, mouse capture, browser-owned clipboar
 
 [REQ-AGENT-275](../../sdd/spec/agents.md#req-agent-275-classic-pi-chat-startup) covers startup and frame recovery.
 
-Startup **Details** shows **User** from the signed-in profile. The startup-status response does not carry the email. [REQ-SESSION-017](../../sdd/spec/session-lifecycle.md#req-session-017-container-health-and-startup-status-api) <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent -->
+Startup **Details** shows **User** when the signed-in profile is available ([REQ-TERM-050](../../sdd/spec/terminal.md#req-term-050-workspace-startup-display)). The startup-status response does not carry the email ([REQ-SESSION-017](../../sdd/spec/session-lifecycle.md#req-session-017-container-health-and-startup-status-api)). <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent -->
 
 In **Vibe**, **New Session** starts Pi Chat directly from Dashboard or the open session’s menu, without an agent picker. In **Code**, the session menu keeps the agent picker. See [REQ-AGENT-279](../../sdd/spec/agents.md#req-agent-279-direct-vibe-session-launch).
 

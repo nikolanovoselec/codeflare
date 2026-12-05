@@ -1059,7 +1059,6 @@ Runtime readiness remains governed by [REQ-SESSION-015](#req-session-015-contain
 
 **Constraints:**
 
-- Startup Details shows the signed-in user from the already loaded profile. <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (shows the signed-in user without identity in progress data (openReady: %s)) -->
 - Startup status omits authenticated email; the profile already exposes it to the owner. <!-- @impl: src/routes/container/status.ts::app --> <!-- @test: src/__tests__/routes/container-status.test.ts (REQ-SESSION-017: startup status omits the authenticated email) -->
 
 - A D1-confirmed stop returns `stopped` with its generation and `confirmedStopped: true`. Startup polling hands a matching stop back to the session list. <!-- @impl: web-ui/src/stores/session.ts::startSession --> <!-- @impl: src/routes/container/status.ts::app --> <!-- @impl: web-ui/src/api/client.ts::startSession --> <!-- @test: src/__tests__/routes/container-status.test.ts (REQ-SESSION-017 AC3: reports a D1-confirmed stop even if the SDK still reports running) --> <!-- @test: web-ui/src/__tests__/api/client.test.ts (REQ-SESSION-017 AC3: releases Start polling after a same-generation confirmed stop) -->
