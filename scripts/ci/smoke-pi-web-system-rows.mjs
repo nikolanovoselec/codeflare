@@ -1213,7 +1213,12 @@ async function verifyStockTranscriptControls(child, origin) {
               const svg = button.querySelector('svg');
               const {x, y, width, height} = bounds(button);
               const ink = svg.getBBox();
-              return { x, y, width, height, icon: bounds(svg), ink: [ink.x, ink.y, ink.width, ink.height],
+              const path = svg.querySelector('path');
+              const paint = path && getComputedStyle(path);
+              const visible = svg.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !!paint
+                && paint.display !== 'none' && paint.visibility === 'visible' && Number(paint.opacity) > 0
+                && paint.fill === getComputedStyle(button).color && Number(paint.fillOpacity) > 0;
+              return { x, y, width, height, icon: bounds(svg), ink: [ink.x, ink.y, ink.width, ink.height], visible,
                 color: getComputedStyle(button).color, hit: button.contains(root.elementFromPoint(x + width / 2, y + height / 2)) };
             });
             return { composer: bounds(editor), buttons };
@@ -1234,23 +1239,28 @@ async function verifyStockTranscriptControls(child, origin) {
     for (const { viewport, width, active, buttons: [reasoning, loop, goal] } of captures) {
       for (const button of [loop, goal]) {
         assert.deepEqual([button.width, button.height], [reasoning.width, reasoning.height], `${viewport}: native button size`);
-        assert.deepEqual([button.icon.width, button.icon.height], [reasoning.icon.width, reasoning.icon.height], `${viewport}: native glyph size`);
+        assert.deepEqual([button.icon.width, button.icon.height], [reasoning.icon.width, reasoning.icon.height], `${viewport}: native SVG box size`);
+        // Different glyphs have different shapes; reject collapsed ink rather than requiring identical bounds.
+        assert.ok(button.visible && button.ink[2] >= reasoning.ink[2] * 0.75 && button.ink[3] >= reasoning.ink[3] * 0.75,
+          `${viewport}: visible glyph with comparable bounds`);
         assert.ok(button.hit && button.x >= 0 && button.x + button.width <= width && button.y === reasoning.y, `${viewport}: button fits in the toolbar`);
         assert.equal(button.color, active ? 'rgb(0, 186, 255)' : reasoning.color, `${viewport}: ${active ? 'Codeflare accent' : 'native inactive color'}`);
       }
       assert.ok(reasoning.x < loop.x && loop.x < goal.x, `${viewport}: Reasoning, Loop, Goal order`);
     }
   }
-  await until('Loop and Goal sit next to Reasoning, disabled before a state snapshot', () => page(`(() => {
+  const waitForWorkflowButtons = () => until('Loop and Goal sit next to Reasoning, disabled before a state snapshot', () => page(`(() => {
     const thinking = ${workflowButtons}?.querySelector('[data-composer-action="thinking"]');
     const loop = ${workflowButton('Loop')};
     const goal = ${workflowButton('Goal')};
     return !!loop && !!goal && thinking?.nextElementSibling === loop && loop.nextElementSibling === goal
       && loop.disabled && goal.disabled;
   })()`), Boolean);
+  await waitForWorkflowButtons();
   if (process.env.CI_PI_WEB_COMPOSER_SCREENSHOTS) {
     await verifyWorkflowAppearance(process.env.CI_PI_WEB_COMPOSER_SCREENSHOTS);
     await reload();
+    await waitForWorkflowButtons();
   }
   await page(`(() => {
     const root = document.documentElement;
