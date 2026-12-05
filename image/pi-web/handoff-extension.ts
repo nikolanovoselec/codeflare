@@ -116,7 +116,40 @@ const chatInstancesKey = Symbol.for("codeflare.pi-web.chat-instances");
 const globalInstances = globalThis as typeof globalThis & { [chatInstancesKey]?: WeakMap<object, string> };
 const chatInstances = globalInstances[chatInstancesKey] ??= new WeakMap<object, string>();
 
+type TodoState = "active" | "none" | "unavailable";
+
+// RPIV Todo 2.15 persists every mutation, including nested tool calls, on
+// the current branch. Prefer its authoritative snapshot to legacy results.
+function readTodoState(pi: ExtensionAPI, context: ExtensionContext): TodoState {
+	let legacy: TodoState | undefined;
+	const branch = context.sessionManager.getBranch();
+	for (let i = branch.length - 1; i >= 0; i--) {
+		const entry = branch[i];
+		const native = entry?.type === "custom" && entry.customType === "rpiv-todo-state";
+		const result = entry?.type === "message" && entry.message.role === "toolResult" && entry.message.toolName === "todo";
+		const snapshot = (native ? entry.data : result ? entry.message.details : undefined) as
+			{ nextId?: unknown; tasks?: unknown } | undefined;
+		if (!snapshot || !Number.isSafeInteger(snapshot.nextId) || !Array.isArray(snapshot.tasks)) continue;
+		let open = false;
+		let valid = true;
+		for (const task of snapshot.tasks) {
+			if (!task || !Number.isSafeInteger(task.id) || typeof task.subject !== "string"
+				|| !["pending", "in_progress", "completed", "deleted"].includes(task.status)
+				|| [task.description, task.activeForm, task.owner].some(value => value !== undefined && typeof value !== "string")
+				|| (task.blockedBy !== undefined && !(Array.isArray(task.blockedBy) && task.blockedBy.every(Number.isSafeInteger)))
+				|| (task.metadata !== undefined && (!task.metadata || typeof task.metadata !== "object"))) { valid = false; break; }
+			if (task.status === "pending" || task.status === "in_progress") open = true;
+		}
+		if (!valid) continue;
+		const state = open ? "active" : "none";
+		if (native) return state;
+		legacy ??= state;
+	}
+	return legacy ?? (pi.getAllTools().some(tool => tool.name === "todo") ? "none" : "unavailable");
+}
+
 type WorkflowState = {
+	todo: TodoState;
 	loop: "enabled" | "paused" | "unavailable";
 	goal: "active" | "resumable" | "none" | "unavailable";
 };
@@ -298,7 +331,7 @@ export default function (pi: ExtensionAPI) {
 			const { id, cwd, path } = binding;
 			const state = observedWorkflows.get(ctx.sessionManager);
 			const report = JSON.stringify({ generation, pid: process.pid, startTime, instance, id, cwd, path,
-				loop: state?.loop ?? "unavailable", goal: state?.goal ?? "unavailable" }) + "\n";
+				loop: state?.loop ?? "unavailable", goal: state?.goal ?? "unavailable", todo: state?.todo ?? "unavailable" }) + "\n";
 			if (report === publishedWorkflow) return;
 			atomicWrite(workflowPath, report);
 			publishedWorkflow = report;
@@ -318,7 +351,7 @@ export default function (pi: ExtensionAPI) {
 		publishedWorkflow = undefined;
 	}
 
-	function observeWorkflow<K extends keyof WorkflowState>(workflow: K) {
+	function observeWorkflow<K extends keyof typeof workflowStates>(workflow: K) {
 		return pi.events.on(`codeflare:workflow:${workflow}`, (event: unknown) => {
 			if (!event || typeof event !== "object") return;
 			const { session, state } = event as { session?: object; state?: string };
@@ -332,6 +365,23 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 	const stopObserving = terminal ? [] : [observeWorkflow("loop"), observeWorkflow("goal")];
+	function updateTodo(context: ExtensionContext) {
+		if (terminal) return;
+		try {
+			const session = context.sessionManager;
+			if (session !== ctx?.sessionManager) return;
+			const state = observedWorkflows.get(session) ?? {};
+			try { state.todo = readTodoState(pi, context); }
+			catch { state.todo = "unavailable"; }
+			observedWorkflows.set(session, state);
+			publishWorkflow();
+		} catch { /* Stale context cannot publish or interrupt native task changes. */ }
+	}
+	pi.on("tool_result", (event, context) => {
+		if (event.toolName === "todo") updateTodo(context);
+	});
+	pi.on("session_tree", (_event, context) => updateTodo(context));
+	pi.on("session_compact", (_event, context) => updateTodo(context));
 
 	function fenceEditor(context: ExtensionContext) {
 		const ui = context.ui;
@@ -410,6 +460,7 @@ export default function (pi: ExtensionAPI) {
 		if (terminal) fenceEditor(ctx);
 		ready = true;
 		publish();
+		updateTodo(ctx);
 		publishWorkflow();
 		timer = setInterval(publish, 250);
 		timer.unref();

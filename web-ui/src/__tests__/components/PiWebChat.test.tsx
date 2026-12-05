@@ -56,8 +56,9 @@ describe('Vibe attention recovery', () => {
       first.receive({ loop: 'paused', goal: 'none' });
       const doc = load();
       expect(attrs(doc)).toEqual(['paused', 'none']);
-      first.receive({ loop: 'enabled', goal: 'active' });
+      first.receive({ loop: 'enabled', goal: 'active', todo: 'active' });
       expect(attrs(doc)).toEqual(['enabled', 'active']);
+      expect(doc.documentElement.getAttribute('data-codeflare-todo-state')).toBe('active');
       setStatus(waiting);
       expect(doc.documentElement.hasAttribute('data-codeflare-workflow-blocked')).toBe(true);
       expect(attrs(doc)).toEqual(['enabled', 'active']);
@@ -73,6 +74,7 @@ describe('Vibe attention recovery', () => {
       expect(attrs(reloaded)).toEqual(['enabled', 'active']);
       first.close();
       expect(attrs(reloaded)).toEqual([null, null]);
+      expect(reloaded.documentElement.hasAttribute('data-codeflare-todo-state')).toBe(false);
       await vi.advanceTimersByTimeAsync(3000);
       first.receive({ loop: 'paused', goal: 'none' });
       expect(attrs(reloaded)).toEqual([null, null]);

@@ -16,6 +16,7 @@ type ConversationFeedback = {
 };
 
 type WorkflowState = {
+  todo: 'active' | 'none' | 'unavailable';
   loop: 'enabled' | 'paused' | 'unavailable';
   goal: 'active' | 'resumable' | 'none' | 'unavailable';
 };
@@ -24,10 +25,11 @@ function parseWorkflowState(raw: string): WorkflowState | undefined {
   if (raw.length > 128) return;
   try {
     const message = JSON.parse(raw);
-    if (message?.type !== 'workflow-state' || Object.keys(message).length !== 3) return;
-    const { loop, goal } = message;
+    if (message?.type !== 'workflow-state' || Object.keys(message).some(key => !['type', 'loop', 'goal', 'todo'].includes(key))) return;
+    const { loop, goal, todo = 'unavailable' } = message;
     if ((loop === 'enabled' || loop === 'paused' || loop === 'unavailable')
-      && (goal === 'active' || goal === 'resumable' || goal === 'none' || goal === 'unavailable')) return { loop, goal };
+      && (goal === 'active' || goal === 'resumable' || goal === 'none' || goal === 'unavailable')
+      && (todo === 'active' || todo === 'none' || todo === 'unavailable')) return { loop, goal, todo };
   } catch { /* Invalid attention frames are ignored. */ }
 }
 
@@ -293,11 +295,13 @@ function StockChatFrame(props: ConversationFeedback & { src: string; workflowSta
     if (!doc || loadedFrame?.contentDocument !== doc) return;
     const root = doc.documentElement;
     const clear = () => {
+      root.removeAttribute('data-codeflare-todo-state');
       root.removeAttribute('data-codeflare-loop-state');
       root.removeAttribute('data-codeflare-goal-state');
       root.removeAttribute('data-codeflare-workflow-blocked');
     };
     if (state) {
+      root.setAttribute('data-codeflare-todo-state', state.todo);
       root.setAttribute('data-codeflare-loop-state', state.loop);
       root.setAttribute('data-codeflare-goal-state', state.goal);
     } else clear();

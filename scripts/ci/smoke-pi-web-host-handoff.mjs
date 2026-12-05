@@ -360,6 +360,9 @@ export default function (pi) {
     if (ctx.mode === 'rpc') {
       pi.events.emit('codeflare:workflow:loop', { session: ctx.sessionManager, state: 'paused' });
       pi.events.emit('codeflare:workflow:goal', { session: ctx.sessionManager, state: 'none' });
+      if (!ctx.sessionManager.getBranch().some(entry => entry.type === 'custom' && entry.customType === 'rpiv-todo-state')) {
+        pi.appendEntry('rpiv-todo-state', { tasks: [{ id: 1, subject: 'private fixture task', status: 'pending' }], nextId: 2 });
+      }
     }
     if (ctx.mode === 'rpc' && existsSync(${JSON.stringify(holdWriterStartup)})) {
       writeFileSync(${JSON.stringify(heldWriterStartup)}, 'held');
@@ -759,14 +762,14 @@ export default function (pi) {
         await assert.rejects(once(connect(activeApp, { 'x-codeflare-pi-generation': String(generation - 1) }), 'open'), /409/);
         await assert.rejects(once(connect(activeApp.replace(/[^/]+$/, randomUUID())), 'open'), /409/);
         const client = connect();
-        assert.deepEqual(await workflowFrame(client), { type: 'workflow-state', loop: 'paused', goal: 'none' });
+        assert.deepEqual(await workflowFrame(client), { type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
         const changed = workflowFrame(client);
         await api(`${ref}/commands/run`, 200, { cwd, text: '/codeflare-workflow-fixture' });
-        assert.deepEqual(await changed, { type: 'workflow-state', loop: 'paused', goal: 'active' });
+        assert.deepEqual(await changed, { type: 'workflow-state', loop: 'paused', goal: 'active', todo: 'active' });
         const report = json(file);
         for (const spoof of [{ instance: randomUUID() }, { id: 'foreign-transcript' }, { generation: generation - 1 }]) {
           const staleClient = connect();
-          assert.deepEqual(await workflowFrame(staleClient), { type: 'workflow-state', loop: 'paused', goal: 'active' });
+          assert.deepEqual(await workflowFrame(staleClient), { type: 'workflow-state', loop: 'paused', goal: 'active', todo: 'active' });
           const revoked = once(staleClient, 'close', { signal: AbortSignal.timeout(3000) });
           writeFileSync(`${file}.tmp`, JSON.stringify({ ...report, ...spoof }), { mode: 0o600 });
           renameSync(`${file}.tmp`, file);
@@ -775,7 +778,7 @@ export default function (pi) {
           renameSync(`${file}.tmp`, file);
         }
         const receiptClient = connect();
-        assert.deepEqual(await workflowFrame(receiptClient), { type: 'workflow-state', loop: 'paused', goal: 'active' });
+        assert.deepEqual(await workflowFrame(receiptClient), { type: 'workflow-state', loop: 'paused', goal: 'active', todo: 'active' });
         const receipt = join(runtimeDir, 'chat.json');
         const revoked = once(receiptClient, 'close', { signal: AbortSignal.timeout(3000) });
         // Keep the receipt unavailable across the native writer's next sample.
@@ -1340,7 +1343,7 @@ export default function (pi) {
       rmSync(startupAnswer, { force: true });
       await api('/_intent', 204, selectIntent(id));
       const outgoingAttention = connectAttention(original);
-      assert.deepEqual(await workflowFrame(outgoingAttention), { type: 'workflow-state', loop: 'paused', goal: 'none' });
+      assert.deepEqual(await workflowFrame(outgoingAttention), { type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
       const attentionRevoked = once(outgoingAttention, 'close', { signal: AbortSignal.timeout(20_000) });
       await api('/_intent', 202, newIntent);
       await Promise.all([revoked, attentionRevoked]);
@@ -1374,7 +1377,7 @@ export default function (pi) {
       await assert.rejects(once(connectAttention(original), 'open'), /409/);
       const incomingAttention = connectAttention();
       try {
-        assert.deepEqual(await workflowFrame(incomingAttention), { type: 'workflow-state', loop: 'paused', goal: 'none' });
+        assert.deepEqual(await workflowFrame(incomingAttention), { type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
       } finally { incomingAttention.terminate(); }
       const bindingFile = join(home, '.codeflare/classic/sessions', `cf-${sessionId}`, 'agent-session-id');
       assert.equal(readFileSync(bindingFile, 'utf8'), `${newId}\n`);

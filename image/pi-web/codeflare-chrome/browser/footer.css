@@ -122,3 +122,17 @@
   color: var(--pi-muted);
   font: 12px var(--pi-font, system-ui, sans-serif);
 }
+
+/* Give the fixed controls priority; clip the start of the provider/model label. */
+:host(prompt-editor) .ui-composer-settings:has(> .codeflare-workflow-button) {
+  min-width: 0;
+}
+
+:host(prompt-editor) .ui-composer-settings > .codeflare-workflow-button {
+  flex: none;
+}
+
+:host(prompt-editor) .ui-composer-settings:has(> .codeflare-workflow-button) > [data-composer-action="model"] {
+  direction: rtl;
+  text-align: left;
+}

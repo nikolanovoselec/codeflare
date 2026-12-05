@@ -115,7 +115,7 @@ function fixture(t) {
       activeTools: pi.getActiveTools, setActiveTools: pi.setActiveTools };
   };
   f.push = id => ({ toolName: 'bash', toolCallId: id, input: { command: 'git push origin feature' }, result: { isError: false } });
-  f.terminal = (plan) => {
+  f.terminal = (plan, ciResult = 'success') => {
     // Public Pi transcript wire contract: exact launches and their terminal receipts.
     for (const lane of plan.details.requiredLanes) {
       const id = `${plan.details.boundaryToolUseId}-${lane}`;
@@ -135,7 +135,7 @@ function fixture(t) {
         prompt: JSON.stringify({ repo: identity.repository, pr: identity.pr, head: plan.details.head, cwd: repo }),
       } }] } },
       { type: 'message', message: { role: 'toolResult', toolCallId: ci, toolName: 'subagent', content: [{ type: 'text', text: 'accepted' }], isError: false } },
-      { type: 'custom_message', customType: 'subagent-notification', content: `<task-notification><tool-use-id>${ci}</tool-use-id><status>Done</status><result>CI_RESULT success\npr=42 head=${plan.details.head} repo=owner/repo</result></task-notification>` },
+      { type: 'custom_message', customType: 'subagent-notification', content: `<task-notification><tool-use-id>${ci}</tool-use-id><status>Done</status><result>CI_RESULT ${ciResult}\npr=42 head=${plan.details.head} repo=owner/repo${ciResult === 'failure' ? ' merge_conflict' : ''}</result></task-notification>` },
     );
   };
   f.status = (id = identity) => readCompletion(id, { root: stateRoot }).status;
@@ -201,12 +201,12 @@ test('REQ-AGENT-170: a review opened during a run can submit triage without a se
   ]);
 });
 
-test('REQ-AGENT-098/170: generic CI completion waits for the exact verdict on the active branch, then releases one FIX', async t => {
+test('REQ-AGENT-098/170: generic CI completion waits for the exact merge-conflict verdict, then releases one FIX', async t => {
   const f = fixture(t);
   const app = f.application();
   await app.emit('tool_result', f.push('round'));
   await app.emit('agent_end');
-  f.terminal(app.messages[0]);
+  f.terminal(app.messages[0], 'failure');
   const verdict = f.entries.at(-1);
   const generic = { ...verdict, content: '<task-notification><tool-use-id>round-ci</tool-use-id><status>Done</status><result>Could not run monitor.</result></task-notification>' };
   f.entries.splice(f.entries.length - 1, 0, generic);
@@ -227,7 +227,7 @@ test('REQ-AGENT-098/170: generic CI completion waits for the exact verdict on th
   assert.deepEqual(app.messages.map(message => message.customType), [
     'pr-boundary-launch-plan', 'pr-boundary-triage-report', 'pr-boundary-fix-follow-up',
   ]);
-  assert.match(app.messages[1].content, /CI_RESULT success/);
+  assert.match(app.messages[1].content, /CI_RESULT failure/);
 });
 
 test('REQ-AGENT-153: overlapping same-identity reconciliation exposes one exact-head launch plan', async t => {

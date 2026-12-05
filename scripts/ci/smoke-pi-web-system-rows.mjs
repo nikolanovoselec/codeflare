@@ -1230,12 +1230,12 @@ async function verifyStockTranscriptControls(child, origin) {
       for (const [viewport, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]]) {
         await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
         for (const active of [false, true]) {
-          await page(`Object.assign(document.documentElement.dataset, {codeflareLoopState: '${active ? 'enabled' : 'paused'}', codeflareGoalState: '${active ? 'active' : 'none'}'})`);
+          await page(`Object.assign(document.documentElement.dataset, {codeflareTodoState: '${active ? 'active' : 'none'}', codeflareLoopState: '${active ? 'enabled' : 'paused'}', codeflareGoalState: '${active ? 'active' : 'none'}'})`);
           await afterRender();
           const layout = await until(`${viewport}: composer controls visible`, () => page(`(() => {
             const editor = ${workflowEditor};
             const root = editor?.shadowRoot;
-            const controls = [root?.querySelector('[data-composer-action="thinking"]'), ${workflowButton('Loop')}, ${workflowButton('Goal')}];
+            const controls = [root?.querySelector('[data-composer-action="thinking"]'), ${workflowButton('Todo')}, ${workflowButton('Loop')}, ${workflowButton('Goal')}];
             if (!controls.every(button => button?.checkVisibility() && !button.disabled && button.querySelector('svg'))) return null;
             const bounds = node => { const {x, y, width, height} = node.getBoundingClientRect(); return {x, y, width, height}; };
             const sample = root.appendChild(document.createElement('span'));
@@ -1279,8 +1279,8 @@ async function verifyStockTranscriptControls(child, origin) {
     } finally {
       await send('Emulation.clearDeviceMetricsOverride');
     }
-    for (const { viewport, width, active, background, dim, text, enabledOpacity, buttons: [reasoning, loop, goal] } of captures) {
-      for (const button of [loop, goal]) {
+    for (const { viewport, width, active, background, dim, text, enabledOpacity, buttons: [reasoning, todo, loop, goal] } of captures) {
+      for (const button of [todo, loop, goal]) {
         assert.deepEqual([button.width, button.height], [reasoning.width, reasoning.height], `${viewport}: native button size`);
         assert.deepEqual([button.icon.width, button.icon.height], [reasoning.icon.width, reasoning.icon.height], `${viewport}: native SVG box size`);
         // Different glyphs have different shapes; reject collapsed ink rather than requiring identical bounds.
@@ -1291,15 +1291,18 @@ async function verifyStockTranscriptControls(child, origin) {
         assert.equal(button.background, active ? background : reasoning.background, `${viewport}: accent only on the active background`);
         assert.equal(button.color, active ? text : reasoning.color, `${viewport}: neutral glyph color`);
       }
-      assert.ok(reasoning.x < loop.x && loop.x < goal.x, `${viewport}: Reasoning, Loop, Goal order`);
+      assert.ok(reasoning.x < todo.x && todo.x < loop.x && loop.x < goal.x, `${viewport}: Reasoning, Todo, Loop, Goal order`);
     }
   }
   const waitForWorkflowButtons = () => until('Loop and Goal sit next to Reasoning, disabled before a state snapshot', () => page(`(() => {
     const thinking = ${workflowButtons}?.querySelector('[data-composer-action="thinking"]');
     const loop = ${workflowButton('Loop')};
     const goal = ${workflowButton('Goal')};
-    return !!loop && !!goal && thinking?.nextElementSibling === loop && loop.nextElementSibling === goal
-      && loop.disabled && goal.disabled;
+    const todo = ${workflowButton('Todo')};
+    return !!todo && !!loop && !!goal && thinking?.nextElementSibling === todo && todo.nextElementSibling === loop && loop.nextElementSibling === goal
+      && todo.disabled && loop.disabled && goal.disabled
+      && todo.title === 'Create and track To-Do tasks' && loop.title === 'Enable loop for active To-Do tasks'
+      && goal.title === 'Create a goal for the agent to work against';
   })()`), Boolean);
   await waitForWorkflowButtons();
   if (process.env.CI_PI_WEB_COMPOSER_SCREENSHOTS) {
@@ -1331,6 +1334,20 @@ async function verifyStockTranscriptControls(child, origin) {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
   };
   const inputOffset = sessionWrites.length;
+  for (const [state, text] of [['active', 'list active todo tasks'], ['none', 'create todos from open tasks or pending issues']]) {
+    await page(`document.documentElement.dataset.codeflareTodoState = ${JSON.stringify(state)};`);
+    await until('Todo reflects confirmed open work', () => page(`!${workflowButton('Todo')}?.disabled && ${workflowButton('Todo')}?.getAttribute('aria-pressed') === '${state === 'active'}'`), Boolean);
+    await press(workflowButton('Todo'));
+    await until('Todo inserts a focused draft without submission', () => page(`(() => {
+      const view = (${workflowEditor})?.view;
+      return view?.hasFocus && view.state.doc.toString() === ${JSON.stringify(text)};
+    })()`), Boolean);
+    await page(`(${workflowEditor}).replaceText('');`);
+  }
+  await page(`(${workflowEditor}).replaceText('Keep my task note'); ${workflowButton('Todo')}.click();`);
+  assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep my task note\ncreate todos from open tasks or pending issues');
+  await page(`(${workflowEditor}).replaceText('');`);
+  assert.deepEqual(sessionWrites.slice(inputOffset), [], 'Todo prefill never submits a prompt');
   await press(workflowButton('Goal'));
   await until('Goal prefill keeps focus and puts the cursor after the command', () => page(`(() => {
     const view = (${workflowEditor})?.view;
@@ -1534,6 +1551,21 @@ async function verifyStockTranscriptControls(child, origin) {
 
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
   await until('copyright typography still matches at narrow width', matchingStatusTypography, Boolean);
+  const clippedModel = await page(`(async () => {
+    const editor = ${workflowEditor};
+    const saved = editor.status;
+    try {
+      editor.status = { ...saved, model: { provider: 'provider-with-a-very-long-display-name', id: 'model-with-a-readable-tail' } };
+      await editor.updateComplete;
+      const root = editor.shadowRoot;
+      const model = root.querySelector('[data-composer-action="model"]');
+      const controls = [${workflowButton('Todo')}, ${workflowButton('Loop')}, ${workflowButton('Goal')}];
+      return model.scrollWidth > model.clientWidth && model.clientWidth > 0
+        && getComputedStyle(model).direction === 'rtl' && getComputedStyle(model).textOverflow === 'ellipsis'
+        && controls.every(button => button.checkVisibility() && button.getBoundingClientRect().right <= innerWidth);
+    } finally { editor.status = saved; }
+  })()`);
+  assert.equal(clippedModel, true, 'mobile composer clips the leading provider part before clipping a workflow control');
   const appRoot = "document.querySelector('pi-web-app')?.shadowRoot";
   const contextBar = `${appRoot}?.querySelector('app-context-bar')`;
   const picker = `${contextBar}?.shadowRoot?.querySelector('.context-item:last-child button')`;

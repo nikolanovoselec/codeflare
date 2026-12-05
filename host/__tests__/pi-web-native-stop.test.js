@@ -7,7 +7,7 @@ import { test } from 'node:test';
 
 const extensionUrl = new URL('../../image/pi-web/handoff-extension.ts', import.meta.url);
 // Exercise the real extension against Pi's public extension boundary without a TUI or installed image.
-async function fixture(t, { ticket = 'terminal-ticket' } = {}) {
+async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', branch: initialBranch = [] } = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 1_800_000_000_000 });
   const home = mkdtempSync(join(tmpdir(), 'native-pi-stop-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -24,8 +24,9 @@ async function fixture(t, { ticket = 'terminal-ticket' } = {}) {
 
   const env = {
     HOME: home, PI_CODING_AGENT_DIR: agentDir, CODEFLARE_RUNTIME_ROOT: home, HERDR_ENV: '0',
-    CODEFLARE_PI_GENERATION: '7', CODEFLARE_PI_TERMINAL_TICKET: ticket, CODEFLARE_PI_SURFACE: 'terminal',
-    CODEFLARE_PI_TERMINAL_PID: String(process.pid), SESSION_ID: 'fixture123',
+    CODEFLARE_PI_GENERATION: '7', CODEFLARE_PI_TERMINAL_TICKET: ticket, CODEFLARE_PI_SURFACE: surface,
+    CODEFLARE_PI_TERMINAL_PID: surface === 'terminal' ? String(process.pid) : '',
+    CODEFLARE_PI_WEB_DAEMON: surface === 'chat' ? '1' : '', SESSION_ID: 'fixture123',
   };
   for (const [key, value] of Object.entries(env)) {
     const previous = process.env[key];
@@ -46,7 +47,7 @@ async function fixture(t, { ticket = 'terminal-ticket' } = {}) {
   const { default: install } = await import(url).finally(() => hooks.deregister());
 
   const owner = (phase, overrides = {}) => writeFileSync(join(dir, 'owner.json'), JSON.stringify({
-    generation: 7, terminalTicket: ticket, surface: 'terminal', binding, phase,
+    generation: 7, terminalTicket: ticket, surface, binding, phase,
     ...(phase !== 'active' && { target: 'chat', requestId: 'switch-7' }), ...overrides,
   }));
   const receipt = () => JSON.parse(readFileSync(join(dir, 'terminal.json'), 'utf8'));
@@ -66,11 +67,12 @@ async function fixture(t, { ticket = 'terminal-ticket' } = {}) {
   let handleSubmission = () => {};
   let factory = () => ({ render: () => ['prompt'] });
   const handlers = new Map();
-  const emit = (name, details) => handlers.get(name)?.(details, context);
+  const emit = (name, details, caller = context) => handlers.get(name)?.(details, caller);
+  let branch = initialBranch;
   const context = {
-    mode: 'tui',
+    mode: surface === 'chat' ? 'rpc' : 'tui',
     sessionManager: {
-      getHeader: () => header, getCwd: () => cwd, getSessionFile: () => path, getSessionId: () => id, getLeafId: () => null,
+      getHeader: () => header, getCwd: () => cwd, getSessionFile: () => path, getSessionId: () => id, getLeafId: () => null, getBranch: () => branch,
     },
     ui: {
       getEditorComponent: () => factory,
@@ -105,11 +107,19 @@ async function fixture(t, { ticket = 'terminal-ticket' } = {}) {
     },
   };
   owner('active');
-  install({ on: (event, handler) => handlers.set(event, handler) });
-  emit('session_start', { reason: 'startup' });
-  emit('resources_discover');
+  const start = (reason) => {
+    install({ on: (event, handler) => handlers.set(event, handler), events: { on: () => () => {} },
+      getAllTools: () => [{ name: 'todo' }] });
+    emit('session_start', { reason });
+    emit('resources_discover');
+  };
+  start('startup');
   return {
     owner, receipt, binding, emit,
+    workflow: () => JSON.parse(readFileSync(join(dir, 'chat-workflow.json'), 'utf8')),
+    commitTodoEntry: (entry) => { branch = [...branch, entry]; },
+    foreign: { ...context, sessionManager: { ...context.sessionManager } },
+    resume: () => { emit('session_shutdown', { reason: 'resume' }); start('resume'); },
     questionReceipt: () => JSON.parse(readFileSync(join(dir, 'terminal-startup-question.json'), 'utf8')),
     render: () => editor.render(80),
     flushFrame() {
@@ -133,6 +143,27 @@ async function fixture(t, { ticket = 'terminal-ticket' } = {}) {
     readTranscript: () => readFileSync(path, 'utf8'), transcript,
   };
 }
+
+test('REQ-AGENT-317: publishes committed Todo state on tool results and resumes from the same branch', async t => {
+  const state = (...statuses) => ({ tasks: statuses.map((status, i) => ({ id: i + 1, subject: 'private todo', status })), nextId: statuses.length + 1 });
+  const entry = (...statuses) => ({ type: 'custom', customType: 'rpiv-todo-state', data: state(...statuses) });
+  const f = await fixture(t, { surface: 'chat', branch: [entry()] });
+  assert.equal(f.workflow().todo, 'none');
+  f.commitTodoEntry(entry('pending'));
+  f.emit('tool_result', { toolName: 'todo' }, f.foreign);
+  assert.equal(f.workflow().todo, 'none', 'foreign task result cannot publish');
+  f.emit('tool_result', { toolName: 'todo', parentToolCallId: 'fixture-codemode' });
+  assert.equal(f.workflow().todo, 'active');
+  assert.ok(!JSON.stringify(f.workflow()).includes('private todo'));
+  f.resume();
+  assert.equal(f.workflow().todo, 'active');
+  f.commitTodoEntry(entry('completed', 'deleted'));
+  f.commitTodoEntry({ type: 'message', message: { role: 'toolResult', toolName: 'todo', details: state('in_progress') } });
+  f.emit('tool_result', { toolName: 'todo' });
+  assert.equal(f.workflow().todo, 'none', 'latest committed snapshot wins over a tool result');
+  f.resume();
+  assert.equal(f.workflow().todo, 'none', 'resume does not reactivate completed work');
+});
 
 test('REQ-SESSION-015 AC7: the writer publishes a fresh prompt render immediately after a question', async t => {
   const f = await fixture(t, { ticket: 'initial' });

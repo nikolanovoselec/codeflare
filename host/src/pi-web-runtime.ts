@@ -22,6 +22,7 @@ interface NativeReceipt extends PiTranscript {
   header: { type: 'session'; id: string; cwd: string; timestamp: string; version: number };
 }
 type WorkflowState = {
+  todo: 'active' | 'none' | 'unavailable';
   loop: 'enabled' | 'paused' | 'unavailable';
   goal: 'active' | 'resumable' | 'none' | 'unavailable';
 };
@@ -202,9 +203,10 @@ export function createPiWebRuntime(options: {
       if (!observed || observed.released || !sameNativeWriter(observed, chatWriter)) return;
       const report = readWorkflowEvidence(join(runtimeDir, workflowFile));
       if (!report || !sameNativeWriter(report, chatWriter)) return;
-      const { loop, goal } = report;
+      const { loop, goal, todo = 'unavailable' } = report;
       if ((loop === 'enabled' || loop === 'paused' || loop === 'unavailable')
-        && (goal === 'active' || goal === 'resumable' || goal === 'none' || goal === 'unavailable')) return { loop, goal };
+        && (goal === 'active' || goal === 'resumable' || goal === 'none' || goal === 'unavailable')
+        && (todo === 'active' || todo === 'none' || todo === 'unavailable')) return { loop, goal, todo };
     } catch { /* Invalid evidence can never supply workflow state. */ }
   }
   function publish(status: PiSwitchStatus): void {
