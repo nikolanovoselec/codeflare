@@ -302,7 +302,7 @@ describe('entrypoint production helpers', () => {
       agentToolAccess: 'inherit', toolLoading: 'lazy', autoTrigger: true, showStatus: false,
       autoTriggerStrategy: 'background', autoTriggerTimeoutMs: 300000,
       backupEnabled: false, backupDir: '', minContextPercent: 80, prepareContextPercent: 70,
-      maxContextTokens: 500000, requireApproval: false, scrubSecrets: true, scrubPii: false,
+      maxContextTokens: 0, requireApproval: false, scrubSecrets: true, scrubPii: false,
       maxLlmCalls: 10, maxLlmInputTokens: 0, codexMaxCallMs: 0, maxLatencyMs: 0,
       pendingTtlMs: 300000, pendingFingerprintTtlMs: 0, focusWeighting: true,
       zeroCallEnabled: false, contextGraphEnabled: true, compactionEngines: ['eesv'], memoryBackend: 'local',
@@ -315,7 +315,7 @@ describe('entrypoint production helpers', () => {
       telemetryChannel: 'stable', adaptiveDamageFeedback: true, onlineDamageMonitor: true, pinPaths: [],
     });
     for (const restored of [
-      { smartCompact: { autoTrigger: false, maxContextTokens: 0, summaryModel: 'user/model',
+      { smartCompact: { autoTrigger: false, maxContextTokens: 500000, summaryModel: 'user/model',
         profiles: { balanced: { maxChunkTokens: 999 } }, hindsightApiKeyEnv: 'USER_OVERRIDE', unknown: true } },
       { smartCompact: null },
       { smartCompact: {}, semanticCompact: [] },

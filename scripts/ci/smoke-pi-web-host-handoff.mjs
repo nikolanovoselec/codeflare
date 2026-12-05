@@ -43,6 +43,7 @@ function inlineImageFixture() {
 }
 const held = 'Do not wait for a normal reply to this input.';
 const nativePrompt = 'Park this Terminal turn until it is interrupted.';
+const liveTriage = '## PR boundary — joint triage\n\n| Finding | Decision |\n|---|---|\n| Fixture | Defer |';
 const handled = 'Hold and consume this native input.';
 const text = (content) => typeof content === 'string' ? content : content?.map(({ text }) => text).join('');
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
@@ -351,6 +352,14 @@ export default function (pi) {
       writeFileSync(receipt + '.tmp', JSON.stringify({ args, id: ctx.sessionManager.getSessionId(), cwd: ctx.cwd }));
       renameSync(receipt + '.tmp', receipt);
     },
+  });
+  let triageEmitted = false;
+  pi.on('turn_end', (event, ctx) => {
+    if (${!exerciseStartupWaits} || ctx.mode !== 'rpc' || triageEmitted || event.outcome !== 'completed'
+      || event.message?.role !== 'assistant' || !event.message.content.some(part => part.type === 'text' && part.text === ${JSON.stringify(reply)})) return;
+    triageEmitted = true;
+    return { entries: [...event.entries, { type: 'custom_message', customType: 'pr-boundary-triage-report',
+      content: ${JSON.stringify(liveTriage)}, display: true }] };
   });
   pi.registerCommand('codeflare-workflow-fixture', {
     description: 'Report a fixed native fixture state',
@@ -1105,12 +1114,30 @@ export default function (pi) {
       ] }, 30_000);
     }
     if (!ambiguous) {
-      const seedResult = retryOnly ? await prompt(seed) : await api(`${ref}/prompt`, 200, {
-        cwd, text: seed, attachments: [inlineImageFixture()],
-      });
-      assert.equal(seedResult.accepted, true);
-      await until('normal saved Chat reply', async () => await writer() === 'idle' &&
-        text(messages(readFileSync(path, 'utf8')).at(-1)?.content) === reply);
+      const triageEvents = exerciseStartupWaits ? connectEvents() : undefined;
+      const liveReports = [];
+      try {
+        if (triageEvents) {
+          triageEvents.on('message', data => {
+            const event = JSON.parse(data.toString());
+            if (event.type === 'message.append' && event.message?.customType === 'pr-boundary-triage-report') liveReports.push(event.message);
+          });
+          await once(triageEvents, 'open', { signal: AbortSignal.timeout(5000) });
+        }
+        const seedResult = retryOnly ? await prompt(seed) : await api(`${ref}/prompt`, 200, {
+          cwd, text: seed, attachments: [inlineImageFixture()],
+        });
+        assert.equal(seedResult.accepted, true);
+        await until('normal saved Chat reply', async () => await writer() === 'idle' &&
+          text(messages(readFileSync(path, 'utf8')).at(-1)?.content) === reply);
+        if (triageEvents) {
+          await until('Chat receives the committed triage report live', () => liveReports.length);
+          const committed = (await snapshot()).page.messages.filter(message => message.customType === 'pr-boundary-triage-report');
+          assert.equal(committed.length, 1);
+          assert.deepEqual(liveReports.map(({ entryId, content }) => ({ entryId, content })),
+            [{ entryId: committed[0].entryId, content: liveTriage }]);
+        }
+      } finally { triageEvents?.terminate(); }
       assert.deepEqual(calls, [seed]);
       if (!retryOnly) assert.equal(seedHadImage, true, 'the above-1 MiB JPEG reaches the model inline');
       if (!retryOnly) {

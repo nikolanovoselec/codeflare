@@ -117,6 +117,7 @@ function runStartup(remoteCurationActive, codingAgents = 'claude-code,codex,copi
     '  esac',
     '  command cp "$@"',
     '}',
+    'restore_pi_preferences() { :; }',
     'update_sync_status() { :; }',
     `initial_sync_from_r2() {
       echo initial >> "$EVENTS"

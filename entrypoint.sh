@@ -555,6 +555,15 @@ RCLONE_FILTERS_COMMON=(
     --filter "- .pi/agent/sessions/**.conflict*"
     --filter "- .pi/agent/sessions/**/tasks/**"
 
+    # Live Pi settings contain managed Smart Compact config. Only its filtered
+    # settings.sync.json sibling participates in restore and bisync.
+    --filter "- /.pi/agent/settings.json"
+    --filter "- /.pi/agent/settings.json.rclonelink"
+    --filter "- /.pi/agent/settings.json.lock/"
+    --filter "- /.pi/agent/settings.json.lock/**"
+    --filter "- /.pi/agent/.settings.json.*.tmp"
+    --filter "- /.pi/agent/.pi-settings-sync-*.tmp"
+
     # Pi — retired Codeflare review extensions. Exclude exact managed paths so stale
     # R2 copies cannot be restored after the local startup migration removes them.
     --filter "- .pi/agent/extensions/review-job-helpers.ts"
@@ -1098,6 +1107,37 @@ persist_pi_hermes_memory() {
     esac
 }
 
+sync_pi_preferences() {
+    local agent="$USER_HOME/.pi/agent" action="$1"
+    [ ! -f "$CODEFLARE_RUNTIME_ROOT/sync/pi-settings-restore-incomplete" ] || return 0
+    if [ "$action" != restore ] && [ ! -e "$agent/settings.json" ] && [ ! -L "$agent/settings.json" ] \
+        && [ ! -e "$agent/settings.sync.json" ] && [ ! -L "$agent/settings.sync.json" ]; then
+        return 0
+    fi
+    node "${PI_SETTINGS_SYNC_HELPER:-/opt/codeflare/scripts/pi-settings-sync.mjs}" \
+        "$action" "$USER_HOME" "$CODEFLARE_RUNTIME_ROOT/sync" "${2:-}"
+}
+
+restore_pi_preferences() (
+    local projected="$USER_HOME/.pi/agent/settings.sync.json" legacy rc=0
+    if [ -e "$projected" ] || [ -L "$projected" ]; then
+        sync_pi_preferences restore
+        return $?
+    fi
+    # Migrate only preferences from the old object; never copy it into Pi's
+    # live path or modify the legacy R2 key. Scratch stays outside the home.
+    legacy=$(mktemp "$CODEFLARE_RUNTIME_ROOT/sync/pi-settings-legacy.XXXXXX") || return 1
+    trap 'rm -f "$legacy"' EXIT
+    timeout 12 rclone cat "r2:$R2_BUCKET_NAME/.pi/agent/settings.json" \
+        --config "$RCLONE_CONFIG" --count 4194305 --contimeout 5s --timeout 8s \
+        --retries 1 --low-level-retries 1 > "$legacy" 2>/dev/null || rc=$?
+    case "$rc" in
+        0) [ ! -s "$legacy" ] || sync_pi_preferences restore "$legacy" ;;
+        3|4) return 0 ;; # No legacy key.
+        *) return 1 ;;
+    esac
+)
+
 # Step 1: One-way sync FROM R2 TO local (restore user data)
 # This ensures existing credentials, plugins, etc. are restored BEFORE anything else runs
 # Workspace sync controlled by SYNC_MODE (none, full, or metadata-only)
@@ -1378,12 +1418,14 @@ establish_bisync_baseline() {
     fi
     local BISYNC_TIMEOUT=600  # 10 minutes max for baseline (large buckets with many files)
     local MAX_RECOVERY=3
-    local hermes_result
+    local hermes_result pi_staged
 
     for recovery_attempt in $(seq 1 $MAX_RECOVERY); do
         echo "[entrypoint] Step 2: Establishing bisync baseline (max ${BISYNC_TIMEOUT}s, attempt $recovery_attempt/$MAX_RECOVERY)..." | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log
 
         compose_rclone_filters || return 1
+        pi_staged=0
+        sync_pi_preferences stage && pi_staged=1
         BASELINE_OUTPUT=$(mktemp)
         # --use-server-modtime + --checkers 64: avoid the per-file mtime HEAD storm; see
         # the steady-state bisync below + AD88.
@@ -1428,6 +1470,7 @@ establish_bisync_baseline() {
 
         if [ $SYNC_RESULT -eq 0 ]; then
             rm -f "$BASELINE_OUTPUT"
+            if [ "$pi_staged" -eq 1 ]; then sync_pi_preferences apply || true; fi
             echo "[entrypoint] Step 2 complete: Bisync baseline established" | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log
             touch "$CODEFLARE_RUNTIME_ROOT/sync/bisync-initialized"
             hermes_result=0
@@ -1549,6 +1592,8 @@ bisync_with_r2() {
     # Write output to known location so daemon can read it for recovery
     SYNC_OUTPUT="$CODEFLARE_RUNTIME_ROOT/sync/last-bisync-output.txt"
 
+    local pi_staged=0
+    sync_pi_preferences stage && pi_staged=1
     # Run bisync (includes recovery filter for dynamically excluded vanished files).
     # --use-server-modtime: compare via R2 LastModified from the bulk --fast-list rather
     # than each object's mtime metadata, which would cost a HEAD per file — the dominant
@@ -1590,6 +1635,7 @@ bisync_with_r2() {
         # A sync that rewrote a hook from R2 dropped its exec bit; restore it here so
         # the window is seconds rather than the rest of the daemon cycle.
         repair_hook_exec_bits
+        if [ "$pi_staged" -eq 1 ]; then sync_pi_preferences apply || true; fi
         # Exit 65 preserves the existing incomplete-sync contract: ordinary
         # files transferred, but the exact Hermes transfer did not complete.
         persist_pi_hermes_memory || return 65
@@ -3371,6 +3417,10 @@ run_initial_r2_restore() {
 
         if [ "$STEP1_RESULT" -eq 0 ] || [ "$STEP1_RESULT" -eq 124 ]; then
             mkdir -p "$USER_WORKSPACE"
+        fi
+        if [ "$STEP1_RESULT" -eq 0 ] && ! restore_pi_preferences; then
+            echo "[entrypoint] WARNING: Pi preferences restore incomplete; leaving the saved copy alone" >&2
+            touch "$CODEFLARE_RUNTIME_ROOT/sync/pi-settings-restore-incomplete" || return 1
         fi
         if [ "$STEP1_RESULT" -eq 0 ]; then
             update_sync_status "success" "null"

@@ -76,6 +76,7 @@ SYNC_ERROR=null
 ENTERPRISE_MODE=
 CODEFLARE_CODING_AGENTS=claude-code,pi
 AGENT_SEED_BAKE_DIR=${JSON.stringify(join(directory, 'bake'))}
+PI_SETTINGS_SYNC_HELPER=${JSON.stringify(join(root, 'image/pi-settings-sync.mjs'))}
 CODING_AGENT_SELECTOR=${JSON.stringify(join(root, 'scripts/ci/coding-agent-selection.mjs'))}
 ${filters}
 ${policy}
@@ -204,7 +205,13 @@ it('REQ-STOR-002 AC1/AC2/AC3: S3 restores ordinary, config, dotfile and full-wor
   // First lifecycle establishes real S3 state, then publishes session writes.
   await fx.run('printf "baseline sentinel\\n" | rclone rcat r2:bucket/Uploads/initial.txt --config "$RCLONE_CONFIG"\ninitial_sync_from_r2\nestablish_bisync_baseline');
   for (const [path, bytes] of Object.entries(payloads)) fx.put(fx.home, path, bytes);
+  const preferences = { theme: 'user-pi-theme' };
+  fx.put(fx.home, '.pi/agent/settings.json', JSON.stringify({ ...preferences, smartCompact: { autoTrigger: true } }));
   await fx.run('bisync_with_r2 ""');
+  const projected = await fx.run('rclone cat r2:bucket/.pi/agent/settings.sync.json --config "$RCLONE_CONFIG"');
+  assert.deepEqual(JSON.parse(projected.stdout), preferences);
+  const piKeys = await fx.run('rclone lsf r2:bucket/.pi/agent --files-only --config "$RCLONE_CONFIG"');
+  assert.doesNotMatch(piKeys.stdout, /^settings\.json$/m);
   for (const [path, bytes] of Object.entries(payloads)) {
     const restored = await fx.run(`rclone cat ${JSON.stringify(`r2:bucket/${path}`)} --config "$RCLONE_CONFIG" | base64 -w0`);
     assert.deepEqual(Buffer.from(restored.stdout, 'base64'), bytes, `independent S3 readback: ${path}`);
@@ -218,6 +225,7 @@ it('REQ-STOR-002 AC1/AC2/AC3: S3 restores ordinary, config, dotfile and full-wor
   fx.put(fx.runtime, 'sync/recovery.filter', '');
   // A new shell has no previous flags/listings; only S3 retains user bytes.
   await fx.run('run_initial_r2_restore\ntest "$STEP1_RESULT" = 0');
+  assert.deepEqual(JSON.parse(readFileSync(join(fx.home, '.pi/agent/settings.json'), 'utf8')), preferences);
   for (const [path, bytes] of Object.entries(payloads)) {
     assert.deepEqual(readFileSync(join(fx.home, path)), bytes, `replacement restore: ${path}`);
   }
