@@ -112,6 +112,7 @@ export async function mcpPortalFixture(overrides: Partial<Env> = {}, existingKv?
   // Opaque encrypted read views model KV propagation without decrypting grants.
   const connectionKey = 'mcp-portal:owner:owner:portal:fixture';
   let connectionView: string | null | undefined;
+  let beforeRefreshClaim: (() => Promise<void>) | undefined;
   let beforeConnectionWrite: (() => Promise<void>) | undefined;
   let afterConnectionWrite: (() => Promise<void>) | undefined;
   let publicationFailure: Error | undefined;
@@ -136,7 +137,13 @@ export async function mcpPortalFixture(overrides: Partial<Env> = {}, existingKv?
   const env = { KV: kv, ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
     R2_ACCOUNT_ID: 'fixture-account', R2_ENDPOINT: 'https://r2.example.test', ...overrides } as unknown as Env;
   const owners = await attachMcpOwners(env, {
-    async before(method) { if (method === 'mcpPortalPublish') await beforePublication(); },
+    async before(method) {
+      if (method === 'mcpPortalPublish') await beforePublication();
+      if (method === 'mcpPortalClaimRefresh') {
+        const action = beforeRefreshClaim; beforeRefreshClaim = undefined;
+        await action?.();
+      }
+    },
     async after(method, result) {
       if (method === 'mcpPortalPublish' && result && afterConnectionWrite) {
         const action = afterConnectionWrite; afterConnectionWrite = undefined; await action();
@@ -150,7 +157,6 @@ export async function mcpPortalFixture(overrides: Partial<Env> = {}, existingKv?
   let resource = 'https://portal.example/mcp', issuer = 'https://portal.example', cimd = false, dcr = true;
   let beforeToken: (() => Promise<void>) | undefined;
   let beforeDiscovery: (() => Promise<void>) | undefined;
-  let beforeRefreshRejection: (() => Promise<void>) | undefined;
   let rotatingRefresh = false, currentRefresh = refresh, noRefreshToken = false;
   const issuedByCode = new Map<string, { resource: string; clientId: string }>();
   const send: typeof fetch = async (input, init) => {
@@ -179,7 +185,6 @@ export async function mcpPortalFixture(overrides: Partial<Env> = {}, existingKv?
       if (body.get('resource') !== resource) return Response.json({ error: 'invalid_target' }, { status: 400 });
       if (body.get('grant_type') === 'refresh_token') {
         if (rejectRefresh || body.get('refresh_token') !== currentRefresh) {
-          if (beforeRefreshRejection) await beforeRefreshRejection();
           return Response.json({ error: 'invalid_grant' }, { status: 400 });
         }
         if (rotatingRefresh) currentRefresh += '-ROTATED';
@@ -232,9 +237,9 @@ export async function mcpPortalFixture(overrides: Partial<Env> = {}, existingKv?
     withoutRefreshToken() { noRefreshToken = true; },
     expiry(seconds: number) { expiresIn = seconds; }, rejectRefresh() { rejectRefresh = true; },
     resource(value: string) { resource = value; }, issuer(value: string) { issuer = value; },
+    beforeRefreshClaim(value: () => Promise<void>) { beforeRefreshClaim = value; },
     beforeToken(value: () => Promise<void>) { beforeToken = value; },
     beforeDiscovery(value: () => Promise<void>) { beforeDiscovery = value; },
-    beforeRefreshRejection(value: () => Promise<void>) { beforeRefreshRejection = value; },
     rotateRefresh() { rotatingRefresh = true; },
     issuedForCode(code: string) { return issuedByCode.get(code); },
   };

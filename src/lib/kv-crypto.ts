@@ -100,6 +100,28 @@ export async function decryptFromKV(encrypted: string, key: CryptoKey, kvKey: st
   return new TextDecoder().decode(decrypted);
 }
 
+async function decodeStoredValue<T>(stored: string, cryptoKey: CryptoKey | null, kvKey: string, strict = false): Promise<T | null> {
+  try {
+    const json = stored.startsWith(V1_PREFIX) && cryptoKey
+      ? await decryptFromKV(stored.slice(V1_PREFIX.length), cryptoKey, kvKey)
+      : stored;
+    const value: unknown = JSON.parse(json);
+    if (strict && (!value || typeof value !== 'object' || Array.isArray(value))) {
+      throw new Error('Invalid credential record');
+    }
+    return value as T;
+  } catch {
+    if (strict) throw new Error('Stored credential record is unreadable');
+    return null;
+  }
+}
+
+/** Read without a write-back that could replace a newer value. */
+export async function readCredentialValue<T>(kv: KVNamespace, kvKey: string, cryptoKey: CryptoKey | null, strict = false): Promise<T | null> {
+  const stored = await kv.get(kvKey, 'text');
+  return stored === null ? null : decodeStoredValue<T>(stored, cryptoKey, kvKey, strict);
+}
+
 /**
  * Read a KV entry, decrypting if a key is provided.
  * Handles transparent migration: if the value is plaintext JSON and a crypto key
@@ -120,14 +142,7 @@ export async function getAndDecrypt<T>(
   if (!stored) return null;
 
   // v1: prefix means encrypted — decrypt directly
-  if (stored.startsWith(V1_PREFIX)) {
-    try {
-      const plaintext = await decryptFromKV(stored.slice(V1_PREFIX.length), cryptoKey, kvKey);
-      return JSON.parse(plaintext) as T;
-    } catch {
-      return null;
-    }
-  }
+  if (stored.startsWith(V1_PREFIX)) return decodeStoredValue<T>(stored, cryptoKey, kvKey);
 
   // No v1: prefix — try JSON.parse (plaintext legacy entry)
   let parsed: T;

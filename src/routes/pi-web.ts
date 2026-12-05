@@ -18,6 +18,7 @@ import { PiSurfaceSchema, type Env } from '../types';
 const logger = createLogger('pi-web');
 const CONTROL_BODY_LIMIT = 4096;
 const PI_MODE_RECEIPT_HEADER = 'x-codeflare-pi-mode-receipt';
+const PI_WEB_FAILURE_HEADER = 'x-codeflare-pi-web-failure';
 const SwitchAttempt = z.object({ generation: z.number().int().positive(), requestId: z.uuid() }).strict();
 const SwitchStatus = SwitchAttempt.partial({ requestId: true });
 const StartSwitch = SwitchAttempt.extend({ target: PiSurfaceSchema });
@@ -90,7 +91,7 @@ function scopedResponse(response: Response, url: URL, prefix: string): Response 
   const headers = new Headers(response.headers);
   for (const name of ['Set-Cookie', 'Set-Cookie2', 'Clear-Site-Data', 'Service-Worker-Allowed',
     'Access-Control-Allow-Origin', 'Access-Control-Allow-Credentials', 'CDN-Cache-Control', 'Cloudflare-CDN-Cache-Control',
-    PI_MODE_RECEIPT_HEADER]) headers.delete(name);
+    PI_MODE_RECEIPT_HEADER, PI_WEB_FAILURE_HEADER]) headers.delete(name);
   if (response.webSocket) return new Response(null, { status: 101, headers, webSocket: response.webSocket });
   headers.set('Cache-Control', 'no-store');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
@@ -224,6 +225,17 @@ export async function handlePiWebRequest(request: Request, env: Env): Promise<Re
     }
     const appPrefix = piWebAppPrefix(sessionId, generation);
     const scoped = scopedResponse(response, url, control ? prefix : appPrefix);
+    if (!control && !upgrade && scoped.status === 503) {
+      const cause = response.headers.get(PI_WEB_FAILURE_HEADER);
+      if (cause === 'timeout' || cause === 'connection' || cause === 'unclassified') {
+        const appPath = url.pathname.slice(appPrefix.length).replace(/^a\/[a-f0-9-]{36}\//, '');
+        const endpoint = /^api\/(?:machines\/local\/)?sessions\/[^/]+\/(.+)$/.exec(appPath)?.[1];
+        const kind = endpoint === 'commands/run' ? 'command' : endpoint === 'prompt' ? 'prompt'
+          : endpoint === 'transcript-snapshot' ? 'snapshot' : endpoint === 'status' ? 'status'
+          : !appPath ? 'document' : appPath.startsWith('assets/') ? 'asset' : 'other';
+        logger.warn('Pi Web proxy failure', { kind, cause, dispatchMs: Math.round(headersReceivedAt - dispatchStartedAt) });
+      }
+    }
     if (!control && !upgrade && request.method === 'GET' && scoped.ok) {
       const appPath = url.pathname.slice(appPrefix.length).replace(/^a\/[a-f0-9-]{36}\//, '');
       const kind = !appPath ? 'document' : appPath.endsWith('/transcript-snapshot') ? 'snapshot'

@@ -50,11 +50,16 @@ describe('MCP exact-destination Worker credential boundary', () => {
       expect(wire.headers.has('Cookie')).toBe(false);
       return Response.json({ jsonrpc: '2.0', id: 1, result: { accepted: true } });
     };
-    const original = request();
-    const response = await forwardMcpPortal(original, f.env, props, send);
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ jsonrpc: '2.0', id: 1, result: { accepted: true } });
-    expect(original.headers.get('Authorization')).toBe('Bearer codeflare-mcp-portal');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 31_000);
+    try {
+      for (let call = 0; call < 2; call++) {
+        const original = request();
+        const response = await forwardMcpPortal(original, f.env, props, send);
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ jsonrpc: '2.0', id: 1, result: { accepted: true } });
+        expect(original.headers.get('Authorization')).toBe('Bearer codeflare-mcp-portal');
+      }
+    } finally { clock.mockRestore(); }
     expect(grants).toEqual(renewable ? ['authorization_code', 'refresh_token'] : ['authorization_code']);
     const current = await getMcpPortalGrant(f.env, 'owner', portal);
     expect(current?.tokens.access_token).toBe(renewable ? renewed : issued);
@@ -139,7 +144,7 @@ describe('MCP exact-destination Worker credential boundary', () => {
     ['untrusted-error', 'refresh-error', 'other'],
     ['concurrent', 'concurrent-change', undefined],
     ['readback', 'readback-rejected', undefined],
-  ] as const)('REQ-AGENT-226 AC6: diagnostic wire contract for %s keeps reconnect status and metadata only', async (scenario, reason, detail) => {
+  ] as const)('REQ-AGENT-226 AC6: diagnostic wire contract for %s distinguishes reauthorization from temporary failure', async (scenario, reason, detail) => {
     const f = await mcpPortalFixture(); f.expiry(30);
     if (scenario === 'no-refresh') f.withoutRefreshToken();
     if (scenario !== 'missing') { await f.begin(); await f.finish(); }
@@ -165,9 +170,12 @@ describe('MCP exact-destination Worker credential boundary', () => {
     setLogLevel('warn');
     try {
       const response = await forwardMcpPortal(request(), f.env, props, send);
-      expect(response.status).toBe(401);
+      const reconnect = scenario === 'missing' || scenario === 'no-refresh' || scenario === 'oauth';
+      expect(response.status).toBe(reconnect ? 401 : 503);
       expect(response.headers.get('Cache-Control')).toBe('no-store');
-      expect(await response.json()).toEqual({ code: 'MCP_RECONNECT_REQUIRED', error: 'MCP portal unavailable. Connect or reconnect this portal in Settings.' });
+      expect(await response.json()).toEqual(reconnect
+        ? { code: 'MCP_RECONNECT_REQUIRED', error: `Connect or re-authorize MCP portal ${portal.name} in Settings → Model Context Protocol.` }
+        : { code: 'MCP_CREDENTIAL_UNAVAILABLE', error: 'MCP portal credentials are temporarily unavailable. Try again.' });
       const parsed = records.map(line => JSON.parse(line));
       for (const secret of [access, 'SYNTHETIC-SECRET', 'owner@example.test', 'https://private.example']) {
         expect(JSON.stringify(parsed)).not.toContain(secret);
@@ -180,6 +188,21 @@ describe('MCP exact-destination Worker credential boundary', () => {
       })).toEqual([{ timestamp: undefined, level: 'warn', module: 'mcp-portal-interceptor',
         message: 'MCP credential unavailable', data: { portalId: portal.name, reason, ...(detail ? { detail } : {}) } }]);
     } finally { output.mockRestore(); setLogLevel('silent'); }
+  });
+
+  it('REQ-AGENT-226 AC6: owner offboarding never prompts portal reauthorization', async () => {
+    const f = await mcpPortalFixture();
+    await f.begin(); await f.finish();
+    await f.owners.owner('owner').mcpPortalBeginOffboarding('owner', 'owner@example.com');
+    const upstream: string[] = [];
+    const send: typeof fetch = async input => {
+      upstream.push(input instanceof Request ? input.url : String(input));
+      return new Response('unexpected send');
+    };
+    const response = await forwardMcpPortal(request(), f.env, props, send);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: 'MCP_CREDENTIAL_UNAVAILABLE' });
+    expect(upstream).toEqual([]);
   });
 
   it('REQ-AGENT-226 AC6: missing Settings grant polling emits no MCP request failure diagnostics', async () => {

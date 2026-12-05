@@ -18,7 +18,7 @@ import { z } from 'zod';
 import type { Env } from '../types';
 import { authMiddleware, AuthVariables } from '../middleware/auth';
 import { createRateLimiter } from '../middleware/rate-limit';
-import { getBaseUrl } from '../lib/kv-keys';
+import { getBaseUrl, SETUP_KEYS } from '../lib/kv-keys';
 import { signOauthState } from '../lib/oauth-state';
 import { cloudflareScopeForTier } from '../lib/oauth-scopes';
 import { parseJsonBody } from '../lib/request-helpers';
@@ -58,7 +58,9 @@ app.get('/status', statusRateLimiter, async (c) => {
       }
     }
   }
-  return c.json({ configured: provider !== null, ...status, ...(accounts && { accounts }) });
+  const customScopesEnabled = provider !== null && (await c.env.KV.get(SETUP_KEYS.CLOUDFLARE_OAUTH_CUSTOM_SCOPES)) !== null;
+  return c.json({ configured: provider !== null, ...status, ...(accounts && { accounts }),
+    ...(customScopesEnabled && { customScopesEnabled }) });
 });
 
 // GET /api/cloudflare/connect — start the OAuth authorize flow (302 to Cloudflare).
@@ -79,9 +81,8 @@ app.get('/connect', connectRateLimiter, async (c) => {
   // it against the same session (OAuth token-fixation CSRF defense, like GitHub).
   const state = await signOauthState(secret, c.get('bucketName'));
   const redirectUri = `${base}${CONNECT_CALLBACK_PATH}`;
-  // Scope tier (minimal|recommended|advanced) from the connect URL; always includes
-  // offline_access so a refresh token is issued.
-  const scope = cloudflareScopeForTier(c.req.query('tier'));
+  const custom = await c.env.KV.get(SETUP_KEYS.CLOUDFLARE_OAUTH_CUSTOM_SCOPES);
+  const scope = custom?.replaceAll('\n', ' ') ?? cloudflareScopeForTier(c.req.query('tier'));
   return c.redirect(provider.authorizeUrl({ state, redirectUri, scope }));
 });
 

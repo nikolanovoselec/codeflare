@@ -86,13 +86,29 @@ const AppContent: Component = () => {
     void portalRecovery.check();
   };
 
+  let profileInFlight: ReturnType<typeof getUser> | undefined;
+  const loadProfile = () => profileInFlight ??= getUser().finally(() => { profileInFlight = undefined; });
+  const refreshStoragePolicy = async (): Promise<boolean> => {
+    if (disposed || redirecting()) return false;
+    if (enterpriseMode() !== true) return true;
+    try {
+      const user = await loadProfile();
+      if (disposed || redirecting() || user.email !== userName()) return false;
+      storageStore.setDownloadsDisabled(user.downloadsDisabled === true);
+      return true;
+    } catch (err) {
+      if (!disposed && !redirecting()) markAuthRedirect(err);
+      return false;
+    }
+  };
+
   const revalidateAuthAfterResume = async () => {
     if (!initialAuthSettled || resumeCheckInFlight || redirecting() || disposed) return;
     resumeCheckInFlight = true;
     portalRecovery?.dispose();
     portalRecovery = undefined;
     try {
-      const user = await getUser();
+      const user = await loadProfile();
       if (disposed || redirecting()) return;
       if (user.email !== userName()) {
         // Layout remounts cannot fence module-global session/storage/workspace
@@ -104,6 +120,7 @@ const AppContent: Component = () => {
         window.location.assign('/app/');
         return;
       }
+      storageStore.setDownloadsDisabled(user.downloadsDisabled === true);
       recoverPortals(user.email);
     } catch (err) {
       markAuthRedirect(err);
@@ -133,7 +150,7 @@ const AppContent: Component = () => {
     window.addEventListener('pageshow', handlePageShow);
 
     try {
-      const user = await getUser();
+      const user = await loadProfile();
       if (disposed) return;
       setUserName(user.email);
       setUserRole(user.role);
@@ -239,7 +256,7 @@ const AppContent: Component = () => {
           }
         >
           <div style={{ display: usageOpen() ? 'none' : 'contents' }} inert={usageOpen()}>
-            <Layout userName={userName()} userRole={userRole()} userSubscriptionTier={userSubscriptionTier()} onboardingActive={onboardingActive()} enterpriseMode={enterpriseMode()} mcpReturnOutcome={mcpReturnOutcome()} usageOpen={usageOpen()} />
+            <Layout userName={userName()} userRole={userRole()} userSubscriptionTier={userSubscriptionTier()} onboardingActive={onboardingActive()} enterpriseMode={enterpriseMode()} mcpReturnOutcome={mcpReturnOutcome()} usageOpen={usageOpen()} onStorageEntry={refreshStoragePolicy} />
           </div>
           <Show when={usageOpen()}><UsagePage /></Show>
         </Show>

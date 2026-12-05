@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import type { Env, DeployKeys } from '../../types';
+import { withDeployCredentialOwner } from '../helpers/deploy-credential-owner';
 import { createMockKV } from '../helpers/mock-kv';
 import { AppError, AuthError } from '../../lib/error-types';
 import { getValidCloudflareToken } from '../../lib/cloudflare-token';
 import { SETUP_KEYS } from '../../lib/kv-keys';
+import { readDeployCredentials } from '../../lib/deploy-credentials';
 
 const mockIdentity = vi.hoisted(() => ({ role: 'user' as 'user' | 'admin' }));
 
@@ -33,6 +35,7 @@ import { authenticateRequest } from '../../lib/access';
 // REQ-AGENT-010: Deploy Credential Storage (GitHub PAT, CF API Token)
 describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () => {
   let mockKV: ReturnType<typeof createMockKV>;
+  const readCredentials = () => readDeployCredentials(withDeployCredentialOwner(mockKV as unknown as Env['KV']), 'test-bucket', null);
 
   function createTestApp(envOverrides: Partial<Env> = {}) {
     const app = new Hono<{ Bindings: Env }>();
@@ -43,7 +46,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
       return c.json({ error: 'Unexpected error' }, 500);
     });
     app.use('*', async (c, next) => {
-      (c.env as any) = { KV: mockKV, ...envOverrides };
+      c.env = withDeployCredentialOwner(mockKV as unknown as Env['KV'], envOverrides);
       return next();
     });
     app.route('/api/deploy-keys', deployKeysRoutes);
@@ -107,6 +110,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
       describe.each(['app', 'oauth'] as const)('managed GitHub %s connection', source => {
         let managedConnection: DeployKeys;
         let storedBefore: string;
+        let githubBefore: string;
 
         beforeEach(() => {
           mockIdentity.role = role;
@@ -124,7 +128,10 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
             cloudflareRefreshToken: 'synthetic-managed-cloudflare-refresh',
             cloudflareTokenExpiresAt: 4102444800000,
           };
-          mockKV._set('deploy-keys:test-bucket', managedConnection);
+          const { cloudflareApiToken, cloudflareAccountId, cloudflareTokenSource, cloudflareRefreshToken, cloudflareTokenExpiresAt, ...github } = managedConnection;
+          mockKV._set('deploy-github:test-bucket', github);
+          githubBefore = mockKV._store.get('deploy-github:test-bucket')!;
+          mockKV._set('deploy-keys:test-bucket', { cloudflareApiToken, cloudflareAccountId, cloudflareTokenSource, cloudflareRefreshToken, cloudflareTokenExpiresAt });
           storedBefore = mockKV._store.get('deploy-keys:test-bucket')!;
         });
 
@@ -134,6 +141,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
           // credentials, account/login metadata, refresh tokens nor token source.
           expect(await res.json()).toEqual({ error: 'Access denied', code: 'FORBIDDEN' });
           expect(mockKV._store.get('deploy-keys:test-bucket')).toBe(storedBefore);
+          expect(mockKV._store.get('deploy-github:test-bucket')).toBe(githubBefore);
         }
 
         it.each(['GET', 'PUT', 'DELETE'] as const)(
@@ -245,7 +253,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
       };
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual(maskedCredentials);
-      expect(await mockKV.get('deploy-keys:test-bucket', 'json')).toEqual({
+      expect(await readCredentials()).toEqual({
         githubToken: 'synthetic-personal-github-token',
         githubTokenSource: 'pat',
         cloudflareApiToken: 'synthetic-personal-cloudflare-token',
@@ -272,14 +280,14 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
       expect((await request(i % 2 ? 'DELETE' : 'PUT')).status).toBe(200);
     }
     // A denied clear must leave stored credentials intact and must not probe providers.
-    mockKV._set('deploy-keys:test-bucket', { githubToken: 'synthetic-preserved-token' });
+    mockKV._set('deploy-github:test-bucket', { githubToken: 'synthetic-preserved-token' });
     const res = await request(method);
     expect(res.status).toBe(429);
     expect(await res.json()).toMatchObject({ code: 'RATE_LIMIT_ERROR' });
     expect(Number(res.headers.get('Retry-After'))).toBeGreaterThan(0);
     expect(res.headers.get('X-RateLimit-Limit')).toBe('20');
     expect(res.headers.get('X-RateLimit-Remaining')).toBe('0');
-    expect(JSON.parse(mockKV._store.get('deploy-keys:test-bucket')!)).toMatchObject({ githubToken: 'synthetic-preserved-token' });
+    expect(JSON.parse(mockKV._store.get('deploy-github:test-bucket')!)).toMatchObject({ githubToken: 'synthetic-preserved-token' });
     expect((await app.request('/api/deploy-keys')).status).toBe(200);
   });
 
@@ -298,8 +306,8 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
     });
 
     it('returns masked tokens when keys exist', async () => {
+      mockKV._set('deploy-github:test-bucket', { githubToken: 'github_pat_abcdefghijklmnop' });
       mockKV._set('deploy-keys:test-bucket', {
-        githubToken: 'github_pat_abcdefghijklmnop',
         cloudflareApiToken: 'cf-token-xxxxxxxxxxxxxxx',
         cloudflareAccountId: 'abc123',
       } satisfies DeployKeys);
@@ -314,7 +322,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
     });
 
     it('masks short tokens correctly', async () => {
-      mockKV._set('deploy-keys:test-bucket', { githubToken: 'abc' } satisfies DeployKeys);
+      mockKV._set('deploy-github:test-bucket', { githubToken: 'abc' } satisfies DeployKeys);
 
       const app = createTestApp();
       const res = await app.request('/api/deploy-keys');
@@ -323,7 +331,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
     });
 
     it('never returns full tokens', async () => {
-      mockKV._set('deploy-keys:test-bucket', {
+      mockKV._set('deploy-github:test-bucket', {
         githubToken: 'github_pat_full_secret_token_1234',
       } satisfies DeployKeys);
 
@@ -367,7 +375,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
       expect(body.githubToken).toBe('****7890');
 
       // Verify stored in KV
-      const stored = await mockKV.get('deploy-keys:test-bucket', 'json') as DeployKeys;
+      const stored = await mockKV.get('deploy-github:test-bucket', 'json') as DeployKeys;
       expect(stored.githubToken).toBe('github_pat_test1234567890');
     });
 
@@ -394,7 +402,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
       });
       expect(rejected.status).toBe(400);
       expect(await rejected.json()).toMatchObject({ code: 'VALIDATION_ERROR' });
-      expect(await mockKV.get('deploy-keys:test-bucket', 'json')).toEqual({
+      expect(await mockKV.get('deploy-github:test-bucket', 'json')).toEqual({
         githubToken: 'synthetic-github-valid', githubTokenSource: 'pat',
       });
     });
@@ -487,10 +495,10 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
     });
 
     it('clears GitHub token when null is sent', async () => {
-      mockKV._set('deploy-keys:test-bucket', {
+      mockKV._set('deploy-github:test-bucket', {
         githubToken: 'github_pat_existing',
-        cloudflareApiToken: 'cf-token-keep',
       });
+      mockKV._set('deploy-keys:test-bucket', { cloudflareApiToken: 'cf-token-keep' });
 
       const app = createTestApp();
       const res = await app.request('/api/deploy-keys', {
@@ -507,7 +515,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
     it.each(['app', 'oauth'] as const)('REQ-GITHUB-001 AC6: non-Enterprise PAT replacement clears stale %s login and refresh metadata', async source => {
       // A PAT may be for a different account and carries no login metadata, so a
       // leftover githubLogin would make /api/github/status report the wrong account.
-      mockKV._set('deploy-keys:test-bucket', {
+      mockKV._set('deploy-github:test-bucket', {
         githubToken: 'synthetic-prior-managed-token',
         githubTokenSource: source,
         githubLogin: 'octo',
@@ -525,7 +533,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
       });
       expect(res.status).toBe(200);
 
-      const stored = await mockKV.get('deploy-keys:test-bucket', 'json') as DeployKeys;
+      const stored = await mockKV.get('deploy-github:test-bucket', 'json') as DeployKeys;
       expect(stored.githubToken).toBe('github_pat_new_account_token');
       expect(stored.githubTokenSource).toBe('pat');
       expect(stored.githubLogin).toBeUndefined();
@@ -552,7 +560,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
     });
 
     it('leaves token unchanged when field is omitted', async () => {
-      mockKV._set('deploy-keys:test-bucket', {
+      mockKV._set('deploy-github:test-bucket', {
         githubToken: 'github_pat_keep_this',
       });
 
@@ -649,7 +657,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
         const body = await res.json() as Record<string, unknown>;
         expect(body.cloudflareAccountId).toBe(selected);
         expect(body.cloudflareAccounts).toEqual(ids.length > 1 ? accounts : undefined);
-        expect(await mockKV.get('deploy-keys:test-bucket', 'json')).toEqual({
+        expect(await readCredentials()).toEqual({
           cloudflareApiToken: 'cf-new', cloudflareAccountId: selected,
         });
       },
@@ -657,8 +665,9 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
 
     it.each(['replaced', 'cleared first'] as const)(
       'REQ-AGENT-010: an expiring Cloudflare OAuth grant %s by a PAT cannot renew the old grant', async action => {
+        mockKV._set('deploy-github:test-bucket', { githubToken: 'github-unchanged' });
         mockKV._set('deploy-keys:test-bucket', {
-          githubToken: 'github-unchanged', cloudflareApiToken: 'old-oauth', cloudflareTokenSource: 'oauth',
+          cloudflareApiToken: 'old-oauth', cloudflareTokenSource: 'oauth',
           cloudflareRefreshToken: 'old-refresh', cloudflareTokenExpiresAt: Date.now() - 1000,
         } satisfies DeployKeys);
         const app = createTestApp();
@@ -667,11 +676,11 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
         });
         if (action === 'cleared first') {
           expect((await put(null)).status).toBe(200);
-          expect(await mockKV.get('deploy-keys:test-bucket', 'json')).toEqual({ githubToken: 'github-unchanged' });
+          expect(await readCredentials()).toEqual({ githubToken: 'github-unchanged' });
         }
         mockGlobalFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ success: true, result: [{ id: 'acct-pat', name: 'PAT' }] }) });
         expect((await put('replacement-pat')).status).toBe(200);
-        expect(await mockKV.get('deploy-keys:test-bucket', 'json')).toEqual({
+        expect(await readCredentials()).toEqual({
           githubToken: 'github-unchanged', cloudflareApiToken: 'replacement-pat', cloudflareAccountId: 'acct-pat',
         });
         const providerPaths: string[] = [];
@@ -681,17 +690,17 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
         });
         mockKV._set(SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_ID, 'client');
         mockKV._set(SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_SECRET, { secret: 'secret' });
-        const env = { KV: mockKV } as unknown as Env;
+        const env = withDeployCredentialOwner(mockKV as unknown as Env['KV']);
         expect(await getValidCloudflareToken(env, 'test-bucket')).toBe('replacement-pat');
         expect(providerPaths).toEqual([]);
       },
     );
 
     it('REQ-AGENT-010 AC3: clearing all keys removes persisted credentials', async () => {
-      mockKV._set('deploy-keys:test-bucket', {
+      mockKV._set('deploy-github:test-bucket', {
         githubToken: 'github_pat_old',
-        cloudflareApiToken: 'cf-old',
       });
+      mockKV._set('deploy-keys:test-bucket', { cloudflareApiToken: 'cf-old' });
 
       const app = createTestApp();
       const res = await app.request('/api/deploy-keys', {
@@ -702,7 +711,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
 
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ cloudflareAccountId: null });
-      expect(await mockKV.get('deploy-keys:test-bucket', 'json')).toBeNull();
+      expect(await readCredentials()).toBeNull();
     });
 
     it('rejects unknown fields', async () => {
@@ -720,19 +729,56 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
 
   describe('DELETE /api/deploy-keys', () => {
     it('REQ-AGENT-010 AC3: DELETE removes all persisted deploy credentials', async () => {
-      mockKV._set('deploy-keys:test-bucket', {
-        githubToken: 'github_pat_delete_me',
-        cloudflareApiToken: 'cf-delete-me',
-        cloudflareAccountId: 'acct-delete',
-      });
+      mockKV._set('deploy-github:test-bucket', { githubToken: 'github_pat_delete_me' });
+      mockKV._set('deploy-keys:test-bucket', { cloudflareApiToken: 'cf-delete-me', cloudflareAccountId: 'acct-delete' });
 
       const app = createTestApp();
       const res = await app.request('/api/deploy-keys', { method: 'DELETE' });
       expect(res.status).toBe(200);
       const body = await res.json() as Record<string, unknown>;
       expect(body.success).toBe(true);
-      expect(await mockKV.get('deploy-keys:test-bucket', 'json')).toBeNull();
+      expect(await readCredentials()).toBeNull();
     });
+  });
+
+  it.each(['PUT', 'DELETE'] as const)('reports the completed provider when a combined %s cannot confirm GitHub', async method => {
+    mockKV._set('deploy-github:test-bucket', { githubToken: 'github-old' });
+    mockKV._set('deploy-keys:test-bucket', { cloudflareApiToken: 'cloudflare-old' });
+    function failGithubOnce(key: string) {
+      if (key !== 'deploy-github:test-bucket' || failed) return;
+      failed = true;
+      throw new Error('storage failure fixture');
+    }
+    let failed = false;
+    if (method === 'PUT') {
+      allowProviderValidation();
+      const put = mockKV.put.getMockImplementation()!;
+      mockKV.put.mockImplementation(async (...args) => {
+        failGithubOnce(args[0]);
+        await put(...args);
+      });
+    } else {
+      const remove = mockKV.delete.getMockImplementation()!;
+      mockKV.delete.mockImplementation(async key => {
+        failGithubOnce(key);
+        await remove(key);
+      });
+    }
+    const response = await createTestApp().request('/api/deploy-keys', {
+      method,
+      ...(method === 'PUT' && {
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ githubToken: 'github-new', cloudflareApiToken: 'cloudflare-new' }),
+      }),
+    });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      code: 'DEPLOY_CREDENTIALS_PARTIAL_UPDATE',
+      error: 'Cloudflare credential change saved; GitHub credential change could not be confirmed.',
+    });
+    expect(await getValidCloudflareToken(withDeployCredentialOwner(mockKV as unknown as Env['KV']), 'test-bucket'))
+      .toBe(method === 'PUT' ? 'cloudflare-new' : null);
+    expect((await readCredentials())?.githubToken).toBe('github-old');
   });
 
   // ─── Encryption (CF-003) ─────────────────────────────────────────────────
@@ -754,7 +800,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
         return c.json({ error: 'Unexpected error' }, 500);
       });
       app.use('*', async (c, next) => {
-        (c.env as any) = { KV: mockKV, ENCRYPTION_KEY: stableBase64Key };
+        c.env = withDeployCredentialOwner(mockKV as unknown as Env['KV'], { ENCRYPTION_KEY: stableBase64Key });
         return next();
       });
       app.route('/api/deploy-keys', deployKeysRoutes);
@@ -772,7 +818,7 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
         body: JSON.stringify({ githubToken: 'github_pat_encrypted_test' }),
       });
 
-      const rawStored = mockKV._store.get('deploy-keys:test-bucket');
+      const rawStored = mockKV._store.get('deploy-github:test-bucket');
       expect(rawStored).toBeDefined();
       expect(rawStored!.startsWith('v1:')).toBe(true);
       // Ciphertext must not be parseable plaintext JSON.

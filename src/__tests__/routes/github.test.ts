@@ -5,11 +5,11 @@ import { createMockKV } from '../helpers/mock-kv';
 import { createMockSessionD1 } from '../helpers/mock-session-d1';
 import { AppError, AuthError } from '../../lib/error-types';
 import { authenticateRequest } from '../../lib/access';
+import { SETUP_KEYS } from '../../lib/kv-keys';
 import { getValidGithubToken } from '../../lib/github-token';
 
-vi.mock('../../lib/logger', () => ({
-  createLogger: () => ({ info: vi.fn(), error: vi.fn(), debug: vi.fn(), warn: vi.fn() }),
-}));
+const logs = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), debug: vi.fn(), warn: vi.fn() }));
+vi.mock('../../lib/logger', () => ({ createLogger: () => logs }));
 
 // authMiddleware authenticates via this; pin a stable identity + bucket.
 vi.mock('../../lib/access', () => ({
@@ -37,7 +37,7 @@ import { configureContainerDO } from '../../routes/container/lifecycle-init';
 import type { Logger } from '../../lib/logger';
 import { getContainer } from '@cloudflare/containers';
 
-const KEY = 'deploy-keys:test-bucket';
+const KEY = 'deploy-github:test-bucket';
 const ENT: Partial<Env> = {
   ENTERPRISE_MODE: 'active',
   GITHUB_APP_CLIENT_ID: 'app-cid',
@@ -48,14 +48,16 @@ const ENT: Partial<Env> = {
 let mockKV: ReturnType<typeof createMockKV>;
 let mockD1: D1Database;
 
-function createTestApp(env: Partial<Env>) {
-  const app = new Hono<{ Bindings: Env }>();
+function createTestApp(env: Partial<Env>, onUnhandled?: (error: Error) => void) {
+  const app = new Hono<{ Bindings: Env; Variables: { requestId: string } }>();
   app.onError((err, c) => {
     if (err instanceof AppError) return c.json(err.toJSON(), err.statusCode as never);
+    onUnhandled?.(err);
     return c.json({ error: 'Unexpected error' }, 500);
   });
   app.use('*', async (c, next) => {
     (c.env as unknown) = { KV: mockKV, USAGE_DB: mockD1, ...env };
+    c.set('requestId', 'fixture-request');
     return next();
   });
   app.route('/api/github', githubRoutes);
@@ -210,6 +212,129 @@ describe('GitHub Details owned repository counts', () => {
     const response = await createTestApp(ENT).request('/api/github/owned-repo-counts');
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(expected);
+  });
+});
+
+// These assertions cover the diagnostic payload contract, not logger internals.
+describe('REQ-GITHUB-002: safe GitHub card diagnostics', () => {
+  const secret = 'private-token-canary';
+  const privateData = `https://private.example/owner/repo?code=${secret}`;
+  const warning = (outcome: string, operation = 'repos', fields = {}) => {
+    const matching = logs.warn.mock.calls.filter(([message, data]) => message === 'GitHub panel outcome'
+      && data?.requestId === 'fixture-request' && data.operation === operation && data.outcome === outcome);
+    expect(matching).toEqual([['GitHub panel outcome', { requestId: 'fixture-request', operation, outcome, ...fields }]]);
+    const emitted = JSON.stringify([logs.info.mock.calls, logs.warn.mock.calls, logs.error.mock.calls]);
+    expect(emitted).not.toContain(secret);
+    expect(emitted).not.toContain('private.example');
+    expect(emitted).not.toContain('private-github-login');
+  };
+
+  it('records when no usable grant is found', async () => {
+    const app = createTestApp(ENT);
+    expect(await (await app.request('/api/github/status')).json()).toMatchObject({ connected: false });
+    expect(logs.info.mock.calls).toContainEqual(['GitHub panel outcome', {
+      requestId: 'fixture-request', operation: 'status', outcome: 'grant_unavailable',
+    }]);
+    const response = await app.request('/api/github/repos');
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'NOT_CONNECTED' });
+    warning('grant_unavailable');
+  });
+
+  it.each([[401, 'credential_rejected', 'GITHUB_CREDENTIAL_REJECTED'], [502, 'upstream_http_error', 'UPSTREAM_ERROR']] as const)(
+    'records only the safe repository failure category and upstream %s', async (upstreamStatus, outcome, code) => {
+      mockKV._set(KEY, { githubToken: secret, githubTokenSource: 'oauth', githubLogin: 'private-github-login' });
+      mockFetch.mockResolvedValueOnce(new Response(privateData, { status: upstreamStatus }));
+      const response = await createTestApp(ENT).request('/api/github/repos');
+      expect(response.status).toBe(502);
+      expect(await response.json()).toMatchObject({ code });
+      warning(outcome, 'repos', { upstreamStatus });
+    },
+  );
+
+  it('records a counts credential rejection without renewing or exposing the response body', async () => {
+    mockKV._set(KEY, { githubToken: secret, githubTokenSource: 'app', githubLogin: 'private-github-login',
+      githubRefreshToken: 'private-refresh-canary', githubTokenExpiresAt: Date.now() + 3_600_000 });
+    const paths: string[] = [];
+    mockFetch.mockImplementation(async (url: string) => {
+      paths.push(new URL(url).pathname);
+      return new Response(privateData, { status: 401 });
+    });
+    const response = await createTestApp(ENT).request('/api/github/owned-repo-counts');
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'GITHUB_CREDENTIAL_REJECTED' });
+    warning('credential_rejected', 'owned-repo-counts', { upstreamStatus: 401 });
+    expect(paths).toEqual(['/user']);
+  });
+
+  it('distinguishes a counts grant fallback from a provider profile fallback', async () => {
+    const app = createTestApp(ENT);
+    expect(await (await app.request('/api/github/owned-repo-counts')).json()).toEqual({ counts: null });
+    expect(logs.info.mock.calls).toContainEqual(['GitHub panel outcome', {
+      requestId: 'fixture-request', operation: 'owned-repo-counts', outcome: 'grant_unavailable',
+    }]);
+    mockKV._set(KEY, { githubToken: secret, githubTokenSource: 'app', githubLogin: 'private-github-login' });
+    mockFetch.mockResolvedValueOnce(Response.json({ login: privateData, public_repos: 2 }));
+    expect(await (await app.request('/api/github/owned-repo-counts')).json()).toEqual({ counts: null });
+    warning('upstream_response_error', 'owned-repo-counts', { upstreamStatus: 200 });
+  });
+
+  it('sanitizes an OAuth custom-scope lookup error before it reaches the global handler', async () => {
+    const get = mockKV.get.getMockImplementation()!;
+    mockKV.get.mockImplementation((key, type) => key === SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES
+      ? Promise.reject(new Error(privateData)) : get(key, type));
+    const unhandled: Error[] = [];
+    const app = createTestApp({ OAUTH_CLIENT_ID: 'oauth-id', OAUTH_CLIENT_SECRET: 'oauth-secret' }, error => unhandled.push(error));
+    expect((await app.request('/api/github/status')).status).toBe(500);
+    warning('status_lookup_failed', 'status');
+    expect(unhandled.map(error => error.message)).toEqual(['GitHub connection status lookup failed']);
+  });
+
+  it.each([undefined, 503])('preserves the original 401 and the reactive renewal status (%s)', async (renewalStatus) => {
+    mockKV._set(KEY, { githubToken: secret, githubTokenSource: 'app', githubLogin: 'private-github-login',
+      githubRefreshToken: 'private-refresh-canary', githubTokenExpiresAt: Date.now() + 3_600_000 });
+    mockFetch.mockResolvedValueOnce(new Response(privateData, { status: 401 }));
+    if (renewalStatus === undefined) mockFetch.mockRejectedValueOnce(new Error(privateData));
+    else mockFetch.mockResolvedValueOnce(new Response(privateData, { status: renewalStatus }));
+    const response = await createTestApp(ENT).request('/api/github/repos');
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: 'GITHUB_REFRESH_UNAVAILABLE' });
+    warning('credential_rejected', 'repos', { upstreamStatus: 401 });
+    warning('refresh_unavailable', 'repos', renewalStatus === undefined ? {} : { upstreamStatus: renewalStatus });
+  });
+
+  it('records a failed grant lookup separately from no usable grant', async () => {
+    const get = mockKV.get.getMockImplementation()!;
+    mockKV.get.mockImplementation((key, type) => key === KEY ? Promise.reject(new Error(privateData)) : get(key, type));
+    expect((await createTestApp(ENT).request('/api/github/repos')).status).toBe(500);
+    warning('grant_lookup_failed');
+  });
+
+  it('records an upstream transport failure without the raw exception', async () => {
+    mockKV._set(KEY, { githubToken: secret, githubTokenSource: 'oauth', githubLogin: 'private-github-login' });
+    mockFetch.mockRejectedValueOnce(new Error(privateData));
+    const response = await createTestApp(ENT).request('/api/github/repos');
+    expect(response.status).toBe(502);
+    expect(await response.json()).toMatchObject({ code: 'UPSTREAM_ERROR' });
+    warning('upstream_transport_error');
+  });
+
+  it('records an unreadable provider reply separately from a transport failure', async () => {
+    mockKV._set(KEY, { githubToken: secret, githubTokenSource: 'oauth' });
+    mockFetch.mockResolvedValueOnce(new Response(privateData, { status: 200 }));
+    expect((await createTestApp(ENT).request('/api/github/repos')).status).toBe(500);
+    warning('upstream_response_error', 'repos', { upstreamStatus: 200 });
+  });
+
+  it('records request-correlated refresh failures without provider text or credentials', async () => {
+    mockKV._set(KEY, { githubToken: secret, githubTokenSource: 'app', githubLogin: 'private-github-login',
+      githubRefreshToken: 'private-refresh-canary', githubTokenExpiresAt: Date.now() - 1000 });
+    mockFetch.mockResolvedValueOnce(Response.json({ error: privateData, error_description: 'private-refresh-canary' }));
+    const response = await createTestApp(ENT).request('/api/github/repos');
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'NOT_CONNECTED' });
+    warning('refresh_rejected', 'repos', { upstreamStatus: 200 });
+    expect(JSON.stringify([logs.info.mock.calls, logs.warn.mock.calls, logs.error.mock.calls])).not.toContain('private-refresh-canary');
   });
 });
 
@@ -449,6 +574,23 @@ describe('GET /api/github/connect', () => {
       (await createTestApp(env).request('/api/github/connect?tier=minimal')).headers.get('location')!,
     );
     expect(minimal.searchParams.get('scope')).not.toContain('admin:repo_hook');
+  });
+
+  it('REQ-SETUP-030: uses only saved scopes for GitHub OAuth Apps and never for GitHub Apps', async () => {
+    await mockKV.put(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES, 'public_repo\nuser:email');
+    const oauthEnv = { OAUTH_CLIENT_ID: 'oauth-cid', OAUTH_CLIENT_SECRET: 'oauth-sec', OAUTH_JWT_SECRET: 'state-secret' };
+    for (const [env, expected] of [
+      [oauthEnv, 'public_repo user:email'],
+      [{ ...oauthEnv, GITHUB_APP_CLIENT_ID: 'app-id', GITHUB_APP_CLIENT_SECRET: 'app-secret' }, null],
+    ] as const) {
+      const app = createTestApp(env);
+      const response = await app.request('/api/github/connect?tier=advanced&scope=repo');
+      expect(response.status).toBe(302);
+      expect(new URL(response.headers.get('location')!).searchParams.get('scope')).toBe(expected);
+      const status = await (await app.request('/api/github/status')).json() as { customScopesEnabled?: boolean };
+      expect(status.customScopesEnabled).toBe(expected ? true : undefined);
+      expect(JSON.stringify(status)).not.toMatch(/public_repo|user:email/);
+    }
   });
 
   it.each(['minimal', 'recommended', 'advanced', 'default'])('REQ-GITHUB-317 AC5: requests read:user for the %s OAuth-App connection', async tier => {
@@ -773,7 +915,7 @@ it.each([['default', {}], ['saas', { SAAS_MODE: 'active' }], ['enterprise', ENT]
     });
     const env = { ...mode, OAUTH_CLIENT_ID: 'oauth-cid', OAUTH_CLIENT_SECRET: 'oauth-sec', OAUTH_JWT_SECRET: 'state-secret' };
     const app = createTestApp(env);
-    mockKV._set(KEY, { cloudflareApiToken: 'prior-cloudflare-grant', cloudflareAccountId: 'account' } satisfies DeployKeys);
+    mockKV._set('deploy-keys:test-bucket', { cloudflareApiToken: 'prior-cloudflare-grant', cloudflareAccountId: 'account' } satisfies DeployKeys);
     const before = await mockKV.get(KEY);
     const connect = await app.request('/api/github/connect');
     expect(connect.status).toBe(302);
@@ -795,11 +937,12 @@ it.each([['default', {}], ['saas', { SAAS_MODE: 'active' }], ['enterprise', ENT]
     expect(connected.headers.get('location')).toContain('github=connected');
     expect(connected.headers.get('set-cookie')).toBeNull();
     expect(await getValidGithubToken({ KV: mockKV, ...env } as Env, 'test-bucket')).toBe('gho_added_grant');
-    expect(await mockKV.get(KEY, 'json')).toMatchObject({ cloudflareApiToken: 'prior-cloudflare-grant', cloudflareAccountId: 'account',
-      githubToken: 'gho_added_grant', githubLogin: 'octo' });
+    expect(await mockKV.get(KEY, 'json')).toMatchObject({ githubToken: 'gho_added_grant', githubLogin: 'octo' });
+    expect(await mockKV.get('deploy-keys:test-bucket', 'json')).toEqual({ cloudflareApiToken: 'prior-cloudflare-grant', cloudflareAccountId: 'account' });
     mockFetch.mockResolvedValueOnce(ok({}));
     const disconnected = await app.request('/api/github/disconnect', { method: 'POST' });
     expect(disconnected.status).toBe(200);
     expect(await disconnected.json()).toEqual({ success: true });
-    expect(await mockKV.get(KEY, 'json')).toEqual({ cloudflareApiToken: 'prior-cloudflare-grant', cloudflareAccountId: 'account' });
+    expect(await getValidGithubToken({ KV: mockKV, ...env } as Env, 'test-bucket')).toBeNull();
+    expect(await mockKV.get('deploy-keys:test-bucket', 'json')).toEqual({ cloudflareApiToken: 'prior-cloudflare-grant', cloudflareAccountId: 'account' });
   });

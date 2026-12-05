@@ -104,9 +104,26 @@ Registered and initially active schema sizes are reported separately, with no fi
 
 The managed `native-notifications.ts` extension sends fixed attention kinds when a validated questionnaire opens (at most once per foreground run) or when a Goal blocks on its fifth stalled reminder. Classic Code emits reviewed OSC 777 frames; Herdr uses the authenticated loopback helper. Managed Vibe uses private conversation-bound ingress and writes nothing to RPC stdout. Unmanaged RPC does not register these handlers ([REQ-TERM-024](../../sdd/spec/terminal.md#req-term-024-pi-native-terminal-notification-producer)). <!-- @impl: preseed/agents/pi/extensions/native-notifications.ts::nativeNotifications -->
 
+An automatic reminder dispatch shows **Goal reminder fired** through Pi’s native notification API: Vibe’s Pi Web Notifications bar, Code’s terminal, or another RPC client that displays Pi notifications. The Goal prompt stays hidden from chat; this notice is separate from **Goal blocked**. [REQ-AGENT-299](../../sdd/spec/agents.md#req-agent-299-silent-goal-reminders) <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenReminderRuntime -->
+
 Herdr now owns completion timing. The host reads every Pi or Claude pane across tabs and splits, then starts ten minutes only after all tracked panes become `idle` or `done`. Changes among those ready states keep the timer. Any `working` pane cancels it and clears queued completion; any `blocked` or `unknown` pane prevents completion. An initial all-ready snapshot does nothing ([REQ-TERM-029](../../sdd/spec/terminal.md#req-term-029-herdr-status-gated-terminal-completion), [REQ-TERM-038](../../sdd/spec/terminal.md#req-term-038-herdr-semantic-status-owns-completion-readiness)). <!-- @impl: host/src/herdr-agent-status.ts::HerdrCompletionDelay --> <!-- @impl: host/src/herdr-agent-status.ts::HerdrAgentStatusMonitor -->
 
 The Pi extension does not infer completion or failure from turn settlement. Classic has no task-completion producer. Eligible Herdr completion displays `Ready for input` for Pi and `Task completed` for Claude ([REQ-TERM-039](../../sdd/spec/terminal.md#req-term-039-herdr-completion-delivery-is-readiness-oriented)). <!-- @impl: web-ui/src/lib/agent-notifications.ts::showGrantedAgentEvent -->
+
+<a id="vibe-goal-reminder-acceptance"></a>
+
+#### Goal reminder acceptance across Pi surfaces
+
+Verify [REQ-AGENT-299 AC7](../../sdd/spec/agents.md#req-agent-299-silent-goal-reminders) in a disposable Vibe session on Integration with the default three-minute Goal reminder interval.
+
+1. Open Pi Web’s **Notifications** bar and confirm it has no **Goal reminder fired** entries.
+2. Start a test Goal with a distinctive marker. Instruct it to stay open through two automatic continuations and not repeat the marker.
+3. After the initial turn and again after the first continuation, let Pi settle without sending another message. Record a failure if the next continuation doesn’t start within five minutes of settlement.
+4. After each of the two continuations, verify **Notifications** gains exactly one **Goal reminder fired** entry without objective text or marker. Neither prompt should appear in chat. Record a failure if any check fails.
+5. Pause the test Goal on either outcome. Record the deployment SHA, observed continuation timestamps, notice counts and text, and result.
+6. Repeat in a disposable Code terminal on the same deployment. Count one informational **Goal reminder fired** line per continuation in Pi’s terminal output; confirm neither prompt appears in the transcript.
+7. On the same deployment, start a separate disposable `pi --mode rpc` session. Send `/goal …` and later `/goal pause` as JSON `prompt` requests. Record stdout for both continuations.
+8. For each RPC continuation, require exactly one `extension_ui_request` with `method: "notify"`, `notifyType: "info"`, and `message: "Goal reminder fired"`. Check transcript events for no visible reminder prompt; a custom record with `display: false` is expected.
 
 <a id="pi-notification-acceptance-evidence"></a>
 Historical notification receipts remain in [Git history](https://github.com/nikolanovoselec/codeflare/blob/911196bc525c5ad9ab7ecf86480f3113b408a48c/documentation/lanes/preseed.md#pi-notification-acceptance-evidence). They do not qualify the current Herdr completion trigger; input-required and completion behavior are distinct contracts above.
@@ -176,7 +193,19 @@ Internal GitHub metadata requests identify Codeflare with the required User-Agen
 
 In a repository containing `sdd/README.md`, a push qualifies only when the checked-out branch heads an open PR to `develop`, `main`, or `master`; PR creation and reopen qualify only for those protected bases. Repositories without that SDD file do not enter boundary review, avoiding SDD-specific review machinery where SDD has not been adopted. A verified qualifying transition with no marker emits the deterministic review-and-CI launch plan, and the root ends that turn immediately. Ordinary marker misses offer `Mark review complete` and `Launch review`; recovery of a matching blocked local Pi delivery offers only `Launch review`. Fetch, inspection, local mutation, merges without an active-checkout or full-`HEAD` transition, detached or path checkout, and unrelated-ref pushes stay inert ([REQ-AGENT-036](../../sdd/spec/agents.md#req-agent-036-pr-boundary-review-trigger-conditions); [REQ-AGENT-171](../../sdd/spec/agents.md#req-agent-171-user-scoped-review-completion-and-common-consent)).
 
-In Pi, a successful standalone `gh api -X POST repos/<owner>/<repo>/pulls` qualifies only with one receipt identifying the exact PR web URL for that repository. Compound, background, batch, transformed, and multi-response results do not qualify as creation receipts. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::createdRestPrTarget --> With exactly two commands, `git push … && gh api -X POST repos/<owner>/<repo>/pulls` can qualify for the push if the whole call succeeds and the push matches the checked-out head. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::attributableReviewInvocation --> Accepted forms are a bare web URL, a JSON string containing that URL, or a JSON object with a top-level `html_url` (or `url` if `html_url` is absent or null). An object’s `number`, if present, must equal the PR number in the URL; the protected base, checked-out branch, and exact head still have to match. REST reads and edits do not qualify ([REQ-AGENT-036 AC1](../../sdd/spec/agents.md#req-agent-036-pr-boundary-review-trigger-conditions)).
+<a id="pi-rest-pr-creation"></a>
+
+In Pi, a successful standalone `gh api -X POST repos/<owner>/<repo>/pulls` qualifies only with one receipt identifying the exact PR web URL for that repository. Other compound, background, batch, and multi-response results do not qualify as creation receipts. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::createdRestPrTarget --> With exactly two commands, `git push … && gh api -X POST repos/<owner>/<repo>/pulls` can qualify for the push if the whole call succeeds and the push matches the checked-out head. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::attributableReviewInvocation --> Standalone receipt forms are a bare web URL, a JSON string containing that URL, or a JSON object with a top-level `html_url` (or `url` if `html_url` is absent or null). An object’s `number`, if present, must equal the PR number in the URL; the protected base, checked-out branch, and exact head still have to match. REST reads and edits do not qualify ([REQ-AGENT-036 AC1](../../sdd/spec/agents.md#req-agent-036-pr-boundary-review-trigger-conditions)).
+
+For local Review outside Enterprise mode, run this pipeline in Pi’s Bash tool. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::createdRestPrTarget --> Feed the quoted heredoc to `jq` and pipe its output directly into the final POST. Replace the repository, branch, title, and body with your PR details. Keep the response projection unchanged. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewRestBodyPipeline -->
+
+```bash
+jq -n --rawfile body /dev/stdin '{title:"Fix checkout",head:"develop",base:"main",body:$body}' <<'EOF' | gh api -X POST repos/OWNER/REPOSITORY/pulls --input - --jq '{number,html_url,head:.head.sha,base:.base.ref}'
+Describe the change here.
+EOF
+```
+
+The result must be one JSON object with the PR number and matching web URL, full head SHA, and protected base. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::createdRestPrTarget --> Review independently verifies the checkout and PR, including the receipt’s head and base. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::matchesCreatedPr --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::currentReview --> <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::selectOperatorReviewApplicability -->
 
 Run a consent-eligible merge in its own Pi tool call ([REQ-AGENT-168](../../sdd/spec/agents.md#req-agent-168-review-boundary-classification)). <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::registerOperatorReviewSelector -->
 

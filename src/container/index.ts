@@ -29,6 +29,8 @@
 import { parseStoredSyncPolicyMode } from '../lib/sync-policy';
 import { McpPortalState, decryptMcpRecord, mcpRecordContext, type McpFence, type McpPendingInput, type McpCallbackBinding } from '../lib/mcp-portal-state';
 import { runOwnedUserCleanup, type CleanupResult } from '../lib/user-cleanup';
+import { refreshCloudflareDeployKeys, revokeCloudflareConnection } from '../lib/cloudflare-token';
+import { CloudflareCredentialStore, CloudflareCredentialWriteRefused, readCloudflareKeysForCleanup, type CloudflareCredentialRevision, type CloudflareDeployKeys } from '../lib/deploy-credentials';
 import { Container } from '@cloudflare/containers';
 import { captureRawValue } from '../../host/src/operator-raw-logging';
 import { DispatcherSdkStorageError, handleDispatcherSdkCredentials, type DispatcherSdkCredentialResult, type SdkStorageScope, type SdkCredentialAuthority } from '../operators/dispatcher-sdk-storage';
@@ -962,6 +964,7 @@ export class container extends Container<Env> implements ContainerEnvState {
   }
 
   private mcpCleanupActive = false;
+  private readonly cloudflareCredentialWrites = new Set<Promise<unknown>>();
   private hermesRetention?: HermesRetention;
 
   private async writeHermesSettlement(txn: DurableObjectTransaction, sessionId: string, generation: number,
@@ -1145,9 +1148,17 @@ export class container extends Container<Env> implements ContainerEnvState {
         && (!binding.issuer || payload.discovery?.authorizationServerUrl === binding.issuer);
     } : undefined);
   }
-  async mcpPortalPublish(owner: string, portalName: string, expected: McpFence, ciphertext: string) {
+  async mcpPortalClaimRefresh(owner: string, portalName: string, expected: McpFence) {
     await this.verifyMcpOwner(owner);
-    return new McpPortalState(this.ctx.storage).publish(portalName, expected, ciphertext);
+    return new McpPortalState(this.ctx.storage).claimRefresh(portalName, expected);
+  }
+  async mcpPortalReleaseRefresh(owner: string, portalName: string, id: string) {
+    await this.verifyMcpOwner(owner);
+    await new McpPortalState(this.ctx.storage).releaseRefresh(portalName, id);
+  }
+  async mcpPortalPublish(owner: string, portalName: string, expected: McpFence, ciphertext: string, refreshLease?: string) {
+    await this.verifyMcpOwner(owner);
+    return new McpPortalState(this.ctx.storage).publish(portalName, expected, ciphertext, refreshLease);
   }
   async mcpPortalDisconnect(owner: string, portalName: string) {
     await this.verifyMcpOwner(owner);
@@ -1163,6 +1174,77 @@ export class container extends Container<Env> implements ContainerEnvState {
     if (this.mcpCleanupActive) return false;
     return new McpPortalState(this.ctx.storage).completeOffboarding(operationId);
   }
+  async readOwnedCloudflareEpoch(owner: string): Promise<string | null> {
+    await this.verifyMcpOwner(owner);
+    if (this.mcpCleanupActive) return null;
+    return new McpPortalState(this.ctx.storage).activeOwnerEpoch();
+  }
+
+  async readOwnedCloudflareRevision(owner: string) {
+    await this.verifyMcpOwner(owner);
+    return new CloudflareCredentialStore(this.env, owner, this.ctx.storage).snapshot();
+  }
+
+  private async withCloudflareCredentialWrite<T>(owner: string, refused: T, perform: (store: CloudflareCredentialStore, current: CloudflareCredentialRevision | null) => Promise<T>, expectedEpoch?: string): Promise<T> {
+    if (this.mcpCleanupActive) return refused;
+    const previous = Promise.allSettled(this.cloudflareCredentialWrites);
+    const write = (async () => {
+      await previous;
+      await this.verifyMcpOwner(owner);
+      const epoch = await new McpPortalState(this.ctx.storage).activeOwnerEpoch();
+      if (!epoch || (expectedEpoch !== undefined && expectedEpoch !== epoch)) return refused;
+      const store = new CloudflareCredentialStore(this.env, owner, this.ctx.storage);
+      let current: CloudflareCredentialRevision | null;
+      try { current = await store.settle(); }
+      catch { return refused; }
+      return perform(store, current);
+    })();
+    this.cloudflareCredentialWrites.add(write);
+    try { return await write; }
+    finally { this.cloudflareCredentialWrites.delete(write); }
+  }
+
+  async writeOwnedCloudflareDeployKeys(owner: string, keys: CloudflareDeployKeys, expectedEpoch?: string,
+    expectedRevision?: string | null): Promise<boolean> {
+    return this.withCloudflareCredentialWrite(owner, false, async (store, current) => {
+      if (expectedRevision !== undefined && expectedRevision !== (current?.id ?? null)) return false;
+      await store.commit(keys);
+      return true;
+    }, expectedEpoch);
+  }
+
+  async settleOwnedCloudflareDeployKeys(owner: string): Promise<boolean> {
+    return this.withCloudflareCredentialWrite(owner, false, async () => true);
+  }
+
+  async refreshOwnedCloudflareDeployKeys(owner: string, expectedRevision: string | null): Promise<string | null> {
+    return this.withCloudflareCredentialWrite<string | null>(owner, null, async (store, current) => {
+      if (expectedRevision !== (current?.id ?? null)) return store.reuseRenewal(expectedRevision);
+      const keys = await readCloudflareKeysForCleanup(this.env, owner, current);
+      if (!keys) return null;
+      const refreshed = await refreshCloudflareDeployKeys(this.env, keys);
+      if (!refreshed?.cloudflareApiToken) return null;
+      await store.commit(refreshed, expectedRevision);
+      return refreshed.cloudflareApiToken;
+    });
+  }
+
+  async disconnectOwnedCloudflareDeployKeys(owner: string): Promise<boolean> {
+    return this.withCloudflareCredentialWrite(owner, false, async (store, current) => {
+      try {
+        const keys = await readCloudflareKeysForCleanup(this.env, owner, current);
+        if (keys) {
+          await revokeCloudflareConnection(this.env, keys);
+          await store.commit({});
+        }
+        return true;
+      } catch (error) {
+        if (error instanceof CloudflareCredentialWriteRefused) return false;
+        throw error;
+      }
+    });
+  }
+
   async cleanupOwnedUser(owner: string, email: string): Promise<CleanupResult> {
     // Set before the first await: another live deletion cannot outlast this one
     // and erase a newly provisioned account after its completion.
@@ -1171,11 +1253,15 @@ export class container extends Container<Env> implements ContainerEnvState {
       if (!admitted) throw new AppError('user_cleanup_incomplete', 503, 'User cleanup already in progress');
       this.mcpCleanupActive = true;
       await this.verifyMcpOwner(owner, email);
+      // No new shared-record writes can start; drain admitted writes before revoking or erasing grants.
+      await Promise.allSettled(this.cloudflareCredentialWrites);
       const state = new McpPortalState(this.ctx.storage);
       let operationId: string | undefined;
+      const credentials = new CloudflareCredentialStore(this.env, owner, this.ctx.storage);
       const result = await runOwnedUserCleanup(email.trim().toLowerCase(), owner, this.env, async () => {
         operationId = (await state.beginOffboarding()).operationId;
-      });
+        return credentials.settle();
+      }, () => credentials.commit({}));
       if (!operationId || !await state.completeOffboarding(operationId)) {
         throw new AppError('user_cleanup_incomplete', 503, 'User cleanup completion could not be confirmed');
       }

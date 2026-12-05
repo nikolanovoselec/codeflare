@@ -699,7 +699,7 @@ describe('Setup AC Coverage', () => {
 
     it('REQ-SETUP-012 AC4: reconfiguration never offboards a user absent from the submitted allowlist', async () => {
       mockKV._set('user:preserved@example.com', { role: 'user', addedBy: 'enterprise-jit' });
-      mockKV._set('deploy-keys:codeflare-preserved-example-com', {
+      mockKV._set('deploy-github:codeflare-preserved-example-com', {
         githubToken: 'gho_preserved',
         githubTokenSource: 'oauth',
       });
@@ -722,7 +722,7 @@ describe('Setup AC Coverage', () => {
         expect.objectContaining({ step: 'cleanup_stale_users' })
       );
       expect(await mockKV.get('user:preserved@example.com')).not.toBeNull();
-      expect(await mockKV.get('deploy-keys:codeflare-preserved-example-com')).not.toBeNull();
+      expect(await mockKV.get('deploy-github:codeflare-preserved-example-com')).not.toBeNull();
     });
 
     it('REQ-SETUP-012 AC5: step configure_custom_domain creates CNAME DNS record and Worker route', async () => {

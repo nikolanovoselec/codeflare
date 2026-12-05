@@ -1,6 +1,7 @@
 import { Component, For, Show } from 'solid-js';
 import { githubStore } from '../../stores/github';
 import RepoRow from './RepoRow';
+import ConnectCard from './ConnectCard';
 
 // Renders the filtered repo list with loading / empty states and a
 // "Load more" affordance gated on hasMore. Pure composition over RepoRow.
@@ -16,15 +17,18 @@ const RepoList: Component<{ vibeOnly?: boolean }> = (props) => {
 
       <Show when={!githubStore.loading && githubStore.error}>
         <div class="github-error" data-testid="github-error">
-          <p>{githubStore.error}</p>
-          <button
-            type="button"
-            class="github-retry-btn"
-            data-testid="github-retry-btn"
-            onClick={() => void githubStore.loadRepos()}
-          >
-            Retry
-          </button>
+          <Show when={githubStore.repoErrorCode === 'GITHUB_CREDENTIAL_REJECTED' || githubStore.repoErrorCode === 'NOT_CONNECTED'} fallback={
+            <>
+              <p role="status">Couldn’t load repositories. Try again in a moment.</p>
+              <button type="button" class="github-retry-btn" data-testid="github-retry-btn"
+                onClick={() => void githubStore.loadRepos()}>Retry loading repositories</button>
+            </>
+          }>
+            <p role="status">{githubStore.repoErrorCode === 'NOT_CONNECTED'
+              ? 'Connect GitHub to load your repositories.'
+              : 'GitHub rejected your connection. Reconnect to load your repositories.'}</p>
+            <ConnectCard reconnect={githubStore.repoErrorCode !== 'NOT_CONNECTED'} />
+          </Show>
         </div>
       </Show>
 

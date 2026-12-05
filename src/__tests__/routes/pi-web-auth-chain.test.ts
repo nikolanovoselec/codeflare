@@ -96,7 +96,7 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
           }
           if (authorityDelayMs) await new Promise(resolve => setTimeout(resolve, authorityDelayMs));
           push('http', name, request);
-          return new Response('pi-web private port', { status: upstreamStatus });
+          return new Response('pi-web private port', { status: upstreamStatus, headers: upstreamHeaders });
         },
         getState: async () => ({ status: 'running' }),
         startSession: async () => { throw new Error('Proxy must not start a container'); },
@@ -249,6 +249,42 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
       setLogLevel('silent');
       random.mockRestore();
       log.mockRestore();
+    }
+  });
+
+  it('logs a bounded private Chat failure without disclosing its diagnostic header', async () => {
+    const records: unknown[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((output: string) => {
+      if (output.includes('Pi Web proxy failure')) records.push(JSON.parse(output).data);
+    });
+    const header = 'x-codeflare-pi-web-failure';
+    const path = `${APP}a/${ATTEMPT}/api/sessions/private-fixture-id/commands/run${QUERY}`;
+    const body = { text: '/fixture-private-command' };
+    setLogLevel('warn');
+    try {
+      upstreamStatus = 503;
+      upstreamHeaders = { [header]: 'timeout' };
+      const response = await handlePiWebRequest(request(path, { body }), env);
+      expect(response.status).toBe(503);
+      expect(response.headers.get(header)).toBeNull();
+      expect(await response.text()).toBe('pi-web private port');
+      expect(records).toEqual([{ kind: 'command', cause: 'timeout', dispatchMs: expect.any(Number) }]);
+
+      const snapshotPath = `${APP}a/${ATTEMPT}/api/machines/local/sessions/private-fixture-id/transcript-snapshot${QUERY}`;
+      const snapshot = await handlePiWebRequest(request(snapshotPath), env);
+      expect(snapshot.status).toBe(503);
+      expect(snapshot.headers.get(header)).toBeNull();
+      expect(records[1]).toEqual({ kind: 'snapshot', cause: 'timeout', dispatchMs: expect.any(Number) });
+
+      for (const cause of ['private-fixture-value', 'cancelled']) {
+        upstreamHeaders = { [header]: cause };
+        const ignored = await handlePiWebRequest(request(path, { body }), env);
+        expect(ignored.headers.get(header)).toBeNull();
+      }
+      expect(records).toHaveLength(2);
+    } finally {
+      setLogLevel('silent');
+      warn.mockRestore();
     }
   });
 

@@ -103,6 +103,23 @@ describe('Dashboard GitHub listing freshness', () => {
     expect(githubStore.connected).toBe(true);
   });
 
+  it('surfaces a rejected credential during a quiet refresh after a successful list', async () => {
+    repos.mockResolvedValueOnce({ repos: [repo('owner/cached')], page: 1, hasMore: false })
+      .mockRejectedValueOnce(Object.assign(new ApiError('GitHub repo list failed', 502, 'Bad Gateway'),
+        { code: 'GITHUB_CREDENTIAL_REJECTED' }));
+    await githubStore.loadStatus();
+    expect(githubStore.repos).toHaveLength(1);
+    await githubStore.loadRepos({ silent: true });
+    expect(githubStore.repoErrorCode).toBe('GITHUB_CREDENTIAL_REJECTED');
+    expect(githubStore.error).toBe('GitHub repo list failed');
+    expect(githubStore.canRetryInitialRepos).toBe(false);
+    repos.mockResolvedValueOnce({ repos: [repo('owner/should-not-load')], page: 1, hasMore: false });
+    await vi.advanceTimersByTimeAsync(300_000);
+    await githubStore.loadStatus();
+    expect(githubStore.repoErrorCode).toBe('GITHUB_CREDENTIAL_REJECTED');
+    expect(githubStore.repos.map(row => row.full_name)).toEqual(['owner/cached']);
+  });
+
   it('does not offer automatic first-page retry for a rejected GitHub credential', async () => {
     repos.mockRejectedValueOnce(Object.assign(new ApiError('GitHub repo list failed', 502, 'Bad Gateway'),
       { code: 'GITHUB_CREDENTIAL_REJECTED' }));

@@ -60,7 +60,6 @@ const mockOpenPreview = vi.fn();
 const mockClosePreview = vi.fn();
 const mockSyncNow = vi.fn();
 const mockShowDownloadsNotice = vi.fn();
-const mockRefreshDownloadsDisabled = vi.fn();
 // MOCK-DRIFT RISK: The storageStore mock below replicates the public API surface
 // of stores/storage.ts. If the real store adds/removes/renames methods or changes
 // getter signatures, these tests will silently pass with stale behavior. When
@@ -84,7 +83,6 @@ vi.mock('../../stores/storage', () => ({
     get downloadsDisabled() { return mockDownloadsDisabled; },
     showDownloadsNotice: (...args: any[]) => mockShowDownloadsNotice(...args),
     refreshMultipartRecovery: vi.fn(),
-    refreshDownloadsDisabled: (...args: any[]) => mockRefreshDownloadsDisabled(...args),
     browse: (...args: any[]) => mockBrowse(...args),
     refreshListingOnReturn: () => mockRefreshListingOnReturn(),
     syncNow: (...args: any[]) => mockSyncNow(...args),
@@ -771,26 +769,6 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
       expect(mockRetryLoadMore).toHaveBeenCalledTimes(1);
     });
 
-    it('REQ-STOR-018 AC7: keeps periodic stats without periodically reloading the file list', async () => {
-      vi.useFakeTimers();
-      render(() => <StorageBrowser />);
-      await vi.advanceTimersByTimeAsync(300_000);
-      expect(mockFetchStats).toHaveBeenCalled();
-      expect(mockBrowse).not.toHaveBeenCalled();
-      expect(mockRefresh).not.toHaveBeenCalled();
-    });
-
-    it('preserves the existing idle suppression while initial browse is loading', async () => {
-      vi.useFakeTimers();
-      mockLoading = true;
-      render(() => <StorageBrowser />);
-      mockRefresh.mockClear();
-      mockFetchStats.mockClear();
-
-      await vi.advanceTimersByTimeAsync(30_000);
-      expect(mockRefresh).not.toHaveBeenCalled();
-      expect(mockFetchStats).not.toHaveBeenCalled();
-    });
   });
 
   describe('Loading State', () => {

@@ -23,6 +23,8 @@ const run = {
   head_sha: expected.sha,
   path: '.github/workflows/test.yml',
   head_repository: { full_name: expected.repo },
+  check_suite_id: 42,
+  run_attempt: 1,
 };
 
 const receipt = {
@@ -61,10 +63,20 @@ if (args[0] === 'api' && args.includes('--slurp')) {
   process.stdout.write(JSON.stringify([{ workflow_runs: fixture.runs }]));
 } else if (args[0] === 'api') {
   const endpoint = args.at(-1);
-  const match = endpoint.match(/actions\\/runs\\/(\\d+)(?:\\/(jobs))?/);
-  const evidence = fixture.evidence[match?.[1]];
-  if (!evidence) process.exit(1);
-  process.stdout.write(JSON.stringify(match?.[2] ? evidence.jobs : evidence.run));
+  if (endpoint.endsWith('/actions/jobs/123')) {
+    process.stdout.write(JSON.stringify(fixture.summaryJob));
+  } else if (endpoint.includes('/check-suites/42/check-runs?')) {
+    process.stdout.write(JSON.stringify(fixture.checks));
+  } else {
+    const match = endpoint.match(/actions\\/runs\\/(\\d+)(?:\\/(jobs))?/);
+    const evidence = fixture.evidence[match?.[1]];
+    if (!evidence) process.exit(1);
+    if (match[2] && evidence.jobsFailure) {
+      console.error(evidence.jobsFailure);
+      process.exit(1);
+    }
+    process.stdout.write(JSON.stringify(match[2] ? evidence.jobs : evidence.run));
+  }
 } else if (args[0] === 'run' && args[1] === 'download') {
   const evidence = fixture.evidence[args[2]];
   if (!evidence?.receipt) process.exit(1);
@@ -104,9 +116,55 @@ function cliEvidence(runId, overrides = {}) {
   return {
     run: { ...run, ...overrides.run },
     jobs: overrides.jobs ?? jobs,
+    jobsFailure: overrides.jobsFailure,
     receipt: { ...receipt, runId, ...overrides.receipt },
   };
 }
+
+function gatewayFailureFixture({ jobsFailure = 'gh: Server Error (HTTP 502)', jobsResponse = jobs, check = {}, summaryJob = {}, receipt = {}, run = {} } = {}) {
+  return {
+    runs: [{ id: 123456, head_sha: expected.sha, created_at: '2026-07-29T10:00:00Z' }],
+    evidence: { 123456: cliEvidence(expected.runId, { jobsFailure, jobs: jobsResponse, receipt, run }) },
+    checks: { total_count: 1, check_runs: [{ name: 'test', app: { slug: 'github-actions' },
+      details_url: `https://github.com/${expected.repo}/actions/runs/${expected.runId}/job/123`, ...check }] },
+    summaryJob: { id: 123, name: 'test', status: 'completed', conclusion: 'success',
+      head_sha: expected.sha, run_id: 123456, run_attempt: 1, ...summaryJob },
+  };
+}
+
+describe('REQ-OPS-029: jobs-list gateway failure', () => {
+  for (const jobsFailure of ['gh: Server Error (HTTP 502)', 'gh: HTTP 502', 'gh: HTTP 503', 'gh: HTTP 504']) {
+    it(`reuses the exact-tree receipt after ${jobsFailure} when the required job verifies`, () => {
+      const result = runResolverCli(gatewayFailureFixture({ jobsFailure }), expected.runId);
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(JSON.parse(result.stdout), { verified: true, runId: expected.runId });
+    });
+  }
+
+  for (const [name, fixture] of Object.entries({
+    'job from another run': { summaryJob: { run_id: 123457 } },
+    'receipt from another attempt': { receipt: { runAttempt: 2 } },
+    'job and receipt from an earlier run attempt': { run: { run_attempt: 2 } },
+    'job from another head': { summaryJob: { head_sha: 'd'.repeat(40) } },
+    'failed required job': { summaryJob: { conclusion: 'failure' } },
+    'job link outside the exact run': { check: { details_url: `https://github.com/${expected.repo}/actions/runs/999999/job/123` } },
+    'receipt for another tree': { receipt: { testedTree: 'd'.repeat(40) } },
+    'denied jobs list': { jobsFailure: 'gh: HTTP 403' },
+    'readable but incomplete jobs list': { jobsFailure: false, jobsResponse: { ...jobs, total_count: 3 } },
+  })) {
+    it(`fails closed for ${name} even with the alternate lookup available`, () => {
+      const result = runResolverCli(gatewayFailureFixture(fixture), expected.runId);
+      assert.notEqual(result.status, 0);
+      assert.equal(result.stdout, '');
+    });
+  }
+
+  it('requests inline checks when the automatic candidate still lacks proof', () => {
+    const result = runResolverCli(gatewayFailureFixture({ summaryJob: { name: 'other job' } }));
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), { verified: false });
+  });
+});
 
 describe('automatic exact-tree PR Checks CLI resolution', () => {
   it('sorts discovered runs newest-first and skips an invalid newest receipt', () => {

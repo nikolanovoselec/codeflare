@@ -8,6 +8,9 @@ import type { PiWebRuntime } from './pi-web-runtime.js';
 const hostname = '127.0.0.1';
 const root = `http://${hostname}:${PI_WEB_PORT}`;
 const maxBody = 1024 * 1024;
+// Pinned stock unread catalog: 1,000 rows, up to 32 KiB cwd, 512-char ID,
+// and 64-char timestamp per row. Allow six bytes per UTF-16 unit for JSON escaping.
+const maxUnreadSnapshotBytes = 1000 * (6 * (32 * 1024 + 512 + 64) + 128) + 4096;
 const maxAttachmentBytes = 50_000_000;
 const detachedDialogDrainMs = 5_000;
 class BodyTooLarge extends Error {}
@@ -121,7 +124,10 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
 
   const browserPath = (pathname: string) => pathname.replace(/^\/api\/machines\/local(?=\/)/, '/api');
 
-  function isScoped(path: string, url: URL): boolean {
+  const unreadCatalogPath = '/api/sessions/unread';
+
+  function isScoped(path: string, url: URL, unreadCatalog = false): boolean {
+    if (path === unreadCatalogPath) return unreadCatalog;
     if (/^\/api\/machines\/[^/]+\//.test(path) || path === '/api/sessions/') return false;
     if (url.searchParams.has('cwd') && (url.searchParams.getAll('cwd').length !== 1 || url.searchParams.get('cwd') !== runtime.cwd)) return false;
     const matched = /^\/api\/sessions\/([^/]+)(?:\/|$)/.exec(path);
@@ -198,26 +204,34 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       return;
     }
     const read = req.method === 'GET' || req.method === 'HEAD';
+    const unreadCatalog = req.method === 'GET' && path === unreadCatalogPath && !url.search;
     const endpoint = /^\/api\/sessions\/[^/]+\/(.+)$/.exec(path)?.[1];
     const preference = path === '/api/config' && req.method === 'PATCH';
     // The stock provider dialog is profile-scoped, not a transcript mutation.
     const loginFlow = providerLoginFlow.exec(path);
     const login = req.method === 'POST' && (path === '/api/auth/oauth' || path === '/api/auth/api-key/interactive'
       ? 'start' : loginFlow?.[1]);
-    const profileLogin = login || (read && (path === '/api/auth/providers' || (loginFlow && !loginFlow[1])));
     if (login && (req.headers.origin !== origin || url.search)) {
       send(res, 403, { error: 'Provider login requires the same origin and an exact route' }); return;
     }
     const kind = read ? 'read' : endpoint && settlers.has(endpoint) ? 'settle' : 'work';
+    // Stock can open a writer on these reads. Use a fresh socket on the first
+    // dispatch instead of replaying an operation that may already be admitted.
+    const writerDispatch = !!endpoint && (!read || writerReads.has(endpoint));
+    // Notification metadata can change without acquiring or settling the writer.
+    const writerUncertainty = writerDispatch && endpoint !== 'unread' && endpoint !== 'unread/acknowledge'
+      && endpoint !== 'notifications/dismiss' && endpoint !== 'notifications/dismiss-all';
     const opening = runtime.opening;
     const startup = runtime.chatStartupSignal;
-    if ((!runtime.ready && (!opening || kind === 'work')) || !isScoped(path, url)
+    if ((!runtime.ready && (!opening || kind === 'work')) || !isScoped(path, url, unreadCatalog)
       || (!read && !preference && !login && (req.method !== 'POST' || !endpoint || !sessionMutations.has(endpoint)))) {
       send(res, 409, { error: 'Request is outside the active Chat conversation' }); return;
     }
     const finish = runtime.handoff.admit('chat', kind);
     if (!finish) { send(res, 409, { error: 'Chat is releasing its conversation' }); return; }
     const attachment = runtime.attachment;
+    const unreadSnapshot = unreadCatalog || (!read && (endpoint === 'unread' || endpoint === 'unread/acknowledge'));
+    const unreadBinding = unreadSnapshot ? runtime.binding?.id : undefined;
     const measureSnapshot = req.method === 'GET' && endpoint === 'transcript-snapshot'
       && attachment !== undefined && sampledSnapshotAttachment !== attachment;
     if (measureSnapshot) sampledSnapshotAttachment = attachment;
@@ -228,6 +242,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     let dispatched = false;
     let upstreamSettled = false;
     let detachedDeadlineReached = false;
+    let privateDeadline: AbortSignal | undefined;
     let cleanupDetachedDialog: (() => void) | undefined;
     try {
       let body: string | undefined;
@@ -300,8 +315,9 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       const cancelOnSettlement = () => {
         if (runtime.attachment === settlementAttachment) cancelPending?.();
       };
-      const upstreamSignal = opening && endpoint ? startup
-        : AbortSignal.any([AbortSignal.timeout(25_000), ...(startup ? [startup] : [])]);
+      if (!opening || !endpoint) privateDeadline = AbortSignal.timeout(25_000);
+      const upstreamSignal = privateDeadline
+        ? AbortSignal.any([privateDeadline, ...(startup ? [startup] : [])]) : startup;
       const detached = dialogSettlement ? new AbortController() : undefined;
       let dialogResponse: IncomingMessage | undefined;
       if (detached) {
@@ -330,15 +346,30 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       if (measureSnapshot) snapshotDispatchMs = elapsed();
       // Node fetch can replace Host with the loopback authority. Stock checks
       // Host and Origin as a pair, so use Node HTTP with the verified public Host.
-      const result = await new Promise<IncomingMessage>((resolve, reject) => {
+      let reusedSocket = false;
+      const dispatch = (fresh: boolean) => new Promise<IncomingMessage>((resolve, reject) => {
         const upstream = http.request({ hostname, port: PI_WEB_PORT, path: `${url.pathname}${url.search}`,
           method: req.method,
           signal,
+          ...(fresh ? { agent: false } : {}),
           headers: { Host: new URL(origin).host, ...(req.headers.origin && { Origin: req.headers.origin }),
             ...(body !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }) },
         }, resolve);
-        upstream.once('error', reject);
+        upstream.once('error', (error) => {
+          reusedSocket = upstream.reusedSocket;
+          reject(error);
+        });
         upstream.end(body);
+      });
+      const result = await dispatch(writerDispatch).catch((error: unknown) => {
+        // An idle keep-alive connection can close just as Node reuses it. Only
+        // replay passive reads that cannot open a writer, on a fresh connection.
+        if (reusedSocket && error instanceof Error && 'code' in error && error.code === 'ECONNRESET'
+          && read && (unreadCatalog || path.startsWith('/assets/')) && !signal?.aborted && !res.destroyed
+          && attachment === runtime.attachment && runtime.handoff.permits('chat', 'read')) {
+          return dispatch(true);
+        }
+        throw error;
       });
       if (detached) dialogResponse = result;
       if (measureSnapshot) {
@@ -368,7 +399,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       }
       const status = result.statusCode;
       const ok = status >= 200 && status < 300;
-      if (endpoint && status >= 500 && !startup?.aborted) runtime.markWebRequestUnconfirmed();
+      if (writerUncertainty && status >= 500 && !startup?.aborted) runtime.markWebRequestUnconfirmed();
       if (endpoint === 'prompt' && ok) {
         const acknowledgment = await readJson(result);
         if (!acknowledgment || typeof acknowledgment !== 'object' || !('accepted' in acknowledgment)
@@ -401,6 +432,15 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       const inspectSettlement = ok && (dialogSettlement || settlement === 'commands/respond');
       // Stock ask acknowledgements confirm acceptance; abort returns aborted:true.
       if (ok && settlement && !inspectSettlement) confirmedSettlement();
+      if (ok && unreadSnapshot) {
+        const snapshot = await readJson(result, maxUnreadSnapshotBytes) as Record<string, unknown> | null;
+        if (!snapshot || typeof snapshot.catalogId !== 'string' || !Number.isSafeInteger(snapshot.catalogRevision)
+          || !Array.isArray(snapshot.sessions)) throw new Error('Invalid stock unread catalog');
+        const sessions = unreadBinding && attachment === runtime.attachment && unreadBinding === runtime.binding?.id
+          ? snapshot.sessions.filter(row => row?.sessionId === unreadBinding && row.cwd === runtime.cwd) : [];
+        send(res, status, { catalogId: snapshot.catalogId, catalogRevision: snapshot.catalogRevision, sessions }, headers);
+        return;
+      }
       const catalog = runtime.catalogPath;
       if (ok && read && req.method !== 'HEAD' && (path === '/api/sessions' || catalog && path === catalog.slice(0, catalog.lastIndexOf('/')))) {
         const rows = await readJson(result);
@@ -429,14 +469,20 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
           result.pipe(res);
         }
       });
-    } catch {
+    } catch (error) {
       // Cancelling fetch is not proof that sessiond cancelled getOrOpen or
       // accepted work. Preserve exclusivity even if the private hop timed out.
-      if (!detachedDeadlineReached && !profileLogin && dispatched && !upstreamSettled && !startup?.aborted && path.startsWith('/api/')) {
+      if (!detachedDeadlineReached && writerUncertainty && dispatched && !upstreamSettled && !startup?.aborted) {
         runtime.markWebRequestUnconfirmed();
       }
-      if (!res.destroyed && !res.headersSent) send(res, 503, { error: 'Chat service unavailable' });
-      else res.destroy();
+      if (!res.destroyed && !res.headersSent) {
+        const code = error instanceof Error && 'code' in error ? error.code : undefined;
+        const cause = startup?.aborted || detachedDeadlineReached ? 'cancelled'
+          : privateDeadline?.aborted ? 'timeout'
+          : code === 'ECONNREFUSED' || code === 'ECONNRESET' || code === 'EPIPE' ? 'connection'
+          : 'unclassified';
+        send(res, 503, { error: 'Chat service unavailable' }, { 'x-codeflare-pi-web-failure': cause });
+      } else res.destroy();
     } finally {
       cleanupDetachedDialog?.();
       finish();

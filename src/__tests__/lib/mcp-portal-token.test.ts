@@ -232,41 +232,25 @@ describe('Worker-owned MCP portal OAuth', () => {
     expect(await getMcpPortalGrant(f.env, 'owner', portal)).toBeNull();
   });
 
-  it.each([[30, false], [3600, false], [30, true], [3600, true]] as const)('REQ-AGENT-226 AC5: racing rotating refreshes reuse only the current generation with lifetime=%s (disconnect=%s)', async (lifetime, disconnect) => {
+  it.each([false, true])('REQ-AGENT-226 AC5: overlapping calls admit one rotating renewal (disconnect=%s)', async disconnect => {
     const f = await mcpPortalFixture(); f.expiry(30); await f.begin(); await f.finish();
-    f.expiry(lifetime); f.rotateRefresh();
-    let arrived = 0, releaseRequests!: () => void, publishWinner!: () => void;
-    const bothRequests = new Promise<void>(resolve => { releaseRequests = resolve; });
-    const winnerPublished = new Promise<void>(resolve => { publishWinner = resolve; });
-    // Rendezvous at the provider: both requests have observed the same old grant.
-    f.beforeToken(async () => { if (++arrived === 2) releaseRequests(); await bothRequests; });
-    f.beforeRefreshRejection(async () => { await winnerPublished; });
-    const requests = [getValidMcpPortalToken(f.env, 'owner', portal, f.send), getValidMcpPortalToken(f.env, 'owner', portal, f.send)];
-    expect(await Promise.race(requests)).toBe(`${access}-ROTATED`);
-    if (disconnect) await disconnectMcpPortal(f.env, 'owner', portal, f.send);
-    publishWinner();
-    const results = await Promise.all(requests);
-    if (disconnect) {
-      expect(results).toContain(null);
-      expect(await getMcpPortalGrant(f.env, 'owner', portal)).toBeNull();
-    } else {
-      expect(results).toEqual([`${access}-ROTATED`, `${access}-ROTATED`]);
-      expect((await getMcpPortalGrant(f.env, 'owner', portal))?.tokens.refresh_token).toBe(`${refresh}-ROTATED`);
-    }
-  });
-
-  it('REQ-AGENT-226 AC5: a delayed successful refresh reuses only the committed same-lineage winner', async () => {
-    const f = await mcpPortalFixture(); f.expiry(30); await f.begin(); await f.finish(); f.expiry(3600);
+    f.expiry(3600); f.rotateRefresh();
     const arrived = deferred(); const release = deferred();
-    const delayed: typeof fetch = async (input, init) => {
-      const response = await f.send(input, init); arrived.resolve(); await release.promise; return response;
-    };
-    const loser = getValidMcpPortalToken(f.env, 'owner', portal, delayed);
+    let exchanges = 0;
+    f.beforeToken(async () => { exchanges++; arrived.resolve(); await release.promise; });
+    const pending = getValidMcpPortalToken(f.env, 'owner', portal, f.send);
     await arrived.promise;
-    try { expect(await getValidMcpPortalToken(f.env, 'owner', portal, f.send)).toBe(`${access}-ROTATED`); }
-    finally { release.resolve(); }
-    expect(await loser).toBe(`${access}-ROTATED`);
-    expect((await getMcpPortalGrant(f.env, 'owner', portal))?.tokens.access_token).toBe(`${access}-ROTATED`);
+    try {
+      // A duplicate provider exchange is itself a failure, even if it is held.
+      const duplicate = deferred<'duplicate'>();
+      f.beforeToken(async () => { exchanges++; duplicate.resolve('duplicate'); await release.promise; });
+      const overlap = await Promise.race([getValidMcpPortalToken(f.env, 'owner', portal, f.send), duplicate.promise]);
+      expect(overlap).toBeNull();
+      if (disconnect) await disconnectMcpPortal(f.env, 'owner', portal, f.send);
+    } finally { release.resolve(); }
+    expect(await pending).toBe(disconnect ? null : `${access}-ROTATED`);
+    expect(await getValidMcpPortalToken(f.env, 'owner', portal, f.send)).toBe(disconnect ? null : `${access}-ROTATED`);
+    expect(exchanges).toBe(1);
   });
 
   it('REQ-AGENT-226 AC5: permanently stale legacy ciphertext cannot roll back an authoritative refresh', async () => {
@@ -334,8 +318,11 @@ describe('Worker-owned MCP portal OAuth', () => {
   it('REQ-AGENT-226 AC6: an expired committed winner is unusable by a delayed refresh', async () => {
     const f = await mcpPortalFixture(); f.expiry(30); await f.begin(); await f.finish();
     const reached = deferred(); const release = deferred();
-    const loser = getValidMcpPortalToken(f.env, 'owner', portal, async (input, init) => {
-      const response = await f.send(input, init); reached.resolve(); await release.promise; return response;
+    f.beforeRefreshClaim(async () => { reached.resolve(); await release.promise; });
+    let duplicateExchanges = 0;
+    const loser = getValidMcpPortalToken(f.env, 'owner', portal, async () => {
+      duplicateExchanges++;
+      throw new Error('An obsolete claim must not start another exchange');
     });
     await reached.promise;
     try {
@@ -344,6 +331,7 @@ describe('Worker-owned MCP portal OAuth', () => {
       try { release.resolve(); expect(await loser).toBeNull(); }
       finally { clock.mockRestore(); }
     } finally { release.resolve(); }
+    expect(duplicateExchanges).toBe(0);
   });
 
   it('REQ-AGENT-226 AC6: rotating refresh rejection before winner publication never falls back to the old token', async () => {
@@ -632,15 +620,19 @@ describe('MCP OAuth fixed-stage confidentiality contract', () => {
   it('records observed same-generation renewal reuse without replaying provider effects', async () => {
     const f = await mcpPortalFixture(); f.expiry(30); await f.begin(); await f.finish(); f.expiry(3600);
     const records = await capture(async () => {
-      expect(await getValidMcpPortalToken(f.env, 'owner', portal, async (input, init) => {
-        const response = await f.send(input, init);
-        expect(await getValidMcpPortalToken(f.env, 'owner', portal, f.send)).toBe(`${access}-ROTATED`);
-        return response;
-      })).toBe(`${access}-ROTATED`);
+      const reached = deferred(); const release = deferred();
+      f.beforeRefreshClaim(async () => { reached.resolve(); await release.promise; });
+      const delayed = getValidMcpPortalToken(f.env, 'owner', portal, async () => {
+        throw new Error('An obsolete claim must not start another exchange');
+      });
+      await reached.promise;
+      try { expect(await getValidMcpPortalToken(f.env, 'owner', portal, f.send)).toBe(`${access}-ROTATED`); }
+      finally { release.resolve(); }
+      expect(await delayed).toBe(`${access}-ROTATED`);
     });
     expect(records).toEqual([
       { operation: 'renewal', stage: 'readback', outcome: 'completed' },
-      { operation: 'renewal', stage: 'publication-check', outcome: 'reused-current' },
+      { operation: 'renewal', stage: 'winner-lookup', outcome: 'reused-current' },
     ]);
   });
 

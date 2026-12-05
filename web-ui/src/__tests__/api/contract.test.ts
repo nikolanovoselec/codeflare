@@ -309,7 +309,6 @@ describe('Frontend-Backend Contract Tests', () => {
             bucket: 'bucket-xyz',
             bucketName: 'my-bucket',
             path: '/workspace',
-            email: 'user@example.com',
             containerStatus: 'running',
             syncStatus: 'success',
             syncError: null,
@@ -331,7 +330,6 @@ describe('Frontend-Backend Contract Tests', () => {
         const status = await getStartupStatus('session01234');
 
         expect(status.stage).toBe('ready');
-        expect(status.details.email).toBe('user@example.com');
         expect(status.details.cpu).toBe('15%');
         expect(status.details.mem).toBe('512MB');
       });

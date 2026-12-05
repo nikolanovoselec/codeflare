@@ -1,4 +1,4 @@
-import { cleanup, render, waitFor } from '@solidjs/testing-library';
+import { cleanup, fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import EnvironmentAreaFields, { environmentValues } from '../../components/admin/EnvironmentAreaFields';
 
@@ -172,4 +172,36 @@ describe('Environment report fields', () => {
     expect(timezone.value).toBe('Etc/GMT+1');
     expect(Array.from(timezone.options, (option) => option.value)[0]).toBe('Etc/GMT+1');
   });
+});
+
+
+it.each([
+  ['cloudflareConnection', { clientId: 'cf-client' }, 'workers-scripts:admin'],
+  ['github', { providerType: 'oauth', oauthClientId: 'gh-client' }, 'read:user'],
+] as const)('REQ-SETUP-030: %s shows scope input only when enabled and submits the edited list', (section, current, scope) => {
+  const { container } = render(() => <form><EnvironmentAreaFields section={section} mode="enterprise" current={current} /></form>);
+  const read = () => environmentValues(section, 'enterprise', new FormData(container.querySelector('form')!));
+  const toggle = screen.getByRole('checkbox', { name: 'Custom scope definition' });
+  expect(screen.queryByLabelText('OAuth scopes, one per line')).not.toBeInTheDocument();
+  fireEvent.click(toggle);
+  fireEvent.input(screen.getByLabelText('OAuth scopes, one per line'), { target: { value: scope } });
+  expect(read()).toMatchObject({ customScopes: scope });
+  fireEvent.click(toggle);
+  expect(screen.queryByLabelText('OAuth scopes, one per line')).not.toBeInTheDocument();
+  expect(read()).toMatchObject({ customScopes: null });
+});
+
+
+it.each([true, null])('REQ-SETUP-030: displays and resets saved scopes with GitHub App selected and active state %s', customScopesActive => {
+  const current = { providerType: 'app', customScopes: 'public_repo', customScopesActive };
+  const { container } = render(() => <form><EnvironmentAreaFields section="github" mode="enterprise" current={current} /></form>);
+  const read = () => environmentValues('github', 'enterprise', new FormData(container.querySelector('form')!));
+  expect(screen.getByText('public_repo')).toBeVisible();
+  if (customScopesActive === null) {
+    expect(screen.getByText(/could not verify which GitHub provider/)).toBeVisible();
+    expect(screen.queryByText(/currently uses an OAuth App/)).not.toBeInTheDocument();
+  }
+  expect(read()).not.toHaveProperty('customScopes');
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Reset custom OAuth scopes' }));
+  expect(read()).toHaveProperty('customScopes', null);
 });

@@ -1,5 +1,5 @@
 import { createEffect, createSignal, onCleanup, untrack } from 'solid-js';
-import { cancelPiWebSwitch, getPiWebStatus, requestPiWebSwitch, type PiWebStatus } from '../api/pi-web';
+import { getPiWebStatus, requestPiWebSwitch, type PiWebStatus } from '../api/pi-web';
 import { ApiError } from '../api/fetch-helper';
 import type { PiSurface } from '../types';
 
@@ -15,7 +15,7 @@ export function createPiWebSurface(sessionId: string, generation: number, onDefi
   const [status, setStatus] = createSignal<PiWebStatus>();
   const [unavailable, setUnavailable] = createSignal(false);
   const [showUnavailable, setShowUnavailable] = createSignal(false);
-  const [mutation, setMutation] = createSignal<'switch' | 'cancel'>();
+  const [mutation, setMutation] = createSignal(false);
   const [mutationError, setMutationError] = createSignal<string>();
   const [attempt, setAttempt] = createSignal<{ requestId: string; target: PiSurface }>();
   const [switchFailure, setSwitchFailure] = createSignal<{ id: string; rejection?: number; observation: number }>();
@@ -23,7 +23,6 @@ export function createPiWebSurface(sessionId: string, generation: number, onDefi
   let read: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let observation = 0;
-  let command = 0;
 
   const publish = (next: PiWebStatus) => {
     setStatus(previous => next.surface === 'chat' && previous?.surface === 'chat' && next.chatUrl === undefined
@@ -88,32 +87,26 @@ export function createPiWebSurface(sessionId: string, generation: number, onDefi
     clearTimeout(timer);
   });
 
-  const mutate = async (kind: 'switch' | 'cancel', send: (signal: AbortSignal) => Promise<PiWebStatus>) => {
-    const ownCommand = ++command;
+  const sendSwitch = async (target: PiSurface, requestId: string) => {
     const observed = observation;
-    const requestId = attempt()?.requestId;
-    const stillCurrent = () => !lifetime.signal.aborted && ownCommand === command;
-    setMutation(kind);
+    setMutation(true);
     setMutationError(undefined);
     void refresh(); // Read waiting state even if the switch response arrives after the turn settles.
     try {
-      const next = await send(AbortSignal.any([lifetime.signal, AbortSignal.timeout(10_000)]));
-      if (stillCurrent() && observed === observation) publish(next);
+      const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(10_000)]);
+      const next = await requestPiWebSwitch(sessionId, generation, target, requestId, signal);
+      if (!lifetime.signal.aborted && observed === observation) publish(next);
     } catch (error) {
-      if (stillCurrent()) {
+      if (!lifetime.signal.aborted) {
         const rejected = error instanceof ApiError && error.status >= 400 && error.status < 500;
-        if (kind === 'switch' && requestId) {
-          if (rejected && error.status !== 409) onDefinitiveRejection?.(requestId);
-          setSwitchFailure({ id: requestId, rejection: rejected ? error.status : undefined, observation });
-        }
-        if (rejected && kind === 'switch') setAttempt(undefined);
-        setMutationError(kind === 'cancel'
-          ? 'Could not cancel the switch.'
-          : rejected ? 'The Pi switch was not accepted.' : 'Could not confirm the switch.');
+        if (rejected && error.status !== 409) onDefinitiveRejection?.(requestId);
+        setSwitchFailure({ id: requestId, rejection: rejected ? error.status : undefined, observation });
+        if (rejected) setAttempt(undefined);
+        setMutationError(rejected ? 'The Pi switch was not accepted.' : 'Could not confirm the switch.');
       }
     } finally {
-      if (stillCurrent()) {
-        setMutation(undefined);
+      if (!lifetime.signal.aborted) {
+        setMutation(false);
         void refresh();
       }
     }
@@ -136,14 +129,7 @@ export function createPiWebSurface(sessionId: string, generation: number, onDefi
     if (retry && retry.target !== target) return;
     const requestId = retry?.requestId ?? crypto.randomUUID();
     setAttempt({ requestId, target });
-    void mutate('switch', signal => requestPiWebSwitch(sessionId, generation, target, requestId, signal));
-  };
-
-  const cancel = () => {
-    const current = status();
-    const requestId = current?.requestId;
-    if (current?.phase !== 'waiting' || !requestId || mutation() === 'cancel' || lifetime.signal.aborted) return;
-    void mutate('cancel', signal => cancelPiWebSwitch(sessionId, generation, requestId, signal));
+    void sendSwitch(target, requestId);
   };
 
   return {
@@ -167,7 +153,6 @@ export function createPiWebSurface(sessionId: string, generation: number, onDefi
     switchingTarget: () => !mutationError() ? attempt()?.target : undefined,
     mutationError,
     select,
-    cancel,
     retry: () => {
       const retry = retryAttempt();
       if (retry) select(retry.target);

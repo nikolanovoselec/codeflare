@@ -442,6 +442,7 @@ try {
     const workspace = middle.parentElement;
     const compactHeader = header.getBoundingClientRect();
     const compactFrame = frame.getBoundingClientRect();
+    const compactOutline = doc.defaultView.getComputedStyle(frame).outlineStyle;
     workspace.style.removeProperty('--chat-compact-height');
     workspace.removeAttribute('data-chat-compact');
     const fullHeader = header.getBoundingClientRect();
@@ -456,6 +457,9 @@ try {
       throw Error(width + ': expected aligned compact and full Chat sizing');
     }
     if (width <= 640) {
+      if (compactOutline !== 'solid' || doc.defaultView.getComputedStyle(frame).outlineStyle !== 'none' || compactFrame.width !== width) {
+        throw Error(width + ': only compact phone Chat should have an edge-to-edge outline');
+      }
       if (compactHeader.top !== 0 || fullHeader.top !== 0 || fullFrame.width !== width || fullFrame.top !== fullHeader.bottom || fullFrame.bottom !== 844
         || Math.abs(compactFrame.top - (844 + compactHeader.bottom - compactFrame.height) / 2) > 1) {
         throw Error(width + ': mobile header must stay at the top while compact Chat centers in the space below');
@@ -739,6 +743,7 @@ await fetch('/fixture-result', { method: 'POST', body: result });
 // not claim a writer was transferred (the packaged Host smoke covers that).
 const generation = 17;
 const attachment = '/api/pi-web/browserfixture/g/17/a/f3bbca20-f953-4113-b03d-3aa71a866b40/';
+const standalone = '/standalone/';
 const cwd = '/home/user/workspace';
 const [bound, savedPointer, savedKeyboard] = [
   'a0000000-0000-4000-8000-000000000001',
@@ -752,12 +757,15 @@ const gatewayModels = [
   { provider: 'codeflare-gateway', id: 'dynamic-0002', name: 'Dynamic Route - Approved dynamic route' },
 ];
 const modelWrites = [];
+const projectsPath = 'api/machines/local/projects';
+const workspacesPath = `${projectsPath}/fixture-project/workspaces`;
 const gateway = new Map(Object.entries({
   'api/config': { config: {}, effectiveConfig: {}, configSources: {}, enforcedSettings: {} },
   'api/machines': { machines: [{ id: 'local', name: 'Codeflare', kind: 'local', status: 'online', createdAt: created, updatedAt: created }] },
   'api/machines/local/health': { machineId: 'local', ok: true, status: 'online', checkedAt: created },
-  'api/machines/local/projects': [{ id: 'fixture-project', name: 'Fixture', path: cwd, createdAt: created }],
-  'api/machines/local/projects/fixture-project/workspaces': {
+  'api/machines/local/sessions/unread': { catalogId: bound, catalogRevision: 0, sessions: [] },
+  [projectsPath]: [{ id: 'fixture-project', name: 'Fixture', path: cwd, createdAt: created }],
+  [workspacesPath]: {
     status: 'folder', projectId: 'fixture-project', diagnostics: [],
     workspaces: [{ id: 'fixture-workspace', projectId: 'fixture-project', label: 'Fixture', path: cwd, isMain: true, effectiveConfig: {} }],
   },
@@ -766,8 +774,10 @@ const gateway = new Map(Object.entries({
     created, modified: created, persisted: true, messageCount: 0, firstMessage: '',
   })),
   'pi-web-plugins/manifest.json': {
-    lifecycleVersion: 2, terminalMode: 'recovery-disabled',
+    lifecycleVersion: 2, terminalMode: 'required',
     plugins: [
+      { id: 'pi-web.terminal', module: './pi-web.terminal/fixture.js', machineSpecific: true,
+        scope: 'bundled', source: 'bundled', backendRevision: 'fixture-terminal', pairedRequestVersion: 1, pairedChannelVersion: 1 },
       { id: 'codeflare-chrome', module: './codeflare-chrome/fixture.js', machineSpecific: false },
       { id: 'files', module: './files-fixture.js', machineSpecific: false },
       { id: 'code-highlight', module: './code-highlight/pi-web-plugin.js', machineSpecific: false },
@@ -786,9 +796,11 @@ const mime = { '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+
 
 let reportResult;
 const browserResult = new Promise(resolve => { reportResult = resolve; });
+let terminalCount = 1;
 let fixtureLoads = 0;
 let servedModules = 0;
 let unchangedIntent = false;
+let startupDiscovery;
 const server = createServer(async (req, res) => {
   if (req.method === 'POST' && req.url === '/fixture-result') {
     const chunks = [];
@@ -811,7 +823,8 @@ const server = createServer(async (req, res) => {
     return;
   }
   const pathname = new URL(req.url, 'http://fixture').pathname;
-  const scoped = pathname.startsWith(attachment) ? pathname.slice(attachment.length) : undefined;
+  const prefix = [attachment, standalone].find(prefix => pathname.startsWith(prefix));
+  const scoped = prefix ? pathname.slice(prefix.length) : undefined;
   if (req.method === 'POST' && scoped === '_intent') {
     req.resume();
     res.writeHead(unchangedIntent ? 204 : 202).end();
@@ -823,6 +836,16 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (req.method === 'GET' && gateway.has(scoped)) {
+    const probe = startupDiscovery;
+    if (probe && prefix === attachment && (scoped === projectsPath || scoped === workspacesPath)) {
+      const rejectWorkspace = scoped === workspacesPath && probe.rejectEarly;
+      if (rejectWorkspace) probe.rejectEarly = false;
+      await probe.release;
+      if (rejectWorkspace) {
+        res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'Fixture workspace resolution unavailable' }));
+        return;
+      }
+    }
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(gateway.get(scoped)));
     return;
   }
@@ -850,8 +873,36 @@ const server = createServer(async (req, res) => {
   if (req.method === 'GET' && ids.includes(snapshot)) {
     const status = { sessionId: snapshot, persisted: true, isStreaming: false, isCompacting: false, isBashRunning: false,
       pendingMessageCount: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0 };
-    res.writeHead(200, { 'content-type': 'application/json' })
-      .end(JSON.stringify({ page: { messages: [], start: 0, total: 0 }, status, seq: 0, partial: false }));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.flushHeaders();
+    if (prefix === standalone || snapshot === bound) await delay(100);
+    res.end(JSON.stringify({ page: { messages: [], start: 0, total: 0 }, status, seq: 0, partial: false }));
+    return;
+  }
+  const inbox = /^api\/machines\/local\/sessions\/([\w-]+)\/notifications$/.exec(scoped)?.[1];
+  if (req.method === 'GET' && ids.includes(inbox)) {
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      daemonInstanceId: bound, catalogRevision: 0,
+      summary: { sessionId: inbox, cwd, inboxRevision: 0, retainedCount: 0, discardedCount: 0 },
+      notifications: [], dismissThrough: { order: 0, overflowWatermark: 0 },
+    }));
+    return;
+  }
+  if (scoped === 'pi-web-plugins/pi-web.terminal/fixture.js') {
+    res.writeHead(200, { 'content-type': 'application/javascript' }).end(`import plugin from './pi-web-plugin.js';
+export default { ...plugin, activate(context) {
+  const terminal = plugin.activate(context);
+  return { ...terminal, start(args) { terminal.start(args); window.fixtureTerminalStarted = true; } };
+} };`);
+    return;
+  }
+  if (req.method === 'POST' && scoped?.endsWith('/terminal.list')) {
+    req.resume();
+    const terminals = prefix === standalone && scoped.includes('/workspaces/')
+      ? Array.from({ length: terminalCount }, (_, i) => ({
+          id: `terminal-${i}`, cwd, name: `Terminal ${i + 1}`, exited: false, createdAt: created,
+        })) : [];
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(terminals));
     return;
   }
   if (scoped === 'pi-web-plugins/codeflare-chrome/fixture.js') {
@@ -877,9 +928,9 @@ const server = createServer(async (req, res) => {
   const pluginAsset = /^pi-web-plugins\/codeflare-chrome\/(index\.js|transcript-intent\.js|status-bars\.js|footer\.css)$/.exec(scoped)?.[1];
   const assetPath = scoped ?? pathname.slice(1);
   const name = /^assets\/([\w.-]+)$/.exec(assetPath)?.[1];
-  const stockPlugin = /^pi-web-plugins\/(code-highlight|files)\/pi-web-plugin\.js$/.exec(assetPath)?.[1];
+  const stockPlugin = /^pi-web-plugins\/(code-highlight|files|pi-web\.terminal)\/pi-web-plugin\.js$/.exec(assetPath)?.[1];
   const file = stockPlugin
-    ? new URL('../pi-web-plugins/' + stockPlugin + '/browser/pi-web-plugin.js', client)
+    ? new URL('../pi-web-plugins/' + (stockPlugin === 'pi-web.terminal' ? 'terminal' : stockPlugin) + '/browser/pi-web-plugin.js', client)
     : pluginAsset ? new URL(pluginAsset, chromePlugin)
       : name && assets.includes(name) ? new URL(assetPath, client) : browserModules.get(assetPath);
   if (req.method === 'GET' && file) {
@@ -926,17 +977,29 @@ function connectDevTools(child, onEvent) {
 
 async function verifyStockTranscriptControls(child, origin) {
   const requests = [];
+  const startupRequests = new Map();
+  const startupEvents = [];
   const cdp = connectDevTools(child, ({ method, params }) => {
     if (method === 'Network.requestWillBeSent') {
       const { requestId, request: { method, url, postData, headers } } = params;
       const { pathname } = new URL(url);
+      if ((pathname.startsWith(attachment) || pathname.startsWith(standalone)) && /\/(?:projects|workspaces|transcript-snapshot|notifications|unread|terminal\.list)$/.test(pathname)) {
+        startupRequests.set(requestId, pathname);
+        startupEvents.push({ pathname, requested: true, initiator: pathname.endsWith('/terminal.list')
+          ? params.initiator.stack?.callFrames.map(frame => frame.functionName).filter(Boolean) : undefined });
+      }
       if (pathname.endsWith('/_intent') || method === 'POST' && /\/api\/(?:machines\/local\/)?sessions$/.test(pathname)) {
         const contentType = Object.entries(headers).find(([name]) => name.toLowerCase() === 'content-type')?.[1];
         requests.push({ requestId, request: { method, url, postData, contentType } });
       }
     } else if (method === 'Network.responseReceived') {
+      const pathname = startupRequests.get(params.requestId);
+      if (pathname) startupEvents.push({ pathname, status: params.response.status });
       const record = requests.find(({ requestId }) => requestId === params.requestId);
       if (record) record.status = params.response.status;
+    } else if (method === 'Network.loadingFinished') {
+      const pathname = startupRequests.get(params.requestId);
+      if (pathname) startupEvents.push({ pathname, finished: true });
     }
   });
   const { targetInfos } = await cdp('Target.getTargets');
@@ -1069,7 +1132,14 @@ async function verifyStockTranscriptControls(child, origin) {
   }))`);
   await navigate(savedPointer);
   await verifyPassive('deep link to another conversation');
-  await navigate(bound);
+  await verifyEmbeddedDiscovery(false);
+  await until('stock Terminal activation', () => page('window.fixtureTerminalStarted'), Boolean);
+  await until('unread catalog and bound notification read', () => startupEvents, events =>
+    events.some(event => event.pathname.endsWith('/sessions/unread') && event.status === 200)
+    && events.some(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === 200));
+  const snapshotReady = startupEvents.findIndex(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished);
+  const firstInbox = startupEvents.findIndex(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === undefined && !event.finished);
+  assert.ok(snapshotReady >= 0 && snapshotReady < firstInbox, 'request the bound inbox after the transcript snapshot');
   await verifyGatewayModelLabels(page, until);
   await page(`(() => {
     history.pushState(null, '', ${JSON.stringify(app(savedPointer))});
@@ -1351,6 +1421,88 @@ async function verifyStockTranscriptControls(child, origin) {
   await send('Page.reload');
   await until('the saved open Files pane is restored on reload', async () =>
     (await state()).loadedAt !== loadedAt && await split(), Boolean);
+  await until('embedded Terminal ready for explicit invalidation', () => page('window.fixtureTerminalStarted'), Boolean);
+  await invalidateTerminal();
+  assert.deepEqual(startupEvents.filter(event => event.pathname.endsWith('/terminal.list') && event.requested), [],
+    'embedded startup and explicit invalidation do not request terminal inventory');
+  await verifyStandaloneStartup();
+  await verifyEmbeddedDiscovery(true);
+
+  async function verifyEmbeddedDiscovery(rejectEarly) {
+    const offset = startupEvents.length;
+    const reads = () => startupEvents.slice(offset);
+    const workspace = event => event.pathname === attachment + workspacesPath;
+    const snapshot = event => event.pathname === `${attachment}api/machines/local/sessions/${bound}/transcript-snapshot`;
+    let release;
+    startupDiscovery = { rejectEarly, release: new Promise(resolve => { release = resolve; }) };
+    try {
+      const { errorText } = await send('Page.navigate', { url: app(bound) });
+      assert.equal(errorText, undefined);
+      // Neither response is released until both requests have started.
+      await until('parallel embedded project and workspace reads', reads, events =>
+        events.some(event => event.pathname === attachment + projectsPath && event.requested)
+        && events.some(event => workspace(event) && event.requested));
+      release();
+      await waitCurrent('embedded discovery selects the bound conversation', bound);
+      await until('bound transcript is ready', () => page(`(() => {
+        const chat = document.querySelector('pi-web-app')?.shadowRoot
+          ?.querySelector('main.chat-view > conversation-layout > chat-view[data-codeflare-history-ready]');
+        return chat?.sessionId === ${JSON.stringify(bound)};
+      })()`), Boolean);
+      const events = reads();
+      const snapshotStart = events.findIndex(event => snapshot(event) && event.requested);
+      assert.ok(snapshotStart >= 0, 'fetch the bound transcript');
+      const workspaceReads = events.slice(0, snapshotStart).filter(workspace);
+      assert.equal(workspaceReads.filter(event => event.requested).length, rejectEarly ? 2 : 1);
+      assert.deepEqual(workspaceReads.flatMap(event => event.status === undefined ? [] : [event.status]), rejectEarly ? [503, 200] : [200]);
+    } finally {
+      release();
+      startupDiscovery = undefined;
+    }
+  }
+
+  async function verifyStandaloneStartup() {
+    const { errorText } = await send('Page.navigate', { url: app(bound).replace(attachment, standalone) });
+    assert.equal(errorText, undefined);
+    const events = await until('standalone terminal inventory and notification inbox',
+      () => startupEvents.filter(event => event.pathname.startsWith(standalone)), rows =>
+        rows.some(event => event.pathname.endsWith('/terminal.list') && event.finished)
+        && rows.some(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === 200)
+        && rows.some(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished));
+    const projectsLoaded = events.findIndex(event => event.pathname === standalone + projectsPath && event.finished);
+    const workspaceRead = events.findIndex(event => event.pathname === standalone + workspacesPath && event.requested);
+    assert.ok(projectsLoaded >= 0 && workspaceRead > projectsLoaded, 'standalone keeps normal discovery order');
+    assert.ok(events.findIndex(event => event.pathname.endsWith(`/${bound}/notifications`))
+      < events.findIndex(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished),
+    'standalone starts the inbox read without waiting for the transcript snapshot');
+
+    const terminalBadge = () => page(`(() => {
+      const app = document.querySelector('pi-web-app');
+      const panel = app.plugins.getApplicationPanels().find(panel => panel.localId === 'workspace.terminal');
+      return app.mobileMainTabs().find(tab => tab.id === panel?.id)?.badge;
+    })()`);
+    await until('standalone initial inventory applied to the Terminal badge', terminalBadge, count => count === 1);
+    const beforeInvalidate = startupEvents.length;
+    terminalCount = 2;
+    await invalidateTerminal();
+    assert.ok(startupEvents.slice(beforeInvalidate).some(event => event.pathname.startsWith(standalone)
+      && event.pathname.endsWith('/terminal.list') && event.requested),
+    'standalone Terminal invalidation refreshes inventory with the badge asleep');
+    await until('standalone refreshed inventory reflected on the Terminal badge', terminalBadge, count => count === 2);
+  }
+
+  async function invalidateTerminal() {
+    await page(`(async () => {
+      const app = document.querySelector('pi-web-app');
+      const terminal = app.plugins.getApplicationPanels().find(panel => panel.localId === 'workspace.terminal');
+      if (!terminal) throw Error('Terminal panel is unavailable');
+      // The stock badge pauses in hidden documents; explicit invalidation does not.
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      try { await app.invalidateWorkspacePanels(terminal.id); }
+      finally { Reflect.deleteProperty(document, 'hidden'); }
+    })()`);
+  }
+
 }
 
 // REQ-ENTERPRISE-082: use the stock dialog and the real selection/default UI.
@@ -1359,6 +1511,14 @@ async function verifyGatewayModelLabels(page, until) {
   const dialog = `${app}?.querySelector('model-picker')?.shadowRoot`;
   const button = `${app}?.querySelector('prompt-editor')?.shadowRoot?.querySelector('.select-model:not(:disabled)')`;
   await until('model picker control', () => page(`Boolean(${button})`), Boolean);
+  const editor = `${app}?.querySelector('prompt-editor')?.shadowRoot`;
+  const hint = 'Message Codeflare... Use / for commands, @ for tracked files, @ space for all files, # for models';
+  const composerLabels = await until('Codeflare composer copy', () => page(`[
+    ${editor}?.querySelector('.prompt-placeholder')?.getAttribute('data-placeholder'),
+    ${editor}?.querySelector('.cm-content')?.getAttribute('aria-placeholder'),
+    ${editor}?.querySelector('.cm-content')?.getAttribute('aria-label'),
+  ]`), labels => labels?.[0] === hint && labels[1] === hint && labels[2] === 'Message Codeflare');
+  assert.deepEqual(composerLabels, [hint, hint, 'Message Codeflare']);
   await page(`${button}.click()`);
   const rows = () => page(`Array.from(${dialog}?.querySelectorAll('.options button.ui-selection-option > span') ?? [], element => element.textContent.trim())`);
   const expected = ['Native Route - Approved native model', 'Dynamic Route - Approved dynamic route'];

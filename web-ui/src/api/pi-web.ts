@@ -12,6 +12,7 @@ const statusSchema = z.object({
   chatUrl: z.string().optional(),
   startupQuestion: z.boolean().optional(),
   recovery: z.literal('reopen-session').optional(),
+  resumedFromSavedBranch: z.literal(true).optional(),
 });
 
 export type PiWebStatus = z.infer<typeof statusSchema>;
@@ -32,11 +33,5 @@ export function getPiWebStatus(sessionId: string, generation: number, signal: Ab
 export function requestPiWebSwitch(sessionId: string, generation: number, target: PiSurface, requestId: string, signal: AbortSignal): Promise<PiWebStatus> {
   return baseFetch(`${piWebPrefix(sessionId)}_switch`, {
     method: 'POST', body: JSON.stringify({ generation, target, requestId }), signal,
-  }, options);
-}
-
-export function cancelPiWebSwitch(sessionId: string, generation: number, requestId: string, signal: AbortSignal): Promise<PiWebStatus> {
-  return baseFetch(`${piWebPrefix(sessionId)}_cancel`, {
-    method: 'POST', body: JSON.stringify({ generation, requestId }), signal,
   }, options);
 }

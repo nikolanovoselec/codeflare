@@ -212,28 +212,8 @@
   position: absolute;
   z-index: 1;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  padding-inline: var(--space-2);
   pointer-events: none;
-  font-family: var(--font-mono);
-  font-size: var(--text-xl);
-  line-height: 1.125;
-  font-weight: var(--font-semibold);
-  text-transform: uppercase;
   color: var(--color-text-primary);
-}
-
-.session-stat-card__subtitle-word {
-  box-sizing: border-box;
-  max-inline-size: 100%;
-  overflow-wrap: anywhere;
-  text-align: center;
-  background: #000;
-  padding: var(--space-1) var(--space-2);
 }
 
 /* Fit the 18-character monospace row without changing the other status labels. */
@@ -241,7 +221,7 @@
   font-size: min(var(--text-xl), calc((100cqi - 4 * var(--space-2)) / 11));
 }
 
-.session-stat-card__shutdown-notice--model .session-stat-card__subtitle-word {
+.session-stat-card__shutdown-notice--model .session-status-label__word {
   white-space: nowrap;
 }
 
@@ -264,14 +244,14 @@
 
 /* Let subtitles reflow on narrow cards. */
 @container (max-width: 11rem) {
-  .session-stat-card__shutdown-notice:has(.session-stat-card__subtitle-word) {
+  .session-stat-card__shutdown-notice:has(.session-status-label__word) {
     position: static;
     padding-inline: 0;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .session-stat-card:not(.session-stat-card--recovery) .session-stat-card__subtitle-word > span {
+  .session-stat-card:not(.session-stat-card--recovery) .session-status-label__word > span {
     animation: dashboard-icon-glow 3s ease-in-out infinite;
   }
 }

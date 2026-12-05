@@ -278,7 +278,7 @@ export const UserResponseSchema = z.object({
   operatorManagementEligible: z.boolean().optional(),
   // REQ-ENTERPRISE-019: view-only storage. Without this field the strict schema
   // strips the server's `downloadsDisabled` on parse, leaving the client flag
-  // (App.tsx hydration + storageStore.refreshDownloadsDisabled) permanently false.
+  // (App.tsx hydration and identity revalidation) permanently false.
   downloadsDisabled: z.boolean().optional(),
   // REQ-ENTERPRISE-003: the creation-selectable agent set (wizard-chosen active
   // agents + bash in enterprise; the full enum otherwise). Optional so an older
@@ -308,7 +308,6 @@ export const StartupStatusResponseSchema = z.object({
     bucketName: z.string(),
     container: z.string(),
     path: z.string(),
-    email: z.string().optional(),
     containerStatus: z.string().optional(),
     syncStatus: z.enum(['pending', 'syncing', 'success', 'failed', 'skipped']).optional(),
     syncError: z.string().nullable().optional(),
@@ -639,6 +638,7 @@ export const SessionsSyncResponseSchema = z.object({
 // is false the panel renders nothing; the other fields describe the
 // current connection (source = which credential backs it).
 export const GithubStatusResponseSchema = z.object({
+  customScopesEnabled: z.boolean().optional(),
   enabled: z.boolean(),
   configured: z.boolean().optional(),
   connected: z.boolean(),
@@ -651,6 +651,7 @@ export const GithubStatusResponseSchema = z.object({
 // selected account (the picker case). Connect is NOT tier-gated, so there is no
 // `enabled` flag (unlike GitHub's repo-browser panel).
 export const CloudflareStatusResponseSchema = z.object({
+  customScopesEnabled: z.boolean().optional(),
   configured: z.boolean(),
   connected: z.boolean(),
   accountId: z.string().optional(),

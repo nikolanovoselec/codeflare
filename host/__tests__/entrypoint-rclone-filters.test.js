@@ -1030,6 +1030,36 @@ describe('REQ-MEM-035 AC2 / REQ-MEM-041 AC2: session Markdown sync', () => {
     })) fx.put(fx.remote, `${prefix}/${relative}`, contents);
   }
 
+  for (const condition of ['complete', 'failed inventory', 'file disappears']) {
+    it(`REQ-MEM-044: scoped Resume uses one inventory and requires a complete copy (${condition})`, t => {
+      const fx = persistenceFixture(t, { policy: 'mutable', hermes: 'new', enterprise: true });
+      const store = 'Vault/Memory/Sessions/abc12345';
+      fx.put(fx.remote, 'Vault/Memory/MEMORY.md', 'Saved memory');
+      fx.run('restore_hermes; persist_pi_hermes_memory');
+      const baseline = readFileSync(join(fx.remote, store, 'baseline.json'));
+      rmSync(fx.home, { recursive: true });
+      mkdirSync(fx.home);
+      const ready = join(fx.runtime, 'sync/hermes-ready');
+      rmSync(ready, { force: true });
+      fx.run(`timeout() {
+        if [ "$2:$3" = rclone:lsf ]; then
+          [ ! -f "$SYNC_RUNTIME_DIR/resume-list-used" ] || return 1
+          touch "$SYNC_RUNTIME_DIR/resume-list-used"
+          ${condition === 'failed inventory' ? 'return 1' : ':'}
+        fi
+        ${condition === 'file disappears' ? `if [ "$2:$3" = rclone:copy ]; then rm -f "$R2_BUCKET_NAME/${store}/global/MEMORY.md"; fi` : ':'}
+        command timeout "$@"
+      }
+      CODEFLARE_HERMES_PERSISTENCE=existing; restore_hermes`, condition === 'complete');
+      assert.equal(existsSync(ready), condition === 'complete');
+      if (condition === 'file disappears') assert.equal(existsSync(join(fx.remote, store, 'global/MEMORY.md')), false);
+      if (condition === 'complete') {
+        assert.deepEqual(readFileSync(join(fx.home, store, 'baseline.json')), baseline);
+        assert.equal(readFileSync(join(fx.home, store, 'global/MEMORY.md'), 'utf8'), 'Saved memory');
+      }
+    });
+  }
+
   it('REQ-SESSION-043: legacy import survives a warm restart and merges after a confirmed save', async t => {
     const fx = persistenceFixture(t, { policy: 'mutable', hermes: 'existing', consolidation: true });
     const store = 'Vault/Memory/Sessions/abc12345';

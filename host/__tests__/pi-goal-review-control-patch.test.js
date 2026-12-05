@@ -292,6 +292,20 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       }
     }
 
+    it('REQ-AGENT-299: upgrades the exact Vibe-only runtime to the fresh prepared artifact', t => {
+      const root = prepareGoal(t, version);
+      const current = snapshot(root);
+      const notice = '      try { ctx.ui.notify("Goal reminder fired", "info"); } catch { /* UI delivery must not retry the Goal. */ }';
+      const previous = current['src/runtime.ts'].toString('utf8').replace(notice,
+        `      if (ctx.mode === "rpc" && process.env.CODEFLARE_PI_WEB_DAEMON === "1") {\n  ${notice}\n      }`);
+      // Verify the exact previously shipped artifact, not an approximation.
+      assert.equal(createHash('sha256').update(previous).digest('hex'),
+        '7743b727e007f3bfc7ad05bc55789062661058c5fe7536dceba4c5265ce5d26a');
+      writeFileSync(join(root, 'src/runtime.ts'), previous);
+      patchPiGoalDirectory(version, root);
+      assert.deepEqual(snapshot(root), current);
+    });
+
     it('REQ-AGENT-299: starting and resuming Goal deliver the full contract without echoing it in chat', async t => {
       const s = await createStallScenario(t, version);
       const initialId = s.state().id;
@@ -360,6 +374,43 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
       const result = await s.report('advanced', 'Verified the completed objective artifact.');
       assert.doesNotMatch(result.content[0].text, /rejected/i);
     });
+
+    for (const [mode, daemon, surface] of [['rpc', true, 'Vibe'], ['rpc', false, 'ordinary RPC'], ['tui', false, 'Code terminal']]) {
+      it(`REQ-AGENT-299: ${surface} gets one fixed notice per dispatched automatic reminder`, async t => {
+        const previous = process.env.CODEFLARE_PI_WEB_DAEMON;
+        if (daemon) process.env.CODEFLARE_PI_WEB_DAEMON = '1';
+        else delete process.env.CODEFLARE_PI_WEB_DAEMON;
+        t.after(() => {
+          if (previous === undefined) delete process.env.CODEFLARE_PI_WEB_DAEMON;
+          else process.env.CODEFLARE_PI_WEB_DAEMON = previous;
+        });
+        const s = await createStallScenario(t, version);
+        s.harness.ctx.mode = mode;
+        const reminders = () => s.harness.notifications.filter(n => n.message.startsWith('Goal reminder'));
+        await s.begin();
+        await s.report('advanced');
+        await s.finish();
+        assert.deepEqual(reminders(), []);
+        t.mock.timers.tick(179_999);
+        assert.deepEqual(reminders(), []);
+        t.mock.timers.tick(1);
+        const notice = { message: 'Goal reminder fired', level: 'info' };
+        assert.deepEqual(reminders(), [notice]);
+        const first = s.harness.messages.shift();
+        assert.equal(first?.custom?.display, false);
+        await s.begin(first);
+        await s.report('advanced');
+        await s.finish();
+        t.mock.timers.tick(180_000);
+        assert.deepEqual(reminders(), [notice, notice]);
+        await s.begin();
+        await s.report('advanced');
+        await s.finish();
+        await s.harness.commands.get('goal').handler('pause', s.harness.ctx);
+        t.mock.timers.tick(180_000);
+        assert.deepEqual(reminders(), [notice, notice]);
+      });
+    }
 
     it('REQ-AGENT-294: a dispatched reminder cannot restart Goal after pause', async t => {
       const s = await createStallScenario(t, version);

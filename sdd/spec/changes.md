@@ -4,6 +4,66 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-04: Workspace switch and opening feedback
+
+- [Workspace switch labels](agents.md#req-agent-312-workspace-switch-shade) are three times larger on desktop and scale down on narrow screens. Ordinary session opening omits the shade and redundant preparation messages.
+
+## 2026-12-04: Enterprise privacy and idle dashboard traffic
+
+- Enterprise uses [local avatars](authentication.md#req-auth-017-gravatar-integration) rather than sending an email hash to Gravatar. [Storage stats](storage.md#req-stor-056-background-statistics-preserve-the-file-listing) load on demand instead of polling an idle dashboard.
+
+## 2026-12-04: GitHub Setup credential reads
+
+- Reading legacy [GitHub Setup secrets](security.md#req-sec-006-transparent-kv-encryption-migration) no longer rewrites them. [GitHub Connect](github.md#req-github-318-runtime-selection-of-the-setup-github-provider) can use deployment fallback when a successfully read record has an unusable secret; a rejected KV read still stops resolution.
+
+## 2026-12-04: Smart Compact package rollback
+
+- [Managed Smart Compact](agents.md#req-agent-222-pi-smart-compact-defaults) returns to 10.8.1 with the startup profile unchanged. [Bump Shadow Pins](operations.md#req-ops-025-pi-preseed-bump-artifact-coherence) skips 10.9.0, not later releases.
+
+## 2026-12-04: Custom integration scopes
+
+- [Administration](setup.md#req-setup-030-custom-integration-oauth-scopes) can replace the default tiers separately for Cloudflare and GitHub OAuth App. Connect skips tier selection when an override is enabled.
+
+## 2026-12-04: Cloudflare Workers OAuth permission
+
+- [Cloudflare Connect](agents.md#req-agent-064-connect-to-cloudflare-via-oauth) requests Workers Admin instead of Workers Scripts Write in all three tiers. Register the new scope before rollout; existing grants do not gain it automatically.
+
+## 2026-12-04: Empty Vibe command feedback
+
+- [Empty Vibe](agents.md#req-agent-310-empty-vibe-picker-sizing) expands for slash suggestions and notifications so they do not crowd the composer or footer. It compacts again after dismissal if no other content needs the space.
+
+## 2026-12-04: Vibe and Code switch feedback
+
+- [Switching between Vibe and Code](agents.md#req-agent-312-workspace-switch-shade) shows a centered loading message on a dimmed workspace while keeping [header navigation](agents.md#req-agent-278-narrow-workspace-header-fallback) available. The shade blocks keyboard access to covered terminal tabs and clears on reveal or failure.
+- [Cancel switch](agents.md#req-agent-280-attachment-gated-workspace-reveal) is no longer offered in the browser; API cancellation is unchanged.
+
+## 2026-12-04: Independent deploy credentials
+
+- [Cloudflare credential saves](agents.md#req-agent-235-cloudflare-oauth-storage-and-exchange-compatibility) no longer overwrite a concurrent GitHub reconnect. [Pre-cutover GitHub connections](github.md#req-github-001-github-token-capture-and-storage) require one reconnect or PAT re-entry; existing Cloudflare grants remain usable on the supported upgrade path.
+
+## 2026-12-04: Deploy receipt lookup recovery
+
+- [Deploy verification](operations.md#req-ops-029-automatic-manual-deploy-verification-reuse) verifies the exact required summary job directly when GitHub’s jobs list returns a gateway error.
+
+## 2026-12-04: Faster startup discovery and Resume
+
+- [Vibe startup](agents.md#req-agent-275-classic-pi-chat-startup) overlaps project and workspace discovery before loading the selected conversation.
+- [Hermes Resume](memory.md#req-mem-044-consolidate-hermes-on-graceful-shutdown) skips a duplicate inventory for saved stores with a consolidation baseline.
+
+## 2026-12-03: Best-effort repository restore
+
+- [Resume](github.md#req-github-016-tracked-repository-restoration) fetches available branches and recovers a usable checkout when a saved branch or tag cannot be checked out.
+
+## 2026-12-03: Goal reminder notices
+
+- [Automatic Goal reminders](agents.md#req-agent-299-silent-goal-reminders) show the same notice in Vibe, Code’s terminal, and other Pi clients that support notifications. The Goal prompt stays hidden.
+
+## 2026-12-03: Deployment asset checkout and Pi Review
+
+- [Local Pi Review](agents.md#req-agent-036-pr-boundary-review-trigger-conditions) recognizes the supported Bash PR-creation pipeline when its receipt matches the verified PR revision.
+
+- [Deployment asset builds](operations.md#req-ops-001-deploy-workflow-trigger-and-pre-deploy-pipeline) start from the workflow run’s own commit. Automatic builds reject a tested SHA outside local `main` history; manual builds keep their verified dispatch SHA.
+
 ## 2026-12-02: Startup presentation and Vibe picker space
 
 - [Shared startup progress](terminal.md#req-term-049-shared-workspace-startup-progress) uses surface-specific labels and green frozen timers. The [workspace startup display](terminal.md#req-term-050-workspace-startup-display) caps email at 26 characters and uses Open without a duplicate readiness subtitle.

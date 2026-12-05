@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { readGithubSignInUrl } from '../../lib/github-token';
+import { inspectGithubProviderSource, readGithubSignInUrl } from '../../lib/github-token';
 import { readSyncPolicyMode } from '../../lib/sync-policy';
 import { getConfiguredMcpPortals, validateMcpPortals } from '../../lib/mcp-portals';
 import type { Env } from '../../types';
@@ -84,6 +84,8 @@ app.get('/', requireAdmin, async (c) => {
     githubSignInUrl,
     cloudflareOauthClientId,
     cloudflareOauthClientSecret,
+    githubCustomScopes,
+    cloudflareCustomScopes,
     usageReportsRaw,
   ] = await Promise.all([
     c.env.KV.get(ADMIN_CONFIGURATION_KEYS.REVISION),
@@ -99,8 +101,13 @@ app.get('/', requireAdmin, async (c) => {
     readGithubSignInUrl(c.env),
     c.env.KV.get(SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_ID),
     c.env.KV.get(SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_SECRET),
+    c.env.KV.get(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES),
+    c.env.KV.get(SETUP_KEYS.CLOUDFLARE_OAUTH_CUSTOM_SCOPES),
     c.env.KV.get(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS),
   ]);
+
+  const githubProviderSource = githubCustomScopes !== null ? await inspectGithubProviderSource(c.env) : null;
+  const githubCustomScopesActive = githubProviderSource === undefined ? null : githubProviderSource === 'oauth';
 
   const sections: Partial<Record<ConfigurationSection, unknown>> = {
     access: {
@@ -118,10 +125,12 @@ app.get('/', requireAdmin, async (c) => {
       oauthClientId: githubOauthClientId ?? '',
       oauthClientSecretState: secretState(githubOauthClientSecret),
       signInUrl: githubSignInUrl ?? '',
+      ...(githubCustomScopes !== null && { customScopes: githubCustomScopes, customScopesActive: githubCustomScopesActive }),
     },
     cloudflareConnection: {
       clientId: cloudflareOauthClientId ?? '',
       clientSecretState: secretState(cloudflareOauthClientSecret),
+      ...(cloudflareCustomScopes !== null && { customScopes: cloudflareCustomScopes }),
     },
     usageReports: parseObject(usageReportsRaw),
   };

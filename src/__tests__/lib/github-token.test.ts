@@ -21,7 +21,8 @@ const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
 
 const BUCKET = 'test-bucket';
-const KEY = `deploy-keys:${BUCKET}`;
+const KEY = `deploy-github:${BUCKET}`;
+const LEGACY_KEY = `deploy-keys:${BUCKET}`;
 const APP_ENV = { GITHUB_APP_CLIENT_ID: 'app-cid', GITHUB_APP_CLIENT_SECRET: 'app-sec' };
 const OAUTH_ENV = { OAUTH_CLIENT_ID: 'oauth-cid', OAUTH_CLIENT_SECRET: 'oauth-sec' };
 
@@ -63,33 +64,17 @@ describe('github-token storage & status / REQ-GITHUB-001', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it('preserves the Cloudflare deploy fields when storing a github connection', async () => {
-    mockKV._set(KEY, { cloudflareApiToken: 'cf', cloudflareAccountId: 'acct' } satisfies DeployKeys);
+  it('does not reuse legacy GitHub credentials before reconnect or after disconnect', async () => {
+    const cloudflare = { cloudflareApiToken: 'cf', cloudflareAccountId: 'acct' };
+    mockKV._set(LEGACY_KEY, { ...cloudflare, githubToken: 'legacy-gh', githubTokenSource: 'oauth' });
+    expect(await getGithubConnectionStatus(env(), BUCKET)).toEqual({ connected: false });
+    expect(await getValidGithubToken(env(), BUCKET)).toBeNull();
 
-    await storeGithubConnection(env(), BUCKET, { accessToken: 'gho_b', source: 'oauth' });
-
-    const raw = (await mockKV.get(KEY, 'json')) as DeployKeys;
-    expect(raw.githubToken).toBe('gho_b');
-    expect(raw.githubTokenSource).toBe('oauth');
-    expect(raw.cloudflareApiToken).toBe('cf');
-    expect(raw.cloudflareAccountId).toBe('acct');
-  });
-
-  it('clearing removes the github fields but keeps the Cloudflare fields', async () => {
-    mockKV._set(KEY, {
-      githubToken: 'x',
-      githubTokenSource: 'app',
-      githubRefreshToken: 'r',
-      cloudflareApiToken: 'cf',
-    } satisfies DeployKeys);
-
+    await storeGithubConnection(env(), BUCKET, { accessToken: 'current-gh', source: 'oauth' });
+    expect(await getValidGithubToken(env(), BUCKET)).toBe('current-gh');
     await clearGithubConnection(env(), BUCKET);
-
-    const raw = (await mockKV.get(KEY, 'json')) as DeployKeys;
-    expect(raw.githubToken).toBeUndefined();
-    expect(raw.githubTokenSource).toBeUndefined();
-    expect(raw.githubRefreshToken).toBeUndefined();
-    expect(raw.cloudflareApiToken).toBe('cf');
+    expect(await getValidGithubToken(env(), BUCKET)).toBeNull();
+    expect(await mockKV.get(LEGACY_KEY, 'json')).toMatchObject(cloudflare);
   });
 
   it('clearing deletes the entry entirely when nothing else remains', async () => {
@@ -263,17 +248,44 @@ describe('getGithubProvider', () => {
     mockKV.put(SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET, JSON.stringify({ secret: 'kv-oauth-sec' }));
     expect((await getGithubProvider(env({ ENTERPRISE_MODE: 'active' })))?.source).toBe('oauth');
   });
-  it('enterprise KV config wins over deploy env vars', async () => {
-    mockKV.put(SETUP_KEYS.GITHUB_PROVIDER_TYPE, 'oauth');
-    mockKV.put(SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID, 'kv-oauth-cid');
-    mockKV.put(SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET, JSON.stringify({ secret: 'kv-oauth-sec' }));
-    expect((await getGithubProvider(env({ ENTERPRISE_MODE: 'active', ...APP_ENV })))?.source).toBe('oauth');
+  it('REQ-GITHUB-318 AC1: encrypted Setup credentials take precedence over deployment credentials', async () => {
+    const ENCRYPTION_KEY = Buffer.alloc(32, 11).toString('base64');
+    const key = await importEncryptionKey(ENCRYPTION_KEY);
+    const secretKey = SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET;
+    const setupSecret = 'synthetic-setup-secret';
+    const ciphertext = await encryptForKV(JSON.stringify({ secret: setupSecret }), key, secretKey);
+    await mockKV.put(SETUP_KEYS.GITHUB_PROVIDER_TYPE, 'oauth');
+    await mockKV.put(SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID, 'kv-oauth-cid');
+    await mockKV.put(secretKey, ciphertext);
+    const provider = await getGithubProvider(env({ ENTERPRISE_MODE: 'active', ...APP_ENV, ENCRYPTION_KEY }));
+    expect(provider?.source).toBe('oauth');
+    const redirectUri = 'https://example.test/callback';
+    const url = new URL(provider!.authorizeUrl({ state: 'synthetic-state', redirectUri }));
+    expect(url.searchParams.get('client_id')).toBe('kv-oauth-cid');
+    mockFetch.mockImplementationOnce(async (endpoint: string, request: RequestInit) => {
+      const submitted = JSON.parse(String(request.body));
+      return endpoint === 'https://github.com/login/oauth/access_token'
+        && submitted.client_id === 'kv-oauth-cid' && submitted.client_secret === setupSecret
+        ? ok({ access_token: 'synthetic-access-token' })
+        : ok({ error: 'incorrect_client_credentials' });
+    });
+    await expect(provider!.exchangeCode('synthetic-code', redirectUri)).resolves.toMatchObject({ accessToken: 'synthetic-access-token' });
+    expect(await mockKV.get(secretKey)).toBe(ciphertext);
   });
   it('enterprise falls back to env when the KV config is incomplete (missing secret)', async () => {
     mockKV.put(SETUP_KEYS.GITHUB_PROVIDER_TYPE, 'app');
     mockKV.put(SETUP_KEYS.GITHUB_APP_CLIENT_ID, 'kv-app-cid');
     // No secret stored ⇒ KV resolution fails closed ⇒ env fallback.
     expect((await getGithubProvider(env({ ENTERPRISE_MODE: 'active', ...OAUTH_ENV })))?.source).toBe('oauth');
+  });
+  it('REQ-GITHUB-001 AC5: a non-string Setup secret uses the configured deployment fallback', async () => {
+    await mockKV.put(SETUP_KEYS.GITHUB_PROVIDER_TYPE, 'app');
+    await mockKV.put(SETUP_KEYS.GITHUB_APP_CLIENT_ID, 'synthetic-setup-app-id');
+    await mockKV.put(SETUP_KEYS.GITHUB_APP_CLIENT_SECRET, JSON.stringify({ secret: 42 }));
+    const provider = await getGithubProvider(env(OAUTH_ENV));
+    expect(provider?.source).toBe('oauth');
+    const url = new URL(provider!.authorizeUrl({ state: 'synthetic-state', redirectUri: 'https://example.test/callback' }));
+    expect(url.searchParams.get('client_id')).toBe(OAUTH_ENV.OAUTH_CLIENT_ID);
   });
   it.each([false, true])('REQ-GITHUB-008 AC4: unreadable Setup ciphertext uses only an available environment provider (fallback=%s)', async (withFallback) => {
     const ENCRYPTION_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(11)));
@@ -445,12 +457,23 @@ describe('disconnectGithub', () => {
       githubToken: 'gho_x',
       githubTokenSource: 'oauth',
       githubLogin: 'octo',
-      cloudflareApiToken: 'cf_token',
     } satisfies DeployKeys);
+    mockKV._set(LEGACY_KEY, { cloudflareApiToken: 'cf_token' });
 
     await disconnectGithub(env(), BUCKET);
 
-    expect(await mockKV.get(KEY, 'json')).toEqual({ cloudflareApiToken: 'cf_token' });
+    expect(await getValidGithubToken(env(), BUCKET)).toBeNull();
+    expect(await mockKV.get(LEGACY_KEY, 'json')).toEqual({ cloudflareApiToken: 'cf_token' });
+  });
+
+  it('ordinary disconnect neither revokes nor removes a retired OAuth grant', async () => {
+    const legacy = { githubToken: 'retired-oauth', githubTokenSource: 'oauth' } satisfies DeployKeys;
+    mockKV._set(LEGACY_KEY, legacy);
+    mockFetch.mockImplementation(async () => { throw new Error('Unexpected GitHub request'); });
+    await disconnectGithub(env(OAUTH_ENV), BUCKET);
+    expect(await mockKV.get(LEGACY_KEY, 'json')).toEqual(legacy);
+    expect(await getValidGithubToken(env(OAUTH_ENV), BUCKET)).toBeNull();
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it('fails open and clears an OAuth token when provider configuration is unavailable', async () => {
@@ -482,16 +505,40 @@ describe('disconnectGithub', () => {
 
   it.each(['unconfigured', 'HTTP503', 'transport'] as const)(
     'REQ-AUTH-018 AC3: strict offboarding retains credentials after %s and retry converges', async failure => {
-      const original = { githubToken: 'gho_retry', githubTokenSource: 'oauth', cloudflareApiToken: 'unrelated' } satisfies DeployKeys;
+      const original = { githubToken: 'gho_retry', githubTokenSource: 'oauth' } satisfies DeployKeys;
       mockKV._set(KEY, original);
+      mockKV._set(LEGACY_KEY, { cloudflareApiToken: 'unrelated' });
       if (failure === 'HTTP503') mockFetch.mockResolvedValueOnce({ ok: false, status: 503 });
       if (failure === 'transport') mockFetch.mockRejectedValueOnce(new Error('uncertain revoke'));
       await expect(disconnectGithub(env(failure === 'unconfigured' ? {} : OAUTH_ENV), BUCKET, { strictOffboarding: true })).rejects.toThrow();
       expect(await mockKV.get(KEY, 'json')).toEqual(original);
       mockFetch.mockResolvedValueOnce({ ok: true, status: 204 });
       await disconnectGithub(env(OAUTH_ENV), BUCKET, { strictOffboarding: true });
-      expect(await mockKV.get(KEY, 'json')).toEqual({ cloudflareApiToken: 'unrelated' });
+      expect(await mockKV.get(KEY)).toBeNull();
+      expect(await mockKV.get(LEGACY_KEY, 'json')).toEqual({ cloudflareApiToken: 'unrelated' });
     });
+
+  it.each([404, 503] as const)('only a definitive client mismatch (%s) permits trying the other OAuth client', async status => {
+    mockKV._set(LEGACY_KEY, { githubToken: 'env-issued', githubTokenSource: 'oauth', cloudflareApiToken: 'cf-keep' });
+    mockKV._store.set(SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID, 'other-oauth-client');
+    mockKV._set(SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET, { secret: 'other-oauth-secret' });
+    const clients: string[] = [];
+    mockFetch.mockImplementation(async (input: string) => {
+      const path = new URL(input).pathname;
+      clients.push(path);
+      return new Response(null, { status: path === '/applications/oauth-cid/token' ? 204 : status });
+    });
+    const revoke = disconnectGithub(env(OAUTH_ENV), BUCKET, { strictOffboarding: true });
+    if (status === 404) {
+      await revoke;
+      expect(clients).toEqual(['/applications/other-oauth-client/token', '/applications/oauth-cid/token']);
+      expect(await mockKV.get(LEGACY_KEY, 'json')).toEqual({ cloudflareApiToken: 'cf-keep' });
+    } else {
+      await expect(revoke).rejects.toThrow();
+      expect(clients).toEqual(['/applications/other-oauth-client/token']);
+      expect(await mockKV.get(LEGACY_KEY, 'json')).toMatchObject({ githubToken: 'env-issued' });
+    }
+  });
 
   it('does NOT call GitHub revoke for a manually-pasted PAT but still clears it', async () => {
     mockKV._set(KEY, { githubToken: 'ghp_pat', githubTokenSource: 'pat' } satisfies DeployKeys);

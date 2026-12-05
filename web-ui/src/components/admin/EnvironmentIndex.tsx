@@ -33,6 +33,7 @@ function configurationErrorMessage(reason: unknown): string {
 }
 
 function changeValue(field: string, value: unknown): string {
+  if (field === 'customScopes') return typeof value === 'string' ? value.split('\n').join(', ') : 'Use default tiers';
   if (field === 'syncPolicyMode') return value === 'include' ? 'Include: save only approved locations' : 'Exclude (default): save unless excluded';
   if (value === null || value === undefined) return 'Not configured';
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value);
@@ -240,7 +241,7 @@ const ConfigurationAreaDetail: Component = () => {
             onBack={() => { setPreview(undefined); setConfirmedWarnings([]); }} onConfirm={() => void apply()} />
         </Show>
         <Show when={resolved().section !== 'aiRouting'}><Show when={reviewed().changes.length > 0} fallback={<div class="admin-state-panel"><h3>No changes detected</h3><p>Return to edit before applying.</p></div>}>
-          <dl class="admin-change-list"><For each={reviewed().changes}>{(change) => <div><dt>{change.field}</dt><dd>{change.secret ? (change.secret.willReplace ? 'Replace saved secret' : 'Preserve saved secret') : changeValue(change.field, change.after)}</dd></div>}</For></dl>
+          <dl class="admin-change-list"><For each={reviewed().changes}>{(change) => <div><dt>{change.field === 'customScopes' ? 'Custom OAuth scopes' : change.field}</dt><dd>{change.secret ? (change.secret.willReplace ? 'Replace saved secret' : 'Preserve saved secret') : changeValue(change.field, change.after)}</dd></div>}</For></dl>
           <h3>Execution plan</h3><ol class="admin-task-plan"><For each={reviewed().tasks}>{(task) => <li>{operatorTaskLabel(task.id)}</li>}</For></ol>
           <For each={reviewed().warnings}>{(warning) => <label class="admin-warning-confirmation"><input type="checkbox" checked={confirmedWarnings().includes(warning.code)} onChange={(event) => setConfirmedWarnings((codes) => event.currentTarget.checked ? [...codes, warning.code] : codes.filter((code) => code !== warning.code))} /><span><strong>Confirm warning</strong>{warning.message}</span></label>}</For>
           <details class="admin-technical-details">
@@ -259,7 +260,7 @@ const ConfigurationAreaDetail: Component = () => {
           <div class="admin-execution-outcome">
             <strong>{executionOutcome(currentRun().section, currentRun().resultingRevision!)}</strong>
             <Show when={preview()?.changes.length}>
-              <Show when={currentRun().section === 'aiRouting'} fallback={<dl class="admin-change-list"><For each={preview()?.changes}>{(change) => <div><dt>{change.field}</dt><dd>{change.secret ? (change.secret.willReplace ? 'Saved secret replaced' : 'Saved secret preserved') : changeValue(change.field, change.after)}</dd></div>}</For></dl>}>
+              <Show when={currentRun().section === 'aiRouting'} fallback={<dl class="admin-change-list"><For each={preview()?.changes}>{(change) => <div><dt>{change.field === 'customScopes' ? 'Custom OAuth scopes' : change.field}</dt><dd>{change.secret ? (change.secret.willReplace ? 'Saved secret replaced' : 'Saved secret preserved') : changeValue(change.field, change.after)}</dd></div>}</For></dl>}>
                 <AiRoutingSummary values={submittedValues()} current={configuration.sections.aiRouting} changes={preview()?.changes ?? []} saved />
               </Show>
             </Show>

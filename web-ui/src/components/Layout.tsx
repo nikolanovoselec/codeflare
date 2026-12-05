@@ -3,6 +3,7 @@ import Header from './Header';
 import TerminalArea from './TerminalArea';
 import PiWebChat, { type ChatConversationAction, type ChatPanelSize } from './PiWebChat';
 import PiWebSwitchControls from './PiWebSwitchControls';
+import ScrambleText from './ScrambleText';
 import { createPiWebSurface, isPiWebSwitchPending } from '../hooks/usePiWebSurface';
 import type { PiWebStatus } from '../api/pi-web';
 import { canChoosePiSurface, isPiWebSession } from '../lib/pi-web-session';
@@ -11,10 +12,10 @@ import SettingsPanel from './SettingsPanel';
 import StoragePanel from './StoragePanel';
 import SplashCursor from './SplashCursor';
 import '../styles/layout.css';
+import '../styles/session-status-label.css';
 import { sessionStore, isAtUsageQuota, getUsageWarningLevel, getDismissedQuotaLevel, setDismissedQuotaLevel } from '../stores/session';
 import { isStartingChatClone } from '../stores/clone-attempts';
 import { clearVibeStartWarning, getVibeStartWarning, withVibeStartWarning } from '../stores/vibe-start-warnings';
-import { storageStore } from '../stores/storage';
 import { terminalStore, reconnectDisconnectedTerminals, reconnectOnVisibilityReturn, scheduleDisconnect, cancelScheduledDisconnect } from '../stores/terminal';
 import { terminalWorkspaceStore } from '../stores/terminal-workspace';
 import { forceResetKeyboardState, enableVirtualKeyboardOverlay, isSamsungBrowser, cleanupDebugOverlay } from '../lib/mobile';
@@ -59,6 +60,7 @@ function pruneNonRunningSessionState<T>(
 }
 
 interface LayoutProps {
+  onStorageEntry?: () => Promise<boolean>;
   userName?: string;
   userRole?: 'admin' | 'user';
   userSubscriptionTier?: import('../types').SubscriptionTier;
@@ -235,11 +237,11 @@ const Layout: Component<LayoutProps> = (props) => {
       // Keep only the outstanding network command alive across navigation.
       // Once settled, only the request identity is needed for late publication.
       if (submitting.rejectedSwitchId() === entry.requestId) interruptedChat.delete(id);
-      else if (submitting.mutation() === 'switch') keep.add(submitting);
+      else if (submitting.mutation()) keep.add(submitting);
       else entry.submitting = undefined;
     }
     for (const scope of startupSubmissions.keys()) {
-      if (scope.mutation() === 'switch') keep.add(scope);
+      if (scope.mutation()) keep.add(scope);
       else startupSubmissions.delete(scope);
     }
     for (const [scope, dispose] of observers) {
@@ -388,6 +390,13 @@ const Layout: Component<LayoutProps> = (props) => {
     return piWebSwitchingTarget() ?? (isPiWebSwitchPending(status) ? status?.target :
       status?.phase === 'complete' && status.surface !== shown ? status.surface ?? undefined : undefined);
   };
+  const switchLoadingWord = () => {
+    const target = handoffTarget();
+    // Conversation selection isn't a surface switch. A native question must
+    // remain interactive while the destination is still opening.
+    if (!showTerminal() || !target || target === displayedPi().surface || piWebStatus()?.startupQuestion) return;
+    return target === 'chat' ? 'VIBES' : 'TERMINAL';
+  };
   const prepareNativeTerminal = () => (handoffTarget() === 'terminal' && piWebStatus()?.surface === 'terminal')
     || (handoffTarget() === 'chat' && displayedPi().surface === 'terminal' && !!piWebStatus()?.startupQuestion);
   const preparePiWebPanel = () => handoffTarget() === 'chat';
@@ -515,14 +524,15 @@ const Layout: Component<LayoutProps> = (props) => {
     ? 'Stop and reopen the session to continue.'
     : piWeb()?.mutationError()
       ?? (piWeb()?.showUnavailable() && (piWebStatus() || awaitingChatStart()) ? 'Could not read the current Pi surface.' : undefined);
-  const canCancelPiWeb = () => !!piWebStatus()?.requestId && piWeb()?.mutation() !== 'cancel';
-  const retryPiWeb = () => {
+  const retryPiConversation = () => {
     const handoff = piWeb();
-    if (!modeAvailable() || !handoff?.canRetry()) return undefined;
+    const state = handoff?.status();
+    if (!modeAvailable() || state?.phase !== 'failed' || state.target !== 'chat'
+      || !handoff?.canRetry()) return undefined;
     return () => { if (modeAvailable() && piWeb() === handoff) handoff.retry(); };
   };
   // A failed Chat start with no remaining writer can retry its original
-  // request. Never auto-retry an uncertain writer or a user surface switch.
+  // request. Surface-switch recovery belongs to the Host.
   const retryableChatStart = () => {
     const id = piWebSid();
     const status = piWebStatus();
@@ -550,7 +560,6 @@ const Layout: Component<LayoutProps> = (props) => {
     }, 1000 * (record.attempts + 1));
     onCleanup(() => clearTimeout(retry));
   });
-  const cancelPiWeb = () => piWeb()?.cancel();
   const saveMode = (target: PiSurface) => {
     if (modeAvailable()) void sessionStore.updatePreferences({ defaultPiSurface: target });
   };
@@ -558,8 +567,8 @@ const Layout: Component<LayoutProps> = (props) => {
     const session = piWebSession();
     if (session?.status !== 'running' || !piWebStatus()?.surface) return false;
     const interrupted = interruptedChat.get(session.id);
-    const submitting = interrupted && interrupted.generation === session.generation && interrupted.submitting?.mutation() === 'switch';
-    return !submitting && !handoffTarget() && !isPiWebSwitchPending(piWebStatus()) && !piWeb()?.mutation() && !retryPiWeb();
+    const submitting = interrupted && interrupted.generation === session.generation && interrupted.submitting?.mutation();
+    return !submitting && !handoffTarget() && !isPiWebSwitchPending(piWebStatus()) && !piWeb()?.mutation() && !retryPiConversation();
   };
   const dashboardWorkspaceMode = () => modeAvailable()
     ? { value: sessionStore.preferences.defaultPiSurface ?? 'terminal' as const, onSelect: saveMode }
@@ -941,7 +950,6 @@ const Layout: Component<LayoutProps> = (props) => {
   // refreshSessionStatuses() updates in-place and won't trigger viewState flips.
   onMount(() => {
     sessionStore.startSessionListPolling();
-    storageStore.fetchStats();
   });
 
   const visibleTerminalKeys = createMemo(() => {
@@ -953,12 +961,11 @@ const Layout: Component<LayoutProps> = (props) => {
     return terminalWorkspaceStore.getVisiblePanes().map((pane) => `${pane.sessionId}:${pane.terminalId}`);
   });
 
-  // Auto-refresh sessions + storage when tab returns from background
+  // Refresh session state when the tab returns from the background
   const handleVisibilityChange = () => {
     setChatForeground(!document.hidden);
     if (!document.hidden) {
       sessionStore.refreshSessionStatuses?.();
-      void storageStore.refreshListingOnReturn?.();
     }
   };
   onMount(() => document.addEventListener('visibilitychange', handleVisibilityChange));
@@ -1476,6 +1483,7 @@ const Layout: Component<LayoutProps> = (props) => {
         <Show when={!showDashboard()}>
           <Header
             userName={props.userName}
+            enterpriseMode={props.enterpriseMode}
             onSettingsClick={handleSettingsClick}
             onStoragePanelToggle={handleStoragePanelToggle}
             onVaultOpen={sessionStore.activeSessionId && advancedVaultMode()
@@ -1564,6 +1572,7 @@ const Layout: Component<LayoutProps> = (props) => {
             codeAttachment={prepareNativeTerminal() ? prepareCodeAttachment() : undefined}
             preserveDomFocus={preserveModeFocusOnAttach}
             handoffPending={!!handoffTarget()}
+            switchShadeVisible={!!switchLoadingWord()}
             piWebTerminalConnect={handoffTarget() ? piWebStatus()?.surface === 'terminal' : undefined}
             piWebOpenReady={chatStartupReady() && piWebStatus()?.surface === 'chat' && !piWebStatus()?.startupQuestion}
             onOpenChatStartup={handleChatStartupOpen}
@@ -1572,21 +1581,22 @@ const Layout: Component<LayoutProps> = (props) => {
             retainPiWebPanel={retainedChats().length > 0}
             parkedTerminalPane={!showTerminal() ? parkedTerminalPane() : undefined}
             piWebTerminalStatus={
-              <PiWebSwitchControls progressInMenu={modeAvailable()} phase={piWebStatus()?.phase} target={piWebSwitchingTarget() ?? piWebStatus()?.target}
-                switching={!!piWebSwitchingTarget()} problem={piWebProblem()} canCancel={canCancelPiWeb()}
-                onCancel={cancelPiWeb} onRetry={retryPiWeb()} />
+              <PiWebSwitchControls progressInMenu={modeAvailable()} phase={piWebStatus()?.phase} surface={piWebStatus()?.surface} target={piWebSwitchingTarget() ?? piWebStatus()?.target}
+                switching={!!piWebSwitchingTarget()}
+                problem={piWebProblem() ?? (piWebStatus()?.resumedFromSavedBranch ? 'Chat was stopped. Code opened the last saved branch.' : undefined)}
+                onRetry={retryPiConversation()} />
             }
             piWebPanel={
               <>
               <Show when={!shownChatStatus().frame && showTerminal() && (showPiWebPanel() || preparePiWebPanel())}>
                 <div class="pi-web-chat">
                   <Show when={!retryableChatStart()}>
-                    <PiWebSwitchControls progressInMenu={modeAvailable()} phase={piWebStatus()?.phase} target={piWebSwitchingTarget() ?? piWebStatus()?.target}
-                      switching={!!piWebSwitchingTarget()} problem={piWebProblem()} canCancel={canCancelPiWeb()}
-                      onCancel={cancelPiWeb} onRetry={retryPiWeb()} />
+                    <PiWebSwitchControls progressInMenu={modeAvailable()} phase={piWebStatus()?.phase} surface={piWebStatus()?.surface} target={piWebSwitchingTarget() ?? piWebStatus()?.target}
+                      switching={!!piWebSwitchingTarget()} problem={piWebProblem()}
+                      onRetry={retryPiConversation()} />
                   </Show>
-                  <Show when={!piWebStatus() && !piWebProblem()}>
-                    <div class="pi-web-chat__space"><p role="status">{unavailableVibe() ? 'Vibe is unavailable under the current workspace policy.' : awaitingChatStart() ? 'Preparing Chat…' : 'Checking Pi surface…'}</p></div>
+                  <Show when={!piWebStatus() && !piWebProblem() && unavailableVibe()}>
+                    <div class="pi-web-chat__space"><p role="status">Vibe is unavailable under the current workspace policy.</p></div>
                   </Show>
                 </div>
               </Show>
@@ -1605,7 +1615,7 @@ const Layout: Component<LayoutProps> = (props) => {
                   style={{ display: selected() || showOutgoing() ? undefined : 'none', visibility: preloading() ? 'hidden' : undefined }}
                   inert={preloading() || showOutgoing()}>
                   <PiWebChat sessionId={frame.id} generation={frame.generation} status={selected() ? shownChatStatus().status! : showOutgoing() ? conversationChange()!.status : parked}
-                    progressInMenu={modeAvailable()} onCancel={cancelPiWeb} onRetry={selected() ? retryPiWeb() : undefined}
+                    progressInMenu={modeAvailable()} onRetry={selected() ? retryPiConversation() : undefined}
                     conversationAction={(selected() || showOutgoing()) && conversationChange()?.frame.scope === frame.scope ? conversationChange()?.action : undefined}
                     onConversationChange={(action, phase) => {
                       if (!selected() || frame.scope !== piWeb()) return;
@@ -1619,7 +1629,7 @@ const Layout: Component<LayoutProps> = (props) => {
                     recoveryEnabled={selected() && showTerminal()} retryBudget={retryBudget}
                     onStartupReady={(ready, focus) => reportChatLoad(frame, ready, focus)}
                     onFrameExhausted={() => { if (selected()) setExhaustedChatFrame(frame); }}
-                    problem={selected() ? piWebProblem() : undefined} canCancel={selected() && canCancelPiWeb()}
+                    problem={selected() ? piWebProblem() : undefined}
                     switchingTarget={selected() ? piWebSwitchingTarget() : undefined} />
                 </div>;
               }}</For>
@@ -1640,12 +1650,19 @@ const Layout: Component<LayoutProps> = (props) => {
             onDeleteSession={handleDeleteSession}
             onTerminalError={setTerminalError}
             error={activeVibeStartError() || sessionStore.error || terminalError()}
+            onStorageEntry={props.onStorageEntry}
             onDismissError={handleDismissError}
             viewState={viewState()}
             userName={props.userName}
             onSettingsClick={handleSettingsClick}
             enterpriseMode={props.enterpriseMode}
           />
+          <Show when={switchLoadingWord()}>{word => (
+            <div class="layout-switch-shade session-status-label" role="status" aria-live="off" aria-label={`LOADING ${word()}`}>
+              <span class="session-status-label__word" aria-hidden="true"><ScrambleText text="LOADING" skipInitialHold /></span>
+              <span class="session-status-label__word" aria-hidden="true"><ScrambleText text={word()} skipInitialHold /></span>
+            </div>
+          )}</Show>
         </div>
       </div>
 
@@ -1653,7 +1670,7 @@ const Layout: Component<LayoutProps> = (props) => {
       <SettingsPanel isOpen={isSettingsOpen()} onClose={handleSettingsClose} currentUserEmail={props.userName} currentUserRole={props.userRole} enterpriseMode={props.enterpriseMode} mcpReturnOutcome={props.mcpReturnOutcome} cloudflareReturn={cloudflareReturn()} />
 
       {/* Storage Panel - slides in from right */}
-      <StoragePanel isOpen={isStoragePanelOpen()} onClose={handleStoragePanelClose} />
+      <StoragePanel isOpen={isStoragePanelOpen()} onClose={handleStoragePanelClose} onStorageEntry={props.onStorageEntry} />
 
     </div>
   );

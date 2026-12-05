@@ -94,7 +94,7 @@ it('coordinates Vibe attention alongside Code and never grants PTY authority to 
     session.clients.add(code);
     session.attachAttentionClient(vibe);
     assert.equal(session.canResize(vibe), false);
-    session.enqueueAgentEvent('goal-blocked');
+    session.enqueueAgentEvent('input-required');
     const event = JSON.parse(vibe.sent[0]);
     assert.deepEqual(JSON.parse(code.sent[0]), event);
     session.submitAgentEventDisposition(event.eventId, code, 'display-request');
@@ -211,10 +211,10 @@ it('REQ-TERM-028 AC5: Host attention WebSocket handles dispositions, not PTY tra
   await flush(code);
   const eventOnCode = frame(code);
   const eventOnVibe = frame(vibe);
-  session.enqueueAgentEvent('goal-blocked');
+  session.enqueueAgentEvent('input-required');
   const event = JSON.parse(await eventOnVibe);
   assert.equal(event.type, 'agent-event');
-  assert.equal(event.kind, 'goal-blocked');
+  assert.equal(event.kind, 'input-required');
   assert.deepEqual(JSON.parse(await eventOnCode), event);
   assert.deepEqual(vibeFrames, [JSON.stringify(event)], 'attention receives the shared event, not PTY output');
   vibe.send('not a PTY keystroke');
@@ -292,6 +292,110 @@ it('REQ-TERM-028 AC7: detached Cancel clears only the input alert captured at di
   receipt.end('"result":"closed"}');
   await finished.promise;
   assert.deepEqual(pending(), [unrelated, later]);
+});
+
+it('recovers passive reads and sends writer requests once on a fresh socket', { timeout: 5000 }, async t => {
+  const session = new Session('workspace-1');
+  const { runtime, proxy, app } = attentionProxy(session);
+  t.after(async () => { session.kill(); await proxy.close(); });
+  const server = http.createServer((req, res) => { void proxy.handle(req, res); });
+  const { origin, headers } = await listenOnLoopback(t, server);
+  const nativeRequest = http.request;
+  let unavailableAttempts = 0;
+  let uncertain = false;
+  let promptAttempts = 0;
+  let unreadUnavailable = false;
+  let losePromptAck = false;
+  t.mock.method(http, 'request', (options, receive) => {
+    if (options.port !== PI_WEB_PORT) return nativeRequest(options, receive);
+    const request = new PassThrough();
+    request.reusedSocket = options.agent !== false && options.path !== '/assets/fresh.js';
+    request.once('finish', () => {
+      if (options.path.endsWith('/prompt')) promptAttempts++;
+      const reset = options.path === '/assets/still-down.js' ? ++unavailableAttempts <= 2
+        : (losePromptAck && options.path.endsWith('/prompt')) || (unreadUnavailable && options.path === '/api/sessions/unread') || options.agent !== false;
+      if (reset) {
+        request.emit('error', Object.assign(new Error('fixture reset'), { code: 'ECONNRESET' }));
+        return;
+      }
+      const response = Object.assign(new PassThrough(), { statusCode: 200, headers: {} });
+      receive(response);
+      response.end(options.path === '/api/sessions/unread'
+        ? JSON.stringify({ catalogId: 'fixture', catalogRevision: 1, sessions: [] })
+        : options.method === 'POST' ? JSON.stringify({ accepted: true }) : 'asset');
+    });
+    return request;
+  });
+  runtime.markWebRequestUnconfirmed = () => { uncertain = true; };
+
+  const asset = await fetch(origin + app + '/assets/main.js', { headers });
+  assert.equal(asset.status, 200);
+  assert.equal(await asset.text(), 'asset');
+  const unread = await fetch(origin + app + '/api/sessions/unread', { headers });
+  assert.equal(unread.status, 200);
+  assert.deepEqual(await unread.json(), { catalogId: 'fixture', catalogRevision: 1, sessions: [] });
+  for (const path of ['/assets/fresh.js', '/assets/still-down.js']) {
+    const response = await fetch(origin + app + path, { headers });
+    assert.equal(response.status, 503, path);
+    assert.equal(response.headers.get('x-codeflare-pi-web-failure'), 'connection');
+    assert.deepEqual(await response.json(), { error: 'Chat service unavailable' });
+  }
+  unreadUnavailable = true;
+  const missedUnread = await fetch(origin + app + '/api/sessions/unread', { headers });
+  assert.equal(missedUnread.status, 503);
+  await missedUnread.text();
+  const snapshot = await fetch(origin + app + '/api/sessions/pi-session/transcript-snapshot', { headers });
+  assert.equal(snapshot.status, 200);
+  await snapshot.text();
+  assert.equal(uncertain, false);
+  const sendPrompt = () => fetch(origin + app + '/api/sessions/pi-session/prompt', {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cwd: runtime.cwd, text: 'fixture' }),
+  });
+  const accepted = await sendPrompt();
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(await accepted.json(), { accepted: true });
+  assert.equal(uncertain, false);
+  losePromptAck = true;
+  const prompt = await sendPrompt();
+  assert.equal(prompt.status, 503);
+  assert.equal(promptAttempts, 2);
+  assert.equal(uncertain, true);
+  assert.deepEqual(await prompt.json(), { error: 'Chat service unavailable' });
+});
+
+it('reports a private Chat deadline when the upstream command body stalls after headers', { timeout: 5000 }, async t => {
+  const session = new Session('workspace-1');
+  const { runtime, proxy, app } = attentionProxy(session);
+  t.after(async () => { session.kill(); await proxy.close(); });
+  runtime.markWebRequestUnconfirmed = () => {};
+  const server = http.createServer((req, res) => { void proxy.handle(req, res); });
+  const { origin, headers } = await listenOnLoopback(t, server);
+  const deadline = new AbortController();
+  const nativeTimeout = AbortSignal.timeout;
+  t.mock.method(AbortSignal, 'timeout', ms => ms === 25_000 ? deadline.signal : nativeTimeout(ms));
+  const nativeRequest = http.request;
+  t.mock.method(http, 'request', (options, receive) => {
+    if (options.port !== PI_WEB_PORT) return nativeRequest(options, receive);
+    const request = new PassThrough();
+    request.once('finish', () => {
+      const response = Object.assign(new PassThrough(), { statusCode: 200, headers: {} });
+      options.signal.addEventListener('abort', () => {
+        response.destroy(Object.assign(new Error('incomplete fixture response'), { code: 'ECONNRESET' }));
+      }, { once: true });
+      receive(response);
+      response.write('{');
+      setImmediate(() => deadline.abort(new DOMException('fixture deadline', 'TimeoutError')));
+    });
+    return request;
+  });
+  const response = await fetch(origin + app + '/api/sessions/pi-session/commands/run', {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cwd: runtime.cwd, text: '/session' }),
+  });
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get('x-codeflare-pi-web-failure'), 'timeout');
+  assert.deepEqual(await response.json(), { error: 'Chat service unavailable' });
 });
 
 // ── REQ-TERM-002 AC3: login shell + full-color login shell ───────────

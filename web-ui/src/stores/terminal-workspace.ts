@@ -9,7 +9,7 @@ import type {
   VisibleTerminalPane,
 } from '../types';
 import { resolveTerminalMode } from '../types';
-import { isMountedLifecycle } from '../lib/session-presentation';
+import { isCodeSession, isMountedLifecycle } from '../lib/session-presentation';
 
 const MULTIVIEW_STORAGE_KEY = 'codeflare:terminalMultiViewWorkspace';
 const MULTIVIEW_ID = 'multiview:1' as const;
@@ -42,7 +42,7 @@ function liveTerminalSessionIds(sessions: SessionWithStatus[]): Set<string> {
   return new Set(
     sessions
       .filter((session) =>
-        isTerminalSession(session)
+        isCodeSession(session)
         && (session.status === 'initializing'
           || (session.status !== 'error' && isMountedLifecycle(session.status as 'stopped' | 'starting' | 'running' | 'unreachable' | 'stopping')))
       )

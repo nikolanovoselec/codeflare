@@ -169,6 +169,12 @@
     content: none;
   }
 
+  .layout-workspace--chat[data-chat-compact] .pi-web-chat__frame {
+    /* Draw the frame without taking space from the edge-to-edge iframe. */
+    outline: 1px solid var(--color-border-default);
+    outline-offset: -1px;
+  }
+
   .layout-workspace--chat > .layout-middle {
     /* Only the compact frame centers in the space below the header. */
     margin-block: auto;

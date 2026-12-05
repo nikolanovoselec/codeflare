@@ -289,8 +289,9 @@ export async function getValidMcpPortalToken(env: Env, owner: string, portal: Mc
   let observed: Awaited<ReturnType<typeof readGrant>>;
   try { observed = await readGrant(env, owner, portal); }
   catch (error) { fail('lookup-throws'); throw error; }
-  const grant = observed?.grant;
-  if (!grant || !observed) return fail('lookup-unavailable');
+  if (!observed) return fail('concurrent-change');
+  const grant = observed.grant;
+  if (!grant) return fail('lookup-unavailable');
   const originalFence = observed.snapshot.fence;
   const winner = async () => {
     const current = await readGrant(env, owner, portal);
@@ -298,6 +299,21 @@ export async function getValidMcpPortalToken(env: Env, owner: string, portal: Mc
   };
   if (!grant.expiresAt || grant.expiresAt > Date.now() + 60_000) return grant.tokens.access_token;
   if (!grant.tokens.refresh_token) return fail('no-refresh-token');
+  const authority = getBucketOwnerStub(env, owner);
+  let lease: string | null;
+  try { lease = await authority.mcpPortalClaimRefresh(owner, portal.name, originalFence); }
+  catch { return fail('concurrent-change'); }
+  if (!lease) {
+    try {
+      const current = await winner();
+      if (renewedGrant(current, grant)) {
+        diagnosticStage = 'winner-lookup';
+        return renewed(current.tokens.access_token, 'reused-current');
+      }
+    } catch { /* No current committed grant to reuse. */ }
+    return fail('concurrent-change');
+  }
+  let published = false;
   let stage: 'refresh' | 'publication' = 'refresh';
   diagnosticStage = 'refresh';
   try {
@@ -317,11 +333,12 @@ export async function getValidMcpPortalToken(env: Env, owner: string, portal: Mc
     const updated: PortalGrant = { ...grant, tokens: { ...tokens, refresh_token: tokens.refresh_token ?? grant.tokens.refresh_token }, expiresAt: tokens.expires_in ? Date.now() + tokens.expires_in * 1000 : undefined };
     diagnosticStage = 'grant-publication';
     const ciphertext = await encryptMcpRecord(env, mcpRecordContext(owner, originalFence.epoch, 'grant', portal.name), { id: grant.id, grant: updated });
-    const committed = await getBucketOwnerStub(env, owner).mcpPortalPublish(owner, portal.name, originalFence, ciphertext);
+    const committed = await authority.mcpPortalPublish(owner, portal.name, originalFence, ciphertext, lease);
     if (!committed) {
       const current = await winner();
       return renewedGrant(current, grant) ? renewed(current.tokens.access_token, 'reused-current') : fail('concurrent-change');
     }
+    published = true;
     diagnosticStage = 'readback';
     // Return only an observed committed winner in the original epoch and lineage.
     const after = await winner();
@@ -329,7 +346,6 @@ export async function getValidMcpPortalToken(env: Env, owner: string, portal: Mc
     if (renewedGrant(after, grant)) return renewed(after.tokens.access_token);
     return fail('readback-rejected');
   } catch (error) {
-    // A losing rotating refresh before winner publication remains fail-closed.
     // Only an observed renewed same-generation grant is safe; never retry writes.
     renewalError = error;
     try {
@@ -340,6 +356,11 @@ export async function getValidMcpPortalToken(env: Env, owner: string, portal: Mc
       }
     } catch { /* No usable observed renewal. */ }
     return stage === 'refresh' ? fail('refresh-error', refreshErrorDetail(error)) : fail('readback-rejected');
+  } finally {
+    if (!published) {
+      try { await authority.mcpPortalReleaseRefresh(owner, portal.name, lease); }
+      catch { /* The lease expires even when the owner cannot be reached. */ }
+    }
   }
 }
 export async function disconnectMcpPortal(env: Env, owner: string, portal: McpPortal, send: typeof fetch = fetch): Promise<void> {

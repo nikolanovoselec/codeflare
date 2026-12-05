@@ -1,7 +1,7 @@
 import { createStore, produce } from 'solid-js/store';
 import * as storageApi from '../api/storage';
 import { ApiError } from '../api/fetch-helper';
-import { getStartupStatus, getUser } from '../api/client';
+import { getStartupStatus } from '../api/client';
 import { shouldUseMultipart, splitIntoParts, fileToBase64 } from '../lib/file-upload';
 import { DASHBOARD_LIST_FRESHNESS_MS, STORAGE_BROWSE_RETRY_DELAY_MS, UPLOAD_DISMISS_DELAY_MS } from '../lib/constants';
 import type { FileWithPath } from '../lib/file-upload';
@@ -61,6 +61,7 @@ interface StorageState {
   hasListing: boolean;
   error: string | null;
   uploads: UploadItem[];
+  selectionRevision: number;
   selectedKeys: string[];
   selectedPrefixes: string[];
   isTruncated: boolean;
@@ -97,6 +98,7 @@ const initialState: StorageState = {
   hasListing: false,
   error: null,
   uploads: [],
+  selectionRevision: 0,
   selectedKeys: [],
   selectedPrefixes: [],
   isTruncated: false,
@@ -207,6 +209,7 @@ export const storageStore = {
   get browseGeneration() { return state.browseGeneration; },
   get error() { return state.error; },
   get uploads() { return state.uploads; },
+  get selectionRevision() { return state.selectionRevision; },
   get selectedKeys() { return state.selectedKeys; },
   get selectedPrefixes() { return state.selectedPrefixes; },
   get isTruncated() { return state.isTruncated; },
@@ -218,17 +221,6 @@ export const storageStore = {
   setWorkerName(name: string) { setState('workerName', name); },
   get downloadsDisabled() { return state.downloadsDisabled; },
   setDownloadsDisabled(v: boolean) { setState('downloadsDisabled', v); },
-  // Re-pull the view-only flag from the server (set once at app load) so opening the
-  // storage panel reflects a toggle flipped after load — closing the stale-flag window
-  // proactively. On error the flag is left as-is; the server 403 backstop still covers it.
-  async refreshDownloadsDisabled() {
-    try {
-      const user = await getUser();
-      setState('downloadsDisabled', user.downloadsDisabled === true);
-    } catch {
-      // ignore — keep the current flag; downloads are still enforced server-side.
-    }
-  },
   get downloadsNoticeOpen() { return state.downloadsNoticeOpen; },
   showDownloadsNotice() { setState('downloadsNoticeOpen', true); },
   dismissDownloadsNotice() { setState('downloadsNoticeOpen', false); },
@@ -357,8 +349,7 @@ export const storageStore = {
   },
 
   async navigateTo(prefix: string) {
-    setState('selectedKeys', []);
-    setState('selectedPrefixes', []);
+    storageStore.setSelection([], []);
     await storageStore.browse(prefix);
   },
 
@@ -392,6 +383,7 @@ export const storageStore = {
       s.uploads.push(...uploadItems);
     }));
 
+    let uploaded = false;
     for (let i = 0; i < files.length; i++) {
       const fileWithPath = files[i];
       const uploadId = uploadItems[i].id;
@@ -439,6 +431,7 @@ export const storageStore = {
           }
         }));
 
+        uploaded = true;
         // Auto-dismiss completed upload
         setTimeout(() => {
           setState(produce((s) => {
@@ -464,7 +457,8 @@ export const storageStore = {
       }
     }
 
-    await storageStore.browse();
+    if (uploaded) await storageStore.refresh();
+    else await storageStore.browse();
   },
 
   async refreshMultipartRecovery() {
@@ -509,9 +503,8 @@ export const storageStore = {
       const keys = state.selectedKeys.length > 0 ? [...state.selectedKeys] : undefined;
       const prefixes = state.selectedPrefixes.length > 0 ? [...state.selectedPrefixes] : undefined;
       await storageApi.deleteFiles(keys, prefixes);
-      setState('selectedKeys', []);
-      setState('selectedPrefixes', []);
-      await storageStore.browse();
+      storageStore.setSelection([], []);
+      await storageStore.refresh();
     } catch (err) {
       setState('error', err instanceof Error ? err.message : String(err));
     }
@@ -520,6 +513,7 @@ export const storageStore = {
 
   toggleSelect(key: string) {
     setState(produce((s) => {
+      s.selectionRevision++;
       const idx = s.selectedKeys.indexOf(key);
       if (idx >= 0) {
         s.selectedKeys.splice(idx, 1);
@@ -531,6 +525,7 @@ export const storageStore = {
 
   toggleSelectPrefix(prefix: string) {
     setState(produce((s) => {
+      s.selectionRevision++;
       const idx = s.selectedPrefixes.indexOf(prefix);
       if (idx >= 0) {
         s.selectedPrefixes.splice(idx, 1);
@@ -541,18 +536,15 @@ export const storageStore = {
   },
 
   setSelection(keys: string[], prefixes: string[]) {
-    setState('selectedKeys', keys);
-    setState('selectedPrefixes', prefixes);
+    setState({ selectedKeys: keys, selectedPrefixes: prefixes, selectionRevision: state.selectionRevision + 1 });
   },
 
   selectAll() {
-    setState('selectedKeys', state.objects.map((o) => o.key));
-    setState('selectedPrefixes', state.prefixes.slice());
+    storageStore.setSelection(state.objects.map(o => o.key), state.prefixes.slice());
   },
 
   clearSelection() {
-    setState('selectedKeys', []);
-    setState('selectedPrefixes', []);
+    storageStore.setSelection([], []);
   },
 
   async fetchStats() {
@@ -597,7 +589,7 @@ export const storageStore = {
   },
 
   async refresh(options?: { silent?: boolean }) {
-    await storageStore.browse(undefined, options);
+    await Promise.all([storageStore.browse(undefined, options), storageStore.fetchStats()]);
   },
 
   /**

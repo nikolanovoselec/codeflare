@@ -6,6 +6,7 @@ import { GitHubInterceptor } from '../../github-interceptor';
 import { EgressController } from '../../egress-controller';
 import { SETUP_KEYS } from '../../lib/kv-keys';
 import { clearCloudflareConnection, storeCloudflareConnection } from '../../lib/cloudflare-token';
+import { withDeployCredentialOwner } from '../helpers/deploy-credential-owner';
 import { createMockKV } from '../helpers/mock-kv';
 import type { Env } from '../../types';
 import type { OperatorPolicy } from '../../operators/policy';
@@ -29,12 +30,12 @@ async function registered({ enterprise = true, strict = false, token = 'admin-br
   }
   const direct: Request[] = [];
   const inspected: Request[] = [];
-  const env = { KV: kv, ENTERPRISE_MODE: enterprise ? 'active' : undefined,
+  const env = withDeployCredentialOwner(kv as unknown as Env['KV'], { ENTERPRISE_MODE: enterprise ? 'active' : undefined,
     EGRESS: gatewayBound ? { fetch: async (request: Request) => {
       inspected.push(request);
       if (gatewayThrows) throw new Error('Gateway unavailable');
       return inspectedUpstream ?? new Response('gateway-response');
-    } } : undefined } as unknown as Env;
+    } } as Env['EGRESS'] : undefined });
   vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
     direct.push(input as Request);
     return upstream ?? new Response('browser-response');

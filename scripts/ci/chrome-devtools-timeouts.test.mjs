@@ -15,7 +15,8 @@ test('REQ-BROWSER-009 AC3: the real Chrome SDK applies six-minute page and remot
   prepareChromeTimeouts(root);
   const { McpPage } = await import(pathToFileURL(resolve(root, 'out/Default/gen/src/McpPage.js')).href);
   const { ServerConfig } = await import(pathToFileURL(resolve(root, 'out/Default/gen/src/config/ServerConfig.js')).href);
-  const { puppeteer, Locator } = await import(pathToFileURL(resolve(root, 'out/Default/gen/src/third_party/index.js')).href);
+  const { loadBrowser } = await import(pathToFileURL(resolve(root, 'out/Default/gen/src/third_party/index.js')).href);
+  const { puppeteer, Locator } = await loadBrowser();
   const browser = await puppeteer.launch({
     executablePath: process.env.CI_CHROMIUM_EXECUTABLE,
     headless: true,

@@ -16,7 +16,7 @@ import { getContainer } from '@cloudflare/containers';
 import type { Env } from '../types';
 import { authMiddleware, AuthVariables } from '../middleware/auth';
 import { createRateLimiter } from '../middleware/rate-limit';
-import { getBaseUrl } from '../lib/kv-keys';
+import { getBaseUrl, SETUP_KEYS } from '../lib/kv-keys';
 import { D1SessionRepository } from '../lib/session-repository';
 import { signOauthState } from '../lib/oauth-state';
 import { githubScopeForTier } from '../lib/oauth-scopes';
@@ -31,12 +31,23 @@ import {
   readGithubSignInUrl,
   resolveGithubToken,
   GITHUB_REFRESH_UNAVAILABLE,
+  type GithubGrantOutcome,
   disconnectGithub,
   connectStateSecret,
   CONNECT_CALLBACK_PATH,
 } from '../lib/github-token';
 
 const logger = createLogger('github-routes');
+
+type GithubPanelOutcome = GithubGrantOutcome | 'status_lookup_failed' | 'grant_lookup_failed'
+  | 'credential_rejected' | 'upstream_http_error' | 'upstream_transport_error' | 'upstream_response_error';
+
+function logGithubPanelOutcome(requestId: string | undefined, operation: 'status' | 'repos' | 'owned-repo-counts',
+  outcome: GithubPanelOutcome, upstreamStatus?: number): void {
+  const fields = { ...(requestId && { requestId }), operation, outcome, ...(upstreamStatus !== undefined && { upstreamStatus }) };
+  if (operation !== 'repos' && outcome === 'grant_unavailable') logger.info('GitHub panel outcome', fields);
+  else logger.warn('GitHub panel outcome', fields);
+}
 
 const REPOS_PER_PAGE = 50;
 
@@ -108,10 +119,18 @@ function toRepoSummary(repo: GithubRepoApiResponse): RepoSummary {
 // GET /api/github/status — connection state (never the token).
 app.get('/status', async (c) => {
   if (!githubFeatureEnabled(c.env)) return c.json({ enabled: false, connected: false });
-  const [status, provider, signInUrl] = await Promise.all([
-    getGithubConnectionStatus(c.env, c.get('bucketName')), getGithubProvider(c.env), readGithubSignInUrl(c.env),
-  ]);
-  return c.json({ enabled: true, configured: provider !== null, ...status, ...(signInUrl && { signInUrl }) });
+  try {
+    const [status, provider, signInUrl] = await Promise.all([
+      getGithubConnectionStatus(c.env, c.get('bucketName')), getGithubProvider(c.env), readGithubSignInUrl(c.env),
+    ]);
+    const customScopesEnabled = provider?.source === 'oauth' && (await c.env.KV.get(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES)) !== null;
+    if (provider && !status.connected) logGithubPanelOutcome(c.get('requestId'), 'status', 'grant_unavailable');
+    return c.json({ enabled: true, configured: provider !== null, ...status, ...(signInUrl && { signInUrl }),
+      ...(customScopesEnabled && { customScopesEnabled }) });
+  } catch {
+    logGithubPanelOutcome(c.get('requestId'), 'status', 'status_lookup_failed');
+    throw new Error('GitHub connection status lookup failed');
+  }
 });
 
 const OwnedRepoProfile = z.object({
@@ -126,27 +145,43 @@ app.get('/owned-repo-counts', reposRateLimiter, async (c) => {
   const unavailable = () => c.json({ counts: null });
   if (!githubFeatureEnabled(c.env)) return unavailable();
   const bucketName = c.get('bucketName');
-  const connection = await readGithubProfileGrant(c.env, bucketName);
-  if (!connection) return unavailable();
+  const report = (outcome: GithubPanelOutcome, status?: number) => logGithubPanelOutcome(c.get('requestId'), 'owned-repo-counts', outcome, status);
+  const connection = await readGithubProfileGrant(c.env, bucketName).catch(() => {
+    report('grant_lookup_failed');
+    throw new Error('GitHub profile credential lookup failed');
+  });
+  if (!connection) {
+    report('grant_unavailable');
+    return unavailable();
+  }
   const apiHost = c.env.GITHUB_API_HOST?.trim() || 'api.github.com';
+  let upstream: Response | undefined;
   try {
-    const upstream = await fetch(`https://${apiHost}/user`, {
+    upstream = await fetch(`https://${apiHost}/user`, {
       headers: {
         Authorization: `Bearer ${connection.accessToken}`, Accept: 'application/vnd.github+json', 'User-Agent': 'Codeflare',
       },
       redirect: 'error', signal: AbortSignal.timeout(8_000),
     });
     if (upstream.status === 401) {
+      report('credential_rejected', upstream.status);
       return c.json({ error: 'GitHub rejected the credential.', code: 'GITHUB_CREDENTIAL_REJECTED' }, 409);
     }
-    if (!upstream.ok) return unavailable();
+    if (!upstream.ok) { report('upstream_http_error', upstream.status); return unavailable(); }
     const profile = OwnedRepoProfile.safeParse(await upstream.json());
-    if (!profile.success || profile.data.login.toLowerCase() !== connection.login.toLowerCase()) return unavailable();
+    if (!profile.success || profile.data.login.toLowerCase() !== connection.login.toLowerCase()) {
+      report('upstream_response_error', upstream.status);
+      return unavailable();
+    }
     const { login, public_repos: publicCount, owned_private_repos: privateCount } = profile.data;
     const total = privateCount === undefined ? null : publicCount + privateCount;
-    if (total !== null && !Number.isSafeInteger(total)) return unavailable();
+    if (total !== null && !Number.isSafeInteger(total)) {
+      report('upstream_response_error', upstream.status);
+      return unavailable();
+    }
     return c.json({ login, counts: { public: publicCount, private: privateCount ?? null, total } });
   } catch {
+    report(upstream ? 'upstream_response_error' : 'upstream_transport_error', upstream?.status);
     return unavailable();
   }
 });
@@ -157,7 +192,11 @@ app.get('/repos', reposRateLimiter, async (c) => {
 
   const bucketName = c.get('bucketName');
   const refreshUnavailable = () => c.json({ error: 'GitHub token refresh temporarily unavailable.', code: 'GITHUB_REFRESH_UNAVAILABLE' }, 503);
-  const grant = await resolveGithubToken(c.env, bucketName);
+  const report = (outcome: GithubPanelOutcome, status?: number) => logGithubPanelOutcome(c.get('requestId'), 'repos', outcome, status);
+  const grant = await resolveGithubToken(c.env, bucketName, undefined, report).catch(() => {
+    report('grant_lookup_failed');
+    throw new Error('GitHub repository credential lookup failed');
+  });
   if (grant === GITHUB_REFRESH_UNAVAILABLE) return refreshUnavailable();
   // Codeflare authentication already passed; the missing GitHub credential is a connection conflict.
   if (!grant) return c.json({ error: 'Connect GitHub to load repositories.', code: 'NOT_CONNECTED' }, 409);
@@ -182,26 +221,37 @@ app.get('/repos', reposRateLimiter, async (c) => {
   });
 
   let upstream: Response;
+  let priorRejection: Response | undefined;
+  let phase: 'transport' | 'renewal' = 'transport';
   try {
     upstream = await fetchRepos(grant.accessToken);
     if (upstream.status === 401 && !grant.renewed) {
-      const refreshed = await resolveGithubToken(c.env, bucketName, grant.accessToken);
+      priorRejection = upstream;
+      report('credential_rejected', upstream.status);
+      phase = 'renewal';
+      const refreshed = await resolveGithubToken(c.env, bucketName, grant.accessToken, report);
       if (refreshed === GITHUB_REFRESH_UNAVAILABLE) return refreshUnavailable();
+      phase = 'transport';
       if (refreshed && refreshed.accessToken !== grant.accessToken) upstream = await fetchRepos(refreshed.accessToken);
     }
-  } catch (err) {
-    logger.error('GitHub repo list fetch failed', toError(err));
+  } catch {
+    report(phase === 'renewal' ? 'grant_lookup_failed' : 'upstream_transport_error');
     return c.json({ error: 'Failed to reach GitHub', code: 'UPSTREAM_ERROR' }, 502);
   }
   if (!upstream.ok) {
-    return c.json({ error: 'GitHub repo list failed',
-      code: upstream.status === 401 ? 'GITHUB_CREDENTIAL_REJECTED' : 'UPSTREAM_ERROR' }, 502);
+    const rejected = upstream.status === 401;
+    if (upstream !== priorRejection) report(rejected ? 'credential_rejected' : 'upstream_http_error', upstream.status);
+    return c.json({ error: 'GitHub repo list failed', code: rejected ? 'GITHUB_CREDENTIAL_REJECTED' : 'UPSTREAM_ERROR' }, 502);
   }
 
-  const raw = (await upstream.json()) as GithubRepoApiResponse[];
-  const repos = raw.map(toRepoSummary);
-
-  return c.json({ repos, page, hasMore: raw.length === REPOS_PER_PAGE });
+  try {
+    const raw = (await upstream.json()) as GithubRepoApiResponse[];
+    const repos = raw.map(toRepoSummary);
+    return c.json({ repos, page, hasMore: raw.length === REPOS_PER_PAGE });
+  } catch {
+    report('upstream_response_error', upstream.status);
+    throw new Error('GitHub repository response was unreadable');
+  }
 });
 
 // GET /api/github/connect — start the provider authorize flow (302 to GitHub).
@@ -222,9 +272,9 @@ app.get('/connect', connectRateLimiter, async (c) => {
   // bucket (the callback re-derives identity from the ambient cookie).
   const state = await signOauthState(secret, c.get('bucketName'));
   const redirectUri = `${base}${CONNECT_CALLBACK_PATH}`;
-  // Scope tier (minimal|recommended|advanced) from the connect URL; the OAuth-App
-  // path honours it, the GitHub App path ignores it (fixed App permissions).
-  const scope = githubScopeForTier(c.req.query('tier'));
+  // GitHub Apps use fixed permissions and ignore both tiers and custom scopes.
+  const custom = provider.source === 'oauth' ? await c.env.KV.get(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES) : null;
+  const scope = custom?.replaceAll('\n', ' ') ?? githubScopeForTier(c.req.query('tier'));
   return c.redirect(provider.authorizeUrl({ state, redirectUri, scope }));
 });
 

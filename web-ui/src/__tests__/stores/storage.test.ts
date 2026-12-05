@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { createComponent } from 'solid-js';
+import { createComponent, createSignal } from 'solid-js';
 import { cleanup, fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
 import { ApiError } from '../../api/fetch-helper';
 import UploadQueue from '../../components/storage/UploadQueue';
@@ -36,15 +36,7 @@ vi.mock('../../lib/file-upload', async (importOriginal) => ({
   fileToBase64: vi.fn(() => Promise.resolve('base64content')),
 }));
 
-// Keep api/client real (getStartupStatus is used by browse-poll) but stub getUser so
-// refreshDownloadsDisabled() can be driven without a real /api/user fetch.
-vi.mock('../../api/client', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../api/client')>()),
-  getUser: vi.fn(),
-}));
-
 import * as storageApi from '../../api/storage';
-import { getUser } from '../../api/client';
 import { shouldUseMultipart, splitIntoParts } from '../../lib/file-upload';
 import { storageStore, _resetForTests, updateStatsFromBatch } from '../../stores/storage';
 
@@ -59,7 +51,6 @@ const mockGetStats = vi.mocked(storageApi.getStats);
 const mockGetPreview = vi.mocked(storageApi.getPreview);
 const mockShouldUseMultipart = vi.mocked(shouldUseMultipart);
 const mockSplitIntoParts = vi.mocked(splitIntoParts);
-const mockGetUser = vi.mocked(getUser);
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -119,37 +110,23 @@ describe('Storage Store', () => {
       expect(storageStore.downloadsNoticeOpen).toBe(false);
     });
 
-    // Proactive refresh: the flag is hydrated once at app load, so opening the storage
-    // panel re-pulls it to reflect a toggle flipped after load (closes the stale-flag
-    // window; the server 403 backstop is the hard guarantee).
-    it('refreshDownloadsDisabled() hydrates the flag true from /api/user', async () => {
-      mockGetUser.mockResolvedValue({ downloadsDisabled: true } as Awaited<ReturnType<typeof getUser>>);
-      await storageStore.refreshDownloadsDisabled();
-      expect(storageStore.downloadsDisabled).toBe(true);
-    });
-
-    it('refreshDownloadsDisabled() clears a stale-true flag when /api/user reports enabled', async () => {
-      storageStore.setDownloadsDisabled(true);
-      mockGetUser.mockResolvedValue({ downloadsDisabled: false } as Awaited<ReturnType<typeof getUser>>);
-      await storageStore.refreshDownloadsDisabled();
-      expect(storageStore.downloadsDisabled).toBe(false);
-    });
-
     it('REQ-ENTERPRISE-019 AC2: fetched user-profile policy reaches storage controls and opens the blocked-download notice', async () => {
       // Keep the real HTTP parser, store, controls and notice in this chain.
       // Only network bytes and the unrelated storage listing are controlled.
       const client = await vi.importActual<typeof import('../../api/client')>('../../api/client');
       const requests: string[] = [];
+      let downloadsDisabled = false;
+      const policyReply = deferred<void>();
       const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
         const url = String(input);
         requests.push(url);
         if (url !== '/api/user') throw new Error(`Unexpected network request: ${url}`);
+        if (downloadsDisabled) await policyReply.promise;
         return new Response(JSON.stringify({
           email: 'viewer@example.com', authenticated: true, bucketName: 'fixture-bucket',
-          enterpriseMode: true, downloadsDisabled: true,
+          enterpriseMode: true, downloadsDisabled,
         }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       });
-      mockGetUser.mockImplementationOnce(client.getUser);
       // Use a root object so the listing is visible without workspace sync.
       mockBrowseStorage.mockResolvedValueOnce({
         objects: [{ key: 'policy.txt', size: 4, lastModified: '2026-01-01T00:00:00Z' }],
@@ -157,36 +134,60 @@ describe('Storage Store', () => {
       });
       try {
         expect(storageStore.downloadsDisabled).toBe(false);
-        render(() => [createComponent(StorageBrowser, {}), createComponent(DownloadsDisabledPopup, {})]);
-        await waitFor(() => {
-          expect(screen.getByText('policy.txt')).toBeInTheDocument();
-          expect(storageStore.downloadsDisabled).toBe(true);
-        });
+        const [visible, setVisible] = createSignal(false);
+        render(() => [createComponent(StorageBrowser, {
+          get active() { return visible(); },
+          onEntry: async () => { storageStore.setDownloadsDisabled((await client.getUser()).downloadsDisabled === true); return true; },
+        }), createComponent(DownloadsDisabledPopup, {})]);
+        expect(requests).toEqual([]);
+        setVisible(true);
+        expect(await screen.findByText('policy.txt')).toBeVisible();
+        setVisible(false);
+        downloadsDisabled = true;
+        setVisible(true);
         fireEvent.click(screen.getByTitle('Selection mode'));
         fireEvent.click(screen.getByText('policy.txt'));
         const download = screen.getByTestId('storage-download-selected');
         // Intentional UI contract: blocked-looking, but still operable for notice.
-        expect(download).toHaveClass('storage-action-btn--blocked');
         expect(download).toBeEnabled();
-        expect(download).toHaveAttribute('title', 'Downloads are disabled by your administrator');
         fireEvent.click(download);
-        expect(screen.getByRole('alertdialog', { name: 'Downloads disabled' })).toHaveTextContent(
+        expect(requests).toEqual(['/api/user', '/api/user']);
+        expect(screen.queryByRole('alertdialog', { name: 'Downloads disabled' })).not.toBeInTheDocument();
+        policyReply.resolve();
+        expect(await screen.findByRole('alertdialog', { name: 'Downloads disabled' })).toHaveTextContent(
           'Downloading files is disabled by your administrator.',
         );
         // Wire boundary: profile delivery happened, no download request escaped.
-        expect(requests).toEqual(['/api/user']);
+        expect(requests).toEqual(['/api/user', '/api/user']);
       } finally {
         cleanup();
         fetch.mockRestore();
       }
     });
 
-    it('refreshDownloadsDisabled() leaves the flag unchanged when /api/user fails', async () => {
-      storageStore.setDownloadsDisabled(true);
-      mockGetUser.mockRejectedValue(new Error('network'));
-      await storageStore.refreshDownloadsDisabled();
-      expect(storageStore.downloadsDisabled).toBe(true);
+    it.each(['first.txt', 'second.txt'])('REQ-ENTERPRISE-019 AC2: rebuilding the selection with %s cancels a pending download', async next => {
+      const policy = deferred<boolean>();
+      mockBrowseStorage.mockResolvedValueOnce({ objects: ['first.txt', 'second.txt'].map(key => ({ key, size: 1,
+        lastModified: '2026-12-01T00:00:00Z' })), prefixes: [], isTruncated: false });
+      const requests: string[] = [];
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+        requests.push(String(input));
+        return Response.json({ code: 'DOWNLOADS_DISABLED' }, { status: 403 });
+      });
+      try {
+        render(() => createComponent(StorageBrowser, { onEntry: () => policy.promise }));
+        const first = await screen.findByText('first.txt');
+        fireEvent.click(screen.getByTitle('Selection mode'));
+        fireEvent.click(first);
+        fireEvent.click(screen.getByTestId('storage-download-selected'));
+        fireEvent.click(first);
+        fireEvent.click(screen.getByText(next));
+        policy.resolve(true);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(requests.filter(url => url.startsWith('/api/storage/download?'))).toEqual([]);
+      } finally { cleanup(); fetch.mockRestore(); }
     });
+
   });
 
   describe('browse()', () => {
@@ -976,33 +977,44 @@ describe('Storage Store', () => {
       });
     });
 
-    it('REQ-STOR-056 AC1: periodic stats update without reloading the displayed folder', async () => {
-      vi.useFakeTimers();
-      const file = { key: 'Uploads/example.txt', size: 1, lastModified: '2026-11-20T12:00:00Z' };
+    it('REQ-STOR-056 AC1: reads Storage on visible entry, not on an idle timer', async () => {
+      const client = await vi.importActual<typeof import('../../api/storage')>('../../api/storage');
+      const file = { key: 'example.txt', size: 1, lastModified: '2026-11-20T12:00:00Z' };
       const stats = { totalFiles: 42, totalFolders: 5, totalSizeBytes: 1048576 };
-      mockBrowseStorage.mockResolvedValue({ objects: [], prefixes: [], isTruncated: false })
-        .mockResolvedValueOnce({ objects: [file], prefixes: [], isTruncated: false });
-      mockGetStats.mockResolvedValue(stats);
+      const priorBrowse = mockBrowseStorage.getMockImplementation();
+      const priorStats = mockGetStats.getMockImplementation();
+      mockBrowseStorage.mockImplementation(client.browseStorage);
+      mockGetStats.mockImplementation(client.getStats);
+      const requests: string[] = [];
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const path = String(input);
+        requests.push(path);
+        if (path === '/api/storage/browse') return Response.json({ objects: [file], prefixes: [], isTruncated: false });
+        if (path === '/api/storage/stats') return Response.json(stats);
+        throw new Error(`Unexpected request: ${path}`);
+      });
+      vi.useFakeTimers();
       try {
-        await storageStore.navigateTo('Uploads/');
-        render(() => createComponent(StorageBrowser, {}));
+        const [visible, setVisible] = createSignal(false);
+        render(() => createComponent(StorageBrowser, { get active() { return visible(); } }));
+        await vi.advanceTimersByTimeAsync(360_000);
+        expect(requests).toEqual([]);
+        setVisible(true);
+        await vi.advanceTimersByTimeAsync(1);
         expect(screen.getByText('example.txt')).toBeVisible();
-        expect(storageStore.stats).toBeNull();
-        mockBrowseStorage.mockClear();
-
-        await vi.advanceTimersByTimeAsync(30_000);
         expect(storageStore.stats).toEqual(stats);
-
-        const laterStats = { ...stats, totalFiles: 43 };
-        mockGetStats.mockResolvedValue(laterStats);
-        // Reach the freshness boundary so an accidental return-refresh call cannot no-op.
-        await vi.advanceTimersByTimeAsync(270_000);
-
-        expect(storageStore.stats).toEqual(laterStats);
-        expect(mockBrowseStorage).not.toHaveBeenCalled();
+        expect([...requests].sort()).toEqual(['/api/storage/browse', '/api/storage/stats']);
+        requests.length = 0;
+        await vi.advanceTimersByTimeAsync(360_000);
+        expect(requests).toEqual([]);
         expect(screen.getByText('example.txt')).toBeVisible();
       } finally {
         cleanup();
+        fetch.mockRestore();
+        mockBrowseStorage.mockReset();
+        mockGetStats.mockReset();
+        if (priorBrowse) mockBrowseStorage.mockImplementation(priorBrowse);
+        if (priorStats) mockGetStats.mockImplementation(priorStats);
         vi.useRealTimers();
       }
     });

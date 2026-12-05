@@ -174,27 +174,11 @@ describe('mapStartupDetailsToProgress', () => {
     });
   });
 
-  describe('email detail', () => {
-    it('includes User detail when email is present', () => {
-      const result = mapStartupDetailsToProgress(
-        createStatus({
-          details: { bucketName: 'b', container: 'c', path: 'p', email: 'alice@example.com' },
-        })
-      );
-
-      const user = result.details?.find((d) => d.key === 'User');
-      expect(user?.value).toBe('alice@example.com');
-      expect(user?.status).toBe('ok');
-    });
-
-    it('omits User detail when email is not present', () => {
-      const result = mapStartupDetailsToProgress(
-        createStatus({ details: { bucketName: 'b', container: 'c', path: 'p' } })
-      );
-
-      const user = result.details?.find((d) => d.key === 'User');
-      expect(user).toBeUndefined();
-    });
+  it('does not expose email from an older startup-status response', () => {
+    const legacy = { bucketName: 'b', container: 'c', path: 'p', email: 'alice@example.com' };
+    const result = mapStartupDetailsToProgress(createStatus({ details: legacy }));
+    expect(result.details?.some(detail => detail.key === 'User')).toBe(false);
+    expect(JSON.stringify(result)).not.toContain(legacy.email);
   });
 
   describe('top-level fields', () => {

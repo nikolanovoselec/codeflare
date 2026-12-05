@@ -23,6 +23,7 @@ vi.mock('../../lib/mobile', async (importOriginal) => {
   return { ...actual, isTouchDevice: () => mockIsTouchDevice() };
 });
 
+import { ApiError } from '../../api/fetch-helper';
 import GitHubPanel from '../../components/github/GitHubPanel';
 import { _resetForTests } from '../../stores/github';
 import { sessionStore } from '../../stores/session';
@@ -59,6 +60,40 @@ describe('GitHubPanel Component', () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it('REQ-GITHUB-009: rejected credentials offer reconnect instead of retry', async () => {
+    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: true, login: 'octocat' });
+    mockGetGithubRepos.mockRejectedValueOnce(Object.assign(new ApiError('GitHub repo list failed', 502, 'Bad Gateway'),
+      { code: 'GITHUB_CREDENTIAL_REJECTED' }));
+    render(() => <GitHubPanel />);
+    const reconnect = await screen.findByRole('button', { name: 'Reconnect GitHub' });
+    expect(screen.getByText('GitHub rejected your connection. Reconnect to load your repositories.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Retry loading repositories' })).not.toBeInTheDocument();
+    fireEvent.click(reconnect);
+    expect(await screen.findByTestId('github-tier-dialog')).toBeVisible();
+  });
+
+  it('REQ-GITHUB-009: a missing list credential offers Connect GitHub', async () => {
+    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: true, login: 'octocat' });
+    mockGetGithubRepos.mockRejectedValueOnce(Object.assign(new ApiError('Connect GitHub', 409, 'Conflict'),
+      { code: 'NOT_CONNECTED' }));
+    render(() => <GitHubPanel />);
+    const connect = await screen.findByRole('button', { name: 'Connect GitHub' });
+    expect(screen.queryByRole('button', { name: 'Retry loading repositories' })).not.toBeInTheDocument();
+    fireEvent.click(connect);
+    expect(await screen.findByTestId('github-tier-dialog')).toBeVisible();
+  });
+
+  it('REQ-GITHUB-009: a temporary list failure can be retried', async () => {
+    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: true, login: 'octocat' });
+    mockGetGithubRepos.mockRejectedValueOnce(Object.assign(new ApiError('GitHub repo list failed', 502, 'Bad Gateway'),
+      { code: 'UPSTREAM_ERROR' })).mockResolvedValueOnce({ repos: [makeRepo()], page: 1, hasMore: false });
+    render(() => <GitHubPanel />);
+    const retry = await screen.findByRole('button', { name: 'Retry loading repositories' });
+    expect(screen.getByText('Couldn’t load repositories. Try again in a moment.')).toBeVisible();
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('github-repo-row')).toBeVisible();
   });
 
   it('renders nothing when status.enabled is false', async () => {
@@ -113,6 +148,19 @@ describe('GitHubPanel Component', () => {
     Object.defineProperty(window, 'location', { value: originalLocation, writable: true });
   });
 
+  it('REQ-SETUP-030: connects directly from the GitHub panel when custom scopes are enabled', async () => {
+    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected: false, customScopesEnabled: true });
+    const originalLocation = window.location;
+    const mockLocation = { href: '', search: '', pathname: '/app/' };
+    Object.defineProperty(window, 'location', { value: mockLocation, writable: true });
+    try {
+      render(() => <GitHubPanel />);
+      fireEvent.click(await screen.findByTestId('github-connect-btn'));
+      expect(screen.queryByTestId('github-tier-dialog')).not.toBeInTheDocument();
+      expect(mockLocation.href).toBe('/api/github/connect');
+    } finally { Object.defineProperty(window, 'location', { value: originalLocation, writable: true }); }
+  });
+
   it('connects directly with a bare URL and never opens the tier dialog in enterprise mode', async () => {
     sessionStore.setEnterpriseMode(true);
     try {
@@ -138,12 +186,13 @@ describe('GitHubPanel Component', () => {
     }
   });
 
-  it.each(['sign-in link', 'already signed in', 'sign-in link with tier chooser', 'continue with tier chooser', 'escape', 'connected resume', 'connected cancel', 'connected disconnect'])('handles the configured corporate sign-in flow (%s)', async (action) => {
+  it.each(['sign-in link', 'already signed in', 'sign-in link with tier chooser', 'continue with tier chooser', 'sign-in link with custom scopes', 'continue with custom scopes', 'escape', 'connected resume', 'connected cancel', 'connected disconnect'])('handles the configured corporate sign-in flow (%s)', async (action) => {
     const url = 'https://github.com/example-org';
     const usesTierChooser = action.endsWith('with tier chooser');
-    sessionStore.setEnterpriseMode(!usesTierChooser);
+    const customScopesEnabled = action.endsWith('with custom scopes');
+    sessionStore.setEnterpriseMode(!usesTierChooser && !customScopesEnabled);
     const connected = action.startsWith('connected ');
-    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected, login: connected ? 'octocat' : undefined, signInUrl: url });
+    mockGetGithubStatus.mockResolvedValueOnce({ enabled: true, connected, login: connected ? 'octocat' : undefined, signInUrl: url, customScopesEnabled });
     const originalLocation = window.location;
     const mockLocation = { href: '', search: '', pathname: '/app/' };
     const prototype = HTMLDialogElement.prototype;
@@ -195,7 +244,7 @@ describe('GitHubPanel Component', () => {
         }
         return;
       }
-      if (action === 'sign-in link' || action === 'sign-in link with tier chooser' || action === 'connected resume') {
+      if (action.startsWith('sign-in link') || action === 'connected resume') {
         link.addEventListener('click', (event) => event.preventDefault(), { once: true });
         fireEvent.click(link);
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -210,6 +259,7 @@ describe('GitHubPanel Component', () => {
         fireEvent.click(screen.getByTestId('github-tier-advanced'));
         expect(mockLocation.href).toBe('/api/github/connect?tier=advanced');
       } else {
+        expect(screen.queryByTestId('github-tier-dialog')).not.toBeInTheDocument();
         expect(mockLocation.href).toBe('/api/github/connect');
       }
       expect(mockDisconnectGithub).not.toHaveBeenCalled();

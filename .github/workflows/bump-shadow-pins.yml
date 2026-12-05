@@ -1418,6 +1418,12 @@ jobs:
           CUR=$(node -e 'const p=require("./preseed/agents/pi/package.json");process.stdout.write(p.dependencies[process.env.PKG]||"")')
           LAT="$COOLDOWN_VERSION"
           if [ -z "$LAT" ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; echo "Nothing past the cooldown."; exit 0; fi
+          # Skip the release associated with repeated fallbacks, not later releases.
+          if [ "$PKG" = pi-smart-compact ] && [ "$LAT" = 10.9.0 ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Skipping pi-smart-compact 10.9.0 after repeated summary fallbacks."
+            exit 0
+          fi
           echo "current=$CUR" >> "$GITHUB_OUTPUT"
           echo "latest=$LAT" >> "$GITHUB_OUTPUT"
           DECISION=$(node scripts/ci/semver-forward.mjs "$CUR" "$LAT")

@@ -36,6 +36,8 @@ const containerState = vi.hoisted(() => ({
 
 import { cleanupUserData } from '../../lib/user-cleanup';
 import type { Env } from '../../types';
+import { clearCloudflareConnection, connectCloudflare, disconnectCloudflare, getCloudflareConnectionStatus, getValidCloudflareToken, storeCloudflareConnection } from '../../lib/cloudflare-token';
+import { beginCloudflareCredentialWrite, readCloudflareCredential, writeCloudflareDeployKeys } from '../../lib/deploy-credentials';
 import { getContainer } from '@cloudflare/containers';
 
 const mockGetContainer = vi.mocked(getContainer);
@@ -167,7 +169,7 @@ describe('cleanupUserData', () => {
     const owned = [
       `session:${bucketName}:abcdef0123456789`,
       `storage-stats:${bucketName}`, `presets:${bucketName}`, `user-prefs:${bucketName}`,
-      `llm-keys:${bucketName}`, `deploy-keys:${bucketName}`, `timekeeper:${bucketName}`,
+      `llm-keys:${bucketName}`, `deploy-keys:${bucketName}`, `deploy-github:${bucketName}`, `timekeeper:${bucketName}`,
       `r2-regime:${bucketName}`, `pushsub:${bucketName}:subscription`, `r2token:${email}`,
     ];
     const user = { role: 'user', addedBy: 'setup', addedAt: '2025-01-01' };
@@ -364,6 +366,190 @@ describe('cleanupUserData', () => {
     expect(await mockKV.get(`r2token:${email}`)).toBeNull();
   });
 
+  it.each([true, false])('REQ-AGENT-018: lost KV acknowledgement leaves credential state recoverable (connected=%s)', async connected => {
+    const env = createEnv();
+    if (connected) await storeCloudflareConnection(env, bucketName, { source: 'pat', accessToken: 'cf-existing', accountId: 'original' });
+    else await clearCloudflareConnection(env, bucketName);
+    mockKV._store.set('setup:cloudflare_oauth_client_id', 'cf-client');
+    mockKV._set('setup:cloudflare_oauth_client_secret', { secret: 'cf-secret' });
+    const put = mockKV.put.getMockImplementation()!;
+    mockKV.put.mockImplementation(async (key, value, options) => {
+      await put(key, value, options);
+      if (String(value).includes('candidate-access')) throw new Error('KV write acknowledgement lost');
+    });
+    try {
+      await expect(storeCloudflareConnection(env, bucketName, { source: 'oauth', accessToken: 'candidate-access',
+        refreshToken: 'candidate-refresh', accountId: 'candidate-account' })).rejects.toThrow();
+      if (connected) expect((await readCloudflareCredential(env, bucketName)).keys).toMatchObject({ cloudflareAccountId: 'original' });
+    } finally { mockKV.put.mockImplementation(put); }
+    await expect(getCloudflareConnectionStatus(env, bucketName)).resolves.toMatchObject({ connected: true, accountId: 'candidate-account' });
+    await disconnectCloudflare(env, bucketName);
+    expect(await getCloudflareConnectionStatus(env, bucketName)).toEqual({ connected: false });
+    const revoked = mockFetch.mock.calls.filter(([url]) => String(url).endsWith('/oauth2/revoke'))
+      .map(([, init]) => new URLSearchParams(String(init?.body)).get('token'));
+    expect(revoked).toEqual(['candidate-refresh']);
+  });
+
+  it('REQ-AGENT-018: a delayed KV read cannot return a grant after Disconnect', async () => {
+    const env = createEnv();
+    await storeCloudflareConnection(env, bucketName, { source: 'pat', accessToken: 'stale-access' });
+    const entered = deferred();
+    const release = deferred();
+    const read = mockKV.get.getMockImplementation()!;
+    let held = false;
+    mockKV.get.mockImplementation(async (key, type) => {
+      const value = await read(key, type);
+      if (!held && key.startsWith(`deploy-keys:${bucketName}:cloudflare:`)) {
+        held = true;
+        entered.resolve();
+        await release.promise;
+      }
+      return value;
+    });
+    const delayedRead = getValidCloudflareToken(env, bucketName);
+    await entered.promise;
+    try { await disconnectCloudflare(env, bucketName); }
+    finally { release.resolve(); }
+    expect(await delayedRead).toBeNull();
+  });
+
+  it.each(['refresh', 'disconnect'] as const)('REQ-AGENT-018: the owner fences account edits during %s', async operation => {
+    const env = createEnv();
+    const editArrived = deferred();
+    let watchEdit = false;
+    const owners = await attachMcpOwners(env, { before(method) {
+      if (watchEdit && method === 'writeOwnedCloudflareDeployKeys') editArrived.resolve();
+    } });
+    await owners.claim(bucketName, email);
+    mockKV._store.set('setup:cloudflare_oauth_client_id', 'cf-client');
+    mockKV._set('setup:cloudflare_oauth_client_secret', { secret: 'cf-secret' });
+    await storeCloudflareConnection(env, bucketName, { source: 'oauth', accessToken: 'original-access',
+      refreshToken: 'original-refresh', accountId: 'original', expiresAt: Date.now() - 1000 });
+    const providerArrived = deferred();
+    const release = deferred();
+    mockFetch.mockImplementation(async () => {
+      providerArrived.resolve();
+      await release.promise;
+      return Response.json({ access_token: 'rotated-access', refresh_token: 'rotated-refresh', expires_in: 3600 });
+    });
+    const pending = operation === 'refresh' ? getValidCloudflareToken(env, bucketName) : disconnectCloudflare(env, bucketName);
+    await providerArrived.promise;
+    const before = await readCloudflareCredential(env, bucketName);
+    watchEdit = true;
+    const edit = writeCloudflareDeployKeys(env, bucketName, { ...before.keys, cloudflareAccountId: 'other' }, undefined, before.revision)
+      .then(() => 'saved', (error: unknown) => error);
+    try { await editArrived.promise; }
+    finally { release.resolve(); }
+    expect(await edit).toMatchObject({ statusCode: 503, code: 'user_cleanup_incomplete' });
+    if (operation === 'refresh') {
+      expect(await pending).toBe('rotated-access');
+      expect((await readCloudflareCredential(env, bucketName)).keys).toMatchObject({ cloudflareAccountId: 'original', cloudflareRefreshToken: 'rotated-refresh' });
+    } else {
+      await pending;
+      expect(await getCloudflareConnectionStatus(env, bucketName)).toEqual({ connected: false });
+    }
+  });
+
+  it.each(['lagging KV', 'encrypted lagging KV', 'expired', 'cleared', 'superseded'] as const)('REQ-AGENT-018: concurrent Cloudflare callers reuse only a current renewal (%s)', async outcome => {
+    const env = createEnv(outcome === 'encrypted lagging KV'
+      ? { ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=' } : undefined);
+    const lagging = outcome.endsWith('lagging KV');
+    const queued = deferred();
+    const admit = deferred();
+    let refreshCalls = 0;
+    const owners = await attachMcpOwners(env, { async before(method) {
+      if (method === 'refreshOwnedCloudflareDeployKeys' && ++refreshCalls === 2) {
+        queued.resolve();
+        await admit.promise;
+      }
+    } });
+    await owners.claim(bucketName, email);
+    mockKV._store.set('setup:cloudflare_oauth_client_id', 'cf-client');
+    mockKV._set('setup:cloudflare_oauth_client_secret', { secret: 'cf-secret' });
+    await storeCloudflareConnection(env, bucketName, { source: 'oauth', accessToken: 'expired',
+      refreshToken: 'previous-refresh', expiresAt: Date.now() - 1000 });
+    const entered = deferred();
+    const release = deferred();
+    const exchanges: string[] = [];
+    mockFetch.mockImplementation(async (input: string) => {
+      exchanges.push(new URL(input).pathname);
+      entered.resolve();
+      await release.promise;
+      return Response.json({ access_token: 'renewed', refresh_token: 'next-refresh', expires_in: 3600 });
+    });
+    const first = getValidCloudflareToken(env, bucketName);
+    await entered.promise;
+    const second = getValidCloudflareToken(env, bucketName);
+    try { await queued.promise; }
+    finally { release.resolve(); }
+    let restoreClock: (() => void) | undefined;
+    try {
+      expect(await first).toBe('renewed');
+      if (lagging) {
+        const read = mockKV.get.getMockImplementation()!;
+        mockKV.get.mockImplementation(async (key, type) => key.startsWith(`deploy-keys:${bucketName}:cloudflare:`) ? null : read(key, type));
+      } else if (outcome === 'expired') {
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_001);
+        restoreClock = () => clock.mockRestore();
+      } else if (outcome === 'cleared') {
+        await disconnectCloudflare(env, bucketName);
+      } else {
+        await storeCloudflareConnection(env, bucketName, { source: 'pat', accessToken: 'replacement' });
+      }
+      admit.resolve();
+      expect(await second).toBe(lagging ? 'renewed' : null);
+    } finally {
+      admit.resolve();
+      restoreClock?.();
+    }
+    expect(exchanges).toEqual(outcome === 'cleared' ? ['/oauth2/token', '/oauth2/revoke'] : ['/oauth2/token']);
+  });
+
+  it('REQ-AGENT-018: Disconnect reconciles a pending write without a status request', async () => {
+    const env = createEnv();
+    mockKV._store.set('setup:cloudflare_oauth_client_id', 'cf-client');
+    mockKV._set('setup:cloudflare_oauth_client_secret', { secret: 'cf-secret' });
+    mockKV.put.mockRejectedValueOnce(new Error('KV temporarily unavailable'));
+    await expect(storeCloudflareConnection(env, bucketName, { source: 'oauth', accessToken: 'pending-access',
+      refreshToken: 'pending-refresh' })).rejects.toThrow();
+    await disconnectCloudflare(env, bucketName);
+    expect(await getCloudflareConnectionStatus(env, bucketName)).toEqual({ connected: false });
+    expect(mockFetch.mock.calls.map(([url, init]) => [new URL(String(url)).pathname,
+      new URLSearchParams(String(init?.body)).get('token')])).toEqual([['/oauth2/revoke', 'pending-refresh']]);
+  });
+
+  it('REQ-AGENT-018: failed retirement after revocation does not restore the grant', async () => {
+    const env = createEnv();
+    mockKV._store.set('setup:cloudflare_oauth_client_id', 'cf-client');
+    mockKV._set('setup:cloudflare_oauth_client_secret', { secret: 'cf-secret' });
+    await storeCloudflareConnection(env, bucketName, { source: 'oauth', accessToken: 'active' });
+    mockKV.delete.mockRejectedValueOnce(new Error('KV retirement temporarily unavailable'));
+    await expect(disconnectCloudflare(env, bucketName)).rejects.toThrow();
+    expect(await getCloudflareConnectionStatus(env, bucketName)).toEqual({ connected: false });
+    expect(await getValidCloudflareToken(env, bucketName)).toBeNull();
+    await disconnectCloudflare(env, bucketName);
+    expect(mockFetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/oauth2/revoke']);
+  });
+
+  it('REQ-AUTH-018 AC3: bucket cleanup can retry after a versioned Cloudflare grant is revoked', async () => {
+    mockKV._store.set('setup:account_id', 'test-account-id');
+    mockKV._store.set('setup:cloudflare_oauth_client_id', 'cf-client');
+    mockKV._set('setup:cloudflare_oauth_client_secret', { secret: 'cf-secret' });
+    const env = createEnv();
+    await storeCloudflareConnection(env, bucketName, { source: 'oauth', accessToken: 'cf-before-cleanup' });
+    const requests: string[] = [];
+    mockFetch.mockImplementation(async (input: string) => {
+      const path = new URL(input).pathname;
+      requests.push(path);
+      if (path === '/oauth2/revoke') return new Response(null, { status: 200 });
+      return new Response(null, { status: requests.length === 2 ? 409 : 404 });
+    });
+    await expect(cleanupUserData(email, env)).rejects.toThrow('Bucket deletion could not be confirmed');
+    expect(await mockKV.get(`deploy-keys:${bucketName}`)).toBeNull();
+    await expect(cleanupUserData(email, env)).resolves.toMatchObject({ bucketDeleted: true });
+    expect(requests.filter(path => path === '/oauth2/revoke')).toEqual(['/oauth2/revoke']);
+  });
+
   it('retries bucket deletion when objects were emptied and first DELETE returns BucketNotEmpty', async () => {
     mockKV._store.set('setup:account_id', 'test-account-id');
     // emptyR2Bucket deleted objects, triggering retry logic
@@ -485,13 +671,14 @@ describe('cleanupUserData', () => {
 
   it.each(['success', 'github', 'cloudflare'] as const)(
     'REQ-AUTH-018 AC3 / REQ-SEC-003 AC6: provider %s preserves storage authority until revocation and retry converges', async failure => {
-      // Real provider helpers read this shared KV entry (not an R2 object).
-      const credentials = {
-        githubToken: 'gho_retry', githubTokenSource: 'oauth',
+      // Real provider helpers read these per-provider KV records, not R2.
+      const github = { githubToken: 'gho_retry', githubTokenSource: 'oauth' };
+      const cloudflare = {
         cloudflareApiToken: 'cf_access', cloudflareTokenSource: 'oauth',
         cloudflareRefreshToken: 'cf_refresh', cloudflareAccountId: 'user-account',
       };
-      mockKV._set(`deploy-keys:${bucketName}`, credentials);
+      mockKV._set(`deploy-keys:${bucketName}`, cloudflare);
+      mockKV._set(`deploy-github:${bucketName}`, github);
       mockKV._set(`user:${email}`, { role: 'user' });
       mockKV._set(`r2token:${email}`, { tokenId: 'retry-token', bucketName });
       mockKV._store.set('setup:cloudflare_oauth_client_id', 'cf-client');
@@ -554,11 +741,8 @@ describe('cleanupUserData', () => {
         expect(scopedTokenActive).toBe(true);
         expect(await mockKV.get(`r2token:${email}`, 'json')).toMatchObject({ tokenId: 'retry-token' });
         expect(await mockKV.get(`user:${email}`)).not.toBeNull();
-        expect(await mockKV.get(`deploy-keys:${bucketName}`, 'json')).toMatchObject(
-          failure === 'github' ? credentials : {
-            cloudflareApiToken: 'cf_access', cloudflareRefreshToken: 'cf_refresh',
-          },
-        );
+        expect(await mockKV.get(`deploy-keys:${bucketName}`, 'json')).toEqual(cloudflare);
+        expect(await mockKV.get(`deploy-github:${bucketName}`, 'json')).toEqual(failure === 'github' ? github : null);
         failedProvider = null;
       }
 
@@ -578,11 +762,11 @@ describe('cleanupUserData', () => {
 
   // REQ-GITHUB-005: offboarding revokes the user's GitHub token AT GitHub (same
   // revoke+clear as POST /api/github/disconnect), not just a local KV delete.
-  it('REQ-GITHUB-005: revokes the GitHub token at GitHub, then deletes the deploy-keys entry', async () => {
+  it('REQ-GITHUB-005: revokes the GitHub token at GitHub, then deletes the deploy-github entry', async () => {
     mockKV._store.set('setup:account_id', 'test-account-id');
-    // A connected GitHub token (app source) lives in the deploy-keys entry.
-    // Stored plaintext — no ENCRYPTION_KEY in the test env (getAndDecrypt reads it back).
-    mockKV._set(`deploy-keys:${bucketName}`, { githubToken: 'gho_secret', githubTokenSource: 'app' });
+    // A connected GitHub token (app source) lives in the deploy-github entry.
+    // Stored plaintext — no ENCRYPTION_KEY in the test env (the credential reader reads it back).
+    mockKV._set(`deploy-github:${bucketName}`, { githubToken: 'gho_secret', githubTokenSource: 'app' });
 
     const env = createEnv({ GITHUB_APP_CLIENT_ID: 'app-cid', GITHUB_APP_CLIENT_SECRET: 'app-sec' } as Partial<Env>);
     await cleanupUserData(email, env);
@@ -593,23 +777,178 @@ describe('cleanupUserData', () => {
     );
     expect(revokeCall).toBeDefined();
     expect((revokeCall![1] as RequestInit).method).toBe('DELETE');
-    // The deploy-keys entry holding the token is removed.
-    expect(await mockKV.get(`deploy-keys:${bucketName}`)).toBeNull();
+    // The deploy-github entry holding the token is removed.
+    expect(await mockKV.get(`deploy-github:${bucketName}`)).toBeNull();
+  });
+
+  it.each(['update', 'clear'] as const)('offboarding after a Cloudflare %s revokes both GitHub grants and retains failed revocations', async change => {
+    const legacyKey = `deploy-keys:${bucketName}`;
+    const currentKey = `deploy-github:${bucketName}`;
+    const userKey = `user:${email}`;
+    mockKV._set(userKey, { role: 'user' });
+    mockKV._set(legacyKey, { githubToken: 'old-oauth-grant', githubTokenSource: 'oauth', cloudflareApiToken: 'old-cf-pat' });
+    mockKV._set(currentKey, { githubToken: 'current-app-grant', githubTokenSource: 'app' });
+    const appEnv = { GITHUB_APP_CLIENT_ID: 'app-cid', GITHUB_APP_CLIENT_SECRET: 'app-sec' };
+    const env = createEnv(appEnv);
+    if (change === 'clear') await clearCloudflareConnection(env, bucketName);
+    else await storeCloudflareConnection(env, bucketName, { accessToken: 'new-cf-pat', source: 'pat' });
+    const revocations: string[][] = [];
+    let allowLegacyRevoke = false;
+    mockFetch.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      const match = new URL(input instanceof Request ? input.url : String(input)).pathname.match(/^\/applications\/([^/]+)\/token$/);
+      if (!match) return new Response('{}');
+      const token = JSON.parse(String(init?.body)).access_token as string;
+      revocations.push([match[1]!, token]);
+      const accepted = token === 'old-oauth-grant' ? match[1] === 'oauth-cid' && allowLegacyRevoke
+        : token === 'current-app-grant' && match[1] === 'app-cid';
+      return new Response(null, { status: accepted ? 204 : 503 });
+    });
+
+    await expect(cleanupUserData(email, env)).rejects.toMatchObject({ code: 'user_cleanup_incomplete' });
+    expect(revocations).toEqual([['app-cid', 'current-app-grant']]);
+    expect(await mockKV.get(legacyKey, 'json')).toMatchObject({ githubToken: 'old-oauth-grant' });
+    expect(await mockKV.get(userKey)).not.toBeNull();
+    mockKV._store.set('setup:github_oauth_client_id', 'oauth-cid');
+    mockKV._set('setup:github_oauth_client_secret', { secret: 'oauth-sec' });
+    await expect(cleanupUserData(email, env)).rejects.toThrow();
+    expect(await mockKV.get(legacyKey, 'json')).toMatchObject({ githubToken: 'old-oauth-grant' });
+    expect(await mockKV.get(userKey)).not.toBeNull();
+    allowLegacyRevoke = true;
+    await cleanupUserData(email, env);
+    expect(revocations).toEqual([['app-cid', 'current-app-grant'], ['oauth-cid', 'old-oauth-grant'], ['oauth-cid', 'old-oauth-grant']]);
+    expect(await mockKV.get(legacyKey)).toBeNull();
+    expect(await mockKV.get(currentKey)).toBeNull();
+    expect(await mockKV.get(userKey)).toBeNull();
+  });
+
+  it.each(['deploy-keys', 'deploy-github'])('an unreadable %s record stops offboarding and preserves retry data', async prefix => {
+    const key = `${prefix}:${bucketName}`;
+    const userKey = `user:${email}`;
+    const r2Key = `r2token:${email}`;
+    const ciphertext = 'v1:unreadable-fixture';
+    mockKV._set(userKey, { role: 'user' });
+    mockKV._set(r2Key, { tokenId: 'scoped-retry', bucketName });
+    mockKV._store.set(key, ciphertext);
+    await expect(cleanupUserData(email, createEnv())).rejects.toMatchObject({ code: 'user_cleanup_incomplete' });
+    expect(await mockKV.get(key)).toBe(ciphertext);
+    expect(await mockKV.get(userKey)).not.toBeNull();
+    expect(await mockKV.get(r2Key, 'json')).toMatchObject({ tokenId: 'scoped-retry' });
+    expect(mockEmptyR2Bucket).not.toHaveBeenCalled();
+  });
+
+  it.each(['accessible account', 'lookup failure', 'no accounts'] as const)('offboarding rejects a Cloudflare exchange that completes in the retired owner epoch (%s)', async discovery => {
+    const key = `deploy-keys:${bucketName}`;
+    const userKey = `user:${email}`;
+    mockKV._set(userKey, { role: 'user' });
+    mockKV._store.set('setup:cloudflare_oauth_client_id', 'cf-client');
+    mockKV._set('setup:cloudflare_oauth_client_secret', { secret: 'cf-secret' });
+    const exchangeStarted = deferred();
+    const releaseExchange = deferred();
+    const revoked: string[] = [];
+    mockFetch.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.pathname === '/oauth2/token') {
+        exchangeStarted.resolve();
+        await releaseExchange.promise;
+        return Response.json({ access_token: 'late-access', refresh_token: 'late-refresh', expires_in: 3600 });
+      }
+      if (url.pathname === '/client/v4/accounts') {
+        if (discovery === 'lookup failure') return new Response(null, { status: 503 });
+        return Response.json({ success: true, result: discovery === 'no accounts' ? [] : [{ id: 'account', name: 'Account' }] });
+      }
+      if (url.pathname === '/oauth2/revoke') revoked.push(new URLSearchParams(String(init?.body)).get('token')!);
+      return new Response('{}');
+    });
+    const env = createEnv();
+    const connection = connectCloudflare(env, bucketName, 'authorization-code', 'https://app/callback')
+      .then(() => 'saved', () => 'rejected');
+    try {
+      await exchangeStarted.promise;
+      await cleanupUserData(email, env);
+    } finally {
+      releaseExchange.resolve();
+      await connection;
+    }
+    expect(await connection).toBe('rejected');
+    expect(revoked).toEqual(['late-refresh']);
+    expect(await mockKV.get(key)).toBeNull();
+    expect(await mockKV.get(userKey)).toBeNull();
+  });
+
+  it('offboarding drains a paused Cloudflare write before removing the shared credential record', async () => {
+    const key = `deploy-keys:${bucketName}`;
+    const userKey = `user:${email}`;
+    const enteredCleanup = deferred();
+    const env = createEnv({ OAUTH_CLIENT_ID: 'oauth-cid', OAUTH_CLIENT_SECRET: 'oauth-sec' });
+    const owners = await attachMcpOwners(env, { before(method) {
+      if (method === 'cleanupOwnedUser') enteredCleanup.resolve();
+    } });
+    await owners.claim(bucketName, email);
+    mockKV._set(userKey, { role: 'user' });
+    mockKV._set(key, { githubToken: 'legacy-oauth', githubTokenSource: 'oauth', cloudflareApiToken: 'prior-pat' });
+    const effects: string[] = [];
+    // Synchronous fixture boundary at the start of the deletion preflight.
+    const usage = env.USAGE_DB;
+    let preflightSeen = false;
+    Object.defineProperty(env, 'USAGE_DB', { configurable: true, get() {
+      if (!preflightSeen) effects.push('cleanup preflight');
+      preflightSeen = true;
+      return usage;
+    } });
+    mockFetch.mockImplementation(async (input: string | URL | Request) => {
+      if (String(input).includes('/applications/oauth-cid/token')) effects.push('revoke');
+      return new Response('{}');
+    });
+    const paused = deferred();
+    const release = deferred();
+    const put = mockKV.put.getMockImplementation()!;
+    let pauseNextWrite = true;
+    mockKV.put.mockImplementation(async (...args) => {
+      if (pauseNextWrite && args[0].startsWith(`${key}:cloudflare:`)) {
+        pauseNextWrite = false;
+        paused.resolve();
+        await release.promise;
+        await put(...args);
+        effects.push('save');
+        return;
+      }
+      return put(...args);
+    });
+    const save = storeCloudflareConnection(env, bucketName, { source: 'pat', accessToken: 'paused-pat' });
+    await paused.promise;
+    const cleanup = cleanupUserData(email, env);
+    await enteredCleanup.promise;
+    try {
+      await expect(storeCloudflareConnection(env, bucketName, { source: 'pat', accessToken: 'late-pat' }))
+        .rejects.toMatchObject({ code: 'user_cleanup_incomplete' });
+      // The later epoch probe must pass through the owner's native identity
+      // read before it can refuse. By then cleanup has passed its own identity
+      // read, so without the drain it has already entered preflight.
+      await expect(beginCloudflareCredentialWrite(env, bucketName)).rejects.toMatchObject({ code: 'user_cleanup_incomplete' });
+      expect(effects).toEqual([]);
+    } finally {
+      release.resolve();
+      try { await Promise.all([save, cleanup]); }
+      finally { Object.defineProperty(env, 'USAGE_DB', { configurable: true, writable: true, value: usage }); }
+    }
+    expect(effects).toEqual(['save', 'cleanup preflight', 'revoke']);
+    expect(await mockKV.get(key)).toBeNull();
+    expect(await mockKV.get(userKey)).toBeNull();
   });
 
   it('REQ-AUTH-018 AC3: offboarding retains provider retry credentials and user after failed revocation', async () => {
     mockKV._set(`user:${email}`, { role: 'user' });
-    mockKV._set(`deploy-keys:${bucketName}`, { githubToken: 'gho_retry', githubTokenSource: 'oauth' });
+    mockKV._set(`deploy-github:${bucketName}`, { githubToken: 'gho_retry', githubTokenSource: 'oauth' });
     mockFetch.mockImplementation((input: string | URL | Request) => Promise.resolve(new Response('{}', {
       status: String(input).includes('/applications/') ? 503 : 200,
     })));
     const env = createEnv({ OAUTH_CLIENT_ID: 'oauth-cid', OAUTH_CLIENT_SECRET: 'oauth-sec' } as Partial<Env>);
     await expect(cleanupUserData(email, env)).rejects.toThrow();
-    expect(await mockKV.get(`deploy-keys:${bucketName}`, 'json')).toMatchObject({ githubToken: 'gho_retry' });
+    expect(await mockKV.get(`deploy-github:${bucketName}`, 'json')).toMatchObject({ githubToken: 'gho_retry' });
     expect(await mockKV.get(`user:${email}`)).not.toBeNull();
     mockFetch.mockResolvedValue(new Response('{}', { status: 200 }));
     await cleanupUserData(email, env);
-    expect(await mockKV.get(`deploy-keys:${bucketName}`)).toBeNull();
+    expect(await mockKV.get(`deploy-github:${bucketName}`)).toBeNull();
     expect(await mockKV.get(`user:${email}`)).toBeNull();
   });
 

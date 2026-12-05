@@ -220,6 +220,7 @@ const OnboardingPage: Component = () => {
               identity={conn.github().identity}
               connectUrl={githubConnectUrl()}
               onDisconnect={() => { void conn.disconnectGithub(); }}
+              customScopesEnabled={conn.github().customScopesEnabled}
               tierOptions={{ tiers: GITHUB_TIERS, selected: githubTier(), onSelect: (v) => setGithubTier(v) }}
             />
           </div>
@@ -247,6 +248,7 @@ const OnboardingPage: Component = () => {
               accounts={conn.cloudflare().accounts}
               selectedAccountId={conn.cloudflare().accountId}
               onSelectAccount={(id) => { void conn.selectCloudflareAccount(id); }}
+              customScopesEnabled={conn.cloudflare().customScopesEnabled}
               tierOptions={{ tiers: CLOUDFLARE_TIERS, selected: cfTier(), onSelect: (v) => setCfTier(v) }}
               retryAuthorization={cloudflareReturn === 'error' || cloudflareReturn === 'no-accounts'}
               onRetryAccounts={cloudflareReturn === 'select-account'

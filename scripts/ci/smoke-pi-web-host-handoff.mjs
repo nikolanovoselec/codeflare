@@ -169,7 +169,7 @@ export default pi => {
   }
 }
 
-async function reopenTerminal(cwd, owner, released, readSwitch, exercise) {
+async function reopenTerminal(cwd, owner, released, readSwitch, exercise, expectedOutput = reply) {
   // Consume the exact issued ticket in a real PTY, without depending on the
   // full Classic launcher or Herdr pane setup in this minimal image.
   assert.ok(existsSync('/usr/bin/script'), 'isolated image must provide the script PTY driver');
@@ -187,7 +187,7 @@ async function reopenTerminal(cwd, owner, released, readSwitch, exercise) {
   try {
     await until('native TUI opens the exact saved branch', async () => {
       if (cli.exitCode !== null) throw new Error('native Pi exited before opening');
-      return ['active', 'complete'].includes((await readSwitch()).phase) && existsSync(terminalPath) && output.includes(reply);
+      return ['active', 'complete'].includes((await readSwitch()).phase) && existsSync(terminalPath) && (!expectedOutput || output.includes(expectedOutput));
     });
     const terminal = json(terminalPath);
     assert.deepEqual(identity(terminal), owner.binding);
@@ -287,7 +287,6 @@ async function qualify(ambiguous) {
     proxy.upgrade(req, socket, head);
   });
   let startupEvents;
-  let expectUnconfirmedDispatch = false;
   let qualificationFailure;
   const occupiedGateway = createServer((_req, res) => res.writeHead(503).end());
   const startupLogs = [];
@@ -776,6 +775,7 @@ export default function (pi) {
     let stop;
     let nativePid, processAtChatOpen;
     const aborts = [];
+    let loseAbortAcknowledgment = !ambiguous;
     // Observe the real private control HTTP calls used by the coordinator.
     globalThis.fetch = async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input);
@@ -788,13 +788,22 @@ export default function (pi) {
       if (closing) stop = { beforeStop: owner() };
       const response = await nativeFetch(input, init);
       if (url.origin !== stock || !response.ok) return response;
-      if (url.pathname === `${ref}/abort`) aborts.push({ ...await response.clone().json(), body: JSON.parse(init.body),
-        parked: !existsSync(resume) });
+      if (url.pathname === `${ref}/abort`) {
+        if (loseAbortAcknowledgment) {
+          loseAbortAcknowledgment = false;
+          await response.body?.cancel();
+          return new Response(null, { status: 503 });
+        }
+        aborts.push({ ...await response.clone().json(), body: JSON.parse(init.body), parked: !existsSync(resume) });
+      }
       if (url.pathname === catalog && (await response.clone().json()).runtime === 'busy') busyChecks++;
       if (closing) stop.stopped = (await response.clone().json()).stopped;
       return response;
     };
     let failedLoginRequest;
+    let losePromptAcknowledgment = false;
+    let failProjectRead = false;
+    let failMetadataWrites = false;
     {
       // Decorate a real response at the local transport boundary, as the
       // fixture must not change the pinned stock artifact or its policies.
@@ -807,13 +816,30 @@ export default function (pi) {
           return upstream;
         }
         if (options.hostname === '127.0.0.1' && options.port === PI_WEB_PORT && options.path === '/api/projects') {
+          if (failProjectRead) {
+            const request = new PassThrough();
+            request.once('finish', () => request.emit('error', Object.assign(new Error('fixture reset'), { code: 'ECONNRESET' })));
+            return request;
+          }
           return nativeHttpRequest(options, response => {
             response.headers['content-security-policy'] = ["default-src 'none'", 'sandbox'];
             response.headers['x-frame-options'] = ['SAMEORIGIN', 'DENY'];
             receive(response);
           });
         }
-        if (!ambiguous || options.path !== `${ref}/prompt` || options.method !== 'POST') {
+        if (failMetadataWrites && options.port === PI_WEB_PORT && options.method === 'POST'
+            && (options.path === `${ref}/unread/acknowledge` || options.path === `${ref}/notifications/dismiss`)) {
+          const request = new PassThrough();
+          request.once('finish', () => {
+            if (options.path.endsWith('/acknowledge')) {
+              receive(Object.assign(Readable.from(['{"error":"fixture temporarily unavailable"}']), { statusCode: 503, headers: {} }));
+            } else {
+              request.emit('error', Object.assign(new Error('fixture lost response'), { code: 'ECONNRESET' }));
+            }
+          });
+          return request;
+        }
+        if (!losePromptAcknowledgment || options.path !== `${ref}/prompt` || options.method !== 'POST') {
           return nativeHttpRequest(options, receive);
         }
         // Lose only the browser proxy's prompt acknowledgment, after the genuine stock call accepts it.
@@ -1024,6 +1050,29 @@ export default function (pi) {
         assert.equal(lastInput(), beforeTree, 'read-only Tree does not advance the idle input clock');
       }
     }
+    if (ambiguous) {
+      for (let turn = 0; turn < 2; turn++) {
+        assert.equal((await prompt(seed)).accepted, true);
+        await until('two saved branches can be distinguished', async () => await writer() === 'idle' &&
+          messages(readFileSync(path, 'utf8')).filter(message => message.role === 'assistant').length === turn + 1);
+      }
+      const entries = readFileSync(path, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line));
+      const firstReply = entries.find(entry => entry.type === 'message' && entry.message.role === 'assistant');
+      const diskTail = entries.at(-1).id;
+      await until('Chat reports the latest branch before navigation', () => chat().leaf === diskTail);
+      await api(`${ref}/tree/navigate`, 200, { cwd, targetId: firstReply.id, expectedLeafId: diskTail, summary: { mode: 'none' } });
+      await until('Chat selects an older branch without changing the disk tail', () => chat().leaf === firstReply.id);
+      assert.equal(JSON.parse(readFileSync(path, 'utf8').trimEnd().split('\n').at(-1)).id, diskTail);
+      losePromptAcknowledgment = true;
+    } else {
+      failProjectRead = true;
+      await api('/api/projects', 503);
+      failProjectRead = false;
+      failMetadataWrites = true;
+      await api(`${ref}/unread/acknowledge`, 503, { cwd, catalogId: 'fixture', throughCompletionOrder: 1 });
+      await api(`${ref}/notifications/dismiss`, 503, { cwd, daemonInstanceId: 'fixture', notificationId: 'fixture' });
+      failMetadataWrites = false;
+    }
     const saved = readFileSync(path, 'utf8');
     const requestId = randomUUID();
     assert.equal((await prompt(held, ambiguous ? 503 : 200)).accepted, ambiguous ? undefined : true);
@@ -1036,23 +1085,30 @@ export default function (pi) {
       status.pendingDialogs?.length ?? 0], [false, false, false, 0, 0], 'ordinary status looks idle during a real input hook');
     assert.equal(await writer(), 'busy');
 
-    if (ambiguous) {
-      writeFileSync(resume, '');
-      await until('stock writer really returns to idle', async () => await writer() === 'idle');
-    }
-    // REQ-AGENT-272 AC2/AC3/AC6: only the real switch may stop and transfer the writer.
+    // Only the real switch may stop and transfer the writer.
     await api('/_switch', 202, { generation, requestId, target: 'terminal' });
     if (ambiguous) {
-      await until('ambiguous dispatch refuses transfer', async () => (await readSwitch()).phase === 'failed');
-      assert.equal((await readSwitch()).surface, 'chat');
-      assert.equal(await writer(), 'idle');
-      assert.equal((await health()).activeSessions, 1);
-      assert.equal(owner().terminalTicket, undefined);
-      assert.equal(stop, undefined);
-      assert.notEqual(chat().released, true);
+      // Leave the input hook parked. An unacknowledged prompt must not force
+      // the user to finish it before switching, or be replayed in Code.
+      const ticket = await until('Code opens after the owned Chat services exit', () => {
+        const current = owner();
+        return current.phase === 'opening' && current.target === 'terminal' && current.terminalTicket && current;
+      }, 35_000);
+      assert.equal(ticket.requestId, requestId);
+      assert.deepEqual(ticket.binding, identity(source));
+      await assert.rejects(nativeFetch(`${stock}/api/sessiond/health`, { signal: AbortSignal.timeout(2000) }));
       assert.equal(readFileSync(path, 'utf8'), saved);
-      assert.deepEqual(calls, []);
-      expectUnconfirmedDispatch = true;
+      assert.deepEqual(calls, [seed, seed]);
+      const savedLeaf = JSON.parse(saved.trimEnd().split('\n').at(-1)).id;
+      assert.notEqual(chat().leaf, savedLeaf);
+      await reopenTerminal(cwd, ticket, { leaf: savedLeaf }, readSwitch, async (stdin, native) => {
+        const state = await readSwitch();
+        assert.equal(state.surface, 'terminal');
+        assert.equal(state.resumedFromSavedBranch, true);
+        stdin.write('\x04');
+        await until('Code quits normally after forced Chat termination', () => terminal().instance === native.instance && terminal().quit === true);
+      }, null);
+      console.log('PI_WEB_HOST_AMBIGUOUS_DISPATCH_TERMINATED');
       return;
     }
 
@@ -1096,7 +1152,9 @@ export default function (pi) {
     assert.ok(transcript.startsWith(saved), 'release preserves the previous transcript bytes');
 
     const { leaf, expectedCalls } = await reopenTerminal(cwd, ticket, released, readSwitch, async (stdin, native) => {
-      assert.equal((await readSwitch()).surface, 'terminal');
+      const state = await readSwitch();
+      assert.equal(state.surface, 'terminal');
+      assert.equal(state.resumedFromSavedBranch, undefined, 'metadata failures must not force Chat termination');
       const settled = await nativeFetch(`${origin}${prefix}/_switch?generation=${generation}`, { headers: {
         'x-forwarded-host': new URL(origin).host, 'x-forwarded-proto': 'http', 'x-codeflare-pi-generation': String(generation),
       }, signal: AbortSignal.timeout(8000) });
@@ -1174,6 +1232,37 @@ export default function (pi) {
       writeFileSync(foreign, `${JSON.stringify({ ...header, id: foreignId })}\n`, { flag: 'wx' });
       assert.ok((await request(stock, `/api/sessions?${query}`)).some(row => row.id === foreignId));
       assert.ok(!(await api(`/api/sessions?${query}`)).some(row => row.id === foreignId));
+      // The stock unread snapshot is machine-wide. Embedded Chat may see only its current row.
+      for (const sessionId of [id, foreignId]) {
+        await request(stock, `/api/sessions/${sessionId}/unread`, 200, { cwd });
+      }
+      // Simulate a populated stock catalog without creating unrelated transcripts.
+      const previousRequest = http.request;
+      http.request = (options, receive) => previousRequest(options, response => {
+        if (options.port !== PI_WEB_PORT || options.path !== '/api/machines/local/sessions/unread') {
+          receive(response);
+          return;
+        }
+        void (async () => {
+          const chunks = [];
+          for await (const chunk of response) chunks.push(chunk);
+          const catalog = JSON.parse(Buffer.concat(chunks));
+          for (let i = 0; i < 40; i++) {
+            catalog.sessions.push({ sessionId: randomUUID(), cwd: '/' + 'x'.repeat(30_000),
+              completionOrder: 100 + i, completedAt: new Date().toISOString() });
+          }
+          const payload = JSON.stringify(catalog);
+          assert.ok(Buffer.byteLength(payload) > 1024 * 1024);
+          receive(Object.assign(Readable.from([payload]), { statusCode: response.statusCode, headers: response.headers }));
+        })().catch(error => receive(Readable.from((async function* () { throw error; })())));
+      });
+      const unread = await api('/api/machines/local/sessions/unread').finally(() => { http.request = previousRequest; });
+      assert.deepEqual(unread.sessions.map(row => ({ id: row.sessionId, cwd: row.cwd })), [{ id, cwd }]);
+      const acknowledged = await api(`/api/machines/local/sessions/${id}/unread/acknowledge`, 200, {
+        cwd, catalogId: unread.catalogId, throughCompletionOrder: unread.sessions[0].completionOrder,
+      });
+      assert.deepEqual(acknowledged.sessions, [], 'acknowledging the active row must not expose the foreign unread row');
+      await api('/api/machines/local/sessions/unread?cwd=%2Fwrong', 409);
       // Unknown history and raw stock creation must not retire the source.
       await api('/_intent', 409, selectIntent(foreignId));
       await api('/_intent', 409, { ...newIntent, cwd: '/wrong' });
@@ -1194,6 +1283,7 @@ export default function (pi) {
       assert.notEqual(newId, id);
       const next = `/api/sessions/${newId}`;
       await stale(original, `${ref}/prompt`, { cwd, text: 'stale prompt' });
+      await stale(original, '/api/machines/local/sessions/unread');
       await stale(original, '/_intent', newIntent);
       await api(`${ref}/transcript-snapshot?${query}`, 409);
       const fresh = api(`${next}/transcript-snapshot?${query}`, 200, undefined, 20_000);
@@ -1419,7 +1509,23 @@ export default function (pi) {
         return state.phase === 'failed' && state.requestId === rapidReturn;
       });
       assert.equal((await health()).activeSessions, 0);
-      await proxy.close(); // Both confirmed writers released; the rapid return did not start another.
+      const postQuitRelease = chat();
+      // Emulate rerunning the command printed in the original pane; the new
+      // launcher registers the old quit ticket without another browser POST.
+      writeFileSync(wrapperPath, JSON.stringify({ generation, pid: process.pid,
+        startTime: wrapperStat.slice(wrapperStat.lastIndexOf(')') + 2).split(' ')[19], pane: 'classic',
+        rearmTicket: quitTicket.terminalTicket }));
+      const reopenedTicket = await until('post-quit registration resumes the original Code switch', () => {
+        const state = owner();
+        return state.phase === 'opening' && state.requestId === rapidReturn
+          && state.terminalTicket !== quitTicket.terminalTicket && state;
+      });
+      await reopenTerminal(cwd, reopenedTicket, postQuitRelease, readSwitch, async (stdin, native) => {
+        assert.equal((await readSwitch()).surface, 'terminal');
+        stdin.write('\x04');
+        await until('rearmed Code quits with its own receipt', () => terminal().instance === native.instance && terminal().quit === true);
+      });
+      await proxy.close();
       console.log('PI_WEB_HOST_NATIVE_QUIT_OK');
     }
   } catch (error) {
@@ -1434,15 +1540,13 @@ export default function (pi) {
     writeFileSync(resume, '');
     writeFileSync(nativeResume, '');
     const retire = proxy.close();
-    const retirement = expectUnconfirmedDispatch ? assert.rejects(retire, { message: 'Could not retire the Pi writer' }) : retire;
     try {
-      await Promise.all([retirement, close(server), close(modelServer), close(occupiedGateway)]).catch(error => {
+      await Promise.all([retire, close(server), close(modelServer), close(occupiedGateway)]).catch(error => {
         if (qualificationFailure && qualificationFailure !== error) {
           throw new AggregateError([qualificationFailure, error], 'Host handoff and cleanup both failed');
         }
         throw error;
       });
-      if (expectUnconfirmedDispatch) console.log('PI_WEB_HOST_AMBIGUOUS_DISPATCH_BLOCKED');
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

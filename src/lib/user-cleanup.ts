@@ -6,7 +6,7 @@
  */
 import type { Env } from '../types';
 import { getBucketOwnerStub, resolveBucketName } from './access';
-import { getPushSubPrefix, listAllKvKeys, getPreferencesKey, getLlmKeysKey, getDeployKeysKey, getTimekeeperKey, getRegimeStateKey, SETUP_KEYS } from './kv-keys';
+import { getPushSubPrefix, listAllKvKeys, getPreferencesKey, getLlmKeysKey, getTimekeeperKey, getRegimeStateKey, SETUP_KEYS } from './kv-keys';
 import { D1SessionRepository } from './session-repository';
 import { getContainerId } from './container-helpers';
 import { getContainer } from '@cloudflare/containers';
@@ -19,7 +19,8 @@ import { AppError, toError } from './error-types';
 import { tombstoneUsageUser } from './admin-usage';
 import { getAndDecrypt, getOrImportKey } from './kv-crypto';
 import { disconnectGithub } from './github-token';
-import { disconnectCloudflare } from './cloudflare-token';
+import { revokeCloudflareConnection } from './cloudflare-token';
+import { deleteOwnerDeployCredentials, readCloudflareKeysForCleanup, type CloudflareCredentialRevision } from './deploy-credentials';
 
 const logger = createLogger('user-cleanup');
 
@@ -66,7 +67,7 @@ async function deleteUserKvEntries(normalizedEmail: string, bucketName: string, 
     env.KV.delete(`presets:${bucketName}`),
     env.KV.delete(getPreferencesKey(bucketName)),
     env.KV.delete(getLlmKeysKey(bucketName)),
-    env.KV.delete(getDeployKeysKey(bucketName)),
+    deleteOwnerDeployCredentials(env, bucketName),
     env.KV.delete(getTimekeeperKey(bucketName)),
     env.KV.delete(getRegimeStateKey(bucketName)),
     ...pushSubscriptionKeys.map(({ name }) => env.KV.delete(name)),
@@ -205,7 +206,8 @@ export async function cleanupUserData(email: string, env: Env): Promise<CleanupR
 
 /** Internal runner: the verified owner closes admission after preflight, before destruction. */
 export async function runOwnedUserCleanup(normalizedEmail: string, bucketName: string, env: Env,
-  beginOffboarding: () => Promise<void>): Promise<CleanupResult> {
+  beginOffboarding: () => Promise<CloudflareCredentialRevision | null>,
+  markCloudflareCleared: () => Promise<void>): Promise<CleanupResult> {
   try {
     await tombstoneUsageUser(env.USAGE_DB, normalizedEmail, new Date().toISOString());
   } catch {
@@ -225,12 +227,15 @@ export async function runOwnedUserCleanup(normalizedEmail: string, bucketName: s
   const cryptoKey = await getOrImportKey(env);
   const r2TokenData = await getAndDecrypt<{ tokenId?: string; accessKeyId?: string; secretAccessKey?: string }>(env.KV, `r2token:${normalizedEmail}`, cryptoKey);
 
-  await beginOffboarding();
+  const cloudflareKeys = await beginOffboarding().then(revision => readCloudflareKeysForCleanup(env, bucketName, revision)).catch(() => {
+    throw new AppError('user_cleanup_incomplete', 503, 'Cloudflare credential could not be verified for cleanup');
+  });
   const deletedSessions = await deleteSessionsAndContainers(bucketName, env);
   // Confirm provider revocation before destroying storage or its scoped access.
   // A provider failure must retain credentials and data for an authorized retry.
   await disconnectGithub(env, bucketName, { strictOffboarding: true });
-  await disconnectCloudflare(env, bucketName);
+  await revokeCloudflareConnection(env, cloudflareKeys);
+  await markCloudflareCleared();
   const tokenDeleted = await deleteR2Token(accountId, r2TokenData, env);
   const bucketDeleted = await deleteR2Bucket(bucketName, accountId, normalizedEmail, env);
   if (!bucketDeleted) {

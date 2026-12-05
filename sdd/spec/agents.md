@@ -534,6 +534,7 @@ These compatibility anchors resolve dated changelog references to retired review
 4. A cancelled reminder does not start model inference. <!-- @impl: scripts/patch-pi-native-model-display.mjs::patchPiNativeModelDisplay --> <!-- @test: scripts/ci/smoke-pi-web-handoff.mjs (REQ-AGENT-294: SDK cancellation skips inference and retains queued context) --> <!-- @test: scripts/ci/smoke-pi-web-handoff.mjs (REQ-AGENT-294: CLI cancellation skips inference and retains queued context) -->
 5. Starting or explicitly resuming a Goal sends the full contract to the agent without adding it to visible chat. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenOwnedPromptRuntime --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: starting and resuming Goal deliver the full contract without echoing it in chat) -->
 6. Altered or stale internal Goal prompts cannot start work or replace ordinary input. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenOwnedPromptLifecycle --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: altered and stale hidden Goal prompts do not start work or replace ordinary input) -->
+7. Pi surfaces that support notifications show one fixed **Goal reminder fired** notice per automatic reminder dispatched, without the Goal text. <!-- @impl: scripts/patch-pi-goal-review-control.mjs::patchHiddenReminderRuntime --> <!-- @manual --> <!-- @test: host/__tests__/pi-goal-review-control-patch.test.js (REQ-AGENT-299: ${surface} gets one fixed notice per dispatched automatic reminder) -->
 
 **Constraints:** None.
 
@@ -541,7 +542,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Dependencies:** [REQ-AGENT-294](#req-agent-294-managed-goal-continuation-safety)
 
-**Verification:** Automated: [Prepared Goal runtime](../../host/__tests__/pi-goal-review-control-patch.test.js), [SDK and CLI cancellation](../../scripts/ci/smoke-pi-web-handoff.mjs)
+**Verification:** Automated: [Prepared Goal runtime](../../host/__tests__/pi-goal-review-control-patch.test.js), [SDK and CLI cancellation](../../scripts/ci/smoke-pi-web-handoff.mjs); Manual: [Goal reminder acceptance across Pi surfaces](../../documentation/lanes/preseed.md#vibe-goal-reminder-acceptance)
 
 **Status:** Implemented
 
@@ -1018,21 +1019,23 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Acceptance Criteria:**
 
 1. For eligible Classic Pi, Start uses the saved writer surface even with an empty request body. The [session preference contract](#req-agent-276-vibe-and-code-workspace-preference) governs how that surface is selected and retained. <!-- @test: src/__tests__/routes/container-lifecycle.test.ts (REQ-AGENT-272 AC1: forwards $terminalMode $surface with Start body $body) --> <!-- @test: src/__tests__/routes/session-workspace.test.ts (REQ-AGENT-272 AC1: explicit Chat cannot override Herdr mode; ordinary Pi creation still works) --> <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: src/routes/container/lifecycle.ts::app --> <!-- @test: host/__tests__/entrypoint-tab-autostart.test.js (REQ-AGENT-272 AC1: a fresh Chat-first Classic boot does not create a CLI conversation) --> <!-- @test: host/__tests__/prewarm-orphan-expiry.test.js (REQ-AGENT-272 AC1: Classic Terminal starts after profile restore while cloning continues) -->
-2. Classic switches to the same conversation and branch, including an empty conversation, only after the previous writer closes. A failed transfer keeps the binding; if a destination may have obtained write access, another writer cannot start until ownership is resolved. <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-273: a possibly consumed native re-entry remains fenced) --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272: an unconfirmed Chat startup retirement cannot dispatch another writer) --> <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime --> <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272 AC2: an empty conversation switches without another prompt) --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272 AC2: an ambiguous launch rejects new owners until the original launch is resolved) --> <!-- @test: host/__tests__/entrypoint-tab-autostart.test.js (REQ-AGENT-272 AC2: a configured secondary Classic Pi never receives the primary conversation) --> <!-- @test: host/__tests__/prewarm-orphan-expiry.test.js (REQ-AGENT-272 AC2: idle ${mode} primary remains available for a Chat-to-Terminal switch after orphan expiry) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
+2. Classic opens the same conversation, even if empty, only after the previous writer closes. A failed transfer keeps the binding. If the destination might hold write access, no other writer starts until ownership is resolved. <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-273: a possibly consumed native re-entry remains fenced) --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272: an unconfirmed Chat startup retirement cannot dispatch another writer) --> <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime --> <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272 AC2: an empty conversation switches without another prompt) --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272 AC2: an ambiguous launch rejects new owners until the original launch is resolved) --> <!-- @test: host/__tests__/entrypoint-tab-autostart.test.js (REQ-AGENT-272 AC2: a configured secondary Classic Pi never receives the primary conversation) --> <!-- @test: host/__tests__/prewarm-orphan-expiry.test.js (REQ-AGENT-272 AC2: idle ${mode} primary remains available for a Chat-to-Terminal switch after orphan expiry) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
 3. Switching surfaces blocks new prompts and automatically stops current execution without waiting for a normal reply. <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272 AC3: ${source} requests abort before ${target} may open the saved conversation) -->
 4. Above the phone breakpoint, open Vibe Chat keeps the same-width session header directly above the frame. The pair is centered except during [tablet keyboard fit](#req-agent-292-tablet-chat-keyboard-fit). <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--chat --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 5. Only the authenticated owner using the current eligible generation reaches that generation’s Chat transport. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (REQ-AGENT-272 AC5: submits, reads, and cancels only the owned generation’s exact handoff request) --> <!-- @test: src/__tests__/container/terminal-ws-relay.test.ts (REQ-AGENT-272 AC5: reconnect after Pi web’s private process exits cannot start a new generation) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (REQ-AGENT-272 AC5: stale stock prompts and reconnects cannot attach to a replacement writer) -->
-6. Cancel switch can preserve the current turn only before Abort is committed. <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272 AC6: cancellation before abort keeps the turn; after abort it cannot undo the stop) --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-272 AC3+AC6: stopping fences the terminal and aborts the admitted pre-stream turn before release) -->
+6. A cancellation request to the handoff API can preserve the current turn only before Abort is committed. <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272 AC6: cancellation before abort keeps the turn; after abort it cannot undo the stop) --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-272 AC3+AC6: stopping fences the terminal and aborts the admitted pre-stream turn before release) -->
 7. Chat opens even when the restored profile contains the bundled Pi Web Workflows registration. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (verifyRestoredBundledWorkflows) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#pi-chat-handoff-acceptance -->
 
 **Constraints:**
 
 - [REQ-AGENT-287](#req-agent-287-empty-and-restored-vibe-layout) owns responsive panel sizing.
+- Unread snapshots in embedded Chat expose only the current conversation and workspace. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
 - Pi Chat handoff is available only in Classic Terminal workspaces. <!-- @impl: src/container/pi-web.ts::isPiWebEligible --> <!-- @test: src/__tests__/container/session-stop.test.ts (REQ-AGENT-272 AC1: the DO refuses a handoff Start with $stored stored and $requested requested) --> <!-- @test: host/__tests__/repository-restore-order.test.js (REQ-TERM-033 AC2: real host prewarm waits for restored snapshot bytes and the init flag) -->
 - Malformed nonempty JSON is rejected before Start claims the session. <!-- @test: src/__tests__/routes/container-lifecycle.test.ts (rejects malformed nonempty Start JSON before claiming the session) -->
-- Use unmodified pi-web and the installed Pi runtime.
+- Use the pinned Pi Web server and installed Pi runtime without changing writer admission or transcript persistence.
 - A live turn does not move between processes.
 - Default open paths, independently opened panes and VS Code retain their behavior and Git capabilities.
+- [REQ-AGENT-311](#req-agent-311-vibe-to-code-switch-recovery) owns recovery after an interrupted switch.
 - [REQ-AGENT-273](#req-agent-273-pi-handoff-continuity) owns handoff feedback and native re-entry.
 - [REQ-AGENT-274](#req-agent-274-stock-pi-chat-controls) owns retained stock controls.
 - [REQ-AGENT-275](#req-agent-275-classic-pi-chat-startup) owns startup readiness and frame reload.
@@ -1057,13 +1060,13 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Acceptance Criteria:**
 
-1. While a switch is pending, the destination mode label shuffles using the Dashboard title effect unless reduced motion is requested. Announce the pending destination without adding visible status text or a spinner. <!-- @impl: web-ui/src/components/PiWorkspaceMode.tsx::PiWorkspaceMode --> <!-- @test: web-ui/src/__tests__/components/PiWorkspaceMode.test.tsx (shows pending feedback in the destination option while retaining the current mode) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
+1. Announce the pending destination without reading the shuffled loading text. <!-- @impl: web-ui/src/components/PiWorkspaceMode.tsx::PiWorkspaceMode --> <!-- @test: web-ui/src/__tests__/components/PiWorkspaceMode.test.tsx (shows pending feedback in the destination option while retaining the current mode) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
 2. Passive refresh or reconnect cannot acquire a writer or wake a stopped container. While visible, passive surface reads poll every 30 seconds when settled and every second during handoff. Hidden tabs pause those reads and refresh on return. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/hooks/usePiWebSurface.test.ts (REQ-AGENT-273: slows settled status reads, pauses while hidden, and observes handoff promptly) --> <!-- @test: web-ui/src/__tests__/hooks/usePiWebSurface.test.ts (REQ-AGENT-273: reconciles a locally pending switch in a continuously visible tab) --> <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272 AC2+AC5: an admitted web request cannot outlive the writer or let a stale tab reopen it) --> <!-- @test: src/__tests__/container/terminal-ws-relay.test.ts (REQ-AGENT-272 AC5: reconnect after Pi web’s private process exits cannot start a new generation) -->
-3. The destination opens the saved history without replaying the interrupted prompt or queue. <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272 AC3: ${source} requests abort before ${target} may open the saved conversation) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
+3. Normal handoff preserves the selected branch; [forced recovery](#req-agent-311-vibe-to-code-switch-recovery) opens the last saved branch. Neither path replays the interrupted prompt or queue. <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272 AC3: ${source} requests abort before ${target} may open the saved conversation) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
 4. Terminal text recovered by Abort returns as an editable, unsent draft. <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
 5. Ordinary quit returns to a usable shell in the same Terminal pane. <!-- @manual: documentation/lanes/terminal-and-ide.md#quit-and-reopen-native-pi -->
 6. Explicit Terminal re-entry opens the exact saved transcript after the previous writer exits. If interrupted, the shell stays selected and re-entry is retryable only after the unused launch is safely revoked. <!-- @impl: host/src/pi-web-runtime.ts::rearmSelectedTerminal --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-273: a safely revoked native re-entry leaves Terminal selected) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#quit-and-reopen-native-pi -->
-7. Returning from Chat after an ordinary quit resumes the exact transcript only when a fresh launcher is ready in the original Terminal pane. <!-- @impl: host/src/pi-web-runtime.ts::waitingWrapper --> <!-- @manual: documentation/lanes/terminal-and-ide.md#quit-and-reopen-native-pi -->
+7. Returning from Chat after an ordinary quit resumes the original switch and exact transcript when a fresh launcher registers in the original Terminal pane, without a separate retry click. <!-- @impl: host/src/pi-web-runtime.ts::rearmSelectedTerminal --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps the original native terminal reachable while the Host waits for a new launcher registration) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#quit-and-reopen-native-pi -->
 
 **Constraints:** [REQ-AGENT-280](#req-agent-280-attachment-gated-workspace-reveal) owns destination display readiness.
 
@@ -1071,9 +1074,34 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
 
-**Verification:** Automated: [Mode dropdown](../../web-ui/src/__tests__/components/PiWorkspaceMode.test.tsx), [Workspace panes](../../web-ui/src/__tests__/components/Layout.test.tsx), [Chat panel](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Host handoff coordinator](../../host/__tests__/pi-web-handoff.test.js), [DO relay](../../src/__tests__/container/terminal-ws-relay.test.ts); Manual: [Switch one writer at a time](../../documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time), [Quit and reopen native Pi](../../documentation/lanes/terminal-and-ide.md#quit-and-reopen-native-pi)
+**Verification:** Automated: [Mode dropdown](../../web-ui/src/__tests__/components/PiWorkspaceMode.test.tsx), [Workspace panes](../../web-ui/src/__tests__/components/Layout.test.tsx), [Chat panel](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Host handoff coordinator](../../host/__tests__/pi-web-handoff.test.js), [DO relay](../../src/__tests__/container/terminal-ws-relay.test.ts), [Packaged handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs); Manual: [Switch one writer at a time](../../documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time), [Quit and reopen native Pi](../../documentation/lanes/terminal-and-ide.md#quit-and-reopen-native-pi)
 
 **Status:** Planned
+
+---
+
+### REQ-AGENT-311: Vibe-to-Code switch recovery
+
+**Intent:** Cancel interrupted Chat work and recover Code without asking the user to retry the same switch.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. An explicit switch shares one retry across transient Abort and idle-observation failures, only when no Chat operation is unconfirmed. <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @test: host/__tests__/pi-web-handoff.test.js (Vibe-to-Code shares one transient retry across Abort and idle observation (${failures})) --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272: an unconfirmed Chat operation keeps Code fenced) -->
+2. If normal release fails, the Host confirms exit of the workspace-owned Chat services and verifies the same saved transcript before opening Code on its last saved branch without replaying work. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272: Code stays closed if fallback cannot confirm Chat exited) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
+3. Forced recovery reports the last saved branch in Code without a manual retry; a current switch or status error takes precedence. <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272: an explicit Code switch terminates stuck Chat and resumes its saved conversation) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps the original native terminal reachable while the Host waits for a new launcher registration) -->
+4. Status observation confirms a late Code launch only with the original writer receipt and never requests another writer. <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272: a late exact Code receipt completes the switch without another launch) -->
+
+**Constraints:** Failed passive metadata reads, unread acknowledgments, or notification dismissals do not mark Chat work unconfirmed. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
+
+**Verification:** Automated: [Host coordinator](../../host/__tests__/pi-web-handoff.test.js), [Packaged handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Workspace layout](../../web-ui/src/__tests__/components/Layout.test.tsx)
+
+**Status:** Implemented
 
 ---
 
@@ -1087,7 +1115,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 1. Retain the outgoing view until Code connects or Vibe clears the stock loading gate. Vibe can appear sooner for a native startup question or after frame retries are exhausted under AC6. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps Vibe visible after Host confirms Code until its terminal attaches) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps the repository restore notice visible across Classic Chat and Terminal switches) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (restores the matching Chat attachment gate without replaying a %s handoff) -->
 2. Code reveal selects the already-connected destination pane, including an off-grid fallback, without remounting or reconnecting within the same session generation. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/components/TerminalArea.tsx::TerminalArea --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps Vibe visible after Host confirms Code until its terminal attaches) --> <!-- @test: web-ui/src/__tests__/components/Terminal.test.tsx (keeps the prepared tiled socket through Code reveal and retires it on workspace change) -->
-3. The workspace mode menu does not show a cancel action during a waiting switch. <!-- @impl: web-ui/src/components/PiWorkspaceMode.tsx::PiWorkspaceMode --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps the source Chat during a waiting switch without a cancel button) -->
+3. The browser offers no cancel action during a workspace switch, even when the mode menu is unavailable. <!-- @impl: web-ui/src/components/PiWebSwitchControls.tsx::PiWebSwitchControls --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-280 AC3: never offers browser cancellation even without the mode menu) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps the source Chat during a waiting switch without a cancel button) -->
 4. Returning to the same session generation during an unfinished Terminal-to-Chat handoff keeps Code visible until Chat attaches, subject to the reveal exceptions in AC1 and AC6. Returning does not request another writer. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (restores the matching Chat attachment gate without replaying a %s handoff) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
 5. On return to the same session generation before the Host reports the interrupted Terminal-to-Chat handoff, the workspace mode control stays disabled while the original switch request is still outstanding. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (restores the matching Chat attachment gate without replaying a %s handoff) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
 6. If the Host confirms a Code-to-Vibe switch but the destination exhausts frame retries, reveal the same Chat attachment without requesting another writer, showing recovery controls, or marking startup ready. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (reveals the confirmed Vibe destination after exhausting frame retries without reopening a writer) -->
@@ -1105,6 +1133,41 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 ---
 
+### REQ-AGENT-312: Workspace switch shade
+
+**Intent:** Show switch progress without letting workspace clicks affect the outgoing view.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. During a surface switch, dim only the workspace with a 50% black shade. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/styles/layout.css::.layout-switch-shade = rgb(0 0 0 / 50%) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
+2. The shade blocks workspace clicks and makes covered terminal tabs inert while leaving header navigation usable. <!-- @impl: web-ui/src/styles/layout.css::.layout-switch-shade --> <!-- @impl: web-ui/src/components/TerminalTabs.tsx::TerminalTabs --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (locks the covered terminal tabs until a failed Vibe switch clears the shade) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
+3. Hide the shade while a native startup question is shown, and remove it when the destination is revealed or the switch fails. On failure, restore input only to a confirmed source. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps the source Chat during a waiting switch without a cancel button) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps Vibe visible after Host confirms Code until its terminal attaches) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps the repository restore notice visible across Classic Chat and Terminal switches) -->
+4. Use triple the standard status-label text size on desktop; reduce it on narrow screens so each word fits. <!-- @impl: web-ui/src/styles/layout.css::.layout-switch-shade = min(calc(var(--text-xl) * 3), 16vw) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
+5. Shuffle the loading words unless reduced motion is requested. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/lib/use-scramble-text.ts::useScrambleText --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
+6. Ordinary session opening shows neither the switch shade nor the preparation or surface-check placeholders. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (shows provisional %s on a fresh page with Dashboard default %s (%s, effective: %s), then Host %s) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (navigates to the new Vibe clone from the %s picker (%s)) -->
+7. On the shade, center stacked **LOADING VIBES** or **LOADING TERMINAL** on black labels. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @impl: web-ui/src/styles/session-status-label.css::.session-status-label__word = #000 --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
+
+**Constraints:**
+
+- Ordinary opening preserves [attachment gating](#req-agent-280-attachment-gated-workspace-reveal) and [Start warnings](#req-agent-279-direct-vibe-session-launch).
+- On reportable unavailability after an observed status or while explicit Chat startup is pending, use the surface-read diagnostic only if neither Stop-and-reopen guidance nor a switch error takes precedence. <!-- @impl: web-ui/src/components/Layout.tsx::piWebProblem --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-AGENT-286: gives Stop and reopen guidance when the released Chat destination cannot be prepared) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps the open Chat stable across a transient status failure without hiding sustained failure) -->
+- While the startup progress screen is shown, keep the Chat panel and any diagnostic it contains hidden. <!-- @impl: web-ui/src/components/TerminalArea.tsx::TerminalArea --> <!-- @test: web-ui/src/__tests__/components/TerminalArea.test.tsx (keeps the standard startup screen until Open reveals Chat, without mounting a native terminal) -->
+- Retain the [settled Chat polling behavior](#req-agent-277-retained-chat-on-dashboard-return): suppress the first transient failure and show sustained unavailability without replacing the frame. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @impl: web-ui/src/components/Layout.tsx::piWebProblem --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps the open Chat stable across a transient status failure without hiding sustained failure) -->
+- Retain the error when the visible Chat panel rejects a supplied attachment. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (REQ-AGENT-272 AC5: never mounts an old, foreign, or malformed Chat frame for the current generation) -->
+- [Automatic Chat frame retries](#req-agent-275-classic-pi-chat-startup) do not show a recovery message or button.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-280](#req-agent-280-attachment-gated-workspace-reveal)
+
+**Verification:** Automated: [Layout.test.tsx](../../web-ui/src/__tests__/components/Layout.test.tsx); Manual: [Switch one writer at a time](../../documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time)
+
+**Status:** Implemented
+
+---
+
 ### REQ-AGENT-287: Empty and restored Vibe layout
 
 **Intent:** Keep the composer easy to find in a fresh conversation without shrinking a restored conversation.
@@ -1113,13 +1176,13 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Acceptance Criteria:**
 
-1. A ready, empty Chat without an open side pane starts with the composer centered and no history space, even if its history becomes ready after early measurements. On capable images, size the preloaded empty frame before enabling Open. <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (sizes late empty history before making the preloaded frame available to Open) --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts an empty history that becomes ready after startup sampling ends, without reloading) -->
+1. A ready, empty Chat without an open side pane starts compact with no history space, even if its history becomes ready after early measurements. On capable images, size the preloaded empty frame before enabling Open. <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (sizes late empty history before making the preloaded frame available to Open) --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts an empty history that becomes ready after startup sampling ends, without reloading) -->
 2. The first visible message expands compact Chat from its center to its normal limits. Reduced motion skips the animation. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 3. A restored Chat with populated history opens at full size. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-4. On phones, compact Chat centers in the space below the top-edge session header. Expanding Chat does not move that header. <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--chat --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+4. With the keyboard closed, the compact panel and header center together above the phone breakpoint ([tablet keyboard placement](#req-agent-292-tablet-chat-keyboard-fit)). On phones, only the edge-to-edge compact panel with its gray outline centers below the header; expanding Chat leaves the header at the top. <!-- @impl: web-ui/src/styles/pi-web-chat.css::.layout-workspace--chat --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 5. On phones, opening or resizing the keyboard keeps ready empty Chat compact while its controls fit (AC7); focusing or typing without sending does not expand history. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps an empty Chat usable when the visual viewport shrinks (tablet: %s)) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 6. Returning to a live Chat after screen lock refits the existing frame to the visible viewport without reopening the conversation. <!-- @impl: web-ui/src/components/PiWebChat.tsx::PiWebChat --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (refits the existing Chat frame on %s without a viewport resize event) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-7. If an empty Chat measurement would clip the composer or status controls, Chat uses its normal size rather than collapsing or reloading. It remeasures when those controls finish layout, including when they mount after the transcript. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts when composer and status finish layout after the empty history has mounted) -->
+7. If an empty Chat measurement would clip the composer or status controls, Chat uses its normal size rather than collapsing or reloading. It remeasures when those controls finish layout, including when they mount after the transcript. Rotation refits the footer without requiring keyboard interaction. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts when composer and status finish layout after the empty history has mounted) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps an empty Chat usable when the visual viewport shrinks (tablet: %s)) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
 **Constraints:**
 
@@ -1133,7 +1196,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Dependencies:** [REQ-AGENT-280](#req-agent-280-attachment-gated-workspace-reveal)
 
-**Verification:** Automated: [Chat sizing fallback](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Automated: [Delayed history and preloaded Open sizing](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Planned
 
@@ -1141,13 +1204,15 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 ### REQ-AGENT-310: Empty Vibe picker sizing
 
-**Intent:** Give dialogs room without abandoning the compact empty transcript.
+**Intent:** Give transient controls and feedback room without abandoning the compact empty transcript.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. Empty Vibe uses its normal height while a modal picker or active extension dialog is open, including model, reasoning and `/advisor`. On dismissal it can return to compact height without reloading if no visible history, open side pane or remaining dialog requires the normal height. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+1. Empty Vibe uses its normal height while a modal picker or active extension dialog is open, including model, reasoning and `/advisor`. After dismissal it returns to compact height without reloading when nothing else requires normal height. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+2. Typing a slash prefix in empty Vibe expands the frame as soon as suggestions appear, so options can be read and selected. Dismissing the list restores compact height if nothing else needs the space. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+3. An expanded notification tray in empty Vibe leaves room for the composer and footer at normal frame height. Collapsing the tray restores compact height in the same frame when nothing else needs the space. <!-- @impl: web-ui/src/components/PiWebChat.tsx::watchCompactHistory --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (compacts only ready empty history and expands in place on the first message) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
 **Constraints:** None.
 
@@ -1230,13 +1295,15 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Constraints:**
 
-- Chat-first service preparation follows profile restore and never opens a writer.
-- The Chat document preloads its static startup modules without requesting transcript data or a writer. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDocument --> <!-- @test: scripts/ci/smoke-pi-web-candidate.mjs (verifyStartupModulePreloads) -->
-- Passive document preload and Abort before a writer opens do not start the writer deadline; the first scoped writer-opening request does. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
+- Chat-first services start after profile restore without opening a writer.
+- Static module preloads request neither transcript data nor a writer. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDocument --> <!-- @test: scripts/ci/smoke-pi-web-candidate.mjs (verifyStartupModulePreloads) -->
+- Local Chat attachment links naming a project, workspace, and conversation without a tool overlap project and workspace discovery. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDiscovery --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyEmbeddedDiscovery) -->
+- Stock still opens the selected transcript; standalone discovery order is unchanged. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupDiscovery --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+- The writer deadline starts on the first scoped writer-opening request, not passive preload or prior Abort. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
 - Recoverable writer-start failures retry the original handoff at most twice, including across Dashboard navigation. <!-- @impl: web-ui/src/components/Layout.tsx::recoveryFor --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens the retained Chat in place: %s) -->
 - Retry a conflict or unconfirmed switch only after fresh confirmation of the same failed handoff. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens the retained Chat in place: %s) -->
 - Never auto-retry a definitive denial or uncertain writer ownership. <!-- @impl: web-ui/src/hooks/usePiWebSurface.ts::createPiWebSurface --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (opens the retained Chat in place: %s) -->
-- Only revealed Vibe Chat uses the grouped panel; Open retains the existing header and frame. Dashboard, startup, Code, and Terminal retain their own layouts. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (groups the existing header with the same Chat frame only after Open) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps Vibe visible after Host confirms Code until its terminal attaches) -->
+- Only revealed Vibe Chat uses the grouped panel; Open retains its header and frame. Dashboard, startup, Code, and Terminal layouts stay unchanged. <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (groups the existing header with the same Chat frame only after Open) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps Vibe visible after Host confirms Code until its terminal attaches) -->
 - The stock-loader gate is best effort, not proof of live synchronization.
 - [REQ-TERM-049](terminal.md#req-term-049-shared-workspace-startup-progress) owns startup status copy.
 - [REQ-GITHUB-320](github.md#req-github-320-nonblocking-terminal-repository-restore-notice) owns restore outcome reporting and notice lifecycle.
@@ -1245,7 +1312,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
 
-**Verification:** Automated: [Ready and Open](../../web-ui/src/__tests__/components/TerminalArea.test.tsx), [Chat frame](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Restore notification](../../web-ui/src/__tests__/components/Layout.test.tsx), [Stock document preparation](../../scripts/ci/smoke-pi-web-candidate.mjs), [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs); Manual: [Choose the starting writer](../../documentation/lanes/terminal-and-ide.md#choose-the-starting-writer), [Held startup question](../../documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions)
+**Verification:** Automated: [Ready and Open](../../web-ui/src/__tests__/components/TerminalArea.test.tsx), [Chat frame](../../web-ui/src/__tests__/components/PiWebChat.test.tsx), [Restore notification](../../web-ui/src/__tests__/components/Layout.test.tsx), [Stock document preparation](../../scripts/ci/smoke-pi-web-candidate.mjs), [Stock startup discovery](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs); Manual: [Choose the starting writer](../../documentation/lanes/terminal-and-ide.md#choose-the-starting-writer), [Held startup question](../../documentation/lanes/terminal-and-ide.md#check-stale-frames-and-native-questions)
 
 **Status:** Planned
 
@@ -1289,19 +1356,22 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 4. Shutdown cancels in-flight stock service startup requests, including response-body reads, without emitting a boot-failure warning for the cancellation. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (verifyPendingBootRequestCancellation) -->
 5. On successful stock service boot, Host logs cumulative elapsed milliseconds to child launch, observed gateway and daemon listen markers, pair health, package listing, and service readiness. Unobserved listen markers are null and do not gate readiness. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyStockListenTimings) --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (verifyStartupWithoutDaemonMarker) -->
 6. On successful Chat writer confirmation, Host logs elapsed milliseconds for service wait, project/workspace setup, URL publication to first qualifying startup request admission, and admission to writer confirmation. Without observed admission, the last two durations are null, not zero. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) --> The read-only transcript lookup can run alongside project and workspace lookup; both must finish and pass validation before publishing the Chat URL. <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualify) -->
-7. When info logging is enabled, Worker timing logs cover successful authorized stock Chat document GETs and sample other successful stock GETs. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (reports bounded proxy timings only for a successful authorized document) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (samples successful stock GETs but does not time non-success responses) -->
+7. Worker info logs time successful Chat document GETs and sample other successful stock GETs. Worker warnings record classified private Chat proxy failures, excluding expected cancellations, without exposing the diagnostic header to the browser. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (reports bounded proxy timings only for a successful authorized document) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (samples successful stock GETs but does not time non-success responses) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (logs a bounded private Chat failure without disclosing its diagnostic header) --> <!-- @test: host/__tests__/session-wire-protocol.test.js (reports a private Chat deadline when the upstream command body stalls after headers) -->
 
 **Constraints:**
 
-- The previous attempt must be confirmed closed before retry.
-- Do not log raw errors, child output, profile data or response bodies.
+- Confirm the previous Chat startup attempt closed before retrying startup.
+- The first dispatch of a writer-opening Chat read or session mutation uses a fresh socket, and neither operation is replayed. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: host/__tests__/session-wire-protocol.test.js (recovers passive reads and sends writer requests once on a fresh socket) -->
+- After a pre-header reset on a reused socket, retry only a static asset or unread catalog GET once on a fresh socket; a failed passive unread GET does not create writer uncertainty. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: host/__tests__/session-wire-protocol.test.js (recovers passive reads and sends writer requests once on a fresh socket) -->
+- Do not log raw errors, child output, profile data or response bodies. Proxy failure warnings contain only the request category, bounded cause and dispatch duration.
+- Use `snapshot` as the request category for machine-local transcript-snapshot warnings. For buffered replies, classify a private deadline as `timeout` even after upstream headers arrive, provided downstream headers have not been sent.
 - Worker timing data contains only request category and separate durations for authentication, session eligibility, and authorized dispatch through receipt of response headers. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (reports bounded proxy timings only for a successful authorized document) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (samples successful stock GETs but does not time non-success responses) -->
 
 **Priority:** P1
 
 **Dependencies:** [REQ-AGENT-275](#req-agent-275-classic-pi-chat-startup)
 
-**Verification:** Automated: [Handoff coordinator](../../host/__tests__/pi-web-handoff.test.js), [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Stock service smoke](../../scripts/ci/smoke-pi-web-services.mjs), [Worker proxy](../../src/__tests__/routes/pi-web-auth-chain.test.ts)
+**Verification:** Automated: [Handoff coordinator](../../host/__tests__/pi-web-handoff.test.js), [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Stock service smoke](../../scripts/ci/smoke-pi-web-services.mjs), [Worker proxy](../../src/__tests__/routes/pi-web-auth-chain.test.ts), [Host wire protocol](../../host/__tests__/session-wire-protocol.test.js)
 
 **Status:** Planned
 
@@ -1408,7 +1478,8 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 3. The dropdown labels the current mode when it fits on desktop or tablet. Phones and cramped headers use an icon instead. <!-- @impl: web-ui/src/components/PiWorkspaceMode.tsx::PiWorkspaceMode --> <!-- @test: web-ui/src/__tests__/components/PiWorkspaceMode.test.tsx (compacts a desktop selector when Profile leaves too little room and restores it when the header expands) --> <!-- @test: web-ui/src/__tests__/components/PiWorkspaceMode.test.tsx (restores the shorter Vibe label after switching modes without resizing the header) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#workspace-header-acceptance -->
 4. The open dropdown offers **Vibe Mode** and **Code Mode** and visibly marks only the current mode, even during a pending switch. <!-- @impl: web-ui/src/components/PiWorkspaceMode.tsx::PiWorkspaceMode --> <!-- @test: web-ui/src/__tests__/components/PiWorkspaceMode.test.tsx (offers the same exclusive choices in %s form) --> <!-- @test: web-ui/src/__tests__/components/PiWorkspaceMode.test.tsx (shows pending feedback in the destination option while retaining the current mode) -->
 5. Profile is icon-only on Dashboard and workspace headers. The account email appears at the top of the open Profile menu. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (shows the Profile email only at the top of the open workspace menu) --> <!-- @test: web-ui/src/__tests__/components/Dashboard.test.tsx (shows the Profile email only at the top of the open Dashboard menu in %s) -->
-6. An open mode dropdown dismisses and returns focus to its trigger when the destination activates, not when the switch is requested. <!-- @impl: web-ui/src/components/PiWorkspaceMode.tsx::PiWorkspaceMode --> <!-- @test: web-ui/src/__tests__/components/PiWorkspaceMode.test.tsx (shows pending feedback in the destination option while retaining the current mode) --> <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (keeps keyboard focus in the header when a handoff terminal becomes active) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps Vibe visible after Host confirms Code until its terminal attaches) -->
+6. An open mode dropdown stays open when a switch starts and closes on destination activation or switch failure, returning focus to its trigger if usable. <!-- @impl: web-ui/src/components/PiWorkspaceMode.tsx::PiWorkspaceMode --> <!-- @test: web-ui/src/__tests__/components/PiWorkspaceMode.test.tsx (shows pending feedback in the destination option while retaining the current mode) --> <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: web-ui/src/__tests__/hooks/useTerminal.test.ts (keeps keyboard focus in the header when a handoff terminal becomes active) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps Vibe visible after Host confirms Code until its terminal attaches) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (keeps the source Chat during a waiting switch without a cancel button) -->
+7. Pointer input outside the pending dropdown dismisses it. Clicking Dashboard also opens Dashboard. <!-- @impl: web-ui/src/components/PiWorkspaceMode.tsx::PiWorkspaceMode --> <!-- @test: web-ui/src/__tests__/components/PiWorkspaceMode.test.tsx (dismisses the pending dropdown on %s pointer input without consuming the action) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time -->
 
 **Constraints:** None.
 
@@ -1416,7 +1487,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Dependencies:** [REQ-AGENT-276](#req-agent-276-vibe-and-code-workspace-preference)
 
-**Verification:** Automated: [Header](../../web-ui/src/__tests__/components/Header.test.tsx), [Dashboard](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [Mode dropdown](../../web-ui/src/__tests__/components/PiWorkspaceMode.test.tsx); Manual: [Workspace header acceptance](../../documentation/lanes/terminal-and-ide.md#workspace-header-acceptance)
+**Verification:** Automated: [Header](../../web-ui/src/__tests__/components/Header.test.tsx), [Dashboard](../../web-ui/src/__tests__/components/Dashboard.test.tsx), [Mode dropdown](../../web-ui/src/__tests__/components/PiWorkspaceMode.test.tsx); Manual: [Workspace header acceptance](../../documentation/lanes/terminal-and-ide.md#workspace-header-acceptance), [Pending switch navigation](../../documentation/lanes/terminal-and-ide.md#switch-one-writer-at-a-time)
 
 **Status:** Planned
 
@@ -1497,7 +1568,9 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 6. In the Codeflare theme, the session-start summary, composer, model label, and footer token and context counters match the regular message body font size. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 7. In the Codeflare theme, the beginning-of-session summary has space above it. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-**Constraints:** No stock Pi Web patch or change to the required Terminal plugin.
+**Constraints:** Keep the required Terminal plugin loaded and unmodified.
+
+Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-embedded-chat-chrome).
 
 **Priority:** P1
 
@@ -1552,7 +1625,13 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 8. Vibe hides per-session overflow buttons, bulk selection, counts, and cleanup. The Sessions title, session navigation, and New session remain available. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.action-menu-toggle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 9. On mobile, the selected Chat or Files tab keeps its shaded background without an underline. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.mobile-tabs --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyMobileTabSelection) -->
 
-**Constraints:** Chat, Files, Sessions, New session, and the sidebar toggle remain available. No change to stock Pi Web, writer admission, or transcript persistence.
+**Constraints:**
+
+- Chat, Files, Sessions, New session, and the sidebar toggle remain available.
+- Embedded Chat reads the selected notification inbox after receiving the complete transcript snapshot. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+- Embedded Chat makes no background Terminal inventory requests from the badge or panel invalidation. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+- Standalone Pi Web retains Terminal badge and invalidation inventory reads. Startup can read the inbox before the snapshot completes. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStandaloneStartup) -->
+- Writer admission and transcript persistence are unchanged.
 
 **Priority:** P2
 
@@ -1561,6 +1640,29 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Verification:** Automated: [Stock browser navigation](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Planned
+
+---
+
+### REQ-AGENT-314: Chat composer branding
+
+**Intent:** Identify the Codeflare composer without changing its shortcuts.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. The English composer hint starts with “Message Codeflare...” and retains the `/`, `@`, `@ space`, and `#` help. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::brandComposer --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
+2. The accessible editor name is “Message Codeflare” and its accessible hint matches the visible copy. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::brandComposer --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
+
+**Constraints:** No change to Pi Web’s installed client.
+
+**Priority:** P2
+
+**Dependencies:** None.
+
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs)
+
+**Status:** Implemented
 
 ---
 
@@ -1837,7 +1939,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 4. Chat history lists only retained root transcripts associated with the current Codeflare session. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualifyHistory) -->
 5. Deep links, browser history, programmatic selection, and raw stock creation cannot replace the current writer. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualifyHistory) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 6. A retired attachment cannot read or write the conversation even after the user selects the same transcript again. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (qualifyHistory) -->
-7. If an explicit Chat conversation change fails to prepare its transcript after the source writer releases, show Stop and reopen guidance instead of Retry switch. <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272: a rejected candidate cannot reopen or replace the committed transcript) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-AGENT-286: gives Stop and reopen guidance when the released Chat destination cannot be prepared) -->
+7. If an explicit Chat conversation change fails to prepare its transcript after the source writer releases, show Stop and reopen guidance instead of retrying the conversation change. <!-- @impl: host/src/pi-web-handoff.ts::createPiWebHandoff --> <!-- @impl: web-ui/src/components/Layout.tsx::Layout --> <!-- @test: host/__tests__/pi-web-handoff.test.js (REQ-AGENT-272: a rejected candidate cannot reopen or replace the committed transcript) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-AGENT-286: gives Stop and reopen guidance when the released Chat destination cannot be prepared) -->
 
 **Constraints:** Chat history excludes native forks, even when standalone Classic Terminal can resume them.
 
@@ -2203,10 +2305,11 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 4. Deploy credentials are persisted in durable storage scoped to the user's bucket and are encrypted at rest when platform-level credential encryption is configured. <!-- @impl: src/lib/kv-crypto.ts::encryptAndStore --> <!-- @test: src/__tests__/routes/deploy-keys.test.ts (Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)) -->
 5. Non-Enterprise direct credential management discovers Cloudflare accounts from the stored token without manual ID entry, automatically selecting a sole account and returning choices when multiple accounts are accessible. <!-- @impl: src/routes/deploy-keys.ts::app --> <!-- @test: src/__tests__/routes/deploy-keys.test.ts (stores Cloudflare token and auto-selects single account) --> <!-- @test: src/__tests__/routes/deploy-keys.test.ts (returns account list when multiple Cloudflare accounts) -->
 6. Non-Enterprise direct credential management persists an explicit Cloudflare account choice only after validating it against that token. <!-- @impl: src/routes/deploy-keys.ts::app --> <!-- @test: src/__tests__/routes/deploy-keys.test.ts (sets cloudflareAccountId after validating it against the stored token) --> <!-- @test: src/__tests__/routes/deploy-keys.test.ts (rejects a cloudflareAccountId not accessible with the stored token) -->
-7. A direct write that replaces an OAuth grant with a Cloudflare PAT or clears the grant stores none of the previous OAuth source, refresh token, or expiry. <!-- @impl: src/routes/deploy-keys.ts::app --> <!-- @test: src/__tests__/routes/deploy-keys.test.ts (REQ-AGENT-010: an expiring Cloudflare OAuth grant %s by a PAT cannot renew the old grant) -->
+7. A direct write that replaces an OAuth grant with a Cloudflare PAT or clears the grant does not retain the previous OAuth source, refresh token, or expiry in the effective Cloudflare record. <!-- @impl: src/routes/deploy-keys.ts::app --> <!-- @test: src/__tests__/routes/deploy-keys.test.ts (REQ-AGENT-010: an expiring Cloudflare OAuth grant %s by a PAT cannot renew the old grant) -->
 
 **Constraints:**
 
+- If a combined update or clear saves the Cloudflare change but cannot confirm the GitHub change, return `503 DEPLOY_CREDENTIALS_PARTIAL_UPDATE` identifying both outcomes without retrying the write. <!-- @impl: src/routes/deploy-keys.ts::confirmGithubWrite --> <!-- @test: src/__tests__/routes/deploy-keys.test.ts (reports the completed provider when a combined %s cannot confirm GitHub) -->
 - Direct storage is non-Enterprise only; [REQ-ENTERPRISE-306](security.md#req-enterprise-306-enterprise-direct-deploy-credential-boundary) owns Enterprise denial before validation or credential access and excludes legacy token migration or invalidation.
 - Persist only tokens validated against the provider's API; an unreachable provider returns an upstream error and the credential is not stored.
 - A token and account submitted together use one provider validation. <!-- @impl: src/routes/deploy-keys.ts::app --> <!-- @test: src/__tests__/routes/deploy-keys.test.ts (REQ-AGENT-010 AC1/AC6: co-submitted token and downstream account selection reuse a single provider response (%j)) -->
@@ -2476,6 +2579,14 @@ None.
 
 **Constraints:**
 
+- Confirm revocation before clearing. <!-- @impl: src/lib/cloudflare-token.ts::disconnectCloudflare -->
+- Reject stale credential reads and writes after the owner changes the revision. <!-- @impl: src/lib/deploy-credentials.ts::readCloudflareDeployKeys --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-018: confirmed Disconnect stays disconnected when KV serves the previous grant) --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-018: a late Disconnect leaves a newer authorization connected) --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (REQ-AGENT-018: an in-flight refresh cannot restore a disconnected Cloudflare grant) -->
+- Keep the committed grant until its replacement is confirmed. Status retries staged writes without a new exchange. <!-- @impl: src/lib/cloudflare-token.ts::getCloudflareConnectionStatus --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-018: an unconfirmed first grant does not report connected or disconnected) --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (REQ-AGENT-018: lost KV acknowledgement leaves credential state recoverable (connected=%s)) -->
+- Settle a pending grant before Disconnect reports success. <!-- @impl: src/container/index.ts::disconnectOwnedCloudflareDeployKeys --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (REQ-AGENT-018: Disconnect reconciles a pending write without a status request) -->
+- Check the owner’s current credential before revocation or renewal; account changes cannot interrupt those operations. <!-- @impl: src/container/index.ts::withCloudflareCredentialWrite --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (REQ-AGENT-018: the owner fences account edits during %s) -->
+- A confirmed authorization not yet visible in KV reports temporary unavailability, not disconnection. <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-018: status does not claim disconnected before the new authorization is visible in KV) -->
+- Provider revocation failure retains the connection for retry and is visible in Settings. <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-018: failed revocation does not disconnect the saved grant) --> <!-- @test: web-ui/src/__tests__/components/settings/DeployKeysSection.test.tsx (REQ-AGENT-018: failed Disconnect shows an error without hiding the connected grant) -->
+- Failure retiring storage after revocation cannot restore the disconnected grant. <!-- @impl: src/lib/deploy-credentials.ts::CloudflareCredentialStore --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (REQ-AGENT-018: failed retirement after revocation does not restore the grant) -->
 - Must comply with [CON-SEC-003](constraints.md#con-sec-003-credentials-encrypted-at-rest-when-encryption_key-configured)
 
 **Priority:** P1
@@ -2906,23 +3017,24 @@ None.
 
 ### REQ-AGENT-028: Deploy Credential Token-Creation UX
 
-**Intent:** Connecting GitHub and Cloudflare must guide users through scope selection so they grant the smallest scope set that unlocks the features they need, without copy-pasting raw scope strings — the chosen tier flows into the OAuth `scope` parameter.
+**Intent:** The default connection flow for GitHub and Cloudflare guides users through scope selection so they grant the smallest scope set that unlocks the features they need, without copy-pasting raw scope strings — the chosen tier flows into the OAuth `scope` parameter.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. The GitHub connect card offers three scope tiers (Minimal, Recommended, Advanced) with Recommended pre-selected; the selection is sent to the server as the connect URL's `tier` query param. <!-- @impl: web-ui/src/components/OnboardingPage.tsx::OnboardingPage --> <!-- @impl: web-ui/src/components/connect/OAuthConnectCard.tsx::OAuthConnectCard --> <!-- @test: web-ui/src/__tests__/components/OnboardingPage.test.tsx (shows the connect affordance (with the connect URL) for both providers when disconnected) --> <!-- @test: web-ui/src/__tests__/components/connect/OAuthConnectCard.test.tsx (offers the scope tiers as a segmented control + subtitle, encodes the selected tier into the connect URL, and routes changes / REQ-AGENT-028) -->
-2. The Cloudflare connect card offers the same three-tier selector with Recommended pre-selected, sent the same way. <!-- @impl: web-ui/src/components/settings/DeployKeysSection.tsx::DeployKeysSection --> <!-- @impl: web-ui/src/components/OnboardingPage.tsx::OnboardingPage --> <!-- @impl: web-ui/src/components/connect/OAuthConnectCard.tsx::OAuthConnectCard --> <!-- @test: web-ui/src/__tests__/components/settings/DeployKeysSection.test.tsx (requires a user Connect even with a configured client and carries each selected scope tier to OAuth) --> <!-- @test: web-ui/src/__tests__/components/OnboardingPage.test.tsx (shows the connect affordance (with the connect URL) for both providers when disconnected) --> <!-- @test: web-ui/src/__tests__/components/connect/OAuthConnectCard.test.tsx (offers the scope tiers as a segmented control + subtitle, encodes the selected tier into the connect URL, and routes changes / REQ-AGENT-028) -->
-3. The server maps the requested tier to the OAuth `scope` parameter from a backend scope catalog (the catalog never leaves the server); higher tiers are supersets of lower tiers, and the Cloudflare scope always includes `offline_access`. <!-- @impl: src/lib/oauth-scopes.ts::githubScopeForTier --> <!-- @impl: src/lib/oauth-scopes.ts::cloudflareScopeForTier --> <!-- @test: src/__tests__/lib/oauth-scopes.test.ts (githubScopeForTier) --> <!-- @test: src/__tests__/lib/oauth-scopes.test.ts (always requests offline_access and escalates capability with tier) --> <!-- @test: src/__tests__/lib/oauth-scopes.test.ts (normalizeScopeTier) -->
-4. Cloudflare Re-authorize in Settings and Retry authorization for a saved Guided Setup connection offer the same three tiers with no preselection; Continue requires an explicit choice and starts OAuth without disconnecting. <!-- @impl: web-ui/src/components/connect/OAuthConnectCard.tsx::OAuthConnectCard --> <!-- @test: web-ui/src/__tests__/components/settings/DeployKeysSection.test.tsx (REQ-AGENT-018 AC5 / REQ-AGENT-028 AC4: re-authorizes only with a newly chosen permission tier and without disconnecting) --> <!-- @test: web-ui/src/__tests__/components/OnboardingPage.test.tsx (retries OAuth %s with a saved Guided Setup grant only after explicit tier selection) -->
+1. With custom scopes off, the GitHub connect card offers three scope tiers (Minimal, Recommended, Advanced) with Recommended pre-selected; the selection is sent to the server as the connect URL's `tier` query param. <!-- @impl: web-ui/src/components/OnboardingPage.tsx::OnboardingPage --> <!-- @impl: web-ui/src/components/connect/OAuthConnectCard.tsx::OAuthConnectCard --> <!-- @test: web-ui/src/__tests__/components/OnboardingPage.test.tsx (shows the connect affordance (with the connect URL) for both providers when disconnected) --> <!-- @test: web-ui/src/__tests__/components/connect/OAuthConnectCard.test.tsx (offers the scope tiers as a segmented control + subtitle, encodes the selected tier into the connect URL, and routes changes / REQ-AGENT-028) -->
+2. With custom scopes off, the Cloudflare connect card offers the same three-tier selector with Recommended pre-selected, sent the same way. <!-- @impl: web-ui/src/components/settings/DeployKeysSection.tsx::DeployKeysSection --> <!-- @impl: web-ui/src/components/OnboardingPage.tsx::OnboardingPage --> <!-- @impl: web-ui/src/components/connect/OAuthConnectCard.tsx::OAuthConnectCard --> <!-- @test: web-ui/src/__tests__/components/settings/DeployKeysSection.test.tsx (requires a user Connect even with a configured client and carries each selected scope tier to OAuth) --> <!-- @test: web-ui/src/__tests__/components/OnboardingPage.test.tsx (shows the connect affordance (with the connect URL) for both providers when disconnected) --> <!-- @test: web-ui/src/__tests__/components/connect/OAuthConnectCard.test.tsx (offers the scope tiers as a segmented control + subtitle, encodes the selected tier into the connect URL, and routes changes / REQ-AGENT-028) -->
+3. With custom scopes off, the server maps the requested tier to the OAuth `scope` parameter from a backend scope catalog (the catalog never leaves the server); higher tiers are supersets of lower tiers, and all Cloudflare tiers include `offline_access`. <!-- @impl: src/lib/oauth-scopes.ts::githubScopeForTier --> <!-- @impl: src/lib/oauth-scopes.ts::cloudflareScopeForTier --> <!-- @test: src/__tests__/lib/oauth-scopes.test.ts (githubScopeForTier) --> <!-- @test: src/__tests__/lib/oauth-scopes.test.ts (always requests offline_access and escalates capability with tier) --> <!-- @test: src/__tests__/lib/oauth-scopes.test.ts (normalizeScopeTier) -->
+4. With custom scopes off, Cloudflare Re-authorize in Settings and Retry authorization for a saved Guided Setup connection offer the same three tiers with no preselection; Continue requires an explicit choice and starts OAuth without disconnecting. <!-- @impl: web-ui/src/components/connect/OAuthConnectCard.tsx::OAuthConnectCard --> <!-- @test: web-ui/src/__tests__/components/settings/DeployKeysSection.test.tsx (REQ-AGENT-018 AC5 / REQ-AGENT-028 AC4: re-authorizes only with a newly chosen permission tier and without disconnecting) --> <!-- @test: web-ui/src/__tests__/components/OnboardingPage.test.tsx (retries OAuth %s with a saved Guided Setup grant only after explicit tier selection) -->
 5. Cancel in either flow leaves the current connection unchanged. <!-- @impl: web-ui/src/components/connect/OAuthConnectCard.tsx::OAuthConnectCard --> <!-- @test: web-ui/src/__tests__/components/settings/DeployKeysSection.test.tsx (REQ-AGENT-018 AC5 / REQ-AGENT-028 AC4: re-authorizes only with a newly chosen permission tier and without disconnecting) --> <!-- @test: web-ui/src/__tests__/components/OnboardingPage.test.tsx (retries OAuth %s with a saved Guided Setup grant only after explicit tier selection) -->
 6. Guided Setup and Settings expose Cloudflare connection without an advanced-session entitlement. <!-- @impl: web-ui/src/components/OnboardingPage.tsx::OnboardingPage --> <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @test: web-ui/src/__tests__/components/OnboardingPage.test.tsx (shows the connect affordance (with the connect URL) for both providers when disconnected) --> <!-- @test: web-ui/src/__tests__/components/SettingsPanel.test.tsx (offers Cloudflare without GitHub in %s session mode) -->
+7. With custom scopes enabled, Connect and Cloudflare Settings Re-authorize skip the tier picker. <!-- @impl: web-ui/src/components/connect/OAuthConnectCard.tsx::OAuthConnectCard --> <!-- @impl: web-ui/src/components/github/ConnectCard.tsx::ConnectCard --> <!-- @test: web-ui/src/__tests__/components/OnboardingPage.test.tsx (REQ-SETUP-030: opens OAuth directly without tier inputs when custom scopes are enabled) --> <!-- @test: web-ui/src/__tests__/components/GitHubPanel.test.tsx (REQ-SETUP-030: connects directly from the GitHub panel when custom scopes are enabled) --> <!-- @test: web-ui/src/__tests__/components/settings/DeployKeysSection.test.tsx (REQ-SETUP-030: reauthorizes with custom scopes without a picker or disconnect) -->
 
 **Constraints:**
 
 - The client sends only the tier name (untrusted, normalized server-side to a known tier; default `recommended`); the concrete scope strings are defined once, server-side ([REQ-GITHUB-317](github.md#req-github-317-additive-github-connection-and-scope-contract) AC4, [REQ-AGENT-064](#req-agent-064-connect-to-cloudflare-via-oauth)).
-- A GitHub App's permissions are fixed at registration; the tier affects only the OAuth-App path.
+- A GitHub App's permissions are fixed at registration; the tier affects only the OAuth-App path. [REQ-SETUP-030](setup.md#req-setup-030-custom-integration-oauth-scopes) governs administrator-configured overrides.
 
 **Priority:** P1
 
@@ -3215,7 +3327,7 @@ None.
 
 **Acceptance Criteria:**
 
-1. Successful executable push, PR-create, and clone boundaries request one authoritative branch-state evaluation. In Pi, a successful standalone explicit POST to a repository’s pull request collection qualifies only with one attributable receipt identifying the created PR’s web URL in that repository. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful push) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful PR creation without requiring UI) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (qualifies gh api %s %s only with exact creation evidence (%s)) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (uses only matching REST creation receipts in Enterprise (%s, %s)) --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::createdRestPrTarget --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (does not launch local Review for unattributed REST evidence: %s) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (does not stage remote Review for unattributed REST evidence: %s) --> <!-- @test: src/__tests__/lib/operator-review-selector.test.ts (does not dispatch unattributed REST evidence to either Review owner) -->
+1. Successful executable push, PR-create, and clone boundaries request one authoritative branch-state evaluation. Pi accepts standalone REST creation or, outside Enterprise mode, the [documented Bash pipeline](../../documentation/lanes/preseed.md#pi-rest-pr-creation) only with an attributable receipt for the exact PR. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful push) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful PR creation without requiring UI) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (qualifies gh api %s %s only with exact creation evidence (%s)) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (uses only matching REST creation receipts in Enterprise (%s, %s)) --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::createdRestPrTarget --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (does not launch local Review for unattributed REST evidence: %s) --> <!-- @test: src/__tests__/lib/operator-review-remote.test.ts (does not stage remote Review for unattributed REST evidence: %s) --> <!-- @test: src/__tests__/lib/operator-review-selector.test.ts (does not dispatch unattributed REST evidence to either Review owner) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (keeps the local PR creation pipeline inert in Enterprise mode) -->
 2. Evaluation resolves the checked-out branch and local full `HEAD`, then queries that branch's PR without deriving refs from command arguments. Stale discovery cannot replace local identity. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::currentReview --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::queryBranch --> <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::selectOperatorReviewApplicability --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-AGENT-036: stale GraphQL discovery cannot replace the pushed local head) --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-AGENT-036: matching stale remote views cannot authorize a different local head) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (rejects delivery commands targeting another branch, PR, or repository) -->
 3. Review launches only when the PR is open, targets `main`, `master`, or `develop`, names the checked-out branch, and reports local `HEAD` as its exact head. A changed checkout invalidates an in-flight selection. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::currentReview --> <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::selectOperatorReviewApplicability --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-AGENT-036: checkout ${name} change during lookup discards selection) --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-AGENT-036: discovery for a different branch cannot select this checkout) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (fails closed for child sessions, GitHub outages, closed PRs, and detached HEAD) -->
 4. Failed commands other than bounded ambiguous `gh pr create` reconciliation, quoted examples, absent PRs, detached HEAD, ineligible checkouts, unsynchronized remote heads, and acknowledged heads request no work. The Enterprise selector also treats failed tool results as inert instead of reporting a new unavailable boundary. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::registerOperatorReviewSelector --> <!-- @test: preseed/agents/pi/test/operator-review-selection.test.mjs (REQ-AGENT-036: ${name} from ${command} creates no review boundary) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (fails closed for child sessions, GitHub outages, and unrelated pushes) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (fails closed for child sessions, GitHub outages, closed PRs, and detached HEAD) -->
@@ -3227,6 +3339,8 @@ None.
 **Constraints:**
 
 - Command parsing only detects candidates as defined by [REQ-AGENT-063](#req-agent-063-pr-boundary-candidate-detection).
+- Local Pi Review’s Bash pipeline requires a quoted heredoc feeding `jq`, the fixed four-field POST projection, and a receipt whose head and base match the verified PR. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewRestBodyPipeline --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (launches exact PR Review through the selector for a jq request-body pipeline) --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::matchesCreatedPr --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (does not launch Review for a pipeline receipt with a stale %s) -->
+- A valid pipeline receipt for the exact checkout, PR and base can qualify from the same delivery after bounded GitHub head rechecks; an unresolved mismatch stays inert. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::currentReview --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (retries a lagging GitHub head for an exact pipeline receipt) -->
 - Authoritative branch and PR state determine eligibility.
 - An unrelated REST creation leaves the active remote Review running. <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::registerOperatorReviewSelector --> <!-- @test: src/__tests__/lib/operator-review-selector.test.ts (preserves active remote Review on REST selection %s) -->
 - A verified REST candidate gets an unavailable notice only if the checkout still matches; the notice leaves the active remote round running. <!-- @test: src/__tests__/lib/operator-review-selector.test.ts (trusts only a parent-verified exact PR selection, and treats broken/ambiguous response as unavailable) --> <!-- @impl: preseed/agents/pi/extensions/operator-review-selector.ts::registerOperatorReviewSelector --> <!-- @test: src/__tests__/lib/operator-review-selector.test.ts (preserves active remote Review on REST selection %s) -->
@@ -4324,7 +4438,7 @@ None.
 
 **Acceptance Criteria:**
 
-1. The main session can retrieve each completed reviewer’s full findings intact through the [pinned native result tool](https://github.com/gotgenes/pi-packages/blob/a4dd5f7611a2d7687a50899e99be7bd727ddc2b0/packages/pi-subagents/src/tools/get-result-tool.ts#L60) for that exact launch, even when the notification shows only a preview. <!-- @impl: host/__fixtures__/pi-subagents-25.0.5-source.json::execute --> <!-- @test: host/__tests__/pi-subagents-notifications.test.js (REQ-AGENT-059 AC1: native retrieval delivers findings beyond the completion preview) -->
+1. The main session can retrieve each completed reviewer’s full findings intact through the [pinned native result tool](https://github.com/gotgenes/pi-packages/blob/9be171b6abc4653f8a38c410b40ff3e661cf59cb/packages/pi-subagents/src/tools/get-result-tool.ts#L60) for that exact launch, even when the notification shows only a preview. <!-- @impl: host/__fixtures__/pi-subagents-26.0.0-source.json::execute --> <!-- @test: host/__tests__/pi-subagents-notifications.test.js (REQ-AGENT-059 AC1: native retrieval delivers findings beyond the completion preview) -->
 
 **Constraints:**
 
@@ -4414,22 +4528,48 @@ None.
 2. Cloudflare connection and disconnection APIs require active-user authorization; their callback reauthenticates the live session. API access still rejects pending/blocked users in app-owned OIDC modes; credentials never reach the browser. <!-- @impl: src/routes/cloudflare.ts::app --> <!-- @impl: src/middleware/auth.ts::requireActiveUser --> <!-- @impl: src/routes/cloudflare-auth.ts::app --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (GET /auth/cloudflare/connect/callback) --> <!-- @test: src/__tests__/middleware/auth-saas.test.ts (requireActiveUser / REQ-AUTH-005 AC2 (active-tier check, PENDING/BLOCKED responses, outside-SaaS and authMiddleware backward compatibility)) -->
 3. OAuth success saves the new grant and keeps a still-accessible prior account or selects the sole accessible account, based on all account pages. <!-- @impl: src/lib/cloudflare-token.ts::connectCloudflare --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (GET /auth/cloudflare/connect/callback) --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-064 AC3: reauthorization routes and reports the account for a prior selection of %s) -->
 4. A currently valid token is returned, refreshed within the skew window, and fails closed rather than returning a stale token. <!-- @impl: src/lib/cloudflare-token.ts::getValidCloudflareToken --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (getValidCloudflareToken) -->
-5. The connect URL carries a scope `tier`; the server maps it to the OAuth `scope`, with every tier including `analytics.read` and `offline_access` so zone analytics are readable and a refresh token is issued. <!-- @impl: src/lib/oauth-scopes.ts::cloudflareScopeForTier --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (feeds every scope tier into OAuth with Analytics read and offline access) -->
+5. With custom scopes off, the server maps the connect URL's `tier` to the OAuth `scope`, with every tier requesting `workers-scripts.admin` instead of `workers-scripts.write`, plus `analytics.read` for zone analytics and `offline_access` for refresh. <!-- @impl: src/lib/oauth-scopes.ts::cloudflareScopeForTier --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-064 AC5: requests Workers Admin, Analytics read and offline access in every Cloudflare tier) -->
 6. Enterprise supports configured owner Cloudflare OAuth, including its visibility in Settings, independently of administrator Browser Run configuration ([REQ-BROWSER-007](browser-run.md#req-browser-007-enterprise-admin-configured-browser-rendering-token)). <!-- @impl: src/lib/cloudflare-token.ts::getCloudflareProvider --> <!-- @impl: src/routes/cloudflare.ts::app --> <!-- @impl: src/routes/cloudflare-auth.ts::app --> <!-- @impl: src/lib/browser-render-token.ts::applyEnterpriseBrowserToken --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (resolves the configured OAuth client in every deployment mode: %j) --> <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @test: web-ui/src/__tests__/components/enterprise-surface-suppression.test.tsx (REQ-AGENT-018/064: Integrations is not Enterprise-suppressed) -->
 7. The callback rejects forged, expired, or replayed OAuth state before exchanging the code. Valid state is signed, single-use and bound to the initiating owner's bucket. <!-- @impl: src/routes/cloudflare-auth.ts::app --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (GET /auth/cloudflare/connect/callback) -->
 
 **Constraints:**
 
+- Waiting requests for the preceding revision reuse the committed renewal without another exchange only while it remains current and valid. <!-- @impl: src/container/index.ts::refreshOwnedCloudflareDeployKeys --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (REQ-AGENT-018: concurrent Cloudflare callers reuse only a current renewal (%s)) -->
 - One OAuth client per operator account; each user authorizes their own Cloudflare account.
 - The operator's OAuth client must be registered with `token_endpoint_auth_method = client_secret_post`.
 - Only the secret returned at Cloudflare OAuth client creation authenticates; rotated secrets do not.
-- The exact OAuth scope set must be granted on the operator's client — see the [Configuration](../../documentation/lanes/configuration.md) lane and verify against `GET /client/v4/oauth/scopes`.
+- [REQ-AGENT-313](#req-agent-313-cloudflare-custom-oauth-scope-requests) governs custom scope requests. The exact OAuth scope set must be granted on the operator's client — see the [Configuration](../../documentation/lanes/configuration.md) lane and verify against `GET /client/v4/oauth/scopes`.
+- Cloudflare Connect callback error messages log only allowlisted OAuth diagnostics and the request ID when available; they exclude provider text, authorization codes and state. <!-- @impl: src/routes/cloudflare-auth.ts::app --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (OAuth callback diagnostics exclude provider text, the code, and state) -->
+- Cloudflare’s automatic request-URL retention is outside the application-log guarantee.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-AGENT-029](#req-agent-029-deploy-credential-propagation-to-container), [REQ-AGENT-235](#req-agent-235-cloudflare-oauth-storage-and-exchange-compatibility)
 
-**Verification:** Automated: [cloudflare-token.test.ts](../../src/__tests__/lib/cloudflare-token.test.ts), [cloudflare-oauth.test.ts](../../src/__tests__/routes/cloudflare-oauth.test.ts), [enterprise-surface-suppression.test.tsx](../../web-ui/src/__tests__/components/enterprise-surface-suppression.test.tsx)
+**Verification:** Automated: [cloudflare-token.test.ts](../../src/__tests__/lib/cloudflare-token.test.ts), [cloudflare-oauth.test.ts](../../src/__tests__/routes/cloudflare-oauth.test.ts), [enterprise-surface-suppression.test.tsx](../../web-ui/src/__tests__/components/enterprise-surface-suppression.test.tsx), [Credential owner tests](../../src/__tests__/lib/user-cleanup.test.ts)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-313: Cloudflare custom OAuth scope requests
+
+**Intent:** Use the administrator's saved Cloudflare scope list without adding defaults or exposing the list in connection status.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. With custom scopes enabled, the Cloudflare authorization redirect requests exactly the saved list, ignoring `tier` and `scope` query parameters. <!-- @impl: src/routes/cloudflare.ts::app --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-SETUP-030: uses only the saved Cloudflare scopes for Connect and reports custom mode) -->
+2. Cloudflare connection status reports that custom scopes apply without returning the saved list. <!-- @impl: src/routes/cloudflare.ts::app --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-SETUP-030: uses only the saved Cloudflare scopes for Connect and reports custom mode) -->
+
+**Constraints:** None.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-064](#req-agent-064-connect-to-cloudflare-via-oauth), [REQ-SETUP-030](setup.md#req-setup-030-custom-integration-oauth-scopes)
+
+**Verification:** Automated: [cloudflare-oauth.test.ts](../../src/__tests__/routes/cloudflare-oauth.test.ts)
 
 **Status:** Implemented
 
@@ -4448,10 +4588,12 @@ None.
 2. A grant with no accessible accounts does not replace the saved connection. <!-- @impl: src/lib/cloudflare-token.ts::connectCloudflare --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-239 AC2/3: %s leaves the existing grant usable) -->
 3. A failed account lookup offers authorization retry in Integrations or Guided Setup without requiring the owner to disconnect. <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @impl: web-ui/src/components/OnboardingPage.tsx::OnboardingPage --> <!-- @impl: web-ui/src/components/connect/OAuthConnectCard.tsx::OAuthConnectCard --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-AGENT-239 AC4: a failed Cloudflare return offers retry in Integrations without disconnecting) --> <!-- @test: web-ui/src/__tests__/components/App.test.tsx (preserves only recognized Cloudflare returns when redirecting to Guided Setup (%s)) --> <!-- @test: web-ui/src/__tests__/components/OnboardingPage.test.tsx (offers retry beside Cloudflare Connect after an OAuth %s return) --> <!-- @test: web-ui/src/__tests__/components/OnboardingPage.test.tsx (retries OAuth %s with a saved Guided Setup grant only after explicit tier selection) -->
 4. A no-accounts return prompts authorization of an accessible account and offers retry without disconnecting. <!-- @impl: web-ui/src/components/SettingsPanel.tsx::SettingsPanel --> <!-- @impl: web-ui/src/components/OnboardingPage.tsx::OnboardingPage --> <!-- @impl: web-ui/src/components/connect/OAuthConnectCard.tsx::OAuthConnectCard --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (REQ-AGENT-239 AC5: a no-accounts return explains how to retry without disconnecting) --> <!-- @test: web-ui/src/__tests__/components/App.test.tsx (preserves only recognized Cloudflare returns when redirecting to Guided Setup (%s)) --> <!-- @test: web-ui/src/__tests__/components/OnboardingPage.test.tsx (offers retry beside Cloudflare Connect after an OAuth %s return) --> <!-- @test: web-ui/src/__tests__/components/OnboardingPage.test.tsx (retries OAuth %s with a saved Guided Setup grant only after explicit tier selection) -->
+5. Failed, incomplete, or empty account discovery triggers a best-effort revocation of the newly exchanged grant without changing the callback outcome. <!-- @impl: src/lib/cloudflare-token.ts::connectCloudflare --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-AGENT-239 AC2/3: %s leaves the existing grant usable) -->
+6. Guided Setup Retry authorization goes straight to OAuth when custom scopes apply, without disconnecting. <!-- @impl: web-ui/src/components/connect/OAuthConnectCard.tsx::OAuthConnectCard --> <!-- @test: web-ui/src/__tests__/components/OnboardingPage.test.tsx (REQ-AGENT-239: retries with custom scopes and preserves the saved Guided Setup grant) -->
 
 **Constraints:**
 
-- For a saved Guided Setup connection, Retry authorization follows [REQ-AGENT-028 AC4–5](#req-agent-028-deploy-credential-token-creation-ux): an explicit tier is required, and Cancel leaves the saved connection unchanged.
+- The saved grant remains intact unless new authorization succeeds; the default retry flow follows [REQ-AGENT-028 AC4–5](#req-agent-028-deploy-credential-token-creation-ux).
 
 **Priority:** P1
 
@@ -4489,15 +4631,19 @@ None.
 
 ### REQ-AGENT-235: Cloudflare OAuth storage and exchange compatibility
 
-**Intent:** Cloudflare OAuth retains existing encrypted deploy-key storage and its token-exchange authentication and failure diagnostics.
+**Intent:** Cloudflare OAuth preserves existing connections without letting a Cloudflare credential write replace the user's GitHub grant.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. OAuth credentials reuse the bucket deploy-key fields, preserving the stored GitHub connection; at-rest encryption applies when configured. <!-- @impl: src/lib/cloudflare-token.ts::storeCloudflareConnection --> <!-- @impl: src/lib/cloudflare-token.ts::writeDeployKeys --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (connects, refreshes, selects and revokes only the owner grant without touching Browser Run or legacy credentials) --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (preserves the GitHub deploy fields when storing a cloudflare connection) -->
+1. Saving a Cloudflare grant preserves a concurrently saved GitHub grant. Both remain readable, with at-rest encryption when configured. <!-- @impl: src/lib/deploy-credentials.ts::writeCloudflareDeployKeys --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (preserves a newly saved encrypted GitHub grant during a concurrent Cloudflare credential save) --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (connects, refreshes, selects and revokes only the owner grant without touching Browser Run or legacy credentials) -->
 2. Exchanges use `client_secret_post`. <!-- @impl: src/lib/cloudflare-token.ts::postToken --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (CloudflareOAuthProvider) -->
-3. Exchanges surface Cloudflare `error_description` on failure. <!-- @impl: src/lib/cloudflare-token.ts::postToken --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (CloudflareOAuthProvider) -->
+3. Failed exchanges surface a safe OAuth category and HTTP status, not the provider’s raw description. <!-- @impl: src/lib/cloudflare-token.ts::postToken --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (CloudflareOAuthProvider) -->
+4. Existing Cloudflare grants from the shared-record layout remain usable without reauthorization. <!-- @impl: src/lib/deploy-credentials.ts::readCloudflareDeployKeys --> <!-- @test: src/__tests__/routes/container/lifecycle.test.ts (propagates the %s Cloudflare grant at startup without restoring legacy GitHub) --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (returns an oauth token without an expiry verbatim, no network) --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (returns a fresh oauth token without refreshing) -->
+5. Startup selects the same owner Cloudflare grant as the Worker before applying mode-specific credential projection. <!-- @impl: src/lib/deploy-credentials.ts::readDeployCredentials --> <!-- @test: src/__tests__/routes/container/lifecycle.test.ts (propagates the %s Cloudflare grant at startup without restoring legacy GitHub) --> <!-- @test: src/__tests__/container/container-env.test.ts (keeps Browser env and owner grant separate: %j) -->
+6. Clearing Cloudflare leaves the current GitHub grant usable. <!-- @impl: src/lib/deploy-credentials.ts::writeCloudflareDeployKeys --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (clearing removes the cloudflare fields but keeps the GitHub fields) -->
+7. Cloudflare saves and clears preserve retired GitHub App/OAuth grants for offboarding. An unreadable shared record blocks cutover without being replaced. <!-- @impl: src/lib/deploy-credentials.ts::CloudflareCredentialStore --> <!-- @test: src/__tests__/lib/user-cleanup.test.ts (offboarding after a Cloudflare %s revokes both GitHub grants and retains failed revocations) --> <!-- @test: src/__tests__/lib/cloudflare-token.test.ts (a Cloudflare %s leaves an unreadable shared record intact) -->
 
 **Constraints:**
 
@@ -4510,7 +4656,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-029](#req-agent-029-deploy-credential-propagation-to-container)
 
-**Verification:** Automated: [cloudflare-token.test.ts](../../src/__tests__/lib/cloudflare-token.test.ts), [cloudflare-oauth.test.ts](../../src/__tests__/routes/cloudflare-oauth.test.ts)
+**Verification:** Automated: [cloudflare-token.test.ts](../../src/__tests__/lib/cloudflare-token.test.ts), [cloudflare-oauth.test.ts](../../src/__tests__/routes/cloudflare-oauth.test.ts), [lifecycle.test.ts](../../src/__tests__/routes/container/lifecycle.test.ts), [container-env.test.ts](../../src/__tests__/container/container-env.test.ts), [user-cleanup.test.ts](../../src/__tests__/lib/user-cleanup.test.ts)
 
 **Status:** Implemented
 
@@ -4560,9 +4706,9 @@ None.
 
 **Acceptance Criteria:**
 
-1. The advanced Cloudflare OAuth tier requests the 62 operator-verified scopes plus `user-details.read` and `offline_access`, including `cloudchamber.write` for container SSH-key management. <!-- @impl: src/lib/oauth-scopes.ts::cloudflareScopeForTier --> <!-- @impl: src/lib/oauth-scopes.ts::CF_ADVANCED --> <!-- @test: src/__tests__/lib/oauth-scopes.test.ts (REQ-BROWSER-002: Browser Rendering scope in the Cloudflare token template) -->
+1. The advanced Cloudflare OAuth tier requests the full 64-scope catalog, including Workers Admin, `cloudchamber.write` for container SSH-key management, `user-details.read`, and `offline_access`. <!-- @impl: src/lib/oauth-scopes.ts::cloudflareScopeForTier --> <!-- @impl: src/lib/oauth-scopes.ts::CF_ADVANCED --> <!-- @test: src/__tests__/lib/oauth-scopes.test.ts (REQ-AGENT-079 AC1/AC3: requests exactly the finalized advanced OAuth catalog) -->
 2. The advanced tier contains every recommended and minimal scope, including combined and granular Access permissions. <!-- @impl: src/lib/oauth-scopes.ts::CF_ADVANCED --> <!-- @test: src/__tests__/lib/oauth-scopes.test.ts (REQ-AGENT-079: cloudflareScopeForTier advanced-tier scope catalog) -->
-3. `Logs: Edit` resolves to `logs.write` and `Firewall (Magic): Edit` to `magic-firewall.write`; three requested capabilities have no OAuth scope and are intentionally absent. <!-- @impl: src/lib/oauth-scopes.ts::CF_ADVANCED --> <!-- @test: src/__tests__/lib/oauth-scopes.test.ts (REQ-BROWSER-002: Browser Rendering scope in the Cloudflare token template) -->
+3. `Logs: Edit` resolves to `logs.write` and `Firewall (Magic): Edit` to `magic-firewall.write`; three requested capabilities have no OAuth scope and are intentionally absent. <!-- @impl: src/lib/oauth-scopes.ts::CF_ADVANCED --> <!-- @test: src/__tests__/lib/oauth-scopes.test.ts (REQ-AGENT-079 AC1/AC3: requests exactly the finalized advanced OAuth catalog) -->
 
 **Constraints:**
 
@@ -7556,7 +7702,7 @@ None.
 1. Supported checkout exposures resolve only the active branch's exact open protected-base PR head; valid markers stay silent, matching delivery emits one plan, and ordinary misses offer mark-or-launch consent. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful push) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful PR creation without requiring UI) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (automatically emits the exact review plan after successful PR reopen without requiring UI) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (automatically emits review and CI launch instructions after push, PR creation, and PR reopen) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (keeps unrelated PR reopen delivery inert) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (rejects delivery commands targeting another branch, PR, or repository) -->
 2. Cancellation writes nothing; marking revalidates and writes exact identity, while launch uses contextual scope, starts reviewers together, and adds CI only for eligible delivery context. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (repeats after cancellation and stays silent after marking complete) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (launches current contextual reviewers and CI and suppresses dialogs while active) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (acknowledges a valid zero-lane delta and emits only independent CI) -->
 3. Inert, failed, detached, unsynchronized, child-session, non-SDD, or lookup-failed activity writes no marker and launches nothing. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::classifyReviewBoundaryCommand --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::currentReview --> <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/lib/boundary-classifier.cjs::boundaryOf --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (fails closed for child sessions, GitHub outages, and unrelated pushes) -->
-4. A matching blocked local Pi delivery offers only Launch review. Consent starts a fresh evidence window with exact-head CI after one verification of the original delivery target. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (binds outage recovery to the delivery target (%s)) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (stamps completion only after terminal evidence and canonical triage, then emits FIX) -->
+4. A matching blocked local Pi delivery offers only Launch review. Consent starts exact-head CI only after verifying the original delivery target. Legacy REST records without verifiable delivery identity fall back to ordinary consent without inherited CI. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (binds outage recovery to the delivery target (%s)) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (stamps completion only after terminal evidence and canonical triage, then emits FIX) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (does not inherit delivery CI from a legacy REST outage record) -->
 
 **Constraints:** GitHub identity resolution fails closed; root alone applies the user's choice or launches from a delivery plan.
 

@@ -739,15 +739,16 @@ describe('Container Status Routes', () => {
       expect(body.progress).toBe(85);
     });
 
-    it('includes email in details', async () => {
+    it('REQ-SESSION-017: startup status omits the authenticated email', async () => {
       const app = createStatusApp();
       testState.container!.getState.mockRejectedValue(new Error('Not found'));
 
       const res = await app.request(`/container/startup-status${sessionQuery}`);
 
       expect(res.status).toBe(200);
-      const body = await res.json() as { details: { email: string } };
-      expect(body.details.email).toBe('test@example.com');
+      const body = await res.json() as { details: Record<string, unknown> };
+      expect(body.details).not.toHaveProperty('email');
+      expect(JSON.stringify(body)).not.toContain('test@example.com');
     });
 
     it('includes container and bucketName in details', async () => {

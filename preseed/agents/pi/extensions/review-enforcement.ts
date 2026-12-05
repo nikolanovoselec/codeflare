@@ -32,6 +32,9 @@ import {
   reviewRange,
   reviewApiPrCreationRepository,
   createdPrTarget,
+  createdPrRevision,
+  matchesCreatedPr,
+  REVIEW_HEAD_RETRY_DELAYS_MS,
   createdRestPrTarget,
   attributableReviewInvocation,
   resultText,
@@ -175,6 +178,7 @@ async function currentReview(
   if (!branch) return undefined;
   const head = await (dependencies.queryHead ?? queryHead)(root, "HEAD");
   if (!head || !fullSha(head)) return PR_LOOKUP_FAILED;
+  if (createdPr?.revision && createdPr.revision.head !== head) return undefined;
   onCheckout?.(branch, head);
   const sleep = dependencies.sleep ?? defaultSleep;
   const lookupRepository = dependencies.queryRepository ?? queryRepository;
@@ -190,7 +194,7 @@ async function currentReview(
   if (createdPr && (repositoryIdentity.gitHost !== createdPr.gitHost
     || repositoryIdentity.repository !== createdPr.repository)) return undefined;
   const delays = ciEvent
-    ? dependencies.headRetryDelaysMs ?? [0, 1_000, 3_000, 5_000, 10_000, 15_000]
+    ? dependencies.headRetryDelaysMs ?? REVIEW_HEAD_RETRY_DELAYS_MS
     : [0];
   let lookupFailed = false;
   for (const delay of delays) {
@@ -204,7 +208,8 @@ async function currentReview(
     }
     lookupFailed = false;
     if (!isEnforcedPr(pr) || pr.headRefName !== branch) return undefined;
-    if (createdPr && pr.number !== createdPr.number) return undefined;
+    if (createdPr && (pr.number !== createdPr.number
+      || (createdPr.revision && pr.baseRefName !== createdPr.revision.base))) return undefined;
     if (command && !exposureTargetsCheckedOutBranch(command, {
       branch: pr.headRefName,
       pr: pr.number,
@@ -213,6 +218,14 @@ async function currentReview(
     if (pr.headRefOid !== head) {
       if (!ciEvent) return undefined;
       continue;
+    }
+    if (createdPr && !matchesCreatedPr(createdPr, pr)) return undefined;
+    if (createdPr?.revision) {
+      const [currentBranch, currentHead] = await Promise.all([
+        (dependencies.queryBranch ?? queryBranch)(root),
+        (dependencies.queryHead ?? queryHead)(root, "HEAD"),
+      ]);
+      if (currentBranch !== branch || currentHead !== head) return undefined;
     }
     return {
       repo: root,
@@ -243,7 +256,8 @@ type ClassifiedBoundary = {
 function latestBoundary(event: any, sessionCwd: string): ClassifiedBoundary | undefined {
   const toolUseId = typeof event?.toolCallId === "string" ? event.toolCallId : undefined;
   if (!toolUseId) return undefined;
-  const boundaries = shellInvocations(event, sessionCwd)
+  const localRestPipeline = process.env.ENTERPRISE_MODE !== "active";
+  const boundaries = shellInvocations(event, sessionCwd, localRestPipeline)
     .map((invocation) => {
       const classification = classifyReviewBoundaryCommand(invocation.command);
       const clonedPath = classification.clone
@@ -259,7 +273,7 @@ function latestBoundary(event: any, sessionCwd: string): ClassifiedBoundary | un
       };
     })
     .filter(({ classification, repo }) => classification.reminder && (!classification.clone || repo));
-  const invocation = attributableReviewInvocation(event, boundaries.map(item => item.invocation));
+  const invocation = attributableReviewInvocation(event, boundaries.map(item => item.invocation), true, localRestPipeline);
   return boundaries.find(item => item.invocation === invocation);
 }
 
@@ -578,7 +592,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       const recoverable = deliveryCheckout && targetCaptured;
       if (recoverable) {
         pi.appendEntry("pr-boundary-launch-blocked", { repo, ...deliveryCheckout, boundaryToolUseId,
-          event: ciEvent, command, createdPrUrl: createdPr?.url });
+          event: ciEvent, command, createdPrUrl: createdPr?.url,
+          ...(createdPr && { createdPrRevision: createdPr.revision ?? null }) });
       }
       ctx.ui?.notify(recoverable
         ? "PR review plan not sent: PR verification unavailable. When GitHub is reachable, reopen the same checkout and choose Launch review to recover review and CI."
@@ -604,6 +619,13 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (classifyReviewBoundaryCommand(saved.command).kind === "pr-create") {
         target = typeof saved.createdPrUrl === "string" ? createdPrTarget(saved.createdPrUrl) : undefined;
         if (!target) continue;
+        // Legacy REST entries normalized pipelines to a standalone POST and lost the revision.
+        if (saved.createdPrRevision === undefined && reviewApiPrCreationRepository(saved.command)) continue;
+        if (saved.createdPrRevision != null) {
+          const revision = createdPrRevision(saved.createdPrRevision?.head, saved.createdPrRevision?.base);
+          if (!revision) continue;
+          target = { ...target, revision };
+        }
         const exact = await currentReview(ctx, dependencies, repo, undefined, saved.command, target);
         if (!current()) return;
         if (!exact || exact === PR_LOOKUP_FAILED || exact.identity.head !== saved.head
@@ -779,7 +801,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (boundary.cloneTargetPreexisted) return;
       const invocation = boundary.invocation;
       const apiRepository = reviewApiPrCreationRepository(invocation.command);
-      const createdPr = apiRepository ? createdRestPrTarget(event, apiRepository)
+      const createdPr = apiRepository ? createdRestPrTarget(event, apiRepository, process.env.ENTERPRISE_MODE !== "active")
         : boundary.classification.kind === "pr-create" ? createdPrTarget(event) : undefined;
       if (apiRepository && !createdPr) return;
       let repo = boundary.repo ?? resolveShellInvocationRepo(invocation);

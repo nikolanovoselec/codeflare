@@ -83,6 +83,22 @@ export default function PiWorkspaceMode(props: PiWorkspaceModeBinding & { presen
     if (active !== previous && open()) close();
     return active;
   }, props.value);
+  createEffect((previous?: PiSurface) => {
+    const pending = props.pendingTarget;
+    if (previous && !pending && open()) close();
+    return pending;
+  });
+  createEffect(() => {
+    if (!open() || !props.pendingTarget) return;
+    // The pending backdrop is pointer-transparent so header actions still work.
+    const dismissOutside = (event: PointerEvent) => {
+      const hit = event.target;
+      if (!(hit instanceof Node) || root?.contains(hit) || popup?.contains(hit)) return;
+      setOpen(false);
+    };
+    document.addEventListener('pointerdown', dismissOutside, true);
+    onCleanup(() => document.removeEventListener('pointerdown', dismissOutside, true));
+  });
   const toggle = () => {
     if (open()) { close(); return; }
     const rect = trigger?.getBoundingClientRect();
@@ -120,7 +136,8 @@ export default function PiWorkspaceMode(props: PiWorkspaceModeBinding & { presen
       </span>
       <Show when={open()}>
         <Portal>
-          <div class="header-user-dropdown-overlay" data-testid="workspace-mode-overlay"
+          <div class="header-user-dropdown-overlay"
+            classList={{ 'workspace-mode-overlay--pending': !!props.pendingTarget }} data-testid="workspace-mode-overlay"
             onClick={event => { if (event.target === event.currentTarget) close(); }}>
             <div ref={element => {
               popup = element;

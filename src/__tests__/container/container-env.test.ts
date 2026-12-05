@@ -10,8 +10,10 @@ import type { Env } from '../../types';
 import { CLOUDFLARE_OAUTH_TOKEN_PLACEHOLDER, ENTERPRISE_BROWSER_TOKEN_PLACEHOLDER,
   ENTERPRISE_GH_TOKEN_PLACEHOLDER, ENTERPRISE_R2_KEY_PLACEHOLDER } from '../../lib/constants';
 import { setBucketName, type ContainerHost } from '../../container/container-config';
+import { withDeployCredentialOwner } from '../helpers/deploy-credential-owner';
 import { createMockKV } from '../helpers/mock-kv';
-import { SETUP_KEYS, getDeployKeysKey } from '../../lib/kv-keys';
+import { SETUP_KEYS } from '../../lib/kv-keys';
+import { readDeployCredentials } from '../../lib/deploy-credentials';
 import { applyEnterpriseBrowserToken } from '../../lib/browser-render-token';
 import { applyCloudflareOAuthToken, storeCloudflareConnection } from '../../lib/cloudflare-token';
 import { createLogger } from '../../lib/logger';
@@ -798,7 +800,7 @@ describe('REQ-BROWSER-008/REQ-AGENT-078: Enterprise startup with a connected own
     { configuredBrowser: false, expired: true },
   ])('keeps Browser env and owner grant separate: %j', async ({ configuredBrowser, expired }) => {
     const kv = createMockKV();
-    const env = { KV: kv, ENTERPRISE_MODE: 'active' } as unknown as Env;
+    const env = withDeployCredentialOwner(kv as unknown as Env['KV'], { ENTERPRISE_MODE: 'active' });
     if (configuredBrowser) {
       kv._set(SETUP_KEYS.BROWSER_RENDER_TOKEN, { token: 'admin-browser-secret' });
       kv._store.set(SETUP_KEYS.BROWSER_RENDER_ACCOUNT_ID, 'admin-browser-account');
@@ -811,14 +813,16 @@ describe('REQ-BROWSER-008/REQ-AGENT-078: Enterprise startup with a connected own
       accessToken: 'worker-held-owner-token', source: 'oauth', refreshToken: 'worker-held-refresh-token',
       expiresAt: Date.now() + (expired ? -60_000 : 3_600_000), accountId: 'owner-account',
     });
-    const stored = kv._store.get(getDeployKeysKey('codeflare-test'))!;
+    const ownerKeys = await readDeployCredentials(env, 'codeflare-test', null);
+    expect(ownerKeys).toMatchObject({
+      cloudflareApiToken: 'worker-held-owner-token', cloudflareAccountId: 'owner-account',
+    });
     const outgoing: string[] = [];
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
       outgoing.push(input instanceof Request ? input.url : String(input));
       return Response.json({ access_token: 'refreshed-owner-secret', refresh_token: 'rotated-owner-refresh', expires_in: 3600 });
     });
     try {
-      const ownerKeys = JSON.parse(stored);
       const browserKeys = await applyEnterpriseBrowserToken(env, ownerKeys, null);
       const effectiveKeys = await applyCloudflareOAuthToken(env, browserKeys, 'codeflare-test');
       const state = baseState();
@@ -832,9 +836,7 @@ describe('REQ-BROWSER-008/REQ-AGENT-078: Enterprise startup with a connected own
       expect(Object.values(vars)).not.toContain('admin-browser-secret');
       expect(Object.values(vars)).not.toContain('refreshed-owner-secret');
       expect(outgoing).toEqual([]);
-      expect(kv._store.get(getDeployKeysKey('codeflare-test'))).toBe(stored);
-      expect(ownerKeys.cloudflareApiToken).toBe('worker-held-owner-token');
-      expect(ownerKeys.cloudflareAccountId).toBe('owner-account');
+      expect(await readDeployCredentials(env, 'codeflare-test', null)).toEqual(ownerKeys);
     } finally { fetchSpy.mockRestore(); }
   });
 });

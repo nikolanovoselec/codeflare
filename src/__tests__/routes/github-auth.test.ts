@@ -453,7 +453,7 @@ describe('GitHub OAuth Routes / REQ-AUTH-002 (SaaS mode GitHub OAuth handshake)'
     });
 
     it('REQ-GITHUB-007: refuses an expired session without consuming state or changing a saved connection', async () => {
-      mockKV._set('deploy-keys:bucket-victim', { githubToken: 'saved-owner-token', githubTokenSource: 'app' });
+      mockKV._set('deploy-github:bucket-victim', { githubToken: 'saved-owner-token', githubTokenSource: 'app' });
       const before = [...mockKV._store];
       const boundState = await signOauthState(TEST_SECRET, 'bucket-victim');
       vi.mocked(authenticateRequest).mockRejectedValueOnce(new Error('Session expired'));

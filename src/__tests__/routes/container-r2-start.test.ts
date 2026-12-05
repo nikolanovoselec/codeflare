@@ -13,6 +13,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { AccessUser, DeployKeys, Env } from '../../types';
 import { withMockStartClaim } from '../helpers/mock-session-stop';
+import { withDeployCredentialOwner } from '../helpers/deploy-credential-owner';
 import { createMockKV } from '../helpers/mock-kv';
 import { createTestApp } from '../helpers/test-app';
 
@@ -121,7 +122,7 @@ import { seedGettingStartedDocs, reconcileAgentConfigs } from '../../lib/r2-seed
 import { readVerifiedManagedR2Policy } from '../../lib/managed-r2-policy';
 import seedRoutes from '../../routes/storage/seed';
 import { gzipBytes, parseManagedReleaseStream, type ManagedRelease } from '../../lib/remote-curation';
-import { SETUP_KEYS, getDeployKeysKey } from '../../lib/kv-keys';
+import { SETUP_KEYS, getDeployKeysKey, getGithubDeployKeysKey } from '../../lib/kv-keys';
 import { CLOUDFLARE_OAUTH_TOKEN_PLACEHOLDER, ENTERPRISE_BROWSER_TOKEN_PLACEHOLDER } from '../../lib/constants';
 
 describe('REQ-SESSION-003: R2 bucket mounted and synced on start', () => {
@@ -173,7 +174,7 @@ describe('REQ-SESSION-003: R2 bucket mounted and synced on start', () => {
     const app = createTestApp({
       routes: [{ path: '/container', handler: lifecycleRoutes }, { path: '/seed', handler: seedRoutes }],
       mockKV,
-      envOverrides: { CLOUDFLARE_API_TOKEN: 'test-token', ...extraEnv } as Partial<Env>,
+      envOverrides: { CLOUDFLARE_API_TOKEN: 'test-token', CONTAINER: withDeployCredentialOwner(mockKV as unknown as Env['KV']).CONTAINER, ...extraEnv } as Partial<Env>,
       ...(user && { user }),
     });
     return (path: string, init?: RequestInit) => {
@@ -208,7 +209,6 @@ describe('REQ-SESSION-003: R2 bucket mounted and synced on start', () => {
     const oauthAccountB = 'b'.repeat(32);
     const otherOwnerAccount = 'd'.repeat(32);
     const ownerConnection: DeployKeys = {
-      githubToken: 'synthetic-github-token',
       cloudflareTokenSource: 'oauth',
       cloudflareApiToken: 'synthetic-owner-access-secret',
       cloudflareRefreshToken: 'synthetic-owner-refresh-secret',
@@ -234,6 +234,7 @@ describe('REQ-SESSION-003: R2 bucket mounted and synced on start', () => {
 
     it('keeps browser A and owner OAuth B separate without refreshing or serializing real tokens', async () => {
       await configureBrowser();
+      mockKV._set(getGithubDeployKeysKey('test-bucket'), { githubToken: 'synthetic-github-token' });
       mockKV._set(getDeployKeysKey('test-bucket'), {
         ...ownerConnection, cloudflareTokenExpiresAt: Date.now() - 60_000,
       });
@@ -303,6 +304,7 @@ describe('REQ-SESSION-003: R2 bucket mounted and synced on start', () => {
 
     it('adds the hint outside Enterprise without changing the existing OAuth account or placeholder', async () => {
       mockKV._set(getDeployKeysKey('test-bucket'), ownerConnection);
+      mockKV._set(getGithubDeployKeysKey('test-bucket'), { githubToken: 'synthetic-github-token' });
       const body = await startSnapshot({});
       expect(body).toMatchObject({
         cloudflareAccountId: oauthAccountB,

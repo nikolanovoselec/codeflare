@@ -965,7 +965,8 @@ transfer_pi_hermes_memory() {
                 cat "$MANAGED_RESOURCE_FILTER_FILE" "$RECOVERY_FILTER_FILE" &&
                 printf '%s\n' "$changed" | sed 's|^|+ /|' && printf '%s\n' '- **'
             } > "$filter" || return 1
-        else
+        elif [ -z "$baseline" ]; then
+            # Consolidation restores already validated this exact inventory above.
             listed=$(timeout "$((deadline - SECONDS))" rclone lsf "$source" --recursive --files-only "${args[@]}") || return 1
             if [ "$layout" = v197 ] && [ -z "$listed" ]; then
                 # An unedited v197 store has no checkpoint. Do not mistake a
@@ -4079,7 +4080,7 @@ const path = process.argv[2];
 const required = [
   'npm:@dumbmice/pi-todo-loop@0.4.0',
   'npm:@calesennett/pi-codex-fast@0.1.14',
-  'npm:@gotgenes/pi-subagents@25.0.5',
+  'npm:@gotgenes/pi-subagents@26.0.0',
   // Pi tool extensions, always enabled (in `required`) so they are available
   // independently of the context-mode toggle — toggling /ctx never disables them.
   'npm:@juicesharp/rpiv-advisor@2.15.0',
@@ -4088,7 +4089,7 @@ const required = [
   'npm:pi-web-access@0.48.0',
   'npm:pi-mcp-adapter@7.0.1',
   'npm:pi-evaluate@0.1.5',
-  'npm:pi-smart-compact@10.9.0',
+  'npm:pi-smart-compact@10.8.1',
   // The Advanced-only Codeflare adapter owns foreground initialization.
   { source: 'npm:pi-hermes-memory@0.11.0', extensions: [] },
   'npm:@narumitw/pi-goal@0.55.5',
@@ -4100,7 +4101,7 @@ const required = [
 // Suppress package discovery; the managed foreground owner remains the only bridge owner.
 const defaultPackageIds = new Set(['npm:context-mode']);
 const defaultPackages = [
-  { source: 'npm:context-mode@2.2.2', extensions: [], skills: [] },
+  { source: 'npm:context-mode@2.2.4', extensions: [], skills: [] },
 ];
 // Migration: hard-remove retired managed packages from existing settings.
 // Retire managed registrations without deleting user files.
@@ -5251,7 +5252,7 @@ claude_context_mode_is_selected() {
 # A future contributor who adds a SessionStart-style ctx_* nudge for
 # commercial users would push us over the ELv2 line. Don't do that
 # without revisiting AD49 first.
-CONTEXT_MODE_VERSION="2.2.2"
+CONTEXT_MODE_VERSION="2.2.4"
 CONTEXT_MODE_MANIFEST="$USER_HOME/.claude/plugins/context-mode/.claude-plugin/plugin.json"
 if claude_context_mode_is_selected; then
 if [ -f "$CONTEXT_MODE_MANIFEST" ]; then
@@ -5259,7 +5260,7 @@ if [ -f "$CONTEXT_MODE_MANIFEST" ]; then
     # against the build-time-installed binary (= /usr/local/bin/context-mode
     # --version output) is visible. Bumping plugin.json without a Docker
     # rebuild is a deploy ordering issue caught by this log line.
-    CONTEXT_MODE_VERSION=$(jq -r '.version // "2.2.2"' "$CONTEXT_MODE_MANIFEST" 2>/dev/null || echo "2.2.2")
+    CONTEXT_MODE_VERSION=$(jq -r '.version // "2.2.4"' "$CONTEXT_MODE_MANIFEST" 2>/dev/null || echo "2.2.4")
 fi
 # MCP server registration: always register the context-mode MCP server in
 # ~/.claude.json (mirrors how codeflare-memory's `memory` MCP server is wired).
@@ -5897,9 +5898,54 @@ if [ -n "$clone_targets" ]; then
         attempted=1
         echo "[entrypoint] Cloning $clone_repo into $CLONE_DIR"
         if [ -n "$clone_ref" ]; then
-            GIT_TERMINAL_PROMPT=0 timeout "$clone_per_repo_timeout" \
-                git clone --branch "$clone_ref" -- "https://${GITHUB_HOST:-github.com}/${clone_remote}.git" "$CLONE_DIR" \
-                || { outcome=issues; echo "[entrypoint] clone failed for $clone_repo (ref $clone_ref); continuing startup"; }
+            # Fetch all branches once. A deleted saved ref must not prevent an
+            # otherwise usable checkout, and local ref selection shares the clone timeout.
+            if ! clone_stage=$(mktemp -d -- "$USER_WORKSPACE/.restore-XXXXXX"); then
+                outcome=issues
+                echo "[entrypoint] could not stage clone for $clone_repo; continuing startup"
+                continue
+            fi
+            if GIT_TERMINAL_PROMPT=0 timeout "$clone_per_repo_timeout" bash -c '
+                repo=$1 ref=$2 remote=$3 dir=$4
+                git clone --no-checkout --no-single-branch -- "$remote" "$dir" || exit
+                cd -- "$dir" || exit
+                remote_name=$(git remote) || exit
+                tracking="refs/remotes/$remote_name/"
+                checkout_branch() {
+                    case "$1" in ""|HEAD|-*) return 1 ;; esac
+                    git show-ref --verify --quiet "$tracking$1" || return 1
+                    if git show-ref --verify --quiet "refs/heads/$1"; then
+                        git checkout --force "$1" --
+                    else
+                        git checkout --force --track -b "$1" "$tracking$1" --
+                    fi
+                }
+                if checkout_branch "$ref"; then exit 0; fi
+                if tag=$(git rev-parse --verify --quiet "refs/tags/$ref^{commit}") && git checkout --detach "$tag" --; then
+                    exit 0
+                fi
+                default=$(git symbolic-ref --quiet "${tracking}HEAD")
+                default=${default#"$tracking"}
+                branches=$(git for-each-ref --sort=refname --format="%(refname)" "$tracking") || exit
+                while IFS= read -r branch; do
+                    branch=${branch#"$tracking"}
+                    [ "$branch" != "$ref" ] || continue
+                    # Retry only in the private clone, never in the destination.
+                    if checkout_branch "$branch"; then
+                        git clean -fdx || exit
+                        echo "[entrypoint] $repo: could not restore saved ref $ref; checked out $branch instead"
+                        exit 0
+                    fi
+                done <<< "$(printf "%s\n" "$default" main develop "$branches" | awk "!seen[\$0]++")"
+                exit 1
+            ' restore-ref "$clone_repo" "$clone_ref" "https://${GITHUB_HOST:-github.com}/${clone_remote}.git" "$clone_stage/checkout" \
+                && mv -nT -- "$clone_stage/checkout" "$CLONE_DIR" && [ ! -e "$clone_stage/checkout" ]; then
+                rmdir -- "$clone_stage" || true
+            else
+                rm -rf -- "$clone_stage" || true
+                outcome=issues
+                echo "[entrypoint] clone failed for $clone_repo (ref $clone_ref); continuing startup"
+            fi
         else
             GIT_TERMINAL_PROMPT=0 timeout "$clone_per_repo_timeout" \
                 git clone -- "https://${GITHUB_HOST:-github.com}/${clone_remote}.git" "$CLONE_DIR" \

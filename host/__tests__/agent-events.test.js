@@ -32,6 +32,19 @@ function eventActions(result, type) {
   return result.actions.filter((action) => action.type === type);
 }
 
+it('REQ-TERM-023: Goal blocked remains push eligible despite active or reconnecting clients', () => {
+  const { queue } = queueAt();
+  const focused = client('focused');
+  const { event, actions } = queue.enqueue('goal-blocked', [focused]);
+  assert.deepEqual(actions, []);
+  assert.deepEqual(queue.reconcileClient(client('reconnected')).actions, []);
+  queue.submitDisposition(event.eventId, focused, 'suppress');
+  queue.cancelForPresence();
+  const pending = queue.drain({ ackEventIds: [] }).events;
+  assert.deepEqual(pending.map(({ kind }) => kind), ['goal-blocked']);
+  assert.deepEqual(queue.drain({ ackEventIds: [pending[0].eventId] }).events, []);
+});
+
 describe('REQ-TERM-023 AC1 / H1: bounded stream-safe OSC 777 parser', () => {
   it('emits one event when an exact frame is split across arbitrary chunks', () => {
     const parser = new OscAgentEventParser();

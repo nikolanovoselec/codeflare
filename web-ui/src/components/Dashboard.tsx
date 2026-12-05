@@ -1,5 +1,5 @@
 import { isPiWebSession } from '../lib/pi-web-session';
-import { Component, Show, For, onMount, onCleanup, createSignal, createMemo, createEffect, createRenderEffect, createUniqueId, createResource, type JSX } from 'solid-js';
+import { Component, Show, For, onMount, onCleanup, createSignal, createMemo, createEffect, on, createRenderEffect, createUniqueId, createResource, type JSX } from 'solid-js';
 import PiWorkspaceMode, { type PiWorkspaceModeBinding } from './PiWorkspaceMode';
 import ConnectCard from './github/ConnectCard';
 import ClonePicker from './github/ClonePicker';
@@ -12,7 +12,7 @@ import type { SessionWithStatus, AgentType, TabConfig, PiSurface } from '../type
 import { storageStore } from '../stores/storage';
 import { recreateAgentConfigs } from '../api/storage';
 import type { MigrationRetry } from './MigrationRetryNotice';
-import { downloadFile } from '../lib/download';
+import { createStorageDownloadPolicy, downloadFile } from '../lib/download';
 import { getGravatarUrl, gravatarExists } from '../lib/gravatar';
 import SessionStatCard from './SessionStatCard';
 import SessionContextMenu from './SessionContextMenu';
@@ -42,6 +42,7 @@ import OperatorActivityButton from './OperatorActivityButton';
 import '../styles/dashboard.css';
 
 interface DashboardProps {
+  onStorageEntry?: () => Promise<boolean>;
   workspaceMode?: PiWorkspaceModeBinding;
   renderSessionVault?: (session: SessionWithStatus) => JSX.Element;
   launchingVibe?: boolean;
@@ -119,13 +120,15 @@ const Dashboard: Component<DashboardProps> = (props) => {
   });
   const knownEmptyRepos = () => githubStore.page > 0 && !githubStore.loading && !githubStore.error
     && !githubStore.hasMore && githubStore.repos.length === 0;
+  const credentialRejected = () => githubStore.repoErrorCode === 'GITHUB_CREDENTIAL_REJECTED';
   const visibleRepoCounts = () => {
+    if (credentialRejected()) return undefined;
     const counts = cachedCounts();
     return knownEmptyRepos() && !Object.values(counts ?? {}).some(value => value != null && value > 0) ? undefined : counts;
   };
   createEffect(() => {
     const selected = repoClonePicker();
-    if (selected && (!vibe() || !githubStore.connected || visibleRepoCounts() || !recentRepos().some(({ repo }) => repo === selected.repo))) {
+    if (selected && (!vibe() || !githubStore.connected || credentialRejected() || visibleRepoCounts() || !recentRepos().some(({ repo }) => repo === selected.repo))) {
       setRepoClonePicker(undefined);
     }
   });
@@ -233,7 +236,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
   // Probe Gravatar existence once via fetch (no <img onError> console noise).
   createEffect(() => {
     const email = props.userName;
-    if (!email) { setGravatarOk(false); return; }
+    if (props.enterpriseMode || !email) { setGravatarOk(false); return; }
     gravatarExists(email, 48).then(setGravatarOk);
   });
   const [profileEmail, setProfileEmail] = createSignal<HTMLDivElement>();
@@ -462,7 +465,6 @@ const Dashboard: Component<DashboardProps> = (props) => {
   onMount(() => {
     setGithubReturnError(consumeGithubConnectReturn());
     sessionStore.startR2Polling();
-    storageStore.fetchStats();
 
     // Load GitHub status here, OUTSIDE the GitHub panel. The right-column GitHub
     // face only renders when `githubStore.enabled`, and `enabled` is set by
@@ -525,14 +527,23 @@ const Dashboard: Component<DashboardProps> = (props) => {
     storageStore.closePreview();
   };
 
+  const storageVisible = () => props.viewState === 'dashboard' && !browsersClosed()
+    && (!flipBrowsers() || effectiveFace() === 'storage');
+  const storagePolicy = createStorageDownloadPolicy(() => props.onStorageEntry?.());
+  createEffect(on(() => storageVisible() && sessionStore.r2Ready, storagePolicy.setActive));
+  onCleanup(() => storagePolicy.setActive(false));
+
   const handlePreviewDownload = async () => {
+    const file = storageStore.previewFile;
+    if (!file || !storageVisible()) return;
+    const verified = storagePolicy.verify();
+    if (verified !== true && !await verified) return;
+    if (storageStore.previewFile !== file || !storageVisible()) return;
     // View-only storage: surface the friendly notice instead of a raw failure.
     if (storageStore.downloadsDisabled) {
       storageStore.showDownloadsNotice();
       return;
     }
-    const file = storageStore.previewFile;
-    if (!file) return;
     // Fetch-based (via the shared helper) so a stale flag + a server 403 still shows
     // the notice rather than a broken-looking download.
     if ((await downloadFile(file.key)) === 'blocked') storageStore.showDownloadsNotice();
@@ -579,7 +590,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                 title="User menu"
                 onClick={() => setShowUserMenu(!showUserMenu())}
               >
-                <Show when={props.userName && gravatarOk()} fallback={<Icon path={mdiShieldAccount} size={24} class="header-user-avatar" />}>
+                <Show when={!props.enterpriseMode && props.userName && gravatarOk()} fallback={<Icon path={mdiShieldAccount} size={24} class="header-user-avatar" />}>
                   <img src={getGravatarUrl(props.userName!, 48)} alt="Avatar" class="header-user-avatar-img" width={24} height={24} />
                 </Show>
               </button>
@@ -848,10 +859,13 @@ const Dashboard: Component<DashboardProps> = (props) => {
                     }>
                       <Show when={visibleRepoCounts()} fallback={
                         <Show when={!countsLoading() || knownEmptyRepos() || githubStore.error || retryingRepos()} fallback={<span class="type-hint" role="status">Loading owned repository counts…</span>}>
-                          <Show when={recentRepos().length > 0} fallback={
+                          <Show when={!credentialRejected() && recentRepos().length > 0} fallback={
                             <Show when={knownEmptyRepos()} fallback={
-                              <Show when={githubStore.canRetryInitialRepos || retryingRepos()} fallback={
-                                <span class="type-hint" role="status">{githubStore.loading || (githubStore.page === 0 && !githubStore.error) ? 'Loading repositories…' : 'Repository shortcuts unavailable.'}</span>
+                              <Show when={!credentialRejected() && (githubStore.canRetryInitialRepos || retryingRepos())} fallback={
+                                <Show when={githubStore.error && !githubStore.loading}
+                                  fallback={<span class="type-hint" role="status">Loading repositories…</span>}>
+                                  <ConnectCard compact reconnect />
+                                </Show>
                               }>
                                 <div class="dashboard-github-card__empty" role="status">
                                   <span>CONNECTION TO GITHUB</span>
@@ -1005,7 +1019,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
                 <div class="storage-skeleton-message">Setting up your storage...</div>
               </div>
             }>
-              <Show when={storageStore.previewFile} fallback={<StorageBrowser />}>
+              <Show when={storageStore.previewFile} fallback={<StorageBrowser verifyPolicy={storagePolicy.verify} active={storageVisible()} />}>
                 <FilePreview file={storageStore.previewFile} onBack={handlePreviewBack} onDownload={handlePreviewDownload} downloadsDisabled={storageStore.downloadsDisabled} />
               </Show>
             </Show>

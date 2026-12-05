@@ -74,6 +74,25 @@ describe('REQ-GITHUB-015 AC1: workspace repository inventory', () => {
     ]);
   });
 
+  it('tracks a sole non-origin GitHub remote without guessing among multiple remotes', async t => {
+    const workspace = makeWorkspace();
+    t.after(() => rmSync(workspace, { recursive: true, force: true }));
+    const custom = makeRepo(workspace, 'custom', { branch: 'develop' });
+    git(custom, ['remote', 'add', 'upstream', 'https://github.com/octo/custom.git']);
+    const preferred = makeRepo(workspace, 'preferred', { origin: 'https://github.com/octo/preferred.git' });
+    git(preferred, ['remote', 'add', 'upstream', 'https://github.com/octo/other.git']);
+    const ambiguous = makeRepo(workspace, 'ambiguous');
+    git(ambiguous, ['remote', 'add', 'upstream', 'https://github.com/octo/ambiguous.git']);
+    git(ambiguous, ['remote', 'add', 'fork', 'https://github.com/team/ambiguous.git']);
+    const elsewhere = makeRepo(workspace, 'elsewhere');
+    git(elsewhere, ['remote', 'add', 'upstream', 'https://gitlab.com/octo/elsewhere.git']);
+
+    assert.deepEqual(await collectWorkspaceRepos(workspace, noop), [
+      { repo: 'octo/custom', ref: 'develop' },
+      { repo: 'octo/preferred', ref: 'main' },
+    ]);
+  });
+
   it('omits the ref when the checkout is detached', async () => {
     const workspace = makeWorkspace();
     makeRepo(workspace, 'api', { origin: 'https://github.com/octo/api.git', detach: true });

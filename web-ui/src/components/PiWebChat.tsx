@@ -19,10 +19,8 @@ interface PiWebChatProps extends ConversationFeedback {
   sessionId: string;
   generation: number;
   status: PiWebStatus;
-  onCancel: () => void;
   onRetry?: () => void;
   problem?: string;
-  canCancel?: boolean;
   progressInMenu?: boolean;
   switchingTarget?: PiWebStatus['target'];
   onStartupReady?: (ready: boolean, focusPrompt?: () => void) => void;
@@ -138,6 +136,7 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
     // The embedded client reflects history readiness even when the empty
     // transcript has no DOM changes. Brief sampling also covers older frames.
     let checkedChat: StockHistory | null | undefined;
+    let observedRoots: ShadowRoot[] = [];
     let measuredCompactHeight: number | undefined;
     let observedControls: HTMLElement[] = [];
     const controls = (chat: StockHistory | null) => Array.from(chat?.parentElement?.children ?? [])
@@ -153,16 +152,25 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
     const sample = () => {
       if (disposed || complete || !frame.isConnected || frame.contentDocument !== doc) return;
       const chat = app.shadowRoot?.querySelector<StockHistory>('main.chat-view > conversation-layout > chat-view') ?? null;
-      if (chat !== checkedChat) {
-        measuredCompactHeight = undefined;
+      const parts = controls(chat);
+      // The autocomplete and notification hosts stay mounted when empty.
+      // Their rendered content changes behind separate stock shadow roots.
+      const editor = parts.find(part => part.slot === 'composer')?.querySelector('prompt-editor')?.shadowRoot;
+      const suggestions = editor?.querySelector('autocomplete-menu')?.shadowRoot;
+      const notifications = app.shadowRoot?.querySelector('main.chat-view > notification-area')?.shadowRoot;
+      const roots = [chat?.shadowRoot, editor, suggestions, notifications].filter((root): root is ShadowRoot => !!root);
+      if (chat !== checkedChat || roots.length !== observedRoots.length || roots.some((root, i) => root !== observedRoots[i])) {
+        if (chat !== checkedChat) measuredCompactHeight = undefined;
         dom.disconnect();
         dom.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-pi-web-loading'] });
         if (app.shadowRoot) dom.observe(app.shadowRoot, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
         if (chat) dom.observe(chat, { attributes: true, attributeFilter: ['data-codeflare-history-ready'] });
-        if (chat?.shadowRoot) dom.observe(chat.shadowRoot, { subtree: true, childList: true });
+        for (const root of roots) {
+          dom.observe(root, { subtree: true, childList: true, ...(root === notifications && { attributeFilter: ['class'] }) });
+        }
         checkedChat = chat;
+        observedRoots = roots;
       }
-      const parts = controls(chat);
       // Stock can add the composer/status slots after mounting chat-view.
       // Watch their layout even if the transcript element never changes.
       if (layout) {
@@ -184,7 +192,8 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
       const picker = app.shadowRoot?.querySelector(
         'main.chat-view > :is(model-picker, command-picker), auth-dialog',
       );
-      if (complete || picker || app.isRenderedModalOpen?.() || chat.pendingDialogs?.length || chat.closedDialogs?.length) {
+      if (complete || picker || app.isRenderedModalOpen?.() || chat.pendingDialogs?.length || chat.closedDialogs?.length
+        || suggestions?.querySelector('[data-ui-context="completions"]') || notifications?.querySelector('.notification-tray:not(.collapsed)')) {
         compact(undefined, complete);
         if (complete) stopCompactWatch?.();
         return;
@@ -197,11 +206,17 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
         compact();
         return;
       }
-      const frameHeight = frame.offsetHeight;
-      const historyHeight = chat.offsetHeight;
-      const remaining = frameHeight - historyHeight;
+      const frameHeight = frame.getBoundingClientRect().height;
+      const historyHeight = chat.getBoundingClientRect().height;
       const composerHeight = parts.find(part => part.slot === 'composer')?.offsetHeight ?? 0;
-      const statusHeight = parts.find(part => part.slot === 'status')?.offsetHeight ?? 0;
+      const status = parts.find(part => part.slot === 'status');
+      const statusHeight = status?.offsetHeight ?? 0;
+      // At a narrower breakpoint the stock tab row can grow while the empty
+      // history is already at zero. Include any footer overflow in the cap.
+      const { borderTopWidth, borderBottomWidth } = getComputedStyle(frame);
+      const borderHeight = (parseFloat(borderTopWidth) || 0) + (parseFloat(borderBottomWidth) || 0);
+      const footerBottom = status?.getBoundingClientRect().bottom ?? 0;
+      const remaining = Math.max(frameHeight, footerBottom + borderHeight) - historyHeight;
       // Add the keyboard margin back to the outer cap. Keep the previous
       // measurement only while the keyboard leaves too little room to remeasure.
       const inset = props.keyboardInset;
@@ -209,9 +224,8 @@ function StockChatFrame(props: ConversationFeedback & { src: string; keyboardIns
         ? measuredCompactHeight : remaining;
       measuredCompactHeight = composerHeight > 0 && statusHeight > 0 && height >= composerHeight + statusHeight
         ? height : undefined;
-      compact(measuredCompactHeight === undefined ? undefined : measuredCompactHeight + inset);
+      compact(measuredCompactHeight === undefined ? undefined : Math.ceil(measuredCompactHeight + inset));
     };
-    if (app.shadowRoot) dom.observe(app.shadowRoot, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
     layout?.observe(frame);
     // Native modal focus changes can happen entirely inside stock shadow roots.
     const modalFocusChanged = () => queueMicrotask(sample);
@@ -543,9 +557,8 @@ export default function PiWebChat(props: PiWebChatProps) {
 
   return (
     <section ref={chatSection} class="pi-web-chat" aria-label="Pi Chat" style={{ 'margin-block-end': `${innerKeyboardInset()}px` }}>
-      <PiWebSwitchControls progressInMenu={props.progressInMenu} phase={props.status.phase} target={props.switchingTarget ?? props.status.target}
-        switching={!!props.switchingTarget} problem={props.problem}
-        canCancel={props.canCancel} onCancel={props.onCancel} onRetry={props.onRetry} />
+      <PiWebSwitchControls progressInMenu={props.progressInMenu} phase={props.status.phase} surface={props.status.surface} target={props.switchingTarget ?? props.status.target}
+        switching={!!props.switchingTarget} problem={props.problem} onRetry={props.onRetry} />
       <div class="pi-web-chat__space">
         <Show when={frame()} keyed
           fallback={<p role="status">{props.status.chatUrl ? 'Chat could not be opened.' : 'Preparing Chat…'}</p>}>

@@ -5,11 +5,12 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Env, DeployKeys } from '../types';
-import { getDeployKeysKey } from '../lib/kv-keys';
 import { authMiddleware, AuthVariables } from '../middleware/auth';
-import { ForbiddenError, ValidationError } from '../lib/error-types';
+import { AppError, ForbiddenError, ValidationError } from '../lib/error-types';
 import { isEnterpriseMode } from '../lib/subscription';
-import { getAndDecrypt, encryptAndStore, getOrImportKey } from '../lib/kv-crypto';
+import { getOrImportKey } from '../lib/kv-crypto';
+import { CloudflareCredentialWriteRefused, readCloudflareCredential, readDeployCredentials, readGithubDeployKeys, writeCloudflareDeployKeys } from '../lib/deploy-credentials';
+import { clearGithubConnection, storeGithubConnection } from '../lib/github-token';
 import { maskSecret, parseJsonBody } from '../lib/request-helpers';
 import { createRateLimiter } from '../middleware/rate-limit';
 
@@ -85,15 +86,24 @@ const mutationRateLimiter = createRateLimiter({
   failClosed: false,
 });
 
+async function confirmGithubWrite(write: () => Promise<void>, cloudflareSaved: boolean): Promise<void> {
+  try {
+    await write();
+  } catch (error) {
+    if (!cloudflareSaved) throw error;
+    throw new AppError('DEPLOY_CREDENTIALS_PARTIAL_UPDATE', 503,
+      'Cloudflare credential change saved; GitHub credential change could not be confirmed.');
+  }
+}
+
 /**
  * GET /api/deploy-keys
  * Returns masked tokens (never full tokens) + plain account ID
  */
 app.get('/', async (c) => {
   const bucketName = c.get('bucketName');
-  const kvKey = getDeployKeysKey(bucketName);
   const cryptoKey = await getOrImportKey(c.env);
-  const stored = await getAndDecrypt<DeployKeys>(c.env.KV, kvKey, cryptoKey);
+  const stored = await readDeployCredentials(c.env, bucketName, cryptoKey);
 
   return c.json({
     githubToken: maskSecret(stored?.githubToken),
@@ -114,32 +124,18 @@ app.put('/', mutationRateLimiter, async (c) => {
   const bucketName = c.get('bucketName');
   const body = await parseJsonBody(c, UpdateDeployKeysBody);
 
-  const kvKey = getDeployKeysKey(bucketName);
   const cryptoKey = await getOrImportKey(c.env);
-  const existing = await getAndDecrypt<DeployKeys>(c.env.KV, kvKey, cryptoKey) || {};
-  const updated: DeployKeys = { ...existing };
+  // An account-only edit must not save a credential read before a concurrent Disconnect.
+  const accountOnly = body.cloudflareApiToken === undefined && body.cloudflareAccountId !== undefined;
+  const [github, cloudflare] = await Promise.all([
+    accountOnly ? readGithubDeployKeys(c.env, bucketName, cryptoKey) : readDeployCredentials(c.env, bucketName, cryptoKey),
+    accountOnly ? readCloudflareCredential(c.env, bucketName, cryptoKey) : null,
+  ]);
+  if (cloudflare?.awaitingVisibility) throw new CloudflareCredentialWriteRefused();
+  const updated: DeployKeys = { ...github, ...cloudflare?.keys };
   let validatedCloudflareAccounts: CloudflareAccount[] | undefined;
 
-  // GitHub token: null = delete, undefined = no change, string = validate + set.
-  // A manually-pasted token is marked source 'pat'; clearing also drops the
-  // OAuth/App-only fields so a later read/refresh can't act on stale metadata.
-  if (body.githubToken === null) {
-    delete updated.githubToken;
-    delete updated.githubTokenSource;
-    delete updated.githubRefreshToken;
-    delete updated.githubTokenExpiresAt;
-    delete updated.githubLogin;
-  } else if (typeof body.githubToken === 'string') {
-    await validateGithubToken(body.githubToken);
-    updated.githubToken = body.githubToken;
-    updated.githubTokenSource = 'pat';
-    delete updated.githubRefreshToken;
-    delete updated.githubTokenExpiresAt;
-    // Drop a prior OAuth/App login handle: a pasted PAT may be a different
-    // account, and a PAT has no login metadata, so a stale githubLogin would
-    // make /api/github/status report the wrong account.
-    delete updated.githubLogin;
-  }
+  if (typeof body.githubToken === 'string') await validateGithubToken(body.githubToken);
 
   // Cloudflare token: null = delete, undefined = no change, string = validate + set
   if (body.cloudflareApiToken !== undefined) {
@@ -177,11 +173,16 @@ app.put('/', mutationRateLimiter, async (c) => {
     updated.cloudflareAccountId = body.cloudflareAccountId;
   }
 
-  // If all keys are cleared, remove the KV entry entirely
-  if (!updated.githubToken && !updated.cloudflareApiToken) {
-    await c.env.KV.delete(kvKey);
-  } else {
-    await encryptAndStore(c.env.KV, kvKey, updated, cryptoKey);
+  // Validate the full request before writing either provider. A Cloudflare-only
+  // update must never put a snapshot of the GitHub grant back into KV.
+  const updateCloudflare = body.cloudflareApiToken !== undefined || body.cloudflareAccountId !== undefined;
+  if (updateCloudflare) await writeCloudflareDeployKeys(c.env, bucketName, updated, undefined, cloudflare?.revision);
+  const githubToken = body.githubToken;
+  if (githubToken !== undefined) {
+    await confirmGithubWrite(() => githubToken === null
+      ? clearGithubConnection(c.env, bucketName)
+      : storeGithubConnection(c.env, bucketName, { accessToken: githubToken, source: 'pat' }), updateCloudflare);
+    updated.githubToken = githubToken;
   }
 
   return c.json({
@@ -201,8 +202,8 @@ app.put('/', mutationRateLimiter, async (c) => {
  */
 app.delete('/', mutationRateLimiter, async (c) => {
   const bucketName = c.get('bucketName');
-  const kvKey = getDeployKeysKey(bucketName);
-  await c.env.KV.delete(kvKey);
+  await writeCloudflareDeployKeys(c.env, bucketName, {});
+  await confirmGithubWrite(() => clearGithubConnection(c.env, bucketName), true);
 
   return c.json({ success: true });
 });

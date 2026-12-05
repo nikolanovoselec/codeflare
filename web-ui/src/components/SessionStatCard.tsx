@@ -10,6 +10,7 @@ import { getSleepTimerInfo } from '../lib/sleep-timer';
 import { isShutdownInProgress, sessionCardStatus, terminalPresentation, vscodePresentation, type BackendLifecycle } from '../lib/session-presentation';
 import '../styles/stat-cards.css';
 import '../styles/session-stat-card.css';
+import '../styles/session-status-label.css';
 
 const statusDotVariant: Record<SessionStatus, 'success' | 'warning' | 'error' | 'default' | 'idle'> = {
   running: 'success',
@@ -45,6 +46,8 @@ interface SessionStatCardProps {
   vaultAction?: JSX.Element;
   isActive: boolean;
   resumeDisabled?: boolean;
+  selectionDisabled?: boolean;
+  activationDisabled?: boolean;
   onSelect: () => void;
   onStop: () => void;
   onDelete: () => void;
@@ -113,9 +116,10 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
     && cardStatus() === 'stopped';
   const canRecoverMemory = () => memoryNotMerged() && cardStatus() === 'stopped'
     && !sessionStore.isMemoryRetryPending(props.session.id) && !isStoppedForManagedSeedUpdate();
-  const isSelectionEnabled = () => memoryNotMerged()
+  const isSelectionEnabled = () => !props.selectionDisabled && (memoryNotMerged()
     ? canRecoverMemory() && !props.resumeDisabled
-    : isActionable() && !phase() && !isStoppedForManagedSeedUpdate();
+    : !props.activationDisabled && isActionable() && !phase() && !isStoppedForManagedSeedUpdate());
+  const muted = () => props.selectionDisabled || (isStoppedForManagedSeedUpdate() && !shutdownInProgress());
   const select = () => {
     if (!isSelectionEnabled()) return;
     props.onSelect();
@@ -143,7 +147,7 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
       class={`stat-card session-stat-card ${props.isActive ? 'session-stat-card--active' : ''} ${isSelectionEnabled() ? '' : 'session-stat-card--selection-disabled'} ${showsShutdownSubtitle() ? 'session-stat-card--shutting-down' : ''} ${memoryNotMerged() ? 'session-stat-card--recovery' : ''}`}
       data-testid={`session-stat-card-${props.session.id}`}
       data-status={cardStatus()}
-      style={isStoppedForManagedSeedUpdate() && !shutdownInProgress() ? { opacity: 0.6, 'pointer-events': 'none' } : {}}
+      style={muted() ? { opacity: 0.6, 'pointer-events': 'none' } : {}}
     >
       <Show when={isSelectionEnabled()}>
         <button
@@ -176,6 +180,7 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
                 type="button"
                 class={`session-stat-card__timer session-stat-card__timer--${info().severity}`}
                 data-testid={`session-stat-card-${props.session.id}-timer`}
+                disabled={props.selectionDisabled}
                 title={info().bucket}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -199,6 +204,7 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
           type="button"
           class="session-stat-card__menu-trigger"
           data-testid={`session-stat-card-${props.session.id}-menu`}
+          disabled={props.selectionDisabled}
           title="Session actions"
           aria-label="Session actions"
           onClick={(e) => {
@@ -211,10 +217,10 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
       </div>
 
       <Show when={shutdownLabel()}>{label => (
-        <div class="session-stat-card__shutdown-notice" classList={{ 'session-stat-card__shutdown-notice--model': showDefaultModelHint() }}
+        <div class="session-stat-card__shutdown-notice session-status-label" classList={{ 'session-stat-card__shutdown-notice--model': showDefaultModelHint() }}
           role="status" aria-label={showDefaultModelHint() ? 'Memory failed. Set default /model.' : label()}>
           <For each={showDefaultModelHint() ? ['MEMORY FAILED', 'SET DEFAULT /MODEL'] : label().split(' ')}>{word => (
-            <span class="session-stat-card__subtitle-word"><span>{word}</span></span>
+            <span class="session-status-label__word"><span>{word}</span></span>
           )}</For>
         </div>
       )}</Show>
@@ -257,7 +263,7 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
       </div>
       <Show when={memoryNotMerged()}>
         <div class="session-stat-card__retry">
-          <Button size="sm" disabled={!canRecoverMemory() || props.session.snapshotUnavailable}
+          <Button size="sm" disabled={props.selectionDisabled || !canRecoverMemory() || props.session.snapshotUnavailable}
             onClick={() => void sessionStore.retryMemoryConsolidation(props.session.id)}>
             Retry
           </Button>

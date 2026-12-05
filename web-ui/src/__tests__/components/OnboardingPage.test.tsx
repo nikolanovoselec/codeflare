@@ -127,6 +127,18 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
     expect(mockDisconnectCloudflare).not.toHaveBeenCalled();
   });
 
+  it('REQ-AGENT-239: retries with custom scopes and preserves the saved Guided Setup grant', async () => {
+    mockLocation.search = '?cloudflare=error';
+    mockGetCloudflareStatus.mockResolvedValue({ configured: true, connected: true, accountId: 'saved', customScopesEnabled: true });
+    render(() => <OnboardingPage />);
+    const cloudflare = within(await screen.findByTestId('onboarding-cloudflare-section'));
+    expect(cloudflare.getByText('saved', { exact: true })).toBeVisible();
+    fireEvent.click(cloudflare.getByRole('button', { name: 'Retry authorization' }));
+    expect(cloudflare.queryByRole('radiogroup')).not.toBeInTheDocument();
+    expect(mockDisconnectCloudflare).not.toHaveBeenCalled();
+    expect(mockLocation.href).toBe('/api/cloudflare/connect');
+  });
+
   it.each(['another control', 'the page body'])('reloads missing Cloudflare accounts without restarting OAuth or reclaiming focus from %s', async (destination) => {
     mockLocation.search = '?cloudflare=select-account';
     let finishRead!: (value: { configured: true; connected: true; accounts: { id: string; name: string }[] }) => void;
@@ -161,6 +173,18 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
     expect(picker.getByRole('option', { name: 'Account A' })).toHaveValue('a');
     expect(picker.getByRole('option', { name: 'Account B' })).toHaveValue('b');
     expect(cloudflare.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('REQ-SETUP-030: opens OAuth directly without tier inputs when custom scopes are enabled', async () => {
+    mockGetGithubStatus.mockResolvedValue({ enabled: true, connected: false, customScopesEnabled: true });
+    mockGetCloudflareStatus.mockResolvedValue({ configured: true, connected: false, customScopesEnabled: true });
+    render(() => <OnboardingPage />);
+    for (const provider of ['github', 'cloudflare']) {
+      const button = await screen.findByTestId(`${provider}-connect-btn`);
+      await waitFor(() => expect(screen.queryByTestId(`${provider}-tier`)).not.toBeInTheDocument());
+      fireEvent.click(button);
+      expect(mockLocation.href).toBe(`/api/${provider}/connect`);
+    }
   });
 
   // REQ-AGENT-028: both provider parents own the recommended default and selected-tier navigation.

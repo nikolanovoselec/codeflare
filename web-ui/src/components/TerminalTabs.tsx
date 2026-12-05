@@ -1,4 +1,4 @@
-import { Component, For, Show, createMemo, createSignal, onCleanup, createEffect } from 'solid-js';
+import { Component, For, Show, createMemo, createSignal, onCleanup, createEffect, createRenderEffect } from 'solid-js';
 import { mdiPlus, mdiClose, mdiDragVertical } from '@mdi/js';
 import { DragDropProvider, DragDropSensors, SortableProvider, createSortable, closestCenter, DragEvent } from '@thisbeyond/solid-dnd';
 import Icon from './Icon';
@@ -11,6 +11,7 @@ import '../styles/terminal-tabs.css';
 
 interface TerminalTabsProps {
   sessionId: string;
+  inert?: boolean;
 }
 
 // Resolve tab label: live processName > session tabConfig > TERMINAL_TAB_CONFIG fallback
@@ -318,7 +319,8 @@ const TerminalTabs: Component<TerminalTabsProps> = (props) => {
   };
 
   return (
-    <div class="terminal-tabs" data-testid="terminal-tabs" role="tablist" aria-label="Terminals">
+    <div class="terminal-tabs" data-testid="terminal-tabs" role="tablist" aria-label="Terminals"
+      ref={el => createRenderEffect(() => el.toggleAttribute('inert', !!props.inert))}>
       <DragDropProvider onDragEnd={onDragEnd} collisionDetector={closestCenter}>
         <DragDropSensors />
         {/* Tab 1 is always first and not draggable */}

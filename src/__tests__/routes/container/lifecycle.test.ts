@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import type { Env, Session } from '../../../types';
 import type { AuthVariables } from '../../../middleware/auth';
+import { withDeployCredentialOwner } from '../../helpers/deploy-credential-owner';
 import { createMockKV } from '../../helpers/mock-kv';
 import { withMockStartClaim } from '../../helpers/mock-session-stop';
 import { D1SessionRepository } from '../../../lib/session-repository';
@@ -182,7 +183,7 @@ describe('Container Lifecycle - Scoped R2 Tokens', () => {
         CLOUDFLARE_API_TOKEN: 'test-api-token',
         R2_ACCESS_KEY_ID: 'account-level-ak',
         R2_SECRET_ACCESS_KEY: 'account-level-sk',
-        CONTAINER: {} as any,
+        CONTAINER: withDeployCredentialOwner(mockKV as unknown as Env['KV']).CONTAINER,
         ...envOverrides,
       } as unknown as Env;
       c.set('user' as any, { email: 'test@example.com', authenticated: true, role: 'admin' });
@@ -280,6 +281,26 @@ describe('Container Lifecycle - Scoped R2 Tokens', () => {
     expect(reqBody.r2AccessKeyId).toBe('scoped-ak-123');
     expect(reqBody.r2SecretAccessKey).toBe('scoped-sk-456');
   });
+
+  it.each([['current', 'cloudflare-new', 'new-account'], ['cleared', null, null]] as const)(
+    'propagates the %s Cloudflare grant at startup without restoring legacy GitHub', async (state, token, account) => {
+      const bucket = 'codeflare-test-example-com';
+      mockKV._set(`session:${bucket}:test-session`, {
+        id: 'test-session', name: 'Test', status: 'stopped', createdAt: '2024-01-01T00:00:00Z',
+      } satisfies Partial<Session>);
+      if (state === 'current') mockKV._set(`deploy-keys:${bucket}`, {
+        githubToken: 'github-legacy', cloudflareApiToken: token, cloudflareAccountId: account,
+      });
+      mockGetOrCreateScopedR2Token.mockResolvedValue({ accessKeyId: 'scoped-ak', secretAccessKey: 'scoped-sk', tokenId: 'scoped' });
+
+      const res = await createTestApp().request('/container/start?sessionId=test-session', { method: 'POST' });
+      expect(res.status).toBe(200);
+      const call = mockContainerStub.fetch.mock.calls.find(([req]) => (req as Request).url.includes('setBucketName'));
+      expect(await new Request(call![0]).clone().json()).toMatchObject({
+        githubToken: null, cloudflareApiToken: token, cloudflareAccountId: account,
+      });
+    },
+  );
 
   it('should call getOrCreateScopedR2Token to get scoped creds during container start', async () => {
     const app = createTestApp();
@@ -435,7 +456,7 @@ describe('Container Lifecycle - Scoped R2 Tokens', () => {
         CLOUDFLARE_API_TOKEN: 'test-api-token',
         R2_ACCESS_KEY_ID: 'account-level-ak',
         R2_SECRET_ACCESS_KEY: 'account-level-sk',
-        CONTAINER: {} as any,
+        CONTAINER: withDeployCredentialOwner(mockKV as unknown as Env['KV']).CONTAINER,
         ...envOverrides,
       } as unknown as Env;
       c.set('user' as any, { email: 'test@example.com', authenticated: true, role: 'admin' });

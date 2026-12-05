@@ -127,10 +127,20 @@ When **VS Code** is the effective workspace, Dashboard **New Session** starts Pi
 
 [REQ-AGENT-273](../../sdd/spec/agents.md#req-agent-273-pi-handoff-continuity) covers stopping feedback, no replay, and draft recovery.
 
-- Switch both ways in an empty and a populated conversation, then repeat from an earlier tree leaf. The native ID and branch match; the previous writer exits first. A failed open cannot replace the conversation.
+- For normal handoff, switch both ways in empty and populated conversations, then repeat from an earlier tree leaf. Expect matching native ID and branch, prior writer exit, and no replacement conversation on a failed open.
+- [Forced recovery](../../sdd/spec/agents.md#req-agent-311-vibe-to-code-switch-recovery) opens the last saved branch of the same transcript after Chat exits, without replay. The [packaged smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs) checks this with an older live selection.
 - Record matching identities as equality results. Do not record actual transcript IDs, paths, or content.
 - Start Chat-first and switch after prewarm orphan expiry without previously opening Terminal. The healthy primary is still available without counting as user activity. A secondary Classic Pi tab owns a different conversation.
-- Switch during streaming, a queued follow-up, and a pending question. Expect the destination label to shuffle without extra text, a spinner, or **Cancel switch** in the mode menu. With reduced motion, the label stays static.
+- Check the [workspace switch shade](../../sdd/spec/agents.md#req-agent-312-workspace-switch-shade) during streaming or a queued follow-up.
+- Expect a 50% black shade over the workspace only, with centered, stacked **LOADING VIBES** or **LOADING TERMINAL** on solid black labels. The words shuffle unless reduced motion is requested.
+- At 1920px and default text size, check for 54px text. At 320px, both words should fit without clipping.
+- Open a new or existing Pi session without switching modes. Verify that neither the switch shade nor the **Preparing Chat…** or **Checking Pi surface…** placeholder appears. [REQ-AGENT-312](../../sdd/spec/agents.md#req-agent-312-workspace-switch-shade) <!-- @impl: web-ui/src/components/Layout.tsx::Layout -->
+- The shade clears on reveal or failure. After failure, input is available only on a confirmed source.
+- If Chat presents a native startup question during the switch, verify the shade is absent and the question accepts input before the destination is ready.
+- Start Code-to-Vibe with a secondary terminal tab. While the shade and picker are visible, click the shade over the tab’s close button. The picker closes, the tab stays open, and the switch continues.
+- While shaded, Tab and Shift+Tab must skip the terminal tabs and still reach the header.
+- If a reproducible failure leaves Code open, verify the tabs become reachable again. Otherwise mark keyboard recovery unexercised. The [Layout regression](../../web-ui/src/__tests__/components/Layout.test.tsx#L1849-L1885) supplies the failure status and checks removal of the tab lock, not browser focus traversal.
+- For [REQ-AGENT-278 AC7](../../sdd/spec/agents.md#req-agent-278-narrow-workspace-header-fallback), start a fresh switch and leave the picker open while it’s pending. Click **Dashboard** in the header. Verify the picker closes and Dashboard opens on that click.
 - With a screen reader, verify the pending destination is announced once without reading the scrambled characters.
 - During the switch, verify automatic native Abort and rejection of fresh prompts.
 - For [REQ-AGENT-280](../../sdd/spec/agents.md#req-agent-280-attachment-gated-workspace-reveal), keep the outgoing view until Code connects or Vibe clears the stock loader. A native startup question can appear early.
@@ -144,13 +154,13 @@ For [REQ-AGENT-280 AC4](../../sdd/spec/agents.md#req-agent-280-attachment-gated-
 - For the acknowledged case, also require exactly one POST. If Chat attached before return, or the outgoing status was not observed in the unpublished case, mark that case unexercised. The Layout regression controls publication timing deterministically.
 
 - During Code-to-Vibe handoff, fail the first destination frame navigation. Keep Code visible during recovery. Clear the failure and verify Vibe reveals the same conversation only when ready, without another handoff.
-- If the Host confirms the switch but both frame retries fail, Vibe shows the same Chat attachment without marking it ready or showing recovery controls. The [exhaustion regression](../../web-ui/src/__tests__/components/Layout.test.tsx#L1523-L1549) verifies this reveal without another switch request; it does not observe native writer ownership.
-- For [REQ-AGENT-286 AC7](../../sdd/spec/agents.md#req-agent-286-classic-chat-conversation-selection), the [Host coordinator test](../../host/__tests__/pi-web-handoff.test.js#L280-L295) injects a preparation failure after release and verifies that no replacement writer opens.
-- The [Stop and reopen guidance test](../../web-ui/src/__tests__/components/Layout.test.tsx#L1597-L1613) supplies that failure status and verifies **Stop and reopen** guidance with no **Retry switch** button. It does not observe native writer ownership.
+- If the Host confirms the switch but both frame retries fail, Vibe shows the same Chat attachment without marking it ready or showing recovery controls. The [exhaustion regression](../../web-ui/src/__tests__/components/Layout.test.tsx#L1634-L1657) verifies this reveal without another switch request; it does not observe native writer ownership.
+- For [REQ-AGENT-286 AC7](../../sdd/spec/agents.md#req-agent-286-classic-chat-conversation-selection), the [Host coordinator test](../../host/__tests__/pi-web-handoff.test.js#L403-L418) injects a preparation failure after release and verifies that no replacement writer opens.
+- The [Stop and reopen guidance test](../../web-ui/src/__tests__/components/Layout.test.tsx#L1797-L1829) supplies that failure status and verifies **Stop and reopen** guidance without offering **Retry conversation** or **Open Chat**. It does not observe native writer ownership.
 - The manual post-release failure case remains unexercised until a reproducible fixture can trigger the failure and observe writer ownership. Failing frame navigation does not exercise this case.
-- The workspace mode menu does not offer browser cancellation.
+- The browser does not offer **Cancel switch**, even when the mode menu is unavailable.
 - The [Host test](../../host/__tests__/pi-web-handoff.test.js) holds the request before Abort and verifies whether the turn survives ([REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff) AC6).
-- The [Layout test](../../web-ui/src/__tests__/components/Layout.test.tsx) simulates `waiting` and verifies the source remains mounted without **Cancel switch** in the mode menu ([REQ-AGENT-280](../../sdd/spec/agents.md#req-agent-280-attachment-gated-workspace-reveal) AC3).
+- The [Layout test](../../web-ui/src/__tests__/components/Layout.test.tsx) simulates `waiting` and verifies the source remains mounted without **Cancel switch** ([REQ-AGENT-280](../../sdd/spec/agents.md#req-agent-280-attachment-gated-workspace-reveal) AC3).
 - Repeat with an input hook held before streaming. Neither an idle-looking status nor an Abort acknowledgment can transfer ownership while the hook is active.
 - Verify saved history appears without automatic prompt or queue replay. Text recovered by Abort returns to Terminal as an editable, unsent draft.
 - In one disposable Classic workspace, use the stock Sessions **+** to create A, B, and C. Give each distinctive text and verify the Codeflare session stays unchanged ([REQ-AGENT-286](../../sdd/spec/agents.md#req-agent-286-classic-chat-conversation-selection)).
@@ -178,8 +188,9 @@ For [REQ-AGENT-277](../../sdd/spec/agents.md#req-agent-277-retained-chat-on-dash
 #### Quit and reopen native Pi
 
 - Quit Pi normally and run a harmless command in the same Terminal shell. Run the printed restart command there without opening Chat. The same transcript and branch reopen under a fresh writer, without replay.
-- Repeat the quit, switch to Chat after Pi exits, then switch back. When **Retry switch** appears, run the printed command in the original pane, then select **Retry switch**. The same conversation reopens without replay.
-- Use the [packaged Host handoff smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs) for the rapid-return race. It keeps the retiring registration live, then checks that the grant is unchanged and the attempt remains retryable. A manual timing attempt does not replace this check.
+- Quit again, switch to Chat, then switch back. If Code did not open, run the printed command in the original pane.
+- Expect [the same switch to resume](../../sdd/spec/agents.md#req-agent-273-pi-handoff-continuity) when the launcher registers, with no extra click or prompt replay.
+- The [packaged smoke](../../scripts/ci/smoke-pi-web-host-handoff.mjs) holds the retiring registration live to verify the grant does not change before the new launcher resumes the same attempt. Manual timing does not replace that check.
 - The [packaged launcher smoke](../../scripts/ci/smoke-pi-web-launchers.mjs) interrupts a pending launch, verifies a late claim cannot use the revoked grant, and reopens the transcript with a fresh invocation. It also verifies that a claim which won first prevents replacement.
 
 #### Verify SYSTEM rows are hidden in Chat
@@ -198,10 +209,14 @@ For [REQ-AGENT-282](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigat
 
 Use these checks for the handoff header in [REQ-AGENT-272](../../sdd/spec/agents.md#req-agent-272-pi-chat-and-terminal-transcript-handoff) and panel sizing in [REQ-AGENT-287](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout).
 
+Close the on-screen keyboard before checking centering above the phone breakpoint. For keyboard-open placement, follow [Check tablet Chat keyboard fit](#check-tablet-chat-keyboard-fit).
+
 - Above the phone breakpoint, compare the outer iframe and the single Codeflare session header. Their left and right edges match, the header sits immediately above the frame, and the pair is centered in the workspace.
 - For a full-height conversation at 1200 CSS px wide with 900 CSS px left below the header, expect an 800 × 720 CSS px frame. At 900 px wide with 1600 px left below the header, expect 720 × 1200 CSS px.
 - At 1440 CSS px wide with 900 CSS px left below the header, expect a 1200 × 720 CSS px frame. Check the split separately with the workspace chevron below.
 - At 390 and 640 CSS px, verify the single outer header stays at the top edge, inside the safe area, for compact and full Chat. Full Chat fills the remaining area without gutters, border, or rounding.
+- With empty Chat and both side panes closed, rotate a phone from landscape to portrait without opening the keyboard.
+- In portrait, the compact panel stays centered and edge to edge, with a gray outline and the complete copyright and token/context footer visible. The footer must not require a keyboard cycle.
 - At 641 CSS px, verify the centered header and frame return.
 - Above the phone breakpoint, compare workspace widths of 760 and 761 CSS px at a height above 480 px. Expect 12 px gutters plus safe-area insets at 760 px and proportional sizing at 761 px.
 - With workspace width above 760 px, compare workspace heights of 480 and 481 CSS px. Expect gutters at 480 px and proportional sizing at 481 px. Both cases retain the size caps.
@@ -250,7 +265,13 @@ Use these checks for the handoff header in [REQ-AGENT-272](../../sdd/spec/agents
 - In a Vibe workspace narrower than 1440 CSS px, open Files and return before sending a message. Files gets the full panel. An early native question remains reachable without typing a message.
 - At 1440 CSS px in a fresh browser profile, verify the Files pane is closed. Use **Expand workspace panel**, choose Files, and preview a file beside empty Chat. The open pane uses the normal frame height ([REQ-AGENT-305](../../sdd/spec/agents.md#req-agent-305-side-by-side-files-in-vibe)).
 - In empty Vibe, open the model and reasoning pickers and submit `/model`, `/login`, and `/advisor`. Each picker expands the frame without clipping or a second click.
-- On dismissal, the same frame returns to compact height if nothing else needs the space ([REQ-AGENT-310](../../sdd/spec/agents.md#req-agent-310-empty-vibe-picker-sizing)).
+- With empty Vibe visibly compact and Sessions and Files closed, type `/codex` without submitting. Verify the frame expands to normal height and the suggestions are readable and selectable ([REQ-AGENT-310 AC2](../../sdd/spec/agents.md#req-agent-310-empty-vibe-picker-sizing)).
+- Close the suggestions without selecting a command. The same frame returns to compact height.
+- For [REQ-AGENT-310 AC3](../../sdd/spec/agents.md#req-agent-310-empty-vibe-picker-sizing), open a new Vibe conversation with disposable Pi settings. Start with compact Chat, Sessions and Files closed, and no notification tray header.
+- If the tray header is still visible in the new conversation, skip `/codex-fast` and mark AC3 **unexercised**. Otherwise, run `/codex-fast`.
+- Verify the frame expands to normal height and the notification does not cover the composer or clip the footer branding and counters.
+- Choose **Collapse notifications**, not **Clear displayed notifications**. Verify the same frame compacts while the tray header remains. Choose **Expand notifications** and verify the frame expands again.
+- On dismissal of a picker, the same frame returns to compact height if nothing else needs the space ([REQ-AGENT-310 AC1](../../sdd/spec/agents.md#req-agent-310-empty-vibe-picker-sizing)).
 - With an empty Chat, open Sessions and compare its height with Files open. Both use full height. Close both panes: the composer returns to compact height without reloading ([REQ-AGENT-296 AC3](../../sdd/spec/agents.md#req-agent-296-vibe-sessions-sidebar-preference)).
 - Use **+** and select a different, non-archived conversation in Sessions. Its footer shows **Creating conversation…** or **Opening conversation…**, then clears on Ready or failure ([REQ-AGENT-308](../../sdd/spec/agents.md#req-agent-308-vibe-conversation-switch-feedback)).
 - The main token/context bar shows `© <current year> Coreflare Inc.` at its left edge, using the browser’s calendar year ([REQ-AGENT-309](../../sdd/spec/agents.md#req-agent-309-vibe-status-bar-copyright)).
@@ -267,11 +288,11 @@ The [Chat wrapper tests](../../web-ui/src/__tests__/components/PiWebChat.test.ts
 
 For [REQ-AGENT-292](../../sdd/spec/agents.md#req-agent-292-tablet-chat-keyboard-fit), use Samsung Browser on a physical tablet. Record the keyboard-closed frame bounds, then focus the prompt. With the keyboard open, verify that the header stays attached. In populated Chat, verify that the top gutter halves without losing safe-area clearance and that history uses the available space up to the frame height cap.
 
-For the empty-Chat comparison, keep the same ready, empty conversation with no dialog. In both viewports, keep a coarse pointer and a width above 640 CSS pixels, and confirm the workspace has `data-chat-keyboard="open"`. In browser inspection, compare the composer and status slots’ combined `offsetHeight` with the iframe’s `offsetHeight` minus the `chat-view` element’s `offsetHeight`. Both slot heights must be positive.
+For the empty-Chat comparison, keep the same ready, empty conversation with no dialog. In both viewports, keep a coarse pointer and a width above 640 CSS pixels, and confirm the workspace has `data-chat-keyboard="open"`. In browser inspection, compare the composer and status slots’ combined height with the effective compact measurement as described below. Both slot heights must be positive.
 
 - **Compact:** When the controls fit, verify that the workspace sets `--chat-compact-height` and the header and compact Chat sit together just above the keyboard without blank history.
-- **Set up capture:** In remote DevTools, add a non-pausing logpoint on the final `compact(...)` call in `watchCompactHistory` in `PiWebChat.tsx`. Log `[remaining, composerHeight, statusHeight]` before the call changes the cap.
-- **Trigger fallback:** Constrain the viewport, for example with split-screen. Look for a sample with two positive control heights whose sum exceeds `remaining`. Confirm the cap clears while tablet fit stays active and the controls remain reachable.
+- **Set up capture:** In remote DevTools, add a non-pausing logpoint on the final `compact(...)` call in `watchCompactHistory` in `PiWebChat.tsx`. Log `[height, composerHeight, statusHeight]` before the call changes the cap.
+- **Trigger fallback:** Constrain the viewport, for example with split-screen. Look for a sample with two positive control heights whose sum exceeds `height`. Confirm the cap clears while tablet fit stays active and the controls remain reachable.
 - **Record the result:** If you cannot capture the shortfall and observe the resulting fallback, mark the case unexercised. An unset cap alone is not a pass.
 
 Dismiss the keyboard and compare the frame bounds to the starting size. Check that the same composer remains focused, then reopen the keyboard and verify the draft and transcript are unchanged. Check for jumps or reloads during both transitions. Repeat with reduced motion: Chat should follow the keyboard’s viewport changes without its own eased sizing transition or continued settling after the viewport stops changing. Mark unavailable device cases unexercised.
@@ -425,7 +446,7 @@ For [REQ-GITHUB-002](../../sdd/spec/github.md#req-github-002-github-panel-and-re
 
 Repository search is disclosed on demand at every breakpoint. Opening the magnify toggle reveals and synchronously focuses the input; touch also scrolls it above the keyboard. Closing hides the input and clears the filter, so hidden search cannot silently narrow the list. <!-- @impl: web-ui/src/components/github/GitHubPanel.tsx::toggleSearch --> [REQ-GITHUB-011](../../sdd/spec/github.md#req-github-011-mobile-search-disclosure-with-autofocus). Pixel allocation and protected-deployment viewport checks retain their manual qualifiers; source descriptions do not establish device acceptance.
 
-On Dashboard return, the GitHub panel reuses its repository list and search. An unpaginated list may refresh quietly after five minutes; accumulated pages wait for explicit reload. A changed connection discards the prior account's repositories. This policy applies only to file and repository listings, not session status, readiness, or quota polling. <!-- @impl: web-ui/src/stores/github.ts::loadStatus -->
+On Dashboard return, the GitHub panel reuses its repository list and search. An unpaginated list may refresh quietly after five minutes; accumulated pages wait for explicit reload. A changed connection discards the prior account's repositories. If the repository list reports `GITHUB_CREDENTIAL_REJECTED`, Dashboard return skips quiet list refresh. Vibe GitHub Details offers [reconnect](#vibe-drawer-acceptance). This policy applies only to file and repository listings, not session status, readiness, or quota polling. <!-- @impl: web-ui/src/stores/github.ts::loadStatus -->
 
 In Vibe, the [GitHub and Storage drawer](../../sdd/spec/github.md#req-github-321-vibe-dashboard-browser-disclosure) starts closed. Open it from the summary column’s right edge on desktop and tablet, or below Storage Usage on mobile. The same control closes both browsers. <!-- @impl: web-ui/src/components/Dashboard.tsx::Dashboard -->
 
@@ -473,7 +494,7 @@ Use an authorized account with GitHub enabled and select **Vibe**. Check [drawer
 
 At desktop and tablet widths, open and close the drawer with reduced motion off. Record the top edge of **+ New Session** before, during, and after both transitions. It stays vertically steady as closing reverses the opening motion ([REQ-GITHUB-331](../../sdd/spec/github.md#req-github-331-vibe-drawer-motion)).
 
-With GitHub enabled, check both an unconnected account and a reconnect-required response. GitHub Details shows **NOT CONNECTED.** and **CONNECT GITHUB.** on two centered black strips. In a fixture with corporate sign-in configured, the button opens the corporate sign-in dialog ([REQ-GITHUB-332 AC7](../../sdd/spec/github.md#req-github-332-vibe-repository-list-recovery)).
+With GitHub enabled, check both a disconnected account and a `409 NOT_CONNECTED` list response. GitHub Details shows **NOT CONNECTED.** and **CONNECT GITHUB.** on two centered black strips. In a fixture with corporate sign-in configured, the button opens the corporate sign-in dialog ([REQ-GITHUB-332 AC7](../../sdd/spec/github.md#req-github-332-vibe-repository-list-recovery)).
 
 With a connected account, verify that clicking `@username` opens the profile in a new tab. For [Vibe repository shortcuts](../../sdd/spec/github.md#req-github-327-vibe-repository-shortcuts), use an authorized fixture with a settled owned-counts response of `{"counts":null}` and at least four loaded, accessible repositories with distinct activity timestamps. Shortcuts use `pushed_at` (any branch) when valid, otherwise `updated_at`, for both order and age. Confirm the loading notice is gone and no verified count is shown; a pending request or a verified public-only count does not qualify.
 
@@ -489,7 +510,7 @@ In a separate authorized profile or fixture that excludes Pi, verify zero new-se
 
 For [saved Code recovery](../../sdd/spec/github.md#req-github-322-clone-launch-recovery) (AC6), use a Pi-enabled profile and record the failed Code clone’s session identity. Verify Vibe does not offer its retry, then complete a **New Pi session** launch for the same repository. Return to Code and verify **Retry Start** targets the recorded session. Mark this case unexercised if the new Vibe launch does not complete.
 
-The [Layout regression](../../web-ui/src/__tests__/components/Layout.test.tsx) holds Start pending in an automated fixture. Its Back → Forward case checks the clone URL and **Preparing Chat…** after Forward, then releases Start as failed and checks `/app/` after settlement. Cancellation is a separate fixture case.
+The [Layout regression](../../web-ui/src/__tests__/components/Layout.test.tsx) holds Start pending in an automated fixture. After Back → Forward, the clone URL and startup progress return without the **Preparing Chat…** placeholder, switch shade, or Chat frame. The fixture then releases Start as failed and checks `/app/` after settlement. Cancellation is a separate fixture case.
 
 For [REQ-GITHUB-330 AC4](../../sdd/spec/github.md#req-github-330-workspace-mode-clone-destinations), the automated newer-route case uses `history.pushState` to change the URL without switching away from the active clone. It then releases Start as failed, waits for that clone’s Dashboard card to become visible, and checks that the newer URL remains. No hosted fault fixture is established. Mark hosted failure cases unexercised unless an authorized fixture can preserve the active clone and observe Start settlement without reloading or switching sessions.
 
@@ -503,7 +524,7 @@ Compare the GitHub and Storage card bounds, surface color, border, corner radius
 
 For [REQ-GITHUB-332](../../sdd/spec/github.md#req-github-332-vibe-repository-list-recovery), use an authorized browser fixture with unavailable counts and no loaded shortcuts. Return `503 GITHUB_REFRESH_UNAVAILABLE` on the first list request and an empty success on the next. Stay on Dashboard without reloading or clicking. Verify the centered **CONNECTION TO GITHUB** and **FAILED. RETRYING.** lines give way to the empty copy. Mark this browser check unexercised if the fixture is unavailable. In a separate case, start watching `/api/github/repos` in Network before returning `409 NOT_CONNECTED`. Verify the GitHub connection action appears. Keep Dashboard open for ten seconds after the response and confirm no automatic retry occurs before using the connection action.
 
-With no verified counts or shortcuts, return `502 GITHUB_CREDENTIAL_REJECTED` for the initial list. Expect **Repository shortcuts unavailable.**, without reconnect or empty-account copy. Stay on Dashboard for ten seconds and verify no timed list retry.
+With no verified counts or shortcuts, return `502 GITHUB_CREDENTIAL_REJECTED` for the initial list. Expect **CLICK HERE TO** and **RECONNECT GITHUB** on two centered black strips, not empty-account copy. Stay on Dashboard for ten seconds and verify no timed list retry. Activate the button and verify it opens the existing GitHub connection flow.
 
 After restore, check that the clone directory is the Git checkout root, its `origin` matches the selected `owner/repo`, and its checked-out branch matches the known default. A selected repo or a clone request alone does not pass. Record any case without the required fixture or authorization as unexercised.
 
@@ -657,9 +678,11 @@ Use authorized disposable Integration sessions on the selected image. These are 
 <a id="multiview-availability"></a>
 ### MultiView Availability
 
-MultiView is available in Code on tablet (two panes) and desktop (two to four). It is hidden on phones and in Vibe. Vibe preserves saved membership; in Code, reopen `MultiView #1` if two eligible terminal members remain. Eligibility includes initializing sessions and mounted starting, running, unreachable or stopping lifecycles; stopped, errored and VS Code sessions are excluded. [REQ-TERM-012](../../sdd/spec/terminal.md#req-term-012-multiview-virtual-session-workspace), [REQ-TERM-013](../../sdd/spec/terminal.md#req-term-013-multiview-selection-flow).
+MultiView is available in Code on tablet (two panes) and desktop (two to four). It is hidden on phones and in Vibe. Vibe preserves saved membership; in Code, reopen `MultiView #1` if two eligible terminal members remain. Saved membership includes initializing or mounted Code sessions: starting, running, unreachable or stopping. Stopped, errored, Vibe and VS Code sessions are excluded. [REQ-TERM-012](../../sdd/spec/terminal.md#req-term-012-multiview-virtual-session-workspace), [REQ-TERM-013](../../sdd/spec/terminal.md#req-term-013-multiview-selection-flow).
 
-When choosing panes, active shutdown makes a session ineligible even if it still reports running. A selected session entering shutdown frees its slot; Cancel remains available if too few choices remain. Resume for unmerged memory is disabled while choosing panes. Resizing to a viewport without MultiView exits selection without launching. These rules do not change saved workspace membership. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @impl: web-ui/src/components/SelectableSessionCard.tsx::SelectableSessionCard -->
+New selection requires two running or initializing Code sessions. Vibe rows stay visible but use Dashboard’s managed-update disabled style. Exit selection or use Dashboard to access their session actions. <!-- @impl: web-ui/src/components/SessionStatCard.tsx::SessionStatCard --> <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown -->
+
+Active shutdown makes a session ineligible even if it still reports running. A selected session entering shutdown frees its slot; Cancel remains available if too few choices remain. Resume for unmerged memory is disabled while choosing panes. Resizing to a viewport without MultiView exits selection without launching. These picker rules do not change saved workspace membership. <!-- @impl: web-ui/src/components/SessionDropdown.tsx::SessionDropdown --> <!-- @impl: web-ui/src/components/SelectableSessionCard.tsx::SelectableSessionCard -->
 
 ### Cursor Visibility
 
@@ -961,7 +984,7 @@ AC6: While harmless output is pending, leave the visible terminal so its client 
 ### MultiView selected-row presentation (REQ-TERM-013)
 
 
-AC6: On a tablet/desktop with two authorized running sessions, open the session switcher and enter MultiView selection. Toggle one eligible row on then off without launching. Pass only when its selected appearance uses the success visual variant, is distinct from the unselected row, and clears when deselected. Record the visible row states, not merely a DOM attribute. A selected attribute with the wrong visual variant fails.
+AC6: On tablet or desktop in Code, use a browser workspace with no saved MultiView and two authorized running Code sessions that aren’t shutting down. Enter MultiView selection and toggle an initially unselected row on then off without launching. Pass only when its selected appearance uses the success visual variant, is distinct from the unselected row, and clears when deselected. Record the visible row states, not merely a DOM attribute. A selected attribute with the wrong visual variant fails.
 
 <a id="req-term-032-manual-qualification"></a>
 ### Classic OSC52 isolation and permission (REQ-TERM-032)

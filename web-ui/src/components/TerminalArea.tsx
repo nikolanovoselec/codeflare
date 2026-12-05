@@ -30,6 +30,7 @@ interface TerminalAreaProps {
   codeAttachment?: { terminalId: string; onAttached: () => void };
   preserveDomFocus?: () => boolean;
   handoffPending?: boolean;
+  switchShadeVisible?: boolean;
   piWebTerminalConnect?: boolean;
   retainPiWebPanel?: boolean;
   parkedTerminalPane?: VisibleTerminalPane;
@@ -54,6 +55,7 @@ interface TerminalAreaProps {
   onTerminalError: Setter<string | null>;
   error: string | null;
   onDismissError: () => void;
+  onStorageEntry?: () => Promise<boolean>;
   viewState: 'dashboard' | 'expanding' | 'terminal' | 'collapsing';
   userName?: string;
   onSettingsClick?: () => void;
@@ -190,7 +192,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
 
       {/* Terminal tabs - show when active session is running/initializing */}
       <Show when={showNativeTerminal() && activeTerminalSession() && !isMultiViewWorkspace() && !isHerdrSession()}>
-        <TerminalTabs sessionId={activeTerminalSession()!.id} />
+        <TerminalTabs sessionId={activeTerminalSession()!.id} inert={props.switchShadeVisible} />
       </Show>
 
       <div class="repository-restore-anchor">{props.repositoryRestoreNotices}</div>
@@ -350,6 +352,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
       {/* Dashboard: shown when no active terminal */}
       <Show when={!props.showTerminal}>
         <Dashboard
+          onStorageEntry={props.onStorageEntry}
           workspaceMode={props.workspaceMode}
           renderSessionVault={props.renderSessionVault}
           launchingVibe={props.launchingVibe}

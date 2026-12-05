@@ -1,7 +1,7 @@
-import { Component, Show, onMount, onCleanup, createSignal, createMemo, createEffect } from 'solid-js';
+import { Component, Show, on, onCleanup, createSignal, createMemo, createEffect } from 'solid-js';
 import { storageStore } from '../stores/storage';
 import { sessionStore } from '../stores/session';
-import { downloadFile, type DownloadResult } from '../lib/download';
+import { createStorageDownloadPolicy, downloadFile, type DownloadResult } from '../lib/download';
 import { extractFilesFromDrop } from '../lib/file-upload';
 import { ALWAYS_VISIBLE_SPECIAL_PREFIXES } from '../lib/special-folders';
 import Button from './ui/Button';
@@ -11,7 +11,7 @@ import FileList from './storage/FileList';
 import UploadQueue from './storage/UploadQueue';
 import '../styles/storage-browser.css';
 
-const StorageBrowser: Component = () => {
+const StorageBrowser: Component<{ active?: boolean; onEntry?: () => Promise<boolean>; verifyPolicy?: () => boolean | Promise<boolean> }> = (props) => {
   const [isDragOver, setIsDragOver] = createSignal(false);
   // SEARCH UI DISABLED 2026-05-18 (sync-v2): the setter is unused at
   // runtime because the toolbar button that flipped it was removed.
@@ -25,27 +25,19 @@ const StorageBrowser: Component = () => {
   const workspaceSyncEnabled = createMemo(() => sessionStore.preferences.workspaceSyncEnabled === true);
 
   let searchInputRef: HTMLInputElement | undefined;
+  const storagePolicy = createStorageDownloadPolicy(() => props.onEntry?.());
 
-  onMount(() => {
+  createEffect(on(() => props.active !== false, (active) => {
+    storagePolicy.setActive(active);
+    if (!active) return;
     void storageStore.refreshListingOnReturn();
-    // Re-pull the view-only flag so the Download button reflects a toggle flipped
-    // after the app loaded (the flag is otherwise set once at startup).
-    void storageStore.refreshDownloadsDisabled();
+    void storageStore.fetchStats();
+  }));
 
-    // Keep periodic quota/stats updates independent of the file listing.
-    const refreshInterval = setInterval(() => {
-      const hasActiveUploads = storageStore.uploads.some(
-        (u) => u.status === 'uploading' || u.status === 'pending'
-      );
-      const hasSelections = storageStore.selectedKeys.length > 0 ||
-                           storageStore.selectedPrefixes.length > 0;
-
-      if (!hasActiveUploads && !hasSelections && !storageStore.loading) {
-        void storageStore.fetchStats();
-      }
-    }, 30_000);
-
-    onCleanup(() => clearInterval(refreshInterval));
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+    storagePolicy.setActive(false);
   });
 
   const isHiddenPath = (path: string): boolean =>
@@ -238,18 +230,25 @@ const StorageBrowser: Component = () => {
   };
 
   const handleDownloadSelected = async () => {
-    // View-only storage: show the notice once instead of looping into per-file
-    // failures (which would also raise the aggregate "downloads failed" alert).
+    const keys = [...storageStore.selectedKeys];
+    const selectionRevision = storageStore.selectionRevision;
+    if (props.active === false) return;
+    const verified = (props.verifyPolicy ?? storagePolicy.verify)();
+    if (verified !== true && !await verified) return;
+    const selectionIsCurrent = () => !disposed && props.active !== false
+      && storageStore.selectionRevision === selectionRevision;
+    if (!selectionIsCurrent()) return;
+    // View-only storage: show the notice once instead of looping into per-file failures.
     if (storageStore.downloadsDisabled) {
       storageStore.showDownloadsNotice();
       return;
     }
-    const keys = [...storageStore.selectedKeys];
     let failed = 0;
     for (const key of keys) {
       // 'blocked' already surfaced the friendly notice; only genuine failures count.
       if ((await triggerDownload(key)) === 'failed') failed += 1;
     }
+    if (selectionIsCurrent()) setSelectionModeEnabled(false);
     if (failed > 0) {
       // No global toast component is wired up yet; the per-file logger.error
       // calls capture the detail and the alert surfaces the aggregate to the
@@ -297,10 +296,7 @@ const StorageBrowser: Component = () => {
             storageStore.deleteSelected();
             setSelectionModeEnabled(false);
           }}
-          onDownloadSelected={async () => {
-            await handleDownloadSelected();
-            setSelectionModeEnabled(false);
-          }}
+          onDownloadSelected={handleDownloadSelected}
         />
       </div>
 

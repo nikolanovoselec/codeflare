@@ -4,7 +4,7 @@ import { basename, join, relative } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { createPiWebHandoff, type PiSurface, type PiSwitchStatus, type PiTranscript } from './pi-web-handoff.js';
-import { createPiWebServices, managedPiPackage } from './pi-web-services.js';
+import { createPiWebServices, isTransientPiWebRequest, managedPiPackage } from './pi-web-services.js';
 
 interface NativeReceipt extends PiTranscript {
   generation: number;
@@ -200,13 +200,10 @@ export function createPiWebRuntime(options: {
     && status.pendingMessageCount === 0 && !status.pendingDialogs?.length;
 
   async function abortChat(ref: PiTranscript): Promise<void> {
-    try {
-      const result = await services.request<{ aborted: boolean }>(`/api/sessions/${encodeURIComponent(ref.id)}/abort`, { cwd });
-      if (result?.aborted !== true) throw new Error('Chat cancellation was not acknowledged');
-    } catch (error) {
-      webRequestUnconfirmed = true;
-      throw error;
-    }
+    // Stock Abort cancels an existing writer; it never opens a writer or
+    // admits work. A lost acknowledgment must not latch user-work uncertainty.
+    const result = await services.request<{ aborted: boolean }>(`/api/sessions/${encodeURIComponent(ref.id)}/abort`, { cwd });
+    if (result?.aborted !== true) throw new Error('Chat cancellation was not acknowledged');
   }
 
   async function webSettled(ref: PiTranscript, cancelNewActivity = false): Promise<boolean> {
@@ -381,24 +378,41 @@ export function createPiWebRuntime(options: {
   async function rearmSelectedTerminal(): Promise<void> {
     if (retiring || closed || rearming || bootPhase !== undefined) return;
     const state = handoff.status();
-    if (state.surface !== 'terminal' || !['active', 'complete', 'cancelled', 'failed'].includes(state.phase)) return;
+    const pendingReturn = state.phase === 'failed' && state.surface === null && state.target === 'terminal' && state.requestId;
+    if (!pendingReturn && (state.surface !== 'terminal' || !['active', 'complete', 'cancelled', 'failed'].includes(state.phase))) return;
     const previous = receipt('terminal');
     const wrapper = previous && waitingWrapper(previous);
     if (!wrapper) return;
     const registration = `${wrapper.rearmTicket}:${wrapper.pid}:${wrapper.startTime}`;
     if (rearmAttemptedFor === registration) return;
     rearmAttemptedFor = registration;
-    rearming = handoff.switchTo({ generation, requestId: randomUUID(), target: 'terminal' }, true);
+    rearming = pendingReturn ? handoff.switchWorkspace({ generation, requestId: pendingReturn, target: 'terminal' })
+      : handoff.switchTo({ generation, requestId: randomUUID(), target: 'terminal' }, true);
     try { await rearming; }
     finally { rearming = undefined; }
   }
 
   const handoff = createPiWebHandoff({ generation, initialSurface,
+    canRetryStop: error => !webRequestUnconfirmed && isTransientPiWebRequest(error),
     // The HTTP fence closes now, but do not tell the Chat extension to anchor
     // its branch until all admitted answers and reads have actually drained.
     onChange: state => {
       publish(state.phase === 'releasing' && state.surface === 'chat' ? { ...state, phase: 'stopping' } : state);
       if (state.phase === 'releasing' && state.surface === 'chat') revokeAttachment?.();
+    },
+    async terminateChat() {
+      const source = binding;
+      if (!source || exactSaved(source.id).path !== source.path) throw new Error('Saved Chat transcript is unavailable');
+      detachChat();
+      // The existing supervisor joins the workspace-owned gateway and daemon,
+      // escalating only if they do not exit. Reopen only the persisted file.
+      await services.reset();
+      const saved = exactSaved(source.id);
+      if (saved.path !== source.path) throw new Error('Saved Chat transcript changed identity');
+      webRequestUnconfirmed = false;
+      save(saved);
+      remember(saved);
+      return saved;
     },
     async stopWork(surface) {
       stopDeadline = Date.now() + (retiring ? 8_000 : 45_000);
@@ -475,8 +489,10 @@ export function createPiWebRuntime(options: {
     },
     confirmOpen(surface, ref) {
       if (closed || surface !== 'terminal') return false;
-      const next = receipt('terminal');
-      return !!next && next.id === ref.id && next.path === ref.path && !next.released && processMatches(next);
+      try {
+        const next = receipt('terminal');
+        return !!next && next.id === ref.id && next.path === ref.path && !next.quit && !next.released && processMatches(next);
+      } catch { return false; }
     },
     async open(surface, ref) {
       if (closed || retiring) return false;
@@ -685,7 +701,7 @@ export function createPiWebRuntime(options: {
     },
     markWebRequestUnconfirmed() { webRequestUnconfirmed = true; },
     status() {
-      const state = handoff.status();
+      const state = handoff.observe();
       if (legacyHerdr) return { ...state, phase: 'failed' as const, surface: 'terminal' as const };
       // Keep the outgoing frame visible while answering a question or draining.
       return { ...state, ...(bootPhase && { phase: bootPhase }),

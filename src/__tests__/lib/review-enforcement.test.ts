@@ -225,7 +225,8 @@ async function harness(
   input: ReturnType<typeof fixture>,
   decisions: Array<string | undefined> = ['Launch review'],
   dependencyOverrides: Record<string, any> = {},
-  route?: (event: any) => ReturnType<typeof import('../../../preseed/agents/pi/extensions/operator-review-selector').selectOperatorReviewApplicability>,
+  route?: (event: any, ctx: TestContext) => ReturnType<typeof import('../../../preseed/agents/pi/extensions/operator-review-selector').selectOperatorReviewApplicability>,
+  remoteDependencies?: Parameters<typeof import('../../../preseed/agents/pi/extensions/operator-review-remote').registerOperatorReviewRemote>[1],
 ) {
   process.env.HOME = input.home;
   process.env.CODEFLARE_SYNC_DAEMON_PIDFILE = join(input.home, 'missing.pid');
@@ -256,6 +257,7 @@ async function harness(
     sessionManager: {
       getSessionFile: () => input.sessionFile,
       getEntries: entries,
+      ...(remoteDependencies && { getBranch: entries }),
       getHeader: () => optionsHeader(input),
     },
     ui: {
@@ -276,8 +278,9 @@ async function harness(
   });
   if (route) {
     const { registerOperatorReviewSelector } = await import('../../../preseed/agents/pi/extensions/operator-review-selector');
-    registerOperatorReviewSelector(pi as never, { local: registerLocal, remote: () => {},
-      applicability: route });
+    const remote = remoteDependencies && (await import('../../../preseed/agents/pi/extensions/operator-review-remote')).registerOperatorReviewRemote;
+    registerOperatorReviewSelector(pi as never, { local: registerLocal,
+      remote: reviewPi => remote && remote(reviewPi, remoteDependencies!), applicability: route });
   } else registerLocal(pi);
   return {
     ctx,
@@ -700,11 +703,121 @@ describe('Pi marker-or-dialog review ingress', () => {
 
   const restCommand = 'gh api -X POST repos/owner/repo/pulls';
   const restReceipt = '{"number":42,"html_url":"https://github.com/owner/repo/pull/42"}';
+  const projectedReceipt = (head = 'a'.repeat(40)) => JSON.stringify({
+    number: 42, html_url: 'https://github.com/owner/repo/pull/42', head, base: 'main',
+  });
+  const bodyPipeline = [
+    'set -euo pipefail; r=repos/owner/repo; h=' + 'a'.repeat(40) + '; b=' + 'b'.repeat(40),
+    'test "$(gh api "$r/git/ref/heads/develop" --jq .object.sha)" = "$h"; test "$(gh api "$r/git/ref/heads/main" --jq .object.sha)" = "$b"',
+    'jq -n --rawfile body /dev/stdin \'{title:"Fix",head:"develop",base:"main",body:$body}\' <<\'EOF\' | gh api -X POST "$r/pulls" --input - --jq \'{number,html_url,head:.head.sha,base:.base.ref}\'',
+    'Review body',
+    'EOF',
+  ].join('\n');
+
+  it('launches exact PR Review through the selector for a jq request-body pipeline', async () => {
+    const input = fixture();
+    const queryPr = vi.fn(async () => input.pr);
+    const { selectOperatorReviewApplicability } = await import('../../../preseed/agents/pi/extensions/operator-review-selector');
+    const app = await harness(input, [], { queryPr }, selectOperatorReviewApplicability);
+    app.ctx.cwd = dirname(input.repo);
+    rememberActiveRepo(input.repo);
+    await app.emit('tool_result', boundary(bodyPipeline, 'jq-pr-create', projectedReceipt(input.head)));
+    expect(queryPr).toHaveBeenCalledWith(input.repo, 'https://github.com/owner/repo/pull/42');
+    expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan']);
+    expect(app.sent[0]?.details).toMatchObject({ ciEvent: 'pr-create', head: input.head });
+  });
+
+  it('keeps the local PR creation pipeline inert in Enterprise mode', async () => {
+    const input = fixture();
+    const previous = process.env.ENTERPRISE_MODE;
+    process.env.ENTERPRISE_MODE = 'active';
+    try {
+      const { currentOperatorBoundary } = await import('../../../preseed/agents/pi/extensions/operator-review-remote');
+      const runner = (async (program: string, args: string[]) => {
+        if (program === 'git') return { stdout: args[0] === 'symbolic-ref' ? input.pr.headRefName : input.head };
+        if (args[0] === 'repo') return { stdout: JSON.stringify({ nameWithOwner: 'owner/repo', url: 'https://github.com/owner/repo' }) };
+        if (args[0] === 'api') return { stdout: '138' };
+        if (args[0] === 'pr') return { stdout: JSON.stringify(input.pr) };
+        throw Error('Unexpected checkout or GitHub read');
+      }) as never;
+      const submissions: unknown[] = [];
+      const app = await harness(input, [], {}, async () => 'remote', {
+        currentBoundary: (event, ctx) => currentOperatorBoundary(event, ctx, runner),
+        selectBoundary: async (target, readOnly) => {
+          if (!readOnly) submissions.push(target);
+          return { mode: 'remote', activityId: 'activity-42' };
+        },
+        readPublishedResult: async () => undefined,
+      });
+      try {
+        await app.emit('tool_result', boundary(restCommand, 'standalone-rest', restReceipt));
+        expect(submissions).toMatchObject([{ repository: 'owner/repo', pullRequest: 42, head: input.head }]);
+        expect(app.sent).toMatchObject([{ customType: 'pr-boundary-remote-plan',
+          details: { repository: 'owner/repo', pr: 42, head: input.head } }]);
+
+        await app.emit('tool_result', boundary(bodyPipeline, 'no-enterprise-pipeline', projectedReceipt(input.head)));
+        expect(submissions).toHaveLength(1);
+        expect(app.sent).toHaveLength(1);
+        expect(app.prompts).toEqual([]);
+      } finally { await app.emit('session_shutdown'); }
+    } finally {
+      if (previous === undefined) delete process.env.ENTERPRISE_MODE;
+      else process.env.ENTERPRISE_MODE = previous;
+    }
+  });
+
+  it.each(['head', 'base'] as const)('does not launch Review for a pipeline receipt with a stale %s', async field => {
+    const input = fixture();
+    const app = await harness(input, [], {}, async () => 'local');
+    const receipt = JSON.parse(projectedReceipt(input.head));
+    receipt[field] = field === 'head' ? input.base : 'develop';
+    await app.emit('tool_result', boundary(bodyPipeline, 'stale-receipt', JSON.stringify(receipt)));
+    expect(app.sent).toEqual([]);
+  });
+
+  it('retries a lagging GitHub head for an exact pipeline receipt', async () => {
+    const input = fixture();
+    const queryPr = vi.fn(async () => input.pr).mockResolvedValueOnce({ ...input.pr, headRefOid: input.base });
+    const app = await harness(input, [], { queryPr, headRetryDelaysMs: [0, 1], sleep: async () => {} }, async () => 'local');
+    await app.emit('tool_result', boundary(bodyPipeline, 'pipeline-head-sync', projectedReceipt(input.head)));
+    expect(app.sent[0]?.details).toMatchObject({ ciEvent: 'pr-create', head: input.head });
+  });
+
+  it('does not inherit delivery CI from a legacy REST outage record', async () => {
+    const input = fixture();
+    append(input.sessionFile, { type: 'custom', customType: 'pr-boundary-launch-blocked', data: {
+      repo: input.repo, branch: input.pr.headRefName, head: input.head, boundaryToolUseId: 'legacy-rest',
+      event: 'pr-create', command: `${restCommand} --input -`, createdPrUrl: 'https://github.com/owner/repo/pull/42',
+    } });
+    const app = await harness(input, ['Launch review'], { queryPr: async () => ({ ...input.pr, baseRefName: 'develop' }) });
+    await app.emit('session_start');
+    expect(app.prompts[0]?.options).toEqual(['Mark review complete', 'Launch review']);
+    expect(app.sent).toMatchObject([{ customType: 'pr-boundary-launch-plan', details: { prNumber: 42, head: input.head } }]);
+    expect(app.sent[0]?.details?.ciEvent).toBeUndefined();
+  });
+
+  it('does not recover pipeline delivery after the PR is retargeted', async () => {
+    const { PR_LOOKUP_FAILED } = await import('../../../preseed/agents/pi/extensions/review-enforcement');
+    const input = fixture();
+    let offline = true;
+    const app = await harness(input, ['Launch review'], {
+      queryPr: async () => offline ? PR_LOOKUP_FAILED : { ...input.pr, baseRefName: 'develop' },
+    });
+    await app.emit('tool_result', boundary(bodyPipeline, 'pipeline-outage', projectedReceipt(input.head)));
+    expect(app.notices).toHaveLength(1);
+    offline = false;
+    await app.emit('session_start');
+    expect(app.prompts[0]?.options).toEqual(['Mark review complete', 'Launch review']);
+    expect(app.sent[0]?.details?.ciEvent).toBeUndefined();
+  });
 
   it.each([
     ['compound command', boundary(`git status --short && ${restCommand}`, 'compound', restReceipt)],
     ['background command', boundary(`${restCommand} &`, 'background', restReceipt)],
     ['projected output', boundary(`${restCommand} --jq .html_url`, 'projected', 'https://github.com/owner/repo/pull/42')],
+    ['pipeline with unrelated prefix', boundary(`git status; ${bodyPipeline}`, 'pipeline-prefix', projectedReceipt())],
+    ['pipeline with synthetic receipt projection', boundary(bodyPipeline.replace('number,html_url,head:', 'number,html_url:"https://github.com/owner/repo/pull/42",head:'), 'pipeline-projection', projectedReceipt())],
+    ['pipeline with invalid projected receipt', boundary(bodyPipeline, 'pipeline-bad-receipt', restReceipt)],
     ['batch tool output', { ...boundary(restCommand, 'batch', restReceipt), toolName: 'functions.ctx_batch',
       input: { commands: [restCommand, 'git status --short'] } }],
     ['multiple response records', boundary(restCommand, 'multiple', `${restReceipt}\n${restReceipt}`)],

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Env, Session } from '../../types';
+import { withDeployCredentialOwner } from '../helpers/deploy-credential-owner';
 import { createMockKV } from '../helpers/mock-kv';
 import { createTestApp } from '../helpers/test-app';
 import { createMockSessionD1 } from '../helpers/mock-session-d1';
@@ -111,13 +112,14 @@ describe('Container Lifecycle Routes', () => {
    * Lifecycle routes use c.executionCtx.waitUntil(), which requires the
    * ExecutionContext parameter in app.fetch().
    */
-  function createLifecycleApp(bucketName = 'test-bucket', extraEnv: Partial<Env> = {}) {
+  function createLifecycleApp(bucketName = 'test-bucket', extraEnv: Partial<Env> = {}, user?: Parameters<typeof createTestApp>[0]['user']) {
     container().stopSession.mockImplementation(createMockSessionStop(mockKV, () => container().destroy()));
     const app = createTestApp({
       routes: [{ path: '/container', handler: lifecycleRoutes }],
       mockKV,
       bucketName,
-      envOverrides: { CLOUDFLARE_API_TOKEN: 'test-token', ...extraEnv } as Partial<Env>,
+      ...(user && { user }),
+      envOverrides: { CLOUDFLARE_API_TOKEN: 'test-token', CONTAINER: withDeployCredentialOwner(mockKV as unknown as Env['KV']).CONTAINER, ...extraEnv } as Partial<Env>,
     });
 
     // Return a fetch helper that includes ExecutionContext
@@ -1005,18 +1007,8 @@ describe('Container Lifecycle Routes', () => {
     });
 
     it('REQ-SESSION-007 AC4: enterprise stored admin gets the role-based admin limit', async () => {
-      const app = createTestApp({
-        routes: [{ path: '/container', handler: lifecycleRoutes }],
-        mockKV,
-        bucketName: 'test-bucket',
-        user: { email: 'admin@example.com', authenticated: true, role: 'admin' },
-        envOverrides: { CLOUDFLARE_API_TOKEN: 'test-token', ENTERPRISE_MODE: 'active' } as Partial<Env>,
-      });
-
-      const fetchAdmin = (path: string, init?: RequestInit) => {
-        const req = new Request(`http://localhost${path}`, init);
-        return app.fetch(req, {} as Env, mockExecutionCtx as unknown as ExecutionContext);
-      };
+      const fetchAdmin = createLifecycleApp('test-bucket', { ENTERPRISE_MODE: 'active' },
+        { email: 'admin@example.com', authenticated: true, role: 'admin' });
 
       container().getState.mockResolvedValue({ status: 'stopped' });
       container().fetch.mockResolvedValue(
@@ -1056,17 +1048,7 @@ describe('Container Lifecycle Routes', () => {
     });
 
     it('REQ-SESSION-007 AC7: respects MAX_SESSIONS_USER env var override', async () => {
-      const app = createTestApp({
-        routes: [{ path: '/container', handler: lifecycleRoutes }],
-        mockKV,
-        bucketName: 'test-bucket',
-        envOverrides: { CLOUDFLARE_API_TOKEN: 'test-token', MAX_SESSIONS_USER: '5' } as Partial<Env>,
-      });
-
-      const fetchWithOverride = (path: string, init?: RequestInit) => {
-        const req = new Request(`http://localhost${path}`, init);
-        return app.fetch(req, {} as Env, mockExecutionCtx as unknown as ExecutionContext);
-      };
+      const fetchWithOverride = createLifecycleApp('test-bucket', { MAX_SESSIONS_USER: '5' });
 
       container().getState.mockResolvedValue({ status: 'stopped' });
       container().fetch.mockResolvedValue(
@@ -1163,17 +1145,7 @@ describe('Container Lifecycle Routes', () => {
     });
 
     it('bypasses session limit when STRESS_TEST_MODE is active', async () => {
-      const app = createTestApp({
-        routes: [{ path: '/container', handler: lifecycleRoutes }],
-        mockKV,
-        bucketName: 'test-bucket',
-        envOverrides: { CLOUDFLARE_API_TOKEN: 'test-token', STRESS_TEST_MODE: 'active' } as Partial<Env>,
-      });
-
-      const fetchStress = (path: string, init?: RequestInit) => {
-        const req = new Request(`http://localhost${path}`, init);
-        return app.fetch(req, {} as Env, mockExecutionCtx as unknown as ExecutionContext);
-      };
+      const fetchStress = createLifecycleApp('test-bucket', { STRESS_TEST_MODE: 'active' });
 
       container().getState.mockResolvedValue({ status: 'stopped' });
       container().fetch.mockResolvedValue(

@@ -29,15 +29,13 @@ export function githubScopeForTier(tier: string | null | undefined): string {
 
 /**
  * Cloudflare OAuth scopes per tier, using the real scope IDs from Cloudflare's OAuth
- * catalog (`GET /client/v4/oauth/scopes`) — the `<resource>.<read|write>` form, NOT the
- * API-token permission-group keys or the `:`-style guesses. These map the capabilities
- * the old token-creation deeplink granted onto their OAuth-scope equivalents. The
- * operator's OAuth client must be registered with (at least) the advanced superset, since
+ * catalog (`GET /client/v4/oauth/scopes`), not API-token permission-group keys.
+ * The operator's OAuth client must be registered with the advanced superset, since
  * the per-connect request can only narrow within the client's registered scopes.
  * `offline_access` (appended by cloudflareScopeForTier) is required for a refresh token.
  */
 const CF_MINIMAL = [
-  'workers-scripts.write',
+  'workers-scripts.admin',
   'workers-kv-storage.write',
   'workers-r2.write',
   'd1.write',
@@ -49,9 +47,7 @@ const CF_MINIMAL = [
 ];
 const CF_RECOMMENDED = [...CF_MINIMAL, 'dns.write', 'zone-access.write', 'access-acct.write'];
 // Advanced tier = a strict superset of Recommended (built from CF_RECOMMENDED) plus the full
-// operator-finalized capability set, verified against Cloudflare's live consent screen (every
-// scope below was accepted by the OAuth authorize flow with the operator client registered for
-// the superset). Advanced KEEPS Recommended's combined Access scopes
+// operator-finalized capability set. Advanced KEEPS Recommended's combined Access scopes
 // (zone-access.write/access-acct.write, inherited via CF_RECOMMENDED) AND adds the granular ids
 // (access-app/access-policy/access-org/access-idp/access-group). `Logs: Edit` resolved to
 // `logs.write` (account-logs.write was rejected). Three requested permissions have no OAuth

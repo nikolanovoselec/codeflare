@@ -172,7 +172,8 @@ export class AgentEventQueue {
   } {
     const createdAt = this.now();
     const actions = [...this.advance(createdAt)];
-    const snapshot = [...new Set(clients)];
+    // Goal blocks use push only, regardless of view presence.
+    const snapshot = kind === 'goal-blocked' ? [] : [...new Set(clients)];
     const event: QueuedAgentEvent = {
       schemaVersion: 1,
       eventId: this.nextEventId(),
@@ -211,7 +212,7 @@ export class AgentEventQueue {
     let accepted = false;
 
     for (const record of this.events.values()) {
-      if (record.event.state === 'cancelled' || record.clients.includes(client)) continue;
+      if (record.event.kind === 'goal-blocked' || record.event.state === 'cancelled' || record.clients.includes(client)) continue;
       record.clients.push(client);
       accepted = true;
       actions.push({
@@ -323,7 +324,7 @@ export class AgentEventQueue {
   }
 
   cancelForPresence(ids?: ReadonlySet<string>): { readonly cancelledCount: number; readonly actions: readonly AgentEventAction[] } {
-    return this.cancelMatching(event => ids === undefined || ids.has(event.eventId));
+    return this.cancelMatching(event => event.kind !== 'goal-blocked' && (ids === undefined || ids.has(event.eventId)));
   }
 
   cancelKind(kind: AgentEventKind): {

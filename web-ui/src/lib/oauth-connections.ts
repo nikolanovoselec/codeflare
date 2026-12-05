@@ -10,6 +10,7 @@ import type { OAuthConnectStatus } from '../components/connect/OAuthConnectCard'
 export interface GithubConnectionState {
   status: OAuthConnectStatus;
   identity?: string;
+  customScopesEnabled?: boolean;
 }
 
 export interface CloudflareConnectionState {
@@ -17,6 +18,7 @@ export interface CloudflareConnectionState {
   availability: 'loading' | 'available' | 'unconfigured' | 'error';
   status: OAuthConnectStatus;
   identity?: string;
+  customScopesEnabled?: boolean;
   accounts?: { id: string; name: string }[];
   accountId?: string;
 }
@@ -46,7 +48,7 @@ export function createConnections(): Connections {
   async function refreshGithub(): Promise<void> {
     try {
       const s = await getGithubStatus();
-      setGithub(s.connected ? { status: 'connected', identity: s.login } : { status: 'disconnected' });
+      setGithub({ status: s.connected ? 'connected' : 'disconnected', identity: s.login, customScopesEnabled: s.customScopesEnabled });
     } catch {
       setGithub({ status: 'disconnected' });
     }
@@ -58,6 +60,7 @@ export function createConnections(): Connections {
       const s = await getCloudflareStatus();
       if (retryAccounts && cloudflare() !== previous) return;
       setCloudflare({
+        customScopesEnabled: s.customScopesEnabled,
         availability: s.configured === true ? 'available' : s.configured === false ? 'unconfigured' : 'error',
         ...(s.connected
           ? { status: 'connected' as const, identity: s.accountId, accounts: s.accounts, accountId: s.accountId }

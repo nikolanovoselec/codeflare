@@ -1,11 +1,8 @@
 /**
  * GitHub token store + OAuth/App token providers.
  *
- * The per-user GitHub token lives in the EXISTING deploy-keys KV entry
- * (`DeployKeys.githubToken`, `getDeployKeysKey(bucketName)`) — no new KV key — so it
- * already flows to the container as `GH_TOKEN` for non-enterprise modes and is read
- * by the enterprise egress interceptor. "Connect GitHub" populates the same field the
- * manual PAT UI fills (which marks source `'pat'`).
+ * The per-user GitHub grant lives in a dedicated record. Legacy shared-record
+ * GitHub fields are not reused; Connect and manual PAT entry save here.
  *
  * Two providers behind one seam, selected by deploy config:
  *  - GitHubAppUserProvider (enterprise / EMU): user-to-server tokens, ~8h, refreshable.
@@ -14,10 +11,12 @@
  * The container never holds the real token in enterprise mode (the interceptor injects
  * it at the github.com boundary); this module is the single server-side source of truth.
  */
-import type { DeployKeys, Env } from '../types';
-import { getDeployKeysKey, SETUP_KEYS } from './kv-keys';
-import { getAndDecrypt, encryptAndStore, getOrImportKey } from './kv-crypto';
+import type { Env } from '../types';
+import { getDeployKeysKey, getGithubDeployKeysKey, SETUP_KEYS } from './kv-keys';
+import { encryptAndStore, getOrImportKey, readCredentialValue } from './kv-crypto';
 import { createLogger } from './logger';
+import { readGithubDeployKeys, clearRevokedLegacyGithubGrant, type GithubDeployKeys } from './deploy-credentials';
+import { AppError } from './error-types';
 import { githubScopeForTier } from './oauth-scopes';
 
 const logger = createLogger('github-token');
@@ -77,19 +76,19 @@ function apiHost(env: Env): string {
   return env.GITHUB_API_HOST?.trim() || 'api.github.com';
 }
 
-// --- storage (the one existing deploy-keys entry) --------------------------
+// --- storage (GitHub-only credential record) --------------------------
 
-async function readDeployKeys(env: Env, bucketName: string): Promise<DeployKeys | null> {
+async function readDeployKeys(env: Env, bucketName: string): Promise<GithubDeployKeys | null> {
   const cryptoKey = await getOrImportKey(env);
-  return getAndDecrypt<DeployKeys>(env.KV, getDeployKeysKey(bucketName), cryptoKey);
+  return readGithubDeployKeys(env, bucketName, cryptoKey);
 }
 
-async function writeDeployKeys(env: Env, bucketName: string, value: DeployKeys): Promise<void> {
+async function writeDeployKeys(env: Env, bucketName: string, value: GithubDeployKeys): Promise<void> {
   const cryptoKey = await getOrImportKey(env);
-  await encryptAndStore(env.KV, getDeployKeysKey(bucketName), value, cryptoKey);
+  await encryptAndStore(env.KV, getGithubDeployKeysKey(bucketName), value, cryptoKey);
 }
 
-function readConnection(dk: DeployKeys | null): GithubConnection | null {
+function readConnection(dk: GithubDeployKeys | null): GithubConnection | null {
   if (!dk?.githubToken) return null;
   return {
     accessToken: dk.githubToken,
@@ -100,23 +99,22 @@ function readConnection(dk: DeployKeys | null): GithubConnection | null {
   };
 }
 
-/**
- * Persist a GitHub connection into the deploy-keys entry, preserving the Cloudflare
- * deploy fields. Shared write path for the App + OAuth providers (manual PAT writes
- * go through the deploy-keys route, which sets source `'pat'`).
- */
+/** Save an App, OAuth or manual PAT connection without writing Cloudflare. */
 export async function storeGithubConnection(
   env: Env,
   bucketName: string,
   conn: GithubConnection,
 ): Promise<void> {
+  if (conn.source === 'pat') {
+    await writeDeployKeys(env, bucketName, { githubToken: conn.accessToken, githubTokenSource: 'pat' });
+    return;
+  }
   const existing = (await readDeployKeys(env, bucketName)) ?? {};
   await writeDeployKeys(env, bucketName, withGithubConnection(existing, conn));
 }
 
-function withGithubConnection(existing: DeployKeys, conn: GithubConnection): DeployKeys {
+function withGithubConnection(existing: GithubDeployKeys, conn: GithubConnection): GithubDeployKeys {
   return {
-    ...existing,
     githubToken: conn.accessToken,
     githubTokenSource: conn.source,
     githubRefreshToken: conn.refreshToken ?? null,
@@ -125,21 +123,8 @@ function withGithubConnection(existing: DeployKeys, conn: GithubConnection): Dep
   };
 }
 
-/** Remove all GitHub fields; delete the entry entirely if nothing else remains. */
 export async function clearGithubConnection(env: Env, bucketName: string): Promise<void> {
-  const existing = await readDeployKeys(env, bucketName);
-  if (!existing) return;
-  const remaining: DeployKeys = { ...existing };
-  delete remaining.githubToken;
-  delete remaining.githubTokenSource;
-  delete remaining.githubRefreshToken;
-  delete remaining.githubTokenExpiresAt;
-  delete remaining.githubLogin;
-  if (!remaining.cloudflareApiToken && !remaining.cloudflareAccountId) {
-    await env.KV.delete(getDeployKeysKey(bucketName));
-    return;
-  }
-  await writeDeployKeys(env, bucketName, remaining);
+  await env.KV.delete(getGithubDeployKeysKey(bucketName));
 }
 
 /** Non-secret connection status for the panel. */
@@ -171,10 +156,19 @@ interface TokenResponse {
   expires_in?: number; // seconds
   scope?: string;
   error?: string;
-  error_description?: string;
 }
 
-class GithubTokenEndpointUnavailable extends Error {}
+type GithubTokenEndpointOutcome = 'rejected' | 'unavailable' | 'invalid_response';
+
+class GithubTokenEndpointError extends Error {
+  constructor(readonly outcome: GithubTokenEndpointOutcome, readonly upstreamStatus?: number) {
+    super(`GitHub token endpoint: ${outcome}`);
+  }
+}
+
+class GithubTokenEndpointUnavailable extends GithubTokenEndpointError {
+  constructor(upstreamStatus?: number) { super('unavailable', upstreamStatus); }
+}
 
 async function postToken(env: Env, body: Record<string, string>): Promise<TokenResponse> {
   let res: Response;
@@ -186,25 +180,26 @@ async function postToken(env: Env, body: Record<string, string>): Promise<TokenR
       signal: AbortSignal.timeout(10000),
     });
   } catch {
-    throw new GithubTokenEndpointUnavailable('GitHub token endpoint unavailable');
+    throw new GithubTokenEndpointUnavailable();
   }
   if (res.status === 429 || res.status >= 500) {
-    throw new GithubTokenEndpointUnavailable(`GitHub token endpoint returned ${res.status}`);
+    throw new GithubTokenEndpointUnavailable(res.status);
   }
-  if (!res.ok) throw new Error(`GitHub token endpoint returned ${res.status}`);
+  if (!res.ok) throw new GithubTokenEndpointError('rejected', res.status);
   let data: TokenResponse;
   try {
     data = (await res.json()) as TokenResponse;
   } catch (err) {
     // Invalid JSON is not a transport interruption.
-    if (err instanceof SyntaxError) throw err;
-    throw new GithubTokenEndpointUnavailable('GitHub token response body unavailable');
+    if (err instanceof SyntaxError) throw new GithubTokenEndpointError('invalid_response', res.status);
+    throw new GithubTokenEndpointUnavailable(res.status);
   }
+  if (!data) throw new GithubTokenEndpointError('invalid_response', res.status);
   if (data.error === 'temporarily_unavailable' || data.error === 'server_error') {
-    throw new GithubTokenEndpointUnavailable('GitHub token endpoint temporarily unavailable');
+    throw new GithubTokenEndpointUnavailable(res.status);
   }
   if (data.error || !data.access_token) {
-    throw new Error(`GitHub token exchange failed: ${data.error ?? 'no access_token'}`);
+    throw new GithubTokenEndpointError(data.error ? 'rejected' : 'invalid_response', res.status);
   }
   return data;
 }
@@ -227,6 +222,12 @@ async function fetchLogin(env: Env, accessToken: string): Promise<string | undef
   }
 }
 
+class GithubRevocationError extends Error {
+  constructor(readonly status: number) {
+    super(`GitHub token revocation failed with HTTP ${status}`);
+  }
+}
+
 async function revokeAtGithub(
   env: Env,
   clientId: string,
@@ -244,12 +245,12 @@ async function revokeAtGithub(
     body: JSON.stringify({ access_token: accessToken }),
     signal: AbortSignal.timeout(8000),
   });
-  if (!response.ok) throw new Error(`GitHub token revocation failed with HTTP ${response.status}`);
+  if (!response.ok) throw new GithubRevocationError(response.status);
 }
 
 class GitHubAppUserProvider implements GithubOAuthProvider {
   readonly source = 'app' as const;
-  constructor(private env: Env, private clientId: string, private clientSecret: string) {}
+  constructor(private env: Env, readonly clientId: string, private clientSecret: string) {}
 
   authorizeUrl({ state, redirectUri }: { state: string; redirectUri: string; scope?: string }): string {
     // GitHub App user-to-server: scopes come from the App's installed permissions,
@@ -297,7 +298,7 @@ class GitHubAppUserProvider implements GithubOAuthProvider {
 
 class OAuthAppProvider implements GithubOAuthProvider {
   readonly source = 'oauth' as const;
-  constructor(private env: Env, private clientId: string, private clientSecret: string) {}
+  constructor(private env: Env, readonly clientId: string, private clientSecret: string) {}
 
   authorizeUrl({ state, redirectUri, scope }: { state: string; redirectUri: string; scope?: string }): string {
     const p = new URLSearchParams({
@@ -337,24 +338,28 @@ interface StoredGithubSecret {
   secret: string;
 }
 
+type ConfiguredGithubProvider = GitHubAppUserProvider | OAuthAppProvider;
+
 /**
  * Resolve the admin-configured provider from Setup→KV (REQ-GITHUB-008). Set by an
  * admin in the Setup wizard, which is admin-gated in ANY mode (enterprise AND
  * non-enterprise), so this path applies everywhere. GITHUB_PROVIDER_TYPE selects
- * the pair; the client id is plain, the secret encrypted. Fails closed (null) when
- * the selected provider's id/secret are not both present, or the secret cannot be
- * decrypted (no ENCRYPTION_KEY) — never an ambiguous provider.
+ * the pair; the client ID is plain, and replacement secrets are encrypted on save.
+ * A read must not migrate a legacy value: its write could clobber a later rotation.
  */
-async function getProviderFromKv(env: Env): Promise<GithubOAuthProvider | null> {
-  const type = await env.KV.get(SETUP_KEYS.GITHUB_PROVIDER_TYPE);
+async function getProviderFromKv(env: Env, source?: 'app' | 'oauth'): Promise<ConfiguredGithubProvider | null> {
+  const type = source ?? await env.KV.get(SETUP_KEYS.GITHUB_PROVIDER_TYPE);
   if (type !== 'app' && type !== 'oauth') return null;
   const idKey = type === 'app' ? SETUP_KEYS.GITHUB_APP_CLIENT_ID : SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID;
   const secretKey = type === 'app' ? SETUP_KEYS.GITHUB_APP_CLIENT_SECRET : SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET;
   const clientId = (await env.KV.get(idKey))?.trim();
   if (!clientId) return null;
   const cryptoKey = await getOrImportKey(env);
-  const stored = await getAndDecrypt<StoredGithubSecret>(env.KV, secretKey, cryptoKey);
-  const clientSecret = stored?.secret?.trim();
+  // Without a key, preserve the KV JSON read's rejection of encrypted records.
+  const stored = cryptoKey
+    ? await readCredentialValue<StoredGithubSecret>(env.KV, secretKey, cryptoKey)
+    : await env.KV.get<StoredGithubSecret>(secretKey, 'json');
+  const clientSecret = typeof stored?.secret === 'string' ? stored.secret.trim() : '';
   if (!clientSecret) return null;
   return type === 'app'
     ? new GitHubAppUserProvider(env, clientId, clientSecret)
@@ -368,12 +373,23 @@ async function getProviderFromKv(env: Env): Promise<GithubOAuthProvider | null> 
  * non-enterprise deployments without a Setup config keep relying on. Neither ⇒ null.
  */
 export async function getGithubProvider(env: Env): Promise<GithubOAuthProvider | null> {
-  const fromKv = await getProviderFromKv(env);
-  if (fromKv) return fromKv;
-  if (env.GITHUB_APP_CLIENT_ID && env.GITHUB_APP_CLIENT_SECRET) {
+  return await getProviderFromKv(env) ?? getProviderFromEnv(env, 'app') ?? getProviderFromEnv(env, 'oauth');
+}
+
+/** Administration reports unknown when Connect could not resolve a provider. Never migrate on this read. */
+export async function inspectGithubProviderSource(env: Env): Promise<'app' | 'oauth' | null | undefined> {
+  try {
+    return (await getGithubProvider(env))?.source ?? null;
+  } catch {
+    return undefined;
+  }
+}
+
+function getProviderFromEnv(env: Env, source: 'app' | 'oauth'): ConfiguredGithubProvider | null {
+  if (source === 'app' && env.GITHUB_APP_CLIENT_ID && env.GITHUB_APP_CLIENT_SECRET) {
     return new GitHubAppUserProvider(env, env.GITHUB_APP_CLIENT_ID, env.GITHUB_APP_CLIENT_SECRET);
   }
-  if (env.OAUTH_CLIENT_ID && env.OAUTH_CLIENT_SECRET) {
+  if (source === 'oauth' && env.OAUTH_CLIENT_ID && env.OAUTH_CLIENT_SECRET) {
     return new OAuthAppProvider(env, env.OAUTH_CLIENT_ID, env.OAUTH_CLIENT_SECRET);
   }
   return null;
@@ -383,6 +399,9 @@ export async function getGithubProvider(env: Env): Promise<GithubOAuthProvider |
 
 export const GITHUB_REFRESH_UNAVAILABLE = Symbol('GitHub refresh unavailable');
 type GithubTokenResolution = { accessToken: string; renewed: boolean } | null | typeof GITHUB_REFRESH_UNAVAILABLE;
+
+export type GithubGrantOutcome = `refresh_${GithubTokenEndpointOutcome}` | 'grant_unavailable' | 'refresh_token_missing'
+  | 'refresh_provider_unavailable' | 'grant_changed' | 'refresh_configuration_error' | 'refresh_storage_error' | 'refresh_failed';
 
 function needsAppRenewal(connection: GithubConnection): boolean {
   return connection.source === 'app' && !!connection.expiresAt
@@ -415,9 +434,10 @@ export async function resolveGithubToken(
   env: Env,
   bucketName: string,
   rejectedAccessToken?: string,
+  report?: (outcome: GithubGrantOutcome, upstreamStatus?: number) => void,
 ): Promise<GithubTokenResolution> {
   const conn = readConnection(await readDeployKeys(env, bucketName));
-  if (!conn) return null;
+  if (!conn) { report?.('grant_unavailable'); return null; }
   if (rejectedAccessToken === undefined) {
     if (!needsAppRenewal(conn)) return { accessToken: conn.accessToken, renewed: false };
   } else if (conn.accessToken !== rejectedAccessToken || conn.source !== 'app' || !conn.expiresAt) {
@@ -426,10 +446,12 @@ export async function resolveGithubToken(
   }
 
   const refreshToken = conn.refreshToken;
-  if (!refreshToken) return null;
+  if (!refreshToken) { report?.('refresh_token_missing'); return null; }
+  let phase: 'configuration' | 'exchange' | 'storage' = 'configuration';
   try {
     const provider = await getGithubProvider(env);
-    if (!provider || provider.source !== 'app') return null;
+    if (!provider || provider.source !== 'app') { report?.('refresh_provider_unavailable'); return null; }
+    phase = 'exchange';
     let refreshed: GithubConnection;
     try {
       refreshed = await provider.refresh(refreshToken);
@@ -443,19 +465,25 @@ export async function resolveGithubToken(
       if (winner) return { accessToken: winner, renewed: true };
       throw err;
     }
+    phase = 'storage';
     const currentKeys = await readDeployKeys(env, bucketName);
     const current = readConnection(currentKeys);
     // Write from the checked record, not another reread. KV is not an atomic write fence.
     if (!currentKeys || current?.source !== 'app' || current.refreshToken !== refreshToken
         || current.accessToken !== conn.accessToken || current.login !== conn.login) {
-      if (rejectedAccessToken !== undefined) return null;
-      const winner = renewedGrant(conn, current);
-      return winner ? { accessToken: winner, renewed: true } : null;
+      const winner = rejectedAccessToken === undefined ? renewedGrant(conn, current) : null;
+      if (winner) return { accessToken: winner, renewed: true };
+      report?.('grant_changed');
+      return null;
     }
     await writeDeployKeys(env, bucketName, withGithubConnection(currentKeys, refreshed));
     return { accessToken: refreshed.accessToken, renewed: true };
   } catch (err) {
-    logger.warn('GitHub App token refresh failed; failing closed', { err: String(err) });
+    const outcome: GithubGrantOutcome = err instanceof GithubTokenEndpointError ? `refresh_${err.outcome}`
+      : phase === 'storage' ? 'refresh_storage_error' : phase === 'configuration' ? 'refresh_configuration_error' : 'refresh_failed';
+    const upstreamStatus = err instanceof GithubTokenEndpointError ? err.upstreamStatus : undefined;
+    if (report) report(outcome, upstreamStatus);
+    else logger.warn('GitHub App token refresh failed; failing closed', { outcome, ...(upstreamStatus !== undefined && { upstreamStatus }) });
     return err instanceof GithubTokenEndpointUnavailable ? GITHUB_REFRESH_UNAVAILABLE : null;
   }
 }
@@ -474,18 +502,62 @@ export async function connectGithub(
   return conn;
 }
 
+async function revokeGithubConnection(env: Env, token: string): Promise<void> {
+  const provider = await getGithubProvider(env);
+  if (!provider) throw new Error('GitHub provider unavailable');
+  await provider.revoke(token);
+}
+
+async function readGithubGrantForOffboarding(env: Env, kvKey: string, key: CryptoKey | null) {
+  try {
+    return await readCredentialValue<GithubDeployKeys>(env.KV, kvKey, key, true);
+  } catch {
+    throw new AppError('user_cleanup_incomplete', 503, 'Stored GitHub credentials could not be read');
+  }
+}
+
+async function revokeRetiredGrant(env: Env, token: string, source: 'app' | 'oauth'): Promise<void> {
+  const setup = await getProviderFromKv(env, source);
+  const deployment = getProviderFromEnv(env, source);
+  const provider = setup ?? deployment;
+  if (!provider) throw new AppError('user_cleanup_incomplete', 503, 'Matching GitHub revocation provider unavailable');
+  try {
+    await provider.revoke(token);
+  } catch (error) {
+    // 404 means the addressed client/token pair was not found. Never retry an
+    // uncertain transport or server failure under a different application.
+    if (!(error instanceof GithubRevocationError) || error.status !== 404
+      || !deployment || deployment.clientId === provider.clientId) throw error;
+    await deployment.revoke(token);
+  }
+}
+
+/** Only strict offboarding may read the retired GitHub fields, and only to revoke them. */
+async function revokeLegacyGithubConnection(env: Env, bucketName: string, alreadyRevoked?: string): Promise<void> {
+  const key = await getOrImportKey(env);
+  const legacy = await readGithubGrantForOffboarding(env, getDeployKeysKey(bucketName), key);
+  const conn = readConnection(legacy);
+  if (!conn || conn.source === 'pat') return;
+  if (conn.accessToken !== alreadyRevoked) await revokeRetiredGrant(env, conn.accessToken, conn.source);
+  // Don't repeat a confirmed revoke if later offboarding fails.
+  await clearRevokedLegacyGithubGrant(env, bucketName, key, conn.accessToken);
+}
+
 /** Ordinary disconnect clears locally on provider failure; strict offboarding retains retry authority. */
 export async function disconnectGithub(env: Env, bucketName: string, options: { strictOffboarding?: boolean } = {}): Promise<void> {
-  const conn = readConnection(await readDeployKeys(env, bucketName));
+  const conn = readConnection(options.strictOffboarding
+    ? await readGithubGrantForOffboarding(env, getGithubDeployKeysKey(bucketName), await getOrImportKey(env))
+    : await readDeployKeys(env, bucketName));
   if (conn && conn.source !== 'pat') {
     try {
-      const provider = await getGithubProvider(env);
-      if (!provider) throw new Error('GitHub provider unavailable');
-      await provider.revoke(conn.accessToken);
+      await revokeGithubConnection(env, conn.accessToken);
     } catch (err) {
       if (options.strictOffboarding) throw err;
       logger.warn('GitHub token revocation failed; clearing local credentials', { err: String(err) });
     }
   }
   await clearGithubConnection(env, bucketName);
+  if (options.strictOffboarding) {
+    await revokeLegacyGithubConnection(env, bucketName, conn?.source === 'pat' ? undefined : conn?.accessToken);
+  }
 }

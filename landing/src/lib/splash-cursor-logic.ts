@@ -49,10 +49,45 @@ interface SplashSimulation {
   destroy(): void;
 }
 
+// Keep the trail drawing while it dissipates, without running the fluid solver
+// at the display refresh rate or leaving it running indefinitely at rest.
+export function createSplashFrameLoop(draw: () => void, clear: () => void) {
+  const interval = 1000 / 60;
+  let id: number | undefined;
+  let lastInput = 0;
+  let lastFrame = -Infinity;
+  function frame(now: number) {
+    if (now - lastInput >= 2000) {
+      id = undefined;
+      clear();
+      return;
+    }
+    if (now - lastFrame >= interval - 1e-9) {
+      lastFrame = now;
+      draw();
+    }
+    id = requestAnimationFrame(frame);
+  }
+  return {
+    wake() {
+      lastInput = performance.now();
+      if (id !== undefined) return;
+      id = requestAnimationFrame(frame);
+    },
+    stop() {
+      if (id !== undefined) cancelAnimationFrame(id);
+      id = undefined;
+    },
+  };
+}
+
+function pointerFractions(rect: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>, x: number, y: number) {
+  return [(x - rect.left) / Math.max(rect.width, 1), (y - rect.top) / Math.max(rect.height, 1)] as const;
+}
+
 export function createSplashSimulation(canvas: HTMLCanvasElement, config: SplashConfig): SplashSimulation | null {
   let isActive = true;
   let isPaused = false;
-  let animationFrameId: number | null = null;
 
   function pointerPrototype(this: any) {
     this.id = -1;
@@ -167,8 +202,13 @@ export function createSplashSimulation(canvas: HTMLCanvasElement, config: Splash
     applyInputs();
     step(dt);
     render(null);
-    animationFrameId = requestAnimationFrame(updateFrame);
   }
+
+  const loop = createSplashFrameLoop(updateFrame, () => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  });
 
   function calcDeltaTime() {
     let now = Date.now();
@@ -324,8 +364,8 @@ export function createSplashSimulation(canvas: HTMLCanvasElement, config: Splash
     pointer.id = id;
     pointer.down = true;
     pointer.moved = false;
-    pointer.texcoordX = posX / canvas.width;
-    pointer.texcoordY = 1.0 - posY / canvas.height;
+    pointer.texcoordX = posX;
+    pointer.texcoordY = 1.0 - posY;
     pointer.prevTexcoordX = pointer.texcoordX;
     pointer.prevTexcoordY = pointer.texcoordY;
     pointer.deltaX = 0;
@@ -336,8 +376,8 @@ export function createSplashSimulation(canvas: HTMLCanvasElement, config: Splash
   function updatePointerMoveData(pointer: any, posX: number, posY: number, color: any) {
     pointer.prevTexcoordX = pointer.texcoordX;
     pointer.prevTexcoordY = pointer.texcoordY;
-    pointer.texcoordX = posX / canvas.width;
-    pointer.texcoordY = 1.0 - posY / canvas.height;
+    pointer.texcoordX = posX;
+    pointer.texcoordY = 1.0 - posY;
     pointer.deltaX = correctDeltaX(canvas, pointer.texcoordX - pointer.prevTexcoordX);
     pointer.deltaY = correctDeltaY(canvas, pointer.texcoordY - pointer.prevTexcoordY);
     pointer.moved = Math.abs(pointer.deltaX) > 0 || Math.abs(pointer.deltaY) > 0;
@@ -350,20 +390,23 @@ export function createSplashSimulation(canvas: HTMLCanvasElement, config: Splash
 
   // Event handlers
   function handleMouseDown(e: MouseEvent) {
+    if (!isActive || isPaused) return;
+    loop.wake();
     const rect = canvas.getBoundingClientRect();
     let pointer = pointers[0];
-    let posX = scaleByPixelRatio(e.clientX - rect.left);
-    let posY = scaleByPixelRatio(e.clientY - rect.top);
+    const [posX, posY] = pointerFractions(rect, e.clientX, e.clientY);
     updatePointerDownData(pointer, -1, posX, posY);
+    if (resizeCanvas()) initFramebuffers();
     clickSplat(pointer);
   }
 
   let firstMouseMoveHandled = false;
   function handleMouseMove(e: MouseEvent) {
+    if (!isActive || isPaused) return;
+    loop.wake();
     const rect = canvas.getBoundingClientRect();
     let pointer = pointers[0];
-    let posX = scaleByPixelRatio(e.clientX - rect.left);
-    let posY = scaleByPixelRatio(e.clientY - rect.top);
+    const [posX, posY] = pointerFractions(rect, e.clientX, e.clientY);
     if (!firstMouseMoveHandled) {
       let color = generateColor();
       updatePointerMoveData(pointer, posX, posY, color);
@@ -378,19 +421,19 @@ export function createSplashSimulation(canvas: HTMLCanvasElement, config: Splash
     const touches = e.targetTouches;
     let pointer = pointers[0];
     for (let i = 0; i < touches.length; i++) {
-      let posX = scaleByPixelRatio(touches[i].clientX - rect.left);
-      let posY = scaleByPixelRatio(touches[i].clientY - rect.top);
+      const [posX, posY] = pointerFractions(rect, touches[i].clientX, touches[i].clientY);
       updatePointerDownData(pointer, touches[i].identifier, posX, posY);
     }
   }
 
   function handleTouchMove(e: TouchEvent) {
+    if (!isActive || isPaused) return;
+    loop.wake();
     const rect = canvas.getBoundingClientRect();
     const touches = e.targetTouches;
     let pointer = pointers[0];
     for (let i = 0; i < touches.length; i++) {
-      let posX = scaleByPixelRatio(touches[i].clientX - rect.left);
-      let posY = scaleByPixelRatio(touches[i].clientY - rect.top);
+      const [posX, posY] = pointerFractions(rect, touches[i].clientX, touches[i].clientY);
       updatePointerMoveData(pointer, posX, posY, pointer.color);
     }
   }
@@ -412,25 +455,22 @@ export function createSplashSimulation(canvas: HTMLCanvasElement, config: Splash
 
   return {
     start() {
-      updateFrame();
+      loop.wake();
     },
     pause() {
       if (isPaused) return;
       isPaused = true;
-      if (animationFrameId) {
-        cancelAnimationFrame(animationFrameId);
-        animationFrameId = null;
-      }
+      loop.stop();
     },
     resume() {
       if (!isPaused) return;
       isPaused = false;
       lastUpdateTime = Date.now();
-      updateFrame();
+      loop.wake();
     },
     pointerMove(xFrac: number, yFrac: number) {
-      const posX = xFrac * canvas.width;
-      const posY = yFrac * canvas.height;
+      if (!isActive || isPaused) return;
+      loop.wake();
       if (!scrollPointerPrimed) {
         // Seed position so the first real move does not splat one giant delta.
         scrollPointer.color = generateColor();
@@ -441,14 +481,11 @@ export function createSplashSimulation(canvas: HTMLCanvasElement, config: Splash
         scrollPointerPrimed = true;
         return;
       }
-      updatePointerMoveData(scrollPointer, posX, posY, scrollPointer.color);
+      updatePointerMoveData(scrollPointer, xFrac, yFrac, scrollPointer.color);
     },
     destroy() {
       isActive = false;
-      if (animationFrameId) {
-        cancelAnimationFrame(animationFrameId);
-        animationFrameId = null;
-      }
+      loop.stop();
       window.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('touchstart', handleTouchStart);

@@ -18,6 +18,8 @@ vi.mock('../../lib/ai-gateway-management', async (original) => ({
   loadActiveRouteVersion: vi.fn(async (_account: string, _gateway: string, route: string) => routingInventoryFixtures.get(route)),
 }));
 
+vi.mock('@cloudflare/containers', () => ({ getContainer: vi.fn() }));
+
 let mockRole = 'admin';
 let mockAuthReject = false;
 
@@ -37,6 +39,7 @@ vi.mock('../../middleware/auth', () => ({
 import configurationPreviewRoutes from '../../routes/admin/configuration-previews';
 import configurationRunRoutes from '../../routes/admin/configuration-runs';
 import adminConfigurationRoutes from '../../routes/admin/configuration';
+import githubRoutes from '../../routes/github';
 
 function createApp(envOverrides: Partial<Env> = {}) {
   const kv = createMockKV();
@@ -52,6 +55,7 @@ function createApp(envOverrides: Partial<Env> = {}) {
   app.route('/admin/configuration-previews', configurationPreviewRoutes);
   app.route('/admin/configuration-runs', configurationRunRoutes);
   app.route('/admin/configuration', adminConfigurationRoutes);
+  app.route('/api/github', githubRoutes);
   app.onError((err, c) => {
     if (err instanceof AppError) return c.json(err.toJSON(), err.statusCode as ContentfulStatusCode);
     return c.json({ error: String(err) }, 500);
@@ -89,6 +93,134 @@ describe('POST /admin/configuration-previews (REQ-SETUP-018)', () => {
     vi.clearAllMocks();
     mockRole = 'admin';
     mockAuthReject = false;
+  });
+
+  it.each([
+    ['cloudflareConnection', { clientId: 'cf-client', replacementSecret: 'test-secret' },
+      ' workers-scripts:edit \r\nzone.read', 'workers-scripts.edit\nzone.read'],
+    ['github', { providerType: 'oauth', appClientId: '', oauthClientId: 'gh-client', oauthReplacementSecret: 'test-secret' },
+      ' public_repo \r\nuser:email', 'public_repo\nuser:email'],
+  ] as const)('REQ-SETUP-030: reviews, applies and disables %s custom scopes', async (section, client, input, canonical) => {
+    const { app } = createApp({ ENCRYPTION_KEY: Buffer.alloc(32, 11).toString('base64') });
+    const request = { section, baseRevision: 0, values: { ...client, customScopes: input } };
+    for (const customScopes of ['', 'read:user repo', 'repo\nrepo']) {
+      expect((await post(app, { ...request, values: { ...client, customScopes } })).status).toBe(400);
+    }
+    const apply = (baseRevision: number, customScopes: string | null) => app.request('/admin/configuration-runs', { method: 'POST',
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify({ section, baseRevision, values: { ...client, customScopes } }) });
+    mockRole = 'user';
+    expect((await post(app, request)).status).toBe(403);
+    expect((await apply(0, input)).status).toBe(403);
+    mockRole = 'admin';
+    const preview = await post(app, request);
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toMatchObject({ changes: expect.arrayContaining([
+      expect.objectContaining({ field: 'customScopes', after: canonical }),
+    ]) });
+    const reload = async () => (await (await app.request('/admin/configuration')).json()) as { sections: Record<string, { customScopes?: string }> };
+    expect((await reload()).sections[section].customScopes).toBeUndefined();
+    for (const [revision, submitted, saved] of [[0, input, canonical], [1, null, undefined]] as const) {
+      const response = await apply(revision, submitted);
+      expect(response.status).toBe(200);
+      const events = (await response.text()).trim().split('\n');
+      expect(JSON.parse(events.at(-1)!)).toMatchObject({ run: { state: 'succeeded' } });
+      const { sections } = await reload();
+      expect(sections[section].customScopes).toBe(saved);
+      expect(sections[section === 'github' ? 'cloudflareConnection' : 'github'].customScopes).toBeUndefined();
+    }
+  });
+
+  it.each([
+    ['cloudflareConnection', SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_SECRET, { clientId: 'cf-client', customScopes: 'zone.read' }],
+    ['github', SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET, { providerType: 'oauth', appClientId: '', oauthClientId: 'gh-client', customScopes: 'repo' }],
+  ] as const)('REQ-SETUP-030: %s rejects unreadable preserved OAuth credentials without mutation', async (section, key, values) => {
+    const { app, kv } = createApp({ ENCRYPTION_KEY: Buffer.alloc(32, 11).toString('base64') });
+    await kv.put(key, 'v1:invalid');
+    const before = [...kv._store];
+    const request = { section, baseRevision: 0, values };
+    expect((await post(app, request)).status).toBe(400);
+    expect((await app.request('/admin/configuration-runs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) })).status).toBe(400);
+    expect([...kv._store]).toEqual(before);
+  });
+
+  it('REQ-SETUP-030: settings stay readable when the selected GitHub secret cannot be decrypted', async () => {
+    const { app, kv } = createApp({ OAUTH_CLIENT_ID: 'deployment-client', OAUTH_CLIENT_SECRET: 'test-secret' });
+    const encryptionEnv = { KV: kv, ENCRYPTION_KEY: Buffer.alloc(32, 11).toString('base64') } as unknown as Env;
+    await kv.put(SETUP_KEYS.GITHUB_PROVIDER_TYPE, 'app');
+    await kv.put(SETUP_KEYS.GITHUB_APP_CLIENT_ID, 'saved-app');
+    await encryptAndStore(encryptionEnv.KV, SETUP_KEYS.GITHUB_APP_CLIENT_SECRET, { secret: 'saved-secret' }, await getOrImportKey(encryptionEnv));
+    await kv.put(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES, 'repo');
+    const ciphertext = await kv.get(SETUP_KEYS.GITHUB_APP_CLIENT_SECRET);
+    const read = kv.get.getMockImplementation()!;
+    kv.get.mockImplementation(async (key, type) => {
+      if (key === SETUP_KEYS.GITHUB_APP_CLIENT_SECRET && type === 'json') return JSON.parse(ciphertext as string);
+      return read(key, type);
+    });
+    const before = [...kv._store];
+    const response = await app.request('/admin/configuration');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ sections: { github: { providerType: 'app', customScopes: 'repo', customScopesActive: null } } });
+    expect([...kv._store]).toEqual(before);
+  });
+
+  it.each(['/admin/configuration', '/api/github/connect'])('REQ-SEC-006: GitHub Setup secret remains unchanged after %s', async (path) => {
+    const { app, kv } = createApp({ ENCRYPTION_KEY: Buffer.alloc(32, 11).toString('base64') });
+    await kv.put(SETUP_KEYS.GITHUB_PROVIDER_TYPE, 'oauth');
+    await kv.put(SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID, 'saved-client');
+    const secretKey = SETUP_KEYS.GITHUB_OAUTH_CLIENT_SECRET;
+    const legacyRecord = JSON.stringify({ secret: 'synthetic-legacy-secret' });
+    await kv.put(secretKey, legacyRecord);
+    await kv.put(SETUP_KEYS.GITHUB_OAUTH_CUSTOM_SCOPES, 'repo');
+    // Use an immediate synthetic encryption result so any queued write completes
+    // before the next event-loop turn. The assertion is on the persisted value.
+    const encrypt = vi.spyOn(crypto.subtle, 'encrypt').mockResolvedValue(new ArrayBuffer(16));
+    try {
+      const response = await app.request(path);
+      if (path === '/admin/configuration') {
+        expect(response.status).toBe(200);
+        const body = await response.text();
+        expect(JSON.parse(body)).toMatchObject({ sections: { github: { customScopes: 'repo', customScopesActive: true } } });
+        expect(body).not.toContain('synthetic-legacy-secret');
+      } else {
+        expect(response.status).toBe(302);
+        expect(new URL(response.headers.get('location')!).searchParams.get('client_id')).toBe('saved-client');
+      }
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      expect(await kv.get(secretKey)).toBe(legacyRecord);
+    } finally {
+      encrypt.mockRestore();
+    }
+  });
+
+  it('REQ-SETUP-030: edits and resets active GitHub fallback scopes without blocking provider settings', async () => {
+    const { app, kv } = createApp({ OAUTH_CLIENT_ID: 'deployment-client', OAUTH_CLIENT_SECRET: 'test-secret', OAUTH_JWT_SECRET: 'state-secret' });
+    await kv.put(SETUP_KEYS.GITHUB_PROVIDER_TYPE, 'oauth');
+    await kv.put(SETUP_KEYS.GITHUB_OAUTH_CLIENT_ID, 'incomplete-client');
+    const draft = { section: 'github', values: { providerType: 'oauth', appClientId: '', oauthClientId: 'incomplete-client', customScopes: 'public_repo' } };
+    const apply = async (baseRevision: number, values: Record<string, unknown>) => {
+      const request = { section: draft.section, baseRevision, values };
+      expect((await post(app, request)).status).toBe(200);
+      const response = await app.request('/admin/configuration-runs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request) });
+      expect(response.status).toBe(200);
+      expect(JSON.parse((await response.text()).trim().split('\n').at(-1)!)).toMatchObject({ run: { state: 'succeeded' } });
+    };
+    const authorize = async () => {
+      const response = await app.request('/api/github/connect?tier=minimal');
+      expect(response.status).toBe(302);
+      const query = new URL(response.headers.get('location')!).searchParams;
+      expect(query.get('client_id')).toBe('deployment-client');
+      return query.get('scope');
+    };
+    await apply(0, draft.values);
+    expect(await authorize()).toBe('public_repo');
+    const incompleteApp = { providerType: 'app', appClientId: '', oauthClientId: 'incomplete-client' };
+    await apply(1, incompleteApp);
+    await apply(2, { ...incompleteApp, signInUrl: 'https://github.com/example-org' });
+    const settings = await (await app.request('/admin/configuration')).json();
+    expect(settings).toMatchObject({ sections: { github: { providerType: 'app', customScopes: 'public_repo', customScopesActive: true, signInUrl: 'https://github.com/example-org' } } });
+    expect(await authorize()).toBe('public_repo');
+    await apply(3, { ...incompleteApp, customScopes: null });
+    expect((await authorize())?.split(' ')).toContain('gist');
   });
 
   it.each(administrationModes)('REQ-SETUP-017/018/024: %s Integrations previews, directly applies and reloads encrypted OAuth registration with blank-secret preservation', async (_mode, overrides) => {

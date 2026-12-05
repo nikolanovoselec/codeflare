@@ -41,7 +41,7 @@ describe('Vibe attention recovery', () => {
     const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     const [status, setStatus] = createSignal<typeof active | typeof waiting | typeof cancelled>(active);
-    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={status()} onCancel={() => {}} />);
+    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={status()} />);
     try {
       const frame = chatFrame();
       vi.spyOn(screen.getByRole('region', { name: 'Pi Chat' }), 'getClientRects')
@@ -86,7 +86,7 @@ describe('stock Chat theme startup (REQ-AGENT-288 AC1–3)', () => {
   const themeKey = 'pi-web-app-theme';
   const alternate = JSON.stringify({ themeId: 'themes:pi-web-light', auto: true });
   const openChat = () => render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION}
-    status={active} onCancel={() => {}} />);
+    status={active} />);
 
   beforeEach(() => localStorage.clear());
   afterEach(() => localStorage.clear());
@@ -120,7 +120,7 @@ describe('stock Chat theme startup (REQ-AGENT-288 AC1–3)', () => {
 
 describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
   it('REQ-AGENT-272 AC4: embeds the bound stock Chat deep link in the same-origin Codeflare session scope', () => {
-    render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} onCancel={() => {}} />);
+    render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
 
     const frame = chatFrame();
     const location = new URL(frame.src);
@@ -139,7 +139,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     localStorage.removeItem(key);
     if (saved !== null) localStorage.setItem(key, saved);
     try {
-      render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} onCancel={() => {}} />);
+      render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
       expect(chatFrame()).toBeVisible();
       expect(localStorage.getItem(key)).toBe(saved ?? '{"pinnedIds":["chat","files:workspace.files"],"mobileCollapsed":false}');
     } finally { localStorage.removeItem(key); }
@@ -149,7 +149,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     // The pinned stock client reads this storage contract before mounting its panels.
     const key = 'pi-web:panel-collapse:v1';
     localStorage.removeItem(key);
-    const open = () => render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} onCancel={() => {}} />);
+    const open = () => render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
     try {
       const fresh = open();
       expect(chatFrame()).toBeVisible();
@@ -171,7 +171,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     const original = style.getPropertyValue('--color-accent');
     try {
       style.setProperty('--color-accent', 'rgb(0, 186, 255)');
-      render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} onCancel={() => {}} />);
+      render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
       const frame = chatFrame();
       const doc = document.implementation.createHTMLDocument();
       Object.defineProperty(doc, 'URL', { value: frame.src });
@@ -195,7 +195,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     try {
       const ready = vi.fn();
       render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active}
-        onCancel={() => {}} onStartupReady={ready} />);
+        onStartupReady={ready} />);
       const frame = chatFrame();
       const doc = document.implementation.createHTMLDocument();
       Object.defineProperty(doc, 'URL', { value: frame.src });
@@ -227,7 +227,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       const ready = vi.fn();
       const exhausted = vi.fn();
       render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active}
-        onCancel={() => {}} onStartupReady={ready} onFrameExhausted={exhausted} retryBudget={{ attempts: 2 }} />);
+        onStartupReady={ready} onFrameExhausted={exhausted} retryBudget={{ attempts: 2 }} />);
       const frame = chatFrame();
       const doc = document.implementation.createHTMLDocument();
       Object.defineProperty(doc, 'URL', { value: frame.src });
@@ -259,7 +259,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     try {
       let height: number | undefined;
       const openSizes: Array<number | undefined> = [];
-      render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} onCancel={() => {}}
+      render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active}
         onPanelSize={size => { height = size?.compactHeight; }}
         onStartupReady={ready => { if (ready) openSizes.push(height); }} />);
       const frame = chatFrame();
@@ -278,7 +278,11 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       const chat = Object.assign(shell.querySelector('chat-view')!, { sessionId: new URL(frame.src).searchParams.get('session'),
         historyReady: true, messageTotal: 0, messages: [] });
       for (const [part, value] of [[frame, 560], [chat, 400], [shell.querySelector('[slot="composer"]')!, 100],
-        [shell.querySelector('[slot="status"]')!, 20]] as const) Object.defineProperty(part, 'offsetHeight', { value });
+        [shell.querySelector('[slot="status"]')!, 20]] as const) {
+        Object.defineProperty(part, 'offsetHeight', { value });
+      }
+      frame.getBoundingClientRect = () => new DOMRect(0, 0, 300, 560);
+      chat.getBoundingClientRect = () => new DOMRect(0, 0, 300, 400);
       await vi.advanceTimersByTimeAsync(100);
       expect(openSizes).toEqual([160]);
       expect(chatFrame()).toBe(frame);
@@ -290,7 +294,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     try {
       const loaded = vi.fn();
       render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active}
-        onCancel={() => {}} onStartupReady={loaded} />);
+        onStartupReady={loaded} />);
       const frame = chatFrame();
       const doc = document.implementation.createHTMLDocument();
       Object.defineProperty(doc, 'URL', { value: frame.src });
@@ -328,7 +332,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     const ready = vi.fn();
     const [question, setQuestion] = createSignal(false);
     const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={{ ...active, startupQuestion: question() }}
-      onCancel={() => {}} onStartupReady={ready} />);
+      onStartupReady={ready} />);
     try {
       const first = chatFrame();
       stockDocument(first, true);
@@ -367,7 +371,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     try {
       const [height, setHeight] = createSignal<number>();
       render(() => <div style={{ 'max-height': height() === undefined ? undefined : `${height()}px` }} data-testid="chat-panel">
-        <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} onCancel={() => {}}
+        <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active}
           onPanelSize={size => setHeight(size?.compactHeight)} />
       </div>);
       const panel = screen.getByTestId('chat-panel');
@@ -387,14 +391,54 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
         control.slot = slot;
         Object.defineProperty(control, 'offsetHeight', { get: () => controlsMeasurable ? size : 0 });
       }
-      Object.defineProperty(chat, 'offsetHeight', { get: () => historyHeight });
-      Object.defineProperty(frame, 'offsetHeight', { value: 560 });
+      // The stock hosts stay mounted even when their nested content is empty.
+      const editor = conversation.querySelector('[slot="composer"]')!
+        .appendChild(doc.createElement('prompt-editor')).attachShadow({ mode: 'open' });
+      const suggestions = editor.appendChild(doc.createElement('autocomplete-menu')).attachShadow({ mode: 'open' });
+      const tray = doc.createElement('notification-area');
+      conversation.before(tray);
+      const notifications = tray.attachShadow({ mode: 'open' });
+      chat.getBoundingClientRect = () => new DOMRect(0, 0, 300, historyHeight);
+      frame.getBoundingClientRect = () => new DOMRect(0, 0, 300, 560);
       Object.defineProperty(frame, 'contentDocument', { value: doc });
       fireEvent.load(frame);
       expect(panel.style.maxHeight).toBe('');
       chat.historyReady = true;
       await vi.advanceTimersByTimeAsync(200);
       expect(panel.style.maxHeight).toBe('160px');
+
+      // Typing /codex updates the menu inside the composer without changing history.
+      suggestions.innerHTML = '<div data-ui-context="completions" popover="auto"><button>/codex-fast</button><button>/codex-ultrafast</button></div>';
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('');
+      suggestions.replaceChildren();
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('160px');
+
+      // Running the command renders a stock notification without a chat message.
+      notifications.innerHTML = '<section class="notification-tray"><div class="notification-list">Fast mode enabled.</div></section>';
+      const notificationTray = notifications.querySelector('.notification-tray')!;
+      const notificationList = notificationTray.querySelector('.notification-list')!;
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('');
+      notificationTray.classList.add('collapsed');
+      notificationList.setAttribute('hidden', '');
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('160px');
+      expect(chatFrame()).toBe(frame);
+      notificationTray.classList.remove('collapsed');
+      notificationList.removeAttribute('hidden');
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('');
+      suggestions.innerHTML = '<div data-ui-context="completions" popover="auto"><button>/codex-fast</button></div>';
+      await Promise.resolve();
+      notifications.replaceChildren();
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('');
+      suggestions.replaceChildren();
+      await Promise.resolve();
+      expect(panel.style.maxHeight).toBe('160px');
+      expect(chatFrame()).toBe(frame);
 
       // Stock mounts each picker host before its nested native dialog opens.
       // Do not dispatch focus, click, or a resize to make the frame react.
@@ -485,7 +529,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     try {
       const [height, setHeight] = createSignal<number>();
       render(() => <div aria-label="Workspace" role="group" style={{ 'max-height': height() === undefined ? undefined : `${height()}px` }}>
-        <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} onCancel={() => {}}
+        <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active}
           onPanelSize={size => setHeight(size?.compactHeight)} />
       </div>);
       const panel = screen.getByRole('group', { name: 'Workspace' });
@@ -497,7 +541,11 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view><div slot="composer"></div><div slot="status"></div></conversation-layout></main>';
       const chat = Object.assign(shell.querySelector('chat-view')!, { historyReady: false, messageTotal: 0, messages: [] });
       for (const [part, value] of [[frame, 560], [chat, 400], [shell.querySelector('[slot="composer"]')!, 100],
-        [shell.querySelector('[slot="status"]')!, 20]] as const) Object.defineProperty(part, 'offsetHeight', { value });
+        [shell.querySelector('[slot="status"]')!, 20]] as const) {
+        Object.defineProperty(part, 'offsetHeight', { value });
+      }
+      frame.getBoundingClientRect = () => new DOMRect(0, 0, 300, 560);
+      chat.getBoundingClientRect = () => new DOMRect(0, 0, 300, 400);
       Object.defineProperty(frame, 'contentDocument', { value: doc });
       fireEvent.load(frame);
       await vi.advanceTimersByTimeAsync(30_000);
@@ -525,7 +573,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     try {
       const [height, setHeight] = createSignal<number>();
       render(() => <div role="group" aria-label="Chat workspace" style={{ 'max-height': height() === undefined ? undefined : `${height()}px` }}>
-        <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} onCancel={() => {}}
+        <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active}
           onPanelSize={size => setHeight(size?.compactHeight)} />
       </div>);
       const panel = screen.getByRole('group', { name: 'Chat workspace' });
@@ -535,8 +583,8 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       const shell = doc.body.appendChild(doc.createElement('pi-web-app')).attachShadow({ mode: 'open' });
       shell.innerHTML = '<main class="chat-view"><conversation-layout><chat-view></chat-view></conversation-layout></main>';
       const chat = Object.assign(shell.querySelector('chat-view')!, { historyReady: true, messageTotal: 0, messages: [] });
-      Object.defineProperty(frame, 'offsetHeight', { value: 560 });
-      Object.defineProperty(chat, 'offsetHeight', { value: 400 });
+      frame.getBoundingClientRect = () => new DOMRect(0, 0, 300, 560);
+      chat.getBoundingClientRect = () => new DOMRect(0, 0, 300, 400);
       Object.defineProperty(frame, 'contentDocument', { value: doc });
       fireEvent.load(frame);
       let measured = false;
@@ -563,7 +611,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     try {
       const [inset, setInset] = createSignal(0);
       render(() => <div aria-label="Workspace" role="group" style={{ 'padding-block-end': `${inset()}px` }}>
-        <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} onCancel={() => {}}
+        <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active}
           fitTabletKeyboard onKeyboardInset={setInset} />
       </div>);
       const workspace = screen.getByRole('group', { name: 'Workspace' });
@@ -587,7 +635,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     try {
       const [height, setHeight] = createSignal<number>();
       render(() => <div style={{ 'max-height': height() === undefined ? undefined : `${height()}px` }} data-testid="chat-panel">
-        <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} onCancel={() => {}}
+        <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active}
           fitTabletKeyboard={tablet} onPanelSize={size => setHeight(size?.compactHeight)} />
       </div>);
       const panel = screen.getByTestId('chat-panel');
@@ -601,24 +649,55 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       const chat = Object.assign(shell.querySelector<HTMLElement>('chat-view')!, { historyReady: true, messageTotal: 0, messages: [] });
       let composerHeight = 100;
       let availableFrameHeight = Infinity;
+      let extraChromeHeight = 0;
+      const borderHeight = tablet ? 2 : 0;
+      frame.style.border = tablet ? '1px solid gray' : '0';
+      const footerBottom = () => historyHeight() + composerHeight + 60 + extraChromeHeight;
       for (const slot of ['composer', 'status'] as const) {
         const control = chat.parentElement!.appendChild(doc.createElement('div'));
         control.slot = slot;
         Object.defineProperty(control, 'offsetHeight', { get: () => slot === 'composer' ? composerHeight : 20 });
+        if (slot === 'status') control.getBoundingClientRect = () =>
+          new DOMRect(0, footerBottom() - 20, 300, 20);
       }
       // Model only the relevant flex geometry: the keyboard margin takes space
       // inside the outer cap, and only the stock history can flex down to zero.
-      Object.defineProperty(frame, 'offsetHeight', { get: () => Math.min(availableFrameHeight, Math.max(0,
-        parseFloat(panel.style.maxHeight || '560') - parseFloat(region.style.marginBlockEnd))) });
-      Object.defineProperty(chat, 'offsetHeight', { get: () => Math.max(0, frame.offsetHeight - composerHeight - 60) });
+      const frameHeight = () => Math.min(availableFrameHeight, Math.max(0,
+        parseFloat(panel.style.maxHeight || '560') - parseFloat(region.style.marginBlockEnd)));
+      const viewportHeight = () => frameHeight() - borderHeight;
+      const historyHeight = () => Math.max(0, viewportHeight() - composerHeight - 60 - extraChromeHeight);
+      frame.getBoundingClientRect = () => new DOMRect(0, 0, 300, frameHeight());
+      chat.getBoundingClientRect = () => new DOMRect(0, 0, 300, historyHeight());
+      Object.defineProperty(frame, 'offsetHeight', { get: () => Math.round(frameHeight()) });
+      Object.defineProperty(frame, 'clientHeight', { get: () => Math.round(viewportHeight()) });
+      Object.defineProperty(chat, 'offsetHeight', { get: () => Math.round(historyHeight()) });
       Object.defineProperty(frame, 'contentDocument', { value: doc });
       fireEvent.load(frame);
-      expect(panel.style.maxHeight).toBe('160px');
+      const initialHeight = 160 + borderHeight;
+      expect(frameHeight()).toBe(initialHeight);
+
+      // Rotation adds chrome before the keyboard has ever opened. Test both
+      // the borderless phone and the tablet's smaller inner viewport.
+      const main = shell.querySelector('main')!;
+      extraChromeHeight = 44.375;
+      main.classList.add('portrait');
+      await Promise.resolve();
+      expect(frameHeight()).toBe(initialHeight + 45);
+      expect(footerBottom()).toBeLessThanOrEqual(viewportHeight());
+      expect(historyHeight()).toBeLessThan(1);
+      main.classList.add('resampled');
+      await Promise.resolve();
+      expect(frameHeight()).toBe(initialHeight + 45);
+      expect(footerBottom()).toBeLessThanOrEqual(viewportHeight());
+      extraChromeHeight = 0;
+      main.classList.remove('portrait');
+      await Promise.resolve();
+      expect(frameHeight()).toBe(initialHeight);
 
       for (const inset of [260, 300, 0, 260]) {
         viewport.height = window.innerHeight - inset;
         viewport.dispatchEvent(new Event('resize'));
-        expect(frame.offsetHeight).toBe(160);
+        expect(frameHeight()).toBe(initialHeight);
         expect(chat.offsetHeight).toBe(0);
       }
 
@@ -645,7 +724,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     vi.stubGlobal('visualViewport', viewport);
     try {
-      render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} onCancel={() => {}} />);
+      render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
       const frame = chatFrame();
       const region = screen.getByRole('region', { name: 'Pi Chat' });
       expect(region.style.marginBlockEnd).toBe('260px');
@@ -670,7 +749,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
     try {
       const ready = vi.fn();
       render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active}
-        onCancel={() => {}} onStartupReady={ready} />);
+        onStartupReady={ready} />);
       const frame = chatFrame();
       const doc = document.implementation.createHTMLDocument();
       Object.defineProperty(doc, 'URL', { value: frame.src });
@@ -691,7 +770,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       const [status, setStatus] = createSignal<typeof active | (typeof opening & { target: 'chat'; chatUrl: string })>(
         { ...opening, target: 'chat', chatUrl: CHAT_URL });
       render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={status()}
-        onCancel={() => {}} onRetry={onRetry} onStartupReady={() => {}} />);
+        onRetry={onRetry} onStartupReady={() => {}} />);
       const failedFrame = chatFrame();
       expect(screen.queryByRole('button', { name: 'Reload Chat' })).not.toBeInTheDocument();
       const errorDocument = document.implementation.createHTMLDocument();
@@ -733,8 +812,7 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
 
   it('REQ-AGENT-273 AC1: announces the destination without replacing the source frame', async () => {
     const [status, setStatus] = createSignal<typeof active | typeof waiting | typeof stopping>(active);
-    render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={status()}
-      onCancel={() => {}} />);
+    render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={status()} />);
     const source = chatFrame();
     const sourceUrl = source.src;
     expect(screen.queryByText(ENTERING_CODE, { exact: true })).not.toBeInTheDocument();
@@ -755,35 +833,20 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
 
   it('REQ-AGENT-272 AC7: mounts the known stock row during startup without admitting another switch', () => {
     render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION}
-      status={{ phase: 'opening', target: 'chat', surface: null, chatUrl: CHAT_URL }}
-      onCancel={() => {}} />);
+      status={{ phase: 'opening', target: 'chat', surface: null, chatUrl: CHAT_URL }} />);
     expect(chatFrame()).toBeVisible();
     expect(new URL(chatFrame().src).searchParams.get('session')).toBe('native-pi-a');
     expect(screen.queryByRole('button', { name: /terminal/i })).not.toBeInTheDocument();
   });
 
-  it('REQ-AGENT-272 AC6: offers Cancel switch only before Abort is committed', async () => {
-    const [status, setStatus] = createSignal<typeof waiting | typeof cancelled | typeof stopping | typeof releasing | typeof opening>(waiting);
-    render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={status()}
-      onCancel={() => setStatus(cancelled)} />);
+  it('REQ-AGENT-280 AC3: never offers browser cancellation even without the mode menu', () => {
+    const [status, setStatus] = createSignal<typeof waiting | typeof stopping | typeof releasing | typeof opening>(waiting);
+    render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={status()} progressInMenu={false} />);
     const source = chatFrame();
-    const cancel = screen.getByRole('button', { name: 'Cancel switch' });
-    expect(cancel).toBeEnabled();
-
-    await fireEvent.click(cancel);
-    expect(screen.queryByText(ENTERING_CODE, { exact: true })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Cancel switch' })).not.toBeInTheDocument();
-    expect(chatFrame()).toBe(source);
-    expect(source).toBeVisible();
-
-    setStatus(waiting);
-    expect(screen.getByRole('button', { name: 'Cancel switch' })).toBeEnabled();
-    setStatus(stopping);
-    expect(screen.queryByRole('button', { name: 'Cancel switch' })).not.toBeInTheDocument();
-    for (const phase of [releasing, opening]) {
+    for (const phase of [waiting, stopping, releasing, opening]) {
       setStatus(phase);
       expect(screen.queryByRole('button', { name: 'Cancel switch' })).not.toBeInTheDocument();
-      expect(screen.queryByText(ENTERING_CODE, { exact: true })).not.toBeInTheDocument();
+      if (phase.surface === 'chat') expect(chatFrame()).toBe(source);
     }
   });
 });
@@ -792,7 +855,7 @@ it.each([['chat', 'Entering Vibe mode...'], ['terminal', 'Entering Code mode...'
   'announces %s immediately and keeps the same status through the handoff phases', (target, announcement) => {
     const [switching, setSwitching] = createSignal(true);
     const [phase, setPhase] = createSignal<'active' | 'waiting' | 'stopping' | 'releasing' | 'opening' | 'complete'>('active');
-    render(() => <PiWebSwitchControls phase={phase()} target={target} switching={switching()} onCancel={() => {}} />);
+    render(() => <PiWebSwitchControls phase={phase()} target={target} switching={switching()} />);
     expect(screen.getByRole('status')).toHaveTextContent(announcement);
     setSwitching(false);
     for (const pending of ['waiting', 'stopping', 'releasing', 'opening'] as const) {
@@ -807,8 +870,7 @@ it.each([['chat', 'Entering Vibe mode...'], ['terminal', 'Entering Code mode...'
 it('REQ-AGENT-272 AC5: never mounts an old, foreign, or malformed Chat frame for the current generation', () => {
   const [status, setStatus] = createSignal(active);
   const [generation, setGeneration] = createSignal(GENERATION);
-  render(() => <PiWebChat sessionId={SESSION_ID} generation={generation()} status={status()}
-    onCancel={() => {}} />);
+  render(() => <PiWebChat sessionId={SESSION_ID} generation={generation()} status={status()} />);
   expect(chatFrame()).toBeVisible();
   setGeneration(GENERATION + 1);
   expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
@@ -827,10 +889,10 @@ it('offers the existing retry action without presenting an unconfirmed Chat writ
   const [retried, setRetried] = createSignal(false);
   render(() => <><PiWebChat sessionId={SESSION_ID} generation={GENERATION}
     status={{ phase: 'failed', surface: null, target: 'chat', chatUrl: CHAT_URL }}
-    problem="Chat startup did not settle." onCancel={() => {}} onRetry={() => setRetried(true)} />
+    problem="Chat startup did not settle." onRetry={() => setRetried(true)} />
     {retried() && <output>Retry requested</output>}</>);
   expect(screen.queryByTitle('Pi Chat')).not.toBeInTheDocument();
   expect(screen.getByText('Chat startup did not settle.')).toBeVisible();
-  await fireEvent.click(screen.getByRole('button', { name: 'Retry switch' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Open Chat' }));
   expect(screen.getByText('Retry requested')).toBeVisible();
 });

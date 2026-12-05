@@ -1168,15 +1168,7 @@ describe('API Client', () => {
         status: 'ok',
       });
 
-      // Check user email mapping
-      const userDetail = progress.details.find(
-        (d: { key: string }) => d.key === 'User'
-      );
-      expect(userDetail).toEqual({
-        key: 'User',
-        value: 'user@example.com',
-        status: 'ok',
-      });
+      expect(progress.details.map((detail: { key: string }) => detail.key)).not.toContain('User');
 
       cleanup();
     });

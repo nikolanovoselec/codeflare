@@ -50,6 +50,15 @@ describe('DeployKeysSection (Settings Integrations)', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
+  it('REQ-AGENT-018: failed Disconnect shows an error without hiding the connected grant', async () => {
+    mockGetCloudflareStatus.mockResolvedValue({ configured: true, connected: true, accountId: 'test-account' });
+    mockDisconnectCloudflare.mockRejectedValueOnce(new Error('Revocation unavailable'));
+    render(() => <DeployKeysSection />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not disconnect Cloudflare');
+    expect(screen.getByTestId('cloudflare-connected-badge')).toBeVisible();
+  });
+
   it('does not offer a provider before authoritative configured status has loaded', async () => {
     let resolve!: (value: { configured: boolean; connected: boolean }) => void;
     mockGetCloudflareStatus.mockReturnValueOnce(new Promise(response => { resolve = response; }));
@@ -106,6 +115,15 @@ describe('DeployKeysSection (Settings Integrations)', () => {
       fireEvent.click(connect);
       expect(location.href).toBe(`/api/cloudflare/connect?tier=${tier}`);
     }
+  });
+
+  it('REQ-SETUP-030: reauthorizes with custom scopes without a picker or disconnect', async () => {
+    mockGetCloudflareStatus.mockResolvedValue({ configured: true, connected: true, accountId: 'selected', customScopesEnabled: true });
+    render(() => <DeployKeysSection />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Re-authorize' }));
+    expect(screen.queryByRole('radiogroup', { name: 'Access level' })).not.toBeInTheDocument();
+    expect(mockDisconnectCloudflare).not.toHaveBeenCalled();
+    expect(location.href).toBe('/api/cloudflare/connect');
   });
 
   it('keeps account selection and refreshed selected identity for connected users', async () => {

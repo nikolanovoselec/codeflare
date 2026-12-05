@@ -934,15 +934,37 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     } finally { vi.useRealTimers(); counts.mockRestore(); }
   });
 
-  it('REQ-GITHUB-332: shows unavailable for a non-retryable list failure', async () => {
+  it('REQ-GITHUB-332: offers the existing reconnect flow for a non-retryable list failure', async () => {
     (githubStore as any)._setEnabled(true);
     (githubStore as any)._setLogin('octocat');
     githubFixture._setRepoPage({ ...initialRepoPage, error: 'Repository listing forbidden' });
     render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
     const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
-    expect(await details.findByText('Repository shortcuts unavailable.')).toBeVisible();
+    const reconnect = await details.findByRole('button', { name: 'CLICK HERE TO RECONNECT GITHUB' });
+    expect(within(reconnect).getByText('CLICK HERE TO', { exact: true })).toBeVisible();
+    expect(within(reconnect).getByText('RECONNECT GITHUB', { exact: true })).toBeVisible();
     expect(details.queryByText('FAILED. RETRYING.')).not.toBeInTheDocument();
     expect(details.queryByText('NOTHING TO SHOW.')).not.toBeInTheDocument();
+    fireEvent.click(reconnect);
+    expect(await screen.findByTestId('github-tier-dialog')).toBeVisible();
+  });
+
+  it.each(['shortcuts', 'counts'])('REQ-GITHUB-332: shows reconnect over cached %s when GitHub rejects the credential', async cached => {
+    (githubStore as any)._setEnabled(true);
+    (githubStore as any)._setLogin('octocat');
+    githubFixture._setRepos([newestRepo]);
+    githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
+    const counts = vi.spyOn(githubApi, 'getGithubOwnedRepoCounts').mockResolvedValue({ login: 'octocat', counts: cached === 'counts' ? { public: 3, private: 8, total: 11 } : null });
+    try {
+      render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
+      const details = within(screen.getByRole('region', { name: 'GitHub Details' }));
+      if (cached === 'counts') expect(await details.findByText('11', { exact: true })).toBeVisible();
+      else expect(await details.findByRole('button', { name: 'Clone into a session: team/newest' })).toBeVisible();
+      githubFixture._setRepoPage({ ...initialRepoPage, page: 1, error: 'GitHub repo list failed', repoErrorCode: 'GITHUB_CREDENTIAL_REJECTED' });
+      expect(await details.findByRole('button', { name: 'CLICK HERE TO RECONNECT GITHUB' })).toBeVisible();
+      expect(details.queryByRole('button', { name: 'Clone into a session: team/newest' })).not.toBeInTheDocument();
+      expect(details.queryByText('11', { exact: true })).not.toBeInTheDocument();
+    } finally { counts.mockRestore(); }
   });
 
   it('REQ-GITHUB-332: offers reconnection instead of retrying a disconnected repository list', async () => {
@@ -1082,7 +1104,7 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
       githubFixture._setRepos([kind === 'valid timestamp' ? newestRepo : { ...newestRepo, updated_at: 'unknown' }]);
       githubFixture._setRepoPage({ ...initialRepoPage, page: 1 });
       expect(details.getByText('Loading owned repository counts…')).toBeVisible();
-      expect(details.queryByText('Repository shortcuts unavailable.')).not.toBeInTheDocument();
+      expect(details.queryByRole('button', { name: 'CLICK HERE TO RECONNECT GITHUB' })).not.toBeInTheDocument();
       expect(details.queryByRole('button', { name: 'Clone into a session: team/newest' })).not.toBeInTheDocument();
       settle(snapshot);
       expect(await details.findByText('11', { exact: true })).toBeVisible();
@@ -1316,15 +1338,21 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     });
   });
 
-  it('REQ-STOR-006 AC3: renders storage statistics returned by the mount refresh', () => {
+  it('REQ-STOR-006 AC3: renders cached storage statistics without a Dashboard mount fetch', async () => {
     const refreshedStats = { totalSize: 4096, objectCount: 7, folderCount: 2 };
-    vi.mocked(storageStore.fetchStats).mockImplementationOnce(async () => {
-      (storageStore as any)._setStats(refreshedStats);
+    (storageStore as any)._setStats(refreshedStats);
+    const { getStats } = await vi.importActual<typeof import('../../api/storage')>('../../api/storage');
+    const requests: string[] = [];
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      requests.push(String(input));
+      return Response.json({ totalFiles: 7, totalFolders: 2, totalSizeBytes: 4096 });
     });
-
-    render(() => <Dashboard {...defaultProps} />);
-
-    expect(screen.getByTestId('stat-cards')).toHaveAttribute('data-stats', JSON.stringify(refreshedStats));
+    vi.mocked(storageStore.fetchStats).mockImplementation(async () => { await getStats(); });
+    try {
+      render(() => <Dashboard {...defaultProps} workspaceMode={{ value: 'chat', onSelect: () => {} }} />);
+      expect(screen.getByTestId('stat-cards')).toHaveAttribute('data-stats', JSON.stringify(refreshedStats));
+      expect(requests).not.toContain('/api/storage/stats');
+    } finally { fetch.mockRestore(); }
   });
 
   it('REQ-STOR-001: transitions from storage setup to the browser when mount polling reports ready', async () => {
@@ -1393,6 +1421,19 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     render(() => <Dashboard {...defaultProps} />);
 
     expect(screen.getByText('Codeflare')).toBeInTheDocument();
+  });
+
+  it('REQ-AUTH-017 AC5: Enterprise uses a local avatar without contacting Gravatar', () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 200 }));
+    try {
+      for (let mount = 0; mount < 2; mount++) {
+        const view = render(() => <Dashboard {...defaultProps} enterpriseMode userName="user@example.com" />);
+        expect(screen.getByRole('button', { name: 'User menu' }).querySelector('svg')).toBeInTheDocument();
+        expect(screen.queryByRole('img', { name: 'Avatar' })).not.toBeInTheDocument();
+        view.unmount();
+      }
+      expect(request.mock.calls.some(([url]) => String(url).startsWith('https://www.gravatar.com/'))).toBe(false);
+    } finally { request.mockRestore(); }
   });
 
   it('REQ-AUTH-017 AC1: renders the Gravatar belonging to the dashboard user', async () => {

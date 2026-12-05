@@ -3,6 +3,29 @@ import { logger } from './logger';
 
 export type DownloadResult = 'ok' | 'blocked' | 'failed';
 
+/** Share the entry check with download clicks; retry a failed check only on demand. */
+export function createStorageDownloadPolicy(check: () => Promise<boolean> | undefined) {
+  let entry: { result: true | Promise<boolean>; failed?: boolean } | undefined;
+  const start = () => {
+    const request = check();
+    const current: NonNullable<typeof entry> = { result: true };
+    if (request) current.result = request.then(verified => {
+      current.failed = !verified;
+      return verified;
+    });
+    return current;
+  };
+  return {
+    setActive(active: boolean) { entry = active ? start() : undefined; },
+    verify() {
+      if (!entry) return false;
+      if (entry.failed) entry = start();
+      const current = entry;
+      return current.result === true ? true : current.result.then(verified => verified && entry === current);
+    },
+  };
+}
+
 /**
  * A 403 carrying `{ code: 'DOWNLOADS_DISABLED' }` is view-only storage
  * (REQ-ENTERPRISE-019), not a transport failure — the caller shows the friendly
