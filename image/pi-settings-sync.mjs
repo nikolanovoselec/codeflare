@@ -106,10 +106,9 @@ function exchangePreferences() {
       remote = encode(preferences(parse(read(body))));
     } else if (status !== 404) throw new Error('preferences read failed');
     const base = read(reconciled, 64) ?? digest(undefined);
-    if (remote !== local && digest(remote) !== base) {
-      if (digest(local) !== base || remote === undefined) throw new Error('preferences diverged');
+    if (remote !== undefined && remote !== local && digest(remote) !== base) {
+      if (digest(local) !== base) throw new Error('preferences diverged');
       write(projected, remote);
-      write(reconciled, digest(remote));
     } else {
       if (remote !== local) {
         write(outbound, local);
@@ -146,14 +145,18 @@ async function syncSettings() {
       // stage reconciles it first instead of overwriting the received copy.
       const pending = read(checkpoint, 64);
       if (pending !== undefined) {
-        if (pending === digest(encode(preferences(settings)))) {
-          const incoming = read(projected);
-          if (incoming !== undefined) {
-            const next = preferences(parse(incoming));
-            if (pending !== digest(encode(next))) {
+        const incoming = read(projected);
+        if (incoming !== undefined) {
+          const next = preferences(parse(incoming));
+          const incomingDigest = digest(encode(next));
+          if (pending !== incomingDigest) {
+            const liveDigest = digest(encode(preferences(settings)));
+            if (liveDigest !== incomingDigest) {
+              if (pending !== liveDigest) throw new Error('preferences diverged before apply');
               for (const key of managedKeys) if (Object.hasOwn(settings, key)) next[key] = settings[key];
               replaceLive(next);
             }
+            write(reconciled, incomingDigest);
           }
         }
         remove(checkpoint);
@@ -168,6 +171,8 @@ async function syncSettings() {
       if (incoming !== undefined) replaceLive(preferences(parse(incoming)));
       const saved = read(projected);
       if (saved !== undefined) write(reconciled, digest(encode(preferences(parse(saved)))));
+      else remove(reconciled);
+      remove(checkpoint);
     } else throw new Error('invalid settings sync operation');
   } finally { await unlock(); }
 }

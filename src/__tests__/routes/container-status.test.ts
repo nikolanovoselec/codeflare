@@ -377,7 +377,8 @@ describe('Container Status Routes', () => {
       expect(await probe()).toMatchObject({ stage: 'ready', generation: 1, details: { effectivePiSurface: 'terminal' } });
     });
 
-    it.each(['chat', 'vscode'] as const)('keeps %s admission available after a verified restore and incomplete save', async surface => {
+    it.each(['chat', 'vscode'].flatMap(surface => ['pending', 'syncing', 'failed'].map(saveStatus => [surface, saveStatus] as const)))
+    ('keeps %s startup nonfatal after verified restore with a %s save', async (surface, saveStatus) => {
       const id = 'abcdef1234567890abcdef12';
       const app = createStatusApp();
       mockKV._set(`session:test-bucket:${id}`, { id, name: 'Pi', status: 'running', lifecycleGeneration: 1,
@@ -388,9 +389,12 @@ describe('Container Status Routes', () => {
       testState.container!.fetch.mockImplementation(async () => Response.json(health));
       const probe = async () => (await app.request(`/container/startup-status${sessionQuery}`)).json();
       expect(await probe()).toMatchObject({ stage: 'error' });
-      health = { ...health, syncError: 'Pi preferences persistence is incomplete', requiredRestoreVerified: true,
-        initFlagObserved: true, terminalServiceReady: true, editorReady: true };
-      expect(await probe()).toMatchObject({ stage: 'ready', details: { syncStatus: 'failed', syncError: health.syncError } });
+      const syncError = saveStatus === 'failed' ? 'Pi preferences persistence is incomplete' : '';
+      const details = { syncStatus: saveStatus, ...(syncError ? { syncError } : {}) };
+      health = { ...health, syncStatus: saveStatus, syncError, requiredRestoreVerified: true, initFlagObserved: true };
+      expect(await probe()).toMatchObject({ stage: surface === 'chat' ? 'verifying' : 'mounting', details });
+      health = { ...health, terminalServiceReady: true, editorReady: true };
+      expect(await probe()).toMatchObject({ stage: 'ready', details });
     });
 
     it('REQ-SESSION-017 AC4: current Host blocks failed restore and preserves later sync failure in Ready', async () => {

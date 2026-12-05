@@ -99,7 +99,7 @@ describe('REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip', () =
       helper('stage', home);
       writeFileSync(join(home, projected), JSON.stringify({ theme: 'other session' }));
       writeFileSync(join(home, settings), JSON.stringify({ ...merged, theme: 'edited while syncing' }));
-      helper('apply', home);
+      helper('apply', home, 1);
       assert.equal(JSON.parse(readFileSync(join(home, settings), 'utf8')).theme, 'edited while syncing');
       const past = new Date(Date.now() - 60_000);
       mkdirSync(lock);

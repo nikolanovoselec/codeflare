@@ -264,8 +264,8 @@ it('preserves remote-only Pi changes across a locked save and retries a blocked 
     utimesSync(join(fx.home, projected), time, time);
   };
   fx.put(fx.home, live, '{"theme":"saved"}');
-  fx.put(fx.home, 'Uploads/sentinel.txt', 'unchanged');
-  await fx.run('establish_bisync_baseline');
+  // Seed the unchanged control before baseline so LIST and baseline agree.
+  await fx.run('printf unchanged | rclone rcat r2:bucket/Uploads/sentinel.txt --config "$RCLONE_CONFIG"\ninitial_sync_from_r2\nestablish_bisync_baseline');
   await saveRemote('remote-only-update');
   mkdirSync(lock);
   fx.put(fx.home, 'Uploads/ordinary.txt', 'ordinary file');
@@ -297,6 +297,25 @@ it('preserves remote-only Pi changes across a locked save and retries a blocked 
   assert.deepEqual(JSON.parse(await remote(projected)), { theme: 'pending-while-applying' });
   await fx.run('bisync_with_r2 ""');
   assert.deepEqual(JSON.parse(await remote(projected)), { theme: 'local-edit' });
+
+  await fx.run('rclone deletefile r2:bucket/.pi/agent/settings.sync.json --config "$RCLONE_CONFIG"');
+  interceptProjectionWrite((req, res) => {
+    condition = req.headers['if-none-match'];
+    req.resume();
+    res.writeHead(412).end();
+  });
+  await incomplete();
+  assert.equal(condition, '*');
+  await fx.run('bisync_with_r2 ""');
+  assert.deepEqual(JSON.parse(await remote(projected)), { theme: 'local-edit' });
+
+  await saveRemote('concurrent-remote-edit');
+  beforeProjectionRead(() => fx.put(fx.home, live, '{"theme":"concurrent-local-edit"}'));
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await incomplete();
+    assert.deepEqual(JSON.parse(readFileSync(join(fx.home, live))), { theme: 'concurrent-local-edit' });
+    assert.deepEqual(JSON.parse(await remote(projected)), { theme: 'concurrent-remote-edit' });
+  }
 });
 
 it('REQ-STOR-256 AC2: checksum restore skips unchanged baked payload and downloads changed same-size remote bytes', async t => {

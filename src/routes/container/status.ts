@@ -313,6 +313,7 @@ app.get('/startup-status', async (c) => {
       response.details.healthServerOk = true;
       response.details.terminalServerOk = false;
       response.details.editorReady = healthData.editorReady === true;
+      if (syncStatus === 'failed' && healthData.syncError) response.details.syncError = healthData.syncError;
       populateMetrics(response.details, healthData);
 
       if (!healthData.requiredRestoreVerified && (syncStatus === 'pending' || syncStatus === 'syncing')) {
@@ -396,6 +397,7 @@ app.get('/startup-status', async (c) => {
       if (matchingNative?.status === 'question' && await ownsReady()) response.details.terminalStartupQuestion = true;
       response.details.containerStatus = cStatus;
       response.details.syncStatus = syncStatus;
+      if (syncStatus === 'failed' && healthData.syncError) response.details.syncError = healthData.syncError;
       response.details.healthServerOk = true;
       response.details.terminalServerOk = true;
       populateMetrics(response.details, healthData);
@@ -403,12 +405,12 @@ app.get('/startup-status', async (c) => {
     }
 
     // Terminal server NOT ready yet — this is a startup sequence.
-    // Gate on sync status: user must not see terminal until initial sync completes.
-    if (syncStatus === 'pending' || syncStatus === 'syncing') {
+    // After verified restore, ongoing saves do not decide terminal admission.
+    if (!healthData.requiredRestoreVerified && (syncStatus === 'pending' || syncStatus === 'syncing')) {
       return c.json(buildSyncingResponse(response, syncStatus, healthData, cStatus));
     }
 
-    if (syncStatus === 'failed') {
+    if (!healthData.requiredRestoreVerified && syncStatus === 'failed') {
       return c.json(buildSyncFailedResponse(response, healthData, cStatus));
     }
 
@@ -418,6 +420,7 @@ app.get('/startup-status', async (c) => {
     response.message = 'Verifying terminal sessions...';
     response.details.containerStatus = cStatus;
     response.details.syncStatus = syncStatus;
+    if (syncStatus === 'failed' && healthData.syncError) response.details.syncError = healthData.syncError;
     response.details.healthServerOk = true;
     response.details.terminalServerOk = false;
     populateMetrics(response.details, healthData);

@@ -147,10 +147,10 @@ A successful stop ends Container vCPU, provisioned-memory, and local-disk meteri
 | `starting` | 20 | Platform state is up but host health is unavailable |
 | `syncing` | 30 | Initial sync is pending |
 | `syncing` | 45 | Initial sync is active |
-| `verifying` | 85 | Initial sync completed but the host service is not ready |
+| `verifying` | 85 | Initial restore completed or was skipped, but Host terminal admission is pending |
 | `mounting` | 90 | Terminal workspace: Host admits requests, but the applicable startup gate below is incomplete. VS Code workspace: code-server is still preparing. |
 | `ready` | 100 | Terminal workspace: Host admission and the applicable startup gate below are ready. VS Code workspace: `editorReady` is true; `terminalServerOk` may remain false because no host PTY is created. |
-| `error` | 0 | Initial sync failed in VS Code or before the Host admits terminal requests; editor warming timed out; reported native Code startup failed (Stop before starting again); or the startup-status handler failed |
+| `error` | 0 | Required restore failed in VS Code or before the Host admits terminal requests; editor warming timed out; reported native Code startup failed (Stop before starting again); or the startup-status handler failed |
 
 For managed Classic Pi Code, `details.terminalStartupQuestion: true` can accompany `mounting` when the Host reports a live startup question for the matching generation. It permits the admitted startup pane to show the question, not **Open**. See [REQ-SESSION-015 AC7](../../sdd/spec/session-lifecycle.md#req-session-015-container-port-readiness-gating-with-pre-warm-pre-condition).
 
@@ -158,7 +158,7 @@ Host admission is required for every terminal workspace. Reported native readine
 
 For a Vibe-first launch, browser **Open** still waits for Chat readiness. <!-- @impl: web-ui/src/components/Layout.tsx::Layout -->
 
-A terminal may report `mounting` or `ready` despite failed sync once its Host admits terminal requests. `details.restoreWarning` reports omitted files or unavailable restore status independently of `details.syncStatus` and `details.syncError`. Readiness does not certify a complete restore ([REQ-STOR-262](../../sdd/spec/storage.md#req-stor-262-isolated-unreadable-r2-objects)). <!-- @impl: src/routes/container/status.ts::app -->
+After verified restore, a pending, active, or failed save does not prevent first readiness in Terminal, Vibe, or VS Code. The applicable workspace gate still applies, and save errors remain visible in `details`. `details.restoreWarning` reports omitted files or unavailable restore status independently of `details.syncStatus` and `details.syncError`. Readiness does not certify a complete restore ([REQ-STOR-262](../../sdd/spec/storage.md#req-stor-262-isolated-unreadable-r2-objects)). <!-- @impl: src/routes/container/status.ts::app -->
 
 These are endpoint observations, not persisted lifecycle states. `details` identifies container, sync, host, terminal, editor (`editorReady`), and metric observations when available. A VS Code editor timeout returns retry guidance and persists `editorReadyError` for dashboard actions ([REQ-IDE-049](../../sdd/spec/browser-ide.md#req-ide-049-dashboard-vs-code-startup-and-recovery)).
 
@@ -1350,6 +1350,7 @@ Anonymous GET `/health` returns only `{ "status": "healthy" }` before protected 
 | `restoreWarning` | Optional warning about omitted files or unavailable restore status; independent of the sync result |
 | `prewarmReady` | Whether agent prewarm reached readiness |
 | `initFlagObserved` | Whether the container init-complete flag was observed |
+| `requiredRestoreVerified` | Whether the Host has a successful required R2 restore receipt for this boot; independent of subsequent saves |
 | `terminalServiceReady` | Whether the terminal service is ready |
 | `cpu` / `mem` / `hdd` | Host metric observations |
 | `timestamp` | Response-generation time in ISO-8601 form |
