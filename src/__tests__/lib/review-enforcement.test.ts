@@ -1400,6 +1400,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     const input = fixture();
     const { PR_LOOKUP_FAILED } = await import('../../../preseed/agents/pi/extensions/review-enforcement');
     let settling = false;
+    let changedHeadObserved = false;
     let transient = scenario === 'transient lookup';
     let deliveryUnavailable = scenario === 'recovered delivery';
     const app = await harness(input, deliveryUnavailable ? ['Launch review'] : [], {
@@ -1410,7 +1411,9 @@ describe('Pi marker-or-dialog review ingress', () => {
           transient = false;
           return PR_LOOKUP_FAILED;
         }
-        if (settling && scenario === 'changed head') return { ...input.pr, headRefOid: input.base };
+        if (settling && scenario === 'changed head') {
+          return changedHeadObserved ? { ...input.pr, headRefOid: input.base } : PR_LOOKUP_FAILED;
+        }
         return input.pr;
       },
     });
@@ -1479,7 +1482,24 @@ describe('Pi marker-or-dialog review ingress', () => {
     settling = true;
     await app.turn();
 
-    if (scenario === 'unavailable lookup' || scenario === 'changed head' || scenario === 'unwritable marker') {
+    if (scenario === 'changed head') {
+      const originalMessages = ['pr-boundary-launch-plan', 'pr-boundary-triage-report'];
+      expect(app.sent.map(message => message.customType)).toEqual(originalMessages);
+      expect(app.notices.at(-1)).toMatch(/FIX.+unavailable/i);
+      changedHeadObserved = true;
+      await app.emit('agent_settled');
+      expect(app.sent.at(-1)?.content).toMatch(/superseded.*round is closed/i);
+      expect(await app.submit()).toMatchObject({ isError: true });
+      expect(await app.turn()).toBeUndefined();
+      await app.emit('agent_settled');
+      expect(app.sent.map(message => message.customType)).toEqual([...originalMessages, 'pr-boundary-triage-correction']);
+      expect(app.markerAtFix).toEqual([]);
+      for (const head of [input.head, input.base]) {
+        expect(readCompletion({ ...input.identity, head }, { root }).status).not.toBe('complete');
+      }
+      return;
+    }
+    if (scenario === 'unavailable lookup' || scenario === 'unwritable marker') {
       await app.emit('agent_settled');
       expect(readCompletion(input.identity, { root }).status).not.toBe('complete');
       expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan', 'pr-boundary-triage-report']);
@@ -1487,10 +1507,6 @@ describe('Pi marker-or-dialog review ingress', () => {
       settling = false;
       if (scenario === 'unwritable marker') rmSync(markerDirectory);
       await app.emit('agent_settled');
-      if (scenario === 'changed head') {
-        expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan', 'pr-boundary-triage-report']);
-        return;
-      }
     }
     await app.emit('agent_settled');
     expect(app.markerAtFix).toEqual(['complete']);
