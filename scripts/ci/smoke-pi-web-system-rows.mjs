@@ -1297,13 +1297,19 @@ async function verifyStockTranscriptControls(child, origin) {
 
   const noticeSelector = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('conversation-sync-notice')";
   // Drive the real pinned notice through its two warning states without a live upstream.
-  await page(`(() => { const element = ${noticeSelector}; if (element) element.state = 'stale'; })()`);
+  const setNoticeState = value => until(`set mounted notice to ${value}`, () => page(`(() => {
+    const element = ${noticeSelector};
+    if (!element) return false;
+    element.state = ${JSON.stringify(value)};
+    return true;
+  })()`), Boolean);
+  await setNoticeState('stale');
   const notice = () => page(`(() => {
     const warning = ${noticeSelector}?.shadowRoot?.querySelector('[role="status"]');
     return { loadedAt: performance.timeOrigin, text: warning?.textContent?.trim(), visible: !!warning?.getClientRects().length };
   })()`);
   await until('stock stale notice rendered but hidden', notice, value => value?.text?.includes('Chat may be out of date.') && !value.visible);
-  await page(`(() => { const element = ${noticeSelector}; if (element) element.state = 'interrupted'; })()`);
+  await setNoticeState('interrupted');
   await until('stock refresh failure remains visible', notice, value => value?.visible && value.text.includes('Could not refresh messages.'));
 
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
@@ -1472,8 +1478,9 @@ async function verifyStockTranscriptControls(child, origin) {
       button.click();
       return true;
     })()`), true);
-    await ready(bound);
+    await until('manual refresh requests the same transcript', statuses, values => values.length >= 5);
     assert.deepEqual(statuses().slice(0, 5), [503, 503, 503, 503, 200]);
+    await ready(bound);
 
     // Hold the first retry timer only after this fixture serves a snapshot 503.
     // Release it after changing selection so CI scheduling cannot race the switch.

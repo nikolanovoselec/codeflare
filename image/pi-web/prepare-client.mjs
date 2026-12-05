@@ -238,10 +238,20 @@ function patchPiWebSnapshotRecovery(source) {
   const snapshot = 'if(e.recoverNetwork!==!0)await n();else{this.selectedSessionRecoveryTarget=e;try{await fh(n,()=>this.isCurrentRefreshTarget(e))}';
   const retry = 'async function fh(e,t){';
   const eligible = 'if(!(e instanceof ne)||r===void 0)throw e;';
+  const commit = 'this.transcripts.historyRevision(t)===o&&this.isCurrentRefreshTarget(e)&&(this.setState({conversationSync:this.sessionConnectionOpen?`checked`:`stale`,conversationRefreshedAt:Date.now()}),i?.(s),this.initialSnapshotReady?.selectionSeq===e.selectionSeq&&this.initialSnapshotReady.complete())';
+  // Refresh messages reuses the snapshot reader, but no longer has the
+  // initial join waiting to publish readiness after an interrupted first read.
+  const recovered = commit.replace('&&(this.setState', `&&(()=>{
+    const recoveredFirstSnapshot = ${embedded} && this.getState().conversationSync === \`interrupted\`
+      && this.getState().conversationRefreshedAt === void 0;
+    this.setState`).replace('this.initialSnapshotReady.complete())', `this.initialSnapshotReady.complete();
+    if (recoveredFirstSnapshot) this.onSelectedSessionReady?.({ machineId: e.machineId, session: e.session });
+  })()`);
   return replaceReviewed(source, [
     [snapshot, `if(e.recoverNetwork!==!0&&!${embedded})await n();else{this.selectedSessionRecoveryTarget=e;try{await fh(n,()=>this.isCurrentRefreshTarget(e),${embedded})}`],
     [retry, 'async function fh(e,t,retrySnapshotHttp){'],
     [eligible, 'if(r===void 0||!(e instanceof ne||retrySnapshotHttp&&e?.name===`HttpRequestError`&&[408,500,502,503,504].includes(e.status)))throw e;'],
+    [commit, recovered],
   ]);
 }
 
