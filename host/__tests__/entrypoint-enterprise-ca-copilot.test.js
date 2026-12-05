@@ -201,12 +201,15 @@ it('REQ-SESSION-043: headless Retry installs the mounted CA before starting the 
     'update-ca-certificates() { command cp "$USER_HOME/system-trust/cloudflare-containers-ca.crt" "$USER_HOME/trusted.crt"; }',
     launch,
   ].join('\n');
-  const result = spawnSync('bash', ['-c', script], {
-    env: { ...process.env, ENTERPRISE_MODE: 'active', CODEFLARE_HERMES_RETRY_SNAPSHOT: 'fixture', USER_HOME: home },
-    encoding: 'utf8',
-  });
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^headless Host reached with CA trust$/m);
+  for (const snapshot of ['fixture', '']) {
+    const result = spawnSync('bash', ['-c', script], {
+      env: { ...process.env, ENTERPRISE_MODE: 'active', CODEFLARE_HERMES_RETRY_SOURCE_GENERATION: snapshot ? '' : '1',
+        CODEFLARE_HERMES_RETRY_SNAPSHOT: snapshot, USER_HOME: home },
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^headless Host reached with CA trust$/m);
+  }
 });
 
 // ---------------------------------------------------------------------------

@@ -48,7 +48,7 @@ import { createHash } from 'node:crypto';
 import { AGENTS_SEEDED_CONFIGS } from '../lib/agent-seed.generated';
 import { getBucketOwnerStub, loadEnterpriseRouteConfig } from '../lib/access';
 import { isEnterpriseMode } from '../lib/subscription';
-import { mergeNeedsRetry, queuedStopTrigger, snapshotPattern, terminalFenced } from '../lib/session-shutdown';
+import { hasRetryInput, mergeNeedsRetry, queuedStopTrigger, snapshotPattern, terminalFenced } from '../lib/session-shutdown';
 import { DEFAULT_ROUTE_CONTEXT_WINDOW, SESSION_ID_PATTERN } from '../lib/constants';
 import { HERMES_UPLOAD_HOST, HermesRetention, isHermesUploadKey, type HermesAdmission, type HermesWriter } from '../lib/hermes-retention';
 import { getR2Url } from '../lib/r2-client';
@@ -387,11 +387,18 @@ export class container extends Container<Env> implements ContainerEnvState {
     let settlementRow: D1Session | null = null;
     const exitReason = evidence.terminationIntentId !== undefined && evidence.nativeStopReason !== undefined
       ? evidence.nativeStopReason : evidence.monitorReason ?? 'unknown';
+    const hermesMonitor = evidence.terminationIntentId === undefined
+      && await this.canQueueHermesShutdown({ bucket: owner, sessionId: session, generation });
     const confirmed = await confirmMonitoredExit(this.ctx, this.env, owner, session, generation,
       exitReason, (incidentId, row) => {
         settlementRow = row;
         if (matchesExpected) onObservation?.(incidentId);
-      }, evidence.terminationIntentId);
+      }, evidence.terminationIntentId, hermesMonitor ? wasQueued => {
+        if (this.hermesAttempt?.generation === generation) this.hermesAttempt.abort.abort();
+        if (wasQueued) this.ctx.waitUntil(getBucketStorageOwner(this.env, owner).wakeHermesShutdownQueue(owner).catch(() => {
+          this.logger.warn('Shutdown queue wake after container exit failed; alarm will retry');
+        }));
+      } : undefined);
     let superseded = false;
     let deleted = false;
     if (!confirmed) {
@@ -1760,7 +1767,7 @@ export class container extends Container<Env> implements ContainerEnvState {
   }: {
     surface?: PiSurface;
     mergedSnapshot?: string;
-    retry?: { snapshotId: string; sourceGeneration: number; beforeStart(): Promise<void> };
+    retry?: { snapshotId?: string; sourceGeneration: number; beforeStart(): Promise<void> };
   }): Promise<void> {
     const { bucket, sessionId, generation } = input;
     if (this.env.CONTAINER.idFromName(`${bucket}-${sessionId}`).toString() !== this.ctx.id.toString()) {
@@ -1787,7 +1794,8 @@ export class container extends Container<Env> implements ContainerEnvState {
       if (retry) {
         await this.ctx.storage.put({ [HERMES_DIRECT_GENERATION_KEY]: generation, [HERMES_RETRY_GENERATION_KEY]: generation });
         this.hermesDirectGeneration = generation;
-        this.envVars = { ...this.envVars, CODEFLARE_HERMES_CONSOLIDATION: 'active', CODEFLARE_HERMES_RETRY_SNAPSHOT: retry.snapshotId,
+        this.envVars = { ...this.envVars, CODEFLARE_HERMES_CONSOLIDATION: 'active',
+          ...(retry.snapshotId && { CODEFLARE_HERMES_RETRY_SNAPSHOT: retry.snapshotId }),
           CODEFLARE_HERMES_RETRY_SOURCE_GENERATION: String(retry.sourceGeneration) };
       } else if (this._sessionMode === 'advanced') {
         const budget = CONTAINER_POLL_BUDGET_MS;
@@ -1959,19 +1967,7 @@ export class container extends Container<Env> implements ContainerEnvState {
           const receipt = await readBoundedResponse(response, 4096, 'Final save acknowledgement', request.signal);
           return new Response(receipt, { status: response.status, headers: response.headers });
         },
-        readSavedSnapshot: async signal => {
-          const lookup = AbortSignal.any([signal, AbortSignal.timeout(22_000)]);
-          try {
-            return await raceAbort(lookup, async () => {
-              const response = await this.#forwardPrivatePort(new Request('http://localhost/internal/hermes-saved-snapshot', {
-                method: 'POST', signal: lookup,
-              }));
-              if (!response.ok) return undefined;
-              const result = JSON.parse(new TextDecoder().decode(await readBoundedResponse(response, 4096, 'Saved Hermes snapshot', lookup))) as { snapshotId?: unknown } | null;
-              return typeof result?.snapshotId === 'string' && snapshotPattern.test(result.snapshotId) ? result.snapshotId : undefined;
-            });
-          } catch { return undefined; }
-        },
+        readSavedSnapshot: async signal => (await this.#readDurableHermesSnapshot(signal).catch(() => null)) ?? undefined,
         startupDisabled: async disabledGeneration => {
           if (disabledGeneration !== generation) throw new Error('Hermes startup outcome is stale');
           await assertCurrent(savePhase);
@@ -2037,8 +2033,9 @@ export class container extends Container<Env> implements ContainerEnvState {
     const row = await repository.getSession(bucket, sessionId);
     const job = row?.shutdown;
     if (!row || row.lifecycleState !== 'stopped' || row.lifecycleGeneration !== generation || job?.intent !== intent
-      || job.phase !== 'queued' || !job.snapshotId || !snapshotPattern.test(job.snapshotId) || job.sourceGeneration === undefined) return;
-    const { snapshotId, sourceGeneration } = job;
+      || job.phase !== 'queued' || !hasRetryInput(job) || job.sourceGeneration === undefined) return;
+    const { sourceGeneration } = job;
+    let { snapshotId } = job;
     const deadline = Date.now() + HERMES_MERGE_BUDGET_MS;
     const abort = new AbortController();
     const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(HERMES_MERGE_BUDGET_MS)]);
@@ -2118,6 +2115,18 @@ export class container extends Container<Env> implements ContainerEnvState {
       signal.throwIfAborted();
       if (!running || running.lifecycleGeneration !== active.generation || running.lifecycleState !== 'running'
         || running.shutdown?.intent !== intent || running.shutdown.phase !== 'consolidating') throw new Error('Hermes retry superseded');
+      if (job.snapshotDiscovery && !snapshotId) {
+        const saved = await this.#readDurableHermesSnapshot(signal);
+        if (saved === null) {
+          snapshotUnavailable = true;
+          throw new Error('No saved Hermes snapshot');
+        }
+        snapshotId = saved;
+        if (!await transitionShutdown(repository, active, intent, 'consolidating', current => ({
+          ...current, snapshotId: saved, snapshotDiscovery: undefined,
+        }))) throw new Error('Hermes retry superseded');
+      }
+      if (!snapshotId) throw new Error('No saved Hermes snapshot');
       const outcome = await this.#runHermesMerge(running, snapshotId, deadline, signal, abort.signal);
       if (outcome.phase === 'finishing-pending') await checkAfterFailure();
       abort.signal.throwIfAborted();
@@ -2137,6 +2146,21 @@ export class container extends Container<Env> implements ContainerEnvState {
     } finally {
       if (this.hermesAttempt?.abort === abort) this.hermesAttempt = undefined;
     }
+  }
+
+  async #readDurableHermesSnapshot(signal: AbortSignal): Promise<string | null> {
+    const lookup = AbortSignal.any([signal, AbortSignal.timeout(22_000)]);
+    return raceAbort(lookup, async () => {
+      const response = await this.#forwardPrivatePort(new Request('http://localhost/internal/hermes-saved-snapshot', {
+        method: 'POST', signal: lookup,
+      }));
+      if (!response.ok) throw new Error('Saved Hermes snapshot lookup failed');
+      const result = JSON.parse(new TextDecoder().decode(await readBoundedResponse(response, 4096,
+        'Saved Hermes snapshot', lookup))) as { snapshotId?: unknown } | null;
+      if (result?.snapshotId === null) return null;
+      if (typeof result?.snapshotId === 'string' && snapshotPattern.test(result.snapshotId)) return result.snapshotId;
+      throw new Error('Invalid saved Hermes snapshot acknowledgement');
+    });
   }
 
   async #runHermesMerge(row: D1Session, snapshotId: string, deadline: number, signal: AbortSignal,

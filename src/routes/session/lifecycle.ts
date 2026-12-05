@@ -13,7 +13,7 @@ import { getBucketOwnerStub } from '../../lib/access';
 import { NotFoundError, ValidationError } from '../../lib/error-types';
 import { fanOutBisyncTrigger } from '../../lib/sync-fanout';
 import { D1SessionRepository } from '../../lib/session-repository';
-import { mergeNeedsRetry, shutdownProjection } from '../../lib/session-shutdown';
+import { hasRetryInput, mergeNeedsRetry, shutdownProjection } from '../../lib/session-shutdown';
 import { maybeQueueShutdown } from './shutdown';
 import type { SessionStopRequest } from '../../container/container-lifecycle';
 import { getPreferencesKey, getTimekeeperKey, getUtcDateString, getUtcMonthString } from '../../lib/kv-keys';
@@ -289,7 +289,7 @@ app.post('/:id/retry-memory-consolidation', sessionStopRateLimiter, async (c) =>
     await getBucketStorageOwner(c.env, session.ownerKey).wakeHermesShutdownQueue(session.ownerKey);
     return c.json({ error: 'Previous publication is being checked; no new merge was started' }, 409);
   }
-  if (session.lifecycleState !== 'stopped' || !session.shutdown?.snapshotId) {
+  if (session.lifecycleState !== 'stopped' || !hasRetryInput(session.shutdown)) {
     return c.json({ error: 'Headless memory consolidation is not available for this session' }, 409);
   }
   if (session.shutdown.snapshotUnavailable

@@ -114,3 +114,22 @@ test('REQ-SESSION-043: best-effort snapshot requires the exact R2 owner marker a
   rmSync(f.path(prefix + 'global/failures.md'));
   await assert.rejects(f.storage.identifyDurableSnapshot(session, signal), /Incomplete Hermes snapshot/);
 });
+
+test('REQ-MEM-044: crash Retry validates its saved R2 snapshot before allowing consolidation', async t => {
+  const { createHermesShutdownRuntime } = await import('../dist/hermes-shutdown-runtime.js');
+  const f = fixture(t);
+  f.put(prefix + 'session-id', `${session}\n`);
+  // Make the delta empty so consolidation can verify it without inference.
+  f.put(prefix + 'global/MEMORY.md', 'Known fact.');
+  const snapshotId = await f.storage.identifyDurableSnapshot(session, AbortSignal.timeout(15_000));
+  assert.ok(snapshotId);
+  const runtime = createHermesShutdownRuntime({ ...process.env, HOME: f.home, SESSION_ID: session, R2_BUCKET_NAME: bucket,
+    RCLONE_CONFIG: f.configFile, SESSION_MODE: 'advanced', CODEFLARE_OPERATOR_SESSION: '', CODEFLARE_HERMES_CONSOLIDATION: 'active',
+    CODEFLARE_HERMES_RETRY_SOURCE_GENERATION: '7', CODEFLARE_HERMES_RETRY_SNAPSHOT: '' }, f.home);
+  const signal = AbortSignal.timeout(20_000);
+  const request = { snapshotId, intent: f.source.intent, deadline: Date.now() + 20_000, allowPersonalPiProviders: false };
+  await assert.rejects(runtime.merge(request, signal), /No matching confirmed save/);
+  assert.equal(await runtime.saved(signal, true), snapshotId);
+  assert.deepEqual(await runtime.merge(request, signal), { status: 'skipped' });
+  assert.equal(readFileSync(f.path(master('global/MEMORY.md')), 'utf8'), 'Peer fact.');
+});

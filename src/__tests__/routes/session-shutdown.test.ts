@@ -113,14 +113,16 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
     const retryResult = gate<'merged' | 'pending' | 'skipped' | 'http-504'>('pending');
     const retryDestroy = holdRetryDestroy ? gate<void>(undefined) : undefined;
     let retrying = false;
+    let snapshotLookupUnavailable = false;
     let mergeRequest: { intent: string; snapshotId: string; deadline: number; allowPersonalPiProviders: boolean } | undefined;
     let token = `fixture-token-${label}`;
     const native = {
       get running() { return running; },
-      monitor: () => monitor,
+      monitor: () => retrying ? new Promise<void>(() => {}) : monitor,
       interceptOutboundHttps: () => {},
       start: async ({ envVars }: { envVars: Record<string, string> }) => {
-        expect(envVars.CODEFLARE_HERMES_RETRY_SNAPSHOT).toBe(snapshotId);
+        expect(envVars.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION).toBe('1');
+        if (envVars.CODEFLARE_HERMES_RETRY_SNAPSHOT) expect(envVars.CODEFLARE_HERMES_RETRY_SNAPSHOT).toBe(snapshotId);
         token = envVars.CONTAINER_AUTH_TOKEN;
         retrying = true;
         trace.push(`${label}:headless-start`);
@@ -183,7 +185,8 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
         }
         if (path === '/internal/hermes-saved-snapshot') {
           trace.push(`${label}:saved-snapshot`);
-          return Response.json(hasSnapshot && !disabledAtStartup ? { snapshotId } : {});
+          if (snapshotLookupUnavailable) return new Response(null, { status: 503 });
+          return Response.json({ snapshotId: hasSnapshot && !disabledAtStartup ? snapshotId : null });
         }
         if (path === '/internal/hermes-merge') {
           const body = mergeRequest = await request.json() as typeof mergeRequest & {};
@@ -202,7 +205,8 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
         return Response.json({ error: `Unexpected fixture Host path ${path}` }, { status: 404 });
       } }),
     };
-    return { native, monitorExit, directGeneration, idle, legacyStore, get token() { return token; }, save, exit, merge, retryResult, retryDestroy, get mergeRequest() { return mergeRequest; } };
+    const crash = () => { running = false; monitorExit!.release(new Error('container exited with unexpected exit code: 137')); };
+    return { native, monitorExit, crash, makeSnapshotLookupUnavailable: () => { snapshotLookupUnavailable = true; }, directGeneration, idle, legacyStore, get token() { return token; }, save, exit, merge, retryResult, retryDestroy, get mergeRequest() { return mergeRequest; } };
   }
 
   const idFromName = (name: string) => ({ toString: () => name, equals: (id: DurableObjectId) => id.toString() === name });
@@ -1122,6 +1126,90 @@ it('REQ-SESSION-025 AC2: monitor exit after the Stop intent is claimed preserves
     await stopping;
     expect(f.trace).not.toContain(`${a}:sigterm`);
   } finally { resume.release(); spy.mockRestore(); restore(); }
+});
+
+it.each(['Retry', 'Resume', 'missing snapshot', 'lookup unavailable'] as const)('REQ-SESSION-043: a confirmed unexpected exit before Stop retains memory recovery (%s)', async action => {
+  const f = rig(true, true, false, false, 'exit first');
+  const A = await f.create(a, { hasSnapshot: action !== 'missing snapshot' });
+  await f.idleTick(a);
+  A.crash();
+  await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
+    status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false, generation: 1,
+  }));
+  expect(f.trace).toEqual([]);
+  expect(await repository.shutdownHead(f.owner)).toBeNull();
+  expect((await f.batch())[a]?.snapshotUnavailable).toBeUndefined();
+  expect((await f.app().request(f.path(a))).status).toBe(200);
+  const stopped = (await repository.getSession(f.owner, a))!;
+  expect(stopped.mergedSnapshotId).toBeUndefined();
+  if (action === 'Resume') {
+    const resumed = await repository.start(f.owner, a, stamp, 1, stopped.shutdown);
+    expect(resumed).toMatchObject({ lifecycleState: 'starting', lifecycleGeneration: 2 });
+    expect(resumed?.mergedSnapshotId).toBeUndefined();
+    expect((await f.batch())[a]?.shutdownPhase).toBeUndefined();
+    return;
+  }
+  A.exit.release();
+  A.retryResult.release('merged');
+  if (action === 'lookup unavailable') A.makeSnapshotLookupUnavailable();
+  expect((await bounded(f.retry(a))).status).toBe(202);
+  await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({ status: 'stopped', generation: 2 }));
+  await vi.waitFor(async () => expect(await repository.shutdownHead(f.owner)).toBeNull());
+  expect(f.trace).toContain(`${a}:headless-start`);
+  expect(f.trace).toContain(`${a}:saved-snapshot`);
+  expect(f.trace).not.toContain(`${a}:save`);
+  if (action === 'missing snapshot') {
+    expect(A.mergeRequest).toBeUndefined();
+    expect((await f.batch())[a]).toMatchObject({ shutdownPhase: 'memory-not-merged', snapshotUnavailable: true });
+    expect((await f.retry(a)).status).toBe(409);
+  } else if (action === 'lookup unavailable') {
+    expect(A.mergeRequest).toBeUndefined();
+    expect((await f.batch())[a]?.shutdownPhase).toBe('memory-not-merged');
+    expect((await f.batch())[a]?.snapshotUnavailable).toBeUndefined();
+  } else {
+    expect(A.mergeRequest?.snapshotId).toBe(snapshotId);
+    expect((await f.batch())[a]?.shutdownPhase).toBeUndefined();
+  }
+});
+
+it.each(['saving', 'consolidating'] as const)('REQ-SESSION-043: confirmed crash while %s retains recovery without a receipt and releases the queue', async phase => {
+  const f = rig(true, true, false, false, 'exit first');
+  const A = await f.create(a, { holdMerge: true });
+  const queuedDelete = phase === 'consolidating';
+  if (queuedDelete) A.save.release('saved');
+  await expectAccepted(queuedDelete ? f.remove(a) : f.stop(a));
+  await vi.waitFor(() => expect(f.trace).toContain(`${a}:${phase === 'saving' ? 'save' : 'merge'}`));
+  expect((await f.batch())[a]).toMatchObject({ status: 'stopping', shutdownPhase: phase, pendingDelete: queuedDelete, generation: 1 });
+  A.crash();
+  await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
+    status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false,
+  }));
+  expect(await repository.shutdownHead(f.owner)).toBeNull();
+  A.save.release('saved');
+  A.merge.release('merged');
+  expect((await f.app().request(f.path(a))).status).toBe(200);
+  const stopped = (await repository.getSession(f.owner, a))!;
+  expect(stopped.mergedSnapshotId).toBeUndefined();
+  if (phase === 'saving') expect(A.mergeRequest).toBeUndefined();
+  else {
+    expect(stopped.shutdown?.snapshotId).toBe(snapshotId);
+    const discard = await f.app().request(`${f.path(a)}?discardMemory=1:${stopped.responseRevision}`, { method: 'DELETE' });
+    expect(discard.status).toBe(200);
+    expect((await f.batch())[a]).toBeUndefined();
+  }
+});
+
+it('REQ-SESSION-043: transient monitor loss does not start consolidation recovery', async () => {
+  const f = rig(true, true, false, false, 'exit first');
+  const A = await f.create(a);
+  await f.idleTick(a);
+  A.monitorExit!.release(new Error('network connection lost'));
+  await f.idleTick(a);
+  const status = (await f.batch())[a]!;
+  expect(status.status).not.toBe('stopped');
+  expect(status.shutdownPhase).toBeUndefined();
+  expect((await f.retry(a)).status).toBe(409);
+  expect(f.trace).not.toContain(`${a}:headless-start`);
 });
 
 it('REQ-SESSION-025 AC2: a rollout monitor exit retains its reason when D1 confirmation is retried', async () => {

@@ -14,7 +14,7 @@ import { createLogger } from '../lib/logger';
 import { toErrorMessage } from '../lib/error-types';
 import type { Env } from '../types';
 import { D1SessionRepository, type D1Session } from '../lib/session-repository';
-import { queuedStopTrigger } from '../lib/session-shutdown';
+import { queuedStopTrigger, snapshotPattern, type SessionShutdown } from '../lib/session-shutdown';
 import { fencePendingBoundaryStart } from '../routes/session/boundary-stop';
 import { updateEnvVars, type ContainerHost } from './container-config';
 import {
@@ -754,6 +754,7 @@ export async function confirmMonitoredExit(
   reason: 'platform' | 'unknown' | 'idle' | 'user' = 'unknown',
   onObservation?: (incidentId: string | null, current: D1Session) => void,
   expectedIntentId?: string,
+  onHermesInterrupted?: (wasQueued: boolean) => void,
 ): Promise<boolean> {
   const repository = new D1SessionRepository(env.USAGE_DB);
   const current = await repository.getSession(ownerKey, sessionId);
@@ -761,9 +762,8 @@ export async function confirmMonitoredExit(
   if (expectedIntentId !== undefined && (current.lifecycleState !== 'stopping'
       || current.terminationGeneration !== generation || current.terminationIntentId !== expectedIntentId)) return false;
   onObservation?.(current.unreachableIncidentId ?? null, current);
-  const intentId = current.lifecycleState === 'stopping'
-    ? current.terminationIntentId
-    : `monitored-exit-${generation}`;
+  const monitorIntent = `monitored-exit-${generation}`;
+  const intentId = current.lifecycleState === 'stopping' ? current.terminationIntentId : monitorIntent;
   if (!intentId) return false;
   if (current.lifecycleState !== 'stopping') {
     const claimed = await repository.claimStop(ownerKey, sessionId, intentId, new Date().toISOString(), generation);
@@ -773,8 +773,23 @@ export async function confirmMonitoredExit(
   const stopping = await repository.getSession(ownerKey, sessionId);
   if (!stopping || stopping.lifecycleGeneration !== generation || stopping.terminationIntentId !== intentId) return false;
   await fencePendingBoundaryStart(env, repository, stopping);
-  const confirmed = await repository.confirmStopped(ownerKey, sessionId, generation, intentId, new Date().toISOString());
+  const job = stopping.shutdown;
+  // Only a monitor-owned exit before ordinary teardown or completed consolidation
+  // can introduce recovery. Preserve a claimed Stop/Delete and its normal settlement.
+  const interrupted = onHermesInterrupted && intentId === monitorIntent
+    && (!job || ['queued', 'retry-save', 'saving', 'save-failed', 'recovering-save', 'consolidating', 'finishing-pending'].includes(job.phase));
+  const snapshotId = snapshotPattern.test(job?.snapshotId ?? '') ? job?.snapshotId : undefined;
+  const recovery: SessionShutdown | undefined = interrupted ? {
+    intent: job?.intent ?? monitorIntent, phase: 'memory-not-merged', delete: false,
+    ...(snapshotId ? { snapshotId } : { snapshotDiscovery: true }),
+    ...(job?.sourceGeneration !== undefined && { sourceGeneration: job.sourceGeneration }),
+    ...(job?.snapshotUnavailable && { snapshotUnavailable: true }),
+    ...(job?.finalSaveConfirmed !== undefined && { finalSaveConfirmed: job.finalSaveConfirmed }),
+  } : undefined;
+  const confirmed = await repository.confirmStopped(ownerKey, sessionId, generation, intentId, new Date().toISOString(),
+    recovery && { expected: job, next: recovery });
   if (confirmed) {
+    if (recovery) onHermesInterrupted?.(!!job);
     // A matching Stop intent identifies who requested it, not why the process exited.
     const stopTrigger = (reason === 'platform' || reason === 'unknown') && stopping.terminationGeneration === generation
       ? queuedStopTrigger(stopping.shutdown, intentId) : undefined;

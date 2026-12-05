@@ -11,8 +11,8 @@ export function createHermesShutdownRuntime(env: NodeJS.ProcessEnv, syncRuntimeD
   onFailure?: (diagnostic: HermesMergeDiagnostic & { sessionId: string; generation: number; intent: string }) => void) {
   const { SESSION_ID: sessionId, R2_BUCKET_NAME: owner, RCLONE_CONFIG: configFile } = env;
   const retrySnapshot = env.CODEFLARE_HERMES_RETRY_SNAPSHOT;
-  const generation = Number(retrySnapshot ? env.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION ?? env.CODEFLARE_HERMES_GENERATION
-    : env.CODEFLARE_HERMES_GENERATION);
+  const headless = !!(env.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION || retrySnapshot);
+  const generation = Number(env.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION ?? env.CODEFLARE_HERMES_GENERATION);
   if ((env.ENTERPRISE_MODE !== 'active' && env.CODEFLARE_HERMES_CONSOLIDATION !== 'active') || env.SESSION_MODE !== 'advanced' || env.CODEFLARE_OPERATOR_SESSION
     || !sessionId || !/^[a-z0-9]{8,24}$/.test(sessionId) || !Number.isSafeInteger(generation) || generation < 1
     || !owner || !configFile || !isAbsolute(configFile)) return;
@@ -60,8 +60,8 @@ export function createHermesShutdownRuntime(env: NodeJS.ProcessEnv, syncRuntimeD
       };
       let profile = agentDir;
       try {
-        if (retrySnapshot) profile = await mkdtemp(join(tmpdir(), 'hermes-retry-'));
-        if (retrySnapshot && allowPersonalPiProviders) await openSavedProfile(profile, signal);
+        if (headless) profile = await mkdtemp(join(tmpdir(), 'hermes-retry-'));
+        if (headless && allowPersonalPiProviders) await openSavedProfile(profile, signal);
         const result = await runHermesShutdownMerge({
           source, deadline, signal, storage, onFailure: diagnostic,
           async infer(request) {
@@ -82,7 +82,7 @@ export function createHermesShutdownRuntime(env: NodeJS.ProcessEnv, syncRuntimeD
         diagnostic({ stage: 'profile-read', reason: Date.now() >= deadline ? 'deadline' : signal.aborted ? 'canceled' : 'failed' });
         return { status: 'pending', diagnostic: failureCode };
       }
-      finally { if (retrySnapshot && profile !== agentDir) await rm(profile, { recursive: true, force: true }).catch(() => {}); }
+      finally { if (headless && profile !== agentDir) await rm(profile, { recursive: true, force: true }).catch(() => {}); }
     },
   });
 }

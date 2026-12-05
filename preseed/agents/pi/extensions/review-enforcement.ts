@@ -735,7 +735,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (!Value.Check(triageParameters, params)) return message("Submit complete triage rows with a fix, defer, or reject decision.", true);
       // Backend TypeBox and the runtime SDK use different TypeBox versions.
       const { rows } = params as Static<typeof triageParameters>;
-      if (rows.some(({ finding }) => finding.trim().toLowerCase() === CI_FINDING.toLowerCase())) {
+      if (rows.some(({ finding }: { finding: string }) => finding.trim().toLowerCase() === CI_FINDING.toLowerCase())) {
         return message("The Exact-head CI status row is generated automatically.", true);
       }
       if (!triageReady(round, roundFacts(ctx, round))) return message("Wait for the required reviewer and exact-head CI results before submitting.", true);
