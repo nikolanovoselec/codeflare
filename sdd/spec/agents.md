@@ -1652,7 +1652,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Acceptance Criteria:**
 
 1. Embedded Chat retries transient transcript reads with bounded backoff only while the same conversation remains selected. It never resends input. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebSnapshotRecovery --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyTranscriptSnapshotRecovery) -->
-2. If retries are exhausted, the failed refresh notice offers **Refresh messages**, which can restore the selected transcript. <!-- @impl: image/pi-web/package-lock.json::node_modules/@jmfederico/pi-web --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyTranscriptSnapshotRecovery) -->
+2. If retries are exhausted, the failed refresh notice offers **Refresh messages**, which can restore the selected transcript. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyTranscriptSnapshotRecovery) -->
 
 **Constraints:** Does not change standalone Pi Web recovery.
 

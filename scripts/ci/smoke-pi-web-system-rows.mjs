@@ -1297,13 +1297,13 @@ async function verifyStockTranscriptControls(child, origin) {
 
   const noticeSelector = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('conversation-sync-notice')";
   // Drive the real pinned notice through its two warning states without a live upstream.
-  await page(`(() => { ${noticeSelector}.state = 'stale'; })()`);
+  await page(`(() => { const element = ${noticeSelector}; if (element) element.state = 'stale'; })()`);
   const notice = () => page(`(() => {
     const warning = ${noticeSelector}?.shadowRoot?.querySelector('[role="status"]');
     return { loadedAt: performance.timeOrigin, text: warning?.textContent?.trim(), visible: !!warning?.getClientRects().length };
   })()`);
   await until('stock stale notice rendered but hidden', notice, value => value?.text?.includes('Chat may be out of date.') && !value.visible);
-  await page(`(() => { ${noticeSelector}.state = 'interrupted'; })()`);
+  await page(`(() => { const element = ${noticeSelector}; if (element) element.state = 'interrupted'; })()`);
   await until('stock refresh failure remains visible', notice, value => value?.visible && value.text.includes('Could not refresh messages.'));
 
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
@@ -1475,21 +1475,47 @@ async function verifyStockTranscriptControls(child, origin) {
     await ready(bound);
     assert.deepEqual(statuses().slice(0, 5), [503, 503, 503, 503, 200]);
 
+    // Hold the first retry timer only after this fixture serves a snapshot 503.
+    // Release it after changing selection so CI scheduling cannot race the switch.
+    const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      const fetchSnapshot = window.fetch;
+      const schedule = window.setTimeout;
+      let failedSnapshot = false;
+      window.fetch = async (...args) => {
+        const response = await fetchSnapshot(...args);
+        if (response.status === 503 && new URL(response.url).pathname.endsWith('/transcript-snapshot')) {
+          failedSnapshot = true;
+        }
+        return response;
+      };
+      window.setTimeout = (callback, ms, ...args) => {
+        if (!failedSnapshot || ms !== 500) return schedule(callback, ms, ...args);
+        window.fetch = fetchSnapshot;
+        window.setTimeout = schedule;
+        const timer = schedule(callback, 60_000, ...args);
+        window.fixtureReleaseSnapshotRetry = () => { clearTimeout(timer); callback(...args); };
+        return timer;
+      };
+    })()` });
     snapshotFailures = Array(4).fill(503);
     snapshotReads = [];
-    await send('Page.reload');
-    await until('old conversation snapshot fails', statuses, values => values.length > 0);
-    const oldReads = statuses();
-    assert.deepEqual(oldReads, [503], 'switch while the first retry is pending');
-    const { loadedAt } = await state();
-    await page(`(() => {
-      history.pushState(null, '', ${JSON.stringify(app(savedPointer))});
-      dispatchEvent(new PopStateEvent('popstate'));
-    })()`);
-    await ready(savedPointer);
-    assert.equal((await state()).loadedAt, loadedAt, 'switch conversations without reloading the document');
-    await delay(3100);
-    assert.deepEqual(statuses(), oldReads, 'switching conversations stops retries against the old transcript');
+    try {
+      await send('Page.reload');
+      await until('old conversation retry is pending', () => page('typeof window.fixtureReleaseSnapshotRetry === "function"'), Boolean);
+      assert.deepEqual(statuses(), [503]);
+      const { loadedAt } = await state();
+      await page(`(() => {
+        history.pushState(null, '', ${JSON.stringify(app(savedPointer))});
+        dispatchEvent(new PopStateEvent('popstate'));
+      })()`);
+      await ready(savedPointer);
+      assert.equal((await state()).loadedAt, loadedAt, 'switch conversations without reloading the document');
+      await page('window.fixtureReleaseSnapshotRetry()');
+      await delay(500);
+      assert.deepEqual(statuses(), [503], 'switching conversations stops retries against the old transcript');
+    } finally {
+      await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    }
     snapshotFailures = [];
     assert.deepEqual(sessionWrites.slice(writeOffset), [], 'snapshot recovery never submits session input');
   }

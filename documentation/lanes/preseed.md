@@ -199,6 +199,8 @@ In Pi, a successful standalone `gh api -X POST repos/<owner>/<repo>/pulls` quali
 
 Outside Enterprise mode, Pi also accepts the quiet Bash body-file sequence: optional literal `cd`, `set -e`, `body=$(mktemp)`, `trap 'rm -f "$body"' EXIT`, a quoted heredoc written to `"$body"`, then the final PR creation POST. Only the POST may emit the receipt. Compound receipts require the original head SHA and protected base, either as REST `head.sha` and `base.ref` or the projection below. A standalone projected receipt must supply both fields if it supplies either as a string. Pi verifies the receipt against GitHub and the checkout. The preflight lookup must succeed, and the new PR number must be greater than any PR it returns. A failed lookup or unverified delivery neither launches nor requests consent. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::compoundRestPrCommand --> <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::restPrReceipt --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement -->
 
+Keep executable lines free of Bash continuations. A continuation can create the PR without triggering Review. Literal backslashes in the quoted body are allowed. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::hasExecutableShellLineContinuation -->
+
 The local Bash pipeline below also qualifies. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::createdRestPrTarget --> Feed the quoted heredoc to `jq` and pipe its output directly into the final POST. Replace the repository, branch, title, and body with your PR details. Keep the response projection unchanged. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewRestBodyPipeline -->
 
 ```bash

@@ -123,6 +123,10 @@ function stripHeredocBodies(command: string): string {
   return executable.join("\n");
 }
 
+export function hasExecutableShellLineContinuation(command: string): boolean {
+  return /\\\n/.test(stripHeredocBodies(command));
+}
+
 export type ShellSeparator = "&&" | "||" | "|" | "&" | ";" | "\n";
 export type ExecutableShellSegment = {
   command: string;
