@@ -432,7 +432,10 @@ test('REQ-AGENT-171: terminal identity drift before marker write withholds FIX a
   await app.turn();
   assert.equal(f.status(old), 'missing');
   assert.equal(f.status(), 'missing');
-  assert.deepEqual(app.messages.map(message => message.customType), ['pr-boundary-launch-plan', 'pr-boundary-triage-report']);
+  assert.deepEqual(app.messages.map(message => message.customType), [
+    'pr-boundary-launch-plan', 'pr-boundary-triage-report', 'pr-boundary-triage-correction',
+  ]);
+  assert.match(app.messages.at(-1).content, /superseded.*round is closed/i);
 });
 
 test('REQ-AGENT-171: marker-write failure withholds FIX; retry persists before FIX and reload suppresses exact exposure', async t => {

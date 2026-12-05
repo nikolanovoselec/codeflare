@@ -1080,7 +1080,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   };
   pi.on("tool_result", handleToolResult);
 
-  const invalidateTriage = (ctx: ReviewContext, round: ActiveRound, boundary?: TurnEndEvent): TurnEndEventResult | undefined => {
+  const invalidateTriage = (ctx: ReviewContext, round: ActiveRound, boundary?: TurnEndEvent, closed = false): TurnEndEventResult | undefined => {
     const submission = round.submission;
     if (!submission) return;
     const published = roundFacts(ctx, round).publishedTriageToolUseId === submission.toolUseId;
@@ -1089,7 +1089,9 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     if (!published) return;
     const correction = {
       customType: "pr-boundary-triage-correction", display: true,
-      content: "The previous triage report is superseded. It cannot authorize FIX. Submit joint triage again on the verified clean checkout.",
+      content: "The previous triage report is superseded. It cannot authorize FIX. " + (closed
+        ? "This review round is closed because its identity changed or is no longer eligible."
+        : "Submit joint triage again on the verified clean checkout."),
     };
     if (boundary) return { entries: [...boundary.entries, { type: "custom_message", ...correction }] };
     pi.sendMessage(correction, { deliverAs: "followUp", triggerTurn: false });
@@ -1167,10 +1169,12 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         return;
       }
     }
+    if (round.submission !== submission) return;
     if (!refreshed || !sameIdentity(refreshed.identity, round.identity)) {
+      const correction = invalidateTriage(ctx, round, boundary, true);
       clearRound();
       reportFixBlocked("PR identity changed or is no longer eligible");
-      return;
+      return correction;
     }
     if (!await checkoutClean(round.repo, round.identity)) {
       if (ownsRound(ctx, round) && round.submission === submission) {
