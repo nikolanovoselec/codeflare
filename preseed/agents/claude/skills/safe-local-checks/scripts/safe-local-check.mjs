@@ -129,6 +129,11 @@ async function syntaxParserRequire(cwd, packageName = 'esbuild') {
   }
 }
 
+function isContained(root, target) {
+  const rel = relative(root, target);
+  return !!rel && rel !== '..' && !rel.startsWith(`..${sep}`) && !parse(rel).root;
+}
+
 async function repositoryFiles(args, mode) {
   if (args.length === 0) throw new Error(`${mode} requires at least one file`);
   const root = await realpath(await repositoryRoot(process.cwd()));
@@ -138,8 +143,7 @@ async function repositoryFiles(args, mode) {
     if (!(await readable(path))) throw new Error(`${file} is not readable`);
     const resolvedPath = await realpath(path);
     if (!(await stat(resolvedPath)).isFile()) throw new Error(`${file} is not a regular file`);
-    const rel = relative(root, resolvedPath);
-    if (rel.startsWith('..') || rel === '' || parse(rel).root) {
+    if (!isContained(root, resolvedPath)) {
       throw new Error(`${file} is outside repository ${root}`);
     }
     files.push(resolvedPath);
@@ -358,8 +362,7 @@ async function checkVitest(args, tail) {
     if (entry) {
       const canonical = await realpath(path);
       const assertContained = target => {
-        const rel = relative(root, target);
-        if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || parse(rel).root) {
+        if (!isContained(root, target)) {
           throw new Error('package manifest is outside repository');
         }
       };
@@ -393,9 +396,7 @@ async function checkVitest(args, tail) {
       if (directory === dirname(directory)) return;
       if (directory === join(packageDir, 'node_modules')
         || (allowHoist && directory.endsWith('/node_modules') && packageDir.startsWith(`${dirname(directory)}/`))) {
-        const rel = relative(directory, api);
-        if (rel && !rel.startsWith('..') && !parse(rel).root
-          && !relative(boundary, directory).startsWith('..')) return api;
+        if (isContained(directory, api) && isContained(boundary, directory)) return api;
       }
     }
   };

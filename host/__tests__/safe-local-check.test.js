@@ -137,7 +137,7 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
     assert.equal(run(root, ['vitest', 'unselected.test.ts', '--tail=1']).status, 2);
 
     mkdirSync(join(root, '.git'));
-    const nested = join(root, 'packages', 'app');
+    const nested = join(root, '..app');
     const nestedPkg = join(nested, 'node_modules', 'vitest');
     mkdirSync(nestedPkg, { recursive: true });
     const metadata = join(root, '..metadata');
@@ -174,6 +174,28 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
     const nonregular = run(root, ['vitest', 'selected.test.ts']);
     assert.equal(nonregular.status, 2);
     assert.match(nonregular.stderr, /package manifest.*not a regular file/);
+  });
+
+  it('refuses a manifest when the opened handle resolves outside the repository', () => {
+    const root = fixture('unused');
+    const outside = fixture('unused');
+    mkdirSync(join(root, '.git'));
+    writeFileSync(join(root, 'selected.test.ts'), '');
+    // If the wrapper reads this instead of rejecting the handle, parsing fails
+    // with a different diagnostic. No actual directory changes are needed.
+    writeFileSync(join(root, 'package.json'), 'not JSON');
+    const preload = join(root, 'filesystem-fixture.mjs');
+    writeFileSync(preload, `
+      import fs from 'node:fs/promises';
+      import { syncBuiltinESMExports } from 'node:module';
+      const realpath = fs.realpath;
+      fs.realpath = (path, ...args) => typeof path === 'string' && path.startsWith('/proc/self/fd/')
+        ? Promise.resolve(${JSON.stringify(join(outside, 'package.json'))}) : realpath(path, ...args);
+      syncBuiltinESMExports();
+    `);
+    const result = run(root, ['vitest', 'selected.test.ts'], { NODE_OPTIONS: `--import=${preload}` });
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /package manifest.*outside repository/);
   });
 
   it('runs full-project Oxlint through the repository-local binary at low priority', () => {
