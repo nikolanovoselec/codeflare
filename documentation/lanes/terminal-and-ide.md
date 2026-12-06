@@ -248,7 +248,8 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - Open a file in **Files** and enlarge an image over a busy conversation. Verify each preview frame has background alpha `0.8` without fading its image, text, or controls ([REQ-AGENT-297 AC3](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - Open the upload confirmation without submitting, then cancel it. Its background should have alpha `0.8`, with fully opaque text and controls ([REQ-AGENT-297 AC4](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - At the end of a long Vibe chat on mobile, choose **Type something**. Check that the choices settle into the summary and the input opens without abrupt scroll jumps ([REQ-AGENT-297](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
-- Check that the question and answer form each reverse the one-second dismissal fade. Tap the field and start typing before the fade ends.
+- Check that the question fades in over one second while the custom-answer field stays legible and usable from the moment it opens.
+- Check that the open card is labeled **Questionnaire**. Submit a choice and a free-text answer in separate questionnaires. After the temporary dialog closes, verify each question and its final answer appear once in Chat, including after reload and resume. The “Type something” option and unsent drafts are not part of the retained answer.
 - Enable reduced motion, then repeat with a fresh questionnaire. Verify that neither opacity nor height animates and that the input still accepts focus.
 - Answer a questionnaire at the tail of a scrollable Vibe conversation and scroll to the bottom. At expiry, the result fades and collapses over one second without a final scroll jump. Reduced motion dismisses it immediately ([REQ-AGENT-297 AC5](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - In a separate questionnaire run, select **Keep visible** before the countdown expires. Confirm the result is still visible after the original deadline.
@@ -275,12 +276,12 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - At 1440 CSS px in a fresh browser profile, verify the Files pane is closed. Use **Expand workspace panel**, choose Files, and preview a file beside empty Chat. The open pane uses the normal frame height ([REQ-AGENT-305](../../sdd/spec/agents.md#req-agent-305-side-by-side-files-in-vibe)).
 - In empty Vibe, open the model and reasoning pickers and submit `/model`, `/login`, and `/advisor`. Each picker expands the frame without clipping or a second click.
 - For [Vibe Todo and composer fit](../../sdd/spec/agents.md#req-agent-320-vibe-todo-access-and-composer-fit), **Todo** is highlighted when any task is pending or in progress.
-- Type a nonempty unsent draft, then click **Todo**. Verify the original text remains before the appended prompt and nothing is sent. Check both prompts: “list active todo tasks” and, with no open tasks, “create todos from open tasks or pending issues”.
+- Type a nonempty unsent draft, then click **Todo**. Verify the original text remains before the appended prompt and nothing is sent. Check both prompts: “update, consolidate and list active todo tasks” and, with no open tasks, “create todos from open tasks or pending issues”.
 - Hover over Todo, Loop, or Goal for an explanation.
 - On a narrow screen, verify that a long provider/model label truncates from the left.
 - Beside Reasoning, use **Loop** to pause or resume. An active **Goal** pauses; a paused or otherwise resumable goal resumes ([REQ-AGENT-316](../../sdd/spec/agents.md#req-agent-316-vibe-loop-and-goal-composer-controls)).
 - For REQ-AGENT-316 AC2, check that inactive icons dim like Reasoning. Active icons are neutral at the enabled Attach icon’s opacity, with the accent on the button background only. Verify these states follow Pi, including after a slash command. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-workflow-button -->
-- With no current goal or only a completed goal, **Goal** focuses the composer. It prefills `/goal ` into an empty draft without sending, and leaves a nonempty draft unchanged.
+- With no current goal or only a completed goal, **Goal** focuses the composer. It prefills `/goal execute open tasks without scope expansion` into an empty draft without sending, and leaves a nonempty draft unchanged.
 - During handoff or before the new conversation reports state, controls are disabled. Rejected commands are announced without changing their confirmed state.
 - With empty Vibe visibly compact and Sessions and Files closed, type `/codex` without submitting. Verify the frame expands to normal height and the suggestions are readable and selectable ([REQ-AGENT-310 AC2](../../sdd/spec/agents.md#req-agent-310-empty-vibe-picker-sizing)).
 - Close the suggestions without selecting a command. The same frame returns to compact height.

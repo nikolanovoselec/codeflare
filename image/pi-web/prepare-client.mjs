@@ -53,6 +53,31 @@ export function patchPiWebReviewTriage(source) {
     'role:a===`pr-boundary-triage-report`||a===`pr-boundary-triage-correction`?`assistant`:`system`')]]);
 }
 
+function patchPiWebQuestionnaire(source) {
+  // Project the already-persisted result in Vibe; don't create another transcript entry.
+  const embedded = 'location.pathname.startsWith(`/api/pi-web/`)';
+  const projection = 'let t=P(e,`role`),n=Td(t),r=Bd(e,`content`),i=Ed(r,e),a=P(e,`customType`);';
+  const summary = String.raw`
+    if(${embedded}&&(t===\`toolResult\`&&P(e,\`toolName\`)===\`ask_user_question\`&&Vd(e,\`isError\`)!==!0||t===\`custom\`&&a===\`codeflare-questionnaire-result\`)){
+      const details=Bd(e,\`details\`);
+      if(details?.cancelled===false&&Array.isArray(details.answers)){
+        const escape=text=>text.replace(/[\x00-\x1f]+/g,' ').replace(/[\\\x60*_{}\[\]()<>#+.!|~&$-]/g,char=>'\\'+char);
+        const answers=details.answers.flatMap(row=>{
+          if(typeof row?.question!=='string')return [];
+          const selected=row.kind==='multi'&&Array.isArray(row.selected)?row.selected.filter(label=>typeof label==='string'):[];
+          if(['option','custom','multi'].includes(row.kind)&&typeof row.answer==='string'&&row.answer.trim())selected.push(row.answer);
+          if(!selected.length)return [];
+          return ['**'+escape(row.question)+'**\n'+(row.automatic===true?'Automatic answer: ':'Answer: ')+selected.map(escape).join(', ')];
+        });
+        if(answers.length)return [fd({role:'assistant',parts:[{type:'text',text:'### Questionnaire\n\n'+answers.join('\n\n')}]},e)];
+      }
+    }`.replaceAll('\\`', '`');
+  const heading = '<h2 id="extension-dialog-heading" dir="auto">';
+  const questionnaire = "(e.kind==='select'&&e.options?.at(-1)?.endsWith('. Type something.')||e.kind==='input'&&(e.title.endsWith('\\n\\nType your answer:')||e.placeholder==='1,3; custom answer'))";
+  return replaceReviewed(source, [[projection, projection + summary], [heading,
+    heading + '${' + embedded + '&&' + questionnaire + '?"Questionnaire: ":""}']]);
+}
+
 function patchPiWebFilesChevron(source) {
   // While the pane is closed, the derived split state stays false on resize.
   // The tabs still need the raw desktop breakpoint to render the expand button.
@@ -279,7 +304,7 @@ const updateHistory = 'updated(e){const handoff=this.codeflarePendingHandoff;';
 const notifyHistory = updateHistory + 'if(e.has(`historyReady`)||e.has(`sessionId`))this.dispatchEvent(new Event(`codeflare-transcript-readiness`,{bubbles:!0,composed:!0}));';
 const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebDialogDismissal,
   patchPiWebManualAnswerHandoff, patchPiWebFilesChevron, patchPiWebStartupDiscovery, patchPiWebStartupReads,
-  patchPiWebSnapshotRecovery, patchPiWebReviewTriage].reduce((asset, patch) => patch(asset), source);
+  patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire].reduce((asset, patch) => patch(asset), source);
 const patched = replaceReviewed(chromePatched, [[readiness, reflectedReadiness], [updateHistory, notifyHistory]]);
 function patchPiWebStartupDocument(documentSource) {
   const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));
@@ -325,7 +350,16 @@ const gatewayPatched = replaceReviewed(gatewaySource, [[replyStatus, `          
             }
             if (cancellation !== undefined)`]]);
 
+// Live entry_appended and saved branch reads share this projector. Custom entries
+// never enter model context; only the Vibe client renders this one as a summary.
+const transcript = new URL('dist/server/sessions/transcriptMessages.js', root);
+const transcriptSource = readFileSync(transcript, 'utf8');
+const customMessage = '        else if (entry["type"] === "custom_message" && entry["display"] === true)';
+const transcriptPatched = replaceReviewed(transcriptSource, [[customMessage, `        else if (process.env.CODEFLARE_PI_WEB_DAEMON === '1' && entry["type"] === 'custom' && entry["customType"] === 'codeflare-questionnaire-result')
+            message = { role: 'custom', customType: 'codeflare-questionnaire-result', details: entry["data"] };
+${customMessage}`]]);
+
 for (const [file, original, updated] of [[path, source, patched], [index, documentSource, documentPatched],
-  [routes, routesSource, routesPatched], [gateway, gatewaySource, gatewayPatched]]) {
+  [routes, routesSource, routesPatched], [gateway, gatewaySource, gatewayPatched], [transcript, transcriptSource, transcriptPatched]]) {
   if (updated !== original) writeFileSync(file, updated);
 }

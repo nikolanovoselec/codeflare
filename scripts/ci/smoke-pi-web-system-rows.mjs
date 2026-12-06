@@ -181,6 +181,7 @@ try {
   const answerInput = answer.shadowRoot.querySelector('input[name="dialog-answer"]');
   answerInput.focus();
   applyTheme(answer);
+  answer.shadowRoot.adoptedStyleSheets = [...answer.shadowRoot.adoptedStyleSheets, sheet];
   checkPopupSurface('Custom questionnaire answer', answerInput, answerInput, 'rgba(24, 24, 24, 0.8)');
   answer.remove();
   async function verifyQuestionnaireEntrance() {
@@ -205,7 +206,13 @@ try {
     verifyFade(shadow.querySelector('.open-card'));
     question.dialog = { dialogId: 'questionnaire-free-text', kind: 'input', title: 'Type your answer:' };
     await question.updateComplete;
-    verifyFade(shadow.querySelector('.dialog-input-form'));
+    const form = shadow.querySelector('.dialog-input-form');
+    const field = form.querySelector('input[name="dialog-answer"]');
+    for (let element = field; element; element = element.parentElement) {
+      if (getComputedStyle(element).opacity !== '1' || element.getAnimations().length) {
+        throw Error('The custom answer must be fully legible as soon as it opens');
+      }
+    }
     question.remove();
   }
   await verifyQuestionnaireEntrance();
@@ -768,6 +775,13 @@ const { WebSocketServer } = stockRequire('ws');
 const triageSockets = new WebSocketServer({ noServer: true });
 const triageReport = { role: 'custom', customType: 'pr-boundary-triage-report', entryId: 'triage-report',
   content: '## PR boundary — joint triage\n\n| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |\n|---|---|---|---|---|\n| Stop diagnostics | Confirmed | Add request ID \\| stage | Narrow | fix: Diagnose admission |' };
+const questionnaireResults = [
+  { role: 'toolResult', toolName: 'ask_user_question', toolCallId: 'questionnaire-call',
+    entryId: 'answered-questionnaire', isError: false, content: [{ type: 'text', text: 'Raw questionnaire tool output' }],
+    details: { cancelled: false, answers: [{ question: 'Choose a color?', kind: 'option', answer: 'Blue' }] } },
+  { role: 'custom', customType: 'codeflare-questionnaire-result', entryId: 'nested-questionnaire',
+    details: { cancelled: false, answers: [{ question: 'What should we call it?', kind: 'custom', answer: 'Actual custom answer' }] } },
+];
 const stopRequests = [];
 const modelWrites = [];
 const workflowCommands = [];
@@ -913,11 +927,11 @@ const server = createServer(async (req, res) => {
       { role: 'custom', customType: 'pr-boundary-fix-follow-up', entryId: 'triage-fix', display: false, content: 'Internal FIX handoff fixture' },
       { role: 'custom', customType: 'unrelated-diagnostic', entryId: 'other-diagnostic', content: 'Unrelated system fixture' },
       // The same committed live row is returned at the saved tail after reconnect.
-      ...(reviewTriageSaved ? [triageReport] : []),
+      ...(reviewTriageSaved ? [triageReport, ...questionnaireResults] : []),
     ] : [];
     const includesReport = messages.includes(triageReport);
     if (includesReport) reportSnapshots++;
-    res.end(JSON.stringify({ page: { messages, start: 0, total: messages.length }, status, seq: includesReport ? 1 : 0, partial: null }));
+    res.end(JSON.stringify({ page: { messages, start: 0, total: messages.length }, status, seq: includesReport ? 3 : 0, partial: null }));
     return;
   }
   if (req.method === 'POST' && prefix === attachment && scoped === `api/machines/local/sessions/${bound}/abort`) {
@@ -1345,7 +1359,7 @@ async function verifyStockTranscriptControls(child, origin) {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
   };
   const inputOffset = sessionWrites.length;
-  for (const [state, text] of [['active', 'list active todo tasks'], ['none', 'create todos from open tasks or pending issues']]) {
+  for (const [state, text] of [['active', 'update, consolidate and list active todo tasks'], ['none', 'create todos from open tasks or pending issues']]) {
     await page(`document.documentElement.dataset.codeflareTodoState = ${JSON.stringify(state)};`);
     await until('Todo reflects confirmed open work', () => page(`!${workflowButton('Todo')}?.disabled && ${workflowButton('Todo')}?.getAttribute('aria-pressed') === '${state === 'active'}'`), Boolean);
     await press(workflowButton('Todo'));
@@ -1359,12 +1373,13 @@ async function verifyStockTranscriptControls(child, origin) {
   assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep my task note\ncreate todos from open tasks or pending issues');
   await page(`(${workflowEditor}).replaceText('');`);
   assert.deepEqual(sessionWrites.slice(inputOffset), [], 'Todo prefill never submits a prompt');
+  const goalDraft = '/goal execute open tasks without scope expansion';
   await press(workflowButton('Goal'));
   await until('Goal prefill keeps focus and puts the cursor after the command', () => page(`(() => {
     const view = (${workflowEditor})?.view;
     if (!view) return null;
     return { focused: view.hasFocus, draft: view.state.doc.toString(), cursor: view.state.selection.main.head };
-  })()`), value => value?.focused && value.draft === '/goal ' && value.cursor === 6);
+  })()`), value => value?.focused && value.draft === goalDraft && value.cursor === goalDraft.length);
   await page(`(${workflowEditor}).replaceText('Keep this draft'); ${workflowButton('Goal')}.click();`);
   assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep this draft');
   assert.deepEqual(sessionWrites.slice(inputOffset), [], 'Goal prefill never submits a prompt');
@@ -1744,6 +1759,15 @@ async function verifyStockTranscriptControls(child, origin) {
       })()`);
       await until('the fresh Chat shows its initial snapshot before the report', tableVisible,
         view => view?.ready && view.reports === 0);
+      assert.equal(await page(`(async () => {
+        const card = document.body.appendChild(document.createElement('extension-dialog-card'));
+        try {
+          card.dialog = { dialogId: 'questionnaire-heading', kind: 'select', title: 'Choose a color?',
+            options: ['1. Blue', '2. Green', '3. Type something.'] };
+          await card.updateComplete;
+          return card.shadowRoot.querySelector('h2')?.textContent.trim();
+        } finally { card.remove(); }
+      })()`), 'Questionnaire: Choose a color?');
       openSocket();
       await until('the fresh Chat subscribes to live events', () => triageSockets.clients.size, size => size === 1);
       // The stock client catches up after socket open; don't publish into the
@@ -1760,7 +1784,22 @@ async function verifyStockTranscriptControls(child, origin) {
       await until('structured review triage renders inline without a reload', tableVisible, view => view?.ready && view.reports === 1 && view.hasDecision);
       assert.equal(reportSnapshots, 0, 'no snapshot may supply the report before live rendering');
       assert.equal((await state()).loadedAt, load);
+      const questionnaireVisible = () => page(`(() => {
+        const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view');
+        const parts = [...(chat?.shadowRoot?.querySelectorAll('formatted-text') ?? [])];
+        const summaries = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('What should we call it?'));
+        const text = summaries[0]?.shadowRoot?.textContent ?? '';
+        const choices = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('Choose a color?'));
+        return choices.length === 1 && choices[0].shadowRoot.textContent.includes('Blue')
+          && summaries.length === 1 && text.includes('Actual custom answer') && !text.includes('Type something');
+      })()`);
+      for (const socket of triageSockets.clients) {
+        questionnaireResults.forEach((message, index) => socket.send(JSON.stringify({ type: 'message.append', message, seq: index + 2 })));
+      }
+      await until('submitted questionnaire is visible immediately in the transcript', questionnaireVisible, Boolean);
+      assert.equal(reportSnapshots, 0, 'the live result was not supplied by a snapshot');
       await reload();
+      await until('the questionnaire persists once after reloading the same conversation', questionnaireVisible, Boolean);
       await until('the committed triage report renders once after reconnect', tableVisible, view => view?.ready && view.reports === 1 && view.hasDecision);
     } finally {
       reviewTriageFixture = false;

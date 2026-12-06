@@ -10,11 +10,10 @@
   display: none;
 }
 
-/* Reverse the dismissal fade without animating layout or delaying focus. */
+/* Fade the question, but keep the active answer field legible from first paint. */
 @media (prefers-reduced-motion: no-preference) {
   :host(extension-dialog-card) .open-card:not(:has(.dialog-input-form)),
-  :host(extension-dialog-card) .open-card:has(.dialog-input-form) .card-header,
-  :host(extension-dialog-card) .dialog-input-form {
+  :host(extension-dialog-card) .open-card:has(.dialog-input-form) .card-header {
     animation: codeflare-question-in 1s ease-in both;
   }
 }
