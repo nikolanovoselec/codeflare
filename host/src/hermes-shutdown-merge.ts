@@ -53,6 +53,7 @@ function candidate(value: Store<Uint8Array>): Store<Uint8Array> {
 }
 
 type FileDiff = { added: string[]; removed: string[]; delta: string[]; alreadyPresent: number[] };
+type RepairCheck = { instructions: string; newlyRemoved: string[] };
 const defectFields = { missing: 'delta', lost: 'removed', unsupported: 'added' } as const;
 const defectInstructions = { missing: 'Retain the essential saved fact', lost: 'Restore the unrelated existing fact',
   unsupported: 'Correct or remove the unsupported, contradictory or misplaced addition' } as const;
@@ -65,7 +66,7 @@ export async function stageHermesCandidates(input: {
   signal: AbortSignal;
   openAgent(input: { file: File; master: string; changes: string[]; directory: string; signal: AbortSignal;
     edit(before: string | null, after: string): void }): FileAgent | Promise<FileAgent>;
-  verify(diffs: Partial<Store<FileDiff>>, signal: AbortSignal, recheck?: Partial<Store<string>>): Promise<unknown> | unknown;
+  verify(diffs: Partial<Store<FileDiff>>, signal: AbortSignal, recheck?: Partial<Store<RepairCheck>>): Promise<unknown> | unknown;
 }): Promise<Store<Uint8Array>> {
   input.signal.throwIfAborted();
   const directory = await mkdtemp(join(tmpdir(), 'hermes-merge-'));
@@ -96,7 +97,7 @@ export async function stageHermesCandidates(input: {
     return { added: [...next].filter(entry => !old.has(entry)), removed: [...old].filter(entry => !next.has(entry)),
       delta, alreadyPresent: delta.flatMap((entry, index) => matching.has(comparable(entry)) ? [index] : []) };
   };
-  const review = async (diffs: Partial<Store<FileDiff>>, recheck?: Partial<Store<string>>) => {
+  const review = async (diffs: Partial<Store<FileDiff>>, recheck?: Partial<Store<RepairCheck>>) => {
     const found = Object.keys(diffs).length ? await input.verify(diffs, signal, recheck) : {};
     signal.throwIfAborted();
     if (!found || typeof found !== 'object' || Array.isArray(found)) throw new Error('Invalid Hermes verification result');
@@ -135,32 +136,51 @@ export async function stageHermesCandidates(input: {
     }));
     let output = snapshot();
     const diffs: Partial<Store<FileDiff>> = {};
-    const repairs: Partial<Store<string>> = {};
+    const repairs: Partial<Store<string[]>> = {};
     for (const file of eligible) {
+      diffs[file] = diff(file, output);
       if (decode(output[file]).length > maxUnits) {
-        repairs[file] = `Shorten this file to ${maxUnits} UTF-16 units without dropping distinct durable facts.`;
-      } else diffs[file] = diff(file, output);
+        repairs[file] = [`Shorten this file to ${maxUnits} UTF-16 units without dropping distinct durable facts.`];
+      }
     }
-    for (const [file, issue] of await review(diffs)) {
-      const evidence = Object.hasOwn(diffs, file) ? diffs[file as File] : undefined;
-      if (!evidence || !issue || typeof issue !== 'object' || Array.isArray(issue) || Object.keys(issue).length !== 2) {
+    for (const [file, issues] of await review(diffs)) {
+      const key = file as File;
+      const evidence = Object.hasOwn(diffs, file) ? diffs[key] : undefined;
+      if (!evidence || !Array.isArray(issues) || !issues.length
+        || issues.length > evidence.delta.length + evidence.removed.length + evidence.added.length) {
         throw new Error('Invalid Hermes verification result');
       }
-      const { code, index } = issue as { code?: unknown; index?: unknown };
-      if (typeof code !== 'string' || !Object.hasOwn(defectFields, code) || typeof index !== 'number' || !Number.isSafeInteger(index)
-        || index < 0) throw new Error('Invalid Hermes defect reference');
-      const defect = code as keyof typeof defectFields;
-      const entry = evidence[defectFields[defect]][index];
-      if (entry === undefined) throw new Error('Invalid Hermes defect reference');
-      repairs[file as File] = `${defectInstructions[defect]}: ${JSON.stringify(entry)}`;
+      const seen = new Set<string>();
+      const instructions = repairs[key] ??= [];
+      for (const issue of issues) {
+        if (!issue || typeof issue !== 'object' || Array.isArray(issue) || Object.keys(issue).length !== 2) {
+          throw new Error('Invalid Hermes defect reference');
+        }
+        const { code, index } = issue as { code?: unknown; index?: unknown };
+        if (typeof code !== 'string' || !Object.hasOwn(defectFields, code) || typeof index !== 'number' || !Number.isSafeInteger(index)
+          || index < 0) throw new Error('Invalid Hermes defect reference');
+        const defect = code as keyof typeof defectFields;
+        const entry = evidence[defectFields[defect]][index];
+        const ref = `${code}:${index}`;
+        if (entry === undefined || seen.has(ref)) throw new Error('Invalid Hermes defect reference');
+        seen.add(ref);
+        instructions.push(`${defectInstructions[defect]}: ${JSON.stringify(entry)}`);
+      }
     }
     const repaired = eligible.filter(file => repairs[file] !== undefined);
     if (repaired.length) {
-      await group(repaired.map(file => agents.get(file)!(repairs[file])));
-      output = candidate(snapshot());
+      await group(repaired.map(file => agents.get(file)!(repairs[file]!.join('\n'))));
+      output = snapshot();
+      candidate(output);
       const targeted: Partial<Store<FileDiff>> = {};
-      for (const file of repaired) targeted[file] = diff(file, output);
-      if ((await review(targeted, repairs)).length) throw new Error('Hermes verification failed after repair');
+      const recheck: Partial<Store<RepairCheck>> = {};
+      for (const file of repaired) {
+        const current = targeted[file] = diff(file, output);
+        const previouslyRemoved = new Set(diffs[file]!.removed);
+        recheck[file] = { instructions: repairs[file]!.join('\n'),
+          newlyRemoved: current.removed.filter(entry => !previouslyRemoved.has(entry)) };
+      }
+      if ((await review(targeted, recheck)).length) throw new Error('Hermes verification failed after repair');
     }
     return candidate(output);
   } finally {

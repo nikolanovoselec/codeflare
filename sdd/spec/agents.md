@@ -2061,7 +2061,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 6. The Vibe questionnaire entrance reverses the one-second dismissal fade, but the custom-answer field and its text stay fully legible from the moment the field opens. Reduced motion skips the fade. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::codeflare-question-in --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireEntrance) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-7. In Vibe, an active questionnaire is labeled **Questionnaire**. Submitted questions and final answers appear once in conversation history after reload or resume; automatic answers are labeled and unsent drafts are not shown. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-297: nested questionnaire records only the final submitted answers in the current Chat) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (questionnaireVisible) -->
+7. In Vibe, an active questionnaire is labeled **Questionnaire**. Direct and nested questionnaires show each submitted question and final answer once, live and after reload or resume. Label automatic answers and deliberate empty selections; exclude cancelled results and unsent drafts. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-297: nested questionnaire records only the final submitted answers in the current Chat) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (questionnaireVisible) -->
 
 **Constraints:**
 

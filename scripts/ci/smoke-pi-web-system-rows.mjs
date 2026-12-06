@@ -788,7 +788,7 @@ const nestedQuestionnaire = { cancelled: false, answers: [
 ] };
 let questionnaireHistory = async () => [];
 async function savedQuestionnaireFixture(directory) {
-  const { SessionManager } = await import('/opt/codeflare/npm-tools/node_modules/@earendil-works/pi-coding-agent/dist/index.js');
+  const { SessionManager } = await import(new URL('../../preseed/agents/pi/node_modules/@earendil-works/pi-coding-agent/dist/index.js', import.meta.url));
   const path = join(directory, 'questionnaire.jsonl');
   // Use native transcript entries, then reopen with the public SDK before
   // sending either saved history or the nested live entry through Pi Web's projector.
@@ -1816,7 +1816,7 @@ async function verifyStockTranscriptControls(child, origin) {
       await until('structured review triage renders inline without a reload', tableVisible, view => view?.ready && view.reports === 1 && view.hasDecision);
       assert.equal(reportSnapshots, 0, 'no snapshot may supply the report before live rendering');
       assert.equal((await state()).loadedAt, load);
-      const questionnaireVisible = () => page(`(() => {
+      const questionnaireVisible = (includeNested = true) => page(`(() => {
         const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view');
         const parts = [...(chat?.shadowRoot?.querySelectorAll('formatted-text') ?? [])];
         const summaries = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('What should we call it?'));
@@ -1824,8 +1824,9 @@ async function verifyStockTranscriptControls(child, origin) {
         const choices = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('Choose a color?'));
         const direct = choices[0]?.shadowRoot?.textContent ?? '';
         return choices.length === 1 && direct.includes('Automatic answer: Blue') && direct.includes('Choose any extras?')
-          && direct.includes('No options selected') && summaries.length === 1 && text.includes('Actual custom answer')
-          && text.includes('Choose any tags?') && text.includes('No options selected')
+          && direct.includes('No options selected')
+          && (${includeNested} ? summaries.length === 1 && text.includes('Actual custom answer')
+            && text.includes('Choose any tags?') && text.includes('No options selected') : summaries.length === 0)
           && !parts.some(part => /Type something|Cancelled fixture|Unsubmitted draft/.test(part.shadowRoot?.textContent ?? ''));
       })()`);
       questionnaireHistory = await savedQuestionnaireFixture(saved);
@@ -1834,10 +1835,15 @@ async function verifyStockTranscriptControls(child, origin) {
       assert.ok(nested, 'reopened transcript keeps the nested custom entry');
       for (const socket of triageSockets.clients) {
         socket.send(JSON.stringify({ type: 'message.end', message: directQuestionnaire, seq: 2 }));
-        socket.send(JSON.stringify({ type: 'message.append', message: nested, seq: 3 }));
-        socket.send(JSON.stringify({ type: 'message.append', message: messages.find(message => message.toolCallId === directQuestionnaire.toolCallId), seq: 4 }));
       }
-      await until('submitted questionnaire is visible immediately in the transcript', questionnaireVisible, Boolean);
+      await until('direct questionnaire renders from message.end before replay', () => questionnaireVisible(false), Boolean);
+      const replay = messages.find(message => message.toolCallId === directQuestionnaire.toolCallId);
+      assert.ok(replay, 'reopened transcript keeps the direct result');
+      for (const socket of triageSockets.clients) {
+        socket.send(JSON.stringify({ type: 'message.append', message: replay, seq: 3 }));
+        socket.send(JSON.stringify({ type: 'message.append', message: nested, seq: 4 }));
+      }
+      await until('direct replay stays singular and the nested summary renders live', questionnaireVisible, Boolean);
       assert.equal(reportSnapshots, 0, 'the live result was not supplied by a snapshot');
       await reload();
       await until('the questionnaire persists once after reloading the same conversation', questionnaireVisible, Boolean);

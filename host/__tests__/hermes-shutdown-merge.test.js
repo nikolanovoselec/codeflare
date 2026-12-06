@@ -190,7 +190,7 @@ describe('REQ-MEM-044: staged file agents', () => {
         }
         assert.equal(diffs[user].added[0], drafts[user]);
         assert.deepEqual(diffs[user].removed, []);
-        return { [project]: { code: 'unsupported', index: 0 } };
+        return { [project]: [{ code: 'unsupported', index: 0 }] };
       },
     }));
     await Promise.race([started.promise, attempt.then(() => assert.fail('merge settled before four agents could start'))]);
@@ -243,7 +243,7 @@ describe('REQ-MEM-044: staged file agents', () => {
       openAgent: ({ edit }) => ({ async run(correction) {
         if (correction) edit(null, essential);
       }, close() {} }),
-      verify: diffs => diffs[project]?.added.includes(essential) ? {} : { [project]: { code: 'missing', index: 0 } },
+      verify: diffs => diffs[project]?.added.includes(essential) ? {} : { [project]: [{ code: 'missing', index: 0 }] },
     }));
     assertPublished(f, result, id, { ...original, [project]: essential });
   });
@@ -263,8 +263,8 @@ describe('REQ-MEM-044: staged file agents', () => {
     assertPublished(f, outcome, id, prior);
   });
 
-  for (const defect of ['Do not copy the other file secret', { code: 'missing', index: 7 },
-    { code: 'missing', index: 0, text: 'Do not copy the other file secret' }]) {
+  for (const defect of ['Do not copy the other file secret', [{ code: 'missing', index: 7 }],
+    [{ code: 'missing', index: 0, text: 'Do not copy the other file secret' }]]) {
     test('an invalid joint verdict cannot send repair instructions or publish', async () => {
       const f = fixture({ initial: original }), id = source(1);
       f.saved(id, original, { ...original, [project]: 'Verified fixture fact' });
@@ -289,9 +289,71 @@ describe('REQ-MEM-044: staged file agents', () => {
           repaired = true;
         } else edit(null, 'Unsupported claim');
       }, close() {} }),
-      verify: () => ({ [project]: { code: 'unsupported', index: 0 } }),
+      verify: () => ({ [project]: [{ code: 'unsupported', index: 0 }] }),
     }));
     assert.equal(repaired, true);
+    assertUnpublished(f, outcome, original);
+  });
+
+  for (const resolved of [true, false]) {
+    test(`a still-oversized stage repairs size and two defects together; unresolved=${!resolved}`, async () => {
+      const long = 'redundant '.repeat(15_001);
+      const prior = all({ ...original, [project]: [long, 'Keep the manifest.'].join(delimiter) });
+      const f = fixture({ initial: prior }), id = source(1);
+      const essential = 'Sign every manifest.';
+      f.saved(id, prior, { ...prior, [project]: [prior[project], essential].join(delimiter) });
+      const turns = [];
+      const outcome = await f.run(id, request => merge.stageHermesCandidates({ ...request,
+        openAgent: ({ edit }) => ({ async run(correction) {
+          turns.push(correction);
+          if (!correction) edit(`${delimiter}Keep the manifest.`, '');
+          else {
+            edit(long, 'redundant');
+            edit(null, essential);
+            if (resolved) edit(null, 'Keep the manifest.');
+          }
+        }, close() {} }),
+        verify(diffs, _signal, recheck) {
+          assert.deepEqual(f.writes(), []);
+          if (!recheck) {
+            assert.deepEqual(diffs[project].removed, ['Keep the manifest.']);
+            assert.deepEqual(diffs[project].delta, [essential]);
+            return { [project]: [{ code: 'missing', index: 0 }, { code: 'lost', index: 0 }] };
+          }
+          assert.match(recheck[project].instructions, /Shorten this file/);
+          assert.match(recheck[project].instructions, /Sign every manifest/);
+          assert.match(recheck[project].instructions, /Keep the manifest/);
+          assert.deepEqual(diffs[project].added.includes(essential), true);
+          return diffs[project].removed.includes('Keep the manifest.') ? { [project]: ['lost'] } : {};
+        },
+      }));
+      assert.deepEqual(turns.map(Boolean), [false, true]);
+      if (resolved) assertPublished(f, outcome, id, { ...prior, [project]: ['redundant', essential, 'Keep the manifest.'].join(delimiter) });
+      else assertUnpublished(f, outcome, prior);
+    });
+  }
+
+  test('a successful targeted edit cannot hide an unrelated existing entry removed during repair', async () => {
+    const f = fixture({ initial: original }), id = source(1);
+    const essential = 'Sign every manifest.';
+    let checked = false;
+    f.saved(id, original, { ...original, [user]: essential });
+    const outcome = await f.run(id, request => merge.stageHermesCandidates({ ...request,
+      openAgent: ({ edit }) => ({ async run(correction) {
+        if (correction) {
+          edit(`${delimiter}${metadata(inherited)}`, '');
+          edit(null, essential);
+        }
+      }, close() {} }),
+      verify(diffs, _signal, recheck) {
+        if (!recheck) return { [user]: [{ code: 'missing', index: 0 }] };
+        assert.deepEqual(diffs[user].added, [essential]);
+        assert.deepEqual(recheck[user].newlyRemoved, [metadata(inherited)]);
+        checked = true;
+        return { [user]: ['collateral loss'] };
+      },
+    }));
+    assert.equal(checked, true);
     assertUnpublished(f, outcome, original);
   });
 
@@ -375,7 +437,7 @@ describe('REQ-MEM-044 AC3: fixed deadline and cancellation', () => {
           edit(null, 'Incorrect');
         }
       }, close() {} }),
-      verify: () => ({ [project]: { code: 'missing', index: 0 } }),
+      verify: () => ({ [project]: [{ code: 'missing', index: 0 }] }),
     }), { deadline });
     assert.equal(repairStartedAt, deadline - 1);
     assertUnpublished(f, result, original);
