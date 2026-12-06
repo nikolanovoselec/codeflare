@@ -82,11 +82,11 @@ describe('Pi settings.json packages assembly (entrypoint.sh)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'pi-pkgs-invalid-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const path = join(dir, 'settings.json');
-    for (const bytes of ['{"theme":"keep",', 'null', '[]']) {
+    for (const bytes of ['{"theme":"keep",', 'null', '[]', Buffer.from('{"theme":"\xff"}', 'latin1')]) {
       writeFileSync(path, bytes);
       const result = spawnSync(process.execPath, ['-', path], { input: extractAssembly(), encoding: 'utf8' });
       assert.equal(result.status, 1, result.stderr);
-      assert.equal(readFileSync(path, 'utf8'), bytes);
+      assert.deepEqual(readFileSync(path), Buffer.from(bytes));
     }
   });
 

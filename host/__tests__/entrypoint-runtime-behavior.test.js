@@ -327,6 +327,22 @@ describe('entrypoint production helpers', () => {
     }
   });
 
+  it('REQ-AGENT-223 AC6: Smart Compact startup leaves invalid UTF-8 settings untouched', t => {
+    const home = mkdtempSync(join(tmpdir(), 'pi-smart-compact-invalid-'));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    const agent = join(home, '.pi/agent');
+    mkdirSync(agent, { recursive: true });
+    const path = join(agent, 'settings.json');
+    const bytes = Buffer.from('{"theme":"\xff"}', 'latin1');
+    writeFileSync(path, bytes);
+    const result = runStartupInvocation('configure_pi_smart_compact_defaults', {
+      USER_HOME: home, PI_WARM_EXTENSIONS_DIR: resolve(__dirname, '../../preseed/agents/pi/extensions'),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Smart Compact defaults unavailable; continuing startup/);
+    assert.deepEqual(readFileSync(path), bytes);
+  });
+
   it('REQ-AGENT-293: creates every Codeflare-owned Goal startup default when config is absent', () => {
     const fixture = mkdtempSync(join(tmpdir(), 'pi-goal-settings-'));
     const configPath = join(fixture, '.pi/agent/pi-goal.json');

@@ -4166,7 +4166,7 @@ function identity(source) {
 }
 let settings = {};
 let settingsMissing = false;
-try { settings = JSON.parse(fs.readFileSync(path, 'utf8')); }
+try { settings = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(path))); }
 catch (error) {
   if (error.code !== 'ENOENT') process.exit(1);
   settingsMissing = true;
@@ -4847,8 +4847,8 @@ CA_TRUST_EOF
         node - "$file" <<'NODE' | jq "$@"
 const fs = require('node:fs');
 try {
-  const bytes = fs.readFileSync(process.argv[2], 'utf8');
-  const settings = JSON.parse(bytes);
+  const bytes = fs.readFileSync(process.argv[2]);
+  const settings = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) process.exit(1);
   process.stdout.write(bytes);
 } catch { process.exit(1); }
@@ -4861,6 +4861,7 @@ NODE
             tmp=$(mktemp "${file}.XXXXXX") || return 0
             jq 'del(.providers["codeflare-gateway"])' "$file" > "$tmp" 2>/dev/null && mv "$tmp" "$file" || rm -f "$tmp"
         fi
+        [ "${1:-0}" = 0 ] || return 0
         file="$USER_HOME/.pi/agent/settings.json"
         if [ -f "$file" ]; then
             tmp=$(mktemp "${file}.XXXXXX") || return 0
@@ -5155,6 +5156,7 @@ COPILOT_BYOK_EOF
             + (if $thinking == "" then {} else {defaultThinkingLevel:$thinking} end)') || PI_GATEWAY_CONFIG_OK=0
     fi
     PI_MODELS_STAGE=$(mktemp "${PI_MODELS_JSON}.XXXXXX") || PI_GATEWAY_CONFIG_OK=0
+    PI_SETTINGS_CREATE=0
     PI_SETTINGS_STAGE=$(mktemp "${PI_SETTINGS_JSON}.XXXXXX") || PI_GATEWAY_CONFIG_OK=0
     if [ "$PI_GATEWAY_CONFIG_OK" = "1" ]; then
         if [ -f "$PI_MODELS_JSON" ]; then
@@ -5174,22 +5176,34 @@ COPILOT_BYOK_EOF
             fi
         elif [ -e "$PI_SETTINGS_JSON" ] || [ -L "$PI_SETTINGS_JSON" ]; then
             PI_GATEWAY_CONFIG_OK=0
-        elif [ "${ENTERPRISE_PI_PERSONAL_PROVIDERS:-false}" = "true" ] \
-            && [ "${ENTERPRISE_PI_DEFAULT_SOURCE:-managed}" = "pi-native" ] \
-            && [ "${CODEFLARE_OPERATOR_SESSION:-}" != "true" ]; then
-            printf '%s\n' '{}' > "$PI_SETTINGS_STAGE" || PI_GATEWAY_CONFIG_OK=0
         else
-            printf '%s\n' "$PI_SETTINGS_CFG" > "$PI_SETTINGS_STAGE" || PI_GATEWAY_CONFIG_OK=0
+            PI_SETTINGS_CREATE=1
+            if [ "${ENTERPRISE_PI_PERSONAL_PROVIDERS:-false}" = "true" ] \
+                && [ "${ENTERPRISE_PI_DEFAULT_SOURCE:-managed}" = "pi-native" ] \
+                && [ "${CODEFLARE_OPERATOR_SESSION:-}" != "true" ]; then
+                printf '%s\n' '{}' > "$PI_SETTINGS_STAGE" || PI_GATEWAY_CONFIG_OK=0
+            else
+                printf '%s\n' "$PI_SETTINGS_CFG" > "$PI_SETTINGS_STAGE" || PI_GATEWAY_CONFIG_OK=0
+            fi
         fi
     fi
     if [ "$PI_GATEWAY_CONFIG_OK" = "1" ]; then
-        mv "$PI_MODELS_STAGE" "$PI_MODELS_JSON" && mv "$PI_SETTINGS_STAGE" "$PI_SETTINGS_JSON" || PI_GATEWAY_CONFIG_OK=0
+        if ! mv "$PI_MODELS_STAGE" "$PI_MODELS_JSON"; then
+            PI_GATEWAY_CONFIG_OK=0
+        elif [ "$PI_SETTINGS_CREATE" = 1 ]; then
+            # The stage is adjacent. A hard link publishes the complete file
+            # atomically without replacing a settings entry that appeared meanwhile.
+            ln -T -- "$PI_SETTINGS_STAGE" "$PI_SETTINGS_JSON" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
+        else
+            mv "$PI_SETTINGS_STAGE" "$PI_SETTINGS_JSON" || PI_GATEWAY_CONFIG_OK=0
+        fi
     fi
     rm -f "$PI_MODELS_STAGE" "$PI_SETTINGS_STAGE"
     if [ "$PI_GATEWAY_CONFIG_OK" = "1" ]; then
         echo "[entrypoint] Enterprise Mode: Pi configuration applied (requested default source=${ENTERPRISE_PI_DEFAULT_SOURCE:-managed}, catalog=$ENTERPRISE_ROUTE_CATALOG)"
     else
-        clear_enterprise_pi_configuration
+        # Never clean up a settings file we did not read on the create branch.
+        clear_enterprise_pi_configuration "$PI_SETTINGS_CREATE"
         echo "[entrypoint] WARNING: could not apply Pi enterprise gateway config; managed Pi routes unavailable — container stays up"
     fi
     # --- Pi configuration end ---

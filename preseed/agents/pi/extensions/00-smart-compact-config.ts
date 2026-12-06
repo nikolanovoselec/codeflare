@@ -105,7 +105,7 @@ export function configureSmartCompact(agentDir: string, enforceStartupProfile = 
       try {
         const opened = fstatSync(input);
         if (!opened.isFile() || opened.dev !== previous.dev || opened.ino !== previous.ino) return false;
-        settings = JSON.parse(readFileSync(input, "utf8"));
+        settings = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(readFileSync(input)));
       } finally { closeSync(input); }
     }
     if (!isObject(settings)) return false;

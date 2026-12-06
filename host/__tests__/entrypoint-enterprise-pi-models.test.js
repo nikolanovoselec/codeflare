@@ -14,7 +14,7 @@
 // configured catalog shape. Revert the fix (def back) and this test fails.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, readlinkSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
@@ -93,15 +93,41 @@ function runBlock(catalogJson, defaultRoute, contextWindowsJson, reasoningLevels
 
 describe('REQ-ENTERPRISE-058: complete enterprise Pi startup publication', () => {
   it('REQ-AGENT-223 AC6: Enterprise startup and fallback cleanup preserve malformed local settings', t => {
-    for (const settingsBytes of ['{"defaultProvider":"codeflare-gateway"} {}', '  \n', '{"theme": NaN}']) {
+    for (const settingsBytes of ['{"defaultProvider":"codeflare-gateway"} {}', '  \n', '{"theme": NaN}', Buffer.from('{"theme":"\xff"}', 'latin1')]) {
       for (const options of [{}, { personalProviders: true, piDefaultSource: 'pi-native' }, { levels: { bedrock_opus: [] } }]) {
         const fixture = enterpriseStartup({ ...options, settingsBytes });
         t.after(fixture.cleanup);
         assert.equal(fixture.result.status, 0, fixture.result.stderr);
-        assert.equal(readFileSync(fixture.settingsPath, 'utf8'), settingsBytes);
+        assert.deepEqual(readFileSync(fixture.settingsPath), Buffer.from(settingsBytes));
         assert.doesNotMatch(fixture.result.stdout, /Pi configuration applied/);
       }
     }
+  });
+
+  it('REQ-AGENT-223 AC6: Enterprise startup preserves a dangling local settings link', t => {
+    const fixture = enterpriseStartup({ settingsLink: 'not-created.json' });
+    t.after(fixture.cleanup);
+    assert.equal(fixture.result.status, 0, fixture.result.stderr);
+    assert.equal(readlinkSync(fixture.settingsPath), 'not-created.json');
+    assert.equal(existsSync(join(fixture.agentDir, 'not-created.json')), false);
+    assert.doesNotMatch(fixture.result.stdout, /Pi configuration applied/);
+  });
+
+  it('REQ-AGENT-223 AC6: Enterprise publication preserves a settings file that appears after staging', t => {
+    const bytes = '{ "defaultProvider": "codeflare-gateway", "theme": "keep" }';
+    const fixture = enterpriseStartup({ settings: null, shellSetup: `
+      mv() {
+        if [[ "$1" == "$USER_HOME/.pi/agent/models.json."* && "$2" == "$USER_HOME/.pi/agent/models.json" && ! -e "$USER_HOME/.pi/agent/settings.json" ]]; then
+          printf '%s' '${bytes}' > "$USER_HOME/.pi/agent/settings.json"
+        fi
+        command mv "$@"
+      }
+    ` });
+    t.after(fixture.cleanup);
+    assert.equal(fixture.result.status, 0, fixture.result.stderr);
+    assert.equal(readFileSync(fixture.settingsPath, 'utf8'), bytes);
+    assert.deepEqual(fixture.readModels().providers, { 'unrelated-provider': siblingProvider });
+    assert.doesNotMatch(fixture.result.stdout, /Pi configuration applied/);
   });
 
   for (const reasoning of [undefined, '']) {
