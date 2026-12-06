@@ -18,9 +18,9 @@ const revisionKey = (bucketName: string, id: string) => `${getDeployKeysKey(buck
 export type GithubDeployKeys = Pick<DeployKeys, 'githubToken' | 'githubTokenSource'
   | 'githubRefreshToken' | 'githubTokenExpiresAt' | 'githubLogin'> & { grantRevision?: string };
 
-export async function readGithubDeployKeys(env: Env, bucketName: string, cryptoKey: CryptoKey | null): Promise<GithubDeployKeys | null> {
+export async function readGithubDeployKeys(env: Env, bucketName: string, cryptoKey: CryptoKey | null, strict = false): Promise<GithubDeployKeys | null> {
   // Legacy GitHub fields are intentionally not used. Reconnect creates the new grant.
-  return readCredentialValue<GithubDeployKeys>(env.KV, getGithubDeployKeysKey(bucketName), cryptoKey);
+  return readCredentialValue<GithubDeployKeys>(env.KV, getGithubDeployKeysKey(bucketName), cryptoKey, strict);
 }
 
 function cloudflareFields(keys: CloudflareDeployKeys): CloudflareDeployKeys {
@@ -97,8 +97,11 @@ async function clearLegacyCloudflareKeys(env: Env, bucketName: string): Promise<
   const kvKey = getDeployKeysKey(bucketName);
   const key = await getOrImportKey(env);
   const legacy = await readCredentialValue<DeployKeys>(env.KV, kvKey, key, true);
-  const retain = legacy?.githubToken && (legacy.githubTokenSource === 'app' || legacy.githubTokenSource === 'oauth');
-  if (!retain) { await env.KV.delete(kvKey); return; }
+  // Preserve marked grants for strict offboarding, even when the bearer is unusable.
+  if (legacy?.githubTokenSource !== 'app' && legacy?.githubTokenSource !== 'oauth') {
+    await env.KV.delete(kvKey);
+    return;
+  }
   if (!legacy.cloudflareApiToken) return;
   await encryptAndStore(env.KV, kvKey, {
     githubToken: legacy.githubToken, githubTokenSource: legacy.githubTokenSource,

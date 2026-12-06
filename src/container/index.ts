@@ -2107,6 +2107,7 @@ export class container extends Container<Env> implements ContainerEnvState {
       await this.setBucketName(bucket, {
         sessionId, r2AccessKeyId: credentials.accessKeyId, r2SecretAccessKey: credentials.secretAccessKey,
         r2AccountId: r2.accountId, r2Endpoint: r2.endpoint, sessionMode: 'advanced', workspaceSyncEnabled: false,
+        terminalMode: claimed.terminalMode,
         r2SseDisabled: regime.regime === 'plain', encryptionKey: this.env.ENCRYPTION_KEY,
         remoteCurationActive: !!release, remoteCurationReleaseDigest: release?.digest,
         managedResourcePolicy: resourcePolicy, managedResourcePathsDigest: resourcePolicy === 'mutable' ? undefined : pathsDigest,

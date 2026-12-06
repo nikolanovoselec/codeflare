@@ -181,6 +181,7 @@ try {
   const answerInput = answer.shadowRoot.querySelector('input[name="dialog-answer"]');
   answerInput.focus();
   applyTheme(answer);
+  answer.shadowRoot.adoptedStyleSheets = [...answer.shadowRoot.adoptedStyleSheets, sheet];
   checkPopupSurface('Custom questionnaire answer', answerInput, answerInput, 'rgba(24, 24, 24, 0.8)');
   answer.remove();
   async function verifyQuestionnaireEntrance() {
@@ -205,7 +206,13 @@ try {
     verifyFade(shadow.querySelector('.open-card'));
     question.dialog = { dialogId: 'questionnaire-free-text', kind: 'input', title: 'Type your answer:' };
     await question.updateComplete;
-    verifyFade(shadow.querySelector('.dialog-input-form'));
+    const form = shadow.querySelector('.dialog-input-form');
+    const field = form.querySelector('input[name="dialog-answer"]');
+    for (let element = field; element; element = element.parentElement) {
+      if (getComputedStyle(element).opacity !== '1' || element.getAnimations().length) {
+        throw Error('The custom answer must be fully legible as soon as it opens');
+      }
+    }
     question.remove();
   }
   await verifyQuestionnaireEntrance();
@@ -337,19 +344,27 @@ try {
     }
   };
   if (!dimensions(editor.querySelector('.editor-chat-navigation'))[0]) throw Error('stock composer jumps missing');
-  editor.adoptedStyleSheets = [...editor.adoptedStyleSheets, sheet];
   const prompt = editor.querySelector('.markdown-editor');
+  editor.activeElement?.blur();
   const restingBorder = getComputedStyle(prompt).borderColor;
-  composer.focusInput();
+  editor.adoptedStyleSheets = [...editor.adoptedStyleSheets, sheet];
+  const checkPromptOutline = (accent, focused) => {
+    const style = getComputedStyle(prompt);
+    if (prompt.matches(':focus-within') !== focused || style.outlineColor !== accent
+      || style.outlineStyle === 'none' || parseFloat(style.outlineWidth) <= 0) {
+      throw Error('The prompt must show the current Codeflare accent with focus=' + focused);
+    }
+    return parseFloat(style.outlineWidth);
+  };
   for (const accent of ['rgb(0, 186, 255)', 'rgb(255, 120, 0)']) {
     document.documentElement.style.setProperty('--codeflare-prompt-focus', accent);
-    const style = getComputedStyle(prompt);
-    if (style.outlineColor !== accent || style.outlineStyle === 'none' || parseFloat(style.outlineWidth) <= 0) {
-      throw Error('The focused prompt must have a visible outline in the current Codeflare accent');
-    }
+    const restingWidth = checkPromptOutline(accent, false);
+    composer.focusInput();
+    if (checkPromptOutline(accent, true) <= restingWidth) throw Error('The prompt must still indicate keyboard focus');
+    editor.activeElement?.blur();
+    checkPromptOutline(accent, false);
+    if (getComputedStyle(prompt).borderColor !== restingBorder) throw Error('The prompt border must remain unchanged');
   }
-  editor.activeElement?.blur();
-  if (getComputedStyle(prompt).borderColor !== restingBorder) throw Error('The unfocused prompt border must remain unchanged');
   document.documentElement.style.removeProperty('--codeflare-prompt-focus');
   const jumps = editor.querySelector('.editor-chat-navigation');
   jumps.querySelector('button').focus();
@@ -768,6 +783,44 @@ const { WebSocketServer } = stockRequire('ws');
 const triageSockets = new WebSocketServer({ noServer: true });
 const triageReport = { role: 'custom', customType: 'pr-boundary-triage-report', entryId: 'triage-report',
   content: '## PR boundary — joint triage\n\n| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |\n|---|---|---|---|---|\n| Stop diagnostics | Confirmed | Add request ID \\| stage | Narrow | fix: Diagnose admission |' };
+const { historyMessagesFromEntries } = await import(new URL('../server/sessions/transcriptMessages.js', client));
+const directQuestionnaire = { role: 'toolResult', toolName: 'ask_user_question', toolCallId: 'questionnaire-call',
+  isError: false, timestamp: Date.parse(created), content: [{ type: 'text', text: 'Raw questionnaire tool output' }],
+  details: { cancelled: false, answers: [
+    { question: 'Choose a color?', kind: 'option', answer: 'Blue', automatic: true },
+    { question: 'Choose any extras?', kind: 'multi', answer: null, selected: [] },
+  ] } };
+const nestedQuestionnaire = { cancelled: false, answers: [
+  { question: 'What should we call it?', kind: 'custom', answer: 'Actual custom answer' },
+  { question: 'Choose any tags?', kind: 'multi', answer: null, selected: [] },
+] };
+let questionnaireHistory = async () => [];
+async function savedQuestionnaireFixture(directory) {
+  const { SessionManager } = await import(new URL('../../preseed/agents/pi/node_modules/@earendil-works/pi-coding-agent/dist/index.js', import.meta.url));
+  const path = join(directory, 'questionnaire.jsonl');
+  // Use native transcript entries, then reopen with the public SDK before
+  // sending either saved history or the nested live entry through Pi Web's projector.
+  const header = { type: 'session', version: 3, id: bound, timestamp: created, cwd };
+  const values = [
+    { type: 'message', message: directQuestionnaire },
+    { type: 'custom', customType: 'codeflare-questionnaire-result', data: nestedQuestionnaire },
+    { type: 'message', message: { ...directQuestionnaire, toolCallId: 'cancelled-questionnaire',
+      details: { cancelled: true, answers: [{ question: 'Cancelled fixture?', kind: 'custom', answer: 'Unsubmitted draft' }] } } },
+  ];
+  await writeFile(path, [header, ...values.map((entry, index) => ({ id: `row${index}`, parentId: index ? `row${index - 1}` : null,
+    timestamp: created, ...entry }))].map(value => JSON.stringify(value)).join('\n') + '\n');
+  return async () => {
+    const branch = SessionManager.open(path).getBranch();
+    const previous = process.env.CODEFLARE_PI_WEB_DAEMON;
+    try {
+      process.env.CODEFLARE_PI_WEB_DAEMON = '1';
+      return historyMessagesFromEntries(branch);
+    } finally {
+      if (previous === undefined) delete process.env.CODEFLARE_PI_WEB_DAEMON;
+      else process.env.CODEFLARE_PI_WEB_DAEMON = previous;
+    }
+  };
+}
 const stopRequests = [];
 const modelWrites = [];
 const workflowCommands = [];
@@ -909,15 +962,16 @@ const server = createServer(async (req, res) => {
     res.flushHeaders();
     if (prefix === standalone || snapshot === bound) await delay(100);
     const messages = reviewTriageFixture && snapshot === bound && prefix === attachment ? [
-      { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-reminder', content: 'Review is ready for triage. Call `submit_review_triage`.' },
+      { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-reminder', display: false, content: 'Review is ready for triage. Call `submit_review_triage`.' },
+      { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-correction', content: 'Previous triage report superseded fixture' },
       { role: 'custom', customType: 'pr-boundary-fix-follow-up', entryId: 'triage-fix', display: false, content: 'Internal FIX handoff fixture' },
       { role: 'custom', customType: 'unrelated-diagnostic', entryId: 'other-diagnostic', content: 'Unrelated system fixture' },
       // The same committed live row is returned at the saved tail after reconnect.
-      ...(reviewTriageSaved ? [triageReport] : []),
+      ...(reviewTriageSaved ? [triageReport, ...await questionnaireHistory()] : []),
     ] : [];
     const includesReport = messages.includes(triageReport);
     if (includesReport) reportSnapshots++;
-    res.end(JSON.stringify({ page: { messages, start: 0, total: messages.length }, status, seq: includesReport ? 1 : 0, partial: null }));
+    res.end(JSON.stringify({ page: { messages, start: 0, total: messages.length }, status, seq: includesReport ? 5 : 0, partial: null }));
     return;
   }
   if (req.method === 'POST' && prefix === attachment && scoped === `api/machines/local/sessions/${bound}/abort`) {
@@ -1345,7 +1399,7 @@ async function verifyStockTranscriptControls(child, origin) {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
   };
   const inputOffset = sessionWrites.length;
-  for (const [state, text] of [['active', 'list active todo tasks'], ['none', 'create todos from open tasks or pending issues']]) {
+  for (const [state, text] of [['active', 'update, consolidate and list active todo tasks'], ['none', 'create todos from open tasks or pending issues']]) {
     await page(`document.documentElement.dataset.codeflareTodoState = ${JSON.stringify(state)};`);
     await until('Todo reflects confirmed open work', () => page(`!${workflowButton('Todo')}?.disabled && ${workflowButton('Todo')}?.getAttribute('aria-pressed') === '${state === 'active'}'`), Boolean);
     await press(workflowButton('Todo'));
@@ -1359,12 +1413,13 @@ async function verifyStockTranscriptControls(child, origin) {
   assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep my task note\ncreate todos from open tasks or pending issues');
   await page(`(${workflowEditor}).replaceText('');`);
   assert.deepEqual(sessionWrites.slice(inputOffset), [], 'Todo prefill never submits a prompt');
+  const goalDraft = '/goal execute open tasks without scope expansion';
   await press(workflowButton('Goal'));
   await until('Goal prefill keeps focus and puts the cursor after the command', () => page(`(() => {
     const view = (${workflowEditor})?.view;
     if (!view) return null;
     return { focused: view.hasFocus, draft: view.state.doc.toString(), cursor: view.state.selection.main.head };
-  })()`), value => value?.focused && value.draft === '/goal ' && value.cursor === 6);
+  })()`), value => value?.focused && value.draft === goalDraft && value.cursor === goalDraft.length);
   await page(`(${workflowEditor}).replaceText('Keep this draft'); ${workflowButton('Goal')}.click();`);
   assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep this draft');
   assert.deepEqual(sessionWrites.slice(inputOffset), [], 'Goal prefill never submits a prompt');
@@ -1723,6 +1778,7 @@ async function verifyStockTranscriptControls(child, origin) {
 
   await verifyVisibleReviewTriage();
   async function verifyVisibleReviewTriage() {
+    const saved = await mkdtemp(join(tmpdir(), 'pi-web-questionnaire-'));
     reviewTriageFixture = true;
     reportSnapshots = 0;
     const firstRequest = startupEvents.length;
@@ -1736,14 +1792,23 @@ async function verifyStockTranscriptControls(child, origin) {
         const parts = [...(root?.querySelectorAll('formatted-text') ?? [])];
         const tables = parts.flatMap(part => [...(part.shadowRoot?.querySelectorAll('table') ?? [])])
           .filter(x => x.checkVisibility() && x.textContent.includes('Stop diagnostics'));
-        const reminders = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('Review is ready for triage'));
-        const privateMessage = parts.some(part => part.checkVisibility() && /Internal FIX handoff fixture|Unrelated system fixture/.test(part.shadowRoot?.textContent ?? ''));
-        return { ready: reminders.length === 1 && !privateMessage, reports: tables.length,
+        const corrections = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('Previous triage report superseded fixture'));
+        const privateMessage = parts.some(part => part.checkVisibility() && /Review is ready for triage|Internal FIX handoff fixture|Unrelated system fixture/.test(part.shadowRoot?.textContent ?? ''));
+        return { ready: corrections.length === 1 && !privateMessage, reports: tables.length,
           received: chat?.messages?.filter(row => row.entryId === 'triage-report').map(row => row.role),
           hasDecision: tables[0]?.querySelectorAll('tbody td').length === 5 && tables[0].textContent.includes('Add request ID | stage') };
       })()`);
       await until('the fresh Chat shows its initial snapshot before the report', tableVisible,
         view => view?.ready && view.reports === 0);
+      assert.equal(await page(`(async () => {
+        const card = document.body.appendChild(document.createElement('extension-dialog-card'));
+        try {
+          card.dialog = { dialogId: 'questionnaire-heading', kind: 'select', title: 'Choose a color?',
+            options: ['1. Blue', '2. Green', '3. Type something.'] };
+          await card.updateComplete;
+          return card.shadowRoot.querySelector('h2')?.textContent.trim();
+        } finally { card.remove(); }
+      })()`), 'Questionnaire: Choose a color?');
       openSocket();
       await until('the fresh Chat subscribes to live events', () => triageSockets.clients.size, size => size === 1);
       // The stock client catches up after socket open; don't publish into the
@@ -1760,14 +1825,49 @@ async function verifyStockTranscriptControls(child, origin) {
       await until('structured review triage renders inline without a reload', tableVisible, view => view?.ready && view.reports === 1 && view.hasDecision);
       assert.equal(reportSnapshots, 0, 'no snapshot may supply the report before live rendering');
       assert.equal((await state()).loadedAt, load);
+      const questionnaireVisible = (includeNested = true) => page(`(() => {
+        const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view');
+        const parts = [...(chat?.shadowRoot?.querySelectorAll('formatted-text') ?? [])];
+        const summaries = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('What should we call it?'));
+        const text = summaries[0]?.shadowRoot?.textContent ?? '';
+        const choices = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('Choose a color?'));
+        const direct = choices[0]?.shadowRoot?.textContent ?? '';
+        return choices.length === 1 && direct.includes('Automatic answer: Blue') && direct.includes('Choose any extras?')
+          && direct.includes('No options selected')
+          && (${includeNested} ? summaries.length === 1 && text.includes('Actual custom answer')
+            && text.includes('Choose any tags?') && text.includes('No options selected') : summaries.length === 0)
+          && !parts.some(part => /Type something|Cancelled fixture|Unsubmitted draft/.test(part.shadowRoot?.textContent ?? ''));
+      })()`);
+      questionnaireHistory = await savedQuestionnaireFixture(saved);
+      const messages = await questionnaireHistory();
+      const nested = messages.find(message => message.customType === 'codeflare-questionnaire-result');
+      assert.ok(nested, 'reopened transcript keeps the nested custom entry');
+      for (const socket of triageSockets.clients) {
+        socket.send(JSON.stringify({ type: 'message.end', message: directQuestionnaire, seq: 2 }));
+      }
+      await until('direct questionnaire renders from message.end before replay', () => questionnaireVisible(false), Boolean);
+      const replay = messages.find(message => message.toolCallId === directQuestionnaire.toolCallId);
+      assert.ok(replay, 'reopened transcript keeps the direct result');
+      const cancelled = messages.find(message => message.toolCallId === 'cancelled-questionnaire');
+      assert.ok(cancelled, 'the wire fixture includes a cancelled result');
+      for (const socket of triageSockets.clients) {
+        socket.send(JSON.stringify({ type: 'message.end', message: cancelled, seq: 3 }));
+        socket.send(JSON.stringify({ type: 'message.append', message: replay, seq: 4 }));
+        socket.send(JSON.stringify({ type: 'message.append', message: nested, seq: 5 }));
+      }
+      await until('direct replay stays singular and the nested summary renders live', questionnaireVisible, Boolean);
+      assert.equal(reportSnapshots, 0, 'the live result was not supplied by a snapshot');
       await reload();
+      await until('the questionnaire persists once after reloading the same conversation', questionnaireVisible, Boolean);
       await until('the committed triage report renders once after reconnect', tableVisible, view => view?.ready && view.reports === 1 && view.hasDecision);
     } finally {
       reviewTriageFixture = false;
       openSocket();
       allowTriageJoin = undefined;
       reviewTriageSaved = false;
+      questionnaireHistory = async () => [];
       for (const socket of triageSockets.clients) socket.terminate();
+      await rm(saved, { recursive: true, force: true });
     }
   }
 

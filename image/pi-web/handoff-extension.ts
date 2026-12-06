@@ -379,6 +379,23 @@ export default function (pi: ExtensionAPI) {
 	}
 	pi.on("tool_result", (event, context) => {
 		if (event.toolName === "todo") updateTodo(context);
+		// Direct tool results already persist. Nested calls have no transcript result.
+		if (terminal || context.sessionManager !== ctx?.sessionManager || event.toolName !== "ask_user_question"
+			|| !event.parentToolCallId || event.isError !== false) return;
+		const details = event.details as { cancelled?: unknown; answers?: unknown } | undefined;
+		if (details?.cancelled !== false || !Array.isArray(details.answers)) return;
+		const answers = (details.answers as { question?: string; kind: string; selected?: unknown; answer?: unknown; automatic?: unknown }[]).flatMap(row => {
+			if (typeof row?.question !== "string" || !["option", "custom", "multi"].includes(row.kind)) return [];
+			const answer = typeof row.answer === "string" && row.answer.trim() ? row.answer : null;
+			const selected = row.kind === "multi" && Array.isArray(row.selected)
+				? row.selected.filter((label: unknown) => typeof label === "string" && label.trim()) : [];
+			const empty = row.kind === "multi" && row.answer === null && Array.isArray(row.selected) && row.selected.length === 0;
+			return answer || selected.length || empty ? [{ question: row.question, kind: row.kind, answer,
+				...((selected.length || empty) && { selected }), ...(row.automatic === true && { automatic: true }) }] : [];
+		});
+		if (!answers.length) return;
+		try { pi.appendEntry("codeflare-questionnaire-result", { cancelled: false, answers }); }
+		catch { /* Display history must not interrupt the tool result. */ }
 	});
 	pi.on("session_tree", (_event, context) => updateTodo(context));
 	pi.on("session_compact", (_event, context) => updateTodo(context));
