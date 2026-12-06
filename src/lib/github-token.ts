@@ -582,8 +582,7 @@ async function revokeGithubConnection(env: Env, token: string): Promise<void> {
 async function readGithubGrantForOffboarding(env: Env, kvKey: string, key: CryptoKey | null) {
   try {
     const record = await readCredentialValue<GithubDeployKeys>(env.KV, kvKey, key, true);
-    if ((record?.githubTokenSource === 'app' || record?.githubTokenSource === 'oauth')
-        && record.githubToken !== null && record.githubToken !== undefined && !readConnection(record)) {
+    if ((record?.githubTokenSource === 'app' || record?.githubTokenSource === 'oauth') && !readConnection(record)) {
       throw new CredentialRecordUnreadableError();
     }
     return record;

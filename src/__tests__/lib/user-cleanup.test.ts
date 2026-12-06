@@ -821,28 +821,31 @@ describe('cleanupUserData', () => {
     expect(await mockKV.get(userKey)).toBeNull();
   });
 
-  it.each([
+  it.each(([
     ['deploy-github', 'app'], ['deploy-github', 'oauth'],
     ['deploy-keys', 'app'], ['deploy-keys', 'oauth'],
-  ] as const)('a malformed %s %s bearer stops offboarding and preserves retry data', async (prefix, source) => {
-    const key = `${prefix}:${bucketName}`;
-    const userKey = `user:${email}`;
-    const r2Key = `r2token:${email}`;
-    const record = JSON.stringify({ githubToken: 123, githubTokenSource: source });
-    mockKV._set(userKey, { role: 'user' });
-    mockKV._set(r2Key, { tokenId: 'scoped-retry', bucketName });
-    mockKV._store.set(key, record);
-    const env = createEnv({ GITHUB_APP_CLIENT_ID: 'app-cid', GITHUB_APP_CLIENT_SECRET: 'app-sec',
-      OAUTH_CLIENT_ID: 'oauth-cid', OAUTH_CLIENT_SECRET: 'oauth-sec' });
+  ] as const).flatMap(([prefix, source]) => [123, null, undefined].map(bearer => [prefix, source, bearer] as const)))(
+    'a malformed %s %s bearer (%s) stops offboarding and preserves retry data', async (prefix, source, bearer) => {
+      const key = `${prefix}:${bucketName}`;
+      const userKey = `user:${email}`;
+      const r2Key = `r2token:${email}`;
+      const record = JSON.stringify({ githubToken: bearer, githubTokenSource: source });
+      mockKV._set(userKey, { role: 'user' });
+      mockKV._set(r2Key, { tokenId: 'scoped-retry', bucketName });
+      mockKV._store.set(key, record);
+      const env = createEnv({ GITHUB_APP_CLIENT_ID: 'app-cid', GITHUB_APP_CLIENT_SECRET: 'app-sec',
+        OAUTH_CLIENT_ID: 'oauth-cid', OAUTH_CLIENT_SECRET: 'oauth-sec' });
 
-    await expect(cleanupUserData(email, env)).rejects.toMatchObject({ code: 'user_cleanup_incomplete', statusCode: 503 });
-    expect(await mockKV.get(key, 'text')).toBe(record);
-    expect(await mockKV.get(userKey)).not.toBeNull();
-    expect(await mockKV.get(r2Key, 'json')).toMatchObject({ tokenId: 'scoped-retry' });
-    expect(mockFetch.mock.calls.filter(([url]) => String(url).includes('/applications/'))).toEqual([]);
-    expect(mockEmptyR2Bucket).not.toHaveBeenCalled();
-    expect(mockDeleteScopedR2Token).not.toHaveBeenCalled();
-  });
+      await expect(cleanupUserData(email, env)).rejects.toMatchObject({ code: 'user_cleanup_incomplete', statusCode: 503 });
+      expect(await mockKV.get(key, 'text')).toBe(record);
+      expect(await mockKV.get(userKey)).not.toBeNull();
+      expect(await mockKV.get(r2Key, 'json')).toMatchObject({ tokenId: 'scoped-retry' });
+      expect(mockFetch.mock.calls.filter(([url]) => String(url).includes('/applications/'))).toEqual([]);
+      expect(mockEmptyR2Bucket).not.toHaveBeenCalled();
+      expect(mockDeleteScopedR2Token).not.toHaveBeenCalled();
+      expect(mockFetch).not.toHaveBeenCalledWith(expect.stringContaining(`/r2/buckets/${bucketName}`),
+        expect.objectContaining({ method: 'DELETE' }));
+    });
 
   it.each(['deploy-keys', 'deploy-github'])('an unreadable %s record stops offboarding and preserves retry data', async prefix => {
     const key = `${prefix}:${bucketName}`;
