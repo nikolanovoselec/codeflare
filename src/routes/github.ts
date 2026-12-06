@@ -31,6 +31,7 @@ import {
   readGithubSignInUrl,
   resolveGithubToken,
   GITHUB_REFRESH_UNAVAILABLE,
+  type GithubGrantDiagnostic,
   type GithubGrantOutcome,
   disconnectGithub,
   connectStateSecret,
@@ -43,11 +44,12 @@ type GithubPanelOutcome = GithubGrantOutcome | 'status_lookup_failed' | 'grant_l
   | 'credential_rejected' | 'upstream_http_error' | 'upstream_transport_error' | 'upstream_response_error';
 
 function logGithubPanelOutcome(requestId: string | undefined, operation: 'status' | 'repos' | 'owned-repo-counts',
-  outcome: GithubPanelOutcome, upstreamStatus?: number, grantRevision?: string): void {
+  outcome: GithubPanelOutcome, upstreamStatus?: number, diagnostic?: GithubGrantDiagnostic & { alreadyRenewed?: boolean }): void {
   const fields = { ...(requestId && { requestId }), operation, outcome,
-    ...(upstreamStatus !== undefined && { upstreamStatus }), ...(grantRevision && { grantRevision }) };
-  if (operation !== 'repos' && outcome === 'grant_unavailable') logger.info('GitHub panel outcome', fields);
-  else logger.warn('GitHub panel outcome', fields);
+    ...(upstreamStatus !== undefined && { upstreamStatus }), ...diagnostic };
+  if ((operation !== 'repos' && outcome === 'grant_unavailable') || outcome === 'refresh_persisted' || outcome === 'refresh_reused_concurrent') {
+    logger.info('GitHub panel outcome', fields);
+  } else logger.warn('GitHub panel outcome', fields);
 }
 
 const REPOS_PER_PAGE = 50;
@@ -193,7 +195,8 @@ app.get('/repos', reposRateLimiter, async (c) => {
 
   const bucketName = c.get('bucketName');
   const refreshUnavailable = () => c.json({ error: 'GitHub token refresh temporarily unavailable.', code: 'GITHUB_REFRESH_UNAVAILABLE' }, 503);
-  const report = (outcome: GithubPanelOutcome, status?: number) => logGithubPanelOutcome(c.get('requestId'), 'repos', outcome, status);
+  const report = (outcome: GithubPanelOutcome, status?: number, diagnostic?: GithubGrantDiagnostic) =>
+    logGithubPanelOutcome(c.get('requestId'), 'repos', outcome, status, diagnostic);
   const grant = await resolveGithubToken(c.env, bucketName, undefined, report).catch(() => {
     report('grant_lookup_failed');
     throw new Error('GitHub repository credential lookup failed');
@@ -224,7 +227,8 @@ app.get('/repos', reposRateLimiter, async (c) => {
   let upstream: Response;
   let priorRejection: Response | undefined;
   let attemptedGrant = grant;
-  const reportRejection = () => logGithubPanelOutcome(c.get('requestId'), 'repos', 'credential_rejected', 401, attemptedGrant.grantRevision);
+  const reportRejection = () => logGithubPanelOutcome(c.get('requestId'), 'repos', 'credential_rejected', 401,
+    { ...attemptedGrant.diagnostic, alreadyRenewed: attemptedGrant.renewed });
   let phase: 'transport' | 'renewal' = 'transport';
   try {
     upstream = await fetchRepos(grant.accessToken);
@@ -241,7 +245,8 @@ app.get('/repos', reposRateLimiter, async (c) => {
       }
     }
   } catch {
-    report(phase === 'renewal' ? 'grant_lookup_failed' : 'upstream_transport_error');
+    if (phase === 'renewal') report('grant_lookup_failed', undefined, { ...grant.diagnostic, refreshTrigger: 'rejection' });
+    else report('upstream_transport_error');
     return c.json({ error: 'Failed to reach GitHub', code: 'UPSTREAM_ERROR' }, 502);
   }
   if (!upstream.ok) {
