@@ -579,17 +579,37 @@ describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
         assert.equal(replacement.thinkingLevel, 'medium');
         assert.deepEqual(messages, []);
       } finally { replacement.dispose(); }
-      const failedHint = SessionManager.create(fixture.home, join(fixture.home, 'sessions'));
-      failedHint.appendCustomEntry('codeflare:implicit-chat-start');
-      boundPath = failedHint.getSessionFile();
-      writeFileSync(boundPath, [failedHint.getHeader(), ...failedHint.getEntries()].map(entry => JSON.stringify(entry)).join('\n') + '\n');
-      writeFileSync(join(fixture.home, 'enterprise-pi-startup.json'), JSON.stringify({ defaultModel: 'removed-route' }));
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const { session: unselected } = await start({ sessionManager: SessionManager.open(boundPath) });
+      const hintPath = join(fixture.home, 'enterprise-pi-startup.json');
+      const openBound = async () => {
+        const { session: bound } = await start({ sessionManager: SessionManager.open(boundPath) });
+        await bound.bindExtensions({ mode: 'rpc', uiContext: { notify: message => messages.push(message) } });
+        return bound;
+      };
+      for (const replace of [false, true]) {
+        const failedHint = SessionManager.create(fixture.home, join(fixture.home, 'sessions'));
+        failedHint.appendCustomEntry('codeflare:implicit-chat-start');
+        boundPath = failedHint.getSessionFile();
+        writeFileSync(boundPath, [failedHint.getHeader(), ...failedHint.getEntries()].map(entry => JSON.stringify(entry)).join('\n') + '\n');
+        writeFileSync(hintPath, JSON.stringify({ defaultModel: 'removed-route' }));
+        const unselected = await openBound();
         try {
-          await unselected.bindExtensions({ mode: 'rpc', uiContext: { notify: message => messages.push(message) } });
           assert.deepEqual(messages.splice(0), ['Managed Pi startup model unavailable']);
+          if (replace) {
+            await unselected.setModel(authorized);
+            unselected.setThinkingLevel('xhigh');
+          }
         } finally { unselected.dispose(); }
+        if (!replace) {
+          rmSync(hintPath);
+          (await openBound()).dispose();
+          writeFileSync(hintPath, JSON.stringify({ defaultModel: nativeHandle, defaultThinkingLevel: 'xhigh' }));
+        }
+        const recovered = await openBound();
+        try {
+          assert.equal(recovered.model?.id, nativeHandle);
+          assert.equal(recovered.thinkingLevel, 'xhigh');
+          assert.deepEqual(messages, []);
+        } finally { recovered.dispose(); }
       }
       const explicit = await start({ model: authorized, thinkingLevel: 'high',
         sessionManager: SessionManager.inMemory(fixture.home) });

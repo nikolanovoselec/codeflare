@@ -70,14 +70,21 @@ export function registerBoundPiStartup(pi: ExtensionAPI, owns: (ctx: ExtensionCo
     const reasoning = branch.findLast((entry, index) => entry.type === 'thinking_level_change'
       && (index < selectedIndex || !ignored.has(entry.id)));
     const saved = selected?.type === 'model_change';
+    const implicit = branch.some(entry => entry.type === 'custom' && entry.customType === 'codeflare:implicit-chat-start');
+    const ignoreStartup = () => {
+      if (startup.length) pi.appendEntry('codeflare:unavailable-startup-selection', startup);
+    };
     const selection = saved ? { provider: selected.provider, modelId: selected.modelId,
       level: reasoning?.type === 'thinking_level_change' ? reasoning.thinkingLevel : undefined }
-      : branch.some(entry => entry.type === 'custom' && entry.customType === 'codeflare:implicit-chat-start') ? managedHint() : undefined;
-    if (!selection) return;
+      : implicit ? managedHint() : undefined;
+    if (!selection) {
+      if (implicit && ignored.size) ignoreStartup();
+      return;
+    }
     const model = ctx.modelRegistry.find(selection.provider, selection.modelId);
     if (!model || !await pi.setModel(model).catch(() => false)) {
       // Do not mistake Pi's fallback for a user choice on the next reopen.
-      if (startup.length) pi.appendEntry('codeflare:unavailable-startup-selection', startup);
+      ignoreStartup();
       ctx.ui.notify(saved ? 'Saved Pi model unavailable' : 'Managed Pi startup model unavailable', 'error');
       return;
     }

@@ -348,8 +348,13 @@ async function checkVitest(args, tail) {
   if (nodeSuite && (resolve(process.cwd()) !== root || await realpath(join(root, configName)) !== join(root, configName)
     || !(await stat(join(root, configName))).isFile())) throw new Error('--node-suite requires the repository-root Vitest Node config');
   const image = '/opt/codeflare/npm-tools';
-  const localRequire = createRequire(join(await realpath(process.cwd()), 'package.json'));
-  const resolveApi = async (require, boundary) => {
+  let owner = await realpath(process.cwd());
+  while (owner !== root && !await readable(join(owner, 'package.json'))) owner = dirname(owner);
+  const manifestPath = join(owner, 'package.json');
+  const manifest = await readable(manifestPath) ? JSON.parse(await readFile(manifestPath, 'utf8')) : {};
+  const declared = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
+    .some(field => typeof manifest[field]?.vitest === 'string');
+  const resolveApi = async (require, boundary, packageDir, allowHoist) => {
     let candidate;
     try { candidate = require.resolve('vitest/node'); }
     catch (error) { if (error.code === 'MODULE_NOT_FOUND') return; throw error; }
@@ -357,15 +362,16 @@ async function checkVitest(args, tail) {
     for (let directory = dirname(candidate); ; directory = dirname(directory)) {
       if (directory === boundary) break;
       if (directory === dirname(directory)) return;
-      if (directory !== candidate && directory.endsWith('/node_modules')) {
+      if (directory === join(packageDir, 'node_modules')
+        || (allowHoist && directory.endsWith('/node_modules') && packageDir.startsWith(`${dirname(directory)}/`))) {
         const rel = relative(directory, api);
         if (rel && !rel.startsWith('..') && !parse(rel).root
           && !relative(boundary, directory).startsWith('..')) return api;
       }
     }
   };
-  const localApi = await resolveApi(localRequire, root);
-  const api = localApi ?? await resolveApi(createRequire(join(image, 'package.json')), image);
+  const localApi = await resolveApi(createRequire(manifestPath), root, owner, declared);
+  const api = localApi ?? await resolveApi(createRequire(join(image, 'package.json')), image, image, false);
   if (!api) throw new Error('no repository-local or image-bundled Vitest is installed; no runtime download');
   // Vitest CLI filters are substring matches. Select one exact physical file
   // and refuse ambiguous multi-project matches instead of running more tests.

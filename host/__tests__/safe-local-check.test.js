@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -64,7 +65,12 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
   it('bounds tail drain when a detached helper still holds the output pipe', () => {
     const root = fixture('unused');
     const helperPid = join(root, 'helper.pid');
-    writeFileSync(join(root, 'held-pipe.test.mjs'), `
+    const pkg = join(root, 'node_modules', 'vitest');
+    mkdirSync(pkg);
+    writeFileSync(join(pkg, 'package.json'), JSON.stringify({ type: 'module', exports: { './node': './node.js' } }));
+    writeFileSync(join(root, 'held-pipe.test.mjs'), '');
+    writeFileSync(join(pkg, 'node.js'), `
+      export function createVitest() {}
       import { spawn } from 'node:child_process';
       import { writeFileSync } from 'node:fs';
       const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)'], {
@@ -76,7 +82,7 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
     `);
     const start = Date.now();
     try {
-      const result = run(root, ['node-test', '--tail=8', 'held-pipe.test.mjs'], {
+      const result = run(root, ['vitest', '--tail=8', 'held-pipe.test.mjs'], {
         SAFE_LOCAL_CHECK_TIMEOUT_MS: '1000', HELPER_PID: helperPid,
       });
       assert.equal(result.status, 124, result.stderr);
@@ -134,6 +140,7 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
     const nested = join(root, 'packages', 'app');
     const nestedPkg = join(nested, 'node_modules', 'vitest');
     mkdirSync(nestedPkg, { recursive: true });
+    writeFileSync(join(nested, 'package.json'), '{}');
     for (const name of ['package.json', 'node.js']) {
       writeFileSync(join(nestedPkg, name), readFileSync(join(pkg, name), 'utf8').replace('selected test ran', 'nested test ran'));
     }
@@ -141,6 +148,11 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
     const nestedRun = run(nested, ['vitest', '--tail=1', 'selected.test.ts']);
     assert.equal(nestedRun.status, 0, nestedRun.stderr);
     assert.equal(nestedRun.stdout, 'nested test ran\n');
+    rmSync(nestedPkg, { recursive: true });
+    writeFileSync(join(nested, 'package.json'), JSON.stringify({ devDependencies: { vitest: '5.1.2' } }));
+    const hoisted = run(nested, ['vitest', '--tail=1', 'selected.test.ts']);
+    assert.equal(hoisted.status, 0, hoisted.stderr);
+    assert.equal(hoisted.stdout, 'selected test ran\n');
   });
 
   it('runs full-project Oxlint through the repository-local binary at low priority', () => {

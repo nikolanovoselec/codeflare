@@ -1597,7 +1597,7 @@ it('REQ-SESSION-043: a Host that never responds reaches the merge observation de
   } finally { timeouts.mockRestore(); }
 });
 
-it.each(['merged', 'skipped'] as const)('REQ-SESSION-043: readback grace requires a verified receipt (%s)', async reply => {
+it.each([['merged', true], ['skipped', true], ['skipped', false]] as const)('REQ-SESSION-043: readback grace requires a verified receipt (%s, wall deadline crossed: %s)', async (reply, wallExpired) => {
   const f = rig();
   const A = await f.create(a, { holdMerge: true });
   const writeClock = new AbortController();
@@ -1610,7 +1610,7 @@ it.each(['merged', 'skipped'] as const)('REQ-SESSION-043: readback grace require
     await vi.waitFor(() => expect(f.trace).toContain(`${a}:merge`));
     const job = (await repository.getSession(f.owner, a))!.shutdown!;
     expect(job.deadline).toBeGreaterThan(Date.now());
-    const time = vi.spyOn(Date, 'now').mockReturnValue(job.deadline! + 1);
+    const time = wallExpired ? vi.spyOn(Date, 'now').mockReturnValue(job.deadline! + 1) : undefined;
     try {
       writeClock.abort(new DOMException('Write deadline expired', 'TimeoutError'));
       A.merge.release(reply); // Host earned the receipt before the write cutoff.
@@ -1619,7 +1619,7 @@ it.each(['merged', 'skipped'] as const)('REQ-SESSION-043: readback grace require
         lifecycleState: 'stopped', shutdown: reply === 'merged' ? { phase: 'merged', mergeVerified: true, snapshotId }
           : { phase: 'memory-not-merged', mergeDiagnostic: 'merge-acknowledgement:unverified', snapshotId },
       }));
-    } finally { time.mockRestore(); }
+    } finally { time?.mockRestore(); }
     const stopped = (await repository.getSession(f.owner, a))!;
     const resumed = await repository.start(f.owner, a, stamp, stopped.lifecycleGeneration, stopped.shutdown);
     expect(resumed?.mergedSnapshotId).toBe(reply === 'merged' ? snapshotId : undefined);
