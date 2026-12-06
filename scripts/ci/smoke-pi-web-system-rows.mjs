@@ -1399,7 +1399,7 @@ async function verifyStockTranscriptControls(child, origin) {
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter });
   };
   const inputOffset = sessionWrites.length;
-  for (const [state, text] of [['active', 'update, consolidate and list active todo tasks'], ['none', 'create todos from open tasks or pending issues']]) {
+  for (const [state, text] of [['active', 'update, consolidate and list todo tasks'], ['none', 'create todos from open tasks and pending issues']]) {
     await page(`document.documentElement.dataset.codeflareTodoState = ${JSON.stringify(state)};`);
     await until('Todo reflects confirmed open work', () => page(`!${workflowButton('Todo')}?.disabled && ${workflowButton('Todo')}?.getAttribute('aria-pressed') === '${state === 'active'}'`), Boolean);
     await press(workflowButton('Todo'));
@@ -1410,10 +1410,10 @@ async function verifyStockTranscriptControls(child, origin) {
     await page(`(${workflowEditor}).replaceText('');`);
   }
   await page(`(${workflowEditor}).replaceText('Keep my task note'); ${workflowButton('Todo')}.click();`);
-  assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep my task note\ncreate todos from open tasks or pending issues');
+  assert.equal(await page(`(${workflowEditor}).view.state.doc.toString()`), 'Keep my task note\ncreate todos from open tasks and pending issues');
   await page(`(${workflowEditor}).replaceText('');`);
   assert.deepEqual(sessionWrites.slice(inputOffset), [], 'Todo prefill never submits a prompt');
-  const goalDraft = '/goal execute open tasks without scope expansion';
+  const goalDraft = '/goal execute open tasks without scope expansion, update and close finished tasks as you progress';
   await press(workflowButton('Goal'));
   await until('Goal prefill keeps focus and puts the cursor after the command', () => page(`(() => {
     const view = (${workflowEditor})?.view;
