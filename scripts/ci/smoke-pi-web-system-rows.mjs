@@ -344,19 +344,27 @@ try {
     }
   };
   if (!dimensions(editor.querySelector('.editor-chat-navigation'))[0]) throw Error('stock composer jumps missing');
-  editor.adoptedStyleSheets = [...editor.adoptedStyleSheets, sheet];
   const prompt = editor.querySelector('.markdown-editor');
+  editor.activeElement?.blur();
   const restingBorder = getComputedStyle(prompt).borderColor;
-  composer.focusInput();
+  editor.adoptedStyleSheets = [...editor.adoptedStyleSheets, sheet];
+  const checkPromptOutline = (accent, focused) => {
+    const style = getComputedStyle(prompt);
+    if (prompt.matches(':focus-within') !== focused || style.outlineColor !== accent
+      || style.outlineStyle === 'none' || parseFloat(style.outlineWidth) <= 0) {
+      throw Error('The prompt must show the current Codeflare accent with focus=' + focused);
+    }
+    return parseFloat(style.outlineWidth);
+  };
   for (const accent of ['rgb(0, 186, 255)', 'rgb(255, 120, 0)']) {
     document.documentElement.style.setProperty('--codeflare-prompt-focus', accent);
-    const style = getComputedStyle(prompt);
-    if (style.outlineColor !== accent || style.outlineStyle === 'none' || parseFloat(style.outlineWidth) <= 0) {
-      throw Error('The focused prompt must have a visible outline in the current Codeflare accent');
-    }
+    const restingWidth = checkPromptOutline(accent, false);
+    composer.focusInput();
+    if (checkPromptOutline(accent, true) <= restingWidth) throw Error('The prompt must still indicate keyboard focus');
+    editor.activeElement?.blur();
+    checkPromptOutline(accent, false);
+    if (getComputedStyle(prompt).borderColor !== restingBorder) throw Error('The prompt border must remain unchanged');
   }
-  editor.activeElement?.blur();
-  if (getComputedStyle(prompt).borderColor !== restingBorder) throw Error('The unfocused prompt border must remain unchanged');
   document.documentElement.style.removeProperty('--codeflare-prompt-focus');
   const jumps = editor.querySelector('.editor-chat-navigation');
   jumps.querySelector('button').focus();

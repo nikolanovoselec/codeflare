@@ -2025,7 +2025,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 4. The active Codeflare theme has a dark, 80%-transparent base. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::--pi-bg = #18181833 --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 5. The active Codeflare theme visually distinguishes user messages from agent replies. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::--pi-chat-user-bg = #00baff30 --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-6. In Chat, the focused prompt outline follows the active Codeflare accent, including changes while Chat stays open. The unfocused border is unchanged. <!-- @impl: web-ui/src/components/PiWebChat.tsx::updatePromptAccent --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (updates the retained Stock Chat document when the shell accent changes) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-accent-preferences -->
+6. The Chat prompt outline always follows the active Codeflare accent, including changes while Chat stays open. The outline thickens on focus without changing the border. <!-- @impl: web-ui/src/components/PiWebChat.tsx::updatePromptAccent --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (The prompt must show the current Codeflare accent with focus=) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (updates the retained Stock Chat document when the shell accent changes) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-accent-preferences -->
 
 7. With the Codeflare theme active, Files’ Highlighted preview uses distinct colors for TOML sections, strings, numbers, and plain text. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::--pi-syntax-keyword = #58a6ff --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 
@@ -2035,7 +2035,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Dependencies:** [REQ-AGENT-274](#req-agent-274-stock-pi-chat-controls)
 
-**Verification:** Automated: [Stock preview rendering](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout), [Prompt focus accent](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
+**Verification:** Automated: [Stock preview rendering](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout), [Prompt outline accent](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
 
 **Status:** Planned
 

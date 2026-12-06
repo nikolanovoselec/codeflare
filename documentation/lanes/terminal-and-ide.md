@@ -320,7 +320,7 @@ Dismiss the keyboard and compare the frame bounds to the starting size. Check th
 
 #### Check accent preferences
 
-For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme), focus the Vibe prompt and check that its outline matches the active Codeflare accent. Change the accent without reopening Chat, then focus and blur the prompt: the outline uses the new accent and the unfocused border stays unchanged.
+For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme), check that the Vibe prompt outline matches the active Codeflare accent before focusing the prompt, while focused, and after blurring it. Change the accent without reopening Chat and repeat. The outline thickens on focus; the border and layout stay unchanged.
 
 For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui), confirm the fresh-browser accent is `#00BAFF`. Save a custom accent and reload to verify it persists. Choose **Reset** in Appearance and confirm the accent returns to `#00BAFF`.
 

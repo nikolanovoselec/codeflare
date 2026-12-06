@@ -58,7 +58,14 @@
   display: none;
 }
 
+:host(prompt-editor) .markdown-editor {
+  outline: 1px solid var(--codeflare-prompt-focus, var(--pi-accent));
+  outline-offset: -1px;
+}
+
 :host(prompt-editor) .markdown-editor:focus-within {
+  outline-width: 2px;
+  outline-offset: -2px;
   outline-color: var(--codeflare-prompt-focus, var(--pi-accent));
 }
 
