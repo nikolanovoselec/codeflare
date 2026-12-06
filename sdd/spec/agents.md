@@ -2073,7 +2073,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
 
-**Verification:** Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Automated: [Pi Web browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs), [nested result record](../../host/__tests__/pi-web-native-stop.test.js). Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Implemented
 

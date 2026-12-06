@@ -120,7 +120,7 @@ describe('Vibe attention recovery', () => {
       Object.defineProperty(frame, 'contentDocument', { value: doc });
       fireEvent.load(frame);
       for (let i = 0; i < 3; i++) {
-        clients.at(-1)?.close();
+        clients[clients.length - 1]?.close();
         await vi.advanceTimersByTimeAsync(3000);
       }
       expect(clients).toHaveLength(3);

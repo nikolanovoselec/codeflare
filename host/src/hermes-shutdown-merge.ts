@@ -52,7 +52,10 @@ function candidate(value: Store<Uint8Array>): Store<Uint8Array> {
   });
 }
 
-type FileDiff = { added: string[]; removed: string[]; delta: string[] };
+type FileDiff = { added: string[]; removed: string[]; delta: string[]; alreadyPresent: number[] };
+const defectFields = { missing: 'delta', lost: 'removed', unsupported: 'added' } as const;
+const defectInstructions = { missing: 'Retain the essential saved fact', lost: 'Restore the unrelated existing fact',
+  unsupported: 'Correct or remove the unsupported, contradictory or misplaced addition' } as const;
 type FileAgent = { run(correction?: string): Promise<void>; close(): void };
 
 /** Each agent edits one preseeded stage. Only the merge coordinator can publish. */
@@ -62,7 +65,7 @@ export async function stageHermesCandidates(input: {
   signal: AbortSignal;
   openAgent(input: { file: File; master: string; changes: string[]; directory: string; signal: AbortSignal;
     edit(before: string | null, after: string): void }): FileAgent | Promise<FileAgent>;
-  verify(diffs: Partial<Store<FileDiff>>, signal: AbortSignal): Promise<Partial<Store<string>>> | Partial<Store<string>>;
+  verify(diffs: Partial<Store<FileDiff>>, signal: AbortSignal, recheck?: Partial<Store<string>>): Promise<unknown> | unknown;
 }): Promise<Store<Uint8Array>> {
   input.signal.throwIfAborted();
   const directory = await mkdtemp(join(tmpdir(), 'hermes-merge-'));
@@ -86,32 +89,18 @@ export async function stageHermesCandidates(input: {
     signal.throwIfAborted();
     return mapFiles(file => agents.has(file) ? readFileSync(stages[file]) : originals[file]);
   };
-  const review = async (output: Store<Uint8Array>) => {
-    const diffs: Partial<Store<FileDiff>> = {};
-    const repairs: Partial<Store<string>> = {};
-    for (const file of eligible) {
-      const after = decode(output[file]);
-      if (after.length > maxUnits) {
-        repairs[file] = `Shorten this file to ${maxUnits} UTF-16 units without dropping distinct durable facts.`;
-        continue;
-      }
-      if (originals[file].equals(output[file])) {
-        // A file agent can leave its stage unchanged, but its delta may still
-        // contain an essential fact that should survive consolidation.
-        diffs[file] = { added: [], removed: [], delta: input.changes[file] };
-        continue;
-      }
-      const old = new Set(entries(input.masters[file])), next = new Set(entries(after));
-      diffs[file] = { added: [...next].filter(entry => !old.has(entry)), removed: [...old].filter(entry => !next.has(entry)),
-        delta: input.changes[file] };
-    }
-    const found = Object.keys(diffs).length ? await input.verify(diffs, signal) : {};
+  const diff = (file: File, output: Store<Uint8Array>): FileDiff => {
+    const old = new Set(entries(input.masters[file])), next = new Set(entries(decode(output[file])));
+    const matching = new Set([...old].map(comparable));
+    const delta = input.changes[file];
+    return { added: [...next].filter(entry => !old.has(entry)), removed: [...old].filter(entry => !next.has(entry)),
+      delta, alreadyPresent: delta.flatMap((entry, index) => matching.has(comparable(entry)) ? [index] : []) };
+  };
+  const review = async (diffs: Partial<Store<FileDiff>>, recheck?: Partial<Store<string>>) => {
+    const found = Object.keys(diffs).length ? await input.verify(diffs, signal, recheck) : {};
     signal.throwIfAborted();
-    for (const [file, issue] of Object.entries(found)) {
-      if (!Object.hasOwn(diffs, file) || typeof issue !== 'string' || !issue.trim()) throw new Error('Invalid Hermes verification result');
-      repairs[file as File] = issue;
-    }
-    return repairs;
+    if (!found || typeof found !== 'object' || Array.isArray(found)) throw new Error('Invalid Hermes verification result');
+    return Object.entries(found);
   };
   try {
     await group(eligible.map(async file => {
@@ -145,11 +134,33 @@ export async function stageHermesCandidates(input: {
       await run();
     }));
     let output = snapshot();
-    const repairs = await review(output);
-    if (Object.keys(repairs).length) {
-      await group(eligible.flatMap(file => repairs[file] ? [agents.get(file)!(repairs[file])] : []));
-      output = snapshot();
-      if (Object.keys(await review(output)).length) throw new Error('Hermes verification failed after repair');
+    const diffs: Partial<Store<FileDiff>> = {};
+    const repairs: Partial<Store<string>> = {};
+    for (const file of eligible) {
+      if (decode(output[file]).length > maxUnits) {
+        repairs[file] = `Shorten this file to ${maxUnits} UTF-16 units without dropping distinct durable facts.`;
+      } else diffs[file] = diff(file, output);
+    }
+    for (const [file, issue] of await review(diffs)) {
+      const evidence = Object.hasOwn(diffs, file) ? diffs[file as File] : undefined;
+      if (!evidence || !issue || typeof issue !== 'object' || Array.isArray(issue) || Object.keys(issue).length !== 2) {
+        throw new Error('Invalid Hermes verification result');
+      }
+      const { code, index } = issue as { code?: unknown; index?: unknown };
+      if (typeof code !== 'string' || !Object.hasOwn(defectFields, code) || typeof index !== 'number' || !Number.isSafeInteger(index)
+        || index < 0) throw new Error('Invalid Hermes defect reference');
+      const defect = code as keyof typeof defectFields;
+      const entry = evidence[defectFields[defect]][index];
+      if (entry === undefined) throw new Error('Invalid Hermes defect reference');
+      repairs[file as File] = `${defectInstructions[defect]}: ${JSON.stringify(entry)}`;
+    }
+    const repaired = eligible.filter(file => repairs[file] !== undefined);
+    if (repaired.length) {
+      await group(repaired.map(file => agents.get(file)!(repairs[file])));
+      output = candidate(snapshot());
+      const targeted: Partial<Store<FileDiff>> = {};
+      for (const file of repaired) targeted[file] = diff(file, output);
+      if ((await review(targeted, repairs)).length) throw new Error('Hermes verification failed after repair');
     }
     return candidate(output);
   } finally {

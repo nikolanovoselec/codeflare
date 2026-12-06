@@ -169,7 +169,7 @@ describe('REQ-MEM-044: staged file agents', () => {
         const agent = { async run(correction) {
           if (correction) {
             assert.equal(sessions.get(file), agent);
-            assert.equal(correction, 'Remove the unsupported entry');
+            assert.match(correction, /Unsupported claim/);
             repaired.push(file);
             edit('Unsupported claim', drafts[file]);
           } else {
@@ -180,11 +180,17 @@ describe('REQ-MEM-044: staged file agents', () => {
         sessions.set(file, agent);
         return agent;
       },
-      async verify(diffs) {
+      async verify(diffs, _signal, recheck) {
         assert.deepEqual(f.writes(), []);
+        if (recheck) {
+          assert.deepEqual(Object.keys(diffs), [project]);
+          assert.deepEqual(Object.keys(recheck), [project]);
+          assert.deepEqual(diffs[project].added, [drafts[project]]);
+          return {};
+        }
         assert.equal(diffs[user].added[0], drafts[user]);
         assert.deepEqual(diffs[user].removed, []);
-        return diffs[project].added.includes('Unsupported claim') ? { [project]: 'Remove the unsupported entry' } : {};
+        return { [project]: { code: 'unsupported', index: 0 } };
       },
     }));
     await Promise.race([started.promise, attempt.then(() => assert.fail('merge settled before four agents could start'))]);
@@ -205,7 +211,7 @@ describe('REQ-MEM-044: staged file agents', () => {
         return { async run(correction) { assert.equal(correction, undefined); }, close() {} };
       },
       verify(diffs) {
-        assert.deepEqual(diffs, { [project]: { added: [], removed: [], delta: ['One-off terminal detail.'] } });
+        assert.deepEqual(diffs, { [project]: { added: [], removed: [], delta: ['One-off terminal detail.'], alreadyPresent: [] } });
         return {};
       },
     }));
@@ -237,10 +243,40 @@ describe('REQ-MEM-044: staged file agents', () => {
       openAgent: ({ edit }) => ({ async run(correction) {
         if (correction) edit(null, essential);
       }, close() {} }),
-      verify: diffs => diffs[project]?.added.includes(essential) ? {} : { [project]: `Keep ${essential}` },
+      verify: diffs => diffs[project]?.added.includes(essential) ? {} : { [project]: { code: 'missing', index: 0 } },
     }));
     assertPublished(f, result, id, { ...original, [project]: essential });
   });
+
+  test('verification distinguishes an already-present delta from a missing fact', async () => {
+    const known = 'Never publish an unsigned lab manifest.';
+    const prior = all({ ...original, [project]: metadata(known) });
+    const f = fixture({ initial: prior }), id = source(1);
+    f.saved(id, original, { ...original, [project]: known });
+    const outcome = await f.run(id, request => merge.stageHermesCandidates({ ...request,
+      openAgent: () => ({ async run(correction) { assert.equal(correction, undefined); }, close() {} }),
+      verify(diffs) {
+        assert.deepEqual(diffs[project].alreadyPresent, [0]);
+        return {};
+      },
+    }));
+    assertPublished(f, outcome, id, prior);
+  });
+
+  for (const defect of ['Do not copy the other file secret', { code: 'missing', index: 7 },
+    { code: 'missing', index: 0, text: 'Do not copy the other file secret' }]) {
+    test('an invalid joint verdict cannot send repair instructions or publish', async () => {
+      const f = fixture({ initial: original }), id = source(1);
+      f.saved(id, original, { ...original, [project]: 'Verified fixture fact' });
+      const turns = [];
+      const outcome = await f.run(id, request => merge.stageHermesCandidates({ ...request,
+        openAgent: () => ({ async run(correction) { turns.push(correction); }, close() {} }),
+        verify: () => ({ [project]: defect }),
+      }));
+      assert.deepEqual(turns, [undefined]);
+      assertUnpublished(f, outcome, original);
+    });
+  }
 
   test('an unresolved defect after one repair never transfers a staged file', async () => {
     const f = fixture({ initial: original }), id = source(1);
@@ -253,7 +289,7 @@ describe('REQ-MEM-044: staged file agents', () => {
           repaired = true;
         } else edit(null, 'Unsupported claim');
       }, close() {} }),
-      verify: () => ({ [project]: 'Remove unsupported claim' }),
+      verify: () => ({ [project]: { code: 'unsupported', index: 0 } }),
     }));
     assert.equal(repaired, true);
     assertUnpublished(f, outcome, original);
@@ -339,7 +375,7 @@ describe('REQ-MEM-044 AC3: fixed deadline and cancellation', () => {
           edit(null, 'Incorrect');
         }
       }, close() {} }),
-      verify: () => ({ [project]: 'Restore the verified fact' }),
+      verify: () => ({ [project]: { code: 'missing', index: 0 } }),
     }), { deadline });
     assert.equal(repairStartedAt, deadline - 1);
     assertUnpublished(f, result, original);

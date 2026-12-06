@@ -775,13 +775,44 @@ const { WebSocketServer } = stockRequire('ws');
 const triageSockets = new WebSocketServer({ noServer: true });
 const triageReport = { role: 'custom', customType: 'pr-boundary-triage-report', entryId: 'triage-report',
   content: '## PR boundary — joint triage\n\n| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |\n|---|---|---|---|---|\n| Stop diagnostics | Confirmed | Add request ID \\| stage | Narrow | fix: Diagnose admission |' };
-const questionnaireResults = [
-  { role: 'toolResult', toolName: 'ask_user_question', toolCallId: 'questionnaire-call',
-    entryId: 'answered-questionnaire', isError: false, content: [{ type: 'text', text: 'Raw questionnaire tool output' }],
-    details: { cancelled: false, answers: [{ question: 'Choose a color?', kind: 'option', answer: 'Blue' }] } },
-  { role: 'custom', customType: 'codeflare-questionnaire-result', entryId: 'nested-questionnaire',
-    details: { cancelled: false, answers: [{ question: 'What should we call it?', kind: 'custom', answer: 'Actual custom answer' }] } },
-];
+const { historyMessagesFromEntries } = await import(new URL('../server/sessions/transcriptMessages.js', client));
+const directQuestionnaire = { role: 'toolResult', toolName: 'ask_user_question', toolCallId: 'questionnaire-call',
+  isError: false, timestamp: Date.parse(created), content: [{ type: 'text', text: 'Raw questionnaire tool output' }],
+  details: { cancelled: false, answers: [
+    { question: 'Choose a color?', kind: 'option', answer: 'Blue', automatic: true },
+    { question: 'Choose any extras?', kind: 'multi', answer: null, selected: [] },
+  ] } };
+const nestedQuestionnaire = { cancelled: false, answers: [
+  { question: 'What should we call it?', kind: 'custom', answer: 'Actual custom answer' },
+  { question: 'Choose any tags?', kind: 'multi', answer: null, selected: [] },
+] };
+let questionnaireHistory = async () => [];
+async function savedQuestionnaireFixture(directory) {
+  const { SessionManager } = await import('/opt/codeflare/npm-tools/node_modules/@earendil-works/pi-coding-agent/dist/index.js');
+  const path = join(directory, 'questionnaire.jsonl');
+  // Use native transcript entries, then reopen with the public SDK before
+  // sending either saved history or the nested live entry through Pi Web's projector.
+  const header = { type: 'session', version: 3, id: bound, timestamp: created, cwd };
+  const values = [
+    { type: 'message', message: directQuestionnaire },
+    { type: 'custom', customType: 'codeflare-questionnaire-result', data: nestedQuestionnaire },
+    { type: 'message', message: { ...directQuestionnaire, toolCallId: 'cancelled-questionnaire',
+      details: { cancelled: true, answers: [{ question: 'Cancelled fixture?', kind: 'custom', answer: 'Unsubmitted draft' }] } } },
+  ];
+  await writeFile(path, [header, ...values.map((entry, index) => ({ id: `row${index}`, parentId: index ? `row${index - 1}` : null,
+    timestamp: created, ...entry }))].map(value => JSON.stringify(value)).join('\n') + '\n');
+  return async () => {
+    const branch = SessionManager.open(path).getBranch();
+    const previous = process.env.CODEFLARE_PI_WEB_DAEMON;
+    try {
+      process.env.CODEFLARE_PI_WEB_DAEMON = '1';
+      return historyMessagesFromEntries(branch);
+    } finally {
+      if (previous === undefined) delete process.env.CODEFLARE_PI_WEB_DAEMON;
+      else process.env.CODEFLARE_PI_WEB_DAEMON = previous;
+    }
+  };
+}
 const stopRequests = [];
 const modelWrites = [];
 const workflowCommands = [];
@@ -927,11 +958,11 @@ const server = createServer(async (req, res) => {
       { role: 'custom', customType: 'pr-boundary-fix-follow-up', entryId: 'triage-fix', display: false, content: 'Internal FIX handoff fixture' },
       { role: 'custom', customType: 'unrelated-diagnostic', entryId: 'other-diagnostic', content: 'Unrelated system fixture' },
       // The same committed live row is returned at the saved tail after reconnect.
-      ...(reviewTriageSaved ? [triageReport, ...questionnaireResults] : []),
+      ...(reviewTriageSaved ? [triageReport, ...await questionnaireHistory()] : []),
     ] : [];
     const includesReport = messages.includes(triageReport);
     if (includesReport) reportSnapshots++;
-    res.end(JSON.stringify({ page: { messages, start: 0, total: messages.length }, status, seq: includesReport ? 3 : 0, partial: null }));
+    res.end(JSON.stringify({ page: { messages, start: 0, total: messages.length }, status, seq: includesReport ? 4 : 0, partial: null }));
     return;
   }
   if (req.method === 'POST' && prefix === attachment && scoped === `api/machines/local/sessions/${bound}/abort`) {
@@ -1738,6 +1769,7 @@ async function verifyStockTranscriptControls(child, origin) {
 
   await verifyVisibleReviewTriage();
   async function verifyVisibleReviewTriage() {
+    const saved = await mkdtemp(join(tmpdir(), 'pi-web-questionnaire-'));
     reviewTriageFixture = true;
     reportSnapshots = 0;
     const firstRequest = startupEvents.length;
@@ -1790,11 +1822,20 @@ async function verifyStockTranscriptControls(child, origin) {
         const summaries = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('What should we call it?'));
         const text = summaries[0]?.shadowRoot?.textContent ?? '';
         const choices = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('Choose a color?'));
-        return choices.length === 1 && choices[0].shadowRoot.textContent.includes('Blue')
-          && summaries.length === 1 && text.includes('Actual custom answer') && !text.includes('Type something');
+        const direct = choices[0]?.shadowRoot?.textContent ?? '';
+        return choices.length === 1 && direct.includes('Automatic answer: Blue') && direct.includes('Choose any extras?')
+          && direct.includes('No options selected') && summaries.length === 1 && text.includes('Actual custom answer')
+          && text.includes('Choose any tags?') && text.includes('No options selected')
+          && !parts.some(part => /Type something|Cancelled fixture|Unsubmitted draft/.test(part.shadowRoot?.textContent ?? ''));
       })()`);
+      questionnaireHistory = await savedQuestionnaireFixture(saved);
+      const messages = await questionnaireHistory();
+      const nested = messages.find(message => message.customType === 'codeflare-questionnaire-result');
+      assert.ok(nested, 'reopened transcript keeps the nested custom entry');
       for (const socket of triageSockets.clients) {
-        questionnaireResults.forEach((message, index) => socket.send(JSON.stringify({ type: 'message.append', message, seq: index + 2 })));
+        socket.send(JSON.stringify({ type: 'message.end', message: directQuestionnaire, seq: 2 }));
+        socket.send(JSON.stringify({ type: 'message.append', message: nested, seq: 3 }));
+        socket.send(JSON.stringify({ type: 'message.append', message: messages.find(message => message.toolCallId === directQuestionnaire.toolCallId), seq: 4 }));
       }
       await until('submitted questionnaire is visible immediately in the transcript', questionnaireVisible, Boolean);
       assert.equal(reportSnapshots, 0, 'the live result was not supplied by a snapshot');
@@ -1806,7 +1847,9 @@ async function verifyStockTranscriptControls(child, origin) {
       openSocket();
       allowTriageJoin = undefined;
       reviewTriageSaved = false;
+      questionnaireHistory = async () => [];
       for (const socket of triageSockets.clients) socket.terminate();
+      await rm(saved, { recursive: true, force: true });
     }
   }
 

@@ -58,6 +58,8 @@ function patchPiWebQuestionnaire(source) {
   const embedded = 'location.pathname.startsWith(`/api/pi-web/`)';
   const projection = 'let t=P(e,`role`),n=Td(t),r=Bd(e,`content`),i=Ed(r,e),a=P(e,`customType`);';
   const summary = String.raw`
+    function codeflareQuestionnaireSummary(e) {
+    const t=P(e,\`role\`),a=P(e,\`customType\`);
     if(${embedded}&&(t===\`toolResult\`&&P(e,\`toolName\`)===\`ask_user_question\`&&Vd(e,\`isError\`)!==!0||t===\`custom\`&&a===\`codeflare-questionnaire-result\`)){
       const details=Bd(e,\`details\`);
       if(details?.cancelled===false&&Array.isArray(details.answers)){
@@ -66,16 +68,27 @@ function patchPiWebQuestionnaire(source) {
           if(typeof row?.question!=='string')return [];
           const selected=row.kind==='multi'&&Array.isArray(row.selected)?row.selected.filter(label=>typeof label==='string'):[];
           if(['option','custom','multi'].includes(row.kind)&&typeof row.answer==='string'&&row.answer.trim())selected.push(row.answer);
-          if(!selected.length)return [];
-          return ['**'+escape(row.question)+'**\n'+(row.automatic===true?'Automatic answer: ':'Answer: ')+selected.map(escape).join(', ')];
+          const empty=row.kind==='multi'&&row.answer===null&&Array.isArray(row.selected)&&row.selected.length===0;
+          if(!selected.length&&!empty)return [];
+          return ['**'+escape(row.question)+'**\n'+(row.automatic===true?'Automatic answer: ':'Answer: ')+(empty?'No options selected':selected.map(escape).join(', '))];
         });
-        if(answers.length)return [fd({role:'assistant',parts:[{type:'text',text:'### Questionnaire\n\n'+answers.join('\n\n')}]},e)];
+        if(answers.length){
+          const row=fd({role:'assistant',parts:[{type:'text',text:'### Questionnaire\n\n'+answers.join('\n\n')}]},e);
+          const call=P(e,\`toolCallId\`);
+          return t===\`toolResult\`&&call?{...row,entryId:'codeflare-questionnaire:'+call}:row;
+        }
       }
+    }
     }`.replaceAll('\\`', '`');
   const heading = '<h2 id="extension-dialog-heading" dir="auto">';
   const questionnaire = "(e.kind==='select'&&e.options?.at(-1)?.endsWith('. Type something.')||e.kind==='input'&&(e.title.endsWith('\\n\\nType your answer:')||e.placeholder==='1,3; custom answer'))";
-  return replaceReviewed(source, [[projection, projection + summary], [heading,
-    heading + '${' + embedded + '&&' + questionnaire + '?"Questionnaire: ":""}']]);
+  const live = ['Tp', 'Zp'].map(name => {
+    const start = `function ${name}(e,t){`;
+    return [start, start + `const summary=codeflareQuestionnaireSummary(t);if(summary)return summary.entryId&&e.some(row=>row.entryId===summary.entryId)?e:[...e,summary];`];
+  });
+  return replaceReviewed(source, [['function hd(e){', summary + 'function hd(e){'],
+    [projection, projection + 'const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];'],
+    ...live, [heading, heading + '${' + embedded + '&&' + questionnaire + '?"Questionnaire: ":""}']]);
 }
 
 function patchPiWebFilesChevron(source) {

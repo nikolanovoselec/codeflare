@@ -389,8 +389,9 @@ export default function (pi: ExtensionAPI) {
 			const answer = typeof row.answer === "string" && row.answer.trim() ? row.answer : null;
 			const selected = row.kind === "multi" && Array.isArray(row.selected)
 				? row.selected.filter((label: unknown) => typeof label === "string" && label.trim()) : [];
-			return answer || selected.length ? [{ question: row.question, kind: row.kind, answer,
-				...(selected.length && { selected }), ...(row.automatic === true && { automatic: true }) }] : [];
+			const empty = row.kind === "multi" && row.answer === null && Array.isArray(row.selected) && row.selected.length === 0;
+			return answer || selected.length || empty ? [{ question: row.question, kind: row.kind, answer,
+				...((selected.length || empty) && { selected }), ...(row.automatic === true && { automatic: true }) }] : [];
 		});
 		if (!answers.length) return;
 		try { pi.appendEntry("codeflare-questionnaire-result", { cancelled: false, answers }); }

@@ -177,6 +177,7 @@ test('REQ-AGENT-297: nested questionnaire records only the final submitted answe
   const details = { cancelled: false, answers: [
     { kind: 'custom', question: 'Choose a name?', answer: 'Final name', notes: 'Do not echo this' },
     { kind: 'option', question: 'Choose a color?', answer: 'Blue', automatic: true },
+    { kind: 'multi', question: 'Choose any extras?', answer: null, selected: [] },
   ] };
   const event = { toolName: 'ask_user_question', parentToolCallId: 'codemode', isError: false, details };
   f.emit('tool_result', { ...event, parentToolCallId: undefined });
@@ -189,6 +190,7 @@ test('REQ-AGENT-297: nested questionnaire records only the final submitted answe
     cancelled: false, answers: [
       { kind: 'custom', question: 'Choose a name?', answer: 'Final name' },
       { kind: 'option', question: 'Choose a color?', answer: 'Blue', automatic: true },
+      { kind: 'multi', question: 'Choose any extras?', answer: null, selected: [] },
     ],
   } }]);
 });

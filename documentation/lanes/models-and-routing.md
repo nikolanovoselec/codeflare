@@ -49,7 +49,7 @@ Outside Enterprise, shutdown uses the exact personal provider and model saved in
 
 The Host can verify an unchanged snapshot without a model. See [teardown orchestration](container.md#teardown-orchestration) for what this means for Delete. <!-- @impl: host/src/hermes-shutdown-merge.ts::runHermesShutdownMerge -->
 
-The headless SDK call receives only the merge prompt and data, with no workspace tools or foreground transcript. The shutdown worker sets no new cache policy. Interactive cache hits do not prove cache reuse during shutdown. [REQ-ENTERPRISE-100 AC4](../../sdd/spec/models-and-routing.md#req-enterprise-100-exact-inference-route-for-hermes-shutdown-merge) <!-- @impl: host/src/hermes-shutdown-inference.ts::runHermesShutdownInference -->
+Each headless file agent receives only its assigned merge inputs and a staged-edit tool. Verification is tool-free. Neither path loads workspace tools or foreground context. SDK cache warming is disabled for file agents; interactive cache hits do not prove cache reuse during shutdown. [REQ-ENTERPRISE-100 AC4](../../sdd/spec/models-and-routing.md#req-enterprise-100-exact-inference-route-for-hermes-shutdown-merge) <!-- @impl: host/src/hermes-shutdown-inference.ts::runHermesShutdownInference -->
 
 #### Shutdown inference route acceptance
 

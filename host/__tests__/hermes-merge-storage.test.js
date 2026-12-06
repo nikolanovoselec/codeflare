@@ -53,7 +53,7 @@ test('REQ-MEM-044: rclone pulls and writes only the four fixed master objects', 
     },
     verify(diffs) {
       assert.equal(readFileSync(f.path(master('global/MEMORY.md')), 'utf8'), 'Peer fact.');
-      assert.deepEqual(diffs['global/MEMORY.md'], { added: ['New fact.'], removed: [], delta: ['New fact.'] });
+      assert.deepEqual(diffs['global/MEMORY.md'], { added: ['New fact.'], removed: [], delta: ['New fact.'], alreadyPresent: [] });
       return {};
     },
   }));
@@ -137,11 +137,11 @@ test('REQ-MEM-044: the shutdown runtime publishes an agent edit only after the g
   const runtime = createHermesShutdownRuntime({ ...process.env, HOME: f.home, SESSION_ID: session, R2_BUCKET_NAME: bucket,
     RCLONE_CONFIG: f.configFile, SESSION_MODE: 'advanced', CODEFLARE_OPERATOR_SESSION: '', CODEFLARE_HERMES_CONSOLIDATION: 'active',
     CODEFLARE_HERMES_GENERATION: '8', CODEFLARE_HERMES_RETRY_SOURCE_GENERATION: '7',
-    CODEFLARE_HERMES_RETRY_SNAPSHOT: f.source.snapshotId }, f.home);
+    CODEFLARE_HERMES_RETRY_SNAPSHOT: f.source.snapshotId }, f.home, undefined, process.env.OPERATOR_INFERENCE_TEST_SDK_ROOT);
   const outcome = await runtime.merge({ snapshotId: f.source.snapshotId, intent: f.source.intent,
     deadline: Date.now() + 15_000, allowPersonalPiProviders: false, gateway: { model, contextWindow: 128000 } }, AbortSignal.timeout(15_000));
-  assert.equal(verified, true);
   assert.deepEqual(outcome, { status: 'merged', receipt: { source: f.source } });
+  assert.equal(verified, true);
   assert.equal(readFileSync(f.path(master('global/MEMORY.md')), 'utf8'), `${old}\n§\nNew fact.`);
 });
 
