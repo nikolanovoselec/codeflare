@@ -435,6 +435,28 @@ test('REQ-AGENT-153/171: overlapping terminal reconciliation emits one durable F
   assert.deepEqual(app.messages.map(message => message.customType), ['pr-boundary-launch-plan', 'pr-boundary-triage-report', 'pr-boundary-fix-follow-up']);
 });
 
+test('REQ-AGENT-214: a consented switch visibly supersedes the prior published triage before launching', async t => {
+  const f = fixture(t);
+  const original = { ...f.identity };
+  const app = f.application();
+  await app.emit('tool_result', f.push('round'));
+  await app.emit('agent_end');
+  f.terminal(app.messages[0]);
+  await app.submit();
+  Object.assign(f.identity, { branch: 'other-feature', head: 'b'.repeat(40), pr: 43 });
+  app.ctx.ui.select = async () => 'Launch review';
+  await app.emit('tool_result', { toolName: 'bash', toolCallId: 'switch-round',
+    input: { command: 'git switch other-feature' }, result: { isError: false } });
+  await app.turn();
+  assert.deepEqual(app.messages.map(({ customType }) => customType), [
+    'pr-boundary-launch-plan', 'pr-boundary-triage-report', 'pr-boundary-triage-correction', 'pr-boundary-launch-plan',
+  ]);
+  assert.equal(app.messages[2].display, true);
+  assert.match(app.messages[2].content, /superseded.*round is closed/i);
+  assert.equal(app.messages[3].details.head, f.identity.head);
+  assert.equal(f.status(original), 'missing');
+});
+
 test('REQ-AGENT-169: consent identity drift does not save either head or expose a launch', async t => {
   const f = fixture(t);
   const old = { ...f.identity };

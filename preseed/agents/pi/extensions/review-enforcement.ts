@@ -935,6 +935,12 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         ignoreAgentEnds: 1,
         launchRejectionsDelivered: new Set(),
       };
+      const previous = activeRound;
+      if (previous && ownsRound(ctx, previous) && previous.repo === round.repo
+        && previous.identity.gitHost === round.identity.gitHost && previous.identity.repository === round.identity.repository
+        && (previous.identity.branch !== round.identity.branch || previous.identity.head !== round.identity.head)) {
+        invalidateTriage(ctx, previous, undefined, true);
+      }
       activeRound = round;
       if (ownsRound(ctx, round)) exposeReviewTriageInCurrentRun(pi, ctx);
       sendLaunchMessage(pi, ctx, {

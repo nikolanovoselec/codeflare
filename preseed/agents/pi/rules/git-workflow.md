@@ -20,7 +20,7 @@ Never launch reviewers manually unless the user explicitly requests reviewer lau
 
 Only execute a boundary plan when it appears in a later turn. Start reviewers together, start included exact-head CI next, then end. Never poll or duplicate. Interrupted work starts a fresh round on later exposure.
 
-If an eligible PR review is stuck because the normal launcher failed to produce a plan, verify a clean checkout on the exact remote PR branch and head. Only with no active review, CI monitor, pending consent, triage, or FIX for that head, push one empty commit to that same branch and end the turn for the normal launcher. This is the standing recovery authorization, not a bypass: never force-push, manually launch, or repeat the empty push if it fails to recover the incident. The usual acknowledged-head range still applies.
+If an eligible PR review is stuck because the normal launcher failed to produce a plan, verify a clean checkout on the exact remote PR branch and head. If any active review, CI monitor, pending consent, triage, or FIX conflicts with recovery, even for another head, do not push. If uncertain, wait. Otherwise push one empty commit to that same branch and end the turn for the normal launcher. This is the standing recovery authorization, not a bypass: never force-push, manually launch, or repeat the empty push if it fails to recover the incident. The usual acknowledged-head range still applies.
 
 After terminal review and CI results, publish mutation-free triage. Verify evidence and scope, judge findings separately, and choose the smallest correction. Record completion before FIX; root applies accepted fixes.
 

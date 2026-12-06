@@ -176,12 +176,12 @@ export async function stageHermesCandidates(input: {
       const targeted: Partial<Store<FileDiff>> = {};
       const recheck: Partial<Store<RepairCheck>> = {};
       for (const file of repaired) {
-        targeted[file] = diff(file, output);
+        const finalDiff = targeted[file] = diff(file, output);
         const finalFile = decode(output[file]); // Already bounded by candidate().
         const retained = new Set(entries(finalFile).map(comparable));
         const newlyRemoved = entries(decode(beforeRepair[file])).filter(entry => !retained.has(comparable(entry)));
         recheck[file] = { instructions: repairs[file]!.join('\n'), newlyRemoved,
-          ...(newlyRemoved.length ? { finalFile } : {}) };
+          ...(finalDiff.removed.length || newlyRemoved.length ? { finalFile } : {}) };
       }
       if ((await review(targeted, recheck)).length) throw new Error('Hermes verification failed after repair');
     }

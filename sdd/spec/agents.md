@@ -3504,6 +3504,7 @@ None.
 - Boundary review is disabled unless the checked-out repository contains `sdd/README.md`. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::reviewEnabled --> <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/git-push-review-reminder.sh::sdd/README.md --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (ignores protected-base delivery in a repository without SDD) --> <!-- @test: host/__tests__/git-push-review-reminder.test.js (ignores protected-base delivery in a repository without SDD) -->
 - Draft protected-base PRs remain eligible.
 - After a qualifying push, PR creation, or PR reopen, the root ends its turn without another tool call, leaving plan emission to boundary review; non-qualifying transitions continue normally. <!-- @impl: preseed/agents/pi/rules/git-workflow.md::Review exposure --> <!-- @impl: preseed/agents/claude/rules/git-workflow.md::Review exposure --> <!-- @manual -->
+- When the launcher fails to produce a plan, root may push one empty commit to the same verified clean PR branch only if no conflicting review work or consent is pending, including for another head. End the turn for the normal launcher. This does not authorize an empty FIX commit or repeated recovery pushes. <!-- @impl: preseed/agents/pi/rules/git-workflow.md::One current round --> <!-- @manual: documentation/lanes/troubleshooting.md#resetting-review-spawn-checkpoints -->
 
 **Priority:** P1
 
@@ -5271,7 +5272,7 @@ None.
 - Each reviewer loads its lane packet once.
 - Batching never truncates scoped rows or hunks.
 - Review agents never edit or push.
-- The root waits for every required result before changing the head.
+- During an active review, the root waits for every required result before changing the head. [One-shot launcher recovery](#req-agent-036-pr-boundary-review-trigger-conditions) applies only when no plan was delivered and no conflicting review work or consent is pending.
 
 **Priority:** P1
 
@@ -7844,7 +7845,7 @@ None.
 3. An omitted or rejected submission does not write completion or deliver FIX. Model-authored Markdown is not a submission. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (reminds once when a completed tool-free turn omits submission, even with a Markdown table) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (rejects premature and stale submissions without table or FIX, then uses only accepted decisions once) -->
 4. A later valid submission completes the same active round. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (reminds once when a completed tool-free turn omits submission, even with a Markdown table) -->
 5. An interrupted submission that did not publish can be submitted again without acknowledging the interrupted attempt. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (allows retry after an interrupted submission without publishing or acknowledging it) -->
-6. Pi visibly supersedes an invalidated triage report before accepting a replacement, or when closing a stale round. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: mixed submission and an intervening dirty checkout cannot authorize FIX even after restoration) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-171: terminal identity drift before marker write withholds FIX and completion) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (stamps completion only after terminal evidence and canonical triage, then emits FIX (%s)) -->
+6. Pi visibly supersedes an invalidated triage report before accepting a replacement, or when closing a stale round. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: mixed submission and an intervening dirty checkout cannot authorize FIX even after restoration) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-171: terminal identity drift before marker write withholds FIX and completion) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-214: a consented switch visibly supersedes the prior published triage before launching) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (stamps completion only after terminal evidence and canonical triage, then emits FIX (%s)) -->
 
 **Constraints:** No timer, Markdown fallback, or durable partial round is introduced. The [exact-delivery exception](#req-agent-244-exact-round-review-completion) retains no review progress.
 

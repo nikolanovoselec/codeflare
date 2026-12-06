@@ -379,6 +379,29 @@ describe('REQ-MEM-044: staged file agents', () => {
     assertPublished(f, outcome, id, { ...prior, [project]: [prior[project], incoming].join(delimiter) });
   });
 
+  test('targeted recheck sees an unchanged equivalent after a first-stage removal and additive repair', async () => {
+    const removed = 'Every manifest must be signed.';
+    const equivalent = 'Sign every manifest.';
+    const incoming = 'Verify the checksum.';
+    const prior = all({ ...original, [project]: [removed, equivalent].join(delimiter) });
+    const final = [equivalent, incoming].join(delimiter);
+    const f = fixture({ initial: prior }), id = source(1);
+    f.saved(id, prior, { ...prior, [project]: [prior[project], incoming].join(delimiter) });
+    const outcome = await f.run(id, request => merge.stageHermesCandidates({ ...request,
+      openAgent: ({ edit }) => ({ async run(repair) {
+        if (!repair) edit(removed + delimiter, '');
+        else edit(null, incoming);
+      }, close() {} }),
+      verify(diffs, _signal, recheck) {
+        if (!recheck) return { [project]: [{ code: 'missing', index: 0 }] };
+        assert.deepEqual(diffs[project].removed, [removed]);
+        assert.deepEqual(recheck[project].newlyRemoved, []);
+        return recheck[project].finalFile === final ? {} : { [project]: ['missing retention evidence'] };
+      },
+    }));
+    assertPublished(f, outcome, id, { ...prior, [project]: final });
+  });
+
   test('repair cannot publish after dropping an essential replacement accepted in the first stage', async () => {
     const f = fixture({ initial: original }), id = source(1);
     const missing = 'Sign every manifest.';
