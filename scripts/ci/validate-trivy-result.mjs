@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 // Owner-authorized temporary exception for npm's bundled copy only. npm and
 // pacote still require tar 7's Node stream API. Remove these entries once the
 // image can ship a compatible fixed npm runtime. The IDE copy is patched.
-const REVIEWED_FINDINGS = [230, 231, 234, 235, 236, 238, 239, 240, 241, 244, 245, 246, 247, 248, 249, 250, 251, 252].map(id => ({
+const REVIEWED_FINDINGS = [229, 230, 231, 234, 235, 236, 238, 239, 240, 241, 244, 245, 246, 247, 248, 249, 250, 251, 252].map(id => ({
   target: 'Node.js',
   vulnerabilityId: `CVE-2026-140${id}`,
   packageName: 'tar',
