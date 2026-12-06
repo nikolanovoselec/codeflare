@@ -1597,6 +1597,28 @@ it('REQ-SESSION-043: a Host that never responds reaches the merge observation de
   } finally { timeouts.mockRestore(); }
 });
 
+it('REQ-SESSION-043: an in-flight acknowledgement can settle during readback grace', async () => {
+  const f = rig();
+  const A = await f.create(a, { holdMerge: true });
+  const writeClock = new AbortController();
+  const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
+  const timeouts = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms =>
+    ms === HERMES_MERGE_BUDGET_MS ? writeClock.signal : nativeTimeout(ms));
+  try {
+    await expectAccepted(f.stop(a));
+    A.save.release('saved');
+    await vi.waitFor(() => expect(f.trace).toContain(`${a}:merge`));
+    writeClock.abort(new DOMException('Write deadline expired', 'TimeoutError'));
+    A.merge.release('merged');
+    A.exit.release();
+    await vi.waitFor(async () => {
+      expect((await f.batch())[a]?.status).toBe('stopped');
+      expect((await repository.getSession(f.owner, a))?.mergedSnapshotId).toBe(snapshotId);
+    });
+    expect(f.trace.filter(entry => entry === `${a}:merge`)).toHaveLength(1);
+  } finally { timeouts.mockRestore(); }
+});
+
 it('REQ-SESSION-043: merge deadline before private-port dispatch is a coordination failure', async () => {
   const f = rig();
   const A = await f.create(a, { holdMerge: true });
@@ -1641,7 +1663,18 @@ it.each(['first diagnostic write', 'terminal transition'] as const)('REQ-SESSION
   const f = rig();
   const [A, B] = await Promise.all([f.create(a, { holdMerge: true }), f.create(b)]);
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-  let settlement: { mockRestore(): void } | undefined;
+  const updateOriginal = D1SessionRepository.prototype.updateShutdown;
+  const failedGenerations = new Set<number>();
+  const settlement = vi.spyOn(D1SessionRepository.prototype, 'updateShutdown').mockImplementation(async function (this: D1SessionRepository, row, next) {
+    const generation = row.lifecycleGeneration;
+    const phase = generation === 2 && failure === 'first diagnostic write' ? 'consolidating' : 'finishing-pending';
+    if (row.ownerKey === f.owner && row.sessionId === a && (generation === 1 || generation === 2)
+      && !failedGenerations.has(generation) && next?.phase === phase && next.mergeDiagnostic === 'inference:default-model') {
+      failedGenerations.add(generation);
+      throw new Error('injected diagnostic write failure');
+    }
+    return updateOriginal.call(this, row, next);
+  });
   setLogLevel('error');
   try {
     A.save.release('saved'); A.merge.release('default-model'); A.exit.release();
@@ -1676,29 +1709,19 @@ it.each(['first diagnostic write', 'terminal transition'] as const)('REQ-SESSION
     expect(queued?.shutdown).toMatchObject({ phase: 'queued' });
     expect(queued?.shutdown?.mergeDiagnostic).toBeUndefined();
     expect(queued?.shutdown?.snapshotId).toBe(snapshotId);
-    const updateShutdown = D1SessionRepository.prototype.updateShutdown;
-    let rejectSettlement = true;
-    settlement = vi.spyOn(D1SessionRepository.prototype, 'updateShutdown').mockImplementation(async function (this: D1SessionRepository, row, next) {
-      if (rejectSettlement && row.ownerKey === f.owner && row.sessionId === a && row.lifecycleGeneration === 2
-        && next?.mergeDiagnostic === 'inference:default-model'
-        && next.phase === (failure === 'first diagnostic write' ? 'consolidating' : 'finishing-pending')) {
-        rejectSettlement = false;
-        throw new Error('injected settlement failure');
-      }
-      return updateShutdown.call(this, row, next);
-    });
     A.retryResult.release('default-model');
     B.save.release('saved'); B.exit.release();
     await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
       status: 'stopped', generation: 2, mergeDiagnostic: 'inference:default-model', mergeFailure: 'default-model',
     }));
+    expect([...failedGenerations]).toEqual([1, 2]);
     expect(failureEvents()).toEqual([stopEvent, expect.objectContaining({ data: {
       sessionId: a, generation: 2, intent: stopped!.shutdown!.intent, attempt: 'retry',
       diagnostic: 'inference:default-model',
     } })]);
   } finally {
     B.save.release('saved'); B.exit.release();
-    settlement?.mockRestore();
+    settlement.mockRestore();
     setLogLevel('silent'); errors.mockRestore();
   }
 });

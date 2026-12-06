@@ -502,10 +502,12 @@ describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
     assert.deepEqual(resourceLoader.getExtensions().errors, []);
     assert.ok(modelRuntime.getModel('codeflare-gateway', 'bedrock_opus'));
     assert.ok(modelRuntime.hasConfiguredAuth('codeflare-gateway'));
-    const implicit = SessionManager.inMemory(fixture.home);
+    const implicit = SessionManager.create(fixture.home, join(fixture.home, 'sessions'));
     implicit.appendCustomEntry('codeflare:implicit-chat-start');
+    const emptyFile = implicit.getSessionFile();
+    writeFileSync(emptyFile, [implicit.getHeader(), ...implicit.getEntries()].map(entry => JSON.stringify(entry)).join('\n') + '\n');
     const options = { cwd: fixture.home, agentDir: fixture.agentDir, modelRuntime, settingsManager, resourceLoader, tools: [] };
-    const { session } = await createAgentSession({ ...options, sessionManager: implicit });
+    const { session } = await createAgentSession({ ...options, sessionManager: SessionManager.open(emptyFile) });
     const prior = process.env.CODEFLARE_RUNTIME_ROOT;
     const priorWeb = process.env.CODEFLARE_PI_WEB_DAEMON;
     try {
@@ -520,6 +522,15 @@ describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
       assert.equal(session.thinkingLevel, 'medium');
       assert.deepEqual(fixture.readSettings(), saved);
       const authorized = modelRuntime.getModel('codeflare-gateway', nativeHandle);
+      await session.setModel(authorized);
+      session.setThinkingLevel('xhigh');
+      const reopenedEmpty = await createAgentSession({ ...options, sessionManager: SessionManager.open(emptyFile) });
+      try {
+        await reopenedEmpty.session.bindExtensions({ mode: 'rpc' });
+        assert.equal(reopenedEmpty.session.model?.id, nativeHandle);
+        assert.equal(reopenedEmpty.session.thinkingLevel, 'xhigh');
+        assert.equal(reopenedEmpty.session.messages.length, 0);
+      } finally { reopenedEmpty.session.dispose(); }
       const explicit = await createAgentSession({ ...options, model: authorized, thinkingLevel: 'high',
         sessionManager: SessionManager.inMemory(fixture.home) });
       try {

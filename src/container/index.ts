@@ -1957,6 +1957,7 @@ export class container extends Container<Env> implements ContainerEnvState {
     const repository = new D1SessionRepository(this.env.USAGE_DB);
     const abort = new AbortController();
     this.hermesAttempt = { generation, abort };
+    let observedFailure: Pick<SessionShutdown, 'mergeDiagnostic' | 'mergeFailure'> | undefined;
     let finalSaveOutcome: boolean | undefined;
     let confirmedSnapshot: string | undefined;
     let snapshotDiagnostic: 'snapshot-read:deadline' | 'snapshot-read:failed' | undefined;
@@ -2037,6 +2038,7 @@ export class container extends Container<Env> implements ContainerEnvState {
           }))) throw new Error('Hermes shutdown superseded');
           const row = await assertCurrent('consolidating');
           const outcome = await this.#runHermesMerge(row, snapshotId, deadline, signal, abort.signal);
+          if (outcome.phase === 'finishing-pending') observedFailure = outcome;
           await transitionShutdown(repository, input, intent, 'consolidating', job => ({ ...job, ...outcome }));
         },
       });
@@ -2045,7 +2047,8 @@ export class container extends Container<Env> implements ContainerEnvState {
         this.logger.warn('Hermes shutdown did not settle normally; preserving saved state', { sessionId, generation });
         if (finalSaveOutcome !== undefined) {
           if (!await transitionShutdown(repository, input, intent, 'consolidating', job => ({
-            ...job, phase: 'finishing-pending', mergeDiagnostic: 'merge-coordination:failed',
+            ...job, phase: 'finishing-pending', mergeDiagnostic: observedFailure?.mergeDiagnostic ?? 'merge-coordination:failed',
+            mergeFailure: observedFailure?.mergeFailure ?? job.mergeFailure,
           }))) await transitionShutdown(repository, input, intent, savePhase, job => ({
             ...job, phase: 'finishing-pending', snapshotId: confirmedSnapshot, finalSaveConfirmed: finalSaveOutcome, mergeDiagnostic: 'merge-coordination:failed',
           }));
