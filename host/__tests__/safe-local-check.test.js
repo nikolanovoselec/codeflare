@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -31,11 +32,12 @@ function fixture(binaryName, body = 'printf "%s\\n" "$@" > "$SAFE_CHECK_CAPTURE"
 }
 
 function run(root, args, env = {}) {
+  const { NODE_TEST_CONTEXT: _runnerContext, ...environment } = process.env;
   return spawnSync(process.execPath, [WRAPPER, ...args], {
     cwd: root,
     encoding: 'utf8',
     env: {
-      ...process.env,
+      ...environment,
       SAFE_CHECK_CAPTURE: join(root, 'capture.txt'),
       ...env,
     },
@@ -44,6 +46,166 @@ function run(root, args, env = {}) {
 
 // REQ-AGENT-052 AC3/AC4: current ownership; historical test title unchanged.
 describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
+  it('tails bounded test output without hiding a failing exit status', () => {
+    const root = fixture('unused');
+    writeFileSync(join(root, 'sample.test.mjs'), `
+      import test from 'node:test';
+      test('tail', () => { console.log('discard this first line'); throw new Error('tail fixture failure'); });
+    `);
+    const full = run(root, ['node-test', 'sample.test.mjs']);
+    const tailed = run(root, ['node-test', '--tail=8', 'sample.test.mjs']);
+    assert.equal(full.status, 1);
+    assert.match(full.stdout, /discard this first line/);
+    assert.equal(tailed.status, 1);
+    assert.match(tailed.stdout, /tail fixture failure/);
+    assert.doesNotMatch(tailed.stdout, /discard this first line/);
+    assert.ok(tailed.stdout.trimEnd().split('\n').length <= 8);
+  });
+
+  it('bounds tail drain when a detached helper still holds the output pipe', () => {
+    const root = fixture('unused');
+    const helperPid = join(root, 'helper.pid');
+    const pkg = join(root, 'node_modules', 'vitest');
+    mkdirSync(pkg);
+    writeFileSync(join(pkg, 'package.json'), JSON.stringify({ type: 'module', exports: { './node': './node.js' } }));
+    writeFileSync(join(root, 'held-pipe.test.mjs'), '');
+    writeFileSync(join(pkg, 'node.js'), `
+      export function createVitest() {}
+      import { spawn } from 'node:child_process';
+      import { writeFileSync } from 'node:fs';
+      const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)'], {
+        detached: true, stdio: ['ignore', process.stdout, process.stderr],
+      });
+      writeFileSync(process.env.HELPER_PID, String(child.pid));
+      child.unref();
+      process.exit(0);
+    `);
+    const start = Date.now();
+    try {
+      const result = run(root, ['vitest', '--tail=8', 'held-pipe.test.mjs'], {
+        SAFE_LOCAL_CHECK_TIMEOUT_MS: '1000', HELPER_PID: helperPid,
+      });
+      assert.equal(result.status, 124, result.stderr);
+      assert.ok(existsSync(helperPid));
+      assert.ok(Date.now() - start < 6000, 'timeout did not wait for the helper to exit');
+    } finally {
+      if (existsSync(helperPid)) {
+        try { process.kill(Number(readFileSync(helperPid, 'utf8')), 'SIGTERM'); } catch { /* already exited */ }
+      }
+    }
+  });
+
+  it('runs only the exact Vitest file with one worker and no concurrent tests', () => {
+    const root = fixture('unused');
+    const pkg = join(root, 'node_modules', 'vitest');
+    writeFileSync(join(root, 'vitest.node.config.ts'), '');
+    mkdirSync(pkg);
+    writeFileSync(join(pkg, 'package.json'), JSON.stringify({ type: 'module', exports: { './node': './node.js' } }));
+    writeFileSync(join(pkg, 'node.js'), `
+      import assert from 'node:assert/strict';
+      import { resolve } from 'node:path';
+      export function createVitest(mode, options) {
+        assert.equal(mode, 'test');
+        assert.equal(options.maxWorkers, 1);
+        assert.equal(options.fileParallelism, false);
+        assert.equal(options.maxConcurrency, 1);
+        assert.equal(options.watch, false);
+        assert.equal(options.coverage.enabled, false);
+        assert.equal(options.config, process.env.EXPECT_NODE_SUITE ? resolve('vitest.node.config.ts') : undefined);
+        return {
+          async standalone() {},
+          async globTestSpecifications() {
+            return [{ moduleId: resolve('selected.test.ts') }, { moduleId: resolve('unselected.test.ts') }];
+          },
+          async runTestSpecifications(specifications) {
+            assert.deepEqual(specifications.map(spec => spec.moduleId), [resolve('selected.test.ts')]);
+            console.log('selected test ran');
+            return { unhandledErrors: [], testModules: [{ state: () => 'passed', children: { allTests: () => [{}] } }] };
+          },
+          async close() {},
+        };
+      }
+    `);
+    for (const file of ['selected.test.ts', 'unselected.test.ts']) writeFileSync(join(root, file), '');
+    const result = run(root, ['vitest', '--tail=1', 'selected.test.ts']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, 'selected test ran\n');
+    const nodeSuite = run(root, ['vitest', '--node-suite', 'selected.test.ts'], { EXPECT_NODE_SUITE: '1' });
+    assert.equal(nodeSuite.status, 0, nodeSuite.stderr);
+    assert.equal(run(root, ['vitest', 'selected.test.ts', 'unselected.test.ts']).status, 2);
+    assert.equal(run(root, ['vitest', 'selected.test.ts', '--watch']).status, 2);
+    assert.equal(run(root, ['vitest', 'unselected.test.ts', '--tail=1']).status, 2);
+
+    mkdirSync(join(root, '.git'));
+    const nested = join(root, '..app');
+    const nestedPkg = join(nested, 'node_modules', 'vitest');
+    mkdirSync(nestedPkg, { recursive: true });
+    const metadata = join(root, '..metadata');
+    mkdirSync(metadata);
+    writeFileSync(join(metadata, 'package.json'), '{}');
+    symlinkSync(join(metadata, 'package.json'), join(nested, 'package.json'));
+    for (const name of ['package.json', 'node.js']) {
+      writeFileSync(join(nestedPkg, name), readFileSync(join(pkg, name), 'utf8').replace('selected test ran', 'nested test ran'));
+    }
+    for (const file of ['selected.test.ts', 'unselected.test.ts']) writeFileSync(join(nested, file), '');
+    const nestedRun = run(nested, ['vitest', '--tail=1', 'selected.test.ts']);
+    assert.equal(nestedRun.status, 0, nestedRun.stderr);
+    assert.equal(nestedRun.stdout, 'nested test ran\n');
+    rmSync(nestedPkg, { recursive: true });
+    writeFileSync(join(metadata, 'package.json'), JSON.stringify({ devDependencies: { vitest: '5.1.2' } }));
+    const hoisted = run(nested, ['vitest', '--tail=1', 'selected.test.ts']);
+    assert.equal(hoisted.status, 0, hoisted.stderr);
+    assert.equal(hoisted.stdout, 'selected test ran\n');
+  });
+
+  it('refuses escaped and nonregular manifests for Vitest discovery', () => {
+    const outside = fixture('unused');
+    writeFileSync(join(outside, 'package.json'), '{}');
+    const root = fixture('unused');
+    mkdirSync(join(root, '.git'));
+    writeFileSync(join(root, 'selected.test.ts'), '');
+    const manifest = join(root, 'package.json');
+    symlinkSync(join(outside, 'package.json'), manifest);
+    const escaped = run(root, ['vitest', 'selected.test.ts']);
+    assert.equal(escaped.status, 2);
+    assert.match(escaped.stderr, /package manifest.*outside repository/);
+    rmSync(manifest);
+    mkdirSync(manifest);
+    const nonregular = run(root, ['vitest', 'selected.test.ts']);
+    assert.equal(nonregular.status, 2);
+    assert.match(nonregular.stderr, /package manifest.*not a regular file/);
+  });
+
+  it('refuses a manifest when the opened handle resolves outside the repository', () => {
+    const root = fixture('unused');
+    const outside = fixture('unused');
+    mkdirSync(join(root, '.git'));
+    writeFileSync(join(root, 'selected.test.ts'), '');
+    const manifest = join(root, 'package.json');
+    writeFileSync(manifest, '{}');
+    const preload = join(root, 'filesystem-fixture.mjs');
+    writeFileSync(preload, `
+      import fs from 'node:fs/promises';
+      import { syncBuiltinESMExports } from 'node:module';
+      const { open, realpath } = fs;
+      let manifestFd;
+      fs.open = async (path, ...args) => {
+        const handle = await open(path, ...args);
+        if (path === ${JSON.stringify(manifest)}) {
+          manifestFd = handle.fd;
+          handle.readFile = async () => { throw new Error('fixture manifest read was attempted'); };
+        }
+        return handle;
+      };
+      fs.realpath = (path, ...args) => manifestFd !== undefined && path === '/proc/self/fd/' + manifestFd
+        ? Promise.resolve(${JSON.stringify(join(outside, 'package.json'))}) : realpath(path, ...args);
+      syncBuiltinESMExports();
+    `);
+    const result = run(root, ['vitest', 'selected.test.ts'], { NODE_OPTIONS: `--import=${preload}` });
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /package manifest.*outside repository/);
+  });
+
   it('runs full-project Oxlint through the repository-local binary at low priority', () => {
     const root = fixture('oxlint', [
       'if [ "$#" -gt 0 ]; then printf "%s\\n" "$@" > "$SAFE_CHECK_CAPTURE"; else : > "$SAFE_CHECK_CAPTURE"; fi',

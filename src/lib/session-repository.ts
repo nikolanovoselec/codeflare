@@ -2,6 +2,17 @@ import type { AgentType, PiSurface, SessionWorkspace, TabConfig, TerminalMode } 
 import { normalizeTrackedClones, type TrackedClone } from './clone-targets';
 import { mergeNeedsRetry, snapshotPattern, type SessionShutdown } from './session-shutdown';
 import type { SessionAuthority, AuthoritySession } from './session-authority';
+import { createLogger } from './logger';
+
+const logger = createLogger('session-repository');
+
+function logHermesFailure(sessionId: string, generation: number, job: SessionShutdown) {
+  logger.error('Hermes consolidation failed', undefined, {
+    sessionId, generation, intent: job.intent,
+    attempt: job.sourceGeneration !== undefined ? 'retry' : job.delete ? 'delete' : job.idle ? 'idle-stop' : 'stop',
+    diagnostic: job.mergeDiagnostic ?? 'shutdown:unclassified',
+  });
+}
 
 type SessionLifecycleState = 'stopped' | 'starting' | 'running' | 'unreachable' | 'stopping';
 export interface D1Session extends AuthoritySession {
@@ -201,7 +212,11 @@ export class D1SessionRepository implements SessionAuthority {
       ${place || next?.phase === 'retry-save' ? `AND lifecycle_state='${retry ? 'stopped' : 'running'}' AND termination_intent_id IS NULL` : ''}`)
       .bind(session.ownerKey, session.sessionId, session.lifecycleGeneration,
         session.shutdown ? JSON.stringify(session.shutdown) : null, next ? JSON.stringify(next) : null).run();
-    return result.meta.changes === 1;
+    const updated = result.meta.changes === 1;
+    if (updated && next?.phase === 'memory-not-merged' && session.shutdown?.phase !== next.phase) {
+      logHermesFailure(session.sessionId, session.lifecycleGeneration, next);
+    }
+    return updated;
   }
 
   async deleteAfterShutdown(session: D1Session, expectedRevision?: number): Promise<boolean> {
@@ -209,7 +224,11 @@ export class D1SessionRepository implements SessionAuthority {
       AND lifecycle_generation=?3 AND lifecycle_state='stopped' AND boundary_activity_id IS NULL AND shutdown_json=?4
       AND (?5 IS NULL OR response_revision=?5)`)
       .bind(session.ownerKey, session.sessionId, session.lifecycleGeneration, JSON.stringify(session.shutdown), expectedRevision ?? null).run();
-    return result.meta.changes === 1;
+    const deleted = result.meta.changes === 1;
+    if (deleted && session.shutdown?.phase === 'finishing-pending') {
+      logHermesFailure(session.sessionId, session.lifecycleGeneration, session.shutdown);
+    }
+    return deleted;
   }
 
   /** Exceptional-path read only: a missing acknowledgement is not permission to signal. */
@@ -324,7 +343,9 @@ export class D1SessionRepository implements SessionAuthority {
         AND boundary_activity_id IS NULL${recovery ? ' AND shutdown_json IS ?6' : ''}`)
       .bind(ownerKey, sessionId, generation, intentId, observedAt,
         ...(recovery ? [recovery.expected ? JSON.stringify(recovery.expected) : null, JSON.stringify(recovery.next)] : [])).run();
-    return result.meta.changes === 1;
+    const confirmed = result.meta.changes === 1;
+    if (confirmed && recovery?.next.phase === 'memory-not-merged') logHermesFailure(sessionId, generation, recovery.next);
+    return confirmed;
   }
 
   /** A positive monitor may confirm the same generation before destroy resolves. */

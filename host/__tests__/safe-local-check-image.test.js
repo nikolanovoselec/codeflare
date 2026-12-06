@@ -141,3 +141,31 @@ it('REQ-AGENT-192 AC2-AC3: parses TypeScript without project dependencies or rep
   assert.deepEqual(readdirSync(root).sort(), before);
   assert.equal(readFileSync(join(root, 'valid.ts'), 'utf8'), 'const value: number = 1;\n');
 });
+
+it('runs an exact file with image-bundled Vitest and no repo installation', {
+  skip: process.env.CODEFLARE_IMAGE_TEST !== '1',
+}, () => {
+  const repo = mkdtempSync(join(tmpdir(), 'safe-local-image-suite-'));
+  mkdirSync(join(repo, '.git'));
+  const incidental = join(repo, 'node_modules', 'vitest');
+  mkdirSync(incidental, { recursive: true });
+  writeFileSync(join(incidental, 'node.cjs'), "throw new Error('an incidental ancestor runner must not execute');\n");
+  const root = join(repo, 'nested');
+  mkdirSync(root);
+  writeFileSync(join(root, 'package.json'), '{}');
+  writeFileSync(join(root, 'vitest.config.mjs'), "import { defineConfig } from 'vitest/config'; export default defineConfig({});\n");
+  const receipt = join(root, 'selected-ran.txt');
+  writeFileSync(join(root, 'selected.test.mjs'), `
+    import { writeFileSync } from 'node:fs';
+    import { test } from 'vitest';
+    test('bundled runner executes the selected test', () => writeFileSync(${JSON.stringify(receipt)}, 'selected'));
+  `);
+  writeFileSync(join(root, 'unselected.test.mjs'), "throw new Error('an unselected test must not execute');\n");
+  for (const exports of [{ './node': './node.cjs' }, { '.': './node.cjs' }]) {
+    writeFileSync(join(incidental, 'package.json'), JSON.stringify({ exports }));
+    writeFileSync(receipt, 'not run');
+    const result = spawnSync(process.execPath, [WRAPPER, 'vitest', 'selected.test.mjs'], { cwd: root, encoding: 'utf8' });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    assert.equal(readFileSync(receipt, 'utf8'), 'selected');
+  }
+});

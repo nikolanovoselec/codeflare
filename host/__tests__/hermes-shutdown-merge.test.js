@@ -3,7 +3,7 @@ import { describe, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import * as merge from '../src/hermes-shutdown-merge.ts';
 const { runHermesShutdownMerge } = merge;
-import { runHermesShutdownInference } from '../src/hermes-shutdown-inference.ts';
+import { HermesInferenceError, runHermesShutdownInference } from '../src/hermes-shutdown-inference.ts';
 
 const files = ['global/USER.md', 'global/MEMORY.md', 'global/failures.md', 'Projects/workspace/MEMORY.md'];
 const [user, memory, failures, project] = files;
@@ -50,17 +50,22 @@ function fixture({ initial = all(), before, after } = {}) {
   return { saved, run, visibleFiles, writes, events, install: stores => { masters = bytes(stores); } };
 }
 
-test('REQ-MEM-044: merge diagnostics classify inference failure without disclosing the error', async () => {
-  const f = fixture();
-  const id = source(99);
-  f.saved(id, all(), all({ [user]: 'A new fact' }));
-  const diagnostics = [];
-  const result = await f.run(id, () => { throw new Error('private test content'); }, {
-    onFailure: diagnostic => diagnostics.push(diagnostic),
-  });
-  assert.deepEqual(result, { status: 'pending' });
-  assert.deepEqual(diagnostics, [{ stage: 'inference', reason: 'failed' }]);
-  assert.deepEqual(f.writes(), []);
+test('REQ-MEM-044: inference diagnostics classify failures without publishing masters', async () => {
+  for (const [reason, error] of [
+    ['failed', new Error('private test content')],
+    ['rate-limited', new HermesInferenceError('rate-limited')],
+  ]) {
+    const f = fixture();
+    const id = source(99);
+    f.saved(id, all(), all({ [user]: 'A new fact' }));
+    const diagnostics = [];
+    const result = await f.run(id, () => { throw error; }, {
+      onFailure: diagnostic => diagnostics.push(diagnostic),
+    });
+    assert.deepEqual(result, { status: 'pending' });
+    assert.deepEqual(diagnostics, [{ stage: 'inference', reason }]);
+    assert.deepEqual(f.writes(), []);
+  }
 });
 
 const canary = work => () => bytes(work);
@@ -285,16 +290,18 @@ describe('REQ-MEM-044: staged file agents', () => {
     assertPublished(f, outcome, id, prior);
   });
 
-  for (const defect of ['Do not copy the other file secret', [{ code: 'missing', index: 7 }],
+  for (const defect of [null, 'Do not copy the other file secret', [{ code: 'missing', index: 7 }],
     [{ code: 'missing', index: 0, text: 'Do not copy the other file secret' }]]) {
     test('an invalid joint verdict cannot send repair instructions or publish', async () => {
       const f = fixture({ initial: original }), id = source(1);
       f.saved(id, original, { ...original, [project]: 'Verified fixture fact' });
       const turns = [];
+      const diagnostics = [];
       const outcome = await f.run(id, request => merge.stageHermesCandidates({ ...request,
         openAgent: () => ({ async run(correction) { turns.push(correction); }, close() {} }),
-        verify: () => ({ [project]: defect }),
-      }));
+        verify: () => defect === null ? [] : { [project]: defect },
+      }), { onFailure: diagnostic => diagnostics.push(diagnostic) });
+      assert.deepEqual(diagnostics, [{ stage: 'inference', reason: 'response-invalid' }]);
       assert.deepEqual(turns, [undefined]);
       assertUnpublished(f, outcome, original);
     });

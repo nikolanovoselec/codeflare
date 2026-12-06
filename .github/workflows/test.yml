@@ -625,6 +625,10 @@ jobs:
         with:
           key-prefix: root
 
+      - name: Qualify bounded Vitest wrapper with the pinned Node runner
+        if: matrix.group == 'rest'
+        run: node preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs vitest --tail=40 --node-suite src/__tests__/ci/usage-d1-deploy.test.ts
+
       - name: Create assets directory (wrangler.toml requires web-ui/dist)
         run: mkdir -p web-ui/dist
 
@@ -1275,6 +1279,7 @@ jobs:
             --env PI_OFFLINE=1 --env PI_SKIP_VERSION_CHECK=1 \
             --mount "type=bind,src=$GITHUB_WORKSPACE/image/pi-web/codeflare-pi,dst=/usr/local/bin/codeflare-terminal-writer,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE/image/pi-web/handoff-extension.ts,dst=/opt/codeflare/pi-web/handoff-extension.ts,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/image/pi-web/enterprise-pi-startup.ts,dst=/opt/codeflare/pi-web/enterprise-pi-startup.ts,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE/image/pi-web/classic-session-state.mjs,dst=/opt/codeflare/pi-web/classic-session-state.mjs,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE/image/pi-web/native-preflight.mjs,dst=/opt/codeflare/pi-web/native-preflight.mjs,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/agents/pi/node_modules,dst=/opt/codeflare/npm-tools/node_modules,readonly" \

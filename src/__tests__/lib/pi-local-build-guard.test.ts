@@ -87,6 +87,7 @@ describe('REQ-AGENT-052 AC4: Pi local-build guard classifies execution, not stag
 
   it.each([
     ...guardedExecutionRegressions,
+    'node /home/user/.pi/agent/skills/safe-local-checks/scripts/safe-local-check.mjs vitest src/one.test.ts | tail -40',
     'npx vitest --run', 'npm test', 'npm run build', 'pnpm run lint', 'yarn typecheck', 'bun test',
     "git -c 'alias.check=!npm test' check",
     "git -C /repo -calias.check='!npm test' check",
@@ -118,6 +119,7 @@ describe('REQ-AGENT-052 AC4: Pi local-build guard classifies execution, not stag
   it.each([
     'node /home/user/.pi/agent/skills/safe-local-checks/scripts/safe-local-check.mjs unknown .',
     'cd /repo && node /home/user/.pi/agent/skills/safe-local-checks/scripts/safe-local-check.mjs syntax app.js',
+    'cd /repo && node /home/user/.pi/agent/skills/safe-local-checks/scripts/safe-local-check.mjs vitest --tail=40 src/one.test.ts',
   ])('delegates standalone managed wrapper validation without consuming an override: %s', (command) => {
     const fs = bypassFs();
     expect(localBuildBlockReason(command, fs)).toBeUndefined();

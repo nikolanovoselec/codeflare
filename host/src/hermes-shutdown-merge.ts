@@ -4,6 +4,7 @@ import { lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import type { HermesInferenceError } from './hermes-shutdown-inference.js';
 
 export const HERMES_MERGE_FILES = ['global/USER.md', 'global/MEMORY.md', 'global/failures.md', 'Projects/workspace/MEMORY.md'] as const;
 const files = HERMES_MERGE_FILES;
@@ -12,7 +13,7 @@ type Store<T> = Record<File, T>;
 type SavedSnapshot = { owner: string; sessionId: string; generation: number; intent: string; snapshotId: string };
 type MergeResult = { status: 'pending' | 'skipped' } | { status: 'merged'; receipt: { source: SavedSnapshot } };
 type MergeStage = 'snapshot-read' | 'delta-validation' | 'master-read' | 'inference' | 'candidate-validation' | 'master-write' | 'master-readback';
-export type HermesMergeDiagnostic = { stage: MergeStage | 'profile-read'; reason: 'failed' | 'deadline' | 'canceled' | 'baseline-missing' | 'default-model' };
+export type HermesMergeDiagnostic = { stage: MergeStage | 'profile-read'; reason: 'failed' | 'deadline' | 'canceled' | 'baseline-missing' | 'default-model' | HermesInferenceError['reason'] };
 export interface HermesMergeStorage {
   loadSnapshot(source: SavedSnapshot, signal: AbortSignal): Promise<{ baseline: Store<Uint8Array> | null; files: Store<Uint8Array> }>;
   readMaster(file: File, signal: AbortSignal): Promise<Uint8Array | null>;
@@ -112,10 +113,13 @@ export async function stageHermesCandidates(input: {
     }
     return result;
   };
+  const invalidVerdict = () => Object.assign(new Error('Invalid Hermes verification result'), {
+    name: 'HermesInferenceError', reason: 'response-invalid',
+  });
   const review = async (diffs: Partial<Store<FileDiff>>, recheck?: Partial<Store<RepairCheck>>) => {
     const found = Object.keys(diffs).length ? await input.verify(diffs, signal, recheck) : {};
     signal.throwIfAborted();
-    if (!found || typeof found !== 'object' || Array.isArray(found)) throw new Error('Invalid Hermes verification result');
+    if (!found || typeof found !== 'object' || Array.isArray(found)) throw invalidVerdict();
     return Object.entries(found);
   };
   try {
@@ -163,21 +167,21 @@ export async function stageHermesCandidates(input: {
       const evidence = Object.hasOwn(diffs, file) ? diffs[key] : undefined;
       if (!evidence || !Array.isArray(issues) || !issues.length
         || issues.length > evidence.delta.length + evidence.removed.length + evidence.added.length) {
-        throw new Error('Invalid Hermes verification result');
+        throw invalidVerdict();
       }
       const seen = new Set<string>();
       const instructions = repairs[key] ??= [];
       for (const issue of issues) {
         if (!issue || typeof issue !== 'object' || Array.isArray(issue) || Object.keys(issue).length !== 2) {
-          throw new Error('Invalid Hermes defect reference');
+          throw invalidVerdict();
         }
         const { code, index } = issue as { code?: unknown; index?: unknown };
         if (typeof code !== 'string' || !Object.hasOwn(defectFields, code) || typeof index !== 'number' || !Number.isSafeInteger(index)
-          || index < 0) throw new Error('Invalid Hermes defect reference');
+          || index < 0) throw invalidVerdict();
         const defect = code as keyof typeof defectFields;
         const entry = evidence[defectFields[defect]][index];
         const ref = `${code}:${index}`;
-        if (entry === undefined || seen.has(ref)) throw new Error('Invalid Hermes defect reference');
+        if (entry === undefined || seen.has(ref)) throw invalidVerdict();
         seen.add(ref);
         instructions.push(`${defectInstructions[defect]}: ${JSON.stringify(entry)}`);
       }
@@ -198,7 +202,9 @@ export async function stageHermesCandidates(input: {
         recheck[file] = { instructions: repairs[file]!.join('\n'), newlyRemoved,
           ...(finalDiff.added.length || finalDiff.removed.length || newlyRemoved.length ? { finalFile } : {}) };
       }
-      if ((await review(targeted, recheck)).length) throw new Error('Hermes verification failed after repair');
+      const unresolved = await review(targeted, recheck);
+      if (unresolved.some(([file]) => !Object.hasOwn(targeted, file))) throw invalidVerdict();
+      if (unresolved.length) throw new Error('Hermes verification failed after repair');
     }
     return candidate(output);
   } finally {
@@ -276,8 +282,12 @@ export async function runHermesShutdownMerge(input: {
     check();
     return { status: 'merged', receipt: { source } };
   } catch (error) {
+    const reason = error instanceof Error && error.name === 'HermesInferenceError' && 'reason' in error ? error.reason : undefined;
     return pending(Date.now() >= deadline || timeout.signal.aborted ? 'deadline' : input.signal.aborted ? 'canceled'
-      : error instanceof Error && error.name === 'PiDefaultModelError' ? 'default-model' : 'failed');
+      : stage === 'inference' && typeof reason === 'string'
+        && /^(?:setup-failed|transport|auth-rejected|rate-limited|upstream-unavailable|request-rejected|request-failed|response-invalid)$/.test(reason)
+        ? reason as HermesInferenceError['reason']
+        : error instanceof Error && error.name === 'PiDefaultModelError' ? 'default-model' : 'failed');
   }
   finally { clearTimeout(timer); }
 }

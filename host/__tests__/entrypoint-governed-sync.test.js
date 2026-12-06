@@ -517,7 +517,7 @@ describe('REQ-STOR-017 AC6: retired Pi review extensions stay outside R2 sync', 
         assert.equal(listed.status, 0, listed.stderr);
         assert.equal(listed.stdout.includes(target), false, `${call[0]} admitted ${target}`);
         assert.ok(!listed.stdout.includes('.pi/agent/settings.sync.json'));
-        assert.ok(!listed.stdout.includes('.pi/agent/settings.json'));
+        assert.ok(listed.stdout.split('\n').includes('.pi/agent/settings.json'));
       }
     }
   });
@@ -550,7 +550,7 @@ describe('REQ-STOR-012: child transcripts stay outside R2 sync', () => {
         assert.equal(listed.status, 0, listed.stderr);
         assert.equal(listed.stdout.includes(target), false, `${call[0]} admitted ${target}`);
         assert.ok(!listed.stdout.includes('.pi/agent/settings.sync.json'));
-        assert.ok(!listed.stdout.includes('.pi/agent/settings.json'));
+        assert.ok(listed.stdout.split('\n').includes('.pi/agent/settings.json'));
       }
     }
   });

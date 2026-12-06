@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { constants } from 'node:fs';
-import { access, readFile, realpath, stat } from 'node:fs/promises';
+import { access, lstat, open, readFile, realpath, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, extname, join, parse, relative, resolve } from 'node:path';
+import { dirname, extname, join, parse, relative, resolve, sep } from 'node:path';
 import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 const DEFAULT_TIMEOUT_MS = 180_000;
 const ANALYZERS = new Set(['oxlint', 'eslint', 'biome', 'prettier']);
@@ -39,7 +40,8 @@ function usage() {
     '  safe-local-check.mjs json <file...>',
     '  safe-local-check.mjs yaml <file...>',
     '  safe-local-check.mjs shell-syntax <file...>',
-    '  safe-local-check.mjs node-test <file...>',
+    '  safe-local-check.mjs node-test [--tail=N] <file...>',
+    '  safe-local-check.mjs vitest [--tail=N] [--node-suite] <file>',
     '  safe-local-check.mjs lock-consistency [package-lock.json...]',
     '  safe-local-check.mjs pi-preseed',
   ].join('\n');
@@ -127,6 +129,11 @@ async function syntaxParserRequire(cwd, packageName = 'esbuild') {
   }
 }
 
+function isContained(root, target) {
+  const rel = relative(root, target);
+  return !!rel && rel !== '..' && !rel.startsWith(`..${sep}`) && !parse(rel).root;
+}
+
 async function repositoryFiles(args, mode) {
   if (args.length === 0) throw new Error(`${mode} requires at least one file`);
   const root = await realpath(await repositoryRoot(process.cwd()));
@@ -136,8 +143,7 @@ async function repositoryFiles(args, mode) {
     if (!(await readable(path))) throw new Error(`${file} is not readable`);
     const resolvedPath = await realpath(path);
     if (!(await stat(resolvedPath)).isFile()) throw new Error(`${file} is not a regular file`);
-    const rel = relative(root, resolvedPath);
-    if (rel.startsWith('..') || rel === '' || parse(rel).root) {
+    if (!isContained(root, resolvedPath)) {
       throw new Error(`${file} is outside repository ${root}`);
     }
     files.push(resolvedPath);
@@ -156,34 +162,51 @@ function validateReadOnly(mode, args) {
   }
 }
 
-function runBounded(executablePath, args, timeoutMs) {
+function runBounded(executablePath, args, timeoutMs, tail) {
   return new Promise((resolveExit, reject) => {
     const child = spawn('/usr/bin/nice', ['-n', '10', executablePath, ...args], {
       cwd: process.cwd(),
       detached: true,
       env: { ...process.env, CI: '1', NO_COLOR: '1' },
-      stdio: 'inherit',
+      stdio: tail ? ['inherit', 'pipe', 'pipe'] : 'inherit',
     });
+    let output = Buffer.alloc(0);
+    if (tail) {
+      const limit = 64 * 1024;
+      const collect = chunk => {
+        output = Buffer.concat([output.subarray(Math.max(0, output.length + chunk.length - limit)),
+          chunk.subarray(Math.max(0, chunk.length - limit))]);
+      };
+      child.stdout.on('data', collect);
+      child.stderr.on('data', collect);
+    }
     let timedOut = false;
+    const flush = () => {
+      if (!tail || !output.length) return;
+      const lines = output.toString().replace(/\r?\n$/u, '').split(/\r?\n/u);
+      process.stdout.write(`${lines.slice(-tail).join('\n')}\n`);
+    };
     const timer = setTimeout(() => {
       timedOut = true;
       try { process.kill(-child.pid, 'SIGTERM'); } catch { /* already exited */ }
       setTimeout(() => {
         try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already exited */ }
-      }, 250).unref();
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        child.unref();
+        flush();
+        process.stderr.write(`safe-local-check: stopped after ${timeoutMs}ms\n`);
+        resolveExit(124);
+      }, 250);
     }, timeoutMs);
-    timer.unref();
     child.once('error', (error) => {
       clearTimeout(timer);
       reject(error);
     });
-    child.once('exit', (code, signal) => {
+    child.once(tail ? 'close' : 'exit', (code, signal) => {
+      if (timedOut) return;
       clearTimeout(timer);
-      if (timedOut) {
-        process.stderr.write(`safe-local-check: stopped after ${timeoutMs}ms\n`);
-        resolveExit(124);
-        return;
-      }
+      flush();
       if (signal) {
         process.stderr.write(`safe-local-check: analyzer stopped by ${signal}\n`);
         resolveExit(1);
@@ -320,6 +343,104 @@ async function checkPiPreseed() {
   return 0;
 }
 
+async function checkVitest(args, tail) {
+  const nodeSuite = args[0] === '--node-suite';
+  if (nodeSuite) args.shift();
+  if (args.length !== 1 || args[0].startsWith('-')) throw new Error('vitest requires exactly one test file and no runner flags');
+  const { root, files: [file] } = await repositoryFiles(args, 'vitest');
+  const configName = 'vitest.node.config.ts';
+  if (nodeSuite && (resolve(process.cwd()) !== root || await realpath(join(root, configName)) !== join(root, configName)
+    || !(await stat(join(root, configName))).isFile())) throw new Error('--node-suite requires the repository-root Vitest Node config');
+  const image = '/opt/codeflare/npm-tools';
+  let owner = await realpath(process.cwd());
+  let manifest = {};
+  for (;;) {
+    const path = join(owner, 'package.json');
+    const entry = await lstat(path).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (entry) {
+      const canonical = await realpath(path);
+      const assertContained = target => {
+        if (!isContained(root, target)) {
+          throw new Error('package manifest is outside repository');
+        }
+      };
+      assertContained(canonical);
+      if (!(await stat(canonical)).isFile()) throw new Error('package manifest is not a regular file');
+      const file = await open(canonical, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        if (!(await file.stat()).isFile()) throw new Error('package manifest is not a regular file');
+        // O_NOFOLLOW only protects the last component; verify what open actually reached.
+        assertContained(await realpath(`/proc/self/fd/${file.fd}`));
+        manifest = JSON.parse(await file.readFile('utf8'));
+      } finally { await file.close(); }
+      break;
+    }
+    if (owner === root) break;
+    owner = dirname(owner);
+  }
+  const manifestPath = join(owner, 'package.json');
+  const declared = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
+    .some(field => typeof manifest[field]?.vitest === 'string');
+  const resolveApi = async (require, boundary, packageDir, allowHoist) => {
+    let candidate;
+    try { candidate = require.resolve('vitest/node'); }
+    catch (error) {
+      if (error.code === 'MODULE_NOT_FOUND' || error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED') return;
+      throw error;
+    }
+    const api = await realpath(candidate);
+    for (let directory = dirname(candidate); ; directory = dirname(directory)) {
+      if (directory === boundary) break;
+      if (directory === dirname(directory)) return;
+      if (directory === join(packageDir, 'node_modules')
+        || (allowHoist && directory.endsWith('/node_modules') && packageDir.startsWith(`${dirname(directory)}/`))) {
+        if (isContained(directory, api) && isContained(boundary, directory)) return api;
+      }
+    }
+  };
+  const localApi = await resolveApi(createRequire(manifestPath), root, owner, declared);
+  const api = localApi ?? await resolveApi(createRequire(join(image, 'package.json')), image, image, false);
+  if (!api) throw new Error('no repository-local or image-bundled Vitest is installed; no runtime download');
+  // Vitest CLI filters are substring matches. Select one exact physical file
+  // and refuse ambiguous multi-project matches instead of running more tests.
+  return runBounded(process.execPath, ['--input-type=module', '-e', `
+    const [url, file, config, bundled] = process.argv.slice(1);
+    const { realpath } = await import('node:fs/promises');
+    const { createVitest } = await import(url);
+    const vite = {};
+    if (bundled === 'yes') {
+      // Make the same bundled Vitest exports visible to native config loading
+      // and to Vite's test transform without attaching node_modules to the repo.
+      const { registerHooks } = await import('node:module');
+      registerHooks({ resolve(specifier, context, next) {
+        if (specifier === 'vitest' || specifier.startsWith('vitest/')) {
+          return next(specifier, { ...context, parentURL: url });
+        }
+        return next(specifier, context);
+      } });
+      vite.configLoader = 'native';
+      vite.resolve = { alias: [{ find: /^vitest$/, replacement: new URL('./index.js', url).pathname }] };
+    }
+    const ctx = await createVitest('test', { root: process.cwd(), ...(config && { config }), watch: false, maxWorkers: 1,
+      fileParallelism: false, maxConcurrency: 1, cache: false, coverage: { enabled: false } }, vite,
+      { packageInstaller: { ensureInstalled: async () => { throw new Error('managed Vitest does not install dependencies'); } } });
+    try {
+      if (typeof ctx.standalone === 'function') await ctx.standalone();
+      else await ctx.init();
+      const matches = [];
+      for (const spec of await ctx.globTestSpecifications([file])) {
+        if (await realpath(spec.moduleId) === file) matches.push(spec);
+      }
+      if (matches.length !== 1) throw new Error('expected exactly one Vitest project match for the requested file');
+      const { testModules, unhandledErrors } = await ctx.runTestSpecifications(matches);
+      if (unhandledErrors.length || testModules.length !== 1 || testModules[0].state() !== 'passed'
+        || [...testModules[0].children.allTests()].length === 0) process.exitCode = 1;
+    } finally { await ctx.close(); }
+  `, pathToFileURL(api).href, file, nodeSuite ? join(root, configName) : '', localApi ? 'no' : 'yes'], managedTimeout(), tail);
+}
+
 async function main() {
   const [mode, ...args] = process.argv.slice(2);
   if (!mode || mode === '--help' || mode === '-h') {
@@ -341,9 +462,16 @@ async function main() {
   if (mode === 'yaml') return checkYaml(args);
   if (mode === 'ts-syntax') return checkTsSyntax(args);
   if (mode === 'shell-syntax') return checkShellSyntax(args);
-  if (mode === 'node-test') {
+  if (mode === 'node-test' || mode === 'vitest') {
+    let tail;
+    if (args[0]?.startsWith('--tail=')) {
+      const option = args.shift();
+      if (!/^--tail=(?:[1-9]\d?|1\d\d|200)$/u.test(option)) throw new Error('--tail must be between 1 and 200 lines');
+      tail = Number(option.slice(7));
+    }
+    if (mode === 'vitest') return checkVitest(args, tail);
     const { files } = await repositoryFiles(args, 'node-test');
-    return runBounded(process.execPath, ['--test', '--test-concurrency=1', ...files], managedTimeout());
+    return runBounded(process.execPath, ['--test', '--test-concurrency=1', ...files], managedTimeout(), tail);
   }
   if (mode === 'lock-consistency') return checkLockConsistency(args);
   if (mode === 'pi-preseed') return checkPiPreseed();

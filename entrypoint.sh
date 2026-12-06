@@ -555,14 +555,15 @@ RCLONE_FILTERS_COMMON=(
     --filter "- .pi/agent/sessions/**.conflict*"
     --filter "- .pi/agent/sessions/**/tasks/**"
 
-    # Pi settings are local, including the startup-owned Smart Compact profile.
-    # Ignore any projection left by earlier builds, too.
-    --filter "- /.pi/agent/settings.json"
+    # User Pi settings sync normally. Entrypoint reapplies Smart Compact after restore.
+    # Keep retired projections, symlinks, and transient settings writes out of sync.
     --filter "- /.pi/agent/settings.json.rclonelink"
     --filter "- /.pi/agent/settings.sync.json"
     --filter "- /.pi/agent/settings.sync.json.rclonelink"
+    --filter "- /.pi/agent/settings.json.lock"
     --filter "- /.pi/agent/settings.json.lock/"
     --filter "- /.pi/agent/settings.json.lock/**"
+    --filter "- /.pi/agent/settings.json.??????"
     --filter "- /.pi/agent/.settings.json.*.tmp"
     --filter "- /.pi/agent/.pi-settings-sync-*.tmp"
 
@@ -681,6 +682,8 @@ RCLONE_FILTERS_COMMON=(
     # Image-only handoff extension discovery link is not user Pi state.
     --filter "- /.pi/agent/extensions/codeflare-web-handoff.ts"
     --filter "- /.pi/agent/extensions/codeflare-web-handoff.ts.rclonelink"
+    --filter "- /.pi/agent/extensions/codeflare-enterprise-startup.ts"
+    --filter "- /.pi/agent/extensions/codeflare-enterprise-startup.ts.rclonelink"
 
     # Root-anchored durable namespaces. New SDK files and user package source
     # are intentionally admitted; known transients above still take precedence.
@@ -4892,6 +4895,7 @@ NODE
     if [ -z "$ENTERPRISE_DEFAULT_ROUTE" ]; then
         ENTERPRISE_DEFAULT_ROUTE="$(echo "$ENTERPRISE_ROUTE_CATALOG" | jq -r 'if type=="array" and length>0 then .[0] else "" end')"
     fi
+    rm -f "${CODEFLARE_RUNTIME_ROOT:?}/enterprise-pi-startup.json"
     ENTERPRISE_CATALOG_COUNT="$(echo "$ENTERPRISE_ROUTE_CATALOG" | jq -r 'if type=="array" then length else -1 end' 2>/dev/null || echo -1)"
 
     if [ "$ENTERPRISE_CATALOG_COUNT" = "0" ]; then
@@ -5149,7 +5153,14 @@ COPILOT_BYOK_EOF
             }
         }' 2>/dev/null)" || PI_GATEWAY_CONFIG_OK=0
     fi
-    # settings.json: overwrite ONLY defaultProvider/defaultModel/defaultThinkingLevel.
+    # Split the managed launch hint from owner defaults when personal Pi is allowed.
+    PI_PERSONAL_MANAGED_STARTUP=0
+    if [ "${ENTERPRISE_PI_PERSONAL_PROVIDERS:-false}" = "true" ] \
+        && [ "${ENTERPRISE_PI_DEFAULT_SOURCE:-managed}" != "pi-native" ] \
+        && [ "${CODEFLARE_OPERATOR_SESSION:-}" != "true" ]; then
+        PI_PERSONAL_MANAGED_STARTUP=1
+    fi
+    # settings.json only pins managed-only runtimes below.
     # Stage both documents before applying either; empty reasoning is provider-default.
     PI_SETTINGS_CFG=""
     if [ "$PI_GATEWAY_CONFIG_OK" = "1" ]; then
@@ -5174,6 +5185,8 @@ COPILOT_BYOK_EOF
                 # Retain saved native defaults, but remove a previous managed pin
                 # so Pi's normal native selection can honor the new default source.
                 transform_enterprise_pi_settings "$PI_SETTINGS_JSON" 'if .defaultProvider == "codeflare-gateway" then del(.defaultProvider,.defaultModel,.defaultThinkingLevel) else . end' > "$PI_SETTINGS_STAGE" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
+            elif [ "$PI_PERSONAL_MANAGED_STARTUP" = 1 ]; then
+                transform_enterprise_pi_settings "$PI_SETTINGS_JSON" '.' > /dev/null 2>&1 || PI_GATEWAY_CONFIG_OK=0
             else
                 transform_enterprise_pi_settings "$PI_SETTINGS_JSON" --argjson cfg "$PI_SETTINGS_CFG" 'del(.defaultThinkingLevel) * $cfg' > "$PI_SETTINGS_STAGE" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
             fi
@@ -5183,6 +5196,8 @@ COPILOT_BYOK_EOF
             if [ "${ENTERPRISE_PI_PERSONAL_PROVIDERS:-false}" = "true" ] \
                 && [ "${ENTERPRISE_PI_DEFAULT_SOURCE:-managed}" = "pi-native" ] \
                 && [ "${CODEFLARE_OPERATOR_SESSION:-}" != "true" ]; then
+                printf '%s\n' '{}' > "$PI_SETTINGS_STAGE" || PI_GATEWAY_CONFIG_OK=0
+            elif [ "$PI_PERSONAL_MANAGED_STARTUP" = 1 ]; then
                 printf '%s\n' '{}' > "$PI_SETTINGS_STAGE" || PI_GATEWAY_CONFIG_OK=0
             else
                 printf '%s\n' "$PI_SETTINGS_CFG" > "$PI_SETTINGS_STAGE" || PI_GATEWAY_CONFIG_OK=0
@@ -5196,11 +5211,18 @@ COPILOT_BYOK_EOF
             # The stage is adjacent. A hard link publishes the complete file
             # atomically without replacing a settings entry that appeared meanwhile.
             ln -T -- "$PI_SETTINGS_STAGE" "$PI_SETTINGS_JSON" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
-        else
+        elif [ "$PI_PERSONAL_MANAGED_STARTUP" = 0 ]; then
             mv "$PI_SETTINGS_STAGE" "$PI_SETTINGS_JSON" || PI_GATEWAY_CONFIG_OK=0
         fi
     fi
     rm -f "$PI_MODELS_STAGE" "$PI_SETTINGS_STAGE"
+    if [ "$PI_GATEWAY_CONFIG_OK" = 1 ] && [ "$PI_PERSONAL_MANAGED_STARTUP" = 1 ]; then
+        PI_STARTUP_EXTENSION="$USER_HOME/.pi/agent/extensions/codeflare-enterprise-startup.ts"
+        mkdir -p "$(dirname "$PI_STARTUP_EXTENSION")" \
+            && { [ "$(readlink -- "$PI_STARTUP_EXTENSION")" = /opt/codeflare/pi-web/enterprise-pi-startup.ts ] \
+                || ln -sT /opt/codeflare/pi-web/enterprise-pi-startup.ts "$PI_STARTUP_EXTENSION"; } \
+            && printf '%s\n' "$PI_SETTINGS_CFG" > "$CODEFLARE_RUNTIME_ROOT/enterprise-pi-startup.json" || PI_GATEWAY_CONFIG_OK=0
+    fi
     if [ "$PI_GATEWAY_CONFIG_OK" = "1" ]; then
         echo "[entrypoint] Enterprise Mode: Pi configuration applied (requested default source=${ENTERPRISE_PI_DEFAULT_SOURCE:-managed}, catalog=$ENTERPRISE_ROUTE_CATALOG)"
     else

@@ -89,6 +89,8 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
   const states = new Map<string, { ready: Promise<void>; instance: SessionContainer; restoreExit: (evidence: object, withoutRetryMarker: boolean, failCleanup: boolean | 'settlement') => void }>();
   const processes = new Map<string, ReturnType<typeof processFixture>>();
   const retained = new Map<string, Record<string, { generation: number }>>();
+  const tokenReads = new Map<string, { entered: ReturnType<typeof gate<void>>; resume: ReturnType<typeof gate<void>> }>();
+  let heldRetention: { entered: ReturnType<typeof gate<void>>; resume: ReturnType<typeof gate<void>> } | undefined;
   const evictAtLaunch = new Set<string>();
   const trace: string[] = [];
   const alarms = new Set<string>();
@@ -110,7 +112,7 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
     let disabledAtStartup = false;
     const exit = gate<void | 'failed'>(undefined);
     const merge = gate<'skipped' | 'merged' | 'legacy-merged' | 'pending' | 'default-model' | 'uncertain' | 'http-504' | 'host-lost'>('skipped');
-    const retryResult = gate<'merged' | 'pending' | 'skipped' | 'http-504'>('pending');
+    const retryResult = gate<'merged' | 'pending' | 'skipped' | 'http-504' | 'default-model'>('pending');
     const retryDestroy = holdRetryDestroy ? gate<void>(undefined) : undefined;
     let retrying = false;
     let retrySnapshot: string | undefined;
@@ -239,10 +241,25 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
       const retentionOwner = address.startsWith('bucket-owner:') ? address.slice('bucket-owner:'.length) : undefined;
       if (retentionOwner) records.set('bucketOwnerEmail', 'test@example.com');
       const storage = {
-        get: async (key: string | string[]) => Array.isArray(key)
-          ? new Map(key.filter(item => records.has(item)).map(item => [item, structuredClone(records.get(item))]))
-          : structuredClone(retentionOwner && key === 'hermes:retention'
-            ? { stores: retained.get(retentionOwner) ?? {} } : records.get(key)),
+        get: async (key: string | string[]) => {
+          if (Array.isArray(key)) return new Map(key.filter(item => records.has(item)).map(item => [item, structuredClone(records.get(item))]));
+          if (retentionOwner && key === 'hermes:retention') {
+            if (retentionOwner === owner && heldRetention) {
+              const check = heldRetention;
+              heldRetention = undefined;
+              check.entered.release();
+              await check.resume.promise;
+            }
+            return structuredClone({ stores: retained.get(retentionOwner) ?? {} });
+          }
+          const held = key === 'containerAuthToken' ? tokenReads.get(address) : undefined;
+          if (held) {
+            tokenReads.delete(address);
+            held.entered.release();
+            await held.resume.promise;
+          }
+          return structuredClone(records.get(key));
+        },
         put: async (key: string | Record<string, unknown>, value?: unknown) => {
           for (const [item, data] of Object.entries(typeof key === 'string' ? { [key]: value } : key)) {
             if (raceMonitor === 'stale successful audit' && item === 'finalSyncAudit') {
@@ -393,6 +410,12 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
   };
   return { owner, other, app, path, create, batch, stop, remove, kill, retry, trace, audit: (id: string) => audits.get(`${owner}-${id}`), replayExit, idleTick, deliverQueueAlarm, cleanup, latestWriterWork: () => lastWriterWork!,
     publishDelayedAudit: () => publishDelayedAudit!(), wake: () => getByName(`storage:${owner}`).wakeHermesShutdownQueue(owner), session,
+    holdNextTokenRead: (id: string) => {
+      const hold = { entered: gate<void>(undefined), resume: gate<void>(undefined) };
+      tokenReads.set(`${owner}-${id}`, hold);
+      return hold;
+    },
+    holdNextRetentionRead: () => (heldRetention = { entered: gate<void>(undefined), resume: gate<void>(undefined) }),
     evictSnapshot: (id: string) => { delete retained.get(owner)![id]; },
     evictWhilePreparingRetry: (id: string) => { evictAtLaunch.add(id); } };
 }
@@ -882,9 +905,16 @@ it.each([true, false])('REQ-SESSION-043: failed headless acknowledgment reports 
   await expectAccepted(f.retry(a));
   await vi.waitFor(() => expect(f.trace.filter(event => event === `${a}:merge`)).toHaveLength(2));
   if (evicted) f.evictSnapshot(a);
+  const read = f.holdNextRetentionRead();
   A.retryResult.release('http-504');
+  try {
+    await vi.waitFor(async () => expect((await repository.getSession(f.owner, a))?.shutdown).toMatchObject({
+      phase: 'consolidating', mergeDiagnostic: 'merge-acknowledgement:failed',
+    }));
+    await read.entered.promise;
+  } finally { read.resume.release(); }
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-    status: 'stopped', generation: 2, pendingDelete: false, shutdownPhase: 'memory-not-merged',
+    status: 'stopped', generation: 2, pendingDelete: false, shutdownPhase: 'memory-not-merged', mergeDiagnostic: 'merge-acknowledgement:failed',
   }));
   expect((await f.batch())[a]?.snapshotUnavailable).toBe(evicted ? true : undefined);
 });
@@ -1172,6 +1202,28 @@ it.each(['interrupted replacement', 'Resume'] as const)('REQ-SESSION-043: a conf
   expect((await f.batch())[a]?.snapshotUnavailable).toBeUndefined();
 });
 
+it('REQ-SESSION-043: a monitored exit attributes a failed idle Stop to the idle trigger', async () => {
+  const f = rig(true, true, false, false, 'exit first');
+  const A = await f.create(a, { idle: true });
+  const events: unknown[] = [];
+  const errors = vi.spyOn(console, 'error').mockImplementation(entry => {
+    if (typeof entry !== 'string' || !entry.includes('Hermes consolidation failed')) return;
+    const event = JSON.parse(entry);
+    if (event.data?.sessionId === a) events.push(event.data);
+  });
+  setLogLevel('error');
+  try {
+    await f.idleTick(a);
+    await vi.waitFor(() => expect(f.trace).toContain(`${a}:save`));
+    A.crash();
+    await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
+      status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false,
+      mergeDiagnostic: 'shutdown:interrupted',
+    }));
+    expect(events).toEqual([expect.objectContaining({ attempt: 'idle-stop', diagnostic: 'shutdown:interrupted' })]);
+  } finally { A.save.release('saved'); setLogLevel('silent'); errors.mockRestore(); }
+});
+
 it.each(['saving', 'consolidating'] as const)('REQ-SESSION-043: confirmed crash while %s retains recovery without a receipt and releases the queue', async phase => {
   const f = rig(true, true, false, false, 'exit first');
   const A = await f.create(a, { holdMerge: true });
@@ -1414,20 +1466,30 @@ it('REQ-SESSION-043: stops a confirmed save without a trustworthy baseline but n
   expect(A.mergeRequest?.snapshotId).toBe(snapshotId);
 });
 
-it.each(['missing snapshot', 'lookup unavailable'] as const)('REQ-SESSION-043: unpinned Retry after confirmed save retains recovery (%s)', async outcome => {
+it.each(['missing snapshot', 'lookup unavailable', 'lookup deadline'] as const)('REQ-SESSION-043: unpinned Retry after confirmed save retains recovery (%s)', async outcome => {
   const f = rig();
   const A = await f.create(a, { hasSnapshot: false });
   await expectAccepted(f.stop(a));
   A.save.release('saved'); A.exit.release();
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged' }));
   if (outcome === 'lookup unavailable') A.makeSnapshotLookupUnavailable();
+  const clock = new AbortController();
+  const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
+  const timeouts = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms =>
+    outcome === 'lookup deadline' && ms === 22_000 ? clock.signal : nativeTimeout(ms));
   const start = f.trace.length;
-  await expectAccepted(f.retry(a));
-  await vi.waitFor(async () => {
-    expect(await repository.shutdownHead(f.owner)).toBeNull();
-    expect((await f.batch())[a]).toMatchObject({ status: 'stopped', generation: 2, shutdownPhase: 'memory-not-merged' });
-  });
-  expect(f.trace.slice(start)).toContain(`${a}:saved-snapshot`);
+  try {
+    if (outcome === 'lookup deadline') clock.abort(new DOMException('Snapshot lookup deadline', 'TimeoutError'));
+    await expectAccepted(f.retry(a));
+    await vi.waitFor(async () => {
+      expect(await repository.shutdownHead(f.owner)).toBeNull();
+      expect((await f.batch())[a]).toMatchObject({ status: 'stopped', generation: 2, shutdownPhase: 'memory-not-merged',
+        mergeDiagnostic: outcome === 'lookup deadline' ? 'snapshot-read:deadline'
+          : outcome === 'lookup unavailable' ? 'snapshot-read:failed' : 'retry-snapshot-read:failed',
+      });
+    });
+    expect(f.trace.slice(start).includes(`${a}:saved-snapshot`)).toBe(outcome !== 'lookup deadline');
+  } finally { timeouts.mockRestore(); }
   expect(A.mergeRequest).toBeUndefined();
   expect((await repository.getSession(f.owner, a))?.shutdown?.mergeVerified).toBeUndefined();
   expect((await f.batch())[a]?.snapshotUnavailable).toBeUndefined();
@@ -1526,12 +1588,72 @@ it('REQ-SESSION-043: a Host that never responds reaches the merge observation de
     A.exit.release(); B.save.release('saved'); B.exit.release();
     await vi.waitFor(async () => {
       const settled = await f.batch();
-      expect(settled[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false });
+      expect(settled[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false,
+        mergeDiagnostic: 'merge-acknowledgement:deadline' });
       expect(settled[b]?.status).toBe('stopped');
     });
     expect(f.trace.indexOf(`${a}:exit`)).toBeLessThan(f.trace.indexOf(`${b}:save`));
     expect((await repository.getSession(f.owner, a))?.shutdown?.snapshotId).toBe(snapshotId);
   } finally { timeouts.mockRestore(); }
+});
+
+it.each([['merged', 'both'], ['skipped', 'wall'], ['skipped', 'signal']] as const)('REQ-SESSION-043: readback grace requires a verified receipt (%s, cutoff: %s)', async (reply, cutoff) => {
+  const f = rig();
+  const A = await f.create(a, { holdMerge: true });
+  const writeClock = new AbortController();
+  const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
+  const timeouts = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms =>
+    ms === HERMES_MERGE_BUDGET_MS ? writeClock.signal : nativeTimeout(ms));
+  try {
+    await expectAccepted(f.stop(a));
+    A.save.release('saved');
+    await vi.waitFor(() => expect(f.trace).toContain(`${a}:merge`));
+    const job = (await repository.getSession(f.owner, a))!.shutdown!;
+    expect(job.deadline).toBeGreaterThan(Date.now());
+    const time = cutoff !== 'signal' ? vi.spyOn(Date, 'now').mockReturnValue(job.deadline! + 1) : undefined;
+    try {
+      if (cutoff !== 'wall') writeClock.abort(new DOMException('Write deadline expired', 'TimeoutError'));
+      A.merge.release(reply); // Host earned the receipt before the write cutoff.
+      A.exit.release();
+      await vi.waitFor(async () => expect(await repository.getSession(f.owner, a)).toMatchObject({
+        lifecycleState: 'stopped', shutdown: reply === 'merged' ? { phase: 'merged', mergeVerified: true, snapshotId }
+          : { phase: 'memory-not-merged', mergeDiagnostic: 'merge-acknowledgement:unverified', snapshotId },
+      }));
+    } finally { time?.mockRestore(); }
+    const stopped = (await repository.getSession(f.owner, a))!;
+    const resumed = await repository.start(f.owner, a, stamp, stopped.lifecycleGeneration, stopped.shutdown);
+    expect(resumed?.mergedSnapshotId).toBe(reply === 'merged' ? snapshotId : undefined);
+    expect(f.trace.filter(entry => entry === `${a}:merge`)).toHaveLength(1);
+  } finally { timeouts.mockRestore(); }
+});
+
+it('REQ-SESSION-043: merge deadline before private-port dispatch is a coordination failure', async () => {
+  const f = rig();
+  const A = await f.create(a, { holdMerge: true });
+  const clock = new AbortController();
+  const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
+  const timeouts = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms =>
+    ms > HERMES_MERGE_BUDGET_MS ? clock.signal : nativeTimeout(ms));
+  let hold: ReturnType<typeof f.holdNextTokenRead> | undefined;
+  try {
+    await expectAccepted(f.stop(a));
+    await vi.waitFor(() => expect(f.trace).toContain(`${a}:save`));
+    hold = f.holdNextTokenRead(a);
+    A.save.release('saved');
+    await bounded(hold.entered.promise.then(() => new Response()));
+    const job = (await repository.getSession(f.owner, a))?.shutdown;
+    expect(job?.deadline).toBeGreaterThan(Date.now());
+    const time = vi.spyOn(Date, 'now').mockReturnValue(job!.deadline! + 1);
+    try {
+      hold.resume.release();
+      await vi.waitFor(async () => expect((await f.batch())[a]?.shutdownPhase).toBe('finishing'));
+    } finally { time.mockRestore(); }
+    A.exit.release();
+    await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
+      status: 'stopped', shutdownPhase: 'memory-not-merged', mergeDiagnostic: 'merge-coordination:deadline',
+    }));
+    expect(f.trace).not.toContain(`${a}:merge`);
+  } finally { hold?.resume.release(); timeouts.mockRestore(); }
 });
 
 it('REQ-SESSION-011: non-Enterprise Stop retains the ordinary final-sync and exit lane', async () => {
@@ -1545,14 +1667,71 @@ it('REQ-SESSION-011: non-Enterprise Stop retains the ordinary final-sync and exi
 });
 
 
-it('REQ-SESSION-045: a classified default model failure is projected after Stop', async () => {
+it.each(['first diagnostic write', 'terminal transition'] as const)('REQ-SESSION-043: publishes the settled diagnostic to owner reads and structured logs, then clears it on Retry (%s)', async failure => {
   const f = rig();
-  const A = await f.create(a, { holdMerge: true });
-  A.save.release('saved'); A.merge.release('default-model'); A.exit.release();
-  await expectAccepted(f.stop(a));
-  await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-    status: 'stopped', shutdownPhase: 'memory-not-merged', mergeFailure: 'default-model',
-  }));
+  const [A, B] = await Promise.all([f.create(a, { holdMerge: true }), f.create(b)]);
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const updateOriginal = D1SessionRepository.prototype.updateShutdown;
+  const failedGenerations = new Set<number>();
+  const settlement = vi.spyOn(D1SessionRepository.prototype, 'updateShutdown').mockImplementation(async function (this: D1SessionRepository, row, next) {
+    const generation = row.lifecycleGeneration;
+    const phase = generation === 2 && failure === 'first diagnostic write' ? 'consolidating' : 'finishing-pending';
+    if (row.ownerKey === f.owner && row.sessionId === a && (generation === 1 || generation === 2)
+      && !failedGenerations.has(generation) && next?.phase === phase && next.mergeDiagnostic === 'inference:default-model') {
+      failedGenerations.add(generation);
+      throw new Error('injected diagnostic write failure');
+    }
+    return updateOriginal.call(this, row, next);
+  });
+  setLogLevel('error');
+  try {
+    A.save.release('saved'); A.merge.release('default-model'); A.exit.release();
+    await expectAccepted(f.stop(a));
+    await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
+      status: 'stopped', shutdownPhase: 'memory-not-merged', mergeFailure: 'default-model', mergeDiagnostic: 'inference:default-model',
+    }));
+    const stopped = await repository.getSession(f.owner, a);
+    const status = await f.app().request(`${f.path(a)}/status`);
+    expect(await status.json()).toMatchObject({ mergeDiagnostic: 'inference:default-model' });
+    const catalog = await f.app().request('/api/sessions');
+    expect(await catalog.json()).toMatchObject({ sessions: expect.arrayContaining([
+      expect.objectContaining({ id: a, mergeDiagnostic: 'inference:default-model' }),
+    ]) });
+    expect((await f.app(f.other).request(`${f.path(a)}/status`)).status).toBe(404);
+    const failureEvents = () => errors.mock.calls.flatMap(([entry]) => {
+      if (typeof entry !== 'string') return [];
+      try {
+        const event = JSON.parse(entry);
+        return event.message === 'Hermes consolidation failed' && event.data?.sessionId === a ? [event] : [];
+      } catch { return []; }
+    });
+    const stopEvent = expect.objectContaining({ data: {
+      sessionId: a, generation: 1, intent: stopped!.shutdown!.intent, attempt: 'stop',
+      diagnostic: 'inference:default-model',
+    } });
+    expect(failureEvents()).toEqual([stopEvent]);
+    await expectAccepted(f.stop(b));
+    await vi.waitFor(() => expect(f.trace).toContain(`${b}:save`));
+    await expectAccepted(f.retry(a));
+    const queued = await repository.getSession(f.owner, a);
+    expect(queued?.shutdown).toMatchObject({ phase: 'queued' });
+    expect(queued?.shutdown?.mergeDiagnostic).toBeUndefined();
+    expect(queued?.shutdown?.snapshotId).toBe(snapshotId);
+    A.retryResult.release('default-model');
+    B.save.release('saved'); B.exit.release();
+    await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
+      status: 'stopped', generation: 2, mergeDiagnostic: 'inference:default-model', mergeFailure: 'default-model',
+    }));
+    expect([...failedGenerations]).toEqual([1, 2]);
+    expect(failureEvents()).toEqual([stopEvent, expect.objectContaining({ data: {
+      sessionId: a, generation: 2, intent: stopped!.shutdown!.intent, attempt: 'retry',
+      diagnostic: 'inference:default-model',
+    } })]);
+  } finally {
+    B.save.release('saved'); B.exit.release();
+    settlement.mockRestore();
+    setLogLevel('silent'); errors.mockRestore();
+  }
 });
 
 

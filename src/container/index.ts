@@ -50,7 +50,7 @@ import { getBucketOwnerStub, loadEnterpriseRouteConfig } from '../lib/access';
 import { isEnterpriseMode } from '../lib/subscription';
 import { GITHUB_REFRESH_UNAVAILABLE, resolveGithubToken } from '../lib/github-token';
 import { githubOAuthEntrypoint } from './github-oauth-entrypoint.mjs';
-import { hasConfirmedRetrySnapshot, mergeNeedsRetry, queuedStopTrigger, snapshotPattern, terminalFenced } from '../lib/session-shutdown';
+import { hasConfirmedRetrySnapshot, mergeNeedsRetry, queuedStopTrigger, snapshotPattern, terminalFenced, type SessionShutdown } from '../lib/session-shutdown';
 import { DEFAULT_ROUTE_CONTEXT_WINDOW, SESSION_ID_PATTERN } from '../lib/constants';
 import { HERMES_UPLOAD_HOST, HermesRetention, isHermesUploadKey, type HermesAdmission, type HermesWriter } from '../lib/hermes-retention';
 import { getR2Url } from '../lib/r2-client';
@@ -1424,7 +1424,7 @@ export class container extends Container<Env> implements ContainerEnvState {
 
   /** Low-level port forwarding cannot start a replacement or trust stale SDK state. */
   async #forwardPrivatePort(request: Request, loggingContext?: OperatorLoggingContext,
-    stillOwned?: () => boolean): Promise<Response> {
+    stillOwned?: () => boolean, onDispatch?: () => void): Promise<Response> {
     const url = new URL(request.url);
     const stop = isPiWebStopRequest(url.pathname, request.method);
     const unavailable = (cause: 'container-not-ready' | 'container-authority' | 'container-port') => new Response('Existing container unavailable', {
@@ -1469,7 +1469,9 @@ export class container extends Container<Env> implements ContainerEnvState {
       // `running` can itself transiently read false after DO reconstruction.
       // Only an answer from the existing private port proves it survived.
       atPort = true;
-      response = await this.ctx.container.getTcpPort(8080).fetch(forwarded);
+      const port = this.ctx.container.getTcpPort(8080);
+      onDispatch?.();
+      response = await port.fetch(forwarded);
       atPort = false;
       if (piWeb && (!await this.admitsPiWeb(url, request.headers) || (stillOwned && !stillOwned()))) {
         if (response.webSocket) {
@@ -1955,8 +1957,10 @@ export class container extends Container<Env> implements ContainerEnvState {
     const repository = new D1SessionRepository(this.env.USAGE_DB);
     const abort = new AbortController();
     this.hermesAttempt = { generation, abort };
+    let observedFailure: Pick<SessionShutdown, 'mergeDiagnostic' | 'mergeFailure'> | undefined;
     let finalSaveOutcome: boolean | undefined;
     let confirmedSnapshot: string | undefined;
+    let snapshotDiagnostic: 'snapshot-read:deadline' | 'snapshot-read:failed' | undefined;
     const savePhase = recover ? 'recovering-save' : 'saving';
     const assertCurrent = async (phase: typeof savePhase | 'consolidating') => {
       const row = await repository.getSession(bucket, sessionId);
@@ -1994,7 +1998,11 @@ export class container extends Container<Env> implements ContainerEnvState {
           const receipt = await readBoundedResponse(response, 4096, 'Final save acknowledgement', request.signal);
           return new Response(receipt, { status: response.status, headers: response.headers });
         },
-        readSavedSnapshot: async signal => (await this.#readDurableHermesSnapshot(signal).catch(() => null)) ?? undefined,
+        readSavedSnapshot: async signal => {
+          const lookup = await this.#readDurableHermesSnapshot(signal);
+          snapshotDiagnostic = lookup.diagnostic;
+          return lookup.snapshotId ?? undefined;
+        },
         startupDisabled: async disabledGeneration => {
           if (disabledGeneration !== generation) throw new Error('Hermes startup outcome is stale');
           await assertCurrent(savePhase);
@@ -2008,7 +2016,7 @@ export class container extends Container<Env> implements ContainerEnvState {
             { sessionId, generation, intent, hasSnapshot: !!snapshotId });
           confirmedSnapshot = snapshotId;
           const pending = () => transitionShutdown(repository, input, intent, savePhase, job => ({
-            ...job, phase: 'finishing-pending', snapshotId, deadline: undefined, finalSaveConfirmed, mergeFailure: 'no-snapshot',
+            ...job, phase: 'finishing-pending', snapshotId, deadline: undefined, finalSaveConfirmed, mergeFailure: 'no-snapshot', mergeDiagnostic: snapshotDiagnostic ?? 'snapshot-read:unconfirmed',
           }));
           if (!snapshotId && legacyBaselineAbsent === generation && !isEnterpriseMode(this.env)
               && await this.ctx.storage.get<boolean>(HERMES_PRE_BASELINE_STORE_KEY) === true) {
@@ -2030,6 +2038,7 @@ export class container extends Container<Env> implements ContainerEnvState {
           }))) throw new Error('Hermes shutdown superseded');
           const row = await assertCurrent('consolidating');
           const outcome = await this.#runHermesMerge(row, snapshotId, deadline, signal, abort.signal);
+          if (outcome.phase === 'finishing-pending') observedFailure = outcome;
           await transitionShutdown(repository, input, intent, 'consolidating', job => ({ ...job, ...outcome }));
         },
       });
@@ -2038,13 +2047,14 @@ export class container extends Container<Env> implements ContainerEnvState {
         this.logger.warn('Hermes shutdown did not settle normally; preserving saved state', { sessionId, generation });
         if (finalSaveOutcome !== undefined) {
           if (!await transitionShutdown(repository, input, intent, 'consolidating', job => ({
-            ...job, phase: 'finishing-pending',
+            ...job, phase: 'finishing-pending', mergeDiagnostic: observedFailure?.mergeDiagnostic ?? 'merge-coordination:failed',
+            mergeFailure: observedFailure?.mergeFailure ?? job.mergeFailure,
           }))) await transitionShutdown(repository, input, intent, savePhase, job => ({
-            ...job, phase: 'finishing-pending', snapshotId: confirmedSnapshot, finalSaveConfirmed: finalSaveOutcome,
+            ...job, phase: 'finishing-pending', snapshotId: confirmedSnapshot, finalSaveConfirmed: finalSaveOutcome, mergeDiagnostic: 'merge-coordination:failed',
           }));
         } else {
           await transitionShutdown(repository, input, intent, savePhase, job => recover
-            ? { ...job, phase: 'finishing-pending', finalSaveConfirmed: false, mergeFailure: 'no-snapshot' }
+            ? { ...job, phase: 'finishing-pending', finalSaveConfirmed: false, mergeFailure: 'no-snapshot', mergeDiagnostic: 'snapshot-read:failed' }
             : { ...job, phase: 'save-failed', deadline: undefined });
         }
       }
@@ -2079,9 +2089,10 @@ export class container extends Container<Env> implements ContainerEnvState {
       await checkSnapshot(checkSignal).catch(() => {});
     };
     const failBeforeStart = (stage: 'admission' | 'storage-authority' | 'snapshot-retention' | 'startup' | 'unconfirmed-checkpoint') => {
-      this.logger.warn('Hermes retry did not reach merge', { sessionId, generation, intent, stage });
+      const mergeDiagnostic = `retry-${stage}:${signal.aborted ? 'deadline' : 'failed'}`;
+      this.logger.warn('Hermes retry did not reach merge', { sessionId, generation, intent, mergeDiagnostic });
       return transitionShutdown(repository, input, intent, 'queued', current => ({
-        ...current, phase: 'memory-not-merged', ...(snapshotUnavailable ? { snapshotUnavailable: true } : {}),
+        ...current, phase: 'memory-not-merged', mergeDiagnostic, ...(snapshotUnavailable ? { snapshotUnavailable: true } : {}),
       }));
     };
     // Hashing independently copied objects cannot establish that an
@@ -2091,6 +2102,9 @@ export class container extends Container<Env> implements ContainerEnvState {
       return;
     }
     let active: SessionStopRequest | undefined;
+    let observedFailure: { mergeDiagnostic?: string; mergeFailure?: SessionShutdown['mergeFailure'] } | undefined;
+    let snapshotDiagnostic: 'snapshot-read:deadline' | 'snapshot-read:failed' | undefined;
+    let stage: 'storage-authority' | 'snapshot-retention' | 'startup' | 'snapshot-read' | 'merge-coordination' = 'storage-authority';
     try {
       const email = this._userEmail;
       if (!email || this._operatorPolicy || this._operatorContainerProfile || this.ctx.container?.running
@@ -2115,10 +2129,12 @@ export class container extends Container<Env> implements ContainerEnvState {
         await failBeforeStart('storage-authority');
         return;
       }
+      stage = 'snapshot-retention';
       if (!await checkSnapshot()) {
         await failBeforeStart('snapshot-retention');
         return;
       }
+      stage = 'startup';
       await this.ctx.storage.put(SESSION_LAUNCH_GENERATION_KEY, generation + 1);
       const claimed = await repository.beginShutdownRetry(row, { ...job, phase: 'consolidating', deadline });
       if (!claimed) return;
@@ -2150,27 +2166,41 @@ export class container extends Container<Env> implements ContainerEnvState {
       if (!running || running.lifecycleGeneration !== active.generation || running.lifecycleState !== 'running'
         || running.shutdown?.intent !== intent || running.shutdown.phase !== 'consolidating') throw new Error('Hermes retry superseded');
       if (!snapshotId) {
-        const saved = await this.#readDurableHermesSnapshot(signal);
+        stage = 'snapshot-read';
+        const { snapshotId: saved, diagnostic } = await this.#readDurableHermesSnapshot(signal);
+        snapshotDiagnostic = diagnostic;
         if (saved === null) throw new Error('No saved Hermes snapshot');
         snapshotId = saved;
         if (!await transitionShutdown(repository, active, intent, 'consolidating', current => ({
           ...current, snapshotId: saved,
         }))) throw new Error('Hermes retry superseded');
       }
+      stage = 'merge-coordination';
       const outcome = await this.#runHermesMerge(running, snapshotId, deadline, signal, abort.signal);
-      if (outcome.phase === 'finishing-pending') await checkAfterFailure();
+      if (outcome.phase === 'finishing-pending') {
+        observedFailure = outcome;
+        if (!await transitionShutdown(repository, active, intent, 'consolidating', current => ({
+          ...current, mergeDiagnostic: outcome.mergeDiagnostic, mergeFailure: outcome.mergeFailure,
+        }))) return;
+        await checkAfterFailure();
+      }
       abort.signal.throwIfAborted();
       await transitionShutdown(repository, active, intent, 'consolidating', state => ({
         ...state, ...outcome, ...(snapshotUnavailable ? { snapshotUnavailable: true } : {}),
       }));
     } catch {
-      if (!active) await failBeforeStart('startup');
+      if (!active) await failBeforeStart(stage === 'storage-authority' || stage === 'snapshot-retention' ? stage : 'startup');
       else if (!abort.signal.aborted) {
-        this.logger.warn('Hermes retry stopped before a verified merge', { sessionId, generation: active.generation, intent });
+        const mergeDiagnostic = observedFailure?.mergeDiagnostic ?? snapshotDiagnostic ?? `retry-${stage}:${signal.aborted ? 'deadline' : 'failed'}`;
+        if (!await transitionShutdown(repository, active, intent, 'consolidating', current => ({
+          ...current, mergeDiagnostic: current.mergeDiagnostic ?? mergeDiagnostic,
+          mergeFailure: current.mergeFailure ?? observedFailure?.mergeFailure,
+        }))) return;
+        this.logger.warn('Hermes retry stopped before a verified merge', { sessionId, generation: active.generation, intent, mergeDiagnostic });
         await checkAfterFailure();
         if (abort.signal.aborted) return;
         await transitionShutdown(repository, active, intent, 'consolidating', current => ({
-          ...current, phase: 'finishing-pending', ...(snapshotUnavailable ? { snapshotUnavailable: true } : {}),
+          ...current, phase: 'finishing-pending', mergeDiagnostic: current.mergeDiagnostic ?? mergeDiagnostic, ...(snapshotUnavailable ? { snapshotUnavailable: true } : {}),
         }));
       }
     } finally {
@@ -2178,7 +2208,9 @@ export class container extends Container<Env> implements ContainerEnvState {
     }
   }
 
-  async #readDurableHermesSnapshot(signal: AbortSignal): Promise<string | null> {
+  async #readDurableHermesSnapshot(signal: AbortSignal): Promise<{
+    snapshotId: string | null; diagnostic?: 'snapshot-read:deadline' | 'snapshot-read:failed';
+  }> {
     const lookup = AbortSignal.any([signal, AbortSignal.timeout(22_000)]);
     return raceAbort(lookup, async () => {
       const response = await this.#forwardPrivatePort(new Request('http://localhost/internal/hermes-saved-snapshot', {
@@ -2187,22 +2219,32 @@ export class container extends Container<Env> implements ContainerEnvState {
       if (!response.ok) throw new Error('Saved Hermes snapshot lookup failed');
       const result = JSON.parse(new TextDecoder().decode(await readBoundedResponse(response, 4096,
         'Saved Hermes snapshot', lookup))) as { snapshotId?: unknown } | null;
-      if (result?.snapshotId === null) return null;
-      if (typeof result?.snapshotId === 'string' && snapshotPattern.test(result.snapshotId)) return result.snapshotId;
+      if (result?.snapshotId === null) return { snapshotId: null };
+      if (typeof result?.snapshotId === 'string' && snapshotPattern.test(result.snapshotId)) return { snapshotId: result.snapshotId };
       throw new Error('Invalid saved Hermes snapshot acknowledgement');
-    });
+    }).catch(() => ({ snapshotId: null, diagnostic: lookup.aborted ? 'snapshot-read:deadline' : 'snapshot-read:failed' } as const));
   }
 
   async #runHermesMerge(row: D1Session, snapshotId: string, deadline: number, signal: AbortSignal,
     cancel: AbortSignal) {
     const email = this._userEmail;
-    if (!email) return { phase: 'finishing-pending' as const };
-    const config = await raceAbort(signal, async () => {
+    const failed = (mergeDiagnostic: string) => {
+      this.logger.warn('Hermes merge did not complete', { sessionId: row.sessionId, generation: row.lifecycleGeneration,
+        intent: row.shutdown?.intent, mergeDiagnostic });
+      return { phase: 'finishing-pending' as const, mergeDiagnostic, mergeFailure: undefined };
+    };
+    cancel.throwIfAborted();
+    if (!email) return failed('merge-authority:failed');
+    const authority = await raceAbort(signal, async () => {
       const { groups, generation } = await getOrdinarySessionAuthority(this.interceptionHost,
         { bucket: row.ownerKey, sessionId: row.sessionId, email });
       if (generation !== row.lifecycleGeneration) throw new Error('Hermes owner generation changed');
-      return isEnterpriseMode(this.env) ? loadEnterpriseRouteConfig(this.env, groups, true) : undefined;
-    });
+      const config = isEnterpriseMode(this.env) ? await loadEnterpriseRouteConfig(this.env, groups, true) : undefined;
+      return { config };
+    }).catch(() => undefined);
+    cancel.throwIfAborted();
+    if (!authority) return failed(signal.aborted ? 'merge-authority:deadline' : 'merge-authority:failed');
+    const { config } = authority;
     const allowPersonalPiProviders = !config || config.allowPersonalPiProviders === true;
     const model = config?.defaultRoute;
     const gateway = config && model ? { model, reasoning: config.defaultReasoning || undefined,
@@ -2210,36 +2252,51 @@ export class container extends Container<Env> implements ContainerEnvState {
       reasoningLevels: config.routeReasoningLevels[model] } : undefined;
     // The Host verifies the saved delta even without a model. Only a nonempty
     // change needs authorized inference.
-    signal.throwIfAborted();
     const remaining = deadline - Date.now();
-    if (remaining <= 0) throw new Error('Hermes merge deadline expired');
+    if (signal.aborted || remaining <= 0) return failed('merge-coordination:deadline');
     // Write deadline remains in Host; the extra window is readback only.
     const observation = AbortSignal.any([cancel, AbortSignal.timeout(remaining + MERGE_READBACK_WINDOW_MS)]);
     const body = JSON.stringify({ intent: row.shutdown?.intent, snapshotId, deadline, allowPersonalPiProviders, gateway });
-    const result = await raceAbort(observation, async () => {
+    let dispatched = false;
+    const preDispatch = new AbortController();
+    const abortPreDispatch = () => { if (!dispatched) preDispatch.abort(signal.reason); };
+    signal.addEventListener('abort', abortPreDispatch, { once: true });
+    if (signal.aborted) abortPreDispatch();
+    const requestSignal = AbortSignal.any([observation, preDispatch.signal]);
+    const result = await raceAbort(requestSignal, async () => {
       const response = await this.#forwardPrivatePort(new Request('http://localhost/internal/hermes-merge', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: observation, body,
-      }));
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: requestSignal, body,
+      }), undefined, undefined, () => {
+        signal.throwIfAborted();
+        if (Date.now() >= deadline) throw new DOMException('Merge dispatch deadline expired', 'TimeoutError');
+        dispatched = true;
+      });
       if (!response.ok) {
         this.logger.warn('Hermes merge acknowledgement rejected', { sessionId: row.sessionId, generation: row.lifecycleGeneration, intent: row.shutdown?.intent, status: response.status });
-        throw new Error('Hermes merge acknowledgement unavailable');
+        return undefined;
       }
       return JSON.parse(new TextDecoder().decode(await readBoundedResponse(
         response, 4096, 'Hermes merge acknowledgement', observation,
       ))) as { status?: unknown; receipt?: unknown; diagnostic?: unknown } | null;
-    });
+    }).catch(() => undefined).finally(() => signal.removeEventListener('abort', abortPreDispatch));
     cancel.throwIfAborted();
+    if (!result) return failed(`${dispatched ? 'merge-acknowledgement' : 'merge-coordination'}:${(dispatched ? observation.aborted : signal.aborted || Date.now() >= deadline) ? 'deadline' : 'failed'}`);
     const mergeVerified = result?.status === 'merged' && verifiedHermesMerge(result.receipt, row, snapshotId);
-    const phase = mergeVerified || result?.status === 'skipped' ? 'finishing' : 'finishing-pending';
+    const phase = mergeVerified || (result?.status === 'skipped' && !signal.aborted && Date.now() < deadline) ? 'finishing' : 'finishing-pending';
+    let mergeDiagnostic: string | undefined;
     if (phase === 'finishing-pending') {
       const diagnostic = result?.diagnostic;
-      const stageCode = typeof diagnostic === 'string' && /^(?:snapshot-read|delta-validation|master-read|inference|candidate-validation|master-write|master-readback|profile-read):(?:failed|deadline|canceled|baseline-missing|default-model)$/.test(diagnostic)
-        ? diagnostic : undefined;
+      const stageCode = typeof diagnostic === 'string' && (
+        /^(?:snapshot-read|delta-validation|master-read|inference|candidate-validation|master-write|master-readback|profile-read):(?:failed|deadline|canceled|baseline-missing|default-model)$/.test(diagnostic)
+        || /^inference:(?:setup-failed|transport|auth-rejected|rate-limited|upstream-unavailable|request-rejected|request-failed|response-invalid)$/.test(diagnostic)
+      ) ? diagnostic : undefined;
+      mergeDiagnostic = result.status === 'pending'
+        ? stageCode ?? 'host-merge:unclassified' : 'merge-acknowledgement:unverified';
       this.logger.warn('Hermes merge was not verified', { sessionId: row.sessionId, generation: row.lifecycleGeneration,
-        intent: row.shutdown?.intent, reason: result?.status === 'pending' ? 'host-pending' : 'invalid-receipt', stageCode });
+        intent: row.shutdown?.intent, reason: result.status === 'pending' ? 'host-pending' : 'invalid-receipt', stageCode, mergeDiagnostic });
     }
     const mergeFailure = result?.status === 'pending' && result.diagnostic === 'inference:default-model' ? 'default-model' as const : undefined;
-    return { phase, mergeFailure, ...(mergeVerified ? { mergeVerified: true as const } : {}) } as const;
+    return { phase, mergeFailure, mergeDiagnostic, ...(mergeVerified ? { mergeVerified: true as const } : {}) } as const;
   }
 
   private requireShutdownSession(input: SessionStopRequest): void {

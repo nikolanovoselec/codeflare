@@ -56,7 +56,7 @@ export function enterpriseStartup({ reasoning, personalProviders, piDefaultSourc
   if (auth !== undefined) writeFileSync(join(agentDir, 'auth.json'), JSON.stringify(auth), { mode: 0o600 });
   const entrypoint = readFileSync(new URL('../../entrypoint.sh', import.meta.url), 'utf8');
   const env = {
-    PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home, USER_HOME: home,
+    PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home, USER_HOME: home, CODEFLARE_RUNTIME_ROOT: home,
     ENTERPRISE_MODE: 'active', ENTERPRISE_ROUTE_CATALOG: JSON.stringify(authorizedRoutes),
     ENTERPRISE_DEFAULT_ROUTE: 'bedrock_opus', ENTERPRISE_ROUTE_REASONING_LEVELS: JSON.stringify(levels),
     ENTERPRISE_ROUTE_CONTEXT_WINDOWS: JSON.stringify({ bedrock_opus: 1048576, [nativeHandle]: 200000 }),

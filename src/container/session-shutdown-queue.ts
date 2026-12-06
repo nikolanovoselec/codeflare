@@ -29,7 +29,7 @@ export async function acceptShutdown(repository: D1SessionRepository, input: Shu
       if (job.phase === 'queued' && job.sourceGeneration !== undefined) return { accepted: true, projection: shutdownProjection(row) };
       if (!mergeNeedsRetry(job)) return { accepted: false };
       const next: SessionShutdown = { ...job, phase: 'queued', sourceGeneration: job.sourceGeneration ?? row.lifecycleGeneration,
-        deadline: undefined, teardownClaimed: undefined, revision: undefined, mergeVerified: undefined, mergeFailure: undefined };
+        deadline: undefined, teardownClaimed: undefined, revision: undefined, mergeVerified: undefined, mergeFailure: undefined, mergeDiagnostic: undefined };
       if (await repository.updateShutdown(row, next)) return { accepted: true, projection: shutdownProjection({ ...row, shutdown: next }) };
       continue;
     }
@@ -77,7 +77,8 @@ export async function advanceShutdownQueue(env: Env, bucket: string): Promise<vo
       }
       if (job.revision !== undefined) {
         // A versioned result does not verify the fixed master files.
-        await transition(current => ({ ...current, phase: 'memory-not-merged', revision: undefined, mergeVerified: undefined }));
+        await transition(current => ({ ...current, phase: 'memory-not-merged', revision: undefined, mergeVerified: undefined,
+          mergeDiagnostic: 'merge-acknowledgement:unverified' }));
       } else if (job.delete && job.teardownClaimed && (job.phase === 'finishing'
         || (job.phase === 'finishing-pending' && job.finalSaveConfirmed !== undefined && job.sourceGeneration === undefined))) {
         await repository.deleteAfterShutdown(row);
@@ -90,7 +91,8 @@ export async function advanceShutdownQueue(env: Env, bucket: string): Promise<vo
         || (job.phase === 'killing' && job.snapshotId && snapshotPattern.test(job.snapshotId))) {
         // Exit stops the old process, not an R2 write already sent. Keep the
         // saved snapshot retryable without granting a merge receipt.
-        await transition(current => ({ ...current, phase: 'memory-not-merged' }));
+        await transition(current => ({ ...current, phase: 'memory-not-merged',
+          mergeDiagnostic: current.mergeDiagnostic ?? 'shutdown:interrupted' }));
       } else {
         // Exit outside the graceful path or an acknowledged Kill. No inferred save or Delete.
         await transition(() => undefined);
@@ -120,11 +122,11 @@ export async function advanceShutdownQueue(env: Env, bucket: string): Promise<vo
       }
       case 'recovering-save':
         if (Date.now() < (job.deadline ?? 0)) return;
-        await transition(current => ({ ...current, phase: 'finishing-pending', finalSaveConfirmed: false, mergeFailure: 'no-snapshot' }));
+        await transition(current => ({ ...current, phase: 'finishing-pending', finalSaveConfirmed: false, mergeFailure: 'no-snapshot', mergeDiagnostic: 'snapshot-read:deadline' }));
         break;
       case 'consolidating':
         if (Date.now() < (job.deadline ?? 0) + MERGE_READBACK_WINDOW_MS) return;
-        await transition(current => ({ ...current, phase: 'finishing-pending' }));
+        await transition(current => ({ ...current, phase: 'finishing-pending', mergeDiagnostic: current.mergeDiagnostic ?? 'queue-recovery:deadline' }));
         break;
       case 'finishing':
       case 'finishing-pending':
