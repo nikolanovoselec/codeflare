@@ -181,15 +181,23 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
     const outside = fixture('unused');
     mkdirSync(join(root, '.git'));
     writeFileSync(join(root, 'selected.test.ts'), '');
-    // If the wrapper reads this instead of rejecting the handle, parsing fails
-    // with a different diagnostic. No actual directory changes are needed.
-    writeFileSync(join(root, 'package.json'), 'not JSON');
+    const manifest = join(root, 'package.json');
+    writeFileSync(manifest, '{}');
     const preload = join(root, 'filesystem-fixture.mjs');
     writeFileSync(preload, `
       import fs from 'node:fs/promises';
       import { syncBuiltinESMExports } from 'node:module';
-      const realpath = fs.realpath;
-      fs.realpath = (path, ...args) => typeof path === 'string' && path.startsWith('/proc/self/fd/')
+      const { open, realpath } = fs;
+      let manifestFd;
+      fs.open = async (path, ...args) => {
+        const handle = await open(path, ...args);
+        if (path === ${JSON.stringify(manifest)}) {
+          manifestFd = handle.fd;
+          handle.readFile = async () => { throw new Error('fixture manifest read was attempted'); };
+        }
+        return handle;
+      };
+      fs.realpath = (path, ...args) => manifestFd !== undefined && path === '/proc/self/fd/' + manifestFd
         ? Promise.resolve(${JSON.stringify(join(outside, 'package.json'))}) : realpath(path, ...args);
       syncBuiltinESMExports();
     `);
