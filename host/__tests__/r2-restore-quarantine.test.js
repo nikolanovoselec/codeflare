@@ -126,7 +126,6 @@ test('REQ-STOR-004: bootstrap still restores healthy siblings and never excuses 
   const slice = (start, end) => entrypoint.slice(entrypoint.indexOf(start), entrypoint.indexOf(end, entrypoint.indexOf(start)));
   const shell = `${slice('prepare_managed_resource_filter() {', 'transfer_pi_hermes_memory() {')}
 ${slice('initial_sync_from_r2() {', '# Entries in ~/.claude/hooks/')}
-save_pi_preferences() { :; }
 ${slice('bisync_with_r2() {', '# A repair is optional')}
 restore_quarantine() { node "$HELPER" "$1" "$CODEFLARE_RUNTIME_ROOT/sync" "$USER_HOME"; }
 cleanup_rclone_conflicts() { return "$3"; }
@@ -154,9 +153,9 @@ const rules = fs.readFileSync(args[filterIndex + 1], 'utf8');
 const remote = JSON.parse(fs.readFileSync(${JSON.stringify(f.stored)}, 'utf8'));
 const local = process.env.USER_HOME + '/' + remote.key;
 const excluded = process.env.EXTRA_FAILURE === 'save-quarantined' || process.env.CODEFLARE_RCLONE_RESTORE_REPORT?.endsWith('.replay');
-// A normal save also reserves the exact Pi projection for its separate transfer.
-const preferenceRules = args[0] === 'bisync' ? '- /.pi/agent/settings.sync.json\\n- /.pi/agent/settings.sync.json.rclonelink\\n' : '';
-assert.equal(rules, (excluded ? ${JSON.stringify('- /workspace/cache \\[1\\]\\*.json\n')} : '') + preferenceRules);
+// This fixture has no other policy rules. Require the exact rclone wire format
+// before simulating bytes; this also rules out exclusions of the healthy sibling.
+assert.equal(rules, excluded ? ${JSON.stringify('- /workspace/cache \\[1\\]\\*.json\n')} : '');
 if (args[0] === 'bisync') {
   if (!excluded) {
     remote.body = fs.readFileSync(local, 'utf8');
@@ -205,7 +204,6 @@ test('quarantine preserves incremental deletes and saves healthy files and Herme
   writeFileSync(deleted, 'previously synced');
   const slice = (start, end) => entrypoint.slice(entrypoint.indexOf(start), entrypoint.indexOf(end, entrypoint.indexOf(start)));
   execFileSync('bash', ['-euo', 'pipefail', '-c', `
-save_pi_preferences() { :; }
 ${slice('bisync_with_r2() {', '# Compact cold session')}
 ${slice('update_sync_status() {', '# Configure tab auto-start')}
 compose_rclone_filters() { RCLONE_EFFECTIVE_FILTERS=(); }

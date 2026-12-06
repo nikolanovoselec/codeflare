@@ -488,6 +488,8 @@ function sendLaunchMessage(pi: ReviewPi, ctx: ReviewContext, input: LaunchMessag
       ...input.reviewers.flatMap((lane) => reviewerPromptContract(input.pr, input.range, lane)),
       ...(input.autonomyOverride ? ["Include autonomy_override=fully-autonomous in each reviewer prompt (direct current-session user authority; all other gates remain binding)."] : []),
       "- Keep every assignment on its own line. Do not add punctuation or Markdown delimiters to assignment values.",
+      "- Below the assignments, put the same short **Approved requirements and non-goals** block in every reviewer prompt for this head. Use the approved plan and latest explicit user corrections; include what must stay unchanged and what was superseded. If anything is unknown, say so. Do not copy the chat, secrets, or unrelated context.",
+      "- Include this instruction with the block: Review against these requirements and cite the requirement or invariant behind each finding. Flag contradictory older specs or docs as stale rather than asking to restore superseded behavior. Still report real security, data-loss, and regression risks; flag uncertainty rather than inventing requirements.",
     ].join("\n"));
   }
   if (input.ciEvent) {
@@ -526,6 +528,7 @@ function sendLaunchMessage(pi: ReviewPi, ctx: ReviewContext, input: LaunchMessag
       ...(input.ciEvent ? ["The extension adds the exact-head CI status row. Submit any verified actionable CI findings as normal rows.", ""] : []),
       "For every finding:", "",
       "- verify that it is evidence-backed and in scope",
+      "- check the finding and its proposed fix against the approved requirements and non-goals sent to reviewers and any later explicit user correction; reject scope expansion, and flag ambiguity instead of assuming approval",
       "- judge the finding separately from its proposed fix",
       "- reject unsupported or overengineered proposals",
       "- prefer the smallest correction that reuses existing machinery",

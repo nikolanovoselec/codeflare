@@ -103,7 +103,6 @@ describe('REQ-ENTERPRISE-005 AC2: system CA survives Enterprise restore', () => 
           'update-ca-certificates() { [ "$update_available" = true ] && command cp "$installed" "$bundle"; }',
           'openssl() { [ "$1 $2 $3 $4" = "verify -no-CApath -no-CAstore -CAfile" ] && cmp -s "$5" "$6"; }',
           'export_enterprise_ca_environment() { export NODE_EXTRA_CA_CERTS="$CF_CA_SRC"; }',
-          'restore_pi_preferences() { :; }',
           'initial_sync_from_r2() { case "$during_restore" in rotate) printf rotated > "$CF_CA_SRC";; break-bundle) : > "$bundle";; esac; }',
           `update_available=${earlyUpdate}; during_restore=${duringRestore}`,
           restore.replaceAll('/etc/cloudflare/certs/cloudflare-containers-ca.crt', '$CF_CA_SRC')

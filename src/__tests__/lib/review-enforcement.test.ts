@@ -761,6 +761,9 @@ describe('Pi marker-or-dialog review ingress', () => {
       ].join('\n'));
     }
     expect(content).not.toMatch(/output_file=\S+\.md[.,]/);
+    expect(content).toContain('put the same short **Approved requirements and non-goals** block in every reviewer prompt for this head');
+    expect(content).toContain('Flag contradictory older specs or docs as stale');
+    expect(content).toContain('check the finding and its proposed fix against the approved requirements and non-goals sent to reviewers');
   });
 
   it('automatically emits the exact review plan after successful PR creation without requiring UI', async () => {

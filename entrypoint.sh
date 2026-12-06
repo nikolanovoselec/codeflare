@@ -555,10 +555,12 @@ RCLONE_FILTERS_COMMON=(
     --filter "- .pi/agent/sessions/**.conflict*"
     --filter "- .pi/agent/sessions/**/tasks/**"
 
-    # Live Pi settings contain managed Smart Compact config. Only its filtered
-    # settings.sync.json sibling participates in restore and scoped saves.
+    # Pi settings are local, including the startup-owned Smart Compact profile.
+    # Ignore any projection left by earlier builds, too.
     --filter "- /.pi/agent/settings.json"
     --filter "- /.pi/agent/settings.json.rclonelink"
+    --filter "- /.pi/agent/settings.sync.json"
+    --filter "- /.pi/agent/settings.sync.json.rclonelink"
     --filter "- /.pi/agent/settings.json.lock/"
     --filter "- /.pi/agent/settings.json.lock/**"
     --filter "- /.pi/agent/.settings.json.*.tmp"
@@ -887,10 +889,6 @@ compose_rclone_filters() {
         elif [ -f "$CODEFLARE_RUNTIME_ROOT/sync/restore-quarantine.json" ]; then
             restore_quarantine filters || exit 1
         fi
-        case "$phase" in
-            normal) printf '%s\n' '- /.pi/agent/settings.sync.json' '- /.pi/agent/settings.sync.json.rclonelink' || exit 1 ;;
-            preferences) printf '%s\n' '+ /.pi/agent/settings.sync.json' '- **' || exit 1; exit 0 ;;
-        esac
         for ((rule_index=1; rule_index<${#RCLONE_FILTERS[@]}; rule_index+=2)); do
             printf '%s\n' "${RCLONE_FILTERS[rule_index]}" || exit 1
         done
@@ -1110,53 +1108,6 @@ persist_pi_hermes_memory() {
         *) return 1 ;;
     esac
 }
-
-sync_pi_preferences() {
-    local agent="$USER_HOME/.pi/agent" action="$1"
-    if [ "$action" != restore ] && [ ! -e "$agent/settings.json" ] && [ ! -L "$agent/settings.json" ] \
-        && [ ! -e "$agent/settings.sync.json" ] && [ ! -L "$agent/settings.sync.json" ]; then
-        return 0
-    fi
-    node "${PI_SETTINGS_SYNC_HELPER:-/opt/codeflare/scripts/pi-settings-sync.mjs}" \
-        "$action" "$USER_HOME" "$CODEFLARE_RUNTIME_ROOT/sync" "${2:-}"
-}
-
-save_pi_preferences() (
-    local agent="$USER_HOME/.pi/agent" scratch admitted
-    if [ ! -e "$agent/settings.json" ] && [ ! -L "$agent/settings.json" ] \
-        && [ ! -e "$agent/settings.sync.json" ] && [ ! -L "$agent/settings.sync.json" ]; then
-        return 0
-    fi
-    # Check the exact key against the same managed, recovery and quarantine
-    # vetoes before touching local settings or starting the R2 exchange.
-    compose_rclone_filters preferences || return 1
-    scratch=$(mktemp -d "$CODEFLARE_RUNTIME_ROOT/sync/pi-admission.XXXXXX") || return 1
-    trap 'rm -rf -- "$scratch"' EXIT
-    mkdir -p "$scratch/.pi/agent" && touch "$scratch/.pi/agent/settings.sync.json" || return 1
-    admitted=$(rclone lsf -R --files-only --config /dev/null "${RCLONE_EFFECTIVE_FILTERS[@]}" "$scratch") || return 1
-    [ "$admitted" = '.pi/agent/settings.sync.json' ] || return 0
-    sync_pi_preferences stage && sync_pi_preferences exchange && sync_pi_preferences apply
-)
-
-restore_pi_preferences() (
-    local projected="$USER_HOME/.pi/agent/settings.sync.json" legacy rc=0
-    if [ -e "$projected" ] || [ -L "$projected" ]; then
-        sync_pi_preferences restore
-        return $?
-    fi
-    # Migrate only preferences from the old object; never copy it into Pi's
-    # live path or modify the legacy R2 key. Scratch stays outside the home.
-    legacy=$(mktemp "$CODEFLARE_RUNTIME_ROOT/sync/pi-settings-legacy.XXXXXX") || return 1
-    trap 'rm -f "$legacy"' EXIT
-    timeout 12 rclone cat "r2:$R2_BUCKET_NAME/.pi/agent/settings.json" \
-        --config "$RCLONE_CONFIG" --count 4194305 --contimeout 5s --timeout 8s \
-        --retries 1 --low-level-retries 1 > "$legacy" 2>/dev/null || rc=$?
-    case "$rc" in
-        0) [ ! -s "$legacy" ] || sync_pi_preferences restore "$legacy" ;;
-        3|4) return 0 ;; # No legacy key.
-        *) return 1 ;;
-    esac
-)
 
 # Step 1: One-way sync FROM R2 TO local (restore user data)
 # This ensures existing credentials, plugins, etc. are restored BEFORE anything else runs
@@ -1438,7 +1389,7 @@ establish_bisync_baseline() {
     fi
     local BISYNC_TIMEOUT=600  # 10 minutes max for baseline (large buckets with many files)
     local MAX_RECOVERY=3
-    local hermes_result pi_result
+    local hermes_result
 
     for recovery_attempt in $(seq 1 $MAX_RECOVERY); do
         echo "[entrypoint] Step 2: Establishing bisync baseline (max ${BISYNC_TIMEOUT}s, attempt $recovery_attempt/$MAX_RECOVERY)..." | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log
@@ -1488,8 +1439,6 @@ establish_bisync_baseline() {
 
         if [ $SYNC_RESULT -eq 0 ]; then
             rm -f "$BASELINE_OUTPUT"
-            pi_result=0
-            save_pi_preferences || pi_result=65
             echo "[entrypoint] Step 2 complete: Bisync baseline established" | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log
             touch "$CODEFLARE_RUNTIME_ROOT/sync/bisync-initialized"
             hermes_result=0
@@ -1499,11 +1448,6 @@ establish_bisync_baseline() {
                 echo "[sync] WARNING: $SYNC_ERROR" | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log >&2
                 SYNC_STATUS="failed"
                 return "$hermes_result"
-            fi
-            if [ "$pi_result" -ne 0 ]; then
-                SYNC_ERROR="Files synced, but Pi preferences persistence is incomplete"
-                SYNC_STATUS="failed"
-                return 65
             fi
             SYNC_STATUS="success"
             return 0
@@ -1657,18 +1601,9 @@ bisync_with_r2() {
         # A sync that rewrote a hook from R2 dropped its exec bit; restore it here so
         # the window is seconds rather than the rest of the daemon cycle.
         repair_hook_exec_bits
-        local pi_result=0
-        save_pi_preferences || pi_result=65
-        # Exit 65 means ordinary files transferred, but a preference or
-        # Hermes save did not complete.
-        if ! persist_pi_hermes_memory; then
-            SYNC_ERROR="Files synced, but Hermes memory persistence is incomplete"
-            return 65
-        fi
-        if [ "$pi_result" -ne 0 ]; then
-            SYNC_ERROR="Files synced, but Pi preferences persistence is incomplete"
-            return 65
-        fi
+        # Exit 65 preserves the existing incomplete-sync contract: ordinary
+        # files transferred, but the exact Hermes transfer did not complete.
+        persist_pi_hermes_memory || return 65
         return 0
     fi
     return $RESULT
@@ -1741,17 +1676,13 @@ run_daily_vault_session_compaction() {
 
     local transfer_result=0
     bisync_with_r2 "" || transfer_result=$?
-    # Incomplete preferences or memory do not undo a successful archive transfer.
+    # A failed Hermes transfer does not undo a successful archive transfer.
     if [ "$transfer_result" -ne 0 ] && [ "$transfer_result" -ne 65 ]; then
         echo "[session-compaction] WARNING: compaction bisync failed" >&2
         return 1
     fi
     if [ "$transfer_result" -eq 65 ]; then
-        if [ "${SYNC_ERROR:-}" = "Files synced, but Pi preferences persistence is incomplete" ]; then
-            echo "[session-compaction] WARNING: archive synced; Pi preferences persistence incomplete" >&2
-        else
-            echo "[session-compaction] WARNING: archive synced; Hermes persistence incomplete" >&2
-        fi
+        echo "[session-compaction] WARNING: archive synced; Hermes persistence incomplete" >&2
     fi
     rm -rf -- "$state_dir" || return 1
     printf '%s\n' "$today" > "${stamp}.tmp" && mv -f "${stamp}.tmp" "$stamp" || return 1
@@ -1904,7 +1835,7 @@ start_sync_daemon() {
             run_vault_session_compaction_after_sync "$BISYNC_CYCLE_TRIGGER"
         elif [ "$SYNC_RESULT" -eq 65 ]; then
             CONSECUTIVE_FAILURES=0
-            update_sync_status "failed" "${SYNC_ERROR:-Files synced, but Hermes memory persistence is incomplete}"
+            update_sync_status "failed" "Files synced, but Hermes memory persistence is incomplete"
         else
             if [ "${BISYNC_DISK_BLOCKED:-0}" = "1" ] || [ -f "$CODEFLARE_RUNTIME_ROOT/sync/disk-space-blocked" ]; then
                 update_sync_status "failed" "Local disk full. Free local disk space, then click the cloud Sync now button to retry." || echo "[sync] Cannot publish disk-space status; sync remains blocked" >&2
@@ -1930,7 +1861,7 @@ start_sync_daemon() {
                     continue
                 elif [ "$?" -eq 65 ]; then
                     CONSECUTIVE_FAILURES=0
-                    update_sync_status "failed" "${SYNC_ERROR:-Files synced, but Hermes memory persistence is incomplete}"
+                    update_sync_status "failed" "Files synced, but Hermes memory persistence is incomplete"
                     BISYNC_IN_FLIGHT=
                     continue
                 fi
@@ -3463,10 +3394,6 @@ run_initial_r2_restore() {
             update_sync_status "failed" "${SYNC_ERROR:-Restore incomplete}"
             echo "[entrypoint] ERROR: required R2 restore did not complete; workspace startup blocked" >&2
             return "$STEP1_RESULT"
-        fi
-        if ! restore_pi_preferences; then
-            update_sync_status "failed" "Pi preferences restore incomplete"
-            return 1
         fi
         mkdir -p "$USER_WORKSPACE"
         if [ -n "${CODEFLARE_R2_RESTORE_FLAG_FILE:-}" ]; then

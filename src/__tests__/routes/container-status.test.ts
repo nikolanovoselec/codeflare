@@ -389,7 +389,7 @@ describe('Container Status Routes', () => {
       testState.container!.fetch.mockImplementation(async () => Response.json(health));
       const probe = async () => (await app.request(`/container/startup-status${sessionQuery}`)).json();
       expect(await probe()).toMatchObject({ stage: 'error' });
-      const syncError = saveStatus === 'failed' ? 'Pi preferences persistence is incomplete' : '';
+      const syncError = saveStatus === 'failed' ? 'Save incomplete' : '';
       const details = { syncStatus: saveStatus, ...(syncError ? { syncError } : {}) };
       health = { ...health, syncStatus: saveStatus, syncError, requiredRestoreVerified: true, initFlagObserved: true };
       expect(await probe()).toMatchObject({ stage: surface === 'chat' ? 'verifying' : 'mounting', details });
@@ -400,7 +400,7 @@ describe('Container Status Routes', () => {
     it('REQ-SESSION-017 AC4: Terminal retains a failed save while prewarming', async () => {
       const app = createStatusApp();
       testState.container!.getState.mockResolvedValue({ status: 'running' });
-      const syncError = 'Pi preferences persistence is incomplete';
+      const syncError = 'Save incomplete';
       const health = { syncStatus: 'failed', syncError, requiredRestoreVerified: true,
         initFlagObserved: true, terminalServiceReady: true, prewarmReady: false };
       testState.container!.fetch.mockImplementation(async () => Response.json(health));

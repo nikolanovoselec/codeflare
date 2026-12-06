@@ -7,7 +7,7 @@ import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Isolate unmanaged lifecycle behavior; real policy composition is covered by the rclone matrix.
-const unmanagedPolicyFixture = "prepare_managed_resource_filter() { :; }\nsave_pi_preferences() { :; }\ncompose_rclone_filters() { RCLONE_EFFECTIVE_FILTERS=(\"${RCLONE_FILTERS[@]}\"); }\npersist_pi_hermes_memory() { :; }";
+const unmanagedPolicyFixture = "prepare_managed_resource_filter() { :; }\ncompose_rclone_filters() { RCLONE_EFFECTIVE_FILTERS=(\"${RCLONE_FILTERS[@]}\"); }\npersist_pi_hermes_memory() { :; }";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const helper = join(repo, 'scripts/rclone-conflict-cleanup.sh');

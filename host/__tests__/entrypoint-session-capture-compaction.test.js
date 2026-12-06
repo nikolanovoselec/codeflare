@@ -98,10 +98,6 @@ bisync_with_r2() {
   BISYNC_CALLS=$((BISYNC_CALLS + 1))
   printf 'BISYNC_%s\\n' "$BISYNC_CALLS" >> "$CALLS"
   [ "$FAIL_STAGE" != hermes-transfer ] || return 65
-  if [ "$FAIL_STAGE" = preferences-transfer ]; then
-    SYNC_ERROR="Files synced, but Pi preferences persistence is incomplete"
-    return 65
-  fi
   [ "$FAIL_STAGE" != "bisync-$BISYNC_CALLS" ]
 }
 flock() {
@@ -161,12 +157,11 @@ describe('entrypoint session-capture compaction orchestration', () => {
     assert.equal(readFileSync(join(fx.runtime, 'sync/vault-session-compaction.utc-day'), 'utf8'), '2026-04-01\n');
   });
 
-  for (const [fail, message] of [['hermes-transfer', 'Hermes persistence incomplete'],
-    ['preferences-transfer', 'Pi preferences persistence incomplete']]) it(`stamps a transferred archive despite ${fail}`, () => {
+  it('stamps a transferred archive even when Hermes persistence failed', () => {
     const fx = fixture();
-    const result = runDaily(fx, { fail });
+    const result = runDaily(fx, { fail: 'hermes-transfer' });
     assert.equal(result.status, 0, result.stderr);
-    assert.ok(result.stderr.includes(`archive synced; ${message}`), result.stderr);
+    assert.match(result.stderr, /archive synced; Hermes persistence incomplete/);
     assert.equal(readFileSync(join(fx.runtime, 'sync/vault-session-compaction.utc-day'), 'utf8'), '2026-03-31\n');
   });
 

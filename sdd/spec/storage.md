@@ -1674,7 +1674,7 @@ R2 persistence, rclone bisync, quotas, and file browser.
 2. Graph provenance is relocated and the complete cumulative contribution is republished before source deletion. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (archives, relocates, deletes, and bisyncs once per UTC day) -->
 3. The compactor deletes only recorded cold sources whose current content still matches its manifest. <!-- @impl: scripts/compact-session-captures.mjs::deleteVerifiedSources --> <!-- @test: host/__tests__/session-capture-compaction.test.js (REQ-STOR-052 AC3: deletes only exact unchanged archived sources) -->
 4. One bisync publishes the archive, graph update, and source deletions together before the UTC-day completion stamp is written. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (archives, relocates, deletes, and bisyncs once per UTC day) -->
-5. A failed step leaves the UTC day unstamped so later sync and compaction attempts can continue. Once the archive transfers successfully, a separate incomplete Hermes or Pi preferences save does not prevent the completion stamp. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (stops at the first failed step without stamping completion) --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (stamps a transferred archive despite ${fail}) -->
+5. A failed step leaves the UTC day unstamped so later sync and compaction attempts can continue. Once the archive transfers successfully, a separate incomplete Hermes save does not prevent the completion stamp. <!-- @impl: entrypoint.sh::run_daily_vault_session_compaction --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (stops at the first failed step without stamping completion) --> <!-- @test: host/__tests__/entrypoint-session-capture-compaction.test.js (stamps a transferred archive even when Hermes persistence failed) -->
 
 **Constraints:**
 
@@ -2199,39 +2199,6 @@ The migration integrity, safe retry, termination and session-creation constraint
 **Dependencies:** [REQ-STOR-055](#req-stor-055-home-persistence-admission-and-scope-transitions)
 
 **Verification:** Automated: [Sync-policy matrix](../../host/__tests__/entrypoint-rclone-filters.test.js); Manual: [Check the Vibe Advisor picker](../../documentation/lanes/terminal-and-ide.md#check-the-vibe-advisor-picker)
-
-**Status:** Implemented
-
----
-
-### REQ-STOR-264: Pi preferences persistence
-
-**Intent:** Restore unrelated Pi preferences without syncing the managed Smart Compact profile.
-
-**Applies To:** User
-
-**Acceptance Criteria:**
-
-1. Include and Exclude policies omit live Pi settings; the synced preferences copy excludes Smart Compact and its legacy alias. <!-- @impl: entrypoint.sh::compose_rclone_filters --> <!-- @impl: image/pi-settings-sync.mjs::syncSettings --> <!-- @test: host/__tests__/pi-settings-sync.test.js (REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip) -->
-2. When no preferences copy exists, restore imports unrelated preferences from legacy Pi settings without changing the legacy object. <!-- @impl: entrypoint.sh::restore_pi_preferences --> <!-- @test: host/__tests__/pi-settings-sync.test.js (REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip) -->
-3. Pending inbound preferences survive a busy settings lock and are reconciled before restaging, without replacing an intervening local edit. <!-- @impl: image/pi-settings-sync.mjs::syncSettings --> <!-- @test: host/__tests__/pi-settings-sync.test.js (REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip) -->
-4. If settings cannot be staged, ordinary files can still sync, but the saved preferences copy stays unchanged and the save reports incomplete. <!-- @impl: entrypoint.sh::bisync_with_r2 --> <!-- @test: host/__tests__/entrypoint-storage-restart.test.js (preserves remote-only Pi changes across a locked save and retries a blocked inbound apply) -->
-5. A lock that blocks applying an inbound update after transfer leaves the update pending, reports the save as incomplete, and retries before restaging. <!-- @impl: image/pi-settings-sync.mjs::syncSettings --> <!-- @test: host/__tests__/entrypoint-storage-restart.test.js (preserves remote-only Pi changes across a locked save and retries a blocked inbound apply) -->
-6. A skipped preferences save retains its comparison state. A remote-only change remains detectable even when its modification time ties. <!-- @impl: image/pi-settings-sync.mjs::exchangePreferences --> <!-- @test: host/__tests__/entrypoint-storage-restart.test.js (preserves remote-only Pi changes across a locked save and retries a blocked inbound apply) -->
-7. A startup baseline with an incomplete preferences save publishes failure before starting the daemon. <!-- @impl: entrypoint.sh::complete_managed_curation_startup --> <!-- @test: host/__tests__/entrypoint-storage-restart.test.js (publishes a locked startup baseline as incomplete before the daemon starts) -->
-
-**Constraints:**
-
-- Respect Pi's active settings lock and stale-lock policy. <!-- @impl: image/pi-settings-sync.mjs::acquireSettingsLock --> <!-- @test: host/__tests__/pi-settings-sync.test.js (REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip) -->
-- Never publish a projection beyond the restore reader's size limit. <!-- @impl: image/pi-settings-sync.mjs::write --> <!-- @test: host/__tests__/pi-settings-sync.test.js (REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip) -->
-
-- If both copies diverge or the conditional upload is rejected, report the save as incomplete without overwriting either edit. Retry checks current R2 contents and accepts matching edits without an upload. Recreate a missing projection only if the key is still absent. <!-- @impl: image/pi-settings-sync.mjs::exchangePreferences --> <!-- @impl: image/pi-settings-sync.mjs::syncSettings --> <!-- @test: host/__tests__/entrypoint-storage-restart.test.js (preserves remote-only Pi changes across a locked save and retries a blocked inbound apply) -->
-
-**Priority:** P1
-
-**Dependencies:** [REQ-STOR-004](#req-stor-004-initial-sync-restores-files-on-container-start), [REQ-STOR-011](#req-stor-011-sync-mode-controls-workspace-scope)
-
-**Verification:** Automated: [Pi preferences round trip](../../host/__tests__/pi-settings-sync.test.js), [S3 restart and partial save](../../host/__tests__/entrypoint-storage-restart.test.js)
 
 **Status:** Implemented
 

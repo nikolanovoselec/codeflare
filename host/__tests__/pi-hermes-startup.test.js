@@ -430,7 +430,6 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
       'validate_coding_agent_selection() { :; }',
       'lay_down_agent_seed_preseed() { :; }',
       'update_sync_status() { :; }',
-      'restore_pi_preferences() { touch "$USER_HOME/preferences-restored"; }',
       'run_post_restore_startup() { printf started > "$USER_HOME/configured"; }',
       'establish_bisync_baseline() { printf started > "$USER_HOME/baseline"; }',
       'CODEFLARE_R2_RESTORE_FLAG_FILE="$CODEFLARE_RUNTIME_ROOT/restore-verified"',
@@ -453,7 +452,6 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
     assert.equal(result.status, restoreExit === 124 ? 124 : 1, result.stderr);
     assert.equal(existsSync(join(fx.home, 'restore-attempted')), true);
     assert.match(result.stdout, restoreExit === 124 ? /rclone sync timed out/ : /rclone sync R2→local failed with code 7/);
-    assert.equal(existsSync(join(fx.home, 'preferences-restored')), false);
     assert.equal(existsSync(join(fx.home, 'configured')), false);
     assert.equal(existsSync(join(fx.home, 'release-result')), false);
     assert.equal(existsSync(join(fx.home, 'baseline')), false);
