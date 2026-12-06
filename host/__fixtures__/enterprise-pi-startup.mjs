@@ -40,7 +40,7 @@ export function extractEnterpriseBlock(entrypoint) {
 
 // Run the real outer startup boundary, including environment initialization, against
 // restored files. No agent is launched and no provider/network request is made.
-export function enterpriseStartup({ reasoning, personalProviders, piDefaultSource, settings, auth, levels = { bedrock_opus: [], [nativeHandle]: nativeLevels } } = {}) {
+export function enterpriseStartup({ reasoning, personalProviders, piDefaultSource, settings, settingsBytes, auth, levels = { bedrock_opus: [], [nativeHandle]: nativeLevels } } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'enterprise-pi-startup-'));
   const agentDir = join(home, '.pi/agent');
   mkdirSync(agentDir, { recursive: true });
@@ -51,7 +51,7 @@ export function enterpriseStartup({ reasoning, personalProviders, piDefaultSourc
       models: ['general_usage', 'development'].map((id) => ({ id, name: id, reasoning: true })) },
     'unrelated-provider': siblingProvider,
   } }));
-  if (settings !== null) writeFileSync(settingsPath, JSON.stringify(settings ?? { defaultProvider: 'codeflare-gateway', defaultModel: 'development', defaultThinkingLevel: 'high', theme: 'dark' }));
+  if (settings !== null) writeFileSync(settingsPath, settingsBytes ?? JSON.stringify(settings ?? { defaultProvider: 'codeflare-gateway', defaultModel: 'development', defaultThinkingLevel: 'high', theme: 'dark' }));
   if (auth !== undefined) writeFileSync(join(agentDir, 'auth.json'), JSON.stringify(auth), { mode: 0o600 });
   const entrypoint = readFileSync(new URL('../../entrypoint.sh', import.meta.url), 'utf8');
   const env = {

@@ -92,6 +92,18 @@ function runBlock(catalogJson, defaultRoute, contextWindowsJson, reasoningLevels
 }
 
 describe('REQ-ENTERPRISE-058: complete enterprise Pi startup publication', () => {
+  it('REQ-AGENT-223 AC6: Enterprise startup and fallback cleanup preserve malformed local settings', t => {
+    for (const settingsBytes of ['{"defaultProvider":"codeflare-gateway"} {}', '  \n', '{"theme": NaN}']) {
+      for (const options of [{}, { personalProviders: true, piDefaultSource: 'pi-native' }, { levels: { bedrock_opus: [] } }]) {
+        const fixture = enterpriseStartup({ ...options, settingsBytes });
+        t.after(fixture.cleanup);
+        assert.equal(fixture.result.status, 0, fixture.result.stderr);
+        assert.equal(readFileSync(fixture.settingsPath, 'utf8'), settingsBytes);
+        assert.doesNotMatch(fixture.result.stdout, /Pi configuration applied/);
+      }
+    }
+  });
+
   for (const reasoning of [undefined, '']) {
     it(`REQ-ENTERPRISE-058: replaces stale models with prefixed route names and unchanged IDs (${reasoning === undefined ? 'missing' : 'empty'} effort)`, (t) => {
       const fixture = enterpriseStartup({ reasoning });

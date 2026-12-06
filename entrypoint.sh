@@ -4165,8 +4165,12 @@ function identity(source) {
   return source.replace(/@[^/@]+$/, '');
 }
 let settings = {};
+let settingsMissing = false;
 try { settings = JSON.parse(fs.readFileSync(path, 'utf8')); }
-catch (error) { if (error.code !== 'ENOENT') process.exit(1); }
+catch (error) {
+  if (error.code !== 'ENOENT') process.exit(1);
+  settingsMissing = true;
+}
 if (!settings || typeof settings !== 'object' || Array.isArray(settings)) process.exit(1);
 const existing = Array.isArray(settings.packages) ? settings.packages : [];
 const byName = new Map();
@@ -4204,8 +4208,10 @@ const extensions = Array.isArray(settings.extensions)
   ? settings.extensions.filter(item => !managedReviewPaths.includes(item) && !nativeMcpPaths.has(item)
     && item !== obsoleteHermesExclusion
     && !(typeof item === 'string' && managedMcpIdentity(item.replace(/^[+!-]/, '')))) : [];
-fs.writeFileSync(path, JSON.stringify({ tuiMode: 'regular', ...settings, quietStartup: 'header', packages: [...byName.values()],
-  extensions: [...extensions, '-builtin:mcp', ...reviewExclusions] }, null, 2) + '\n');
+try {
+  fs.writeFileSync(path, JSON.stringify({ tuiMode: 'regular', ...settings, quietStartup: 'header', packages: [...byName.values()],
+    extensions: [...extensions, '-builtin:mcp', ...reviewExclusions] }, null, 2) + '\n', { flag: settingsMissing ? 'wx' : 'w' });
+} catch { process.exit(1); }
 NODE
 }
 
@@ -4833,6 +4839,21 @@ CA_TRUST_EOF
     fi
 
     # Managed Pi cleanup: remove only Codeflare-owned configuration.
+    # jq accepts multiple JSON values and syntax Pi's parser rejects. Give it
+    # only the exact bytes already validated as one settings object.
+    transform_enterprise_pi_settings() {
+        local file="$1"
+        shift
+        node - "$file" <<'NODE' | jq "$@"
+const fs = require('node:fs');
+try {
+  const bytes = fs.readFileSync(process.argv[2], 'utf8');
+  const settings = JSON.parse(bytes);
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) process.exit(1);
+  process.stdout.write(bytes);
+} catch { process.exit(1); }
+NODE
+    }
     clear_enterprise_pi_configuration() {
         local file tmp
         file="$USER_HOME/.pi/agent/models.json"
@@ -4843,7 +4864,7 @@ CA_TRUST_EOF
         file="$USER_HOME/.pi/agent/settings.json"
         if [ -f "$file" ]; then
             tmp=$(mktemp "${file}.XXXXXX") || return 0
-            jq 'if .defaultProvider == "codeflare-gateway" then del(.defaultProvider,.defaultModel,.defaultThinkingLevel) else . end' "$file" > "$tmp" 2>/dev/null && mv "$tmp" "$file" || rm -f "$tmp"
+            transform_enterprise_pi_settings "$file" 'if .defaultProvider == "codeflare-gateway" then del(.defaultProvider,.defaultModel,.defaultThinkingLevel) else . end' > "$tmp" 2>/dev/null && mv "$tmp" "$file" || rm -f "$tmp"
         fi
     }
     # End managed Pi cleanup.
@@ -5147,10 +5168,12 @@ COPILOT_BYOK_EOF
                 && [ "${CODEFLARE_OPERATOR_SESSION:-}" != "true" ]; then
                 # Retain saved native defaults, but remove a previous managed pin
                 # so Pi's normal native selection can honor the new default source.
-                jq 'if .defaultProvider == "codeflare-gateway" then del(.defaultProvider,.defaultModel,.defaultThinkingLevel) else . end' "$PI_SETTINGS_JSON" > "$PI_SETTINGS_STAGE" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
+                transform_enterprise_pi_settings "$PI_SETTINGS_JSON" 'if .defaultProvider == "codeflare-gateway" then del(.defaultProvider,.defaultModel,.defaultThinkingLevel) else . end' > "$PI_SETTINGS_STAGE" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
             else
-                jq --argjson cfg "$PI_SETTINGS_CFG" 'del(.defaultThinkingLevel) * $cfg' "$PI_SETTINGS_JSON" > "$PI_SETTINGS_STAGE" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
+                transform_enterprise_pi_settings "$PI_SETTINGS_JSON" --argjson cfg "$PI_SETTINGS_CFG" 'del(.defaultThinkingLevel) * $cfg' > "$PI_SETTINGS_STAGE" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
             fi
+        elif [ -e "$PI_SETTINGS_JSON" ] || [ -L "$PI_SETTINGS_JSON" ]; then
+            PI_GATEWAY_CONFIG_OK=0
         elif [ "${ENTERPRISE_PI_PERSONAL_PROVIDERS:-false}" = "true" ] \
             && [ "${ENTERPRISE_PI_DEFAULT_SOURCE:-managed}" = "pi-native" ] \
             && [ "${CODEFLARE_OPERATOR_SESSION:-}" != "true" ]; then

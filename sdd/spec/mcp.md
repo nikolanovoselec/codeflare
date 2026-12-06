@@ -251,7 +251,7 @@ Operational guidance remains in [Configuration](../../documentation/lanes/config
 
 ### REQ-AGENT-281: Bundled MCP Manager registration retirement
 
-**Intent:** Keep restored bundled Pi Web registrations from competing with Codeflare’s managed MCP adapter.
+**Intent:** Keep existing local bundled Pi Web registrations from competing with Codeflare’s managed MCP adapter.
 
 **Applies To:** User
 
@@ -265,7 +265,7 @@ Operational guidance remains in [Configuration](../../documentation/lanes/config
 
 **Dependencies:** [REQ-AGENT-217](#req-agent-217-lossless-pi-mcp-adapter-migration)
 
-**Verification:** Automated: [Restored package inventory](../../host/__tests__/pi-settings-packages.test.js), [Bundled-file preservation smoke](../../scripts/ci/smoke-pi-web-services.mjs)
+**Verification:** Automated: [Local package inventory](../../host/__tests__/pi-settings-packages.test.js), [Bundled-file preservation smoke](../../scripts/ci/smoke-pi-web-services.mjs)
 
 **Status:** Implemented
 

@@ -8,7 +8,7 @@
 //   - advisor guidance being user-invoked only while preserving user model config.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readlinkSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
@@ -88,6 +88,26 @@ describe('Pi settings.json packages assembly (entrypoint.sh)', () => {
       assert.equal(result.status, 1, result.stderr);
       assert.equal(readFileSync(path, 'utf8'), bytes);
     }
+  });
+
+  it('REQ-AGENT-223 AC6: inventory creates only a genuinely absent settings file', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'pi-pkgs-absent-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const path = join(dir, 'settings.json');
+    const run = () => spawnSync(process.execPath, ['-', path], { input: extractAssembly(), encoding: 'utf8' });
+    assert.equal(run().status, 0);
+    assert.ok(JSON.parse(readFileSync(path, 'utf8')).packages.length);
+    rmSync(path);
+    mkdirSync(path);
+    writeFileSync(join(path, 'keep'), 'untouched');
+    assert.equal(run().status, 1);
+    assert.equal(readFileSync(join(path, 'keep'), 'utf8'), 'untouched');
+    rmSync(path, { recursive: true });
+    const missing = join(dir, 'missing');
+    symlinkSync(missing, path);
+    assert.equal(run().status, 1);
+    assert.equal(readlinkSync(path), missing);
+    assert.equal(existsSync(missing), false);
   });
 
   it('REQ-AGENT-076 AC1 / REQ-AGENT-133 AC1: fresh container assembles required packages with context-mode disabled', () => {
