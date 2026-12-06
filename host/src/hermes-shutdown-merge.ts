@@ -284,6 +284,32 @@ export function parseHermesBaseline(bytes: Uint8Array): Store<Uint8Array> {
   return mapFiles(file => Buffer.from(original[file]));
 }
 
+/** Follow the persisted Pi leaf, without using a response's physical model or another branch. */
+function savedPiModel(transcript: string, id: string, cwd: string, signal: AbortSignal) {
+  const end = transcript.indexOf('\n');
+  if (end < 0 || !transcript.endsWith('\n')) return;
+  const header = JSON.parse(transcript.slice(0, end));
+  if (header?.type !== 'session' || header.id !== id || header.cwd !== cwd || ![1, 2, 3].includes(header.version)) return;
+  type Selection = { provider: string; model: string };
+  const models = new Map<string, Selection | undefined>();
+  let model: Selection | undefined;
+  for (let start = end + 1; start < transcript.length;) {
+    signal.throwIfAborted();
+    const next = transcript.indexOf('\n', start);
+    const entry = JSON.parse(transcript.slice(start, next));
+    start = next + 1;
+    if (!entry || typeof entry.id !== 'string' || models.has(entry.id)
+      || (entry.parentId !== null && typeof entry.parentId !== 'string')) return;
+    model = entry.parentId === null ? undefined : models.get(entry.parentId);
+    if (entry.type === 'model_change') {
+      if (typeof entry.provider !== 'string' || !entry.provider || typeof entry.modelId !== 'string' || !entry.modelId) return;
+      model = { provider: entry.provider, model: entry.modelId };
+    }
+    models.set(entry.id, model);
+  }
+  return model;
+}
+
 /** Exact-object transfers through the same owner-scoped config as final save. */
 export function createHermesMergeStorage({ bucket, configFile, home, env = process.env }: {
   bucket: string; configFile: string; home: string; env?: NodeJS.ProcessEnv;
@@ -365,6 +391,22 @@ export function createHermesMergeStorage({ bucket, configFile, home, env = proce
     return { baseline, files: active, snapshotId: hermesSnapshotDigest(baseline, active) };
   };
   return {
+    async readBoundPiModel(sessionId: string, mode: 'classic' | 'herdr', cwd: string, signal: AbortSignal) {
+      if (!/^[a-z0-9]{8,24}$/.test(sessionId) || !isAbsolute(cwd)) return;
+      const slug = cwd.slice(1).replace(/[\\/:]/g, '-');
+      if (!/^[A-Za-z0-9_.-]+$/.test(slug)) return;
+      const binding = await read(`.codeflare/${mode}/sessions/cf-${sessionId}/agent-session-id`, signal, 256);
+      if (!binding) return;
+      const id = decode(binding).trim();
+      if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,126}$/.test(id)) return;
+      const store = `.pi/agent/sessions/--${slug}--`;
+      const suffix = `_${id}.jsonl`;
+      const names = decode(await run(['lsf', `${remote}${store}`, '--files-only', '--include', `*${suffix}`], signal, 4096)).trimEnd().split('\n');
+      const [name] = names;
+      if (names.length !== 1 || !/^[A-Za-z0-9_.-]+$/.test(name) || name.includes('.conflict') || !name.endsWith(suffix)) return;
+      const transcript = decode(await run(['cat', `${remote}${store}/${name}`], signal, 64 * 1024 * 1024));
+      return savedPiModel(transcript, id, cwd, signal);
+    },
     async identifyDurableSnapshot(sessionId: string, signal: AbortSignal) {
       if (!/^[a-z0-9]{8,24}$/.test(sessionId)) return null;
       const marker = await read(`${memoryRoot}Sessions/${sessionId}/session-id`, signal, 128);

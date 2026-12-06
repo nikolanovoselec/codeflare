@@ -67,6 +67,30 @@ test('REQ-MEM-044: rclone pulls and writes only the four fixed master objects', 
   assert.equal(readFileSync(f.path(root + 'other.md'), 'utf8'), 'Untouched');
 });
 
+test('REQ-MEM-044: fallback selection comes from the bound saved Pi branch, never another transcript or an abandoned branch', async t => {
+  const f = fixture(t);
+  const id = 'bound-fixture', cwd = join(f.home, 'workspace');
+  const store = `.pi/agent/sessions/--${cwd.slice(1).replace(/[\\/:]/g, '-')}--/`;
+  const save = (name, header, entries) => f.put(store + name, [header, ...entries].map(entry => JSON.stringify(entry)).join('\n') + '\n');
+  const header = { type: 'session', id, cwd, version: 3 };
+  const binding = `.codeflare/classic/sessions/cf-${session}/agent-session-id`;
+  f.put(binding, id + '\n');
+  const entries = [
+    { type: 'model_change', id: 'keep', parentId: null, provider: 'openai', modelId: 'selected' },
+    { type: 'model_change', id: 'abandoned', parentId: 'keep', provider: 'openai', modelId: 'not-selected' },
+    { type: 'message', id: 'leaf', parentId: 'keep', message: { role: 'assistant', provider: 'openai', model: 'physical-model' } },
+  ];
+  save(`001_${id}.jsonl`, header, entries);
+  save('002_other.jsonl', { ...header, id: 'other' }, [entries[1]]);
+  const model = () => f.storage.readBoundPiModel(session, 'classic', cwd, AbortSignal.timeout(10000));
+  assert.deepEqual(await model(), { provider: 'openai', model: 'selected' });
+  save(`001_${id}.jsonl`, { ...header, id: 'other' }, entries);
+  assert.equal(await model(), undefined);
+  save(`001_${id}.jsonl`, header, entries);
+  save(`003_${id}.jsonl`, header, entries);
+  assert.equal(await model(), undefined);
+});
+
 test('REQ-MEM-044: a reseeded baseline preserves subsequent whole-entry change detection', async t => {
   const f = fixture(t);
   const baselineKey = `${prefix}baseline.json`;
@@ -144,6 +168,56 @@ test('REQ-MEM-044: the shutdown runtime publishes an agent edit only after the g
   assert.equal(verified, true);
   assert.equal(readFileSync(f.path(master('global/MEMORY.md')), 'utf8'), `${old}\n§\nNew fact.`);
 });
+
+for (const headless of [false, true]) {
+  test(`REQ-MEM-044: ${headless ? 'headless Retry' : 'live Stop'} uses the known native default before the saved session model`, async t => {
+    const { createHermesShutdownRuntime } = await import('../dist/hermes-shutdown-runtime.js');
+    const f = fixture(t);
+    const cwd = join(f.home, 'workspace'), agentDir = join(f.home, '.pi/agent');
+    const id = 'bound-model-fixture', model = 'gpt-5.4', configured = 'gpt-5.4-mini';
+    const mode = headless ? 'herdr' : 'classic';
+    const auth = JSON.stringify({ openai: { type: 'api_key', key: 'synthetic-user-key' } });
+    mkdirSync(agentDir, { recursive: true });
+    if (headless) f.put('.pi/agent/auth.json', auth);
+    else writeFileSync(join(agentDir, 'auth.json'), auth);
+    f.put(prefix + 'session-id', `${session}\n`);
+    f.put(`.codeflare/${mode}/sessions/cf-${session}/agent-session-id`, id + '\n');
+    f.put(`.pi/agent/sessions/--${cwd.slice(1).replace(/[\\/:]/g, '-')}--/001_${id}.jsonl`, [
+      { type: 'session', id, cwd, version: 3 },
+      { type: 'model_change', id: 'selection', parentId: null, provider: 'openai', modelId: model },
+    ].map(entry => JSON.stringify(entry)).join('\n') + '\n');
+    const requests = [];
+    t.mock.method(globalThis, 'fetch', async (input, init) => {
+      const request = new Request(input, init);
+      requests.push({ path: new URL(request.url).pathname, model: (await request.json()).model });
+      return Response.json({ error: { code: 'invalid_api_key', message: 'synthetic failure' } }, { status: 401 });
+    });
+    const runtime = createHermesShutdownRuntime({ ...process.env, HOME: f.home, WORKSPACE: cwd, PI_CODING_AGENT_DIR: agentDir,
+      SESSION_ID: session, R2_BUCKET_NAME: bucket, RCLONE_CONFIG: f.configFile, SESSION_MODE: 'advanced', ENTERPRISE_MODE: '',
+      CODEFLARE_OPERATOR_SESSION: '', CODEFLARE_HERMES_CONSOLIDATION: 'active', CODEFLARE_HERMES_GENERATION: '7',
+      CODEFLARE_HERMES_RETRY_SOURCE_GENERATION: headless ? '7' : undefined,
+      CODEFLARE_HERMES_RETRY_SNAPSHOT: undefined, CODEFLARE_TERMINAL_MODE: mode,
+    }, f.home, undefined, process.env.OPERATOR_INFERENCE_TEST_SDK_ROOT);
+    const signal = AbortSignal.timeout(32000);
+    const settingsPath = headless ? f.path('.pi/agent/settings.json') : join(agentDir, 'settings.json');
+    const merge = async settings => {
+      if (settings === undefined) rmSync(settingsPath, { force: true });
+      else writeFileSync(settingsPath, JSON.stringify(settings));
+      assert.equal(await runtime.saved(signal, true), f.source.snapshotId);
+      return runtime.merge({ snapshotId: f.source.snapshotId, intent: f.source.intent,
+        deadline: Date.now() + 12000, allowPersonalPiProviders: true }, signal);
+    };
+    assert.equal((await merge({ defaultProvider: 'openai', defaultModel: 'invalid-fixture-default' })).status, 'pending');
+    assert.deepEqual(requests, [], 'an unavailable configured default cannot fall back');
+    assert.equal((await merge({ defaultProvider: 'openai', defaultModel: configured })).status, 'pending');
+    assert.deepEqual(requests.splice(0), [{ path: '/v1/responses', model: configured }]);
+    assert.equal((await merge(undefined)).status, 'pending');
+    assert.deepEqual(requests.splice(0), [{ path: '/v1/responses', model }]);
+    assert.equal((await merge({})).status, 'pending');
+    assert.deepEqual(requests, [{ path: '/v1/responses', model }]);
+    assert.equal(readFileSync(f.path(master('global/MEMORY.md')), 'utf8'), 'Peer fact.');
+  });
+}
 
 test('REQ-MEM-044: Host correlates a safe failure diagnostic to the shutdown intent', async t => {
   const { createHermesShutdownRuntime } = await import('../dist/hermes-shutdown-runtime.js');
