@@ -148,11 +148,28 @@ for (const gateway of [route, undefined]) {
   });
 }
 
+test('REQ-MEM-044: an unset native default uses the bound session selection on the wire', async t => {
+  const f = await fixture(t);
+  await writeFile(join(f.agentDir, 'settings.json'), '{}');
+  const result = await runHermesShutdownInference({ sdkRoot, agentDir: f.agentDir, allowPersonalPiProviders: true,
+    readSessionModel: async () => ({ provider: 'openai', model: nativeModel }),
+    input: f.saved, signal: AbortSignal.timeout(5000),
+    send: async (request, init) => {
+      const wire = new Request(request, init);
+      assert.equal(wire.url, 'https://api.openai.com/v1/responses');
+      assert.equal((await wire.json()).model, nativeModel);
+      return nativeCompletion(nativeModel, 'candidate from the session model');
+    },
+  });
+  assert.equal(result, 'candidate from the session model');
+});
+
 test('REQ-SESSION-043: unavailable personal default does not dispatch a substitute', async t => {
   const f = await fixture(t);
   await writeFile(join(f.agentDir, 'settings.json'), JSON.stringify({ defaultProvider: 'openai', defaultModel: 'no-such-fixture-model' }));
   let dispatched = false;
   await assert.rejects(runHermesShutdownInference({ sdkRoot, agentDir: f.agentDir, allowPersonalPiProviders: true,
+    readSessionModel: async () => ({ provider: 'openai', model: nativeModel }),
     input: f.saved, signal: AbortSignal.timeout(5000), send: async () => { dispatched = true; throw new Error('Unexpected dispatch'); },
   }), PiDefaultModelError);
   assert.equal(dispatched, false);

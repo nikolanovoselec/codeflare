@@ -22,6 +22,7 @@ type InferenceOptions = {
   agentDir: string;
   allowPersonalPiProviders: boolean;
   gateway?: GatewayDefault;
+  readSessionModel?(signal: AbortSignal): Promise<{ provider: string; model: string } | undefined>;
   signal: AbortSignal;
   sdkRoot?: string;
   send?: typeof fetch;
@@ -49,6 +50,12 @@ async function openShutdownRoute(input: InferenceOptions) {
         throw new PiDefaultModelError('Invalid saved Pi default');
       }
       if (defaultProvider !== provider) { provider = defaultProvider; id = defaultModel; reasoning = undefined; }
+    } else if (!gateway && input.readSessionModel) {
+      const selection = await input.readSessionModel(signal);
+      if (selection && selection.provider !== provider) {
+        provider = selection.provider;
+        id = selection.model;
+      }
     }
   }
   if (!id && input.allowPersonalPiProviders && !gateway) throw new PiDefaultModelError('Pi shutdown model unavailable');
