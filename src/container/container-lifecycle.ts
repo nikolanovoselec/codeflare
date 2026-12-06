@@ -783,6 +783,7 @@ export async function confirmMonitoredExit(
     intent: job?.intent ?? monitorIntent, phase: 'memory-not-merged', delete: false,
     mergeDiagnostic: job?.mergeDiagnostic ?? 'shutdown:interrupted',
     ...(job?.mergeFailure && { mergeFailure: job.mergeFailure }),
+    ...(job?.idle && { idle: true as const }),
     ...(snapshotId && { snapshotId }),
     ...(job?.sourceGeneration !== undefined && { sourceGeneration: job.sourceGeneration }),
     ...(job?.snapshotUnavailable && { snapshotUnavailable: true }),

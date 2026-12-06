@@ -42,6 +42,9 @@ it('REQ-AGENT-223 AC4: both R2 policies transfer user Pi settings and startup en
       writeFileSync(join(from, '.pi/agent/settings.json'), JSON.stringify({ ...user, smartCompact: { mode: 'light' } }));
       writeFileSync(join(from, '.pi/agent/settings.sync.json'), 'retired projection');
       writeFileSync(join(to, '.pi/agent/settings.sync.json'), 'destination projection');
+      for (const artifact of ['settings.json.lock', 'settings.json.Ab1Cd2']) {
+        writeFileSync(join(from, '.pi/agent', artifact), 'transient');
+      }
       writeFileSync(join(from, '.pi/agent', 'unrelated.json'), 'ordinary Pi data');
       const result = spawnSync('bash', ['-c', [
         'set -eu', 'SESSION_MODE=advanced', 'SYNC_MODE=full', 'SESSION_ID=abc12345', 'SYNC_POLICY_MODE="$1"',
@@ -52,6 +55,9 @@ it('REQ-AGENT-223 AC4: both R2 policies transfer user Pi settings and startup en
       const restored = join(to, '.pi/agent/settings.json');
       assert.deepEqual(JSON.parse(readFileSync(restored, 'utf8')), { ...user, smartCompact: { mode: 'light' } });
       assert.equal(readFileSync(join(to, '.pi/agent/settings.sync.json'), 'utf8'), 'destination projection');
+      for (const artifact of ['settings.json.lock', 'settings.json.Ab1Cd2']) {
+        assert.throws(() => readFileSync(join(to, '.pi/agent', artifact)), { code: 'ENOENT' });
+      }
       assert.equal(configureSmartCompact(join(to, '.pi/agent'), true), true);
       const { smartCompact, ...preferences } = JSON.parse(readFileSync(restored, 'utf8'));
       assert.deepEqual(preferences, user);

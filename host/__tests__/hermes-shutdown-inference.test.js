@@ -195,7 +195,7 @@ test('REQ-ENTERPRISE-100: rejected native authentication does not substitute the
       endpoints.push(new Request(request, init).url);
       return Response.json({ error: { code: 'invalid_api_key', message: 'synthetic authentication failure' } }, { status: 401 });
     },
-  }), PiDefaultModelError);
+  }), { reason: 'auth-rejected', message: 'Hermes inference: auth-rejected' });
   assert.deepEqual(endpoints, ['https://api.openai.com/v1/responses']);
 });
 

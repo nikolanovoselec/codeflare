@@ -1424,7 +1424,7 @@ export class container extends Container<Env> implements ContainerEnvState {
 
   /** Low-level port forwarding cannot start a replacement or trust stale SDK state. */
   async #forwardPrivatePort(request: Request, loggingContext?: OperatorLoggingContext,
-    stillOwned?: () => boolean): Promise<Response> {
+    stillOwned?: () => boolean, onDispatch?: () => void): Promise<Response> {
     const url = new URL(request.url);
     const stop = isPiWebStopRequest(url.pathname, request.method);
     const unavailable = (cause: 'container-not-ready' | 'container-authority' | 'container-port') => new Response('Existing container unavailable', {
@@ -1469,7 +1469,9 @@ export class container extends Container<Env> implements ContainerEnvState {
       // `running` can itself transiently read false after DO reconstruction.
       // Only an answer from the existing private port proves it survived.
       atPort = true;
-      response = await this.ctx.container.getTcpPort(8080).fetch(forwarded);
+      const port = this.ctx.container.getTcpPort(8080);
+      onDispatch?.();
+      response = await port.fetch(forwarded);
       atPort = false;
       if (piWeb && (!await this.admitsPiWeb(url, request.headers) || (stillOwned && !stillOwned()))) {
         if (response.webSocket) {
@@ -2186,13 +2188,13 @@ export class container extends Container<Env> implements ContainerEnvState {
       else if (!abort.signal.aborted) {
         const mergeDiagnostic = snapshotDiagnostic ?? `retry-${stage}:${signal.aborted ? 'deadline' : 'failed'}`;
         if (!await transitionShutdown(repository, active, intent, 'consolidating', current => ({
-          ...current, mergeDiagnostic,
+          ...current, mergeDiagnostic: current.mergeDiagnostic ?? mergeDiagnostic,
         }))) return;
         this.logger.warn('Hermes retry stopped before a verified merge', { sessionId, generation: active.generation, intent, mergeDiagnostic });
         await checkAfterFailure();
         if (abort.signal.aborted) return;
         await transitionShutdown(repository, active, intent, 'consolidating', current => ({
-          ...current, phase: 'finishing-pending', mergeDiagnostic, ...(snapshotUnavailable ? { snapshotUnavailable: true } : {}),
+          ...current, phase: 'finishing-pending', mergeDiagnostic: current.mergeDiagnostic ?? mergeDiagnostic, ...(snapshotUnavailable ? { snapshotUnavailable: true } : {}),
         }));
       }
     } finally {
@@ -2249,10 +2251,11 @@ export class container extends Container<Env> implements ContainerEnvState {
     // Write deadline remains in Host; the extra window is readback only.
     const observation = AbortSignal.any([cancel, AbortSignal.timeout(remaining + MERGE_READBACK_WINDOW_MS)]);
     const body = JSON.stringify({ intent: row.shutdown?.intent, snapshotId, deadline, allowPersonalPiProviders, gateway });
+    let dispatched = false;
     const result = await raceAbort(observation, async () => {
       const response = await this.#forwardPrivatePort(new Request('http://localhost/internal/hermes-merge', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: observation, body,
-      }));
+      }), undefined, undefined, () => { dispatched = true; });
       if (!response.ok) {
         this.logger.warn('Hermes merge acknowledgement rejected', { sessionId: row.sessionId, generation: row.lifecycleGeneration, intent: row.shutdown?.intent, status: response.status });
         return undefined;
@@ -2262,7 +2265,7 @@ export class container extends Container<Env> implements ContainerEnvState {
       ))) as { status?: unknown; receipt?: unknown; diagnostic?: unknown } | null;
     }).catch(() => undefined);
     cancel.throwIfAborted();
-    if (!result) return failed(observation.aborted ? 'merge-acknowledgement:deadline' : 'merge-acknowledgement:failed');
+    if (!result) return failed(`${dispatched ? 'merge-acknowledgement' : 'merge-coordination'}:${observation.aborted ? 'deadline' : 'failed'}`);
     const mergeVerified = result?.status === 'merged' && verifiedHermesMerge(result.receipt, row, snapshotId);
     const phase = mergeVerified || result?.status === 'skipped' ? 'finishing' : 'finishing-pending';
     let mergeDiagnostic: string | undefined;

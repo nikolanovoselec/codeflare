@@ -14,11 +14,11 @@
 // configured catalog shape. Revert the fix (def back) and this test fails.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readlinkSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, readlinkSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { enterpriseStartup, authorizedRoutes, nativeHandle, nativeLevels, siblingProvider, extractEnterpriseBlock, extractPiCleanup, systemTrustIsolation } from '../__fixtures__/enterprise-pi-startup.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -368,7 +368,7 @@ describe('entrypoint enterprise Pi models.json build (REQ-ENTERPRISE-005 / REQ-E
     };
     for (const [path, text] of Object.entries(files)) writeFileSync(path, text);
     const result = spawnSync('bash', ['-c', `set -euo pipefail\n${systemTrustIsolation}\n${extractEnterpriseBlock(entrypoint)}`], {
-      encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home, USER_HOME: home,
+      encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home, USER_HOME: home, CODEFLARE_RUNTIME_ROOT: home,
         ENTERPRISE_MODE: 'active', ENTERPRISE_ROUTE_CATALOG: '{malformed' },
     });
     assert.notEqual(result.status, 0);
@@ -479,8 +479,59 @@ describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
     assert.deepEqual(fixture.readModels().providers['unrelated-provider'], siblingProvider);
   });
 
+  it('REQ-AGENT-223: managed Enterprise launch selects Gateway without replacing the restored owner defaults', async t => {
+    const saved = { defaultProvider: 'openai-codex', defaultModel: 'gpt-6.1-sol', defaultThinkingLevel: 'high', theme: 'dark' };
+    const fixture = enterpriseStartup({ personalProviders: true, piDefaultSource: 'managed', reasoning: 'medium',
+      settings: saved, levels: { bedrock_opus: ['medium'], [nativeHandle]: nativeLevels } });
+    t.after(fixture.cleanup);
+    assert.equal(fixture.result.status, 0, fixture.result.stderr);
+    assert.deepEqual(fixture.readSettings(), saved);
+    const extension = join(fixture.agentDir, 'extensions/codeflare-enterprise-startup.ts');
+    assert.equal(readlinkSync(extension), '/opt/codeflare/pi-web/enterprise-pi-startup.ts');
+    rmSync(extension);
+    copyFileSync(new URL('../../image/pi-web/enterprise-pi-startup.ts', import.meta.url), extension);
+    assert.equal(JSON.parse(readFileSync(join(fixture.home, 'enterprise-pi-startup.json'), 'utf8')).defaultModel, 'bedrock_opus');
+    const root = process.env.OPERATOR_INFERENCE_TEST_SDK_ROOT ?? '/opt/codeflare/npm-tools/node_modules/@earendil-works/pi-coding-agent';
+    const { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } = await import(pathToFileURL(join(root, 'dist/index.js')).href);
+    const settingsManager = SettingsManager.create(fixture.home, fixture.agentDir);
+    const resourceLoader = new DefaultResourceLoader({ cwd: fixture.home, agentDir: fixture.agentDir, settingsManager,
+      noSkills: true, noPromptTemplates: true, noThemes: true });
+    const modelRuntime = await ModelRuntime.create({ authPath: join(fixture.agentDir, 'auth.json'), modelsPath: fixture.modelsPath,
+      modelsStorePath: join(fixture.agentDir, 'models-store.json'), allowModelNetwork: false });
+    await resourceLoader.reload();
+    assert.deepEqual(resourceLoader.getExtensions().errors, []);
+    assert.ok(modelRuntime.getModel('codeflare-gateway', 'bedrock_opus'));
+    assert.ok(modelRuntime.hasConfiguredAuth('codeflare-gateway'));
+    const { session } = await createAgentSession({ cwd: fixture.home, agentDir: fixture.agentDir, modelRuntime,
+      sessionManager: SessionManager.inMemory(fixture.home), settingsManager, resourceLoader, tools: [] });
+    const prior = process.env.CODEFLARE_RUNTIME_ROOT;
+    try {
+      process.env.CODEFLARE_RUNTIME_ROOT = fixture.home;
+      const messages = [];
+      await session.bindExtensions({ mode: 'rpc', onError: error => messages.push(error),
+        uiContext: { notify: message => messages.push(message) } });
+      assert.deepEqual(messages, []);
+      assert.equal(session.model?.provider, 'codeflare-gateway');
+      assert.equal(session.model?.id, 'bedrock_opus');
+      assert.equal(session.thinkingLevel, 'medium');
+      assert.deepEqual(fixture.readSettings(), saved);
+      const resumed = await createAgentSession({ cwd: fixture.home, agentDir: fixture.agentDir, modelRuntime,
+        model: modelRuntime.getModel('codeflare-gateway', nativeHandle),
+        sessionManager: SessionManager.inMemory(fixture.home), settingsManager, resourceLoader, tools: [],
+        sessionStartEvent: { type: 'session_start', reason: 'resume' } });
+      try {
+        await resumed.session.bindExtensions({ mode: 'tui' });
+        assert.equal(resumed.session.model?.id, nativeHandle);
+      } finally { resumed.session.dispose(); }
+    } finally {
+      session.dispose();
+      if (prior === undefined) delete process.env.CODEFLARE_RUNTIME_ROOT;
+      else process.env.CODEFLARE_RUNTIME_ROOT = prior;
+    }
+  });
+
   for (const [personalProviders, piDefaultSource] of [
-    [true, undefined], [true, 'managed'], [true, 'invalid'], [false, 'pi-native'], [undefined, 'pi-native'],
+    [false, 'pi-native'], [undefined, 'pi-native'],
   ]) {
     it(`retains managed startup defaults without both human permission and native source (${personalProviders}/${piDefaultSource})`, t => {
       const fixture = enterpriseStartup({ personalProviders, piDefaultSource, reasoning: 'medium',

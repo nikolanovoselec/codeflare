@@ -1687,7 +1687,10 @@ Setup and Administration configuration remains in [Setup](setup.md); tier behavi
 5. Permitted native startup removes a previous managed Gateway default without changing the sanctioned catalog. <!-- @impl: entrypoint.sh::ENTERPRISE_PI_PERSONAL_PROVIDERS --> <!-- @test: host/__tests__/entrypoint-enterprise-pi-models.test.js (removes a previous Gateway startup pin when permitted native becomes the default) --> <!-- @test: preseed/agents/pi/test/enterprise-routing.test.mjs (REQ-ENTERPRISE-089: pinned Pi selects native) -->
 6. Permitted native startup without saved settings leaves native provider selection to Pi. <!-- @impl: entrypoint.sh::ENTERPRISE_PI_PERSONAL_PROVIDERS --> <!-- @test: host/__tests__/entrypoint-enterprise-pi-models.test.js (does not create a Gateway startup pin when permitted native has no saved settings) --> <!-- @test: preseed/agents/pi/test/enterprise-routing.test.mjs (REQ-ENTERPRISE-089: pinned Pi selects native) -->
 
-**Constraints:** Startup permission changes require container restart; request authorization never relies on picker state, and owner authentication follows the existing storage/governance regime.
+**Constraints:**
+
+- When personal providers are permitted, a managed launch default selects the model and reasoning for a new conversation without replacing saved user preferences. Resumed conversations keep their saved selection. <!-- @impl: image/pi-web/enterprise-pi-startup.ts --> <!-- @test: host/__tests__/entrypoint-enterprise-pi-models.test.js (REQ-AGENT-223: managed Enterprise launch selects Gateway without replacing the restored owner defaults) -->
+- Startup permission changes require container restart; request authorization never relies on picker state, and owner authentication follows the existing storage/governance regime.
 
 **Priority:** P1
 

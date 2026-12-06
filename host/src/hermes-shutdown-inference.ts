@@ -129,7 +129,6 @@ async function openShutdownRoute(input: InferenceOptions) {
   });
   const failed = (): never => {
     signal.throwIfAborted();
-    if (native && requestFailure === 'auth-rejected') throw new PiDefaultModelError('Pi shutdown inference failed: authentication rejected');
     // Never forward SDK error bodies (they may contain auth or memory details).
     throw new HermesInferenceError(requestFailure ?? (receivedResponse ? 'response-invalid' : 'request-failed'));
   };

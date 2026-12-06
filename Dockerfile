@@ -977,7 +977,7 @@ COPY scripts/merge-pi-mcp-portals.mjs /opt/codeflare/merge-pi-mcp-portals.mjs
 #   Verify exact local path hashes before deleting the temporary warm home.
 # - An empty build-only store exercises the admitted Hermes import through its
 #   managed adapter, not as a second top-level extension.
-COPY --chmod=0444 image/pi-web/handoff-extension.ts image/pi-web/classic-session-state.mjs /opt/codeflare/pi-web/
+COPY --chmod=0444 image/pi-web/handoff-extension.ts image/pi-web/enterprise-pi-startup.ts image/pi-web/classic-session-state.mjs /opt/codeflare/pi-web/
 RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent && \
     ln -s /opt/codeflare/pi-agent/npm /home/user/.pi/agent/npm && \
     cp -r /opt/codeflare/pi-agent/extensions /home/user/.pi/agent/extensions && \
