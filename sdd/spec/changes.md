@@ -7,6 +7,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 ## 2026-12-06: GitHub OAuth App renewal
 
 - [Connect GitHub](github.md#req-github-001-github-token-capture-and-storage) preserves OAuth App refresh tokens when issued and renews expiring grants without turning legacy non-expiring tokens into renewable grants.
+- [Direct sign-in](authentication.md#req-auth-002-saas-mode-uses-direct-github-oauth) can refresh a rejected sign-in token once to reverify the identity and email, without storing the sign-in grant or changing the Codeflare session lifetime.
 
 ## 2026-12-05: Session memory recovery
 

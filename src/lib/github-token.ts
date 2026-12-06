@@ -492,10 +492,12 @@ function sameGithubGrant(left: GithubConnection, right: GithubConnection): boole
 export async function resolveGithubToken(
   env: Env,
   bucketName: string,
-  { rejectedGrant, report, expiringOAuthOnly }: {
+  { rejectedGrant, report, expiringOAuthOnly, signal }: {
     rejectedGrant?: GithubConnection;
     report?: (outcome: GithubGrantOutcome, upstreamStatus?: number, diagnostic?: Partial<GithubGrantDiagnostic>) => void;
     expiringOAuthOnly?: boolean;
+    /** Prevent a new exchange after cancellation; allow an already-dispatched rotation to settle. */
+    signal?: AbortSignal;
   } = {},
 ): Promise<GithubTokenResolution> {
   const refreshTrigger = rejectedGrant ? 'rejection' : 'proactive';
@@ -531,6 +533,7 @@ export async function resolveGithubToken(
   try {
     const provider = await getGithubProvider(env);
     if (!provider || provider.source !== conn.source) { reportRefresh('refresh_provider_unavailable', undefined, diagnostic); return null; }
+    if (signal?.aborted) return null;
     phase = 'exchange';
     let refreshed: GithubConnection;
     try {

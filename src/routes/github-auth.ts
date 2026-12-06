@@ -72,11 +72,36 @@ app.get('/login', loginRateLimiter, async (c) => {
   return c.redirect(`https://github.com/login/oauth/authorize?${params.toString()}`);
 });
 
+// Sign-in is identity-only. Never pass these credentials to GitHub Connect or its store.
+async function exchangeLoginToken(clientId: string, clientSecret: string,
+  grant: { code: string } | { grant_type: 'refresh_token'; refresh_token: string }) {
+  const response = await fetch('https://github.com/login/oauth/access_token', {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, ...grant }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error('GitHub login token exchange failed');
+  const data = await response.json() as { access_token?: unknown; refresh_token?: unknown; error?: unknown } | null;
+  const validToken = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && !/[^!-~]/.test(value);
+  if (!data || data.error || !validToken(data.access_token)) throw new Error('Invalid GitHub login token response');
+  return { accessToken: data.access_token, refreshToken: validToken(data.refresh_token) ? data.refresh_token : undefined };
+}
+
+function loadLoginProfile(accessToken: string) {
+  const headers = { Authorization: `Bearer ${accessToken}`, 'User-Agent': 'Codeflare' };
+  return Promise.all([
+    fetch('https://api.github.com/user', { headers, signal: AbortSignal.timeout(10_000) }),
+    fetch('https://api.github.com/user/emails', { headers, signal: AbortSignal.timeout(10_000) }),
+  ]);
+}
+
 // ---------------------------------------------------------------------------
 // GET /callback - Exchange code for token, issue session JWT
 // ---------------------------------------------------------------------------
 app.get('/callback', callbackRateLimiter, async (c) => {
-  if (!c.env.OAUTH_CLIENT_ID || !c.env.OAUTH_CLIENT_SECRET || !c.env.OAUTH_JWT_SECRET) {
+  const { OAUTH_CLIENT_ID: clientId, OAUTH_CLIENT_SECRET: clientSecret } = c.env;
+  if (!clientId || !clientSecret || !c.env.OAUTH_JWT_SECRET) {
     // See /login: 404 instead of 500 on non-SaaS deployments.
     return c.notFound();
   }
@@ -120,28 +145,11 @@ app.get('/callback', callbackRateLimiter, async (c) => {
     return c.json({ error: 'Missing authorization code' }, 400);
   }
 
-  // Exchange code for access token
-  let accessToken: string;
+  let grant: Awaited<ReturnType<typeof exchangeLoginToken>>;
   try {
-    const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
-      method: 'POST',
-      headers: {
-        'Accept': 'application/json',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        client_id: c.env.OAUTH_CLIENT_ID,
-        client_secret: c.env.OAUTH_CLIENT_SECRET,
-        code,
-      }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!tokenRes.ok) throw new Error(`Token exchange failed: ${tokenRes.status}`);
-    const tokenData = await tokenRes.json() as { access_token?: string; error?: string };
-    if (!tokenData.access_token) throw new Error(tokenData.error || 'No access token');
-    accessToken = tokenData.access_token;
-  } catch (err) {
-    logger.error('GitHub token exchange failed', toError(err));
+    grant = await exchangeLoginToken(clientId, clientSecret, { code });
+  } catch {
+    logger.error('GitHub login token exchange failed');
     return c.json({ error: 'GitHub authentication failed' }, 502);
   }
 
@@ -150,12 +158,14 @@ app.get('/callback', callbackRateLimiter, async (c) => {
   let userLogin: string;
   let email: string | null = null;
   try {
-    const headers = { 'Authorization': `Bearer ${accessToken}`, 'User-Agent': 'Codeflare' };
-
-    const [userRes, emailsRes] = await Promise.all([
-      fetch('https://api.github.com/user', { headers, signal: AbortSignal.timeout(10_000) }),
-      fetch('https://api.github.com/user/emails', { headers, signal: AbortSignal.timeout(10_000) }),
-    ]);
+    let [userRes, emailsRes] = await loadLoginProfile(grant.accessToken);
+    if (grant.refreshToken && (userRes.status === 401 || emailsRes.status === 401)) {
+      const refreshed = await exchangeLoginToken(clientId, clientSecret, {
+        grant_type: 'refresh_token', refresh_token: grant.refreshToken,
+      });
+      // Verify both identity and email using the same refreshed bearer.
+      [userRes, emailsRes] = await loadLoginProfile(refreshed.accessToken);
+    }
 
     if (!userRes.ok) throw new Error(`GitHub user API: ${userRes.status}`);
     if (!emailsRes.ok) throw new Error(`GitHub emails API: ${emailsRes.status}`);
@@ -167,8 +177,8 @@ app.get('/callback', callbackRateLimiter, async (c) => {
     const emails = await emailsRes.json() as Array<{ email: string; primary: boolean; verified: boolean }>;
     const primary = emails.find(e => e.primary && e.verified);
     email = primary?.email ?? null;
-  } catch (err) {
-    logger.error('GitHub API failed', toError(err));
+  } catch {
+    logger.error('GitHub login profile verification failed');
     return c.json({ error: 'Failed to fetch GitHub profile' }, 502);
   }
 

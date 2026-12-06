@@ -17,9 +17,40 @@ import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+import { githubOAuthEntrypoint } from '../../src/container/github-oauth-entrypoint.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ENTRYPOINT = resolve(__dirname, '../../entrypoint.sh');
+
+// Model the SDK supplying a fixed environment to its entrypoint after native
+// preparation. Run the production command, with the session consumer replaced
+// by a probe that reports only the presence of the credential and its deadline.
+function runOAuthStartup(expiresAt) {
+  const [shell, ...args] = githubOAuthEntrypoint;
+  const result = spawnSync(shell, [...args.slice(0, -1), '/bin/bash', '-c',
+    'if [[ -v GH_TOKEN ]]; then [[ $GH_TOKEN == fixture ]] || exit 1; printf usable; fi; [[ ! -v CODEFLARE_GITHUB_OAUTH_EXPIRES_AT_MS ]]'], {
+    encoding: 'utf8', env: { GH_TOKEN: 'fixture', CODEFLARE_GITHUB_OAUTH_EXPIRES_AT_MS: expiresAt },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout;
+}
+
+it('hands a still-valid OAuth bearer to session startup without the deadline', () => {
+  assert.equal(runOAuthStartup(String(Date.now() + 60_000)), 'usable');
+});
+
+it('omits an OAuth bearer that expired after SDK entry', async () => {
+  const sdkEntry = Date.now();
+  const expiresAt = sdkEntry + 100;
+  // Retain the same expiry after the SDK's asynchronous setup elapses.
+  while (Date.now() < expiresAt) await delay(expiresAt - Date.now());
+  assert.equal(runOAuthStartup(String(expiresAt)), '');
+});
+
+it('omits an OAuth bearer when the startup deadline is invalid', () => {
+  assert.equal(runOAuthStartup('invalid'), '');
+});
 
 // Extract the GH_TOKEN credential-helper block (the
 // `if [ -n "${GH_TOKEN:-}" ]; then ... fi` near the end of MAIN

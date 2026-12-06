@@ -49,6 +49,7 @@ import { AGENTS_SEEDED_CONFIGS } from '../lib/agent-seed.generated';
 import { getBucketOwnerStub, loadEnterpriseRouteConfig } from '../lib/access';
 import { isEnterpriseMode } from '../lib/subscription';
 import { GITHUB_REFRESH_UNAVAILABLE, resolveGithubToken } from '../lib/github-token';
+import { githubOAuthEntrypoint } from './github-oauth-entrypoint.mjs';
 import { hasConfirmedRetrySnapshot, mergeNeedsRetry, queuedStopTrigger, snapshotPattern, terminalFenced } from '../lib/session-shutdown';
 import { DEFAULT_ROUTE_CONTEXT_WINDOW, SESSION_ID_PATTERN } from '../lib/constants';
 import { HERMES_UPLOAD_HOST, HermesRetention, isHermesUploadKey, type HermesAdmission, type HermesWriter } from '../lib/hermes-retention';
@@ -1793,11 +1794,16 @@ export class container extends Container<Env> implements ContainerEnvState {
     const completion = Promise.resolve().then(async () => {
       await configure;
       await stillAdmitted();
-      const githubGrant = resolveGithubOAuthOnStart
-        ? await resolveGithubToken(this.env, bucket, { expiringOAuthOnly: true }).catch(() => {
+      const githubGrant = resolveGithubOAuthOnStart ? await raceAbort(cancellation.signal, () => {
+        const renewal = resolveGithubToken(this.env, bucket, { expiringOAuthOnly: true, signal: cancellation.signal }).catch(() => {
           this.logger.warn('GitHub credential unavailable at startup');
           return null;
-        }) : null;
+        });
+        // Stop may end this launch's wait, but a consumed refresh token still
+        // needs its replacement persisted under the existing grant guard.
+        this.ctx.waitUntil(renewal);
+        return renewal;
+      }) : null;
       if (resolveGithubOAuthOnStart) cancellation.signal.throwIfAborted();
       const upload = !retry && this._sessionMode === 'advanced' ? { sessionId, generation } : undefined;
       const uploadReady = await this.prepareNativeStart(upload);
@@ -1847,14 +1853,18 @@ export class container extends Container<Env> implements ContainerEnvState {
       if (surface) {
         this.envVars = { ...this.envVars, CODEFLARE_PI_SURFACE: surface, CODEFLARE_PI_GENERATION: String(generation) };
       }
-      if (resolveGithubOAuthOnStart) {
-        delete this.envVars.GH_TOKEN;
-        const connection = githubGrant !== GITHUB_REFRESH_UNAVAILABLE ? githubGrant?.connection : undefined;
-        if (connection?.expiresAt !== undefined && connection.expiresAt > Date.now()) {
-          this.envVars.GH_TOKEN = connection.accessToken;
-        }
-      }
-      await super.startAndWaitForPorts({ cancellationOptions: { abort: cancellation.signal } });
+      const connection = githubGrant !== GITHUB_REFRESH_UNAVAILABLE ? githubGrant?.connection : undefined;
+      const startOptions = resolveGithubOAuthOnStart ? (() => {
+        const envVars = { ...this.envVars };
+        delete envVars.GH_TOKEN;
+        if (connection?.expiresAt === undefined || connection.expiresAt <= Date.now()) return { envVars };
+        return {
+          envVars: { ...envVars, GH_TOKEN: connection.accessToken,
+            CODEFLARE_GITHUB_OAUTH_EXPIRES_AT_MS: String(connection.expiresAt) },
+          entrypoint: githubOAuthEntrypoint,
+        };
+      })() : undefined;
+      await super.startAndWaitForPorts({ startOptions, cancellationOptions: { abort: cancellation.signal } });
       if (cancellation.signal.aborted || !startup.ready) throw new Error('Session start not confirmed');
     }).finally(() => { this.sessionStartInFlight = undefined; });
     this.sessionStartInFlight = { ...input, cancellation, startup, completion };
