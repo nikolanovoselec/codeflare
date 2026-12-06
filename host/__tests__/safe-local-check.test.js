@@ -31,11 +31,12 @@ function fixture(binaryName, body = 'printf "%s\\n" "$@" > "$SAFE_CHECK_CAPTURE"
 }
 
 function run(root, args, env = {}) {
+  const { NODE_TEST_CONTEXT: _runnerContext, ...environment } = process.env;
   return spawnSync(process.execPath, [WRAPPER, ...args], {
     cwd: root,
     encoding: 'utf8',
     env: {
-      ...process.env,
+      ...environment,
       SAFE_CHECK_CAPTURE: join(root, 'capture.txt'),
       ...env,
     },
@@ -44,6 +45,59 @@ function run(root, args, env = {}) {
 
 // REQ-AGENT-052 AC3/AC4: current ownership; historical test title unchanged.
 describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
+  it('tails bounded test output without hiding a failing exit status', () => {
+    const root = fixture('unused');
+    writeFileSync(join(root, 'sample.test.mjs'), `
+      import test from 'node:test';
+      test('tail', () => { console.log('discard this first line'); throw new Error('tail fixture failure'); });
+    `);
+    const full = run(root, ['node-test', 'sample.test.mjs']);
+    const tailed = run(root, ['node-test', '--tail=8', 'sample.test.mjs']);
+    assert.equal(full.status, 1);
+    assert.match(full.stdout, /discard this first line/);
+    assert.equal(tailed.status, 1);
+    assert.match(tailed.stdout, /tail fixture failure/);
+    assert.doesNotMatch(tailed.stdout, /discard this first line/);
+    assert.ok(tailed.stdout.trimEnd().split('\n').length <= 8);
+  });
+
+  it('runs only the exact Vitest file with one worker and no concurrent tests', () => {
+    const root = fixture('unused');
+    const pkg = join(root, 'node_modules', 'vitest');
+    mkdirSync(pkg);
+    writeFileSync(join(pkg, 'package.json'), JSON.stringify({ type: 'module', exports: { './node': './node.js' } }));
+    writeFileSync(join(pkg, 'node.js'), `
+      import assert from 'node:assert/strict';
+      import { resolve } from 'node:path';
+      export function createVitest(mode, options) {
+        assert.equal(mode, 'test');
+        assert.equal(options.maxWorkers, 1);
+        assert.equal(options.fileParallelism, false);
+        assert.equal(options.maxConcurrency, 1);
+        assert.equal(options.watch, false);
+        assert.equal(options.coverage.enabled, false);
+        return {
+          async globTestSpecifications() {
+            return [{ moduleId: resolve('selected.test.ts') }, { moduleId: resolve('unselected.test.ts') }];
+          },
+          async runTestSpecifications(specifications) {
+            assert.deepEqual(specifications.map(spec => spec.moduleId), [resolve('selected.test.ts')]);
+            console.log('selected test ran');
+            return { unhandledErrors: [], testModules: [{ state: () => 'passed', children: { allTests: () => [{}] } }] };
+          },
+          async close() {},
+        };
+      }
+    `);
+    for (const file of ['selected.test.ts', 'unselected.test.ts']) writeFileSync(join(root, file), '');
+    const result = run(root, ['vitest', '--tail=1', 'selected.test.ts']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, 'selected test ran\n');
+    assert.equal(run(root, ['vitest', 'selected.test.ts', 'unselected.test.ts']).status, 2);
+    assert.equal(run(root, ['vitest', 'selected.test.ts', '--watch']).status, 2);
+    assert.equal(run(root, ['vitest', 'unselected.test.ts', '--tail=1']).status, 2);
+  });
+
   it('runs full-project Oxlint through the repository-local binary at low priority', () => {
     const root = fixture('oxlint', [
       'if [ "$#" -gt 0 ]; then printf "%s\\n" "$@" > "$SAFE_CHECK_CAPTURE"; else : > "$SAFE_CHECK_CAPTURE"; fi',

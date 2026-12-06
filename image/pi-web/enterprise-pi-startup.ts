@@ -1,6 +1,6 @@
 import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
+import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 
 function implicitCliLaunch() {
   const [node, script, ...args] = process.argv;
@@ -14,53 +14,69 @@ function implicitCliLaunch() {
   return true;
 }
 
-// Only the native CLI or an exact fresh workspace transcript seeded by Host
-// establishes implicit selection. Stock SDK children may have explicit options.
+type Thinking = Parameters<ExtensionAPI['setThinkingLevel']>[0];
+
+function managedHint() {
+  try {
+    const hint = JSON.parse(readFileSync(join(process.env.CODEFLARE_RUNTIME_ROOT ?? '/run/codeflare', 'enterprise-pi-startup.json'), 'utf8'));
+    if (typeof hint?.defaultModel === 'string') {
+      const level = hint.defaultThinkingLevel;
+      return { provider: 'codeflare-gateway', modelId: hint.defaultModel,
+        level: typeof level === 'string' && /^(off|minimal|low|medium|high|xhigh|max)$/.test(level) ? level as Thinking : undefined };
+    }
+  } catch { /* No managed default for this launch. */ }
+}
+
+// The standalone extension supplies only implicit CLI defaults. The handoff
+// extension separately supplies exact Host ownership for Terminal and Chat.
 export default function enterprisePiStartup(pi: ExtensionAPI) {
-  // Pi appends fresh model/level entries on a message-free reopen. Keep the
-  // last actual selection separate until Pi can restore it natively.
-  let recording = false;
-  const saveSelection = (model: { provider: string; id: string }, thinking = pi.getThinkingLevel()) => {
-    pi.appendEntry('codeflare:managed-start-applied', { provider: model.provider, defaultModel: model.id, defaultThinkingLevel: thinking });
-  };
-  pi.on('model_select', ({ model }, ctx) => { if (recording && !ctx.sessionManager.getBranch().some(entry => entry.type === 'message')) saveSelection(model); });
-  pi.on('thinking_level_select', ({ level }, ctx) => { if (recording && ctx.model && !ctx.sessionManager.getBranch().some(entry => entry.type === 'message')) saveSelection(ctx.model, level); });
   pi.on('session_start', async (event, ctx) => {
-    recording = false;
-    if (event.reason !== 'startup' && event.reason !== 'new' && event.reason !== 'reload') return;
+    if ((event.reason !== 'startup' && event.reason !== 'new') || !implicitCliLaunch()
+      || ctx.sessionManager.getBranch().some(entry => entry.type === 'message')) return;
+    const hint = managedHint();
+    if (!hint) return;
+    const model = ctx.modelRegistry.find(hint.provider, hint.modelId);
+    if (!model || !await pi.setModel(model)) { ctx.ui.notify('Managed Pi startup model unavailable', 'error'); return; }
+    if (hint.level !== undefined) pi.setThinkingLevel(hint.level);
+  });
+}
+
+export function registerBoundPiStartup(pi: ExtensionAPI, owns: (ctx: ExtensionContext) => boolean) {
+  pi.on('session_start', async (event, ctx) => {
+    if (event.reason !== 'startup' || !owns(ctx)) return;
     const branch = ctx.sessionManager.getBranch();
     if (branch.some(entry => entry.type === 'message')) return;
-    const hostChat = process.env.CODEFLARE_PI_WEB_DAEMON === '1' && branch.some(entry =>
-      entry.type === 'custom' && entry.customType === 'codeflare:implicit-chat-start');
-    const saved = hostChat ? branch.findLast(entry =>
-      entry.type === 'custom' && entry.customType === 'codeflare:managed-start-applied') : undefined;
-    if (event.reason === 'reload') {
-      recording = !!saved;
-      return;
+    // On a message-free open Pi appends the newly selected startup model (if
+    // available) and level before session_start. Neither is a saved choice.
+    const startup = [];
+    if (branch.at(-1)?.type === 'thinking_level_change') {
+      startup.push(branch.pop()!.id);
+      const model = branch.at(-1);
+      const active = ctx.model;
+      if (active && model?.type === 'model_change' && model.provider === active.provider && model.modelId === active.id) {
+        startup.push(branch.pop()!.id);
+      }
     }
-    if (!hostChat && !implicitCliLaunch()) return;
-    let hint: { provider?: unknown; defaultModel?: unknown; defaultThinkingLevel?: unknown };
-    if (saved?.type === 'custom') {
-      hint = saved.data as typeof hint;
-      if (!hint || typeof hint.provider !== 'string') return;
-    } else {
-      try {
-        hint = JSON.parse(readFileSync(join(process.env.CODEFLARE_RUNTIME_ROOT ?? '/run/codeflare', 'enterprise-pi-startup.json'), 'utf8'));
-      } catch { return; }
+    const ignored = new Set<string>();
+    for (const entry of branch) {
+      if (entry.type === 'custom' && entry.customType === 'codeflare:unavailable-startup-selection' && Array.isArray(entry.data)) {
+        for (const id of entry.data) if (typeof id === 'string') ignored.add(id);
+      }
     }
-    if (!hint || typeof hint.defaultModel !== 'string') return;
-    const model = ctx.modelRegistry.find(typeof hint.provider === 'string' && saved ? hint.provider : 'codeflare-gateway', hint.defaultModel);
-    if (!model || !await pi.setModel(model)) {
+    const selected = branch.findLast(entry => entry.type === 'model_change' && !ignored.has(entry.id));
+    const reasoning = branch.findLast(entry => entry.type === 'thinking_level_change' && !ignored.has(entry.id));
+    const saved = selected?.type === 'model_change';
+    const selection = saved ? { provider: selected.provider, modelId: selected.modelId,
+      level: reasoning?.type === 'thinking_level_change' ? reasoning.thinkingLevel : undefined }
+      : branch.some(entry => entry.type === 'custom' && entry.customType === 'codeflare:implicit-chat-start') ? managedHint() : undefined;
+    if (!selection) return;
+    const model = ctx.modelRegistry.find(selection.provider, selection.modelId);
+    if (!model || !await pi.setModel(model).catch(() => false)) {
+      // Do not mistake Pi's fallback for a user choice on the next reopen.
+      if (saved && startup.length) pi.appendEntry('codeflare:unavailable-startup-selection', startup);
       ctx.ui.notify(saved ? 'Saved Pi model unavailable' : 'Managed Pi startup model unavailable', 'error');
       return;
     }
-    const thinking = hint.defaultThinkingLevel;
-    if (typeof thinking === 'string' && /^(off|minimal|low|medium|high|xhigh|max)$/.test(thinking)) {
-      pi.setThinkingLevel(thinking as Parameters<ExtensionAPI['setThinkingLevel']>[0]);
-    }
-    if (hostChat) {
-      if (!saved) saveSelection(model);
-      recording = true;
-    }
+    if (selection.level !== undefined) pi.setThinkingLevel(selection.level);
   });
 }

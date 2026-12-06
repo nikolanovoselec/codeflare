@@ -497,7 +497,7 @@ export function localBuildBlockReason(command: string, fs: BypassFs, cwd?: strin
     } catch { /* could not consume the sentinel; keep blocking so a stuck file cannot permanently disable the gate */ }
   }
   if (containmentFailure) return "Managed analyzer containment failed: checked paths must remain inside the canonical repository. User override: create /tmp/local-build-bypass.";
-  return "Direct local builds/tests/linters/dev servers are blocked. For bounded read-only lint or syntax checks, load the safe-local-checks skill and use its managed wrapper. Push and verify everything else with CI. User override: create /tmp/local-build-bypass.";
+  return "Direct local builds/tests/linters/dev servers are blocked. Use safe-local-checks as a standalone command for bounded checks, including single-file Vitest. For short test output, use the wrapper’s --tail=N option instead of a pipe. Verify everything else with CI. User override: create /tmp/local-build-bypass.";
 }
 
 export default function () {

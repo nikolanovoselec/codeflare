@@ -14,7 +14,7 @@
 // configured catalog shape. Revert the fix (def back) and this test fails.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFileSync, existsSync, readFileSync, readlinkSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, readlinkSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
@@ -487,27 +487,33 @@ describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
     assert.equal(fixture.result.status, 0, fixture.result.stderr);
     assert.deepEqual(fixture.readSettings(), saved);
     const extension = join(fixture.agentDir, 'extensions/codeflare-enterprise-startup.ts');
+    let boundPath;
     assert.equal(readlinkSync(extension), '/opt/codeflare/pi-web/enterprise-pi-startup.ts');
     rmSync(extension);
-    copyFileSync(new URL('../../image/pi-web/enterprise-pi-startup.ts', import.meta.url), extension);
+    const { registerBoundPiStartup } = await import('../../image/pi-web/enterprise-pi-startup.ts');
     assert.equal(JSON.parse(readFileSync(join(fixture.home, 'enterprise-pi-startup.json'), 'utf8')).defaultModel, 'bedrock_opus');
     const root = process.env.OPERATOR_INFERENCE_TEST_SDK_ROOT ?? '/opt/codeflare/npm-tools/node_modules/@earendil-works/pi-coding-agent';
     const { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } = await import(pathToFileURL(join(root, 'dist/index.js')).href);
     const settingsManager = SettingsManager.create(fixture.home, fixture.agentDir);
-    const resourceLoader = new DefaultResourceLoader({ cwd: fixture.home, agentDir: fixture.agentDir, settingsManager,
-      noSkills: true, noPromptTemplates: true, noThemes: true });
+    const resourceLoaderFor = () => new DefaultResourceLoader({ cwd: fixture.home, agentDir: fixture.agentDir, settingsManager,
+      noSkills: true, noPromptTemplates: true, noThemes: true, extensionFactories: [pi => registerBoundPiStartup(pi,
+        ctx => !!boundPath && ctx.sessionManager.getSessionFile() === boundPath)] });
     const modelRuntime = await ModelRuntime.create({ authPath: join(fixture.agentDir, 'auth.json'), modelsPath: fixture.modelsPath,
       modelsStorePath: join(fixture.agentDir, 'models-store.json'), allowModelNetwork: false });
-    await resourceLoader.reload();
-    assert.deepEqual(resourceLoader.getExtensions().errors, []);
     assert.ok(modelRuntime.getModel('codeflare-gateway', 'bedrock_opus'));
     assert.ok(modelRuntime.hasConfiguredAuth('codeflare-gateway'));
     const implicit = SessionManager.create(fixture.home, join(fixture.home, 'sessions'));
     implicit.appendCustomEntry('codeflare:implicit-chat-start');
     const emptyFile = implicit.getSessionFile();
+    boundPath = emptyFile;
     writeFileSync(emptyFile, [implicit.getHeader(), ...implicit.getEntries()].map(entry => JSON.stringify(entry)).join('\n') + '\n');
-    const options = { cwd: fixture.home, agentDir: fixture.agentDir, modelRuntime, settingsManager, resourceLoader, tools: [] };
-    const { session } = await createAgentSession({ ...options, sessionManager: SessionManager.open(emptyFile) });
+    const options = { cwd: fixture.home, agentDir: fixture.agentDir, modelRuntime, settingsManager, tools: [] };
+    const start = async extra => {
+      const resourceLoader = resourceLoaderFor();
+      await resourceLoader.reload();
+      return createAgentSession({ ...options, resourceLoader, ...extra });
+    };
+    const { session } = await start({ sessionManager: SessionManager.open(emptyFile) });
     const prior = process.env.CODEFLARE_RUNTIME_ROOT;
     const priorWeb = process.env.CODEFLARE_PI_WEB_DAEMON;
     try {
@@ -522,16 +528,50 @@ describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
       assert.equal(session.thinkingLevel, 'medium');
       assert.deepEqual(fixture.readSettings(), saved);
       const authorized = modelRuntime.getModel('codeflare-gateway', nativeHandle);
-      await session.setModel(authorized);
-      session.setThinkingLevel('xhigh');
-      const reopenedEmpty = await createAgentSession({ ...options, sessionManager: SessionManager.open(emptyFile) });
+      const terminal = SessionManager.open(emptyFile);
+      terminal.appendModelChange('codeflare-gateway', nativeHandle);
+      terminal.appendThinkingLevelChange('xhigh');
+      const reopenedEmpty = await start({ sessionManager: SessionManager.open(emptyFile) });
       try {
         await reopenedEmpty.session.bindExtensions({ mode: 'rpc' });
         assert.equal(reopenedEmpty.session.model?.id, nativeHandle);
         assert.equal(reopenedEmpty.session.thinkingLevel, 'xhigh');
         assert.equal(reopenedEmpty.session.messages.length, 0);
       } finally { reopenedEmpty.session.dispose(); }
-      const explicit = await createAgentSession({ ...options, model: authorized, thinkingLevel: 'high',
+
+      rmSync(join(fixture.home, 'enterprise-pi-startup.json'));
+      const noHint = SessionManager.create(fixture.home, join(fixture.home, 'sessions'));
+      noHint.appendModelChange('codeflare-gateway', nativeHandle);
+      noHint.appendThinkingLevelChange('high');
+      const noHintFile = noHint.getSessionFile();
+      writeFileSync(noHintFile, [noHint.getHeader(), ...noHint.getEntries()].map(entry => JSON.stringify(entry)).join('\n') + '\n');
+      boundPath = noHintFile;
+      const reopen = async () => {
+        const { session } = await start({ sessionManager: SessionManager.open(noHintFile) });
+        await session.bindExtensions({ mode: 'rpc', onError: error => messages.push(error), uiContext: { notify: message => messages.push(message) } });
+        return session;
+      };
+      const plain = await reopen();
+      try {
+        assert.equal(plain.model?.id, nativeHandle);
+        assert.equal(plain.thinkingLevel, 'high');
+        assert.deepEqual(messages, []);
+      } finally { plain.dispose(); }
+      const old = SessionManager.open(noHintFile);
+      old.appendCustomEntry('codeflare:managed-start-applied'); // Older payload-free marker.
+      old.appendModelChange('codeflare-gateway', 'removed-route');
+      const unavailable = await reopen();
+      try {
+        assert.equal(messages.at(-1), 'Saved Pi model unavailable');
+        await unavailable.setModel(authorized);
+        unavailable.setThinkingLevel('xhigh');
+      } finally { unavailable.dispose(); }
+      const replacement = await reopen();
+      try {
+        assert.equal(replacement.model?.id, nativeHandle);
+        assert.equal(replacement.thinkingLevel, 'xhigh');
+      } finally { replacement.dispose(); }
+      const explicit = await start({ model: authorized, thinkingLevel: 'high',
         sessionManager: SessionManager.inMemory(fixture.home) });
       try {
         await explicit.session.bindExtensions({ mode: 'rpc' });
@@ -543,7 +583,7 @@ describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
       priorConversation.appendModelChange('codeflare-gateway', nativeHandle);
       priorConversation.appendThinkingLevelChange('xhigh');
       priorConversation.appendMessage({ role: 'user', content: 'Saved fixture conversation', timestamp: Date.now() });
-      const resumed = await createAgentSession({ ...options,
+      const resumed = await start({
         sessionManager: SessionManager.open(priorConversation.getSessionFile()) });
       try {
         await resumed.session.bindExtensions({ mode: 'rpc' });

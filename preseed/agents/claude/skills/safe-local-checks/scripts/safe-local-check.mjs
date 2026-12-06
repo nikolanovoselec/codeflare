@@ -4,6 +4,7 @@ import { access, readFile, realpath, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, extname, join, parse, relative, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 const DEFAULT_TIMEOUT_MS = 180_000;
 const ANALYZERS = new Set(['oxlint', 'eslint', 'biome', 'prettier']);
@@ -39,7 +40,8 @@ function usage() {
     '  safe-local-check.mjs json <file...>',
     '  safe-local-check.mjs yaml <file...>',
     '  safe-local-check.mjs shell-syntax <file...>',
-    '  safe-local-check.mjs node-test <file...>',
+    '  safe-local-check.mjs node-test [--tail=N] <file...>',
+    '  safe-local-check.mjs vitest [--tail=N] <file>',
     '  safe-local-check.mjs lock-consistency [package-lock.json...]',
     '  safe-local-check.mjs pi-preseed',
   ].join('\n');
@@ -156,14 +158,24 @@ function validateReadOnly(mode, args) {
   }
 }
 
-function runBounded(executablePath, args, timeoutMs) {
+function runBounded(executablePath, args, timeoutMs, tail) {
   return new Promise((resolveExit, reject) => {
     const child = spawn('/usr/bin/nice', ['-n', '10', executablePath, ...args], {
       cwd: process.cwd(),
       detached: true,
       env: { ...process.env, CI: '1', NO_COLOR: '1' },
-      stdio: 'inherit',
+      stdio: tail ? ['inherit', 'pipe', 'pipe'] : 'inherit',
     });
+    let output = Buffer.alloc(0);
+    if (tail) {
+      const limit = 64 * 1024;
+      const collect = chunk => {
+        output = Buffer.concat([output.subarray(Math.max(0, output.length + chunk.length - limit)),
+          chunk.subarray(Math.max(0, chunk.length - limit))]);
+      };
+      child.stdout.on('data', collect);
+      child.stderr.on('data', collect);
+    }
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -177,8 +189,12 @@ function runBounded(executablePath, args, timeoutMs) {
       clearTimeout(timer);
       reject(error);
     });
-    child.once('exit', (code, signal) => {
+    child.once(tail ? 'close' : 'exit', (code, signal) => {
       clearTimeout(timer);
+      if (tail && output.length) {
+        const lines = output.toString().replace(/\r?\n$/u, '').split(/\r?\n/u);
+        process.stdout.write(`${lines.slice(-tail).join('\n')}\n`);
+      }
       if (timedOut) {
         process.stderr.write(`safe-local-check: stopped after ${timeoutMs}ms\n`);
         resolveExit(124);
@@ -320,6 +336,39 @@ async function checkPiPreseed() {
   return 0;
 }
 
+async function checkVitest(args, tail) {
+  if (args.length !== 1 || args[0].startsWith('-')) throw new Error('vitest requires exactly one test file and no runner flags');
+  const { root, files: [file] } = await repositoryFiles(args, 'vitest');
+  const require = createRequire(join(root, 'package.json'));
+  let api;
+  try {
+    api = await realpath(require.resolve('vitest/node'));
+    const rel = relative(join(root, 'node_modules'), api);
+    if (!rel || rel.startsWith('..') || parse(rel).root) throw new Error('outside repository');
+  } catch {
+    throw new Error('repository-local Vitest is not installed; no download or image fallback');
+  }
+  // Vitest CLI filters are substring matches. Select one exact physical file
+  // and refuse ambiguous multi-project matches instead of running more tests.
+  return runBounded(process.execPath, ['--input-type=module', '-e', `
+    const [url, file] = process.argv.slice(1);
+    const { realpath } = await import('node:fs/promises');
+    const { createVitest } = await import(url);
+    const ctx = await createVitest('test', { root: process.cwd(), watch: false, maxWorkers: 1,
+      fileParallelism: false, maxConcurrency: 1, cache: false, coverage: { enabled: false } });
+    try {
+      const matches = [];
+      for (const spec of await ctx.globTestSpecifications([file])) {
+        if (await realpath(spec.moduleId) === file) matches.push(spec);
+      }
+      if (matches.length !== 1) throw new Error('expected exactly one Vitest project match for the requested file');
+      const { testModules, unhandledErrors } = await ctx.runTestSpecifications(matches);
+      if (unhandledErrors.length || testModules.length !== 1 || testModules[0].state() !== 'passed'
+        || [...testModules[0].children.allTests()].length === 0) process.exitCode = 1;
+    } finally { await ctx.close(); }
+  `, pathToFileURL(api).href, file], managedTimeout(), tail);
+}
+
 async function main() {
   const [mode, ...args] = process.argv.slice(2);
   if (!mode || mode === '--help' || mode === '-h') {
@@ -341,9 +390,16 @@ async function main() {
   if (mode === 'yaml') return checkYaml(args);
   if (mode === 'ts-syntax') return checkTsSyntax(args);
   if (mode === 'shell-syntax') return checkShellSyntax(args);
-  if (mode === 'node-test') {
+  if (mode === 'node-test' || mode === 'vitest') {
+    let tail;
+    if (args[0]?.startsWith('--tail=')) {
+      const option = args.shift();
+      if (!/^--tail=(?:[1-9]\d?|1\d\d|200)$/u.test(option)) throw new Error('--tail must be between 1 and 200 lines');
+      tail = Number(option.slice(7));
+    }
+    if (mode === 'vitest') return checkVitest(args, tail);
     const { files } = await repositoryFiles(args, 'node-test');
-    return runBounded(process.execPath, ['--test', '--test-concurrency=1', ...files], managedTimeout());
+    return runBounded(process.execPath, ['--test', '--test-concurrency=1', ...files], managedTimeout(), tail);
   }
   if (mode === 'lock-consistency') return checkLockConsistency(args);
   if (mode === 'pi-preseed') return checkPiPreseed();

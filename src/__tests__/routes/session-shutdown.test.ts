@@ -1608,13 +1608,20 @@ it('REQ-SESSION-043: an in-flight acknowledgement can settle during readback gra
     await expectAccepted(f.stop(a));
     A.save.release('saved');
     await vi.waitFor(() => expect(f.trace).toContain(`${a}:merge`));
-    writeClock.abort(new DOMException('Write deadline expired', 'TimeoutError'));
-    A.merge.release('merged');
-    A.exit.release();
-    await vi.waitFor(async () => {
-      expect((await f.batch())[a]?.status).toBe('stopped');
-      expect((await repository.getSession(f.owner, a))?.mergedSnapshotId).toBe(snapshotId);
-    });
+    const job = (await repository.getSession(f.owner, a))!.shutdown!;
+    expect(job.deadline).toBeGreaterThan(Date.now());
+    const time = vi.spyOn(Date, 'now').mockReturnValue(job.deadline! + 1);
+    try {
+      writeClock.abort(new DOMException('Write deadline expired', 'TimeoutError'));
+      A.merge.release('merged'); // Host earned the receipt before the write cutoff.
+      A.exit.release();
+      await vi.waitFor(async () => expect(await repository.getSession(f.owner, a)).toMatchObject({
+        lifecycleState: 'stopped', shutdown: { phase: 'merged', mergeVerified: true, snapshotId },
+      }));
+    } finally { time.mockRestore(); }
+    const stopped = (await repository.getSession(f.owner, a))!;
+    const resumed = await repository.start(f.owner, a, stamp, stopped.lifecycleGeneration, stopped.shutdown);
+    expect(resumed?.mergedSnapshotId).toBe(snapshotId);
     expect(f.trace.filter(entry => entry === `${a}:merge`)).toHaveLength(1);
   } finally { timeouts.mockRestore(); }
 });

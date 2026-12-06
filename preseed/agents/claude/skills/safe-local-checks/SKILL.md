@@ -30,7 +30,8 @@ node ~/.claude/skills/safe-local-checks/scripts/safe-local-check.mjs ts-syntax <
 node ~/.claude/skills/safe-local-checks/scripts/safe-local-check.mjs json <file...>
 node ~/.claude/skills/safe-local-checks/scripts/safe-local-check.mjs yaml <file...>
 node ~/.claude/skills/safe-local-checks/scripts/safe-local-check.mjs shell-syntax <file...>
-node ~/.claude/skills/safe-local-checks/scripts/safe-local-check.mjs node-test <file...>
+node ~/.claude/skills/safe-local-checks/scripts/safe-local-check.mjs node-test [--tail=N] <file...>
+node ~/.claude/skills/safe-local-checks/scripts/safe-local-check.mjs vitest [--tail=N] <file>
 node ~/.claude/skills/safe-local-checks/scripts/safe-local-check.mjs lock-consistency [package-lock.json...]
 node ~/.claude/skills/safe-local-checks/scripts/safe-local-check.mjs pi-preseed
 ```
@@ -49,6 +50,8 @@ node ~/.pi/agent/skills/safe-local-checks/scripts/safe-local-check.mjs <mode> [.
 - `yaml`: parses repository YAML with repository-local `yaml` first, otherwise the approved image-baked copy.
 - `shell-syntax`: runs `bash -n` on repository shell files.
 - `node-test`: runs only the explicitly named repository test files with Node's test runner.
+- `vitest`: runs one exact file in one matching project via the repository-installed Vitest and its normal config, with one worker, serial tests, no watch, and no coverage. Run from the directory owning the Vitest configuration. No extra runner flags, install, or fallback.
+- In either test mode, put `--tail=N` before the file(s) to see the last 1–200 lines (at most the last 64 KiB of combined runner output). It preserves the runner exit status; do not pipe the command through shell `tail`.
 - `lock-consistency`: checks npm lockfile root dependency mirrors, exact pinned entries, tarball URL/version shape, and SHA-512 integrity. Defaults to `package-lock.json`.
 - `pi-preseed`: checks Codeflare Pi preseed package lock consistency, `entrypoint.sh` required package specs, and generated seed embedding.
 - `oxlint`, `eslint`, `biome check`, `prettier --check`: run existing analyzers through the bounded wrapper, preferring repository-local copies; only Oxlint, Biome and Prettier have fixed image fallbacks; ESLint requires a repository-installed copy.
@@ -80,6 +83,6 @@ Biome is limited to `check`. Prettier requires `--check`. Syntax mode runs Node'
 
 ## Verification boundary
 
-Treat output as supplemental preflight evidence only. Focused Node test results provide local behavioral evidence but never replace broader required CI, type checks, Knip, or builds. Report exactly what ran and reserve final verification claims for CI.
+Treat output as supplemental preflight evidence only. Focused test results provide local behavioral evidence but never replace broader required CI, type checks, Knip, or builds. One vCPU is supported by the serial settings, but slow or memory-heavy suites, including workerd-backed tests, can still need hosted CI. Report exactly what ran and reserve final verification claims for CI.
 
 Invoke the wrapper as a standalone command (optionally after one `cd`); shell composition and redirection are blocked. Direct analyzer commands remain blocked so the resource envelope cannot be skipped. The user-created, consume-on-use `/tmp/local-build-bypass` remains the only exceptional route; never create it yourself.

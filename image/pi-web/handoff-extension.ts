@@ -5,6 +5,7 @@ import {
 import { dirname, join, resolve, sep } from "node:path";
 import { CustomEditor, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { EditorComponent, TUI } from "@earendil-works/pi-tui";
+import { registerBoundPiStartup } from "./enterprise-pi-startup.ts";
 import { writeClassicPiBinding } from "./classic-session-state.mjs";
 
 // REQ-AGENT-272: this reports native evidence, not ownership. Host admits work,
@@ -455,6 +456,15 @@ export default function (pi: ExtensionAPI) {
 				context.ui.setEditorText(previous.draft);
 			}
 		} catch { /* no matching draft */ }
+	}
+
+	if (process.env.ENTERPRISE_MODE === "active") {
+		registerBoundPiStartup(pi, context => {
+			if (context.mode !== (terminal ? "tui" : "rpc")) return false;
+			const owner = readOwner(generation);
+			if (!accepts(owner) || !owner?.binding) return false;
+			try { return matchesBinding(identity(context), owner.binding); } catch { return false; }
+		});
 	}
 
 	pi.on("session_start", (event, context) => {
