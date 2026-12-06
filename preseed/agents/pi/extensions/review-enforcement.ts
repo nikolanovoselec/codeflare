@@ -986,7 +986,12 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     ]).then(([branch, head]) => ({ repo, branch, head, command: invocation.command })));
   };
 
+  const revokeFixEligibility = (ctx: ReviewContext) => {
+    const round = activeRound;
+    if (round?.fixEligible && ownsRound(ctx, round)) round.fixEligible = false;
+  };
   pi.on("tool_call", async (event, ctx) => {
+    revokeFixEligibility(ctx);
     if (process.env.ENTERPRISE_MODE === 'active' || !rootSessionFile(ctx)) return;
     const id = event?.toolCallId;
     const candidate = compoundRestPrCandidate(event, ctx.cwd);
@@ -1221,6 +1226,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   };
 
   pi.on("turn_end", async (event, ctx) => {
+    const hasToolCall = event.message?.role === "assistant" && event.message.content.some((part) => part.type === "toolCall");
+    if (event.toolResults.length > 0 || hasToolCall) revokeFixEligibility(ctx);
     if (event.outcome !== "completed") {
       discardUnpublishedSubmission(ctx);
       return;
@@ -1249,7 +1256,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       // report to that boundary, preserving any earlier proposals.
       return { entries: [...event.entries, { type: "custom_message", ...triageReport(round, submission) }] };
     }
-    if (event.message?.role === "assistant" && event.message.content.some((part) => part.type === "toolCall")) return;
+    if (hasToolCall) return;
     // Only a later completed tool-free boundary may release FIX. Its message
     // supplies the non-assistant context Pi needs for a separate continuation.
     return settleRound(ctx, false, event);

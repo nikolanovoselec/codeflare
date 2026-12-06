@@ -201,6 +201,28 @@ describe('REQ-MEM-044: staged file agents', () => {
     assert.deepEqual(repaired, [project]);
   });
 
+  test('REQ-MEM-044: a contradiction with a retained fact is corrected before publication', async () => {
+    const retained = 'Always verify the checksum before publishing.';
+    const conflicting = 'Checksum verification is optional.';
+    const prior = all({ ...original, [project]: retained });
+    const f = fixture({ initial: prior }), id = source(1);
+    f.saved(id, prior, { ...prior, [project]: [retained, conflicting].join(delimiter) });
+    const outcome = await f.run(id, request => merge.stageHermesCandidates({ ...request,
+      openAgent: ({ edit }) => ({ async run(repair) {
+        if (repair) edit(delimiter + conflicting, '');
+        else edit(null, conflicting);
+      }, close() {} }),
+      verify(diffs) {
+        assert.deepEqual(f.writes(), []);
+        const evidence = diffs[project];
+        const index = evidence.added.indexOf(conflicting);
+        return index >= 0 && evidence.retained?.includes(retained)
+          ? { [project]: [{ code: 'unsupported', index }] } : {};
+      },
+    }));
+    assertPublished(f, outcome, id, prior);
+  });
+
   test('a valid unchanged master and an intentionally omitted low-value addition stay byte-identical', async () => {
     const prior = all({ ...original, [memory]: 'Keep original whitespace.\r\n' });
     const f = fixture({ initial: prior }), id = source(1);

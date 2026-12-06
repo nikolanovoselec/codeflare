@@ -52,7 +52,7 @@ function candidate(value: Store<Uint8Array>): Store<Uint8Array> {
   });
 }
 
-type FileDiff = { added: string[]; removed: string[]; delta: string[]; alreadyPresent: number[] };
+type FileDiff = { added: string[]; removed: string[]; delta: string[]; alreadyPresent: number[]; retained?: string[] };
 type RepairCheck = { instructions: string; newlyRemoved: string[]; finalFile?: string };
 const defectFields = { missing: 'delta', lost: 'removed', unsupported: 'added' } as const;
 const defectInstructions = { missing: 'Retain the essential saved fact', lost: 'Restore the unrelated existing fact',
@@ -90,12 +90,27 @@ export async function stageHermesCandidates(input: {
     signal.throwIfAborted();
     return mapFiles(file => agents.has(file) ? readFileSync(stages[file]) : originals[file]);
   };
-  const diff = (file: File, output: Store<Uint8Array>): FileDiff => {
+  const diff = (file: File, output: Store<Uint8Array>, includeRetained = false): FileDiff => {
     const old = new Set(entries(input.masters[file])), next = new Set(entries(decode(output[file])));
     const matching = new Set([...old].map(comparable));
     const delta = input.changes[file];
-    return { added: [...next].filter(entry => !old.has(entry)), removed: [...old].filter(entry => !next.has(entry)),
+    const added = [...next].filter(entry => !old.has(entry));
+    const result: FileDiff = { added, removed: [...old].filter(entry => !next.has(entry)),
       delta, alreadyPresent: delta.flatMap((entry, index) => matching.has(comparable(entry)) ? [index] : []) };
+    if (includeRetained && added.length) {
+      const retained: string[] = [];
+      let units = 0;
+      for (const entry of next) {
+        if (!old.has(entry)) continue;
+        // Bound initial evidence even when the stage still needs shortening.
+        const size = entry.length + (retained.length ? 3 : 0);
+        if (units + size > maxUnits) continue;
+        retained.push(entry);
+        units += size;
+      }
+      if (retained.length) result.retained = retained;
+    }
+    return result;
   };
   const review = async (diffs: Partial<Store<FileDiff>>, recheck?: Partial<Store<RepairCheck>>) => {
     const found = Object.keys(diffs).length ? await input.verify(diffs, signal, recheck) : {};
@@ -138,7 +153,7 @@ export async function stageHermesCandidates(input: {
     const diffs: Partial<Store<FileDiff>> = {};
     const repairs: Partial<Store<string[]>> = {};
     for (const file of eligible) {
-      diffs[file] = diff(file, output);
+      diffs[file] = diff(file, output, true);
       if (decode(output[file]).length > maxUnits) {
         repairs[file] = [`Shorten this file to ${maxUnits} UTF-16 units without dropping distinct durable facts.`];
       }
@@ -181,7 +196,7 @@ export async function stageHermesCandidates(input: {
         const retained = new Set(entries(finalFile).map(comparable));
         const newlyRemoved = entries(decode(beforeRepair[file])).filter(entry => !retained.has(comparable(entry)));
         recheck[file] = { instructions: repairs[file]!.join('\n'), newlyRemoved,
-          ...(finalDiff.removed.length || newlyRemoved.length ? { finalFile } : {}) };
+          ...(finalDiff.added.length || finalDiff.removed.length || newlyRemoved.length ? { finalFile } : {}) };
       }
       if ((await review(targeted, recheck)).length) throw new Error('Hermes verification failed after repair');
     }

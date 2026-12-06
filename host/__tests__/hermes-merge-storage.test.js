@@ -53,7 +53,7 @@ test('REQ-MEM-044: rclone pulls and writes only the four fixed master objects', 
     },
     verify(diffs) {
       assert.equal(readFileSync(f.path(master('global/MEMORY.md')), 'utf8'), 'Peer fact.');
-      assert.deepEqual(diffs['global/MEMORY.md'], { added: ['New fact.'], removed: [], delta: ['New fact.'], alreadyPresent: [] });
+      assert.deepEqual(diffs['global/MEMORY.md'], { added: ['New fact.'], removed: [], delta: ['New fact.'], alreadyPresent: [], retained: ['Peer fact.'] });
       return {};
     },
   }));

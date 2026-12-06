@@ -10,14 +10,14 @@ import { build } from 'esbuild';
 
 const extensions = fileURLToPath(new URL('../../preseed/agents/pi/extensions/', import.meta.url));
 const bundleRoot = mkdtempSync(join(tmpdir(), 'pi-review-protocol-module-'));
-let registerReviewEnforcement, readCompletion, finalizeToolExposure;
+let registerReviewEnforcement, PR_LOOKUP_FAILED, readCompletion, finalizeToolExposure;
 try {
   const output = join(bundleRoot, 'review.mjs');
   await build({
-    stdin: { contents: 'export { registerReviewEnforcement } from "./review-enforcement.ts"; export { readCompletion } from "./review-completion-state.ts";', resolveDir: extensions },
+    stdin: { contents: 'export { registerReviewEnforcement, PR_LOOKUP_FAILED } from "./review-enforcement.ts"; export { readCompletion } from "./review-completion-state.ts";', resolveDir: extensions },
     bundle: true, platform: 'node', format: 'esm', outfile: output, logLevel: 'silent',
   });
-  ({ registerReviewEnforcement, readCompletion } = await import(pathToFileURL(output).href));
+  ({ registerReviewEnforcement, PR_LOOKUP_FAILED, readCompletion } = await import(pathToFileURL(output).href));
   // Separate bundles model extension loaders that do not share module instances.
   const finalizer = join(bundleRoot, 'finalizer.mjs');
   await build({ entryPoints: [join(extensions, 'zz-tool-exposure-finalizer.ts')],
@@ -308,6 +308,31 @@ test('REQ-AGENT-170/214: triage reminder stays hidden and a clean intervening to
   await app.turn();
   assert.equal(f.status(), 'complete');
   assert.deepEqual(app.messages.filter(message => message.display).map(message => message.customType), ['pr-boundary-triage-report']);
+  assert.equal(app.messages.filter(message => message.customType === 'pr-boundary-fix-follow-up').length, 1);
+});
+
+test('REQ-AGENT-244: a read-only turn cannot release FIX after transient verification failure', async t => {
+  const f = fixture(t);
+  const { identity } = f;
+  let unavailable = false;
+  const app = f.application({ sleep: async () => {}, queryPr: async () => unavailable ? PR_LOOKUP_FAILED : ({
+    state: 'OPEN', baseRefName: identity.base, headRefOid: identity.head, headRefName: identity.branch, number: identity.pr,
+  }) });
+  await app.emit('tool_result', f.push('round'));
+  await app.emit('agent_end');
+  f.terminal(app.messages[0]);
+  await app.submit();
+  unavailable = true;
+  await app.turn();
+  assert.equal(f.status(), 'missing');
+  unavailable = false;
+  await app.turn([{ role: 'toolResult', toolCallId: 'inspect', toolName: 'read', content: [] }]);
+  await app.emit('agent_end');
+  await app.emit('agent_settled');
+  assert.equal(f.status(), 'missing');
+  assert.deepEqual(app.messages.map(message => message.customType), ['pr-boundary-launch-plan', 'pr-boundary-triage-report']);
+  await app.turn();
+  assert.equal(f.status(), 'complete');
   assert.equal(app.messages.filter(message => message.customType === 'pr-boundary-fix-follow-up').length, 1);
 });
 
