@@ -581,7 +581,12 @@ async function revokeGithubConnection(env: Env, token: string): Promise<void> {
 
 async function readGithubGrantForOffboarding(env: Env, kvKey: string, key: CryptoKey | null) {
   try {
-    return await readCredentialValue<GithubDeployKeys>(env.KV, kvKey, key, true);
+    const record = await readCredentialValue<GithubDeployKeys>(env.KV, kvKey, key, true);
+    if ((record?.githubTokenSource === 'app' || record?.githubTokenSource === 'oauth')
+        && record.githubToken !== null && record.githubToken !== undefined && !readConnection(record)) {
+      throw new CredentialRecordUnreadableError();
+    }
+    return record;
   } catch {
     throw new AppError('user_cleanup_incomplete', 503, 'Stored GitHub credentials could not be read');
   }
