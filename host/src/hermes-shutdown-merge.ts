@@ -53,7 +53,7 @@ function candidate(value: Store<Uint8Array>): Store<Uint8Array> {
 }
 
 type FileDiff = { added: string[]; removed: string[]; delta: string[]; alreadyPresent: number[] };
-type RepairCheck = { instructions: string; newlyRemoved: string[] };
+type RepairCheck = { instructions: string; newlyRemoved: string[]; finalFile?: string };
 const defectFields = { missing: 'delta', lost: 'removed', unsupported: 'added' } as const;
 const defectInstructions = { missing: 'Retain the essential saved fact', lost: 'Restore the unrelated existing fact',
   unsupported: 'Correct or remove the unsupported, contradictory or misplaced addition' } as const;
@@ -177,9 +177,11 @@ export async function stageHermesCandidates(input: {
       const recheck: Partial<Store<RepairCheck>> = {};
       for (const file of repaired) {
         targeted[file] = diff(file, output);
-        const retained = new Set(entries(decode(output[file])).map(comparable));
-        recheck[file] = { instructions: repairs[file]!.join('\n'),
-          newlyRemoved: entries(decode(beforeRepair[file])).filter(entry => !retained.has(comparable(entry))) };
+        const finalFile = decode(output[file]); // Already bounded by candidate().
+        const retained = new Set(entries(finalFile).map(comparable));
+        const newlyRemoved = entries(decode(beforeRepair[file])).filter(entry => !retained.has(comparable(entry)));
+        recheck[file] = { instructions: repairs[file]!.join('\n'), newlyRemoved,
+          ...(newlyRemoved.length ? { finalFile } : {}) };
       }
       if ((await review(targeted, recheck)).length) throw new Error('Hermes verification failed after repair');
     }

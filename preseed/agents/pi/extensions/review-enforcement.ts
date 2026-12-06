@@ -1226,9 +1226,13 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       const result = event.toolResults.find((result) => result.toolCallId === submission.toolUseId
         && result.toolName === SUBMIT_REVIEW_TRIAGE);
       const facts = roundFacts(ctx, round);
-      // An intervening tool turn cannot release FIX or erase an already
-      // published submission. The next tool-free boundary revalidates it.
-      if (facts.publishedTriageToolUseId === submission.toolUseId) return;
+      if (facts.publishedTriageToolUseId === submission.toolUseId) {
+        // A clean inspection can preserve the report, never release FIX.
+        if (!await checkoutClean(round.repo, round.identity) && ownsRound(ctx, round) && round.submission === submission) {
+          return invalidateTriage(ctx, round, event);
+        }
+        return;
+      }
       if (!result || event.toolResults.length !== 1) return invalidateTriage(ctx, round, event);
       if (facts.publishedTriageToolUseId) return;
       if (result.isError || !triageReady(round, facts)) {

@@ -261,7 +261,7 @@ test('REQ-AGENT-170: reopening after a missing verdict retains exact-head CI', a
   assert.equal(f.status(), 'missing');
 });
 
-test('REQ-AGENT-170: mixed submission and an intervening dirty checkout cannot authorize FIX', async t => {
+test('REQ-AGENT-170: mixed submission and an intervening dirty checkout cannot authorize FIX even after restoration', async t => {
   for (const mixed of [true, false]) {
     const f = fixture(t);
     let clean = true;
@@ -274,6 +274,8 @@ test('REQ-AGENT-170: mixed submission and an intervening dirty checkout cannot a
     if (!mixed) {
       clean = false;
       await app.turn([other]);
+      clean = true;
+      await app.turn([{ ...other, toolCallId: 'restored' }]);
     }
     await app.turn();
     await app.emit('agent_settled');
