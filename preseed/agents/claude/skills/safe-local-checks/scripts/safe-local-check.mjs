@@ -177,29 +177,32 @@ function runBounded(executablePath, args, timeoutMs, tail) {
       child.stderr.on('data', collect);
     }
     let timedOut = false;
+    const flush = () => {
+      if (!tail || !output.length) return;
+      const lines = output.toString().replace(/\r?\n$/u, '').split(/\r?\n/u);
+      process.stdout.write(`${lines.slice(-tail).join('\n')}\n`);
+    };
     const timer = setTimeout(() => {
       timedOut = true;
       try { process.kill(-child.pid, 'SIGTERM'); } catch { /* already exited */ }
       setTimeout(() => {
         try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already exited */ }
-      }, 250).unref();
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        child.unref();
+        flush();
+        process.stderr.write(`safe-local-check: stopped after ${timeoutMs}ms\n`);
+        resolveExit(124);
+      }, 250);
     }, timeoutMs);
-    timer.unref();
     child.once('error', (error) => {
       clearTimeout(timer);
       reject(error);
     });
     child.once(tail ? 'close' : 'exit', (code, signal) => {
+      if (timedOut) return;
       clearTimeout(timer);
-      if (tail && output.length) {
-        const lines = output.toString().replace(/\r?\n$/u, '').split(/\r?\n/u);
-        process.stdout.write(`${lines.slice(-tail).join('\n')}\n`);
-      }
-      if (timedOut) {
-        process.stderr.write(`safe-local-check: stopped after ${timeoutMs}ms\n`);
-        resolveExit(124);
-        return;
-      }
+      flush();
       if (signal) {
         process.stderr.write(`safe-local-check: analyzer stopped by ${signal}\n`);
         resolveExit(1);
@@ -344,24 +347,52 @@ async function checkVitest(args, tail) {
   const configName = 'vitest.node.config.ts';
   if (nodeSuite && (resolve(process.cwd()) !== root || await realpath(join(root, configName)) !== join(root, configName)
     || !(await stat(join(root, configName))).isFile())) throw new Error('--node-suite requires the repository-root Vitest Node config');
-  const require = createRequire(join(root, 'package.json'));
-  let api;
-  try {
-    api = await realpath(require.resolve('vitest/node'));
-    const rel = relative(join(root, 'node_modules'), api);
-    if (!rel || rel.startsWith('..') || parse(rel).root) throw new Error('outside repository');
-  } catch {
-    throw new Error('repository-local Vitest is not installed; no download or image fallback');
-  }
+  const image = '/opt/codeflare/npm-tools';
+  const localRequire = createRequire(join(await realpath(process.cwd()), 'package.json'));
+  const resolveApi = async (require, boundary) => {
+    let candidate;
+    try { candidate = require.resolve('vitest/node'); }
+    catch (error) { if (error.code === 'MODULE_NOT_FOUND') return; throw error; }
+    const api = await realpath(candidate);
+    for (let directory = dirname(candidate); ; directory = dirname(directory)) {
+      if (directory === boundary) break;
+      if (directory === dirname(directory)) return;
+      if (directory !== candidate && directory.endsWith('/node_modules')) {
+        const rel = relative(directory, api);
+        if (rel && !rel.startsWith('..') && !parse(rel).root
+          && !relative(boundary, directory).startsWith('..')) return api;
+      }
+    }
+  };
+  const localApi = await resolveApi(localRequire, root);
+  const api = localApi ?? await resolveApi(createRequire(join(image, 'package.json')), image);
+  if (!api) throw new Error('no repository-local or image-bundled Vitest is installed; no runtime download');
   // Vitest CLI filters are substring matches. Select one exact physical file
   // and refuse ambiguous multi-project matches instead of running more tests.
   return runBounded(process.execPath, ['--input-type=module', '-e', `
-    const [url, file, config] = process.argv.slice(1);
+    const [url, file, config, bundled] = process.argv.slice(1);
     const { realpath } = await import('node:fs/promises');
     const { createVitest } = await import(url);
+    const vite = {};
+    if (bundled === 'yes') {
+      // Make the same bundled Vitest exports visible to native config loading
+      // and to Vite's test transform without attaching node_modules to the repo.
+      const { registerHooks } = await import('node:module');
+      registerHooks({ resolve(specifier, context, next) {
+        if (specifier === 'vitest' || specifier.startsWith('vitest/')) {
+          return next(specifier, { ...context, parentURL: url });
+        }
+        return next(specifier, context);
+      } });
+      vite.configLoader = 'native';
+      vite.resolve = { alias: [{ find: /^vitest$/, replacement: new URL('./index.js', url).pathname }] };
+    }
     const ctx = await createVitest('test', { root: process.cwd(), ...(config && { config }), watch: false, maxWorkers: 1,
-      fileParallelism: false, maxConcurrency: 1, cache: false, coverage: { enabled: false } });
+      fileParallelism: false, maxConcurrency: 1, cache: false, coverage: { enabled: false } }, vite,
+      { packageInstaller: { ensureInstalled: async () => { throw new Error('managed Vitest does not install dependencies'); } } });
     try {
+      if (typeof ctx.standalone === 'function') await ctx.standalone();
+      else await ctx.init();
       const matches = [];
       for (const spec of await ctx.globTestSpecifications([file])) {
         if (await realpath(spec.moduleId) === file) matches.push(spec);
@@ -371,7 +402,7 @@ async function checkVitest(args, tail) {
       if (unhandledErrors.length || testModules.length !== 1 || testModules[0].state() !== 'passed'
         || [...testModules[0].children.allTests()].length === 0) process.exitCode = 1;
     } finally { await ctx.close(); }
-  `, pathToFileURL(api).href, file, nodeSuite ? join(root, configName) : ''], managedTimeout(), tail);
+  `, pathToFileURL(api).href, file, nodeSuite ? join(root, configName) : '', localApi ? 'no' : 'yes'], managedTimeout(), tail);
 }
 
 async function main() {

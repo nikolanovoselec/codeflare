@@ -77,7 +77,7 @@ export function registerBoundPiStartup(pi: ExtensionAPI, owns: (ctx: ExtensionCo
     const model = ctx.modelRegistry.find(selection.provider, selection.modelId);
     if (!model || !await pi.setModel(model).catch(() => false)) {
       // Do not mistake Pi's fallback for a user choice on the next reopen.
-      if (saved && startup.length) pi.appendEntry('codeflare:unavailable-startup-selection', startup);
+      if (startup.length) pi.appendEntry('codeflare:unavailable-startup-selection', startup);
       ctx.ui.notify(saved ? 'Saved Pi model unavailable' : 'Managed Pi startup model unavailable', 'error');
       return;
     }

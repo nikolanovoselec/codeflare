@@ -1,18 +1,18 @@
 ---
 name: safe-local-checks
-description: Run bounded local lint, parse, focused Node test, and package-consistency checks without replacing CI.
+description: Run bounded local lint, parse, focused Node and Vitest test, and package-consistency checks without replacing CI.
 ---
 
 # Safe local checks
 
-Use this skill only when a bounded local static, syntax, or explicit Node test-file check would give useful feedback. This managed wrapper is the only permitted route for local tests in a session container. Builds, package test scripts, type checks, dependency-graph analysis, installs, servers, and watch processes remain CI-only regardless of deployment resource allocation.
+Use this skill only when a bounded local static, syntax, or explicit test-file check would give useful feedback. This managed wrapper is the only permitted route for local tests in a session container. Builds, package test scripts, type checks, dependency-graph analysis, installs, servers, and watch processes remain CI-only regardless of deployment resource allocation.
 
 ## When it is useful
 
 - After editing JavaScript modules, run `syntax` to catch parser errors quickly.
 - After editing TypeScript or TSX, run `ts-syntax` on the touched files using existing repository-local or image-baked `esbuild`.
 - After editing JSON, YAML, shell scripts, package locks, or Pi preseed files, run the matching parse or consistency mode.
-- Run explicit Node unit-test files when focused behavioral feedback is needed.
+- Run explicit Node unit-test files or one Vitest file when focused behavioral feedback is needed.
 - Run an existing repository-local analyzer, or its approved image-baked copy when no local copy exists, on changed paths or its full-project read-only scope before pushing when lint feedback would help.
 - Do not use this capability for package test scripts, broad integration tests, builds, type checks, Knip, final verification, or dependency installs; those belong to CI.
 
@@ -50,7 +50,7 @@ node ~/.pi/agent/skills/safe-local-checks/scripts/safe-local-check.mjs <mode> [.
 - `yaml`: parses repository YAML with repository-local `yaml` first, otherwise the approved image-baked copy.
 - `shell-syntax`: runs `bash -n` on repository shell files.
 - `node-test`: runs only the explicitly named repository test files with Node's test runner.
-- `vitest`: runs one exact file in one matching project via the repository-installed Vitest and its normal config, with one worker, serial tests, no watch, and no coverage. Run from the directory owning the Vitest configuration. Use `--node-suite` from the repository root to select its existing `vitest.node.config.ts`. No arbitrary runner flags, install, or fallback.
+- `vitest`: runs one exact file in one matching project via the owning package’s repository-contained Vitest or the pinned image bundle, using the repository’s config, with one worker, serial tests, no watch, and no coverage. Run from the directory owning the Vitest configuration. Use `--node-suite` from the repository root to select its existing `vitest.node.config.ts`. No arbitrary runner flags or runtime installs. The sole fallback is the bundle at `/opt/codeflare/npm-tools`; repository-specific plugins and imports still need to resolve.
 - In either test mode, put `--tail=N` before the file(s) to see the last 1–200 lines (at most the last 64 KiB of combined runner output). It preserves the runner exit status; do not pipe the command through shell `tail`.
 - `lock-consistency`: checks npm lockfile root dependency mirrors, exact pinned entries, tarball URL/version shape, and SHA-512 integrity. Defaults to `package-lock.json`.
 - `pi-preseed`: checks Codeflare Pi preseed package lock consistency, `entrypoint.sh` required package specs, and generated seed embedding.

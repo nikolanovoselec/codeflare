@@ -141,3 +141,15 @@ it('REQ-AGENT-192 AC2-AC3: parses TypeScript without project dependencies or rep
   assert.deepEqual(readdirSync(root).sort(), before);
   assert.equal(readFileSync(join(root, 'valid.ts'), 'utf8'), 'const value: number = 1;\n');
 });
+
+it('runs an exact file with image-bundled Vitest and no repo installation', {
+  skip: process.env.CODEFLARE_IMAGE_TEST !== '1',
+}, () => {
+  const root = mkdtempSync(join(tmpdir(), 'safe-local-image-suite-'));
+  mkdirSync(join(root, '.git'));
+  writeFileSync(join(root, 'vitest.config.mjs'), "import { defineConfig } from 'vitest/config'; export default defineConfig({});\n");
+  writeFileSync(join(root, 'selected.test.mjs'), "import { expect, test } from 'vitest'; test('bundled runner passes', () => expect(2 + 2).toBe(4));\n");
+  writeFileSync(join(root, 'unselected.test.mjs'), "throw new Error('an unselected test must not execute');\n");
+  const result = spawnSync(process.execPath, [WRAPPER, 'vitest', 'selected.test.mjs'], { cwd: root, encoding: 'utf8' });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+});

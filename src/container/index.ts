@@ -2282,7 +2282,7 @@ export class container extends Container<Env> implements ContainerEnvState {
     cancel.throwIfAborted();
     if (!result) return failed(`${dispatched ? 'merge-acknowledgement' : 'merge-coordination'}:${(dispatched ? observation.aborted : signal.aborted || Date.now() >= deadline) ? 'deadline' : 'failed'}`);
     const mergeVerified = result?.status === 'merged' && verifiedHermesMerge(result.receipt, row, snapshotId);
-    const phase = mergeVerified || result?.status === 'skipped' ? 'finishing' : 'finishing-pending';
+    const phase = mergeVerified || (result?.status === 'skipped' && Date.now() < deadline) ? 'finishing' : 'finishing-pending';
     let mergeDiagnostic: string | undefined;
     if (phase === 'finishing-pending') {
       const diagnostic = result?.diagnostic;

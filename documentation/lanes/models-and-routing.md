@@ -43,7 +43,7 @@ Revisions are immutable/hash-addressed; referenced revisions cannot be disabled 
 
 When personal providers are permitted but the Enterprise launch default is managed, an implicit fresh launch uses that Gateway model and launch reasoning without rewriting the owner’s synced defaults. Explicit and resumed selections are unchanged. See [REQ-ENTERPRISE-089](../../sdd/spec/models-and-routing.md#req-enterprise-089-human-native-pi-startup). <!-- @impl: entrypoint.sh::PI_PERSONAL_MANAGED_STARTUP --> <!-- @impl: image/pi-web/enterprise-pi-startup.ts::enterprisePiStartup -->
 
-On a message-free Host-bound reopen, Pi restores the latest authorized native transcript selection even without a managed hint. A newer Terminal choice wins. If the saved model is unavailable, Pi reports it without recording the automatic fallback as a saved choice; a later explicit replacement keeps its effective reasoning. <!-- @impl: image/pi-web/enterprise-pi-startup.ts::registerBoundPiStartup -->
+On a message-free Enterprise Host-bound reopen, Pi restores the latest authorized native transcript selection even without a managed hint. A newer Terminal choice wins. If the saved model is unavailable, Pi reports it without recording the automatic fallback as a saved choice; a later explicit replacement keeps its effective reasoning. <!-- @impl: image/pi-web/enterprise-pi-startup.ts::registerBoundPiStartup -->
 
 ### Hermes shutdown inference
 

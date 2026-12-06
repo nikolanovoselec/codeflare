@@ -626,6 +626,7 @@ RUN --mount=from=openvscode-official-claude-extension,source=/out,target=/codefl
     rm -rf node_modules/@oven && \
     bun --version && \
     node -e 'require("esbuild").transformSync("const value: number = 1", { loader: "ts" })' && \
+    node -e 'import("vitest/node").then(({ createVitest }) => { if (typeof createVitest !== "function") process.exit(1); })' && \
     chrome-devtools-mcp --help >/dev/null && \
     rm -f /tmp/.cache-bust && \
     npm cache clean --force && \

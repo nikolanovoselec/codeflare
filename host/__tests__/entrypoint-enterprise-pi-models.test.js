@@ -563,9 +563,12 @@ describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
       const old = SessionManager.open(noHintFile);
       old.appendCustomEntry('codeflare:managed-start-applied'); // Older payload-free marker.
       old.appendModelChange('codeflare-gateway', 'removed-route');
+      const automatic = await reopen();
+      automatic.dispose();
+      assert.deepEqual(messages.splice(0), ['Saved Pi model unavailable']);
       const unavailable = await reopen();
       try {
-        assert.equal(messages.at(-1), 'Saved Pi model unavailable');
+        assert.deepEqual(messages.splice(0), ['Saved Pi model unavailable']);
         assert.equal(unavailable.model?.id, 'bedrock_opus');
         assert.equal(unavailable.thinkingLevel, 'medium');
         await unavailable.setModel(unavailable.model);
@@ -574,7 +577,20 @@ describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
       try {
         assert.equal(replacement.model?.id, 'bedrock_opus');
         assert.equal(replacement.thinkingLevel, 'medium');
+        assert.deepEqual(messages, []);
       } finally { replacement.dispose(); }
+      const failedHint = SessionManager.create(fixture.home, join(fixture.home, 'sessions'));
+      failedHint.appendCustomEntry('codeflare:implicit-chat-start');
+      boundPath = failedHint.getSessionFile();
+      writeFileSync(boundPath, [failedHint.getHeader(), ...failedHint.getEntries()].map(entry => JSON.stringify(entry)).join('\n') + '\n');
+      writeFileSync(join(fixture.home, 'enterprise-pi-startup.json'), JSON.stringify({ defaultModel: 'removed-route' }));
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const { session: unselected } = await start({ sessionManager: SessionManager.open(boundPath) });
+        try {
+          await unselected.bindExtensions({ mode: 'rpc', uiContext: { notify: message => messages.push(message) } });
+          assert.deepEqual(messages.splice(0), ['Managed Pi startup model unavailable']);
+        } finally { unselected.dispose(); }
+      }
       const explicit = await start({ model: authorized, thinkingLevel: 'high',
         sessionManager: SessionManager.inMemory(fixture.home) });
       try {

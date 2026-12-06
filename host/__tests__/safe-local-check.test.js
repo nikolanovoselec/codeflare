@@ -61,6 +61,34 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
     assert.ok(tailed.stdout.trimEnd().split('\n').length <= 8);
   });
 
+  it('bounds tail drain when a detached helper still holds the output pipe', () => {
+    const root = fixture('unused');
+    const helperPid = join(root, 'helper.pid');
+    writeFileSync(join(root, 'held-pipe.test.mjs'), `
+      import { spawn } from 'node:child_process';
+      import { writeFileSync } from 'node:fs';
+      const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)'], {
+        detached: true, stdio: ['ignore', process.stdout, process.stderr],
+      });
+      writeFileSync(process.env.HELPER_PID, String(child.pid));
+      child.unref();
+      process.exit(0);
+    `);
+    const start = Date.now();
+    try {
+      const result = run(root, ['node-test', '--tail=8', 'held-pipe.test.mjs'], {
+        SAFE_LOCAL_CHECK_TIMEOUT_MS: '1000', HELPER_PID: helperPid,
+      });
+      assert.equal(result.status, 124, result.stderr);
+      assert.ok(existsSync(helperPid));
+      assert.ok(Date.now() - start < 6000, 'timeout did not wait for the helper to exit');
+    } finally {
+      if (existsSync(helperPid)) {
+        try { process.kill(Number(readFileSync(helperPid, 'utf8')), 'SIGTERM'); } catch { /* already exited */ }
+      }
+    }
+  });
+
   it('runs only the exact Vitest file with one worker and no concurrent tests', () => {
     const root = fixture('unused');
     const pkg = join(root, 'node_modules', 'vitest');
@@ -79,6 +107,7 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
         assert.equal(options.coverage.enabled, false);
         assert.equal(options.config, process.env.EXPECT_NODE_SUITE ? resolve('vitest.node.config.ts') : undefined);
         return {
+          async standalone() {},
           async globTestSpecifications() {
             return [{ moduleId: resolve('selected.test.ts') }, { moduleId: resolve('unselected.test.ts') }];
           },
@@ -100,6 +129,18 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
     assert.equal(run(root, ['vitest', 'selected.test.ts', 'unselected.test.ts']).status, 2);
     assert.equal(run(root, ['vitest', 'selected.test.ts', '--watch']).status, 2);
     assert.equal(run(root, ['vitest', 'unselected.test.ts', '--tail=1']).status, 2);
+
+    mkdirSync(join(root, '.git'));
+    const nested = join(root, 'packages', 'app');
+    const nestedPkg = join(nested, 'node_modules', 'vitest');
+    mkdirSync(nestedPkg, { recursive: true });
+    for (const name of ['package.json', 'node.js']) {
+      writeFileSync(join(nestedPkg, name), readFileSync(join(pkg, name), 'utf8').replace('selected test ran', 'nested test ran'));
+    }
+    for (const file of ['selected.test.ts', 'unselected.test.ts']) writeFileSync(join(nested, file), '');
+    const nestedRun = run(nested, ['vitest', '--tail=1', 'selected.test.ts']);
+    assert.equal(nestedRun.status, 0, nestedRun.stderr);
+    assert.equal(nestedRun.stdout, 'nested test ran\n');
   });
 
   it('runs full-project Oxlint through the repository-local binary at low priority', () => {
