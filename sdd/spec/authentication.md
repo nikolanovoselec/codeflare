@@ -73,7 +73,7 @@ None. Authentication is foundational; other domains depend on it.
 
 - User-initiated OAuth rejections (e.g. access denied) are handled gracefully; unexpected errors surface as system errors.
 - No CF Access resources (apps, groups, policies) are created when SaaS OAuth is active.
-- After a GitHub `401` on identity or email lookup, the callback may refresh once with the sign-in OAuth client and reverify both using the same replacement bearer. No repository grant or change to the Codeflare session lifetime. <!-- @impl: src/routes/github-auth.ts::app --> <!-- @test: src/__tests__/routes/github-auth.test.ts (REQ-AUTH-002: uses only the login grant for bounded identity recovery ($scenario)) -->
+- After a GitHub `401` on identity or email lookup, the callback may refresh once with the sign-in OAuth client and reverify both using the same replacement bearer. The callback neither reads nor writes the Connect grant; the Codeflare session lifetime is unchanged. <!-- @impl: src/routes/github-auth.ts::app --> <!-- @test: src/__tests__/routes/github-auth.test.ts (REQ-AUTH-002: uses only the login grant for bounded identity recovery ($scenario)) -->
 - The callback endpoint is rate-limited per source IP; the window and threshold are operational tuning parameters.
 
 **Priority:** P0

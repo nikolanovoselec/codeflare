@@ -418,12 +418,16 @@ describe('GitHub OAuth Routes / REQ-AUTH-002 (SaaS mode GitHub OAuth handshake)'
     it.each([
       { scenario: 'profile rejected', path: '/user', initialStatus: 401, refresh: 'login-refresh', result: 'signed in', attempts: 1 },
       { scenario: 'emails rejected', path: '/user/emails', initialStatus: 401, refresh: 'login-refresh', result: 'signed in', attempts: 1 },
+      { scenario: 'profile rejected while email fetch fails', path: '/user', initialStatus: 401, siblingFails: true, refresh: 'login-refresh', result: 'signed in', attempts: 1 },
+      { scenario: 'emails rejected while profile fetch fails', path: '/user/emails', initialStatus: 401, siblingFails: true, refresh: 'login-refresh', result: 'signed in', attempts: 1 },
+      { scenario: 'transport failure after refresh', path: '/user', initialStatus: 401, refresh: 'login-refresh', result: 'transport failed', attempts: 1 },
       { scenario: 'still rejected', path: '/user', initialStatus: 401, refresh: 'login-refresh', result: 'failed', attempts: 1 },
       { scenario: 'refresh rejected', path: '/user', initialStatus: 401, refresh: 'login-refresh', result: 'exchange failed', attempts: 1 },
       { scenario: 'no verified email after refresh', path: '/user', initialStatus: 401, refresh: 'login-refresh', result: 'unverified', attempts: 1 },
       { scenario: 'no refresh issued', path: '/user', initialStatus: 401, refresh: undefined, result: 'failed', attempts: 0 },
       { scenario: 'provider unavailable', path: '/user', initialStatus: 503, refresh: 'login-refresh', result: 'failed', attempts: 0 },
-    ])('REQ-AUTH-002: uses only the login grant for bounded identity recovery ($scenario)', async ({ path, initialStatus, refresh, result, attempts }) => {
+      { scenario: 'fetch fails without a known 401', path: '/user', initialStatus: 200, siblingFails: true, refresh: 'login-refresh', result: 'failed', attempts: 0 },
+    ])('REQ-AUTH-002: uses only the login grant for bounded identity recovery ($scenario)', async ({ path, initialStatus, siblingFails, refresh, result, attempts }) => {
       mockKV._set('setup:github_oauth_client_id', 'repo-client');
       const repoKey = 'deploy-github:bucket-victim';
       const repoGrant = { githubToken: 'repo-access', githubRefreshToken: 'repo-refresh', githubTokenSource: 'oauth' };
@@ -444,12 +448,14 @@ describe('GitHub OAuth Routes / REQ-AUTH-002 (SaaS mode GitHub OAuth handshake)'
         const bearer = new Headers(init?.headers).get('Authorization');
         reads.push(`${url.pathname}:${bearer}`);
         if (bearer === 'Bearer login-access') {
-          if (url.pathname === path) return new Response(null, { status: initialStatus });
+          if (url.pathname === path && initialStatus !== 200) return new Response(null, { status: initialStatus });
+          if (url.pathname !== path && siblingFails) throw new TypeError('Fetch failed');
           return url.pathname === '/user' ? Response.json({ id: 1, login: 'initial-user' })
             : Response.json([{ email: 'initial@example.com', primary: true, verified: true }]);
         }
         expect(bearer).toBe('Bearer renewed-login');
         if (result === 'failed' && url.pathname === path) return new Response(null, { status: 401 });
+        if (result === 'transport failed' && url.pathname === '/user/emails') throw new TypeError('Fetch failed');
         return url.pathname === '/user' ? Response.json({ id: 12345, login: 'alice' })
           : Response.json([{ email: 'alice@example.com', primary: true, verified: result !== 'unverified' }]);
       }) as typeof globalThis.fetch;

@@ -90,7 +90,7 @@ async function exchangeLoginToken(clientId: string, clientSecret: string,
 
 function loadLoginProfile(accessToken: string) {
   const headers = { Authorization: `Bearer ${accessToken}`, 'User-Agent': 'Codeflare' };
-  return Promise.all([
+  return Promise.allSettled([
     fetch('https://api.github.com/user', { headers, signal: AbortSignal.timeout(10_000) }),
     fetch('https://api.github.com/user/emails', { headers, signal: AbortSignal.timeout(10_000) }),
   ]);
@@ -158,17 +158,21 @@ app.get('/callback', callbackRateLimiter, async (c) => {
   let userLogin: string;
   let email: string | null = null;
   try {
-    let [userRes, emailsRes] = await loadLoginProfile(grant.accessToken);
-    if (grant.refreshToken && (userRes.status === 401 || emailsRes.status === 401)) {
+    let profile = await loadLoginProfile(grant.accessToken);
+    if (grant.refreshToken && profile.some(read => read.status === 'fulfilled' && read.value.status === 401)) {
       const refreshed = await exchangeLoginToken(clientId, clientSecret, {
         grant_type: 'refresh_token', refresh_token: grant.refreshToken,
       });
       // Verify both identity and email using the same refreshed bearer.
-      [userRes, emailsRes] = await loadLoginProfile(refreshed.accessToken);
+      profile = await loadLoginProfile(refreshed.accessToken);
     }
 
-    if (!userRes.ok) throw new Error(`GitHub user API: ${userRes.status}`);
-    if (!emailsRes.ok) throw new Error(`GitHub emails API: ${emailsRes.status}`);
+    const [user, emailsResult] = profile;
+    if (user.status !== 'fulfilled' || emailsResult.status !== 'fulfilled' || !user.value.ok || !emailsResult.value.ok) {
+      throw new Error('GitHub login identity lookup failed');
+    }
+    const userRes = user.value;
+    const emailsRes = emailsResult.value;
 
     const userData = await userRes.json() as { id: number; login: string };
     userId = userData.id;

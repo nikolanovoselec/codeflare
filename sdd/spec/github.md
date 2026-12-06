@@ -513,7 +513,7 @@ Connecting a user's GitHub account, browsing repositories, cloning them into ses
 
 **Constraints:**
 
-- Stop and Kill can cancel the startup wait without canceling an in-flight renewal’s guarded persistence. <!-- @impl: src/container/index.ts::launchSession --> <!-- @test: src/__tests__/container/session-stop.test.ts (settles %s while OAuth renewal is pending (%s)) -->
+- Stop and Kill can cancel the startup wait. Cancellation prevents a new exchange; an already-dispatched exchange may complete guarded persistence. <!-- @impl: src/container/index.ts::launchSession --> <!-- @test: src/__tests__/container/session-stop.test.ts (settles %s while OAuth renewal is pending (%s)) -->
 - In ordinary non-Enterprise human sessions, this is leakage hygiene, not containment: the agent can read its own user's token.
 - Restricted Operators never receive the real token in any mode; outbound substitution remains owner-bound. A disconnected session's next start omits `GH_TOKEN`; this does not rewrite a running process environment.
 

@@ -414,7 +414,7 @@ describe('REQ-GITHUB-006: expiring OAuth App tokens at native Start', () => {
       await entered.promise;
       const stop = instance[terminate](ref).catch(error => error);
       await vi.advanceTimersByTimeAsync(CONTAINER_POLL_BUDGET_MS);
-      expect(await stop).toBeUndefined();
+      expect(await stop).toBe(terminate === 'stopSession' ? true : undefined);
       expect(await launch).toBeInstanceOf(Error);
       expect(await f.read()).toMatchObject({ lifecycleState: 'stopped', lifecycleGeneration: 7 });
       expect(f.launched()).toBe(false);
