@@ -529,7 +529,7 @@ export async function resolveGithubToken(
 
   const refreshToken = conn.refreshToken;
   if (!refreshToken) { reportRefresh('refresh_token_missing', undefined, diagnostic); return null; }
-  let phase: 'configuration' | 'exchange' | 'storage' = 'configuration';
+  let phase: 'configuration' | 'exchange' | 'storage-read' | 'storage' = 'configuration';
   try {
     const provider = await getGithubProvider(env);
     if (!provider || provider.source !== conn.source) { reportRefresh('refresh_provider_unavailable', undefined, diagnostic); return null; }
@@ -551,15 +551,9 @@ export async function resolveGithubToken(
       }
       throw err;
     }
+    phase = 'storage-read';
+    const currentKeys = await readDeployKeys(env, bucketName, true);
     phase = 'storage';
-    let currentKeys: GithubDeployKeys | null;
-    try {
-      currentKeys = await readDeployKeys(env, bucketName, true);
-    } catch {
-      if (!report) logger.warn('GitHub token refresh failed; failing closed', { outcome: 'refresh_storage_read_error' });
-      reportRefresh('refresh_storage_read_error');
-      return null;
-    }
     const current = readConnection(currentKeys);
     if (!currentKeys || !current) { reportRefresh('refresh_grant_unavailable'); return null; }
     // Write from the checked record, not another reread. KV is not an atomic write fence.
@@ -582,6 +576,13 @@ export async function resolveGithubToken(
     if (connection.source === 'oauth' && connection.expiresAt !== undefined && Date.now() >= connection.expiresAt) return null;
     return { connection, renewed: true, diagnostic: persisted };
   } catch (err) {
+    if (phase === 'storage-read') {
+      // Let the repository route report a storage outage, not a reconnect signal.
+      if (rejectedGrant && !(err instanceof CredentialRecordUnreadableError)) throw err;
+      if (!report) logger.warn('GitHub token refresh failed; failing closed', { outcome: 'refresh_storage_read_error' });
+      reportRefresh('refresh_storage_read_error');
+      return null;
+    }
     const outcome: GithubGrantOutcome = err instanceof GithubTokenEndpointError ? `refresh_${err.outcome}`
       : phase === 'storage' ? 'refresh_storage_error' : phase === 'configuration' ? 'refresh_configuration_error' : 'refresh_failed';
     const upstreamStatus = err instanceof GithubTokenEndpointError ? err.upstreamStatus : undefined;

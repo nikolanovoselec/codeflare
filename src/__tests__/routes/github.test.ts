@@ -394,6 +394,36 @@ describe('REQ-GITHUB-002: safe GitHub card diagnostics', () => {
     });
   });
 
+  it.each(['before', 'after'] as const)('reports a rejected %s-exchange credential read without replay or write', async checkpoint => {
+    const stored = { githubToken: secret, githubTokenSource: 'app', githubRefreshToken: 'private-refresh-canary',
+      githubTokenExpiresAt: Date.now() + 3_600_000, githubLogin: 'private-github-login' } satisfies GithubDeployKeys;
+    mockKV._set(KEY, stored);
+    let rejectRead = false;
+    const get = mockKV.get.getMockImplementation()!;
+    mockKV.get.mockImplementation((key, type) => key === KEY && rejectRead
+      ? Promise.reject(new Error(privateData)) : get(key, type));
+    const paths: string[] = [];
+    mockFetch.mockImplementation(async (url: string) => {
+      const path = new URL(url).pathname;
+      paths.push(path);
+      if (path === '/login/oauth/access_token') {
+        rejectRead = checkpoint === 'after';
+        return ok({ access_token: 'replacement', refresh_token: 'rotated', expires_in: 3600 });
+      }
+      rejectRead = checkpoint === 'before';
+      return new Response(null, { status: 401 });
+    });
+
+    const result = await createTestApp(ENT).request('/api/github/repos');
+    expect(result.status).toBe(502);
+    const body = await result.text();
+    expect(JSON.parse(body)).toMatchObject({ code: 'UPSTREAM_ERROR' });
+    expect(body).not.toContain(privateData);
+    expect(paths).toEqual(checkpoint === 'before' ? ['/user/repos'] : ['/user/repos', '/login/oauth/access_token']);
+    expect(mockKV._store.get(KEY)).toBe(JSON.stringify(stored));
+    warning('refresh_storage_read_error', 'repos', { refreshTrigger: 'rejection' });
+  });
+
   it.each(['oauth', 'app'] as const)('correlates repository rejections to the encrypted grant actually sent (%s)', async source => {
     const config = { ...ENT, ENCRYPTION_KEY: Buffer.alloc(32, 41).toString('base64') };
     const env = { ...config, KV: mockKV as unknown as KVNamespace } as Env;
