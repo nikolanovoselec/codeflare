@@ -199,6 +199,29 @@ test('REQ-ENTERPRISE-100: rejected native authentication does not substitute the
   assert.deepEqual(endpoints, ['https://api.openai.com/v1/responses']);
 });
 
+for (const [reason, send] of [
+  ['transport', async () => { throw new Error('private upstream text'); }],
+  ['auth-rejected', async () => new Response('private upstream text', { status: 401 })],
+  ['rate-limited', async () => new Response('private upstream text', { status: 429 })],
+  ['upstream-unavailable', async () => new Response('private upstream text', { status: 503 })],
+  ['response-invalid', async () => completion(route.model, '')],
+]) {
+  test(`REQ-SESSION-043: Hermes inference reports safe ${reason} without upstream text`, async t => {
+    const f = await fixture(t);
+    await assert.rejects(runHermesShutdownInference({ sdkRoot, agentDir: f.agentDir, allowPersonalPiProviders: false,
+      gateway: route, input: f.saved, signal: AbortSignal.timeout(5000), send,
+    }), { reason, message: `Hermes inference: ${reason}` });
+  });
+}
+
+test('REQ-SESSION-043: Hermes inference distinguishes route setup from request failure', async t => {
+  const f = await fixture(t);
+  await assert.rejects(runHermesShutdownInference({ sdkRoot, agentDir: f.agentDir, allowPersonalPiProviders: false,
+    gateway: { ...route, contextWindow: 0 }, input: f.saved, signal: AbortSignal.timeout(5000),
+    send: async () => assert.fail('invalid route must not dispatch'),
+  }), { reason: 'setup-failed', message: 'Hermes inference: setup-failed' });
+});
+
 test('REQ-ENTERPRISE-100: a response received after cancellation does not become a candidate', async t => {
   const f = await fixture(t);
   const controller = new AbortController();

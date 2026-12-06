@@ -195,7 +195,7 @@ it('REQ-MEM-042 AC2: scoped S3 upload stamps only new or changed Hermes bytes', 
 it('REQ-STOR-002 AC1/AC2/AC3: S3 restores ordinary, config, dotfile and full-workspace bytes after first local runtime is discarded', async t => {
   const fx = fixture(t);
   const { reads, writes } = await s3Fixture(t, fx);
-  const excluded = ['.pi/agent/settings.json', '.pi/agent/settings.sync.json', '.pi/agent/.cache/smart-compact/context-graph.sqlite'];
+  const excluded = ['.pi/agent/settings.sync.json', '.pi/agent/.cache/smart-compact/context-graph.sqlite'];
   for (const path of excluded) {
     await fx.run(`printf remote | rclone rcat r2:bucket/${path} --config "$RCLONE_CONFIG"`);
     fx.put(fx.home, path, 'local');
@@ -204,6 +204,7 @@ it('REQ-STOR-002 AC1/AC2/AC3: S3 restores ordinary, config, dotfile and full-wor
   const payloads = {
     'Uploads/nonempty.bin': Buffer.from([0, 255, 10, 1, 128]),
     '.claude/settings.json': Buffer.from('{"theme":"user-owned"}\n'),
+    '.pi/agent/settings.json': Buffer.from('{"theme":"dark","defaultProvider":"openai-codex","defaultModel":"fixture-model"}\n'),
     '.profile': Buffer.from('export RESTORED_USER_SETTING=yes\n'),
     'workspace/repo/nested/untracked.txt': Buffer.from('full workspace: not a cloned repository\n'),
   };

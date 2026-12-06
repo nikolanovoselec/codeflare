@@ -555,9 +555,8 @@ RCLONE_FILTERS_COMMON=(
     --filter "- .pi/agent/sessions/**.conflict*"
     --filter "- .pi/agent/sessions/**/tasks/**"
 
-    # Pi settings are local, including the startup-owned Smart Compact profile.
-    # Ignore any projection left by earlier builds, too.
-    --filter "- /.pi/agent/settings.json"
+    # User Pi settings sync normally. Entrypoint reapplies Smart Compact after restore.
+    # Keep retired projections, symlinks, and transient settings writes out of sync.
     --filter "- /.pi/agent/settings.json.rclonelink"
     --filter "- /.pi/agent/settings.sync.json"
     --filter "- /.pi/agent/settings.sync.json.rclonelink"

@@ -126,7 +126,7 @@ export async function advanceShutdownQueue(env: Env, bucket: string): Promise<vo
         break;
       case 'consolidating':
         if (Date.now() < (job.deadline ?? 0) + MERGE_READBACK_WINDOW_MS) return;
-        await transition(current => ({ ...current, phase: 'finishing-pending', mergeDiagnostic: 'merge-acknowledgement:deadline' }));
+        await transition(current => ({ ...current, phase: 'finishing-pending', mergeDiagnostic: current.mergeDiagnostic ?? 'queue-recovery:deadline' }));
         break;
       case 'finishing':
       case 'finishing-pending':

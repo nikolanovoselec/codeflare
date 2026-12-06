@@ -4,6 +4,7 @@ import { lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import type { HermesInferenceError } from './hermes-shutdown-inference.js';
 
 export const HERMES_MERGE_FILES = ['global/USER.md', 'global/MEMORY.md', 'global/failures.md', 'Projects/workspace/MEMORY.md'] as const;
 const files = HERMES_MERGE_FILES;
@@ -12,7 +13,7 @@ type Store<T> = Record<File, T>;
 type SavedSnapshot = { owner: string; sessionId: string; generation: number; intent: string; snapshotId: string };
 type MergeResult = { status: 'pending' | 'skipped' } | { status: 'merged'; receipt: { source: SavedSnapshot } };
 type MergeStage = 'snapshot-read' | 'delta-validation' | 'master-read' | 'inference' | 'candidate-validation' | 'master-write' | 'master-readback';
-export type HermesMergeDiagnostic = { stage: MergeStage | 'profile-read'; reason: 'failed' | 'deadline' | 'canceled' | 'baseline-missing' | 'default-model' };
+export type HermesMergeDiagnostic = { stage: MergeStage | 'profile-read'; reason: 'failed' | 'deadline' | 'canceled' | 'baseline-missing' | 'default-model' | HermesInferenceError['reason'] };
 export interface HermesMergeStorage {
   loadSnapshot(source: SavedSnapshot, signal: AbortSignal): Promise<{ baseline: Store<Uint8Array> | null; files: Store<Uint8Array> }>;
   readMaster(file: File, signal: AbortSignal): Promise<Uint8Array | null>;
@@ -276,8 +277,12 @@ export async function runHermesShutdownMerge(input: {
     check();
     return { status: 'merged', receipt: { source } };
   } catch (error) {
+    const reason = error instanceof Error && error.name === 'HermesInferenceError' && 'reason' in error ? error.reason : undefined;
     return pending(Date.now() >= deadline || timeout.signal.aborted ? 'deadline' : input.signal.aborted ? 'canceled'
-      : error instanceof Error && error.name === 'PiDefaultModelError' ? 'default-model' : 'failed');
+      : stage === 'inference' && typeof reason === 'string'
+        && /^(?:setup-failed|transport|auth-rejected|rate-limited|upstream-unavailable|request-rejected|request-failed|response-invalid)$/.test(reason)
+        ? reason as HermesInferenceError['reason']
+        : error instanceof Error && error.name === 'PiDefaultModelError' ? 'default-model' : 'failed');
   }
   finally { clearTimeout(timer); }
 }

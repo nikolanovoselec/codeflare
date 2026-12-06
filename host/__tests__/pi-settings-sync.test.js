@@ -29,18 +29,19 @@ ${policyFunctions}
 compose_rclone_filters "$2"
 `;
 
-it('REQ-AGENT-223 AC4: Pi settings never transfer in either R2 policy', t => {
-  const fx = mkdtempSync(join(tmpdir(), 'pi-settings-local-'));
+it('REQ-AGENT-223 AC4: both R2 policies transfer user Pi settings and startup enforces only Smart Compact', async t => {
+  const { configureSmartCompact } = await import('../../preseed/agents/pi/extensions/00-smart-compact-config.ts');
+  const fx = mkdtempSync(join(tmpdir(), 'pi-settings-sync-'));
+  const user = { theme: 'dark', defaultProvider: 'openai-codex', defaultModel: 'fixture-model', modelThinkingLevels: { 'openai-codex/fixture-model': 'high' } };
   t.after(() => rmSync(fx, { recursive: true, force: true }));
   for (const policy of ['include', 'exclude']) {
     for (const phase of ['bootstrap', 'normal']) {
       const from = join(fx, policy, phase, 'source');
       const to = join(fx, policy, phase, 'destination');
       for (const dir of [from, to]) mkdirSync(join(dir, '.pi/agent'), { recursive: true });
-      for (const key of ['settings.json', 'settings.sync.json']) {
-        writeFileSync(join(from, '.pi/agent', key), 'source settings');
-        writeFileSync(join(to, '.pi/agent', key), 'destination settings');
-      }
+      writeFileSync(join(from, '.pi/agent/settings.json'), JSON.stringify({ ...user, smartCompact: { mode: 'light' } }));
+      writeFileSync(join(from, '.pi/agent/settings.sync.json'), 'retired projection');
+      writeFileSync(join(to, '.pi/agent/settings.sync.json'), 'destination projection');
       writeFileSync(join(from, '.pi/agent', 'unrelated.json'), 'ordinary Pi data');
       const result = spawnSync('bash', ['-c', [
         'set -eu', 'SESSION_MODE=advanced', 'SYNC_MODE=full', 'SESSION_ID=abc12345', 'SYNC_POLICY_MODE="$1"',
@@ -48,9 +49,13 @@ it('REQ-AGENT-223 AC4: Pi settings never transfer in either R2 policy', t => {
         'rclone sync --config /dev/null "${RCLONE_EFFECTIVE_FILTERS[@]}" "$3" "$4"',
       ].join('\n'), '_', policy, phase, from, to], { encoding: 'utf8' });
       assert.equal(result.status, 0, result.stderr);
-      for (const key of ['settings.json', 'settings.sync.json']) {
-        assert.equal(readFileSync(join(to, '.pi/agent', key), 'utf8'), 'destination settings', `${policy}/${phase}/${key}`);
-      }
+      const restored = join(to, '.pi/agent/settings.json');
+      assert.deepEqual(JSON.parse(readFileSync(restored, 'utf8')), { ...user, smartCompact: { mode: 'light' } });
+      assert.equal(readFileSync(join(to, '.pi/agent/settings.sync.json'), 'utf8'), 'destination projection');
+      assert.equal(configureSmartCompact(join(to, '.pi/agent'), true), true);
+      const { smartCompact, ...preferences } = JSON.parse(readFileSync(restored, 'utf8'));
+      assert.deepEqual(preferences, user);
+      assert.equal(smartCompact.mode, 'thorough');
       assert.equal(readFileSync(join(to, '.pi/agent/unrelated.json'), 'utf8'), 'ordinary Pi data');
     }
   }

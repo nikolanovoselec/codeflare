@@ -3,7 +3,7 @@ import { describe, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import * as merge from '../src/hermes-shutdown-merge.ts';
 const { runHermesShutdownMerge } = merge;
-import { runHermesShutdownInference } from '../src/hermes-shutdown-inference.ts';
+import { HermesInferenceError, runHermesShutdownInference } from '../src/hermes-shutdown-inference.ts';
 
 const files = ['global/USER.md', 'global/MEMORY.md', 'global/failures.md', 'Projects/workspace/MEMORY.md'];
 const [user, memory, failures, project] = files;
@@ -50,18 +50,23 @@ function fixture({ initial = all(), before, after } = {}) {
   return { saved, run, visibleFiles, writes, events, install: stores => { masters = bytes(stores); } };
 }
 
-test('REQ-MEM-044: merge diagnostics classify inference failure without disclosing the error', async () => {
-  const f = fixture();
-  const id = source(99);
-  f.saved(id, all(), all({ [user]: 'A new fact' }));
-  const diagnostics = [];
-  const result = await f.run(id, () => { throw new Error('private test content'); }, {
-    onFailure: diagnostic => diagnostics.push(diagnostic),
+for (const [reason, error] of [
+  ['failed', new Error('private test content')],
+  ['rate-limited', new HermesInferenceError('rate-limited')],
+]) {
+  test(`REQ-MEM-044: inference ${reason} is reported without publishing masters or granting a receipt`, async () => {
+    const f = fixture();
+    const id = source(99);
+    f.saved(id, all(), all({ [user]: 'A new fact' }));
+    const diagnostics = [];
+    const result = await f.run(id, () => { throw error; }, {
+      onFailure: diagnostic => diagnostics.push(diagnostic),
+    });
+    assert.deepEqual(result, { status: 'pending' });
+    assert.deepEqual(diagnostics, [{ stage: 'inference', reason }]);
+    assert.deepEqual(f.writes(), []);
   });
-  assert.deepEqual(result, { status: 'pending' });
-  assert.deepEqual(diagnostics, [{ stage: 'inference', reason: 'failed' }]);
-  assert.deepEqual(f.writes(), []);
-});
+}
 
 const canary = work => () => bytes(work);
 function assertPublished(f, result, id, expected) {

@@ -462,8 +462,7 @@ describe('entrypoint.sh rclone filter behavior (real) / REQ-MEM-004 (vault in R2
           [nested]: 'explicit user tray content', '.pi/agent/settings.json': '{"fixture":true}',
         } });
         assert.equal(v[evidence], 'EXCLUDED', `${evidence} must not sync in ${sessionMode}/${syncMode}`);
-        for (const keep of [adjacent, nested]) assert.equal(v[keep], 'INCLUDED');
-        assert.equal(v['.pi/agent/settings.json'], 'EXCLUDED');
+        for (const keep of [adjacent, nested, '.pi/agent/settings.json']) assert.equal(v[keep], 'INCLUDED');
       }
     }
   });
