@@ -329,12 +329,48 @@ describe('REQ-GITHUB-002: safe GitHub card diagnostics', () => {
     expect(JSON.stringify(logs.warn.mock.calls)).not.toContain('replacement-refresh-canary');
   });
 
+  it.each([true, false])('compares revisions learned after an unversioned rejection (changed=%s)', async changed => {
+    const stored = { githubToken: secret, githubTokenSource: 'app', githubRefreshToken: 'private-refresh-canary',
+      githubTokenExpiresAt: Date.now() + 3_600_000 };
+    const beforeExchange = { ...stored, grantRevision: '0eb8042e-90d9-4bfc-a197-35aef6b9b0f1' };
+    const afterExchange = changed ? { ...stored, grantRevision: '0eb8042e-90d9-4bfc-a197-35aef6b9b0f2' } : stored;
+    mockKV._set(KEY, stored);
+    const paths: string[] = [];
+    mockFetch.mockImplementation(async (url: string, init: RequestInit) => {
+      const path = new URL(url).pathname;
+      paths.push(path);
+      if (path === '/login/oauth/access_token') {
+        mockKV._set(KEY, afterExchange);
+        return ok({ access_token: 'fresh', refresh_token: 'rotated', expires_in: 3600 });
+      }
+      if (new Headers(init.headers).get('Authorization') === 'Bearer fresh') return ok([]);
+      mockKV._set(KEY, beforeExchange);
+      return new Response(privateData, { status: 401 });
+    });
+    const result = await createTestApp(ENT).request('/api/github/repos');
+    expect(result.status).toBe(changed ? 502 : 200);
+    if (changed) {
+      expect(await result.json()).toMatchObject({ code: 'GITHUB_CREDENTIAL_REJECTED' });
+      expect(paths).toEqual(['/user/repos', '/login/oauth/access_token']);
+      expect(await mockKV.get(KEY, 'json')).toEqual(afterExchange);
+      warning('grant_changed', 'repos', { ...legacyApp, grantRevisionPresent: true,
+        grantRevision: '0eb8042e-90d9-4bfc-a197-35aef6b9b0f2', refreshTrigger: 'rejection' });
+    } else {
+      expect(await result.json()).toMatchObject({ repos: [] });
+      expect(paths).toEqual(['/user/repos', '/login/oauth/access_token', '/user/repos']);
+      expect(await mockKV.get(KEY, 'json')).toMatchObject({ githubToken: 'fresh', githubRefreshToken: 'rotated' });
+    }
+  });
+
   it.each([
-    ['before', 'missing'], ['before', 'unreadable'], ['after', 'missing'], ['after', 'unreadable'],
+    ['before', 'missing'], ['before', 'unreadable'], ['before', 'unusable'],
+    ['after', 'missing'], ['after', 'unreadable'], ['after', 'unusable'],
   ] as const)('reports a %s-exchange %s grant without replaying or restoring it', async (checkpoint, condition) => {
     mockKV._set(KEY, { githubToken: secret, githubTokenSource: 'app', githubRefreshToken: 'private-refresh-canary',
       githubTokenExpiresAt: Date.now() + 3_600_000 });
-    const change = () => condition === 'missing' ? mockKV._store.delete(KEY) : mockKV._store.set(KEY, privateData);
+    const observed = condition === 'missing' ? null : condition === 'unreadable' ? privateData
+      : JSON.stringify({ githubToken: 123, githubTokenSource: 'app' });
+    const change = () => observed === null ? mockKV._store.delete(KEY) : mockKV._store.set(KEY, observed);
     const paths: string[] = [];
     mockFetch.mockImplementation(async (url: string) => {
       const path = new URL(url).pathname;
@@ -350,8 +386,8 @@ describe('REQ-GITHUB-002: safe GitHub card diagnostics', () => {
     expect(result.status).toBe(502);
     expect(await result.json()).toMatchObject({ code: 'GITHUB_CREDENTIAL_REJECTED' });
     expect(paths).toEqual(checkpoint === 'before' ? ['/user/repos'] : ['/user/repos', '/login/oauth/access_token']);
-    expect(await mockKV.get(KEY, 'text')).toBe(condition === 'missing' ? null : privateData);
-    warning(condition === 'missing' ? 'refresh_grant_unavailable' : 'refresh_storage_read_error', 'repos', {
+    expect(await mockKV.get(KEY, 'text')).toBe(observed);
+    warning(condition === 'unreadable' ? 'refresh_storage_read_error' : 'refresh_grant_unavailable', 'repos', {
       refreshTrigger: 'rejection',
     });
   });
@@ -401,6 +437,7 @@ describe('REQ-GITHUB-002: safe GitHub card diagnostics', () => {
   it('distinguishes a successful exchange from a failed replacement write without replaying', async () => {
     const stored = { githubToken: secret, githubTokenSource: 'app', githubRefreshToken: 'private-refresh-canary',
       githubTokenExpiresAt: Date.now() + 3_600_000 };
+    const checked = { ...stored, grantRevision: '0eb8042e-90d9-4bfc-a197-35aef6b9b0f1' };
     mockKV._set(KEY, stored);
     const put = mockKV.put.getMockImplementation()!;
     mockKV.put.mockImplementation((key, value, options) => key === KEY
@@ -409,17 +446,20 @@ describe('REQ-GITHUB-002: safe GitHub card diagnostics', () => {
     mockFetch.mockImplementation(async (url: string) => {
       const path = new URL(url).pathname;
       paths.push(path);
-      return path === '/login/oauth/access_token'
-        ? Response.json({ access_token: 'replacement-token-canary', refresh_token: 'new-refresh-canary', expires_in: 3600 })
-        : new Response(privateData, { status: 401 });
+      if (path === '/login/oauth/access_token') {
+        mockKV._set(KEY, checked);
+        return Response.json({ access_token: 'replacement-token-canary', refresh_token: 'new-refresh-canary', expires_in: 3600 });
+      }
+      return new Response(privateData, { status: 401 });
     });
     const result = await createTestApp(ENT).request('/api/github/repos');
     expect(result.status).toBe(502);
     expect(await result.json()).toMatchObject({ code: 'GITHUB_CREDENTIAL_REJECTED' });
     expect(paths).toEqual(['/user/repos', '/login/oauth/access_token']);
-    expect(await mockKV.get(KEY, 'json')).toEqual(stored);
-    warning('refresh_storage_error', 'repos', { ...legacyApp, refreshTrigger: 'rejection' });
-    expect(JSON.stringify([logs.info.mock.calls, logs.warn.mock.calls])).not.toMatch(/refresh_persisted|replacement-token-canary|new-refresh-canary/);
+    expect(await mockKV.get(KEY, 'json')).toEqual(checked);
+    warning('refresh_storage_error', 'repos', { ...legacyApp, grantRevisionPresent: true, grantRevision: checked.grantRevision,
+      refreshTrigger: 'rejection' });
+    expect(JSON.stringify([logs.info.mock.calls, logs.warn.mock.calls])).not.toMatch(/GitHub grant persisted|refresh_persisted|replacement-token-canary|new-refresh-canary/);
   });
 
   it('does not report a grant persisted when KV rejects the write', async () => {

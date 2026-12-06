@@ -94,7 +94,7 @@ async function writeDeployKeys(env: Env, bucketName: string, value: GithubDeploy
 }
 
 function readConnection(dk: GithubDeployKeys | null): GithubConnection | null {
-  if (!dk?.githubToken) return null;
+  if (typeof dk?.githubToken !== 'string' || !dk.githubToken) return null;
   return {
     accessToken: dk.githubToken,
     source: (dk.githubTokenSource ?? 'pat') as GithubTokenSource,
@@ -486,7 +486,7 @@ export async function resolveGithubToken(
     else report?.('grant_unavailable');
     return null;
   }
-  const diagnostic = grantDiagnostic(conn);
+  let diagnostic = grantDiagnostic(conn);
   if (!rejectedGrant) {
     if (!needsAppRenewal(conn)) return { connection: conn, renewed: false, diagnostic };
   } else {
@@ -531,7 +531,7 @@ export async function resolveGithubToken(
     const current = readConnection(currentKeys);
     if (!currentKeys || !current) { reportRefresh('refresh_grant_unavailable'); return null; }
     // Write from the checked record, not another reread. KV is not an atomic write fence.
-    const matches = rejectedGrant ? sameGithubGrant(rejectedGrant, current)
+    const matches = rejectedGrant ? sameGithubGrant(rejectedGrant, current) && sameGithubGrant(conn, current)
       : current.source === 'app' && current.refreshToken === refreshToken
         && current.accessToken === conn.accessToken && current.login === conn.login;
     if (!matches) {
@@ -543,6 +543,7 @@ export async function resolveGithubToken(
       reportRefresh('grant_changed', undefined, grantDiagnostic(current));
       return null;
     }
+    diagnostic = grantDiagnostic(current);
     const grantRevision = await writeDeployKeys(env, bucketName, withGithubConnection(currentKeys, refreshed));
     const connection = { ...refreshed, grantRevision };
     const persisted = grantDiagnostic(connection);
