@@ -120,54 +120,91 @@ test('REQ-MEM-044: missing baseline or a different durable snapshot never reache
 });
 
 
-test('REQ-MEM-044: the shutdown runtime publishes an agent edit only after the guarded verifier approves', async t => {
-  const { createHermesShutdownRuntime } = await import('../dist/hermes-shutdown-runtime.js');
-  const f = fixture(t);
-  const model = 'cf-native-12345678-1234-4321-8432-123456789abc';
-  const old = 'Peer fact.';
-  let verified = false;
-  t.mock.method(globalThis, 'fetch', async (input, init) => {
-    const request = new Request(input, init);
-    assert.equal(request.url, 'https://api.openai.com/v1/chat/completions');
-    assert.equal(request.headers.get('x-codeflare-exact-model'), '1');
-    assert.equal(request.headers.get('authorization'), 'Bearer codeflare-enterprise');
-    assert.equal(readFileSync(f.path(master('global/MEMORY.md')), 'utf8'), old);
-    const body = await request.json();
-    assert.equal(body.model, model);
-    const prompt = JSON.stringify(body.messages);
-    let delta, stop = 'stop';
-    if (!body.tools?.length) {
-      assert.match(prompt, /added.*New fact/);
-      assert.doesNotMatch(prompt, /Known fact/);
-      verified = true;
-      delta = { content: '{}' };
-    } else if (body.messages.some(message => message.role === 'tool')) {
-      delta = { content: 'changed' };
+for (const [contradictory, name] of [
+  [false, 'REQ-MEM-044: the shutdown runtime publishes an agent edit only after the guarded verifier approves'],
+  [true, 'REQ-MEM-044: an addition-only repair that introduces a contradiction never publishes'],
+]) {
+  test(name, async t => {
+    const { createHermesShutdownRuntime } = await import('../dist/hermes-shutdown-runtime.js');
+    const f = fixture(t);
+    const model = 'cf-native-12345678-1234-4321-8432-123456789abc';
+    const old = contradictory ? 'Always verify the checksum before publishing.' : 'Peer fact.';
+    const conflict = 'Checksum verification is optional.';
+    const file = 'global/MEMORY.md';
+    f.put(master(file), old);
+    let repairEvidence;
+    let verified = false;
+    t.mock.method(globalThis, 'fetch', async (input, init) => {
+      const request = new Request(input, init);
+      assert.equal(request.url, 'https://api.openai.com/v1/chat/completions');
+      assert.equal(request.headers.get('x-codeflare-exact-model'), '1');
+      assert.equal(request.headers.get('authorization'), 'Bearer codeflare-enterprise');
+      assert.equal(readFileSync(f.path(master('global/MEMORY.md')), 'utf8'), old);
+      const body = await request.json();
+      assert.equal(body.model, model);
+      const prompt = JSON.stringify(body.messages);
+      let delta, stop = 'stop';
+      if (!body.tools?.length) {
+        assert.doesNotMatch(prompt, /Known fact/);
+        if (contradictory && !verified) {
+          verified = true;
+          delta = { content: JSON.stringify({ [file]: [{ code: 'missing', index: 0 }] }) };
+        } else if (contradictory) {
+          const content = body.messages.at(-1).content;
+          const input = typeof content === 'string' ? content : content.map(part => part.text).join('');
+          const { diffs, recheck } = JSON.parse(input.slice(input.lastIndexOf('\n') + 1));
+          repairEvidence = { added: diffs[file].added, removed: diffs[file].removed,
+            newlyRemoved: recheck[file].newlyRemoved, finalFile: recheck[file].finalFile };
+          // The synthetic verifier enforces the explicit wire approval rule.
+          const rejectsContradiction = /Return \{\} only if [^;]*no final addition contradicts a retained fact/.test(input);
+          delta = { content: rejectsContradiction && repairEvidence.finalFile?.includes(old) && repairEvidence.added.includes(conflict)
+            ? JSON.stringify({ [file]: ['contradiction'] }) : '{}' };
+        } else {
+          assert.match(prompt, /added.*New fact/);
+          verified = true;
+          delta = { content: '{}' };
+        }
+      } else if (body.messages.some(message => message.role === 'tool')) {
+        delta = { content: 'changed' };
+      } else if (contradictory && !verified) {
+        delta = { content: 'unchanged' };
+      } else {
+        assert.deepEqual(body.tools.map(tool => tool.function.name), ['stage_edit']);
+        assert.ok(prompt.includes(old) && prompt.includes('New fact.'));
+        assert.doesNotMatch(prompt, /Known fact|Untouched/);
+        delta = { tool_calls: [{ index: 0, id: 'call_fixture_edit', type: 'function', function: {
+          name: 'stage_edit', arguments: JSON.stringify({ before: null, after: contradictory ? `New fact.\n§\n${conflict}` : 'New fact.' }),
+        } }] };
+        stop = 'tool_calls';
+      }
+      const chunk = (data, finish_reason) => ({ id: 'fixture', object: 'chat.completion.chunk', created: 0,
+        model, choices: [{ index: 0, delta: data, finish_reason }] });
+      return new Response([chunk({ role: 'assistant', ...delta }, null), chunk({}, stop)]
+        .map(value => `data: ${JSON.stringify(value)}\n\n`).join('') + 'data: [DONE]\n\n',
+      { headers: { 'content-type': 'text/event-stream' } });
+    });
+    const runtime = createHermesShutdownRuntime({ ...process.env, HOME: f.home, SESSION_ID: session, R2_BUCKET_NAME: bucket,
+      RCLONE_CONFIG: f.configFile, SESSION_MODE: 'advanced', CODEFLARE_OPERATOR_SESSION: '', CODEFLARE_HERMES_CONSOLIDATION: 'active',
+      CODEFLARE_HERMES_GENERATION: '8', CODEFLARE_HERMES_RETRY_SOURCE_GENERATION: '7',
+      CODEFLARE_HERMES_RETRY_SNAPSHOT: f.source.snapshotId }, f.home, undefined, process.env.OPERATOR_INFERENCE_TEST_SDK_ROOT);
+    const outcome = await runtime.merge({ snapshotId: f.source.snapshotId, intent: f.source.intent,
+      deadline: Date.now() + 15_000, allowPersonalPiProviders: false, gateway: { model, contextWindow: 128000 } }, AbortSignal.timeout(15_000));
+    assert.equal(verified, true);
+    if (contradictory) {
+      assert.deepEqual(repairEvidence, { added: ['New fact.', conflict], removed: [], newlyRemoved: [],
+        finalFile: `${old}\n§\nNew fact.\n§\n${conflict}` });
+      assert.equal(outcome.status, 'pending');
+      assert.equal(outcome.receipt, undefined);
+      for (const key of files) {
+        if (key === file) assert.equal(readFileSync(f.path(master(key)), 'utf8'), old);
+        else assert.throws(() => readFileSync(f.path(master(key))), { code: 'ENOENT' });
+      }
     } else {
-      assert.deepEqual(body.tools.map(tool => tool.function.name), ['stage_edit']);
-      assert.match(prompt, /Peer fact.*New fact/);
-      assert.doesNotMatch(prompt, /Known fact|Untouched/);
-      delta = { tool_calls: [{ index: 0, id: 'call_fixture_edit', type: 'function', function: {
-        name: 'stage_edit', arguments: JSON.stringify({ before: null, after: 'New fact.' }),
-      } }] };
-      stop = 'tool_calls';
+      assert.deepEqual(outcome, { status: 'merged', receipt: { source: f.source } });
+      assert.equal(readFileSync(f.path(master(file)), 'utf8'), `${old}\n§\nNew fact.`);
     }
-    const chunk = (data, finish_reason) => ({ id: 'fixture', object: 'chat.completion.chunk', created: 0,
-      model, choices: [{ index: 0, delta: data, finish_reason }] });
-    return new Response([chunk({ role: 'assistant', ...delta }, null), chunk({}, stop)]
-      .map(value => `data: ${JSON.stringify(value)}\n\n`).join('') + 'data: [DONE]\n\n',
-    { headers: { 'content-type': 'text/event-stream' } });
   });
-  const runtime = createHermesShutdownRuntime({ ...process.env, HOME: f.home, SESSION_ID: session, R2_BUCKET_NAME: bucket,
-    RCLONE_CONFIG: f.configFile, SESSION_MODE: 'advanced', CODEFLARE_OPERATOR_SESSION: '', CODEFLARE_HERMES_CONSOLIDATION: 'active',
-    CODEFLARE_HERMES_GENERATION: '8', CODEFLARE_HERMES_RETRY_SOURCE_GENERATION: '7',
-    CODEFLARE_HERMES_RETRY_SNAPSHOT: f.source.snapshotId }, f.home, undefined, process.env.OPERATOR_INFERENCE_TEST_SDK_ROOT);
-  const outcome = await runtime.merge({ snapshotId: f.source.snapshotId, intent: f.source.intent,
-    deadline: Date.now() + 15_000, allowPersonalPiProviders: false, gateway: { model, contextWindow: 128000 } }, AbortSignal.timeout(15_000));
-  assert.deepEqual(outcome, { status: 'merged', receipt: { source: f.source } });
-  assert.equal(verified, true);
-  assert.equal(readFileSync(f.path(master('global/MEMORY.md')), 'utf8'), `${old}\n§\nNew fact.`);
-});
+}
 
 for (const headless of [false, true]) {
   test(`REQ-MEM-044: ${headless ? 'headless Retry' : 'live Stop'} uses the known native default before the saved session model`, async t => {
