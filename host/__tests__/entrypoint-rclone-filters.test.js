@@ -29,7 +29,6 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { configureSmartCompact } from '../../preseed/agents/pi/extensions/00-smart-compact-config.ts';
 import { createHermesMergeStorage, runHermesShutdownMerge } from '../src/hermes-shutdown-merge.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -463,7 +462,8 @@ describe('entrypoint.sh rclone filter behavior (real) / REQ-MEM-004 (vault in R2
           [nested]: 'explicit user tray content', '.pi/agent/settings.json': '{"fixture":true}',
         } });
         assert.equal(v[evidence], 'EXCLUDED', `${evidence} must not sync in ${sessionMode}/${syncMode}`);
-        for (const keep of [adjacent, nested, '.pi/agent/settings.json']) assert.equal(v[keep], 'INCLUDED');
+        for (const keep of [adjacent, nested]) assert.equal(v[keep], 'INCLUDED');
+        assert.equal(v['.pi/agent/settings.json'], 'EXCLUDED');
       }
     }
   });
@@ -527,65 +527,6 @@ function extractManagedResourceFilterFunction() {
   return src.slice(start, end);
 }
 
-describe('REQ-STOR-011 / REQ-AGENT-223: Smart Compact settings round-trip', () => {
-  for (const sessionMode of ['default', 'advanced']) {
-    for (const syncMode of ['none', 'metadata', 'full']) {
-      for (const section of ['smartCompact', 'semanticCompact']) {
-        it(`REQ-STOR-011 / REQ-AGENT-223: restores saved settings and enforces the startup profile (${sessionMode}/${syncMode}/${section})`, (t) => {
-          const fx = mkdtempSync(join(tmpdir(), 'smart-compact-roundtrip-'));
-          t.after(() => rmSync(fx, { recursive: true, force: true }));
-          const home = join(fx, 'home');
-          const remote = join(fx, 'fake-remote');
-          const restored = join(fx, 'restored-home');
-          const settings = '.pi/agent/settings.json';
-          mkdirSync(dirname(join(home, settings)), { recursive: true });
-          // A sparse restored section must not decide the managed tool policy.
-          const bytes = `{\n\t"theme": "user-theme",\n\t"${section}" : { "mode": "fast", "autoTrigger": false, "futureOption": { "keep": [false, 0] } }\n}\n\n`;
-          writeFileSync(join(home, settings), bytes);
-          const graph = '.pi/agent/.cache/smart-compact/context-graph.sqlite';
-          mkdirSync(dirname(join(home, graph)), { recursive: true });
-          writeFileSync(join(home, graph), 'container-local memory fixture');
-          const script = [
-            'set -eu',
-            'SESSION_MODE="$1"',
-            'SYNC_MODE="$2"',
-            'SESSION_ID="abc12345"',
-            'SYNC_POLICY_MODE=include',
-            filterSlice,
-            composeFixture,
-            // Both endpoints are local directories. The empty config guarantees
-            // no cloud credentials/configuration are used by the real rclone.
-            'rclone sync --config /dev/null "${RCLONE_EFFECTIVE_FILTERS[@]}" "$3" "$4"',
-            'rclone sync --config /dev/null "${RCLONE_EFFECTIVE_FILTERS[@]}" "$4" "$5"',
-          ].join('\n');
-          const result = spawnSync('bash', ['-c', script, '_', sessionMode, syncMode, home, remote, restored], { encoding: 'utf8' });
-          assert.equal(result.status, 0, result.stderr);
-          assert.equal(readFileSync(join(remote, settings), 'utf8'), bytes, 'upload must persist settings with the real entrypoint filters');
-          assert.equal(readFileSync(join(restored, settings), 'utf8'), bytes, 'container restore must recover the exact user settings');
-
-          assert.equal(existsSync(join(remote, graph)), false, 'project memory must not sync between containers');
-          const agent = join(restored, '.pi/agent');
-          assert.equal(configureSmartCompact(agent, true), true);
-          const updated = JSON.parse(readFileSync(join(restored, settings), 'utf8'));
-          assert.equal(updated.theme, 'user-theme');
-          assert.equal(Object.hasOwn(updated, 'semanticCompact'), false);
-          assert.equal(updated.smartCompact.autoTrigger, true);
-          assert.equal(updated.smartCompact.autoTriggerStrategy, 'settled');
-          assert.equal(updated.smartCompact.maxContextTokens, 500000);
-          assert.equal(updated.smartCompact.maxLlmCalls, 0);
-          assert.equal(updated.smartCompact.requireApproval, false);
-          assert.equal(updated.smartCompact.scrubSecrets, true);
-          assert.equal(updated.smartCompact.agentToolAccess, 'disabled');
-          assert.equal(updated.smartCompact.toolLoading, 'eager');
-          assert.equal(updated.smartCompact.contextGraphEnabled, true);
-          const applied = readFileSync(join(restored, settings), 'utf8');
-          assert.equal(configureSmartCompact(agent, true), true);
-          assert.equal(readFileSync(join(restored, settings), 'utf8'), applied);
-        });
-      }
-    }
-  }
-});
 
 describe('REQ-STOR-031 managed-resource rclone filter', () => {
   const functionSource = extractManagedResourceFilterFunction();

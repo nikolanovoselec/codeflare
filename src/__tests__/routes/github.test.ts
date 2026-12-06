@@ -6,7 +6,7 @@ import { createMockSessionD1 } from '../helpers/mock-session-d1';
 import { AppError, AuthError } from '../../lib/error-types';
 import { authenticateRequest } from '../../lib/access';
 import { SETUP_KEYS } from '../../lib/kv-keys';
-import { getValidGithubToken } from '../../lib/github-token';
+import { getValidGithubToken, storeGithubConnection } from '../../lib/github-token';
 
 const logs = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), debug: vi.fn(), warn: vi.fn() }));
 vi.mock('../../lib/logger', () => ({ createLogger: () => logs }));
@@ -251,6 +251,46 @@ describe('REQ-GITHUB-002: safe GitHub card diagnostics', () => {
       warning(outcome, 'repos', { upstreamStatus });
     },
   );
+
+  it.each(['oauth', 'app'] as const)('correlates repository rejections to the encrypted grant actually sent (%s)', async source => {
+    const config = { ...ENT, ENCRYPTION_KEY: Buffer.alloc(32, 41).toString('base64') };
+    const env = { ...config, KV: mockKV as unknown as KVNamespace } as Env;
+    const replacement = 'replacement-token-canary';
+    await storeGithubConnection(env, 'test-bucket', {
+      accessToken: secret, source,
+      ...(source === 'app' && { refreshToken: 'refresh-canary', expiresAt: Date.now() + 3_600_000 }),
+    });
+    expect(await mockKV.get(KEY, 'text')).not.toContain(secret);
+    const sent: string[] = [];
+    mockFetch.mockImplementation(async (url: string, init: RequestInit) => {
+      if (new URL(url).pathname === '/login/oauth/access_token') {
+        return Response.json({ access_token: replacement, refresh_token: 'next', expires_in: 3600 });
+      }
+      sent.push(new Headers(init.headers).get('Authorization') ?? '');
+      return new Response(privateData, { status: 401 });
+    });
+    const response = await createTestApp(config).request('/api/github/repos');
+    expect(response.status).toBe(502);
+    expect(sent).toEqual(source === 'oauth' ? [`Bearer ${secret}`] : [`Bearer ${secret}`, `Bearer ${replacement}`]);
+    const persisted = logs.info.mock.calls.filter(([message]) => message === 'GitHub grant persisted')
+      .map(([, data]) => data?.grantRevision);
+    const rejected = logs.warn.mock.calls.filter(([message, data]) => message === 'GitHub panel outcome'
+        && data?.requestId === 'fixture-request' && data.outcome === 'credential_rejected')
+      .map(([, data]) => data?.grantRevision);
+    expect(persisted).toEqual(source === 'oauth' ? [expect.any(String)] : [expect.any(String), expect.any(String)]);
+    expect(new Set(persisted).size).toBe(persisted.length);
+    expect(rejected).toEqual(persisted);
+    expect(JSON.stringify([logs.info.mock.calls, logs.warn.mock.calls])).not.toMatch(/private-token-canary|replacement-token-canary|refresh-canary/);
+    expect(await response.text()).not.toContain(persisted[0]);
+  });
+
+  it('does not report a grant persisted when KV rejects the write', async () => {
+    mockKV.put.mockRejectedValueOnce(new Error('KV write failed'));
+    await expect(storeGithubConnection({ KV: mockKV as unknown as KVNamespace } as Env, 'test-bucket', {
+      accessToken: secret, source: 'oauth',
+    })).rejects.toThrow('KV write failed');
+    expect(logs.info.mock.calls.filter(([message]) => message === 'GitHub grant persisted')).toEqual([]);
+  });
 
   it('records a counts credential rejection without renewing or exposing the response body', async () => {
     mockKV._set(KEY, { githubToken: secret, githubTokenSource: 'app', githubLogin: 'private-github-login',

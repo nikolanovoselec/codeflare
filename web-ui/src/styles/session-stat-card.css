@@ -216,15 +216,6 @@
   color: var(--color-text-primary);
 }
 
-/* Fit the 18-character monospace row without changing the other status labels. */
-.session-stat-card__shutdown-notice--model {
-  font-size: min(var(--text-xl), calc((100cqi - 4 * var(--space-2)) / 11));
-}
-
-.session-stat-card__shutdown-notice--model .session-status-label__word {
-  white-space: nowrap;
-}
-
 .session-stat-card--recovery .session-stat-card__shutdown-notice {
   inset-block: var(--space-6) 44px;
 }

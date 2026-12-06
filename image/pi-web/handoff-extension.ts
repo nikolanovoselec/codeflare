@@ -112,6 +112,51 @@ function diskLeaf(binding: Binding): string | null {
 const claimsKey = Symbol.for("codeflare.pi-web.session-managers");
 const globalClaims = globalThis as typeof globalThis & { [claimsKey]?: WeakSet<object> };
 const claims = globalClaims[claimsKey] ??= new WeakSet<object>();
+const chatInstancesKey = Symbol.for("codeflare.pi-web.chat-instances");
+const globalInstances = globalThis as typeof globalThis & { [chatInstancesKey]?: WeakMap<object, string> };
+const chatInstances = globalInstances[chatInstancesKey] ??= new WeakMap<object, string>();
+
+type TodoState = "active" | "none" | "unavailable";
+
+// RPIV Todo 2.15 persists every mutation, including nested tool calls, on
+// the current branch. Prefer its authoritative snapshot to legacy results.
+function readTodoState(pi: ExtensionAPI, context: ExtensionContext): TodoState {
+	let legacy: TodoState | undefined;
+	const branch = context.sessionManager.getBranch();
+	for (let i = branch.length - 1; i >= 0; i--) {
+		const entry = branch[i];
+		const native = entry?.type === "custom" && entry.customType === "rpiv-todo-state";
+		const result = entry?.type === "message" && entry.message.role === "toolResult" && entry.message.toolName === "todo";
+		const snapshot = (native ? entry.data : result ? entry.message.details : undefined) as
+			{ nextId?: unknown; tasks?: unknown } | undefined;
+		if (!snapshot || !Number.isSafeInteger(snapshot.nextId) || !Array.isArray(snapshot.tasks)) continue;
+		let open = false;
+		let valid = true;
+		for (const task of snapshot.tasks) {
+			if (!task || !Number.isSafeInteger(task.id) || typeof task.subject !== "string"
+				|| !["pending", "in_progress", "completed", "deleted"].includes(task.status)
+				|| [task.description, task.activeForm, task.owner].some(value => value !== undefined && typeof value !== "string")
+				|| (task.blockedBy !== undefined && !(Array.isArray(task.blockedBy) && task.blockedBy.every(Number.isSafeInteger)))
+				|| (task.metadata !== undefined && (!task.metadata || typeof task.metadata !== "object"))) { valid = false; break; }
+			if (task.status === "pending" || task.status === "in_progress") open = true;
+		}
+		if (!valid) continue;
+		const state = open ? "active" : "none";
+		if (native) return state;
+		legacy ??= state;
+	}
+	return legacy ?? (pi.getAllTools().some(tool => tool.name === "todo") ? "none" : "unavailable");
+}
+
+type WorkflowState = {
+	todo: TodoState;
+	loop: "enabled" | "paused" | "unavailable";
+	goal: "active" | "resumable" | "none" | "unavailable";
+};
+const workflowStates = {
+	loop: new Set(["enabled", "paused", "unavailable"]),
+	goal: new Set(["active", "resumable", "none", "unavailable"]),
+};
 
 export default function (pi: ExtensionAPI) {
 	const generation = Number(process.env.CODEFLARE_PI_GENERATION);
@@ -123,8 +168,11 @@ export default function (pi: ExtensionAPI) {
 
 	const startTime = processStartTime();
 	if (!startTime) return;
-	const instance = randomUUID();
+	let instance: string = randomUUID();
 	const reportPath = join(stateDir, `${surface}.json`);
+	const workflowPath = join(stateDir, "chat-workflow.json");
+	const observedWorkflows = new WeakMap<object, Partial<WorkflowState>>();
+	let publishedWorkflow: string | undefined;
 	const home = process.env.HOME ?? "";
 	const agentDir = process.env.PI_CODING_AGENT_DIR || join(home, ".pi/agent");
 	const sessionId = process.env.SESSION_ID ?? "";
@@ -274,6 +322,67 @@ export default function (pi: ExtensionAPI) {
 		try { sample(closing, startupOnly); } catch { /* no evidence */ }
 	}
 
+	function publishWorkflow() {
+		if (terminal || !ctx || !ready) return;
+		try {
+			const owner = readOwner(generation);
+			const binding = identity(ctx);
+			if (!accepts(owner) || !binding || !matchesBinding(owner?.binding, binding)) return;
+			const { id, cwd, path } = binding;
+			const state = observedWorkflows.get(ctx.sessionManager);
+			const report = JSON.stringify({ generation, pid: process.pid, startTime, instance, id, cwd, path,
+				loop: state?.loop ?? "unavailable", goal: state?.goal ?? "unavailable", todo: state?.todo ?? "unavailable" }) + "\n";
+			if (report === publishedWorkflow) return;
+			atomicWrite(workflowPath, report);
+			publishedWorkflow = report;
+		} catch { retractWorkflow(); }
+	}
+
+	function retractWorkflow() {
+		if (publishedWorkflow === undefined) return;
+		try {
+			// Do not unlink another instance’s report during retirement.
+			const info = lstatSync(workflowPath);
+			if (info.isFile() && info.size === Buffer.byteLength(publishedWorkflow)
+				&& readFileSync(workflowPath, "utf8") === publishedWorkflow) {
+				rmSync(workflowPath, { force: true });
+			}
+		} catch { /* Reporting cannot interrupt native workflow transitions. */ }
+		publishedWorkflow = undefined;
+	}
+
+	function observeWorkflow<K extends keyof typeof workflowStates>(workflow: K) {
+		return pi.events.on(`codeflare:workflow:${workflow}`, (event: unknown) => {
+			if (!event || typeof event !== "object") return;
+			const { session, state } = event as { session?: object; state?: string };
+			if (!session || typeof session !== "object" || !state || !workflowStates[workflow].has(state)) return;
+			// The runners can dispatch startup in either order. Stage by exact
+			// native manager, and publish only for the claimed Chat context.
+			const current = observedWorkflows.get(session) ?? {};
+			current[workflow] = state as WorkflowState[K];
+			observedWorkflows.set(session, current);
+			if (session === ctx?.sessionManager) publishWorkflow();
+		});
+	}
+	const stopObserving = terminal ? [] : [observeWorkflow("loop"), observeWorkflow("goal")];
+	function updateTodo(context: ExtensionContext) {
+		if (terminal) return;
+		try {
+			const session = context.sessionManager;
+			if (session !== ctx?.sessionManager) return;
+			const state = observedWorkflows.get(session) ?? {};
+			try { state.todo = readTodoState(pi, context); }
+			catch { state.todo = "unavailable"; }
+			observedWorkflows.set(session, state);
+			publishWorkflow();
+		} catch { /* Stale context cannot publish or interrupt native task changes. */ }
+	}
+	pi.on("tool_result", (event, context) => {
+		if (event.toolName === "todo") updateTodo(context);
+	});
+	pi.on("session_tree", (_event, context) => updateTodo(context));
+	pi.on("session_compact", (_event, context) => updateTodo(context));
+
 	function fenceEditor(context: ExtensionContext) {
 		const ui = context.ui;
 		const previous = ui.getEditorComponent();
@@ -334,6 +443,11 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", (event, context) => {
 		if (context.mode !== (terminal ? "tui" : "rpc") || claims.has(context.sessionManager)) return;
 		claims.add(context.sessionManager);
+		if (!terminal) {
+			// Reload replaces extension code, not the native writer/manager.
+			if (event.reason === "reload") instance = chatInstances.get(context.sessionManager) ?? instance;
+			chatInstances.set(context.sessionManager, instance);
+		}
 		ctx = context;
 		const path = context.sessionManager.getSessionFile();
 		const initialPath = terminal ? process.env.CODEFLARE_PI_TERMINAL_SESSION_PATH : readOwner(generation)?.binding?.path;
@@ -346,6 +460,8 @@ export default function (pi: ExtensionAPI) {
 		if (terminal) fenceEditor(ctx);
 		ready = true;
 		publish();
+		updateTodo(ctx);
+		publishWorkflow();
 		timer = setInterval(publish, 250);
 		timer.unref();
 	});
@@ -404,7 +520,9 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_before_fork", () => ctx && (!terminal || frozen()) ? { cancel: true } : undefined);
 	pi.on("session_before_tree", () => ctx && terminal && frozen() ? { cancel: true } : undefined);
 	pi.on("session_shutdown", (event) => {
+		for (const unsubscribe of stopObserving) unsubscribe();
 		if (!ctx) return;
+		retractWorkflow();
 		clearInterval(timer);
 		unsubscribe?.();
 		if (event.reason === "quit") publish(true);

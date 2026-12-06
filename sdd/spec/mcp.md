@@ -228,10 +228,11 @@ Operational guidance remains in [Configuration](../../documentation/lanes/config
 
 **Constraints:**
 
+- Boot retires and excludes the stock MCP file only after successful Pi package reconciliation. <!-- @impl: entrypoint.sh::warm_pi_npm_dependencies --> <!-- @impl: entrypoint.sh::configure_pi_mcp_adapter --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-217: boot preserves active stock MCP config when package reconciliation fails) -->
 - No bucket deletion/sync redesign; only successful native handoff excludes obsolete root `.pi/agent/mcp.json` from subsequent baseline/bisync; initial restore/failed preparation remain eligible. <!-- @impl: entrypoint.sh::configure_pi_mcp_adapter --> <!-- @test: host/__tests__/pi-mcp-adapter-config.test.js (REQ-AGENT-217: active native configuration and recovery objects remain baseline-sync eligible) --> <!-- @test: host/__tests__/pi-mcp-adapter-config.test.js (REQ-AGENT-217: failed native preparation blocks Pi shell merge without excluding restored files from baseline) -->
 - Packages do not prove selection.
 - Exact managed exclusions `mcp-portal-oauth.ts`, `review-enforcement.ts`, `operator-review-remote.ts`, `hermes-memory-runtime.ts` are selection-neutral; other unsupported filters fail closed before preparation.
-- Registration chooses no settings winner and disables neither client; managed startup selects the native adapter, explicit stock-only retains guarded handoff.
+- Registration chooses no settings winner and disables neither client; successful managed package reconciliation selects the native adapter; explicit stock-only retains guarded handoff.
 - Preserve transformed custom originals before replacement.
 - Positively selected stock-only managed load decodes selected legacy stdio `!!` by one `!`, never valid-destination literal environment. <!-- @test: preseed/agents/pi/test/consult-proxy.test.mjs (REQ-AGENT-217: actual stdio server receives the selected schema's literal env (legacy=${legacy}, regenerate=${regenerate})) --> <!-- @test: host/__tests__/pi-mcp-adapter-config.test.js (REQ-AGENT-069: generated native provider environment escapes a literal leading exclamation mark) -->
 - Reject selected legacy commands/interpolation before evaluation/writes, preserving originals/content-free diagnostics; unselected expressions cannot block valid destinations. <!-- @test: host/__tests__/pi-mcp-adapter-config.test.js (REQ-AGENT-217: rejected legacy env produces a content-free managed-load diagnostic) -->
@@ -251,13 +252,13 @@ Operational guidance remains in [Configuration](../../documentation/lanes/config
 
 ### REQ-AGENT-281: Bundled MCP Manager registration retirement
 
-**Intent:** Keep restored bundled Pi Web registrations from competing with Codeflare’s managed MCP adapter.
+**Intent:** Keep existing local bundled Pi Web registrations from competing with Codeflare’s managed MCP adapter.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. Successful managed package reconciliation retires the exact image-bundled Pi Web MCP Manager registration from restored settings without deleting package files or removing unrelated entries as part of that retirement. <!-- @impl: entrypoint.sh::configure_pi_packages_and_review_inventory --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-AGENT-281: startup retires the exact bundled Pi Web MCP Manager registration) --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (preserves bundled MCP Manager files during registration retirement) -->
+1. Successful managed package reconciliation retires the exact image-bundled Pi Web MCP Manager registration from existing local settings without deleting package files or removing unrelated entries as part of that retirement. <!-- @impl: entrypoint.sh::configure_pi_packages_and_review_inventory --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-AGENT-281: startup retires the exact bundled Pi Web MCP Manager registration) --> <!-- @test: scripts/ci/smoke-pi-web-services.mjs (preserves bundled MCP Manager files during registration retirement) -->
 
 **Constraints:** None.
 
@@ -265,7 +266,7 @@ Operational guidance remains in [Configuration](../../documentation/lanes/config
 
 **Dependencies:** [REQ-AGENT-217](#req-agent-217-lossless-pi-mcp-adapter-migration)
 
-**Verification:** Automated: [Restored package inventory](../../host/__tests__/pi-settings-packages.test.js), [Bundled-file preservation smoke](../../scripts/ci/smoke-pi-web-services.mjs)
+**Verification:** Automated: [Local package inventory](../../host/__tests__/pi-settings-packages.test.js), [Bundled-file preservation smoke](../../scripts/ci/smoke-pi-web-services.mjs)
 
 **Status:** Implemented
 

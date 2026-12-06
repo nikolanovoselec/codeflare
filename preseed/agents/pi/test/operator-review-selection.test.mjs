@@ -104,6 +104,8 @@ function fixture(t, enrollment = 'remote-candidate', target = 'owner/repo', loca
   const pi = {
     on: (name, handler) => { handlers.set(name, handler); return () => handlers.delete(name); },
     sendMessage: message => messages.push(message),
+    events: { on: () => () => {} },
+    registerTool() {},
     getAllTools: () => [], getActiveTools: () => [], setActiveTools: () => {},
   };
   // Probe the public handler boundary; selector and applicability remain the real implementation.

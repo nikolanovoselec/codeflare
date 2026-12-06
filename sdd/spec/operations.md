@@ -151,7 +151,8 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 - Diff fallback verifies exact local base/head commits and selects all lanes. <!-- @impl: scripts/ci/path-filter-fallback.sh::changed_files --> <!-- @test: host/__tests__/nightly-pr-checks-routing.test.js (REQ-OPS-003: executes the fallback against exact commits and emits every lane) -->
 - Three isolated processes cover Flue native cases without overlap, with fresh workerd per case and unchanged assertions/deadlines. <!-- @test: src/__tests__/ci/flue-case-shard.test.ts (REQ-OPS-003: parallel Flue case ownership) --> <!-- @impl: src/__tests__/operators/fixtures/flue-case-shard.ts::createFlueCaseShard -->
 - Dependency Review covers the PR tree/main squash; registry audits require explicit full dispatch.
-- `summary` publishes required `test`: failures or cancellations fail. Only unaffected lanes may skip on filtered runs; full runs exempt only PR-only Dependency Review.
+- `summary` publishes `test`: failure and cancellation fail; full runs exempt only PR-only Dependency Review.
+- On filtered runs, only unaffected lanes or the [docs-only exception](#req-ops-177-verified-docs-only-pr-updates) may skip.
 - [REQ-OPS-023](#req-ops-023-suite-results-are-gated-on-machine-readable-reports) owns Host receipts and teardown evidence; Workers-pool concurrency is unchanged.
 - [REQ-OPS-022](#req-ops-022-coverage-threshold-gate-fails-closed-on-missing-evidence) gates backend/frontend coverage on affected paths or full runs.
 
@@ -614,7 +615,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 ### REQ-OPS-018: Weekly fuzz testing
 
-**Intent:** Property-based fuzz testing runs on a weekly schedule and on every PR to either protected branch to identify edge-case bugs in input parsing and state transitions.
+**Intent:** Property-based fuzz testing identifies edge-case bugs in input parsing and state transitions on a weekly schedule and in normal CI for PRs to either protected branch.
 
 **Applies To:** User
 
@@ -626,7 +627,10 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 4. The fuzz workflow supports `workflow_dispatch`. <!-- @manual -->
 5. Root, frontend, and host fuzz dependencies use the shared lock-keyed, bounded-retry installer before their suites execute. <!-- @impl: .github/actions/install-deps/action.yml::runs --> <!-- @impl: .github/workflows/fuzz.yml::fuzz --> <!-- @test: host/__tests__/ci-workflow-hardening.test.js (shared CI components) --> <!-- @test: host/__tests__/install-deps.test.js (shared dependency installer contract) -->
 
-**Constraints:** Extended runs retain the workflow timeout; dependency installation remains bounded and retryable.
+**Constraints:**
+
+- Extended runs retain the workflow timeout; dependency installation remains bounded and retryable.
+- The [docs-only exception](#req-ops-177-verified-docs-only-pr-updates) skips the fuzz job without changing its triggers.
 
 **Priority:** P1
 
@@ -678,8 +682,9 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 **Constraints:**
 
-- CodeQL runs independently of the per-PR quality gates in [REQ-OPS-003](#req-ops-003-pr-checks-run-lint-test-typecheck-and-security-audit).
-- CodeQL supplies its required status to pull requests for both protected branches.
+- CodeQL runs independently of the per-PR quality gates.
+- The [docs-only exception](#req-ops-177-verified-docs-only-pr-updates) skips CodeQL jobs without changing its triggers.
+- CodeQL supplies the required status on `main`; native CodeQL is distinct from the Actions `Analyze` aggregate.
 
 **Priority:** P1
 
@@ -834,7 +839,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 **Acceptance Criteria:**
 
-1. Committed runtime locks and overrides cannot reinstall versions below the reviewed security floors. <!-- @impl: preseed/npm-tools/package.json::"ip-address" = "10.7.6" --> <!-- @impl: preseed/agents/pi/package-lock.json::node_modules/ip-address --> <!-- @impl: preseed/agents/claude/browser-run-mcp/package-lock.json::node_modules/ip-address --> <!-- @impl: preseed/npm-tools/package.json::overrides --> <!-- @impl: preseed/agents/pi/package.json::overrides --> <!-- @impl: host/package-lock.json::"node_modules/dompurify" = "3.4.17" --> <!-- @impl: landing/package.json::overrides = "devalue": "5.9.4" --> <!-- @test: host/__tests__/dockerfile-dependency-integrity.test.js (pins patched versions across every affected committed runtime tree) --> <!-- @test: host/__tests__/dockerfile-dependency-integrity.test.js (REQ-OPS-054: excludes the DOMPurify IN_PLACE advisory range) --> <!-- @test: host/__tests__/dockerfile-dependency-integrity.test.js (REQ-OPS-054: excludes the six devalue serialization advisory ranges) --> <!-- @impl: package-lock.json::"node_modules/source-map-js" = "1.2.2" --> <!-- @impl: host/package-lock.json::"node_modules/source-map-js" = "1.2.2" --> <!-- @test: host/__tests__/dockerfile-dependency-integrity.test.js (REQ-OPS-054: excludes the indexed source-map section-offset advisory range) -->
+1. Committed runtime locks and overrides cannot reinstall versions below the reviewed security floors. <!-- @impl: preseed/npm-tools/package.json::"ip-address" = "10.7.6" --> <!-- @impl: preseed/agents/pi/package-lock.json::node_modules/ip-address --> <!-- @impl: preseed/agents/claude/browser-run-mcp/package-lock.json::node_modules/ip-address --> <!-- @impl: preseed/npm-tools/package.json::overrides --> <!-- @impl: preseed/agents/pi/package.json::overrides --> <!-- @impl: host/package-lock.json::"node_modules/dompurify" = "3.5.1" --> <!-- @impl: landing/package.json::overrides = "devalue": "5.9.4" --> <!-- @test: host/__tests__/dockerfile-dependency-integrity.test.js (pins patched versions across every affected committed runtime tree) --> <!-- @test: host/__tests__/dockerfile-dependency-integrity.test.js (REQ-OPS-054: excludes the reviewed DOMPurify advisory ranges) --> <!-- @test: host/__tests__/dockerfile-dependency-integrity.test.js (REQ-OPS-054: excludes the six devalue serialization advisory ranges) --> <!-- @impl: package-lock.json::"node_modules/source-map-js" = "1.2.2" --> <!-- @impl: host/package-lock.json::"node_modules/source-map-js" = "1.2.2" --> <!-- @test: host/__tests__/dockerfile-dependency-integrity.test.js (REQ-OPS-054: excludes the indexed source-map section-offset advisory range) -->
 2. Every Claude platform package in the privileged npm runtime lock matches the exact Claude CLI manifest pin. <!-- @impl: preseed/npm-tools/package-lock.json::node_modules/@anthropic-ai/claude-code --> <!-- @test: host/__tests__/dockerfile-dependency-integrity.test.js (locks every Claude platform package at the exact CLI release) -->
 3. The Browser Run MCP, shared npm-tools, and Pi runtime locks contain no fast-uri or resolve only fast-uri 3.1.8 or later. <!-- @impl: preseed/agents/claude/browser-run-mcp/package-lock.json::"node_modules/fast-uri" = "3.1.9" --> <!-- @impl: preseed/agents/pi/package-lock.json::"node_modules/fast-uri" = "3.1.9" --> <!-- @test: host/__tests__/dockerfile-dependency-integrity.test.js (pins patched versions across every affected committed runtime tree) -->
 4. Affected npm runtime dependency trees exclude the reviewed high-severity libheif out-of-bounds write exposure. <!-- @impl: package-lock.json::"node_modules/sharp" = "0.35.5" --> <!-- @impl: .github/npm-tools/wrangler/package-lock.json::"node_modules/sharp" = "0.35.5" --> <!-- @impl: landing/package-lock.json::"node_modules/sharp" = "0.35.5" --> <!-- @test: host/__tests__/dockerfile-dependency-integrity.test.js (pins patched versions across every affected committed runtime tree) -->
@@ -848,9 +853,9 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 - Runtime-lock changes remain subject to normal PR review.
 
 - The root and workflow Wrangler locks resolve patched `ws` 8.x (8.23.0 or later). <!-- @impl: package.json::overrides --> <!-- @impl: .github/npm-tools/wrangler/package.json::overrides --> <!-- @test: host/__tests__/npm-security-lock-pins.test.js (keeps ws outside the advisory range in the root and workflow Wrangler locks) -->
-- The root, Pi, and shared npm-tools locks resolve minimatch 11.0.8 or later within 11.x. <!-- @impl: scripts/apply-npm-security-lock-pins.mjs::main --> <!-- @test: host/__tests__/npm-security-lock-pins.test.js (locks patched minimatch and its compatible matcher in all three affected trees) -->
+- The root, Pi agent, shared npm-tools, and Pi Web image locks resolve minimatch 11.0.10 or later within 11.x, excluding GHSA-3924-r96c-gp9w. <!-- @impl: scripts/apply-npm-security-lock-pins.mjs::main --> <!-- @impl: image/pi-web/package-lock.json::node_modules/minimatch --> <!-- @test: host/__tests__/npm-security-lock-pins.test.js (locks patched minimatch and its compatible matcher in all four affected trees) -->
 - Security floors: affected ip-address 10.x ≥10.5.1 for NAT64 local-use classification; Pi undici 8.x ≥8.10.2 for decompression error handling.
-- Host DOMPurify resolves 3.4.16 or later, excluding the reviewed sanitization advisory range.
+- Host DOMPurify resolves 3.5.0 or later, excluding GHSA-p98j-92pf-mc4p, GHSA-qm7q-q8h9-jg8q, and GHSA-hrxw-jjj6-2g2j.
 - Landing devalue resolves 5.9.3 or later, excluding the reviewed serialization advisory ranges.
 - Root, workflow Wrangler and Landing sharp resolve 0.35.5 or later with bundled libvips 1.3.4 or later, excluding the reviewed librsvg advisory GHSA-wq5f-xc86-pv6w.
 - Root and Host source-map-js resolve 1.2.2 or later, excluding indexed source-map denial of service GHSA-68fv-2mgg-jv7q.
@@ -1982,6 +1987,33 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 **Dependencies:** None.
 
 **Verification:** Automated: [basic-image-tooling.test.js](../../host/__tests__/basic-image-tooling.test.js)
+
+**Status:** Implemented
+
+---
+
+### REQ-OPS-177: Verified docs-only PR updates
+
+**Intent:** Skip repeated CI workloads on proven prose-only feature updates without weakening promotion.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. A same-repository feature PR synchronization into `develop` qualifies only for an allowlisted Markdown diff from the exact previous head, with all three workflows verified normal and green on that prior head for the same PR and base. <!-- @impl: scripts/ci/docs-only-ci.mjs::evaluateDocsOnly --> <!-- @test: host/__tests__/docs-only-ci.test.js (REQ-OPS-003: exact previous normal CI and docs-only synchronize) -->
+2. Each workflow skips only its own workloads on affirmative evidence; missing or ambiguous evidence runs that workflow normally. An affirmative PR Checks skip issues no `test` summary or deployment receipt. <!-- @impl: .github/workflows/test.yml::changes --> <!-- @impl: .github/workflows/fuzz.yml::docs-only --> <!-- @impl: .github/workflows/codeql.yml::docs-only --> <!-- @test: host/__tests__/nightly-pr-checks-routing.test.js (REQ-OPS-003: skips workloads and receipt only on an affirmative docs-only decision) --> <!-- @test: host/__tests__/nightly-pr-checks-routing.test.js (REQ-OPS-177: a workflow with missing proof runs even if the other workflows skip) -->
+3. Each eligible workflow publishes its exact `normal` or `skip` decision in current-attempt Jobs API step metadata. <!-- @impl: .github/workflows/test.yml::changes --> <!-- @impl: .github/workflows/fuzz.yml::docs-only --> <!-- @impl: .github/workflows/codeql.yml::docs-only --> <!-- @manual: documentation/lanes/ci-cd.md#docs-only-synchronization -->
+
+**Constraints:**
+
+- The evaluator runs from the exact PR base with read-only credentials.
+- Preserve triggers, required checks, promotion, deployment, and standalone Zizmor behavior.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-OPS-003](#req-ops-003-pr-checks-run-lint-test-typecheck-and-security-audit)
+
+**Verification:** Automated: [Docs-only evaluator](../../host/__tests__/docs-only-ci.test.js), [PR Checks routing](../../host/__tests__/nightly-pr-checks-routing.test.js); Manual: [Docs-only synchronization](../../documentation/lanes/ci-cd.md#docs-only-synchronization)
 
 **Status:** Implemented
 

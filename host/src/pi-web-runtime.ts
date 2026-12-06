@@ -21,6 +21,30 @@ interface NativeReceipt extends PiTranscript {
   persisted?: boolean;
   header: { type: 'session'; id: string; cwd: string; timestamp: string; version: number };
 }
+type WorkflowState = {
+  todo: 'active' | 'none' | 'unavailable';
+  loop: 'enabled' | 'paused' | 'unavailable';
+  goal: 'active' | 'resumable' | 'none' | 'unavailable';
+};
+const maxWorkflowReport = 4096;
+const workflowFile = 'chat-workflow.json';
+
+function readWorkflowEvidence(path: string): (NativeReceipt & Partial<WorkflowState>) | undefined {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile() || (info.mode & 0o077) !== 0 || info.size > maxWorkflowReport) return;
+    const bytes = Buffer.alloc(maxWorkflowReport + 1);
+    const count = readSync(fd, bytes, 0, bytes.length, 0);
+    if (count > maxWorkflowReport) return;
+    return JSON.parse(bytes.toString('utf8', 0, count));
+  } finally { closeSync(fd); }
+}
+
+const sameNativeWriter = (left: NativeReceipt, right: NativeReceipt) => left.generation === right.generation
+  && left.pid === right.pid && left.startTime === right.startTime && left.instance === right.instance
+  && left.id === right.id && left.cwd === right.cwd && left.path === right.path;
+
 interface WebStatus {
   sessionId: string;
   isStreaming: boolean;
@@ -70,7 +94,9 @@ export function createPiWebRuntime(options: {
   runtimeDir: string; cwd: string; home: string; profileRestored: () => boolean; cloneRestored: () => boolean;
 }) {
   const { sessionId, generation, runtimeDir, cwd, home, initialSurface } = options;
-  const services = createPiWebServices(options);
+  // Pi’s Chat SDK runs in the supervised daemon process. Revoke observed
+  // state on exit even if the native shutdown hook could not remove its file.
+  const services = createPiWebServices({ ...options, onProcessClose: () => workflowChanged?.() });
   const sessionDir = join(home, '.pi/agent/sessions', `--${cwd.slice(1).replace(/[/:]/g, '-')}--`);
   const bindingDir = join(home, '.codeflare', options.terminalMode, 'sessions', `cf-${sessionId}`);
   const bindingFile = join(bindingDir, 'agent-session-id');
@@ -87,6 +113,8 @@ export function createPiWebRuntime(options: {
   let chatAttachDeadline: number | undefined;
   let chatAttachedAt: number | undefined;
   let chatReady = false;
+  let chatWriter: NativeReceipt | undefined;
+  let workflowChanged: (() => void) | undefined;
   let chatCatalog: string | undefined;
   let preparedChatServices: Promise<void> | undefined;
   let boot: Promise<void> | undefined;
@@ -156,6 +184,7 @@ export function createPiWebRuntime(options: {
     chatUrl = undefined;
     chatCatalog = undefined;
     chatReady = false;
+    chatWriter = undefined;
   }
   function receipt(surface: PiSurface): NativeReceipt | undefined {
     const value = loadJson<NativeReceipt>(join(runtimeDir, `${surface}.json`));
@@ -164,6 +193,21 @@ export function createPiWebRuntime(options: {
       || surface === 'terminal' && value.ticket !== terminalTicket) return;
     validate(value);
     return value;
+  }
+  function workflowState(scope: string | undefined): WorkflowState | undefined {
+    if (!scope || scope !== attachment || !chatReady || closed || retiring || !wrapperWatch || !services.running()
+      || !chatWriter || !binding || !handoff.permits('chat', 'read')) return;
+    try {
+      if (chatWriter.id !== binding.id || chatWriter.path !== binding.path || !processMatches(chatWriter)) return;
+      const observed = readWorkflowEvidence(join(runtimeDir, 'chat.json'));
+      if (!observed || observed.released || !sameNativeWriter(observed, chatWriter)) return;
+      const report = readWorkflowEvidence(join(runtimeDir, workflowFile));
+      if (!report || !sameNativeWriter(report, chatWriter)) return;
+      const { loop, goal, todo = 'unavailable' } = report;
+      if ((loop === 'enabled' || loop === 'paused' || loop === 'unavailable')
+        && (goal === 'active' || goal === 'resumable' || goal === 'none' || goal === 'unavailable')
+        && (todo === 'active' || todo === 'none' || todo === 'unavailable')) return { loop, goal, todo };
+    } catch { /* Invalid evidence can never supply workflow state. */ }
   }
   function publish(status: PiSwitchStatus): void {
     mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
@@ -309,7 +353,7 @@ export function createPiWebRuntime(options: {
       startupStage = 'writer attachment';
       // The Ready screen may wait indefinitely for Open. Start the writer
       // confirmation budget only when the scoped browser frame attaches.
-      await until(() => {
+      const confirmed = await until(() => {
         if (!services.running()) throw new Error('Stock Chat exited during startup');
         const observed = receipt('chat');
         const writerConfirmed = observed?.id === ref.id && observed.path === ref.path && observed.persisted === true
@@ -330,10 +374,11 @@ export function createPiWebRuntime(options: {
           }
           if (now >= chatAttachDeadline) throw new Error('Native Chat writer could not be confirmed');
         }
-        return writerConfirmed ? true : undefined;
+        return writerConfirmed ? observed : undefined;
       }, chatStartup.signal);
       const writerConfirmedAt = performance.now();
       save(ref);
+      chatWriter = confirmed;
       chatReady = true;
       const attachedAt = chatAttachedAt;
       console.info(`[pi-web] Chat open timing ${JSON.stringify({
@@ -678,6 +723,8 @@ export function createPiWebRuntime(options: {
     get attachment() { return attachment; },
     get catalogPath() { return chatCatalog; },
     onRevokeAttachment(listener: () => void) { revokeAttachment = listener; },
+    onWorkflowChange(listener: () => void) { workflowChanged = listener; },
+    workflowState,
     eligibleRow,
     hasSavedMember(id: string) { return !!savedMember(id); },
     chatIntent,
@@ -755,11 +802,17 @@ export function createPiWebRuntime(options: {
           bootPhase = undefined;
         }
         if (retiring || closed) return;
-        // Watch the private atomic registration, not browser status reads.
+        // Observe the private atomic report using the existing watcher.
         wrapperWatch = watch(runtimeDir, { persistent: false }, (_, file) => {
           if (file === 'wrapper.json' || file === 'owner.json') void rearmSelectedTerminal().catch(() => {});
+          if (file === workflowFile || file === 'chat.json' || file === 'owner.json' || file === null) workflowChanged?.();
         });
-        wrapperWatch.on('error', () => wrapperWatch?.close());
+        wrapperWatch.on('error', () => {
+          wrapperWatch?.close();
+          wrapperWatch = undefined;
+          workflowChanged?.();
+        });
+        workflowChanged?.();
         await rearmSelectedTerminal();
       })().catch(error => { bootPhase = 'failed'; throw error; });
       return boot;

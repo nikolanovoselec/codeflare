@@ -417,7 +417,7 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
     assertSaved(masters);
   });
 
-  it('REQ-MEM-041 AC3: a timed-out restore releases the terminal without seeding Hermes', t => {
+  for (const restoreExit of [124, 7]) it(`REQ-MEM-041 AC3: failed restore (${restoreExit}) blocks workspace startup`, t => {
     const fx = fixture(t);
     const masters = restoredMarkdown(fx);
     const script = [
@@ -425,12 +425,14 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
       ...['initial_sync_from_r2', 'run_initial_r2_restore', 'configure_pi_hermes_memory',
         'complete_managed_curation_startup', 'run_managed_curation_startup'].map(functionSource),
       'compose_rclone_filters() { RCLONE_EFFECTIVE_FILTERS=(); }',
-      'timeout() { return 124; }',
+      `timeout() { touch "$USER_HOME/restore-attempted"; return ${restoreExit}; }`,
       'cleanup_rclone_conflicts() { return "$3"; }',
       'validate_coding_agent_selection() { :; }',
       'lay_down_agent_seed_preseed() { :; }',
       'update_sync_status() { :; }',
-      'run_post_restore_startup() { RCLONE_CONFIG_RESULT=1; }',
+      'run_post_restore_startup() { printf started > "$USER_HOME/configured"; }',
+      'establish_bisync_baseline() { printf started > "$USER_HOME/baseline"; }',
+      'CODEFLARE_R2_RESTORE_FLAG_FILE="$CODEFLARE_RUNTIME_ROOT/restore-verified"',
       'restore_startup_repositories() { :; }',
       'prepare_managed_resource_filter() { :; }',
       'relay_managed_pi_extensions() { :; }',
@@ -439,14 +441,21 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
       'RCLONE_CONFIG_RESULT=0 RCLONE_CONFIG=/dev/null R2_BUCKET_NAME=fixture SYNC_ERROR="Restore incomplete"',
       'run_managed_curation_startup',
     ].join('\n');
-    succeeds(spawnSync('bash', ['-c', script], { encoding: 'utf8', timeout: 20_000, env: {
+    const result = spawnSync('bash', ['-c', script], { encoding: 'utf8', timeout: 20_000, env: {
       ...process.env, HOME: fx.home, USER_HOME: fx.home, USER_WORKSPACE: join(fx.home, 'workspace'),
       CODEFLARE_RUNTIME_ROOT: fx.runtime, SESSION_MODE: 'advanced', SESSION_ID: sessionId,
       CODEFLARE_SESSION_WORKSPACE: 'terminal', CODEFLARE_OPERATOR_SESSION: '', CODEFLARE_POLICY_STATUS_FILE: '',
       CODEFLARE_HERMES_PERSISTENCE: 'new', PI_WARM_EXTENSIONS_DIR: imageAdapterDir,
-      REMOTE_CURATION_ACTIVE: 'false', ENTERPRISE_MODE: '',
-    } }));
-    assert.equal(readFileSync(join(fx.home, 'release-result'), 'utf8'), 'ready');
+      REMOTE_CURATION_ACTIVE: 'false', ENTERPRISE_MODE: '', CODEFLARE_HERMES_UPLOAD_ENDPOINT: '',
+      MANAGED_RESOURCE_POLICY: 'mutable',
+    } });
+    assert.equal(result.status, restoreExit === 124 ? 124 : 1, result.stderr);
+    assert.equal(existsSync(join(fx.home, 'restore-attempted')), true);
+    assert.match(result.stdout, restoreExit === 124 ? /rclone sync timed out/ : /rclone sync R2→local failed with code 7/);
+    assert.equal(existsSync(join(fx.home, 'configured')), false);
+    assert.equal(existsSync(join(fx.home, 'release-result')), false);
+    assert.equal(existsSync(join(fx.home, 'baseline')), false);
+    assert.equal(existsSync(join(fx.runtime, 'restore-verified')), false);
     assert.equal(existsSync(join(fx.home, configFile)), false, 'incomplete restore must not authorize memory configuration');
     assert.deepEqual(tree(join(fx.home, 'Vault/Memory/Sessions')), {});
     assertSaved(masters);

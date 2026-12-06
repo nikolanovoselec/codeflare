@@ -144,6 +144,30 @@ describe('CF-001: security headers on pre-Hono early-return responses', () => {
     expect(res.headers.get('Content-Security-Policy')).toBe("frame-ancestors 'self'");
   });
 
+  it.each([
+    ['/index', 'text/html; charset=utf-8', 'document', true],
+    ['/service_worker.js', 'text/javascript', 'serviceworker', false],
+    ['/.fs/Library/plugin.js', 'text/javascript', 'worker', true],
+    ['/.fs/Notes/note.md', 'text/markdown', 'empty', true],
+  ] as const)('reports whether CSP report-only policy on %s reached the Worker boundary', async (path, type, dest, hasPolicy) => {
+    const policy = "connect-src 'none'; report-uri https://reporter.example.test/private-marker";
+    vaultRouteState.validate = () => ({ isVaultRoute: true, remainingPath: path });
+    vaultRouteState.request = () => new Response('vault', { headers: {
+      'Content-Type': type,
+      'Server-Timing': 'existing;dur=2',
+      ...(hasPolicy && { 'Content-Security-Policy-Report-Only': policy }),
+    } });
+    const { env, ctx } = createBaseEnv();
+    const response = await worker.fetch(new Request(`https://example.com/api/vault/abcd1234${path}`, {
+      headers: { 'Sec-Fetch-Dest': dest },
+    }), env, ctx);
+    expect(response.headers.get('Content-Security-Policy')).toBe("frame-ancestors 'self'");
+    expect(response.headers.get('X-Frame-Options')).toBe('SAMEORIGIN');
+    expect(response.headers.get('Content-Security-Policy-Report-Only')).toBe(hasPolicy ? policy : null);
+    expect(response.headers.get('Server-Timing')).toBe(dest === 'empty' ? 'existing;dur=2'
+      : `existing;dur=2, vault-csp;desc="worker-exit-${hasPolicy ? 'report-only-present' : 'report-only-absent'}"`);
+  });
+
   // REQ-IDE-001 AC4: the browser-IDE proxy response carries the same
   // embeddable-frame headers as the vault (SAMEORIGIN + frame-ancestors,
   // never default-src 'none') so OpenVSCode runs in the dashboard's

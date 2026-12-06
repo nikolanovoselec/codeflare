@@ -22,6 +22,15 @@ describe.each(['image export', 'upstream candidate'] as const)('CF-045: vault-na
   const servedWorker = () => artifact === 'upstream candidate'
     ? graftVaultKeyRecovery(verbatimWorker) : VAULT_NATIVE_SERVICE_WORKER_JS;
 
+  it('REQ-VAULT-025: leaves cross-origin resource fetches to the browser', async () => {
+    const runtime = nativeWorkerRuntime(servedWorker(), async () => { throw new TypeError('Failed to fetch'); });
+    try {
+      const request = new Request('https://metrics.example.test/beacon.js');
+      expect(await runtime.intercept(request)).toBeUndefined();
+      expect(runtime.logs.some(({ level }) => level === 'warn' || level === 'error')).toBe(false);
+    } finally { runtime.dispose(); }
+  });
+
   it('REQ-VAULT-017 AC4: install precaching bypasses stale browser cache entries', async () => {
     const runtime = nativeWorkerRuntime(servedWorker(), async () => { throw new Error('Install uses CacheStorage'); });
     try {
@@ -177,6 +186,18 @@ describe.each(['image export', 'upstream candidate'] as const)('CF-045: vault-na
     } finally { disconnect(); await runtime.message({ type: 'shutdown' }); }
   });
 
+  it('REQ-VAULT-025: idle workers do not ping before configuration or log every key-retention check', async () => {
+    const runtime = servedRuntime();
+    try {
+      await runtime.message({ type: 'set-encryption-key', key: aesKey });
+      const logOffset = runtime.logs.length;
+      for (let tick = 0; tick < 3; tick++) await runtime.noClientInterval();
+      expect(runtime.logs.slice(logOffset)).toEqual([]);
+      expect(runtime.requests).toEqual([]);
+      expect(await runtime.message({ type: 'get-encryption-key' })).toEqual([{ type: 'encryption-key', key: aesKey }]);
+    } finally { runtime.dispose(); }
+  });
+
   it('REQ-VAULT-024 AC4 / REQ-VAULT-025 AC4: the served worker retains real AES across the registered zero-client interval', async () => {
     const runtime = servedRuntime(async () => new Response(null, { status: 403 }));
     expect(await runtime.message({ type: 'set-encryption-key', key: aesKey })).toEqual([{ type: 'encryption-key-set' }]);
@@ -318,6 +339,92 @@ describe.each(['image export', 'upstream candidate'] as const)('CF-045: vault-na
       await runtime.message({ type: 'perform-space-sync' });
       expect(await recovered).toEqual(expect.objectContaining({ type: 'space-sync-complete' }));
     } finally { disconnect(); await runtime.message({ type: 'shutdown' }); }
+  });
+
+  it.each([true, false])('REQ-VAULT-015: upgraded Vault workers ignore previously synced agent memory (ordinary note: %s)', async keepNote => {
+    const memory = 'Memory/Sessions/fixture/Projects/workspace/MEMORY.md';
+    const note = 'Notes/Memory/MEMORY.md';
+    const meta = (keepNote ? [memory, note] : [memory]).map(name => ({ name, created: 1000, lastModified: 2000,
+      size: name.length, contentType: 'text/markdown', perm: 'rw' }));
+    let upgraded = false;
+    const paths: string[] = [];
+    const transport = async (input: RequestInfo | URL) => {
+      const path = new URL(input instanceof Request ? input.url : String(input), 'https://vault.test').pathname;
+      paths.push(path);
+      if (path === '/.fs') return Response.json(upgraded ? meta.slice(1) : meta);
+      const item = meta.find(({ name }) => path === `/.fs/${name}`);
+      if (!item || (upgraded && item.name === memory)) throw new Error('Unexpected request');
+      return new Response(item.name, { headers: { 'Content-Type': item.contentType, 'X-Last-Modified': String(item.lastModified),
+        'X-Created': String(item.created), 'X-Content-Length': String(item.size), 'X-Permission': item.perm } });
+    };
+    const open = async (runtime: ReturnType<typeof nativeWorkerRuntime>) => {
+      runtimes.add(runtime);
+      await runtime.message({ type: 'set-encryption-key', key: aesKey });
+      const complete = nextSync(runtime);
+      await runtime.message({ type: 'config', config });
+      return complete;
+    };
+    const read = (runtime: ReturnType<typeof nativeWorkerRuntime>, name: string) => runtime.fetch(new Request(`https://vault.test/.fs/${name}`, {
+      headers: { 'X-Sync-Mode': 'true' },
+    }));
+    const old = nativeWorkerRuntime(verbatimWorker, transport);
+    expect(await open(old)).toEqual(expect.objectContaining({ type: 'space-sync-complete', operations: meta.length }));
+    expect(await (await read(old, memory)).text()).toBe(memory);
+    old.dispose();
+    upgraded = true;
+    paths.length = 0;
+    const current = nativeWorkerRuntime(servedWorker(), transport, old.databases);
+    try {
+      expect(await open(current)).toEqual(expect.objectContaining({ type: 'space-sync-complete', operations: 0 }));
+      expect((await read(current, memory)).status).toBe(404);
+      expect((await read(current, 'Memory%2FSessions/fixture/Projects/workspace/MEMORY.md')).status).toBe(404);
+      if (keepNote) expect(await (await read(current, note)).text()).toBe(note);
+      const listing = await current.fetch(new Request('https://vault.test/.fs/'));
+      expect(await listing.json()).toEqual(meta.slice(1));
+      expect(paths).not.toContain(`/.fs/${memory}`);
+    } finally { await current.message({ type: 'shutdown' }); }
+  });
+
+  it('REQ-VAULT-025: a metadata-only change converges in one sync with a warm HTTP cache', async () => {
+    let body = '# Content\n';
+    const meta = { name: 'README.md', created: 1000, lastModified: 2000,
+      size: new TextEncoder().encode(body).length, contentType: 'text/markdown', perm: 'rw' };
+    let fileReads = 0;
+    const runtime = nativeWorkerRuntime(servedWorker(), async (input, options) => {
+      const path = new URL(input instanceof Request ? input.url : String(input), 'https://vault.test').pathname;
+      if (path === '/.fs') return Response.json([meta]);
+      if (path === '/.fs/README.md') {
+        fileReads++;
+        // Browser model: a same-ETag 304 missing X-Last-Modified retains the old cached metadata.
+        const lastModified = options?.cache === 'no-store' || body !== '# Content\n' ? meta.lastModified : 2000;
+        return new Response(body, { headers: { 'Content-Type': meta.contentType, 'X-Last-Modified': String(lastModified),
+          'X-Created': String(meta.created), 'X-Content-Length': String(meta.size), 'X-Permission': meta.perm,
+          ETag: body === '# Content\n' ? '"same"' : '"different"' } });
+      }
+      throw new Error(`Unexpected native worker transport: ${path}`);
+    });
+    runtimes.add(runtime);
+    const sync = async () => {
+      const complete = nextSync(runtime);
+      await runtime.message({ type: 'perform-space-sync' });
+      return complete;
+    };
+    try {
+      await runtime.message({ type: 'set-encryption-key', key: aesKey });
+      const initial = nextSync(runtime);
+      await runtime.message({ type: 'config', config });
+      expect(await initial).toEqual(expect.objectContaining({ type: 'space-sync-complete', operations: 1 }));
+      meta.lastModified = 3000;
+      expect(await sync()).toEqual(expect.objectContaining({ type: 'space-sync-complete', operations: 1 }));
+      expect(await sync()).toEqual(expect.objectContaining({ type: 'space-sync-complete', operations: 0 }));
+      expect(fileReads).toBe(2);
+      body = '# Updated\n';
+      meta.lastModified = 4000;
+      meta.size = new TextEncoder().encode(body).length;
+      expect(await sync()).toEqual(expect.objectContaining({ type: 'space-sync-complete', operations: 1 }));
+      const note = await runtime.fetch(new Request('https://vault.test/.fs/README.md', { headers: { 'X-Sync-Mode': 'true' } }));
+      expect(await note.text()).toBe(body);
+    } finally { await runtime.message({ type: 'shutdown' }); }
   });
 
   it('REQ-VAULT-025: a genuinely empty native store and valid empty remote array publish successful empty sync', async () => {

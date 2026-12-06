@@ -4,6 +4,24 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-05: Session memory recovery
+
+- [Confirmed unexpected exit](session-lifecycle.md#req-session-046-memory-recovery-after-an-unexpected-exit) before Hermes consolidation finishes retains the session as **Memory consolidation failed**. [Retry](session-lifecycle.md#req-session-043-queued-graceful-shutdown-and-memory-recovery) requires retained storage and a pinned snapshot or confirmed final save. For retained but unconfirmed memory, Retry directs the user to Resume.
+
+## 2026-12-05: Local Pi review triage
+
+- [Local review](agents.md#req-agent-170-joint-review-and-ci-triage) posts structured triage in Code and Vibe and hands only accepted fixes to a separate turn. Markdown formatting no longer controls FIX.
+
+## 2026-12-05: Vibe and Vault reliability
+
+- [Vibe](agents.md#req-agent-319-embedded-chat-skips-background-terminal-reads) skips workspace-deletion lookups, and failed [Stop generation](agents.md#req-agent-318-chat-stop-failure-diagnostics) reports bounded diagnostics.
+- [Vault sync](vault.md#req-vault-015-vault-idb-lifecycle-and-listing-filters) excludes agent memory and avoids repeated [metadata-only pulls](vault.md#req-vault-025-silverbullet-native-service-worker-runtime-graft); [extraction evidence](vault.md#req-vault-038-bounded-pi-vault-extraction-evidence) is delivered in bounded pages.
+
+## 2026-12-05: Vibe workflow controls and docs-only CI
+
+- [Vibe Loop and Goal controls](agents.md#req-agent-316-vibe-loop-and-goal-composer-controls) use confirmed Pi state from the active Chat and run its existing commands. Inactive icons dim like Reasoning; active icons stay neutral on an accent-tinted button. Goal can prefill an empty composer without sending a message. The footer keeps context usage without cumulative token totals.
+- An allowlisted Markdown-only update into `develop` can skip work only after [PR Checks, Fuzz, and CodeQL](operations.md#req-ops-177-verified-docs-only-pr-updates) all passed normally for the exact prior head, PR and base. Each current workflow decides independently and runs normally if it cannot verify that proof. [Pi Review](agents.md#req-agent-080-unified-pi-pr-boundary-launch-plan) omits monitoring only when it verifies all three completed skip decisions. No deployment receipt is issued for the skipped head; promotion and required checks on `main` are unchanged.
+
 ## 2026-12-04: Workspace switch and opening feedback
 
 - [Workspace switch labels](agents.md#req-agent-312-workspace-switch-shade) are three times larger on desktop and scale down on narrow screens. Ordinary session opening omits the shade and redundant preparation messages.

@@ -254,8 +254,8 @@ let prewarmStartTime = 0;
 // 130s timeout fallback fires instead (entrypoint hung). Exposed via
 // /health for production debugging: an `initFlagObserved=false`
 // combined with `terminalServiceReady=true` means the host server is
-// serving traffic from the timeout-fallback path (image-default state,
-// not user-restored). `initFlagObserved=false` + `terminalServiceReady=false`
+// serving traffic from the timeout-fallback path after required restore
+// was verified (or no restore was configured). `initFlagObserved=false` + `terminalServiceReady=false`
 // is the cold-start warm-up window — normal and transient.
 let initFlagObserved = false;
 // True after the init flag is observed AND the pre-warm session is in the
@@ -305,7 +305,7 @@ const operatorInference = !process.env.CODEFLARE_OPERATOR_SESSION
   : null;
 
 const headlessHermesRetry = (process.env.ENTERPRISE_MODE === 'active' || process.env.CODEFLARE_HERMES_CONSOLIDATION === 'active')
-  && !!process.env.CODEFLARE_HERMES_RETRY_SNAPSHOT;
+  && !!(process.env.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION || process.env.CODEFLARE_HERMES_RETRY_SNAPSHOT);
 if (headlessHermesRetry) sessionManager.quiesceForHermesMerge();
 let hermesShutdown: ReturnType<typeof createHermesShutdownRuntime>;
 try { hermesShutdown = createHermesShutdownRuntime(process.env, SYNC_RUNTIME_DIR,
@@ -429,15 +429,15 @@ const PREWARM_INIT_POLL_MS = 250;
 // Allows the entrypoint to start the HTTP server early (so port 8080 binds inside
 // Cloudflare's container port-wait window) without spawning the tab-1 PTY before
 // the user's R2-restored state (.claude.json, .bashrc, MCP server registrations)
-// is in place. On R2-sync failure or no-R2-credentials the entrypoint still writes
-// the flag — pre-warm then runs against image-default state, which is intentional
-// (a half-restored terminal is more useful than no terminal).
+// is in place. Required R2 restore must be verified even on the prewarm timeout
+// path. Startup with no R2 configuration retains its existing fallback.
 // No-ops in tests and dev mode where CODEFLARE_INIT_FLAG_FILE is unset.
 function waitForInitFlag(): Promise<void> {
   const flagPath = process.env.CODEFLARE_INIT_FLAG_FILE;
+  const restoreFlag = process.env.CODEFLARE_R2_RESTORE_FLAG_FILE;
   const protectedStartup = process.env.MANAGED_RESOURCE_POLICY === 'immutable'
     || process.env.MANAGED_RESOURCE_POLICY === 'exclusive';
-  if (!flagPath && !protectedStartup) return Promise.resolve();
+  if (!flagPath && !protectedStartup && !restoreFlag) return Promise.resolve();
   const start = Date.now();
   return new Promise((resolve) => {
     const tick = (): void => {
@@ -447,7 +447,7 @@ function waitForInitFlag(): Promise<void> {
         catch { /* A missing or unreadable marker is not proof. */ }
       }
       const decision = workspaceStartupDecision(protectedStartup, policyStatus,
-        !!flagPath && fs.existsSync(flagPath), Date.now() - start >= PREWARM_INIT_WAIT_MS);
+        !!flagPath && fs.existsSync(flagPath), Date.now() - start >= PREWARM_INIT_WAIT_MS, !restoreFlag || fs.existsSync(restoreFlag));
       if (decision === 'failed' || decision === 'timeout') {
         startupPolicyError = decision;
         log('warn', 'Managed resource policy not verified; workspace startup blocked', { decision });

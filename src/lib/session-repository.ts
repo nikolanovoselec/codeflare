@@ -312,16 +312,18 @@ export class D1SessionRepository implements SessionAuthority {
     return result.meta.changes === 1 ? this.getSession(ownerKey, sessionId) : null;
   }
 
-  async confirmStopped(ownerKey: string, sessionId: string, generation: number, intentId: string, observedAt: string): Promise<boolean> {
+  async confirmStopped(ownerKey: string, sessionId: string, generation: number, intentId: string, observedAt: string,
+    recovery?: { expected?: SessionShutdown; next: SessionShutdown }): Promise<boolean> {
     const result = await this.db.prepare(`UPDATE runtime_sessions SET lifecycle_state='stopped', effective_pi_surface=NULL,
       transitioned_at=?5, last_active_at=?5, response_revision=response_revision+1,
       unreachable_incident_id=NULL, unreachable_first_observed_at=NULL, unreachable_deadline_ms=NULL,
       termination_intent_id=NULL, termination_generation=NULL, termination_claimed_at=NULL,
-      termination_signal_accepted_at=NULL
+      termination_signal_accepted_at=NULL${recovery ? ', shutdown_json=?7, shutdown_order=NULL' : ''}
       WHERE owner_key=?1 AND session_id=?2 AND lifecycle_generation=?3
         AND lifecycle_state='stopping' AND termination_intent_id=?4
-        AND boundary_activity_id IS NULL`)
-      .bind(ownerKey, sessionId, generation, intentId, observedAt).run();
+        AND boundary_activity_id IS NULL${recovery ? ' AND shutdown_json IS ?6' : ''}`)
+      .bind(ownerKey, sessionId, generation, intentId, observedAt,
+        ...(recovery ? [recovery.expected ? JSON.stringify(recovery.expected) : null, JSON.stringify(recovery.next)] : [])).run();
     return result.meta.changes === 1;
   }
 

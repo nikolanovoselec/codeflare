@@ -14,8 +14,28 @@ const CONTINUE = 'content: decision.hint ? MARKER_BODY_HINT : MARKER_BODY,';
 const REVIEW_WAIT = 'If you are waiting on PR reviewers or exact-head CI already started, call todo_loop_block once with the pending work and end the turn. Wait for the next completion notification or human reply. Do not poll, relaunch, or post an unchanged status.';
 const CONTINUE_WITH_REVIEW_WAIT = `content: (decision.hint ? MARKER_BODY_HINT : MARKER_BODY) + ${JSON.stringify(' ' + REVIEW_WAIT)},`;
 
+const LOOP_HOOK = `
+	let reportedState: string | undefined;
+	const reportWorkflowState = (ctx: SessionContext, disabled = isDisabled(ctx)) => {
+		const stateValue = disabled ? "unavailable" : state.paused ? "paused" : "enabled";
+		if (reportedState === stateValue) return;
+		reportedState = stateValue;
+		try { pi.events.emit("codeflare:workflow:loop", { session: ctx.sessionManager, state: stateValue }); } catch {}
+	};
+	pi.on("session_start", (_event: unknown, ctx: SessionContext) => {
+		reportedState = undefined;
+		reportWorkflowState(ctx);
+	});
+`;
+
 const REPLACEMENTS = [
   [PRISTINE, PAUSED],
+  ['\n\t// The agent\'s own exit.', `${LOOP_HOOK}\n\t// The agent's own exit.`],
+  ['state.reason = "paused by user";', 'state.reason = "paused by user";\n\t\t\t\treportWorkflowState(ctx);'],
+  ['\n\t\t\t\tstate.reason = "resumed by user";', '\n\t\t\t\tstate.reason = "resumed by user";\n\t\t\t\treportWorkflowState(ctx);'],
+  ['\n\t\t\tif (command === "reset")', '\n\t\t\treportWorkflowState(ctx);\n\t\t\tif (command === "reset")'],
+  ['pi.on("turn_end", async (event: any, ctx: SessionContext) => {\n\t\tif (isDisabled(ctx) || state.paused)',
+    'pi.on("turn_end", async (event: any, ctx: SessionContext) => {\n\t\tconst disabled = isDisabled(ctx);\n\t\treportWorkflowState(ctx, disabled);\n\t\tif (disabled || state.paused)'],
   [CONTINUE, CONTINUE_WITH_REVIEW_WAIT],
   ['`todo-loop: waiting \u2014 ${reason}`', '`loop: waiting: ${reason}`'],
   ['`todo-loop: ${waiting}`', '`loop: ${waiting}`'],

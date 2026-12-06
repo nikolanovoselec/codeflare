@@ -41,6 +41,12 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
             resolved: 'old-ip',
             integrity: 'old-ip',
           },
+          'node_modules/dompurify': {
+            version: '3.4.17',
+            integrity: 'old-dompurify',
+            dev: true,
+            optionalDependencies: { '@types/trusted-types': '^2.0.7' },
+          },
           'node_modules/minimatch': {
             version: '11.0.3',
             integrity: 'old-minimatch',
@@ -116,6 +122,11 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
         lock.packages['node_modules/vendor/node_modules/@earendil-works/pi-protocol'].integrity,
         'sha512-Ox1pciyeSPGEEUcxvR0/dJcrY7C6hrEGA8y71rOsvSIUlXN1Cbp/be/eoL71OGDBk5O97TeQPfWN6Ju/2Ehjww==',
       );
+      const dompurify = lock.packages['node_modules/dompurify'];
+      assert.equal(dompurify.version, '3.5.1');
+      assert.equal(dompurify.dev, true);
+      assert.deepEqual(dompurify.optionalDependencies, { '@types/trusted-types': '^2.0.7' });
+      assert.match(dompurify.integrity, /^sha512-[A-Za-z0-9+/]{86}==$/);
       const minimatch = lock.packages['node_modules/minimatch'];
       const matcher = lock.packages['node_modules/@isaacs/nonrecursive-glob-match'];
       assert.equal(minimatch.version, '11.0.10');
@@ -167,20 +178,21 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
     }
   });
 
-  it('locks patched minimatch and its compatible matcher in all three affected trees', () => {
-    for (const tree of ['', 'preseed/agents/pi/', 'preseed/npm-tools/']) {
+  it('locks patched minimatch and its compatible matcher in all four affected trees', () => {
+    for (const tree of ['', 'preseed/agents/pi/', 'preseed/npm-tools/', 'image/pi-web/']) {
       const base = new URL(`../../${tree}`, import.meta.url);
       const manifest = JSON.parse(readFileSync(new URL('package.json', base), 'utf8'));
       const { packages } = JSON.parse(readFileSync(new URL('package-lock.json', base), 'utf8'));
-      const pin = manifest.overrides.minimatch;
-      assert.match(pin, /^11\.\d+\.\d+$/);
-      const [, minor, patch] = pin.split('.').map(Number);
-      assert.ok(minor > 0 || patch >= 8, `${tree || 'root'}: minimatch ${pin} is below 11.0.8`);
+      const pin = manifest.overrides?.minimatch;
       const entries = Object.entries(packages).filter(([path]) => /(?:^|\/)node_modules\/minimatch$/.test(path));
-      assert.ok(entries.length > 0);
-      for (const [path, metadata] of entries) {
-        assert.equal(metadata.version, pin, `${tree}:${path}`);
-        assert.match(metadata.integrity, /^sha512-/);
+      assert.ok(entries.length > 0, tree);
+      for (const [path, { version, integrity }] of entries) {
+        const label = `${tree || 'root'}:${path}`;
+        if (tree !== 'image/pi-web/' || pin !== undefined) assert.equal(version, pin, label);
+        assert.match(version, /^11\.\d+\.\d+$/, label);
+        const [, minor, patch] = version.split('.').map(Number);
+        assert.ok(minor > 0 || patch >= 10, `${label}: minimatch ${version} is below 11.0.10`);
+        assert.match(integrity, /^sha512-[A-Za-z0-9+/]{86}==$/, label);
       }
       assert.match(packages['node_modules/@isaacs/nonrecursive-glob-match'].version, /^1\.[1-9]\d*\.\d+$/);
     }

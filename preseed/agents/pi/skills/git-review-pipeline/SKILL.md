@@ -27,14 +27,11 @@ When the plan includes CI, submit its unchanged `ci-monitoring` request immediat
 
 ## Triage and FIX
 
-Wait for every required reviewer and required exact-head CI result. CI success, failure, and timeout are terminal. Publish one canonical table after all terminal evidence:
+Wait for every required reviewer and required exact-head CI result. CI success, failure, and timeout are terminal.
 
-| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |
-|---|---|---|---|---|
+For **local Pi review**, call `submit_review_triage` with rows containing `finding`, `validity`, `proposedFix`, `proportionality`, and `decision: { action, text }` (`fix`, `defer`, or `reject`). For a clean round, pass an empty `rows` array. The tool posts the visible table and adds the actual CI verdict; do not write another table. For protected Operator Review, follow its own decision contract.
 
-A failed or timed-out CI result requires FINDING `Exact-head CI` and PROPOSED FIX `CI_RESULT failure` or `CI_RESULT timeout`. A clean successful round may keep the table empty.
-
-For local Pi review, use the cheapest independent check of evidence, scope, and impact. Judge validity separately from usefulness: accept the smallest material correction and defer valid low-impact findings when another review cycle costs more than the fix delivers. Briefly explain the decision. A severity label or blocked verdict is not proof. If a material risk remains unverified, report the gap without publishing the final triage table. For protected Operator Review, follow its own decision contract.
+Use the cheapest independent evidence check. Judge validity separately from usefulness: accept the smallest material correction and defer valid low-impact findings when another cycle costs more than the fix delivers. A severity label or blocked verdict is not proof. Report material evidence gaps without submitting triage.
 
 Make no file or Git change in the triage turn. End the turn. Agent-end handling revalidates the identity, writes completion, and emits a separate FIX reminder. Apply only accepted decisions in FIX. Root alone mutates, commits, and pushes. When accepted file changes exist, root commits and pushes without renewed consent; never merge or create an empty/no-op commit.
 

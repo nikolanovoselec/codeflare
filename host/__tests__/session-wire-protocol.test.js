@@ -131,7 +131,7 @@ function attentionProxy(session) {
   const runtime = {
     generation: 7, attachment: 'current', ready: true, cwd: '/fixture', binding: { id: 'pi-session' },
     handoff: { permits: () => true, admit: () => () => {} },
-    onRevokeAttachment() {}, async close() {},
+    onRevokeAttachment() {}, onWorkflowChange() {}, workflowState() {}, async close() {},
   };
   const proxy = createPiWebProxy({ sessionId: session.id, runtime, attentionSession: () => session, recordInput() {} });
   return { runtime, proxy, app: `/api/pi-web/${session.id}/g/7/a/current` };
@@ -304,6 +304,7 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
   let unavailableAttempts = 0;
   let uncertain = false;
   let promptAttempts = 0;
+  let abortAttempts = 0;
   let unreadUnavailable = false;
   let losePromptAck = false;
   t.mock.method(http, 'request', (options, receive) => {
@@ -312,8 +313,10 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
     request.reusedSocket = options.agent !== false && options.path !== '/assets/fresh.js';
     request.once('finish', () => {
       if (options.path.endsWith('/prompt')) promptAttempts++;
+      const abort = options.path.endsWith('/abort');
+      if (abort) abortAttempts++;
       const reset = options.path === '/assets/still-down.js' ? ++unavailableAttempts <= 2
-        : (losePromptAck && options.path.endsWith('/prompt')) || (unreadUnavailable && options.path === '/api/sessions/unread') || options.agent !== false;
+        : abort || (losePromptAck && options.path.endsWith('/prompt')) || (unreadUnavailable && options.path === '/api/sessions/unread') || options.agent !== false;
       if (reset) {
         request.emit('error', Object.assign(new Error('fixture reset'), { code: 'ECONNRESET' }));
         return;
@@ -362,6 +365,18 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
   assert.equal(promptAttempts, 2);
   assert.equal(uncertain, true);
   assert.deepEqual(await prompt.json(), { error: 'Chat service unavailable' });
+
+  uncertain = false;
+  const abort = await fetch(origin + app + '/api/sessions/pi-session/abort', {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cwd: runtime.cwd }),
+  });
+  assert.equal(abort.status, 503);
+  assert.equal(abort.headers.get('x-codeflare-pi-web-failure'), 'connection');
+  assert.equal(abort.headers.get('x-codeflare-pi-web-stop-stage'), 'awaiting-stock-headers');
+  assert.deepEqual(await abort.json(), { error: 'Chat service unavailable' });
+  assert.equal(abortAttempts, 1);
+  assert.equal(uncertain, true);
 });
 
 it('reports a private Chat deadline when the upstream command body stalls after headers', { timeout: 5000 }, async t => {

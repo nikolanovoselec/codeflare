@@ -546,9 +546,11 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 
 **Acceptance Criteria:**
 
-1. The editor's filesystem listing hides the derived graph-output directory, generated graph HTML visualizations and machine-owned session-capture memory from browser listing and SilverBullet client sync/index. <!-- @impl: src/lib/vault-view.ts::filterVaultFsListing --> <!-- @test: src/__tests__/routes/vault-html-direct.test.ts (CF-045: vault-html direct unit tests) -->
+1. The editor's filesystem listing excludes derived graph output, generated graph HTML, machine-owned session captures, and the root agent-owned `Memory/` tree from SilverBullet sync and indexing. <!-- @impl: src/lib/vault-view.ts::filterVaultFsListing --> <!-- @test: src/__tests__/routes/vault-html-direct.test.ts (CF-045: vault-html direct unit tests) -->
 2. The preseed configuration page declares a treeview-exclusions block hiding the plug library, the library-manager mirror, the derived graph-output directory, and the four codeflare-authoritative root pages from the navigation tree. <!-- @test: host/__tests__/preseed-config-treeview.test.js (treeview rules hide every entry that should be hidden (REQ-VAULT-015 AC2)) --> <!-- @manual -->
 3. Client mutations to the derived graph-output directory, generated graph HTML visualizations and machine-owned session-capture memory are rejected. <!-- @impl: src/lib/vault-view.ts::isFilteredVaultMutation --> <!-- @impl: src/routes/vault/index.ts::handleVaultRequest --> <!-- @test: src/__tests__/routes/vault-auth-chain.test.ts (REQ-VAULT-015: rejects hidden mutations before upstream access but permits an adjacent human note) -->
+4. The Vault proxy rejects direct reads and mutations of the root agent-owned `Memory/` tree, including stale browser sync requests. <!-- @impl: src/lib/vault-view.ts::isAgentMemoryVaultPath --> <!-- @impl: src/routes/vault/index.ts::handleVaultRequest --> <!-- @test: src/__tests__/routes/vault-auth-chain.test.ts (REQ-VAULT-015: stale browser file requests cannot read or change private agent memory) -->
+5. The upgraded service worker neither serves previously synced agent memory nor includes it in sync reconciliation. Ordinary Vault notes remain available and no workspace files are removed. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-015: upgraded Vault workers ignore previously synced agent memory (ordinary note: %s)) -->
 
 **Constraints:**
 
@@ -559,7 +561,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 
 **Dependencies:** [REQ-VAULT-008](#req-vault-008-zero-ui-vault-encryption), [REQ-VAULT-005](#req-vault-005-worker-proxy-exposes-the-in-container-vault-editor)
 
-**Verification:** Automated: [preseed-config-treeview.test.js](../../host/__tests__/preseed-config-treeview.test.js), [vault-html-direct.test.ts](../../src/__tests__/routes/vault-html-direct.test.ts), [vault-auth-chain.test.ts](../../src/__tests__/routes/vault-auth-chain.test.ts); Manual: [REQ-VAULT-015 procedure](../../documentation/lanes/vault.md#req-vault-015-manual-qualification)
+**Verification:** Automated: [preseed-config-treeview.test.js](../../host/__tests__/preseed-config-treeview.test.js), [vault-html-direct.test.ts](../../src/__tests__/routes/vault-html-direct.test.ts), [vault-auth-chain.test.ts](../../src/__tests__/routes/vault-auth-chain.test.ts), [vault-native-sw-direct.test.ts](../../src/__tests__/routes/vault-native-sw-direct.test.ts); Manual: [Treeview (AC2)](../../documentation/lanes/vault.md#req-vault-015-manual-qualification)
 
 **Status:** Implemented
 
@@ -641,6 +643,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 **Constraints:**
 
 - Browsers omit credentials on service-worker script fetches (Chrome 76+ per spec; Samsung Internet and other Chromium forks may not); the selector is browser-agnostic and matches regardless of cookie presence.
+- The registration response carries the SHA-256 of the actual served worker bytes, not a session or scope identifier. <!-- @impl: src/routes/vault/index.ts::getVaultWorkerDigest --> <!-- @test: src/__tests__/routes/vault-auth-chain.test.ts (T4: serves the native SW pre-auth for the registration fetch, container untouched) -->
 
 **Priority:** P0
 
@@ -660,19 +663,20 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 
 **Acceptance Criteria:**
 
-1. The served worker suppresses or downgrades expected startup-only log noise (no controlled clients, auth-gated service-proxy reset, and sync retry errors) without changing the message flow to clients or the version-drift guard. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-025: served worker drops no-client info spam and downgrades expected auth/sync startup noise) -->
-2. Valid empty remote lists abort before deletion when the local store or snapshot contains files. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-023: AC2 %s rejects deletion after a real encrypted sync) -->
+1. Expected startup and idle states do not flood the console: unconfigured connectivity ticks and no-client key-retention checks are silent, while authentic sync failures remain visible. Auth-gated service-proxy resets and expected sync retries retain their existing handling. <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-025: idle workers do not ping before configuration or log every key-retention check) --> <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-025: served worker drops no-client info spam and downgrades expected auth/sync startup noise) -->
+2. Valid empty remote lists abort before deletion when the local store or snapshot contains browser-sync files. With no eligible files on either side, sync succeeds without transfers. Excluded agent memory does not count. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-023: AC2 %s rejects deletion after a real encrypted sync) --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-025: a genuinely empty native store and valid empty remote array publish successful empty sync) -->
 3. The worker graft introduces no duplicate lexical binding and always produces syntactically valid JavaScript. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (the served worker is syntactically valid JavaScript (graft introduces no parse error)) -->
 4. The served worker neuters the upstream's proactive key flush (wiping the key 5s after the last client disconnects): the graft retains the key for the worker's lifetime; cold-restart recovery is handled by the key-recovery helper ([REQ-VAULT-024](#req-vault-024-vault-bootstrap-hop-key-arming-and-service-worker-retention) AC5). <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @impl: src/routes/vault/native-sw.ts::ANCHOR_PROACTIVE_FLUSH --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (CF-045: vault-native-sw direct unit tests) -->
 5. Non-array remote lists abort synchronization even with an empty local store and snapshot. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-025: JSON %s on a fresh native store fails sync and a later valid listing restores note visibility) -->
 6. Rejected cycles retry later and resume normal reconciliation when a valid non-empty remote list becomes available. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-025: JSON %s on a fresh native store fails sync and a later valid listing restores note visibility) -->
-7. A valid empty remote list synchronizes successfully when both the local store and snapshot are empty. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-025: a genuinely empty native store and valid empty remote array publish successful empty sync) -->
+7. When Vault sync pulls a file whose content is unchanged but server modification time advanced, it uses current metadata and converges without repeatedly transferring the file. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-025: a metadata-only change converges in one sync with a warm HTTP cache) -->
 
 **Constraints:**
 
 - Grafting leaves `VAULT_NATIVE_SW_VERBATIM` and its SHA-256 drift guard unchanged.
 - Coupled SilverBullet release updates deliberately advance both upstream bytes and digest.
 - Incompatible graft anchors fail closed.
+- Cross-origin requests fall through to the browser without a worker-side fetch or rejection. <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (REQ-VAULT-025: leaves cross-origin resource fetches to the browser) -->
 
 **Priority:** P0
 
@@ -922,14 +926,14 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 
 ### REQ-VAULT-035: Bucket-stable vault runtime preservation
 
-**Intent:** Bucket-stable IndexedDB stores and canonical workers remain durable per-user resources. Ordinary cleanup preserves them, and sync aborts and retries instead of deleting a non-empty local store when the remote list is empty or unreadable.
+**Intent:** Bucket-stable IndexedDB stores and canonical workers remain durable per-user resources. Ordinary cleanup preserves them, and sync protects local browser-sync files when the remote list is empty or unreadable.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
 1. Ordinary session cleanup preserves bucket-stable databases and canonical workers; only the versioned cutover may unregister them ([REQ-VAULT-029](#req-vault-029-canonical-browser-state-cutover-and-future-worker-safety)). <!-- @impl: web-ui/src/lib/vault-cache.ts::cleanupSessionVaultCache --> <!-- @impl: web-ui/src/lib/vault-cache.ts::sweepOrphanVaultCaches --> <!-- @test: web-ui/src/__tests__/lib/vault-cache.test.ts (cleanupSessionVaultCache (REQ-VAULT-015 AC3 / REQ-VAULT-023)) -->
-2. Sync never deletes a non-empty local store while the remote list is empty or unreadable; it aborts and retries later ([REQ-VAULT-025](#req-vault-025-silverbullet-native-service-worker-runtime-graft)). <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (CF-045: vault-native-sw direct unit tests) -->
+2. Sync never deletes browser-sync files from a non-empty local store while the remote list is empty or unreadable; it aborts and retries later ([REQ-VAULT-025](#req-vault-025-silverbullet-native-service-worker-runtime-graft)). <!-- @impl: src/routes/vault/native-sw.ts::graftVaultKeyRecovery --> <!-- @test: src/__tests__/routes/vault-native-sw-direct.test.ts (CF-045: vault-native-sw direct unit tests) -->
 
 **Constraints:**
 
@@ -1082,6 +1086,33 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 
 ---
 
+### REQ-VAULT-038: Bounded Pi Vault extraction evidence
+
+**Intent:** Deliver complete frozen Vault evidence without using the final agent turn on a tool call.
+
+**Applies To:** Agent
+
+**Acceptance Criteria:**
+
+1. Read each frozen text input once and deliver it losslessly in at most five Bash calls. Unreadable, invalid UTF-8, and oversized inputs fail before any page is delivered. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-027: five Bash-sized pages losslessly deliver 226071 frozen bytes before commit) --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-027: rejects incomplete or out-of-scope evidence before emitting any page) -->
+2. Preparing a commit requires complete page delivery, a canonical graph covering every frozen input, and no provenance outside the frozen request. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-027: five Bash-sized pages losslessly deliver 226071 frozen bytes before commit) -->
+3. A retry removes unread pages of the abandoned attempt. <!-- @impl: preseed/agents/pi/scripts/vault-extraction-evidence.mjs::runVaultEvidence --> <!-- @test: host/__tests__/vault-extraction-evidence.test.js (REQ-VAULT-027: five Bash-sized pages losslessly deliver 226071 frozen bytes before commit) -->
+4. A five-page native extraction publishes in one commit call and finishes without a seventh tool call. <!-- @manual: documentation/lanes/vault.md#qualify-five-page-native-pi-extraction -->
+
+**Constraints:**
+
+- Pages are request-owned temporary data; the root attempts cleanup on give-up and retirement without blocking the next extraction. <!-- @impl: preseed/agents/pi/extensions/memory-vault.ts::cleanupVaultEvidence --> <!-- @test: src/__tests__/lib/pi-memory-vault-delivery.test.ts (retires a completed Vault request and launches the next edit even when spool cleanup fails) -->
+
+**Priority:** P0
+
+**Dependencies:** [REQ-VAULT-027](#req-vault-027-pi-vault-extraction-delivery-is-visible-and-transactional), [REQ-MEM-016](memory.md#req-mem-016-pi-extraction-requests-have-a-bounded-execution-profile)
+
+**Verification:** Automated: [Evidence delivery](../../host/__tests__/vault-extraction-evidence.test.js); Manual: [Native extraction qualification](../../documentation/lanes/vault.md#qualify-five-page-native-pi-extraction)
+
+**Status:** Planned
+
+---
+
 ### REQ-VAULT-030: Pi Vault request delivery has one root owner
 
 **Intent:** Simultaneous Pi root sessions must not duplicate one container-global Vault extraction request, while abandoned ownership remains recoverable.
@@ -1146,7 +1177,7 @@ File ownership, synchronization artifacts and editor bootstrap mechanisms are do
 1. Memory-capture workers write only the request-owned individual capture and reject the machine archive as a capture target. <!-- @impl: preseed/agents/claude/agents/memory-capture.md::capture_file --> <!-- @impl: preseed/agents/pi/agents/memory-capture.md::captureFilename --> <!-- @manual -->
 2. Vault operation guidance tells Claude and Pi to search hot captures before archived history. <!-- @impl: preseed/agents/claude/skills/vault-operations/SKILL.md::Reading --> <!-- @impl: preseed/agents/pi/skills/vault-operations/SKILL.md::Reading --> <!-- @manual -->
 3. Both runtime paths exclude the complete machine session-history subtree from semantic change detection. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-manifest.py::PRUNE_PREFIXES --> <!-- @impl: preseed/agents/pi/extensions/memory-vault-helpers.ts::VAULT_GENERATED_PREFIXES --> <!-- @test: src/__tests__/lib/vault-manifest-detection.test.ts (REQ-VAULT-032 AC3: excludes individual captures and Archive.md from semantic extraction) -->
-4. Both Vault-extract contracts treat the archive as provenance-only machine output and never author a semantic chunk from it. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-extract-prompt.md::List files changed since last successful extraction --> <!-- @impl: preseed/agents/pi/prompts/vault-extract-prompt.md::First Bash call: read each frozen file once --> <!-- @manual -->
+4. Both Vault-extract contracts treat the archive as provenance-only machine output and never author a semantic chunk from it. <!-- @impl: preseed/agents/claude/plugins/codeflare-vault/scripts/vault-extract-prompt.md::List files changed since last successful extraction --> <!-- @impl: preseed/agents/pi/prompts/vault-extract-prompt.md::Execution budget --> <!-- @manual -->
 5. Vault operation guidance forbids Claude and Pi from editing the machine archive or deleting captures. <!-- @impl: preseed/agents/claude/skills/vault-operations/SKILL.md::Hard rules (NEVER) --> <!-- @impl: preseed/agents/pi/skills/vault-operations/SKILL.md::Hard rules (NEVER) --> <!-- @manual -->
 
 **Constraints:**

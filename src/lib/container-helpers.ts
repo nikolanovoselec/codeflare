@@ -87,6 +87,7 @@ export interface HealthData {
   prewarmReady?: boolean;
   nativeTerminalStartup?: { generation: number; status: 'pending' | 'question' | 'ready' | 'failed' };
   initFlagObserved?: boolean;
+  requiredRestoreVerified?: boolean;
   terminalServiceReady?: boolean;
   editorReady?: boolean;
   editorReadyTimedOut?: boolean;

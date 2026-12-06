@@ -95,6 +95,28 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     for (const client of wss.clients) client.terminate();
   });
 
+  const attentionClients = new Map<WebSocket, { attachment: string | undefined; sent?: string }>();
+  function updateWorkflowState(only?: WebSocket): void {
+    if (!attentionClients.size) return;
+    const attachment = runtime.attachment;
+    const state = runtime.workflowState(attachment);
+    const snapshot = state && JSON.stringify({ type: 'workflow-state', ...state });
+    const deliver = (client: WebSocket, view: { attachment: string | undefined; sent?: string }) => {
+      if (client.readyState !== WebSocket.OPEN) return;
+      if (view.attachment !== attachment || (!snapshot && view.sent) || client.bufferedAmount > maxBody) {
+        client.terminate();
+      } else if (snapshot && snapshot !== view.sent) {
+        view.sent = snapshot;
+        client.send(snapshot);
+      }
+    };
+    if (only) {
+      const view = attentionClients.get(only);
+      if (view) deliver(only, view);
+    } else for (const [client, view] of attentionClients) deliver(client, view);
+  }
+  runtime.onWorkflowChange(() => updateWorkflowState());
+
   function route(req: IncomingMessage): URL | undefined {
     const raw = req.url;
     if (closed || req.headers['x-codeflare-pi-generation'] !== String(runtime.generation) || !raw?.startsWith(prefix)) return;
@@ -240,6 +262,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     let snapshotStockReceivedMs: number | null = null;
     let snapshotHeadersMs: number | null = null;
     let dispatched = false;
+    let stockHeadersReceived = false;
     let upstreamSettled = false;
     let detachedDeadlineReached = false;
     let privateDeadline: AbortSignal | undefined;
@@ -371,6 +394,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         }
         throw error;
       });
+      stockHeadersReceived = true;
       if (detached) dialogResponse = result;
       if (measureSnapshot) {
         snapshotHeadersMs = elapsed();
@@ -481,7 +505,9 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
           : privateDeadline?.aborted ? 'timeout'
           : code === 'ECONNREFUSED' || code === 'ECONNRESET' || code === 'EPIPE' ? 'connection'
           : 'unclassified';
-        send(res, 503, { error: 'Chat service unavailable' }, { 'x-codeflare-pi-web-failure': cause });
+        const stage = !dispatched ? 'before-stock-dispatch' : stockHeadersReceived ? 'after-stock-headers' : 'awaiting-stock-headers';
+        send(res, 503, { error: 'Chat service unavailable' }, { 'x-codeflare-pi-web-failure': cause,
+          ...(endpoint === 'abort' && req.method === 'POST' && { 'x-codeflare-pi-web-stop-stage': stage }) });
       } else res.destroy();
     } finally {
       cleanupDetachedDialog?.();
@@ -521,6 +547,9 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
           } catch { /* Invalid frames do not affect the queue. */ }
         });
         session.attachAttentionClient(client);
+        attentionClients.set(client, { attachment });
+        client.once('close', () => attentionClients.delete(client));
+        updateWorkflowState(client);
       });
       return;
     }

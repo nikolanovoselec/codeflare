@@ -542,7 +542,25 @@ export function hasVaultBootstrapCookie(request: Request): boolean {
  *
  * Implements REQ-VAULT-015 AC1.
  */
-function isFilteredVaultListingName(name: string): boolean {
+function isAgentMemoryName(name: string): boolean {
+  return name === 'Memory' || name.startsWith('Memory/');
+}
+
+/** Root agent memory is not part of the browser's Vault space, even for stale clients. */
+export function isAgentMemoryVaultPath(remainingPath: string): boolean {
+  let path: string;
+  try { path = decodeURIComponent(remainingPath); }
+  catch { return false; } // The upstream file router rejects invalid path escapes.
+  const segments: string[] = [];
+  for (const segment of path.split('/')) {
+    if (segment === '..') segments.pop();
+    else if (segment && segment !== '.') segments.push(segment);
+  }
+  const offset = segments[0] === '.fs' ? 1 : 0;
+  return isAgentMemoryName(segments.slice(offset).join('/'));
+}
+
+function isGeneratedVaultListingName(name: string): boolean {
   if (name.startsWith('graphify-out/')) return true;
   // Machine-owned session-capture memory. The capture pipeline rewrites
   // Raw/Sessions/ every ~15 messages; leaving it in the SB client listing made
@@ -556,7 +574,7 @@ function isFilteredVaultListingName(name: string): boolean {
 
 /**
  * Guard for client-originated mutations to filtered (machine-owned) paths.
- * Those paths are hidden from the client listing (isFilteredVaultListingName),
+ * Those paths are hidden from the client listing (isGeneratedVaultListingName),
  * so a client that stops seeing them on refresh could emit a sync-delete;
  * rejecting mutating methods to them keeps the on-disk memory the capture
  * pipeline owns safe. Reads (GET/HEAD) pass through untouched. The capture
@@ -566,7 +584,7 @@ function isFilteredVaultListingName(name: string): boolean {
 export function isFilteredVaultMutation(method: string, remainingPath: string): boolean {
   const m = method.toUpperCase();
   if (m !== 'PUT' && m !== 'DELETE' && m !== 'PATCH' && m !== 'POST') return false;
-  return isFilteredVaultListingName(remainingPath.replace(/^\/+/, ''));
+  return isGeneratedVaultListingName(remainingPath.replace(/^\/+/, ''));
 }
 
 export function filterVaultFsListing(body: string): string {
@@ -577,7 +595,7 @@ export function filterVaultFsListing(body: string): string {
       if (entry == null || typeof entry !== 'object') return true;
       const name = (entry as { name?: unknown }).name;
       if (typeof name !== 'string') return true;
-      return !isFilteredVaultListingName(name);
+      return !isAgentMemoryName(name) && !isGeneratedVaultListingName(name);
     });
     // Pass through the original body byte-for-byte when nothing was
     // filtered so any upstream ETag / cache-validation key the SB

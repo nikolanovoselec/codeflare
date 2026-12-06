@@ -255,6 +255,8 @@ describe('Claude marker-or-dialog ingress', () => {
       assert.match(delivery, /Execute this fresh contextual round now/);
       assert.match(delivery, /launch public ci-monitor/);
       assert.match(delivery, /output_file|codeflare-pr-42/);
+      assert.match(delivery, /\| FINDING \| VALIDITY \| PROPOSED FIX \| PROPORTIONALITY \| MINIMAL DECISION \|\n\|---\|---\|---\|---\|---\|/);
+      assert.match(delivery, /Include one row per finding across all required lanes; omit filler rows for clean lanes\./);
       assert.match(delivery, /verify that it is evidence-backed and in scope/);
       assert.match(delivery, /judge the finding separately from its proposed fix/);
       assert.match(delivery, /reject unsupported or overengineered proposals/);

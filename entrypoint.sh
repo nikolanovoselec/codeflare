@@ -555,6 +555,17 @@ RCLONE_FILTERS_COMMON=(
     --filter "- .pi/agent/sessions/**.conflict*"
     --filter "- .pi/agent/sessions/**/tasks/**"
 
+    # Pi settings are local, including the startup-owned Smart Compact profile.
+    # Ignore any projection left by earlier builds, too.
+    --filter "- /.pi/agent/settings.json"
+    --filter "- /.pi/agent/settings.json.rclonelink"
+    --filter "- /.pi/agent/settings.sync.json"
+    --filter "- /.pi/agent/settings.sync.json.rclonelink"
+    --filter "- /.pi/agent/settings.json.lock/"
+    --filter "- /.pi/agent/settings.json.lock/**"
+    --filter "- /.pi/agent/.settings.json.*.tmp"
+    --filter "- /.pi/agent/.pi-settings-sync-*.tmp"
+
     # Pi — retired Codeflare review extensions. Exclude exact managed paths so stale
     # R2 copies cannot be restored after the local startup migration removes them.
     --filter "- .pi/agent/extensions/review-job-helpers.ts"
@@ -1174,8 +1185,8 @@ initial_sync_from_r2() {
         return 0
     elif [ $SYNC_RESULT -eq 124 ]; then
         SYNC_ERROR="rclone sync timed out after ${SYNC_TIMEOUT}s"
-        echo "[entrypoint] WARNING: $SYNC_ERROR (continuing anyway)"
-        return 124  # Ordinary startup may proceed, but this does not authorize Hermes.
+        echo "[entrypoint] WARNING: $SYNC_ERROR"
+        return 124
     else
         SYNC_ERROR="rclone sync R2→local failed with code $SYNC_RESULT"
         echo "[entrypoint] WARNING: $SYNC_ERROR"
@@ -3217,9 +3228,15 @@ init_user_vault() {
 # MAIN EXECUTION
 # ============================================================================
 
-# Create rclone config (may fail if R2 vars missing, that's OK)
+# A previous boot cannot authorize this boot's prewarm or final sync.
+rm -f "$CODEFLARE_RUNTIME_ROOT/services/r2-restore-complete" "$SYNC_RUNTIME_DIR/bisync-initialized"
+# Startup without R2 configuration remains supported.
 if create_rclone_config; then
     RCLONE_CONFIG_RESULT=0
+elif [ -n "${R2_BUCKET_NAME:-}" ] && [ -n "${R2_ENDPOINT:-}" ] \
+    && [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ]; then
+    echo "[entrypoint] ERROR: required R2 configuration failed; workspace startup blocked" >&2
+    exit 1
 else
     RCLONE_CONFIG_RESULT=1
 fi
@@ -3235,6 +3252,10 @@ init_sync_log
 # for sync + prewarm) while moving the slow init work off the port-wait path.
 # ============================================================================
 export CODEFLARE_INIT_FLAG_FILE=$CODEFLARE_RUNTIME_ROOT/services/init-complete
+unset CODEFLARE_R2_RESTORE_FLAG_FILE
+if [ "$RCLONE_CONFIG_RESULT" -eq 0 ] && [ "${CODEFLARE_OPERATOR_SESSION:-}" != true ]; then
+    export CODEFLARE_R2_RESTORE_FLAG_FILE="$CODEFLARE_RUNTIME_ROOT/services/r2-restore-complete"
+fi
 export CODEFLARE_POLICY_STATUS_FILE=$CODEFLARE_RUNTIME_ROOT/services/managed-policy-status
 rm -f "$CODEFLARE_INIT_FLAG_FILE" "$CODEFLARE_POLICY_STATUS_FILE" "$SYNC_RUNTIME_DIR/hermes-ready" \
     "$SYNC_RUNTIME_DIR/hermes-restore-verified" "$SYNC_RUNTIME_DIR/hermes-restore-synced" "$SYNC_RUNTIME_DIR/hermes-disabled-at-startup" \
@@ -3260,7 +3281,7 @@ export_enterprise_ca_environment() {
 
 # A retry only serves the existing private merge operation. No workspace
 # restore, bisync daemon, editor or terminal is started for this runtime.
-if { [ "${ENTERPRISE_MODE:-}" = active ] || [ "${CODEFLARE_HERMES_CONSOLIDATION:-}" = active ]; } && [ -n "${CODEFLARE_HERMES_RETRY_SNAPSHOT:-}" ]; then
+if { [ "${ENTERPRISE_MODE:-}" = active ] || [ "${CODEFLARE_HERMES_CONSOLIDATION:-}" = active ]; } && [ -n "${CODEFLARE_HERMES_RETRY_SOURCE_GENERATION:-}${CODEFLARE_HERMES_RETRY_SNAPSHOT:-}" ]; then
     cd /app/host || exit 1
     if [ -f "$CF_CA_SRC" ]; then
         # Node's extra CA does not cover the rclone subprocess.
@@ -3369,15 +3390,16 @@ run_initial_r2_restore() {
         # Use && / || to prevent set -e from killing the script on non-zero exit
         wait $SYNC_PID && STEP1_RESULT=0 || STEP1_RESULT=$?
 
-        if [ "$STEP1_RESULT" -eq 0 ] || [ "$STEP1_RESULT" -eq 124 ]; then
-            mkdir -p "$USER_WORKSPACE"
-        fi
-        if [ "$STEP1_RESULT" -eq 0 ]; then
-            update_sync_status "success" "null"
-        else
+        if [ "$STEP1_RESULT" -ne 0 ]; then
             update_sync_status "failed" "${SYNC_ERROR:-Restore incomplete}"
-            # Continue anyway - servers should still start
+            echo "[entrypoint] ERROR: required R2 restore did not complete; workspace startup blocked" >&2
+            return "$STEP1_RESULT"
         fi
+        mkdir -p "$USER_WORKSPACE"
+        if [ -n "${CODEFLARE_R2_RESTORE_FLAG_FILE:-}" ]; then
+            touch "$CODEFLARE_R2_RESTORE_FLAG_FILE" || return 1
+        fi
+        update_sync_status "success" "null"
     else
         update_sync_status "skipped" "$SYNC_ERROR"
     fi
@@ -4143,7 +4165,13 @@ function identity(source) {
   return source.replace(/@[^/@]+$/, '');
 }
 let settings = {};
-try { settings = JSON.parse(fs.readFileSync(path, 'utf8')); } catch { settings = {}; }
+let settingsMissing = false;
+try { settings = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(path))); }
+catch (error) {
+  if (error.code !== 'ENOENT') process.exit(1);
+  settingsMissing = true;
+}
+if (!settings || typeof settings !== 'object' || Array.isArray(settings)) process.exit(1);
 const existing = Array.isArray(settings.packages) ? settings.packages : [];
 const byName = new Map();
 for (const spec of existing) {
@@ -4180,13 +4208,17 @@ const extensions = Array.isArray(settings.extensions)
   ? settings.extensions.filter(item => !managedReviewPaths.includes(item) && !nativeMcpPaths.has(item)
     && item !== obsoleteHermesExclusion
     && !(typeof item === 'string' && managedMcpIdentity(item.replace(/^[+!-]/, '')))) : [];
-fs.writeFileSync(path, JSON.stringify({ tuiMode: 'regular', ...settings, quietStartup: 'header', packages: [...byName.values()],
-  extensions: [...extensions, '-builtin:mcp', ...reviewExclusions] }, null, 2) + '\n');
+try {
+  fs.writeFileSync(path, JSON.stringify({ tuiMode: 'regular', ...settings, quietStartup: 'header', packages: [...byName.values()],
+    extensions: [...extensions, '-builtin:mcp', ...reviewExclusions] }, null, 2) + '\n', { flag: settingsMissing ? 'wx' : 'w' });
+} catch { process.exit(1); }
 NODE
 }
 
 warm_pi_npm_dependencies() {
+    PI_PACKAGE_INVENTORY_READY=0
     configure_pi_packages_and_review_inventory || return 1
+    PI_PACKAGE_INVENTORY_READY=1
 
     local pi_npm_preseed="${PI_NPM_PRESEED:-/opt/codeflare/pi-agent/npm}"
     local pi_npm_dir="${PI_NPM_DIR:-$USER_HOME/.pi/agent/npm}"
@@ -4605,7 +4637,7 @@ PI_MCP_MIGRATION
         echo "[entrypoint] WARNING: Pi MCP config migration skipped; user files preserved"
     fi
 }
-configure_pi_mcp_adapter
+if [ "${PI_PACKAGE_INVENTORY_READY:-0}" = 1 ]; then configure_pi_mcp_adapter; fi
 
 # Instance-managed portal connections are applied only at eligible Pi startup.
 # The merge owns its recorded registrations, never user OAuth grants or other servers.
@@ -4809,6 +4841,21 @@ CA_TRUST_EOF
     fi
 
     # Managed Pi cleanup: remove only Codeflare-owned configuration.
+    # jq accepts multiple JSON values and syntax Pi's parser rejects. Give it
+    # only the exact bytes already validated as one settings object.
+    transform_enterprise_pi_settings() {
+        local file="$1"
+        shift
+        node - "$file" <<'NODE' | jq "$@"
+const fs = require('node:fs');
+try {
+  const bytes = fs.readFileSync(process.argv[2]);
+  const settings = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) process.exit(1);
+  process.stdout.write(bytes);
+} catch { process.exit(1); }
+NODE
+    }
     clear_enterprise_pi_configuration() {
         local file tmp
         file="$USER_HOME/.pi/agent/models.json"
@@ -4816,10 +4863,11 @@ CA_TRUST_EOF
             tmp=$(mktemp "${file}.XXXXXX") || return 0
             jq 'del(.providers["codeflare-gateway"])' "$file" > "$tmp" 2>/dev/null && mv "$tmp" "$file" || rm -f "$tmp"
         fi
+        [ "${1:-0}" = 0 ] || return 0
         file="$USER_HOME/.pi/agent/settings.json"
         if [ -f "$file" ]; then
             tmp=$(mktemp "${file}.XXXXXX") || return 0
-            jq 'if .defaultProvider == "codeflare-gateway" then del(.defaultProvider,.defaultModel,.defaultThinkingLevel) else . end' "$file" > "$tmp" 2>/dev/null && mv "$tmp" "$file" || rm -f "$tmp"
+            transform_enterprise_pi_settings "$file" 'if .defaultProvider == "codeflare-gateway" then del(.defaultProvider,.defaultModel,.defaultThinkingLevel) else . end' > "$tmp" 2>/dev/null && mv "$tmp" "$file" || rm -f "$tmp"
         fi
     }
     # End managed Pi cleanup.
@@ -5110,6 +5158,8 @@ COPILOT_BYOK_EOF
             + (if $thinking == "" then {} else {defaultThinkingLevel:$thinking} end)') || PI_GATEWAY_CONFIG_OK=0
     fi
     PI_MODELS_STAGE=$(mktemp "${PI_MODELS_JSON}.XXXXXX") || PI_GATEWAY_CONFIG_OK=0
+    PI_SETTINGS_CREATE=1
+    if [ -f "$PI_SETTINGS_JSON" ]; then PI_SETTINGS_CREATE=0; fi
     PI_SETTINGS_STAGE=$(mktemp "${PI_SETTINGS_JSON}.XXXXXX") || PI_GATEWAY_CONFIG_OK=0
     if [ "$PI_GATEWAY_CONFIG_OK" = "1" ]; then
         if [ -f "$PI_MODELS_JSON" ]; then
@@ -5117,32 +5167,45 @@ COPILOT_BYOK_EOF
         else
             printf '%s\n' "$PI_PROVIDER_CONFIG" > "$PI_MODELS_STAGE" || PI_GATEWAY_CONFIG_OK=0
         fi
-        if [ -f "$PI_SETTINGS_JSON" ]; then
+        if [ "$PI_SETTINGS_CREATE" = 0 ]; then
             if [ "${ENTERPRISE_PI_PERSONAL_PROVIDERS:-false}" = "true" ] \
                 && [ "${ENTERPRISE_PI_DEFAULT_SOURCE:-managed}" = "pi-native" ] \
                 && [ "${CODEFLARE_OPERATOR_SESSION:-}" != "true" ]; then
                 # Retain saved native defaults, but remove a previous managed pin
                 # so Pi's normal native selection can honor the new default source.
-                jq 'if .defaultProvider == "codeflare-gateway" then del(.defaultProvider,.defaultModel,.defaultThinkingLevel) else . end' "$PI_SETTINGS_JSON" > "$PI_SETTINGS_STAGE" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
+                transform_enterprise_pi_settings "$PI_SETTINGS_JSON" 'if .defaultProvider == "codeflare-gateway" then del(.defaultProvider,.defaultModel,.defaultThinkingLevel) else . end' > "$PI_SETTINGS_STAGE" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
             else
-                jq --argjson cfg "$PI_SETTINGS_CFG" 'del(.defaultThinkingLevel) * $cfg' "$PI_SETTINGS_JSON" > "$PI_SETTINGS_STAGE" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
+                transform_enterprise_pi_settings "$PI_SETTINGS_JSON" --argjson cfg "$PI_SETTINGS_CFG" 'del(.defaultThinkingLevel) * $cfg' > "$PI_SETTINGS_STAGE" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
             fi
-        elif [ "${ENTERPRISE_PI_PERSONAL_PROVIDERS:-false}" = "true" ] \
-            && [ "${ENTERPRISE_PI_DEFAULT_SOURCE:-managed}" = "pi-native" ] \
-            && [ "${CODEFLARE_OPERATOR_SESSION:-}" != "true" ]; then
-            printf '%s\n' '{}' > "$PI_SETTINGS_STAGE" || PI_GATEWAY_CONFIG_OK=0
+        elif [ -e "$PI_SETTINGS_JSON" ] || [ -L "$PI_SETTINGS_JSON" ]; then
+            PI_GATEWAY_CONFIG_OK=0
         else
-            printf '%s\n' "$PI_SETTINGS_CFG" > "$PI_SETTINGS_STAGE" || PI_GATEWAY_CONFIG_OK=0
+            if [ "${ENTERPRISE_PI_PERSONAL_PROVIDERS:-false}" = "true" ] \
+                && [ "${ENTERPRISE_PI_DEFAULT_SOURCE:-managed}" = "pi-native" ] \
+                && [ "${CODEFLARE_OPERATOR_SESSION:-}" != "true" ]; then
+                printf '%s\n' '{}' > "$PI_SETTINGS_STAGE" || PI_GATEWAY_CONFIG_OK=0
+            else
+                printf '%s\n' "$PI_SETTINGS_CFG" > "$PI_SETTINGS_STAGE" || PI_GATEWAY_CONFIG_OK=0
+            fi
         fi
     fi
     if [ "$PI_GATEWAY_CONFIG_OK" = "1" ]; then
-        mv "$PI_MODELS_STAGE" "$PI_MODELS_JSON" && mv "$PI_SETTINGS_STAGE" "$PI_SETTINGS_JSON" || PI_GATEWAY_CONFIG_OK=0
+        if ! mv "$PI_MODELS_STAGE" "$PI_MODELS_JSON"; then
+            PI_GATEWAY_CONFIG_OK=0
+        elif [ "$PI_SETTINGS_CREATE" = 1 ]; then
+            # The stage is adjacent. A hard link publishes the complete file
+            # atomically without replacing a settings entry that appeared meanwhile.
+            ln -T -- "$PI_SETTINGS_STAGE" "$PI_SETTINGS_JSON" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
+        else
+            mv "$PI_SETTINGS_STAGE" "$PI_SETTINGS_JSON" || PI_GATEWAY_CONFIG_OK=0
+        fi
     fi
     rm -f "$PI_MODELS_STAGE" "$PI_SETTINGS_STAGE"
     if [ "$PI_GATEWAY_CONFIG_OK" = "1" ]; then
         echo "[entrypoint] Enterprise Mode: Pi configuration applied (requested default source=${ENTERPRISE_PI_DEFAULT_SOURCE:-managed}, catalog=$ENTERPRISE_ROUTE_CATALOG)"
     else
-        clear_enterprise_pi_configuration
+        # Never clean up settings when the initial check found no regular file.
+        clear_enterprise_pi_configuration "$PI_SETTINGS_CREATE"
         echo "[entrypoint] WARNING: could not apply Pi enterprise gateway config; managed Pi routes unavailable — container stays up"
     fi
     # --- Pi configuration end ---
@@ -6015,7 +6078,7 @@ complete_managed_curation_startup() {
     # Step 2: Establish bisync baseline IN BACKGROUND (don't block startup)
     # Runs AFTER all file modifications (.claude.json, .claude/settings.json,
     # .codex/version.json, .bashrc tab autostart) to avoid hash mismatches from files changing during --resync.
-    if [ "$RCLONE_CONFIG_RESULT" -eq 0 ] && { [ "${STEP1_RESULT:-1}" -eq 0 ] || [ "${STEP1_RESULT:-1}" -eq 124 ]; }; then
+    if [ "$RCLONE_CONFIG_RESULT" -eq 0 ] && [ "${STEP1_RESULT:-1}" -eq 0 ]; then
         (
             # REQ-STOR-017: deprioritize ALL background init (bisync --resync baseline, vault
             # seed, sync/vault daemons) so it yields CPU and disk priority to the pi PTY
@@ -6031,10 +6094,12 @@ complete_managed_curation_startup() {
             if establish_bisync_baseline; then
                 BASELINE_SUCCEEDED=1
                 echo "[entrypoint] Bisync baseline established, starting daemon..."
-            elif [ "$?" -eq 124 ]; then
-                echo "[entrypoint] Bisync baseline did not complete successfully; session compaction deferred" | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log
             else
-                echo "[entrypoint] WARNING: Bisync baseline failed — starting daemon anyway (daemon has its own recovery)" | tee -a $CODEFLARE_RUNTIME_ROOT/sync/sync.log
+                case $? in
+                    124) echo "[entrypoint] Bisync baseline did not complete successfully; session compaction deferred" | tee -a "$CODEFLARE_RUNTIME_ROOT/sync/sync.log" ;;
+                    65) update_sync_status "failed" "$SYNC_ERROR" ;;
+                    *) echo "[entrypoint] WARNING: Bisync baseline failed — starting daemon anyway (daemon has its own recovery)" | tee -a "$CODEFLARE_RUNTIME_ROOT/sync/sync.log" ;;
+                esac
             fi
             # ----------------------------------------------------------------------
             # Vault skeleton + global graph seed (REQ-MEMORY-100, REQ-MEMORY-105)

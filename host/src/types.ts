@@ -149,6 +149,7 @@ export interface HealthResponse {
   readonly prewarmReady: boolean;
   readonly nativeTerminalStartup?: { generation: number; status: 'pending' | 'question' | 'ready' | 'failed' };
   readonly initFlagObserved: boolean;
+  readonly requiredRestoreVerified?: boolean;
   readonly terminalServiceReady: boolean;
   readonly editorReady: boolean;
   readonly editorReadyTimedOut: boolean;

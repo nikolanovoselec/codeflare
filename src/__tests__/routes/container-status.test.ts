@@ -377,29 +377,56 @@ describe('Container Status Routes', () => {
       expect(await probe()).toMatchObject({ stage: 'ready', generation: 1, details: { effectivePiSurface: 'terminal' } });
     });
 
-    it('REQ-SESSION-017 AC4: becomes ready after degraded prewarm while retaining failed sync status', async () => {
+    it.each(['chat', 'vscode'].flatMap(surface => ['pending', 'syncing', 'failed'].map(saveStatus => [surface, saveStatus] as const)))
+    ('keeps %s startup nonfatal after verified restore with a %s save', async (surface, saveStatus) => {
+      const id = 'abcdef1234567890abcdef12';
+      const app = createStatusApp();
+      mockKV._set(`session:test-bucket:${id}`, { id, name: 'Pi', status: 'running', lifecycleGeneration: 1,
+        workspace: surface === 'vscode' ? 'vscode' : 'terminal', terminalMode: 'classic', agentType: 'pi', piSurface: 'chat' });
+      testState.container!.getState.mockResolvedValue({ status: 'running' });
+      let health = { syncStatus: 'failed', syncError: 'Required restore failed', requiredRestoreVerified: false,
+        initFlagObserved: false, terminalServiceReady: false, prewarmReady: false, editorReady: false };
+      testState.container!.fetch.mockImplementation(async () => Response.json(health));
+      const probe = async () => (await app.request(`/container/startup-status${sessionQuery}`)).json();
+      expect(await probe()).toMatchObject({ stage: 'error' });
+      const syncError = saveStatus === 'failed' ? 'Save incomplete' : '';
+      const details = { syncStatus: saveStatus, ...(syncError ? { syncError } : {}) };
+      health = { ...health, syncStatus: saveStatus, syncError, requiredRestoreVerified: true, initFlagObserved: true };
+      expect(await probe()).toMatchObject({ stage: surface === 'chat' ? 'verifying' : 'mounting', details });
+      health = { ...health, terminalServiceReady: true, editorReady: true };
+      expect(await probe()).toMatchObject({ stage: 'ready', details });
+    });
+
+    it('REQ-SESSION-017 AC4: Terminal retains a failed save while prewarming', async () => {
       const app = createStatusApp();
       testState.container!.getState.mockResolvedValue({ status: 'running' });
-      let prewarmReady = false;
-      testState.container!.fetch.mockImplementation(async (request: Request) =>
-        new Response(JSON.stringify(request.url.endsWith('/sessions') ? [] : {
-          status: 'ok', syncStatus: 'failed', syncError: 'R2 bucket not accessible', prewarmReady,
-        }), { status: 200 }));
+      const syncError = 'Save incomplete';
+      const health = { syncStatus: 'failed', syncError, requiredRestoreVerified: true,
+        initFlagObserved: true, terminalServiceReady: true, prewarmReady: false };
+      testState.container!.fetch.mockImplementation(async () => Response.json(health));
+      const probe = async () => (await app.request(`/container/startup-status${sessionQuery}`)).json();
+      const details = { syncStatus: 'failed', syncError, terminalServerOk: true };
+      expect(await probe()).toMatchObject({ stage: 'mounting', details });
+      health.prewarmReady = true;
+      expect(await probe()).toMatchObject({ stage: 'ready', details });
+    });
 
-      const warming = await app.request(`/container/startup-status${sessionQuery}`);
-      expect(warming.status).toBe(200);
-      expect(await warming.json()).toMatchObject({
-        stage: 'mounting', progress: 90,
-        details: { syncStatus: 'failed', terminalServerOk: true },
-      });
-
-      prewarmReady = true;
-      const ready = await app.request(`/container/startup-status${sessionQuery}`);
-      expect(ready.status).toBe(200);
-      expect(await ready.json()).toMatchObject({
-        stage: 'ready', progress: 100,
-        details: { syncStatus: 'failed', syncError: 'R2 bucket not accessible', healthServerOk: true, terminalServerOk: true },
-      });
+    it('REQ-SESSION-017 AC4: current Host blocks failed restore and preserves later sync failure in Ready', async () => {
+      const app = createStatusApp();
+      testState.container!.getState.mockResolvedValue({ status: 'running' });
+      const syncError = 'R2 bucket not accessible';
+      let health = { syncStatus: 'failed', syncError, terminalServiceReady: false, prewarmReady: false };
+      testState.container!.fetch.mockImplementation(async () => Response.json(health));
+      const probe = async () => {
+        const response = await app.request(`/container/startup-status${sessionQuery}`);
+        expect(response.status).toBe(200);
+        return response.json();
+      };
+      expect(await probe()).toMatchObject({ stage: 'error', error: syncError, details: { syncStatus: 'failed', syncError } });
+      health = { syncStatus: 'success', syncError: '', terminalServiceReady: true, prewarmReady: true };
+      expect(await probe()).toMatchObject({ stage: 'ready', details: { syncStatus: 'success' } });
+      health = { ...health, syncStatus: 'failed', syncError };
+      expect(await probe()).toMatchObject({ stage: 'ready', details: { syncStatus: 'failed', syncError, terminalServerOk: true } });
     });
 
     it.each(['success', 'failed'])('shows a restore warning independently of %s sync', async syncStatus => {

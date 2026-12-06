@@ -45,6 +45,14 @@ export function patchPiWebUserText(source) {
   return replaceReviewed(source, [[boundary, next]]);
 }
 
+export function patchPiWebReviewTriage(source) {
+  // Stock projects custom messages as SYSTEM rows, which embedded Chat hides.
+  // Stock already discards display:false and omits display on saved visible rows.
+  const row = 'return[fd({role:`system`,parts:[{type:`customMessage`,customType:a,content:r,';
+  return replaceReviewed(source, [[row, row.replace('role:`system`',
+    'role:a===`pr-boundary-triage-report`||a===`pr-boundary-triage-correction`?`assistant`:`system`')]]);
+}
+
 function patchPiWebFilesChevron(source) {
   // While the pane is closed, the derived split state stays false on resize.
   // The tabs still need the raw desktop breakpoint to render the expand button.
@@ -223,11 +231,15 @@ function patchPiWebStartupReads(source) {
   const terminal = `(${embedded}&&t.id===\`workspace.terminal\`)`;
   const badge = 'badge:i=>this.isContributionActive(e,n,i.machine.id,r)?t.badge?.(c(i)):void 0';
   const invalidate = 'onInvalidate:i=>this.isContributionActive(e,n,i.machine.id,r)?t.onInvalidate?.(c(i)):void 0';
+  // Workspace deletion is a standalone Terminal feature. Skip its shared
+  // refresh entry point, including on browser resume, without widening Host access.
+  const deletionRuns = 'async refreshWorkspaceDeletionRuns(){let e=M(this.state),t=this.state.selectedProject,n=vR(this.state);if(';
   return replaceReviewed(source, [
     [earlyInbox, `(${embedded}||${inbox}),this.selectedSessionRefreshes.request(t,async()=>`],
     [endSnapshot, `this.selectedSessionRecoveryTarget===e&&(this.selectedSessionRecoveryTarget=void 0)}}if(${embedded}&&this.isCurrentRefreshTarget(e))void this.refreshSessionNotifications(e.session,e.machineId)}).catch(t=>`],
     [badge, badge.replace('=>', `=>!${terminal}&&`)],
     [invalidate, invalidate.replace('=>', `=>!${terminal}&&`)],
+    [deletionRuns, `${deletionRuns}${embedded}||`],
   ]);
 }
 
@@ -267,7 +279,7 @@ const updateHistory = 'updated(e){const handoff=this.codeflarePendingHandoff;';
 const notifyHistory = updateHistory + 'if(e.has(`historyReady`)||e.has(`sessionId`))this.dispatchEvent(new Event(`codeflare-transcript-readiness`,{bubbles:!0,composed:!0}));';
 const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebDialogDismissal,
   patchPiWebManualAnswerHandoff, patchPiWebFilesChevron, patchPiWebStartupDiscovery, patchPiWebStartupReads,
-  patchPiWebSnapshotRecovery].reduce((asset, patch) => patch(asset), source);
+  patchPiWebSnapshotRecovery, patchPiWebReviewTriage].reduce((asset, patch) => patch(asset), source);
 const patched = replaceReviewed(chromePatched, [[readiness, reflectedReadiness], [updateHistory, notifyHistory]]);
 function patchPiWebStartupDocument(documentSource) {
   const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));

@@ -13,7 +13,7 @@ import { getBucketOwnerStub } from '../../lib/access';
 import { NotFoundError, ValidationError } from '../../lib/error-types';
 import { fanOutBisyncTrigger } from '../../lib/sync-fanout';
 import { D1SessionRepository } from '../../lib/session-repository';
-import { mergeNeedsRetry, shutdownProjection } from '../../lib/session-shutdown';
+import { hasConfirmedRetrySnapshot, mergeNeedsRetry, shutdownProjection } from '../../lib/session-shutdown';
 import { maybeQueueShutdown } from './shutdown';
 import type { SessionStopRequest } from '../../container/container-lifecycle';
 import { getPreferencesKey, getTimekeeperKey, getUtcDateString, getUtcMonthString } from '../../lib/kv-keys';
@@ -289,15 +289,18 @@ app.post('/:id/retry-memory-consolidation', sessionStopRateLimiter, async (c) =>
     await getBucketStorageOwner(c.env, session.ownerKey).wakeHermesShutdownQueue(session.ownerKey);
     return c.json({ error: 'Previous publication is being checked; no new merge was started' }, 409);
   }
-  if (session.lifecycleState !== 'stopped' || !session.shutdown?.snapshotId) {
+  if (session.lifecycleState !== 'stopped' || !session.shutdown || (!mergeNeedsRetry(session.shutdown)
+      && !(session.shutdown.phase === 'queued' && session.shutdown.sourceGeneration !== undefined))) {
     return c.json({ error: 'Headless memory consolidation is not available for this session' }, 409);
   }
-  if (session.shutdown.snapshotUnavailable
-    || !await getBucketOwnerStub(c.env, session.ownerKey).hermesStoreRetained(session.ownerKey, id)) {
+  if (!await getBucketOwnerStub(c.env, session.ownerKey).hermesStoreRetained(session.ownerKey, id)) {
     if (!session.shutdown.snapshotUnavailable && mergeNeedsRetry(session.shutdown)) {
       await repository.updateShutdown(session, { ...session.shutdown, snapshotUnavailable: true });
     }
     return c.json({ error: 'Saved memory is no longer available for consolidation' }, 409);
+  }
+  if (!hasConfirmedRetrySnapshot(session.shutdown)) {
+    return c.json({ error: 'No confirmed checkpoint is available for Retry. Resume the session instead.' }, 409);
   }
   const accepted = await getBucketStorageOwner(c.env, session.ownerKey).enqueueHermesShutdown({
     bucket: session.ownerKey, sessionId: id, generation: session.lifecycleGeneration, delete: session.shutdown.delete, retry: true,

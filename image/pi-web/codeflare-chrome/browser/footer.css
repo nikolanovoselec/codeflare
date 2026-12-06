@@ -1,4 +1,5 @@
-/* Pi Web v1.202611.5 renders cost immediately after context and before queued count. */
+/* Pinned Pi Web puts cumulative input and output before context, and cost before queued count. */
+:host(status-bar[slot="status"]) .bar > span:nth-child(-n+2):has(~ span.context),
 :host(status-bar[slot="status"]) .bar > span.context + span:nth-child(4) {
   display: none;
 }
@@ -62,6 +63,29 @@
   outline-color: var(--codeflare-prompt-focus, var(--pi-accent));
 }
 
+:host(prompt-editor) .codeflare-workflow-button[aria-pressed="true"] {
+  background-color: color-mix(in srgb, var(--codeflare-prompt-focus, var(--pi-accent)) 25%, transparent);
+  color: var(--pi-text);
+}
+
+/* Match the stock Reasoning gauge's inactive bars. */
+:host(prompt-editor) .codeflare-workflow-button[aria-pressed="false"] > svg {
+  opacity: .28;
+}
+
+:host(prompt-editor) .codeflare-workflow-error:not(:empty) {
+  display: block;
+  padding: 4px 8px;
+  color: var(--pi-danger, var(--pi-fg));
+}
+
+:host(prompt-editor) .codeflare-workflow-button > svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  pointer-events: none;
+}
+
 /* Match the native primary composer toolbar (44px controls, 18px glyphs). */
 :host(prompt-editor) .editor-attach {
   width: 44px;
@@ -97,4 +121,18 @@
   background: var(--pi-bg);
   color: var(--pi-muted);
   font: 12px var(--pi-font, system-ui, sans-serif);
+}
+
+/* Give the fixed controls priority; clip the start of the provider/model label. */
+:host(prompt-editor) .ui-composer-settings:has(> .codeflare-workflow-button) {
+  min-width: 0;
+}
+
+:host(prompt-editor) .ui-composer-settings > .codeflare-workflow-button {
+  flex: none;
+}
+
+:host(prompt-editor) .ui-composer-settings:has(> .codeflare-workflow-button) > [data-composer-action="model"] {
+  direction: rtl;
+  text-align: left;
 }

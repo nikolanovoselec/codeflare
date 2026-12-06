@@ -11,8 +11,9 @@ export type ToolActivationPi = {
 };
 
 type SessionEntry = { type?: string; customType?: string; data?: unknown };
-type SessionContext = {
+export type SessionContext = {
   sessionManager?: {
+    getSessionFile?(): string | undefined;
     getHeader?(): { parentSession?: unknown } | null | undefined;
     getBranch?(): SessionEntry[];
     getEntries?(): SessionEntry[];
@@ -20,7 +21,12 @@ type SessionContext = {
 };
 type InitialToolFilterPi = ToolActivationPi & {
   on(event: string, handler: (event: unknown, ctx: SessionContext) => void): void;
+  events?: { emit(channel: string, data: unknown): void };
 };
+
+export const SUBMIT_REVIEW_TRIAGE = "submit_review_triage";
+export const REQUEST_REVIEW_TRIAGE_EXPOSURE = "codeflare:review-triage-exposure";
+export type ReviewTriageExposureRequest = { ctx: SessionContext; includeTriage(): void };
 
 export type CapabilityMatch = {
   kind: "tool" | "skill";
@@ -151,25 +157,24 @@ function activePlanTools(pi: ToolActivationPi, ctx: SessionContext): string[] | 
   return registeredTools(pi, [...allowedNames, ...PLAN_HELPER_TOOLS]);
 }
 
+function reviewTriageAllowed(ctx: SessionContext, active: ReadonlySet<string>, planActive: boolean): boolean {
+  return !ctx.sessionManager?.getHeader?.()?.parentSession && !planActive
+    && !isExclusiveActiveTool(active, INLINE_EDIT_RESULT_TOOL);
+}
+
+// A Git boundary can open Review after the run's initial filter has fired.
+export function exposeReviewTriageInCurrentRun(pi: ToolActivationPi, ctx: SessionContext): void {
+  if (reviewTriageAllowed(ctx, new Set(pi.getActiveTools()), activePlanTools(pi, ctx) !== undefined)) {
+    activateRegisteredTools(pi, [SUBMIT_REVIEW_TRIAGE]);
+  }
+}
+
 export function registerInitialToolFilter(
   pi: InitialToolFilterPi,
   goalToolVisibility: () => GoalToolVisibility | undefined = configuredGoalToolVisibility,
 ): void {
   const alwaysVisible = goalToolVisibility() === "always";
   const goalTools = () => registeredTools(pi, [...initialActiveTools(pi), ...GOAL_TERMINAL_TOOLS]);
-  const applyOwnedTools = (ctx: SessionContext): boolean => {
-    const planTools = activePlanTools(pi, ctx);
-    if (planTools) {
-      pi.setActiveTools(planTools);
-      return true;
-    }
-    if (alwaysVisible || latestGoalStatus(ctx) !== undefined) {
-      pi.setActiveTools(goalTools());
-      return true;
-    }
-    return false;
-  };
-
   pi.on("before_agent_start", (_event, ctx) => {
     const activeBeforeFilter = new Set(pi.getActiveTools());
     // Inline Chat deliberately narrows the provider to one host-owned result tool.
@@ -180,7 +185,16 @@ export function registerInitialToolFilter(
     // Preserve it and existing parent channels; never activate an absent tool.
     if (typeof parentSession === "string" && parentSession.length > 0 && activeBeforeFilter.has("transcript_trim")
       && [...activeBeforeFilter].every(name => ["transcript_trim", "ask_parent", "notify_parent"].includes(name))) return;
-    if (!applyOwnedTools(ctx)) pi.setActiveTools(initialActiveTools(pi));
+    const planTools = activePlanTools(pi, ctx);
+    const tools = (planTools ?? (alwaysVisible || latestGoalStatus(ctx) !== undefined
+      ? goalTools() : initialActiveTools(pi))).filter(name => name !== SUBMIT_REVIEW_TRIAGE);
+    if (reviewTriageAllowed(ctx, activeBeforeFilter, planTools !== undefined)) {
+      // Query the live owner on the session's event bus; independently loaded
+      // extensions need not share JavaScript module state.
+      const request: ReviewTriageExposureRequest = { ctx, includeTriage: () => { tools.push(SUBMIT_REVIEW_TRIAGE); } };
+      pi.events?.emit(REQUEST_REVIEW_TRIAGE_EXPOSURE, request);
+    }
+    pi.setActiveTools(registeredTools(pi, tools));
   });
 }
 

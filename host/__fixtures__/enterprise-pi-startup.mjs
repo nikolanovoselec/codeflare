@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,7 +40,7 @@ export function extractEnterpriseBlock(entrypoint) {
 
 // Run the real outer startup boundary, including environment initialization, against
 // restored files. No agent is launched and no provider/network request is made.
-export function enterpriseStartup({ reasoning, personalProviders, piDefaultSource, settings, auth, levels = { bedrock_opus: [], [nativeHandle]: nativeLevels } } = {}) {
+export function enterpriseStartup({ reasoning, personalProviders, piDefaultSource, settings, settingsBytes, settingsLink, shellSetup = "", auth, levels = { bedrock_opus: [], [nativeHandle]: nativeLevels } } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'enterprise-pi-startup-'));
   const agentDir = join(home, '.pi/agent');
   mkdirSync(agentDir, { recursive: true });
@@ -51,7 +51,8 @@ export function enterpriseStartup({ reasoning, personalProviders, piDefaultSourc
       models: ['general_usage', 'development'].map((id) => ({ id, name: id, reasoning: true })) },
     'unrelated-provider': siblingProvider,
   } }));
-  if (settings !== null) writeFileSync(settingsPath, JSON.stringify(settings ?? { defaultProvider: 'codeflare-gateway', defaultModel: 'development', defaultThinkingLevel: 'high', theme: 'dark' }));
+  if (settingsLink) symlinkSync(settingsLink, settingsPath);
+  else if (settings !== null) writeFileSync(settingsPath, settingsBytes ?? JSON.stringify(settings ?? { defaultProvider: 'codeflare-gateway', defaultModel: 'development', defaultThinkingLevel: 'high', theme: 'dark' }));
   if (auth !== undefined) writeFileSync(join(agentDir, 'auth.json'), JSON.stringify(auth), { mode: 0o600 });
   const entrypoint = readFileSync(new URL('../../entrypoint.sh', import.meta.url), 'utf8');
   const env = {
@@ -64,7 +65,7 @@ export function enterpriseStartup({ reasoning, personalProviders, piDefaultSourc
     ...(piDefaultSource !== undefined && { ENTERPRISE_PI_DEFAULT_SOURCE: piDefaultSource }),
     ...(reasoning !== undefined && { ENTERPRISE_DEFAULT_REASONING: reasoning }),
   };
-  const result = spawnSync('bash', ['-c', `set -euo pipefail\n${systemTrustIsolation}\n${extractEnterpriseBlock(entrypoint)}`], { encoding: 'utf8', env });
+  const result = spawnSync('bash', ['-c', `set -euo pipefail\n${systemTrustIsolation}\n${shellSetup}\n${extractEnterpriseBlock(entrypoint)}`], { encoding: 'utf8', env });
   return { home, agentDir, modelsPath, settingsPath, result,
     readModels: () => JSON.parse(readFileSync(modelsPath, 'utf8')),
     readSettings: () => JSON.parse(readFileSync(settingsPath, 'utf8')),

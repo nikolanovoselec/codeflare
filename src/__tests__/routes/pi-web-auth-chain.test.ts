@@ -48,6 +48,7 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
   let authorityDelayMs: number;
   let upstreamStatus: number;
   let upstreamHeaders: HeadersInit;
+  let upstreamFailure: Error | undefined;
   let switchStatus: { phase: string; surface: PiSurface } | undefined;
   let beforeSwitchStatus: (() => void) | undefined;
 
@@ -68,6 +69,7 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
     authorityDelayMs = 0;
     upstreamStatus = 200;
     upstreamHeaders = {};
+    upstreamFailure = undefined;
     switchStatus = undefined;
     beforeSwitchStatus = undefined;
     for (const email of [OWNER_EMAIL, OTHER_EMAIL]) {
@@ -103,6 +105,7 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
         forwardExisting: async (request: Request) => {
           if (new URL(request.url).pathname === '/health') return Response.json({ status: 'healthy', terminalServiceReady: true });
           push('http', name, request);
+          if (upstreamFailure) throw upstreamFailure;
           if (switchStatus && request.method === 'GET' && new URL(request.url).pathname === `${PREFIX}_switch`) {
             beforeSwitchStatus?.();
             return Response.json(switchStatus, { status: upstreamStatus, headers: upstreamHeaders });
@@ -288,6 +291,77 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
     }
   });
 
+  it('correlates an authorized Chat Stop 503 without leaking private diagnostic data or replaying Stop', async () => {
+    const records: Record<string, unknown>[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((output: string) => {
+      if (output.includes('Pi Web Stop failed')) records.push(JSON.parse(output).data);
+    });
+    const header = 'x-codeflare-pi-web-failure';
+    const stage = 'x-codeflare-pi-web-stop-stage';
+    const path = `${APP}a/${ATTEMPT}/api/machines/local/sessions/private-fixture-id/abort${QUERY}`;
+    setLogLevel('warn');
+    try {
+      upstreamStatus = 503;
+      for (const [privateCause, expected] of [['timeout', 'timeout'], ['connection', 'connection'],
+        ['cancelled', 'cancelled'], ['container-not-ready', 'container-not-ready'], ['container-authority', 'container-authority'],
+        ['container-port', 'container-port'],
+        ['private-fixture-value', 'upstream-503']] as const) {
+        const expectedStage = ['timeout', 'connection', 'cancelled'].includes(expected) ? 'awaiting-stock-headers' : null;
+        upstreamHeaders = { [header]: privateCause, [stage]: expectedStage ?? 'private-fixture-stage' };
+        const offset = ingress.length;
+        const response = await handlePiWebRequest(request(path, { body: { cwd: '/private-fixture-cwd' } }), env);
+        expect(response.status).toBe(503);
+        const requestId = response.headers.get('x-request-id');
+        expect(requestId).toMatch(/^[a-f0-9-]{36}$/);
+        expect(response.headers.has(header)).toBe(false);
+        expect(response.headers.has(stage)).toBe(false);
+        expect(response.headers.get('Server-Timing')).toMatch(new RegExp(`^pi-web-stop;desc="${expected}${expectedStage ? `:${expectedStage}` : ''}";dur=\\d+$`));
+        expect(records.at(-1)).toEqual({ requestId, cause: expected, stage: expectedStage, dispatchMs: expect.any(Number) });
+        expect(ingress.slice(offset).map(({ request }) => request.method)).toEqual(['POST']);
+      }
+      upstreamFailure = new Error('private-fixture-platform-detail');
+      const offset = ingress.length;
+      const failure = await handlePiWebRequest(request(path, { body: { cwd: '/private-fixture-cwd' } }), env);
+      expect(failure.status).toBe(503);
+      const requestId = failure.headers.get('x-request-id');
+      expect(requestId).toMatch(/^[a-f0-9-]{36}$/);
+      expect(failure.headers.get('Server-Timing')).toMatch(/^pi-web-stop;desc="worker-forward";dur=\d+$/);
+      expect(await failure.json()).toEqual({ error: 'Pi web unavailable' });
+      expect(records.at(-1)).toEqual({ requestId, cause: 'worker-forward', stage: null, dispatchMs: expect.any(Number) });
+      expect(ingress.slice(offset).map(({ request }) => request.method)).toEqual(['POST']);
+      expect(records).toHaveLength(8);
+    } finally {
+      setLogLevel('silent');
+      warn.mockRestore();
+    }
+  });
+
+  it('reports an authenticated Stop admission failure even without a warning log', async () => {
+    setLogLevel('silent');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const prepare = env.USAGE_DB.prepare.bind(env.USAGE_DB);
+    const failure = vi.spyOn(env.USAGE_DB, 'prepare').mockImplementation(sql => {
+      if (sql === 'SELECT * FROM runtime_sessions WHERE owner_key=?1 AND session_id=?2') throw new Error('private-fixture-admission');
+      return prepare(sql);
+    });
+    const path = `${APP}a/${ATTEMPT}/api/machines/local/sessions/private-fixture-id/abort`;
+    try {
+      const denied = await handlePiWebRequest(request(path, { body: {}, headers: { Cookie: '' } }), env);
+      expect(denied.status).toBe(401);
+      expect(denied.headers.has('Server-Timing')).toBe(false);
+      const response = await handlePiWebRequest(request(path, { body: {} }), env);
+      expect(response.status).toBe(503);
+      expect(response.headers.get('X-Request-ID')).toMatch(/^[a-f0-9-]{36}$/);
+      expect(response.headers.get('Server-Timing')).toBe('pi-web-stop;desc="worker-admission"');
+      expect(await response.json()).toEqual({ error: 'Pi web unavailable' });
+      expect(ingress).toEqual([]);
+      expect(warn.mock.calls.some(([line]) => String(line).includes('Pi Web Stop failed'))).toBe(false);
+    } finally {
+      failure.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
   it('REQ-AGENT-276 AC8: a confirmed switch status updates the public session mode before acknowledgement', async () => {
     const receiptHeader = 'x-codeflare-pi-mode-receipt';
     const status = `${PREFIX}_switch?generation=${GENERATION}&requestId=${ATTEMPT}`;
@@ -415,6 +489,16 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
     expect(unauthenticated.status).toBe(401);
     expect(other.status).toBe(404);
     expect(await kv.get(`session:${OTHER}:${SID}`, 'json')).toBeNull();
+    expect(ingress).toEqual([]);
+  });
+
+  it('REQ-AGENT-317: confines the attention upgrade to the current owner and generation', async () => {
+    const path = `${APP}a/${ATTEMPT}/_attention`;
+    const otherCookie = await loginCookie(OTHER_EMAIL);
+    expect((await handlePiWebRequest(request(path, { upgrade: true, headers: { Cookie: otherCookie } }), env)).status).toBe(404);
+    expect((await handlePiWebRequest(request(path, { upgrade: true, headers: { Origin: 'https://other.example' } }), env)).status).toBe(403);
+    const stale = `${PREFIX}g/${GENERATION - 1}/a/${ATTEMPT}/_attention`;
+    expect((await handlePiWebRequest(request(stale, { upgrade: true }), env)).status).toBe(409);
     expect(ingress).toEqual([]);
   });
 

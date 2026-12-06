@@ -55,6 +55,7 @@ export interface PiWebServices {
 export function createPiWebServices(options: {
   runtimeDir: string; cwd: string; profileRestored: () => boolean;
   observeBuildStderr?: (launcher: string, stderr: Readable) => void;
+  onProcessClose?: () => void;
 }): PiWebServices {
   let starting: Promise<void> | undefined;
   let closing: Promise<void> | undefined;
@@ -121,7 +122,11 @@ export function createPiWebServices(options: {
     child.on('error', (error: NodeJS.ErrnoException) => {
       if (error.code && bootErrnos.has(error.code)) state.spawnErrno = error.code;
     });
-    child.once('close', () => { state.running = false; resolve(); });
+    child.once('close', () => {
+      state.running = false;
+      resolve();
+      options.onProcessClose?.();
+    });
     processes.push(state);
   }
 

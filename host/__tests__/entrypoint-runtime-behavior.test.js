@@ -291,16 +291,32 @@ describe('entrypoint production helpers', () => {
     assert.equal(first.status, 0, first.stderr);
     const { smartCompact } = JSON.parse(readFileSync(settingsPath, 'utf8'));
     assert.deepEqual(smartCompact, {
-      summaryThinkingLevel: 'low', segmentationThinkingLevel: 'low', autoTrigger: true,
-      autoTriggerStrategy: 'settled', minContextPercent: 80, maxContextTokens: 500000,
-      maxLlmCalls: 0, requireApproval: false, backupEnabled: false, zeroCallEnabled: false,
-      promptCacheRoutingEnabled: false, onlineDamageMonitor: true, scrubSecrets: true,
-      contextHygieneEnabled: true, contextAnchorStatusEnabled: false, contextGuidanceEnabled: false,
-      adaptiveDamageFeedback: true, showStatus: false, agentToolAccess: 'disabled', toolLoading: 'eager',
-      contextGraphEnabled: true, memoryBackend: 'local',
+      mode: 'thorough', profile: 'balanced',
+      profiles: {
+        light: { summaryBudgetTokens: 10000, keepRecentTokens: 30000, minChunkTokens: 800, maxChunkTokens: 12000, singlePassMaxTokens: 40000, batchMaxTokens: 30000 },
+        balanced: { summaryBudgetTokens: 6000, keepRecentTokens: 20000, minChunkTokens: 500, maxChunkTokens: 8000, singlePassMaxTokens: 30000, batchMaxTokens: 24000 },
+        aggressive: { summaryBudgetTokens: 3000, keepRecentTokens: 10000, minChunkTokens: 300, maxChunkTokens: 6000, singlePassMaxTokens: 20000, batchMaxTokens: 18000 },
+      },
+      summaryModel: null, segmentationModel: null, verificationModel: null,
+      summaryThinkingLevel: 'low', segmentationThinkingLevel: 'low',
+      agentToolAccess: 'inherit', toolLoading: 'lazy', autoTrigger: true, showStatus: false,
+      autoTriggerStrategy: 'background', autoTriggerTimeoutMs: 300000,
+      backupEnabled: false, backupDir: '', minContextPercent: 80, prepareContextPercent: 70,
+      maxContextTokens: 0, requireApproval: false, scrubSecrets: true, scrubPii: false,
+      maxLlmCalls: 10, maxLlmInputTokens: 0, codexMaxCallMs: 0, maxLatencyMs: 0,
+      pendingTtlMs: 300000, pendingFingerprintTtlMs: 0, focusWeighting: true,
+      zeroCallEnabled: false, contextGraphEnabled: true, compactionEngines: ['eesv'], memoryBackend: 'local',
+      hindsightBaseUrl: null, hindsightBankId: null, hindsightApiKeyEnv: null, hindsightTimeoutMs: 12000,
+      hindsightRecallMaxTokens: 2048, mnemopiDataDir: null, visualArchiveEnabled: false, artifactOffloadEnabled: true,
+      contextHygieneEnabled: true, contextPressureOnly: true, providerContextEditing: 'off',
+      autoTrimBreakEvenRequests: 24, autoTrimMinSavingChars: 16384, contextNavigationEnabled: true,
+      contextRecallEnabled: true, contextPivotEnabled: true, contextAnchorCacheEnabled: true,
+      contextAnchorStatusEnabled: false, contextGuidanceEnabled: true, promptCacheRoutingEnabled: false,
+      telemetryChannel: 'stable', adaptiveDamageFeedback: true, onlineDamageMonitor: true, pinPaths: [],
     });
     for (const restored of [
-      { smartCompact: { autoTrigger: false, maxContextTokens: 0 } },
+      { smartCompact: { autoTrigger: false, maxContextTokens: 500000, summaryModel: 'user/model',
+        profiles: { balanced: { maxChunkTokens: 999 } }, hindsightApiKeyEnv: 'USER_OVERRIDE', unknown: true } },
       { smartCompact: null },
       { smartCompact: {}, semanticCompact: [] },
     ]) {
@@ -309,6 +325,47 @@ describe('entrypoint production helpers', () => {
       assert.equal(next.status, 0, next.stderr);
       assert.deepEqual(JSON.parse(readFileSync(settingsPath, 'utf8')), { smartCompact, theme: 'user' });
     }
+  });
+
+  it('REQ-AGENT-223 AC6: Smart Compact startup leaves invalid UTF-8 settings untouched', t => {
+    const home = mkdtempSync(join(tmpdir(), 'pi-smart-compact-invalid-'));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    const agent = join(home, '.pi/agent');
+    mkdirSync(agent, { recursive: true });
+    const path = join(agent, 'settings.json');
+    const bytes = Buffer.from('{"theme":"\xff"}', 'latin1');
+    writeFileSync(path, bytes);
+    const result = runStartupInvocation('configure_pi_smart_compact_defaults', {
+      USER_HOME: home, PI_WARM_EXTENSIONS_DIR: resolve(__dirname, '../../preseed/agents/pi/extensions'),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Smart Compact defaults unavailable; continuing startup/);
+    assert.deepEqual(readFileSync(path), bytes);
+  });
+
+  it('REQ-AGENT-217: boot preserves active stock MCP config when package reconciliation fails', t => {
+    const home = mkdtempSync(join(tmpdir(), 'pi-stock-mcp-invalid-'));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    const agent = join(home, '.pi/agent');
+    mkdirSync(agent, { recursive: true });
+    const settings = Buffer.from('{"theme":"\xff"}', 'latin1');
+    const stock = '{"mcpServers":{"existing":{"command":"example"}}}';
+    writeFileSync(join(agent, 'settings.json'), settings);
+    writeFileSync(join(agent, 'mcp.json'), stock);
+    const lines = readFileSync(ENTRYPOINT, 'utf8').split('\n');
+    const warm = lines.find(line => line.startsWith('warm_pi_npm_dependencies ||'));
+    const migration = lines.find(line => line.endsWith('then configure_pi_mcp_adapter; fi'));
+    assert.ok(warm && migration);
+    const module = resolve(__dirname, '../../preseed/agents/pi/extensions/00-mcp-adapter-config.ts');
+    const result = runFunction('warm_pi_npm_dependencies', [
+      extractFunction('configure_pi_packages_and_review_inventory'), extractFunction('configure_pi_mcp_adapter'),
+      'RCLONE_FILTERS=(--filter "+ **")',
+    ].join('\n'), `${warm}\n${migration.replace("configure_pi_mcp_adapter", `configure_pi_mcp_adapter ${JSON.stringify(module)}`)}\nprintf '%s\n' "\${RCLONE_FILTERS[@]}"`, { USER_HOME: home });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(readFileSync(join(agent, 'settings.json')), settings);
+    assert.equal(readFileSync(join(agent, 'mcp.json'), 'utf8'), stock);
+    assert.equal(existsSync(join(agent, 'mcp-adapter.json')), false);
+    assert.doesNotMatch(result.stdout, /- \/\.pi\/agent\/mcp\.json/);
   });
 
   it('REQ-AGENT-293: creates every Codeflare-owned Goal startup default when config is absent', () => {

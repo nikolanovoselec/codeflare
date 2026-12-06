@@ -4,6 +4,8 @@ import { closeSync, existsSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { ExtensionAPI, TurnEndEvent, TurnEndEventResult } from "@earendil-works/pi-coding-agent";
+import { Type, type Static } from "typebox";
+import { Value } from "typebox/value";
 import { cloneTargetHadGit, cloneTargetPath, rememberCloneTargetHadGit } from "./graphify-helpers";
 import {
   compoundRestPrCandidate,
@@ -14,7 +16,15 @@ import {
   shellInvocations,
   type ShellInvocation,
 } from "./active-repo-memory";
-import { activateRegisteredTools, type ToolActivationPi } from "./capability-helpers";
+import {
+  activateRegisteredTools,
+  exposeReviewTriageInCurrentRun,
+  REQUEST_REVIEW_TRIAGE_EXPOSURE,
+  SUBMIT_REVIEW_TRIAGE,
+  type ReviewTriageExposureRequest,
+  type SessionContext,
+  type ToolActivationPi,
+} from "./capability-helpers";
 import {
   latestAncestorCompletion,
   pruneCompletionState,
@@ -25,6 +35,7 @@ import {
 import {
   classifyReviewBoundaryCommand,
   exposureTargetsCheckedOutBranch,
+  escapeReviewTriageCell,
   REVIEW_TRIAGE_DIVIDER,
   REVIEW_TRIAGE_HEADER,
   isReviewMergeCommand,
@@ -65,11 +76,14 @@ type PrLookup = PrState | undefined | typeof PR_LOOKUP_FAILED;
 
 type Dependencies = {
   queryPr(repo: string, target?: string): Promise<PrLookup>;
+  checkoutClean?(repo: string, expected: Pick<ReviewIdentity, "branch" | "head">): Promise<boolean>;
   queryHead?(repo: string, revision?: string): Promise<string | undefined>;
   queryBranch?(repo: string): Promise<string | undefined>;
   queryRepository?(repo: string): Promise<RepositoryIdentity | undefined>;
   sleep?(delayMs: number): Promise<void>;
   headRetryDelaysMs?: number[];
+  queryCiJson?(repo: string, endpoint: string, timeout: number): Promise<unknown>;
+  ciSkipNow?(): number;
 };
 
 type ReviewContext = {
@@ -79,7 +93,7 @@ type ReviewContext = {
     getSessionFile(): string | undefined;
     getBranch?(): Record<string, any>[];
     getEntries?(): Record<string, any>[];
-    getHeader?(): { parentSession?: string } | undefined;
+    getHeader?(): { parentSession?: string } | null | undefined;
   };
   ui?: {
     select(title: string, options: string[]): Promise<string | undefined>;
@@ -87,7 +101,7 @@ type ReviewContext = {
   };
 };
 
-type ReviewPi = ToolActivationPi & Pick<ExtensionAPI, "appendEntry"> & {
+type ReviewPi = ToolActivationPi & Pick<ExtensionAPI, "appendEntry" | "events" | "registerTool"> & {
   on(event: "input" | "session_start" | "tool_call" | "tool_execution_start" | "tool_result" | "agent_end" | "agent_settled", handler: (event: any, ctx: ReviewContext) => void | Promise<void>): void;
   on(event: "turn_end", handler: (event: TurnEndEvent, ctx: ReviewContext) => Promise<TurnEndEventResult | undefined>): void;
   sendMessage(
@@ -103,6 +117,20 @@ type QueryRunner = (
 ) => Promise<{ stdout: string | Buffer }>;
 
 const execFileAsync = promisify(execFile) as unknown as QueryRunner;
+const triageText = Type.String({ pattern: "\\S" });
+const triageParameters = Type.Object({
+  rows: Type.Array(Type.Object({
+    finding: triageText,
+    validity: triageText,
+    proposedFix: triageText,
+    proportionality: triageText,
+    decision: Type.Object({ action: Type.Enum(["fix", "defer", "reject"], { type: "string" }), text: triageText }, { additionalProperties: false }),
+  }, { additionalProperties: false })),
+}, { additionalProperties: false });
+type TriageRow = Static<typeof triageParameters>["rows"][number];
+type TriageSubmission = { toolUseId: string; rows: TriageRow[]; ciResult?: "success" | "failure" | "timeout" };
+const CI_FINDING = "Exact-head CI";
+
 const MARK_COMPLETE = "Mark review complete";
 const LAUNCH_REVIEW = "Launch review";
 let globalPrunePerformed = false;
@@ -127,10 +155,10 @@ function isSddRepo(repo: string): boolean {
   return existsSync(join(repo, "sdd", "README.md"));
 }
 
-function rootSessionFile(ctx: ReviewContext): string | undefined {
-  const file = ctx.sessionManager.getSessionFile();
+function rootSessionFile(ctx: SessionContext): string | undefined {
+  const file = ctx.sessionManager?.getSessionFile?.();
   if (typeof file !== "string" || !file) return undefined;
-  const liveHeader = ctx.sessionManager.getHeader?.();
+  const liveHeader = ctx.sessionManager?.getHeader?.();
   if (liveHeader) return liveHeader.parentSession ? undefined : file;
   let descriptor: number | undefined;
   try {
@@ -164,6 +192,122 @@ type CurrentReview = {
   repository: string;
   createdPr?: CreatedPrTarget;
 };
+
+const docsCiDecisionJobs = new Map([
+  [".github/workflows/test.yml", "Detect changed areas"],
+  [".github/workflows/fuzz.yml", "Docs-only CI decision"],
+  [".github/workflows/codeql.yml", "Docs-only CI decision"],
+]);
+const docsCiMarker = /^codeflare-docs-ci\/v1 (skip|normal) pr=([1-9][0-9]*) head=([a-f0-9]{40}) base=([a-f0-9]{40}) before=([a-f0-9]{40}|-) run=([1-9][0-9]*) attempt=([1-9][0-9]*)$/;
+
+async function verifiedDocsCiSkip(review: CurrentReview, deps: Dependencies, current: () => boolean): Promise<boolean> {
+  const { identity, repo } = review;
+  const { pr, base, head, branch, gitHost, repository } = identity;
+  const query = deps.queryCiJson;
+  if (!query || gitHost !== "github.com" || base !== "develop" || ["main", "develop"].includes(branch)
+    || !/^[\w.-]+\/[\w.-]+$/.test(repository)) return false;
+  const now = deps.ciSkipNow ?? Date.now;
+  const deadline = now() + 30_000;
+  const read = async (tail: string) => {
+    if (!current() || now() >= deadline) throw new Error("CI decision lookup expired");
+    const value = await query(repo, `repos/${repository}/${tail}`, Math.min(5_000, deadline - now()));
+    if (!current() || now() >= deadline) throw new Error("CI decision lookup expired");
+    return value as Record<string, any>;
+  };
+  const listed = (data: Record<string, any>, key: string): Array<Record<string, any>> => {
+    if (!Array.isArray(data?.[key]) || data.total_count !== data[key].length) throw new Error("Incomplete CI decision evidence");
+    return data[key];
+  };
+  const positiveId = (id: unknown) => typeof id === "number" && Number.isSafeInteger(id) && id > 0;
+  const matchesRepo = (value: any, id: number) => value?.id === id && typeof value.full_name === "string"
+    && value.full_name.toLowerCase() === repository;
+  const readTarget = async () => {
+    const value = await read(`pulls/${pr}`);
+    const id = value?.base?.repo?.id;
+    if (!positiveId(id) || value?.number !== pr || value.state !== "open" || value.base?.ref !== base
+      || value.head?.ref !== branch || value.head?.sha !== head || !fullSha(value.base?.sha)
+      || !matchesRepo(value.base.repo, id) || !matchesRepo(value.head.repo, id)) throw new Error("CI decision target changed");
+    return { id, sha: value.base.sha };
+  };
+  const git = async (...args: string[]) => {
+    if (!current() || now() >= deadline) throw new Error("CI decision lookup expired");
+    const { stdout } = await execFileAsync("git", ["--no-replace-objects", ...args],
+      { cwd: repo, encoding: "utf8", timeout: Math.min(5_000, deadline - now()) });
+    if (!current() || now() >= deadline) throw new Error("CI decision lookup expired");
+    return String(stdout);
+  };
+  try {
+    const target = await readTarget();
+    // The marker names alone are not evidence: PR-controlled workflow files
+    // must not decide whether the review round waits for CI.
+    const workflowPaths = [...docsCiDecisionJobs.keys()];
+    const baseWorkflows = await git("ls-tree", "-r", target.sha, "--", ...workflowPaths);
+    if (baseWorkflows.trim().split("\n").length !== workflowPaths.length
+      || await git("ls-tree", "-r", head, "--", ...workflowPaths) !== baseWorkflows) return false;
+    const readRuns = async () => {
+      const rows = listed(await read(`actions/runs?event=pull_request&head_sha=${head}&per_page=100`), "workflow_runs");
+      const result = new Map<string, Record<string, any>>();
+      for (const row of rows) {
+        if (!docsCiDecisionJobs.has(row?.path) || row.head_branch !== branch) continue;
+        if (result.has(row.path) || !positiveId(row.id) || !positiveId(row.run_attempt)
+          || row.head_sha !== head || row.event !== "pull_request" || !matchesRepo(row.repository, target.id)
+          || !matchesRepo(row.head_repository, target.id) || !Array.isArray(row.pull_requests)
+          || (row.pull_requests.length > 0 && !row.pull_requests.some((entry: any) => entry?.number === pr))) {
+          throw new Error("Ambiguous CI decision run");
+        }
+        result.set(row.path, row);
+      }
+      return result;
+    };
+    while (current() && now() < deadline) {
+      const runs = await readRuns();
+      const decisions = await Promise.all([...runs].map(async ([workflow, run]) => {
+        if (run.status === "completed" && run.conclusion !== "success") return false;
+        const jobs = listed(await read(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`), "jobs");
+        const matches = jobs.filter(job => job?.name === docsCiDecisionJobs.get(workflow));
+        if (!matches.length) return undefined;
+        const [job] = matches;
+        if (matches.length !== 1 || job.run_id !== run.id || job.run_attempt !== run.run_attempt || job.head_sha !== head
+          || (job.status === "completed" && job.conclusion !== "success") || !Array.isArray(job.steps)) return false;
+        const markers = job.steps.filter((step: any) => step?.status === "completed" && step.conclusion === "success"
+          && typeof step.name === "string" && step.name.startsWith("codeflare-docs-ci/v1 "));
+        if (!markers.length) return job.status === "completed" ? false : undefined;
+        const match = docsCiMarker.exec(markers[0].name);
+        if (markers.length !== 1 || !match || match[1] !== "skip" || match[2] !== String(pr) || match[3] !== head
+          || match[4] !== target.sha || !fullSha(match[5]) || match[5] === head
+          || match[6] !== String(run.id) || match[7] !== String(run.run_attempt)) return false;
+        return job.status === "completed" ? match[5] : undefined;
+      }));
+      if (decisions.includes(false)) return false;
+      if (decisions.length === docsCiDecisionJobs.size && decisions.every(value => typeof value === "string")) {
+        if (new Set(decisions).size !== 1) return false;
+        const previous = decisions[0]!;
+        await git("merge-base", "--is-ancestor", previous, head);
+        const raw = await git("diff", "--raw", "-z", "--no-abbrev", "--no-ext-diff", "--no-renames",
+          "--ignore-submodules=none", previous, head, "--");
+        const paths = raw.split("\0");
+        if (paths.pop() !== "" || !paths.length || paths.length % 2 !== 0) return false;
+        const safePath = /^(?:[a-z0-9][a-z0-9_.-]*\/)*[a-z0-9][a-z0-9_.-]*$/i;
+        const managed = /(?:^|[/_.-])(?:agents|claude|gemini|copilot|instructions|skills?|prompts?|polic(?:y|ies)|config|settings|scripts?|workflows?)(?:[/_.-]|$)/i;
+        for (let i = 0; i < paths.length; i += 2) {
+          const path = paths[i + 1]!;
+          if (!/^:(?:000000 100644 [a-f0-9]{40} [a-f0-9]{40} A|100644 000000 [a-f0-9]{40} [a-f0-9]{40} D|100644 100644 [a-f0-9]{40} [a-f0-9]{40} M)$/.test(paths[i]!)
+            || !(path.startsWith("documentation/") || path.startsWith("sdd/spec/")) || !path.endsWith(".md")
+            || !safePath.test(path) || (path !== "sdd/spec/agents.md" && managed.test(path))) return false;
+        }
+        const [fresh, latestTarget] = await Promise.all([readRuns(), readTarget()]);
+        return latestTarget.id === target.id && latestTarget.sha === target.sha && fresh.size === runs.size
+          && [...runs].every(([path, run]) => {
+            const latest = fresh.get(path);
+            return latest !== undefined && latest.id === run.id && latest.run_attempt === run.run_attempt
+              && (latest.status !== "completed" || latest.conclusion === "success");
+          });
+      }
+      await (deps.sleep ?? defaultSleep)(Math.min(2_000, Math.max(0, deadline - now())));
+    }
+  } catch { /* Missing, stale, and unreadable decisions retain normal monitoring. */ }
+  return false;
+}
 
 async function currentReview(
   ctx: ReviewContext,
@@ -323,6 +467,7 @@ type LaunchMessage = {
   ackHead?: string;
   range?: string;
   reviewers: ReviewLane[];
+  boundaryEvent?: ReviewBoundaryEvent;
   ciEvent?: ReviewBoundaryEvent;
   autonomyOverride?: boolean;
   roundLimitEvidence?: string[];
@@ -343,6 +488,8 @@ function sendLaunchMessage(pi: ReviewPi, ctx: ReviewContext, input: LaunchMessag
       ...input.reviewers.flatMap((lane) => reviewerPromptContract(input.pr, input.range, lane)),
       ...(input.autonomyOverride ? ["Include autonomy_override=fully-autonomous in each reviewer prompt (direct current-session user authority; all other gates remain binding)."] : []),
       "- Keep every assignment on its own line. Do not add punctuation or Markdown delimiters to assignment values.",
+      "- Below the assignments, put the same short **Approved requirements and non-goals** block in every reviewer prompt for this head. Use the approved plan and latest explicit user corrections; include what must stay unchanged and what was superseded. If anything is unknown, say so. Do not copy the chat, secrets, or unrelated context.",
+      "- Include this instruction with the block: Review against these requirements and cite the requirement or invariant behind each finding. Flag contradictory older specs or docs as stale rather than asking to restore superseded behavior. Still report real security, data-loss, and regression risks; flag uncertainty rather than inventing requirements.",
     ].join("\n"));
   }
   if (input.ciEvent) {
@@ -377,20 +524,18 @@ function sendLaunchMessage(pi: ReviewPi, ctx: ReviewContext, input: LaunchMessag
         ? "Wait for every required reviewer and terminal exact-head CI evidence."
         : "Wait for every required reviewer.", "",
       "If a finished reviewer’s full findings are missing, activate `get_subagent_result` with `capability` if needed. Before triage, call it with the agent ID from that exact finished launch.", "",
-      "Then publish one joint table:", "",
-      REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER, "",
-      ...(input.ciEvent
-        ? ["CI failure or timeout requires FINDING `Exact-head CI` and PROPOSED FIX `CI_RESULT failure` or `CI_RESULT timeout`.", ""]
-        : []),
+      `Submit one joint triage with \`${SUBMIT_REVIEW_TRIAGE}\` (one row per finding; \`rows: []\` for no findings). Do not write a separate table.`, "",
+      ...(input.ciEvent ? ["The extension adds the exact-head CI status row. Submit any verified actionable CI findings as normal rows.", ""] : []),
       "For every finding:", "",
       "- verify that it is evidence-backed and in scope",
+      "- check the finding and its proposed fix against the approved requirements and non-goals sent to reviewers and any later explicit user correction; reject scope expansion, and flag ambiguity instead of assuming approval",
       "- judge the finding separately from its proposed fix",
       "- reject unsupported or overengineered proposals",
       "- prefer the smallest correction that reuses existing machinery",
       "- make the cheapest independent check of evidence, scope, and impact; reviewer severity or a blocked verdict is not proof",
       "- accept the smallest useful fix for a material issue or required evidence gap; defer valid low-impact findings when another review cycle costs more than the fix delivers",
-      "- give a brief reason for the decision. If a material risk remains unverified, report the gap without publishing the final triage table.", "",
-      "Make no file or Git changes in the triage turn. End the turn immediately.",
+      "- give a brief reason for the decision. If a material risk remains unverified, report the gap without submitting triage.", "",
+      "Make no file or Git changes in the triage turn. After submitting, end with no further tool calls. Wait for the separate FIX directive.",
     ].join("\n"));
   }
   pi.sendMessage({
@@ -418,46 +563,29 @@ function sendLaunchMessage(pi: ReviewPi, ctx: ReviewContext, input: LaunchMessag
       scope: scopeContract("diff"),
       requiredLanes: input.reviewers,
       launchWaves: [input.reviewers, ...(input.ciEvent ? [["ci-monitor"]] : [])],
+      boundaryEvent: input.boundaryEvent ?? input.ciEvent,
       ciEvent: input.ciEvent,
     },
   }, { deliverAs: "followUp", triggerTurn: true });
   ctx.ui?.notify(`Review plan sent · PR #${input.pr.number}`, "info");
 }
 
-function sendEarlyTriageCorrectionFollowUp(
-  pi: ReviewPi,
-  round: ActiveRound,
-): void {
-  pi.sendMessage({
-    customType: "pr-boundary-triage-correction",
-    content: [
-      "## PR boundary — republish joint triage", "",
-      "All required reviewer and CI results are now terminal, but the existing triage table was published before the final result.", "",
-      "Republish the complete tool-free joint triage table now. Make no file or Git changes. End the turn immediately.",
-    ].join("\n"),
+function triageReport(round: ActiveRound, submission: TriageSubmission) {
+  const row = (cells: string[]) => `| ${cells.map(escapeReviewTriageCell).join(" | ")} |`;
+  const { ciResult } = submission;
+  return {
+    customType: "pr-boundary-triage-report",
     display: true,
-    details: { head: round.identity.head, reviewRange: round.range, boundaryToolUseId: round.boundaryToolUseId },
-  }, { deliverAs: "followUp", triggerTurn: true });
-}
-
-function sendTriageCorrectionFollowUp(
-  pi: ReviewPi,
-  round: ActiveRound,
-  ciResult: "failure" | "timeout",
-): void {
-  pi.sendMessage({
-    customType: "pr-boundary-triage-correction",
     content: [
-      "## PR boundary — correct joint triage", "",
-      `Exact-head CI ended with \`${ciResult}\`, but the triage table did not include the required exact CI row.`, "",
-      REVIEW_TRIAGE_HEADER,
-      REVIEW_TRIAGE_DIVIDER,
-      `| Exact-head CI | Terminal exact-head ${ciResult} | \`CI_RESULT ${ciResult}\` | Required exact contract | Address exact-head CI before FIX |`, "",
-      "Republish the complete tool-free joint triage table with that exact FINDING and PROPOSED FIX. Make no file or Git changes. End the turn immediately.",
+      "## PR boundary — joint triage", "", REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER,
+      ...submission.rows.map(({ finding, validity, proposedFix, proportionality, decision }) =>
+        row([finding, validity, proposedFix, proportionality, `${decision.action}: ${decision.text}`])),
+      ...(ciResult
+        ? [`| ${CI_FINDING} | Terminal exact-head ${ciResult} | CI_RESULT ${ciResult} | Required CI evidence | Status only |`]
+        : []),
     ].join("\n"),
-    display: true,
-    details: { head: round.identity.head, reviewRange: round.range, boundaryToolUseId: round.boundaryToolUseId, ciResult },
-  }, { deliverAs: "followUp", triggerTurn: true });
+    details: { head: round.identity.head, boundaryToolUseId: round.boundaryToolUseId, submissionToolUseId: submission.toolUseId },
+  };
 }
 
 function sendLaunchRejectionFollowUp(
@@ -485,7 +613,8 @@ function sendLaunchRejectionFollowUp(
   }, { deliverAs: "followUp", triggerTurn: true });
 }
 
-function fixFollowUp(round: ActiveRound) {
+function fixFollowUp(round: ActiveRound, submission: TriageSubmission) {
+  const accepted = submission.rows.filter(({ decision }) => decision.action === "fix");
   return {
     customType: "pr-boundary-fix-follow-up",
     content: [
@@ -494,7 +623,10 @@ function fixFollowUp(round: ActiveRound) {
       `- Scope: ${scopeSummary(round.pr, round.range)}`,
       "- Review completion: saved", "",
       "Apply only accepted minimal decisions from the preceding triage.",
-      "Once complete, push the fixes automatically.",
+      ...(accepted.length > 0 ? [
+        `Accepted decision text (JSON): ${JSON.stringify(accepted.map(({ decision }) => decision.text))}`,
+        "Once complete, push the fixes automatically.",
+      ] : ["No fixes were accepted. Do not edit, commit, or push."]),
     ].join("\n"),
     display: false,
     details: { head: round.identity.head, reviewRange: round.range, boundaryToolUseId: round.boundaryToolUseId },
@@ -514,7 +646,11 @@ type ActiveRound = {
   reviewers: ReviewLane[];
   ciEvent?: ReviewBoundaryEvent;
   ignoreAgentEnds: number;
-  triageCorrectionDelivered: boolean;
+  triageReminderDelivered?: boolean;
+  ciRecoveryNoticeDelivered?: boolean;
+  deliveryCommand?: string;
+  submission?: TriageSubmission;
+  fixEligible?: boolean;
   fixBlockedReason?: string;
   launchRejectionsDelivered: Set<string>;
 };
@@ -544,6 +680,7 @@ function roundFacts(ctx: ReviewContext, round: ActiveRound) {
     },
     reviewHead: round.identity.head,
     activeBoundaryToolUseId: round.boundaryToolUseId,
+    activeTriageToolUseId: round.submission?.toolUseId,
   });
 }
 
@@ -575,7 +712,64 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
 
   const clearRound = (): void => {
     activeRound = undefined;
+    const tools = pi.getActiveTools();
+    if (tools.includes(SUBMIT_REVIEW_TRIAGE)) pi.setActiveTools(tools.filter((name) => name !== SUBMIT_REVIEW_TRIAGE));
   };
+  const refreshRound = (ctx: ReviewContext, round: ActiveRound) =>
+    currentReview(ctx, dependencies, round.repo, undefined, undefined, round.createdPr);
+  const checkoutClean = dependencies.checkoutClean ?? (async (repo: string, expected: Pick<ReviewIdentity, "branch" | "head">) => {
+    try {
+      const { stdout } = await execFileAsync("git", ["--no-optional-locks", "status", "--porcelain=v2", "--branch",
+        "--no-ahead-behind", "--untracked-files=all", "--ignore-submodules=none"], { cwd: repo, encoding: "utf8", timeout: 5_000 });
+      const lines = String(stdout).trimEnd().split("\n");
+      return lines.includes(`# branch.oid ${expected.head}`) && lines.includes(`# branch.head ${expected.branch}`)
+        && lines.every(line => line.startsWith("# "));
+    } catch { return false; }
+  });
+  const ownsRound = (ctx: SessionContext, round: ActiveRound) => activeRound === round && rootSessionFile(ctx) === round.file;
+  const triageReady = (round: ActiveRound, facts: ReturnType<typeof roundFacts>) => facts.triageReady
+    && facts.reviewBoundaryToolUseId === round.boundaryToolUseId
+    && facts.reviewHead === round.identity.head
+    && (!round.ciEvent || (facts.ciRequired && facts.ciLaunched && facts.ciTerminal));
+
+  pi.events.on(REQUEST_REVIEW_TRIAGE_EXPOSURE, (data) => {
+    const request = data as ReviewTriageExposureRequest;
+    if (activeRound && ownsRound(request.ctx, activeRound)) request.includeTriage();
+  });
+
+  pi.registerTool<typeof triageParameters>({
+    name: SUBMIT_REVIEW_TRIAGE,
+    label: "Submit review triage",
+    description: "Submit mutation-free decisions for the active local PR review after all required reviewers and exact-head CI are terminal. Use an empty rows array if there are no findings.",
+    parameters: triageParameters,
+    defaultActive: false,
+    async execute(toolUseId, params, signal, _update, ctx) {
+      const message = (text: string, isError = false) => ({ content: [{ type: "text" as const, text }], details: undefined, isError });
+      const round = activeRound;
+      if (!round || !ownsRound(ctx, round)) return message("No active local review round.", true);
+      if (round.submission) return message("Triage already submitted for this round. End without further tool calls.");
+      if (!Value.Check(triageParameters, params)) return message("Submit complete triage rows with a fix, defer, or reject decision.", true);
+      // Backend TypeBox and the runtime SDK use different TypeBox versions.
+      const { rows } = params as Static<typeof triageParameters>;
+      if (rows.some(({ finding }: { finding: string }) => finding.trim().toLowerCase() === CI_FINDING.toLowerCase())) {
+        return message("The Exact-head CI status row is generated automatically.", true);
+      }
+      if (!triageReady(round, roundFacts(ctx, round))) return message("Wait for the required reviewer and exact-head CI results before submitting.", true);
+      const refreshed = await refreshRound(ctx, round);
+      if (signal?.aborted || !ownsRound(ctx, round) || !refreshed || refreshed === PR_LOOKUP_FAILED
+        || !sameIdentity(refreshed.identity, round.identity)) {
+        return message("The active review no longer has a verified exact PR head. No triage was accepted.", true);
+      }
+      if (!await checkoutClean(round.repo, round.identity) || !ownsRound(ctx, round) || signal?.aborted) {
+        return message("Triage requires a verified clean index and worktree.", true);
+      }
+      if (round.submission) return message("Triage already submitted for this round. End without further tool calls.");
+      const facts = roundFacts(ctx, round);
+      if (!triageReady(round, facts)) return message("The required reviewer and exact-head CI evidence is no longer available.", true);
+      round.submission = { toolUseId, rows, ciResult: round.ciEvent ? facts.ciResult : undefined };
+      return message("Triage submitted. End without further tool calls. Do not apply fixes until the separate FIX directive.");
+    },
+  });
 
   const evaluate = async (
     ctx: ReviewContext,
@@ -640,6 +834,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
           || exact.identity.branch !== saved.branch) continue;
         review = exact;
       } else if (!review || !exposureTargetsCheckedOutBranch(saved.command, review.identity)) continue;
+      if (saved.pr !== undefined && (review.identity.pr !== saved.pr || review.identity.repository !== saved.repository)) continue;
       recovery = { event: saved.event, command: saved.command, createdPr: target };
       break;
     }
@@ -691,6 +886,18 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         ciEvent = recovery.event;
         boundaryToolUseId = `recovery:${randomUUID()}`;
       }
+      const boundaryEvent = ciEvent;
+      if (ciEvent === "push" && refreshed.identity.base === "develop" && dependencies.queryCiJson) {
+        const skip = await verifiedDocsCiSkip(refreshed, dependencies, current);
+        if (!current()) return;
+        const latest = await currentReview(ctx, dependencies, refreshed.repo);
+        if (!current()) return;
+        if (latest === PR_LOOKUP_FAILED) return reportLaunchBlocked();
+        if (!latest || !sameIdentity(refreshed.identity, latest.identity)
+          || (activeRound && sameIdentity(activeRound.identity, refreshed.identity))
+          || readCompletion(refreshed.identity).status === "complete") return;
+        if (skip) ciEvent = undefined;
+      }
       const ancestor = latestAncestorCompletion(refreshed.identity, refreshed.repo);
       const ackHead = ancestor?.head;
       const range = reviewRange({ repo: refreshed.repo, ackHead, head: refreshed.identity.head });
@@ -724,10 +931,12 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         range,
         reviewers,
         ciEvent,
+        deliveryCommand: recovery?.command ?? command,
         ignoreAgentEnds: 1,
-        triageCorrectionDelivered: false,
         launchRejectionsDelivered: new Set(),
       };
+      activeRound = round;
+      if (ownsRound(ctx, round)) exposeReviewTriageInCurrentRun(pi, ctx);
       sendLaunchMessage(pi, ctx, {
         repo: round.repo,
         pr: round.pr,
@@ -735,11 +944,11 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         ackHead,
         range,
         reviewers,
+        boundaryEvent,
         ciEvent,
         autonomyOverride,
         roundLimitEvidence,
       });
-      activeRound = round;
     } finally {
       if (consentRequired && generation === epoch) dialogsInFlight.delete(key);
     }
@@ -806,7 +1015,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     dialogsInFlight.clear();
     beforeCreation.clear();
     autonomyOverride = false;
-    activeRound = undefined;
+    clearRound();
     if (!globalPrunePerformed && rootSessionFile(ctx)) {
       globalPrunePerformed = true;
       pruneCompletionState();
@@ -874,18 +1083,48 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   };
   pi.on("tool_result", handleToolResult);
 
+  const invalidateTriage = (ctx: ReviewContext, round: ActiveRound, boundary?: TurnEndEvent, closed = false): TurnEndEventResult | undefined => {
+    const submission = round.submission;
+    if (!submission) return;
+    const published = roundFacts(ctx, round).publishedTriageToolUseId === submission.toolUseId;
+    round.submission = undefined;
+    round.fixEligible = false;
+    if (!published) return;
+    const correction = {
+      customType: "pr-boundary-triage-correction", display: true,
+      content: "The previous triage report is superseded. It cannot authorize FIX. " + (closed
+        ? "This review round is closed because its identity changed or is no longer eligible."
+        : "Submit joint triage again on the verified clean checkout."),
+    };
+    if (boundary) return { entries: [...boundary.entries, { type: "custom_message", ...correction }] };
+    pi.sendMessage(correction, { deliverAs: "followUp", triggerTurn: false });
+  };
+
   const settleRound = async (ctx: ReviewContext, endOfTurn: boolean, boundary?: TurnEndEvent): Promise<TurnEndEventResult | undefined> => {
     const round = activeRound;
-    if (!round) return;
+    if (!round || !ownsRound(ctx, round)) return;
     if (endOfTurn && round.ignoreAgentEnds > 0) {
       round.ignoreAgentEnds -= 1;
       return;
     }
     const facts = roundFacts(ctx, round);
+    if (facts.ciRequired && !facts.ciTerminal && facts.ciMonitorSettled) {
+      if (!round.ciRecoveryNoticeDelivered) {
+        round.ciRecoveryNoticeDelivered = true;
+        if (round.ciEvent && round.deliveryCommand) {
+          pi.appendEntry("pr-boundary-launch-blocked", { repo: round.repo, branch: round.identity.branch, head: round.identity.head,
+            repository: round.repository, pr: round.pr.number, boundaryToolUseId: round.boundaryToolUseId,
+            event: round.ciEvent, command: round.deliveryCommand, createdPrUrl: round.createdPr?.url,
+            ...(round.createdPr && { createdPrRevision: round.createdPr.revision ?? null }) });
+        }
+        pi.sendMessage({ customType: "pr-boundary-triage-correction", display: true,
+          content: `PR #${round.pr.number} CI monitor ended without a verified verdict. Retrieve the completed monitor result first. If none is recoverable, stay in this round and use step 2 of the original plan to replace only that monitor for ${round.identity.head}. No review completion or FIX was recorded.` }, { deliverAs: "followUp", triggerTurn: false });
+      }
+    }
     const unresolvedLaunchIssues = facts.launchIssues.filter((issue) => issue.target === "ci-monitor"
       ? !facts.ciLaunched
       : facts.lanes[issue.target].state === "missing");
-    if (boundary && !facts.triageComplete) return;
+    if (boundary && !triageReady(round, facts)) return;
     for (const issue of unresolvedLaunchIssues) {
       if (round.launchRejectionsDelivered.has(issue.toolUseId)) continue;
       round.launchRejectionsDelivered.add(issue.toolUseId);
@@ -899,44 +1138,56 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       return;
     }
     if (facts.ciRequired && !facts.ciTerminal) return;
-    if (!facts.triageComplete) {
-      if (!round.triageCorrectionDelivered
-        && facts.earlyTriagePresent
-        && !facts.triagePresent) {
-        round.triageCorrectionDelivered = true;
-        sendEarlyTriageCorrectionFollowUp(pi, round);
-      } else if (facts.triagePresent
-        && !round.triageCorrectionDelivered
-        && (facts.ciResult === "failure" || facts.ciResult === "timeout")) {
-        round.triageCorrectionDelivered = true;
-        sendTriageCorrectionFollowUp(pi, round, facts.ciResult);
-      }
-      return;
+    if (!triageReady(round, facts)) return;
+    const submission = round.submission;
+    if (!submission) {
+      if (!boundary || round.triageReminderDelivered) return;
+      round.triageReminderDelivered = true;
+      return {
+        entries: [...boundary.entries, {
+          type: "custom_message", customType: "pr-boundary-triage-correction", display: true,
+          content: `## PR boundary — submit joint triage\n\nReview is ready for triage. Call \`${SUBMIT_REVIEW_TRIAGE}\` with your decisions (\`rows: []\` for no findings), then end without further tools. Do not apply fixes yet. If evidence is insufficient, report the gap instead.`,
+        }],
+        continue: true,
+      };
     }
+    if (facts.publishedTriageToolUseId !== submission.toolUseId) return;
+    if (boundary) round.fixEligible = true;
+    if (!round.fixEligible) return;
     const reportFixBlocked = (reason: string) => {
       if (round.fixBlockedReason === reason) return;
       round.fixBlockedReason = reason;
       pi.appendEntry("pr-boundary-fix-blocked", { head: round.identity.head, boundaryToolUseId: round.boundaryToolUseId, reason });
       ctx.ui?.notify(`PR #${round.pr.number} FIX not sent: ${reason}.`, "warning");
     };
-    const refresh = () => currentReview(ctx, dependencies, round.repo, undefined, undefined, round.createdPr);
-    let refreshed = await refresh();
-    if (activeRound !== round) return;
+    let refreshed = await refreshRound(ctx, round);
+    if (!ownsRound(ctx, round)) return;
     if (refreshed === PR_LOOKUP_FAILED) {
       await (dependencies.sleep ?? defaultSleep)(250);
-      if (activeRound !== round) return;
-      refreshed = await refresh();
-      if (activeRound !== round) return;
+      if (!ownsRound(ctx, round)) return;
+      refreshed = await refreshRound(ctx, round);
+      if (!ownsRound(ctx, round)) return;
       if (refreshed === PR_LOOKUP_FAILED) {
         reportFixBlocked("PR identity verification unavailable");
         return;
       }
     }
+    if (round.submission !== submission) return;
     if (!refreshed || !sameIdentity(refreshed.identity, round.identity)) {
+      const correction = invalidateTriage(ctx, round, boundary, true);
       clearRound();
       reportFixBlocked("PR identity changed or is no longer eligible");
+      return correction;
+    }
+    if (!await checkoutClean(round.repo, round.identity)) {
+      if (ownsRound(ctx, round) && round.submission === submission) {
+        reportFixBlocked("checkout identity, index or worktree is not verified");
+        return invalidateTriage(ctx, round, boundary);
+      }
       return;
     }
+    if (!ownsRound(ctx, round) || round.submission !== submission || !round.fixEligible
+      || roundFacts(ctx, round).publishedTriageToolUseId !== submission.toolUseId) return;
     try {
       writeCompletion(round.identity);
       if (readCompletion(round.identity).status !== "complete") {
@@ -947,16 +1198,53 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       reportFixBlocked("could not save and verify review completion");
       return;
     }
-    activeRound = undefined;
-    const message = fixFollowUp(round);
+    clearRound();
+    const message = fixFollowUp(round, submission);
     if (!boundary) pi.sendMessage(message, { deliverAs: "followUp", triggerTurn: true });
     ctx.ui?.notify(`Fix request sent · PR #${round.pr.number}`, "info");
     if (boundary) return { entries: [...boundary.entries, { type: "custom_message", ...message }], continue: true };
   };
 
+  const discardUnpublishedSubmission = (ctx: ReviewContext) => {
+    const round = activeRound;
+    if (round?.submission && ownsRound(ctx, round)
+      && roundFacts(ctx, round).publishedTriageToolUseId !== round.submission.toolUseId) {
+      round.submission = undefined;
+      round.fixEligible = false;
+    }
+  };
+
   pi.on("turn_end", async (event, ctx) => {
-    if (event.outcome !== "completed" || event.toolResults.length > 0) return;
-    // FIX itself provides the non-assistant context Pi needs to continue.
+    if (event.outcome !== "completed") {
+      discardUnpublishedSubmission(ctx);
+      return;
+    }
+    if (event.toolResults.length > 0) {
+      const round = activeRound;
+      const submission = round?.submission;
+      if (!round || !submission || !ownsRound(ctx, round)) return;
+      const result = event.toolResults.find((result) => result.toolCallId === submission.toolUseId
+        && result.toolName === SUBMIT_REVIEW_TRIAGE);
+      if (!result || event.toolResults.length !== 1) return invalidateTriage(ctx, round, event);
+      const facts = roundFacts(ctx, round);
+      if (facts.publishedTriageToolUseId) return;
+      if (result.isError || !triageReady(round, facts)) {
+        round.submission = undefined;
+        return;
+      }
+      // The tool results already cause a next model turn. Append the visible
+      // report to that boundary, preserving any earlier proposals.
+      return { entries: [...event.entries, { type: "custom_message", ...triageReport(round, submission) }] };
+    }
+    if (event.message?.role === "assistant" && event.message.content.some((part) => part.type === "toolCall")) {
+      const round = activeRound;
+      if (round?.submission && ownsRound(ctx, round) && roundFacts(ctx, round).publishedTriageToolUseId) {
+        return invalidateTriage(ctx, round, event);
+      }
+      return;
+    }
+    // Only a later completed tool-free boundary may release FIX. Its message
+    // supplies the non-assistant context Pi needs for a separate continuation.
     return settleRound(ctx, false, event);
   });
 
@@ -965,6 +1253,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   });
 
   pi.on("agent_settled", async (_event, ctx) => {
+    // Also cover interruptions that never dispatched a native turn boundary.
+    discardUnpublishedSubmission(ctx);
     await settleRound(ctx, false);
   });
   return { consentClone: async (event, ctx, launch, isCurrent) => {
@@ -1025,9 +1315,13 @@ export function createReviewEnforcement(pi: ExtensionAPI): ReviewEnforcementCont
     queryBranch: (repo) => queryBranch(repo, execFileAsync),
     queryHead: (repo, revision) => queryHead(repo, revision, execFileAsync),
     queryRepository: (repo) => queryRepository(repo, execFileAsync),
+    queryCiJson: async (repo, endpoint, timeout) => {
+      const { stdout } = await execFileAsync("gh", ["api", "--hostname", "github.com", endpoint], { cwd: repo, encoding: "utf8", timeout });
+      return JSON.parse(String(stdout));
+    },
   });
 }
 
-export default function reviewEnforcement(pi: ExtensionAPI): void {
-  createReviewEnforcement(pi);
-}
+// Pi discovers this helper file in a packed seed. The selector alone wires
+// the controller to the runtime; older standalone releases retain their own entrypoint.
+export default function reviewEnforcementSupport(): void {}

@@ -11,6 +11,11 @@ export const PiModeReceiptSchema = z.object({
 
 export const PI_WEB_ROOT = '/api/pi-web';
 export const PI_WEB_GENERATION_HEADER = 'x-codeflare-pi-generation';
+export const PI_WEB_FAILURE_HEADER = 'x-codeflare-pi-web-failure';
+
+export function isPiWebStopRequest(pathname: string, method: string): boolean {
+  return method === 'POST' && /^\/api\/pi-web\/[^/]+\/g\/[1-9][0-9]*\/a\/[a-f0-9-]{36}\/api\/(?:machines\/local\/)?sessions\/[^/]+\/abort$/.test(pathname);
+}
 
 export function isPiWebPath(pathname: string): boolean {
   return pathname === PI_WEB_ROOT || pathname.startsWith(`${PI_WEB_ROOT}/`);

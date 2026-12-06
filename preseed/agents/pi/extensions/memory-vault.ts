@@ -13,9 +13,11 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
@@ -31,6 +33,7 @@ import {
   isFirstMessage,
   isRealUserPrompt,
   isGraphifyExtractionChunk,
+  vaultEvidenceSpoolRoot,
   isResumedSession,
   isSyntheticPrompt,
   MEMORY_EVERY_N_PROMPTS,
@@ -409,7 +412,17 @@ function absoluteChangedFiles(paths: MemoryVaultPaths, hashes: Record<string, st
   return vaultManifestChanges(hashes, readVaultManifest(paths.vaultManifestFile)).map((path) => join(paths.vaultRoot, path));
 }
 
+function cleanupVaultEvidence(requestId: string): void {
+  try {
+    rmSync(vaultEvidenceSpoolRoot(tmpdir(), requestId), { force: true, recursive: true });
+  } catch {
+    // Temporary filesystem trouble cannot block retirement or the next extraction.
+    console.warn("Could not remove temporary Vault extraction evidence.");
+  }
+}
+
 function cleanupVaultRequest(paths: MemoryVaultPaths, active: ActiveVaultRequest, removePointer: boolean): void {
+  cleanupVaultEvidence(active.request.requestId);
   if (removePointer) {
     const current = readActivePointer(vaultActiveVarsPath(paths));
     if (current?.requestId === active.pointer.requestId) safeUnlink(vaultActiveVarsPath(paths));
@@ -681,7 +694,10 @@ function sendDueExtractionMessages(
     if (due.kind === "launch" && !queued.has(`${item.job}:${item.request.requestId}:${due.reminder}`)) {
       launches.push(dueItem(paths, item.request, item.job, due.reminder));
     }
-    if (due.kind === "giveup") giveups.push({ requestId: item.request.requestId, jobType: item.job });
+    if (due.kind === "giveup") {
+      if (item.job === "vault-extract") cleanupVaultEvidence(item.request.requestId);
+      giveups.push({ requestId: item.request.requestId, jobType: item.job });
+    }
   }
   if (trim?.giveup === true) giveups.push({ requestId: trim.requestId, jobType: "transcript-trim" });
   else if (trim && !queued.has(`${String(trim.jobType)}:${String(trim.requestId)}:${String(trim.reminder)}`)) launches.push(trim);

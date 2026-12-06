@@ -576,6 +576,8 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
           prewarmReady,
           nativeTerminalStartup,
           initFlagObserved,
+          requiredRestoreVerified: !!process.env.CODEFLARE_R2_RESTORE_FLAG_FILE
+            && fs.existsSync(process.env.CODEFLARE_R2_RESTORE_FLAG_FILE),
           terminalServiceReady,
           editorReady,
           editorReadyTimedOut,
@@ -616,8 +618,8 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
 
     // Create session
     if (pathname === '/sessions' && method === 'POST') {
-      if ((process.env.MANAGED_RESOURCE_POLICY === 'immutable' || process.env.MANAGED_RESOURCE_POLICY === 'exclusive')
-        && !deps.readiness().terminalServiceReady) {
+      if ((process.env.CODEFLARE_R2_RESTORE_FLAG_FILE || process.env.MANAGED_RESOURCE_POLICY === 'immutable'
+        || process.env.MANAGED_RESOURCE_POLICY === 'exclusive') && !deps.readiness().terminalServiceReady) {
         res.writeHead(503, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Terminal is not ready' }));
         return;
@@ -949,7 +951,8 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
       if (mergeSave) {
         if ((process.env.ENTERPRISE_MODE !== 'active' && process.env.CODEFLARE_HERMES_CONSOLIDATION !== 'active')
             || process.env.SESSION_MODE !== 'advanced'
-            || process.env.CODEFLARE_OPERATOR_SESSION || process.env.CODEFLARE_HERMES_RETRY_SNAPSHOT
+            || process.env.CODEFLARE_OPERATOR_SESSION || process.env.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION
+            || process.env.CODEFLARE_HERMES_RETRY_SNAPSHOT
             || (persistence !== 'new' && persistence !== 'existing')
             || !/^[a-z0-9]{8,24}$/.test(sessionId ?? '') || !/^[1-9][0-9]{0,15}$/.test(generation ?? '')
             || !Number.isSafeInteger(Number(generation))) {
