@@ -15,6 +15,8 @@ export interface SessionShutdown {
   deadline?: number;
   finalSaveConfirmed?: boolean;
   mergeVerified?: true;
+  /** Fixed stage:reason code; never copy raw exception or Host response text. */
+  mergeDiagnostic?: string;
   mergeFailure?: 'default-model' | 'no-snapshot';
   /** Confirmed result of an earlier deployed revision-based merge. */
   revision?: string;
@@ -53,6 +55,7 @@ export function shutdownProjection(session: D1Session) {
     status: session.lifecycleState !== 'stopped' && terminalFenced(job) ? 'stopping' as const : session.lifecycleState,
     shutdownPhase,
     pendingDelete: job.delete,
+    ...(shutdownPhase === 'memory-not-merged' && job.mergeDiagnostic && { mergeDiagnostic: job.mergeDiagnostic }),
     ...(shutdownPhase === 'memory-not-merged' && job.mergeFailure && { mergeFailure: job.mergeFailure }),
     ...(job.snapshotUnavailable ? { snapshotUnavailable: true as const } : {}),
     ...(retryingMemory ? { retryingMemory: true as const } : {}),

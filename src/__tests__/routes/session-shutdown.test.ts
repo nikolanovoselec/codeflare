@@ -884,7 +884,7 @@ it.each([true, false])('REQ-SESSION-043: failed headless acknowledgment reports 
   if (evicted) f.evictSnapshot(a);
   A.retryResult.release('http-504');
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-    status: 'stopped', generation: 2, pendingDelete: false, shutdownPhase: 'memory-not-merged',
+    status: 'stopped', generation: 2, pendingDelete: false, shutdownPhase: 'memory-not-merged', mergeDiagnostic: 'merge-acknowledgement:failed',
   }));
   expect((await f.batch())[a]?.snapshotUnavailable).toBe(evicted ? true : undefined);
 });
@@ -1526,7 +1526,8 @@ it('REQ-SESSION-043: a Host that never responds reaches the merge observation de
     A.exit.release(); B.save.release('saved'); B.exit.release();
     await vi.waitFor(async () => {
       const settled = await f.batch();
-      expect(settled[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false });
+      expect(settled[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false,
+        mergeDiagnostic: 'merge-acknowledgement:deadline' });
       expect(settled[b]?.status).toBe('stopped');
     });
     expect(f.trace.indexOf(`${a}:exit`)).toBeLessThan(f.trace.indexOf(`${b}:save`));
@@ -1551,7 +1552,7 @@ it('REQ-SESSION-045: a classified default model failure is projected after Stop'
   A.save.release('saved'); A.merge.release('default-model'); A.exit.release();
   await expectAccepted(f.stop(a));
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-    status: 'stopped', shutdownPhase: 'memory-not-merged', mergeFailure: 'default-model',
+    status: 'stopped', shutdownPhase: 'memory-not-merged', mergeFailure: 'default-model', mergeDiagnostic: 'inference:default-model',
   }));
 });
 
