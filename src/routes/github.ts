@@ -44,7 +44,7 @@ type GithubPanelOutcome = GithubGrantOutcome | 'status_lookup_failed' | 'grant_l
   | 'credential_rejected' | 'upstream_http_error' | 'upstream_transport_error' | 'upstream_response_error';
 
 function logGithubPanelOutcome(requestId: string | undefined, operation: 'status' | 'repos' | 'owned-repo-counts',
-  outcome: GithubPanelOutcome, upstreamStatus?: number, diagnostic?: GithubGrantDiagnostic & { alreadyRenewed?: boolean }): void {
+  outcome: GithubPanelOutcome, upstreamStatus?: number, diagnostic?: Partial<GithubGrantDiagnostic> & { alreadyRenewed?: boolean }): void {
   const fields = { ...(requestId && { requestId }), operation, outcome,
     ...(upstreamStatus !== undefined && { upstreamStatus }), ...diagnostic };
   if ((operation !== 'repos' && outcome === 'grant_unavailable') || outcome === 'refresh_persisted' || outcome === 'refresh_reused_concurrent') {
@@ -195,7 +195,7 @@ app.get('/repos', reposRateLimiter, async (c) => {
 
   const bucketName = c.get('bucketName');
   const refreshUnavailable = () => c.json({ error: 'GitHub token refresh temporarily unavailable.', code: 'GITHUB_REFRESH_UNAVAILABLE' }, 503);
-  const report = (outcome: GithubPanelOutcome, status?: number, diagnostic?: GithubGrantDiagnostic) =>
+  const report = (outcome: GithubPanelOutcome, status?: number, diagnostic?: Partial<GithubGrantDiagnostic>) =>
     logGithubPanelOutcome(c.get('requestId'), 'repos', outcome, status, diagnostic);
   const grant = await resolveGithubToken(c.env, bucketName, undefined, report).catch(() => {
     report('grant_lookup_failed');
@@ -231,21 +231,21 @@ app.get('/repos', reposRateLimiter, async (c) => {
     { ...attemptedGrant.diagnostic, alreadyRenewed: attemptedGrant.renewed });
   let phase: 'transport' | 'renewal' = 'transport';
   try {
-    upstream = await fetchRepos(grant.accessToken);
+    upstream = await fetchRepos(grant.connection.accessToken);
     if (upstream.status === 401 && !grant.renewed) {
       priorRejection = upstream;
       reportRejection();
       phase = 'renewal';
-      const refreshed = await resolveGithubToken(c.env, bucketName, grant.accessToken, report);
+      const refreshed = await resolveGithubToken(c.env, bucketName, grant.connection, report);
       if (refreshed === GITHUB_REFRESH_UNAVAILABLE) return refreshUnavailable();
       phase = 'transport';
-      if (refreshed && refreshed.accessToken !== grant.accessToken) {
+      if (refreshed && refreshed.connection.accessToken !== grant.connection.accessToken) {
         attemptedGrant = refreshed;
-        upstream = await fetchRepos(refreshed.accessToken);
+        upstream = await fetchRepos(refreshed.connection.accessToken);
       }
     }
   } catch {
-    if (phase === 'renewal') report('grant_lookup_failed', undefined, { ...grant.diagnostic, refreshTrigger: 'rejection' });
+    if (phase === 'renewal') report('refresh_storage_read_error', undefined, { refreshTrigger: 'rejection' });
     else report('upstream_transport_error');
     return c.json({ error: 'Failed to reach GitHub', code: 'UPSTREAM_ERROR' }, 502);
   }

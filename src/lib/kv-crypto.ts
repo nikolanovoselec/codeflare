@@ -100,6 +100,10 @@ export async function decryptFromKV(encrypted: string, key: CryptoKey, kvKey: st
   return new TextDecoder().decode(decrypted);
 }
 
+export class CredentialRecordUnreadableError extends Error {
+  constructor() { super('Stored credential record is unreadable'); }
+}
+
 async function decodeStoredValue<T>(stored: string, cryptoKey: CryptoKey | null, kvKey: string, strict = false): Promise<T | null> {
   try {
     const json = stored.startsWith(V1_PREFIX) && cryptoKey
@@ -111,7 +115,7 @@ async function decodeStoredValue<T>(stored: string, cryptoKey: CryptoKey | null,
     }
     return value as T;
   } catch {
-    if (strict) throw new Error('Stored credential record is unreadable');
+    if (strict) throw new CredentialRecordUnreadableError();
     return null;
   }
 }
