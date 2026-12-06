@@ -154,11 +154,18 @@ it('runs an exact file with image-bundled Vitest and no repo installation', {
   mkdirSync(root);
   writeFileSync(join(root, 'package.json'), '{}');
   writeFileSync(join(root, 'vitest.config.mjs'), "import { defineConfig } from 'vitest/config'; export default defineConfig({});\n");
-  writeFileSync(join(root, 'selected.test.mjs'), "import { expect, test } from 'vitest'; test('bundled runner passes', () => expect(2 + 2).toBe(4));\n");
+  const receipt = join(root, 'selected-ran.txt');
+  writeFileSync(join(root, 'selected.test.mjs'), `
+    import { writeFileSync } from 'node:fs';
+    import { test } from 'vitest';
+    test('bundled runner executes the selected test', () => writeFileSync(${JSON.stringify(receipt)}, 'selected'));
+  `);
   writeFileSync(join(root, 'unselected.test.mjs'), "throw new Error('an unselected test must not execute');\n");
   for (const exports of [{ './node': './node.cjs' }, { '.': './node.cjs' }]) {
     writeFileSync(join(incidental, 'package.json'), JSON.stringify({ exports }));
+    writeFileSync(receipt, 'not run');
     const result = spawnSync(process.execPath, [WRAPPER, 'vitest', 'selected.test.mjs'], { cwd: root, encoding: 'utf8' });
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    assert.equal(readFileSync(receipt, 'utf8'), 'selected');
   }
 });

@@ -2,7 +2,7 @@
 import { constants } from 'node:fs';
 import { access, lstat, open, readFile, realpath, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, extname, join, parse, relative, resolve } from 'node:path';
+import { dirname, extname, join, parse, relative, resolve, sep } from 'node:path';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
@@ -357,12 +357,19 @@ async function checkVitest(args, tail) {
     });
     if (entry) {
       const canonical = await realpath(path);
-      const rel = relative(root, canonical);
-      if (!rel || rel.startsWith('..') || parse(rel).root) throw new Error('package manifest is outside repository');
+      const assertContained = target => {
+        const rel = relative(root, target);
+        if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || parse(rel).root) {
+          throw new Error('package manifest is outside repository');
+        }
+      };
+      assertContained(canonical);
       if (!(await stat(canonical)).isFile()) throw new Error('package manifest is not a regular file');
       const file = await open(canonical, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       try {
         if (!(await file.stat()).isFile()) throw new Error('package manifest is not a regular file');
+        // O_NOFOLLOW only protects the last component; verify what open actually reached.
+        assertContained(await realpath(`/proc/self/fd/${file.fd}`));
         manifest = JSON.parse(await file.readFile('utf8'));
       } finally { await file.close(); }
       break;

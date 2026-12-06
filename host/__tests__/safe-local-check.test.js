@@ -140,7 +140,10 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
     const nested = join(root, 'packages', 'app');
     const nestedPkg = join(nested, 'node_modules', 'vitest');
     mkdirSync(nestedPkg, { recursive: true });
-    writeFileSync(join(nested, 'package.json'), '{}');
+    const metadata = join(root, '..metadata');
+    mkdirSync(metadata);
+    writeFileSync(join(metadata, 'package.json'), '{}');
+    symlinkSync(join(metadata, 'package.json'), join(nested, 'package.json'));
     for (const name of ['package.json', 'node.js']) {
       writeFileSync(join(nestedPkg, name), readFileSync(join(pkg, name), 'utf8').replace('selected test ran', 'nested test ran'));
     }
@@ -149,7 +152,7 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
     assert.equal(nestedRun.status, 0, nestedRun.stderr);
     assert.equal(nestedRun.stdout, 'nested test ran\n');
     rmSync(nestedPkg, { recursive: true });
-    writeFileSync(join(nested, 'package.json'), JSON.stringify({ devDependencies: { vitest: '5.1.2' } }));
+    writeFileSync(join(metadata, 'package.json'), JSON.stringify({ devDependencies: { vitest: '5.1.2' } }));
     const hoisted = run(nested, ['vitest', '--tail=1', 'selected.test.ts']);
     assert.equal(hoisted.status, 0, hoisted.stderr);
     assert.equal(hoisted.stdout, 'selected test ran\n');
