@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { constants } from 'node:fs';
-import { access, readFile, realpath, stat } from 'node:fs/promises';
+import { access, lstat, open, readFile, realpath, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, extname, join, parse, relative, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -349,15 +349,37 @@ async function checkVitest(args, tail) {
     || !(await stat(join(root, configName))).isFile())) throw new Error('--node-suite requires the repository-root Vitest Node config');
   const image = '/opt/codeflare/npm-tools';
   let owner = await realpath(process.cwd());
-  while (owner !== root && !await readable(join(owner, 'package.json'))) owner = dirname(owner);
+  let manifest = {};
+  for (;;) {
+    const path = join(owner, 'package.json');
+    const entry = await lstat(path).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (entry) {
+      const canonical = await realpath(path);
+      const rel = relative(root, canonical);
+      if (!rel || rel.startsWith('..') || parse(rel).root) throw new Error('package manifest is outside repository');
+      if (!(await stat(canonical)).isFile()) throw new Error('package manifest is not a regular file');
+      const file = await open(canonical, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        if (!(await file.stat()).isFile()) throw new Error('package manifest is not a regular file');
+        manifest = JSON.parse(await file.readFile('utf8'));
+      } finally { await file.close(); }
+      break;
+    }
+    if (owner === root) break;
+    owner = dirname(owner);
+  }
   const manifestPath = join(owner, 'package.json');
-  const manifest = await readable(manifestPath) ? JSON.parse(await readFile(manifestPath, 'utf8')) : {};
   const declared = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']
     .some(field => typeof manifest[field]?.vitest === 'string');
   const resolveApi = async (require, boundary, packageDir, allowHoist) => {
     let candidate;
     try { candidate = require.resolve('vitest/node'); }
-    catch (error) { if (error.code === 'MODULE_NOT_FOUND') return; throw error; }
+    catch (error) {
+      if (error.code === 'MODULE_NOT_FOUND' || error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED') return;
+      throw error;
+    }
     const api = await realpath(candidate);
     for (let directory = dirname(candidate); ; directory = dirname(directory)) {
       if (directory === boundary) break;

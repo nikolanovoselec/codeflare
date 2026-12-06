@@ -78,7 +78,7 @@ export function registerBoundPiStartup(pi: ExtensionAPI, owns: (ctx: ExtensionCo
       level: reasoning?.type === 'thinking_level_change' ? reasoning.thinkingLevel : undefined }
       : implicit ? managedHint() : undefined;
     if (!selection) {
-      if (implicit && ignored.size) ignoreStartup();
+      if (implicit) ignoreStartup();
       return;
     }
     const model = ctx.modelRegistry.find(selection.provider, selection.modelId);

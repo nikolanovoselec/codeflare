@@ -611,6 +611,19 @@ describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
           assert.deepEqual(messages, []);
         } finally { recovered.dispose(); }
       }
+      const missingHint = SessionManager.create(fixture.home, join(fixture.home, 'sessions'));
+      missingHint.appendCustomEntry('codeflare:implicit-chat-start');
+      boundPath = missingHint.getSessionFile();
+      writeFileSync(boundPath, [missingHint.getHeader(), ...missingHint.getEntries()].map(entry => JSON.stringify(entry)).join('\n') + '\n');
+      rmSync(hintPath);
+      (await openBound()).dispose();
+      assert.deepEqual(messages, []);
+      writeFileSync(hintPath, JSON.stringify({ defaultModel: nativeHandle, defaultThinkingLevel: 'xhigh' }));
+      const restoredHint = await openBound();
+      try {
+        assert.equal(restoredHint.model?.id, nativeHandle);
+        assert.equal(restoredHint.thinkingLevel, 'xhigh');
+      } finally { restoredHint.dispose(); }
       const explicit = await start({ model: authorized, thinkingLevel: 'high',
         sessionManager: SessionManager.inMemory(fixture.home) });
       try {

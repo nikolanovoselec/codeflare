@@ -149,7 +149,6 @@ it('runs an exact file with image-bundled Vitest and no repo installation', {
   mkdirSync(join(repo, '.git'));
   const incidental = join(repo, 'node_modules', 'vitest');
   mkdirSync(incidental, { recursive: true });
-  writeFileSync(join(incidental, 'package.json'), JSON.stringify({ exports: { './node': './node.cjs' } }));
   writeFileSync(join(incidental, 'node.cjs'), "throw new Error('an incidental ancestor runner must not execute');\n");
   const root = join(repo, 'nested');
   mkdirSync(root);
@@ -157,6 +156,9 @@ it('runs an exact file with image-bundled Vitest and no repo installation', {
   writeFileSync(join(root, 'vitest.config.mjs'), "import { defineConfig } from 'vitest/config'; export default defineConfig({});\n");
   writeFileSync(join(root, 'selected.test.mjs'), "import { expect, test } from 'vitest'; test('bundled runner passes', () => expect(2 + 2).toBe(4));\n");
   writeFileSync(join(root, 'unselected.test.mjs'), "throw new Error('an unselected test must not execute');\n");
-  const result = spawnSync(process.execPath, [WRAPPER, 'vitest', 'selected.test.mjs'], { cwd: root, encoding: 'utf8' });
-  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  for (const exports of [{ './node': './node.cjs' }, { '.': './node.cjs' }]) {
+    writeFileSync(join(incidental, 'package.json'), JSON.stringify({ exports }));
+    const result = spawnSync(process.execPath, [WRAPPER, 'vitest', 'selected.test.mjs'], { cwd: root, encoding: 'utf8' });
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  }
 });

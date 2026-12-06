@@ -155,6 +155,24 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
     assert.equal(hoisted.stdout, 'selected test ran\n');
   });
 
+  it('refuses escaped and nonregular manifests for Vitest discovery', () => {
+    const outside = fixture('unused');
+    writeFileSync(join(outside, 'package.json'), '{}');
+    const root = fixture('unused');
+    mkdirSync(join(root, '.git'));
+    writeFileSync(join(root, 'selected.test.ts'), '');
+    const manifest = join(root, 'package.json');
+    symlinkSync(join(outside, 'package.json'), manifest);
+    const escaped = run(root, ['vitest', 'selected.test.ts']);
+    assert.equal(escaped.status, 2);
+    assert.match(escaped.stderr, /package manifest.*outside repository/);
+    rmSync(manifest);
+    mkdirSync(manifest);
+    const nonregular = run(root, ['vitest', 'selected.test.ts']);
+    assert.equal(nonregular.status, 2);
+    assert.match(nonregular.stderr, /package manifest.*not a regular file/);
+  });
+
   it('runs full-project Oxlint through the repository-local binary at low priority', () => {
     const root = fixture('oxlint', [
       'if [ "$#" -gt 0 ]; then printf "%s\\n" "$@" > "$SAFE_CHECK_CAPTURE"; else : > "$SAFE_CHECK_CAPTURE"; fi',

@@ -1597,7 +1597,7 @@ it('REQ-SESSION-043: a Host that never responds reaches the merge observation de
   } finally { timeouts.mockRestore(); }
 });
 
-it.each([['merged', true], ['skipped', true], ['skipped', false]] as const)('REQ-SESSION-043: readback grace requires a verified receipt (%s, wall deadline crossed: %s)', async (reply, wallExpired) => {
+it.each([['merged', 'both'], ['skipped', 'wall'], ['skipped', 'signal']] as const)('REQ-SESSION-043: readback grace requires a verified receipt (%s, cutoff: %s)', async (reply, cutoff) => {
   const f = rig();
   const A = await f.create(a, { holdMerge: true });
   const writeClock = new AbortController();
@@ -1610,9 +1610,9 @@ it.each([['merged', true], ['skipped', true], ['skipped', false]] as const)('REQ
     await vi.waitFor(() => expect(f.trace).toContain(`${a}:merge`));
     const job = (await repository.getSession(f.owner, a))!.shutdown!;
     expect(job.deadline).toBeGreaterThan(Date.now());
-    const time = wallExpired ? vi.spyOn(Date, 'now').mockReturnValue(job.deadline! + 1) : undefined;
+    const time = cutoff !== 'signal' ? vi.spyOn(Date, 'now').mockReturnValue(job.deadline! + 1) : undefined;
     try {
-      writeClock.abort(new DOMException('Write deadline expired', 'TimeoutError'));
+      if (cutoff !== 'wall') writeClock.abort(new DOMException('Write deadline expired', 'TimeoutError'));
       A.merge.release(reply); // Host earned the receipt before the write cutoff.
       A.exit.release();
       await vi.waitFor(async () => expect(await repository.getSession(f.owner, a)).toMatchObject({
