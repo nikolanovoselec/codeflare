@@ -357,6 +357,26 @@ describe('REQ-MEM-044: staged file agents', () => {
     assertUnpublished(f, outcome, original);
   });
 
+  test('repair cannot publish after dropping an essential replacement accepted in the first stage', async () => {
+    const f = fixture({ initial: original }), id = source(1);
+    const missing = 'Sign every manifest.';
+    f.saved(id, original, { ...original, [user]: [correction, missing].join(delimiter) });
+    const outcome = await f.run(id, request => merge.stageHermesCandidates({ ...request,
+      openAgent: ({ edit }) => ({ async run(repair) {
+        if (!repair) edit(metadata(oldFact), correction);
+        else edit(`${correction}${delimiter}`, `${missing}${delimiter}`);
+      }, close() {} }),
+      verify(diffs, _signal, recheck) {
+        if (!recheck) {
+          assert.deepEqual(diffs[user].added, [correction]);
+          return { [user]: [{ code: 'missing', index: 1 }] };
+        }
+        return recheck[user].newlyRemoved.includes(correction) ? { [user]: ['collateral loss'] } : {};
+      },
+    }));
+    assertUnpublished(f, outcome, original);
+  });
+
   test('cancellation during an agent turn revokes edits and prevents publication', { timeout: 1_000 }, async () => {
     const f = fixture({ initial: original }), id = source(1);
     const cancel = new AbortController(), started = Promise.withResolvers();

@@ -1145,7 +1145,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       round.triageReminderDelivered = true;
       return {
         entries: [...boundary.entries, {
-          type: "custom_message", customType: "pr-boundary-triage-correction", display: true,
+          type: "custom_message", customType: "pr-boundary-triage-correction", display: false,
           content: `## PR boundary — submit joint triage\n\nReview is ready for triage. Call \`${SUBMIT_REVIEW_TRIAGE}\` with your decisions (\`rows: []\` for no findings), then end without further tools. Do not apply fixes yet. If evidence is insufficient, report the gap instead.`,
         }],
         continue: true,
@@ -1225,8 +1225,11 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (!round || !submission || !ownsRound(ctx, round)) return;
       const result = event.toolResults.find((result) => result.toolCallId === submission.toolUseId
         && result.toolName === SUBMIT_REVIEW_TRIAGE);
-      if (!result || event.toolResults.length !== 1) return invalidateTriage(ctx, round, event);
       const facts = roundFacts(ctx, round);
+      // An intervening tool turn cannot release FIX or erase an already
+      // published submission. The next tool-free boundary revalidates it.
+      if (facts.publishedTriageToolUseId === submission.toolUseId) return;
+      if (!result || event.toolResults.length !== 1) return invalidateTriage(ctx, round, event);
       if (facts.publishedTriageToolUseId) return;
       if (result.isError || !triageReady(round, facts)) {
         round.submission = undefined;
@@ -1236,13 +1239,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       // report to that boundary, preserving any earlier proposals.
       return { entries: [...event.entries, { type: "custom_message", ...triageReport(round, submission) }] };
     }
-    if (event.message?.role === "assistant" && event.message.content.some((part) => part.type === "toolCall")) {
-      const round = activeRound;
-      if (round?.submission && ownsRound(ctx, round) && roundFacts(ctx, round).publishedTriageToolUseId) {
-        return invalidateTriage(ctx, round, event);
-      }
-      return;
-    }
+    if (event.message?.role === "assistant" && event.message.content.some((part) => part.type === "toolCall")) return;
     // Only a later completed tool-free boundary may release FIX. Its message
     // supplies the non-assistant context Pi needs for a separate continuation.
     return settleRound(ctx, false, event);

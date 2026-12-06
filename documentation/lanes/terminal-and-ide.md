@@ -252,7 +252,7 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - Check that the open card is labeled **Questionnaire**. After answering a direct questionnaire and one from a nested tool call, verify each question and final answer appears once, live and after reload and resume ([REQ-AGENT-297 AC7](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - Let an unanswered questionnaire reach the five-minute deadline. Verify the default is labeled **Automatic answer**, live and after reopening.
 - Submit a multi-select with no choices. Verify **No options selected** appears once, live and after reopening.
-- Enter a custom draft without submitting, then cancel the questionnaire. Verify it leaves no answer summary with the draft or “Type something”, live or after reopening.
+- Enter a custom draft without submitting, then cancel the questionnaire. Verify the cancelled questionnaire leaves no answer summary at all, live or after reopening. The draft must not appear as an answer.
 - Enable reduced motion, then repeat with a fresh questionnaire. Verify that neither opacity nor height animates and that the input still accepts focus.
 - Answer a questionnaire at the tail of a scrollable Vibe conversation and scroll to the bottom. At expiry, the result fades and collapses over one second without a final scroll jump. Reduced motion dismisses it immediately ([REQ-AGENT-297 AC5](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - In a separate questionnaire run, select **Keep visible** before the countdown expires. Confirm the result is still visible after the original deadline.

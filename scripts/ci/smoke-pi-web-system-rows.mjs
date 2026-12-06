@@ -954,7 +954,8 @@ const server = createServer(async (req, res) => {
     res.flushHeaders();
     if (prefix === standalone || snapshot === bound) await delay(100);
     const messages = reviewTriageFixture && snapshot === bound && prefix === attachment ? [
-      { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-reminder', content: 'Review is ready for triage. Call `submit_review_triage`.' },
+      { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-reminder', display: false, content: 'Review is ready for triage. Call `submit_review_triage`.' },
+      { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-correction', content: 'Previous triage report superseded fixture' },
       { role: 'custom', customType: 'pr-boundary-fix-follow-up', entryId: 'triage-fix', display: false, content: 'Internal FIX handoff fixture' },
       { role: 'custom', customType: 'unrelated-diagnostic', entryId: 'other-diagnostic', content: 'Unrelated system fixture' },
       // The same committed live row is returned at the saved tail after reconnect.
@@ -962,7 +963,7 @@ const server = createServer(async (req, res) => {
     ] : [];
     const includesReport = messages.includes(triageReport);
     if (includesReport) reportSnapshots++;
-    res.end(JSON.stringify({ page: { messages, start: 0, total: messages.length }, status, seq: includesReport ? 4 : 0, partial: null }));
+    res.end(JSON.stringify({ page: { messages, start: 0, total: messages.length }, status, seq: includesReport ? 5 : 0, partial: null }));
     return;
   }
   if (req.method === 'POST' && prefix === attachment && scoped === `api/machines/local/sessions/${bound}/abort`) {
@@ -1783,9 +1784,9 @@ async function verifyStockTranscriptControls(child, origin) {
         const parts = [...(root?.querySelectorAll('formatted-text') ?? [])];
         const tables = parts.flatMap(part => [...(part.shadowRoot?.querySelectorAll('table') ?? [])])
           .filter(x => x.checkVisibility() && x.textContent.includes('Stop diagnostics'));
-        const reminders = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('Review is ready for triage'));
-        const privateMessage = parts.some(part => part.checkVisibility() && /Internal FIX handoff fixture|Unrelated system fixture/.test(part.shadowRoot?.textContent ?? ''));
-        return { ready: reminders.length === 1 && !privateMessage, reports: tables.length,
+        const corrections = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('Previous triage report superseded fixture'));
+        const privateMessage = parts.some(part => part.checkVisibility() && /Review is ready for triage|Internal FIX handoff fixture|Unrelated system fixture/.test(part.shadowRoot?.textContent ?? ''));
+        return { ready: corrections.length === 1 && !privateMessage, reports: tables.length,
           received: chat?.messages?.filter(row => row.entryId === 'triage-report').map(row => row.role),
           hasDecision: tables[0]?.querySelectorAll('tbody td').length === 5 && tables[0].textContent.includes('Add request ID | stage') };
       })()`);
@@ -1839,9 +1840,12 @@ async function verifyStockTranscriptControls(child, origin) {
       await until('direct questionnaire renders from message.end before replay', () => questionnaireVisible(false), Boolean);
       const replay = messages.find(message => message.toolCallId === directQuestionnaire.toolCallId);
       assert.ok(replay, 'reopened transcript keeps the direct result');
+      const cancelled = messages.find(message => message.toolCallId === 'cancelled-questionnaire');
+      assert.ok(cancelled, 'the wire fixture includes a cancelled result');
       for (const socket of triageSockets.clients) {
-        socket.send(JSON.stringify({ type: 'message.append', message: replay, seq: 3 }));
-        socket.send(JSON.stringify({ type: 'message.append', message: nested, seq: 4 }));
+        socket.send(JSON.stringify({ type: 'message.end', message: cancelled, seq: 3 }));
+        socket.send(JSON.stringify({ type: 'message.append', message: replay, seq: 4 }));
+        socket.send(JSON.stringify({ type: 'message.append', message: nested, seq: 5 }));
       }
       await until('direct replay stays singular and the nested summary renders live', questionnaireVisible, Boolean);
       assert.equal(reportSnapshots, 0, 'the live result was not supplied by a snapshot');
