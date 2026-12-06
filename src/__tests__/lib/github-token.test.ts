@@ -477,14 +477,19 @@ describe('connectGithub (code exchange)', () => {
     });
   });
 
-  it.each([{ expires_in: 28_800 }, { refresh_token: 'incomplete-refresh' }])(
-    'an incomplete expiring OAuth exchange does not overwrite the stored grant (%j)', async metadata => {
-      const existing = { githubToken: 'existing', githubTokenSource: 'oauth' } satisfies DeployKeys;
-      mockKV._set(KEY, existing);
-      mockFetch.mockResolvedValueOnce(ok({ access_token: 'replacement', ...metadata }));
-      await expect(connectGithub(env(OAUTH_ENV), BUCKET, 'c', 'https://cf/cb')).rejects.toThrow();
-      expect(await mockKV.get(KEY, 'json')).toEqual(existing);
-    });
+  it.each([
+    { expires_in: 28_800 },
+    { refresh_token: 'incomplete-refresh' },
+    { access_token: 'bad\naccess', refresh_token: 'rotated', expires_in: 28_800 },
+    { refresh_token: 'bad refresh', expires_in: 28_800 },
+  ])('an invalid expiring OAuth exchange leaves the stored grant untouched (%j)', async metadata => {
+    const existing = { githubToken: 'existing', githubTokenSource: 'oauth' } satisfies DeployKeys;
+    mockKV._set(KEY, existing);
+    mockFetch.mockResolvedValueOnce(ok({ access_token: 'replacement', ...metadata }));
+    await expect(connectGithub(env(OAUTH_ENV), BUCKET, 'c', 'https://cf/cb')).rejects.toThrow();
+    expect(mockFetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/login/oauth/access_token']);
+    expect(await mockKV.get(KEY, 'json')).toEqual(existing);
+  });
 
   it('OAuth exchange stores a long-lived token with no refresh/expiry', async () => {
     mockFetch

@@ -34,6 +34,7 @@ import { setupR2Credentials, ensureBucketAndSeed, configureContainerDO } from '.
 import { resolveSessionAccessGroup, loadEnterpriseRouteConfig, requireOperatorHumanContext } from '../../lib/access';
 import { applyEnterpriseBrowserToken } from '../../lib/browser-render-token';
 import { applyCloudflareOAuthToken } from '../../lib/cloudflare-token';
+import { getValidGithubToken } from '../../lib/github-token';
 import { CloudflareOauthAccountIdSchema } from '../../lib/container-config-schema';
 import { getCachedActiveManagedRelease, hasPendingManagedReconciliation } from '../../lib/managed-release-active';
 import { hasStrictGatewayEgress } from '../../lib/controller-egress';
@@ -371,6 +372,15 @@ app.post('/start', containerStartRateLimiter, async (c) => {
     // ENTERPRISE_DEFAULT_ROUTE / ENTERPRISE_DEFAULT_REASONING for entrypoint.sh.
     // Empty when non-enterprise. REQ-ENTERPRISE-005 (revised).
     const routeConfig = await loadEnterpriseRouteConfig(c.env, userGroups);
+
+    // Refresh before projecting the real startup GH_TOKEN. Enterprise still resolves it at egress.
+    if (!isEnterpriseMode(c.env) && effectiveDeployKeys?.githubTokenSource === 'oauth' && effectiveDeployKeys.githubTokenExpiresAt) {
+      const githubToken = await getValidGithubToken(c.env, bucketName).catch(() => {
+        reqLogger.warn('GitHub credential unavailable at startup');
+        return null;
+      });
+      effectiveDeployKeys = { ...effectiveDeployKeys, githubToken };
+    }
 
     // Step 4: Configure the container DO
     const { needsBucketUpdate, claimedGeneration } = await configureContainerDO({

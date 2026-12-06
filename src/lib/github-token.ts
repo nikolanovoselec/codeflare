@@ -178,6 +178,11 @@ class GithubTokenEndpointUnavailable extends GithubTokenEndpointError {
   constructor(upstreamStatus?: number) { super('unavailable', upstreamStatus); }
 }
 
+function isOAuthToken(value: unknown): value is string {
+  // GitHub tokens are printable ASCII without whitespace; never normalize credentials.
+  return typeof value === 'string' && value.length > 0 && !/[^!-~]/.test(value);
+}
+
 async function postToken(env: Env, body: Record<string, string>, oauthExpiration?: 'optional' | 'required'): Promise<TokenResponse> {
   let res: Response;
   try {
@@ -209,9 +214,10 @@ async function postToken(env: Env, body: Record<string, string>, oauthExpiration
   if (data.error || typeof data.access_token !== 'string' || !data.access_token.trim()) {
     throw new GithubTokenEndpointError(data.error ? 'rejected' : 'invalid_response', res.status);
   }
-  if (oauthExpiration && (oauthExpiration === 'required' || data.expires_in !== undefined || data.refresh_token !== undefined)) {
-    if (typeof data.expires_in !== 'number' || data.expires_in <= 0 || !Number.isSafeInteger(Date.now() + data.expires_in * 1000)
-        || typeof data.refresh_token !== 'string' || !data.refresh_token.trim()) {
+  if (oauthExpiration) {
+    const expiring = oauthExpiration === 'required' || data.expires_in !== undefined || data.refresh_token !== undefined;
+    if (!isOAuthToken(data.access_token) || (expiring && (!isOAuthToken(data.refresh_token)
+        || typeof data.expires_in !== 'number' || data.expires_in <= 0 || !Number.isSafeInteger(Date.now() + data.expires_in * 1000)))) {
       throw new GithubTokenEndpointError('invalid_response', res.status);
     }
   }
@@ -550,9 +556,7 @@ export async function resolveGithubToken(
     const current = readConnection(currentKeys);
     if (!currentKeys || !current) { reportRefresh('refresh_grant_unavailable'); return null; }
     // Write from the checked record, not another reread. KV is not an atomic write fence.
-    const matches = rejectedGrant ? sameGithubGrant(rejectedGrant, current) && sameGithubGrant(conn, current)
-      : current.source === conn.source && current.refreshToken === refreshToken
-        && current.accessToken === conn.accessToken && current.login === conn.login;
+    const matches = sameGithubGrant(conn, current) && (!rejectedGrant || sameGithubGrant(rejectedGrant, current));
     if (!matches) {
       const winner = rejectedGrant ? null : renewedGrant(conn, current);
       if (winner) {
@@ -567,6 +571,8 @@ export async function resolveGithubToken(
     const connection = { ...refreshed, grantRevision };
     const persisted = grantDiagnostic(connection);
     reportRefresh('refresh_persisted', undefined, persisted);
+    // Keep the rotated refresh token even if storage latency used up the access token's lifetime.
+    if (connection.source === 'oauth' && connection.expiresAt !== undefined && Date.now() >= connection.expiresAt) return null;
     return { connection, renewed: true, diagnostic: persisted };
   } catch (err) {
     const outcome: GithubGrantOutcome = err instanceof GithubTokenEndpointError ? `refresh_${err.outcome}`

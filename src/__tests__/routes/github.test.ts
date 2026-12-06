@@ -698,6 +698,8 @@ describe('REQ-GITHUB-002 / REQ-GITHUB-007: GET /api/github/repos', () => {
     ['provider unavailable', 503, {}],
     ['missing expiry', 200, { refresh_token: 'rotated' }],
     ['missing refresh token', 200, { expires_in: 28_800 }],
+    ['malformed access token', 200, { access_token: 'bad-access\n', refresh_token: 'rotated', expires_in: 28_800 }],
+    ['malformed refresh token', 200, { refresh_token: 'bad\u007frefresh', expires_in: 28_800 }],
   ] as const)('does not forward an expired OAuth App grant when renewal fails (%s)', async (_label, status, metadata) => {
     const stored = { githubToken: 'expired', githubTokenSource: 'oauth', githubRefreshToken: 'old-refresh',
       githubTokenExpiresAt: Date.now() - 1000 } satisfies DeployKeys;
@@ -708,6 +710,51 @@ describe('REQ-GITHUB-002 / REQ-GITHUB-007: GET /api/github/repos', () => {
     expect(await result.json()).toMatchObject({ code: status === 503 ? 'GITHUB_REFRESH_UNAVAILABLE' : 'NOT_CONNECTED' });
     expect(mockFetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/login/oauth/access_token']);
     expect(await mockKV.get(KEY, 'json')).toEqual(stored);
+  });
+
+  it('does not overwrite a newer revision during proactive OAuth App renewal', async () => {
+    const stored = { githubToken: 'expired', githubTokenSource: 'oauth', githubRefreshToken: 'old-refresh',
+      githubTokenExpiresAt: Date.now() - 1000, githubLogin: 'octocat', grantRevision: crypto.randomUUID() } satisfies DeployKeys;
+    const newer = { ...stored, grantRevision: crypto.randomUUID(), githubTokenExpiresAt: Date.now() + 3_600_000 };
+    mockKV._set(KEY, stored);
+    mockFetch.mockImplementationOnce(async () => {
+      mockKV._set(KEY, newer);
+      return ok({ access_token: 'replacement', refresh_token: 'rotated', expires_in: 28_800 });
+    });
+
+    const result = await createTestApp(OAUTH).request('/api/github/repos');
+    expect(result.status).toBe(409);
+    expect(await result.json()).toMatchObject({ code: 'NOT_CONNECTED' });
+    expect(mockFetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/login/oauth/access_token']);
+    expect(await mockKV.get(KEY, 'json')).toEqual(newer);
+  });
+
+  it.each(['proactive', 'rejection'] as const)('keeps the rotated OAuth pair without forwarding a token expired at write completion (%s)', async trigger => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      mockKV._set(KEY, { githubToken: 'stored-access', githubTokenSource: 'oauth', githubRefreshToken: 'old-refresh',
+        githubTokenExpiresAt: now + (trigger === 'proactive' ? -1_000 : 3_600_000) } satisfies DeployKeys);
+      const put = mockKV.put.getMockImplementation()!;
+      mockKV.put.mockImplementation(async (...args) => {
+        await put(...args);
+        if (args[0] === KEY) now += 1_000;
+      });
+      const paths: string[] = [];
+      mockFetch.mockImplementation(async (url: string, init: RequestInit) => {
+        const path = new URL(url).pathname;
+        paths.push(path);
+        if (path === '/login/oauth/access_token') return ok({ access_token: 'short-lived', refresh_token: 'rotated', expires_in: 1 });
+        expect(new Headers(init.headers).get('Authorization')).toBe('Bearer stored-access');
+        return new Response(null, { status: 401 });
+      });
+
+      const result = await createTestApp(OAUTH).request('/api/github/repos');
+      expect(result.status).toBe(trigger === 'proactive' ? 409 : 502);
+      expect(await result.json()).toMatchObject({ code: trigger === 'proactive' ? 'NOT_CONNECTED' : 'GITHUB_CREDENTIAL_REJECTED' });
+      expect(paths).toEqual(trigger === 'proactive' ? ['/login/oauth/access_token'] : ['/user/repos', '/login/oauth/access_token']);
+      expect(await mockKV.get(KEY, 'json')).toMatchObject({ githubToken: 'short-lived', githubRefreshToken: 'rotated', githubTokenExpiresAt: now });
+    } finally { clock.mockRestore(); }
   });
 
   it('REQ-GITHUB-002: rejects malformed App refresh JSON without forwarding a repository request', async () => {
