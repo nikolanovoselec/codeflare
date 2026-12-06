@@ -407,13 +407,13 @@ export interface DeployKeys {
   githubToken?: string | null;
   /**
    * How `githubToken` was obtained. `'pat'` = manually pasted fine-grained PAT;
-   * `'oauth'` = OAuth App token (long-lived); `'app'` = GitHub App user-to-server
-   * token (refreshable). Drives the refresh + revoke paths. `null`/absent ⇒ `'pat'`.
+   * `'oauth'` = OAuth App token; `'app'` = GitHub App user-to-server token.
+   * Drives the refresh and revoke paths. `null`/absent ⇒ `'pat'`.
    */
   githubTokenSource?: 'app' | 'oauth' | 'pat' | null;
-  /** GitHub App user-to-server refresh token (source `'app'` only). */
+  /** Refresh token for an expiring GitHub App or OAuth App grant. */
   githubRefreshToken?: string | null;
-  /** Epoch ms when `githubToken` expires (source `'app'` only). */
+  /** Epoch ms when the GitHub App or OAuth App access token expires. */
   githubTokenExpiresAt?: number | null;
   /** Connected GitHub login (handle) for display. Never a secret. */
   githubLogin?: string | null;

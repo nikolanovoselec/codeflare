@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-06: GitHub OAuth App renewal
+
+- [Connect GitHub](github.md#req-github-001-github-token-capture-and-storage) preserves OAuth App refresh tokens when issued and renews expiring grants without turning legacy non-expiring tokens into renewable grants.
+
 ## 2026-12-05: Session memory recovery
 
 - [Confirmed unexpected exit](session-lifecycle.md#req-session-046-memory-recovery-after-an-unexpected-exit) before Hermes consolidation finishes retains the session as **Memory consolidation failed**. [Retry](session-lifecycle.md#req-session-043-queued-graceful-shutdown-and-memory-recovery) requires retained storage and a pinned snapshot or confirmed final save. For retained but unconfirmed memory, Retry directs the user to Resume.
@@ -227,7 +231,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - For eligible sessions, idle timeout requests the same [graceful Stop](session-lifecycle.md#req-session-043-queued-graceful-shutdown-and-memory-recovery) as the Stop button, including Hermes consolidation. A [verified no-op](memory.md#req-mem-044-consolidate-hermes-on-graceful-shutdown) does not need a model; a missing snapshot disables Retry without disabling Resume.
 
-- [Optional GitHub counts](github.md#req-github-324-dashboard-repository-loading-during-github-app-renewal) do not start credential renewal; repository listing retains its request-bound refresh and transient-error recovery.
+- [Optional GitHub counts](github.md#req-github-324-dashboard-repository-loading-during-github-token-renewal) do not start credential renewal; repository listing retains its request-bound refresh and transient-error recovery.
 
 - If a [Chat conversation change](agents.md#req-agent-286-classic-chat-conversation-selection) cannot prepare the next transcript after releasing the current writer, Chat tells you to stop and reopen the session instead of offering an unusable retry.
 
@@ -293,7 +297,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - [Workspace modes](agents.md#req-agent-276-vibe-and-code-workspace-preference) persist the surface choice. [Chat preload](agents.md#req-agent-275-classic-pi-chat-startup) and [warm return](agents.md#req-agent-277-retained-chat-on-dashboard-return) reveal the already-mounted surface.
 - [Direct Vibe launch](agents.md#req-agent-279-direct-vibe-session-launch) prevents repeat Dashboard launches until the pending Start settles or is stopped.
-- The [Vibe drawer](github.md#req-github-321-vibe-dashboard-browser-disclosure) keeps browsers behind one control and shows account-owned repository counts when GitHub supplies them, including for App connections. [Repository loading](github.md#req-github-324-dashboard-repository-loading-during-github-app-renewal) can continue after a concurrent counts request is canceled.
+- The [Vibe drawer](github.md#req-github-321-vibe-dashboard-browser-disclosure) keeps browsers behind one control and shows account-owned repository counts when GitHub supplies them, including for App connections. [Repository loading](github.md#req-github-324-dashboard-repository-loading-during-github-token-renewal) can continue after a concurrent counts request is canceled.
 - The [mode dropdown](agents.md#req-agent-278-narrow-workspace-header-fallback) marks the current choice and closes when the new mode activates. Profile is icon-only, with the email at the top of its menu.
 - [Profile actions](authentication.md#req-auth-016-header-user-dropdown) remain reachable by scrolling on short screens. The menu opens as a bottom sheet when there is too little room below the Profile icon.
 - On desktop and tablet, the [Vibe drawer grip](github.md#req-github-321-vibe-dashboard-browser-disclosure) alone protrudes from the outer edge. On phones, [a white breathing chevron and edge pulls](github.md#req-github-325-mobile-vibe-browser-disclosure-gestures) toggle the drawer.

@@ -157,6 +157,35 @@ describe('getValidGithubToken', () => {
     expect(raw.githubLogin).toBe('octo');
   });
 
+  it('rotates a near-expiry OAuth App grant and reads back the new token and expiry', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-15T00:00:00Z'));
+    await storeGithubConnection(env(), BUCKET, { source: 'oauth', accessToken: 'old', refreshToken: 'old-refresh',
+      expiresAt: Date.now() + 60_000, login: 'octo' });
+    mockFetch.mockResolvedValueOnce(ok({ access_token: 'fresh', refresh_token: 'rotated', expires_in: 28_800 }));
+
+    expect(await getValidGithubToken(env(OAUTH_ENV), BUCKET)).toBe('fresh');
+    const [url, init] = mockFetch.mock.calls[0]!;
+    expect(new URL(String(url)).pathname).toBe('/login/oauth/access_token');
+    expect(JSON.parse(String(init.body))).toMatchObject({ client_id: 'oauth-cid', grant_type: 'refresh_token', refresh_token: 'old-refresh' });
+    expect(await mockKV.get(KEY, 'json')).toMatchObject({ githubToken: 'fresh', githubTokenSource: 'oauth',
+      githubRefreshToken: 'rotated', githubTokenExpiresAt: Date.now() + 28_800_000, githubLogin: 'octo' });
+    await expect(getValidGithubToken(env(OAUTH_ENV), BUCKET)).resolves.toBe('fresh');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['no refresh token', null, OAUTH_ENV],
+    ['a different configured provider type', 'old-refresh', { ...OAUTH_ENV, ...APP_ENV }],
+  ] as const)('does not forward an expired OAuth App grant with %s', async (_label, refreshToken, config) => {
+    const stored = { githubToken: 'old', githubTokenSource: 'oauth', githubRefreshToken: refreshToken,
+      githubTokenExpiresAt: Date.now() - 1000 } satisfies DeployKeys;
+    mockKV._set(KEY, stored);
+    expect(await getValidGithubToken(env(config), BUCKET)).toBeNull();
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(await mockKV.get(KEY, 'json')).toEqual(stored);
+  });
+
   it('fails closed (null) when an expired App token has no refresh token', async () => {
     mockKV._set(KEY, {
       githubToken: 'gho_dead',
@@ -208,6 +237,19 @@ describe('getValidGithubToken', () => {
     });
     expect(await getValidGithubToken(env(APP_ENV), BUCKET)).toBe(expected);
     expect(await mockKV.get(KEY, 'json')).toEqual(stored);
+  });
+
+  it.each(['oauth', 'app'] as const)('REQ-GITHUB-001: a losing OAuth renewal only reuses a fresh same-provider grant (%s)', async source => {
+    mockKV._set(KEY, { githubToken: 'stale', githubTokenSource: 'oauth', githubRefreshToken: 'stale-refresh',
+      githubTokenExpiresAt: Date.now() - 1000, githubLogin: 'octo' });
+    const winner = { githubToken: 'winner', githubTokenSource: source, githubRefreshToken: 'winner-refresh',
+      githubTokenExpiresAt: Date.now() + 3_600_000, githubLogin: 'octo' };
+    mockFetch.mockImplementationOnce(async () => {
+      mockKV._set(KEY, winner);
+      return ok({ error: 'bad_refresh_token' });
+    });
+    expect(await getValidGithubToken(env(OAUTH_ENV), BUCKET)).toBe(source === 'oauth' ? 'winner' : null);
+    expect(await mockKV.get(KEY, 'json')).toEqual(winner);
   });
 
   it('returns null when not connected', async () => {
@@ -415,6 +457,34 @@ describe('connectGithub (code exchange)', () => {
       client_id: 'app-cid',
     });
   });
+
+  it('OAuth exchange stores expiring grant metadata at rest and renews using the saved refresh token', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-15T00:00:00Z'));
+    const config = env({ ...OAUTH_ENV, ENCRYPTION_KEY: Buffer.alloc(32, 41).toString('base64') });
+    mockFetch.mockResolvedValueOnce(ok({ access_token: 'first-oauth', refresh_token: 'first-refresh', expires_in: 28_800 }))
+      .mockResolvedValueOnce(ok({ login: 'octo' }))
+      .mockResolvedValueOnce(ok({ access_token: 'fresh', refresh_token: 'rotated', expires_in: 28_800 }));
+    await connectGithub(config, BUCKET, 'c', 'https://cf/cb');
+    const stored = await mockKV.get(KEY, 'text');
+    expect(stored).toEqual(expect.stringMatching(/^v1:/));
+    expect(stored).not.toContain('first-refresh');
+    expect(await getValidGithubToken(config, BUCKET)).toBe('first-oauth');
+    vi.setSystemTime(Date.now() + 28_800_000);
+    expect(await getValidGithubToken(config, BUCKET)).toBe('fresh');
+    expect(JSON.parse(String(mockFetch.mock.calls[2]![1].body))).toMatchObject({
+      client_id: 'oauth-cid', grant_type: 'refresh_token', refresh_token: 'first-refresh',
+    });
+  });
+
+  it.each([{ expires_in: 28_800 }, { refresh_token: 'incomplete-refresh' }])(
+    'an incomplete expiring OAuth exchange does not overwrite the stored grant (%j)', async metadata => {
+      const existing = { githubToken: 'existing', githubTokenSource: 'oauth' } satisfies DeployKeys;
+      mockKV._set(KEY, existing);
+      mockFetch.mockResolvedValueOnce(ok({ access_token: 'replacement', ...metadata }));
+      await expect(connectGithub(env(OAUTH_ENV), BUCKET, 'c', 'https://cf/cb')).rejects.toThrow();
+      expect(await mockKV.get(KEY, 'json')).toEqual(existing);
+    });
 
   it('OAuth exchange stores a long-lived token with no refresh/expiry', async () => {
     mockFetch

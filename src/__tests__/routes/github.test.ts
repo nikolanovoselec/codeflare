@@ -44,6 +44,7 @@ const ENT: Partial<Env> = {
   GITHUB_APP_CLIENT_SECRET: 'app-sec',
   OAUTH_JWT_SECRET: 'state-secret',
 };
+const OAUTH = { ENTERPRISE_MODE: 'active', OAUTH_CLIENT_ID: 'oauth-id', OAUTH_CLIENT_SECRET: 'oauth-secret' } as const;
 
 let mockKV: ReturnType<typeof createMockKV>;
 let mockD1: D1Database;
@@ -147,8 +148,8 @@ describe('REQ-GITHUB-002 / REQ-GITHUB-007: GET /api/github/status', () => {
 });
 
 describe('GitHub Details owned repository counts', () => {
-  it('REQ-GITHUB-324: counts do not renew an expiring App grant; repositories can renew it', async () => {
-    mockKV._set(KEY, { githubToken: 'expired', githubTokenSource: 'app', githubLogin: 'octocat',
+  it.each(['app', 'oauth'] as const)('REQ-GITHUB-324: counts do not renew an expiring grant; repositories can renew it (%s)', async source => {
+    mockKV._set(KEY, { githubToken: 'expired', githubTokenSource: source, githubLogin: 'octocat',
       githubRefreshToken: 'one-use', githubTokenExpiresAt: Date.now() - 1000 } satisfies DeployKeys);
     const upstream: string[] = [];
     mockFetch.mockImplementation(async (input: string, init: RequestInit) => {
@@ -160,7 +161,7 @@ describe('GitHub Details owned repository counts', () => {
       if (path === '/user/repos') return ok([]);
       throw new Error(`Unexpected fixture path ${path}`);
     });
-    const app = createTestApp(ENT);
+    const app = createTestApp(source === 'app' ? ENT : OAUTH);
     expect(await (await app.request('/api/github/owned-repo-counts')).json()).toEqual({ counts: null });
     expect(upstream).toEqual([]);
     expect((await app.request('/api/github/repos')).status).toBe(200);
@@ -251,7 +252,7 @@ describe('REQ-GITHUB-002: safe GitHub card diagnostics', () => {
       expect(await response.json()).toMatchObject({ code });
       const oauthGrant = { grantSource: 'oauth', grantRevisionPresent: false, hasRefreshToken: false, hasExpiry: false };
       warning(outcome, 'repos', upstreamStatus === 401 ? { upstreamStatus, ...oauthGrant, alreadyRenewed: false } : { upstreamStatus });
-      if (upstreamStatus === 401) warning('refresh_skipped_non_app', 'repos', { ...oauthGrant, refreshTrigger: 'rejection' });
+      if (upstreamStatus === 401) warning('refresh_skipped_no_expiry', 'repos', { ...oauthGrant, refreshTrigger: 'rejection' });
     },
   );
 
@@ -567,30 +568,32 @@ describe('REQ-GITHUB-002 / REQ-GITHUB-007: GET /api/github/repos', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])('REQ-GITHUB-002: retries a rejected GitHub App repository read only once (second rejection=%s)', async (rejectReplacement) => {
-    mockKV._set(KEY, { githubToken: 'rejected', githubTokenSource: 'app', githubLogin: 'octocat',
-      githubRefreshToken: 'original', githubTokenExpiresAt: Date.now() + 3_600_000 } satisfies DeployKeys);
-    const operations: string[] = [];
-    mockFetch.mockImplementation(async (input: string, init: RequestInit) => {
-      const path = new URL(input).pathname;
-      if (path === '/login/oauth/access_token') {
-        expect(JSON.parse(String(init.body))).toMatchObject({ grant_type: 'refresh_token', refresh_token: 'original' });
-        operations.push('exchange');
-        return ok({ access_token: 'fresh', refresh_token: 'rotated', expires_in: 3600 });
-      }
-      expect(path).toBe('/user/repos');
-      const authorization = new Headers(init.headers).get('Authorization');
-      operations.push(authorization === 'Bearer fresh' ? 'fresh' : 'rejected');
-      return authorization === 'Bearer fresh' && !rejectReplacement
-        ? ok([]) : new Response(null, { status: 401 });
-    });
+  it.each([['app', false], ['app', true], ['oauth', false], ['oauth', true]] as const)(
+    'REQ-GITHUB-002: retries a rejected repository read only once (%s, second rejection=%s)', async (source, rejectReplacement) => {
+      mockKV._set(KEY, { githubToken: 'rejected', githubTokenSource: source, githubLogin: 'octocat',
+        githubRefreshToken: 'original', githubTokenExpiresAt: Date.now() + 3_600_000 } satisfies DeployKeys);
+      const operations: string[] = [];
+      mockFetch.mockImplementation(async (input: string, init: RequestInit) => {
+        const path = new URL(input).pathname;
+        if (path === '/login/oauth/access_token') {
+          expect(JSON.parse(String(init.body))).toMatchObject({ client_id: source === 'app' ? 'app-cid' : 'oauth-id',
+            grant_type: 'refresh_token', refresh_token: 'original' });
+          operations.push('exchange');
+          return ok({ access_token: 'fresh', refresh_token: 'rotated', expires_in: 3600 });
+        }
+        expect(path).toBe('/user/repos');
+        const authorization = new Headers(init.headers).get('Authorization');
+        operations.push(authorization === 'Bearer fresh' ? 'fresh' : 'rejected');
+        return authorization === 'Bearer fresh' && !rejectReplacement
+          ? ok([]) : new Response(null, { status: 401 });
+      });
 
-    const result = await createTestApp(ENT).request('/api/github/repos');
-    expect(result.status).toBe(rejectReplacement ? 502 : 200);
-    expect(await result.json()).toMatchObject(rejectReplacement ? { code: 'GITHUB_CREDENTIAL_REJECTED' } : { repos: [] });
-    expect(operations).toEqual(['rejected', 'exchange', 'fresh']);
-    expect(await mockKV.get(KEY, 'json')).toMatchObject({ githubToken: 'fresh', githubRefreshToken: 'rotated' });
-  });
+      const result = await createTestApp(source === 'app' ? ENT : OAUTH).request('/api/github/repos');
+      expect(result.status).toBe(rejectReplacement ? 502 : 200);
+      expect(await result.json()).toMatchObject(rejectReplacement ? { code: 'GITHUB_CREDENTIAL_REJECTED' } : { repos: [] });
+      expect(operations).toEqual(['rejected', 'exchange', 'fresh']);
+      expect(await mockKV.get(KEY, 'json')).toMatchObject({ githubToken: 'fresh', githubTokenSource: source, githubRefreshToken: 'rotated' });
+    });
 
   it('REQ-GITHUB-002: does not renew twice when GitHub rejects a proactively renewed grant', async () => {
     mockKV._set(KEY, { githubToken: 'expired', githubTokenSource: 'app', githubLogin: 'octocat',
@@ -627,32 +630,33 @@ describe('REQ-GITHUB-002 / REQ-GITHUB-007: GET /api/github/repos', () => {
     expect(await mockKV.get(KEY, 'json')).toEqual(replacement);
   });
 
-  it.each([true, false])('REQ-GITHUB-002: does not replay after a same-account reconnect during recovery (exchange success=%s)', async (exchangeSucceeded) => {
-    const original = { githubToken: 'rejected', githubTokenSource: 'app', githubLogin: 'octocat',
-      githubRefreshToken: 'original', githubTokenExpiresAt: Date.now() + 3_600_000 } satisfies DeployKeys;
-    const replacement = { ...original, githubToken: 'reconnected', githubRefreshToken: 'new-grant' };
-    mockKV._set(KEY, original);
-    const repoCredentials: (string | null)[] = [];
-    mockFetch.mockImplementation(async (input: string, init: RequestInit) => {
-      const path = new URL(input).pathname;
-      if (path === '/login/oauth/access_token') {
-        mockKV._set(KEY, replacement);
-        return exchangeSucceeded
-          ? ok({ access_token: 'rotated', refresh_token: 'next', expires_in: 3600 })
-          : new Response(null, { status: 401 });
-      }
-      expect(path).toBe('/user/repos');
-      const credential = new Headers(init.headers).get('Authorization');
-      repoCredentials.push(credential);
-      return credential === 'Bearer rejected' ? new Response(null, { status: 401 }) : ok([]);
-    });
+  it.each([['app', true], ['app', false], ['oauth', true], ['oauth', false]] as const)(
+    'REQ-GITHUB-002: does not replay after a same-account reconnect during recovery (%s, exchange success=%s)', async (source, exchangeSucceeded) => {
+      const original = { githubToken: 'rejected', githubTokenSource: source, githubLogin: 'octocat',
+        githubRefreshToken: 'original', githubTokenExpiresAt: Date.now() + 3_600_000 } satisfies DeployKeys;
+      const replacement = { ...original, githubToken: 'reconnected', githubRefreshToken: 'new-grant' };
+      mockKV._set(KEY, original);
+      const repoCredentials: (string | null)[] = [];
+      mockFetch.mockImplementation(async (input: string, init: RequestInit) => {
+        const path = new URL(input).pathname;
+        if (path === '/login/oauth/access_token') {
+          mockKV._set(KEY, replacement);
+          return exchangeSucceeded
+            ? ok({ access_token: 'rotated', refresh_token: 'next', expires_in: 3600 })
+            : new Response(null, { status: 401 });
+        }
+        expect(path).toBe('/user/repos');
+        const credential = new Headers(init.headers).get('Authorization');
+        repoCredentials.push(credential);
+        return credential === 'Bearer rejected' ? new Response(null, { status: 401 }) : ok([]);
+      });
 
-    const result = await createTestApp(ENT).request('/api/github/repos');
-    expect(result.status).toBe(502);
-    expect(await result.json()).toMatchObject({ code: 'GITHUB_CREDENTIAL_REJECTED' });
-    expect(repoCredentials).toEqual(['Bearer rejected']);
-    expect(await mockKV.get(KEY, 'json')).toEqual(replacement);
-  });
+      const result = await createTestApp(source === 'app' ? ENT : OAUTH).request('/api/github/repos');
+      expect(result.status).toBe(502);
+      expect(await result.json()).toMatchObject({ code: 'GITHUB_CREDENTIAL_REJECTED' });
+      expect(repoCredentials).toEqual(['Bearer rejected']);
+      expect(await mockKV.get(KEY, 'json')).toEqual(replacement);
+    });
 
   it.each(['503 response', 'interrupted response body', '503 response and failed grant reread'] as const)(
     'REQ-GITHUB-002: retries repositories after a transient App token refresh failure (%s)', async failure => {
@@ -689,6 +693,22 @@ describe('REQ-GITHUB-002 / REQ-GITHUB-007: GET /api/github/repos', () => {
       expect(forwardedAuthorization).toEqual(['Bearer fresh']);
     },
   );
+
+  it.each([
+    ['provider unavailable', 503, {}],
+    ['missing expiry', 200, { refresh_token: 'rotated' }],
+    ['missing refresh token', 200, { expires_in: 28_800 }],
+  ] as const)('does not forward an expired OAuth App grant when renewal fails (%s)', async (_label, status, metadata) => {
+    const stored = { githubToken: 'expired', githubTokenSource: 'oauth', githubRefreshToken: 'old-refresh',
+      githubTokenExpiresAt: Date.now() - 1000 } satisfies DeployKeys;
+    mockKV._set(KEY, stored);
+    mockFetch.mockResolvedValueOnce(Response.json({ access_token: 'incomplete-replacement', ...metadata }, { status }));
+    const result = await createTestApp(OAUTH).request('/api/github/repos');
+    expect(result.status).toBe(status === 503 ? 503 : 409);
+    expect(await result.json()).toMatchObject({ code: status === 503 ? 'GITHUB_REFRESH_UNAVAILABLE' : 'NOT_CONNECTED' });
+    expect(mockFetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/login/oauth/access_token']);
+    expect(await mockKV.get(KEY, 'json')).toEqual(stored);
+  });
 
   it('REQ-GITHUB-002: rejects malformed App refresh JSON without forwarding a repository request', async () => {
     mockKV._set(KEY, { githubToken: 'expired', githubTokenSource: 'app', githubLogin: 'octocat',
