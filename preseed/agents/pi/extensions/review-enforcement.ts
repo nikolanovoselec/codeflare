@@ -567,7 +567,7 @@ function sendLaunchMessage(pi: ReviewPi, ctx: ReviewContext, input: LaunchMessag
       ciEvent: input.ciEvent,
     },
   }, { deliverAs: "followUp", triggerTurn: true });
-  ctx.ui?.notify(`Review plan sent · PR #${input.pr.number}`, "info");
+  ctx.ui?.notify(`Codeflare Review System Launched: PR #${input.pr.number}`, "info");
 }
 
 function triageReport(round: ActiveRound, submission: TriageSubmission) {
@@ -577,7 +577,7 @@ function triageReport(round: ActiveRound, submission: TriageSubmission) {
     customType: "pr-boundary-triage-report",
     display: true,
     content: [
-      "## PR boundary — joint triage", "", REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER,
+      `## Codelfare Review System Triage: PR #${round.pr.number}`, "", REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER,
       ...submission.rows.map(({ finding, validity, proposedFix, proportionality, decision }) =>
         row([finding, validity, proposedFix, proportionality, `${decision.action}: ${decision.text}`])),
       ...(ciResult
@@ -1212,7 +1212,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     clearRound();
     const message = fixFollowUp(round, submission);
     if (!boundary) pi.sendMessage(message, { deliverAs: "followUp", triggerTurn: true });
-    ctx.ui?.notify(`Fix request sent · PR #${round.pr.number}`, "info");
+    ctx.ui?.notify(`Codeflare Review System Remediation: PR #${round.pr.number}`, "info");
     if (boundary) return { entries: [...boundary.entries, { type: "custom_message", ...message }], continue: true };
   };
 

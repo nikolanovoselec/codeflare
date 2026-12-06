@@ -520,7 +520,7 @@ describe('Pi marker-or-dialog review ingress', () => {
       requiredLanes: ['code-reviewer', 'spec-reviewer', 'doc-updater'],
     });
     expect(app.sent[0]).toMatchObject({ display: false });
-    expect(app.notices).toEqual(hasUI ? ['Review plan sent · PR #42'] : []);
+    expect(app.notices).toEqual(hasUI ? ['Codeflare Review System Launched: PR #42'] : []);
     expect(app.sent[0]?.content).toContain('Do not poll or retrieve in-flight results.');
     expect(app.sent[0]?.content).toContain('If a finished reviewer’s full findings are missing, activate `get_subagent_result` with `capability` if needed. Before triage, call it with the agent ID from that exact finished launch.');
     expect(app.sent[0]?.content).toContain('verify that it is evidence-backed and in scope');
@@ -1506,7 +1506,7 @@ describe('Pi marker-or-dialog review ingress', () => {
       await app.emit('agent_settled');
       expect(readCompletion(input.identity, { root }).status).not.toBe('complete');
       expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan', 'pr-boundary-triage-report']);
-      expect(app.notices).toEqual(['Review plan sent · PR #42', expect.stringMatching(/FIX.+(?:unavailable|changed|save)/i)]);
+      expect(app.notices).toEqual(['Codeflare Review System Launched: PR #42', expect.stringMatching(/FIX.+(?:unavailable|changed|save)/i)]);
       settling = false;
       if (scenario === 'unwritable marker') rmSync(markerDirectory);
       await app.emit('agent_settled');
@@ -1554,7 +1554,7 @@ describe('Pi marker-or-dialog review ingress', () => {
       await app.submit();
       expect(readCompletion(input.identity).status).not.toBe('complete');
       const table = app.sent.find(message => message.customType === 'pr-boundary-triage-report');
-      expect(table).toMatchObject({ display: true });
+      expect(table).toMatchObject({ display: true, content: expect.stringContaining('## Codelfare Review System Triage: PR #42') });
       expect(table?.content).toContain(`| Exact-head CI | Terminal exact-head ${result} | CI_RESULT ${result} | Required CI evidence | Status only |`);
       await app.turn();
 
@@ -1562,7 +1562,7 @@ describe('Pi marker-or-dialog review ingress', () => {
       const fix = app.sent.find((message) => message.customType === 'pr-boundary-fix-follow-up');
       expect(marker.status).toBe('complete');
       expect(fix).toMatchObject({ display: false, content: expect.stringContaining('Apply only accepted minimal decisions') });
-      expect(app.notices).toEqual(['Review plan sent · PR #42', 'Fix request sent · PR #42']);
+      expect(app.notices).toEqual(['Codeflare Review System Launched: PR #42', 'Codeflare Review System Remediation: PR #42']);
     }
   });
 
@@ -1620,7 +1620,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     await app.emit('agent_end');
     await app.emit('agent_settled');
     expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan', 'pr-boundary-triage-report', 'pr-boundary-fix-follow-up']);
-    expect(app.notices).toEqual(['Review plan sent · PR #42', 'Fix request sent · PR #42']);
+    expect(app.notices).toEqual(['Codeflare Review System Launched: PR #42', 'Codeflare Review System Remediation: PR #42']);
   });
 
   it('reminds once when a completed tool-free turn omits submission, even with a Markdown table', async () => {

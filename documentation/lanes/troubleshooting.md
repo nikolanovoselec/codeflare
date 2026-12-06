@@ -684,7 +684,9 @@ In an authorized Bash tab, check `NODE_EXTRA_CA_CERTS` and verify the mounted ce
 
 **Fix detail:**
 
-For managed startup with `ENTERPRISE_MODE=active`, entrypoint.sh registers the authorized catalog under the `codeflare-gateway` provider and pins Pi via `~/.pi/agent/settings.json` (`defaultProvider`/`defaultModel`). A permitted non-Operator human selecting `pi-native` instead preserves saved native defaults or clears an obsolete managed pin; do not force a managed model on that startup. For managed startup only, check that `~/.pi/agent/models.json` contains the expected slash-free Dynamic Route handle or opaque `cf-native-<uuid>` handle and that `settings.json` has the matching default pin. Do not configure a slash-bearing model ID in the container because Pi parses `a/b` as `provider/model` and misroutes.
+Check that `~/.pi/agent/models.json` registers the expected slash-free Dynamic Route or opaque `cf-native-<uuid>` handle under `codeflare-gateway`. For managed-only startup, check the corresponding pin in `settings.json`. For a managed launch that permits personal providers, check the implicit selection in a fresh conversation and leave the saved preferences alone. Permitted `pi-native` startup uses the saved native selection and removes an obsolete managed pin. See [REQ-ENTERPRISE-089](../../sdd/spec/models-and-routing.md#req-enterprise-089-human-native-pi-startup). <!-- @impl: entrypoint.sh::ENTERPRISE_ROUTE_CATALOG --> <!-- @impl: image/pi-web/enterprise-pi-startup.ts::enterprisePiStartup -->
+
+Do not use a slash-bearing model ID: Pi parses `a/b` as `provider/model`.
 
 Startup leaves malformed, invalid UTF-8, or unreadable Pi settings untouched, including any stale pin ([REQ-AGENT-223 AC6](../../sdd/spec/agents.md#req-agent-223-pi-smart-compact-settings-preservation)). A failed nonempty-catalog publication warns that managed Pi routes are unavailable; empty-catalog cleanup can clear managed models without rewriting invalid settings ([REQ-ENTERPRISE-058 AC2–3](../../sdd/spec/models-and-routing.md#req-enterprise-058-native-model-container-publication)).
 

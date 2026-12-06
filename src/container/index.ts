@@ -50,7 +50,7 @@ import { getBucketOwnerStub, loadEnterpriseRouteConfig } from '../lib/access';
 import { isEnterpriseMode } from '../lib/subscription';
 import { GITHUB_REFRESH_UNAVAILABLE, resolveGithubToken } from '../lib/github-token';
 import { githubOAuthEntrypoint } from './github-oauth-entrypoint.mjs';
-import { hasConfirmedRetrySnapshot, mergeNeedsRetry, queuedStopTrigger, snapshotPattern, terminalFenced } from '../lib/session-shutdown';
+import { hasConfirmedRetrySnapshot, mergeNeedsRetry, queuedStopTrigger, snapshotPattern, terminalFenced, type SessionShutdown } from '../lib/session-shutdown';
 import { DEFAULT_ROUTE_CONTEXT_WINDOW, SESSION_ID_PATTERN } from '../lib/constants';
 import { HERMES_UPLOAD_HOST, HermesRetention, isHermesUploadKey, type HermesAdmission, type HermesWriter } from '../lib/hermes-retention';
 import { getR2Url } from '../lib/r2-client';
@@ -2099,6 +2099,7 @@ export class container extends Container<Env> implements ContainerEnvState {
       return;
     }
     let active: SessionStopRequest | undefined;
+    let observedFailure: { mergeDiagnostic?: string; mergeFailure?: SessionShutdown['mergeFailure'] } | undefined;
     let snapshotDiagnostic: 'snapshot-read:deadline' | 'snapshot-read:failed' | undefined;
     let stage: 'storage-authority' | 'snapshot-retention' | 'startup' | 'snapshot-read' | 'merge-coordination' = 'storage-authority';
     try {
@@ -2174,6 +2175,7 @@ export class container extends Container<Env> implements ContainerEnvState {
       stage = 'merge-coordination';
       const outcome = await this.#runHermesMerge(running, snapshotId, deadline, signal, abort.signal);
       if (outcome.phase === 'finishing-pending') {
+        observedFailure = outcome;
         if (!await transitionShutdown(repository, active, intent, 'consolidating', current => ({
           ...current, mergeDiagnostic: outcome.mergeDiagnostic, mergeFailure: outcome.mergeFailure,
         }))) return;
@@ -2186,9 +2188,10 @@ export class container extends Container<Env> implements ContainerEnvState {
     } catch {
       if (!active) await failBeforeStart(stage === 'storage-authority' || stage === 'snapshot-retention' ? stage : 'startup');
       else if (!abort.signal.aborted) {
-        const mergeDiagnostic = snapshotDiagnostic ?? `retry-${stage}:${signal.aborted ? 'deadline' : 'failed'}`;
+        const mergeDiagnostic = observedFailure?.mergeDiagnostic ?? snapshotDiagnostic ?? `retry-${stage}:${signal.aborted ? 'deadline' : 'failed'}`;
         if (!await transitionShutdown(repository, active, intent, 'consolidating', current => ({
           ...current, mergeDiagnostic: current.mergeDiagnostic ?? mergeDiagnostic,
+          mergeFailure: current.mergeFailure ?? observedFailure?.mergeFailure,
         }))) return;
         this.logger.warn('Hermes retry stopped before a verified merge', { sessionId, generation: active.generation, intent, mergeDiagnostic });
         await checkAfterFailure();
@@ -2252,10 +2255,19 @@ export class container extends Container<Env> implements ContainerEnvState {
     const observation = AbortSignal.any([cancel, AbortSignal.timeout(remaining + MERGE_READBACK_WINDOW_MS)]);
     const body = JSON.stringify({ intent: row.shutdown?.intent, snapshotId, deadline, allowPersonalPiProviders, gateway });
     let dispatched = false;
-    const result = await raceAbort(observation, async () => {
+    const preDispatch = new AbortController();
+    const abortPreDispatch = () => { if (!dispatched) preDispatch.abort(signal.reason); };
+    signal.addEventListener('abort', abortPreDispatch, { once: true });
+    if (signal.aborted) abortPreDispatch();
+    const requestSignal = AbortSignal.any([observation, preDispatch.signal]);
+    const result = await raceAbort(requestSignal, async () => {
       const response = await this.#forwardPrivatePort(new Request('http://localhost/internal/hermes-merge', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: observation, body,
-      }), undefined, undefined, () => { dispatched = true; });
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: requestSignal, body,
+      }), undefined, undefined, () => {
+        signal.throwIfAborted();
+        if (Date.now() >= deadline) throw new DOMException('Merge dispatch deadline expired', 'TimeoutError');
+        dispatched = true;
+      });
       if (!response.ok) {
         this.logger.warn('Hermes merge acknowledgement rejected', { sessionId: row.sessionId, generation: row.lifecycleGeneration, intent: row.shutdown?.intent, status: response.status });
         return undefined;
@@ -2263,9 +2275,9 @@ export class container extends Container<Env> implements ContainerEnvState {
       return JSON.parse(new TextDecoder().decode(await readBoundedResponse(
         response, 4096, 'Hermes merge acknowledgement', observation,
       ))) as { status?: unknown; receipt?: unknown; diagnostic?: unknown } | null;
-    }).catch(() => undefined);
+    }).catch(() => undefined).finally(() => signal.removeEventListener('abort', abortPreDispatch));
     cancel.throwIfAborted();
-    if (!result) return failed(`${dispatched ? 'merge-acknowledgement' : 'merge-coordination'}:${observation.aborted ? 'deadline' : 'failed'}`);
+    if (!result) return failed(`${dispatched ? 'merge-acknowledgement' : 'merge-coordination'}:${(dispatched ? observation.aborted : signal.aborted || Date.now() >= deadline) ? 'deadline' : 'failed'}`);
     const mergeVerified = result?.status === 'merged' && verifiedHermesMerge(result.receipt, row, snapshotId);
     const phase = mergeVerified || result?.status === 'skipped' ? 'finishing' : 'finishing-pending';
     let mergeDiagnostic: string | undefined;

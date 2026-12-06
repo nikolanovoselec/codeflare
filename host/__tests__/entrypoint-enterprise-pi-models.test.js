@@ -502,11 +502,15 @@ describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
     assert.deepEqual(resourceLoader.getExtensions().errors, []);
     assert.ok(modelRuntime.getModel('codeflare-gateway', 'bedrock_opus'));
     assert.ok(modelRuntime.hasConfiguredAuth('codeflare-gateway'));
-    const { session } = await createAgentSession({ cwd: fixture.home, agentDir: fixture.agentDir, modelRuntime,
-      sessionManager: SessionManager.inMemory(fixture.home), settingsManager, resourceLoader, tools: [] });
+    const implicit = SessionManager.inMemory(fixture.home);
+    implicit.appendCustomEntry('codeflare:implicit-chat-start');
+    const options = { cwd: fixture.home, agentDir: fixture.agentDir, modelRuntime, settingsManager, resourceLoader, tools: [] };
+    const { session } = await createAgentSession({ ...options, sessionManager: implicit });
     const prior = process.env.CODEFLARE_RUNTIME_ROOT;
+    const priorWeb = process.env.CODEFLARE_PI_WEB_DAEMON;
     try {
       process.env.CODEFLARE_RUNTIME_ROOT = fixture.home;
+      process.env.CODEFLARE_PI_WEB_DAEMON = '1';
       const messages = [];
       await session.bindExtensions({ mode: 'rpc', onError: error => messages.push(error),
         uiContext: { notify: message => messages.push(message) } });
@@ -515,18 +519,33 @@ describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
       assert.equal(session.model?.id, 'bedrock_opus');
       assert.equal(session.thinkingLevel, 'medium');
       assert.deepEqual(fixture.readSettings(), saved);
-      const resumed = await createAgentSession({ cwd: fixture.home, agentDir: fixture.agentDir, modelRuntime,
-        model: modelRuntime.getModel('codeflare-gateway', nativeHandle),
-        sessionManager: SessionManager.inMemory(fixture.home), settingsManager, resourceLoader, tools: [],
-        sessionStartEvent: { type: 'session_start', reason: 'resume' } });
+      const authorized = modelRuntime.getModel('codeflare-gateway', nativeHandle);
+      const explicit = await createAgentSession({ ...options, model: authorized, thinkingLevel: 'high',
+        sessionManager: SessionManager.inMemory(fixture.home) });
       try {
-        await resumed.session.bindExtensions({ mode: 'tui' });
+        await explicit.session.bindExtensions({ mode: 'rpc' });
+        assert.equal(explicit.session.model?.id, nativeHandle);
+        assert.equal(explicit.session.thinkingLevel, 'high');
+      } finally { explicit.session.dispose(); }
+      const priorConversation = SessionManager.create(fixture.home, join(fixture.home, 'sessions'));
+      priorConversation.appendCustomEntry('codeflare:implicit-chat-start');
+      priorConversation.appendModelChange('codeflare-gateway', nativeHandle);
+      priorConversation.appendThinkingLevelChange('xhigh');
+      priorConversation.appendMessage({ role: 'user', content: 'Saved fixture conversation', timestamp: Date.now() });
+      const resumed = await createAgentSession({ ...options,
+        sessionManager: SessionManager.open(priorConversation.getSessionFile()) });
+      try {
+        await resumed.session.bindExtensions({ mode: 'rpc' });
         assert.equal(resumed.session.model?.id, nativeHandle);
+        assert.equal(resumed.session.thinkingLevel, 'xhigh');
       } finally { resumed.session.dispose(); }
+      assert.deepEqual(fixture.readSettings(), saved);
     } finally {
       session.dispose();
       if (prior === undefined) delete process.env.CODEFLARE_RUNTIME_ROOT;
       else process.env.CODEFLARE_RUNTIME_ROOT = prior;
+      if (priorWeb === undefined) delete process.env.CODEFLARE_PI_WEB_DAEMON;
+      else process.env.CODEFLARE_PI_WEB_DAEMON = priorWeb;
     }
   });
 

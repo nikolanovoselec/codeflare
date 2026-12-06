@@ -112,7 +112,7 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
     let disabledAtStartup = false;
     const exit = gate<void | 'failed'>(undefined);
     const merge = gate<'skipped' | 'merged' | 'legacy-merged' | 'pending' | 'default-model' | 'uncertain' | 'http-504' | 'host-lost'>('skipped');
-    const retryResult = gate<'merged' | 'pending' | 'skipped' | 'http-504'>('pending');
+    const retryResult = gate<'merged' | 'pending' | 'skipped' | 'http-504' | 'default-model'>('pending');
     const retryDestroy = holdRetryDestroy ? gate<void>(undefined) : undefined;
     let retrying = false;
     let retrySnapshot: string | undefined;
@@ -1611,9 +1611,13 @@ it('REQ-SESSION-043: merge deadline before private-port dispatch is a coordinati
     hold = f.holdNextTokenRead(a);
     A.save.release('saved');
     await bounded(hold.entered.promise.then(() => new Response()));
-    clock.abort(new DOMException('Merge deadline expired', 'TimeoutError'));
-    await vi.waitFor(async () => expect((await f.batch())[a]?.shutdownPhase).toBe('finishing'));
-    hold.resume.release();
+    const job = (await repository.getSession(f.owner, a))?.shutdown;
+    expect(job?.deadline).toBeGreaterThan(Date.now());
+    const time = vi.spyOn(Date, 'now').mockReturnValue(job!.deadline! + 1);
+    try {
+      hold.resume.release();
+      await vi.waitFor(async () => expect((await f.batch())[a]?.shutdownPhase).toBe('finishing'));
+    } finally { time.mockRestore(); }
     A.exit.release();
     await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
       status: 'stopped', shutdownPhase: 'memory-not-merged', mergeDiagnostic: 'merge-coordination:deadline',
@@ -1633,7 +1637,7 @@ it('REQ-SESSION-011: non-Enterprise Stop retains the ordinary final-sync and exi
 });
 
 
-it('REQ-SESSION-043: publishes the settled diagnostic to owner reads and structured logs, then clears it on Retry', async () => {
+it.each(['first diagnostic write', 'terminal transition'] as const)('REQ-SESSION-043: publishes the settled diagnostic to owner reads and structured logs, then clears it on Retry (%s)', async failure => {
   const f = rig();
   const [A, B] = await Promise.all([f.create(a, { holdMerge: true }), f.create(b)]);
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -1676,20 +1680,21 @@ it('REQ-SESSION-043: publishes the settled diagnostic to owner reads and structu
     let rejectSettlement = true;
     settlement = vi.spyOn(D1SessionRepository.prototype, 'updateShutdown').mockImplementation(async function (this: D1SessionRepository, row, next) {
       if (rejectSettlement && row.ownerKey === f.owner && row.sessionId === a && row.lifecycleGeneration === 2
-        && next?.phase === 'finishing-pending') {
+        && next?.mergeDiagnostic === 'inference:default-model'
+        && next.phase === (failure === 'first diagnostic write' ? 'consolidating' : 'finishing-pending')) {
         rejectSettlement = false;
         throw new Error('injected settlement failure');
       }
       return updateShutdown.call(this, row, next);
     });
-    A.retryResult.release('http-504');
+    A.retryResult.release('default-model');
     B.save.release('saved'); B.exit.release();
     await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-      status: 'stopped', generation: 2, mergeDiagnostic: 'merge-acknowledgement:failed',
+      status: 'stopped', generation: 2, mergeDiagnostic: 'inference:default-model', mergeFailure: 'default-model',
     }));
     expect(failureEvents()).toEqual([stopEvent, expect.objectContaining({ data: {
       sessionId: a, generation: 2, intent: stopped!.shutdown!.intent, attempt: 'retry',
-      diagnostic: 'merge-acknowledgement:failed',
+      diagnostic: 'inference:default-model',
     } })]);
   } finally {
     B.save.release('saved'); B.exit.release();

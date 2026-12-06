@@ -14,14 +14,14 @@ test('renders one readable triage in the native Code transcript', () => {
   const message = {
     role: 'custom', customType: 'pr-boundary-triage-report', display: true,
     content: [
-      '## PR boundary — joint triage', '',
+      '## Codelfare Review System Triage: PR #42', '',
       '| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |',
       '|---|---|---|---|---|',
       '| Stop diagnostics | Confirmed | Add request ID \\| stage | Narrow | fix: Diagnose \\<admission\\> |',
     ].join('\n'),
   };
   const visible = new CustomMessageComponent(message).render(160).map(stripVTControlCharacters).join('\n');
-  for (const text of ['PR boundary — joint triage', 'Stop diagnostics', 'Add request ID | stage', 'fix: Diagnose <admission>']) {
+  for (const text of ['Codelfare Review System Triage: PR #42', 'Stop diagnostics', 'Add request ID | stage', 'fix: Diagnose <admission>']) {
     assert.equal(visible.split(text).length - 1, 1, visible);
   }
   assert.doesNotMatch(visible, /\|---\|/);

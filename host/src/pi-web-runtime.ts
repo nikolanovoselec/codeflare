@@ -275,6 +275,7 @@ export function createPiWebRuntime(options: {
     const sdk = await import(pathToFileURL(join(managedPiPackage(), 'dist/index.js')).href) as {
       SessionManager: { create(cwd: string, sessionDir: string): {
         getHeader(): NativeReceipt['header'] | null; getSessionFile(): string | undefined; getSessionId(): string;
+        appendCustomEntry(customType: string): void; getEntries(): unknown[];
       } };
     };
     const manager = sdk.SessionManager.create(cwd, sessionDir);
@@ -288,7 +289,10 @@ export function createPiWebRuntime(options: {
     validate(ref);
     // Make the known row discoverable before session_start runs. Only stock
     // pi-web will open a runtime for this file; this is not a second writer.
-    writeFileSync(path, `${JSON.stringify(header)}\n`, { mode: 0o600, flag: 'wx' });
+    if (existsSync(join(process.env.CODEFLARE_RUNTIME_ROOT ?? '/run/codeflare', 'enterprise-pi-startup.json'))) {
+      manager.appendCustomEntry('codeflare:implicit-chat-start');
+    }
+    writeFileSync(path, `${[header, ...manager.getEntries()].map(entry => JSON.stringify(entry)).join('\n')}\n`, { mode: 0o600, flag: 'wx' });
     return ref;
   }
 

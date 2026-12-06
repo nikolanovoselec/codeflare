@@ -35,9 +35,9 @@ it('REQ-AGENT-223 AC4: both R2 policies transfer user Pi settings and startup en
   const user = { theme: 'dark', defaultProvider: 'openai-codex', defaultModel: 'fixture-model', modelThinkingLevels: { 'openai-codex/fixture-model': 'high' } };
   t.after(() => rmSync(fx, { recursive: true, force: true }));
   for (const policy of ['include', 'exclude']) {
-    for (const phase of ['bootstrap', 'normal']) {
-      const from = join(fx, policy, phase, 'source');
-      const to = join(fx, policy, phase, 'destination');
+    for (const [phase, scope] of [['bootstrap', 'full'], ['bootstrap', 'none'], ['normal', 'full'], ['normal', 'none']]) {
+      const from = join(fx, policy, phase, scope, 'source');
+      const to = join(fx, policy, phase, scope, 'destination');
       for (const dir of [from, to]) mkdirSync(join(dir, '.pi/agent'), { recursive: true });
       writeFileSync(join(from, '.pi/agent/settings.json'), JSON.stringify({ ...user, smartCompact: { mode: 'light' } }));
       writeFileSync(join(from, '.pi/agent/settings.sync.json'), 'retired projection');
@@ -47,10 +47,10 @@ it('REQ-AGENT-223 AC4: both R2 policies transfer user Pi settings and startup en
       }
       writeFileSync(join(from, '.pi/agent', 'unrelated.json'), 'ordinary Pi data');
       const result = spawnSync('bash', ['-c', [
-        'set -eu', 'SESSION_MODE=advanced', 'SYNC_MODE=full', 'SESSION_ID=abc12345', 'SYNC_POLICY_MODE="$1"',
+        'set -eu', 'SESSION_MODE=advanced', 'SYNC_MODE="$5"', 'SESSION_ID=abc12345', 'SYNC_POLICY_MODE="$1"',
         filterSlice, composeFixture,
         'rclone sync --config /dev/null "${RCLONE_EFFECTIVE_FILTERS[@]}" "$3" "$4"',
-      ].join('\n'), '_', policy, phase, from, to], { encoding: 'utf8' });
+      ].join('\n'), '_', policy, phase, from, to, scope], { encoding: 'utf8' });
       assert.equal(result.status, 0, result.stderr);
       const restored = join(to, '.pi/agent/settings.json');
       assert.deepEqual(JSON.parse(readFileSync(restored, 'utf8')), { ...user, smartCompact: { mode: 'light' } });
