@@ -32,6 +32,7 @@ export const SetBucketNameBodySchema = z.object({
   // propagate to the container so a revoked credential is unset rather than
   // left stale (REQ-AGENT-029 AC2).
   githubToken: z.string().nullable().optional(),
+  resolveGithubOAuthOnStart: z.boolean().optional(),
   cloudflareApiToken: z.string().nullable().optional(),
   cloudflareAccountId: z.string().nullable().optional(),
   cloudflareOauthAccountId: CloudflareOauthAccountIdSchema,

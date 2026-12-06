@@ -59,7 +59,8 @@ function buildSetBucketNameBody(params: ContainerConfigPayload): string {
     // Send absent deploy credentials as explicit null so a restart clears stale
     // in-memory values in the container DO. The receiver reserves omission for
     // partial updates (no change), and this boundary never serializes undefined.
-    githubToken: params.deployKeys?.githubToken ?? null,
+    githubToken: params.resolveGithubOAuthOnStart ? null : params.deployKeys?.githubToken ?? null,
+    ...(params.resolveGithubOAuthOnStart && { resolveGithubOAuthOnStart: true }),
     cloudflareApiToken: params.deployKeys?.cloudflareApiToken ?? null,
     cloudflareAccountId: params.deployKeys?.cloudflareAccountId ?? null,
     cloudflareOauthAccountId: params.cloudflareOauthAccountId ?? null,

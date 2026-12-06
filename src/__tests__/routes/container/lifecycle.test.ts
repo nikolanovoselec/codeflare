@@ -483,31 +483,28 @@ describe('Container Lifecycle - Scoped R2 Tokens', () => {
     return new Request(call![0]).clone().json() as Promise<Record<string, unknown>>;
   }
 
-  it.each([['renewed', 200], ['unavailable', 503], ['read failed', null]] as const)(
-    'REQ-GITHUB-006: projects only a usable OAuth App token on non-Enterprise startup (%s)', async (scenario, status) => {
+  it.each(['expiring OAuth', 'legacy OAuth', 'PAT', 'GitHub App', 'Enterprise', 'GitHub read failed'] as const)(
+    'REQ-GITHUB-006: sends an appropriate startup credential snapshot (%s)', async scenario => {
       const key = 'deploy-github:codeflare-test-example-com';
-      const grant = { githubToken: 'expired', githubTokenSource: 'oauth', githubRefreshToken: 'old-refresh',
-        githubTokenExpiresAt: Date.now() - 1000 };
+      const source = scenario === 'PAT' ? 'pat' : scenario === 'GitHub App' ? 'app' : 'oauth';
+      const grant = { githubToken: 'stored-access', githubTokenSource: source, githubRefreshToken: 'old-refresh',
+        ...(scenario !== 'legacy OAuth' && { githubTokenExpiresAt: Date.now() - 1000 }) };
       mockKV._set(key, grant);
-      if (scenario === 'read failed') {
+      if (scenario === 'GitHub read failed') {
+        mockKV._set('deploy-keys:codeflare-test-example-com', { cloudflareApiToken: 'cloudflare-pat' });
         const read = mockKV.get.getMockImplementation()!;
-        let reads = 0;
-        mockKV.get.mockImplementation((...args) => args[0] === key && ++reads === 2
+        mockKV.get.mockImplementation((...args) => args[0] === key
           ? Promise.reject(new Error('GitHub credential unavailable')) : read(...args));
       }
-      const exchange = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-        expect(new URL(String(input)).pathname).toBe('/login/oauth/access_token');
-        expect(JSON.parse(String(init?.body))).toMatchObject({ client_id: 'oauth-cid', grant_type: 'refresh_token', refresh_token: 'old-refresh' });
-        return status === 200
-          ? Response.json({ access_token: 'fresh', refresh_token: 'rotated', expires_in: 28_800 })
-          : new Response(null, { status: 503 });
-      });
+      const exchange = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected provider request'));
       try {
-        const body = await startSessionAndGetBody({ OAUTH_CLIENT_ID: 'oauth-cid', OAUTH_CLIENT_SECRET: 'oauth-sec' });
-        expect(body.githubToken).toBe(status === 200 ? 'fresh' : null);
-        if (status === null) expect(exchange).not.toHaveBeenCalled();
-        expect(await mockKV.get(key, 'json')).toMatchObject(status === 200
-          ? { githubToken: 'fresh', githubRefreshToken: 'rotated' } : grant);
+        const body = await startSessionAndGetBody({ OAUTH_CLIENT_ID: 'oauth-cid', OAUTH_CLIENT_SECRET: 'oauth-sec',
+          ...(scenario === 'Enterprise' && { ENTERPRISE_MODE: 'active' }) });
+        expect(body.githubToken).toBe(scenario === 'expiring OAuth' || scenario === 'GitHub read failed' ? null : 'stored-access');
+        expect(body.resolveGithubOAuthOnStart ?? false).toBe(scenario === 'expiring OAuth');
+        if (scenario === 'GitHub read failed') expect(body.cloudflareApiToken).toBe('cloudflare-pat');
+        expect(exchange).not.toHaveBeenCalled();
+        expect(mockKV._store.get(key)).toBe(JSON.stringify(grant));
       } finally { exchange.mockRestore(); }
     });
 

@@ -197,7 +197,7 @@ app.get('/repos', reposRateLimiter, async (c) => {
   const refreshUnavailable = () => c.json({ error: 'GitHub token refresh temporarily unavailable.', code: 'GITHUB_REFRESH_UNAVAILABLE' }, 503);
   const report = (outcome: GithubPanelOutcome, status?: number, diagnostic?: Partial<GithubGrantDiagnostic>) =>
     logGithubPanelOutcome(c.get('requestId'), 'repos', outcome, status, diagnostic);
-  const grant = await resolveGithubToken(c.env, bucketName, undefined, report).catch(() => {
+  const grant = await resolveGithubToken(c.env, bucketName, { report }).catch(() => {
     report('grant_lookup_failed');
     throw new Error('GitHub repository credential lookup failed');
   });
@@ -236,7 +236,7 @@ app.get('/repos', reposRateLimiter, async (c) => {
       priorRejection = upstream;
       reportRejection();
       phase = 'renewal';
-      const refreshed = await resolveGithubToken(c.env, bucketName, grant.connection, report);
+      const refreshed = await resolveGithubToken(c.env, bucketName, { rejectedGrant: grant.connection, report });
       if (refreshed === GITHUB_REFRESH_UNAVAILABLE) return refreshUnavailable();
       phase = 'transport';
       if (refreshed && refreshed.connection.accessToken !== grant.connection.accessToken) {

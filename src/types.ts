@@ -487,6 +487,8 @@ export interface ContainerConfigPayload {
   managedResourcePathsDigest?: string;
   llmKeys?: LlmKeys;
   deployKeys?: DeployKeys;
+  /** Resolve the expiring OAuth App grant only after a fresh start is claimed. */
+  resolveGithubOAuthOnStart?: boolean;
   /** REQ-AGENT-240 AC1/4/5: transient owner OAuth selection, independent of Browser Run. */
   cloudflareOauthAccountId?: string | null;
   /** REQ-ENTERPRISE-004: the user's matched Access groups, one cf-aig-metadata tag per group. */

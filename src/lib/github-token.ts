@@ -492,8 +492,11 @@ function sameGithubGrant(left: GithubConnection, right: GithubConnection): boole
 export async function resolveGithubToken(
   env: Env,
   bucketName: string,
-  rejectedGrant?: GithubConnection,
-  report?: (outcome: GithubGrantOutcome, upstreamStatus?: number, diagnostic?: Partial<GithubGrantDiagnostic>) => void,
+  { rejectedGrant, report, expiringOAuthOnly }: {
+    rejectedGrant?: GithubConnection;
+    report?: (outcome: GithubGrantOutcome, upstreamStatus?: number, diagnostic?: Partial<GithubGrantDiagnostic>) => void;
+    expiringOAuthOnly?: boolean;
+  } = {},
 ): Promise<GithubTokenResolution> {
   const refreshTrigger = rejectedGrant ? 'rejection' : 'proactive';
   const reportRefresh = (outcome: GithubGrantOutcome, status?: number, grant?: GithubGrantDiagnostic) =>
@@ -511,6 +514,7 @@ export async function resolveGithubToken(
     else report?.('grant_unavailable');
     return null;
   }
+  if (expiringOAuthOnly && (conn.source !== 'oauth' || !conn.expiresAt)) return null;
   let diagnostic = grantDiagnostic(conn);
   if (!rejectedGrant) {
     if (!needsRenewal(conn)) return { connection: conn, renewed: false, diagnostic };

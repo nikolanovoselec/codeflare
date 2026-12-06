@@ -255,7 +255,7 @@ async function fixture(initial: 'stopped' | 'starting' | 'running' | 'stopping' 
 
 function configureLaunch(instance: SessionContainer, generation: number, workspaceSyncEnabled = false, sessionMode?: 'advanced',
   r2?: Pick<SetBucketNameCreds, 'r2AccessKeyId' | 'r2SecretAccessKey' | 'remoteCurationActive'
-    | 'remoteCurationReleaseDigest' | 'managedResourcePolicy' | 'managedResourcePathsDigest'>) {
+    | 'remoteCurationReleaseDigest' | 'managedResourcePolicy' | 'managedResourcePathsDigest'> & { resolveGithubOAuthOnStart?: boolean }) {
   return instance.fetch(new Request('http://container/_internal/setBucketName', {
     method: 'POST', headers: { 'X-Codeflare-Start-Generation': String(generation) },
     body: JSON.stringify({ bucketName: ref.bucket, sessionId: ref.sessionId, sleepAfter: '1h', workspaceSyncEnabled, sessionMode, ...r2 }),
@@ -322,6 +322,82 @@ it('records ordinary Code for the launched generation without replacing the save
   expect(f.launchEnv()?.CODEFLARE_PI_SURFACE).toBeUndefined();
   expect(await f.read()).toMatchObject({ lifecycleState: 'running', lifecycleGeneration: 7,
     piSurface: 'chat', effectivePiSurface: 'terminal' });
+});
+
+describe('REQ-GITHUB-006: expiring OAuth App tokens at native Start', () => {
+  const key = `deploy-github:${ref.bucket}`;
+  const configureOAuth = (instance: SessionContainer, generation: number) =>
+    configureLaunch(instance, generation, false, undefined, { resolveGithubOAuthOnStart: true });
+
+  it.each(['renewed', 'expired during preparation', 'unavailable', 'grant read failed', 'changed provider'] as const)(
+    'starts with only a usable OAuth bearer (%s)', async scenario => {
+      const f = await fixture('stopped', 6);
+      f.configureStart();
+      Object.assign(f.env, { OAUTH_CLIENT_ID: 'oauth-id', OAUTH_CLIENT_SECRET: 'oauth-secret',
+        ...(scenario === 'changed provider' && { GITHUB_APP_CLIENT_ID: 'app-id', GITHUB_APP_CLIENT_SECRET: 'app-secret' }) });
+      let now = Date.now();
+      const stored = { githubToken: 'expired', githubTokenSource: scenario === 'changed provider' ? 'app' : 'oauth',
+        githubRefreshToken: 'old-refresh', githubTokenExpiresAt: now - 1000 };
+      f.kv._set(key, stored);
+      const instance = await f.coordinator();
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+      const exchange = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        expect(new URL(String(input)).pathname).toBe('/login/oauth/access_token');
+        expect(JSON.parse(String(init?.body))).toMatchObject({ client_id: 'oauth-id', grant_type: 'refresh_token', refresh_token: 'old-refresh' });
+        return scenario === 'unavailable' ? new Response(null, { status: 503 })
+          : Response.json({ access_token: 'fresh', refresh_token: 'rotated', expires_in: 1 });
+      });
+      const get = f.kv.get.getMockImplementation()!;
+      let storedRotation = false;
+      const put = f.kv.put.getMockImplementation()!;
+      f.kv.put.mockImplementation(async (...args) => {
+        await put(...args);
+        if (args[0] === key) storedRotation = true;
+      });
+      f.kv.get.mockImplementation(async (name, type) => {
+        if (scenario === 'expired during preparation' && storedRotation && name === SETUP_KEYS.MCP_PORTALS) now += 1_000;
+        if (scenario === 'grant read failed' && name === key && type === 'text') throw new Error('GitHub credential unavailable');
+        return get(name, type);
+      });
+      try {
+        expect((await configureOAuth(instance, 6)).headers.get('X-Codeflare-Start-Claim')).toBe('7');
+        await instance.startSession(ref);
+        expect(f.running()).toBe(true);
+        expect(f.launchEnv()?.GH_TOKEN).toBe(scenario === 'renewed' ? 'fresh' : undefined);
+        expect(exchange.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(
+          scenario === 'changed provider' || scenario === 'grant read failed' ? [] : ['/login/oauth/access_token']);
+        const rotated = scenario === 'renewed' || scenario === 'expired during preparation';
+        expect(await f.kv.get(key, 'json')).toMatchObject(rotated
+          ? { githubToken: 'fresh', githubTokenSource: 'oauth', githubRefreshToken: 'rotated' } : stored);
+      } finally { exchange.mockRestore(); clock.mockRestore(); }
+    });
+
+  it('does not renew or change a grant on repeat or unclaimed Start', async () => {
+    const f = await fixture('stopped', 6);
+    f.configureStart();
+    Object.assign(f.env, { OAUTH_CLIENT_ID: 'oauth-id', OAUTH_CLIENT_SECRET: 'oauth-secret' });
+    const instance = await f.coordinator();
+    const stored = { githubToken: 'expired', githubTokenSource: 'oauth', githubRefreshToken: 'old-refresh',
+      githubTokenExpiresAt: Date.now() - 1000 };
+    f.kv._set(key, stored);
+    const exchange = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected provider request'));
+    try {
+      expect((await configureOAuth(instance, 5)).status).toBe(412);
+      expect(await f.kv.get(key, 'json')).toEqual(stored);
+      expect((await configureLaunch(instance, 6)).headers.get('X-Codeflare-Start-Claim')).toBe('7');
+      await instance.startSession(ref);
+      const originalEnv = f.launchEnv();
+      const repeat = await configureOAuth(instance, 7);
+      expect([200, 409]).toContain(repeat.status);
+      expect(repeat.headers.get('X-Codeflare-Start-Claim')).toBeNull();
+      await instance.startSession(ref);
+      expect(f.running()).toBe(true);
+      expect(f.launchEnv()).toEqual(originalEnv);
+      expect(await f.read()).toMatchObject({ lifecycleState: 'running', lifecycleGeneration: 7 });
+      expect(exchange).not.toHaveBeenCalled();
+      expect(await f.kv.get(key, 'json')).toEqual(stored);
+    } finally { exchange.mockRestore(); }
+  });
 });
 
 describe('REQ-SESSION-018 AC4: pending Start cannot outlive its Stop', () => {

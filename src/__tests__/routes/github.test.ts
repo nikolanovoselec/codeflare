@@ -7,6 +7,7 @@ import { AppError, AuthError } from '../../lib/error-types';
 import { authenticateRequest } from '../../lib/access';
 import { SETUP_KEYS } from '../../lib/kv-keys';
 import { getValidGithubToken, storeGithubConnection } from '../../lib/github-token';
+import type { GithubDeployKeys } from '../../lib/deploy-credentials';
 
 const logs = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), debug: vi.fn(), warn: vi.fn() }));
 vi.mock('../../lib/logger', () => ({ createLogger: () => logs }));
@@ -712,10 +713,11 @@ describe('REQ-GITHUB-002 / REQ-GITHUB-007: GET /api/github/repos', () => {
     expect(await mockKV.get(KEY, 'json')).toEqual(stored);
   });
 
-  it('does not overwrite a newer revision during proactive OAuth App renewal', async () => {
+  it.each(['revision', 'expiry'] as const)('does not overwrite an observed %s change during proactive OAuth App renewal', async changed => {
     const stored = { githubToken: 'expired', githubTokenSource: 'oauth', githubRefreshToken: 'old-refresh',
-      githubTokenExpiresAt: Date.now() - 1000, githubLogin: 'octocat', grantRevision: crypto.randomUUID() } satisfies DeployKeys;
-    const newer = { ...stored, grantRevision: crypto.randomUUID(), githubTokenExpiresAt: Date.now() + 3_600_000 };
+      githubTokenExpiresAt: Date.now() - 1000, githubLogin: 'octocat', grantRevision: crypto.randomUUID() } satisfies GithubDeployKeys;
+    const newer = { ...stored, ...(changed === 'revision' ? { grantRevision: crypto.randomUUID() }
+      : { githubTokenExpiresAt: Date.now() + 3_600_000 }) };
     mockKV._set(KEY, stored);
     mockFetch.mockImplementationOnce(async () => {
       mockKV._set(KEY, newer);
