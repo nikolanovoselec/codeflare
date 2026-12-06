@@ -343,6 +343,31 @@ describe('entrypoint production helpers', () => {
     assert.deepEqual(readFileSync(path), bytes);
   });
 
+  it('REQ-AGENT-217: boot preserves active stock MCP config when package reconciliation fails', t => {
+    const home = mkdtempSync(join(tmpdir(), 'pi-stock-mcp-invalid-'));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    const agent = join(home, '.pi/agent');
+    mkdirSync(agent, { recursive: true });
+    const settings = Buffer.from('{"theme":"\xff"}', 'latin1');
+    const stock = '{"mcpServers":{"existing":{"command":"example"}}}';
+    writeFileSync(join(agent, 'settings.json'), settings);
+    writeFileSync(join(agent, 'mcp.json'), stock);
+    const lines = readFileSync(ENTRYPOINT, 'utf8').split('\n');
+    const warm = lines.find(line => line.startsWith('warm_pi_npm_dependencies ||'));
+    const migration = lines.find(line => line.endsWith('then configure_pi_mcp_adapter; fi'));
+    assert.ok(warm && migration);
+    const module = resolve(__dirname, '../../preseed/agents/pi/extensions/00-mcp-adapter-config.ts');
+    const result = runFunction('warm_pi_npm_dependencies', [
+      extractFunction('configure_pi_packages_and_review_inventory'), extractFunction('configure_pi_mcp_adapter'),
+      'RCLONE_FILTERS=(--filter "+ **")',
+    ].join('\n'), `${warm}\n${migration.replace("configure_pi_mcp_adapter", `configure_pi_mcp_adapter ${JSON.stringify(module)}`)}\nprintf '%s\n' "\${RCLONE_FILTERS[@]}"`, { USER_HOME: home });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(readFileSync(join(agent, 'settings.json')), settings);
+    assert.equal(readFileSync(join(agent, 'mcp.json'), 'utf8'), stock);
+    assert.equal(existsSync(join(agent, 'mcp-adapter.json')), false);
+    assert.doesNotMatch(result.stdout, /- \/\.pi\/agent\/mcp\.json/);
+  });
+
   it('REQ-AGENT-293: creates every Codeflare-owned Goal startup default when config is absent', () => {
     const fixture = mkdtempSync(join(tmpdir(), 'pi-goal-settings-'));
     const configPath = join(fixture, '.pi/agent/pi-goal.json');

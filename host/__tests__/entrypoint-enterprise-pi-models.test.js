@@ -115,19 +115,30 @@ describe('REQ-ENTERPRISE-058: complete enterprise Pi startup publication', () =>
 
   it('REQ-AGENT-223 AC6: Enterprise publication preserves a settings file that appears after staging', t => {
     const bytes = '{ "defaultProvider": "codeflare-gateway", "theme": "keep" }';
-    const fixture = enterpriseStartup({ settings: null, shellSetup: `
+    const beforeOccupiedCheck = `
+      function [ {
+        if [[ "$1" == -e && "$2" == "$USER_HOME/.pi/agent/settings.json" ]] && ! builtin [ -e "$2" ]; then
+          printf '%s' '${bytes}' > "$2"
+        fi
+        builtin [ "$@"
+      }
+    `;
+    const beforeModelsPublish = `
       mv() {
         if [[ "$1" == "$USER_HOME/.pi/agent/models.json."* && "$2" == "$USER_HOME/.pi/agent/models.json" && ! -e "$USER_HOME/.pi/agent/settings.json" ]]; then
           printf '%s' '${bytes}' > "$USER_HOME/.pi/agent/settings.json"
         fi
         command mv "$@"
       }
-    ` });
-    t.after(fixture.cleanup);
-    assert.equal(fixture.result.status, 0, fixture.result.stderr);
-    assert.equal(readFileSync(fixture.settingsPath, 'utf8'), bytes);
-    assert.deepEqual(fixture.readModels().providers, { 'unrelated-provider': siblingProvider });
-    assert.doesNotMatch(fixture.result.stdout, /Pi configuration applied/);
+    `;
+    for (const shellSetup of [beforeOccupiedCheck, beforeModelsPublish]) {
+      const fixture = enterpriseStartup({ settings: null, shellSetup });
+      t.after(fixture.cleanup);
+      assert.equal(fixture.result.status, 0, fixture.result.stderr);
+      assert.equal(readFileSync(fixture.settingsPath, 'utf8'), bytes);
+      assert.deepEqual(fixture.readModels().providers, { 'unrelated-provider': siblingProvider });
+      assert.doesNotMatch(fixture.result.stdout, /Pi configuration applied/);
+    }
   });
 
   for (const reasoning of [undefined, '']) {

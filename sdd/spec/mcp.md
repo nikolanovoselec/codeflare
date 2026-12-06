@@ -228,10 +228,11 @@ Operational guidance remains in [Configuration](../../documentation/lanes/config
 
 **Constraints:**
 
+- Boot retires and excludes the stock MCP file only after successful Pi package reconciliation. <!-- @impl: entrypoint.sh::warm_pi_npm_dependencies --> <!-- @impl: entrypoint.sh::configure_pi_mcp_adapter --> <!-- @test: host/__tests__/entrypoint-runtime-behavior.test.js (REQ-AGENT-217: boot preserves active stock MCP config when package reconciliation fails) -->
 - No bucket deletion/sync redesign; only successful native handoff excludes obsolete root `.pi/agent/mcp.json` from subsequent baseline/bisync; initial restore/failed preparation remain eligible. <!-- @impl: entrypoint.sh::configure_pi_mcp_adapter --> <!-- @test: host/__tests__/pi-mcp-adapter-config.test.js (REQ-AGENT-217: active native configuration and recovery objects remain baseline-sync eligible) --> <!-- @test: host/__tests__/pi-mcp-adapter-config.test.js (REQ-AGENT-217: failed native preparation blocks Pi shell merge without excluding restored files from baseline) -->
 - Packages do not prove selection.
 - Exact managed exclusions `mcp-portal-oauth.ts`, `review-enforcement.ts`, `operator-review-remote.ts`, `hermes-memory-runtime.ts` are selection-neutral; other unsupported filters fail closed before preparation.
-- Registration chooses no settings winner and disables neither client; managed startup selects the native adapter, explicit stock-only retains guarded handoff.
+- Registration chooses no settings winner and disables neither client; successful managed package reconciliation selects the native adapter; explicit stock-only retains guarded handoff.
 - Preserve transformed custom originals before replacement.
 - Positively selected stock-only managed load decodes selected legacy stdio `!!` by one `!`, never valid-destination literal environment. <!-- @test: preseed/agents/pi/test/consult-proxy.test.mjs (REQ-AGENT-217: actual stdio server receives the selected schema's literal env (legacy=${legacy}, regenerate=${regenerate})) --> <!-- @test: host/__tests__/pi-mcp-adapter-config.test.js (REQ-AGENT-069: generated native provider environment escapes a literal leading exclamation mark) -->
 - Reject selected legacy commands/interpolation before evaluation/writes, preserving originals/content-free diagnostics; unselected expressions cannot block valid destinations. <!-- @test: host/__tests__/pi-mcp-adapter-config.test.js (REQ-AGENT-217: rejected legacy env produces a content-free managed-load diagnostic) -->

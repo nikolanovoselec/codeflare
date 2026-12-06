@@ -4216,7 +4216,9 @@ NODE
 }
 
 warm_pi_npm_dependencies() {
+    PI_PACKAGE_INVENTORY_READY=0
     configure_pi_packages_and_review_inventory || return 1
+    PI_PACKAGE_INVENTORY_READY=1
 
     local pi_npm_preseed="${PI_NPM_PRESEED:-/opt/codeflare/pi-agent/npm}"
     local pi_npm_dir="${PI_NPM_DIR:-$USER_HOME/.pi/agent/npm}"
@@ -4635,7 +4637,7 @@ PI_MCP_MIGRATION
         echo "[entrypoint] WARNING: Pi MCP config migration skipped; user files preserved"
     fi
 }
-configure_pi_mcp_adapter
+if [ "${PI_PACKAGE_INVENTORY_READY:-0}" = 1 ]; then configure_pi_mcp_adapter; fi
 
 # Instance-managed portal connections are applied only at eligible Pi startup.
 # The merge owns its recorded registrations, never user OAuth grants or other servers.
@@ -5156,7 +5158,8 @@ COPILOT_BYOK_EOF
             + (if $thinking == "" then {} else {defaultThinkingLevel:$thinking} end)') || PI_GATEWAY_CONFIG_OK=0
     fi
     PI_MODELS_STAGE=$(mktemp "${PI_MODELS_JSON}.XXXXXX") || PI_GATEWAY_CONFIG_OK=0
-    PI_SETTINGS_CREATE=0
+    PI_SETTINGS_CREATE=1
+    if [ -f "$PI_SETTINGS_JSON" ]; then PI_SETTINGS_CREATE=0; fi
     PI_SETTINGS_STAGE=$(mktemp "${PI_SETTINGS_JSON}.XXXXXX") || PI_GATEWAY_CONFIG_OK=0
     if [ "$PI_GATEWAY_CONFIG_OK" = "1" ]; then
         if [ -f "$PI_MODELS_JSON" ]; then
@@ -5164,7 +5167,7 @@ COPILOT_BYOK_EOF
         else
             printf '%s\n' "$PI_PROVIDER_CONFIG" > "$PI_MODELS_STAGE" || PI_GATEWAY_CONFIG_OK=0
         fi
-        if [ -f "$PI_SETTINGS_JSON" ]; then
+        if [ "$PI_SETTINGS_CREATE" = 0 ]; then
             if [ "${ENTERPRISE_PI_PERSONAL_PROVIDERS:-false}" = "true" ] \
                 && [ "${ENTERPRISE_PI_DEFAULT_SOURCE:-managed}" = "pi-native" ] \
                 && [ "${CODEFLARE_OPERATOR_SESSION:-}" != "true" ]; then
@@ -5177,7 +5180,6 @@ COPILOT_BYOK_EOF
         elif [ -e "$PI_SETTINGS_JSON" ] || [ -L "$PI_SETTINGS_JSON" ]; then
             PI_GATEWAY_CONFIG_OK=0
         else
-            PI_SETTINGS_CREATE=1
             if [ "${ENTERPRISE_PI_PERSONAL_PROVIDERS:-false}" = "true" ] \
                 && [ "${ENTERPRISE_PI_DEFAULT_SOURCE:-managed}" = "pi-native" ] \
                 && [ "${CODEFLARE_OPERATOR_SESSION:-}" != "true" ]; then
@@ -5202,7 +5204,7 @@ COPILOT_BYOK_EOF
     if [ "$PI_GATEWAY_CONFIG_OK" = "1" ]; then
         echo "[entrypoint] Enterprise Mode: Pi configuration applied (requested default source=${ENTERPRISE_PI_DEFAULT_SOURCE:-managed}, catalog=$ENTERPRISE_ROUTE_CATALOG)"
     else
-        # Never clean up a settings file we did not read on the create branch.
+        # Never clean up settings when the initial check found no regular file.
         clear_enterprise_pi_configuration "$PI_SETTINGS_CREATE"
         echo "[entrypoint] WARNING: could not apply Pi enterprise gateway config; managed Pi routes unavailable — container stays up"
     fi
