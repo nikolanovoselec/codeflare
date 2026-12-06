@@ -4165,7 +4165,9 @@ function identity(source) {
   return source.replace(/@[^/@]+$/, '');
 }
 let settings = {};
-try { settings = JSON.parse(fs.readFileSync(path, 'utf8')); } catch { settings = {}; }
+try { settings = JSON.parse(fs.readFileSync(path, 'utf8')); }
+catch (error) { if (error.code !== 'ENOENT') process.exit(1); }
+if (!settings || typeof settings !== 'object' || Array.isArray(settings)) process.exit(1);
 const existing = Array.isArray(settings.packages) ? settings.packages : [];
 const byName = new Map();
 for (const spec of existing) {

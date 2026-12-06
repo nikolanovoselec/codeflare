@@ -455,6 +455,8 @@ node ~/.pi/agent/skills/ci-monitoring/scripts/monitor-ci.mjs request event=<push
 
 No stdout means no action. Otherwise the root submits the returned request unchanged once. After the final launch, root ends the turn without polling or retrieving in-flight work. Native terminal notifications drive later turns.
 
+The local Pi plan tells root to give each isolated reviewer the same approved requirements and non-goals. It also directs root to check findings and proposed fixes against that scope and any later explicit user correction. See [REQ-AGENT-080 AC5](../../sdd/spec/agents.md#req-agent-080-unified-pi-pr-boundary-launch-plan).
+
 <a id="pi-review-findings-retrieval"></a>
 Under [REQ-AGENT-059](../../sdd/spec/agents.md#req-agent-059-pi-native-review-findings-handoff), the Pi launch plan directs root to collect missing full findings before triage. If needed, activate `get_subagent_result` through `capability`, then pass the agent ID from the exact finished launch. A receipt or preview alone doesn’t deliver the full report. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::sendLaunchMessage --> <!-- @impl: preseed/agents/pi/extensions/capability.ts::registerTool -->
 

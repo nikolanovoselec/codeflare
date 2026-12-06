@@ -194,7 +194,13 @@ it('REQ-MEM-042 AC2: scoped S3 upload stamps only new or changed Hermes bytes', 
 
 it('REQ-STOR-002 AC1/AC2/AC3: S3 restores ordinary, config, dotfile and full-workspace bytes after first local runtime is discarded', async t => {
   const fx = fixture(t);
-  await s3Fixture(t, fx);
+  const { reads, writes } = await s3Fixture(t, fx);
+  const excluded = ['.pi/agent/settings.json', '.pi/agent/settings.sync.json', '.pi/agent/.cache/smart-compact/context-graph.sqlite'];
+  for (const path of excluded) {
+    await fx.run(`printf remote | rclone rcat r2:bucket/${path} --config "$RCLONE_CONFIG"`);
+    fx.put(fx.home, path, 'local');
+  }
+  reads.length = writes.length = 0;
   const payloads = {
     'Uploads/nonempty.bin': Buffer.from([0, 255, 10, 1, 128]),
     '.claude/settings.json': Buffer.from('{"theme":"user-owned"}\n'),
@@ -205,6 +211,7 @@ it('REQ-STOR-002 AC1/AC2/AC3: S3 restores ordinary, config, dotfile and full-wor
   await fx.run('printf "baseline sentinel\\n" | rclone rcat r2:bucket/Uploads/initial.txt --config "$RCLONE_CONFIG"\ninitial_sync_from_r2\nestablish_bisync_baseline');
   for (const [path, bytes] of Object.entries(payloads)) fx.put(fx.home, path, bytes);
   await fx.run('bisync_with_r2 ""');
+  for (const path of excluded) assert.equal(readFileSync(join(fx.home, path), 'utf8'), 'local', path);
   for (const [path, bytes] of Object.entries(payloads)) {
     const restored = await fx.run(`rclone cat ${JSON.stringify(`r2:bucket/${path}`)} --config "$RCLONE_CONFIG" | base64 -w0`);
     assert.deepEqual(Buffer.from(restored.stdout, 'base64'), bytes, `independent S3 readback: ${path}`);
@@ -220,6 +227,13 @@ it('REQ-STOR-002 AC1/AC2/AC3: S3 restores ordinary, config, dotfile and full-wor
   await fx.run('run_initial_r2_restore\ntest "$STEP1_RESULT" = 0');
   for (const [path, bytes] of Object.entries(payloads)) {
     assert.deepEqual(readFileSync(join(fx.home, path)), bytes, `replacement restore: ${path}`);
+  }
+  for (const path of excluded) {
+    assert.equal(existsSync(join(fx.home, path)), false, path);
+    assert.ok(!reads.includes(`/bucket/${path}`), `no R2 payload read: ${path}`);
+    assert.ok(!writes.some(write => write.path === `/bucket/${path}`), `no R2 write: ${path}`);
+    const { stdout } = await fx.run(`rclone cat r2:bucket/${path} --config "$RCLONE_CONFIG"`);
+    assert.equal(stdout, 'remote', `unchanged R2 object: ${path}`);
   }
 });
 

@@ -78,6 +78,18 @@ const REQUIRED = Object.entries(piPackage.dependencies)
   .map(([name, version]) => `npm:${name}@${version}`);
 
 describe('Pi settings.json packages assembly (entrypoint.sh)', () => {
+  it('REQ-AGENT-223 AC6: inventory refuses invalid local settings without replacing them', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'pi-pkgs-invalid-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const path = join(dir, 'settings.json');
+    for (const bytes of ['{"theme":"keep",', 'null', '[]']) {
+      writeFileSync(path, bytes);
+      const result = spawnSync(process.execPath, ['-', path], { input: extractAssembly(), encoding: 'utf8' });
+      assert.equal(result.status, 1, result.stderr);
+      assert.equal(readFileSync(path, 'utf8'), bytes);
+    }
+  });
+
   it('REQ-AGENT-076 AC1 / REQ-AGENT-133 AC1: fresh container assembles required packages with context-mode disabled', () => {
     const settings = runAssembly('{}');
     const sources = settings.packages.map(sourceOf);
