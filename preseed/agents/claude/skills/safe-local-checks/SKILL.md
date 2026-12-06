@@ -31,7 +31,7 @@ node ~/.claude/skills/safe-local-checks/scripts/safe-local-check.mjs json <file.
 node ~/.claude/skills/safe-local-checks/scripts/safe-local-check.mjs yaml <file...>
 node ~/.claude/skills/safe-local-checks/scripts/safe-local-check.mjs shell-syntax <file...>
 node ~/.claude/skills/safe-local-checks/scripts/safe-local-check.mjs node-test [--tail=N] <file...>
-node ~/.claude/skills/safe-local-checks/scripts/safe-local-check.mjs vitest [--tail=N] <file>
+node ~/.claude/skills/safe-local-checks/scripts/safe-local-check.mjs vitest [--tail=N] [--node-suite] <file>
 node ~/.claude/skills/safe-local-checks/scripts/safe-local-check.mjs lock-consistency [package-lock.json...]
 node ~/.claude/skills/safe-local-checks/scripts/safe-local-check.mjs pi-preseed
 ```
@@ -50,7 +50,7 @@ node ~/.pi/agent/skills/safe-local-checks/scripts/safe-local-check.mjs <mode> [.
 - `yaml`: parses repository YAML with repository-local `yaml` first, otherwise the approved image-baked copy.
 - `shell-syntax`: runs `bash -n` on repository shell files.
 - `node-test`: runs only the explicitly named repository test files with Node's test runner.
-- `vitest`: runs one exact file in one matching project via the repository-installed Vitest and its normal config, with one worker, serial tests, no watch, and no coverage. Run from the directory owning the Vitest configuration. No extra runner flags, install, or fallback.
+- `vitest`: runs one exact file in one matching project via the repository-installed Vitest and its normal config, with one worker, serial tests, no watch, and no coverage. Run from the directory owning the Vitest configuration. Use `--node-suite` from the repository root to select its existing `vitest.node.config.ts`. No arbitrary runner flags, install, or fallback.
 - In either test mode, put `--tail=N` before the file(s) to see the last 1–200 lines (at most the last 64 KiB of combined runner output). It preserves the runner exit status; do not pipe the command through shell `tail`.
 - `lock-consistency`: checks npm lockfile root dependency mirrors, exact pinned entries, tarball URL/version shape, and SHA-512 integrity. Defaults to `package-lock.json`.
 - `pi-preseed`: checks Codeflare Pi preseed package lock consistency, `entrypoint.sh` required package specs, and generated seed embedding.

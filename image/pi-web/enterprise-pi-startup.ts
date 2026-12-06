@@ -45,7 +45,7 @@ export function registerBoundPiStartup(pi: ExtensionAPI, owns: (ctx: ExtensionCo
   pi.on('session_start', async (event, ctx) => {
     if (event.reason !== 'startup' || !owns(ctx)) return;
     const branch = ctx.sessionManager.getBranch();
-    if (branch.some(entry => entry.type === 'message')) return;
+    if (ctx.sessionManager.buildSessionProjection().messages.length > 0) return;
     // On a message-free open Pi appends the newly selected startup model (if
     // available) and level before session_start. Neither is a saved choice.
     const startup = [];
@@ -63,8 +63,12 @@ export function registerBoundPiStartup(pi: ExtensionAPI, owns: (ctx: ExtensionCo
         for (const id of entry.data) if (typeof id === 'string') ignored.add(id);
       }
     }
-    const selected = branch.findLast(entry => entry.type === 'model_change' && !ignored.has(entry.id));
-    const reasoning = branch.findLast(entry => entry.type === 'thinking_level_change' && !ignored.has(entry.id));
+    const selectedIndex = branch.findLastIndex(entry => entry.type === 'model_change' && !ignored.has(entry.id));
+    const selected = branch[selectedIndex];
+    // An explicit model selection can keep the active fallback's level without
+    // appending another level entry. That level precedes the explicit choice.
+    const reasoning = branch.findLast((entry, index) => entry.type === 'thinking_level_change'
+      && (index < selectedIndex || !ignored.has(entry.id)));
     const saved = selected?.type === 'model_change';
     const selection = saved ? { provider: selected.provider, modelId: selected.modelId,
       level: reasoning?.type === 'thinking_level_change' ? reasoning.thinkingLevel : undefined }

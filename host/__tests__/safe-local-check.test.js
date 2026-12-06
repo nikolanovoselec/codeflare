@@ -64,6 +64,7 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
   it('runs only the exact Vitest file with one worker and no concurrent tests', () => {
     const root = fixture('unused');
     const pkg = join(root, 'node_modules', 'vitest');
+    writeFileSync(join(root, 'vitest.node.config.ts'), '');
     mkdirSync(pkg);
     writeFileSync(join(pkg, 'package.json'), JSON.stringify({ type: 'module', exports: { './node': './node.js' } }));
     writeFileSync(join(pkg, 'node.js'), `
@@ -76,6 +77,7 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
         assert.equal(options.maxConcurrency, 1);
         assert.equal(options.watch, false);
         assert.equal(options.coverage.enabled, false);
+        assert.equal(options.config, process.env.EXPECT_NODE_SUITE ? resolve('vitest.node.config.ts') : undefined);
         return {
           async globTestSpecifications() {
             return [{ moduleId: resolve('selected.test.ts') }, { moduleId: resolve('unselected.test.ts') }];
@@ -93,6 +95,8 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
     const result = run(root, ['vitest', '--tail=1', 'selected.test.ts']);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout, 'selected test ran\n');
+    const nodeSuite = run(root, ['vitest', '--node-suite', 'selected.test.ts'], { EXPECT_NODE_SUITE: '1' });
+    assert.equal(nodeSuite.status, 0, nodeSuite.stderr);
     assert.equal(run(root, ['vitest', 'selected.test.ts', 'unselected.test.ts']).status, 2);
     assert.equal(run(root, ['vitest', 'selected.test.ts', '--watch']).status, 2);
     assert.equal(run(root, ['vitest', 'unselected.test.ts', '--tail=1']).status, 2);

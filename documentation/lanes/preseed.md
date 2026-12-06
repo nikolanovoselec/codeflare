@@ -671,9 +671,7 @@ mode: it requires an existing local installation and never substitutes another a
 
 Full-project read-only checks have no file-count limit and run at low priority for
 at most three minutes. Node syntax checks and explicitly named Node test files use
-the same deadline. This tuned wrapper is the only permitted local-test route;
-deployment resource allocation never changes its permissions or bounds. Builds and
-ordinary test runners remain CI-only. TypeScript and YAML parsing retain repository-first resolution
+the same deadline. The [managed skill](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md) also supports one exact file with repository-installed Vitest, one worker, serial tests, no watch or coverage, and internal `--tail=N` without a shell pipe. `--node-suite` selects the repository-root Node config. Direct runners and broader suites remain CI-only under [REQ-AGENT-052](../../sdd/spec/agents.md#req-agent-052-pi-local-execution-guards-and-managed-checks). TypeScript and YAML parsing retain repository-first resolution
 and use available approved image copies when project dependencies are absent. This parser
 selection follows [REQ-AGENT-192](../../sdd/spec/agents.md#req-agent-192-image-baked-typescript-syntax-parser). <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::syntaxParserRequire -->
 
@@ -689,7 +687,7 @@ test scripts, broad integration suites, type checks, Knip and other dependency-g
 analysis, installs, servers, and authoritative verification remain CI-only.
 
 Both Pi and Claude guards allow only the
-exact wrapper path. Outer guards contain analyzer argv using actual tool cwd and canonical Git root before allowing that exception; absolute/parent/symlink/config escapes and unresolved dynamic paths fail closed. Pi applies this before graph-query exemptions. The tuned wrapper remains unchanged, and direct blocked commands point agents to the skill. <!-- @impl: preseed/agents/pi/extensions/guard-helpers.ts::managedAnalyzerContained --> <!-- @impl: preseed/agents/pi/extensions/guard-helpers.ts::isManagedSafeLocalCheckCommand --> [Claude containment branch](../../preseed/agents/claude/plugins/codeflare-hooks/scripts/block-local-builds.sh#L129-L149).
+exact wrapper path. Outer guards contain analyzer argv using actual tool cwd and canonical Git root before allowing that exception; absolute/parent/symlink/config escapes and unresolved dynamic paths fail closed. Pi applies this before graph-query exemptions. Direct blocked commands point agents to the skill. <!-- @impl: preseed/agents/pi/extensions/guard-helpers.ts::managedAnalyzerContained --> <!-- @impl: preseed/agents/pi/extensions/guard-helpers.ts::isManagedSafeLocalCheckCommand --> [Claude containment branch](../../preseed/agents/claude/plugins/codeflare-hooks/scripts/block-local-builds.sh#L129-L149).
 
 The override is user-only. Pi requires successful consumption before admitting the guarded command; Claude attempts consumption but does not block on a removal failure. Do not treat the Claude branch as a guaranteed one-shot fence. <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/block-local-builds.sh::BYPASS_FILE --> <!-- @impl: preseed/agents/pi/extensions/guard-helpers.ts::localBuildBlockReason -->
 

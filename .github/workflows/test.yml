@@ -625,6 +625,10 @@ jobs:
         with:
           key-prefix: root
 
+      - name: Qualify bounded Vitest wrapper with the pinned Node runner
+        if: matrix.group == 'rest'
+        run: node preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs vitest --tail=40 --node-suite src/__tests__/ci/usage-d1-deploy.test.ts
+
       - name: Create assets directory (wrangler.toml requires web-ui/dist)
         run: mkdir -p web-ui/dist
 

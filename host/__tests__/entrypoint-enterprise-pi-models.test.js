@@ -482,7 +482,7 @@ describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
   it('REQ-AGENT-223: managed Enterprise launch selects Gateway without replacing the restored owner defaults', async t => {
     const saved = { defaultProvider: 'openai-codex', defaultModel: 'gpt-6.1-sol', defaultThinkingLevel: 'high', theme: 'dark' };
     const fixture = enterpriseStartup({ personalProviders: true, piDefaultSource: 'managed', reasoning: 'medium',
-      settings: saved, levels: { bedrock_opus: ['medium'], [nativeHandle]: nativeLevels } });
+      settings: saved, levels: { bedrock_opus: ['medium', 'high'], [nativeHandle]: nativeLevels } });
     t.after(fixture.cleanup);
     assert.equal(fixture.result.status, 0, fixture.result.stderr);
     assert.deepEqual(fixture.readSettings(), saved);
@@ -557,19 +557,23 @@ describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
         assert.equal(plain.thinkingLevel, 'high');
         assert.deepEqual(messages, []);
       } finally { plain.dispose(); }
+      settingsManager.setDefaultThinkingLevel('medium');
+      await settingsManager.flush();
+      const restoredPreferences = fixture.readSettings();
       const old = SessionManager.open(noHintFile);
       old.appendCustomEntry('codeflare:managed-start-applied'); // Older payload-free marker.
       old.appendModelChange('codeflare-gateway', 'removed-route');
       const unavailable = await reopen();
       try {
         assert.equal(messages.at(-1), 'Saved Pi model unavailable');
-        await unavailable.setModel(authorized);
-        unavailable.setThinkingLevel('xhigh');
+        assert.equal(unavailable.model?.id, 'bedrock_opus');
+        assert.equal(unavailable.thinkingLevel, 'medium');
+        await unavailable.setModel(unavailable.model);
       } finally { unavailable.dispose(); }
       const replacement = await reopen();
       try {
-        assert.equal(replacement.model?.id, nativeHandle);
-        assert.equal(replacement.thinkingLevel, 'xhigh');
+        assert.equal(replacement.model?.id, 'bedrock_opus');
+        assert.equal(replacement.thinkingLevel, 'medium');
       } finally { replacement.dispose(); }
       const explicit = await start({ model: authorized, thinkingLevel: 'high',
         sessionManager: SessionManager.inMemory(fixture.home) });
@@ -580,9 +584,13 @@ describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
       } finally { explicit.session.dispose(); }
       const priorConversation = SessionManager.create(fixture.home, join(fixture.home, 'sessions'));
       priorConversation.appendCustomEntry('codeflare:implicit-chat-start');
+      priorConversation.appendThinkingLevelChange('medium');
+      priorConversation.appendCustomMessageEntry('fixture', 'Saved fixture context', false);
       priorConversation.appendModelChange('codeflare-gateway', nativeHandle);
       priorConversation.appendThinkingLevelChange('xhigh');
-      priorConversation.appendMessage({ role: 'user', content: 'Saved fixture conversation', timestamp: Date.now() });
+      boundPath = priorConversation.getSessionFile();
+      writeFileSync(boundPath, [priorConversation.getHeader(), ...priorConversation.getEntries()].map(entry => JSON.stringify(entry)).join('\n') + '\n');
+      writeFileSync(join(fixture.home, 'enterprise-pi-startup.json'), JSON.stringify({ defaultModel: 'bedrock_opus', defaultThinkingLevel: 'medium' }));
       const resumed = await start({
         sessionManager: SessionManager.open(priorConversation.getSessionFile()) });
       try {
@@ -590,7 +598,7 @@ describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
         assert.equal(resumed.session.model?.id, nativeHandle);
         assert.equal(resumed.session.thinkingLevel, 'xhigh');
       } finally { resumed.session.dispose(); }
-      assert.deepEqual(fixture.readSettings(), saved);
+      assert.deepEqual(fixture.readSettings(), restoredPreferences);
     } finally {
       session.dispose();
       if (prior === undefined) delete process.env.CODEFLARE_RUNTIME_ROOT;

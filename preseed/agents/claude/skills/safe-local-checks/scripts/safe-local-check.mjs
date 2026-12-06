@@ -41,7 +41,7 @@ function usage() {
     '  safe-local-check.mjs yaml <file...>',
     '  safe-local-check.mjs shell-syntax <file...>',
     '  safe-local-check.mjs node-test [--tail=N] <file...>',
-    '  safe-local-check.mjs vitest [--tail=N] <file>',
+    '  safe-local-check.mjs vitest [--tail=N] [--node-suite] <file>',
     '  safe-local-check.mjs lock-consistency [package-lock.json...]',
     '  safe-local-check.mjs pi-preseed',
   ].join('\n');
@@ -337,8 +337,13 @@ async function checkPiPreseed() {
 }
 
 async function checkVitest(args, tail) {
+  const nodeSuite = args[0] === '--node-suite';
+  if (nodeSuite) args.shift();
   if (args.length !== 1 || args[0].startsWith('-')) throw new Error('vitest requires exactly one test file and no runner flags');
   const { root, files: [file] } = await repositoryFiles(args, 'vitest');
+  const configName = 'vitest.node.config.ts';
+  if (nodeSuite && (resolve(process.cwd()) !== root || await realpath(join(root, configName)) !== join(root, configName)
+    || !(await stat(join(root, configName))).isFile())) throw new Error('--node-suite requires the repository-root Vitest Node config');
   const require = createRequire(join(root, 'package.json'));
   let api;
   try {
@@ -351,10 +356,10 @@ async function checkVitest(args, tail) {
   // Vitest CLI filters are substring matches. Select one exact physical file
   // and refuse ambiguous multi-project matches instead of running more tests.
   return runBounded(process.execPath, ['--input-type=module', '-e', `
-    const [url, file] = process.argv.slice(1);
+    const [url, file, config] = process.argv.slice(1);
     const { realpath } = await import('node:fs/promises');
     const { createVitest } = await import(url);
-    const ctx = await createVitest('test', { root: process.cwd(), watch: false, maxWorkers: 1,
+    const ctx = await createVitest('test', { root: process.cwd(), ...(config && { config }), watch: false, maxWorkers: 1,
       fileParallelism: false, maxConcurrency: 1, cache: false, coverage: { enabled: false } });
     try {
       const matches = [];
@@ -366,7 +371,7 @@ async function checkVitest(args, tail) {
       if (unhandledErrors.length || testModules.length !== 1 || testModules[0].state() !== 'passed'
         || [...testModules[0].children.allTests()].length === 0) process.exitCode = 1;
     } finally { await ctx.close(); }
-  `, pathToFileURL(api).href, file], managedTimeout(), tail);
+  `, pathToFileURL(api).href, file, nodeSuite ? join(root, configName) : ''], managedTimeout(), tail);
 }
 
 async function main() {
