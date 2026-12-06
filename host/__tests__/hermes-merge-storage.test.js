@@ -4,7 +4,7 @@ import test from 'node:test';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createHermesMergeStorage, hermesSnapshotDigest, runHermesShutdownMerge } from '../src/hermes-shutdown-merge.ts';
+import { createHermesMergeStorage, hermesSnapshotDigest, runHermesShutdownMerge, stageHermesCandidates } from '../src/hermes-shutdown-merge.ts';
 
 const bucket = 'owner-bucket';
 const root = 'Vault/Memory/';
@@ -43,12 +43,20 @@ function fixture(t) {
 test('REQ-MEM-044: rclone pulls and writes only the four fixed master objects', async t => {
   const f = fixture(t);
   const output = all('Peer fact.\n§\nNew fact.');
-  const result = await f.run(f.source, input => {
-    assert.equal(input.masters['global/MEMORY.md'], 'Peer fact.');
-    assert.equal(readFileSync(join(f.home, master('global/MEMORY.md')), 'utf8'), 'Peer fact.');
-    assert.deepEqual(input.changes['global/MEMORY.md'], ['New fact.']);
-    return bytes(output);
-  });
+  const result = await f.run(f.source, input => stageHermesCandidates({ ...input,
+    openAgent({ file, master: current, changes, edit }) {
+      assert.equal(file, 'global/MEMORY.md');
+      assert.equal(current, 'Peer fact.');
+      assert.equal(readFileSync(join(f.home, master(file)), 'utf8'), 'Peer fact.');
+      assert.deepEqual(changes, ['New fact.']);
+      return { async run() { edit(null, 'New fact.'); }, close() {} };
+    },
+    verify(diffs) {
+      assert.equal(readFileSync(f.path(master('global/MEMORY.md')), 'utf8'), 'Peer fact.');
+      assert.deepEqual(diffs['global/MEMORY.md'], { added: ['New fact.'], removed: [], delta: ['New fact.'], alreadyPresent: [] });
+      return {};
+    },
+  }));
   assert.deepEqual(result, { status: 'merged', receipt: { source: f.source } });
   for (const file of files) {
     assert.equal(readFileSync(f.path(master(file)), 'utf8'), output[file]);
@@ -87,6 +95,55 @@ test('REQ-MEM-044: missing baseline or a different durable snapshot never reache
   assert.equal(readFileSync(f.path(master('global/MEMORY.md')), 'utf8'), 'Peer fact.');
 });
 
+
+test('REQ-MEM-044: the shutdown runtime publishes an agent edit only after the guarded verifier approves', async t => {
+  const { createHermesShutdownRuntime } = await import('../dist/hermes-shutdown-runtime.js');
+  const f = fixture(t);
+  const model = 'cf-native-12345678-1234-4321-8432-123456789abc';
+  const old = 'Peer fact.';
+  let verified = false;
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
+    const request = new Request(input, init);
+    assert.equal(request.url, 'https://api.openai.com/v1/chat/completions');
+    assert.equal(request.headers.get('x-codeflare-exact-model'), '1');
+    assert.equal(request.headers.get('authorization'), 'Bearer codeflare-enterprise');
+    assert.equal(readFileSync(f.path(master('global/MEMORY.md')), 'utf8'), old);
+    const body = await request.json();
+    assert.equal(body.model, model);
+    const prompt = JSON.stringify(body.messages);
+    let delta, stop = 'stop';
+    if (!body.tools?.length) {
+      assert.match(prompt, /added.*New fact/);
+      assert.doesNotMatch(prompt, /Known fact/);
+      verified = true;
+      delta = { content: '{}' };
+    } else if (body.messages.some(message => message.role === 'tool')) {
+      delta = { content: 'changed' };
+    } else {
+      assert.deepEqual(body.tools.map(tool => tool.function.name), ['stage_edit']);
+      assert.match(prompt, /Peer fact.*New fact/);
+      assert.doesNotMatch(prompt, /Known fact|Untouched/);
+      delta = { tool_calls: [{ index: 0, id: 'call_fixture_edit', type: 'function', function: {
+        name: 'stage_edit', arguments: JSON.stringify({ before: null, after: 'New fact.' }),
+      } }] };
+      stop = 'tool_calls';
+    }
+    const chunk = (data, finish_reason) => ({ id: 'fixture', object: 'chat.completion.chunk', created: 0,
+      model, choices: [{ index: 0, delta: data, finish_reason }] });
+    return new Response([chunk({ role: 'assistant', ...delta }, null), chunk({}, stop)]
+      .map(value => `data: ${JSON.stringify(value)}\n\n`).join('') + 'data: [DONE]\n\n',
+    { headers: { 'content-type': 'text/event-stream' } });
+  });
+  const runtime = createHermesShutdownRuntime({ ...process.env, HOME: f.home, SESSION_ID: session, R2_BUCKET_NAME: bucket,
+    RCLONE_CONFIG: f.configFile, SESSION_MODE: 'advanced', CODEFLARE_OPERATOR_SESSION: '', CODEFLARE_HERMES_CONSOLIDATION: 'active',
+    CODEFLARE_HERMES_GENERATION: '8', CODEFLARE_HERMES_RETRY_SOURCE_GENERATION: '7',
+    CODEFLARE_HERMES_RETRY_SNAPSHOT: f.source.snapshotId }, f.home, undefined, process.env.OPERATOR_INFERENCE_TEST_SDK_ROOT);
+  const outcome = await runtime.merge({ snapshotId: f.source.snapshotId, intent: f.source.intent,
+    deadline: Date.now() + 15_000, allowPersonalPiProviders: false, gateway: { model, contextWindow: 128000 } }, AbortSignal.timeout(15_000));
+  assert.deepEqual(outcome, { status: 'merged', receipt: { source: f.source } });
+  assert.equal(verified, true);
+  assert.equal(readFileSync(f.path(master('global/MEMORY.md')), 'utf8'), `${old}\n§\nNew fact.`);
+});
 
 test('REQ-MEM-044: Host correlates a safe failure diagnostic to the shutdown intent', async t => {
   const { createHermesShutdownRuntime } = await import('../dist/hermes-shutdown-runtime.js');

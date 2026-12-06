@@ -66,6 +66,7 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
   t.after(() => { delete globalThis[preflightKey]; });
   let handleSubmission = () => {};
   let factory = () => ({ render: () => ['prompt'] });
+  const appendedEntries = [];
   const handlers = new Map();
   const emit = (name, details, caller = context) => handlers.get(name)?.(details, caller);
   let branch = initialBranch;
@@ -109,13 +110,13 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
   owner('active');
   const start = (reason) => {
     install({ on: (event, handler) => handlers.set(event, handler), events: { on: () => () => {} },
-      getAllTools: () => [{ name: 'todo' }] });
+      getAllTools: () => [{ name: 'todo' }], appendEntry: (type, data) => appendedEntries.push({ type, data }) });
     emit('session_start', { reason });
     emit('resources_discover');
   };
   start('startup');
   return {
-    owner, receipt, binding, emit,
+    owner, receipt, binding, emit, appendedEntries,
     workflow: () => JSON.parse(readFileSync(join(dir, 'chat-workflow.json'), 'utf8')),
     commitTodoEntry: (entry) => { branch = [...branch, entry]; },
     foreign: { ...context, sessionManager: { ...context.sessionManager } },
@@ -169,6 +170,29 @@ test('REQ-AGENT-317: publishes committed Todo state on tool results and resumes 
   assert.equal(f.workflow().todo, 'none', 'latest committed snapshot wins over a tool result');
   f.resume();
   assert.equal(f.workflow().todo, 'none', 'resume does not reactivate completed work');
+});
+
+test('REQ-AGENT-297: nested questionnaire records only the final submitted answers in the current Chat', async t => {
+  const f = await fixture(t, { surface: 'chat' });
+  const details = { cancelled: false, answers: [
+    { kind: 'custom', question: 'Choose a name?', answer: 'Final name', notes: 'Do not echo this' },
+    { kind: 'option', question: 'Choose a color?', answer: 'Blue', automatic: true },
+    { kind: 'multi', question: 'Choose any extras?', answer: null, selected: [] },
+  ] };
+  const event = { toolName: 'ask_user_question', parentToolCallId: 'codemode', isError: false, details };
+  f.emit('tool_result', { ...event, parentToolCallId: undefined });
+  f.emit('tool_result', { ...event, isError: true });
+  f.emit('tool_result', { ...event, details: { ...details, cancelled: true } });
+  f.emit('tool_result', event, f.foreign);
+  assert.deepEqual(f.appendedEntries, []);
+  f.emit('tool_result', event);
+  assert.deepEqual(f.appendedEntries, [{ type: 'codeflare-questionnaire-result', data: {
+    cancelled: false, answers: [
+      { kind: 'custom', question: 'Choose a name?', answer: 'Final name' },
+      { kind: 'option', question: 'Choose a color?', answer: 'Blue', automatic: true },
+      { kind: 'multi', question: 'Choose any extras?', answer: null, selected: [] },
+    ],
+  } }]);
 });
 
 test('REQ-SESSION-015 AC7: the writer publishes a fresh prompt render immediately after a question', async t => {

@@ -1636,7 +1636,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     await app.turn();
     await app.emit('agent_settled');
     expect(app.sent.slice(1)).toEqual([expect.objectContaining({ customType: 'pr-boundary-triage-correction',
-      display: true, content: expect.stringContaining('submit_review_triage') })]);
+      display: false, content: expect.stringContaining('submit_review_triage') })]);
     expect(readCompletion(input.identity).status).not.toBe('complete');
     await app.submit();
     await app.turn();

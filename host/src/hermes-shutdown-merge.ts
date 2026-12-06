@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
 export const HERMES_MERGE_FILES = ['global/USER.md', 'global/MEMORY.md', 'global/failures.md', 'Projects/workspace/MEMORY.md'] as const;
@@ -50,6 +52,147 @@ function candidate(value: Store<Uint8Array>): Store<Uint8Array> {
   });
 }
 
+type FileDiff = { added: string[]; removed: string[]; delta: string[]; alreadyPresent: number[] };
+type RepairCheck = { instructions: string; newlyRemoved: string[]; finalFile?: string };
+const defectFields = { missing: 'delta', lost: 'removed', unsupported: 'added' } as const;
+const defectInstructions = { missing: 'Retain the essential saved fact', lost: 'Restore the unrelated existing fact',
+  unsupported: 'Correct or remove the unsupported, contradictory or misplaced addition' } as const;
+type FileAgent = { run(correction?: string): Promise<void>; close(): void };
+
+/** Each agent edits one preseeded stage. Only the merge coordinator can publish. */
+export async function stageHermesCandidates(input: {
+  masters: Store<string>;
+  changes: Store<string[]>;
+  signal: AbortSignal;
+  openAgent(input: { file: File; master: string; changes: string[]; directory: string; signal: AbortSignal;
+    edit(before: string | null, after: string): void }): FileAgent | Promise<FileAgent>;
+  verify(diffs: Partial<Store<FileDiff>>, signal: AbortSignal, recheck?: Partial<Store<RepairCheck>>): Promise<unknown> | unknown;
+}): Promise<Store<Uint8Array>> {
+  input.signal.throwIfAborted();
+  const directory = await mkdtemp(join(tmpdir(), 'hermes-merge-'));
+  const cancel = new AbortController();
+  const signal = AbortSignal.any([input.signal, cancel.signal]);
+  const agents = new Map<File, (correction?: string) => Promise<void>>();
+  const opened: FileAgent[] = [];
+  const stages = mapFiles(file => join(directory, String(files.indexOf(file))));
+  const originals = mapFiles(file => Buffer.from(input.masters[file]));
+  const eligible = files.filter(file => input.changes[file].length || input.masters[file].length > maxUnits);
+
+  const group = async (runs: Promise<void>[]) => {
+    try { await Promise.all(runs); }
+    catch (error) {
+      cancel.abort(error);
+      await Promise.allSettled(runs);
+      throw error;
+    }
+  };
+  const snapshot = () => {
+    signal.throwIfAborted();
+    return mapFiles(file => agents.has(file) ? readFileSync(stages[file]) : originals[file]);
+  };
+  const diff = (file: File, output: Store<Uint8Array>): FileDiff => {
+    const old = new Set(entries(input.masters[file])), next = new Set(entries(decode(output[file])));
+    const matching = new Set([...old].map(comparable));
+    const delta = input.changes[file];
+    return { added: [...next].filter(entry => !old.has(entry)), removed: [...old].filter(entry => !next.has(entry)),
+      delta, alreadyPresent: delta.flatMap((entry, index) => matching.has(comparable(entry)) ? [index] : []) };
+  };
+  const review = async (diffs: Partial<Store<FileDiff>>, recheck?: Partial<Store<RepairCheck>>) => {
+    const found = Object.keys(diffs).length ? await input.verify(diffs, signal, recheck) : {};
+    signal.throwIfAborted();
+    if (!found || typeof found !== 'object' || Array.isArray(found)) throw new Error('Invalid Hermes verification result');
+    return Object.entries(found);
+  };
+  try {
+    await group(eligible.map(async file => {
+      signal.throwIfAborted();
+      writeFileSync(stages[file], originals[file], { flag: 'wx', mode: 0o600 });
+      let editing = false;
+      const agent = await input.openAgent({ file, master: input.masters[file], changes: input.changes[file], directory, signal,
+        edit(before, after) {
+          signal.throwIfAborted();
+          if (!editing) throw new Error('Inactive Hermes file agent');
+          const text = decode(readFileSync(stages[file]));
+          const at = before === null ? -1 : text.indexOf(before);
+          if (before !== null && (!before || at < 0 || text.indexOf(before, at + 1) !== -1)) {
+            throw new Error('Use an exact, unique fragment from the staged file');
+          }
+          const next = before === null ? `${text}${text.trim() ? '\n§\n' : ''}${after}`
+            : text.slice(0, at) + after + text.slice(at + before.length);
+          if (next.length > maxUnits && next.length >= text.length) throw new Error('Hermes staged edit exceeds size limit');
+          entries(next);
+          writeFileSync(stages[file], next);
+        },
+      });
+      opened.push(agent);
+      const run = async (correction?: string) => {
+        signal.throwIfAborted();
+        editing = true;
+        try { await agent.run(correction); }
+        finally { editing = false; }
+      };
+      agents.set(file, run);
+      await run();
+    }));
+    let output = snapshot();
+    const diffs: Partial<Store<FileDiff>> = {};
+    const repairs: Partial<Store<string[]>> = {};
+    for (const file of eligible) {
+      diffs[file] = diff(file, output);
+      if (decode(output[file]).length > maxUnits) {
+        repairs[file] = [`Shorten this file to ${maxUnits} UTF-16 units without dropping distinct durable facts.`];
+      }
+    }
+    for (const [file, issues] of await review(diffs)) {
+      const key = file as File;
+      const evidence = Object.hasOwn(diffs, file) ? diffs[key] : undefined;
+      if (!evidence || !Array.isArray(issues) || !issues.length
+        || issues.length > evidence.delta.length + evidence.removed.length + evidence.added.length) {
+        throw new Error('Invalid Hermes verification result');
+      }
+      const seen = new Set<string>();
+      const instructions = repairs[key] ??= [];
+      for (const issue of issues) {
+        if (!issue || typeof issue !== 'object' || Array.isArray(issue) || Object.keys(issue).length !== 2) {
+          throw new Error('Invalid Hermes defect reference');
+        }
+        const { code, index } = issue as { code?: unknown; index?: unknown };
+        if (typeof code !== 'string' || !Object.hasOwn(defectFields, code) || typeof index !== 'number' || !Number.isSafeInteger(index)
+          || index < 0) throw new Error('Invalid Hermes defect reference');
+        const defect = code as keyof typeof defectFields;
+        const entry = evidence[defectFields[defect]][index];
+        const ref = `${code}:${index}`;
+        if (entry === undefined || seen.has(ref)) throw new Error('Invalid Hermes defect reference');
+        seen.add(ref);
+        instructions.push(`${defectInstructions[defect]}: ${JSON.stringify(entry)}`);
+      }
+    }
+    const repaired = eligible.filter(file => repairs[file] !== undefined);
+    if (repaired.length) {
+      const beforeRepair = output;
+      await group(repaired.map(file => agents.get(file)!(repairs[file]!.join('\n'))));
+      output = snapshot();
+      candidate(output);
+      const targeted: Partial<Store<FileDiff>> = {};
+      const recheck: Partial<Store<RepairCheck>> = {};
+      for (const file of repaired) {
+        const finalDiff = targeted[file] = diff(file, output);
+        const finalFile = decode(output[file]); // Already bounded by candidate().
+        const retained = new Set(entries(finalFile).map(comparable));
+        const newlyRemoved = entries(decode(beforeRepair[file])).filter(entry => !retained.has(comparable(entry)));
+        recheck[file] = { instructions: repairs[file]!.join('\n'), newlyRemoved,
+          ...(finalDiff.removed.length || newlyRemoved.length ? { finalFile } : {}) };
+      }
+      if ((await review(targeted, recheck)).length) throw new Error('Hermes verification failed after repair');
+    }
+    return candidate(output);
+  } finally {
+    cancel.abort();
+    try { for (const agent of opened) agent.close(); }
+    finally { await rm(directory, { recursive: true, force: true }); }
+  }
+}
+
 /** Race only at I/O boundaries; no continuation can publish after abort. */
 async function bounded<T>(signal: AbortSignal, work: () => Promise<T> | T): Promise<T> {
   signal.throwIfAborted();
@@ -69,7 +212,7 @@ export async function runHermesShutdownMerge(input: {
   signal: AbortSignal;
   storage: HermesMergeStorage;
   onFailure?(diagnostic: HermesMergeDiagnostic): void;
-  infer(request: { masters: Store<string>; changes: Store<string[]>; repair: boolean; signal: AbortSignal }): Promise<Store<Uint8Array>> | Store<Uint8Array>;
+  infer(request: { masters: Store<string>; changes: Store<string[]>; signal: AbortSignal }): Promise<Store<Uint8Array>> | Store<Uint8Array>;
 }): Promise<MergeResult> {
   const { storage, source, deadline } = input;
   let stage: MergeStage = 'snapshot-read';
@@ -100,16 +243,10 @@ export async function runHermesShutdownMerge(input: {
     stage = 'master-read';
     const masters = {} as Store<string>;
     for (const file of files) masters[file] = decode(await request(() => storage.readMaster(file, signal)) ?? Buffer.alloc(0));
-    const infer = async (repair: boolean) => {
-      stage = 'inference';
-      const value = await request(() => input.infer({ masters, changes, repair, signal }));
-      stage = 'candidate-validation';
-      return value;
-    };
-    let proposed = await infer(false);
-    let output: Store<Uint8Array>;
-    try { output = candidate(proposed); }
-    catch { proposed = await infer(true); output = candidate(proposed); }
+    stage = 'inference';
+    const proposed = await request(() => input.infer({ masters, changes, signal }));
+    stage = 'candidate-validation';
+    const output = candidate(proposed);
     stage = 'master-write';
     // Wait for the active rclone process to exit before settling the writer.
     for (const file of files) {

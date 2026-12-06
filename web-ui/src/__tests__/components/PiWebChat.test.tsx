@@ -97,6 +97,53 @@ describe('Vibe attention recovery', () => {
     }
   });
 
+  it('restores all workflow states when a backgrounded Chat exhausts reconnect attempts', async () => {
+    vi.useFakeTimers();
+    const clients: AttentionSocket[] = [];
+    class AttentionSocket {
+      static OPEN = 1;
+      static CLOSED = 3;
+      readyState = 0;
+      onmessage?: (event: { data: string }) => void;
+      onclose?: () => void;
+      constructor() { clients.push(this); }
+      close() { this.readyState = 3; this.onclose?.(); }
+    }
+    vi.stubGlobal('WebSocket', AttentionSocket);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
+    try {
+      const frame = chatFrame();
+      const doc = document.implementation.createHTMLDocument('Chat');
+      Object.defineProperty(doc, 'URL', { value: frame.src });
+      doc.body.append(doc.createElement('pi-web-app'));
+      Object.defineProperty(frame, 'contentDocument', { value: doc });
+      fireEvent.load(frame);
+      for (let i = 0; i < 3; i++) {
+        clients[clients.length - 1]?.close();
+        await vi.advanceTimersByTimeAsync(3000);
+      }
+      expect(clients).toHaveLength(3);
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(clients).toHaveLength(4);
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(clients).toHaveLength(4);
+      const resumed = clients[3]!;
+      resumed.readyState = AttentionSocket.OPEN;
+      resumed.onmessage?.({ data: JSON.stringify({ type: 'workflow-state', todo: 'active', loop: 'enabled', goal: 'active' }) });
+      expect(doc.documentElement.dataset).toMatchObject({
+        codeflareTodoState: 'active', codeflareLoopState: 'enabled', codeflareGoalState: 'active',
+      });
+      expect(chatFrame()).toBe(frame);
+    } finally {
+      view.unmount();
+      visibility.mockRestore();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it('suppresses events after a cancelled switch and recovers in place after going online', async () => {
     vi.useFakeTimers();
     const clients: AttentionSocket[] = [];
@@ -790,6 +837,41 @@ describe('Pi web Chat wrapper (REQ-AGENT-272)', () => {
       expect(chat.offsetHeight).toBeGreaterThan(0);
       expect(chatFrame()).toBe(frame);
     } finally { vi.unstubAllGlobals(); }
+  });
+
+  it.each([false, true])('uses the layout viewport for keyboard clearance when innerHeight shrinks (tablet: %s)', tablet => {
+    const viewport = Object.assign(new EventTarget(), { height: 900, offsetTop: 0, scale: 1 });
+    const layout = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(900);
+    vi.stubGlobal('innerHeight', 900);
+    vi.stubGlobal('visualViewport', viewport);
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches: tablet }));
+    try {
+      const [inset, setInset] = createSignal(0);
+      render(() => <div role="group" aria-label="Workspace" style={{ 'padding-block-end': `${inset()}px` }}>
+        <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active}
+          fitTabletKeyboard={tablet} onKeyboardInset={setInset} />
+      </div>);
+      const frame = chatFrame();
+      const region = screen.getByRole('region', { name: 'Pi Chat' });
+      const workspace = screen.getByRole('group', { name: 'Workspace' });
+      const clearance = () => tablet ? workspace.style.paddingBlockEnd : region.style.marginBlockEnd;
+      expect(clearance()).toBe('0px');
+      viewport.height = 600;
+      vi.stubGlobal('innerHeight', 600);
+      viewport.dispatchEvent(new Event('resize'));
+      expect(clearance()).toBe('300px');
+      viewport.offsetTop = 40;
+      viewport.dispatchEvent(new Event('scroll'));
+      expect(clearance()).toBe('260px');
+      // A late layout resize must not leave space for a keyboard already accounted for.
+      layout.mockReturnValue(640);
+      window.dispatchEvent(new Event('resize'));
+      expect(clearance()).toBe('0px');
+      expect(chatFrame()).toBe(frame);
+    } finally {
+      layout.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it.each(['visibilitychange', 'pageshow'] as const)('refits the existing Chat frame on %s without a viewport resize event', event => {

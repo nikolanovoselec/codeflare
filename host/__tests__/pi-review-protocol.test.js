@@ -261,16 +261,22 @@ test('REQ-AGENT-170: reopening after a missing verdict retains exact-head CI', a
   assert.equal(f.status(), 'missing');
 });
 
-test('REQ-AGENT-170: mixed and intervening tool results cannot authorize FIX', async t => {
+test('REQ-AGENT-170: mixed submission and an intervening dirty checkout cannot authorize FIX even after restoration', async t => {
   for (const mixed of [true, false]) {
     const f = fixture(t);
-    const app = f.application();
+    let clean = true;
+    const app = f.application({ checkoutClean: async () => clean });
     await app.emit('tool_result', f.push('round'));
     await app.emit('agent_end');
     f.terminal(app.messages[0]);
     const other = { role: 'toolResult', toolCallId: 'other', toolName: 'edit', content: [] };
     await app.submit({ siblings: mixed ? [other] : [] });
-    if (!mixed) await app.turn([other]);
+    if (!mixed) {
+      clean = false;
+      await app.turn([other]);
+      clean = true;
+      await app.turn([{ ...other, toolCallId: 'restored' }]);
+    }
     await app.turn();
     await app.emit('agent_settled');
     assert.equal(f.status(), 'missing');
@@ -279,11 +285,30 @@ test('REQ-AGENT-170: mixed and intervening tool results cannot authorize FIX', a
       || (message.customType === 'pr-boundary-triage-correction' && /superseded/i.test(message.content)));
     assert.deepEqual(visible.map(message => message.customType), mixed ? [] : ['pr-boundary-triage-report', 'pr-boundary-triage-correction']);
     if (!mixed) assert.match(visible[1].content, /previous triage report is superseded/i);
+    clean = true;
     await app.submit();
     await app.turn();
     assert.equal(f.status(), 'complete', 'a fresh submission can authorize FIX in the same round');
     assert.equal(app.messages.filter(message => message.customType === 'pr-boundary-fix-follow-up').length, 1);
   }
+});
+
+test('REQ-AGENT-170/214: triage reminder stays hidden and a clean intervening tool turn needs no resubmission', async t => {
+  const f = fixture(t);
+  const app = f.application();
+  await app.emit('tool_result', f.push('round'));
+  await app.emit('agent_end');
+  f.terminal(app.messages[0]);
+  await app.turn();
+  assert.match(app.messages.at(-1).content, /submit_review_triage/);
+  assert.equal(app.messages.at(-1).display, false);
+  await app.submit();
+  await app.turn([{ role: 'toolResult', toolCallId: 'inspect', toolName: 'bash', content: [] }]);
+  assert.equal(f.status(), 'missing', 'tool turn cannot release FIX');
+  await app.turn();
+  assert.equal(f.status(), 'complete');
+  assert.deepEqual(app.messages.filter(message => message.display).map(message => message.customType), ['pr-boundary-triage-report']);
+  assert.equal(app.messages.filter(message => message.customType === 'pr-boundary-fix-follow-up').length, 1);
 });
 
 test('REQ-AGENT-170: a clean checkout change after submission prevents FIX', async t => {
@@ -408,6 +433,28 @@ test('REQ-AGENT-153/171: overlapping terminal reconciliation emits one durable F
   assert.equal(f.status(), 'complete');
   // Public protocol delivery contract: a completed round owns one FIX handoff.
   assert.deepEqual(app.messages.map(message => message.customType), ['pr-boundary-launch-plan', 'pr-boundary-triage-report', 'pr-boundary-fix-follow-up']);
+});
+
+test('REQ-AGENT-214: a consented switch visibly supersedes the prior published triage before launching', async t => {
+  const f = fixture(t);
+  const original = { ...f.identity };
+  const app = f.application();
+  await app.emit('tool_result', f.push('round'));
+  await app.emit('agent_end');
+  f.terminal(app.messages[0]);
+  await app.submit();
+  Object.assign(f.identity, { branch: 'other-feature', head: 'b'.repeat(40), pr: 43 });
+  app.ctx.ui.select = async () => 'Launch review';
+  await app.emit('tool_result', { toolName: 'bash', toolCallId: 'switch-round',
+    input: { command: 'git switch other-feature' }, result: { isError: false } });
+  await app.turn();
+  assert.deepEqual(app.messages.map(({ customType }) => customType), [
+    'pr-boundary-launch-plan', 'pr-boundary-triage-report', 'pr-boundary-triage-correction', 'pr-boundary-launch-plan',
+  ]);
+  assert.equal(app.messages[2].display, true);
+  assert.match(app.messages[2].content, /superseded.*round is closed/i);
+  assert.equal(app.messages[3].details.head, f.identity.head);
+  assert.equal(f.status(original), 'missing');
 });
 
 test('REQ-AGENT-169: consent identity drift does not save either head or expose a launch', async t => {
