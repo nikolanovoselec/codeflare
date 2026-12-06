@@ -9,9 +9,10 @@ import { setLogLevel } from '../../lib/logger';
 import type { SetBucketNameCreds } from '../../container/container-env';
 import { EgressController } from '../../egress-controller';
 import { createR2Client } from '../../lib/r2-client';
+import { githubOAuthEntrypoint } from '../../container/github-oauth-entrypoint.mjs';
 
 const nativeDestroyByContext = vi.hoisted(() => new WeakMap<object, () => Promise<void>>());
-const nativeStartByContext = vi.hoisted(() => new WeakMap<object, (env?: Record<string, string>) => Promise<void>>());
+const nativeStartByContext = vi.hoisted(() => new WeakMap<object, (env?: Record<string, string>, entrypoint?: string[]) => Promise<void>>());
 const schedulesByContext = vi.hoisted(() => new WeakMap<object, Map<string, unknown>>());
 const scheduleFailureByContext = vi.hoisted(() => new WeakMap<object, () => boolean>());
 vi.mock('@cloudflare/containers', () => ({
@@ -22,8 +23,9 @@ vi.mock('@cloudflare/containers', () => ({
       if (scheduleFailureByContext.get(this.ctx)?.()) throw Error('exit reconciliation alarm unavailable');
       schedulesByContext.get(this.ctx)?.set(method, payload);
     }
-    async startAndWaitForPorts() {
-      await nativeStartByContext.get(this.ctx)?.((this as { envVars?: Record<string, string> }).envVars);
+    async startAndWaitForPorts({ startOptions }: { startOptions?: { envVars?: Record<string, string>; entrypoint?: string[] } } = {}) {
+      await nativeStartByContext.get(this.ctx)?.(startOptions?.envVars ?? (this as { envVars?: Record<string, string> }).envVars,
+        startOptions?.entrypoint);
       await (this as unknown as { onStart(): Promise<void> }).onStart();
     }
     async stop() {
@@ -111,6 +113,7 @@ async function fixture(initial: 'stopped' | 'starting' | 'running' | 'stopping' 
   const startEntered = deferred();
   let launched = false;
   let launchEnv: Record<string, string> | undefined;
+  let launchEntrypoint: string[] | undefined;
   let draining = false;
   let teardownGate: ReturnType<typeof deferred> | undefined;
   let teardownEntered = deferred();
@@ -189,8 +192,9 @@ async function fixture(initial: 'stopped' | 'starting' | 'running' | 'stopping' 
     Object.assign(ctx.storage, { transaction: async (work: (txn: typeof ctx.storage) => Promise<unknown>) => work(ctx.storage) });
     schedulesByContext.set(ctx, schedules);
     scheduleFailureByContext.set(ctx, () => scheduleUnavailable);
-    nativeStartByContext.set(ctx, async env => {
+    nativeStartByContext.set(ctx, async (env, entrypoint) => {
       launchEnv = env ? { ...env } : undefined;
+      launchEntrypoint = entrypoint;
       startEntered.resolve();
       // The SDK can already be committed to a native call when Stop arrives.
       // Model the callback arriving late even after cancellation was requested.
@@ -214,6 +218,7 @@ async function fixture(initial: 'stopped' | 'starting' | 'running' | 'stopping' 
   }
   return { env, kv, key, repository, coordinator, workFailures, configureStart, sendOutbound, enteredStart: () => startEntered.promise,
     launched: () => launched, launchSyncMode: () => launchEnv?.SYNC_MODE, launchEnv: () => launchEnv,
+    launchEntrypoint: () => launchEntrypoint,
     holdStart: () => { startGate = deferred(); return startGate; },
     forbidNative: () => { nativeForbidden = true; },
     failSchedule: (fail: boolean) => { scheduleUnavailable = fail; },
@@ -255,7 +260,7 @@ async function fixture(initial: 'stopped' | 'starting' | 'running' | 'stopping' 
 
 function configureLaunch(instance: SessionContainer, generation: number, workspaceSyncEnabled = false, sessionMode?: 'advanced',
   r2?: Pick<SetBucketNameCreds, 'r2AccessKeyId' | 'r2SecretAccessKey' | 'remoteCurationActive'
-    | 'remoteCurationReleaseDigest' | 'managedResourcePolicy' | 'managedResourcePathsDigest'>) {
+    | 'remoteCurationReleaseDigest' | 'managedResourcePolicy' | 'managedResourcePathsDigest'> & { resolveGithubOAuthOnStart?: boolean }) {
   return instance.fetch(new Request('http://container/_internal/setBucketName', {
     method: 'POST', headers: { 'X-Codeflare-Start-Generation': String(generation) },
     body: JSON.stringify({ bucketName: ref.bucket, sessionId: ref.sessionId, sleepAfter: '1h', workspaceSyncEnabled, sessionMode, ...r2 }),
@@ -322,6 +327,137 @@ it('records ordinary Code for the launched generation without replacing the save
   expect(f.launchEnv()?.CODEFLARE_PI_SURFACE).toBeUndefined();
   expect(await f.read()).toMatchObject({ lifecycleState: 'running', lifecycleGeneration: 7,
     piSurface: 'chat', effectivePiSurface: 'terminal' });
+});
+
+describe('REQ-GITHUB-006: expiring OAuth App tokens at native Start', () => {
+  const key = `deploy-github:${ref.bucket}`;
+  const configureOAuth = (instance: SessionContainer, generation: number) =>
+    configureLaunch(instance, generation, false, undefined, { resolveGithubOAuthOnStart: true });
+
+  it.each(['renewed', 'expired during preparation', 'unavailable', 'grant read failed', 'changed provider'] as const)(
+    'starts with only a usable OAuth bearer (%s)', async scenario => {
+      const f = await fixture('stopped', 6);
+      f.configureStart();
+      Object.assign(f.env, { OAUTH_CLIENT_ID: 'oauth-id', OAUTH_CLIENT_SECRET: 'oauth-secret',
+        ...(scenario === 'changed provider' && { GITHUB_APP_CLIENT_ID: 'app-id', GITHUB_APP_CLIENT_SECRET: 'app-secret' }) });
+      let now = Date.now();
+      const stored = { githubToken: 'expired', githubTokenSource: scenario === 'changed provider' ? 'app' : 'oauth',
+        githubRefreshToken: 'old-refresh', githubTokenExpiresAt: now - 1000 };
+      f.kv._set(key, stored);
+      const instance = await f.coordinator();
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+      const exchange = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        expect(new URL(String(input)).pathname).toBe('/login/oauth/access_token');
+        expect(JSON.parse(String(init?.body))).toMatchObject({ client_id: 'oauth-id', grant_type: 'refresh_token', refresh_token: 'old-refresh' });
+        return scenario === 'unavailable' ? new Response(null, { status: 503 })
+          : Response.json({ access_token: 'fresh', refresh_token: 'rotated', expires_in: 1 });
+      });
+      const get = f.kv.get.getMockImplementation()!;
+      let storedRotation = false;
+      const put = f.kv.put.getMockImplementation()!;
+      f.kv.put.mockImplementation(async (...args) => {
+        await put(...args);
+        if (args[0] === key) storedRotation = true;
+      });
+      f.kv.get.mockImplementation(async (name, type) => {
+        if (scenario === 'expired during preparation' && storedRotation && name === SETUP_KEYS.MCP_PORTALS) now += 1_000;
+        if (scenario === 'grant read failed' && name === key && type === 'text') throw new Error('GitHub credential unavailable');
+        return get(name, type);
+      });
+      try {
+        expect((await configureOAuth(instance, 6)).headers.get('X-Codeflare-Start-Claim')).toBe('7');
+        await instance.startSession(ref);
+        expect(f.running()).toBe(true);
+        expect(f.launchEnv()?.GH_TOKEN).toBe(scenario === 'renewed' ? 'fresh' : undefined);
+        expect(f.launchEnv()?.CODEFLARE_GITHUB_OAUTH_EXPIRES_AT_MS).toBe(scenario === 'renewed' ? String(now + 1000) : undefined);
+        expect(f.launchEntrypoint()).toEqual(scenario === 'renewed' ? githubOAuthEntrypoint : undefined);
+        expect(exchange.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(
+          scenario === 'changed provider' || scenario === 'grant read failed' ? [] : ['/login/oauth/access_token']);
+        const rotated = scenario === 'renewed' || scenario === 'expired during preparation';
+        expect(await f.kv.get(key, 'json')).toMatchObject(rotated
+          ? { githubToken: 'fresh', githubTokenSource: 'oauth', githubRefreshToken: 'rotated' } : stored);
+      } finally { exchange.mockRestore(); clock.mockRestore(); }
+    });
+
+  it.each([
+    ['stopSession', 'during exchange'], ['killSession', 'during exchange'],
+    ['stopSession', 'before exchange'], ['killSession', 'before exchange'],
+  ] as const)('settles %s while OAuth renewal is pending (%s)', async (terminate, phase) => {
+    const f = await fixture('stopped', 6);
+    f.configureStart();
+    Object.assign(f.env, { OAUTH_CLIENT_ID: 'oauth-id', OAUTH_CLIENT_SECRET: 'oauth-secret' });
+    const stored = { githubToken: 'expired', githubTokenSource: 'oauth', githubRefreshToken: 'old-refresh',
+      githubTokenExpiresAt: Date.now() - 1000 };
+    f.kv._set(key, stored);
+    const instance = await f.coordinator();
+    const entered = deferred();
+    const reply = deferred();
+    if (phase === 'before exchange') {
+      const get = f.kv.get.getMockImplementation()!;
+      f.kv.get.mockImplementation(async (name, type) => {
+        if (name === key && type === 'text') {
+          entered.resolve();
+          await reply.promise;
+        }
+        return get(name, type);
+      });
+    }
+    const provider = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      entered.resolve();
+      await reply.promise;
+      return Response.json({ access_token: 'fresh', refresh_token: 'rotated', expires_in: 3600 });
+    });
+    vi.useFakeTimers();
+    try {
+      expect((await configureOAuth(instance, 6)).headers.get('X-Codeflare-Start-Claim')).toBe('7');
+      const launch = instance.startSession(ref).catch(error => error);
+      await entered.promise;
+      const stop = instance[terminate](ref).catch(error => error);
+      await vi.advanceTimersByTimeAsync(CONTAINER_POLL_BUDGET_MS);
+      expect(await stop).toBe(terminate === 'stopSession' ? true : undefined);
+      expect(await launch).toBeInstanceOf(Error);
+      expect(await f.read()).toMatchObject({ lifecycleState: 'stopped', lifecycleGeneration: 7 });
+      expect(f.launched()).toBe(false);
+      reply.resolve();
+      await f.settleWork();
+      expect(await f.kv.get(key, 'json')).toMatchObject(phase === 'during exchange'
+        ? { githubToken: 'fresh', githubRefreshToken: 'rotated' } : stored);
+      if (phase === 'before exchange') expect(provider).not.toHaveBeenCalled();
+      expect(f.launched()).toBe(false);
+    } finally {
+      reply.resolve();
+      await f.settleWork();
+      provider.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not renew or change a grant on repeat or unclaimed Start', async () => {
+    const f = await fixture('stopped', 6);
+    f.configureStart();
+    Object.assign(f.env, { OAUTH_CLIENT_ID: 'oauth-id', OAUTH_CLIENT_SECRET: 'oauth-secret' });
+    const instance = await f.coordinator();
+    const stored = { githubToken: 'expired', githubTokenSource: 'oauth', githubRefreshToken: 'old-refresh',
+      githubTokenExpiresAt: Date.now() - 1000 };
+    f.kv._set(key, stored);
+    const exchange = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected provider request'));
+    try {
+      expect((await configureOAuth(instance, 5)).status).toBe(412);
+      expect(await f.kv.get(key, 'json')).toEqual(stored);
+      expect((await configureLaunch(instance, 6)).headers.get('X-Codeflare-Start-Claim')).toBe('7');
+      await instance.startSession(ref);
+      const originalEnv = f.launchEnv();
+      const repeat = await configureOAuth(instance, 7);
+      expect([200, 409]).toContain(repeat.status);
+      expect(repeat.headers.get('X-Codeflare-Start-Claim')).toBeNull();
+      await instance.startSession(ref);
+      expect(f.running()).toBe(true);
+      expect(f.launchEnv()).toEqual(originalEnv);
+      expect(await f.read()).toMatchObject({ lifecycleState: 'running', lifecycleGeneration: 7 });
+      expect(exchange).not.toHaveBeenCalled();
+      expect(await f.kv.get(key, 'json')).toEqual(stored);
+    } finally { exchange.mockRestore(); }
+  });
 });
 
 describe('REQ-SESSION-018 AC4: pending Start cannot outlive its Stop', () => {

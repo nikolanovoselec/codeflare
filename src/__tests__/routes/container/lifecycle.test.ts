@@ -483,6 +483,31 @@ describe('Container Lifecycle - Scoped R2 Tokens', () => {
     return new Request(call![0]).clone().json() as Promise<Record<string, unknown>>;
   }
 
+  it.each(['expiring OAuth', 'legacy OAuth', 'PAT', 'GitHub App', 'Enterprise', 'GitHub read failed'] as const)(
+    'REQ-GITHUB-006: sends an appropriate startup credential snapshot (%s)', async scenario => {
+      const key = 'deploy-github:codeflare-test-example-com';
+      const source = scenario === 'PAT' ? 'pat' : scenario === 'GitHub App' ? 'app' : 'oauth';
+      const grant = { githubToken: 'stored-access', githubTokenSource: source, githubRefreshToken: 'old-refresh',
+        ...(scenario !== 'legacy OAuth' && { githubTokenExpiresAt: Date.now() - 1000 }) };
+      mockKV._set(key, grant);
+      if (scenario === 'GitHub read failed') {
+        mockKV._set('deploy-keys:codeflare-test-example-com', { cloudflareApiToken: 'cloudflare-pat' });
+        const read = mockKV.get.getMockImplementation()!;
+        mockKV.get.mockImplementation((...args) => args[0] === key
+          ? Promise.reject(new Error('GitHub credential unavailable')) : read(...args));
+      }
+      const exchange = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected provider request'));
+      try {
+        const body = await startSessionAndGetBody({ OAUTH_CLIENT_ID: 'oauth-cid', OAUTH_CLIENT_SECRET: 'oauth-sec',
+          ...(scenario === 'Enterprise' && { ENTERPRISE_MODE: 'active' }) });
+        expect(body.githubToken).toBe(scenario === 'expiring OAuth' || scenario === 'GitHub read failed' ? null : 'stored-access');
+        expect(body.resolveGithubOAuthOnStart ?? false).toBe(scenario === 'expiring OAuth');
+        if (scenario === 'GitHub read failed') expect(body.cloudflareApiToken).toBe('cloudflare-pat');
+        expect(exchange).not.toHaveBeenCalled();
+        expect(mockKV._store.get(key)).toBe(JSON.stringify(grant));
+      } finally { exchange.mockRestore(); }
+    });
+
   it('ENCRYPTION_KEY flows through as encryptionKey', async () => {
     // Must be exactly 32 bytes base64-encoded (AES-256 requirement)
     const testKey = btoa(String.fromCharCode(...new Uint8Array(32).fill(0x42)));

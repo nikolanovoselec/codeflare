@@ -407,13 +407,13 @@ export interface DeployKeys {
   githubToken?: string | null;
   /**
    * How `githubToken` was obtained. `'pat'` = manually pasted fine-grained PAT;
-   * `'oauth'` = OAuth App token (long-lived); `'app'` = GitHub App user-to-server
-   * token (refreshable). Drives the refresh + revoke paths. `null`/absent ⇒ `'pat'`.
+   * `'oauth'` = OAuth App token; `'app'` = GitHub App user-to-server token.
+   * Drives the refresh and revoke paths. `null`/absent ⇒ `'pat'`.
    */
   githubTokenSource?: 'app' | 'oauth' | 'pat' | null;
-  /** GitHub App user-to-server refresh token (source `'app'` only). */
+  /** Refresh token for an expiring GitHub App or OAuth App grant. */
   githubRefreshToken?: string | null;
-  /** Epoch ms when `githubToken` expires (source `'app'` only). */
+  /** Epoch ms when the GitHub App or OAuth App access token expires. */
   githubTokenExpiresAt?: number | null;
   /** Connected GitHub login (handle) for display. Never a secret. */
   githubLogin?: string | null;
@@ -487,6 +487,8 @@ export interface ContainerConfigPayload {
   managedResourcePathsDigest?: string;
   llmKeys?: LlmKeys;
   deployKeys?: DeployKeys;
+  /** Resolve the expiring OAuth App grant only after a fresh start is claimed. */
+  resolveGithubOAuthOnStart?: boolean;
   /** REQ-AGENT-240 AC1/4/5: transient owner OAuth selection, independent of Browser Run. */
   cloudflareOauthAccountId?: string | null;
   /** REQ-ENTERPRISE-004: the user's matched Access groups, one cf-aig-metadata tag per group. */

@@ -466,10 +466,10 @@ export default function PiWebChat(props: PiWebChatProps) {
     onCleanup(() => media?.removeEventListener?.('change', updateTablet));
     const viewport = window.visualViewport;
     if (!viewport) return;
-    // Keyboard resizing often affects only the top-level visual viewport, not
-    // the iframe. Do not treat pinch zoom as a keyboard.
+    // Compare against the layout viewport that contains the frame. On mobile,
+    // innerHeight can shrink with the keyboard even when that layout does not.
     const fitViewport = () => setKeyboardInset(viewport.scale === 1
-      ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+      ? Math.max(0, (document.documentElement.clientHeight || window.innerHeight) - viewport.height - viewport.offsetTop)
       : 0);
     // A resumed document may not get a visualViewport event for the new size.
     const fitOnVisibilityReturn = () => { if (document.visibilityState === 'visible') fitViewport(); };
@@ -477,11 +477,13 @@ export default function PiWebChat(props: PiWebChatProps) {
     fitViewport();
     viewport.addEventListener('resize', fitViewport);
     viewport.addEventListener('scroll', fitViewport);
+    window.addEventListener('resize', fitViewport);
     document.addEventListener('visibilitychange', fitOnVisibilityReturn);
     window.addEventListener('pageshow', fitOnPageRestore);
     onCleanup(() => {
       viewport.removeEventListener('resize', fitViewport);
       viewport.removeEventListener('scroll', fitViewport);
+      window.removeEventListener('resize', fitViewport);
       document.removeEventListener('visibilitychange', fitOnVisibilityReturn);
       window.removeEventListener('pageshow', fitOnPageRestore);
     });
@@ -569,13 +571,16 @@ export default function PiWebChat(props: PiWebChatProps) {
       clearTimeout(retry);
       connect();
     };
+    const recoverWhenVisible = () => { if (document.visibilityState === 'visible') recover(); };
     window.addEventListener('online', recover);
+    document.addEventListener('visibilitychange', recoverWhenVisible);
     connect();
     onCleanup(() => {
       disposed = true;
       setWorkflowSnapshot(undefined);
       clearTimeout(retry);
       window.removeEventListener('online', recover);
+      document.removeEventListener('visibilitychange', recoverWhenVisible);
       socket?.close();
     });
   });

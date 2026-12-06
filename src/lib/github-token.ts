@@ -6,14 +6,14 @@
  *
  * Two providers behind one seam, selected by deploy config:
  *  - GitHubAppUserProvider (enterprise / EMU): user-to-server tokens, ~8h, refreshable.
- *  - OAuthAppProvider       (non-EMU SaaS):     long-lived OAuth App tokens.
+ *  - OAuthAppProvider: expiring or non-expiring OAuth App tokens.
  *
  * The container never holds the real token in enterprise mode (the interceptor injects
  * it at the github.com boundary); this module is the single server-side source of truth.
  */
 import type { Env } from '../types';
 import { getDeployKeysKey, getGithubDeployKeysKey, SETUP_KEYS } from './kv-keys';
-import { encryptAndStore, getOrImportKey, readCredentialValue } from './kv-crypto';
+import { CredentialRecordUnreadableError, encryptAndStore, getOrImportKey, readCredentialValue } from './kv-crypto';
 import { createLogger } from './logger';
 import { readGithubDeployKeys, clearRevokedLegacyGithubGrant, type GithubDeployKeys } from './deploy-credentials';
 import { AppError } from './error-types';
@@ -21,7 +21,7 @@ import { githubScopeForTier } from './oauth-scopes';
 
 const logger = createLogger('github-token');
 
-/** Refresh an App token this many ms before its hard expiry. */
+/** Refresh expiring GitHub tokens this many ms before their hard expiry. */
 const REFRESH_SKEW_MS = 5 * 60 * 1000;
 
 export type GithubTokenSource = 'app' | 'oauth' | 'pat';
@@ -31,7 +31,7 @@ export interface GithubConnection {
   accessToken: string;
   source: GithubTokenSource;
   refreshToken?: string;
-  /** Epoch ms when accessToken expires (App tokens only). */
+  /** Epoch ms when an App or OAuth App access token expires. */
   expiresAt?: number;
   /** GitHub login (handle) for display; never a secret. */
   login?: string;
@@ -80,9 +80,9 @@ function apiHost(env: Env): string {
 
 // --- storage (GitHub-only credential record) --------------------------
 
-async function readDeployKeys(env: Env, bucketName: string): Promise<GithubDeployKeys | null> {
+async function readDeployKeys(env: Env, bucketName: string, strict = false): Promise<GithubDeployKeys | null> {
   const cryptoKey = await getOrImportKey(env);
-  return readGithubDeployKeys(env, bucketName, cryptoKey);
+  return readGithubDeployKeys(env, bucketName, cryptoKey, strict);
 }
 
 async function writeDeployKeys(env: Env, bucketName: string, value: GithubDeployKeys): Promise<string> {
@@ -94,7 +94,7 @@ async function writeDeployKeys(env: Env, bucketName: string, value: GithubDeploy
 }
 
 function readConnection(dk: GithubDeployKeys | null): GithubConnection | null {
-  if (!dk?.githubToken) return null;
+  if (typeof dk?.githubToken !== 'string' || !dk.githubToken) return null;
   return {
     accessToken: dk.githubToken,
     source: (dk.githubTokenSource ?? 'pat') as GithubTokenSource,
@@ -152,7 +152,7 @@ export interface GithubOAuthProvider {
   /** `scope` (OAuth-App only) overrides the default scope set; the App path ignores it. */
   authorizeUrl(params: { state: string; redirectUri: string; scope?: string }): string;
   exchangeCode(code: string, redirectUri: string): Promise<GithubConnection>;
-  /** Throws if refresh is unsupported (OAuth App) or fails. */
+  /** Exchanges a stored refresh token for the same provider's replacement grant. */
   refresh(refreshToken: string): Promise<GithubConnection>;
   /** Best-effort revoke at GitHub. */
   revoke(accessToken: string): Promise<void>;
@@ -178,7 +178,12 @@ class GithubTokenEndpointUnavailable extends GithubTokenEndpointError {
   constructor(upstreamStatus?: number) { super('unavailable', upstreamStatus); }
 }
 
-async function postToken(env: Env, body: Record<string, string>): Promise<TokenResponse> {
+function isOAuthToken(value: unknown): value is string {
+  // GitHub tokens are printable ASCII without whitespace; never normalize credentials.
+  return typeof value === 'string' && value.length > 0 && !/[^!-~]/.test(value);
+}
+
+async function postToken(env: Env, body: Record<string, string>, oauthExpiration?: 'optional' | 'required'): Promise<TokenResponse> {
   let res: Response;
   try {
     res = await fetch(`https://${webHost(env)}/login/oauth/access_token`, {
@@ -206,8 +211,15 @@ async function postToken(env: Env, body: Record<string, string>): Promise<TokenR
   if (data.error === 'temporarily_unavailable' || data.error === 'server_error') {
     throw new GithubTokenEndpointUnavailable(res.status);
   }
-  if (data.error || !data.access_token) {
+  if (data.error || typeof data.access_token !== 'string' || !data.access_token.trim()) {
     throw new GithubTokenEndpointError(data.error ? 'rejected' : 'invalid_response', res.status);
+  }
+  if (oauthExpiration) {
+    const expiring = oauthExpiration === 'required' || data.expires_in !== undefined || data.refresh_token !== undefined;
+    if (!isOAuthToken(data.access_token) || (expiring && (!isOAuthToken(data.refresh_token)
+        || typeof data.expires_in !== 'number' || data.expires_in <= 0 || !Number.isSafeInteger(Date.now() + data.expires_in * 1000)))) {
+      throw new GithubTokenEndpointError('invalid_response', res.status);
+    }
   }
   return data;
 }
@@ -324,16 +336,25 @@ class OAuthAppProvider implements GithubOAuthProvider {
       client_secret: this.clientSecret,
       code,
       redirect_uri: redirectUri,
-    });
+    }, 'optional');
     return {
       accessToken: t.access_token!,
       source: 'oauth',
+      refreshToken: t.refresh_token,
+      expiresAt: t.expires_in === undefined ? undefined : Date.now() + t.expires_in * 1000,
       login: await fetchLogin(this.env, t.access_token!),
     };
   }
 
-  async refresh(): Promise<GithubConnection> {
-    throw new Error('OAuth App tokens do not support refresh');
+  async refresh(refreshToken: string): Promise<GithubConnection> {
+    const t = await postToken(this.env, {
+      client_id: this.clientId,
+      client_secret: this.clientSecret,
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+    }, 'required');
+    return { accessToken: t.access_token!, source: 'oauth', refreshToken: t.refresh_token,
+      expiresAt: Date.now() + t.expires_in! * 1000 };
   }
 
   async revoke(accessToken: string): Promise<void> {
@@ -406,14 +427,36 @@ function getProviderFromEnv(env: Env, source: 'app' | 'oauth'): ConfiguredGithub
 // --- orchestration ---------------------------------------------------------
 
 export const GITHUB_REFRESH_UNAVAILABLE = Symbol('GitHub refresh unavailable');
-type ResolvedGithubToken = { accessToken: string; renewed: boolean; grantRevision?: string };
+export type GithubGrantDiagnostic = {
+  grantSource: GithubTokenSource | 'unknown';
+  grantRevision?: string;
+  grantRevisionPresent: boolean;
+  hasRefreshToken: boolean;
+  hasExpiry: boolean;
+  refreshTrigger?: 'proactive' | 'rejection';
+};
+type ResolvedGithubToken = { connection: GithubConnection; renewed: boolean; diagnostic: GithubGrantDiagnostic };
 type GithubTokenResolution = ResolvedGithubToken | null | typeof GITHUB_REFRESH_UNAVAILABLE;
 
 export type GithubGrantOutcome = `refresh_${GithubTokenEndpointOutcome}` | 'grant_unavailable' | 'refresh_token_missing'
-  | 'refresh_provider_unavailable' | 'grant_changed' | 'refresh_configuration_error' | 'refresh_storage_error' | 'refresh_failed';
+  | 'refresh_provider_unavailable' | 'grant_changed' | 'refresh_configuration_error' | 'refresh_storage_error' | 'refresh_failed'
+  | 'refresh_skipped_non_app' | 'refresh_skipped_no_expiry' | 'refresh_grant_unavailable' | 'refresh_storage_read_error'
+  | 'refresh_persisted' | 'refresh_reused_concurrent';
 
-function needsAppRenewal(connection: GithubConnection): boolean {
-  return connection.source === 'app' && !!connection.expiresAt
+function grantDiagnostic({ source, grantRevision, refreshToken, expiresAt }: GithubConnection): GithubGrantDiagnostic {
+  return {
+    grantSource: source === 'app' || source === 'oauth' || source === 'pat' ? source : 'unknown',
+    ...(grantRevision && { grantRevision }), grantRevisionPresent: !!grantRevision,
+    hasRefreshToken: !!refreshToken, hasExpiry: !!expiresAt,
+  };
+}
+
+function supportsRenewal(source: GithubTokenSource): boolean {
+  return source === 'app' || source === 'oauth';
+}
+
+function needsRenewal(connection: GithubConnection): boolean {
+  return supportsRenewal(connection.source) && !!connection.expiresAt
     && !(Date.now() < connection.expiresAt - REFRESH_SKEW_MS);
 }
 
@@ -421,78 +464,130 @@ function needsAppRenewal(connection: GithubConnection): boolean {
 export async function readGithubProfileGrant(env: Env, bucketName: string): Promise<{ login: string; accessToken: string } | null> {
   const connection = readConnection(await readDeployKeys(env, bucketName));
   if (!connection?.login || (connection.source !== 'oauth' && connection.source !== 'app')
-      || needsAppRenewal(connection)) return null;
+      || needsRenewal(connection)) return null;
   return { login: connection.login, accessToken: connection.accessToken };
 }
 
 /** Return the currently usable token, or fail closed. */
 export async function getValidGithubToken(env: Env, bucketName: string): Promise<string | null> {
   const result = await resolveGithubToken(env, bucketName);
-  return result === GITHUB_REFRESH_UNAVAILABLE ? null : result?.accessToken ?? null;
+  return result === GITHUB_REFRESH_UNAVAILABLE ? null : result?.connection.accessToken ?? null;
 }
 
 function renewedGrant(previous: GithubConnection, current: GithubConnection | null): ResolvedGithubToken | null {
-  if (!previous.login || current?.source !== 'app' || current.login?.toLowerCase() !== previous.login.toLowerCase()
+  if (!previous.login || !current || current.source !== previous.source || current.login?.toLowerCase() !== previous.login.toLowerCase()
       || !current.refreshToken || current.refreshToken === previous.refreshToken || current.accessToken === previous.accessToken
-      || !current.expiresAt || needsAppRenewal(current)) return null;
-  return { accessToken: current.accessToken, renewed: true, grantRevision: current.grantRevision };
+      || !current.expiresAt || needsRenewal(current)) return null;
+  return { connection: current, renewed: true, diagnostic: grantDiagnostic(current) };
+}
+
+/** Revisions identify writes when both are known; compare credential fields for legacy grants too. */
+function sameGithubGrant(left: GithubConnection, right: GithubConnection): boolean {
+  return left.accessToken === right.accessToken && left.source === right.source && left.refreshToken === right.refreshToken
+    && left.expiresAt === right.expiresAt && left.login === right.login
+    && (!left.grantRevision || !right.grantRevision || left.grantRevision === right.grantRevision);
 }
 
 /** Distinguish temporary refresh outages without admitting expired credentials. */
 export async function resolveGithubToken(
   env: Env,
   bucketName: string,
-  rejectedAccessToken?: string,
-  report?: (outcome: GithubGrantOutcome, upstreamStatus?: number) => void,
+  { rejectedGrant, report, expiringOAuthOnly, signal }: {
+    rejectedGrant?: GithubConnection;
+    report?: (outcome: GithubGrantOutcome, upstreamStatus?: number, diagnostic?: Partial<GithubGrantDiagnostic>) => void;
+    expiringOAuthOnly?: boolean;
+    /** Prevent a new exchange after cancellation; allow an already-dispatched rotation to settle. */
+    signal?: AbortSignal;
+  } = {},
 ): Promise<GithubTokenResolution> {
-  const conn = readConnection(await readDeployKeys(env, bucketName));
-  if (!conn) { report?.('grant_unavailable'); return null; }
-  if (rejectedAccessToken === undefined) {
-    if (!needsAppRenewal(conn)) return { accessToken: conn.accessToken, renewed: false, grantRevision: conn.grantRevision };
-  } else if (conn.accessToken !== rejectedAccessToken || conn.source !== 'app' || !conn.expiresAt) {
-    // Never replay a repository request under a different stored connection.
+  const refreshTrigger = rejectedGrant ? 'rejection' : 'proactive';
+  const reportRefresh = (outcome: GithubGrantOutcome, status?: number, grant?: GithubGrantDiagnostic) =>
+    report?.(outcome, status, { ...grant, refreshTrigger });
+  let conn: GithubConnection | null;
+  try {
+    conn = readConnection(await readDeployKeys(env, bucketName, !!rejectedGrant));
+  } catch (error) {
+    if (!rejectedGrant || !(error instanceof CredentialRecordUnreadableError)) throw error;
+    reportRefresh('refresh_storage_read_error');
     return null;
+  }
+  if (!conn) {
+    if (rejectedGrant) reportRefresh('refresh_grant_unavailable');
+    else report?.('grant_unavailable');
+    return null;
+  }
+  if (expiringOAuthOnly && (conn.source !== 'oauth' || !conn.expiresAt)) return null;
+  let diagnostic = grantDiagnostic(conn);
+  if (!rejectedGrant) {
+    if (!needsRenewal(conn)) return { connection: conn, renewed: false, diagnostic };
+  } else {
+    // Never replay a repository request under a different stored connection.
+    if (!sameGithubGrant(rejectedGrant, conn)) { reportRefresh('grant_changed', undefined, diagnostic); return null; }
+    if (!supportsRenewal(conn.source)) { reportRefresh('refresh_skipped_non_app', undefined, diagnostic); return null; }
+    if (!conn.expiresAt) { reportRefresh('refresh_skipped_no_expiry', undefined, diagnostic); return null; }
   }
 
   const refreshToken = conn.refreshToken;
-  if (!refreshToken) { report?.('refresh_token_missing'); return null; }
-  let phase: 'configuration' | 'exchange' | 'storage' = 'configuration';
+  if (!refreshToken) { reportRefresh('refresh_token_missing', undefined, diagnostic); return null; }
+  let phase: 'configuration' | 'exchange' | 'storage-read' | 'storage' = 'configuration';
   try {
     const provider = await getGithubProvider(env);
-    if (!provider || provider.source !== 'app') { report?.('refresh_provider_unavailable'); return null; }
+    if (!provider || provider.source !== conn.source) { reportRefresh('refresh_provider_unavailable', undefined, diagnostic); return null; }
+    if (signal?.aborted) return null;
     phase = 'exchange';
     let refreshed: GithubConnection;
     try {
       refreshed = await provider.refresh(refreshToken);
     } catch (err) {
       // A repository replay must use a token obtained from this exchange.
-      if (rejectedAccessToken !== undefined) throw err;
+      if (rejectedGrant) throw err;
       // A sibling may have rotated the token. A failed reread does not
       // replace the provider outcome or grant authority to use a token.
       const stored = await readDeployKeys(env, bucketName).catch(() => null);
       const winner = renewedGrant(conn, readConnection(stored));
-      if (winner) return winner;
+      if (winner) {
+        reportRefresh('refresh_reused_concurrent', undefined, winner.diagnostic);
+        return winner;
+      }
       throw err;
     }
+    phase = 'storage-read';
+    const currentKeys = await readDeployKeys(env, bucketName, true);
     phase = 'storage';
-    const currentKeys = await readDeployKeys(env, bucketName);
     const current = readConnection(currentKeys);
+    if (!currentKeys || !current) { reportRefresh('refresh_grant_unavailable'); return null; }
     // Write from the checked record, not another reread. KV is not an atomic write fence.
-    if (!currentKeys || current?.source !== 'app' || current.refreshToken !== refreshToken
-        || current.accessToken !== conn.accessToken || current.login !== conn.login) {
-      const winner = rejectedAccessToken === undefined ? renewedGrant(conn, current) : null;
-      if (winner) return winner;
-      report?.('grant_changed');
+    const matches = sameGithubGrant(conn, current) && (!rejectedGrant || sameGithubGrant(rejectedGrant, current));
+    if (!matches) {
+      const winner = rejectedGrant ? null : renewedGrant(conn, current);
+      if (winner) {
+        reportRefresh('refresh_reused_concurrent', undefined, winner.diagnostic);
+        return winner;
+      }
+      reportRefresh('grant_changed', undefined, grantDiagnostic(current));
       return null;
     }
+    diagnostic = grantDiagnostic(current);
     const grantRevision = await writeDeployKeys(env, bucketName, withGithubConnection(currentKeys, refreshed));
-    return { accessToken: refreshed.accessToken, renewed: true, grantRevision };
+    const connection = { ...refreshed, grantRevision };
+    const persisted = grantDiagnostic(connection);
+    reportRefresh('refresh_persisted', undefined, persisted);
+    // Keep the rotated refresh token even if storage latency used up the access token's lifetime.
+    if (connection.source === 'oauth' && connection.expiresAt !== undefined && Date.now() >= connection.expiresAt) return null;
+    return { connection, renewed: true, diagnostic: persisted };
   } catch (err) {
+    if (phase === 'storage-read') {
+      // Let the repository route report a storage outage, not a reconnect signal.
+      if (rejectedGrant && !(err instanceof CredentialRecordUnreadableError)) throw err;
+      if (!report) logger.warn('GitHub token refresh failed; failing closed', { outcome: 'refresh_storage_read_error' });
+      reportRefresh('refresh_storage_read_error');
+      return null;
+    }
     const outcome: GithubGrantOutcome = err instanceof GithubTokenEndpointError ? `refresh_${err.outcome}`
       : phase === 'storage' ? 'refresh_storage_error' : phase === 'configuration' ? 'refresh_configuration_error' : 'refresh_failed';
     const upstreamStatus = err instanceof GithubTokenEndpointError ? err.upstreamStatus : undefined;
-    if (report) report(outcome, upstreamStatus);
-    else logger.warn('GitHub App token refresh failed; failing closed', { outcome, ...(upstreamStatus !== undefined && { upstreamStatus }) });
+    if (report) reportRefresh(outcome, upstreamStatus, diagnostic);
+    else logger.warn('GitHub token refresh failed; failing closed', { outcome, ...(upstreamStatus !== undefined && { upstreamStatus }) });
     return err instanceof GithubTokenEndpointUnavailable ? GITHUB_REFRESH_UNAVAILABLE : null;
   }
 }
@@ -519,7 +614,11 @@ async function revokeGithubConnection(env: Env, token: string): Promise<void> {
 
 async function readGithubGrantForOffboarding(env: Env, kvKey: string, key: CryptoKey | null) {
   try {
-    return await readCredentialValue<GithubDeployKeys>(env.KV, kvKey, key, true);
+    const record = await readCredentialValue<GithubDeployKeys>(env.KV, kvKey, key, true);
+    if ((record?.githubTokenSource === 'app' || record?.githubTokenSource === 'oauth') && !readConnection(record)?.accessToken.trim()) {
+      throw new CredentialRecordUnreadableError();
+    }
+    return record;
   } catch {
     throw new AppError('user_cleanup_incomplete', 503, 'Stored GitHub credentials could not be read');
   }

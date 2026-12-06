@@ -187,7 +187,7 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
         const view = editor?.view;
         if (!view || (state !== 'active' && state !== 'none')) return;
         const end = view.state.doc.length;
-        const prompt = state === 'active' ? 'list active todo tasks' : 'create todos from open tasks or pending issues';
+        const prompt = state === 'active' ? 'update, consolidate and list todo tasks' : 'create todos from open tasks and pending issues';
         const insert = end ? `\n${prompt}` : prompt;
         view.dispatch({ changes: { from: end, insert }, selection: { anchor: end + insert.length } });
         view.focus();
@@ -197,7 +197,8 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
         const view = editor?.view;
         if (!view) return;
         if (view.state.doc.length === 0) {
-          view.dispatch({ changes: { from: 0, insert: '/goal ' }, selection: { anchor: 6 } });
+          const insert = '/goal execute open tasks without scope expansion, update and close finished tasks as you progress';
+          view.dispatch({ changes: { from: 0, insert }, selection: { anchor: insert.length } });
         }
         view.focus();
         return;

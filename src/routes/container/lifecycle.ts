@@ -28,7 +28,7 @@ import { isPiWebEligible } from '../../container/pi-web';
 import { containerLogger } from './shared';
 import type { Logger } from '../../lib/logger';
 import { getAndDecrypt, getOrImportKey } from '../../lib/kv-crypto';
-import { readDeployCredentials } from '../../lib/deploy-credentials';
+import { readCloudflareDeployKeys, readGithubDeployKeys } from '../../lib/deploy-credentials';
 import { resolveEffectiveSleepAfter, validateSessionAndCheckLimits } from './lifecycle-validation';
 import { setupR2Credentials, ensureBucketAndSeed, configureContainerDO } from './lifecycle-init';
 import { resolveSessionAccessGroup, loadEnterpriseRouteConfig, requireOperatorHumanContext } from '../../lib/access';
@@ -275,10 +275,19 @@ app.post('/start', containerStartRateLimiter, async (c) => {
 
     // Read LLM API keys and deploy credentials (if any) to inject into container env vars
     const cryptoKey = await runStartStage(reqLogger, 'credential_key', () => getOrImportKey(c.env));
-    const [llmKeys, deployKeys] = await runStartStage(reqLogger, 'credentials', () => Promise.all([
+    const enterprise = isEnterpriseMode(c.env);
+    const [llmKeys, githubKeys, cloudflareKeys] = await runStartStage(reqLogger, 'credentials', () => Promise.all([
       getAndDecrypt<LlmKeys>(c.env.KV, getLlmKeysKey(bucketName), cryptoKey),
-      readDeployCredentials(c.env, bucketName, cryptoKey),
+      readGithubDeployKeys(c.env, bucketName, cryptoKey).catch(error => {
+        if (enterprise) throw error;
+        reqLogger.warn('GitHub credential unavailable at startup');
+        return null;
+      }),
+      readCloudflareDeployKeys(c.env, bucketName, cryptoKey),
     ]));
+    const deployKeys = githubKeys || cloudflareKeys ? { ...githubKeys, ...cloudflareKeys } : null;
+    const resolveGithubOAuthOnStart = !enterprise && githubKeys?.githubTokenSource === 'oauth'
+      && typeof githubKeys.githubTokenExpiresAt === 'number';
 
     // REQ-AGENT-240 AC1: capture only the original owner's selected OAuth account,
     // before the independent Browser Run projection replaces the effective fields.
@@ -411,6 +420,7 @@ app.post('/start', containerStartRateLimiter, async (c) => {
       managedResourcePathsDigest,
       llmKeys: llmKeys ?? undefined,
       deployKeys: effectiveDeployKeys ?? undefined,
+      resolveGithubOAuthOnStart,
       cloudflareOauthAccountId,
       // REQ-MEM-001 AC4: forward the browser's IANA timezone (captured
       // on createSession) into the container so capture filenames reflect

@@ -415,6 +415,77 @@ describe('GitHub OAuth Routes / REQ-AUTH-002 (SaaS mode GitHub OAuth handshake)'
       expect(res.status).toBe(502);
     });
 
+    it.each([
+      { scenario: 'profile rejected', path: '/user', initialStatus: 401, refresh: 'login-refresh', result: 'signed in', attempts: 1 },
+      { scenario: 'emails rejected', path: '/user/emails', initialStatus: 401, refresh: 'login-refresh', result: 'signed in', attempts: 1 },
+      { scenario: 'profile rejected while email fetch fails', path: '/user', initialStatus: 401, siblingFails: true, refresh: 'login-refresh', result: 'signed in', attempts: 1 },
+      { scenario: 'emails rejected while profile fetch fails', path: '/user/emails', initialStatus: 401, siblingFails: true, refresh: 'login-refresh', result: 'signed in', attempts: 1 },
+      { scenario: 'transport failure after refresh', path: '/user', initialStatus: 401, refresh: 'login-refresh', result: 'transport failed', attempts: 1 },
+      { scenario: 'still rejected', path: '/user', initialStatus: 401, refresh: 'login-refresh', result: 'failed', attempts: 1 },
+      { scenario: 'refresh rejected', path: '/user', initialStatus: 401, refresh: 'login-refresh', result: 'exchange failed', attempts: 1 },
+      { scenario: 'no verified email after refresh', path: '/user', initialStatus: 401, refresh: 'login-refresh', result: 'unverified', attempts: 1 },
+      { scenario: 'no refresh issued', path: '/user', initialStatus: 401, refresh: undefined, result: 'failed', attempts: 0 },
+      { scenario: 'provider unavailable', path: '/user', initialStatus: 503, refresh: 'login-refresh', result: 'failed', attempts: 0 },
+      { scenario: 'fetch fails without a known 401', path: '/user', initialStatus: 200, siblingFails: true, refresh: 'login-refresh', result: 'failed', attempts: 0 },
+    ])('REQ-AUTH-002: uses only the login grant for bounded identity recovery ($scenario)', async ({ path, initialStatus, siblingFails, refresh, result, attempts }) => {
+      mockKV._set('setup:github_oauth_client_id', 'repo-client');
+      const repoKey = 'deploy-github:bucket-victim';
+      const repoGrant = { githubToken: 'repo-access', githubRefreshToken: 'repo-refresh', githubTokenSource: 'oauth' };
+      mockKV._set(repoKey, repoGrant);
+      mockKV._set('user:alice@example.com', { subscriptionTier: 'standard' });
+      const exchanges: unknown[] = [];
+      const reads: string[] = [];
+      globalThis.fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (url.hostname === 'github.com' && url.pathname === '/login/oauth/access_token') {
+          const body = JSON.parse(String(init?.body));
+          exchanges.push(body);
+          if (body.code) return Response.json({ access_token: 'login-access', refresh_token: refresh, expires_in: refresh ? 28_800 : undefined });
+          if (result === 'exchange failed') return Response.json({ error: 'bad_refresh_token' });
+          return Response.json({ access_token: 'renewed-login', refresh_token: 'rotated-login', expires_in: 28_800 });
+        }
+        expect(url.hostname).toBe('api.github.com');
+        const bearer = new Headers(init?.headers).get('Authorization');
+        reads.push(`${url.pathname}:${bearer}`);
+        if (bearer === 'Bearer login-access') {
+          if (url.pathname === path && initialStatus !== 200) return new Response(null, { status: initialStatus });
+          if (url.pathname !== path && siblingFails) throw new TypeError('Fetch failed');
+          return url.pathname === '/user' ? Response.json({ id: 1, login: 'initial-user' })
+            : Response.json([{ email: 'initial@example.com', primary: true, verified: true }]);
+        }
+        expect(bearer).toBe('Bearer renewed-login');
+        if (result === 'failed' && url.pathname === path) return new Response(null, { status: 401 });
+        if (result === 'transport failed' && url.pathname === '/user/emails') throw new TypeError('Fetch failed');
+        return url.pathname === '/user' ? Response.json({ id: 12345, login: 'alice' })
+          : Response.json([{ email: 'alice@example.com', primary: true, verified: result !== 'unverified' }]);
+      }) as typeof globalThis.fetch;
+      const realSession = await vi.importActual<typeof import('../../lib/session-jwt')>('../../lib/session-jwt');
+      if (result === 'signed in') vi.mocked(signSessionJWT).mockImplementationOnce(realSession.signSessionJWT);
+      const state = await signOauthState(TEST_SECRET);
+      const res = await createApp().request(`/callback?code=test-code&state=${encodeURIComponent(state)}`);
+      const signedIn = result === 'signed in';
+      expect(res.status).toBe(signedIn || result === 'unverified' ? 302 : 502);
+      if (signedIn) {
+        expect(new URL(res.headers.get('Location')!).pathname).toBe('/app/');
+        const cookie = res.headers.get('Set-Cookie')!;
+        expect(cookie).toMatch(/^codeflare_session=[^;]+; HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=3600$/);
+        const token = cookie.match(/^codeflare_session=([^;]+)/)![1];
+        const claims = await realSession.verifySessionJWT(token, TEST_SECRET, realSession.SESSION_JWT_AUD);
+        expect(claims).toMatchObject({ email: 'alice@example.com', sub: '12345', ghLogin: 'alice' });
+      } else {
+        expect(res.headers.get('Set-Cookie')).toBeNull();
+        if (result === 'unverified') expect(res.headers.get('Location')).toContain('error=no-verified-email');
+      }
+      const loginClient = { client_id: 'test-client-id', client_secret: 'test-client-secret' };
+      expect(exchanges).toEqual([{ ...loginClient, code: 'test-code' },
+        ...(attempts ? [{ ...loginClient, grant_type: 'refresh_token', refresh_token: 'login-refresh' }] : [])]);
+      expect(reads.sort()).toEqual(['/user:Bearer login-access', '/user/emails:Bearer login-access',
+        ...(attempts && result !== 'exchange failed' ? ['/user:Bearer renewed-login', '/user/emails:Bearer renewed-login'] : [])].sort());
+      expect(await mockKV.get(repoKey, 'json')).toEqual(repoGrant);
+      const disclosed = JSON.stringify([[...mockKV._store], [...res.headers], await res.text()]);
+      expect(disclosed).not.toMatch(/login-access|login-refresh|renewed-login|rotated-login/);
+    });
+
     it('redirects to /?error=no-verified-email when no verified email', async () => {
       globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
         const u = typeof url === 'string' ? url : url instanceof URL ? url.toString() : url.url;

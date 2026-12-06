@@ -821,6 +821,64 @@ describe('cleanupUserData', () => {
     expect(await mockKV.get(userKey)).toBeNull();
   });
 
+  it.each(([
+    ['deploy-github', 'app'], ['deploy-github', 'oauth'],
+    ['deploy-keys', 'app'], ['deploy-keys', 'oauth'],
+  ] as const).flatMap(([prefix, source]) => [123, null, undefined, '', ' \t'].map(bearer => [prefix, source, bearer] as const)))(
+    'a malformed %s %s bearer (%s) stops offboarding and preserves retry data', async (prefix, source, bearer) => {
+      const key = `${prefix}:${bucketName}`;
+      const userKey = `user:${email}`;
+      const r2Key = `r2token:${email}`;
+      const record = JSON.stringify({ githubToken: bearer, githubTokenSource: source });
+      mockKV._set(userKey, { role: 'user' });
+      mockKV._set(r2Key, { tokenId: 'scoped-retry', bucketName });
+      mockKV._store.set(key, record);
+      const env = createEnv({ GITHUB_APP_CLIENT_ID: 'app-cid', GITHUB_APP_CLIENT_SECRET: 'app-sec',
+        OAUTH_CLIENT_ID: 'oauth-cid', OAUTH_CLIENT_SECRET: 'oauth-sec' });
+
+      await expect(cleanupUserData(email, env)).rejects.toMatchObject({ code: 'user_cleanup_incomplete', statusCode: 503 });
+      expect(await mockKV.get(key, 'text')).toBe(record);
+      expect(await mockKV.get(userKey)).not.toBeNull();
+      expect(await mockKV.get(r2Key, 'json')).toMatchObject({ tokenId: 'scoped-retry' });
+      expect(mockFetch.mock.calls.filter(([url]) => String(url).includes('/applications/'))).toEqual([]);
+      expect(mockEmptyR2Bucket).not.toHaveBeenCalled();
+      expect(mockDeleteScopedR2Token).not.toHaveBeenCalled();
+      expect(mockFetch).not.toHaveBeenCalledWith(expect.stringContaining(`/r2/buckets/${bucketName}`),
+        expect.objectContaining({ method: 'DELETE' }));
+    });
+
+  it.each([['app', null], ['oauth', undefined]] as const)(
+    'pending Cloudflare settlement preserves an unusable retired %s grant for strict offboarding', async (source, bearer) => {
+      const key = `deploy-keys:${bucketName}`;
+      const userKey = `user:${email}`;
+      const r2Key = `r2token:${email}`;
+      const retired = { ...(bearer !== undefined && { githubToken: bearer }),
+        githubTokenSource: source, githubRefreshToken: 'retired-refresh' };
+      const legacy = { ...retired, cloudflareApiToken: 'old-cf-pat' };
+      mockKV._set(key, legacy);
+      mockKV._set(userKey, { role: 'user' });
+      mockKV._set(r2Key, { tokenId: 'scoped-retry', bucketName });
+      const env = createEnv();
+      const put = mockKV.put.getMockImplementation()!;
+      mockKV.put.mockImplementation((...args) => args[0].startsWith(`${key}:cloudflare:`)
+        ? Promise.reject(new Error('Cloudflare revision write unavailable')) : put(...args));
+      try {
+        await expect(storeCloudflareConnection(env, bucketName, { source: 'pat', accessToken: 'new-cf-pat' })).rejects.toThrow();
+        expect(await mockKV.get(key, 'json')).toEqual(legacy);
+      } finally {
+        mockKV.put.mockImplementation(put);
+      }
+
+      await expect(cleanupUserData(email, env)).rejects.toMatchObject({ code: 'user_cleanup_incomplete', statusCode: 503 });
+      expect(await mockKV.get(key, 'json')).toEqual(retired);
+      expect(await mockKV.get(userKey)).not.toBeNull();
+      expect(await mockKV.get(r2Key, 'json')).toMatchObject({ tokenId: 'scoped-retry' });
+      expect(mockEmptyR2Bucket).not.toHaveBeenCalled();
+      expect(mockDeleteScopedR2Token).not.toHaveBeenCalled();
+      expect(mockFetch).not.toHaveBeenCalledWith(expect.stringContaining(`/r2/buckets/${bucketName}`),
+        expect.objectContaining({ method: 'DELETE' }));
+    });
+
   it.each(['deploy-keys', 'deploy-github'])('an unreadable %s record stops offboarding and preserves retry data', async prefix => {
     const key = `${prefix}:${bucketName}`;
     const userKey = `user:${email}`;
