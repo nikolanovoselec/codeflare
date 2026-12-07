@@ -64,10 +64,10 @@ const UNDICI_8_13_1 = Object.freeze({
   }
 });
 
-const IP_ADDRESS_10_7_6 = Object.freeze({
-  version: "10.7.6",
-  resolved: "https://registry.npmjs.org/ip-address/-/ip-address-10.7.6.tgz",
-  integrity: "sha512-00LYkM6byILa9eQIx6qoaXCM40xTLd56AZ4vyaPW3YTyb49VZYPo5xsiAq4tuQ54GH4R7gVdYScJ1B7B77PuTg==",
+const IP_ADDRESS_10_7_7 = Object.freeze({
+  version: "10.7.7",
+  resolved: "https://registry.npmjs.org/ip-address/-/ip-address-10.7.7.tgz",
+  integrity: "sha512-He15rAs4jip5AEAz7XM9L+S6Y8LBMIDj6YewbYuJfmDnOCKWb+3TLOGnHFBTAIW7wpm5ohtZ+Xyo5PEaG+O2vQ==",
   license: "MIT",
   engines: {
     node: ">= 12"
@@ -118,7 +118,7 @@ function main() {
       if (metadata.version.startsWith('7.')) securityPin = UNDICI_7_30_2;
       if (metadata.version.startsWith('8.')) securityPin = UNDICI_8_13_1;
     } else if (packagePath === 'node_modules/ip-address' || packagePath.endsWith('/node_modules/ip-address')) {
-      if (metadata.version.startsWith('10.')) securityPin = IP_ADDRESS_10_7_6;
+      if (metadata.version.startsWith('10.')) securityPin = IP_ADDRESS_10_7_7;
     }
 
     if (!securityPin || compareVersions(metadata.version, securityPin.version) >= 0) continue;
