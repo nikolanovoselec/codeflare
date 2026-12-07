@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { access, lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { constants, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import type { HermesInferenceError } from './hermes-shutdown-inference.js';
 
 export const HERMES_MERGE_FILES = ['global/USER.md', 'global/MEMORY.md', 'global/failures.md', 'Projects/workspace/MEMORY.md'] as const;
@@ -13,10 +13,8 @@ type Store<T> = Record<File, T>;
 type SavedSnapshot = { owner: string; sessionId: string; generation: number; intent: string; snapshotId: string };
 type MergeResult = { status: 'pending' | 'skipped' } | { status: 'merged'; receipt: { source: SavedSnapshot } };
 type MergeStage = 'snapshot-read' | 'delta-validation' | 'master-read' | 'inference' | 'candidate-validation' | 'master-write' | 'master-readback';
-type InferenceStage = 'inference-edit' | 'inference-repair' | 'inference-verify' | 'inference-recheck';
-type VerdictFailure = 'verdict-not-object' | 'verdict-file-invalid' | 'verdict-issue-list-invalid' | 'verdict-issue-invalid'
-  | 'verdict-index-out-of-range' | 'verdict-issue-duplicate' | 'verdict-unresolved';
-export type HermesMergeDiagnostic = { stage: MergeStage | InferenceStage | 'profile-read'; reason: 'failed' | 'deadline' | 'canceled' | 'baseline-missing' | 'default-model' | HermesInferenceError['reason'] | VerdictFailure };
+type InferenceStage = 'inference-edit' | 'inference-repair';
+export type HermesMergeDiagnostic = { stage: MergeStage | InferenceStage | 'profile-read'; reason: 'failed' | 'deadline' | 'canceled' | 'baseline-missing' | 'default-model' | HermesInferenceError['reason'] };
 class InferenceStageError extends Error {
   readonly stage: InferenceStage;
   constructor(stage: InferenceStage, cause: unknown) {
@@ -33,6 +31,7 @@ async function duringInference<T>(stage: InferenceStage, work: () => T | Promise
 export interface HermesMergeStorage {
   loadSnapshot(source: SavedSnapshot, signal: AbortSignal): Promise<{ baseline: Store<Uint8Array> | null; files: Store<Uint8Array> }>;
   readMaster(file: File, signal: AbortSignal): Promise<Uint8Array | null>;
+  preflightMasterWrites?(signal: AbortSignal): Promise<void>;
   writeMaster(file: File, body: Uint8Array, signal: AbortSignal): Promise<void>;
 }
 
@@ -57,23 +56,29 @@ function comparable(raw: string): string {
   return metadata ? metadata[1].trim() + (metadata[4] ? ` <!-- project64=${metadata[4]} -->` : '') : raw;
 }
 
+function validateMarkdown(text: string): void {
+  if (text.length > maxUnits) throw new Error('Candidate exceeds maximum size');
+  entries(text);
+}
+
+function markdownIssue(text: string): string | undefined {
+  try { validateMarkdown(text); }
+  catch (error) {
+    if (!(error instanceof Error)) throw error;
+    return error.message;
+  }
+}
+
 function candidate(value: Store<Uint8Array>): Store<Uint8Array> {
   if (!value || Object.keys(value).length !== files.length) throw new Error('Incomplete merge candidate');
   return mapFiles(file => {
     const bytes = value[file];
     if (!(bytes instanceof Uint8Array) || bytes.byteLength > maxUnits * 4) throw new Error('Invalid candidate size');
-    const text = decode(bytes);
-    if (text.length > maxUnits) throw new Error('Candidate exceeds maximum size');
-    entries(text);
+    validateMarkdown(decode(bytes));
     return bytes;
   });
 }
 
-type FileDiff = { added: string[]; removed: string[]; delta: string[]; alreadyPresent: number[]; retained?: string[] };
-type RepairCheck = { instructions: string; newlyRemoved: string[]; finalFile?: string };
-const defectFields = { missing: 'delta', lost: 'removed', unsupported: 'added' } as const;
-const defectInstructions = { missing: 'Retain the essential saved fact', lost: 'Restore the unrelated existing fact',
-  unsupported: 'Correct or remove the unsupported, contradictory or misplaced addition' } as const;
 type FileAgent = { run(correction?: string): Promise<void>; close(): void };
 
 /** Each agent edits one preseeded stage. Only the merge coordinator can publish. */
@@ -83,17 +88,20 @@ export async function stageHermesCandidates(input: {
   signal: AbortSignal;
   openAgent(input: { file: File; master: string; changes: string[]; directory: string; signal: AbortSignal;
     edit(before: string | null, after: string): void }): FileAgent | Promise<FileAgent>;
-  verify(diffs: Partial<Store<FileDiff>>, signal: AbortSignal, recheck?: Partial<Store<RepairCheck>>): Promise<unknown> | unknown;
+  deadline: number;
 }): Promise<Store<Uint8Array>> {
   input.signal.throwIfAborted();
   const directory = await mkdtemp(join(tmpdir(), 'hermes-merge-'));
   const cancel = new AbortController();
   const signal = AbortSignal.any([input.signal, cancel.signal]);
-  const agents = new Map<File, (correction?: string) => Promise<void>>();
+  const check = () => {
+    signal.throwIfAborted();
+    if (Date.now() >= input.deadline) throw new Error('Merge deadline expired');
+  };
   const opened: FileAgent[] = [];
   const stages = mapFiles(file => join(directory, String(files.indexOf(file))));
   const originals = mapFiles(file => Buffer.from(input.masters[file]));
-  const eligible = files.filter(file => input.changes[file].length || input.masters[file].length > maxUnits);
+  const eligible = files.filter(file => input.changes[file].length || markdownIssue(input.masters[file]));
 
   const group = async (runs: Promise<void>[]) => {
     try { await Promise.all(runs); }
@@ -103,49 +111,14 @@ export async function stageHermesCandidates(input: {
       throw error;
     }
   };
-  const snapshot = () => {
-    signal.throwIfAborted();
-    return mapFiles(file => agents.has(file) ? readFileSync(stages[file]) : originals[file]);
-  };
-  const diff = (file: File, output: Store<Uint8Array>, includeRetained = false): FileDiff => {
-    const old = new Set(entries(input.masters[file])), next = new Set(entries(decode(output[file])));
-    const matching = new Set([...old].map(comparable));
-    const delta = input.changes[file];
-    const added = [...next].filter(entry => !old.has(entry));
-    const result: FileDiff = { added, removed: [...old].filter(entry => !next.has(entry)),
-      delta, alreadyPresent: delta.flatMap((entry, index) => matching.has(comparable(entry)) ? [index] : []) };
-    if (includeRetained && added.length) {
-      const retained: string[] = [];
-      let units = 0;
-      for (const entry of next) {
-        if (!old.has(entry)) continue;
-        // Bound initial evidence even when the stage still needs shortening.
-        const size = entry.length + (retained.length ? 3 : 0);
-        if (units + size > maxUnits) continue;
-        retained.push(entry);
-        units += size;
-      }
-      if (retained.length) result.retained = retained;
-    }
-    return result;
-  };
-  const invalidVerdict = (stage: 'inference-verify' | 'inference-recheck', reason: VerdictFailure) =>
-    new InferenceStageError(stage, Object.assign(new Error('Hermes verifier verdict rejected'), { name: 'HermesInferenceError', reason }));
-  const review = async (diffs: Partial<Store<FileDiff>>, recheck?: Partial<Store<RepairCheck>>) => {
-    const stage = recheck ? 'inference-recheck' : 'inference-verify';
-    const found = Object.keys(diffs).length ? await duringInference(stage, () => input.verify(diffs, signal, recheck)) : {};
-    signal.throwIfAborted();
-    if (!found || typeof found !== 'object' || Array.isArray(found)) throw invalidVerdict(stage, 'verdict-not-object');
-    return Object.entries(found);
-  };
   try {
     await group(eligible.map(async file => {
-      signal.throwIfAborted();
+      check();
       writeFileSync(stages[file], originals[file], { flag: 'wx', mode: 0o600 });
       let editing = false;
       const agent = await duringInference('inference-edit', () => input.openAgent({ file, master: input.masters[file], changes: input.changes[file], directory, signal,
         edit(before, after) {
-          signal.throwIfAborted();
+          check();
           if (!editing) throw new Error('Inactive Hermes file agent');
           const text = decode(readFileSync(stages[file]));
           const at = before === null ? -1 : text.indexOf(before);
@@ -155,76 +128,26 @@ export async function stageHermesCandidates(input: {
           const next = before === null ? `${text}${text.trim() ? '\n§\n' : ''}${after}`
             : text.slice(0, at) + after + text.slice(at + before.length);
           if (next.length > maxUnits && next.length >= text.length) throw new Error('Hermes staged edit exceeds size limit');
-          entries(next);
           writeFileSync(stages[file], next);
         },
       }));
       opened.push(agent);
       const run = async (correction?: string) => {
-        signal.throwIfAborted();
+        check();
         editing = true;
         try { await duringInference(correction ? 'inference-repair' : 'inference-edit', () => agent.run(correction)); }
         finally { editing = false; }
       };
-      agents.set(file, run);
       await run();
+      for (;;) {
+        check();
+        const issue = markdownIssue(decode(readFileSync(stages[file])));
+        if (!issue) break;
+        await run(`${issue}. Make only the edits needed for valid Hermes Markdown within ${maxUnits} UTF-16 units.`);
+      }
     }));
-    let output = snapshot();
-    const diffs: Partial<Store<FileDiff>> = {};
-    const repairs: Partial<Store<string[]>> = {};
-    for (const file of eligible) {
-      diffs[file] = diff(file, output, true);
-      if (decode(output[file]).length > maxUnits) {
-        repairs[file] = [`Shorten this file to ${maxUnits} UTF-16 units without dropping distinct durable facts.`];
-      }
-    }
-    for (const [file, issues] of await review(diffs)) {
-      const key = file as File;
-      const evidence = Object.hasOwn(diffs, file) ? diffs[key] : undefined;
-      if (!evidence) throw invalidVerdict('inference-verify', 'verdict-file-invalid');
-      if (!Array.isArray(issues) || !issues.length
-        || issues.length > evidence.delta.length + evidence.removed.length + evidence.added.length) {
-        throw invalidVerdict('inference-verify', 'verdict-issue-list-invalid');
-      }
-      const seen = new Set<string>();
-      const instructions = repairs[key] ??= [];
-      for (const issue of issues) {
-        if (!issue || typeof issue !== 'object' || Array.isArray(issue) || Object.keys(issue).length !== 2) {
-          throw invalidVerdict('inference-verify', 'verdict-issue-invalid');
-        }
-        const { code, index } = issue as { code?: unknown; index?: unknown };
-        if (typeof code !== 'string' || !Object.hasOwn(defectFields, code) || typeof index !== 'number' || !Number.isSafeInteger(index)
-          || index < 0) throw invalidVerdict('inference-verify', 'verdict-issue-invalid');
-        const defect = code as keyof typeof defectFields;
-        const entry = evidence[defectFields[defect]][index];
-        const ref = `${code}:${index}`;
-        if (entry === undefined) throw invalidVerdict('inference-verify', 'verdict-index-out-of-range');
-        if (seen.has(ref)) throw invalidVerdict('inference-verify', 'verdict-issue-duplicate');
-        seen.add(ref);
-        instructions.push(`${defectInstructions[defect]}: ${JSON.stringify(entry)}`);
-      }
-    }
-    const repaired = eligible.filter(file => repairs[file] !== undefined);
-    if (repaired.length) {
-      const beforeRepair = output;
-      await group(repaired.map(file => agents.get(file)!(repairs[file]!.join('\n'))));
-      output = snapshot();
-      candidate(output);
-      const targeted: Partial<Store<FileDiff>> = {};
-      const recheck: Partial<Store<RepairCheck>> = {};
-      for (const file of repaired) {
-        const finalDiff = targeted[file] = diff(file, output);
-        const finalFile = decode(output[file]); // Already bounded by candidate().
-        const retained = new Set(entries(finalFile).map(comparable));
-        const newlyRemoved = entries(decode(beforeRepair[file])).filter(entry => !retained.has(comparable(entry)));
-        recheck[file] = { instructions: repairs[file]!.join('\n'), newlyRemoved,
-          ...(finalDiff.added.length || finalDiff.removed.length || newlyRemoved.length ? { finalFile } : {}) };
-      }
-      const unresolved = await review(targeted, recheck);
-      if (unresolved.some(([file]) => !Object.hasOwn(targeted, file))) throw invalidVerdict('inference-recheck', 'verdict-file-invalid');
-      if (unresolved.length) throw invalidVerdict('inference-recheck', 'verdict-unresolved');
-    }
-    return candidate(output);
+    check();
+    return candidate(mapFiles(file => eligible.includes(file) ? readFileSync(stages[file]) : originals[file]));
   } finally {
     cancel.abort();
     try { for (const agent of opened) agent.close(); }
@@ -251,7 +174,7 @@ export async function runHermesShutdownMerge(input: {
   signal: AbortSignal;
   storage: HermesMergeStorage;
   onFailure?(diagnostic: HermesMergeDiagnostic): void;
-  infer(request: { masters: Store<string>; changes: Store<string[]>; signal: AbortSignal }): Promise<Store<Uint8Array>> | Store<Uint8Array>;
+  infer(request: { masters: Store<string>; changes: Store<string[]>; signal: AbortSignal; deadline: number }): Promise<Store<Uint8Array>> | Store<Uint8Array>;
 }): Promise<MergeResult> {
   const { storage, source, deadline } = input;
   let stage: MergeStage | InferenceStage = 'snapshot-read';
@@ -283,10 +206,11 @@ export async function runHermesShutdownMerge(input: {
     const masters = {} as Store<string>;
     for (const file of files) masters[file] = decode(await request(() => storage.readMaster(file, signal)) ?? Buffer.alloc(0));
     stage = 'inference';
-    const proposed = await request(() => input.infer({ masters, changes, signal }));
+    const proposed = await request(() => input.infer({ masters, changes, signal, deadline }));
     stage = 'candidate-validation';
     const output = candidate(proposed);
     stage = 'master-write';
+    if (storage.preflightMasterWrites) await request(() => storage.preflightMasterWrites!(signal));
     // Wait for the active rclone process to exit before settling the writer.
     for (const file of files) {
       check();
@@ -306,8 +230,8 @@ export async function runHermesShutdownMerge(input: {
     const reason = error instanceof Error && error.name === 'HermesInferenceError' && 'reason' in error ? error.reason : undefined;
     return pending(Date.now() >= deadline || timeout.signal.aborted ? 'deadline' : input.signal.aborted ? 'canceled'
       : stage.startsWith('inference') && typeof reason === 'string'
-        && /^(?:setup-failed|transport|auth-rejected|rate-limited|upstream-unavailable|request-rejected|request-failed|response-invalid|empty-response|output-truncated|unexpected-tool-call|verdict-(?:json-invalid|not-object|file-invalid|issue-list-invalid|issue-invalid|index-out-of-range|issue-duplicate|unresolved))$/.test(reason)
-        ? reason as HermesInferenceError['reason'] | VerdictFailure
+        && /^(?:setup-failed|transport|auth-rejected|rate-limited|upstream-unavailable|request-rejected|request-failed|response-invalid|empty-response|output-truncated|unexpected-tool-call)$/.test(reason)
+        ? reason as HermesInferenceError['reason']
         : error instanceof Error && error.name === 'PiDefaultModelError' ? 'default-model' : 'failed');
   }
   finally { clearTimeout(timer); }
@@ -397,22 +321,36 @@ export function createHermesMergeStorage({ bucket, configFile, home, env = proce
     return run(['cat', remote + key], signal, limit, undefined, key.endsWith('.md'));
   };
   const masterKey = (file: File) => memoryRoot + file.replace(/^global\//, '');
-  const saveLocalMaster = async (key: string, bytes: Uint8Array, signal: AbortSignal) => {
+  const localMasterPath = async (key: string, createParents: boolean) => {
     const parts = key.split('/');
     const name = parts.pop()!;
     let parent = home;
     for (const part of parts) {
+      const ancestor = parent;
       parent = join(parent, part);
-      await mkdir(parent, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+      if (createParents) await mkdir(parent, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'EEXIST') throw error;
       });
-      if (!(await lstat(parent)).isDirectory()) throw new Error('Invalid Hermes master directory');
+      const directory = await lstat(parent).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT' || createParents) throw error;
+      });
+      if (!directory) {
+        await access(ancestor, constants.W_OK | constants.X_OK);
+        return join(home, key);
+      }
+      if (!directory.isDirectory()) throw new Error('Invalid Hermes master directory');
     }
     const path = join(parent, name);
     const prior = await lstat(path).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
     });
     if (prior && !prior.isFile()) throw new Error('Invalid Hermes master file');
+    if (!createParents) await access(parent, constants.W_OK | constants.X_OK);
+    return path;
+  };
+  const saveLocalMaster = async (key: string, bytes: Uint8Array, signal: AbortSignal) => {
+    const path = await localMasterPath(key, true);
+    const parent = dirname(path);
     // Match the existing bisync exclusion for local Hermes atomic writes.
     const staging = await mkdtemp(join(parent, '.tmp-'));
     const temporary = join(staging, 'write.tmp');
@@ -472,11 +410,14 @@ export function createHermesMergeStorage({ bucket, configFile, home, env = proce
       if (snapshot.snapshotId !== source.snapshotId) throw new Error('Saved Hermes snapshot changed');
       return snapshot;
     },
-    async readMaster(file: File, signal: AbortSignal) {
-      const key = masterKey(file);
-      const bytes = await read(key, signal);
-      await saveLocalMaster(key, bytes ?? Buffer.alloc(0), signal);
-      return bytes;
+    readMaster(file: File, signal: AbortSignal) {
+      return read(masterKey(file), signal);
+    },
+    async preflightMasterWrites(signal: AbortSignal) {
+      for (const file of files) {
+        signal.throwIfAborted();
+        await localMasterPath(masterKey(file), false);
+      }
     },
     async writeMaster(file: File, body: Uint8Array, signal: AbortSignal) {
       const key = masterKey(file);

@@ -136,11 +136,11 @@ function markdownTriage(): Record<string, unknown> {
   };
 }
 
-function reviewerPrompt(head: string, lane: ReviewLane): string {
+function reviewerPrompt(head: string, lane: ReviewLane, pr = 42): string {
   return [
     'scope=diff',
     'review_base=origin/main',
-    `output_file=/tmp/codeflare-pr-42-${head.slice(0, 12)}-${lane}.md`,
+    `output_file=/tmp/codeflare-pr-${pr}-${head.slice(0, 12)}-${lane}.md`,
   ].join('\n');
 }
 
@@ -149,11 +149,11 @@ function appendRoundLaunches(input: ReturnType<typeof fixture>, lanes: ReviewLan
     ...lanes.flatMap((lane, index) => {
       const id = `${prefix}-review-${index}`;
       return [toolCall(id, 'subagent', { subagent_type: lane, run_in_background: true,
-        inherit_context: false, prompt: reviewerPrompt(input.head, lane) }), toolResult(id, 'subagent')];
+        inherit_context: false, prompt: reviewerPrompt(input.head, lane, input.pr.number) }), toolResult(id, 'subagent')];
     }),
     toolCall(`${prefix}-ci`, 'subagent', {
       subagent_type: 'ci-monitor', run_in_background: true, inherit_context: false,
-      prompt: JSON.stringify({ repo: 'owner/repo', pr: 42, head: input.head, cwd: input.repo }),
+      prompt: JSON.stringify({ repo: 'owner/repo', pr: input.pr.number, head: input.head, cwd: input.repo }),
     }),
     toolResult(`${prefix}-ci`, 'subagent'),
   );
@@ -162,7 +162,7 @@ function appendRoundLaunches(input: ReturnType<typeof fixture>, lanes: ReviewLan
 function appendRoundResults(input: ReturnType<typeof fixture>, lanes: ReviewLane[], prefix: string): void {
   append(input.sessionFile,
     ...lanes.map((_, index) => notification(`${prefix}-review-${index}`)),
-    notification(`${prefix}-ci`, `<result>CI_RESULT success\npr=42 head=${input.head} repo=owner/repo</result>`),
+    notification(`${prefix}-ci`, `<result>CI_RESULT success\npr=${input.pr.number} head=${input.head} repo=owner/repo</result>`),
   );
 }
 
@@ -1562,7 +1562,7 @@ describe('Pi marker-or-dialog review ingress', () => {
       const fix = app.sent.find((message) => message.customType === 'pr-boundary-fix-follow-up');
       expect(marker.status).toBe('complete');
       expect(fix).toMatchObject({ display: false, content: expect.stringContaining('Apply only accepted minimal decisions') });
-      expect(app.notices).toEqual(['Codeflare Review System Launched: PR #42', 'Codeflare Review System Remediation: PR #42']);
+      expect(app.notices).toEqual(['Codeflare Review System Launched: PR #42', 'Codeflare Review Remediation Launch: PR #42']);
     }
   });
 
@@ -1600,6 +1600,7 @@ describe('Pi marker-or-dialog review ingress', () => {
 
   it.each([false, true])('REQ-AGENT-244: offers FIX on the next native turn without waiting for settlement (prior continuation=%s)', async priorContinuation => {
     const input = fixture();
+    input.pr.number = input.identity.pr = 95;
     const app = await harness(input, [], {}, async () => 'local');
     await app.emit('tool_result', boundary('git push origin feature', 'timing-push'));
     await app.emit('agent_end');
@@ -1620,7 +1621,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     await app.emit('agent_end');
     await app.emit('agent_settled');
     expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan', 'pr-boundary-triage-report', 'pr-boundary-fix-follow-up']);
-    expect(app.notices).toEqual(['Codeflare Review System Launched: PR #42', 'Codeflare Review System Remediation: PR #42']);
+    expect(app.notices).toEqual(['Codeflare Review System Launched: PR #95', 'Codeflare Review Remediation Launch: PR #95']);
   });
 
   it('reminds once when a completed tool-free turn omits submission, even with a Markdown table', async () => {

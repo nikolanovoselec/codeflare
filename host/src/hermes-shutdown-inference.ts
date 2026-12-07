@@ -21,7 +21,7 @@ export class PiDefaultModelError extends Error {
 export class HermesInferenceError extends Error {
   readonly reason: 'setup-failed' | 'transport' | 'auth-rejected' | 'rate-limited'
     | 'upstream-unavailable' | 'request-rejected' | 'request-failed' | 'response-invalid'
-    | 'empty-response' | 'output-truncated' | 'unexpected-tool-call' | 'verdict-json-invalid';
+    | 'empty-response' | 'output-truncated' | 'unexpected-tool-call';
 
   constructor(reason: HermesInferenceError['reason']) {
     super(`Hermes inference: ${reason}`);
@@ -173,7 +173,7 @@ Prefer speed over coverage. Keep only the most useful new durable facts. Omit lo
 Preserve unrelated existing entries. Apply clear corrections. Do not speculatively move facts between files or rewrite the file.
 Use small exact edits. Append one entry with before:null; replace a unique fragment with before set to its exact text.
 Separate entries with a line containing §; stay within 150,000 UTF-16 units. If already oversized, shorten redundant wording.
-Report only changed or unchanged. Do not search for context or explain omissions.`;
+Report only changed or unchanged. Do not search for context or explain omissions. If asked to repair a structural error, make only the edits needed to fix that error.`;
   const resourceLoader = {
     getExtensions: () => ({ extensions: [], errors: [], runtime: sdk.createExtensionRuntime() }),
     getSkills: () => ({ skills: [], diagnostics: [] }), getPrompts: () => ({ prompts: [], diagnostics: [] }),

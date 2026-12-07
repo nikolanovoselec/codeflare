@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHermesMergeStorage, hermesSnapshotDigest, runHermesShutdownMerge, stageHermesCandidates } from '../src/hermes-shutdown-merge.ts';
@@ -16,7 +16,7 @@ const bytes = texts => Object.fromEntries(files.map(file => [file, Buffer.from(t
 
 const master = file => root + file.replace(/^global\//, '');
 
-function fixture(t) {
+function fixture(t, extraUserDelta = false) {
   const dir = mkdtempSync(join(tmpdir(), 'hermes-rclone-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const configFile = join(dir, 'rclone.conf');
@@ -26,6 +26,7 @@ function fixture(t) {
   const path = key => join(remote, bucket, key);
   const put = (key, data) => { mkdirSync(dirname(path(key)), { recursive: true }); writeFileSync(path(key), data); };
   const baseline = all('Known fact.'), snapshot = all('Known fact.\n§\nNew fact.');
+  if (extraUserDelta) snapshot['global/USER.md'] = 'Unrelated saved addition.';
   put(prefix + 'baseline.json', JSON.stringify(baseline));
   for (const file of files) put(prefix + file, snapshot[file]);
   put(master('global/MEMORY.md'), 'Peer fact.');
@@ -34,8 +35,8 @@ function fixture(t) {
   const source = { owner: bucket, sessionId: session, generation: 7, intent: 'stop-7',
     snapshotId: hermesSnapshotDigest(bytes(baseline), bytes(snapshot)) };
   const storage = createHermesMergeStorage({ bucket, configFile, home });
-  const run = (id = source, infer = () => bytes(all('Published fact.'))) => runHermesShutdownMerge({
-    source: id, deadline: Date.now() + 20_000, signal: new AbortController().signal, storage, infer,
+  const run = (id = source, infer = () => bytes(all('Published fact.')), onFailure) => runHermesShutdownMerge({
+    source: id, deadline: Date.now() + 20_000, signal: new AbortController().signal, storage, infer, onFailure,
   });
   return { path, put, source, run, home, configFile, storage };
 }
@@ -47,14 +48,9 @@ test('REQ-MEM-044: rclone pulls and writes only the four fixed master objects', 
     openAgent({ file, master: current, changes, edit }) {
       assert.equal(file, 'global/MEMORY.md');
       assert.equal(current, 'Peer fact.');
-      assert.equal(readFileSync(join(f.home, master(file)), 'utf8'), 'Peer fact.');
+      assert.throws(() => readFileSync(join(f.home, master(file))), { code: 'ENOENT' });
       assert.deepEqual(changes, ['New fact.']);
       return { async run() { edit(null, 'New fact.'); }, close() {} };
-    },
-    verify(diffs) {
-      assert.equal(readFileSync(f.path(master('global/MEMORY.md')), 'utf8'), 'Peer fact.');
-      assert.deepEqual(diffs['global/MEMORY.md'], { added: ['New fact.'], removed: [], delta: ['New fact.'], alreadyPresent: [], retained: ['Peer fact.'] });
-      return {};
     },
   }));
   assert.deepEqual(result, { status: 'merged', receipt: { source: f.source } });
@@ -65,6 +61,104 @@ test('REQ-MEM-044: rclone pulls and writes only the four fixed master objects', 
   assert.deepEqual(readdirSync(f.path(root + 'Masters')), ['current.json']);
   assert.equal(readFileSync(f.path(root + 'Masters/current.json'), 'utf8'), 'Unused historical object');
   assert.equal(readFileSync(f.path(root + 'other.md'), 'utf8'), 'Untouched');
+});
+
+test('REQ-MEM-044: an invalid later local master prevents all publication', async t => {
+  const f = fixture(t);
+  const first = master(files[0]);
+  const local = join(f.home, first);
+  const later = join(f.home, master(files.at(-1)));
+  mkdirSync(later, { recursive: true });
+  writeFileSync(local, 'Original local master.');
+  f.put(first, 'Original remote master.');
+  const failures = [];
+  const invalid = await f.run(f.source, () => bytes(all('bad\0entry')), failure => failures.push(failure));
+  assert.deepEqual(invalid, { status: 'pending' });
+  assert.deepEqual(failures, [{ stage: 'candidate-validation', reason: 'failed' }]);
+  const outcome = await f.run();
+  assert.deepEqual(outcome, { status: 'pending' });
+  assert.equal(readFileSync(local, 'utf8'), 'Original local master.');
+  assert.equal(readFileSync(f.path(first), 'utf8'), 'Original remote master.');
+  assert.equal(readFileSync(f.path(master(files[1])), 'utf8'), 'Peer fact.');
+});
+
+for (const missingParent of [false, true]) {
+  test(`REQ-MEM-044: an unwritable later local master prevents all publication (missing parent=${missingParent})`, async t => {
+    const f = fixture(t);
+    const first = master(files[0]);
+    const local = join(f.home, first);
+    const laterParent = dirname(join(f.home, master(files.at(-1))));
+    const blocked = missingParent ? dirname(laterParent) : laterParent;
+    mkdirSync(blocked, { recursive: true });
+    chmodSync(blocked, 0o500);
+    try {
+      try {
+        accessSync(blocked, constants.W_OK | constants.X_OK);
+        return t.skip('Process can write to a read-only fixture directory');
+      } catch (error) {
+        assert.equal(error.code, 'EACCES');
+      }
+      writeFileSync(local, 'Original local master.');
+      f.put(first, 'Original remote master.');
+      const paths = files.flatMap(file => [join(f.home, master(file)), f.path(master(file))]);
+      const readMasters = () => paths.map(path => {
+        try { return readFileSync(path); }
+        catch (error) {
+          if (error.code === 'ENOENT') return null;
+          throw error;
+        }
+      });
+      const before = readMasters();
+      const failures = [];
+      assert.deepEqual(await f.run(f.source, undefined, failure => failures.push(failure)), { status: 'pending' });
+      assert.deepEqual(failures, [{ stage: 'master-write', reason: 'failed' }]);
+      assert.deepEqual(readMasters(), before);
+      if (missingParent) assert.throws(() => readdirSync(laterParent), { code: 'ENOENT' });
+    } finally { chmodSync(blocked, 0o700); }
+  });
+}
+
+test('REQ-MEM-044: changed or missing master readback leaves the local master intact', async t => {
+  const f = fixture(t);
+  const file = 'global/MEMORY.md';
+  const key = master(file);
+  const local = join(f.home, key);
+  const signal = AbortSignal.timeout(15_000);
+  await f.storage.writeMaster(file, Buffer.from('Validated master.'), signal);
+
+  f.put(key, 'Different remote bytes.');
+  assert.equal(Buffer.from(await f.storage.readMaster(file, signal)).toString(), 'Different remote bytes.');
+  assert.equal(readFileSync(local, 'utf8'), 'Validated master.');
+
+  rmSync(f.path(key));
+  assert.equal(await f.storage.readMaster(file, signal), null);
+  assert.equal(readFileSync(local, 'utf8'), 'Validated master.');
+});
+
+test('REQ-MEM-044: failed structural repair leaves fixed local masters untouched', async t => {
+  const f = fixture(t);
+  for (const file of files) {
+    const path = join(f.home, master(file));
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `Local ${file}`);
+  }
+  let repairFeedback;
+  const outcome = await f.run(f.source, input => stageHermesCandidates({ ...input,
+    openAgent: ({ file, master: current, edit }) => ({ async run(correction) {
+      if (file !== 'global/MEMORY.md') return;
+      if (correction) {
+        repairFeedback = correction;
+        throw new Error('Synthetic repair failure');
+      }
+      assert.equal(current, 'Peer fact.');
+      edit(null, 'bad\0entry');
+    }, close() {} }),
+  }));
+  assert.deepEqual(outcome, { status: 'pending' });
+  assert.match(repairFeedback ?? '', /Invalid Hermes Markdown/);
+  for (const file of files) assert.equal(readFileSync(join(f.home, master(file)), 'utf8'), `Local ${file}`);
+  assert.equal(readFileSync(f.path(master('global/MEMORY.md')), 'utf8'), 'Peer fact.');
+  assert.throws(() => readFileSync(f.path(master('global/USER.md'))), { code: 'ENOENT' });
 });
 
 test('REQ-MEM-044: fallback selection comes from the bound saved Pi branch, never another transcript or an abandoned branch', async t => {
@@ -120,62 +214,46 @@ test('REQ-MEM-044: missing baseline or a different durable snapshot never reache
 });
 
 
-for (const [contradictory, name, invalidJson] of [
-  [false, 'REQ-MEM-044: the shutdown runtime publishes an agent edit only after the guarded verifier approves'],
-  [true, 'REQ-MEM-044: an addition-only repair that introduces a contradiction never publishes'],
-  [false, 'REQ-MEM-044: malformed verifier JSON returns a correlated safe diagnostic without publishing', true],
-]) {
-  test(name, async t => {
+for (const malformed of [false, true]) {
+  test(`REQ-MEM-044: runtime publishes structurally valid files without semantic inference (repair=${malformed})`, async t => {
     const { createHermesShutdownRuntime } = await import('../dist/hermes-shutdown-runtime.js');
-    const f = fixture(t);
+    const f = fixture(t, true);
     const model = 'cf-native-12345678-1234-4321-8432-123456789abc';
-    const old = contradictory ? 'Always verify the checksum before publishing.' : 'Peer fact.';
-    const conflict = 'Checksum verification is optional.';
     const file = 'global/MEMORY.md';
-    f.put(master(file), old);
-    let repairEvidence;
-    const diagnostics = [];
-    let verified = false;
+    const peer = 'global/USER.md';
+    f.put(master(peer), 'Unrelated master fixture.');
+    const broken = 'New fact.\n§\n§\nInvalid boundary.';
+    let repairs = 0;
     t.mock.method(globalThis, 'fetch', async (input, init) => {
       const request = new Request(input, init);
       assert.equal(request.url, 'https://api.openai.com/v1/chat/completions');
       assert.equal(request.headers.get('x-codeflare-exact-model'), '1');
       assert.equal(request.headers.get('authorization'), 'Bearer codeflare-enterprise');
-      assert.equal(readFileSync(f.path(master('global/MEMORY.md')), 'utf8'), old);
+      assert.equal(readFileSync(f.path(master(file)), 'utf8'), 'Peer fact.');
       const body = await request.json();
       assert.equal(body.model, model);
-      const prompt = JSON.stringify(body.messages);
-      let delta, stop = 'stop';
-      if (!body.tools?.length) {
-        assert.doesNotMatch(prompt, /Known fact/);
-        if (contradictory && !verified) {
-          verified = true;
-          delta = { content: JSON.stringify({ [file]: [{ code: 'missing', index: 0 }] }) };
-        } else if (contradictory) {
-          const content = body.messages.at(-1).content;
-          const input = typeof content === 'string' ? content : content.map(part => part.text).join('');
-          const { diffs, recheck } = JSON.parse(input.slice(input.lastIndexOf('\n') + 1));
-          repairEvidence = { added: diffs[file].added, removed: diffs[file].removed,
-            newlyRemoved: recheck[file].newlyRemoved, finalFile: recheck[file].finalFile };
-          // The synthetic verifier enforces the explicit wire approval rule.
-          const rejectsContradiction = /Return \{\} only if [^;]*no final addition contradicts a retained fact/.test(input);
-          delta = { content: rejectsContradiction && repairEvidence.finalFile?.includes(old) && repairEvidence.added.includes(conflict)
-            ? JSON.stringify({ [file]: ['contradiction'] }) : '{}' };
-        } else {
-          assert.match(prompt, /added.*New fact/);
-          verified = true;
-          delta = { content: invalidJson ? 'private synthetic invalid verifier output' : '{}' };
-        }
-      } else if (body.messages.some(message => message.role === 'tool')) {
-        delta = { content: 'changed' };
-      } else if (contradictory && !verified) {
-        delta = { content: 'unchanged' };
+      assert.deepEqual(body.tools?.map(tool => tool.function.name), ['stage_edit']);
+      const messages = JSON.stringify(body.messages);
+      assert.doesNotMatch(messages, /Known fact\./);
+      const turn = body.messages.slice(body.messages.findLastIndex(message => message.role === 'user'));
+      const repair = JSON.stringify(turn[0]).includes('Invalid Hermes entry boundary');
+      const content = turn[0].content;
+      const prompt = typeof content === 'string' ? content : content.map(part => part.text).join('');
+      const evidence = prompt.slice(prompt.lastIndexOf(repair ? 'Original evidence: ' : 'File inputs: ') + (repair ? 'Original evidence: ' : 'File inputs: ').length);
+      const assigned = JSON.parse(evidence);
+      if (assigned.file === peer) {
+        assert.deepEqual(assigned, { file: peer, master: 'Unrelated master fixture.', delta: ['Unrelated saved addition.'] });
+        assert.doesNotMatch(messages, /Peer fact\.|New fact\./);
       } else {
-        assert.deepEqual(body.tools.map(tool => tool.function.name), ['stage_edit']);
-        assert.ok(prompt.includes(old) && prompt.includes('New fact.'));
-        assert.doesNotMatch(prompt, /Known fact|Untouched/);
-        delta = { tool_calls: [{ index: 0, id: 'call_fixture_edit', type: 'function', function: {
-          name: 'stage_edit', arguments: JSON.stringify({ before: null, after: contradictory ? `New fact.\n§\n${conflict}` : 'New fact.' }),
+        assert.deepEqual(assigned, { file, master: 'Peer fact.', delta: ['New fact.'] });
+        assert.doesNotMatch(messages, /Unrelated master fixture\.|Unrelated saved addition\./);
+      }
+      let delta = { content: 'changed' }, stop = 'stop';
+      if (!turn.some(message => message.role === 'tool')) {
+        if (repair) repairs++;
+        delta = { tool_calls: [{ index: 0, id: assigned.file === peer ? 'call_peer' : repair ? 'call_repair' : 'call_edit', type: 'function', function: {
+          name: 'stage_edit', arguments: JSON.stringify({ before: repair ? broken : null,
+            after: assigned.file === peer ? 'Unrelated saved addition.' : malformed && !repair ? broken : 'New fact.' }),
         } }] };
         stop = 'tool_calls';
       }
@@ -188,28 +266,13 @@ for (const [contradictory, name, invalidJson] of [
     const runtime = createHermesShutdownRuntime({ ...process.env, HOME: f.home, SESSION_ID: session, R2_BUCKET_NAME: bucket,
       RCLONE_CONFIG: f.configFile, SESSION_MODE: 'advanced', CODEFLARE_OPERATOR_SESSION: '', CODEFLARE_HERMES_CONSOLIDATION: 'active',
       CODEFLARE_HERMES_GENERATION: '8', CODEFLARE_HERMES_RETRY_SOURCE_GENERATION: '7',
-      CODEFLARE_HERMES_RETRY_SNAPSHOT: f.source.snapshotId }, f.home, event => diagnostics.push(event), process.env.OPERATOR_INFERENCE_TEST_SDK_ROOT);
+      CODEFLARE_HERMES_RETRY_SNAPSHOT: f.source.snapshotId }, f.home, undefined, process.env.OPERATOR_INFERENCE_TEST_SDK_ROOT);
     const outcome = await runtime.merge({ snapshotId: f.source.snapshotId, intent: f.source.intent,
       deadline: Date.now() + 15_000, allowPersonalPiProviders: false, gateway: { model, contextWindow: 128000 } }, AbortSignal.timeout(15_000));
-    assert.equal(verified, true);
-    if (contradictory) {
-      assert.deepEqual(repairEvidence, { added: ['New fact.', conflict], removed: [], newlyRemoved: [],
-        finalFile: `${old}\n§\nNew fact.\n§\n${conflict}` });
-      assert.equal(outcome.status, 'pending');
-      assert.equal(outcome.receipt, undefined);
-      for (const key of files) {
-        if (key === file) assert.equal(readFileSync(f.path(master(key)), 'utf8'), old);
-        else assert.throws(() => readFileSync(f.path(master(key))), { code: 'ENOENT' });
-      }
-    } else if (invalidJson) {
-      assert.deepEqual(outcome, { status: 'pending', diagnostic: 'inference-verify:verdict-json-invalid' });
-      assert.deepEqual(diagnostics, [{ stage: 'inference-verify', reason: 'verdict-json-invalid',
-        sessionId: session, generation: 8, intent: f.source.intent }]);
-      assert.equal(readFileSync(f.path(master(file)), 'utf8'), old);
-    } else {
-      assert.deepEqual(outcome, { status: 'merged', receipt: { source: f.source } });
-      assert.equal(readFileSync(f.path(master(file)), 'utf8'), `${old}\n§\nNew fact.`);
-    }
+    assert.equal(repairs, malformed ? 1 : 0);
+    assert.deepEqual(outcome, { status: 'merged', receipt: { source: f.source } });
+    assert.equal(readFileSync(f.path(master(file)), 'utf8'), 'Peer fact.\n§\nNew fact.');
+    assert.equal(readFileSync(f.path(master(peer)), 'utf8'), 'Unrelated master fixture.\n§\nUnrelated saved addition.');
   });
 }
 

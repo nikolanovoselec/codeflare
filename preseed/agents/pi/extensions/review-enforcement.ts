@@ -1212,7 +1212,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     clearRound();
     const message = fixFollowUp(round, submission);
     if (!boundary) pi.sendMessage(message, { deliverAs: "followUp", triggerTurn: true });
-    ctx.ui?.notify(`Codeflare Review System Remediation: PR #${round.pr.number}`, "info");
+    ctx.ui?.notify(`Codeflare Review Remediation Launch: PR #${round.pr.number}`, "info");
     if (boundary) return { entries: [...boundary.entries, { type: "custom_message", ...message }], continue: true };
   };
 
