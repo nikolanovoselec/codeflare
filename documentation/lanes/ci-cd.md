@@ -104,7 +104,8 @@ For [OPS-020/055/025](../../sdd/spec/operations.md), inspect existing shadow-pin
 | OPS-055 | Herdr PR couples version, commit, checksum, provenance and launcher without workflow edits. Inspect duplicate-release skip. |
 | OPS-174 | Inspect exact-version complete-image API checks, including scroll/status schemas. Incompatible-candidate refusal needs an actual retained rejection. |
 | OPS-025 AC1–5 | Compare coupled plugin/runtime/prewarm pins, owning locks, manifest/install identities and embedded seed. Actual commands must show lifecycle-disabled lock generation. Runtime integrity and shared toolchain pins move together; unrelated dependencies remain unchanged. |
-| OPS-025 AC6 | Verify hosted transform acceptance and rejection for locked Plan Mode, Goal, Todo Loop, and Subagents candidates. For Subagents, verify the prepared candidate loads in locked Pi before the receipt uploads. A present Plan Mode archive’s version or SHA-512 mismatch fails before install. Confirm rejection uploads no receipt, pushes no branch, and opens no PR. Fixture results are not hosted evidence; mark missing records unavailable. |
+| OPS-025 AC6 | Verify hosted transform acceptance and rejection for locked Plan Mode, Goal, Todo Loop, and Subagents candidates. A present Plan Mode archive’s version or SHA-512 mismatch fails before install. Confirm rejection uploads no receipt, pushes no branch, and opens no PR. |
+| OPS-025 Subagents loader | Confirm the same prepared, locked candidate loads in offline locked Pi before receipt upload. Inspect a loader rejection after a successful transform separately from a transform rejection. Confirm loader rejection uploads no receipt, pushes no branch, and opens no PR. |
 | OPS-025 Plan Mode deferral | For a hosted run with an unreviewed candidate, verify a deferral notice and skipped branch lookup, bump application, and PR steps. Confirm the candidate branch and PR were not created. A gate-output fixture alone does not establish this outcome. |
 | [OPS-025 Plan Mode qualification](../../sdd/spec/operations.md#req-ops-025-pi-preseed-bump-artifact-coherence) | Match the passing Plan Mode policy suite and logged Jiti cache path to the same locked candidate. For a policy-suite failure and a separate locked-Pi loader failure, verify no receipt, branch push, or PR for that leg. Mark missing evidence unavailable. |
 | OPS-025 locked Plan Mode | [PR quality record inspection](#pr-quality-record-inspection) verifies the checked-out lock, not Shadow Pins publication. |
@@ -114,7 +115,7 @@ For the [Pi extension publication boundary](../../sdd/spec/operations.md#req-ops
 
 Match the receipt upload and download by package and attempt. Confirm that the fresh publisher validates the receipt and reconstructs the bump before publication, and that only push and PR creation bind the publication token. Check retained mismatch evidence for no push or PR. In a mixed-result run, confirm that a passing package can publish and a failed package has no uploaded receipt, branch, or PR. Mark missing observations unavailable.
 
-Candidate-transform and complete-image qualifications remain distinct from source-shape tests.
+Hosted acceptance and rejection remain unverified for the four transforms, both Plan Mode qualification gates, and the Subagents locked-Pi loader. Mark missing records unavailable. Fixtures, source-only checks, and complete-image qualification do not establish hosted Shadow Pins outcomes.
 
 <a id="keyless-release-signing"></a>
 <a id="keyless-release-signing-req-ops-034-req-ops-035"></a>

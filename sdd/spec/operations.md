@@ -912,7 +912,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 6. Plan Mode, Goal, Todo Loop, and Subagents package bumps run their respective transforms against the exact locked candidate before opening a PR. Todo Loop uses its version- and source-guarded default-pause transform. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @manual: Actual locked candidate transforms must fail before publication on rejected input; workflow text or recorded fake commands do not establish this outcome. -->
 7. Generated-artifact validation rejects drift in context-mode bump candidates. <!-- @impl: .github/workflows/test.yml::agent-seed.generated.ts is stale --> <!-- @manual -->
 
-**Notes:** Hosted acceptance and rejection of the Plan Mode, Goal, Todo Loop, and Subagents transforms, both Plan Mode qualification gates, and the Subagents locked-Pi loader remain unverified; source-only workflow checks are not acceptance ([shadow-pin acceptance](../../documentation/lanes/ci-cd.md#shadow-pin-acceptance-record-inspection)).
+**Notes:** See [Shadow pin acceptance record inspection](../../documentation/lanes/ci-cd.md#shadow-pin-acceptance-record-inspection).
 
 **Constraints:**
 
@@ -924,6 +924,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 - Neither qualification nor publication checkout persists credentials. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions-publish -->
 - Before publication, the exact Plan Mode candidate must pass the managed policy suite. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @manual: Inspect the hosted policy result for the locked candidate. -->
 - Before publication, the installed Plan Mode entrypoint must load in locked Pi. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions --> <!-- @manual: Inspect the hosted locked-Pi loader result for the same candidate. -->
+- Before its qualification receipt uploads, the exact prepared Subagents entrypoint must load in offline locked Pi. <!-- @impl: scripts/ci/qualify-pi-extension.sh::patch-pi-subagents-notifications.mjs --> <!-- @manual: Inspect the hosted loader result for the same locked candidate. -->
 - Failure at either qualification gate prevents branch push and PR creation. <!-- @test: src/__tests__/ci/suite-gates.test.ts (REQ-OPS-025: Plan Mode qualification must succeed before publishing) --> <!-- @manual: Verify the hosted publication boundary independently of the workflow fixture. -->
 
 **Priority:** P2
