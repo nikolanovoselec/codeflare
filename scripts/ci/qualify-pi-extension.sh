@@ -28,6 +28,10 @@ if [ "$PKG" = '@dumbmice/pi-todo-loop' ]; then
   (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
   node scripts/patch-pi-todo-loop-default-pause.mjs preseed/agents/pi/node_modules/@dumbmice/pi-todo-loop
 fi
+if [ "$PKG" = '@gotgenes/pi-subagents' ]; then
+  (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
+  node scripts/patch-pi-subagents-notifications.mjs preseed/agents/pi/node_modules/@gotgenes/pi-subagents
+fi
 case "$PKG" in
   @juicesharp/rpiv-advisor|@juicesharp/rpiv-ask-user-question|@juicesharp/rpiv-todo)
     (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
