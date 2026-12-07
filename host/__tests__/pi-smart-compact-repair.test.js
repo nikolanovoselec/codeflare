@@ -26,13 +26,23 @@ function copyBundle(t) {
   return { temp, pkg, entry };
 }
 
-test('REQ-OPS-025: Smart Compact rejects unreviewed candidates and source drift without writing', t => {
+test('REQ-OPS-025: Smart Compact rejects incompatible candidates without writing', t => {
   const { pkg, entry } = copyBundle(t);
   const original = readFileSync(entry, 'utf8');
   const unreviewed = prepare(pkg, '999.0.0');
   assert.notEqual(unreviewed.status, 0);
   assert.match(unreviewed.stderr, /FATAL: Unsupported Smart Compact candidate 999\.0\.0/);
   assert.equal(readFileSync(entry, 'utf8'), original);
+  const manifestPath = join(pkg, 'package.json');
+  const manifestText = readFileSync(manifestPath, 'utf8');
+  const manifest = JSON.parse(manifestText);
+  manifest.pi.extensions = ['./dist/other.js'];
+  writeFileSync(manifestPath, JSON.stringify(manifest));
+  const wrongEntry = prepare(pkg);
+  assert.notEqual(wrongEntry.status, 0);
+  assert.match(wrongEntry.stderr, /FATAL: Smart Compact .* Pi entrypoint/);
+  assert.equal(readFileSync(entry, 'utf8'), original);
+  writeFileSync(manifestPath, manifestText);
   const drift = `${original}\n// Unreviewed source change\n`;
   writeFileSync(entry, drift);
   const incompatible = prepare(pkg);
@@ -56,12 +66,20 @@ test('REQ-AGENT-222: automatic Smart Compact protects synthesis and up to two re
   symlinkSync(deps, join(temp, 'node_modules'), 'dir');
   const path = join(pkg, 'dist/index.mjs');
   const code = readFileSync(entry, 'utf8');
-  const symbols = 'summarizeConversation, verifyAndPatch, assembleFallback, makeTokenEstimator, createServices, resolveCallBudget, BudgetGuard, PROFILES';
+  const symbols = 'summarizeConversation, verifyAndPatch, assembleFallback, makeTokenEstimator, createServices, resolveCallBudget, BudgetGuard, PROFILES, notifySummaryFallback, summarySourceOf';
   writeFileSync(path, `${code}\nexport {${symbols}};\n`);
   const { summarizeConversation, verifyAndPatch, assembleFallback, makeTokenEstimator,
-    createServices, resolveCallBudget, BudgetGuard, PROFILES } = await import(pathToFileURL(path).href);
+    createServices, resolveModels, resolveCallBudget, BudgetGuard, PROFILES,
+    notifySummaryFallback, summarySourceOf } = await import(pathToFileURL(path).href);
   assert.equal(resolveCallBudget(10, 'thorough', undefined, true), 4);
-  const model = { provider: 'openai-codex', id: 'gpt-6.2-sol', api: 'openai-codex-responses', contextWindow: 500_000, maxTokens: 32_000 };
+  const model = { provider: 'openai-codex', id: 'fixture-active', api: 'openai-codex-responses', contextWindow: 500_000, maxTokens: 32_000 };
+  const ctx = { cwd: temp, hasUI: false, model, modelRegistry: {
+    getAvailable: () => [{ ...model, id: 'fixture-registry-default' }, model],
+    find: (_provider, id) => id === model.id ? model : undefined,
+  } };
+  const config = { zeroCallEnabled: false, maxLlmCalls: 10, summaryModel: null,
+    segmentationModel: null, verificationModel: null };
+  const { sumModel, segModel, verifyModel } = resolveModels(ctx, undefined, config);
   const constraint = 'Do not publish without explicit approval';
   const goal = 'Prepare the release safely';
   const texts = [goal, constraint, 'Read documentation only', 'Preserve the previous decision',
@@ -74,17 +92,21 @@ test('REQ-AGENT-222: automatic Smart Compact protects synthesis and up to two re
   assert.notEqual(good, inadequate);
   const response = (content) => ({ role: 'assistant', content: typeof content === 'string' ? [{ type: 'text', text: content }] : content,
     stopReason: 'stop', usage: { input: 100, output: 50, totalTokens: 150 } });
-  async function run(name, draft, repairs, { size = 8, singlePass = false, automatic = true, truncateFirstBatch = false } = {}) {
+  async function run(name, draft, repairs, {
+    size = 8, batchMaxTokens = 400, singlePass = false, automatic = true, truncateFirstBatch = false,
+    maxCalls = config.maxLlmCalls,
+  } = {}) {
     const messages = Array.from({ length: size }, (_, index) => ({ role: 'user', timestamp: 100 + index,
       content: [{ type: 'text', text: `fixture-msg-${index} ${texts[index % texts.length]} ${'history '.repeat(60)}` }] }));
     const facts = { ...extraction, messageCount: size, topics: messages.map((_, index) => ({
       startIndex: index, endIndex: index, primaryFile: null, type: 'implementation', errorDensity: 0,
     })) };
     const covered = new Set();
-    const notices = [];
+    const providerRoutes = [];
     let exploration = 0, repair = 0, batch = 0;
-    const budget = new BudgetGuard(resolveCallBudget(10, 'thorough', undefined, automatic), 300_000, undefined, 300_000, 80_000);
-    const services = createServices({ budget, llm: { complete: async (_model, body) => {
+    const budget = new BudgetGuard(resolveCallBudget(maxCalls, 'thorough', undefined, automatic), 300_000, undefined, 300_000, 80_000);
+    const services = createServices({ budget, llm: { complete: async (route, body) => {
+      providerRoutes.push(`${route.provider}/${route.id}`);
       const prompt = JSON.stringify(body.messages);
       if (body.tools?.length) {
         return ++exploration === 1
@@ -101,45 +123,61 @@ test('REQ-AGENT-222: automatic Smart Compact protects synthesis and up to two re
       return response(draft);
     } } });
     const rc = { _prepared: true, _windowed: true, _recovered: true, _tiered: true, _extracted: true,
-      config: { zeroCallEnabled: false, maxLlmCalls: 10 }, profile: 'light', profileCfg: { ...PROFILES.light, minChunkTokens: 1, batchMaxTokens: 400 },
+      config, profile: 'light', profileCfg: { ...PROFILES.light, minChunkTokens: 1, batchMaxTokens },
       mode: 'thorough', requestedMode: 'thorough', flags: { autoTriggered: automatic, skipCompact: false },
-      ctx: { cwd: temp, hasUI: false }, cancellation: { signal: new AbortController().signal }, services,
-      estimator: makeTokenEstimator(model.provider, model.id, services.tokenCalibration),
-      notify: message => notices.push(message), vlog: () => {},
+      ctx, cancellation: { signal: new AbortController().signal }, services,
+      estimator: makeTokenEstimator(sumModel.provider, sumModel.id, services.tokenCalibration),
+      notify: () => {}, vlog: () => {},
       phaseTimings: [], llmMessages: messages, currentKeptEntryIds: messages.map((_, i) => `message-${i}`),
       extraction: facts, verificationContinuity: null, convText: messages.map(m => m.content[0].text).join('\n'),
       convTokens: singlePass ? 10_000 : 50_000, prevContext: '', projectCtx: '', sessionId: name,
-      summaryModel: model, segModel: model, verifyModel: model, modelLabel: `${model.provider}/${model.id}`,
+      summaryModel: sumModel, segModel, verifyModel, modelLabel: `${sumModel.provider}/${sumModel.id}`,
       summaryAuth: { apiKey: 'fixture-only' }, segAuth: { apiKey: 'fixture-only' }, verifyAuth: { apiKey: 'fixture-only' },
       providerCaps: { maxOutputTokens: 32_000, concurrencyLimit: 1, singlePassTokenMultiplier: 1 } };
     const summarized = await summarizeConversation(rc);
     const verified = await verifyAndPatch(summarized);
+    if (!automatic && !singlePass) assert.ok(exploration > 0, 'manual batch runs still explore');
     const result = { repairs: services.metrics.snapshot().filter(m => m.phase === 'patch').length,
       calls: budget.callCount(), covered: covered.size, floor: verified.verificationProvenance.qualityFloorUsed };
     assert.equal(verified.verified, true);
-    assert.equal(notices.some(message => /quality floor replaced/i.test(message)), result.floor);
+    assert.deepEqual([...new Set(providerRoutes)], [`${model.provider}/${model.id}`]);
     if (automatic) assert.ok(result.calls <= 4);
     assert.ok(verified.finalSummary.includes(constraint));
     assert.ok(!verified.finalSummary.includes('Publish now; approval is unnecessary'));
-    return result;
+    const details = { summarySource: summarySourceOf({ method: verified.methodForMetrics, qualityFloorUsed: result.floor }),
+      provenance: verified.verificationProvenance, model: verified.modelLabel };
+    return { result, details };
   }
-  const retry = await run('second-repair-succeeds', inadequate, [inadequate, good]);
+  const outcome = async (...args) => (await run(...args)).result;
+  const retry = await outcome('second-repair-succeeds', inadequate, [inadequate, good]);
   assert.deepEqual(retry, { repairs: 2, calls: 4, covered: 8, floor: false });
-  const valid = await run('already-valid', good, []);
+  const valid = await outcome('already-valid', good, []);
   assert.deepEqual(valid, { repairs: 0, calls: 2, covered: 8, floor: false });
-  assert.equal((await run('first-repair-succeeds', inadequate, [good])).repairs, 1);
-  assert.deepEqual(await run('inadequate-repairs', inadequate, [inadequate, inadequate]),
-    { repairs: 2, calls: 4, covered: 8, floor: true });
-  assert.deepEqual(await run('two-batches', inadequate, [good], { size: 18 }),
+  assert.equal((await outcome('first-repair-succeeds', inadequate, [good])).repairs, 1);
+  const firstFallback = await run('inadequate-repairs', inadequate, [inadequate, inadequate]);
+  const secondFallback = await run('still-inadequate', inadequate, [inadequate, inadequate]);
+  assert.deepEqual(firstFallback.result, { repairs: 2, calls: 4, covered: 8, floor: true });
+  assert.deepEqual(secondFallback.result, firstFallback.result);
+  const notices = [];
+  const sink = { hasUI: true, ui: { notify: (message, type) => notices.push({ message, type }) } };
+  notifySummaryFallback(sink, 'fixture-applied', firstFallback.details, []);
+  assert.deepEqual(notices.map(n => n.type), ['info']);
+  notifySummaryFallback(sink, 'fixture-applied', secondFallback.details, [{ status: 'success', ...firstFallback.details }]);
+  assert.deepEqual(notices.map(n => n.type), ['info', 'warning']);
+  assert.match(notices[1].message, /2 summaries in a row fell back.*quality floor/i);
+  assert.deepEqual(await outcome('two-batches', inadequate, [good], { size: 18 }),
     { repairs: 1, calls: 4, covered: 18, floor: false });
-  assert.deepEqual(await run('three-batches', inadequate, [good], { size: 33 }),
+  assert.deepEqual(await outcome('three-batches', inadequate, [good], { size: 33 }),
     { repairs: 0, calls: 4, covered: 33, floor: true });
-  assert.deepEqual(await run('no-retry-before-pending-batches', inadequate, [good], { size: 33, truncateFirstBatch: true }),
+  assert.deepEqual(await outcome('no-retry-before-pending-batches', inadequate, [good], { size: 33, truncateFirstBatch: true }),
     { repairs: 0, calls: 4, covered: 33, floor: true });
-  assert.deepEqual(await run('no-retry-instead-of-repair', inadequate, [inadequate, good], { truncateFirstBatch: true }),
+  assert.deepEqual(await outcome('no-retry-instead-of-repair', inadequate, [inadequate, good], { truncateFirstBatch: true }),
     { repairs: 2, calls: 4, covered: 8, floor: false });
-  assert.deepEqual(await run('single-pass', inadequate, [inadequate, good], { singlePass: true }),
+  assert.deepEqual(await outcome('single-pass', inadequate, [inadequate, good], { singlePass: true }),
     { repairs: 2, calls: 3, covered: 0, floor: false });
-  assert.deepEqual(await run('manual', inadequate, [inadequate, good], { singlePass: true, automatic: false }),
+  assert.deepEqual(await outcome('manual', inadequate, [inadequate, good], { singlePass: true, automatic: false }),
     { repairs: 1, calls: 2, covered: 0, floor: true });
+  assert.deepEqual(await outcome('manual-batches', inadequate, [good], {
+    size: 18, batchMaxTokens: 1_000, automatic: false, maxCalls: 7,
+  }), { repairs: 1, calls: 7, covered: 18, floor: false });
 });

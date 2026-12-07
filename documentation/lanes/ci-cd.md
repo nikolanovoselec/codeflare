@@ -112,12 +112,13 @@ For [OPS-020/055/025](../../sdd/spec/operations.md), inspect existing shadow-pin
 | [OPS-025 Plan Mode qualification](../../sdd/spec/operations.md#req-ops-025-pi-preseed-bump-artifact-coherence) | Match the passing Plan Mode policy suite and logged Jiti cache path to the same locked candidate. For a policy-suite failure and a separate locked-Pi loader failure, verify no receipt, branch push, or PR for that leg. Mark missing evidence unavailable. |
 | OPS-025 locked Plan Mode | [PR quality record inspection](#pr-quality-record-inspection) verifies the checked-out lock, not Shadow Pins publication. |
 | OPS-025 AC7 | Inspect the candidate check outcome for generated-artifact drift; an accepted bump does not establish refusal on drift. |
+| OPS-025 AC8 | Match the Smart Compact matrix version and integrity in the candidate lock to the isolated transform and behavior-suite result. On explicit rejection, confirm no qualification receipt, branch push, or PR. Mark missing hosted records unavailable; PR Checks alone do not prove this gate. |
 
 For the [Pi extension publication boundary](../../sdd/spec/operations.md#req-ops-025-pi-preseed-bump-artifact-coherence), verify that the hosted receipt binds the package, base, version, and digests before container execution. The entire workspace is readable through a read-only mount; `.git` is excluded only from the container’s scratch copy. Verify that no runner credentials or writable host paths are passed to the container.
 
 Match the receipt upload and download by package and attempt. Confirm that the fresh publisher validates the receipt and reconstructs the bump before publication, and that only push and PR creation bind the publication token. Check retained mismatch evidence for no push or PR. In a mixed-result run, confirm that a passing package can publish and a failed package has no uploaded receipt, branch, or PR. Mark missing observations unavailable.
 
-Hosted acceptance and rejection remain unverified for the four transforms, both Plan Mode qualification gates, and the Subagents locked-Pi loader. Mark missing records unavailable. Fixtures, source-only checks, and complete-image qualification do not establish hosted Shadow Pins outcomes.
+Hosted acceptance and rejection remain unverified for these transforms, both Plan Mode qualification gates, and the Subagents locked-Pi loader. Mark missing records unavailable. Fixtures, source-only checks, and complete-image qualification do not establish hosted Shadow Pins outcomes.
 
 <a id="keyless-release-signing"></a>
 <a id="keyless-release-signing-req-ops-034-req-ops-035"></a>

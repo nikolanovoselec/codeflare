@@ -11,9 +11,13 @@ const reviewed = new Map([
 function patchSmartCompact(expected, directory) {
   const digest = reviewed.get(expected);
   if (!digest || !directory) throw new Error(`Unsupported Smart Compact candidate ${expected ?? '(missing version)'}; review the repair-budget transform before bumping`);
-  const { name, version } = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
+  const { name, version, pi } = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
   if (name !== 'pi-smart-compact' || version !== expected) throw new Error(`Installed package does not match pi-smart-compact@${expected}`);
-  const path = join(directory, 'dist/index.js');
+  const entrypoint = './dist/index.js';
+  if (!Array.isArray(pi?.extensions) || pi.extensions.length !== 1 || pi.extensions[0] !== entrypoint) {
+    throw new Error(`Smart Compact ${expected} Pi entrypoint must register only ${entrypoint}; review the repair-budget transform`);
+  }
+  const path = join(directory, entrypoint);
   if (!lstatSync(path).isFile()) throw new Error('Smart Compact entrypoint must be a regular file');
   const bytes = readFileSync(path);
   if (createHash('sha256').update(bytes).digest('hex') !== digest) {
