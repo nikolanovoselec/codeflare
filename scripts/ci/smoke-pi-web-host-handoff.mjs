@@ -1543,6 +1543,17 @@ export default function (pi) {
       assert.equal((await health()).activeSessions, 1);
       assert.equal(readFileSync(bindingFile, 'utf8'), `${id}\n`);
       assert.deepEqual(calls, expectedCalls, 'neither passive reads nor stale work replay a prompt');
+      const forkPoint = (await command(200, '/tree')).tree.activeLeafId;
+      assert.ok(forkPoint);
+      assert.equal((await prompt(seed)).accepted, true);
+      const alternateLeaf = await until('alternate branch has a persisted reply', async () => {
+        if (await writer() !== 'idle') return;
+        const last = JSON.parse(readFileSync(path, 'utf8').trimEnd().split('\n').at(-1));
+        if (last.id !== forkPoint && last.type === 'message' && text(last.message.content) === reply) return last.id;
+      });
+      await api(`${ref}/tree/navigate`, 200, { cwd, targetId: forkPoint, expectedLeafId: alternateLeaf, summary: { mode: 'none' } });
+      await until('Chat returns to the shared branch point', () => chat().leaf === forkPoint);
+      expectedCalls.push(seed);
       let secretReachedLogs = false;
       const logMethods = ['log', 'info', 'warn', 'error'];
       const previousLogMethods = logMethods.map(method => console[method]);
@@ -1605,6 +1616,11 @@ export default function (pi) {
         const restored = await get(`${dest.pathname.slice(0, -1)}${ref}/transcript-snapshot?${query}`);
         assert.ok(restored.page.messages.some(message => text(message.content) === reply));
         await boot;
+        const restoredTree = await get(`${dest.pathname.slice(0, -1)}${ref}/commands/run`, 200, { cwd, text: '/tree' });
+        assert.equal(restoredTree.type, 'tree');
+        assert.equal(restoredTree.tree.activeLeafId, selected.leaf, 'fresh Chat restores the exact released leaf');
+        assert.ok(restoredTree.tree.nodes.some(node => node.id === alternateLeaf), 'the sibling leaf remains in the same transcript');
+        assert.ok(!restoredTree.tree.activePathIds.includes(alternateLeaf), 'fresh Chat did not select the sibling branch');
         assert.equal(resumed.ready, true);
         const rows = await get(`${dest.pathname.slice(0, -1)}/api/sessions?${query}`);
         assert.deepEqual(rows.map(row => row.id).sort(), [id, newId].sort(), 'restored membership is session-scoped');
@@ -1623,7 +1639,7 @@ export default function (pi) {
       });
       assert.deepEqual(calls, expectedCalls, 'Stop and exact Resume on either surface replay no work');
       const invalidReceiptActivity = createActivityTracker();
-      await restoredRuntime('chat', generation + 3, async function verifyPrivateInputReceipts(resumed, call, boot) {
+      async function verifyPrivateInputReceipts(resumed, call, boot, unexpectedStatus = false) {
         const chatUrl = await until('isolated Chat for invalid Save receipt', () => resumed.status().chatUrl);
         const { pathname, searchParams } = new URL(chatUrl, origin);
         await call(`${pathname.slice(0, -1)}${ref}/transcript-snapshot?${query}`);
@@ -1643,11 +1659,11 @@ export default function (pi) {
           const req = new PassThrough();
           req.once('finish', () => receive(Object.assign(Readable.from([JSON.stringify(submit ? replyFields : {
             record: { ...record, requestId: replyFields.record.requestId, status: 'waiting' }, active: false,
-          })]), { statusCode: 200, headers: {} })));
+          })]), { statusCode: submit && unexpectedStatus ? 409 : 200, headers: {} })));
           return req;
         };
         try {
-          for (const [result, flags, expected, refreshesActivity] of [
+          for (const [result, flags, expected, refreshesActivity] of unexpectedStatus ? [[{}, {}, 503, false]] : [
             [{ status: 'saved' }, { delivered: false }, 200, true],
             [{ status: 'waiting' }, { unavailable: true }, 200, false],
             [{ status: 'saved' }, { active: true }, 200, false],
@@ -1673,12 +1689,17 @@ export default function (pi) {
           }
         } finally { http.request = dispatch; }
         // The helper now tries graceful Stop, which must not transfer an unconfirmed writer.
-      }, 'Could not retire the Pi writer', invalidReceiptActivity.recordInput);
+      }
+      await restoredRuntime('chat', generation + 3, (resumed, call, boot) => verifyPrivateInputReceipts(resumed, call, boot),
+        'Could not retire the Pi writer', invalidReceiptActivity.recordInput);
+      // Isolate this case so malformed 2xx receipts cannot supply its fence.
+      await restoredRuntime('chat', generation + 4, (resumed, call, boot) => verifyPrivateInputReceipts(resumed, call, boot, true),
+        'Could not retire the Pi writer', invalidReceiptActivity.recordInput);
       // Missing, ambiguous and mismatched exact bindings are unavailable on
       // either surface, even while the other history member is still on disk.
       const committed = readFileSync(path, 'utf8');
       const duplicate = join(dirname(path), `duplicate_${id}.jsonl`);
-      let failedGeneration = generation + 4;
+      let failedGeneration = generation + 5;
       async function verifyUnavailable() {
         const before = readdirSync(dirname(path));
         for (const surface of ['chat', 'terminal']) {

@@ -523,8 +523,12 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       }
       const status = result.statusCode;
       const ok = status >= 200 && status < 300;
-      if (writerUncertainty && status >= 500 && !startup?.aborted) runtime.markWebRequestUnconfirmed();
-      if (privateSave && ok) {
+      if (privateSave) {
+        // After Submit dispatch an HTTP error alone cannot settle the write.
+        if (!ok) {
+          result.resume();
+          throw new Error('Unconfirmed Private input acknowledgment');
+        }
         const acknowledgment = await privateInputReceipt(result, { sessionId: privateSave.sessionId,
           requestId: privateSave.requestId, destination: privateSave.destination }, 'submit');
         upstreamSettled = true;
@@ -534,6 +538,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         send(res, status, acknowledgment, headers);
         return;
       }
+      if (writerUncertainty && status >= 500 && !startup?.aborted) runtime.markWebRequestUnconfirmed();
       if (endpoint === 'prompt' && ok) {
         const acknowledgment = await readJson(result);
         if (!acknowledgment || typeof acknowledgment !== 'object' || !('accepted' in acknowledgment)

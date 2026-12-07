@@ -183,7 +183,9 @@ test('REQ-AGENT-177: reserve report assignments without blocking read-only refer
 });
 
 test('REQ-AGENT-053: a queued reviewer times out before a blocked sibling finishes', async t => {
-  for (const startsRunning of [false, true]) await t.test(startsRunning ? 'moves from queued to running' : 'still queued at expiry', async t => {
+  for (const scenario of ['still queued at expiry', 'moves from queued to running', 'mixed timeout and early failure']) await t.test(scenario, async t => {
+    const startsRunning = scenario === 'moves from queued to running';
+    const mixedFailure = scenario === 'mixed timeout and early failure';
     const f = fixture(t);
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000 });
     const records = new Map();
@@ -252,10 +254,17 @@ test('REQ-AGENT-053: a queued reviewer times out before a blocked sibling finish
     await launch(healthyLanes[0], 'conflicting-report', 'conflicting-report', {
       blocked: true, prompt: `${assignments(healthyLanes[0])}\n${secondOutput}`,
     });
-    for (const healthy of healthyLanes) {
-      await launch(healthy, `${plan.details.boundaryToolUseId}-${healthy}`, healthy, { initial: true });
-      finish(healthy, healthy, 'completed');
+    const failed = mixedFailure ? healthyLanes[0] : undefined;
+    for (const sibling of healthyLanes) {
+      const siblingCallId = `${plan.details.boundaryToolUseId}-${sibling}`;
+      await launch(sibling, siblingCallId, sibling, { initial: true });
+      if (sibling === failed) {
+        const notice = f.entries.find(entry => entry.customType === 'subagent-notification' && entry.content.includes(`<tool-use-id>${siblingCallId}</tool-use-id>`));
+        notice.content = notice.content.replace('<status>Done</status>', '<status>Failed</status>');
+      }
+      finish(sibling, sibling, sibling === failed ? 'error' : 'completed');
     }
+    if (failed) await launch(failed, 'before-retention', 'before-retention', { blocked: true });
     t.mock.timers.tick(898_000); // Admission plus 15 minutes.
     assert.deepEqual(aborted, []);
     t.mock.timers.tick(1_000); // Enqueue plus 15 minutes.
@@ -273,12 +282,18 @@ test('REQ-AGENT-053: a queued reviewer times out before a blocked sibling finish
     pendingSibling.resolve(unpublished);
     await batch;
     await launch(lane, 'premature', 'premature', { blocked: true });
-    await launch(healthyLanes[0], 'healthy-duplicate', 'healthy-duplicate', { blocked: true });
+    await launch(healthyLanes.find(sibling => sibling !== failed), 'healthy-duplicate', 'healthy-duplicate', { blocked: true });
     finish(lane, 'stalled', 'completed', Date.now() + 1);
     await app.submit({ expectError: true });
     await launch(lane, 'replacement', 'replacement');
     await launch(lane, 'replacement-duplicate', 'replacement-duplicate', { blocked: true });
     finish(lane, 'replacement', 'completed');
+    if (failed) {
+      await app.submit({ expectError: true });
+      await launch(failed, 'failed-replacement', 'failed-replacement');
+      await launch(failed, 'failed-overlap', 'failed-overlap', { blocked: true });
+      finish(failed, 'failed-replacement', 'completed');
+    }
     await app.submit();
     await app.turn();
     assert.equal(f.status(), 'complete', 'an exact replacement can complete the round without restarting CI');

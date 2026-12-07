@@ -773,7 +773,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     } catch { return false; }
   });
   const ownsRound = (ctx: SessionContext, round: ActiveRound) => activeRound === round && rootSessionFile(ctx) === round.file;
-  const settledReviewer = (ctx: ReviewContext, lane: ReviewLane, agentId: string): { completedAt: number } | undefined => {
+  const settledReviewer = (ctx: ReviewContext, lane: ReviewLane, agentId: string): { completedAt: number; status: string } | undefined => {
     try {
       return ctx.sessionManager.getBranch?.().find(entry => entry.type === "custom" && entry.customType === "subagents:record"
         && entry.data?.id === agentId && entry.data.type === lane && Number.isFinite(entry.data.completedAt)
@@ -802,7 +802,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       try { stopRequested = service?.abort(agentId) === true; } catch { /* Still alert the owner. */ }
     }
     pi.sendMessage({ customType: "pr-boundary-triage-correction", display: true,
-      content: `PR #${round.pr.number} at ${round.identity.head}: ${lane} timed out after 15 minutes. ${finished ? "The reviewer has since settled." : stopRequested ? "Cancellation requested." : "Cancellation could not be confirmed."} No review credit was awarded. To continue, use the same plan to replace only this reviewer once the original has settled; do not restart CI.` },
+      content: `PR #${round.pr.number} at ${round.identity.head}: ${lane} timed out after 15 minutes. ${finished ? "The reviewer has since settled." : stopRequested ? "Cancellation requested." : "Cancellation could not be confirmed."} No review credit was awarded. Use the same plan to replace only missing timed-out or failed reviewers once their original runs have settled; do not restart CI.` },
       { deliverAs: "followUp", triggerTurn: true });
   };
 
@@ -810,7 +810,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     const round = activeRound;
     if (!round?.reviewerDeadlines || !ownsRound(ctx, round) || event.toolName !== "subagent") return;
     if (typeof event.input?.resume === "string" && round.reviewerAgentIds.has(event.input.resume.trim())) {
-      return { block: true, reason: "Do not resume an exact-round reviewer; use the existing plan for a timed-out lane replacement." };
+      return { block: true, reason: "Do not resume an exact-round reviewer; use the existing plan for a settled timed-out or failed lane replacement." };
     }
     const requestedType = event.input?.subagent_type;
     if (typeof requestedType !== "string" || typeof event.toolCallId !== "string") return;
@@ -834,8 +834,14 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       return;
     }
     if (event.parentToolCallId) return { block: true, reason: "Launch the exact reviewer as a public top-level tool call." };
-    if (current && (!current.timedOut || !current.agentId || !settledReviewer(ctx, lane, current.agentId))) {
-      return { block: true, reason: "This lane already has a reviewer. Replace a timed-out reviewer only after its native run has settled." };
+    if (current) {
+      const finished = current.agentId ? settledReviewer(ctx, lane, current.agentId) : undefined;
+      const failedInRetainedRound = finished && finished.status !== "completed" && round.reviewerTimedOut
+        && roundFacts(ctx, round).lanes[lane].state !== "terminal";
+      if (!finished || (!current.timedOut && !failedInRetainedRound)) {
+        return { block: true, reason: "This lane already has a reviewer. Use the existing plan to replace a settled timed-out or failed lane in a retained round." };
+      }
+      clearTimeout(current.timer);
     }
     round.reviewerAttempts.set(lane, { callId: event.toolCallId });
   });
