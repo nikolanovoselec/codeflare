@@ -36,12 +36,16 @@ test('REQ-OPS-025: Smart Compact rejects incompatible candidates without writing
   const manifestPath = join(pkg, 'package.json');
   const manifestText = readFileSync(manifestPath, 'utf8');
   const manifest = JSON.parse(manifestText);
-  manifest.pi.extensions = ['./dist/other.js'];
-  writeFileSync(manifestPath, JSON.stringify(manifest));
-  const wrongEntry = prepare(pkg);
-  assert.notEqual(wrongEntry.status, 0);
-  assert.match(wrongEntry.stderr, /FATAL: Smart Compact .* Pi entrypoint/);
-  assert.equal(readFileSync(entry, 'utf8'), original);
+  const originalBytes = readFileSync(entry);
+  writeFileSync(join(pkg, 'dist/other.js'), 'export default () => {};\n');
+  for (const extensions of [['./dist/other.js'], ['./dist/index.js', './dist/other.js']]) {
+    manifest.pi.extensions = extensions;
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    const wrongEntry = prepare(pkg);
+    assert.notEqual(wrongEntry.status, 0);
+    assert.match(wrongEntry.stderr, /FATAL: Smart Compact .* Pi entrypoint/);
+    assert.deepEqual(readFileSync(entry), originalBytes);
+  }
   writeFileSync(manifestPath, manifestText);
   const drift = `${original}\n// Unreviewed source change\n`;
   writeFileSync(entry, drift);
@@ -51,7 +55,7 @@ test('REQ-OPS-025: Smart Compact rejects incompatible candidates without writing
   assert.equal(readFileSync(entry, 'utf8'), drift);
 });
 
-test('REQ-AGENT-222: automatic Smart Compact protects synthesis and up to two repair calls', async t => {
+async function createFixture(t) {
   const { temp, pkg, entry } = copyBundle(t);
   const prepared = prepare(pkg);
   assert.equal(prepared.status, 0, prepared.stderr);
@@ -148,23 +152,17 @@ test('REQ-AGENT-222: automatic Smart Compact protects synthesis and up to two re
       provenance: verified.verificationProvenance, model: verified.modelLabel };
     return { result, details };
   }
+  return { run, good, inadequate, notifySummaryFallback };
+}
+
+test('REQ-AGENT-222: automatic Smart Compact protects synthesis and up to two repair calls', async t => {
+  const { run, good, inadequate } = await createFixture(t);
   const outcome = async (...args) => (await run(...args)).result;
   const retry = await outcome('second-repair-succeeds', inadequate, [inadequate, good]);
   assert.deepEqual(retry, { repairs: 2, calls: 4, covered: 8, floor: false });
   const valid = await outcome('already-valid', good, []);
   assert.deepEqual(valid, { repairs: 0, calls: 2, covered: 8, floor: false });
   assert.equal((await outcome('first-repair-succeeds', inadequate, [good])).repairs, 1);
-  const firstFallback = await run('inadequate-repairs', inadequate, [inadequate, inadequate]);
-  const secondFallback = await run('still-inadequate', inadequate, [inadequate, inadequate]);
-  assert.deepEqual(firstFallback.result, { repairs: 2, calls: 4, covered: 8, floor: true });
-  assert.deepEqual(secondFallback.result, firstFallback.result);
-  const notices = [];
-  const sink = { hasUI: true, ui: { notify: (message, type) => notices.push({ message, type }) } };
-  notifySummaryFallback(sink, 'fixture-applied', firstFallback.details, []);
-  assert.deepEqual(notices.map(n => n.type), ['info']);
-  notifySummaryFallback(sink, 'fixture-applied', secondFallback.details, [{ status: 'success', ...firstFallback.details }]);
-  assert.deepEqual(notices.map(n => n.type), ['info', 'warning']);
-  assert.match(notices[1].message, /2 summaries in a row fell back.*quality floor/i);
   assert.deepEqual(await outcome('two-batches', inadequate, [good], { size: 18 }),
     { repairs: 1, calls: 4, covered: 18, floor: false });
   assert.deepEqual(await outcome('three-batches', inadequate, [good], { size: 33 }),
@@ -180,4 +178,19 @@ test('REQ-AGENT-222: automatic Smart Compact protects synthesis and up to two re
   assert.deepEqual(await outcome('manual-batches', inadequate, [good], {
     size: 18, batchMaxTokens: 1_000, automatic: false, maxCalls: 7,
   }), { repairs: 1, calls: 7, covered: 18, floor: false });
+});
+
+test('REQ-AGENT-222 AC6: verified fallback warns after consecutive applications', async t => {
+  const { run, inadequate, notifySummaryFallback } = await createFixture(t);
+  const firstFallback = await run('inadequate-repairs', inadequate, [inadequate, inadequate]);
+  const secondFallback = await run('still-inadequate', inadequate, [inadequate, inadequate]);
+  assert.deepEqual(firstFallback.result, { repairs: 2, calls: 4, covered: 8, floor: true });
+  assert.deepEqual(secondFallback.result, firstFallback.result);
+  const notices = [];
+  const sink = { hasUI: true, ui: { notify: (message, type) => notices.push({ message, type }) } };
+  notifySummaryFallback(sink, 'fixture-applied', firstFallback.details, []);
+  assert.deepEqual(notices.map(n => n.type), ['info']);
+  notifySummaryFallback(sink, 'fixture-applied', secondFallback.details, [{ status: 'success', ...firstFallback.details }]);
+  assert.deepEqual(notices.map(n => n.type), ['info', 'warning']);
+  assert.match(notices[1].message, /2 summaries in a row fell back.*quality floor/i);
 });
