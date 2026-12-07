@@ -103,7 +103,8 @@ function brandComposer({ lifetimeSignal }) {
       for (const element of editor?.querySelectorAll(selector) ?? []) {
         const value = element.getAttribute(name);
         if (value === 'Message pi' || value?.startsWith('Message pi...')) {
-          element.setAttribute(name, name === 'aria-label' ? 'Message Codeflare' : 'What would you like to do?');
+          element.setAttribute(name, name === 'aria-label' ? 'Message Codeflare'
+            : 'What would you like to do? Use / for commands, @ for files and # for models...');
         }
       }
     }

@@ -1,18 +1,37 @@
+:host(chat-view) .chat {
+  scrollbar-width: none;
+}
+
+:host(chat-view) .chat::-webkit-scrollbar {
+  display: none;
+}
+
 /* Keep the stock full-width tint and mirror the two speaker edges. */
 :host(chat-view) article[data-speaker="user"],
 :host(chat-view) article[data-speaker="assistant"] {
   border: 0;
   border-radius: 0;
+  color: var(--pi-text);
+  font-weight: 400;
 }
 
 :host(chat-view) article[data-speaker="user"] {
   border-right: 4px solid var(--codeflare-prompt-focus, #00baff);
 }
 
+/* Preserve the stock bottom anchor and give the left-hand menu its own gutter. */
+:host(chat-view) article[data-speaker="user"] .message-frame--corner > .message-frame-header {
+  inset-inline: auto;
+  left: 0;
+}
+
+:host(chat-view) article[data-speaker="user"] .message-frame--corner > .message-frame-body {
+  padding-left: 32px;
+}
+
 :host(chat-view) article[data-speaker="assistant"] {
   --ui-transcript-bg: transparent;
-  border-left: 4px solid #ff4500;
-  border-left-color: hsl(from var(--codeflare-prompt-focus, #00baff) calc(h + 180) s l);
+  border-left: 4px solid #818181;
 }
 
 :host(chat-view) article[data-speaker="user"] formatted-text.part {
@@ -33,6 +52,47 @@
   text-align: var(--codeflare-speaker-alignment, start);
 }
 
+:host(formatted-text) :is(h1, h2, h3, h4, h5, h6, strong) {
+  font-weight: 600;
+}
+
+:host(formatted-text.codeflare-questionnaire) em {
+  color: var(--pi-text-secondary);
+  font-style: normal;
+}
+
+:host(chat-view) details.event-group {
+  --ui-activity-edge-width: 0px;
+  --ui-transcript-bg: var(--pi-bg-overlay);
+  --ui-transcript-heading-bg: var(--pi-bg-overlay);
+}
+
+:host(chat-view) details.event-group > summary,
+:host(chat-view) details.event-group > summary .label,
+:host(notification-area) .notification-heading {
+  color: var(--pi-text-secondary);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+:host(chat-view) details.event-group > summary > span:not(.label),
+:host(notification-area) .notification-count.info,
+:host(prompt-editor) .cm-content[data-empty]::before,
+:host(prompt-editor) .prompt-placeholder {
+  color: var(--pi-dim);
+}
+
+:host(chat-view) :is(.history-boundary, .history-boundary small, .msg-meta-details),
+:host(notification-area) .notification-metadata,
+:host(prompt-editor) .select-model,
+:host(status-bar) .bar > span:not(.context) {
+  color: var(--pi-text-secondary);
+}
+
+:host(conversation-layout) .activity-dock {
+  font-size: 10px;
+}
+
 /* Normalize text without changing icon sizes or the system typefaces. */
 :host(app-context-bar) .context-chip,
 :host(app-mobile-main-tabs) :is(.ui-tab, .tab-badge),
@@ -48,7 +108,6 @@
 :host(formatted-text) :is(h1, h2, h3, h4, h5, h6, code),
 :host(prompt-editor) :is(.mode-hint, .attachment-file-name, .attachment-error, .chip-error),
 :host(session-notices-panel) :is(.session-warning-source, .session-warning-path),
-:host(conversation-layout) .activity-dock,
 :host(status-bar) .bar > span {
   font-size: 14px;
 }
@@ -114,14 +173,22 @@
 }
 
 :host(prompt-editor) .markdown-editor {
-  outline: 1px solid var(--codeflare-prompt-focus, var(--pi-accent));
-  outline-offset: -1px;
+  outline: 2px solid var(--codeflare-prompt-focus, var(--pi-accent));
+  outline-offset: -2px;
 }
 
-:host(prompt-editor) .markdown-editor:focus-within {
-  outline-width: 2px;
-  outline-offset: -2px;
-  outline-color: var(--codeflare-prompt-focus, var(--pi-accent));
+/* Show focus on the editor surface without widening the persistent outline. */
+:host(prompt-editor) .markdown-editor:focus-within .cm-editor:not(.shell-mode .cm-editor) {
+  background-color: color-mix(in srgb, var(--pi-text) 6%, var(--pi-bg));
+}
+
+@media (max-width: 360px) {
+  :host(prompt-editor) .markdown-editor .cm-content[data-empty] {
+    min-height: 4.2em;
+  }
+  :host(prompt-editor) .cm-content[data-empty]::before {
+    -webkit-line-clamp: 3;
+  }
 }
 
 :host(prompt-editor) .codeflare-workflow-button[aria-pressed="true"] {

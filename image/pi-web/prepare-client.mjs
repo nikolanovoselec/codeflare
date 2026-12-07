@@ -70,10 +70,10 @@ function patchPiWebQuestionnaire(source) {
           if(['option','custom','multi'].includes(row.kind)&&typeof row.answer==='string'&&row.answer.trim())selected.push(row.answer);
           const empty=row.kind==='multi'&&row.answer===null&&Array.isArray(row.selected)&&row.selected.length===0;
           if(!selected.length&&!empty)return [];
-          return ['**'+escape(row.question)+'**\n'+(row.automatic===true?'Automatic answer: ':'Answer: ')+(empty?'No options selected':selected.map(escape).join(', '))];
+          return [escape(row.question)+'  \n'+(row.automatic===true?'*Automatic answer:* ':'*Answer:* ')+(empty?'No options selected':selected.map(escape).join(', '))];
         });
         if(answers.length){
-          const row=jd({role:'assistant',parts:[{type:'text',text:'### Questionnaire\n\n'+answers.join('\n\n')}]},e);
+          const row=jd({role:'assistant',parts:[{type:'text',codeflareQuestionnaire:true,text:'### Questionnaire\n\n'+answers.join('\n\n')}]},e);
           const call=F(e,\`toolCallId\`);
           return t===\`toolResult\`&&call?{...row,entryId:'codeflare-questionnaire:'+call}:row;
         }
@@ -86,9 +86,11 @@ function patchPiWebQuestionnaire(source) {
     const start = `function ${name}(e,t){`;
     return [start, start + `const summary=codeflareQuestionnaireSummary(t);if(summary)return summary.entryId&&e.some(row=>row.entryId===summary.entryId)?e:[...e,summary];`];
   });
+  const part = '.intentKey=${a} class="part" .contentRendering=${e.contentRendering}';
   return replaceReviewed(source, [['function Pd(e){', summary + 'function Pd(e){'],
     [projection, projection + 'const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];'],
-    ...live, [heading, heading + '${' + embedded + '&&' + questionnaire + '?"Questionnaire: ":""}']]);
+    ...live, [heading, heading + '${' + embedded + '&&' + questionnaire + '?"Questionnaire: ":""}'],
+    [part, part.replace('class="part"', 'class=${t.codeflareQuestionnaire?`part codeflare-questionnaire`:`part`}')]]);
 }
 
 function patchPiWebFilesChevron(source) {

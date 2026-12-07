@@ -276,6 +276,8 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - Open empty Chat on mobile. Verify the header does not show **(no messages)** and that the Sessions picker remains labeled and keyboard-operable ([REQ-AGENT-289 AC7](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome)).
 - Send a first message and verify the title appears when stock supplies it. An authored **(no messages)** title stays visible.
 - With Codeflare active, verify the session-start summary and count, composer and placeholder, model label, and footer context readout match the normal message font size ([REQ-AGENT-282 AC6](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)).
+- With a long prompt at phone and desktop widths, verify that the transcript scrolls without a visible scrollbar. Open the prompt menu at the lower left and the reply menu at the same offset on the lower right; neither should cover the prompt text. Check that Events and Live events match the quiet Notifications header without a left edge.
+- Check that saved questionnaire questions and answers are regular 14 px soft white, with a semibold title and gray answer label. The hint and event details are dimmer. Confirm running-tool text is 10 px in the existing badge position.
 - Verify the session-start summary has top padding and the controls remain usable ([REQ-AGENT-282 AC7](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)).
 - Open a fresh Vibe conversation with the side pane closed. Verify zero-height history and a usable composer. Above the phone breakpoint the header stays immediately above the frame; on phones only the Chat frame centers below the top-edge header ([REQ-AGENT-287](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
 - Send the first message. Verify Chat grows up and down without replacing the frame or losing composer focus. On phones, confirm the same header stays at the top.
@@ -324,15 +326,15 @@ Dismiss the keyboard and compare the frame bounds to the starting size. Check th
 
 #### Check accent preferences
 
-For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme), check that the Vibe prompt outline matches the active Codeflare accent before focusing the prompt, while focused, and after blurring it. Change the accent without reopening Chat and repeat. The outline thickens on focus; the border and layout stay unchanged.
+For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme), check that the Vibe prompt outline matches the active Codeflare accent before focusing the prompt, while focused, and after blurring it. Change the accent without reopening Chat and repeat. The outline stays 2 CSS px in all three states; the editor surface indicates focus without resizing it.
 
 For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui), confirm the fresh-browser accent is `#00BAFF`. Save a custom accent and reload to verify it persists. Choose **Reset** in Appearance and confirm the accent returns to `#00BAFF`.
 
-For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), change the accent with an existing prompt and reply visible. Without reopening Chat, verify the right edge matches the selected accent and the left edge uses its 180° hue complement.
+For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), change the accent with an existing prompt and reply visible. Without reopening Chat, verify the right edge matches the selected accent and the left edge stays neutral gray and the reply background stays transparent.
 
 #### Check Vibe composer shortcuts
 
-For [REQ-AGENT-314](../../sdd/spec/agents.md#req-agent-314-chat-composer-branding), the empty composer displays “What would you like to do?” and exposes the same accessible hint and the name “Message Codeflare”.
+For [REQ-AGENT-314](../../sdd/spec/agents.md#req-agent-314-chat-composer-branding), the empty composer displays “What would you like to do? Use / for commands, @ for files and # for models...” and exposes the same accessible hint and the name “Message Codeflare”.
 
 In a disposable Git workspace, use one tracked and one untracked, non-ignored file with the same name prefix. From an empty focused editor, type `@` and that prefix. Only the tracked file should appear.
 

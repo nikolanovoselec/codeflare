@@ -145,10 +145,10 @@ try {
           || Math.abs(userRow.getBoundingClientRect().width - agentRow.getBoundingClientRect().width) > 1) {
         throw Error('Vibe turns must have full-width rows, mirrored square accent edges, and separation');
       }
-      for (const [accent, complement] of [['#00baff', '#ff4500'], ['#ff0000', '#00ffff']]) {
+      for (const accent of ['#00baff', '#ff0000']) {
         chat.style.setProperty('--codeflare-prompt-focus', accent);
-        if (color(user.borderRightColor) !== color(accent) || color(agent.borderLeftColor) !== color(complement)) {
-          throw Error('Transcript edges must follow accent changes while the same rows are open');
+        if (color(user.borderRightColor) !== color(accent) || color(agent.borderLeftColor) !== color('#818181')) {
+          throw Error('The user edge must follow the accent while the agent edge stays gray');
         }
       }
       chat.style.removeProperty('--codeflare-prompt-focus');
@@ -157,8 +157,10 @@ try {
     await Promise.all(speakers.map(([text]) => text.updateComplete));
     function checkText(shadow, selector, alignment) {
       const text = shadow.querySelector(selector);
-      if (!text?.checkVisibility() || !text.textContent.trim() || getComputedStyle(text).textAlign !== alignment) {
-        throw Error('Visible Vibe ' + selector + ' text must align ' + alignment);
+      const style = text && getComputedStyle(text);
+      if (!text?.checkVisibility() || !text.textContent.trim() || style.textAlign !== alignment
+          || style.fontSize !== '14px' || style.fontWeight !== '400' || style.color !== 'rgb(232, 232, 232)') {
+        throw Error('Visible Vibe ' + selector + ' text must align ' + alignment + ' and use regular soft-white type');
       }
     }
     for (const [text, alignment] of speakers) {
@@ -195,9 +197,39 @@ try {
     const reply = root.querySelector('article[data-speaker="assistant"]');
     if (!prompt || !activity || !reply) throw Error('Expected prompt, collapsed activity, and reply in the transcript');
     const viewport = root.querySelector('.chat');
+    const noticeArea = document.body.appendChild(document.createElement('notification-area'));
+    noticeArea.groups = [{ items: [], discardedCount: 1 }];
+    await noticeArea.updateComplete;
+    const noticeRoot = noticeArea.shadowRoot;
+    noticeRoot.adoptedStyleSheets = [...noticeRoot.adoptedStyleSheets, theme, sheet];
+    const noticeHeader = noticeRoot.querySelector('.notification-header');
+    const title = getComputedStyle(noticeHeader.querySelector('.notification-heading'));
+    const summary = activity.querySelector('summary');
+    const disclosure = getComputedStyle(summary.querySelector('.label'));
+    const detail = getComputedStyle(summary.querySelector('span:last-child'));
+    if (getComputedStyle(viewport).scrollbarWidth !== 'none' || getComputedStyle(viewport).overflowY !== 'auto'
+        || getComputedStyle(activity).borderLeftWidth !== '0px'
+        || getComputedStyle(summary).backgroundColor !== getComputedStyle(noticeHeader).backgroundColor
+        || [title, disclosure].some(style => style.fontSize !== '14px' || style.fontWeight !== '400' || style.color !== 'rgb(188, 188, 188)')
+        || detail.color !== 'rgb(146, 146, 146)') {
+      throw Error('Vibe must keep a scrollable transcript with quiet matching event and notification bars');
+    }
+    noticeArea.remove();
+    chat.style.blockSize = '120px';
+    viewport.scrollTop = 40;
+    if (viewport.scrollTop <= 0) throw Error('Transcript still scrolls when the scrollbar is hidden');
+    viewport.scrollTop = 0;
+    chat.style.removeProperty('block-size');
     for (const width of [390, 1000]) {
       chat.style.inlineSize = width + 'px';
       const p = prompt.getBoundingClientRect(), a = activity.getBoundingClientRect(), r = reply.getBoundingClientRect();
+      const menuBounds = row => row.querySelector('pi-message-actions-menu').getBoundingClientRect();
+      const userMenu = menuBounds(prompt), agentMenu = menuBounds(reply);
+      if (userMenu.right > prompt.querySelector('formatted-text').getBoundingClientRect().left
+          || userMenu.left > p.left + 20 || agentMenu.right < r.right - 20
+          || Math.abs((p.bottom - userMenu.bottom) - (r.bottom - agentMenu.bottom)) > 1) {
+        throw Error('Message menus must share their bottom offset and leave the wrapped user text clear at ' + width + 'px');
+      }
       if (Math.abs(chat.getBoundingClientRect().width - width) > 1 || Math.abs(p.width - viewport.clientWidth) > 1
           || viewport.scrollWidth > viewport.clientWidth + 1 || Math.abs(r.width - p.width) > 1 || Math.abs(r.left - p.left) > 1
           || a.top <= p.bottom || Math.abs(r.top - a.bottom) > 1 || activity.open) {
@@ -213,7 +245,11 @@ try {
     const headingRoot = headingText.shadowRoot;
     headingRoot.adoptedStyleSheets = [...headingRoot.adoptedStyleSheets, sheet];
     for (let frame = 0; frame < 60 && !headingRoot.querySelector('h1'); frame++) await new Promise(requestAnimationFrame);
-    assertTextSize(headingRoot.querySelector('h1'), 'rendered Markdown heading');
+    const heading = headingRoot.querySelector('h1');
+    assertTextSize(heading, 'rendered Markdown heading');
+    if (getComputedStyle(heading).fontWeight !== '600' || getComputedStyle(heading).color !== 'rgb(232, 232, 232)') {
+      throw Error('Content headings must be semibold in the same soft white as messages');
+    }
     chat.style.removeProperty('inline-size');
     chat.messages = messages;
     chat.messageTotal = messages.length;
@@ -224,6 +260,20 @@ try {
   }
   const typeStatus = { model: { id: 'fixture-model', provider: 'fixture' }, thinkingLevel: 'off',
     tokens: { input: 100, output: 30 }, contextUsage: { percent: 5, contextWindow: 2600 }, cost: 0, pendingMessageCount: 1 };
+  const layout = document.body.appendChild(document.createElement('conversation-layout'));
+  layout.activity = { phase: 'active', label: 'running tool', detail: 'bash' };
+  await layout.updateComplete;
+  const layoutRoot = layout.shadowRoot;
+  const dock = layoutRoot.querySelector('.activity-dock');
+  const dockTop = dock.getBoundingClientRect().top - layout.getBoundingClientRect().top;
+  const dockHeight = dock.getBoundingClientRect().height;
+  layoutRoot.adoptedStyleSheets = [...layoutRoot.adoptedStyleSheets, sheet];
+  if (getComputedStyle(dock.querySelector('.activity-text')).fontSize !== '10px'
+      || Math.abs(dock.getBoundingClientRect().top - layout.getBoundingClientRect().top - dockTop) > 1
+      || Math.abs(dock.getBoundingClientRect().height - dockHeight) > 1) {
+    throw Error('Tool status must use 10px text without moving or resizing the dock vertically');
+  }
+  layout.remove();
   const composer = document.body.appendChild(document.createElement('prompt-editor'));
   const status = document.body.appendChild(document.createElement('status-bar'));
   composer.status = status.status = typeStatus;
@@ -558,8 +608,13 @@ try {
   for (const accent of ['rgb(0, 186, 255)', 'rgb(255, 120, 0)']) {
     document.documentElement.style.setProperty('--codeflare-prompt-focus', accent);
     const restingWidth = checkPromptOutline(accent, false);
+    const input = editor.querySelector('.cm-editor');
+    const restingBackground = getComputedStyle(input).backgroundColor;
     composer.focusInput();
-    if (checkPromptOutline(accent, true) <= restingWidth) throw Error('The prompt must still indicate keyboard focus');
+    if (restingWidth !== 2 || checkPromptOutline(accent, true) !== restingWidth
+        || getComputedStyle(input).backgroundColor === restingBackground) {
+      throw Error('Focus must remain visible without changing the 2px composer outline');
+    }
     editor.activeElement?.blur();
     checkPromptOutline(accent, false);
     if (getComputedStyle(prompt).borderColor !== restingBorder) throw Error('The prompt border must remain unchanged');
@@ -2256,6 +2311,23 @@ async function verifyStockTranscriptControls(child, origin) {
       assert.equal(reportSnapshots, 0, 'the live result was not supplied by a snapshot');
       await reload();
       await until('the questionnaire persists once after reloading the same conversation', questionnaireVisible, Boolean);
+      await until('questionnaire history uses title, body, and supporting type', () => page(`(() => {
+        const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view');
+        const parts = [...(chat?.shadowRoot?.querySelectorAll('formatted-text') ?? [])];
+        const summaries = parts.filter(part => part.checkVisibility()).map(part => part.shadowRoot?.querySelector('.enhanced-content'))
+          .filter(body => body?.querySelector('p')?.checkVisibility() && ['Choose a color?', 'What should we call it?'].some(text => body.textContent.includes(text)));
+        const matches = (el, weight, color) => {
+          const style = el && getComputedStyle(el);
+          return style?.fontSize === '14px' && style.fontWeight === weight && style.color === color;
+        };
+        return summaries.length === 2 && summaries.every(body => {
+          const question = body.querySelector('p');
+          const label = question?.querySelector('em');
+          return matches(body.querySelector('h3'), '600', 'rgb(232, 232, 232)')
+            && matches(question, '400', 'rgb(232, 232, 232)') && !question.querySelector('strong')
+            && matches(label, '400', 'rgb(188, 188, 188)') && getComputedStyle(label).fontStyle === 'normal';
+        });
+      })()`), Boolean);
       await until('the committed triage report renders once after reconnect', tableVisible, view => view?.ready && view.reports === 1 && view.hasDecision);
     } finally {
       reviewTriageFixture = false;
@@ -2452,13 +2524,14 @@ async function verifyGatewayModelLabels(page, until) {
   const button = `${app}?.querySelector('prompt-editor')?.shadowRoot?.querySelector('.select-model:not(:disabled)')`;
   await until('model picker control', () => page(`Boolean(${button})`), Boolean);
   const editor = `${app}?.querySelector('prompt-editor')?.shadowRoot`;
-  const hint = 'What would you like to do?';
+  const hint = 'What would you like to do? Use / for commands, @ for files and # for models...';
   const composerLabels = await until('Codeflare composer copy', () => page(`[
     (() => {
       const content = ${editor}?.querySelector('.cm-content[data-empty]');
       if (!content) return null;
       const hintStyle = getComputedStyle(content, '::before');
-      return hintStyle.fontSize === '14px' ? hintStyle.content.slice(1, -1) : null;
+      return hintStyle.fontSize === '14px' && hintStyle.color === 'rgb(146, 146, 146)'
+        ? hintStyle.content.slice(1, -1) : null;
     })(),
     ${editor}?.querySelector('.cm-content')?.getAttribute('aria-placeholder'),
     ${editor}?.querySelector('.cm-content')?.getAttribute('aria-label'),
