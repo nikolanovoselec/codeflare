@@ -129,6 +129,8 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
   let closed = false;
   let sampledSnapshotAttachment: string | undefined;
   const privateInputMutations = new Set<string>();
+  // Retain only request identities, never values. An attachment change is not settlement.
+  const unconfirmedPrivateSaves = new Set<string>();
   const sockets = new Set<WebSocket>();
   runtime.onRevokeAttachment(() => {
     for (const socket of sockets) socket.terminate();
@@ -317,6 +319,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     let privateDeadline: AbortSignal | undefined;
     let cleanupDetachedDialog: (() => void) | undefined;
     let privateInputLock: string | undefined;
+    let privateSaveKey: string | undefined;
     try {
       let body: string | undefined;
       let commandName: string | undefined;
@@ -348,6 +351,10 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         }
         if (submit && typeof input.confirmedDestination === 'string' && typeof input.sessionId === 'string') {
           const { sessionId, requestId } = input;
+          privateSaveKey = `${sessionId}:${requestId.toLowerCase()}`;
+          if (unconfirmedPrivateSaves.has(privateSaveKey)) {
+            send(res, 409, { error: 'Private input Save is unconfirmed; check status instead' }); return;
+          }
           privateSave = { sessionId, requestId, destination: input.confirmedDestination,
             statusBody: JSON.stringify({ ...data, input: { sessionId, requestId } }) };
         }
@@ -609,6 +616,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         }
       });
     } catch (error) {
+      if (privateSaveKey && dispatched && !upstreamSettled) unconfirmedPrivateSaves.add(privateSaveKey);
       // Cancelling fetch is not proof that sessiond cancelled getOrOpen or
       // accepted work. Preserve exclusivity even if the private hop timed out.
       if (!detachedDeadlineReached && writerUncertainty && dispatched && !upstreamSettled && !startup?.aborted) {

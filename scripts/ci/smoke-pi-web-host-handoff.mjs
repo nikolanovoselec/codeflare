@@ -1545,15 +1545,6 @@ export default function (pi) {
       assert.deepEqual(calls, expectedCalls, 'neither passive reads nor stale work replay a prompt');
       const forkPoint = (await command(200, '/tree')).tree.activeLeafId;
       assert.ok(forkPoint);
-      assert.equal((await prompt(seed)).accepted, true);
-      const alternateLeaf = await until('alternate branch has a persisted reply', async () => {
-        if (await writer() !== 'idle') return;
-        const last = JSON.parse(readFileSync(path, 'utf8').trimEnd().split('\n').at(-1));
-        if (last.id !== forkPoint && last.type === 'message' && text(last.message.content) === reply) return last.id;
-      });
-      await api(`${ref}/tree/navigate`, 200, { cwd, targetId: forkPoint, expectedLeafId: alternateLeaf, summary: { mode: 'none' } });
-      await until('Chat returns to the shared branch point', () => chat().leaf === forkPoint);
-      expectedCalls.push(seed);
       let secretReachedLogs = false;
       const logMethods = ['log', 'info', 'warn', 'error'];
       const previousLogMethods = logMethods.map(method => console[method]);
@@ -1567,7 +1558,24 @@ export default function (pi) {
         assert.equal(secretReachedLogs, false, 'the captured Host console output must not contain the value');
       }
       expectedCalls.push(privatePrompt, privateFollowUp, collisionPrompt, collisionFollowUp);
-      const activeWriter = chat();
+      const selectedBranchLeaf = (await command(200, '/tree')).tree.activeLeafId;
+      assert.ok(selectedBranchLeaf && selectedBranchLeaf !== forkPoint);
+      await api(`${ref}/tree/navigate`, 200, { cwd, targetId: forkPoint, expectedLeafId: selectedBranchLeaf, summary: { mode: 'none' } });
+      await until('Chat returns to the shared branch point', () => chat().leaf === forkPoint);
+      assert.equal((await prompt(seed)).accepted, true);
+      const alternateLeaf = await until('alternate branch has a persisted reply', async () => {
+        if (await writer() !== 'idle') return;
+        const last = JSON.parse(readFileSync(path, 'utf8').trimEnd().split('\n').at(-1));
+        if (last.id !== forkPoint && last.type === 'message' && text(last.message.content) === reply) return last.id;
+      });
+      await api(`${ref}/tree/navigate`, 200, { cwd, targetId: selectedBranchLeaf, expectedLeafId: alternateLeaf, summary: { mode: 'none' } });
+      const activeWriter = await until('Chat selects the off-tail branch before Stop', () => {
+        const report = chat();
+        return report.leaf === selectedBranchLeaf && report.idle && report;
+      });
+      assert.equal(JSON.parse(readFileSync(path, 'utf8').trimEnd().split('\n').at(-1)).id, alternateLeaf,
+        'the selected leaf is not the physical tail before release');
+      expectedCalls.push(seed);
       await proxy.close();
       const selected = chat();
       assert.deepEqual(identity(selected), identity(activeWriter));
@@ -1575,6 +1583,7 @@ export default function (pi) {
       assert.equal(selected.released, true, 'graceful Stop proves retirement of the committed writer');
       const savedEntries = readFileSync(path, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line));
       assert.equal(selected.leaf, savedEntries.at(-1).id, 'release receipt agrees with the persisted transcript tail');
+      assert.equal(savedEntries.at(-1).parentId, selectedBranchLeaf, 'release persists a leaf on the chosen off-tail branch');
       assert.ok(savedEntries.some(entry => entry.type === 'message' && text(entry.message.content) === privateOutcomeMarker),
         'the persisted transcript contains the non-secret outcome marker');
       assert.equal(readFileSync(bindingFile, 'utf8'), `${id}\n`);
@@ -1620,6 +1629,7 @@ export default function (pi) {
         assert.equal(restoredTree.type, 'tree');
         assert.equal(restoredTree.tree.activeLeafId, selected.leaf, 'fresh Chat restores the exact released leaf');
         assert.ok(restoredTree.tree.nodes.some(node => node.id === alternateLeaf), 'the sibling leaf remains in the same transcript');
+        assert.ok(restoredTree.tree.activePathIds.includes(selectedBranchLeaf), 'the restored leaf descends from the chosen branch');
         assert.ok(!restoredTree.tree.activePathIds.includes(alternateLeaf), 'fresh Chat did not select the sibling branch');
         assert.equal(resumed.ready, true);
         const rows = await get(`${dest.pathname.slice(0, -1)}/api/sessions?${query}`);
@@ -1663,7 +1673,7 @@ export default function (pi) {
           return req;
         };
         try {
-          for (const [result, flags, expected, refreshesActivity] of unexpectedStatus ? [[{}, {}, 503, false]] : [
+          for (const [result, flags, expected, refreshesActivity] of unexpectedStatus ? [[{ status: 'saved' }, { delivered: false }, 503, false]] : [
             [{ status: 'saved' }, { delivered: false }, 200, true],
             [{ status: 'waiting' }, { unavailable: true }, 200, false],
             [{ status: 'saved' }, { active: true }, 200, false],
@@ -1676,12 +1686,18 @@ export default function (pi) {
             const activityBefore = invalidReceiptActivity.getActivityInfo(null).lastInputAt;
             if (refreshesActivity) await delay(2);
             replyFields = { record: { ...record, requestId, ...result }, ...flags };
-            const response = await call(`${pathname.slice(0, -1)}${backend}/submit`, expected, {
-              revision: 'synthetic-receipt', scope: 'workspace', projectId, workspaceId,
-              input: { sessionId: id, requestId, confirmedDestination: record.destination, secret },
-            });
+            const base = `${pathname.slice(0, -1)}${backend}`;
+            const envelope = { revision: 'synthetic-receipt', scope: 'workspace', projectId, workspaceId };
+            const submitBody = { ...envelope, input: { sessionId: id, requestId, confirmedDestination: record.destination, secret } };
+            const response = await call(`${base}/submit`, expected, submitBody);
             assert.deepEqual(response, expected === 200 ? replyFields : { error: 'Chat service unavailable' });
             assert.equal(submits, before + 1, 'each case dispatches exactly one Submit');
+            if (unexpectedStatus) {
+              const status = await call(`${base}/status`, 200, { ...envelope, input: { sessionId: id, requestId } });
+              assert.deepEqual(status, { record: { ...record, requestId, status: 'waiting' }, active: false });
+              await call(`${base}/submit`, 409, submitBody);
+              assert.equal(submits, before + 1, 'an inactive waiting status cannot authorize a second upstream Submit');
+            }
             const activityAfter = invalidReceiptActivity.getActivityInfo(null).lastInputAt;
             if (refreshesActivity) {
               assert.ok(activityAfter > activityBefore, 'a confirmed Save refreshes idle activity even without notification');
