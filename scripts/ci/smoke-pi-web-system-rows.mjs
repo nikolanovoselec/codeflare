@@ -2589,10 +2589,13 @@ async function applyFixtureGraphite(page) {
 
 async function verifyVibeComposerHint(page, send, until) {
   const host = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('prompt-editor')";
+  const emptyContent = `${host}?.shadowRoot?.querySelector('.cm-content[data-empty]')`;
+  const narrowPane = `(${host}).style.setProperty('inline-size', '320px')`;
+  new Script(narrowPane, { filename: 'vibe-narrow-pane.fixture.js' });
   const hint = 'What would you like to do? Use / for commands, @ for files and # for models...';
   const probe = () => page(`(() => {
     const editor = ${host};
-    const content = editor?.shadowRoot?.querySelector('.cm-content[data-empty]');
+    const content = ${emptyContent};
     if (!content) return null;
     const style = getComputedStyle(content, '::before');
     const copy = style.content.slice(1, -1);
@@ -2607,23 +2610,85 @@ async function verifyVibeComposerHint(page, send, until) {
     probe.remove();
     const contentStyle = getComputedStyle(content);
     const availableHeight = content.clientHeight - parseFloat(contentStyle.paddingTop) - parseFloat(contentStyle.paddingBottom);
+    const scroller = content.closest('.cm-scroller');
+    const scrollBounds = scroller.getBoundingClientRect();
+    const top = scrollBounds.top + scroller.clientTop;
+    const left = scrollBounds.left + scroller.clientLeft;
+    const editorBounds = content.closest('.cm-editor').getBoundingClientRect();
+    const clip = [Math.max(left, editorBounds.left), Math.max(top, editorBounds.top),
+      Math.min(left + scroller.clientWidth, editorBounds.right), Math.min(top + scroller.clientHeight, editorBounds.bottom)];
     const attach = editor.shadowRoot.querySelector('[data-composer-action="attach"]').getBoundingClientRect();
     const bounds = content.getBoundingClientRect();
-    const hintRight = bounds.left + parseFloat(contentStyle.paddingLeft) + width;
     return { copy, accessibleHint: content.getAttribute('aria-placeholder'), name: content.getAttribute('aria-label'),
       size: style.fontSize, weight: style.fontWeight, color: style.color, clamp: style.webkitLineClamp,
       visible: content.checkVisibility() && style.visibility === 'visible' && style.display !== 'none'
         && style.opacity !== '0',
-      width, height, neededHeight, availableHeight, clearsAttach: hintRight <= attach.left + 1,
+      width, height, neededHeight, availableHeight, clip, atRest: scroller.scrollTop === 0 && scroller.scrollLeft === 0,
+      attachLeft: attach.left, contentOrigin: [bounds.left, bounds.top], lineHeight: parseFloat(contentStyle.lineHeight),
       paneWidth: editor.getBoundingClientRect().width, viewportWidth: innerWidth };
   })()`);
+  // DOM exposes a layout box for generated content that page JavaScript cannot query.
+  async function hintBounds(contentOrigin) {
+    const { result } = await send('Runtime.evaluate', { expression: emptyContent });
+    assert.ok(result.objectId, 'Locate the empty composer for its rendered hint box');
+    try {
+      const { node } = await send('DOM.describeNode', { objectId: result.objectId, depth: 1 });
+      const hint = node.pseudoElements?.find(pseudo => pseudo.pseudoType === 'before');
+      assert.ok(hint, 'The empty composer must have a rendered hint pseudo-element');
+      const { model: contentModel } = await send('DOM.getBoxModel', { objectId: result.objectId });
+      const { model: hintModel } = await send('DOM.getBoxModel', { backendNodeId: hint.backendNodeId });
+      // Convert the protocol quad to the same viewport coordinates as the clipping rect.
+      const box = hintModel.border.map((value, i) => value - contentModel.border[i % 2] + contentOrigin[i % 2]);
+      return [Math.min(box[0], box[2], box[4], box[6]), Math.min(box[1], box[3], box[5], box[7]),
+        Math.max(box[0], box[2], box[4], box[6]), Math.max(box[1], box[3], box[5], box[7])];
+    } finally { await send('Runtime.releaseObject', { objectId: result.objectId }); }
+  }
   async function checkHint(label) {
     const result = await until(label + ': branded placeholder', probe, value => value?.accessibleHint === hint);
     assert.deepEqual([result.copy, result.accessibleHint, result.name], [hint, hint, 'Message Codeflare'], label + ': visible and accessible copy');
     assert.deepEqual([result.size, result.weight, result.color], ['14px', '400', 'rgb(146, 146, 146)'], label + ': dim regular 14px type');
-    assert.ok(result.visible && result.clamp === 'none' && result.width > 0 && result.height >= result.neededHeight - 1
-      && result.height <= result.availableHeight + 1 && result.clearsAttach, label + ': full hint fits without clipping ' + JSON.stringify(result));
-    return result;
+    const bounds = await hintBounds(result.contentOrigin);
+    assert.ok(result.visible && result.atRest && result.clamp === 'none' && result.width > 0
+      && result.height >= result.neededHeight - 1 && result.height <= result.availableHeight + 1
+      && bounds.every((edge, i) => i < 2 ? edge >= result.clip[i] - 1 : edge <= result.clip[i] + 1)
+      && bounds[2] <= result.attachLeft + 1, label + ': full hint fits inside the editor without clipping '
+      + JSON.stringify({ ...result, bounds }));
+    return { ...result, bounds };
+  }
+  async function checkNarrowCaret() {
+    await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    try {
+      await page(`(${host}).focusInput()`);
+      const focused = await checkHint('Focused narrow composer');
+      const [left, top, right, bottom] = focused.clip;
+      const [hintLeft, hintTop] = focused.bounds;
+      await until('Visible caret on the first hint line', () => page(`(() => {
+        const editor = ${host};
+        const content = ${emptyContent};
+        const cursor = editor.shadowRoot.querySelector('.cm-cursor-primary');
+        if (editor.shadowRoot.activeElement !== content || !cursor?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return null;
+        const style = getComputedStyle(cursor);
+        if (parseFloat(style.borderLeftWidth) <= 0 || style.borderLeftColor === 'rgba(0, 0, 0, 0)') return null;
+        const { left, top, right, bottom, height } = cursor.getBoundingClientRect();
+        return { left, top, right, bottom, height };
+      })()`), caret => caret?.height > 0 && caret.left >= left - 1 && caret.right <= right + 1
+        && caret.top >= top - 1 && caret.bottom <= bottom + 1 && Math.abs(caret.left - hintLeft) <= 2
+        && caret.top >= hintTop - 2 && caret.bottom <= hintTop + focused.lineHeight + 2);
+      await send('Input.insertText', { text: 'x' });
+      await until('First typed character replaces the hint', () => page(`(() => {
+        const content = (${host}).shadowRoot.querySelector('.cm-content:not([data-empty])');
+        const line = content?.querySelector('.cm-line');
+        return line?.checkVisibility() && line.textContent === 'x'
+          && ['none', 'normal'].includes(getComputedStyle(content, '::before').content);
+      })()`), Boolean);
+      const backspace = { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 };
+      await send('Input.dispatchKeyEvent', { ...backspace, type: 'keyDown' });
+      await send('Input.dispatchKeyEvent', { ...backspace, type: 'keyUp' });
+      await checkHint('Narrow hint returns after clearing the draft');
+    } finally {
+      await page(`(${host}).shadowRoot.activeElement?.blur()`);
+      await send('Emulation.setFocusEmulationEnabled', { enabled: false });
+    }
   }
   await checkHint('Vibe composer');
   try {
@@ -2634,12 +2699,13 @@ async function verifyVibeComposerHint(page, send, until) {
       assert.ok(result.paneWidth <= width);
     }
     await send('Emulation.setDeviceMetricsOverride', { width: 1080, height: 844, deviceScaleFactor: 1, mobile: false });
-    await page(`${host}.style.inlineSize = '320px'`);
+    await page(narrowPane);
     const result = await checkHint('Narrow pane in a wide viewport');
     assert.equal(result.viewportWidth, 1080);
     assert.ok(Math.abs(result.paneWidth - 320) <= 1);
+    await checkNarrowCaret();
   } finally {
-    await page(`${host}.style.removeProperty('inline-size')`);
+    await page(`(${host}).style.removeProperty('inline-size')`);
     await send('Emulation.clearDeviceMetricsOverride');
   }
 }
