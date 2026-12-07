@@ -7,7 +7,7 @@
     "@gotgenes/pi-subagents": "26.0.0",
     "@juicesharp/rpiv-advisor": "2.15.0",
     "@juicesharp/rpiv-ask-user-question": "2.15.0",
-    "@juicesharp/rpiv-todo": "2.15.0",
+    "@juicesharp/rpiv-todo": "2.16.0",
     "@narumitw/pi-goal": "0.55.5",
     "@narumitw/pi-plan-mode": "0.62.0",
     "context-mode": "2.2.4",
