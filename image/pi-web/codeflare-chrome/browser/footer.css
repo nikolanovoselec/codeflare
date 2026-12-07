@@ -46,7 +46,8 @@
 :host(prompt-editor) .select-model,
 :host(chat-view) .tool-line > .ui-transcript-heading,
 :host(formatted-text) :is(h1, h2, h3, h4, h5, h6, code),
-:host(session-notices-panel) .mode-hint,
+:host(prompt-editor) .mode-hint,
+:host(session-notices-panel) :is(.session-warning-source, .session-warning-path),
 :host(conversation-layout) .activity-dock,
 :host(status-bar) .bar > span {
   font-size: 14px;

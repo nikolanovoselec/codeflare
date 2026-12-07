@@ -222,9 +222,10 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - With empty Chat and both side panes closed, rotate a phone from landscape to portrait without opening the keyboard.
 - In portrait, the compact panel stays centered and edge to edge, with a gray outline and the complete copyright and context footer visible. The footer must not require a keyboard cycle.
 - At 641 CSS px, verify the centered header and frame return.
-- For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), check a long prompt and reply at phone and desktop widths. Both stay full-width. The tinted prompt aligns right; the untinted reply aligns left.
+- For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), check a long prompt and reply at phone and desktop widths. Both stay full-width. The prompt has the Codeflare `#00baff30` tint and aligns right; the untinted reply aligns left.
+- The [packaged browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks visible pending source and rendered prose separately, without requiring a source flash. It samples typography; the manual check covers all listed surfaces.
 - Check equal-width, square, full-height accent edges: right for prompts, left for replies. The gap comes before a collapsed events row, not between events and the reply.
-- For [Vibe text size](../../sdd/spec/agents.md#req-agent-322-vibe-text-size), check 14 CSS px in the header, tabs, notices, transcript, expanded events and Message Info, composer and footer. Repeat these presentation checks with Codeflare and a stock theme.
+- For [Vibe text size](../../sdd/spec/agents.md#req-agent-322-vibe-text-size), check 14 CSS px in the header, tabs, notices, transcript, expanded events and Message Info, composer and footer. Include shell and compaction hints and notice sources and paths.
 - Above the phone breakpoint, compare workspace widths of 760 and 761 CSS px at a height above 480 px. Expect 12 px gutters plus safe-area insets at 760 px and proportional sizing at 761 px.
 - With workspace width above 760 px, compare workspace heights of 480 and 481 CSS px. Expect gutters at 480 px and proportional sizing at 481 px. Both cases retain the size caps.
 - In the narrower header, verify Profile overflow actions and keyboard focus remain usable. Select Code and verify focus returns to the same mode trigger once Code attaches.
