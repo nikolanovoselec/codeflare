@@ -401,8 +401,10 @@ test('REQ-AGENT-053: a resume does not announce a superseded run as live progres
   earlier.status = 'completed';
   h.finish(agent, earlier);
   earlier.replaced = true;
+  await h.toolBatch('resume returned while the new run is active');
+  assert.deepEqual(h.sent, [], 'no superseded announcement reaches the parent');
   h.finish(agent, record('latest', { result: 'Current run completed' }));
-  await h.toolBatch('resume returned');
+  await h.toolBatch('current run completed');
   assert.deepEqual(announcements(h.nextModelMessages()), [completion('resumed', 'Current run completed')]);
   assert.equal(h.sent[0].message.display, false);
 });
