@@ -95,9 +95,9 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
         engines: { node: '>=20.18.1' },
       });
       assert.deepEqual(lock.packages['node_modules/vendor-8/node_modules/undici'], {
-        version: '8.13.1',
-        resolved: 'https://registry.npmjs.org/undici/-/undici-8.13.1.tgz',
-        integrity: 'sha512-Kt7EaPjh0s93lJH/PmW3d5rhkcpUa6fS3jqZ7+YGxNd9L7Xy/i827xe4C2uhhq+pJebM4tQOl5AgHmW11G5Skg==',
+        version: '8.14.0',
+        resolved: 'https://registry.npmjs.org/undici/-/undici-8.14.0.tgz',
+        integrity: 'sha512-MqM6wqORYo0jb1WFUwFKZTFWFz6VeBMPj9op5Hq+RvlrQjISQCyLEfx5+/iqOLWC/LL1HliJ5t0NP1BgYpXeVQ==',
         license: 'MIT',
         engines: { node: '>=22.19.0' },
         dev: true,
