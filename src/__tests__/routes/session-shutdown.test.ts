@@ -1710,7 +1710,14 @@ it.each(['first diagnostic write', 'terminal transition'] as const)('REQ-SESSION
     }));
     const stopped = await repository.getSession(f.owner, a);
     const status = await f.app().request(`${f.path(a)}/status`);
-    expect(await status.json()).not.toHaveProperty('mergeDiagnostic');
+    expect(status.status).toBe(200);
+    const ownerStatus = await status.json() as { session: { sessionId: string } };
+    expect(ownerStatus).toMatchObject({
+      session: { sessionId: a }, status: 'stopped', shutdownPhase: 'memory-not-merged', mergeFailure: 'default-model',
+    });
+    expect(ownerStatus).not.toHaveProperty('mergeDiagnostic');
+    expect(ownerStatus.session).not.toHaveProperty('mergeDiagnostic');
+    expect(ownerStatus.session).not.toHaveProperty('shutdown');
     const catalog = await f.app().request('/api/sessions');
     const { sessions } = await catalog.json() as { sessions: { id: string }[] };
     const listed = sessions.find(session => session.id === a);
