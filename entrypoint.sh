@@ -4110,7 +4110,7 @@ const required = [
   // independently of the context-mode toggle — toggling /ctx never disables them.
   'npm:@juicesharp/rpiv-advisor@2.15.0',
   'npm:@juicesharp/rpiv-ask-user-question@2.15.0',
-  'npm:@juicesharp/rpiv-todo@2.15.0',
+  'npm:@juicesharp/rpiv-todo@2.16.0',
   'npm:pi-web-access@0.48.0',
   'npm:pi-mcp-adapter@7.0.1',
   'npm:pi-evaluate@0.1.5',
