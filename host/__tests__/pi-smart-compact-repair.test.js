@@ -70,11 +70,11 @@ async function createFixture(t) {
   symlinkSync(deps, join(temp, 'node_modules'), 'dir');
   const path = join(pkg, 'dist/index.mjs');
   const code = readFileSync(entry, 'utf8');
-  const symbols = 'summarizeConversation, verifyAndPatch, assembleFallback, makeTokenEstimator, createServices, resolveCallBudget, BudgetGuard, PROFILES, notifySummaryFallback, summarySourceOf';
+  const symbols = 'summarizeConversation, verifyAndPatch, assembleFallback, makeTokenEstimator, createServices, resolveCallBudget, BudgetGuard, PROFILES, notifySummaryFallback, summarySourceOf, previewMergedContinuity';
   writeFileSync(path, `${code}\nexport {${symbols}};\n`);
   const { summarizeConversation, verifyAndPatch, assembleFallback, makeTokenEstimator,
     createServices, resolveModels, resolveCallBudget, BudgetGuard, PROFILES,
-    notifySummaryFallback, summarySourceOf } = await import(pathToFileURL(path).href);
+    notifySummaryFallback, summarySourceOf, previewMergedContinuity } = await import(pathToFileURL(path).href);
   assert.equal(resolveCallBudget(10, 'thorough', undefined, true), 4);
   const model = { provider: 'openai-codex', id: 'fixture-active', api: 'openai-codex-responses', contextWindow: 500_000, maxTokens: 32_000 };
   const ctx = { cwd: temp, hasUI: false, model, modelRegistry: {
@@ -98,11 +98,11 @@ async function createFixture(t) {
     stopReason: 'stop', usage: { input: 100, output: 50, totalTokens: 150 } });
   async function run(name, draft, repairs, {
     size = 8, batchMaxTokens = 400, singlePass = false, automatic = true, truncateFirstBatch = false,
-    maxCalls = config.maxLlmCalls,
+    maxCalls = config.maxLlmCalls, constraints = extraction.constraints, previousState = null,
   } = {}) {
     const messages = Array.from({ length: size }, (_, index) => ({ role: 'user', timestamp: 100 + index,
       content: [{ type: 'text', text: `fixture-msg-${index} ${texts[index % texts.length]} ${'history '.repeat(60)}` }] }));
-    const facts = { ...extraction, messageCount: size, topics: messages.map((_, index) => ({
+    const facts = { ...extraction, constraints, messageCount: size, topics: messages.map((_, index) => ({
       startIndex: index, endIndex: index, primaryFile: null, type: 'implementation', errorDensity: 0,
     })) };
     const covered = new Set();
@@ -133,7 +133,8 @@ async function createFixture(t) {
       estimator: makeTokenEstimator(sumModel.provider, sumModel.id, services.tokenCalibration),
       notify: () => {}, vlog: () => {},
       phaseTimings: [], llmMessages: messages, currentKeptEntryIds: messages.map((_, i) => `message-${i}`),
-      extraction: facts, verificationContinuity: null, convText: messages.map(m => m.content[0].text).join('\n'),
+      extraction: facts, verificationContinuity: previousState && previewMergedContinuity(facts, previousState, []),
+      convText: messages.map(m => m.content[0].text).join('\n'),
       convTokens: singlePass ? 10_000 : 50_000, prevContext: '', projectCtx: '', sessionId: name,
       summaryModel: sumModel, segModel, verifyModel, modelLabel: `${sumModel.provider}/${sumModel.id}`,
       summaryAuth: { apiKey: 'fixture-only' }, segAuth: { apiKey: 'fixture-only' }, verifyAuth: { apiKey: 'fixture-only' },
@@ -180,7 +181,26 @@ test('REQ-AGENT-222: automatic Smart Compact protects synthesis and up to two re
   }), { repairs: 1, calls: 7, covered: 18, floor: false });
 });
 
-test('REQ-AGENT-222 AC6: verified fallback warns after consecutive applications', async t => {
+test('REQ-AGENT-222 AC6: returns only a verified deterministic fallback', async t => {
+  const { run, inadequate } = await createFixture(t);
+  const accepted = await run('verified-floor', inadequate, [inadequate, inadequate]);
+  assert.deepEqual(accepted.result, { repairs: 2, calls: 4, covered: 8, floor: true });
+
+  // Conflicting evidence from the pinned upstream verification fixture.
+  const draft = '## Goal\nRelease\n## Constraints & Preferences\n- undecided\n## Progress\n- working\n## Critical Context\n- none';
+  await assert.rejects(run('rejected-floor', draft, [draft, draft], {
+    constraints: [{ index: 1, text: 'Must publish stable now', category: 'requirement', confidence: 1 }],
+    previousState: {
+      goal: null, decisions: [], constraints: [
+        { id: 'c1', text: 'Do not publish stable', category: 'prohibition', confidence: 1 },
+      ],
+      modifiedFiles: [], readFiles: [], deletedFiles: [], unresolvedErrors: [], resolvedErrors: [],
+      openLoops: [], topics: [], nextActions: [], criticalContext: [], sessionType: 'implementation',
+    },
+  }), { name: 'VerificationGateError', stage: 'post-synthesis' });
+});
+
+test('REQ-AGENT-222 AC7: notifier warns with simulated consecutive applied fallback history', async t => {
   const { run, inadequate, notifySummaryFallback } = await createFixture(t);
   const firstFallback = await run('inadequate-repairs', inadequate, [inadequate, inadequate]);
   const secondFallback = await run('still-inadequate', inadequate, [inadequate, inadequate]);

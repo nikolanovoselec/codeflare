@@ -139,6 +139,7 @@ describe('deployment container image input hash', () => {
       'scripts/qualify-context-mode.mjs',
       'scripts/patch-chrome-devtools-timeouts.mjs',
       'scripts/patch-pi-hermes-live-index.mjs',
+      'scripts/patch-pi-smart-compact-repair.mjs',
       'scripts/hermes-live-index.mjs',
       'scripts/hermes-live-index-worker.mjs',
       'scripts/patch-pi-goal-review-control.mjs',
@@ -262,10 +263,15 @@ describe('deployment container image input hash', () => {
     const goalPatchTag = imageHashResult().tag;
     assert.notEqual(goalPatchTag, scriptTag);
 
+    write('scripts/patch-pi-smart-compact-repair.mjs', 'Smart Compact repair patch change\n');
+    commit('Smart Compact patch change');
+    const smartCompactPatchTag = imageHashResult().tag;
+    assert.notEqual(smartCompactPatchTag, goalPatchTag, 'changing the Smart Compact patch must invalidate image reuse');
+
     write('scripts/patch-pi-plan-mode-tool-policy.mjs', 'Plan Mode policy patch change\n');
     commit('Plan Mode patch change');
     const planPatchTag = imageHashResult().tag;
-    assert.notEqual(planPatchTag, goalPatchTag);
+    assert.notEqual(planPatchTag, smartCompactPatchTag);
 
     write('scripts/patch-pi-todo-loop-default-pause.mjs', 'Todo Loop default pause change\n');
     commit('Todo Loop default pause change');

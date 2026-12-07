@@ -120,13 +120,19 @@ Summary and segmentation use low thinking. Secret scrubbing, context hygiene, an
 
 Codeflare tests its registration, startup defaults, and settings preservation. These tests do not qualify upstream replacement decisions or live summary quality. See [REQ-AGENT-222](../../sdd/spec/agents.md#req-agent-222-pi-smart-compact-defaults) and [REQ-AGENT-223](../../sdd/spec/agents.md#req-agent-223-pi-smart-compact-settings-preservation).
 
-Smart Compact [10.9.0](../../preseed/agents/pi/package.json) runs with a Codeflare image patch. It gives mandatory synthesis and assembly first claim on the four automatic calls, then reserves up to two for verification repair ahead of optional exploration and retries. A valid draft needs no repair. If verification still rejects the draft, Smart Compact applies the deterministic fallback only if it passes verification. Consecutive applied fallbacks trigger the existing warning. Manual runs keep upstream behavior. <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::patchSmartCompact -->
+Smart Compact [10.9.0](../../preseed/agents/pi/package.json) runs with a Codeflare image patch. It gives mandatory synthesis and assembly first claim on the four automatic calls, then reserves up to two for verification repair ahead of optional exploration and retries. A valid draft needs no repair. Manual runs keep upstream behavior. <!-- @impl: scripts/patch-pi-smart-compact-repair.mjs::patchSmartCompact -->
 
 Bump Shadow Pins tests the exact locked candidate with the same patch. An unreviewed version or source mismatch fails before a bump branch or PR can be published. See [Pi preseed bump artifact coherence](../../sdd/spec/operations.md#req-ops-025-pi-preseed-bump-artifact-coherence).
 
 Existing local settings can contain the earlier `./packages/pi-smart-compact-10.6.2` registration (or its absolute agent-directory equivalent) alongside the managed npm package. Container startup treats this known location as the same identity and retains only the required npm registration before Pi discovery. The curated config factory repairs the same duplicate only when an npm declaration already exists, preserving its filters and all package/memory files. Because factories run after path selection, that repair applies to the next discovery/reload, not the current load; it never forces another reload. Custom paths, similarly named packages and local-only installations remain untouched ([single-installation contract](../../sdd/spec/agents.md#req-agent-222-pi-smart-compact-defaults), [safe migration contract](../../sdd/spec/agents.md#req-agent-223-pi-smart-compact-settings-preservation)).
 
 A compatible image must exist before publishing a curation release requiring a new package. This registration-only repair uses the existing runtime ABI and can publish without a new image, but boot-time prevention requires the corrected image. Source CI and publication do not establish installed or deployed acceptance; see [managed curation ownership and runtime compatibility](../lanes/preseed.md#managed-curation-ownership).
+
+### Pinned Smart Compact fallback and warning inspection
+
+For [REQ-AGENT-222 AC6–7](../../sdd/spec/agents.md#req-agent-222-pi-smart-compact-defaults), match the inspected release to the version and integrity in the [Pi lockfile](../../preseed/agents/pi/package-lock.json). Check that its [verifier](https://github.com/alpertarhan/pi-smart-compact/blob/v10.9.0/src/app/steps/verify.ts#L169-L236) returns a deterministic fallback only after that fallback passes verification and otherwise rejects compaction. Check that the [applied-result handler](https://github.com/alpertarhan/pi-smart-compact/blob/v10.9.0/src/index.ts#L599-L613) calls the [warning logic](https://github.com/alpertarhan/pi-smart-compact/blob/v10.9.0/src/ui/overlays.ts#L538-L564) after commit, and that the notifier warns on consecutive fallbacks. A mismatched release or missing linkage does not establish either behavior.
+
+The disposable suite checks verification and the notifier with simulated applied history. It does not exercise Pi transcript application or measure live summary quality.
 
 ## Goal
 
