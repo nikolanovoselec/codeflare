@@ -370,10 +370,10 @@ function stoppedCardGeneration(id: string, incoming: Pick<SessionWithStatus, 'st
 }
 
 function applyShutdownFields(index: number, incoming: BatchStatusResponse['statuses'][string], deferCloneRetirement = false): void {
-  const { shutdownPhase, pendingDelete, retryingMemory, snapshotUnavailable, mergeFailure } = incoming;
+  const { shutdownPhase, pendingDelete, retryingMemory, snapshotUnavailable, mergeDiagnostic, mergeFailure } = incoming;
   const session = state.sessions[index];
   const cardStoppedGeneration = stoppedCardGeneration(session.id, incoming, session.cardStoppedGeneration);
-  setState('sessions', index, { shutdownPhase, pendingDelete, retryingMemory, snapshotUnavailable, mergeFailure, cardStoppedGeneration });
+  setState('sessions', index, { shutdownPhase, pendingDelete, retryingMemory, snapshotUnavailable, mergeDiagnostic, mergeFailure, cardStoppedGeneration });
   reconcileMemoryRetry(session.id, session);
   reconcileAcceptedDelete(session.id, incoming);
   if (session.status !== 'initializing' && !isSessionInitializing(session.id)) {
@@ -1022,7 +1022,7 @@ function startSession(id: string, surface?: PiSurface, freshChat = false): Promi
             || (generation === current.generation && (current.revision === undefined || revision > current.revision)))) {
             const replacesGeneration = generation !== current.generation;
             setState('sessions', index, { generation, lifecycle: 'running', revision, effectivePiSurface, ...(replacesGeneration && {
-              shutdownPhase: undefined, pendingDelete: undefined, retryingMemory: undefined, snapshotUnavailable: undefined, mergeFailure: undefined,
+              shutdownPhase: undefined, pendingDelete: undefined, retryingMemory: undefined, snapshotUnavailable: undefined, mergeDiagnostic: undefined, mergeFailure: undefined,
               cardMisses: undefined,
             }) });
             if (replacesGeneration) {

@@ -82,7 +82,7 @@ Return only {} if acceptable, or a JSON object mapping affected file keys to lis
 Compare additions against the same file's retained entries for contradictions. Use a zero-based index into that file's delta for missing essential facts or explicit corrections, removed for lost unrelated facts, or added for unsupported, contradictory or misplaced claims. alreadyPresent lists delta indexes already in the current master; do not report those as missing unless the changes remove the fact. Lower-value omissions and style are not defects. No prose.\n${JSON.stringify(diffs)}`,
                 });
                 try { return JSON.parse(verdict) as unknown; }
-                catch { throw new HermesInferenceError('response-invalid'); }
+                catch { throw new HermesInferenceError('verdict-json-invalid'); }
               },
             });
           },

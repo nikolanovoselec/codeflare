@@ -220,6 +220,16 @@
   inset-block: var(--space-6) 44px;
 }
 
+.session-stat-card__merge-diagnostic {
+  display: block;
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.session-stat-card--recovery:has(.session-stat-card__merge-diagnostic) .session-stat-card__shutdown-notice {
+  position: static;
+}
+
 .session-stat-card__retry {
   position: relative;
   z-index: 2;

@@ -15,10 +15,10 @@ const route = { model: 'team-default', reasoning: 'off', contextWindow: 128000 }
 const nativeModel = 'gpt-5.4';
 const auth = { openai: { type: 'api_key', key: 'synthetic-user-key' } };
 
-function completion(model, answer) {
+function completion(model, answer, finish = 'stop') {
   const chunk = (delta, finish_reason) => ({ id: 'shutdown-fixture', object: 'chat.completion.chunk',
     created: 0, model, choices: [{ index: 0, delta, finish_reason }] });
-  return new Response([chunk({ role: 'assistant', content: answer }, null), chunk({}, 'stop')]
+  return new Response([chunk({ role: 'assistant', content: answer }, null), chunk({}, finish)]
     .map(value => `data: ${JSON.stringify(value)}\n\n`).join('') + 'data: [DONE]\n\n',
   { headers: { 'content-type': 'text/event-stream' } });
 }
@@ -204,7 +204,8 @@ for (const [reason, send] of [
   ['auth-rejected', async () => new Response('private upstream text', { status: 401 })],
   ['rate-limited', async () => new Response('private upstream text', { status: 429 })],
   ['upstream-unavailable', async () => new Response('private upstream text', { status: 503 })],
-  ['response-invalid', async () => completion(route.model, '')],
+  ['empty-response', async () => completion(route.model, '')],
+  ['output-truncated', async () => completion(route.model, 'partial output', 'length')],
 ]) {
   test(`REQ-SESSION-043: Hermes inference reports safe ${reason} without upstream text`, async t => {
     const f = await fixture(t);

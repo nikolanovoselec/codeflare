@@ -13,7 +13,23 @@ type Store<T> = Record<File, T>;
 type SavedSnapshot = { owner: string; sessionId: string; generation: number; intent: string; snapshotId: string };
 type MergeResult = { status: 'pending' | 'skipped' } | { status: 'merged'; receipt: { source: SavedSnapshot } };
 type MergeStage = 'snapshot-read' | 'delta-validation' | 'master-read' | 'inference' | 'candidate-validation' | 'master-write' | 'master-readback';
-export type HermesMergeDiagnostic = { stage: MergeStage | 'profile-read'; reason: 'failed' | 'deadline' | 'canceled' | 'baseline-missing' | 'default-model' | HermesInferenceError['reason'] };
+type InferenceStage = 'inference-edit' | 'inference-repair' | 'inference-verify' | 'inference-recheck';
+type VerdictFailure = 'verdict-not-object' | 'verdict-file-invalid' | 'verdict-issue-list-invalid' | 'verdict-issue-invalid'
+  | 'verdict-index-out-of-range' | 'verdict-issue-duplicate' | 'verdict-unresolved';
+export type HermesMergeDiagnostic = { stage: MergeStage | InferenceStage | 'profile-read'; reason: 'failed' | 'deadline' | 'canceled' | 'baseline-missing' | 'default-model' | HermesInferenceError['reason'] | VerdictFailure };
+class InferenceStageError extends Error {
+  readonly stage: InferenceStage;
+  constructor(stage: InferenceStage, cause: unknown) {
+    super('Hermes inference stage failed', { cause });
+    this.stage = stage;
+  }
+}
+
+async function duringInference<T>(stage: InferenceStage, work: () => T | Promise<T>): Promise<T> {
+  try { return await work(); }
+  catch (error) { throw new InferenceStageError(stage, error); }
+}
+
 export interface HermesMergeStorage {
   loadSnapshot(source: SavedSnapshot, signal: AbortSignal): Promise<{ baseline: Store<Uint8Array> | null; files: Store<Uint8Array> }>;
   readMaster(file: File, signal: AbortSignal): Promise<Uint8Array | null>;
@@ -113,13 +129,13 @@ export async function stageHermesCandidates(input: {
     }
     return result;
   };
-  const invalidVerdict = () => Object.assign(new Error('Invalid Hermes verification result'), {
-    name: 'HermesInferenceError', reason: 'response-invalid',
-  });
+  const invalidVerdict = (stage: 'inference-verify' | 'inference-recheck', reason: VerdictFailure) =>
+    new InferenceStageError(stage, Object.assign(new Error('Hermes verifier verdict rejected'), { name: 'HermesInferenceError', reason }));
   const review = async (diffs: Partial<Store<FileDiff>>, recheck?: Partial<Store<RepairCheck>>) => {
-    const found = Object.keys(diffs).length ? await input.verify(diffs, signal, recheck) : {};
+    const stage = recheck ? 'inference-recheck' : 'inference-verify';
+    const found = Object.keys(diffs).length ? await duringInference(stage, () => input.verify(diffs, signal, recheck)) : {};
     signal.throwIfAborted();
-    if (!found || typeof found !== 'object' || Array.isArray(found)) throw invalidVerdict();
+    if (!found || typeof found !== 'object' || Array.isArray(found)) throw invalidVerdict(stage, 'verdict-not-object');
     return Object.entries(found);
   };
   try {
@@ -127,7 +143,7 @@ export async function stageHermesCandidates(input: {
       signal.throwIfAborted();
       writeFileSync(stages[file], originals[file], { flag: 'wx', mode: 0o600 });
       let editing = false;
-      const agent = await input.openAgent({ file, master: input.masters[file], changes: input.changes[file], directory, signal,
+      const agent = await duringInference('inference-edit', () => input.openAgent({ file, master: input.masters[file], changes: input.changes[file], directory, signal,
         edit(before, after) {
           signal.throwIfAborted();
           if (!editing) throw new Error('Inactive Hermes file agent');
@@ -142,12 +158,12 @@ export async function stageHermesCandidates(input: {
           entries(next);
           writeFileSync(stages[file], next);
         },
-      });
+      }));
       opened.push(agent);
       const run = async (correction?: string) => {
         signal.throwIfAborted();
         editing = true;
-        try { await agent.run(correction); }
+        try { await duringInference(correction ? 'inference-repair' : 'inference-edit', () => agent.run(correction)); }
         finally { editing = false; }
       };
       agents.set(file, run);
@@ -165,23 +181,25 @@ export async function stageHermesCandidates(input: {
     for (const [file, issues] of await review(diffs)) {
       const key = file as File;
       const evidence = Object.hasOwn(diffs, file) ? diffs[key] : undefined;
-      if (!evidence || !Array.isArray(issues) || !issues.length
+      if (!evidence) throw invalidVerdict('inference-verify', 'verdict-file-invalid');
+      if (!Array.isArray(issues) || !issues.length
         || issues.length > evidence.delta.length + evidence.removed.length + evidence.added.length) {
-        throw invalidVerdict();
+        throw invalidVerdict('inference-verify', 'verdict-issue-list-invalid');
       }
       const seen = new Set<string>();
       const instructions = repairs[key] ??= [];
       for (const issue of issues) {
         if (!issue || typeof issue !== 'object' || Array.isArray(issue) || Object.keys(issue).length !== 2) {
-          throw invalidVerdict();
+          throw invalidVerdict('inference-verify', 'verdict-issue-invalid');
         }
         const { code, index } = issue as { code?: unknown; index?: unknown };
         if (typeof code !== 'string' || !Object.hasOwn(defectFields, code) || typeof index !== 'number' || !Number.isSafeInteger(index)
-          || index < 0) throw invalidVerdict();
+          || index < 0) throw invalidVerdict('inference-verify', 'verdict-issue-invalid');
         const defect = code as keyof typeof defectFields;
         const entry = evidence[defectFields[defect]][index];
         const ref = `${code}:${index}`;
-        if (entry === undefined || seen.has(ref)) throw invalidVerdict();
+        if (entry === undefined) throw invalidVerdict('inference-verify', 'verdict-index-out-of-range');
+        if (seen.has(ref)) throw invalidVerdict('inference-verify', 'verdict-issue-duplicate');
         seen.add(ref);
         instructions.push(`${defectInstructions[defect]}: ${JSON.stringify(entry)}`);
       }
@@ -203,8 +221,8 @@ export async function stageHermesCandidates(input: {
           ...(finalDiff.added.length || finalDiff.removed.length || newlyRemoved.length ? { finalFile } : {}) };
       }
       const unresolved = await review(targeted, recheck);
-      if (unresolved.some(([file]) => !Object.hasOwn(targeted, file))) throw invalidVerdict();
-      if (unresolved.length) throw new Error('Hermes verification failed after repair');
+      if (unresolved.some(([file]) => !Object.hasOwn(targeted, file))) throw invalidVerdict('inference-recheck', 'verdict-file-invalid');
+      if (unresolved.length) throw invalidVerdict('inference-recheck', 'verdict-unresolved');
     }
     return candidate(output);
   } finally {
@@ -236,7 +254,7 @@ export async function runHermesShutdownMerge(input: {
   infer(request: { masters: Store<string>; changes: Store<string[]>; signal: AbortSignal }): Promise<Store<Uint8Array>> | Store<Uint8Array>;
 }): Promise<MergeResult> {
   const { storage, source, deadline } = input;
-  let stage: MergeStage = 'snapshot-read';
+  let stage: MergeStage | InferenceStage = 'snapshot-read';
   const pending = (reason: HermesMergeDiagnostic['reason']): MergeResult => {
     input.onFailure?.({ stage, reason });
     return { status: 'pending' };
@@ -281,12 +299,15 @@ export async function runHermesShutdownMerge(input: {
     }
     check();
     return { status: 'merged', receipt: { source } };
-  } catch (error) {
+  } catch (failure) {
+    const error = failure instanceof InferenceStageError ? failure.cause : failure;
+    // Keep the existing default-model code for the recovery guidance.
+    if (failure instanceof InferenceStageError && !(error instanceof Error && error.name === 'PiDefaultModelError')) stage = failure.stage;
     const reason = error instanceof Error && error.name === 'HermesInferenceError' && 'reason' in error ? error.reason : undefined;
     return pending(Date.now() >= deadline || timeout.signal.aborted ? 'deadline' : input.signal.aborted ? 'canceled'
-      : stage === 'inference' && typeof reason === 'string'
-        && /^(?:setup-failed|transport|auth-rejected|rate-limited|upstream-unavailable|request-rejected|request-failed|response-invalid)$/.test(reason)
-        ? reason as HermesInferenceError['reason']
+      : stage.startsWith('inference') && typeof reason === 'string'
+        && /^(?:setup-failed|transport|auth-rejected|rate-limited|upstream-unavailable|request-rejected|request-failed|response-invalid|empty-response|output-truncated|unexpected-tool-call|verdict-(?:json-invalid|not-object|file-invalid|issue-list-invalid|issue-invalid|index-out-of-range|issue-duplicate|unresolved))$/.test(reason)
+        ? reason as HermesInferenceError['reason'] | VerdictFailure
         : error instanceof Error && error.name === 'PiDefaultModelError' ? 'default-model' : 'failed');
   }
   finally { clearTimeout(timer); }

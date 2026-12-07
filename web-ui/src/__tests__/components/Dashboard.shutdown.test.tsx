@@ -22,7 +22,7 @@ const stamp = '2026-11-23T10:00:00.000Z';
 type Phase = 'queued' | 'saving' | 'consolidating' | 'finishing' | 'memory-not-merged';
 type Lifecycle = 'running' | 'stopping' | 'stopped';
 type Projection = { status: Lifecycle; lifecycle: Lifecycle; generation: number; revision: number;
-  shutdownPhase?: Phase; mergeFailure?: 'default-model' | 'no-snapshot'; pendingDelete?: boolean; snapshotUnavailable?: boolean;
+  shutdownPhase?: Phase; mergeDiagnostic?: string; mergeFailure?: 'default-model' | 'no-snapshot'; pendingDelete?: boolean; snapshotUnavailable?: boolean;
   metrics?: { cpu?: string; mem?: string; hdd?: string; updatedAt?: string; syncStatus?: string } };
 const otherId = 'othershutdownsession';
 let otherShutdown: Projection | undefined;
@@ -1018,4 +1018,23 @@ it.each(['default-model', 'no-snapshot'] as const)('REQ-SESSION-045: both cards 
   }
   await awaitCommand('retryMemoryConsolidation', () => fireEvent.click(within(cards[0]!).getByRole('button', { name: 'Retry' })));
   expect(operations).toContain(`POST ${sessionPath}/retry-memory-consolidation`);
+});
+
+
+it('REQ-SESSION-045: recovery displays the current safe consolidation diagnostic', async () => {
+  project('stopped', 12, 'memory-not-merged');
+  catalog = polled = { ...polled!, mergeDiagnostic: 'inference-verify:verdict-json-invalid' };
+  await sessionStore.loadSessions();
+  renderDashboard();
+  expect(screen.getByText('inference-verify:verdict-json-invalid')).toBeVisible();
+
+  project('stopped', 13, 'memory-not-merged');
+  polled = { ...polled!, mergeDiagnostic: 'inference-recheck:verdict-unresolved' };
+  await sessionStore.refreshSessionStatuses();
+  expect(screen.getByText('inference-recheck:verdict-unresolved')).toBeVisible();
+  expect(screen.queryByText('inference-verify:verdict-json-invalid')).not.toBeInTheDocument();
+
+  project('running', 14, undefined, undefined, 8);
+  await sessionStore.refreshSessionStatuses();
+  expect(screen.queryByText('inference-recheck:verdict-unresolved')).not.toBeInTheDocument();
 });
