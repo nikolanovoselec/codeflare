@@ -222,9 +222,9 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - With empty Chat and both side panes closed, rotate a phone from landscape to portrait without opening the keyboard.
 - In portrait, the compact panel stays centered and edge to edge, with a gray outline and the complete copyright and context footer visible. The footer must not require a keyboard cycle.
 - At 641 CSS px, verify the centered header and frame return.
-- For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), check a long prompt and reply at phone and desktop widths. Both stay full-width. The prompt has the Codeflare `#00baff30` tint and aligns right; the untinted reply aligns left.
+- For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), check a long prompt and an ordinary agent reply at phone and desktop widths. Both stay full-width. The prompt has the Codeflare `#00baff30` tint and aligns right; the untinted reply aligns left.
 - The [packaged browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks visible pending source and rendered prose separately, without requiring a source flash. It samples typography; the manual check covers all listed surfaces.
-- Check equal-width, square, full-height accent edges: right for prompts, left for replies. The gap comes before a collapsed events row, not between events and the reply.
+- Check equal-width, square, full-height accent edges: right for prompts, left for ordinary agent replies. The gap comes before a collapsed events row, not between events and the reply.
 - For [Vibe text size](../../sdd/spec/agents.md#req-agent-322-vibe-text-size), check 14 CSS px in the header, tabs, notices, transcript, expanded events and Message Info, composer and footer. Include shell and compaction hints and notice sources and paths.
 - Attach a non-image file. Check that its filename is 14 CSS px and does not overlap the file-type badge.
 - Check that attachment errors and prompt-chip errors are 14 CSS px. The [packaged browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) shows how to render both states with disposable inputs.
@@ -281,7 +281,7 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - Check that Events and Live events share the Notifications background without a left edge ([REQ-AGENT-321 AC7](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation)).
 - For direct and nested questionnaire summaries, check the user tint, right alignment, and selected right accent when each result appears and after reopening the conversation ([REQ-AGENT-324](../../sdd/spec/agents.md#req-agent-324-vibe-saved-questionnaire-presentation)).
 - Check saved questionnaire questions and answers for regular 14 px soft white, a semibold title and gray answer labels. The hint and event details are dimmer ([REQ-AGENT-322 AC1–3](../../sdd/spec/agents.md#req-agent-322-vibe-text-size)).
-- Compare the running-tool badge with its baseline: its text is 12 px, and the badge stays at the same position and height above the composer ([REQ-AGENT-322 AC4](../../sdd/spec/agents.md#req-agent-322-vibe-text-size)).
+- Compare the badge above the composer before and after applying Vibe styling, at the same viewport and running-tool state. Position and height stay unchanged; the label’s computed font size is 12 CSS px ([REQ-AGENT-322 AC4](../../sdd/spec/agents.md#req-agent-322-vibe-text-size)).
 - Verify the session-start summary has top padding and the controls remain usable ([REQ-AGENT-282 AC7](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)).
 - Open a fresh Vibe conversation with the side pane closed. Verify zero-height history and a usable composer. Above the phone breakpoint the header stays immediately above the frame; on phones only the Chat frame centers below the top-edge header ([REQ-AGENT-287](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
 - Send the first message. Verify Chat grows up and down without replacing the frame or losing composer focus. On phones, confirm the same header stays at the top.
@@ -334,7 +334,7 @@ For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-th
 
 For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui), confirm the fresh-browser accent is `#00BAFF`. Save a custom accent and reload to verify it persists. Choose **Reset** in Appearance and confirm the accent returns to `#00BAFF`.
 
-For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), change the accent with an existing prompt and reply visible. Without reopening Chat, verify the right edge matches the selected accent and the left edge stays neutral gray and the reply background stays transparent.
+For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), change the accent with a prompt and an ordinary agent reply visible. Without reopening Chat, verify that the prompt’s right edge matches the selected accent. The ordinary reply’s left edge stays neutral gray and its background stays transparent.
 
 #### Check Vibe composer shortcuts
 

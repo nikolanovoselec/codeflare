@@ -2173,15 +2173,15 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. Saved direct and nested questionnaire summaries use the user message tint, right-aligned text, and the selected accent on the right, both live and after reopening. Their title, question, and answer formatting stays unchanged. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article:has(formatted-text.codeflare-questionnaire) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireUserTheme) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) -->
+1. Saved direct and nested questionnaire summaries use the user message tint, right-aligned text, and the selected accent on the right, both live and after reopening. Their title, question, and answer formatting stays unchanged. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article:has(formatted-text.codeflare-questionnaire) --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::border-right: 4px solid var(--codeflare-prompt-focus, #00baff) --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::--codeflare-speaker-alignment = right --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireUserTheme) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) -->
 
-**Constraints:** Presentation only in embedded Vibe; stored results, live controls, and standalone Pi Web are unchanged.
+**Constraints:** Presentation only in embedded Vibe; styling does not change the summary’s projected role. Stored results, live controls, and standalone Pi Web are unchanged.
 
 **Priority:** P2
 
 **Dependencies:** [REQ-AGENT-297](#req-agent-297-readable-chat-overlays), [REQ-AGENT-321](#req-agent-321-vibe-transcript-speaker-presentation)
 
-**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs)
 
 **Status:** Implemented
 
