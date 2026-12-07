@@ -310,7 +310,6 @@ export interface Session {
   /** A headless memory retry is queued or in progress. */
   retryingMemory?: boolean;
   snapshotUnavailable?: boolean;
-  mergeDiagnostic?: string;
   mergeFailure?: 'default-model' | 'no-snapshot';
   agentType?: AgentType;
   workspace?: SessionWorkspace;
