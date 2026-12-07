@@ -130,7 +130,11 @@ A compatible image must exist before publishing a curation release requiring a n
 
 ### Pinned Smart Compact fallback and warning inspection
 
-For [REQ-AGENT-222 AC6–7](../../sdd/spec/agents.md#req-agent-222-pi-smart-compact-defaults), match the inspected release to the version and integrity in the [Pi lockfile](../../preseed/agents/pi/package-lock.json). Check that its [verifier](https://github.com/alpertarhan/pi-smart-compact/blob/v10.9.0/src/app/steps/verify.ts#L169-L236) returns a deterministic fallback only after that fallback passes verification and otherwise rejects compaction. Check that the [applied-result handler](https://github.com/alpertarhan/pi-smart-compact/blob/v10.9.0/src/index.ts#L599-L613) calls the [warning logic](https://github.com/alpertarhan/pi-smart-compact/blob/v10.9.0/src/ui/overlays.ts#L538-L564) after commit, and that the notifier warns on consecutive fallbacks. A mismatched release or missing linkage does not establish either behavior.
+For [REQ-AGENT-222 AC6–7](../../sdd/spec/agents.md#req-agent-222-pi-smart-compact-defaults), use the [Pi lockfile](../../preseed/agents/pi/package-lock.json) to identify the release and integrity, then inspect the pinned source for behavior.
+
+Check that the [verifier](https://github.com/alpertarhan/pi-smart-compact/blob/v10.9.0/src/app/steps/verify.ts#L169-L236) returns the deterministic fallback only if it passes. A rejected Smart Compact result does not advance through the [runner](https://github.com/alpertarhan/pi-smart-compact/blob/v10.9.0/src/app/run-smart-compact.ts#L461-L466) to staging. The [Pi hook](https://github.com/alpertarhan/pi-smart-compact/blob/v10.9.0/src/index.ts#L543-L578) can still fall through to Pi’s native compaction.
+
+Check that the [applied-result handler](https://github.com/alpertarhan/pi-smart-compact/blob/v10.9.0/src/index.ts#L599-L613) calls the [warning logic](https://github.com/alpertarhan/pi-smart-compact/blob/v10.9.0/src/ui/overlays.ts#L538-L564) after commit, and that the notifier warns on consecutive fallbacks. A mismatched release or missing linkage does not establish either behavior.
 
 The disposable suite checks verification and the notifier with simulated applied history. It does not exercise Pi transcript application or measure live summary quality.
 

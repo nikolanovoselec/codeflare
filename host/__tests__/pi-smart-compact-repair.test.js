@@ -210,7 +210,7 @@ test('REQ-AGENT-222 AC7: notifier warns with simulated consecutive applied fallb
   const sink = { hasUI: true, ui: { notify: (message, type) => notices.push({ message, type }) } };
   notifySummaryFallback(sink, 'fixture-applied', firstFallback.details, []);
   assert.deepEqual(notices.map(n => n.type), ['info']);
-  notifySummaryFallback(sink, 'fixture-applied', secondFallback.details, [{ status: 'success', ...firstFallback.details }]);
+  notifySummaryFallback(sink, 'fixture-fresh', secondFallback.details, [{ status: 'success', ...firstFallback.details }]);
   assert.deepEqual(notices.map(n => n.type), ['info', 'warning']);
   assert.match(notices[1].message, /2 summaries in a row fell back.*quality floor/i);
 });
