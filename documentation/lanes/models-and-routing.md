@@ -53,7 +53,7 @@ Outside Enterprise, Stop checks the local Pi default and headless Retry checks t
 
 The Host can verify an unchanged snapshot without a model. See [teardown orchestration](container.md#teardown-orchestration) for what this means for Delete. <!-- @impl: host/src/hermes-shutdown-merge.ts::runHermesShutdownMerge -->
 
-Each headless file agent receives only its assigned merge inputs and a staged-edit tool. Verification is tool-free. Neither path loads workspace tools or foreground context. SDK cache warming is disabled for file agents; interactive cache hits do not prove cache reuse during shutdown. [REQ-ENTERPRISE-100 AC4](../../sdd/spec/models-and-routing.md#req-enterprise-100-exact-inference-route-for-hermes-shutdown-merge) <!-- @impl: host/src/hermes-shutdown-inference.ts::runHermesShutdownInference --> <!-- @impl: host/src/hermes-shutdown-inference.ts::openHermesFileAgent -->
+Each headless file agent receives only its assigned merge inputs and a staged-edit tool. File agents do not load workspace tools or foreground context. The Host validates structure locally and alone can publish. SDK cache warming is disabled for file agents; interactive cache hits do not prove cache reuse during shutdown. [REQ-ENTERPRISE-100 AC4](../../sdd/spec/models-and-routing.md#req-enterprise-100-exact-inference-route-for-hermes-shutdown-merge) <!-- @impl: host/src/hermes-shutdown-inference.ts::openHermesFileAgent --> <!-- @impl: host/src/hermes-shutdown-merge.ts::stageHermesCandidates -->
 
 #### Shutdown inference route acceptance
 

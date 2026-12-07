@@ -394,11 +394,8 @@ export function createHermesMergeStorage({ bucket, configFile, home, env = proce
       if (snapshot.snapshotId !== source.snapshotId) throw new Error('Saved Hermes snapshot changed');
       return snapshot;
     },
-    async readMaster(file: File, signal: AbortSignal) {
-      const key = masterKey(file);
-      const bytes = await read(key, signal);
-      await saveLocalMaster(key, bytes ?? Buffer.alloc(0), signal);
-      return bytes;
+    readMaster(file: File, signal: AbortSignal) {
+      return read(masterKey(file), signal);
     },
     async writeMaster(file: File, body: Uint8Array, signal: AbortSignal) {
       const key = masterKey(file);

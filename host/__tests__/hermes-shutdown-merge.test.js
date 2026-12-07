@@ -196,10 +196,15 @@ describe('REQ-MEM-044: staged file agents', () => {
     const shorter = 'a'.repeat(155_000);
     const prior = all({ ...original, [project]: long });
     const f = fixture({ initial: prior }), id = source(1);
-    f.saved(id, prior, { ...prior, [project]: `${long}${delimiter}New fact` });
+    f.saved(id, prior, { ...prior, [memory]: 'New fact' });
     let repairs = 0;
     const result = await f.run(id, request => merge.stageHermesCandidates({ ...request,
-      openAgent: ({ edit }) => ({ async run(correction) {
+      openAgent: ({ file, edit }) => ({ async run(correction) {
+        if (file === memory) {
+          assert.equal(correction, undefined);
+          edit(null, 'New fact');
+          return;
+        }
         if (!correction) return;
         assert.match(correction, /maximum size/);
         assert.deepEqual(f.writes(), []);
@@ -208,7 +213,7 @@ describe('REQ-MEM-044: staged file agents', () => {
       }, close() {} }),
     }));
     assert.equal(repairs, 2);
-    assertPublished(f, result, id, { ...prior, [project]: 'Shortened memory' });
+    assertPublished(f, result, id, { ...prior, [project]: 'Shortened memory', [memory]: [prior[memory], 'New fact'].filter(Boolean).join(delimiter) });
   });
 
   test('REQ-MEM-044: structurally valid output may omit saved details without a repair', async () => {

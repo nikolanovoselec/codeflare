@@ -47,7 +47,7 @@ test('REQ-MEM-044: rclone pulls and writes only the four fixed master objects', 
     openAgent({ file, master: current, changes, edit }) {
       assert.equal(file, 'global/MEMORY.md');
       assert.equal(current, 'Peer fact.');
-      assert.equal(readFileSync(join(f.home, master(file)), 'utf8'), 'Peer fact.');
+      assert.throws(() => readFileSync(join(f.home, master(file))), { code: 'ENOENT' });
       assert.deepEqual(changes, ['New fact.']);
       return { async run() { edit(null, 'New fact.'); }, close() {} };
     },
@@ -60,6 +60,27 @@ test('REQ-MEM-044: rclone pulls and writes only the four fixed master objects', 
   assert.deepEqual(readdirSync(f.path(root + 'Masters')), ['current.json']);
   assert.equal(readFileSync(f.path(root + 'Masters/current.json'), 'utf8'), 'Unused historical object');
   assert.equal(readFileSync(f.path(root + 'other.md'), 'utf8'), 'Untouched');
+});
+
+test('REQ-MEM-044: failed structural repair leaves fixed local masters untouched', async t => {
+  const f = fixture(t);
+  for (const file of files) {
+    const path = join(f.home, master(file));
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `Local ${file}`);
+  }
+  const outcome = await f.run(f.source, input => stageHermesCandidates({ ...input,
+    openAgent: ({ file, master: current, edit }) => ({ async run(correction) {
+      if (file !== 'global/MEMORY.md') return;
+      if (correction) throw new Error('Synthetic repair failure');
+      assert.equal(current, 'Peer fact.');
+      edit(null, 'bad\0entry');
+    }, close() {} }),
+  }));
+  assert.deepEqual(outcome, { status: 'pending' });
+  for (const file of files) assert.equal(readFileSync(join(f.home, master(file)), 'utf8'), `Local ${file}`);
+  assert.equal(readFileSync(f.path(master('global/MEMORY.md')), 'utf8'), 'Peer fact.');
+  assert.throws(() => readFileSync(f.path(master('global/USER.md'))), { code: 'ENOENT' });
 });
 
 test('REQ-MEM-044: fallback selection comes from the bound saved Pi branch, never another transcript or an abandoned branch', async t => {
