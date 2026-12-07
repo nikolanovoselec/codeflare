@@ -62,6 +62,21 @@ test('REQ-MEM-044: rclone pulls and writes only the four fixed master objects', 
   assert.equal(readFileSync(f.path(root + 'other.md'), 'utf8'), 'Untouched');
 });
 
+test('REQ-MEM-044: an invalid later local master prevents all publication', async t => {
+  const f = fixture(t);
+  const first = master(files[0]);
+  const local = join(f.home, first);
+  const later = join(f.home, master(files.at(-1)));
+  mkdirSync(later, { recursive: true });
+  writeFileSync(local, 'Original local master.');
+  f.put(first, 'Original remote master.');
+  const outcome = await f.run();
+  assert.deepEqual(outcome, { status: 'pending' });
+  assert.equal(readFileSync(local, 'utf8'), 'Original local master.');
+  assert.equal(readFileSync(f.path(first), 'utf8'), 'Original remote master.');
+  assert.equal(readFileSync(f.path(master(files[1])), 'utf8'), 'Peer fact.');
+});
+
 test('REQ-MEM-044: changed or missing master readback leaves the local master intact', async t => {
   const f = fixture(t);
   const file = 'global/MEMORY.md';
@@ -164,6 +179,7 @@ for (const malformed of [false, true]) {
     const f = fixture(t);
     const model = 'cf-native-12345678-1234-4321-8432-123456789abc';
     const file = 'global/MEMORY.md';
+    f.put(master('global/USER.md'), 'Unrelated master fixture.');
     const broken = 'New fact.\n§\n§\nInvalid boundary.';
     let repairs = 0;
     t.mock.method(globalThis, 'fetch', async (input, init) => {
@@ -175,8 +191,14 @@ for (const malformed of [false, true]) {
       const body = await request.json();
       assert.equal(body.model, model);
       assert.deepEqual(body.tools?.map(tool => tool.function.name), ['stage_edit']);
+      const messages = JSON.stringify(body.messages);
+      assert.doesNotMatch(messages, /Known fact\.|Unrelated master fixture\./);
       const turn = body.messages.slice(body.messages.findLastIndex(message => message.role === 'user'));
       const repair = JSON.stringify(turn[0]).includes('Invalid Hermes entry boundary');
+      const content = turn[0].content;
+      const prompt = typeof content === 'string' ? content : content.map(part => part.text).join('');
+      const evidence = prompt.slice(prompt.lastIndexOf(repair ? 'Original evidence: ' : 'File inputs: ') + (repair ? 'Original evidence: ' : 'File inputs: ').length);
+      assert.deepEqual(JSON.parse(evidence), { file, master: 'Peer fact.', delta: ['New fact.'] });
       let delta = { content: 'changed' }, stop = 'stop';
       if (!turn.some(message => message.role === 'tool')) {
         if (repair) repairs++;

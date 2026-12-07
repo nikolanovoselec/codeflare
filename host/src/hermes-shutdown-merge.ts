@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import type { HermesInferenceError } from './hermes-shutdown-inference.js';
 
 export const HERMES_MERGE_FILES = ['global/USER.md', 'global/MEMORY.md', 'global/failures.md', 'Projects/workspace/MEMORY.md'] as const;
@@ -31,6 +31,7 @@ async function duringInference<T>(stage: InferenceStage, work: () => T | Promise
 export interface HermesMergeStorage {
   loadSnapshot(source: SavedSnapshot, signal: AbortSignal): Promise<{ baseline: Store<Uint8Array> | null; files: Store<Uint8Array> }>;
   readMaster(file: File, signal: AbortSignal): Promise<Uint8Array | null>;
+  preflightMasterWrites?(signal: AbortSignal): Promise<void>;
   writeMaster(file: File, body: Uint8Array, signal: AbortSignal): Promise<void>;
 }
 
@@ -209,6 +210,7 @@ export async function runHermesShutdownMerge(input: {
     stage = 'candidate-validation';
     const output = candidate(proposed);
     stage = 'master-write';
+    if (storage.preflightMasterWrites) await request(() => storage.preflightMasterWrites!(signal));
     // Wait for the active rclone process to exit before settling the writer.
     for (const file of files) {
       check();
@@ -319,22 +321,31 @@ export function createHermesMergeStorage({ bucket, configFile, home, env = proce
     return run(['cat', remote + key], signal, limit, undefined, key.endsWith('.md'));
   };
   const masterKey = (file: File) => memoryRoot + file.replace(/^global\//, '');
-  const saveLocalMaster = async (key: string, bytes: Uint8Array, signal: AbortSignal) => {
+  const localMasterPath = async (key: string, createParents: boolean) => {
     const parts = key.split('/');
     const name = parts.pop()!;
     let parent = home;
     for (const part of parts) {
       parent = join(parent, part);
-      await mkdir(parent, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+      if (createParents) await mkdir(parent, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'EEXIST') throw error;
       });
-      if (!(await lstat(parent)).isDirectory()) throw new Error('Invalid Hermes master directory');
+      const directory = await lstat(parent).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT' || createParents) throw error;
+      });
+      if (!directory) return join(home, key);
+      if (!directory.isDirectory()) throw new Error('Invalid Hermes master directory');
     }
     const path = join(parent, name);
     const prior = await lstat(path).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
     });
     if (prior && !prior.isFile()) throw new Error('Invalid Hermes master file');
+    return path;
+  };
+  const saveLocalMaster = async (key: string, bytes: Uint8Array, signal: AbortSignal) => {
+    const path = await localMasterPath(key, true);
+    const parent = dirname(path);
     // Match the existing bisync exclusion for local Hermes atomic writes.
     const staging = await mkdtemp(join(parent, '.tmp-'));
     const temporary = join(staging, 'write.tmp');
@@ -396,6 +407,12 @@ export function createHermesMergeStorage({ bucket, configFile, home, env = proce
     },
     readMaster(file: File, signal: AbortSignal) {
       return read(masterKey(file), signal);
+    },
+    async preflightMasterWrites(signal: AbortSignal) {
+      for (const file of files) {
+        signal.throwIfAborted();
+        await localMasterPath(masterKey(file), false);
+      }
     },
     async writeMaster(file: File, body: Uint8Array, signal: AbortSignal) {
       const key = masterKey(file);
