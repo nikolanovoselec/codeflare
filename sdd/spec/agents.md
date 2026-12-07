@@ -2082,15 +2082,15 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. User prompts stay full-width with the Codeflare tint and right-aligned text. Agent replies stay full-width with left-aligned text and no added tint. Alignment applies to rendered prose and to pending source when visible. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::--codeflare-speaker-alignment --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
-2. Prompts have a right edge; replies have a left edge. Both edges have the same width, square ends and full row height. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article[data-speaker="user"] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
-3. Changing the selected accent updates the prompt edge without reopening Vibe. The reply edge remains neutral gray. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article[data-speaker="assistant"] --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::updatePromptAccent --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-accent-preferences -->
+1. User prompts stay full-width with the Codeflare tint and right-aligned text. Ordinary agent replies stay full-width with left-aligned text and no added tint. Alignment applies to rendered prose and to pending source when visible. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::--codeflare-speaker-alignment --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
+2. Prompts have a right edge; ordinary agent replies have a left edge. Both edges have the same width, square ends and full row height. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article[data-speaker="user"] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
+3. Changing the selected accent updates the prompt edge without reopening Vibe. Ordinary agent reply edges remain neutral gray. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article[data-speaker="assistant"] --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::updatePromptAccent --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-accent-preferences -->
 4. Speaker transitions have a small gap. A collapsed events row remains adjacent to its reply, with the transition gap before the events. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 5. The user message menu sits clear of wrapped text on the left at the same bottom offset as the agent menu on the right. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.message-frame--corner --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 6. The transcript scrolls without displaying a scrollbar. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::scrollbar-width --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 7. Events and Live events share the Notifications background and have no left accent. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) -->
 
-**Constraints:** Embedded Vibe only; preserve standalone Pi Web.
+**Constraints:** Embedded Vibe only; preserve standalone Pi Web. [Saved questionnaire summaries](#req-agent-324-vibe-saved-questionnaire-presentation) use the user theme rather than the ordinary agent reply theme.
 
 **Priority:** P2
 
@@ -2113,7 +2113,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 1. Embedded Vibe text uses 14 CSS px across the transcript, events, Message Info, composer, header, tabs, notices and footer, except the tool activity label. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.msg-meta-details --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 2. Prompts, replies, questionnaire questions and answers use regular soft-white text. Content headings, including the questionnaire title, use the same color at semibold weight. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article[data-speaker="assistant"] --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::h6, strong --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) -->
 3. Supporting labels are gray. Events, Live events and Notifications labels are regular weight; event details, informational counts and the composer hint are dimmer. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.notification-heading --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) -->
-4. The tool activity label uses 12 CSS px without repositioning the badge. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.activity-dock --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeToolBadge) -->
+4. The tool activity label uses 12 CSS px without changing the badge’s position or height. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.activity-dock = font-size: 12px --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeToolBadge) -->
 
 **Constraints:** Preserve typefaces and icon sizes.
 
@@ -2149,8 +2149,6 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 7. In Vibe, an active questionnaire is labeled **Questionnaire**. Direct and nested questionnaires show each submitted question and final answer once, live and after reload or resume. Label automatic answers and deliberate empty selections; exclude cancelled results and unsent drafts. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-297: nested questionnaire records only the final submitted answers in the current Chat) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) -->
 
-8. Saved questionnaire summaries use the user message tint, right-aligned text, and the selected accent on the right, while keeping their existing title, question, and answer formatting. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article:has(formatted-text.codeflare-questionnaire) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireUserTheme) -->
-
 **Constraints:**
 
 - When an answered choice gives way to a custom-answer field in Vibe, the questionnaire region animates its height as the choice closes and as the input opens. The field remains focusable during the handoff. Reduced motion skips the height animation. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebManualAnswerHandoff --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyManualAnswerHandoff) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
@@ -2162,6 +2160,28 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
 
 **Verification:** Automated: [Pi Web browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs), [nested result record](../../host/__tests__/pi-web-native-stop.test.js). Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-324: Vibe saved questionnaire presentation
+
+**Intent:** Distinguish saved questionnaire answers from ordinary agent replies without changing the summary format.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Saved direct and nested questionnaire summaries use the user message tint, right-aligned text, and the selected accent on the right, both live and after reopening. Their title, question, and answer formatting stays unchanged. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article:has(formatted-text.codeflare-questionnaire) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireUserTheme) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) -->
+
+**Constraints:** Presentation only in embedded Vibe; stored results, live controls, and standalone Pi Web are unchanged.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-297](#req-agent-297-readable-chat-overlays), [REQ-AGENT-321](#req-agent-321-vibe-transcript-speaker-presentation)
+
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Implemented
 
