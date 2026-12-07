@@ -136,11 +136,11 @@ function markdownTriage(): Record<string, unknown> {
   };
 }
 
-function reviewerPrompt(head: string, lane: ReviewLane): string {
+function reviewerPrompt(head: string, lane: ReviewLane, pr = 42): string {
   return [
     'scope=diff',
     'review_base=origin/main',
-    `output_file=/tmp/codeflare-pr-42-${head.slice(0, 12)}-${lane}.md`,
+    `output_file=/tmp/codeflare-pr-${pr}-${head.slice(0, 12)}-${lane}.md`,
   ].join('\n');
 }
 
@@ -149,11 +149,11 @@ function appendRoundLaunches(input: ReturnType<typeof fixture>, lanes: ReviewLan
     ...lanes.flatMap((lane, index) => {
       const id = `${prefix}-review-${index}`;
       return [toolCall(id, 'subagent', { subagent_type: lane, run_in_background: true,
-        inherit_context: false, prompt: reviewerPrompt(input.head, lane) }), toolResult(id, 'subagent')];
+        inherit_context: false, prompt: reviewerPrompt(input.head, lane, input.pr.number) }), toolResult(id, 'subagent')];
     }),
     toolCall(`${prefix}-ci`, 'subagent', {
       subagent_type: 'ci-monitor', run_in_background: true, inherit_context: false,
-      prompt: JSON.stringify({ repo: 'owner/repo', pr: 42, head: input.head, cwd: input.repo }),
+      prompt: JSON.stringify({ repo: 'owner/repo', pr: input.pr.number, head: input.head, cwd: input.repo }),
     }),
     toolResult(`${prefix}-ci`, 'subagent'),
   );
@@ -162,7 +162,7 @@ function appendRoundLaunches(input: ReturnType<typeof fixture>, lanes: ReviewLan
 function appendRoundResults(input: ReturnType<typeof fixture>, lanes: ReviewLane[], prefix: string): void {
   append(input.sessionFile,
     ...lanes.map((_, index) => notification(`${prefix}-review-${index}`)),
-    notification(`${prefix}-ci`, `<result>CI_RESULT success\npr=42 head=${input.head} repo=owner/repo</result>`),
+    notification(`${prefix}-ci`, `<result>CI_RESULT success\npr=${input.pr.number} head=${input.head} repo=owner/repo</result>`),
   );
 }
 

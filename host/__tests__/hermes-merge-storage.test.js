@@ -100,11 +100,19 @@ for (const missingParent of [false, true]) {
       }
       writeFileSync(local, 'Original local master.');
       f.put(first, 'Original remote master.');
+      const paths = files.flatMap(file => [join(f.home, master(file)), f.path(master(file))]);
+      const readMasters = () => paths.map(path => {
+        try { return readFileSync(path); }
+        catch (error) {
+          if (error.code === 'ENOENT') return null;
+          throw error;
+        }
+      });
+      const before = readMasters();
       const failures = [];
       assert.deepEqual(await f.run(f.source, undefined, failure => failures.push(failure)), { status: 'pending' });
       assert.deepEqual(failures, [{ stage: 'master-write', reason: 'failed' }]);
-      assert.equal(readFileSync(local, 'utf8'), 'Original local master.');
-      assert.equal(readFileSync(f.path(first), 'utf8'), 'Original remote master.');
+      assert.deepEqual(readMasters(), before);
       if (missingParent) assert.throws(() => readdirSync(laterParent), { code: 'ENOENT' });
     } finally { chmodSync(blocked, 0o700); }
   });
