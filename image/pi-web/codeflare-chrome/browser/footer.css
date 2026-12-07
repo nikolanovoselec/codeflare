@@ -182,13 +182,31 @@
   background-color: color-mix(in srgb, var(--pi-text) 6%, var(--pi-bg));
 }
 
-@media (max-width: 360px) {
-  :host(prompt-editor) .markdown-editor .cm-content[data-empty] {
-    min-height: 4.2em;
-  }
-  :host(prompt-editor) .cm-content[data-empty]::before {
-    -webkit-line-clamp: 3;
-  }
+:host(prompt-editor) .shell-mode .markdown-editor:focus-within .cm-editor {
+  background-color: color-mix(in srgb, var(--pi-text) 6%, var(--pi-success-bg));
+}
+
+/* The wrapped hint reserves height; the empty editor line stays at its first baseline. */
+:host(prompt-editor) .markdown-editor .cm-content[data-empty] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  align-items: start;
+}
+
+:host(prompt-editor) .markdown-editor .cm-content[data-empty] > .cm-line,
+:host(prompt-editor) .markdown-editor .cm-content[data-empty]::before {
+  grid-area: 1 / 1;
+}
+
+:host(prompt-editor) .markdown-editor .cm-content[data-empty]::before {
+  position: static;
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-weight: 400;
 }
 
 :host(prompt-editor) .codeflare-workflow-button[aria-pressed="true"] {

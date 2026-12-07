@@ -70,7 +70,7 @@ function patchPiWebQuestionnaire(source) {
           if(['option','custom','multi'].includes(row.kind)&&typeof row.answer==='string'&&row.answer.trim())selected.push(row.answer);
           const empty=row.kind==='multi'&&row.answer===null&&Array.isArray(row.selected)&&row.selected.length===0;
           if(!selected.length&&!empty)return [];
-          return [escape(row.question)+'  \n'+(row.automatic===true?'*Automatic answer:* ':'*Answer:* ')+(empty?'No options selected':selected.map(escape).join(', '))];
+          return [escape(row.question).trimStart()+'  \n'+(row.automatic===true?'*Automatic answer:* ':'*Answer:* ')+(empty?'No options selected':selected.map(escape).join(', '))];
         });
         if(answers.length){
           const row=jd({role:'assistant',parts:[{type:'text',codeflareQuestionnaire:true,text:'### Questionnaire\n\n'+answers.join('\n\n')}]},e);

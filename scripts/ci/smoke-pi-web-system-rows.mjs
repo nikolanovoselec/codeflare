@@ -192,29 +192,60 @@ try {
       { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Grouped activity' }, { type: 'text', text: '# Reply after activity' }] }];
     chat.messageTotal = chat.messages.length;
     await chat.updateComplete;
+    await verifyVibeEventBars(root.querySelector('details.event-group'));
     const prompt = root.querySelector('article[data-speaker="user"]');
     const activity = root.querySelector('details.event-group');
     const reply = root.querySelector('article[data-speaker="assistant"]');
     if (!prompt || !activity || !reply) throw Error('Expected prompt, collapsed activity, and reply in the transcript');
     const viewport = root.querySelector('.chat');
-    const noticeArea = document.body.appendChild(document.createElement('notification-area'));
-    noticeArea.groups = [{ items: [], discardedCount: 1 }];
-    await noticeArea.updateComplete;
-    const noticeRoot = noticeArea.shadowRoot;
-    noticeRoot.adoptedStyleSheets = [...noticeRoot.adoptedStyleSheets, theme, sheet];
-    const noticeHeader = noticeRoot.querySelector('.notification-header');
-    const title = getComputedStyle(noticeHeader.querySelector('.notification-heading'));
-    const summary = activity.querySelector('summary');
-    const disclosure = getComputedStyle(summary.querySelector('.label'));
-    const detail = getComputedStyle(summary.querySelector('span:last-child'));
-    if (getComputedStyle(viewport).scrollbarWidth !== 'none' || getComputedStyle(viewport).overflowY !== 'auto'
-        || getComputedStyle(activity).borderLeftWidth !== '0px'
-        || getComputedStyle(summary).backgroundColor !== getComputedStyle(noticeHeader).backgroundColor
-        || [title, disclosure].some(style => style.fontSize !== '14px' || style.fontWeight !== '400' || style.color !== 'rgb(188, 188, 188)')
-        || detail.color !== 'rgb(146, 146, 146)') {
-      throw Error('Vibe must keep a scrollable transcript with quiet matching event and notification bars');
+    if (getComputedStyle(viewport).scrollbarWidth !== 'none' || getComputedStyle(viewport).overflowY !== 'auto') {
+      throw Error('Vibe transcript must scroll without a visible scrollbar');
     }
-    noticeArea.remove();
+    async function verifyVibeEventBars(completed) {
+      const area = document.body.appendChild(document.createElement('notification-area'));
+      try {
+        area.groups = [{ items: ['info', 'warning', 'error'].map(severity => ({
+          id: severity, severity, source: 'browser', message: 'Fixture ' + severity,
+        })) }];
+        await area.updateComplete;
+        const noticeRoot = area.shadowRoot;
+        noticeRoot.adoptedStyleSheets = [...noticeRoot.adoptedStyleSheets, theme];
+        const header = noticeRoot.querySelector('.notification-header');
+        const countColor = severity => getComputedStyle(header.querySelector('.notification-count.' + severity)).color;
+        const warning = countColor('warning'), error = countColor('error');
+        noticeRoot.adoptedStyleSheets = [...noticeRoot.adoptedStyleSheets, sheet];
+        const quiet = style => style.fontSize === '14px' && style.fontWeight === '400' && style.color === 'rgb(188, 188, 188)';
+        const title = getComputedStyle(header.querySelector('.notification-heading'));
+        if (!quiet(title) || countColor('info') !== 'rgb(146, 146, 146)' || warning === error
+            || countColor('warning') !== warning || countColor('error') !== error) {
+          throw Error('Dim informational counts without changing warning and error cues');
+        }
+        function checkDisclosure(group, label) {
+          const summary = group?.querySelector('summary');
+          const heading = summary?.querySelector('.label');
+          if (heading?.textContent.trim().toLowerCase() !== label || !quiet(getComputedStyle(heading))
+              || getComputedStyle(group).borderLeftWidth !== '0px'
+              || getComputedStyle(summary).backgroundColor !== getComputedStyle(header).backgroundColor
+              || getComputedStyle(summary.querySelector('span:last-child')).color !== 'rgb(146, 146, 146)') {
+            throw Error(label + ' must use the quiet Notifications background without a left edge');
+          }
+        }
+        checkDisclosure(completed, 'events');
+        // Drive the pinned renderer's live tail, not a manually applied CSS class.
+        const original = chat.messages;
+        const previousActivity = chat.activity;
+        try {
+          chat.activity = { phase: 'active', label: 'running tool', detail: 'read' };
+          chat.messages = [original[0], { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Live activity' }] }];
+          await chat.updateComplete;
+          checkDisclosure(root.querySelector('details.event-group.live'), 'live events');
+        } finally {
+          chat.activity = previousActivity;
+          chat.messages = original;
+          await chat.updateComplete;
+        }
+      } finally { area.remove(); }
+    }
     chat.style.blockSize = '120px';
     viewport.scrollTop = 40;
     if (viewport.scrollTop <= 0) throw Error('Transcript still scrolls when the scrollbar is hidden');
@@ -260,20 +291,26 @@ try {
   }
   const typeStatus = { model: { id: 'fixture-model', provider: 'fixture' }, thinkingLevel: 'off',
     tokens: { input: 100, output: 30 }, contextUsage: { percent: 5, contextWindow: 2600 }, cost: 0, pendingMessageCount: 1 };
-  const layout = document.body.appendChild(document.createElement('conversation-layout'));
-  layout.activity = { phase: 'active', label: 'running tool', detail: 'bash' };
-  await layout.updateComplete;
-  const layoutRoot = layout.shadowRoot;
-  const dock = layoutRoot.querySelector('.activity-dock');
-  const dockTop = dock.getBoundingClientRect().top - layout.getBoundingClientRect().top;
-  const dockHeight = dock.getBoundingClientRect().height;
-  layoutRoot.adoptedStyleSheets = [...layoutRoot.adoptedStyleSheets, sheet];
-  if (getComputedStyle(dock.querySelector('.activity-text')).fontSize !== '10px'
-      || Math.abs(dock.getBoundingClientRect().top - layout.getBoundingClientRect().top - dockTop) > 1
-      || Math.abs(dock.getBoundingClientRect().height - dockHeight) > 1) {
-    throw Error('Tool status must use 10px text without moving or resizing the dock vertically');
+  await verifyVibeToolBadge();
+  async function verifyVibeToolBadge() {
+    const layout = document.body.appendChild(document.createElement('conversation-layout'));
+    layout.activity = { phase: 'active', label: 'running tool', detail: 'bash' };
+    await layout.updateComplete;
+    const layoutRoot = layout.shadowRoot;
+    const dock = layoutRoot.querySelector('.activity-dock');
+    const position = () => {
+      const { x, y, width, height } = dock.getBoundingClientRect();
+      const parent = layout.getBoundingClientRect();
+      return [x + width / 2 - parent.x, y - parent.y, height];
+    };
+    const resting = position();
+    layoutRoot.adoptedStyleSheets = [...layoutRoot.adoptedStyleSheets, sheet];
+    if (getComputedStyle(dock.querySelector('.activity-text')).fontSize !== '10px'
+        || position().some((value, i) => Math.abs(value - resting[i]) > 1)) {
+      throw Error('Tool status must use 10px text without moving the badge or changing its height');
+    }
+    layout.remove();
   }
-  layout.remove();
   const composer = document.body.appendChild(document.createElement('prompt-editor'));
   const status = document.body.appendChild(document.createElement('status-bar'));
   composer.status = status.status = typeStatus;
@@ -597,29 +634,50 @@ try {
   assertTextSize(noticeRoot.querySelector('.session-warning-source'), 'session notice source');
   assertTextSize(noticeRoot.querySelector('.session-warning-path'), 'session notice path');
   notices.remove();
-  const checkPromptOutline = (accent, focused) => {
-    const style = getComputedStyle(prompt);
-    if (prompt.matches(':focus-within') !== focused || style.outlineColor !== accent
-      || style.outlineStyle === 'none' || parseFloat(style.outlineWidth) <= 0) {
-      throw Error('The prompt must show the current Codeflare accent with focus=' + focused);
+  await verifyVibeComposerFocus();
+  async function verifyVibeComposerFocus() {
+    const checkOutline = (accent, focused) => {
+      const style = getComputedStyle(prompt);
+      if (prompt.matches(':focus-within') !== focused || style.outlineColor !== accent || style.outlineWidth !== '2px'
+          || style.outlineStyle === 'none' || style.borderColor !== restingBorder) {
+        throw Error('Vibe composer must retain its 2px selected-accent outline and unchanged border with focus=' + focused);
+      }
+    };
+    try {
+      for (const [mode, draft] of [['text', ''], ['shell', '! echo fixture']]) {
+        composer.replaceText(draft);
+        await composer.updateComplete;
+        if (!editor.querySelector('footer[data-mode=' + mode + ']')) throw Error('Missing composer mode: ' + mode);
+        for (const accent of ['rgb(0, 186, 255)', 'rgb(255, 120, 0)']) {
+          document.documentElement.style.setProperty('--codeflare-prompt-focus', accent);
+          checkOutline(accent, false);
+          const input = editor.querySelector('.cm-editor');
+          const restingBackground = getComputedStyle(input).backgroundColor;
+          composer.focusInput();
+          checkOutline(accent, true);
+          const focusedBackground = getComputedStyle(input).backgroundColor;
+          const shellTint = () => {
+            const swatch = editor.appendChild(document.createElement('span'));
+            swatch.style.backgroundColor = 'color-mix(in srgb, var(--pi-text) 6%, var(--pi-success-bg))';
+            const tint = getComputedStyle(swatch).backgroundColor;
+            swatch.remove();
+            return tint;
+          };
+          if (focusedBackground === restingBackground || (mode === 'shell'
+              && (restingBackground !== 'rgb(28, 36, 30)' || focusedBackground !== shellTint()))) {
+            throw Error('Focus must remain visible and preserve the shell tint in ' + mode + ' mode');
+          }
+          editor.activeElement?.blur();
+          checkOutline(accent, false);
+          if (getComputedStyle(input).backgroundColor !== restingBackground) throw Error('Blur must restore the resting surface');
+        }
+      }
+    } finally {
+      document.documentElement.style.removeProperty('--codeflare-prompt-focus');
+      composer.replaceText('');
+      await composer.updateComplete;
     }
-    return parseFloat(style.outlineWidth);
-  };
-  for (const accent of ['rgb(0, 186, 255)', 'rgb(255, 120, 0)']) {
-    document.documentElement.style.setProperty('--codeflare-prompt-focus', accent);
-    const restingWidth = checkPromptOutline(accent, false);
-    const input = editor.querySelector('.cm-editor');
-    const restingBackground = getComputedStyle(input).backgroundColor;
-    composer.focusInput();
-    if (restingWidth !== 2 || checkPromptOutline(accent, true) !== restingWidth
-        || getComputedStyle(input).backgroundColor === restingBackground) {
-      throw Error('Focus must remain visible without changing the 2px composer outline');
-    }
-    editor.activeElement?.blur();
-    checkPromptOutline(accent, false);
-    if (getComputedStyle(prompt).borderColor !== restingBorder) throw Error('The prompt border must remain unchanged');
   }
-  document.documentElement.style.removeProperty('--codeflare-prompt-focus');
   const jumps = editor.querySelector('.editor-chat-navigation');
   jumps.querySelector('button').focus();
   if (dimensions(jumps).some(Boolean) || editor.activeElement === jumps.querySelector('button')) throw Error('composer jumps must not render or take focus');
@@ -1065,11 +1123,11 @@ const { historyMessagesFromEntries } = await import(new URL('../server/sessions/
 const directQuestionnaire = { role: 'toolResult', toolName: 'ask_user_question', toolCallId: 'questionnaire-call',
   isError: false, timestamp: Date.parse(created), content: [{ type: 'text', text: 'Raw questionnaire tool output' }],
   details: { cancelled: false, answers: [
-    { question: 'Choose a color?', kind: 'option', answer: 'Blue', automatic: true },
+    { question: '    Choose a color?', kind: 'option', answer: 'Blue', automatic: true },
     { question: 'Choose any extras?', kind: 'multi', answer: null, selected: [] },
   ] } };
 const nestedQuestionnaire = { cancelled: false, answers: [
-  { question: 'What should we call it?', kind: 'custom', answer: 'Actual custom answer' },
+  { question: '    What should we call it?', kind: 'custom', answer: 'Actual custom answer' },
   { question: 'Choose any tags?', kind: 'multi', answer: null, selected: [] },
 ] };
 let questionnaireHistory = async () => [];
@@ -1595,6 +1653,8 @@ async function verifyStockTranscriptControls(child, origin) {
   const snapshotReady = startupEvents.findIndex(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished);
   const firstInbox = startupEvents.findIndex(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === undefined && !event.finished);
   assert.ok(snapshotReady >= 0 && snapshotReady < firstInbox, 'request the bound inbox after the transcript snapshot');
+  await applyFixtureGraphite(page);
+  await verifyVibeComposerHint(page, send, until);
   await verifyGatewayModelLabels(page, until);
   await page(`(() => {
     history.pushState(null, '', ${JSON.stringify(app(savedPointer))});
@@ -2311,6 +2371,7 @@ async function verifyStockTranscriptControls(child, origin) {
       assert.equal(reportSnapshots, 0, 'the live result was not supplied by a snapshot');
       await reload();
       await until('the questionnaire persists once after reloading the same conversation', questionnaireVisible, Boolean);
+      await applyFixtureGraphite(page);
       await until('questionnaire history uses title, body, and supporting type', () => page(`(() => {
         const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view');
         const parts = [...(chat?.shadowRoot?.querySelectorAll('formatted-text') ?? [])];
@@ -2324,7 +2385,8 @@ async function verifyStockTranscriptControls(child, origin) {
           const question = body.querySelector('p');
           const label = question?.querySelector('em');
           return matches(body.querySelector('h3'), '600', 'rgb(232, 232, 232)')
-            && matches(question, '400', 'rgb(232, 232, 232)') && !question.querySelector('strong')
+            && matches(question, '400', 'rgb(232, 232, 232)') && !body.querySelector('pre, code, strong')
+            && ['Choose a color?', 'What should we call it?'].some(text => question.textContent.startsWith(text))
             && matches(label, '400', 'rgb(188, 188, 188)') && getComputedStyle(label).fontStyle === 'normal';
         });
       })()`), Boolean);
@@ -2517,26 +2579,77 @@ async function verifyStockTranscriptControls(child, origin) {
 
 }
 
+async function applyFixtureGraphite(page) {
+  await page(`(() => {
+    const theme = new CSSStyleSheet();
+    theme.replaceSync(${JSON.stringify(palette)});
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, theme];
+  })()`);
+}
+
+async function verifyVibeComposerHint(page, send, until) {
+  const host = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('prompt-editor')";
+  const hint = 'What would you like to do? Use / for commands, @ for files and # for models...';
+  const probe = () => page(`(() => {
+    const editor = ${host};
+    const content = editor?.shadowRoot?.querySelector('.cm-content[data-empty]');
+    if (!content) return null;
+    const style = getComputedStyle(content, '::before');
+    const copy = style.content.slice(1, -1);
+    const width = parseFloat(style.width);
+    const height = parseFloat(style.height);
+    const probe = document.body.appendChild(document.createElement('span'));
+    Object.assign(probe.style, { position: 'fixed', visibility: 'hidden', display: 'block', width: style.width,
+      font: style.font, lineHeight: style.lineHeight, letterSpacing: style.letterSpacing,
+      whiteSpace: style.whiteSpace, overflowWrap: style.overflowWrap });
+    probe.textContent = copy;
+    const neededHeight = probe.getBoundingClientRect().height;
+    probe.remove();
+    const contentStyle = getComputedStyle(content);
+    const availableHeight = content.clientHeight - parseFloat(contentStyle.paddingTop) - parseFloat(contentStyle.paddingBottom);
+    const attach = editor.shadowRoot.querySelector('[data-composer-action="attach"]').getBoundingClientRect();
+    const bounds = content.getBoundingClientRect();
+    const hintRight = bounds.left + parseFloat(contentStyle.paddingLeft) + width;
+    return { copy, accessibleHint: content.getAttribute('aria-placeholder'), name: content.getAttribute('aria-label'),
+      size: style.fontSize, weight: style.fontWeight, color: style.color, clamp: style.webkitLineClamp,
+      visible: content.checkVisibility() && style.visibility === 'visible' && style.display !== 'none'
+        && style.opacity !== '0',
+      width, height, neededHeight, availableHeight, clearsAttach: hintRight <= attach.left + 1,
+      paneWidth: editor.getBoundingClientRect().width, viewportWidth: innerWidth };
+  })()`);
+  async function checkHint(label) {
+    const result = await until(label + ': branded placeholder', probe, value => value?.accessibleHint === hint);
+    assert.deepEqual([result.copy, result.accessibleHint, result.name], [hint, hint, 'Message Codeflare'], label + ': visible and accessible copy');
+    assert.deepEqual([result.size, result.weight, result.color], ['14px', '400', 'rgb(146, 146, 146)'], label + ': dim regular 14px type');
+    assert.ok(result.visible && result.clamp === 'none' && result.width > 0 && result.height >= result.neededHeight - 1
+      && result.height <= result.availableHeight + 1 && result.clearsAttach, label + ': full hint fits without clipping ' + JSON.stringify(result));
+    return result;
+  }
+  await checkHint('Vibe composer');
+  try {
+    for (const width of [320, 361]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: false });
+      const result = await checkHint(width + 'px phone');
+      assert.equal(result.viewportWidth, width);
+      assert.ok(result.paneWidth <= width);
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 1080, height: 844, deviceScaleFactor: 1, mobile: false });
+    await page(`${host}.style.inlineSize = '320px'`);
+    const result = await checkHint('Narrow pane in a wide viewport');
+    assert.equal(result.viewportWidth, 1080);
+    assert.ok(Math.abs(result.paneWidth - 320) <= 1);
+  } finally {
+    await page(`${host}.style.removeProperty('inline-size')`);
+    await send('Emulation.clearDeviceMetricsOverride');
+  }
+}
+
 // REQ-ENTERPRISE-082: use the stock dialog and the real selection/default UI.
 async function verifyGatewayModelLabels(page, until) {
   const app = "document.querySelector('pi-web-app')?.shadowRoot";
   const dialog = `${app}?.querySelector('model-picker')?.shadowRoot`;
   const button = `${app}?.querySelector('prompt-editor')?.shadowRoot?.querySelector('.select-model:not(:disabled)')`;
   await until('model picker control', () => page(`Boolean(${button})`), Boolean);
-  const editor = `${app}?.querySelector('prompt-editor')?.shadowRoot`;
-  const hint = 'What would you like to do? Use / for commands, @ for files and # for models...';
-  const composerLabels = await until('Codeflare composer copy', () => page(`[
-    (() => {
-      const content = ${editor}?.querySelector('.cm-content[data-empty]');
-      if (!content) return null;
-      const hintStyle = getComputedStyle(content, '::before');
-      return hintStyle.fontSize === '14px' && hintStyle.color === 'rgb(146, 146, 146)'
-        ? hintStyle.content.slice(1, -1) : null;
-    })(),
-    ${editor}?.querySelector('.cm-content')?.getAttribute('aria-placeholder'),
-    ${editor}?.querySelector('.cm-content')?.getAttribute('aria-label'),
-  ]`), labels => labels?.[0] === hint && labels[1] === hint && labels[2] === 'Message Codeflare');
-  assert.deepEqual(composerLabels, [hint, hint, 'Message Codeflare']);
   await page(`${button}.click()`);
   const rows = () => page(`Array.from(${dialog}?.querySelectorAll('.options button.ui-selection-option > span') ?? [], element => element.textContent.trim())`);
   const expected = ['Native Route - Approved native model', 'Dynamic Route - Approved dynamic route'];

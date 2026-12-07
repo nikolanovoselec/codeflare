@@ -1724,8 +1724,8 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. The English composer hint is “What would you like to do? Use / for commands, @ for files and # for models...”. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::brandComposer --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
-2. The accessible editor name is “Message Codeflare” and its accessible hint matches the visible copy. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::brandComposer --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
+1. The English composer hint is “What would you like to do? Use / for commands, @ for files and # for models...”. It wraps without clipping in narrow panes. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::brandComposer --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.cm-content[data-empty] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) -->
+2. The accessible editor name is “Message Codeflare” and its accessible hint matches the visible copy. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::brandComposer --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) -->
 3. The `/`, `@`, `@ space`, and `#` composer shortcuts retain their stock behavior. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-vibe-composer-shortcuts -->
 
 **Constraints:** No change to Pi Web’s installed client.
@@ -2058,7 +2058,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 4. The active Codeflare theme has a dark, 80%-transparent base. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::--pi-bg = #18181833 --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 5. The active Codeflare theme visually distinguishes user messages from agent replies. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::--pi-chat-user-bg = #00baff30 --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-6. The Chat prompt outline always follows the active Codeflare accent, including changes while Chat stays open. Its outline stays 2 CSS px before, during, and after focus; the editor surface indicates focus without changing the border. <!-- @impl: web-ui/src/components/PiWebChat.tsx::updatePromptAccent --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (The prompt must show the current Codeflare accent with focus=) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (updates the retained Stock Chat document when the shell accent changes) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-accent-preferences -->
+6. The Chat prompt outline always follows the active Codeflare accent, including changes while Chat stays open. Its outline stays 2 CSS px before, during, and after focus; the editor surface indicates focus in chat and shell modes without changing the border. <!-- @impl: web-ui/src/components/PiWebChat.tsx::updatePromptAccent --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.markdown-editor:focus-within --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerFocus) --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (updates the retained Stock Chat document when the shell accent changes) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-accent-preferences -->
 
 7. With the Codeflare theme active, Files’ Highlighted preview uses distinct colors for TOML sections, strings, numbers, and plain text. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::--pi-syntax-keyword = #58a6ff --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 
@@ -2088,7 +2088,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 4. Speaker transitions have a small gap. A collapsed events row remains adjacent to its reply, with the transition gap before the events. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 5. The user message menu sits clear of wrapped text on the left at the same bottom offset as the agent menu on the right. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.message-frame--corner --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 6. The transcript scrolls without displaying a scrollbar. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::scrollbar-width --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
-7. Events and Live events share the Notifications background and have no left accent. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
+7. Events and Live events share the Notifications background and have no left accent. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) -->
 
 **Constraints:** Embedded Vibe only; preserve standalone Pi Web.
 
@@ -2110,9 +2110,10 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. Embedded Vibe text uses 14 CSS px across the transcript, events, Message Info, composer, header, tabs, notices and footer. The tool activity label uses 10 CSS px without repositioning the badge. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.msg-meta-details --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (Tool status must use 10px text) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-2. Prompts, replies, questionnaire questions and answers use regular soft-white text. Content headings, including the questionnaire title, use the same color at semibold weight. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.formatted --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) -->
-3. Supporting labels are gray. Events, Live events and Notifications labels are regular weight; event details, informational counts and the composer hint are dimmer. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.notification-heading --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
+1. Embedded Vibe text uses 14 CSS px across the transcript, events, Message Info, composer, header, tabs, notices and footer, except the tool activity label. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.msg-meta-details --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+2. Prompts, replies, questionnaire questions and answers use regular soft-white text. Content headings, including the questionnaire title, use the same color at semibold weight. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article[data-speaker="assistant"] --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::h6, strong --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) -->
+3. Supporting labels are gray. Events, Live events and Notifications labels are regular weight; event details, informational counts and the composer hint are dimmer. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.notification-heading --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) -->
+4. The tool activity label uses 10 CSS px without repositioning the badge. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.activity-dock --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeToolBadge) -->
 
 **Constraints:** Preserve typefaces and icon sizes.
 
