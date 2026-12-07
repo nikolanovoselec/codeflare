@@ -96,7 +96,7 @@
 }
 
 :host(conversation-layout) .activity-dock {
-  font-size: 10px;
+  font-size: 12px;
 }
 
 /* Normalize text without changing icon sizes or the system typefaces. */

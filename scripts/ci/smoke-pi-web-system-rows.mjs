@@ -305,9 +305,9 @@ try {
     };
     const resting = position();
     layoutRoot.adoptedStyleSheets = [...layoutRoot.adoptedStyleSheets, sheet];
-    if (getComputedStyle(dock.querySelector('.activity-text')).fontSize !== '10px'
+    if (getComputedStyle(dock.querySelector('.activity-text')).fontSize !== '12px'
         || position().some((value, i) => Math.abs(value - resting[i]) > 1)) {
-      throw Error('Tool status must use 10px text without moving the badge or changing its height');
+      throw Error('Tool status must use 12px text without moving the badge or changing its height');
     }
     layout.remove();
   }
