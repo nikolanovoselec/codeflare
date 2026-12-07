@@ -160,6 +160,12 @@
   height: 18px;
 }
 
+/* Leave room for the 14px filename below the stock file-type badge. */
+:host(prompt-editor) .attachment-file-preview {
+  align-self: start;
+  margin-block-start: 4px;
+}
+
 /* A taller attach control must not cover the stock compaction/shell label. */
 :host(prompt-editor) .mode-hint {
   inset-inline-end: 52px;

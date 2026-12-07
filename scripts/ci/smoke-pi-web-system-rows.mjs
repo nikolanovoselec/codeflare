@@ -461,7 +461,12 @@ try {
   composer.attachmentError = 'Fixture read failure';
   composer.chipError = { kind: 'retry' };
   await composer.updateComplete;
-  assertTextSize(editor.querySelector('.attachment-file-name'), 'attachment filename');
+  const filename = editor.querySelector('.attachment-file-name');
+  assertTextSize(filename, 'attachment filename');
+  const fileBadge = editor.querySelector('.attachment-file-preview');
+  if (!fileBadge?.checkVisibility() || fileBadge.getBoundingClientRect().bottom > filename.getBoundingClientRect().top) {
+    throw Error('The file-type badge must be visible above the 14px attachment filename without overlap');
+  }
   assertTextSize(editor.querySelector('.attachment-error'), 'attachment error');
   assertTextSize(editor.querySelector('.chip-error'), 'prompt-chip error');
   composer.attachments = [];

@@ -226,6 +226,8 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - The [packaged browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks visible pending source and rendered prose separately, without requiring a source flash. It samples typography; the manual check covers all listed surfaces.
 - Check equal-width, square, full-height accent edges: right for prompts, left for replies. The gap comes before a collapsed events row, not between events and the reply.
 - For [Vibe text size](../../sdd/spec/agents.md#req-agent-322-vibe-text-size), check 14 CSS px in the header, tabs, notices, transcript, expanded events and Message Info, composer and footer. Include shell and compaction hints and notice sources and paths.
+- Attach a non-image file. Check that its filename is 14 CSS px and does not overlap the file-type badge.
+- Check that attachment errors and prompt-chip errors are 14 CSS px. The [packaged browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) shows how to render both states with disposable inputs.
 - At the same viewport and zoom as a known-good Codeflare baseline, compare computed font families for the same text and rendered width and height for the same icons. Those values should not change.
 - Above the phone breakpoint, compare workspace widths of 760 and 761 CSS px at a height above 480 px. Expect 12 px gutters plus safe-area insets at 760 px and proportional sizing at 761 px.
 - With workspace width above 760 px, compare workspace heights of 480 and 481 CSS px. Expect gutters at 480 px and proportional sizing at 481 px. Both cases retain the size caps.
