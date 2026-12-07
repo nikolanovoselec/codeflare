@@ -220,6 +220,11 @@ async function qualify(ambiguous, triageOnly = false) {
   const startupQuestionSeen = join(home, 'startup-question');
   const startupAnswer = join(home, 'startup-answer');
   const startupQuestion = 'Continue the original startup?';
+  const privatePrompt = 'Request a private input fixture.';
+  const privateFollowUp = 'The value was not included in the conversation.';
+  const privateDestination = join(cwd, 'private-input-fixture.txt');
+  const secret = 'synthetic-private-input-' + randomUUID();
+  let secretReachedModel = false;
   const owner = () => json(join(runtimeDir, 'owner.json'));
   const chat = () => json(join(runtimeDir, 'chat.json'));
   const terminal = () => json(join(runtimeDir, 'terminal.json'));
@@ -233,12 +238,14 @@ async function qualify(ambiguous, triageOnly = false) {
     try {
       let raw = '';
       for await (const chunk of req) raw += chunk;
+      if (raw.includes(secret)) secretReachedModel = true;
       const input = JSON.parse(raw);
       const content = input.messages.findLast(({ role }) => role === 'user')?.content;
       const prompt = text(content);
       if (prompt === seed) seedHadImage = Array.isArray(content) && content.some(part =>
         part.type === 'image_url' && part.image_url?.url?.startsWith('data:image/jpeg;base64,'));
-      calls.push(prompt);
+      const isPrivateFollowUp = input.messages.some(({ content }) => text(content)?.includes(privateFollowUp));
+      calls.push(isPrivateFollowUp ? privateFollowUp : prompt);
       assert.equal(req.url, '/v1/chat/completions');
       assert.equal(input.model, model);
       const chunk = (delta, finish_reason) => `data: ${JSON.stringify({ id: 'handoff-completion',
@@ -246,6 +253,15 @@ async function qualify(ambiguous, triageOnly = false) {
       })}\n\n`;
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       if (prompt === seed) res.end(chunk({ role: 'assistant', content: reply }, null) + chunk({}, 'stop') + 'data: [DONE]\n\n');
+      else if (isPrivateFollowUp) {
+        res.end(chunk({ role: 'assistant', content: 'Private input outcome received.' }, null) + chunk({}, 'stop') + 'data: [DONE]\n\n');
+      } else if (prompt === privatePrompt) {
+        assert.ok(input.tools?.some(tool => tool.function?.name === 'request_private_input'));
+        const call = { index: 0, id: 'private-input-fixture', type: 'function', function: {
+          name: 'request_private_input', arguments: JSON.stringify({ destination: privateDestination, purpose: 'Qualification fixture only' }),
+        } };
+        res.end(chunk({ role: 'assistant', tool_calls: [call] }, null) + chunk({}, 'tool_calls') + 'data: [DONE]\n\n');
+      }
       else if (prompt === held) res.write(chunk({ role: 'assistant' }, null)); // Only native Abort can end this turn.
       else if (prompt === nativePrompt) {
         nativeStream = 'parked';
@@ -1316,6 +1332,57 @@ export default function (pi) {
     if (mode !== 'handoff') await qualifyRetry(expectedCalls, ticket.terminalTicket, reopened);
     else await qualifyHistory();
 
+    async function verifyPrivateInputAndPaging(retiredApp) {
+      const plugin = manifest.plugins.find(({ id }) => id === 'private-input');
+      assert.ok(plugin?.backendRevision, 'Private input must be available to the stock browser');
+      const { project: projectId, workspace: workspaceId } = Object.fromEntries(params);
+      const workspaceBackend = `/api/paired-plugin-backends/private-input/projects/${projectId}/workspaces/${workspaceId}`;
+      const startCalls = calls.length;
+      assert.equal((await api(`${ref}/prompt`, 200, { cwd, text: privatePrompt })).accepted, true);
+      const privateInput = await until('stock private input tool persists a request', async () => {
+        if (await writer() !== 'idle') return;
+        return (await snapshot()).page.messages.find(message => message.toolName === 'request_private_input' && message.details?.privateInput)?.details.privateInput;
+      });
+      assert.equal(privateInput.destination, privateDestination);
+      const latest = (await api(`${ref}/transcript-snapshot?${query}&limit=1`)).page;
+      assert.equal(latest.messages.length, 1);
+      const [toolResult] = latest.messages;
+      assert.equal(toolResult.details?.privateInput?.requestId, privateInput.requestId);
+      const previous = await api(`${ref}/messages?${query}&before=${latest.start}&limit=1`);
+      assert.equal(previous.messages.length, 1);
+      assert.equal(previous.total, latest.total);
+      assert.equal(previous.start + previous.messages.length, latest.start, 'adjacent pages meet without overlap or gap');
+      assert.ok(previous.messages[0].content.some(part => part.type === 'toolCall' && part.id === toolResult.toolCallId),
+        'the two pages split the tool call and result from the same turn');
+      assert.deepEqual((await api(`${ref}/transcript-snapshot?${query}&limit=1`)).page, latest,
+        'same-conversation refresh restores the same bounded tail');
+      const envelope = { revision: plugin.backendRevision, scope: 'workspace', projectId, workspaceId,
+        input: { sessionId: id, requestId: privateInput.requestId } };
+      const submission = { ...envelope, input: { ...envelope.input, confirmedDestination: privateDestination, secret } };
+      assert.equal((await api(`${workspaceBackend}/status`, 200, envelope)).record.status, 'waiting');
+      const crossOrigin = await nativeFetch(`${origin}${activeApp}${workspaceBackend}/submit`, {
+        method: 'POST', headers: { ...browserHeaders, 'Content-Type': 'application/json', Origin: 'https://other.invalid' },
+        body: JSON.stringify(submission), signal: AbortSignal.timeout(8000),
+      });
+      assert.equal(crossOrigin.status, 409);
+      await crossOrigin.body?.cancel();
+      await request(origin, `${retiredApp}${workspaceBackend}/submit`, 409, submission, browserHeaders);
+      await api(`${workspaceBackend}/submit`, 409, { ...submission, input: { ...submission.input, sessionId: randomUUID() } });
+      await api(`${workspaceBackend}/submit?unexpected=1`, 409, submission);
+      await api(`${workspaceBackend.replace(workspaceId, 'other')}/submit`, 409, submission);
+      await api(`${workspaceBackend.replace('private-input', 'other')}/submit`, 409, submission);
+      assert.equal(existsSync(privateDestination), false);
+      const submitted = await api(`${workspaceBackend}/submit`, 200, submission);
+      assert.equal(submitted.record.status, 'saved');
+      assert.ok(!JSON.stringify(submitted).includes(secret), 'the reply must not expose the value');
+      assert.ok(readFileSync(privateDestination, 'utf8') === secret, 'only the confirmed file contains the synthetic value');
+      assert.equal(statSync(privateDestination).mode & 0o777, 0o600);
+      await until('private input follow-up settles', async () => await writer() === 'idle' && calls.length >= startCalls + 2);
+      assert.deepEqual(calls.slice(startCalls), [privatePrompt, privateFollowUp]);
+      assert.equal(secretReachedModel, false, 'neither model request contains the value');
+      assert.ok(!readFileSync(path, 'utf8').includes(secret), 'the transcript must not contain the value');
+    }
+
     async function qualifyHistory() {
       const original = activeApp;
       const staleEvents = connectEvents();
@@ -1434,6 +1501,8 @@ export default function (pi) {
       assert.equal((await health()).activeSessions, 1);
       assert.equal(readFileSync(bindingFile, 'utf8'), `${id}\n`);
       assert.deepEqual(calls, expectedCalls, 'neither passive reads nor stale work replay a prompt');
+      await verifyPrivateInputAndPaging(original);
+      expectedCalls.push(privatePrompt, privateFollowUp);
       const selected = chat();
       await proxy.close();
       assert.equal(chat().instance, selected.instance);

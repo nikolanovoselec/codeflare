@@ -175,10 +175,17 @@ try {
     }
     checkTurns();
 
-    userRow.querySelector('.msg-meta').click();
-    await chat.updateComplete;
-    assertTextSize(userRow.querySelector('.msg-meta-details:not([hidden])'), 'expanded Message Info');
-    userRow.querySelector('.msg-meta').click();
+    const messageActions = userRow.querySelector('pi-message-actions-menu');
+    await messageActions.updateComplete;
+    const trigger = messageActions.shadowRoot.querySelector('button[aria-controls="actions"]');
+    trigger.click();
+    await messageActions.updateComplete;
+    const popup = messageActions.shadowRoot.querySelector('#actions');
+    for (let frame = 0; frame < 20 && !popup.matches(':popover-open'); frame++) await new Promise(requestAnimationFrame);
+    if (!popup.matches(':popover-open')) throw Error('Message actions must open');
+    assertTextSize(userRow.querySelector('.msg-meta-details'), 'expanded Message Info');
+    trigger.click();
+    await messageActions.updateComplete;
     chat.messages = [line('user', 'text', 'A long prompt that should wrap without widening the conversation. '.repeat(16)),
       { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Grouped activity' }, { type: 'text', text: '# Reply after activity' }] }];
     chat.messageTotal = chat.messages.length;
@@ -431,6 +438,50 @@ try {
     viewer.remove();
   };
   await verifyPreviewSurfaces();
+  async function verifyPrivateInputField() {
+    const { default: privateInputPlugin } = await import('/pi-web-plugins/private-input/pi-web-plugin.js');
+    privateInputPlugin.activate({ html() {} });
+    const form = document.body.appendChild(document.createElement('pi-web-private-input'));
+    form.style.setProperty('--pi-bg', '#18181833');
+    form.style.setProperty('--pi-text', '#ffffff');
+    const record = { requestId: crypto.randomUUID(), sessionId: 'private-fixture', status: 'waiting',
+      destination: '/fixture/secret.txt', purpose: 'Synthetic fixture' };
+    form.stylesIntegration = { registerRoot(root) {
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+      return () => { root.adoptedStyleSheets = root.adoptedStyleSheets.filter(item => item !== sheet); };
+    } };
+    form.context = { entry: { details: { privateInput: record } }, signal: new AbortController().signal,
+      scope: { sessionId: record.sessionId, projectId: 'fixture', workspaceId: 'fixture' },
+      backend: { forScope: () => ({ request: async () => ({ record }) }) } };
+    await form.updateComplete;
+    const formRoot = form.shadowRoot;
+    for (let frame = 0; frame < 20 && !formRoot.querySelector('#secret-single-line:enabled'); frame++) await new Promise(requestAnimationFrame);
+    const single = formRoot.querySelector('#secret-single-line:enabled');
+    const textarea = formRoot.querySelector('#secret-multiline');
+    if (!single || single.type !== 'password') throw Error('Private input must start masked');
+    single.value = 'synthetic-only';
+    formRoot.querySelector('button[aria-label="Show secret"]').click();
+    await form.updateComplete;
+    if (single.type !== 'text' || single.value !== 'synthetic-only') throw Error('Show must reveal the same synthetic value');
+    formRoot.querySelector('.format-toggle').click();
+    await form.updateComplete;
+    if (textarea.hidden || getComputedStyle(textarea).webkitTextSecurity !== 'disc') throw Error('Multiline input must be remasked when switching format');
+    const pixel = document.createElement('canvas').getContext('2d');
+    const alpha = color => {
+      pixel.clearRect(0, 0, 1, 1);
+      pixel.fillStyle = color;
+      pixel.fillRect(0, 0, 1, 1);
+      return pixel.getImageData(0, 0, 1, 1).data[3];
+    };
+    for (const field of [single, textarea]) {
+      const style = getComputedStyle(field);
+      if (alpha(style.backgroundColor) !== 204 || alpha(style.color) !== 255 || style.opacity !== '1') {
+        throw Error('Only the Secret field background may be 20% transparent');
+      }
+    }
+    form.remove();
+  }
+  await verifyPrivateInputField();
   const dimensions = element => [element.getBoundingClientRect().width, element.getBoundingClientRect().height];
   const verifySize = (target, reference) => {
     const [width, height] = dimensions(target);
@@ -1183,7 +1234,9 @@ export default { ...plugin, activate(context) {
   const assetPath = scoped ?? pathname.slice(1);
   const name = /^assets\/([\w.-]+)$/.exec(assetPath)?.[1];
   const stockPlugin = /^pi-web-plugins\/(code-highlight|files|pi-web\.terminal)\/pi-web-plugin\.js$/.exec(assetPath)?.[1];
-  const file = stockPlugin
+  const file = assetPath === 'pi-web-plugins/private-input/pi-web-plugin.js'
+    ? new URL('../pi-packages/private-input/browser/pi-web-plugin.js', client)
+    : stockPlugin
     ? new URL('../pi-web-plugins/' + (stockPlugin === 'pi-web.terminal' ? 'terminal' : stockPlugin) + '/browser/pi-web-plugin.js', client)
     : pluginAsset ? new URL(pluginAsset, chromePlugin)
       : name && assets.includes(name) ? new URL(assetPath, client) : browserModules.get(assetPath);

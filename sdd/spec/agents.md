@@ -1958,6 +1958,30 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 ---
 
+### REQ-AGENT-323: Vibe Private input and bounded history
+
+**Intent:** Enable stock Pi Web Private input and bounded transcript pages in embedded Vibe.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. A Private input request can save its value to the confirmed new file, without including the value in the conversation, model input, or response. <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyPrivateInputAndPaging) -->
+2. The single-line and multiline Secret fields have a 20%-transparent background and fully opaque text. Preserve default masking and explicit Show/Hide. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.secret --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputField) -->
+3. History requests obey the requested page limit even within one turn. Adjacent pages meet without overlap or gaps, and refreshing the same conversation restores the bounded tail. <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyPrivateInputAndPaging) -->
+
+**Constraints:** Only Private input operations for the same-origin, active attachment, workspace and transcript are admitted. Do not retry a secret submission. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy -->
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
+
+**Verification:** Automated: [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs) and [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs)
+
+**Status:** Planned
+
+---
+
 ### REQ-AGENT-304: Vibe provider sign-in
 
 **Intent:** Sign in to an inference provider without leaving Vibe Chat.

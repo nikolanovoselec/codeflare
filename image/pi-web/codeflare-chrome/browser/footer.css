@@ -166,6 +166,11 @@
   margin-block-start: 4px;
 }
 
+/* Fade the Private input field background, never its text or controls. */
+:host(pi-web-private-input) .secret {
+  background-color: rgb(from var(--pi-bg) r g b / 0.8);
+}
+
 /* A taller attach control must not cover the stock compaction/shell label. */
 :host(prompt-editor) .mode-hint {
   inset-inline-end: 52px;

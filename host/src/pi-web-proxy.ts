@@ -15,6 +15,8 @@ const maxAttachmentBytes = 50_000_000;
 const detachedDialogDrainMs = 5_000;
 class BodyTooLarge extends Error {}
 const requestIdPattern = /^[a-f0-9-]{36}$/i;
+const privateInputRoute = /^\/api\/paired-plugin-backends\/private-input\/projects\/([^/]+)\/workspaces\/([^/]+)\/(status|submit|cancel|notify)$/;
+const privateInputBodyLimit = 260 * 1024; // Stock paired backend JSON plus its envelope.
 const providerLoginFlow = /^\/api\/auth\/oauth\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?:\/(respond|cancel))?$/;
 // These pinned stock reads can create the native writer, unlike HTML and assets.
 const writerReads = new Set(['transcript-snapshot', 'messages', 'stream-snapshot', 'status',
@@ -236,17 +238,26 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     if (login && (req.headers.origin !== origin || url.search)) {
       send(res, 403, { error: 'Provider login requires the same origin and an exact route' }); return;
     }
+    // A Private input form is part of the bound transcript, not authority to
+    // invoke the generic paired backend API or operate on a different writer.
+    const privateInput = req.method === 'POST' ? privateInputRoute.exec(path) : null;
+    const binding = runtime.binding;
+    if (privateInput && (!binding || !runtime.ready || req.headers.origin !== origin || url.search
+      || runtime.catalogPath !== `/api/plugin-catalog/projects/${privateInput[1]}/workspaces/${privateInput[2]}/sessions/${encodeURIComponent(binding.id)}`)) {
+      send(res, 409, { error: 'Request is outside the active Chat conversation' }); return;
+    }
     const kind = read ? 'read' : endpoint && settlers.has(endpoint) ? 'settle' : 'work';
     // Stock can open a writer on these reads. Use a fresh socket on the first
     // dispatch instead of replaying an operation that may already be admitted.
-    const writerDispatch = !!endpoint && (!read || writerReads.has(endpoint));
-    // Notification metadata can change without acquiring or settling the writer.
-    const writerUncertainty = writerDispatch && endpoint !== 'unread' && endpoint !== 'unread/acknowledge'
+    const writerDispatch = !!privateInput || !!endpoint && (!read || writerReads.has(endpoint));
+    // Status and notification metadata don't acquire or settle the writer.
+    const writerUncertainty = writerDispatch && privateInput?.[3] !== 'status'
+      && endpoint !== 'unread' && endpoint !== 'unread/acknowledge'
       && endpoint !== 'notifications/dismiss' && endpoint !== 'notifications/dismiss-all';
     const opening = runtime.opening;
     const startup = runtime.chatStartupSignal;
     if ((!runtime.ready && (!opening || kind === 'work')) || !isScoped(path, url, unreadCatalog)
-      || (!read && !preference && !login && (req.method !== 'POST' || !endpoint || !sessionMutations.has(endpoint)))) {
+      || (!read && !preference && !login && !privateInput && (req.method !== 'POST' || !endpoint || !sessionMutations.has(endpoint)))) {
       send(res, 409, { error: 'Request is outside the active Chat conversation' }); return;
     }
     const finish = runtime.handoff.admit('chat', kind);
@@ -270,7 +281,23 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     try {
       let body: string | undefined;
       let commandName: string | undefined;
-      if (login) {
+      if (privateInput) {
+        const data = await jsonBody(req, privateInputBodyLimit).catch(() => undefined);
+        const input = data?.input as Record<string, unknown> | undefined;
+        const submit = privateInput[3] === 'submit';
+        if (!data || !input || typeof input !== 'object' || Array.isArray(input)
+          || data.scope !== 'workspace' || typeof data.revision !== 'string' || Object.keys(data).length !== 5
+          || data.projectId !== decodeURIComponent(privateInput[1]) || data.workspaceId !== decodeURIComponent(privateInput[2])
+          || typeof input.requestId !== 'string' || !requestIdPattern.test(input.requestId)
+          || Object.keys(input).length !== (submit ? 4 : 2)
+          || (submit && (typeof input.confirmedDestination !== 'string' || typeof input.secret !== 'string'))) {
+          send(res, 400, { error: 'Invalid Private input request' }); return;
+        }
+        if (input.sessionId !== binding?.id || runtime.binding?.id !== binding?.id || runtime.attachment !== attachment) {
+          send(res, 409, { error: 'Request is outside the active Chat conversation' }); return;
+        }
+        body = JSON.stringify(data);
+      } else if (login) {
         if (login === 'cancel') {
           // The stock client cancels with a bodyless POST.
           req.resume();

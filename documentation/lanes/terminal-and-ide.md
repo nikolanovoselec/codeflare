@@ -338,6 +338,12 @@ In a disposable Git workspace, use one tracked and one untracked, non-ignored fi
 
 Clear the draft and repeat with `@` followed by a space and the same prefix. Both files should appear. From an empty focused editor, check `/` for commands and `#` for models. Clear the draft after each check.
 
+#### Check Private input and bounded history
+
+For [Vibe Private input](../../sdd/spec/agents.md#req-agent-323-vibe-private-input-and-bounded-history), use synthetic text in a disposable workspace. Ask Pi for Private input with a new file in an existing directory. Confirm the destination before saving. Both input formats start masked; **Show** reveals the value, and changing formats conceals it. The field background is 20% transparent without fading the text. Verify the destination file exists and the value is absent from the conversation. If the result is uncertain, use **Check status** instead of resubmitting.
+
+For bounded history, load earlier messages in a conversation with a turn longer than one page. Verify that every page stays within the requested limit, adjacent pages have no gaps or duplicate messages, and refreshing the conversation restores the latest page. This is not a check for Events disclosure persistence.
+
 #### Check Code startup questions
 
 Use an isolated integration profile with user extensions allowed and a configured test model. In its agent directory, save `extensions/code-startup-question.ts` with only the `resources_discover` confirmation handler from [`verifyInitialCodePrompt`](../../scripts/ci/smoke-pi-web-host-handoff.mjs). Do not copy the smoke’s PTY or draft-receipt harness. Sync that file before stopping the setup container.
