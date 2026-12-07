@@ -67,11 +67,11 @@ RUN mkdir -p /out \
 # ---- Same gh release with the fixed HTML parser dependency (CVE-2026-78661) ----
 FROM rclone-builder AS gh-builder
 WORKDIR /src/gh
-RUN curl -fsSL "https://codeload.github.com/cli/cli/tar.gz/529111a21612ff1e29dc45e567a157df24e0e243" -o /tmp/gh-src.tar.gz && \
-    echo "1c142ce019804721ce688316e349f553b72cd3ced0f5bbec3f6d137357f819cf  /tmp/gh-src.tar.gz" | sha256sum -c - && \
+RUN curl -fsSL "https://codeload.github.com/cli/cli/tar.gz/9171e63e7e6028db976bd064d9f65ce62c93d2ff" -o /tmp/gh-src.tar.gz && \
+    echo "f5fd1f9c4ebf2fef092074c4fd032c8d92475c046eb06cbe1da71860dfd5f4e4  /tmp/gh-src.tar.gz" | sha256sum -c - && \
     tar --strip-components=1 -xzf /tmp/gh-src.tar.gz && rm /tmp/gh-src.tar.gz && \
     go mod edit -require=golang.org/x/net@v0.62.0 && go mod tidy && \
-    GH_VERSION=2.106.0-codeflare-xnet1 SOURCE_DATE_EPOCH=1795646094 GO_LDFLAGS="-s -w" go run script/build.go bin/gh && \
+    GH_VERSION=2.106.1-codeflare-xnet1 SOURCE_DATE_EPOCH=1796342185 GO_LDFLAGS="-s -w" go run script/build.go bin/gh && \
     cp bin/gh /out/gh && \
     go version -m /out/gh | grep -E '^/out/gh: go1\.27\.4$' && \
     go version -m /out/gh | grep -E 'dep[[:space:]]+golang.org/x/net[[:space:]]+v0\.62\.0([[:space:]]|$)' && \
@@ -553,8 +553,8 @@ COPY .cache-bust /tmp/.cache-bust
 COPY preseed/silverbullet/ /opt/silverbullet-preseed/
 
 # Install an integrity-pinned gh release built with Go 1.27.3 (CVE-2026-111943).
-RUN GH_VERSION="2.106.0" && \
-    GH_SHA256="d76d387b8fe7619b9b7bfdf40883fa2b38f6e80cf773a3f4b1fcd5e8070ab346" && \
+RUN GH_VERSION="2.106.1" && \
+    GH_SHA256="a59bff59fb9652db1047e4574d0cdfb8be907fbc46921edea60555b3a43abcf8" && \
     curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 \
       "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.deb" \
       -o /tmp/gh.deb && \
@@ -564,7 +564,7 @@ RUN GH_VERSION="2.106.0" && \
     rm /tmp/gh.deb /usr/bin/gh
 # Retain official support files; replace only the dependency-rebuilt executable.
 COPY --from=gh-builder /out/gh /usr/bin/gh
-RUN gh --version | grep -F "gh version 2.106.0-codeflare-xnet1"
+RUN gh --version | grep -F "gh version 2.106.1-codeflare-xnet1"
 
 # Privileged npm tools execute user code, hold OAuth tokens, or participate in
 # image builds. Install from one committed lock so exact package bytes and
