@@ -13,6 +13,7 @@ export function createHermesShutdownRuntime(env: NodeJS.ProcessEnv, syncRuntimeD
   const retrySnapshot = env.CODEFLARE_HERMES_RETRY_SNAPSHOT;
   const headless = !!(env.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION || retrySnapshot);
   const generation = Number(env.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION ?? env.CODEFLARE_HERMES_GENERATION);
+  const attemptGeneration = Number(env.CODEFLARE_HERMES_GENERATION ?? generation);
   if ((env.ENTERPRISE_MODE !== 'active' && env.CODEFLARE_HERMES_CONSOLIDATION !== 'active') || env.SESSION_MODE !== 'advanced' || env.CODEFLARE_OPERATOR_SESSION
     || !sessionId || !/^[a-z0-9]{8,24}$/.test(sessionId) || !Number.isSafeInteger(generation) || generation < 1
     || !owner || !configFile || !isAbsolute(configFile)) return;
@@ -56,7 +57,7 @@ export function createHermesShutdownRuntime(env: NodeJS.ProcessEnv, syncRuntimeD
       let failureCode: string | undefined;
       const diagnostic = (failure: HermesMergeDiagnostic) => {
         failureCode = `${failure.stage}:${failure.reason}`;
-        onFailure?.({ ...failure, sessionId, generation: source.generation, intent: source.intent });
+        onFailure?.({ ...failure, sessionId, generation: Number.isSafeInteger(attemptGeneration) && attemptGeneration > 0 ? attemptGeneration : source.generation, intent: source.intent });
       };
       let profile = agentDir;
       try {

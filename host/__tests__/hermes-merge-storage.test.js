@@ -204,7 +204,7 @@ for (const [contradictory, name, invalidJson] of [
     } else if (invalidJson) {
       assert.deepEqual(outcome, { status: 'pending', diagnostic: 'inference-verify:verdict-json-invalid' });
       assert.deepEqual(diagnostics, [{ stage: 'inference-verify', reason: 'verdict-json-invalid',
-        sessionId: session, generation: 7, intent: f.source.intent }]);
+        sessionId: session, generation: 8, intent: f.source.intent }]);
       assert.equal(readFileSync(f.path(master(file)), 'utf8'), old);
     } else {
       assert.deepEqual(outcome, { status: 'merged', receipt: { source: f.source } });
@@ -275,7 +275,7 @@ test('REQ-MEM-044: Host correlates a safe failure diagnostic to the shutdown int
   const result = await runtime.merge({ snapshotId: f.source.snapshotId, intent: f.source.intent,
     deadline: Date.now() + 20_000, allowPersonalPiProviders: false }, new AbortController().signal);
   assert.deepEqual(result, { status: 'pending', diagnostic: 'snapshot-read:failed' });
-  assert.deepEqual(diagnostics, [{ stage: 'snapshot-read', reason: 'failed', sessionId: session, generation: 7, intent: f.source.intent }]);
+  assert.deepEqual(diagnostics, [{ stage: 'snapshot-read', reason: 'failed', sessionId: session, generation: 8, intent: f.source.intent }]);
 });
 
 

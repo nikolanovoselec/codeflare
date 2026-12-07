@@ -290,6 +290,22 @@ describe('REQ-MEM-044: staged file agents', () => {
     assertPublished(f, outcome, id, prior);
   });
 
+  for (const repair of [false, true]) {
+    test(`REQ-MEM-044: a provider failure during ${repair ? 'repair' : 'initial edit'} is attributed without publication`, async () => {
+      const f = fixture({ initial: original }), id = source(1);
+      f.saved(id, original, { ...original, [project]: 'Verified fixture fact' });
+      const diagnostics = [];
+      const outcome = await f.run(id, request => merge.stageHermesCandidates({ ...request,
+        openAgent: () => ({ async run(correction) {
+          if (Boolean(correction) === repair) throw new HermesInferenceError('rate-limited');
+        }, close() {} }),
+        verify: () => ({ [project]: [{ code: 'missing', index: 0 }] }),
+      }), { onFailure: diagnostic => diagnostics.push(diagnostic) });
+      assert.deepEqual(diagnostics, [{ stage: repair ? 'inference-repair' : 'inference-edit', reason: 'rate-limited' }]);
+      assertUnpublished(f, outcome, original);
+    });
+  }
+
   for (const [defect, reason] of [[null, 'verdict-not-object'], ['Do not copy the other file secret', 'verdict-issue-list-invalid'],
     [[{ code: 'missing', index: 7 }], 'verdict-index-out-of-range'],
     [[{ code: 'missing', index: 0, text: 'Do not copy the other file secret' }], 'verdict-issue-invalid']]) {

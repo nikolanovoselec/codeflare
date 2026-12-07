@@ -1814,6 +1814,7 @@ export class container extends Container<Env> implements ContainerEnvState {
         this.hermesDirectGeneration = generation;
         this.envVars = { ...this.envVars, CODEFLARE_HERMES_CONSOLIDATION: 'active',
           ...(retry.snapshotId && { CODEFLARE_HERMES_RETRY_SNAPSHOT: retry.snapshotId }),
+          CODEFLARE_HERMES_GENERATION: String(generation),
           CODEFLARE_HERMES_RETRY_SOURCE_GENERATION: String(retry.sourceGeneration) };
       } else if (this._sessionMode === 'advanced') {
         const budget = CONTAINER_POLL_BUDGET_MS;
