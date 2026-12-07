@@ -5,9 +5,9 @@ import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const NAME = '@dumbmice/pi-todo-loop';
-const VERSION = '0.4.0';
+const VERSION = '0.4.1';
 const ENTRYPOINT = './src/index.ts';
-const PRISTINE_SHA256 = '981bc66427301ec107ca4c32c3499e62ed2a0038ef17096d4b45a62506c08e4e';
+const PRISTINE_SHA256 = '83d5d97487a8964f4611b6d54d9dc1bb9a0bd08647c59c2505b3268e9f43115e';
 const PRISTINE = '\n\t\t...initialState(),\n\t\tpaused: false,\n';
 const PAUSED = '\n\t\t...initialState(),\n\t\tpaused: true,\n';
 const CONTINUE = 'content: decision.hint ? MARKER_BODY_HINT : MARKER_BODY,';

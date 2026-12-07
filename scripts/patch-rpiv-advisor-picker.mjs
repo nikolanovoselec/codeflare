@@ -56,7 +56,7 @@ function readRegular(path) {
 
 export function patchRpivAdvisorPicker(root) {
   const manifest = JSON.parse(readRegular(join(root, 'package.json')));
-  if (manifest.name !== '@juicesharp/rpiv-advisor' || manifest.version !== '2.15.0') {
+  if (manifest.name !== '@juicesharp/rpiv-advisor' || !['2.15.0', '2.16.0'].includes(manifest.version)) {
     throw new Error(`RPIV Advisor ${manifest.version} is not qualified for the Vibe picker. Review the candidate, update or retire the compatibility patch, and rerun qualification.`);
   }
   // Validate the complete transform before writing. Reversing a previously applied

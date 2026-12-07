@@ -78,7 +78,7 @@ Top-level permission is `contents: read`; only branch/PR-writing jobs elevate to
 
 Pi extension qualification uses a GitHub token limited to `contents: read`. Trusted steps record the selected version and file digests before running candidate code in a container without runner credentials or a writable checkout mount. Passing qualification uploads a candidate receipt, deliberate skips upload a no-op receipt, and failures upload none. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions -->
 
-The publisher reconstructs the bump and seed from the same base without installing the candidate. A skip receipt makes no changes; a missing or mismatched receipt blocks that package. If a publisher needs a retry, choose **Re-run all jobs** so qualification and publication use the same attempt. Do not reuse a receipt from an earlier attempt. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions-publish -->
+The publisher reconstructs the bump and seed from the same base without installing the candidate. A skip receipt makes no changes; a missing or mismatched receipt blocks that package. For a missing receipt, check qualification and receipt upload for the same package and run attempt first. If a publisher needs a retry, choose **Re-run all jobs** so qualification and publication use the same attempt. Do not reuse a receipt from an earlier attempt. <!-- @impl: .github/workflows/bump-shadow-pins.yml::pi-extensions-publish -->
 
 The code-server job validates release versions, extracts/cross-checks artifact package/product commit and Code version, derives the embedded Code source commit from the immutable gitlink, and invalidates the checksum. Validated metadata enters quoted environment variables, never shell source (REQ-OPS-027).
 
