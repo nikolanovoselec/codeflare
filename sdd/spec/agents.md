@@ -1968,7 +1968,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 1. Private input saves only to the confirmed new file, without overwriting an existing file or including the value in chat, model input, responses, or logs. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyPrivateInputAndPaging) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputSaveAndHistoryReload) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
 2. Both Secret fields have 20%-transparent backgrounds and opaque text and controls. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.secret --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputField) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
-3. Both Secret fields start masked and support explicit Show and Hide. Switching formats remasks the field without changing its value. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputField) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
+3. Both Secret fields start masked. Show, Hide, and switching formats preserve the entered value; switching formats also remasks it. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputField) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
 4. History pages obey the requested limit and meet without gaps or duplicates even within one turn. <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyPrivateInputAndPaging) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
 5. Reloading the same conversation restores the bounded tail and allows earlier pages to load in order. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputSaveAndHistoryReload) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
 6. Reject empty values or values larger than 64 KiB in UTF-8 before forwarding. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyPrivateInputAndPaging) -->
@@ -1985,8 +1985,6 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
 
 **Verification:** Automated: [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Check Private input and bounded history](../../documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history)
-
-The synthetic log assertion covers the Host process console, not every upstream or browser log.
 
 **Status:** Planned
 

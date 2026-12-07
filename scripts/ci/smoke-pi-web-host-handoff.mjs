@@ -1567,13 +1567,13 @@ export default function (pi) {
       assert.ok(savedEntries.some(entry => entry.type === 'message' && text(entry.message.content) === privateOutcomeMarker),
         'the persisted transcript contains the non-secret outcome marker');
       assert.equal(readFileSync(bindingFile, 'utf8'), `${id}\n`);
-      async function restoredRuntime(surface, nextGeneration, exercise, expectedCloseError) {
+      async function restoredRuntime(surface, nextGeneration, exercise, expectedCloseError, recordInput = () => {}) {
         const nextRoot = join(home, `run-${nextGeneration}`);
         const nextRuntimeDir = join(nextRoot, 'pi-web');
         Object.assign(process.env, { CODEFLARE_RUNTIME_ROOT: nextRoot, CODEFLARE_PI_GENERATION: String(nextGeneration), CODEFLARE_PI_SURFACE: surface });
         const resumed = createPiWebRuntime({ sessionId, generation: nextGeneration, initialSurface: surface,
           terminalMode: 'classic', home, cwd, runtimeDir: nextRuntimeDir, profileRestored: () => true, cloneRestored: () => false });
-        const resumedProxy = createPiWebProxy({ sessionId, runtime: resumed, recordInput() {} });
+        const resumedProxy = createPiWebProxy({ sessionId, runtime: resumed, recordInput });
         const server = createServer((req, res) => void resumedProxy.handle(req, res));
         const resumedOrigin = await listen(server);
         const boot = resumed.initialize();
@@ -1622,6 +1622,7 @@ export default function (pi) {
         }, privateOutcomeMarker);
       });
       assert.deepEqual(calls, expectedCalls, 'Stop and exact Resume on either surface replay no work');
+      const invalidReceiptActivity = createActivityTracker();
       await restoredRuntime('chat', generation + 3, async (resumed, call, boot) => {
         const chatUrl = await until('isolated Chat for invalid Save receipt', () => resumed.status().chatUrl);
         const { pathname, searchParams } = new URL(chatUrl, origin);
@@ -1629,8 +1630,10 @@ export default function (pi) {
         await boot;
         const projectId = searchParams.get('project'), workspaceId = searchParams.get('workspace');
         const backend = `/api/paired-plugin-backends/private-input/projects/${projectId}/workspaces/${workspaceId}`;
-        const record = { sessionId: id, requestId: randomUUID(), destination: privateDestination, purpose: 'Malformed receipt fixture' };
+        const record = { sessionId: id, destination: privateDestination, purpose: 'Malformed receipt fixture' };
+        const activityBefore = invalidReceiptActivity.getActivityInfo(null).lastInputAt;
         let submits = 0;
+        let replyFields;
         const dispatch = http.request;
         http.request = (options, receive) => {
           if (options.port !== PI_WEB_PORT || ![`${backend}/status`, `${backend}/submit`].includes(options.path)) {
@@ -1639,21 +1642,32 @@ export default function (pi) {
           const submit = options.path.endsWith('/submit');
           if (submit) submits++;
           const req = new PassThrough();
-          req.once('finish', () => receive(Object.assign(Readable.from([JSON.stringify({ record: {
-            ...record, status: submit ? undefined : 'waiting',
-          }, active: false })]), { statusCode: 200, headers: {} })));
+          req.once('finish', () => receive(Object.assign(Readable.from([JSON.stringify(submit ? replyFields : {
+            record: { ...record, requestId: replyFields.record.requestId, status: 'waiting' }, active: false,
+          })]), { statusCode: 200, headers: {} })));
           return req;
         };
         try {
-          const response = await call(`${pathname.slice(0, -1)}${backend}/submit`, 503, {
-            revision: 'synthetic-receipt', scope: 'workspace', projectId, workspaceId,
-            input: { sessionId: id, requestId: record.requestId, confirmedDestination: record.destination, secret },
-          });
-          assert.deepEqual(response, { error: 'Chat service unavailable' });
+          for (const [result, flags, expected] of [
+            [{ status: 'saved' }, { active: true }, 200],
+            [{ status: 'saved', failure: 'write_uncertain' }, { delivered: false }, 503],
+            [{ status: 'waiting' }, {}, 503],
+            [{}, {}, 503],
+          ]) {
+            const requestId = randomUUID();
+            const before = submits;
+            replyFields = { record: { ...record, requestId, ...result }, ...flags };
+            const response = await call(`${pathname.slice(0, -1)}${backend}/submit`, expected, {
+              revision: 'synthetic-receipt', scope: 'workspace', projectId, workspaceId,
+              input: { sessionId: id, requestId, confirmedDestination: record.destination, secret },
+            });
+            assert.deepEqual(response, expected === 200 ? replyFields : { error: 'Chat service unavailable' });
+            assert.equal(submits, before + 1, 'an unusable acknowledgement cannot replay the value');
+            assert.equal(invalidReceiptActivity.getActivityInfo(null).lastInputAt, activityBefore, 'no Save was newly confirmed');
+          }
         } finally { http.request = dispatch; }
-        assert.equal(submits, 1, 'a malformed acknowledgement cannot replay the value');
         // The helper now tries graceful Stop, which must not transfer an unconfirmed writer.
-      }, 'Could not retire the Pi writer');
+      }, 'Could not retire the Pi writer', invalidReceiptActivity.recordInput);
       // Missing, ambiguous and mismatched exact bindings are unavailable on
       // either surface, even while the other history member is still on disk.
       const committed = readFileSync(path, 'utf8');

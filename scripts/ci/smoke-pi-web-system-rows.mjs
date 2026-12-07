@@ -1179,12 +1179,14 @@ const server = createServer(async (req, res) => {
       if (!valid) { res.writeHead(400).end(); return; }
       if (submit) {
         savedPrivateInput = true;
-        // Simulate the transport losing the reply after the operation committed.
-        res.destroy();
+        // Model the Host losing the upstream acknowledgement after commitment.
+        // A complete 503 leaves browser transport retries out of this fixture.
+        res.writeHead(503, { 'content-type': 'application/json' })
+          .end(JSON.stringify({ error: 'Chat service unavailable' }));
       } else res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
         record: { ...privateRequest, status: savedPrivateInput ? 'saved' : 'waiting' }, delivered: savedPrivateInput,
       }));
-    } catch { res.destroy(); }
+    } catch { privateOperations.push('invalid'); res.writeHead(400).end(); }
     return;
   }
   if (privateHistoryFixture && prefix === attachment && req.method === 'GET'
@@ -2041,10 +2043,38 @@ async function verifyStockTranscriptControls(child, origin) {
     const messages = () => page(`Array.from(${transcript}?.querySelectorAll('formatted-text') ?? [], part => part.text)`);
     const waitForTail = () => until('bounded tail renders in the same conversation', messages,
       texts => texts.includes('Latest bounded page') && !texts.includes('Earlier bounded page'));
+    const formState = () => page(`(() => {
+      const form = ${formRoot};
+      return { mounted: !!form, busy: form?.querySelector('section')?.getAttribute('aria-busy') === 'true',
+        enabled: !!(${field}), recovery: Array.from(form?.querySelectorAll('button:enabled') ?? [])
+          .some(button => button.textContent.trim() === 'Check status'),
+        saved: form?.querySelector('[role="status"]')?.textContent.trim() === 'File saved.' };
+    })()`);
+    async function reloadBoundedTail() {
+      const offset = startupEvents.length;
+      let openSocket;
+      allowTriageJoin = new Promise(resolve => { openSocket = resolve; });
+      try {
+        await reload();
+        await waitForTail();
+        openSocket();
+        // Socket join triggers a second snapshot. Let it finish before clicking,
+        // so it cannot replace the transcript renderer during Save.
+        await until('Private input reload completes the socket catch-up', () => startupEvents.slice(offset)
+          .filter(event => event.finished && event.pathname.endsWith(`/${bound}/transcript-snapshot`)).length,
+          count => count >= 2);
+        await afterRender();
+        await waitForTail();
+      } finally {
+        openSocket();
+        allowTriageJoin = undefined;
+      }
+    }
+    let milestone = 'opening bounded tail';
     privateHistoryFixture = true;
     try {
-      await reload();
-      await waitForTail();
+      await reloadBoundedTail();
+      milestone = 'clicking Save';
       await until('stock transcript renderer submits Private input once', () => page(`(() => {
         if (window.fixturePrivateSaveClicked) return true;
         const field = ${field};
@@ -2055,9 +2085,12 @@ async function verifyStockTranscriptControls(child, origin) {
         save.click();
         return true;
       })()`), Boolean);
-      await until('lost Save response offers status recovery', () => page(`Boolean(Array.from(${formRoot}?.querySelectorAll('button') ?? [])
-        .find(button => button.textContent.trim() === 'Check status' && !button.disabled))`), Boolean);
+      milestone = 'awaiting the scoped Submit';
+      await until('the fixture receives the scoped Submit', () => [...privateOperations], operations => operations.includes('submit') || operations.includes('invalid'));
+      assert.ok(savedPrivateInput && !privateOperations.includes('invalid'), 'the fixture committed the valid synthetic Submit');
       assert.equal(privateOperations.filter(operation => operation === 'submit').length, 1, 'the scoped browser client sends one submit');
+      milestone = 'awaiting Check status';
+      await until('lost Save response offers status recovery', formState, view => view?.recovery);
       const recoveryOffset = privateOperations.length;
       await until('check status after the lost acknowledgement', () => page(`(() => {
         if (window.fixturePrivateStatusClicked) return true;
@@ -2068,8 +2101,8 @@ async function verifyStockTranscriptControls(child, origin) {
         check.click();
         return true;
       })()`), Boolean);
-      const waitForSaved = () => until('Private input renders the saved outcome',
-        () => page(`${formRoot}?.querySelector('[role="status"]')?.textContent.trim()`), text => text === 'File saved.');
+      const waitForSaved = () => until('Private input renders the saved outcome', formState, view => view?.saved);
+      milestone = 'awaiting the recovered saved outcome';
       await waitForSaved();
       assert.ok(privateOperations.slice(recoveryOffset).includes('status'), 'the recovery action checks status without a secret');
       const earlier = `${transcript}?.querySelector('.history-load-button:not(:disabled)')`;
@@ -2081,14 +2114,20 @@ async function verifyStockTranscriptControls(child, origin) {
           return first >= 0 && first < texts.indexOf('Latest bounded page') && texts.lastIndexOf('Earlier bounded page') === first;
         });
       };
+      milestone = 'checking history before and after reload';
       await checkEarlier();
-      await reload();
-      await waitForTail();
+      await reloadBoundedTail();
       await waitForSaved();
       await checkEarlier();
       assert.equal(privateOperations.filter(operation => operation === 'submit').length, 1, 'reload and recovery never resend the value');
       assert.ok(privateOperations.every(operation => ['status', 'submit'].includes(operation)));
-    } finally { privateHistoryFixture = false; }
+    } catch {
+      const view = await formState().catch(() => undefined);
+      throw Error(`Private input qualification failed while ${milestone}: operations=${JSON.stringify(privateOperations)}; form=${JSON.stringify(view)}`);
+    } finally {
+      privateHistoryFixture = false;
+      for (const socket of triageSockets.clients) socket.terminate();
+    }
   }
 
   await verifyVisibleReviewTriage();
@@ -2417,12 +2456,12 @@ async function verifyGatewayModelLabels(page, until) {
 }
 
 server.on('upgrade', (req, socket, head) => {
-  if (!reviewTriageFixture || new URL(req.url, 'http://fixture').pathname !== `${attachment}api/machines/local/sessions/${bound}/events`) {
+  if ((!reviewTriageFixture && !privateHistoryFixture) || new URL(req.url, 'http://fixture').pathname !== `${attachment}api/machines/local/sessions/${bound}/events`) {
     socket.destroy();
     return;
   }
   void (allowTriageJoin ?? Promise.resolve()).then(() => {
-    if (!reviewTriageFixture || socket.destroyed) { socket.destroy(); return; }
+    if ((!reviewTriageFixture && !privateHistoryFixture) || socket.destroyed) { socket.destroy(); return; }
     triageSockets.handleUpgrade(req, socket, head, () => {});
   });
 });

@@ -67,7 +67,8 @@ function observeSettlement(stream: IncomingMessage, field: 'result' | 'type', ex
 const privateInputStatuses = new Set(['waiting', 'writing', 'saved', 'cancelled', 'failed']);
 const privateInputFailures = new Set(['exists', 'destination_changed', 'write_failed', 'write_uncertain']);
 
-async function privateInputReceipt(result: IncomingMessage, expected: { sessionId: string; requestId: string; destination: string }) {
+async function privateInputReceipt(result: IncomingMessage, expected: { sessionId: string; requestId: string; destination: string },
+  operation: 'status' | 'submit') {
   const value = await readJson(result) as {
     record?: { sessionId?: string; requestId?: string; destination?: string; purpose?: string; status?: string; failure?: string };
     active?: boolean; delivered?: boolean; unavailable?: boolean;
@@ -77,9 +78,19 @@ async function privateInputReceipt(result: IncomingMessage, expected: { sessionI
     || record.destination !== expected.destination || typeof record.purpose !== 'string' || !record.purpose.trim()
     || record.purpose.length > 2000 || record.purpose.includes('\0')
     || typeof record.status !== 'string' || !privateInputStatuses.has(record.status)
-    || (record.failure !== undefined && !privateInputFailures.has(record.failure))) {
+    || (record.status === 'failed' ? !record.failure || !privateInputFailures.has(record.failure) : record.failure !== undefined)) {
     throw new Error('Unconfirmed Private input acknowledgment');
   }
+  const { active, delivered, unavailable } = value;
+  const terminal = ['saved', 'cancelled', 'failed'].includes(record.status);
+  // Stock shapes distinguish a status snapshot, a mutation that did not
+  // start, and a durable outcome with a separate delivery acknowledgement.
+  const valid = operation === 'status'
+    ? typeof active === 'boolean' && delivered === undefined && unavailable === undefined
+    : active === true && delivered === undefined && unavailable === undefined
+      || active === undefined && unavailable === true && delivered === undefined && record.status === 'waiting'
+      || active === undefined && unavailable === undefined && typeof delivered === 'boolean' && terminal;
+  if (!valid) throw new Error('Unconfirmed Private input acknowledgment');
   return {
     record: { ...expected, purpose: record.purpose, status: record.status,
       ...(record.failure === undefined ? {} : { failure: record.failure }) },
@@ -460,8 +471,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         const prior = await dispatch(true, `${url.pathname.slice(0, -'submit'.length)}status`, privateSave.statusBody);
         if (prior.statusCode !== 200) { prior.resume(); throw new Error('Private input status unavailable'); }
         const receipt = await privateInputReceipt(prior, { sessionId: privateSave.sessionId,
-          requestId: privateSave.requestId, destination: privateSave.destination });
-        if (receipt.active === undefined) throw new Error('Unconfirmed Private input status');
+          requestId: privateSave.requestId, destination: privateSave.destination }, 'status');
         signal?.throwIfAborted();
         if (res.destroyed) return;
         if (attachment !== runtime.attachment) {
@@ -516,9 +526,11 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       if (writerUncertainty && status >= 500 && !startup?.aborted) runtime.markWebRequestUnconfirmed();
       if (privateSave && ok) {
         const acknowledgment = await privateInputReceipt(result, { sessionId: privateSave.sessionId,
-          requestId: privateSave.requestId, destination: privateSave.destination });
+          requestId: privateSave.requestId, destination: privateSave.destination }, 'submit');
         upstreamSettled = true;
-        if (acknowledgment.record.status === 'saved' && attachment === runtime.attachment) options.recordInput();
+        if (acknowledgment.record.status === 'saved' && acknowledgment.delivered !== undefined && attachment === runtime.attachment) {
+          options.recordInput();
+        }
         send(res, status, acknowledgment, headers);
         return;
       }
