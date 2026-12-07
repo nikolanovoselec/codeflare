@@ -1724,8 +1724,9 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. The English composer hint starts with “Message Codeflare...” and retains the `/`, `@`, `@ space`, and `#` help. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::brandComposer --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
+1. The English composer hint is “What would you like to do?” without inline shortcut help. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::brandComposer --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
 2. The accessible editor name is “Message Codeflare” and its accessible hint matches the visible copy. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::brandComposer --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyGatewayModelLabels) -->
+3. The `/`, `@`, `@ space`, and `#` composer shortcuts retain their stock behavior. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-vibe-composer-shortcuts -->
 
 **Constraints:** No change to Pi Web’s installed client.
 
@@ -1733,7 +1734,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Dependencies:** None.
 
-**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs)
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Vibe composer shortcuts](../../documentation/lanes/terminal-and-ide.md#check-vibe-composer-shortcuts)
 
 **Status:** Implemented
 
@@ -2013,15 +2014,15 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 ### REQ-AGENT-288: Codeflare Chat theme
 
-**Intent:** Present Codeflare’s default Chat appearance while preserving later browser choices.
+**Intent:** Present Codeflare’s default Chat appearance while preserving later stored browser preferences.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. In a fresh browser, Chat opens with Codeflare selected and active. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-2. On first open after the change, a browser with a previously saved theme returns to the Codeflare default. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-3. An explicit browser theme choice made after that first open survives reload and reopening Chat. <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+1. In a fresh browser, embedded Vibe opens with the Codeflare palette. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+2. On first open after the change, the Chat wrapper clears any earlier stored theme override so the configured default can apply. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (returns a previously saved alternate theme to the gateway default on first open) -->
+3. A browser theme preference stored after that first open remains unchanged when Chat reopens. <!-- @impl: web-ui/src/components/PiWebChat.tsx::StockChatFrame --> <!-- @test: web-ui/src/__tests__/components/PiWebChat.test.tsx (keeps a later browser theme choice on reopening Chat (%s)) -->
 4. The active Codeflare theme has a dark, 80%-transparent base. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::--pi-bg = #18181833 --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 5. The active Codeflare theme visually distinguishes user messages from agent replies. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::--pi-chat-user-bg = #00baff30 --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
@@ -2029,15 +2030,62 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 7. With the Codeflare theme active, Files’ Highlighted preview uses distinct colors for TOML sections, strings, numbers, and plain text. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::--pi-syntax-keyword = #58a6ff --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 
-**Constraints:** Use stock Pi Web theme support without locking subsequent theme choices.
+**Constraints:** Use stock Pi Web theme support without overriding later stored browser preferences.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-AGENT-274](#req-agent-274-stock-pi-chat-controls)
 
-**Verification:** Automated: [Stock preview rendering](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout), [Prompt outline accent](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
+**Verification:** Automated: [Stock preview rendering](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Chat wrapper preference tests](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout), [Prompt outline accent](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
 
 **Status:** Planned
+
+---
+
+### REQ-AGENT-321: Vibe transcript speaker presentation
+
+**Intent:** Make it easy to scan who said what in embedded Vibe.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. User prompts stay full-width with the Codeflare tint and right-aligned text. Agent replies stay full-width with left-aligned text and no added tint. Alignment applies to rendered prose and to pending source when visible. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::--codeflare-speaker-alignment --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
+2. Prompts have a right edge; replies have a left edge. Both edges have the same width, square ends and full row height. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article[data-speaker="user"] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
+3. Changing the selected accent updates existing edges without reopening Vibe. The prompt edge uses the selected accent; the reply edge uses its 180° hue complement. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article[data-speaker="assistant"] --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::updatePromptAccent --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-accent-preferences -->
+4. Speaker transitions have a small gap. A collapsed events row remains adjacent to its reply, with the transition gap before the events. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
+
+**Constraints:** Embedded Vibe only; preserve standalone Pi Web.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
+
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Accent preferences](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-322: Vibe text size
+
+**Intent:** Keep Vibe text at a consistent reading size without changing its controls.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Embedded Vibe text uses 14 CSS px across the transcript, events, Message Info, composer, header, tabs, notices and footer. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.msg-meta-details --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+
+**Constraints:** Preserve typefaces and icon sizes.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
+
+**Verification:** Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+
+**Status:** Implemented
 
 ---
 
@@ -2140,7 +2188,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Acceptance Criteria:**
 
 1. The left end of Vibe’s main context bar displays `© <year> Coreflare Inc.` using the browser’s current calendar year, updating on January 1 without a reload. <!-- @impl: image/pi-web/codeflare-chrome/browser/status-bars.js::activateStatusBars --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
-2. The copyright text matches the context readout’s font family and size. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.codeflare-copyright --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+2. The copyright text matches the context readout’s font family and size. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.bar --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
 
 **Constraints:** None.
 

@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { Script } from 'node:vm';
 
 const client = new URL('../../image/pi-web/node_modules/@jmfederico/pi-web/dist/client/', import.meta.url);
 const chromePlugin = new URL('../../image/pi-web/codeflare-chrome/browser/', import.meta.url);
@@ -114,26 +115,121 @@ try {
   const surface = document.body.appendChild(document.createElement('div'));
   surface.style.backgroundColor = 'var(--pi-bg)';
   if (getComputedStyle(surface).backgroundColor !== 'rgba(24, 24, 24, 0.2)') throw Error('Graphite base must be 80% transparent');
-  const user = getComputedStyle(root.querySelector('article.msg.user'));
-  const agent = getComputedStyle(root.querySelector('article.msg.assistant'));
-  if (user.backgroundColor === agent.backgroundColor || !(parseFloat(user.borderInlineStartWidth) > parseFloat(agent.borderInlineStartWidth))) {
-    throw Error('Codeflare palette must distinguish user messages from agent replies');
+  const beginning = root.querySelector('.history-boundary:not(:has(> .history-load-button))');
+  if (!beginning || !(parseFloat(getComputedStyle(beginning).paddingBlockStart) > 0)) {
+    throw Error('Session beginning needs top padding');
+  }
+  await verifyVibePresentation();
+  async function verifyVibePresentation() {
+    // Mount fresh rows so the pending state is checked before the first deferred render.
+    chat.messages = [];
+    await chat.updateComplete;
+    chat.messages = messages;
+    await chat.updateComplete;
+    const userRow = root.querySelector('article.msg.user');
+    const agentRow = root.querySelector('article.msg.assistant');
+    const user = getComputedStyle(userRow), agent = getComputedStyle(agentRow);
+    const color = value => {
+      surface.style.color = value;
+      const context = document.createElement('canvas').getContext('2d');
+      context.fillStyle = getComputedStyle(surface).color;
+      context.fillRect(0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data].join(',');
+    };
+    function checkTurns() {
+      if (color(user.backgroundColor) !== color('#00baff30') || agent.backgroundColor !== 'rgba(0, 0, 0, 0)'
+          || user.borderRightWidth !== '4px' || agent.borderLeftWidth !== user.borderRightWidth
+          || user.borderLeftWidth !== '0px' || agent.borderRightWidth !== '0px'
+          || user.borderRadius !== '0px' || agent.borderRadius !== '0px'
+          || !(agentRow.getBoundingClientRect().top > userRow.getBoundingClientRect().bottom)
+          || Math.abs(userRow.getBoundingClientRect().width - agentRow.getBoundingClientRect().width) > 1) {
+        throw Error('Vibe turns must have full-width rows, mirrored square accent edges, and separation');
+      }
+      for (const [accent, complement] of [['#00baff', '#ff4500'], ['#ff0000', '#00ffff']]) {
+        chat.style.setProperty('--codeflare-prompt-focus', accent);
+        if (color(user.borderRightColor) !== color(accent) || color(agent.borderLeftColor) !== color(complement)) {
+          throw Error('Transcript edges must follow accent changes while the same rows are open');
+        }
+      }
+      chat.style.removeProperty('--codeflare-prompt-focus');
+    }
+    const speakers = [[userRow, 'right'], [agentRow, 'left']].map(([row, alignment]) => [row.querySelector('formatted-text'), alignment]);
+    await Promise.all(speakers.map(([text]) => text.updateComplete));
+    function checkText(shadow, selector, alignment) {
+      const text = shadow.querySelector(selector);
+      if (!text?.checkVisibility() || !text.textContent.trim() || getComputedStyle(text).textAlign !== alignment) {
+        throw Error('Visible Vibe ' + selector + ' text must align ' + alignment);
+      }
+    }
+    for (const [text, alignment] of speakers) {
+      const shadow = text.shadowRoot;
+      shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
+      checkText(shadow, '.pending-source', alignment);
+    }
+    for (const [text, alignment] of speakers) {
+      const shadow = text.shadowRoot;
+      for (let frame = 0; frame < 60 && !shadow.querySelector('.enhanced-content p')?.checkVisibility(); frame++) {
+        await new Promise(requestAnimationFrame);
+      }
+      checkText(shadow, '.enhanced-content p', alignment);
+    }
+    checkTurns();
+
+    userRow.querySelector('.msg-meta').click();
+    await chat.updateComplete;
+    assertTextSize(userRow.querySelector('.msg-meta-details:not([hidden])'), 'expanded Message Info');
+    userRow.querySelector('.msg-meta').click();
+    chat.messages = [line('user', 'text', 'A long prompt that should wrap without widening the conversation. '.repeat(16)),
+      { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Grouped activity' }, { type: 'text', text: '# Reply after activity' }] }];
+    chat.messageTotal = chat.messages.length;
+    await chat.updateComplete;
+    const prompt = root.querySelector('article[data-speaker="user"]');
+    const activity = root.querySelector('details.event-group');
+    const reply = root.querySelector('article[data-speaker="assistant"]');
+    if (!prompt || !activity || !reply) throw Error('Expected prompt, collapsed activity, and reply in the transcript');
+    const viewport = root.querySelector('.chat');
+    for (const width of [390, 1000]) {
+      chat.style.inlineSize = width + 'px';
+      const p = prompt.getBoundingClientRect(), a = activity.getBoundingClientRect(), r = reply.getBoundingClientRect();
+      if (Math.abs(chat.getBoundingClientRect().width - width) > 1 || Math.abs(p.width - viewport.clientWidth) > 1
+          || viewport.scrollWidth > viewport.clientWidth + 1 || Math.abs(r.width - p.width) > 1 || Math.abs(r.left - p.left) > 1
+          || a.top <= p.bottom || Math.abs(r.top - a.bottom) > 1 || activity.open) {
+        throw Error('At ' + width + 'px, prompt and reply must stay full width and the collapsed activity must stay with its reply');
+      }
+    }
+    activity.open = true;
+    activity.dispatchEvent(new Event('toggle'));
+    await chat.updateComplete;
+    assertTextSize(activity.querySelector('.tool-line > .ui-transcript-heading'), 'expanded tool heading');
+    const headingText = reply.querySelector('formatted-text');
+    await headingText.updateComplete;
+    const headingRoot = headingText.shadowRoot;
+    headingRoot.adoptedStyleSheets = [...headingRoot.adoptedStyleSheets, sheet];
+    for (let frame = 0; frame < 60 && !headingRoot.querySelector('h1'); frame++) await new Promise(requestAnimationFrame);
+    assertTextSize(headingRoot.querySelector('h1'), 'rendered Markdown heading');
+    chat.style.removeProperty('inline-size');
+    chat.messages = messages;
+    chat.messageTotal = messages.length;
+    await chat.updateComplete;
+  }
+  function assertTextSize(target, label) {
+    if (!target?.checkVisibility() || getComputedStyle(target).fontSize !== '14px') throw Error(label + ' must use 14px type');
   }
   const typeStatus = { model: { id: 'fixture-model', provider: 'fixture' }, thinkingLevel: 'off',
-    tokens: { input: 100, output: 30 }, contextUsage: { percent: 5, contextWindow: 2600 }, cost: 0, pendingMessageCount: 0 };
+    tokens: { input: 100, output: 30 }, contextUsage: { percent: 5, contextWindow: 2600 }, cost: 0, pendingMessageCount: 1 };
   const composer = document.body.appendChild(document.createElement('prompt-editor'));
   const status = document.body.appendChild(document.createElement('status-bar'));
   composer.status = status.status = typeStatus;
   await Promise.all([composer.updateComplete, status.updateComplete]);
-  for (const element of [composer, status]) element.shadowRoot.adoptedStyleSheets = [...element.shadowRoot.adoptedStyleSheets, theme];
+  status.shadowRoot.adoptedStyleSheets = [...status.shadowRoot.adoptedStyleSheets, theme, sheet];
+  composer.shadowRoot.adoptedStyleSheets = [...composer.shadowRoot.adoptedStyleSheets, theme];
+  assertTextSize(status.shadowRoot.querySelector('.bar > span:last-child'), 'queued footer count');
   const boundary = root.querySelector('.history-boundary');
-  const bodySize = user.fontSize;
-  for (const target of [boundary.querySelector('span'), boundary.querySelector('small'),
-    composer.shadowRoot.querySelector('.cm-content'), composer.shadowRoot.querySelector('.prompt-placeholder'),
-    composer.shadowRoot.querySelector('.select-model'), ...Array.from(status.shadowRoot.querySelectorAll('.bar > span')).slice(0, 3)]) {
-    if (!target || getComputedStyle(target).fontSize !== bodySize) throw Error('Chat controls must match the message font size');
-  }
-  if (!(parseFloat(getComputedStyle(boundary).paddingBlockStart) > 0)) throw Error('Session beginning needs top padding');
+  assertTextSize(root.querySelector('article.msg.user'), 'user message');
+  assertTextSize(root.querySelector('article.msg.assistant'), 'agent message');
+  assertTextSize(boundary.querySelector('span'), 'history boundary');
+  assertTextSize(boundary.querySelector('small'), 'history range');
+  assertTextSize(status.shadowRoot.querySelector('.bar > .context'), 'footer context usage');
   composer.chatNavigation = document.createElement('button');
   composer.chatNavigation.textContent = 'Jump to end';
   composer.canStop = true;
@@ -348,6 +444,27 @@ try {
   editor.activeElement?.blur();
   const restingBorder = getComputedStyle(prompt).borderColor;
   editor.adoptedStyleSheets = [...editor.adoptedStyleSheets, sheet];
+  for (const selector of ['.cm-content', '.prompt-placeholder', '.select-model']) {
+    assertTextSize(editor.querySelector(selector), 'composer ' + selector);
+  }
+  composer.isCompacting = true;
+  await composer.updateComplete;
+  assertTextSize(editor.querySelector('footer[data-compacting="true"] .mode-hint'), 'composer compaction hint');
+  composer.isCompacting = false;
+  const view = composer.view;
+  view.dispatch({ changes: { from: 0, insert: '!pwd' } });
+  await composer.updateComplete;
+  assertTextSize(editor.querySelector('footer[data-mode="shell"] .mode-hint'), 'composer shell hint');
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length } });
+  await composer.updateComplete;
+  const notices = document.body.appendChild(document.createElement('session-notices-panel'));
+  notices.status = { ...typeStatus, warnings: [{ severity: 'warning', message: 'Fixture notice', source: 'Pi', path: '/fixture/file' }] };
+  await notices.updateComplete;
+  const noticeRoot = notices.shadowRoot;
+  noticeRoot.adoptedStyleSheets = [...noticeRoot.adoptedStyleSheets, sheet];
+  assertTextSize(noticeRoot.querySelector('.session-warning-source'), 'session notice source');
+  assertTextSize(noticeRoot.querySelector('.session-warning-path'), 'session notice path');
+  notices.remove();
   const checkPromptOutline = (accent, focused) => {
     const style = getComputedStyle(prompt);
     if (prompt.matches(':focus-within') !== focused || style.outlineColor !== accent
@@ -752,6 +869,10 @@ try {
 }
 await fetch('/fixture-result', { method: 'POST', body: result });
 </script></body>`;
+
+// Parse interpolated browser code before starting Chromium so syntax failures do not time out.
+const fixtureModule = fixture.split('<script type="module">')[1].split('</script>')[0];
+new Script('(async () => {\n' + fixtureModule + '\n})', { filename: 'stock-system-rows.fixture.js' });
 
 // REQ-AGENT-274: boot the actual pinned app and load the production browser
 // plugin through its manifest. Only the gateway data is a fixture; this does
@@ -1525,7 +1646,8 @@ async function verifyStockTranscriptControls(child, origin) {
     const main = document.querySelector('pi-web-app').shadowRoot.querySelector('status-bar[slot="status"]').shadowRoot;
     const sidebar = ${navigationRoot}.querySelector('.codeflare-conversation-status');
     const bar = main.querySelector('.bar');
-    return ['minHeight', 'padding', 'borderTop', 'backgroundColor'].every(key => getComputedStyle(sidebar)[key] === getComputedStyle(bar)[key])
+    return getComputedStyle(sidebar).fontSize === '14px'
+      && ['minHeight', 'padding', 'borderTop', 'backgroundColor'].every(key => getComputedStyle(sidebar)[key] === getComputedStyle(bar)[key])
       && main.querySelector('.codeflare-copyright').getBoundingClientRect().left < main.querySelector('.context').getBoundingClientRect().left;
   })()`), true, 'the visible sidebar footer matches the main bar');
   const matchingStatusTypography = () => page(`(() => {
@@ -2055,7 +2177,7 @@ async function verifyGatewayModelLabels(page, until) {
   const button = `${app}?.querySelector('prompt-editor')?.shadowRoot?.querySelector('.select-model:not(:disabled)')`;
   await until('model picker control', () => page(`Boolean(${button})`), Boolean);
   const editor = `${app}?.querySelector('prompt-editor')?.shadowRoot`;
-  const hint = 'Message Codeflare... Use / for commands, @ for tracked files, @ space for all files, # for models';
+  const hint = 'What would you like to do?';
   const composerLabels = await until('Codeflare composer copy', () => page(`[
     ${editor}?.querySelector('.prompt-placeholder')?.getAttribute('data-placeholder'),
     ${editor}?.querySelector('.cm-content')?.getAttribute('aria-placeholder'),
