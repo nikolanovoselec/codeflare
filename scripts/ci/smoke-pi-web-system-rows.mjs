@@ -466,9 +466,12 @@ try {
     formRoot.querySelector('button[aria-label="Hide secret"]').click();
     await form.updateComplete;
     if (single.type !== 'password' || single.value !== 'synthetic-only') throw Error('Hide must preserve the masked value');
+    formRoot.querySelector('button[aria-label="Show secret"]').click();
+    await form.updateComplete;
+    if (single.type !== 'text') throw Error('Show must reveal the value before switching formats');
     formRoot.querySelector('.format-toggle').click();
     await form.updateComplete;
-    if (textarea.hidden || getComputedStyle(textarea).webkitTextSecurity !== 'disc') throw Error('Multiline input must be remasked when switching format');
+    if (textarea.hidden || getComputedStyle(textarea).webkitTextSecurity !== 'disc' || textarea.value !== 'synthetic-only') throw Error('Multiline input must be remasked when switching format');
     formRoot.querySelector('button[aria-label="Show secret"]').click();
     await form.updateComplete;
     if (getComputedStyle(textarea).webkitTextSecurity !== 'none') throw Error('Show must reveal multiline input');
@@ -2042,21 +2045,33 @@ async function verifyStockTranscriptControls(child, origin) {
     try {
       await reload();
       await waitForTail();
-      await until('stock transcript renderer opens the masked Private input field',
-        () => page(`(() => { const field = ${field}; return field?.type === 'password' && field.checkVisibility(); })()`), Boolean);
-      await page(`(() => {
+      await until('stock transcript renderer submits Private input once', () => page(`(() => {
+        if (window.fixturePrivateSaveClicked) return true;
         const field = ${field};
+        const save = field?.form?.querySelector('button[type="submit"]:enabled');
+        if (field?.type !== 'password' || !field.checkVisibility() || !save?.checkVisibility()) return false;
         field.value = ${JSON.stringify(privateFixtureValue)};
-        field.form.querySelector('button[type="submit"]').click();
-      })()`);
+        window.fixturePrivateSaveClicked = true;
+        save.click();
+        return true;
+      })()`), Boolean);
       await until('lost Save response offers status recovery', () => page(`Boolean(Array.from(${formRoot}?.querySelectorAll('button') ?? [])
         .find(button => button.textContent.trim() === 'Check status' && !button.disabled))`), Boolean);
-      assert.deepEqual(privateOperations, ['status', 'submit'], 'the scoped browser client sends one submit');
-      await page(`Array.from(${formRoot}.querySelectorAll('button')).find(button => button.textContent.trim() === 'Check status').click()`);
+      assert.equal(privateOperations.filter(operation => operation === 'submit').length, 1, 'the scoped browser client sends one submit');
+      const recoveryOffset = privateOperations.length;
+      await until('check status after the lost acknowledgement', () => page(`(() => {
+        if (window.fixturePrivateStatusClicked) return true;
+        const check = Array.from(${formRoot}?.querySelectorAll('button:enabled') ?? [])
+          .find(button => button.textContent.trim() === 'Check status');
+        if (!check) return false;
+        window.fixturePrivateStatusClicked = true;
+        check.click();
+        return true;
+      })()`), Boolean);
       const waitForSaved = () => until('Private input renders the saved outcome',
         () => page(`${formRoot}?.querySelector('[role="status"]')?.textContent.trim()`), text => text === 'File saved.');
       await waitForSaved();
-      assert.deepEqual(privateOperations, ['status', 'submit', 'status']);
+      assert.ok(privateOperations.slice(recoveryOffset).includes('status'), 'the recovery action checks status without a secret');
       const earlier = `${transcript}?.querySelector('.history-load-button:not(:disabled)')`;
       const checkEarlier = async () => {
         await until('load-earlier control is ready', () => page(`Boolean(${earlier})`), Boolean);

@@ -64,6 +64,31 @@ function observeSettlement(stream: IncomingMessage, field: 'result' | 'type', ex
   });
 }
 
+const privateInputStatuses = new Set(['waiting', 'writing', 'saved', 'cancelled', 'failed']);
+const privateInputFailures = new Set(['exists', 'destination_changed', 'write_failed', 'write_uncertain']);
+
+async function privateInputReceipt(result: IncomingMessage, expected: { sessionId: string; requestId: string; destination: string }) {
+  const value = await readJson(result) as {
+    record?: { sessionId?: string; requestId?: string; destination?: string; purpose?: string; status?: string; failure?: string };
+    active?: boolean; delivered?: boolean; unavailable?: boolean;
+  } | null;
+  const record = value?.record;
+  if (!value || !record || record.sessionId !== expected.sessionId || record.requestId !== expected.requestId
+    || record.destination !== expected.destination || typeof record.purpose !== 'string' || !record.purpose.trim()
+    || record.purpose.length > 2000 || record.purpose.includes('\0')
+    || typeof record.status !== 'string' || !privateInputStatuses.has(record.status)
+    || (record.failure !== undefined && !privateInputFailures.has(record.failure))) {
+    throw new Error('Unconfirmed Private input acknowledgment');
+  }
+  return {
+    record: { ...expected, purpose: record.purpose, status: record.status,
+      ...(record.failure === undefined ? {} : { failure: record.failure }) },
+    ...(typeof value.active === 'boolean' ? { active: value.active } : {}),
+    ...(typeof value.delivered === 'boolean' ? { delivered: value.delivered } : {}),
+    ...(typeof value.unavailable === 'boolean' ? { unavailable: value.unavailable } : {}),
+  };
+}
+
 async function jsonBody(req: IncomingMessage, limit = maxBody): Promise<Record<string, unknown>> {
   const body = await readJson(req, limit);
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Invalid Pi web request');
@@ -92,6 +117,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
   const wss = new WebSocketServer({ noServer: true, maxPayload: maxBody });
   let closed = false;
   let sampledSnapshotAttachment: string | undefined;
+  const privateInputMutations = new Set<string>();
   const sockets = new Set<WebSocket>();
   runtime.onRevokeAttachment(() => {
     for (const socket of sockets) socket.terminate();
@@ -279,10 +305,11 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     let detachedDeadlineReached = false;
     let privateDeadline: AbortSignal | undefined;
     let cleanupDetachedDialog: (() => void) | undefined;
+    let privateInputLock: string | undefined;
     try {
       let body: string | undefined;
       let commandName: string | undefined;
-      let privateSave: { requestId: string; destination: string } | undefined;
+      let privateSave: { sessionId: string; requestId: string; destination: string; statusBody: string } | undefined;
       if (privateInput) {
         const data = await jsonBody(req, privateInputBodyLimit).catch(() => undefined);
         const input = data?.input as Record<string, unknown> | undefined;
@@ -299,8 +326,19 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
         if (input.sessionId !== binding?.id || runtime.binding?.id !== binding?.id || runtime.attachment !== attachment) {
           send(res, 409, { error: 'Request is outside the active Chat conversation' }); return;
         }
-        if (submit && typeof input.confirmedDestination === 'string') {
-          privateSave = { requestId: input.requestId, destination: input.confirmedDestination };
+        if (privateInput[3] !== 'status') {
+          // Reject overlapping work on the same record; do not queue a secret.
+          const key = `${attachment}:${input.requestId.toLowerCase()}`;
+          if (privateInputMutations.has(key)) {
+            send(res, 409, { error: 'Private input request is already in progress' }); return;
+          }
+          privateInputMutations.add(key);
+          privateInputLock = key;
+        }
+        if (submit && typeof input.confirmedDestination === 'string' && typeof input.sessionId === 'string') {
+          const { sessionId, requestId } = input;
+          privateSave = { sessionId, requestId, destination: input.confirmedDestination,
+            statusBody: JSON.stringify({ ...data, input: { sessionId, requestId } }) };
         }
         body = JSON.stringify(data);
       } else if (login) {
@@ -398,25 +436,44 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       }
       const signal = detached && upstreamSignal ? AbortSignal.any([upstreamSignal, detached.signal])
         : detached?.signal ?? upstreamSignal;
-      dispatched = true;
-      if (measureSnapshot) snapshotDispatchMs = elapsed();
       // Node fetch can replace Host with the loopback authority. Stock checks
       // Host and Origin as a pair, so use Node HTTP with the verified public Host.
       let reusedSocket = false;
-      const dispatch = (fresh: boolean) => new Promise<IncomingMessage>((resolve, reject) => {
-        const upstream = http.request({ hostname, port: PI_WEB_PORT, path: `${url.pathname}${url.search}`,
-          method: req.method,
-          signal,
-          ...(fresh ? { agent: false } : {}),
-          headers: { Host: new URL(origin).host, ...(req.headers.origin && { Origin: req.headers.origin }),
-            ...(body !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }) },
-        }, resolve);
-        upstream.once('error', (error) => {
-          reusedSocket = upstream.reusedSocket;
-          reject(error);
+      const dispatch = (fresh: boolean, upstreamPath = `${url.pathname}${url.search}`, payload = body) =>
+        new Promise<IncomingMessage>((resolve, reject) => {
+          const upstream = http.request({ hostname, port: PI_WEB_PORT, path: upstreamPath,
+            method: req.method,
+            signal,
+            ...(fresh ? { agent: false } : {}),
+            headers: { Host: new URL(origin).host, ...(req.headers.origin && { Origin: req.headers.origin }),
+              ...(payload !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }) },
+          }, resolve);
+          upstream.once('error', (error) => {
+            reusedSocket = upstream.reusedSocket;
+            reject(error);
+          });
+          upstream.end(payload);
         });
-        upstream.end(body);
-      });
+      if (privateSave) {
+        // Stock returns identical receipts for fresh and historical saves. Read
+        // the record under the mutation fence before ever forwarding the value.
+        const prior = await dispatch(true, `${url.pathname.slice(0, -'submit'.length)}status`, privateSave.statusBody);
+        if (prior.statusCode !== 200) { prior.resume(); throw new Error('Private input status unavailable'); }
+        const receipt = await privateInputReceipt(prior, { sessionId: privateSave.sessionId,
+          requestId: privateSave.requestId, destination: privateSave.destination });
+        if (receipt.active === undefined) throw new Error('Unconfirmed Private input status');
+        signal?.throwIfAborted();
+        if (res.destroyed) return;
+        if (attachment !== runtime.attachment) {
+          send(res, 409, { error: 'Request is outside the active Chat conversation' }); return;
+        }
+        if (receipt.active || receipt.record.status !== 'waiting') {
+          send(res, 200, receipt);
+          return;
+        }
+      }
+      dispatched = true;
+      if (measureSnapshot) snapshotDispatchMs = elapsed();
       const result = await dispatch(writerDispatch).catch((error: unknown) => {
         // An idle keep-alive connection can close just as Node reuses it. Only
         // replay passive reads that cannot open a writer, on a fresh connection.
@@ -458,14 +515,10 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       const ok = status >= 200 && status < 300;
       if (writerUncertainty && status >= 500 && !startup?.aborted) runtime.markWebRequestUnconfirmed();
       if (privateSave && ok) {
-        const acknowledgment = await readJson(result) as { record?: {
-          sessionId?: string; requestId?: string; destination?: string; status?: string;
-        } } | null;
-        const record = acknowledgment?.record;
-        if (!acknowledgment || !record || record.sessionId !== binding?.id || record.requestId !== privateSave.requestId
-          || record.destination !== privateSave.destination) throw new Error('Unconfirmed Private input acknowledgment');
+        const acknowledgment = await privateInputReceipt(result, { sessionId: privateSave.sessionId,
+          requestId: privateSave.requestId, destination: privateSave.destination });
         upstreamSettled = true;
-        if (record.status === 'saved' && attachment === runtime.attachment) options.recordInput();
+        if (acknowledgment.record.status === 'saved' && attachment === runtime.attachment) options.recordInput();
         send(res, status, acknowledgment, headers);
         return;
       }
@@ -555,6 +608,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
           ...(endpoint === 'abort' && req.method === 'POST' && { 'x-codeflare-pi-web-stop-stage': stage }) });
       } else res.destroy();
     } finally {
+      if (privateInputLock) privateInputMutations.delete(privateInputLock);
       cleanupDetachedDialog?.();
       finish();
       if (measureSnapshot) console.info(`[pi-web] initial transcript timing ${JSON.stringify({

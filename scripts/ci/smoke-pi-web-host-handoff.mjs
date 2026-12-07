@@ -223,6 +223,9 @@ async function qualify(ambiguous, triageOnly = false) {
   const startupQuestion = 'Continue the original startup?';
   const privatePrompt = 'Request a private input fixture.';
   const privateFollowUp = 'The value was not included in the conversation.';
+  const collisionPrompt = 'Request a Private input collision fixture.';
+  const collisionFollowUp = 'The destination already exists; it was not overwritten.';
+  const collisionDestination = join(cwd, 'private-input-collision.txt');
   const privateOutcomeMarker = 'Private input outcome received.';
   const privateDestination = join(cwd, 'private-input-fixture.txt');
   const secret = 'synthetic-private-input-' + randomUUID();
@@ -246,8 +249,8 @@ async function qualify(ambiguous, triageOnly = false) {
       const prompt = text(content);
       if (prompt === seed) seedHadImage = Array.isArray(content) && content.some(part =>
         part.type === 'image_url' && part.image_url?.url?.startsWith('data:image/jpeg;base64,'));
-      const isPrivateFollowUp = input.messages.some(({ content }) => text(content)?.includes(privateFollowUp));
-      calls.push(isPrivateFollowUp ? privateFollowUp : prompt);
+      const followUp = [privateFollowUp, collisionFollowUp].find(marker => text(content)?.includes(marker));
+      calls.push(followUp ?? prompt);
       assert.equal(req.url, '/v1/chat/completions');
       assert.equal(input.model, model);
       const chunk = (delta, finish_reason) => `data: ${JSON.stringify({ id: 'handoff-completion',
@@ -255,12 +258,12 @@ async function qualify(ambiguous, triageOnly = false) {
       })}\n\n`;
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       if (prompt === seed) res.end(chunk({ role: 'assistant', content: reply }, null) + chunk({}, 'stop') + 'data: [DONE]\n\n');
-      else if (isPrivateFollowUp) {
+      else if (followUp) {
         res.end(chunk({ role: 'assistant', content: privateOutcomeMarker }, null) + chunk({}, 'stop') + 'data: [DONE]\n\n');
-      } else if (prompt === privatePrompt) {
+      } else if (prompt === privatePrompt || prompt === collisionPrompt) {
         assert.ok(input.tools?.some(tool => tool.function?.name === 'request_private_input'));
-        const call = { index: 0, id: 'private-input-fixture', type: 'function', function: {
-          name: 'request_private_input', arguments: JSON.stringify({ destination: privateDestination, purpose: 'Qualification fixture only' }),
+        const call = { index: 0, id: prompt === privatePrompt ? 'private-input-fixture' : 'private-input-collision', type: 'function', function: {
+          name: 'request_private_input', arguments: JSON.stringify({ destination: prompt === privatePrompt ? privateDestination : collisionDestination, purpose: 'Qualification fixture only' }),
         } };
         res.end(chunk({ role: 'assistant', tool_calls: [call] }, null) + chunk({}, 'tool_calls') + 'data: [DONE]\n\n');
       }
@@ -1387,7 +1390,37 @@ export default function (pi) {
       assert.ok(readFileSync(privateDestination, 'utf8') === secret, 'only the confirmed file contains the synthetic value');
       assert.equal(statSync(privateDestination).mode & 0o777, 0o600);
       await until('private input follow-up settles', async () => await writer() === 'idle' && calls.length >= startCalls + 2);
-      assert.deepEqual(calls.slice(startCalls), [privatePrompt, privateFollowUp]);
+      const activityAfterSave = lastInput();
+      const dispatch = http.request;
+      let forwardedSubmit = false;
+      http.request = (options, receive) => {
+        if (options.port === PI_WEB_PORT && options.path === `${workspaceBackend}/submit`) forwardedSubmit = true;
+        return dispatch(options, receive);
+      };
+      try {
+        const historical = await api(`${workspaceBackend}/submit`, 200, submission);
+        assert.equal(historical.record.status, 'saved');
+      } finally { http.request = dispatch; }
+      assert.equal(forwardedSubmit, false, 'a historical Save does not forward the value again');
+      assert.equal(lastInput(), activityAfterSave, 'a historical saved result does not refresh idle activity');
+
+      const originalBytes = 'synthetic file must survive';
+      writeFileSync(collisionDestination, originalBytes, { flag: 'wx' });
+      assert.equal((await api(`${ref}/prompt`, 200, { cwd, text: collisionPrompt })).accepted, true);
+      const collision = await until('Private input request resolves an existing destination', async () => {
+        if (await writer() !== 'idle') return;
+        return (await snapshot()).page.messages.find(message => message.details?.privateInput?.destination === collisionDestination)?.details.privateInput;
+      });
+      const activityBeforeCollision = lastInput();
+      const collided = await api(`${workspaceBackend}/submit`, 200, { ...envelope, input: {
+        sessionId: id, requestId: collision.requestId, confirmedDestination: collisionDestination, secret,
+      } });
+      assert.equal(collided.record.status, 'failed');
+      assert.equal(collided.record.failure, 'exists');
+      assert.equal(readFileSync(collisionDestination, 'utf8'), originalBytes);
+      assert.equal(lastInput(), activityBeforeCollision, 'a failed Save does not refresh idle activity');
+      await until('collision follow-up settles', async () => await writer() === 'idle' && calls.length >= startCalls + 4);
+      assert.deepEqual(calls.slice(startCalls), [privatePrompt, privateFollowUp, collisionPrompt, collisionFollowUp]);
       assert.equal(secretReachedModel, false, 'neither model request contains the value');
       assert.ok(!readFileSync(path, 'utf8').includes(secret), 'the transcript must not contain the value');
     }
@@ -1520,13 +1553,19 @@ export default function (pi) {
       try { await verifyPrivateInputAndPaging(original); }
       finally {
         for (const [index, method] of logMethods.entries()) console[method] = previousLogMethods[index];
-        assert.equal(secretReachedLogs, false, 'the Host qualification logs must not contain the value');
+        assert.equal(secretReachedLogs, false, 'the captured Host console output must not contain the value');
       }
-      expectedCalls.push(privatePrompt, privateFollowUp);
-      const selected = chat();
+      expectedCalls.push(privatePrompt, privateFollowUp, collisionPrompt, collisionFollowUp);
+      const activeWriter = chat();
       await proxy.close();
-      assert.equal(chat().instance, selected.instance);
-      assert.equal(chat().released, true, 'graceful Stop proves retirement of the committed writer');
+      const selected = chat();
+      assert.deepEqual(identity(selected), identity(activeWriter));
+      assert.equal(selected.instance, activeWriter.instance);
+      assert.equal(selected.released, true, 'graceful Stop proves retirement of the committed writer');
+      const savedEntries = readFileSync(path, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line));
+      assert.equal(selected.leaf, savedEntries.at(-1).id, 'release receipt agrees with the persisted transcript tail');
+      assert.ok(savedEntries.some(entry => entry.type === 'message' && text(entry.message.content) === privateOutcomeMarker),
+        'the persisted transcript contains the non-secret outcome marker');
       assert.equal(readFileSync(bindingFile, 'utf8'), `${id}\n`);
       async function restoredRuntime(surface, nextGeneration, exercise, expectedCloseError) {
         const nextRoot = join(home, `run-${nextGeneration}`);
@@ -1539,7 +1578,7 @@ export default function (pi) {
         const resumedOrigin = await listen(server);
         const boot = resumed.initialize();
         void boot.catch(() => {});
-        const get = (url, expected = 200) => request(resumedOrigin, url, expected, undefined, {
+        const get = (url, expected = 200, body) => request(resumedOrigin, url, expected, body, {
           'x-forwarded-host': new URL(resumedOrigin).host, 'x-forwarded-proto': 'http', 'x-codeflare-pi-generation': String(nextGeneration),
         });
         try { await exercise(resumed, get, boot, nextRuntimeDir, resumedProxy); }
@@ -1583,11 +1622,43 @@ export default function (pi) {
         }, privateOutcomeMarker);
       });
       assert.deepEqual(calls, expectedCalls, 'Stop and exact Resume on either surface replay no work');
+      await restoredRuntime('chat', generation + 3, async (resumed, call, boot) => {
+        const chatUrl = await until('isolated Chat for invalid Save receipt', () => resumed.status().chatUrl);
+        const { pathname, searchParams } = new URL(chatUrl, origin);
+        await call(`${pathname.slice(0, -1)}${ref}/transcript-snapshot?${query}`);
+        await boot;
+        const projectId = searchParams.get('project'), workspaceId = searchParams.get('workspace');
+        const backend = `/api/paired-plugin-backends/private-input/projects/${projectId}/workspaces/${workspaceId}`;
+        const record = { sessionId: id, requestId: randomUUID(), destination: privateDestination, purpose: 'Malformed receipt fixture' };
+        let submits = 0;
+        const dispatch = http.request;
+        http.request = (options, receive) => {
+          if (options.port !== PI_WEB_PORT || ![`${backend}/status`, `${backend}/submit`].includes(options.path)) {
+            return dispatch(options, receive);
+          }
+          const submit = options.path.endsWith('/submit');
+          if (submit) submits++;
+          const req = new PassThrough();
+          req.once('finish', () => receive(Object.assign(Readable.from([JSON.stringify({ record: {
+            ...record, status: submit ? undefined : 'waiting',
+          }, active: false })]), { statusCode: 200, headers: {} })));
+          return req;
+        };
+        try {
+          const response = await call(`${pathname.slice(0, -1)}${backend}/submit`, 503, {
+            revision: 'synthetic-receipt', scope: 'workspace', projectId, workspaceId,
+            input: { sessionId: id, requestId: record.requestId, confirmedDestination: record.destination, secret },
+          });
+          assert.deepEqual(response, { error: 'Chat service unavailable' });
+        } finally { http.request = dispatch; }
+        assert.equal(submits, 1, 'a malformed acknowledgement cannot replay the value');
+        // The helper now tries graceful Stop, which must not transfer an unconfirmed writer.
+      }, 'Could not retire the Pi writer');
       // Missing, ambiguous and mismatched exact bindings are unavailable on
       // either surface, even while the other history member is still on disk.
       const committed = readFileSync(path, 'utf8');
       const duplicate = join(dirname(path), `duplicate_${id}.jsonl`);
-      let failedGeneration = generation + 3;
+      let failedGeneration = generation + 4;
       async function verifyUnavailable() {
         const before = readdirSync(dirname(path));
         for (const surface of ['chat', 'terminal']) {
