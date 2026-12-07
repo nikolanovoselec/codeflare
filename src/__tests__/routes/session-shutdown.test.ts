@@ -111,11 +111,12 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
     let firstSave = true;
     let disabledAtStartup = false;
     const exit = gate<void | 'failed'>(undefined);
-    const merge = gate<'skipped' | 'merged' | 'legacy-merged' | 'pending' | 'default-model' | 'uncertain' | 'http-504' | 'host-lost'>('skipped');
+    const merge = gate<'skipped' | 'merged' | 'legacy-merged' | 'pending' | 'default-model' | 'invalid-verdict' | 'uncertain' | 'http-504' | 'host-lost'>('skipped');
     const retryResult = gate<'merged' | 'pending' | 'skipped' | 'http-504' | 'default-model'>('pending');
     const retryDestroy = holdRetryDestroy ? gate<void>(undefined) : undefined;
     let retrying = false;
     let retrySnapshot: string | undefined;
+    let retryLaunch: { attemptGeneration?: string; sourceGeneration?: string } | undefined;
     let snapshotLookupUnavailable = false;
     let savedSnapshotAvailable = hasSnapshot;
     let mergeRequest: { intent: string; snapshotId: string; deadline: number; allowPersonalPiProviders: boolean } | undefined;
@@ -125,7 +126,9 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
       monitor: () => retrying ? new Promise<void>(() => {}) : monitor,
       interceptOutboundHttps: () => {},
       start: async ({ envVars }: { envVars: Record<string, string> }) => {
-        expect(envVars.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION).toBe('1');
+        retryLaunch = { attemptGeneration: envVars.CODEFLARE_HERMES_GENERATION,
+          sourceGeneration: envVars.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION };
+        expect(retryLaunch.sourceGeneration).toBe('1');
         retrySnapshot = envVars.CODEFLARE_HERMES_RETRY_SNAPSHOT;
         token = envVars.CONTAINER_AUTH_TOKEN;
         retrying = true;
@@ -205,8 +208,9 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
           if (status === 'host-lost') throw new Error('Host disconnected during consolidation');
           const sessionId = label.split(':').at(-1)!;
           const legacy = status === 'legacy-merged';
-          return Response.json({ status: legacy ? 'merged' : status === 'default-model' ? 'pending' : status,
-            ...(status === 'default-model' && { diagnostic: 'inference:default-model' }), ...((legacy || status === 'merged') && { receipt: {
+          return Response.json({ status: legacy ? 'merged' : status === 'default-model' || status === 'invalid-verdict' ? 'pending' : status,
+            ...(status === 'default-model' && { diagnostic: 'inference:default-model' }),
+            ...(status === 'invalid-verdict' && { diagnostic: 'inference-verify:verdict-json-invalid' }), ...((legacy || status === 'merged') && { receipt: {
             ...(legacy && { revision: 'old-master-revision' }),
             source: { owner: label.startsWith('other:') ? other : owner, sessionId, generation: 1, intent: body.intent, snapshotId: body.snapshotId },
           } }) });
@@ -215,7 +219,7 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
       } }),
     };
     const crash = () => { running = false; monitorExit!.release(new Error('container exited with unexpected exit code: 137')); };
-    return { native, monitorExit, crash, makeSavedSnapshotAvailable: () => { savedSnapshotAvailable = true; }, makeSnapshotLookupUnavailable: () => { snapshotLookupUnavailable = true; }, directGeneration, idle, legacyStore, get token() { return token; }, save, exit, merge, retryResult, retryDestroy, get mergeRequest() { return mergeRequest; } };
+    return { native, monitorExit, crash, makeSavedSnapshotAvailable: () => { savedSnapshotAvailable = true; }, makeSnapshotLookupUnavailable: () => { snapshotLookupUnavailable = true; }, directGeneration, idle, legacyStore, get token() { return token; }, save, exit, merge, retryResult, retryDestroy, get mergeRequest() { return mergeRequest; }, get retryLaunch() { return retryLaunch; } };
   }
 
   const idFromName = (name: string) => ({ toString: () => name, equals: (id: DurableObjectId) => id.toString() === name });
@@ -1667,6 +1671,16 @@ it('REQ-SESSION-011: non-Enterprise Stop retains the ordinary final-sync and exi
 });
 
 
+it('REQ-SESSION-043: Stop preserves a classified verifier failure in owner status', async () => {
+  const f = rig();
+  const A = await f.create(a, { holdMerge: true });
+  A.save.release('saved'); A.merge.release('invalid-verdict'); A.exit.release();
+  await expectAccepted(f.stop(a));
+  await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
+    status: 'stopped', shutdownPhase: 'memory-not-merged', mergeDiagnostic: 'inference-verify:verdict-json-invalid',
+  }));
+});
+
 it.each(['first diagnostic write', 'terminal transition'] as const)('REQ-SESSION-043: publishes the settled diagnostic to owner reads and structured logs, then clears it on Retry (%s)', async failure => {
   const f = rig();
   const [A, B] = await Promise.all([f.create(a, { holdMerge: true }), f.create(b)]);
@@ -1722,6 +1736,8 @@ it.each(['first diagnostic write', 'terminal transition'] as const)('REQ-SESSION
     await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
       status: 'stopped', generation: 2, mergeDiagnostic: 'inference:default-model', mergeFailure: 'default-model',
     }));
+    expect(A.retryLaunch).toEqual({ attemptGeneration: '2', sourceGeneration: '1' });
+    expect(A.mergeRequest).toMatchObject({ intent: stopped!.shutdown!.intent, snapshotId });
     expect([...failedGenerations]).toEqual([1, 2]);
     expect(failureEvents()).toEqual([stopEvent, expect.objectContaining({ data: {
       sessionId: a, generation: 2, intent: stopped!.shutdown!.intent, attempt: 'retry',

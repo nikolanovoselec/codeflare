@@ -290,8 +290,25 @@ describe('REQ-MEM-044: staged file agents', () => {
     assertPublished(f, outcome, id, prior);
   });
 
-  for (const defect of [null, 'Do not copy the other file secret', [{ code: 'missing', index: 7 }],
-    [{ code: 'missing', index: 0, text: 'Do not copy the other file secret' }]]) {
+  for (const repair of [false, true]) {
+    test(`REQ-MEM-044: a provider failure during ${repair ? 'repair' : 'initial edit'} is attributed without publication`, async () => {
+      const f = fixture({ initial: original }), id = source(1);
+      f.saved(id, original, { ...original, [project]: 'Verified fixture fact' });
+      const diagnostics = [];
+      const outcome = await f.run(id, request => merge.stageHermesCandidates({ ...request,
+        openAgent: () => ({ async run(correction) {
+          if (Boolean(correction) === repair) throw new HermesInferenceError('rate-limited');
+        }, close() {} }),
+        verify: () => ({ [project]: [{ code: 'missing', index: 0 }] }),
+      }), { onFailure: diagnostic => diagnostics.push(diagnostic) });
+      assert.deepEqual(diagnostics, [{ stage: repair ? 'inference-repair' : 'inference-edit', reason: 'rate-limited' }]);
+      assertUnpublished(f, outcome, original);
+    });
+  }
+
+  for (const [defect, reason] of [[null, 'verdict-not-object'], ['Do not copy the other file secret', 'verdict-issue-list-invalid'],
+    [[{ code: 'missing', index: 7 }], 'verdict-index-out-of-range'],
+    [[{ code: 'missing', index: 0, text: 'Do not copy the other file secret' }], 'verdict-issue-invalid']]) {
     test('an invalid joint verdict cannot send repair instructions or publish', async () => {
       const f = fixture({ initial: original }), id = source(1);
       f.saved(id, original, { ...original, [project]: 'Verified fixture fact' });
@@ -301,7 +318,7 @@ describe('REQ-MEM-044: staged file agents', () => {
         openAgent: () => ({ async run(correction) { turns.push(correction); }, close() {} }),
         verify: () => defect === null ? [] : { [project]: defect },
       }), { onFailure: diagnostic => diagnostics.push(diagnostic) });
-      assert.deepEqual(diagnostics, [{ stage: 'inference', reason: 'response-invalid' }]);
+      assert.deepEqual(diagnostics, [{ stage: 'inference-verify', reason }]);
       assert.deepEqual(turns, [undefined]);
       assertUnpublished(f, outcome, original);
     });
@@ -311,6 +328,7 @@ describe('REQ-MEM-044: staged file agents', () => {
     const f = fixture({ initial: original }), id = source(1);
     f.saved(id, original, { ...original, [project]: 'Verified fixture fact' });
     let repaired = false;
+    const diagnostics = [];
     const outcome = await f.run(id, request => merge.stageHermesCandidates({ ...request,
       openAgent: ({ edit }) => ({ async run(correction) {
         if (correction) {
@@ -319,8 +337,9 @@ describe('REQ-MEM-044: staged file agents', () => {
         } else edit(null, 'Unsupported claim');
       }, close() {} }),
       verify: () => ({ [project]: [{ code: 'unsupported', index: 0 }] }),
-    }));
+    }), { onFailure: diagnostic => diagnostics.push(diagnostic) });
     assert.equal(repaired, true);
+    assert.deepEqual(diagnostics, [{ stage: 'inference-recheck', reason: 'verdict-unresolved' }]);
     assertUnpublished(f, outcome, original);
   });
 

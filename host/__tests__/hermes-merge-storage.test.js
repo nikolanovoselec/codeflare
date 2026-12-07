@@ -120,9 +120,10 @@ test('REQ-MEM-044: missing baseline or a different durable snapshot never reache
 });
 
 
-for (const [contradictory, name] of [
+for (const [contradictory, name, invalidJson] of [
   [false, 'REQ-MEM-044: the shutdown runtime publishes an agent edit only after the guarded verifier approves'],
   [true, 'REQ-MEM-044: an addition-only repair that introduces a contradiction never publishes'],
+  [false, 'REQ-MEM-044: malformed verifier JSON returns a correlated safe diagnostic without publishing', true],
 ]) {
   test(name, async t => {
     const { createHermesShutdownRuntime } = await import('../dist/hermes-shutdown-runtime.js');
@@ -133,6 +134,7 @@ for (const [contradictory, name] of [
     const file = 'global/MEMORY.md';
     f.put(master(file), old);
     let repairEvidence;
+    const diagnostics = [];
     let verified = false;
     t.mock.method(globalThis, 'fetch', async (input, init) => {
       const request = new Request(input, init);
@@ -162,7 +164,7 @@ for (const [contradictory, name] of [
         } else {
           assert.match(prompt, /added.*New fact/);
           verified = true;
-          delta = { content: '{}' };
+          delta = { content: invalidJson ? 'private synthetic invalid verifier output' : '{}' };
         }
       } else if (body.messages.some(message => message.role === 'tool')) {
         delta = { content: 'changed' };
@@ -186,7 +188,7 @@ for (const [contradictory, name] of [
     const runtime = createHermesShutdownRuntime({ ...process.env, HOME: f.home, SESSION_ID: session, R2_BUCKET_NAME: bucket,
       RCLONE_CONFIG: f.configFile, SESSION_MODE: 'advanced', CODEFLARE_OPERATOR_SESSION: '', CODEFLARE_HERMES_CONSOLIDATION: 'active',
       CODEFLARE_HERMES_GENERATION: '8', CODEFLARE_HERMES_RETRY_SOURCE_GENERATION: '7',
-      CODEFLARE_HERMES_RETRY_SNAPSHOT: f.source.snapshotId }, f.home, undefined, process.env.OPERATOR_INFERENCE_TEST_SDK_ROOT);
+      CODEFLARE_HERMES_RETRY_SNAPSHOT: f.source.snapshotId }, f.home, event => diagnostics.push(event), process.env.OPERATOR_INFERENCE_TEST_SDK_ROOT);
     const outcome = await runtime.merge({ snapshotId: f.source.snapshotId, intent: f.source.intent,
       deadline: Date.now() + 15_000, allowPersonalPiProviders: false, gateway: { model, contextWindow: 128000 } }, AbortSignal.timeout(15_000));
     assert.equal(verified, true);
@@ -199,6 +201,11 @@ for (const [contradictory, name] of [
         if (key === file) assert.equal(readFileSync(f.path(master(key)), 'utf8'), old);
         else assert.throws(() => readFileSync(f.path(master(key))), { code: 'ENOENT' });
       }
+    } else if (invalidJson) {
+      assert.deepEqual(outcome, { status: 'pending', diagnostic: 'inference-verify:verdict-json-invalid' });
+      assert.deepEqual(diagnostics, [{ stage: 'inference-verify', reason: 'verdict-json-invalid',
+        sessionId: session, generation: 8, intent: f.source.intent }]);
+      assert.equal(readFileSync(f.path(master(file)), 'utf8'), old);
     } else {
       assert.deepEqual(outcome, { status: 'merged', receipt: { source: f.source } });
       assert.equal(readFileSync(f.path(master(file)), 'utf8'), `${old}\n§\nNew fact.`);
@@ -268,7 +275,7 @@ test('REQ-MEM-044: Host correlates a safe failure diagnostic to the shutdown int
   const result = await runtime.merge({ snapshotId: f.source.snapshotId, intent: f.source.intent,
     deadline: Date.now() + 20_000, allowPersonalPiProviders: false }, new AbortController().signal);
   assert.deepEqual(result, { status: 'pending', diagnostic: 'snapshot-read:failed' });
-  assert.deepEqual(diagnostics, [{ stage: 'snapshot-read', reason: 'failed', sessionId: session, generation: 7, intent: f.source.intent }]);
+  assert.deepEqual(diagnostics, [{ stage: 'snapshot-read', reason: 'failed', sessionId: session, generation: 8, intent: f.source.intent }]);
 });
 
 

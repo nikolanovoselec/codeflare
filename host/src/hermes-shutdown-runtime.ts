@@ -13,6 +13,7 @@ export function createHermesShutdownRuntime(env: NodeJS.ProcessEnv, syncRuntimeD
   const retrySnapshot = env.CODEFLARE_HERMES_RETRY_SNAPSHOT;
   const headless = !!(env.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION || retrySnapshot);
   const generation = Number(env.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION ?? env.CODEFLARE_HERMES_GENERATION);
+  const attemptGeneration = Number(env.CODEFLARE_HERMES_GENERATION ?? generation);
   if ((env.ENTERPRISE_MODE !== 'active' && env.CODEFLARE_HERMES_CONSOLIDATION !== 'active') || env.SESSION_MODE !== 'advanced' || env.CODEFLARE_OPERATOR_SESSION
     || !sessionId || !/^[a-z0-9]{8,24}$/.test(sessionId) || !Number.isSafeInteger(generation) || generation < 1
     || !owner || !configFile || !isAbsolute(configFile)) return;
@@ -56,7 +57,7 @@ export function createHermesShutdownRuntime(env: NodeJS.ProcessEnv, syncRuntimeD
       let failureCode: string | undefined;
       const diagnostic = (failure: HermesMergeDiagnostic) => {
         failureCode = `${failure.stage}:${failure.reason}`;
-        onFailure?.({ ...failure, sessionId, generation: source.generation, intent: source.intent });
+        onFailure?.({ ...failure, sessionId, generation: Number.isSafeInteger(attemptGeneration) && attemptGeneration > 0 ? attemptGeneration : source.generation, intent: source.intent });
       };
       let profile = agentDir;
       try {
@@ -82,7 +83,7 @@ Return only {} if acceptable, or a JSON object mapping affected file keys to lis
 Compare additions against the same file's retained entries for contradictions. Use a zero-based index into that file's delta for missing essential facts or explicit corrections, removed for lost unrelated facts, or added for unsupported, contradictory or misplaced claims. alreadyPresent lists delta indexes already in the current master; do not report those as missing unless the changes remove the fact. Lower-value omissions and style are not defects. No prose.\n${JSON.stringify(diffs)}`,
                 });
                 try { return JSON.parse(verdict) as unknown; }
-                catch { throw new HermesInferenceError('response-invalid'); }
+                catch { throw new HermesInferenceError('verdict-json-invalid'); }
               },
             });
           },

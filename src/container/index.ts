@@ -1814,6 +1814,7 @@ export class container extends Container<Env> implements ContainerEnvState {
         this.hermesDirectGeneration = generation;
         this.envVars = { ...this.envVars, CODEFLARE_HERMES_CONSOLIDATION: 'active',
           ...(retry.snapshotId && { CODEFLARE_HERMES_RETRY_SNAPSHOT: retry.snapshotId }),
+          CODEFLARE_HERMES_GENERATION: String(generation),
           CODEFLARE_HERMES_RETRY_SOURCE_GENERATION: String(retry.sourceGeneration) };
       } else if (this._sessionMode === 'advanced') {
         const budget = CONTAINER_POLL_BUDGET_MS;
@@ -2287,8 +2288,8 @@ export class container extends Container<Env> implements ContainerEnvState {
     if (phase === 'finishing-pending') {
       const diagnostic = result?.diagnostic;
       const stageCode = typeof diagnostic === 'string' && (
-        /^(?:snapshot-read|delta-validation|master-read|inference|candidate-validation|master-write|master-readback|profile-read):(?:failed|deadline|canceled|baseline-missing|default-model)$/.test(diagnostic)
-        || /^inference:(?:setup-failed|transport|auth-rejected|rate-limited|upstream-unavailable|request-rejected|request-failed|response-invalid)$/.test(diagnostic)
+        /^(?:snapshot-read|delta-validation|master-read|inference(?:-edit|-repair|-verify|-recheck)?|candidate-validation|master-write|master-readback|profile-read):(?:failed|deadline|canceled|baseline-missing|default-model)$/.test(diagnostic)
+        || /^inference(?:-edit|-repair|-verify|-recheck)?:(?:setup-failed|transport|auth-rejected|rate-limited|upstream-unavailable|request-rejected|request-failed|response-invalid|empty-response|output-truncated|unexpected-tool-call|verdict-(?:json-invalid|not-object|file-invalid|issue-list-invalid|issue-invalid|index-out-of-range|issue-duplicate|unresolved))$/.test(diagnostic)
       ) ? diagnostic : undefined;
       mergeDiagnostic = result.status === 'pending'
         ? stageCode ?? 'host-merge:unclassified' : 'merge-acknowledgement:unverified';
