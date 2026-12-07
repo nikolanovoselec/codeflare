@@ -116,6 +116,7 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
     const retryDestroy = holdRetryDestroy ? gate<void>(undefined) : undefined;
     let retrying = false;
     let retrySnapshot: string | undefined;
+    let retryLaunch: { attemptGeneration?: string; sourceGeneration?: string } | undefined;
     let snapshotLookupUnavailable = false;
     let savedSnapshotAvailable = hasSnapshot;
     let mergeRequest: { intent: string; snapshotId: string; deadline: number; allowPersonalPiProviders: boolean } | undefined;
@@ -125,7 +126,9 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
       monitor: () => retrying ? new Promise<void>(() => {}) : monitor,
       interceptOutboundHttps: () => {},
       start: async ({ envVars }: { envVars: Record<string, string> }) => {
-        expect(envVars.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION).toBe('1');
+        retryLaunch = { attemptGeneration: envVars.CODEFLARE_HERMES_GENERATION,
+          sourceGeneration: envVars.CODEFLARE_HERMES_RETRY_SOURCE_GENERATION };
+        expect(retryLaunch.sourceGeneration).toBe('1');
         retrySnapshot = envVars.CODEFLARE_HERMES_RETRY_SNAPSHOT;
         token = envVars.CONTAINER_AUTH_TOKEN;
         retrying = true;
@@ -216,7 +219,7 @@ function rig(enterprise: boolean | 'onboarding' | 'saas' = true, workspaceSyncEn
       } }),
     };
     const crash = () => { running = false; monitorExit!.release(new Error('container exited with unexpected exit code: 137')); };
-    return { native, monitorExit, crash, makeSavedSnapshotAvailable: () => { savedSnapshotAvailable = true; }, makeSnapshotLookupUnavailable: () => { snapshotLookupUnavailable = true; }, directGeneration, idle, legacyStore, get token() { return token; }, save, exit, merge, retryResult, retryDestroy, get mergeRequest() { return mergeRequest; } };
+    return { native, monitorExit, crash, makeSavedSnapshotAvailable: () => { savedSnapshotAvailable = true; }, makeSnapshotLookupUnavailable: () => { snapshotLookupUnavailable = true; }, directGeneration, idle, legacyStore, get token() { return token; }, save, exit, merge, retryResult, retryDestroy, get mergeRequest() { return mergeRequest; }, get retryLaunch() { return retryLaunch; } };
   }
 
   const idFromName = (name: string) => ({ toString: () => name, equals: (id: DurableObjectId) => id.toString() === name });
@@ -1733,6 +1736,8 @@ it.each(['first diagnostic write', 'terminal transition'] as const)('REQ-SESSION
     await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
       status: 'stopped', generation: 2, mergeDiagnostic: 'inference:default-model', mergeFailure: 'default-model',
     }));
+    expect(A.retryLaunch).toEqual({ attemptGeneration: '2', sourceGeneration: '1' });
+    expect(A.mergeRequest).toMatchObject({ intent: stopped!.shutdown!.intent, snapshotId });
     expect([...failedGenerations]).toEqual([1, 2]);
     expect(failureEvents()).toEqual([stopEvent, expect.objectContaining({ data: {
       sessionId: a, generation: 2, intent: stopped!.shutdown!.intent, attempt: 'retry',
