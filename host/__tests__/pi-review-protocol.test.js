@@ -10,14 +10,14 @@ import { build } from 'esbuild';
 
 const extensions = fileURLToPath(new URL('../../preseed/agents/pi/extensions/', import.meta.url));
 const bundleRoot = mkdtempSync(join(tmpdir(), 'pi-review-protocol-module-'));
-let registerReviewEnforcement, registerOperatorReviewSelector, PR_LOOKUP_FAILED, readCompletion, finalizeToolExposure;
+let registerReviewEnforcement, registerOperatorReviewSelector, PR_LOOKUP_FAILED, readCompletion, writeCompletion, finalizeToolExposure;
 try {
   const output = join(bundleRoot, 'review.mjs');
   await build({
-    stdin: { contents: 'export { registerReviewEnforcement, PR_LOOKUP_FAILED } from "./review-enforcement.ts"; export { readCompletion } from "./review-completion-state.ts"; export { registerOperatorReviewSelector } from "./operator-review-selector.ts";', resolveDir: extensions },
+    stdin: { contents: 'export { registerReviewEnforcement, PR_LOOKUP_FAILED } from "./review-enforcement.ts"; export { readCompletion, writeCompletion } from "./review-completion-state.ts"; export { registerOperatorReviewSelector } from "./operator-review-selector.ts";', resolveDir: extensions },
     bundle: true, platform: 'node', format: 'esm', outfile: output, logLevel: 'silent',
   });
-  ({ registerReviewEnforcement, registerOperatorReviewSelector, PR_LOOKUP_FAILED, readCompletion } = await import(pathToFileURL(output).href));
+  ({ registerReviewEnforcement, registerOperatorReviewSelector, PR_LOOKUP_FAILED, readCompletion, writeCompletion } = await import(pathToFileURL(output).href));
   // Separate bundles model extension loaders that do not share module instances.
   const finalizer = join(bundleRoot, 'finalizer.mjs');
   await build({ entryPoints: [join(extensions, 'zz-tool-exposure-finalizer.ts')],
@@ -146,6 +146,40 @@ function fixture(t) {
   return f;
 }
 
+test('REQ-AGENT-177: reserve report assignments without blocking read-only references', async t => {
+  const f = fixture(t);
+  const git = (...args) => execFileSync('git', args, { cwd: f.repo, encoding: 'utf8', timeout: 5_000 }).trim();
+  git('init', '-q', '-b', f.identity.branch);
+  const commit = () => git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+    '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'fixture');
+  git('add', 'sdd/README.md');
+  commit();
+  const base = git('rev-parse', 'HEAD');
+  writeCompletion({ ...f.identity, head: base });
+  writeFileSync(join(f.repo, 'fixture.js'), 'export const value = 1;\n');
+  git('add', 'fixture.js');
+  commit();
+  f.identity.head = git('rev-parse', 'HEAD');
+  const app = f.application({ loadReviewerService: async () => undefined });
+  await app.emit('tool_result', f.push('report-ownership'));
+  const plan = app.messages.find(message => message.customType === 'pr-boundary-launch-plan');
+  assert.deepEqual(plan.details.requiredLanes, ['code-reviewer']);
+  const report = `/tmp/codeflare-pr-42-${f.identity.head.slice(0, 12)}-code-reviewer.md`;
+  const args = { run_in_background: true, inherit_context: false };
+  const ownerPrompt = `scope=diff\nreview_range=${base}..${f.identity.head}\noutput_file=${report}`;
+  const check = (toolCallId, subagent_type, prompt) => app.emit('tool_call', {
+    toolName: 'subagent', toolCallId, input: { ...args, subagent_type, prompt },
+  });
+  assert.equal((await check('owner', 'code-reviewer', ownerPrompt))?.block, undefined);
+  const admission = {
+    readOnlyBlocked: (await check('read-only', 'doc-updater', `Read ${report}; do not write it.`))?.block === true,
+    wrongLaneBlocked: (await check('wrong-lane', 'doc-updater', ownerPrompt))?.block === true,
+    caseVariantBlocked: (await check('case-variant', 'CoDe-ReViEwEr', ownerPrompt))?.block === true,
+    conflictBlocked: (await check('conflicting', 'code-reviewer', `${ownerPrompt}\noutput_file=/tmp/other-report.md`))?.block === true,
+  };
+  assert.deepEqual(admission, { readOnlyBlocked: false, wrongLaneBlocked: true, caseVariantBlocked: true, conflictBlocked: true });
+});
+
 test('REQ-AGENT-053: a queued reviewer times out before a blocked sibling finishes', async t => {
   for (const startsRunning of [false, true]) await t.test(startsRunning ? 'moves from queued to running' : 'still queued at expiry', async t => {
     const f = fixture(t);
@@ -167,7 +201,7 @@ test('REQ-AGENT-053: a queued reviewer times out before a blocked sibling finish
     const plan = app.messages.find(message => message.customType === 'pr-boundary-launch-plan');
     f.terminal(plan);
     const [lane, ...healthyLanes] = plan.details.requiredLanes;
-    const launch = async (target, callId, agentId, { initial = false, blocked = false, prompt } = {}) => {
+    const launch = async (target, callId, agentId, { initial = false, blocked = false, prompt, deferPublication = false } = {}) => {
       const original = `${plan.details.boundaryToolUseId}-${target}`;
       const call = f.entries.flatMap(entry => entry.message?.content ?? []).find(part => part.id === original);
       const input = prompt === undefined ? call.arguments : { ...call.arguments, prompt };
@@ -177,6 +211,7 @@ test('REQ-AGENT-053: a queued reviewer times out before a blocked sibling finish
       records.set(agentId, { status: 'queued', type: target, startedAt: Date.now() });
       const details = { agentId, subagentType: target, status: 'background' };
       await app.emit('tool_result', { ...event, details, isError: false });
+      if (deferPublication) return { toolName: 'subagent', role: 'toolResult', toolCallId: callId, details };
       if (initial) f.entries.find(entry => entry.message?.toolCallId === original).message.details = details;
       else f.entries.push(
         { type: 'message', message: { role: 'assistant', content: [{ ...call, id: callId }] } },
@@ -190,7 +225,21 @@ test('REQ-AGENT-053: a queued reviewer times out before a blocked sibling finish
     const callId = `${plan.details.boundaryToolUseId}-${lane}`;
     const notification = f.entries.findIndex(entry => entry.customType === 'subagent-notification' && entry.content.includes(`<tool-use-id>${callId}</tool-use-id>`));
     f.entries.splice(notification, 1);
-    await launch(lane, callId, 'stalled', { initial: true });
+    let siblingFinished = false;
+    const pendingSibling = Promise.withResolvers();
+    const resultIndex = f.entries.findIndex(entry => entry.message?.toolCallId === callId);
+    f.entries.splice(resultIndex, 1);
+    // Pi emits each receipt while the batch is still pending. The tool result
+    // is absent from the branch from before the receipt until the sibling returns.
+    await app.emit('tool_execution_start', { toolName: 'bash', toolCallId: 'sibling', args: { command: 'pwd' } });
+    const batch = pendingSibling.promise.then(async message => {
+      await app.emit('tool_result', { toolName: 'bash', toolCallId: 'sibling', input: { command: 'pwd' }, isError: false });
+      siblingFinished = true;
+      f.entries.splice(resultIndex, 0, { type: 'message', message });
+      await app.turn([message]);
+    });
+    t.mock.timers.tick(1_000); // The plan predates the individual launch receipt.
+    const unpublished = await launch(lane, callId, 'stalled', { deferPublication: true });
     await launch(lane, 'overlap', 'overlap', { blocked: true });
     const assignments = target => f.entries.flatMap(entry => entry.message?.content ?? [])
       .find(part => part.id === `${plan.details.boundaryToolUseId}-${target}`).arguments.prompt;
@@ -203,19 +252,6 @@ test('REQ-AGENT-053: a queued reviewer times out before a blocked sibling finish
       await launch(healthy, `${plan.details.boundaryToolUseId}-${healthy}`, healthy, { initial: true });
       finish(healthy, healthy, 'completed');
     }
-    let siblingFinished = false;
-    const pendingSibling = Promise.withResolvers();
-    const resultIndex = f.entries.findIndex(entry => entry.message?.toolCallId === callId);
-    const [unpublished] = f.entries.splice(resultIndex, 1);
-    // Model Pi's parallel batch: tool_result fires per tool, but result entries
-    // are not published to the branch until the unfinished sibling has returned.
-    const batch = pendingSibling.promise.then(async () => {
-      await app.emit('tool_result', { toolName: 'bash', toolCallId: 'sibling', input: { command: 'pwd' }, isError: false });
-      siblingFinished = true;
-      f.entries.splice(resultIndex, 0, unpublished);
-      await app.turn([unpublished.message]);
-    });
-    await app.emit('tool_execution_start', { toolName: 'bash', toolCallId: 'sibling', args: { command: 'pwd' } });
     t.mock.timers.tick(899_999);
     if (startsRunning) Object.assign(records.get('stalled'), { status: 'running', startedAt: Date.now() });
     assert.deepEqual(aborted, []);
@@ -223,11 +259,11 @@ test('REQ-AGENT-053: a queued reviewer times out before a blocked sibling finish
     assert.deepEqual(aborted, ['stalled']);
     assert.equal(siblingFinished, false);
     assert.ok(!f.entries.some(entry => entry.message?.toolCallId === callId));
-    pendingSibling.resolve();
-    await batch;
     const notice = app.messages.find(message => message.content?.includes('timed out'));
     assert.ok(notice?.display && notice.options.triggerTurn);
     assert.ok(notice.content.includes('#42') && notice.content.includes(plan.details.head) && notice.content.includes(lane));
+    pendingSibling.resolve(unpublished);
+    await batch;
     await launch(lane, 'premature', 'premature', { blocked: true });
     await launch(healthyLanes[0], 'healthy-duplicate', 'healthy-duplicate', { blocked: true });
     finish(lane, 'stalled', 'completed', Date.now() + 1);

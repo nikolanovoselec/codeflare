@@ -885,13 +885,18 @@ function reviewWindow(entry: Record<string, any>): ReviewWindow | undefined {
   return { head, range, repo, branch, prNumber, base, boundaryToolUseId, ciEvent, requiredLanes };
 }
 
+export function reviewerOutputAssignments(prompt: string): string[] {
+  return prompt.split(/\r?\n/).map(line => line.trim()).filter(line => /^output_file\s*=/i.test(line));
+}
+
 export function reviewerLaunchProblems(args: Record<string, unknown> | undefined,
   window: { range?: string; base?: string; prNumber?: number; head?: string } | undefined, lane: ReviewLane): string[] {
   const expectedScope = window?.range ? `review_range=${window.range}` : window?.base ? `review_base=origin/${window.base}` : undefined;
   if (!expectedScope || !window?.prNumber || !window.head) return ["authoritative review window is unavailable"];
   const expectedOutput = `output_file=/tmp/codeflare-pr-${window.prNumber}-${window.head.slice(0, 12)}-${lane}.md`;
-  const lines = (typeof args?.prompt === "string" ? args.prompt : "").split(/\r?\n/).map(line => line.trim());
-  const outputs = lines.filter(line => /^output_file\s*=/i.test(line));
+  const prompt = typeof args?.prompt === "string" ? args.prompt : "";
+  const lines = prompt.split(/\r?\n/).map(line => line.trim());
+  const outputs = reviewerOutputAssignments(prompt);
   return [
     ...(args?.run_in_background === true ? [] : ["run_in_background must be true"]),
     ...(args?.inherit_context === false ? [] : ["inherit_context must be false"]),

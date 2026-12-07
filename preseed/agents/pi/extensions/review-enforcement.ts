@@ -55,6 +55,7 @@ import {
   reviewTranscriptFacts,
   ALL_REVIEW_LANES,
   reviewerLaunchProblems,
+  reviewerOutputAssignments,
   type ReviewBoundaryEvent,
   type ReviewLane,
   type ReviewLaunchIssue,
@@ -808,15 +809,18 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   pi.on("tool_call", (event, ctx) => {
     const round = activeRound;
     if (!round?.reviewerDeadlines || !ownsRound(ctx, round) || event.toolName !== "subagent") return;
-    const lane = event.input?.subagent_type as ReviewLane;
     if (typeof event.input?.resume === "string" && round.reviewerAgentIds.has(event.input.resume.trim())) {
       return { block: true, reason: "Do not resume an exact-round reviewer; use the existing plan for a timed-out lane replacement." };
     }
-    if (!ALL_REVIEW_LANES.includes(lane) || typeof event.toolCallId !== "string") return;
-    const prompt = typeof event.input?.prompt === "string" ? event.input.prompt : "";
-    const targetsRoundReport = round.reviewers.some(owner => prompt.includes(reviewerOutputPath(round.pr, owner)));
-    if (!round.reviewers.includes(lane)) {
-      if (targetsRoundReport) return { block: true, reason: "The current plan reserves that report for its own reviewer lane." };
+    const requestedType = event.input?.subagent_type;
+    if (typeof requestedType !== "string" || typeof event.toolCallId !== "string") return;
+    // Native lookup is case-insensitive, but review credit still requires the plan's exact name.
+    const lane = ALL_REVIEW_LANES.find(candidate => candidate === requestedType.toLowerCase());
+    if (!lane) return;
+    const outputs = reviewerOutputAssignments(typeof event.input?.prompt === "string" ? event.input.prompt : "");
+    const targetsRoundReport = round.reviewers.some(owner => outputs.some(output => output.includes(reviewerOutputPath(round.pr, owner))));
+    if (requestedType !== lane || !round.reviewers.includes(lane)) {
+      if (targetsRoundReport) return { block: true, reason: "Use the exact reviewer name and report assignment from the current plan." };
       return;
     }
     const current = round.reviewerAttempts.get(lane);
