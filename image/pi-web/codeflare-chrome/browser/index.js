@@ -97,7 +97,7 @@ function brandComposer({ lifetimeSignal }) {
   let editor;
   const update = () => {
     for (const [selector, name] of [
-      ['.prompt-placeholder', 'data-placeholder'], ['.cm-content', 'aria-placeholder'],
+      ['.cm-content', 'data-placeholder'], ['.cm-content', 'aria-placeholder'],
       ['.cm-content, .markdown-editor', 'aria-label'],
     ]) {
       for (const element of editor?.querySelectorAll(selector) ?? []) {

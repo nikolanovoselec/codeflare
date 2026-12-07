@@ -27,7 +27,7 @@ function verifyStartupModulePreloads(html) {
 }
 
 const pristine = readFileSync(new URL(`${assets}/${main}`, stock), 'utf8');
-const drifted = pristine.replace('function NN(e){', 'function NN(e, candidate){');
+const drifted = pristine.replace('function WC(e){', 'function WC(e, candidate){');
 assert.notEqual(drifted, pristine, 'the fixture must introduce actual source drift');
 const fixture = mkdtempSync(join(tmpdir(), 'pi-web-candidate-'));
 try {

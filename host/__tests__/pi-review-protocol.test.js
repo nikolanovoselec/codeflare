@@ -10,14 +10,14 @@ import { build } from 'esbuild';
 
 const extensions = fileURLToPath(new URL('../../preseed/agents/pi/extensions/', import.meta.url));
 const bundleRoot = mkdtempSync(join(tmpdir(), 'pi-review-protocol-module-'));
-let registerReviewEnforcement, PR_LOOKUP_FAILED, readCompletion, finalizeToolExposure;
+let registerReviewEnforcement, registerOperatorReviewSelector, PR_LOOKUP_FAILED, readCompletion, writeCompletion, finalizeToolExposure;
 try {
   const output = join(bundleRoot, 'review.mjs');
   await build({
-    stdin: { contents: 'export { registerReviewEnforcement, PR_LOOKUP_FAILED } from "./review-enforcement.ts"; export { readCompletion } from "./review-completion-state.ts";', resolveDir: extensions },
+    stdin: { contents: 'export { registerReviewEnforcement, PR_LOOKUP_FAILED } from "./review-enforcement.ts"; export { readCompletion, writeCompletion } from "./review-completion-state.ts"; export { registerOperatorReviewSelector } from "./operator-review-selector.ts";', resolveDir: extensions },
     bundle: true, platform: 'node', format: 'esm', outfile: output, logLevel: 'silent',
   });
-  ({ registerReviewEnforcement, PR_LOOKUP_FAILED, readCompletion } = await import(pathToFileURL(output).href));
+  ({ registerReviewEnforcement, registerOperatorReviewSelector, PR_LOOKUP_FAILED, readCompletion, writeCompletion } = await import(pathToFileURL(output).href));
   // Separate bundles model extension loaders that do not share module instances.
   const finalizer = join(bundleRoot, 'finalizer.mjs');
   await build({ entryPoints: [join(extensions, 'zz-tool-exposure-finalizer.ts')],
@@ -53,7 +53,7 @@ function fixture(t) {
   const identity = { gitHost: 'github.com', repository: 'owner/repo', pr: 42, branch: 'feature', base: 'main', head: 'a'.repeat(40) };
   const stateRoot = join(home, '.codeflare/review-state/v1');
   const f = { home, repo, sessionFile, entries, identity, stateRoot };
-  f.application = (overrides = {}) => {
+  f.application = (overrides = {}, applicability) => {
     const handlers = new Map();
     const messages = [];
     const prompts = [];
@@ -80,14 +80,16 @@ function fixture(t) {
       sessionManager: { getSessionFile: () => sessionFile, getHeader: () => ({}), getBranch: () => entries, getEntries: () => entries },
       ui: { select: async (title, options) => { prompts.push({ title, options }); return undefined; }, notify() {} },
     };
-    registerReviewEnforcement(pi, {
+    const dependencies = {
       checkoutClean: async () => true,
       queryHead: async () => identity.head,
       queryBranch: async () => identity.branch,
       queryRepository: async () => ({ gitHost: identity.gitHost, repository: identity.repository }),
       queryPr: async () => ({ state: 'OPEN', baseRefName: identity.base, headRefOid: identity.head, headRefName: identity.branch, number: identity.pr }),
       headRetryDelaysMs: [0], ...overrides,
-    });
+    };
+    if (applicability) registerOperatorReviewSelector(pi, { applicability, local: localPi => registerReviewEnforcement(localPi, dependencies), remote() {} });
+    else registerReviewEnforcement(pi, dependencies);
     finalizeToolExposure(pi, () => undefined);
     const emit = async (name, event = {}) => {
       let result;
@@ -143,6 +145,200 @@ function fixture(t) {
   f.status = (id = identity) => readCompletion(id, { root: stateRoot }).status;
   return f;
 }
+
+test('REQ-AGENT-177: reserve report assignments without blocking read-only references', async t => {
+  const f = fixture(t);
+  const git = (...args) => execFileSync('git', args, { cwd: f.repo, encoding: 'utf8', timeout: 5_000 }).trim();
+  git('init', '-q', '-b', f.identity.branch);
+  const commit = () => git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+    '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'fixture');
+  git('add', 'sdd/README.md');
+  commit();
+  const base = git('rev-parse', 'HEAD');
+  writeCompletion({ ...f.identity, head: base });
+  writeFileSync(join(f.repo, 'fixture.js'), 'export const value = 1;\n');
+  git('add', 'fixture.js');
+  commit();
+  f.identity.head = git('rev-parse', 'HEAD');
+  const app = f.application({ loadReviewerService: async () => undefined });
+  await app.emit('tool_result', f.push('report-ownership'));
+  const plan = app.messages.find(message => message.customType === 'pr-boundary-launch-plan');
+  assert.deepEqual(plan.details.requiredLanes, ['code-reviewer']);
+  const report = `/tmp/codeflare-pr-42-${f.identity.head.slice(0, 12)}-code-reviewer.md`;
+  const args = { run_in_background: true, inherit_context: false };
+  const ownerPrompt = `scope=diff\nreview_range=${base}..${f.identity.head}\noutput_file=${report}`;
+  const check = (toolCallId, subagent_type, prompt) => app.emit('tool_call', {
+    toolName: 'subagent', toolCallId, input: { ...args, subagent_type, prompt },
+  });
+  const admission = {
+    readOnlyBlocked: (await check('read-only', 'doc-updater', `Read ${report}; do not write it.`))?.block === true,
+    neighborBlocked: (await check('neighbor', 'doc-updater', `${ownerPrompt}.copy`))?.block === true,
+    wrongLaneBlocked: (await check('wrong-lane', 'doc-updater', ownerPrompt))?.block === true,
+    caseVariantBlocked: (await check('case-variant', 'CoDe-ReViEwEr', ownerPrompt))?.block === true,
+    conflictBlocked: (await check('conflicting', 'code-reviewer', `${ownerPrompt}\noutput_file=/tmp/other-report.md`))?.block === true,
+  };
+  assert.deepEqual(admission, { readOnlyBlocked: false, neighborBlocked: false, wrongLaneBlocked: true,
+    caseVariantBlocked: true, conflictBlocked: true });
+  assert.equal((await check('owner', 'code-reviewer', ownerPrompt))?.block, undefined);
+});
+
+test('REQ-AGENT-053: a queued reviewer times out before a blocked sibling finishes', async t => {
+  for (const startsRunning of [false, true]) await t.test(startsRunning ? 'moves from queued to running' : 'still queued at expiry', async t => {
+    const f = fixture(t);
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000 });
+    const records = new Map();
+    const aborted = [];
+    const root = { getRecord: id => records.get(id), abort: id => {
+      aborted.push(id);
+      records.get(id).status = 'stopped'; // Cancellation is not yet settlement.
+      return true;
+    } };
+    let published = root;
+    const app = f.application({ loadReviewerService: async () => published }, async event =>
+      event.toolName === 'bash' ? 'local' : 'none');
+    await app.emit('session_start');
+    published = { getRecord: () => undefined, abort: () => assert.fail('child manager must not cancel root reviewers') };
+    await app.emit('tool_result', f.push('review-timeout'));
+    await app.emit('agent_end');
+    const plan = app.messages.find(message => message.customType === 'pr-boundary-launch-plan');
+    f.terminal(plan);
+    const [lane, ...healthyLanes] = plan.details.requiredLanes;
+    const launch = async (target, callId, agentId, { initial = false, blocked = false, prompt, deferPublication = false } = {}) => {
+      const original = `${plan.details.boundaryToolUseId}-${target}`;
+      const call = f.entries.flatMap(entry => entry.message?.content ?? []).find(part => part.id === original);
+      const input = prompt === undefined ? call.arguments : { ...call.arguments, prompt };
+      const event = { toolName: 'subagent', toolCallId: callId, input };
+      assert.equal((await app.emit('tool_call', event))?.block === true, blocked);
+      if (blocked) return;
+      if (deferPublication) t.mock.timers.tick(1_000); // Admission precedes native enqueue.
+      records.set(agentId, { status: 'queued', type: target, startedAt: Date.now() });
+      if (deferPublication) t.mock.timers.tick(1_000); // Enqueue precedes the public receipt.
+      const details = { agentId, subagentType: target, status: 'background' };
+      await app.emit('tool_result', { ...event, details, isError: false });
+      if (deferPublication) return { toolName: 'subagent', role: 'toolResult', toolCallId: callId, details };
+      if (initial) f.entries.find(entry => entry.message?.toolCallId === original).message.details = details;
+      else f.entries.push(
+        { type: 'message', message: { role: 'assistant', content: [{ ...call, id: callId }] } },
+        { type: 'message', message: { role: 'toolResult', toolName: 'subagent', toolCallId: callId, details } },
+      );
+    };
+    const finish = (target, agentId, status, completedAt = Date.now()) => {
+      Object.assign(records.get(agentId), { status, completedAt });
+      f.entries.push({ type: 'custom', customType: 'subagents:record', data: { id: agentId, type: target, status, completedAt } });
+    };
+    const callId = `${plan.details.boundaryToolUseId}-${lane}`;
+    const notification = f.entries.findIndex(entry => entry.customType === 'subagent-notification' && entry.content.includes(`<tool-use-id>${callId}</tool-use-id>`));
+    f.entries.splice(notification, 1);
+    let siblingFinished = false;
+    const pendingSibling = Promise.withResolvers();
+    const resultIndex = f.entries.findIndex(entry => entry.message?.toolCallId === callId);
+    f.entries.splice(resultIndex, 1);
+    // Pi emits each receipt while the batch is still pending. The tool result
+    // is absent from the branch from before the receipt until the sibling returns.
+    await app.emit('tool_execution_start', { toolName: 'bash', toolCallId: 'sibling', args: { command: 'pwd' } });
+    const batch = pendingSibling.promise.then(async message => {
+      await app.emit('tool_result', { toolName: 'bash', toolCallId: 'sibling', input: { command: 'pwd' }, isError: false });
+      siblingFinished = true;
+      f.entries.splice(resultIndex, 0, { type: 'message', message });
+      await app.turn([message]);
+    });
+    t.mock.timers.tick(1_000); // The plan predates the individual launch receipt.
+    const unpublished = await launch(lane, callId, 'stalled', { deferPublication: true });
+    await launch(lane, 'overlap', 'overlap', { blocked: true });
+    const assignments = target => f.entries.flatMap(entry => entry.message?.content ?? [])
+      .find(part => part.id === `${plan.details.boundaryToolUseId}-${target}`).arguments.prompt;
+    await launch(healthyLanes[0], 'wrong-report', 'wrong-report', { blocked: true, prompt: assignments(lane) });
+    const secondOutput = assignments(lane).split('\n').at(-1);
+    await launch(healthyLanes[0], 'conflicting-report', 'conflicting-report', {
+      blocked: true, prompt: `${assignments(healthyLanes[0])}\n${secondOutput}`,
+    });
+    for (const healthy of healthyLanes) {
+      await launch(healthy, `${plan.details.boundaryToolUseId}-${healthy}`, healthy, { initial: true });
+      finish(healthy, healthy, 'completed');
+    }
+    t.mock.timers.tick(898_000); // Admission plus 15 minutes.
+    assert.deepEqual(aborted, []);
+    t.mock.timers.tick(1_000); // Enqueue plus 15 minutes.
+    assert.deepEqual(aborted, []);
+    t.mock.timers.tick(999); // One millisecond before the receipt deadline.
+    if (startsRunning) Object.assign(records.get('stalled'), { status: 'running', startedAt: Date.now() });
+    assert.deepEqual(aborted, []);
+    t.mock.timers.tick(1);
+    assert.deepEqual(aborted, ['stalled']);
+    assert.equal(siblingFinished, false);
+    assert.ok(!f.entries.some(entry => entry.message?.toolCallId === callId));
+    const notice = app.messages.find(message => message.content?.includes('timed out'));
+    assert.ok(notice?.display && notice.options.triggerTurn);
+    assert.ok(notice.content.includes('#42') && notice.content.includes(plan.details.head) && notice.content.includes(lane));
+    pendingSibling.resolve(unpublished);
+    await batch;
+    await launch(lane, 'premature', 'premature', { blocked: true });
+    await launch(healthyLanes[0], 'healthy-duplicate', 'healthy-duplicate', { blocked: true });
+    finish(lane, 'stalled', 'completed', Date.now() + 1);
+    await app.submit({ expectError: true });
+    await launch(lane, 'replacement', 'replacement');
+    await launch(lane, 'replacement-duplicate', 'replacement-duplicate', { blocked: true });
+    finish(lane, 'replacement', 'completed');
+    await app.submit();
+    await app.turn();
+    assert.equal(f.status(), 'complete', 'an exact replacement can complete the round without restarting CI');
+  });
+});
+
+test('REQ-AGENT-053: completion credit uses finish time rather than timer callback order', async t => {
+  for (const outcome of ['on time', 'overdue success', 'overdue failure']) await t.test(outcome, async t => {
+    const late = outcome !== 'on time';
+    const f = fixture(t);
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000 });
+    const records = new Map();
+    const app = f.application({ loadReviewerService: async () => ({ getRecord: id => records.get(id),
+      abort: () => assert.fail('completed runs must not be aborted') }) });
+    await app.emit('session_start');
+    await app.emit('tool_result', f.push('finish-cutoff'));
+    await app.emit('agent_end');
+    const plan = app.messages.find(message => message.customType === 'pr-boundary-launch-plan');
+    f.terminal(plan);
+    for (const [index, lane] of plan.details.requiredLanes.entries()) {
+      const toolCallId = `${plan.details.boundaryToolUseId}-${lane}`;
+      const input = f.entries.flatMap(entry => entry.message?.content ?? []).find(part => part.id === toolCallId).arguments;
+      assert.equal((await app.emit('tool_call', { toolName: 'subagent', toolCallId, input }))?.block, undefined);
+      const details = { agentId: lane, subagentType: lane, status: 'background' };
+      await app.emit('tool_result', { toolName: 'subagent', toolCallId, input, details, isError: false });
+      f.entries.find(entry => entry.message?.toolCallId === toolCallId).message.details = details;
+      const completedAt = late && index === 0 ? 901_001 : 900_999;
+      const status = outcome === 'overdue failure' && index === 0 ? 'error' : 'completed';
+      const record = { id: lane, type: lane, status, completedAt };
+      if (status === 'error') {
+        const notice = f.entries.find(entry => entry.customType === 'subagent-notification' && entry.content.includes(`<tool-use-id>${toolCallId}</tool-use-id>`));
+        notice.content = notice.content.replace('<status>Done</status>', '<status>Failed</status>');
+      }
+      records.set(lane, record);
+      f.entries.push({ type: 'custom', customType: 'subagents:record', data: record });
+    }
+    t.mock.timers.setTime(901_002); // Wall time moved past the cutoff without running timers.
+    if (outcome === 'overdue failure') {
+      await app.emit('agent_end');
+      t.mock.timers.tick(1);
+      assert.equal(app.messages.filter(message => message.content?.includes('timed out')).length, 1);
+      await app.submit({ expectError: true });
+      const lane = plan.details.requiredLanes[0];
+      const originalCall = f.entries.flatMap(entry => entry.message?.content ?? [])
+        .find(part => part.id === `${plan.details.boundaryToolUseId}-${lane}`);
+      const args = { toolName: 'subagent', toolCallId: 'failed-reviewer-replacement', input: originalCall.arguments };
+      assert.equal((await app.emit('tool_call', args))?.block, undefined);
+      const details = { agentId: 'replacement', subagentType: lane, status: 'background' };
+      await app.emit('tool_result', { ...args, details, isError: false });
+      f.entries.push(
+        { type: 'message', message: { role: 'assistant', content: [{ ...originalCall, id: args.toolCallId }] } },
+        { type: 'message', message: { role: 'toolResult', toolName: 'subagent', toolCallId: args.toolCallId, details } },
+        { type: 'custom', customType: 'subagents:record', data: { id: 'replacement', type: lane, status: 'completed', completedAt: Date.now() } },
+      );
+    }
+    await app.submit({ expectError: outcome === 'overdue success' });
+    await app.turn();
+    assert.equal(f.status() === 'complete', outcome !== 'overdue success');
+  });
+});
 
 test('REQ-AGENT-170/214: the finalizer exposes triage only in the owning root round', async t => {
   const f = fixture(t);

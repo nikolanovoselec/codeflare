@@ -175,10 +175,17 @@ try {
     }
     checkTurns();
 
-    userRow.querySelector('.msg-meta').click();
-    await chat.updateComplete;
-    assertTextSize(userRow.querySelector('.msg-meta-details:not([hidden])'), 'expanded Message Info');
-    userRow.querySelector('.msg-meta').click();
+    const messageActions = userRow.querySelector('pi-message-actions-menu');
+    await messageActions.updateComplete;
+    const trigger = messageActions.shadowRoot.querySelector('button[aria-controls="actions"]');
+    trigger.click();
+    await messageActions.updateComplete;
+    const popup = messageActions.shadowRoot.querySelector('#actions');
+    for (let frame = 0; frame < 20 && !popup.matches(':popover-open'); frame++) await new Promise(requestAnimationFrame);
+    if (!popup.matches(':popover-open')) throw Error('Message actions must open');
+    assertTextSize(userRow.querySelector('.msg-meta-details'), 'expanded Message Info');
+    trigger.click();
+    await messageActions.updateComplete;
     chat.messages = [line('user', 'text', 'A long prompt that should wrap without widening the conversation. '.repeat(16)),
       { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Grouped activity' }, { type: 'text', text: '# Reply after activity' }] }];
     chat.messageTotal = chat.messages.length;
@@ -431,6 +438,65 @@ try {
     viewer.remove();
   };
   await verifyPreviewSurfaces();
+  async function verifyPrivateInputField() {
+    const { default: privateInputPlugin } = await import('/pi-web-plugins/private-input/pi-web-plugin.js');
+    privateInputPlugin.activate({ html() {} });
+    const form = document.body.appendChild(document.createElement('pi-web-private-input'));
+    form.style.setProperty('--pi-bg', '#18181833');
+    form.style.setProperty('--pi-text', '#ffffff');
+    const record = { requestId: crypto.randomUUID(), sessionId: 'private-fixture', status: 'waiting',
+      destination: '/fixture/secret.txt', purpose: 'Synthetic fixture' };
+    form.stylesIntegration = { registerRoot(root) {
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+      return () => { root.adoptedStyleSheets = root.adoptedStyleSheets.filter(item => item !== sheet); };
+    } };
+    form.context = { entry: { details: { privateInput: record } }, signal: new AbortController().signal,
+      scope: { sessionId: record.sessionId, projectId: 'fixture', workspaceId: 'fixture' },
+      backend: { forScope: () => ({ request: async () => ({ record }) }) } };
+    await form.updateComplete;
+    const formRoot = form.shadowRoot;
+    for (let frame = 0; frame < 20 && !formRoot.querySelector('#secret-single-line:enabled'); frame++) await new Promise(requestAnimationFrame);
+    const single = formRoot.querySelector('#secret-single-line:enabled');
+    const textarea = formRoot.querySelector('#secret-multiline');
+    if (!single || single.type !== 'password') throw Error('Private input must start masked');
+    single.value = 'synthetic-only';
+    formRoot.querySelector('button[aria-label="Show secret"]').click();
+    await form.updateComplete;
+    if (single.type !== 'text' || single.value !== 'synthetic-only') throw Error('Show must reveal the same synthetic value');
+    formRoot.querySelector('button[aria-label="Hide secret"]').click();
+    await form.updateComplete;
+    if (single.type !== 'password' || single.value !== 'synthetic-only') throw Error('Hide must preserve the masked value');
+    formRoot.querySelector('button[aria-label="Show secret"]').click();
+    await form.updateComplete;
+    if (single.type !== 'text') throw Error('Show must reveal the value before switching formats');
+    formRoot.querySelector('.format-toggle').click();
+    await form.updateComplete;
+    if (textarea.hidden || getComputedStyle(textarea).webkitTextSecurity !== 'disc' || textarea.value !== 'synthetic-only') throw Error('Multiline input must be remasked when switching format');
+    formRoot.querySelector('button[aria-label="Show secret"]').click();
+    await form.updateComplete;
+    if (getComputedStyle(textarea).webkitTextSecurity !== 'none') throw Error('Show must reveal multiline input');
+    formRoot.querySelector('button[aria-label="Hide secret"]').click();
+    await form.updateComplete;
+    if (getComputedStyle(textarea).webkitTextSecurity !== 'disc' || textarea.value !== 'synthetic-only') throw Error('Hide must preserve the masked multiline value');
+    const pixel = document.createElement('canvas').getContext('2d');
+    const alpha = color => {
+      pixel.clearRect(0, 0, 1, 1);
+      pixel.fillStyle = color;
+      pixel.fillRect(0, 0, 1, 1);
+      return pixel.getImageData(0, 0, 1, 1).data[3];
+    };
+    for (const field of [single, textarea]) {
+      const style = getComputedStyle(field);
+      if (alpha(style.backgroundColor) !== 204 || alpha(style.color) !== 255 || style.opacity !== '1') {
+        throw Error('Only the Secret field background may be 20% transparent');
+      }
+    }
+    if (getComputedStyle(formRoot.querySelector('button[aria-label="Show secret"]')).opacity !== '1') {
+      throw Error('The Secret field controls must stay opaque');
+    }
+    form.remove();
+  }
+  await verifyPrivateInputField();
   const dimensions = element => [element.getBoundingClientRect().width, element.getBoundingClientRect().height];
   const verifySize = (target, reference) => {
     const [width, height] = dimensions(target);
@@ -444,7 +510,7 @@ try {
   editor.activeElement?.blur();
   const restingBorder = getComputedStyle(prompt).borderColor;
   editor.adoptedStyleSheets = [...editor.adoptedStyleSheets, sheet];
-  for (const selector of ['.cm-content', '.prompt-placeholder', '.select-model']) {
+  for (const selector of ['.cm-content[data-empty][data-placeholder]', '.select-model']) {
     assertTextSize(editor.querySelector(selector), 'composer ' + selector);
   }
   composer.isCompacting = true;
@@ -916,6 +982,26 @@ let reviewTriageFixture = false;
 let reviewTriageSaved = false;
 let reportSnapshots = 0;
 let allowTriageJoin;
+let privateHistoryFixture = false;
+let earlierPage;
+const privateRequest = { requestId: '00000000-0000-4000-8000-000000000323', sessionId: bound,
+  destination: `${cwd}/private-browser-fixture.txt`, purpose: 'Private browser fixture', status: 'waiting' };
+const privateBackend = 'api/paired-plugin-backends/private-input/projects/fixture-project/workspaces/fixture-workspace';
+const privateOperations = [];
+let savedPrivateInput = false;
+const privateFixtureValue = 'synthetic-browser-only';
+const previousHistory = { role: 'user', entryId: 'bounded-earlier', content: [{ type: 'text', text: 'Earlier bounded page' }] };
+const privateTail = [
+  { role: 'user', entryId: 'bounded-tail', content: [{ type: 'text', text: 'Latest bounded page' }] },
+  { role: 'assistant', entryId: 'private-test-request', content: [
+    { type: 'toolCall', id: 'private-test-call', name: 'request_private_input', arguments: { destination: privateRequest.destination, purpose: privateRequest.purpose } }] },
+  { role: 'toolResult', entryId: 'private-test-result', toolName: 'request_private_input', toolCallId: 'private-test-call',
+    isError: false, content: [{ type: 'text', text: 'Private input requested' }], details: { privateInput: privateRequest } },
+].map(message => ({ ...message, timestamp: Date.parse(created) }));
+const catchUpMarker = 'Bounded tail caught up';
+const privateCatchUpTail = [...privateTail, { role: 'user', entryId: 'bounded-catch-up', timestamp: Date.parse(created),
+  content: [{ type: 'text', text: catchUpMarker }] }];
+let privateSocketJoined = false;
 const { WebSocketServer } = stockRequire('ws');
 const triageSockets = new WebSocketServer({ noServer: true });
 const triageReport = { role: 'custom', customType: 'pr-boundary-triage-report', entryId: 'triage-report',
@@ -989,6 +1075,8 @@ const gateway = new Map(Object.entries({
       { id: 'codeflare-chrome', module: './codeflare-chrome/fixture.js', machineSpecific: false },
       { id: 'files', module: './files-fixture.js', machineSpecific: false },
       { id: 'code-highlight', module: './code-highlight/pi-web-plugin.js', machineSpecific: false },
+      { id: 'private-input', module: './private-input/pi-web-plugin.js', scope: 'user', source: 'user', machineSpecific: true,
+        backendRevision: 'fixture-private-input', pairedRequestVersion: 1 },
     ],
   },
 }));
@@ -1030,7 +1118,7 @@ const server = createServer(async (req, res) => {
     res.end(fixture);
     return;
   }
-  const pathname = new URL(req.url, 'http://fixture').pathname;
+  const { pathname, searchParams } = new URL(req.url, 'http://fixture');
   const prefix = [attachment, standalone].find(prefix => pathname.startsWith(prefix));
   const scoped = prefix ? pathname.slice(prefix.length) : undefined;
   if (req.method === 'POST' && scoped === '_intent') {
@@ -1079,6 +1167,54 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
     return;
   }
+  if (privateHistoryFixture && /\/paired-plugin-backends\/private-input(?:\/|$)/.test(pathname)) {
+    const submit = scoped === `${privateBackend}/submit`;
+    if (prefix !== attachment || req.method !== 'POST' || (!submit && scoped !== `${privateBackend}/status`)) {
+      privateOperations.push('invalid');
+      req.resume();
+      res.writeHead(400).end();
+      return;
+    }
+    try {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const { input } = body;
+      const valid = !searchParams.size && req.headers.origin === `http://${req.headers.host}`
+        && Object.keys(body).length === 5
+        && body.revision === 'fixture-private-input' && body.scope === 'workspace'
+        && body.projectId === 'fixture-project' && body.workspaceId === 'fixture-workspace'
+        && input?.sessionId === bound && input.requestId === privateRequest.requestId
+        && Object.keys(input).length === (submit ? 4 : 2)
+        && (!submit || input.confirmedDestination === privateRequest.destination && input.secret === privateFixtureValue);
+      privateOperations.push(valid ? (submit ? 'submit' : 'status') : 'invalid');
+      if (!valid) { res.writeHead(400).end(); return; }
+      if (submit) {
+        savedPrivateInput = true;
+        // Model the Host losing the upstream acknowledgement after commitment.
+        // A complete 503 leaves browser transport retries out of this fixture.
+        res.writeHead(503, { 'content-type': 'application/json' })
+          .end(JSON.stringify({ error: 'Chat service unavailable' }));
+      } else res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+        record: { ...privateRequest, status: savedPrivateInput ? 'saved' : 'waiting' }, active: false,
+      }));
+    } catch { privateOperations.push('invalid'); res.writeHead(400).end(); }
+    return;
+  }
+  if (privateHistoryFixture && prefix === attachment && req.method === 'GET'
+    && scoped === `api/machines/local/sessions/${bound}/messages` && searchParams.get('before') === '1') {
+    const pending = earlierPage;
+    if (pending) {
+      pending.requests++;
+      await pending.promise;
+    }
+    if (res.destroyed) return;
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      messages: [{ ...previousHistory, timestamp: Date.parse(created) }], start: 0,
+      total: (privateSocketJoined ? privateCatchUpTail : privateTail).length + 1,
+    }));
+    return;
+  }
   const snapshot = /^api\/machines\/local\/sessions\/([\w-]+)\/transcript-snapshot$/.exec(scoped)?.[1];
   if (req.method === 'GET' && ids.includes(snapshot)) {
     if (prefix === attachment && snapshot === bound) {
@@ -1108,7 +1244,10 @@ const server = createServer(async (req, res) => {
     ] : [];
     const includesReport = messages.includes(triageReport);
     if (includesReport) reportSnapshots++;
-    res.end(JSON.stringify({ page: { messages, start: 0, total: messages.length }, status, seq: includesReport ? 5 : 0, partial: null }));
+    const tail = privateSocketJoined ? privateCatchUpTail : privateTail;
+    const page = privateHistoryFixture && snapshot === bound && prefix === attachment ?
+      { messages: tail, start: 1, total: tail.length + 1 } : { messages, start: 0, total: messages.length };
+    res.end(JSON.stringify({ page, status, seq: includesReport ? 5 : 0, partial: null }));
     return;
   }
   if (req.method === 'POST' && prefix === attachment && scoped === `api/machines/local/sessions/${bound}/abort`) {
@@ -1183,7 +1322,9 @@ export default { ...plugin, activate(context) {
   const assetPath = scoped ?? pathname.slice(1);
   const name = /^assets\/([\w.-]+)$/.exec(assetPath)?.[1];
   const stockPlugin = /^pi-web-plugins\/(code-highlight|files|pi-web\.terminal)\/pi-web-plugin\.js$/.exec(assetPath)?.[1];
-  const file = stockPlugin
+  const file = assetPath === 'pi-web-plugins/private-input/pi-web-plugin.js'
+    ? new URL('../pi-packages/private-input/browser/pi-web-plugin.js', client)
+    : stockPlugin
     ? new URL('../pi-web-plugins/' + (stockPlugin === 'pi-web.terminal' ? 'terminal' : stockPlugin) + '/browser/pi-web-plugin.js', client)
     : pluginAsset ? new URL(pluginAsset, chromePlugin)
       : name && assets.includes(name) ? new URL(assetPath, client) : browserModules.get(assetPath);
@@ -1914,6 +2055,124 @@ async function verifyStockTranscriptControls(child, origin) {
     assert.deepEqual(stopRequests, [{ cwd }], 'Stop sends one scoped request; an unconfirmed Stop is not replayed');
   } finally { streamingFixture = false; }
 
+  await verifyPrivateInputSaveAndHistoryReload();
+  async function verifyPrivateInputSaveAndHistoryReload() {
+    const transcript = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view')?.shadowRoot";
+    const formRoot = `${transcript}?.querySelector('pi-web-transcript-renderer')?.shadowRoot?.querySelector('pi-web-private-input')?.shadowRoot`;
+    const field = `${formRoot}?.querySelector('#secret-single-line:enabled')`;
+    const messages = () => page(`Array.from(${transcript}?.querySelectorAll('formatted-text') ?? []).flatMap(part => {
+      const rendered = part.shadowRoot?.querySelector('.formatted');
+      return rendered?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? [rendered.innerText.trim()] : [];
+    })`);
+    const waitForTail = caughtUp => until('bounded tail renders in the same conversation', messages,
+      texts => texts.includes('Latest bounded page') && !texts.includes('Earlier bounded page')
+        && texts.includes(catchUpMarker) === caughtUp);
+    const formState = () => page(`(() => {
+      const form = ${formRoot};
+      return { mounted: !!form, busy: form?.querySelector('section')?.getAttribute('aria-busy') === 'true',
+        enabled: !!(${field}), recovery: Array.from(form?.querySelectorAll('button:enabled') ?? [])
+          .some(button => button.textContent.trim() === 'Check status'),
+        saved: form?.querySelector('[role="status"]')?.textContent.trim() === 'File saved.' };
+    })()`);
+    let milestone;
+    async function reloadBoundedTail() {
+      // A short tail can trigger stock automatic history loading immediately.
+      // Hold the response until after checking the tail and the Save flow.
+      earlierPage = { ...Promise.withResolvers(), requests: 0 };
+      privateSocketJoined = false;
+      let openSocket;
+      allowTriageJoin = new Promise(resolve => { openSocket = resolve; });
+      try {
+        milestone = 'opening the selected conversation';
+        // Exercise the server tail on reload, not the stock cache of earlier pages.
+        await page(`Object.keys(sessionStorage).filter(key => key.startsWith('pi-web:chat-history:v2:'))
+          .forEach(key => sessionStorage.removeItem(key))`);
+        await reload();
+        milestone = 'rendering the initial bounded tail';
+        await waitForTail(false);
+        milestone = 'rendering the bounded tail after socket catch-up';
+        openSocket();
+        // A visible row from the second snapshot proves that it was applied,
+        // not just downloaded while the initial renderer is still mounted.
+        await waitForTail(true);
+      } finally {
+        openSocket();
+        allowTriageJoin = undefined;
+      }
+    }
+    privateHistoryFixture = true;
+    try {
+      await reloadBoundedTail();
+      milestone = 'clicking Save';
+      await until('stock transcript renderer submits Private input once', () => page(`(() => {
+        if (window.fixturePrivateSaveClicked) return true;
+        const field = ${field};
+        const save = field?.form?.querySelector('button[type="submit"]:enabled');
+        if (field?.type !== 'password' || !field.checkVisibility() || !save?.checkVisibility()) return false;
+        field.value = ${JSON.stringify(privateFixtureValue)};
+        window.fixturePrivateSaveClicked = true;
+        save.click();
+        return true;
+      })()`), Boolean);
+      milestone = 'awaiting the scoped Submit';
+      await until('the fixture receives the scoped Submit', () => [...privateOperations], operations => operations.includes('submit') || operations.includes('invalid'));
+      assert.ok(savedPrivateInput && !privateOperations.includes('invalid'), 'the fixture committed the valid synthetic Submit');
+      assert.equal(privateOperations.filter(operation => operation === 'submit').length, 1, 'the scoped browser client sends one submit');
+      milestone = 'awaiting Check status';
+      await until('lost Save response offers status recovery', formState, view => view?.recovery);
+      const recoveryOffset = privateOperations.length;
+      await until('check status after the lost acknowledgement', () => page(`(() => {
+        if (window.fixturePrivateStatusClicked) return true;
+        const check = Array.from(${formRoot}?.querySelectorAll('button:enabled') ?? [])
+          .find(button => button.textContent.trim() === 'Check status');
+        if (!check) return false;
+        window.fixturePrivateStatusClicked = true;
+        check.click();
+        return true;
+      })()`), Boolean);
+      const waitForSaved = () => until('Private input renders the saved outcome', formState, view => view?.saved);
+      milestone = 'awaiting the recovered saved outcome';
+      await waitForSaved();
+      const recoveryOperations = privateOperations.slice(recoveryOffset);
+      assert.ok(recoveryOperations.length > 0 && recoveryOperations.every(operation => operation === 'status'),
+        'the recovery action issues only scoped, secret-free status requests');
+      const earlier = `${transcript}?.querySelector('.history-load-button:not(:disabled)')`;
+      const checkEarlier = async () => {
+        await until('earlier page is requested', async () => {
+          if (earlierPage.requests > 0) return true;
+          await page(`${earlier}?.click()`);
+          return earlierPage.requests > 0;
+        }, Boolean);
+        earlierPage.resolve();
+        await until('earlier page precedes the bounded tail', messages, texts => {
+          const first = texts.indexOf('Earlier bounded page');
+          const tail = texts.indexOf('Latest bounded page');
+          return first >= 0 && first < tail && texts.lastIndexOf('Earlier bounded page') === first
+            && texts.lastIndexOf('Latest bounded page') === tail;
+        });
+      };
+      milestone = 'checking history before and after reload';
+      await checkEarlier();
+      await reloadBoundedTail();
+      await waitForSaved();
+      await checkEarlier();
+      assert.equal(privateOperations.filter(operation => operation === 'submit').length, 1, 'reload and recovery never resend the value');
+      assert.ok(privateOperations.every(operation => ['status', 'submit'].includes(operation)));
+    } catch {
+      const view = await formState().catch(() => undefined);
+      const visible = await messages().catch(() => []);
+      const history = { tail: visible.includes('Latest bounded page'), catchUp: visible.includes(catchUpMarker),
+        earlier: visible.includes('Earlier bounded page'), earlierRequests: earlierPage?.requests ?? 0 };
+      throw Error(`Private input qualification failed while ${milestone}: operations=${JSON.stringify(privateOperations)}; form=${JSON.stringify(view)}; history=${JSON.stringify(history)}`);
+    } finally {
+      earlierPage?.resolve();
+      earlierPage = undefined;
+      privateHistoryFixture = false;
+      privateSocketJoined = false;
+      for (const socket of triageSockets.clients) socket.terminate();
+    }
+  }
+
   await verifyVisibleReviewTriage();
   async function verifyVisibleReviewTriage() {
     const saved = await mkdtemp(join(tmpdir(), 'pi-web-questionnaire-'));
@@ -2195,7 +2454,12 @@ async function verifyGatewayModelLabels(page, until) {
   const editor = `${app}?.querySelector('prompt-editor')?.shadowRoot`;
   const hint = 'What would you like to do?';
   const composerLabels = await until('Codeflare composer copy', () => page(`[
-    ${editor}?.querySelector('.prompt-placeholder')?.getAttribute('data-placeholder'),
+    (() => {
+      const content = ${editor}?.querySelector('.cm-content[data-empty]');
+      if (!content) return null;
+      const hintStyle = getComputedStyle(content, '::before');
+      return hintStyle.fontSize === '14px' ? hintStyle.content.slice(1, -1) : null;
+    })(),
     ${editor}?.querySelector('.cm-content')?.getAttribute('aria-placeholder'),
     ${editor}?.querySelector('.cm-content')?.getAttribute('aria-label'),
   ]`), labels => labels?.[0] === hint && labels[1] === hint && labels[2] === 'Message Codeflare');
@@ -2235,13 +2499,13 @@ async function verifyGatewayModelLabels(page, until) {
 }
 
 server.on('upgrade', (req, socket, head) => {
-  if (!reviewTriageFixture || new URL(req.url, 'http://fixture').pathname !== `${attachment}api/machines/local/sessions/${bound}/events`) {
+  if ((!reviewTriageFixture && !privateHistoryFixture) || new URL(req.url, 'http://fixture').pathname !== `${attachment}api/machines/local/sessions/${bound}/events`) {
     socket.destroy();
     return;
   }
   void (allowTriageJoin ?? Promise.resolve()).then(() => {
-    if (!reviewTriageFixture || socket.destroyed) { socket.destroy(); return; }
-    triageSockets.handleUpgrade(req, socket, head, () => {});
+    if ((!reviewTriageFixture && !privateHistoryFixture) || socket.destroyed) { socket.destroy(); return; }
+    triageSockets.handleUpgrade(req, socket, head, () => { if (privateHistoryFixture) privateSocketJoined = true; });
   });
 });
 

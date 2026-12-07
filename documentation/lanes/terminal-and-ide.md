@@ -338,6 +338,14 @@ In a disposable Git workspace, use one tracked and one untracked, non-ignored fi
 
 Clear the draft and repeat with `@` followed by a space and the same prefix. Both files should appear. From an empty focused editor, check `/` for commands and `#` for models. Clear the draft after each check.
 
+#### Check Private input and bounded history
+
+For [Vibe Private input](../../sdd/spec/agents.md#req-agent-323-vibe-private-input-and-bounded-history), ask Pi for Private input at a nonexistent file in an existing directory in a disposable workspace. Do not put the value in your prompt; enter a known synthetic value only in the form. In both formats, verify default masking and **Show** and **Hide**. Switch formats while the value is revealed and verify it becomes masked without losing it. The field background is 20% transparent without fading the text or controls. Confirm the destination, save, and compare the file contents exactly to the synthetic input. Verify the value is absent from the conversation. If the result is uncertain, use **Check status** instead of resubmitting.
+
+The manual procedure checks exact file contents and absence from the visible conversation. The [packaged Host fixture](../../scripts/ci/smoke-pi-web-host-handoff.mjs) also checks an existing-file collision and absence from model input, the Save response, the persisted transcript, and captured Host console output. It does not collect every upstream or browser log.
+
+For bounded history, open DevTools Network in a conversation with a turn longer than one page. Check that the message count in `transcript-snapshot` (`page.messages`) and earlier `messages` responses is at most the requested `limit`. Across a split turn, verify that `earlier.start + earlier.messages.length` equals `later.start`, with no duplicate entries. Reload the same idle conversation and verify it restores the bounded tail. Load earlier messages again and confirm each older entry appears once, before the tail. This does not check Events disclosure persistence.
+
 #### Check Code startup questions
 
 Use an isolated integration profile with user extensions allowed and a configured test model. In its agent directory, save `extensions/code-startup-question.ts` with only the `resources_discover` confirmation handler from [`verifyInitialCodePrompt`](../../scripts/ci/smoke-pi-web-host-handoff.mjs). Do not copy the smoke’s PTY or draft-receipt harness. Sync that file before stopping the setup container.

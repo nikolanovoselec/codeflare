@@ -1958,6 +1958,38 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 ---
 
+### REQ-AGENT-323: Vibe Private input and bounded history
+
+**Intent:** Enable stock Pi Web Private input and bounded transcript pages in embedded Vibe.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Private input saves only to the confirmed new file, without overwriting an existing file or including the value in chat, model input, responses, or logs. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyPrivateInputAndPaging) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputSaveAndHistoryReload) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
+2. Both Secret fields have 20%-transparent backgrounds and opaque text and controls. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.secret --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputField) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
+3. Both Secret fields start masked. Show, Hide, and switching formats preserve the entered value; switching formats also remasks it. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputField) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
+4. History pages obey the requested limit and meet without gaps or duplicates even within one turn. <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyPrivateInputAndPaging) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
+5. Reloading the same conversation restores the bounded tail and allows earlier pages to load in order. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputSaveAndHistoryReload) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history -->
+6. Reject empty values or values larger than 64 KiB in UTF-8 before forwarding. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyPrivateInputAndPaging) -->
+7. Refresh idle activity only for a newly confirmed file write, even if agent notification fails. Historical, active, and unavailable results do not count. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyPrivateInputAndPaging) --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyPrivateInputReceipts) -->
+
+**Constraints:**
+
+- Admit only Private input operations from the same origin for the ready attachment and its exact project, workspace and transcript. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy -->
+- An unusable acknowledgement after dispatch preserves handoff uncertainty. Check status after an uncertain Save; never retry the submission. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyPrivateInputReceipts) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputSaveAndHistoryReload) -->
+- The Host owns admission; pinned Pi Web owns the [exclusive file write](https://github.com/jmfederico/pi-web/blob/v1.202612.1/pi-packages/private-input/destination.ts), [field visibility](https://github.com/jmfederico/pi-web/blob/v1.202612.1/pi-packages/private-input/browser/form.ts), [history restoration](https://github.com/jmfederico/pi-web/blob/v1.202612.1/src/client/src/controllers/sessionController.ts), and [page slicing](https://github.com/jmfederico/pi-web/blob/v1.202612.1/src/server/sessions/messagePaging.ts).
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
+
+**Verification:** Automated: [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Check Private input and bounded history](../../documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history)
+
+**Status:** Planned
+
+---
+
 ### REQ-AGENT-304: Vibe provider sign-in
 
 **Intent:** Sign in to an inference provider without leaving Vibe Chat.
@@ -4499,11 +4531,12 @@ None.
 **Acceptance Criteria:**
 
 1. Only eligible public reviewer calls after the latest successful delivery-or-clone boundary can satisfy its review window; ordinary activity remains inside that window. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-055/REQ-AGENT-063: keeps ordinary GitHub activity inside the active delivery window) -->
-2. A reviewer lane becomes terminal at the first correlated successful notification, public result retrieval, or persisted native completion for its exact launch on the active branch; later equivalent evidence does not reopen that completion boundary. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-053/REQ-AGENT-059: correlates successful native notifications by XML tool-use-id) --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-098: first public reviewer result keeps published triage eligible after later terminal evidence) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (REQ-AGENT-053 AC2: recovers an exact reviewer completion without its notification) -->
-3. A reviewer call without correlated successful terminal evidence remains in flight without an age timeout. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-071/REQ-AGENT-074: keeps unmatched reviewer calls in flight until native terminal notification) -->
+2. An exact reviewer launch on the active branch becomes terminal at the first correlated successful notification, public result retrieval, or persisted native completion. Local review credits only on-time finishes; equivalent evidence does not reopen the boundary. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-053/REQ-AGENT-059: correlates successful native notifications by XML tool-use-id) --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-098: first public reviewer result keeps published triage eligible after later terminal evidence) --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (REQ-AGENT-053 AC2: recovers an exact reviewer completion without its notification) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-053: completion credit uses finish time rather than timer callback order) -->
+3. Each standard local Pi reviewer has 15 minutes from its individual launch receipt, including queue time and blocked tools. At expiry Pi requests cancellation if still running or queued and alerts the owning session with the lane, PR, and exact head. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-053: a queued reviewer times out before a blocked sibling finishes) --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-053: completion credit uses finish time rather than timer callback order) -->
 4. Completion for an earlier reminder never acknowledges a replacement PR head. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (does not emit FIX when exact head drifts before marker write) -->
 5. Delayed successful completion acknowledges its reviewed head only while that head remains authoritative. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (stamps completion only after terminal evidence and canonical triage, then emits FIX) --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (does not emit FIX when exact head drifts before marker write) -->
 6. After each completed tool batch, native terminal announcements for runs that are neither claimed, consumed, nor superseded reach the next model request despite queued follow-ups. <!-- @impl: scripts/patch-pi-subagents-notifications.mjs::patchPiSubagentsNotifications --> <!-- @test: host/__tests__/pi-subagents-notifications.test.js (REQ-AGENT-053: queued parent follow-ups cannot starve completion past the next safe turn) --> <!-- @test: host/__tests__/pi-subagents-notifications.test.js (Task118: result consumed by a tool in the same batch is not announced) --> <!-- @test: host/__tests__/pi-subagents-notifications.test.js (Task118: claimed and consumed outcomes are suppressed both at enqueue and at flush) --> <!-- @test: host/__tests__/pi-subagents-notifications.test.js (REQ-AGENT-053: a resume does not announce a superseded run as live progress) -->
+7. A timed-out launch earns no review credit. Only the exact lane may be replaced after its prior run settles, without repeating CI or other lanes. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-053: a queued reviewer times out before a blocked sibling finishes) -->
 
 **Constraints:**
 
@@ -4513,7 +4546,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-040](#req-agent-040-pr-boundary-lane-classification-and-agent-dispatch)
 
-**Verification:** Automated: [enforce-review-spawn.test.js](../../host/__tests__/enforce-review-spawn.test.js), [review-enforcement.test.ts](../../src/__tests__/lib/review-enforcement.test.ts), [review-helpers.test.ts](../../src/__tests__/lib/review-helpers.test.ts), [pi-subagents-notifications.test.js](../../host/__tests__/pi-subagents-notifications.test.js)
+**Verification:** Automated: [pi-review-protocol.test.js](../../host/__tests__/pi-review-protocol.test.js), [enforce-review-spawn.test.js](../../host/__tests__/enforce-review-spawn.test.js), [review-enforcement.test.ts](../../src/__tests__/lib/review-enforcement.test.ts), [review-helpers.test.ts](../../src/__tests__/lib/review-helpers.test.ts), [pi-subagents-notifications.test.js](../../host/__tests__/pi-subagents-notifications.test.js)
 
 **Status:** Implemented
 
@@ -7479,7 +7512,7 @@ None.
 **Acceptance Criteria:**
 
 1. A malformed required reviewer or CI subagent call remains uncredited without ending the active round. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::settleRound --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (reports malformed reviewer and CI launches once, then accepts corrected launches) -->
-2. After that malformed call returns successfully, Pi emits one visible rejection naming every mismatched launch-contract field. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::sendLaunchRejectionFollowUp --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (reports malformed reviewer and CI launches once, then accepts corrected launches) -->
+2. If a malformed call is allowed to run and returns successfully, Pi emits one visible rejection naming every mismatched launch-contract field. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::sendLaunchRejectionFollowUp --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (reports malformed reviewer and CI launches once, then accepts corrected launches) -->
 3. Repeated settlement does not repeat feedback for the same rejected call. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::settleRound --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (reports malformed reviewer and CI launches once, then accepts corrected launches) -->
 4. A corrected launch can complete the same round. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::settleRound --> <!-- @test: src/__tests__/lib/review-enforcement.test.ts (reports malformed reviewer and CI launches once, then accepts corrected launches) -->
 
@@ -7507,6 +7540,7 @@ None.
 2. A Pi reviewer launch without a complete authoritative review window earns no completion credit. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-176/REQ-AGENT-177: leaves reviewer launches uncredited without an authoritative window) -->
 3. Claude reviewer completion requires an assistant-originated background call through the canonical runner using only emitted head and boundary environment assignments. <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/enforce-review-spawn.sh::launches --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (rejects otherwise-complete rounds with noncanonical launch evidence) -->
 4. The Claude launch earns credit only after successful receipt with exact PR, lane, and range-or-base assignments. <!-- @impl: preseed/agents/claude/plugins/codeflare-hooks/scripts/enforce-review-spawn.sh::launches --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (rejects otherwise-complete rounds with noncanonical launch evidence) --> <!-- @test: host/__tests__/enforce-review-spawn.test.js (does not reuse completed lane launches after the exact PR head advances) -->
+5. Before execution, local Pi rejects a standard reviewer assigning a reserved report unless the launch uses the owning lane’s exact name and sole canonical output assignment. Read-only references are allowed. <!-- @impl: preseed/agents/pi/extensions/review-enforcement.ts::registerReviewEnforcement --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-177: reserve report assignments without blocking read-only references) -->
 
 **Constraints:** Reviewer launch evidence never substitutes values from outside the active review contract.
 
@@ -7514,7 +7548,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-071](#req-agent-071-pr-boundary-review-agent-dispatch)
 
-**Verification:** Automated: [enforce-review-spawn.test.js](../../host/__tests__/enforce-review-spawn.test.js), [review-helpers.test.ts](../../src/__tests__/lib/review-helpers.test.ts)
+**Verification:** Automated: [pi-review-protocol.test.js](../../host/__tests__/pi-review-protocol.test.js), [enforce-review-spawn.test.js](../../host/__tests__/enforce-review-spawn.test.js), [review-helpers.test.ts](../../src/__tests__/lib/review-helpers.test.ts)
 
 **Status:** Implemented
 
@@ -7872,6 +7906,7 @@ None.
 **Constraints:** The plans require independent, proportionate judgments; defer valid low-impact findings when correction does not justify another round.
 
 - Reviewer and CI execution remain independent and concurrent.
+- Local Pi reviewer eligibility and timeout recovery follow [REQ-AGENT-053](#req-agent-053-pi-native-review-result-correlation). CI monitoring keeps its own deadline.
 - A generic CI completion or stop supplies no verdict. An already emitted verdict remains valid after a stop only for the exact monitor, repository, PR, and head. Watchdog timeout evidence still requires successful native completion. <!-- @impl: preseed/agents/pi/extensions/review-helpers.ts::reviewTranscriptFacts --> <!-- @test: src/__tests__/lib/review-helpers.test.ts (REQ-AGENT-098: credits only positive CI evidence (%s)) -->
 - The triage tool stays available when the owning root round opens and across its later runs, not in child sessions or exclusive tool modes. <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::registerInitialToolFilter --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170/214: the finalizer exposes triage only in the owning root round) --> <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::exposeReviewTriageInCurrentRun --> <!-- @test: host/__tests__/pi-review-protocol.test.js (REQ-AGENT-170: a review opened during a run can submit triage without a second run start) -->
 
