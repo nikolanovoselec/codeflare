@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [ "$PKG" = 'pi-smart-compact' ]; then
+  (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
+  # The suite applies the same image transform to a copy of the exact candidate.
+  SMART_COMPACT_TEST_VERSION="$LAT" node --test host/__tests__/pi-smart-compact-repair.test.js
+fi
 if [ "$PKG" = '@narumitw/pi-goal' ]; then
   (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
   node scripts/patch-pi-goal-review-control.mjs \

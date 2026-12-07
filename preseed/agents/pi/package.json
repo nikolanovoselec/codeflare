@@ -15,7 +15,7 @@
     "pi-hermes-memory": "0.11.0",
     "pi-mcp-adapter": "7.0.1",
     "pi-open-tui": "0.4.7",
-    "pi-smart-compact": "10.8.1",
+    "pi-smart-compact": "10.9.0",
     "pi-web-access": "0.48.0"
   },
   "devDependencies": {
