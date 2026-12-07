@@ -258,9 +258,6 @@ const SessionStatCard: Component<SessionStatCardProps> = (props) => {
           </div>
         </Show>
       </div>
-      <Show when={memoryNotMerged() && props.session.mergeDiagnostic}>{diagnostic => (
-        <code class="session-stat-card__merge-diagnostic">{diagnostic()}</code>
-      )}</Show>
       <Show when={memoryNotMerged()}>
         <div class="session-stat-card__retry">
           <Button size="sm" disabled={props.selectionDisabled || !canRecoverMemory()}

@@ -232,7 +232,6 @@ const shutdownProjection = {
   pendingDelete: z.boolean().optional(),
   retryingMemory: z.boolean().optional(),
   snapshotUnavailable: z.boolean().optional(),
-  mergeDiagnostic: z.string().max(100).regex(/^[a-z-]+:[a-z-]+$/).optional(),
   mergeFailure: z.enum(['default-model', 'no-snapshot']).optional(),
 };
 
