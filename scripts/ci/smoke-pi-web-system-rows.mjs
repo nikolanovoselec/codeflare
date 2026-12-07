@@ -463,9 +463,18 @@ try {
     formRoot.querySelector('button[aria-label="Show secret"]').click();
     await form.updateComplete;
     if (single.type !== 'text' || single.value !== 'synthetic-only') throw Error('Show must reveal the same synthetic value');
+    formRoot.querySelector('button[aria-label="Hide secret"]').click();
+    await form.updateComplete;
+    if (single.type !== 'password' || single.value !== 'synthetic-only') throw Error('Hide must preserve the masked value');
     formRoot.querySelector('.format-toggle').click();
     await form.updateComplete;
     if (textarea.hidden || getComputedStyle(textarea).webkitTextSecurity !== 'disc') throw Error('Multiline input must be remasked when switching format');
+    formRoot.querySelector('button[aria-label="Show secret"]').click();
+    await form.updateComplete;
+    if (getComputedStyle(textarea).webkitTextSecurity !== 'none') throw Error('Show must reveal multiline input');
+    formRoot.querySelector('button[aria-label="Hide secret"]').click();
+    await form.updateComplete;
+    if (getComputedStyle(textarea).webkitTextSecurity !== 'disc' || textarea.value !== 'synthetic-only') throw Error('Hide must preserve the masked multiline value');
     const pixel = document.createElement('canvas').getContext('2d');
     const alpha = color => {
       pixel.clearRect(0, 0, 1, 1);
@@ -478,6 +487,9 @@ try {
       if (alpha(style.backgroundColor) !== 204 || alpha(style.color) !== 255 || style.opacity !== '1') {
         throw Error('Only the Secret field background may be 20% transparent');
       }
+    }
+    if (getComputedStyle(formRoot.querySelector('button[aria-label="Show secret"]')).opacity !== '1') {
+      throw Error('The Secret field controls must stay opaque');
     }
     form.remove();
   }
@@ -495,7 +507,7 @@ try {
   editor.activeElement?.blur();
   const restingBorder = getComputedStyle(prompt).borderColor;
   editor.adoptedStyleSheets = [...editor.adoptedStyleSheets, sheet];
-  for (const selector of ['.cm-content', '.prompt-placeholder', '.select-model']) {
+  for (const selector of ['.cm-content[data-empty][data-placeholder]', '.select-model']) {
     assertTextSize(editor.querySelector(selector), 'composer ' + selector);
   }
   composer.isCompacting = true;
@@ -967,6 +979,20 @@ let reviewTriageFixture = false;
 let reviewTriageSaved = false;
 let reportSnapshots = 0;
 let allowTriageJoin;
+let privateHistoryFixture = false;
+const privateRequest = { requestId: '00000000-0000-4000-8000-000000000323', sessionId: bound,
+  destination: `${cwd}/private-browser-fixture.txt`, purpose: 'Private browser fixture', status: 'waiting' };
+const privateBackend = 'api/paired-plugin-backends/private-input/projects/fixture-project/workspaces/fixture-workspace';
+const privateOperations = [];
+let savedPrivateInput = false;
+const privateFixtureValue = 'synthetic-browser-only';
+const previousHistory = { role: 'user', entryId: 'bounded-earlier', content: [{ type: 'text', text: 'Earlier bounded page' }] };
+const privateTail = [
+  { role: 'assistant', entryId: 'bounded-tail', content: [{ type: 'text', text: 'Latest bounded page' },
+    { type: 'toolCall', id: 'private-test-call', name: 'request_private_input', arguments: { destination: privateRequest.destination, purpose: privateRequest.purpose } }] },
+  { role: 'toolResult', entryId: 'private-test-result', toolName: 'request_private_input', toolCallId: 'private-test-call',
+    isError: false, content: [{ type: 'text', text: 'Private input requested' }], details: { privateInput: privateRequest } },
+].map(message => ({ ...message, timestamp: Date.parse(created) }));
 const { WebSocketServer } = stockRequire('ws');
 const triageSockets = new WebSocketServer({ noServer: true });
 const triageReport = { role: 'custom', customType: 'pr-boundary-triage-report', entryId: 'triage-report',
@@ -1040,6 +1066,8 @@ const gateway = new Map(Object.entries({
       { id: 'codeflare-chrome', module: './codeflare-chrome/fixture.js', machineSpecific: false },
       { id: 'files', module: './files-fixture.js', machineSpecific: false },
       { id: 'code-highlight', module: './code-highlight/pi-web-plugin.js', machineSpecific: false },
+      { id: 'private-input', module: './private-input/pi-web-plugin.js', scope: 'user', source: 'user', machineSpecific: true,
+        backendRevision: 'fixture-private-input', pairedRequestVersion: 1 },
     ],
   },
 }));
@@ -1081,7 +1109,7 @@ const server = createServer(async (req, res) => {
     res.end(fixture);
     return;
   }
-  const pathname = new URL(req.url, 'http://fixture').pathname;
+  const { pathname, searchParams } = new URL(req.url, 'http://fixture');
   const prefix = [attachment, standalone].find(prefix => pathname.startsWith(prefix));
   const scoped = prefix ? pathname.slice(prefix.length) : undefined;
   if (req.method === 'POST' && scoped === '_intent') {
@@ -1130,6 +1158,39 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
     return;
   }
+  if (privateHistoryFixture && prefix === attachment && req.method === 'POST'
+    && (scoped === `${privateBackend}/status` || scoped === `${privateBackend}/submit`)) {
+    try {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const submit = scoped.endsWith('/submit');
+      const { input } = body;
+      const valid = !searchParams.size && req.headers.origin === `http://${req.headers.host}`
+        && body.revision === 'fixture-private-input' && body.scope === 'workspace'
+        && body.projectId === 'fixture-project' && body.workspaceId === 'fixture-workspace'
+        && input?.sessionId === bound && input.requestId === privateRequest.requestId
+        && Object.keys(input).length === (submit ? 4 : 2)
+        && (!submit || input.confirmedDestination === privateRequest.destination && input.secret === privateFixtureValue);
+      privateOperations.push(valid ? (submit ? 'submit' : 'status') : 'invalid');
+      if (!valid) { res.writeHead(400).end(); return; }
+      if (submit) {
+        savedPrivateInput = true;
+        // Simulate the transport losing the reply after the operation committed.
+        res.destroy();
+      } else res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+        record: { ...privateRequest, status: savedPrivateInput ? 'saved' : 'waiting' }, delivered: savedPrivateInput,
+      }));
+    } catch { res.destroy(); }
+    return;
+  }
+  if (privateHistoryFixture && prefix === attachment && req.method === 'GET'
+    && scoped === `api/machines/local/sessions/${bound}/messages` && searchParams.get('before') === '1') {
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      messages: [{ ...previousHistory, timestamp: Date.parse(created) }], start: 0, total: 3,
+    }));
+    return;
+  }
   const snapshot = /^api\/machines\/local\/sessions\/([\w-]+)\/transcript-snapshot$/.exec(scoped)?.[1];
   if (req.method === 'GET' && ids.includes(snapshot)) {
     if (prefix === attachment && snapshot === bound) {
@@ -1159,7 +1220,9 @@ const server = createServer(async (req, res) => {
     ] : [];
     const includesReport = messages.includes(triageReport);
     if (includesReport) reportSnapshots++;
-    res.end(JSON.stringify({ page: { messages, start: 0, total: messages.length }, status, seq: includesReport ? 5 : 0, partial: null }));
+    const page = privateHistoryFixture && snapshot === bound && prefix === attachment ?
+      { messages: privateTail, start: 1, total: 3 } : { messages, start: 0, total: messages.length };
+    res.end(JSON.stringify({ page, status, seq: includesReport ? 5 : 0, partial: null }));
     return;
   }
   if (req.method === 'POST' && prefix === attachment && scoped === `api/machines/local/sessions/${bound}/abort`) {
@@ -1967,6 +2030,52 @@ async function verifyStockTranscriptControls(child, origin) {
     assert.deepEqual(stopRequests, [{ cwd }], 'Stop sends one scoped request; an unconfirmed Stop is not replayed');
   } finally { streamingFixture = false; }
 
+  await verifyPrivateInputSaveAndHistoryReload();
+  async function verifyPrivateInputSaveAndHistoryReload() {
+    const transcript = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view')?.shadowRoot";
+    const formRoot = `${transcript}?.querySelector('pi-web-transcript-renderer')?.shadowRoot?.querySelector('pi-web-private-input')?.shadowRoot`;
+    const field = `${formRoot}?.querySelector('#secret-single-line:enabled')`;
+    const messages = () => page(`Array.from(${transcript}?.querySelectorAll('formatted-text') ?? [], part => part.text)`);
+    const waitForTail = () => until('bounded tail renders in the same conversation', messages,
+      texts => texts.includes('Latest bounded page') && !texts.includes('Earlier bounded page'));
+    privateHistoryFixture = true;
+    try {
+      await reload();
+      await waitForTail();
+      await until('stock transcript renderer opens the masked Private input field',
+        () => page(`(() => { const field = ${field}; return field?.type === 'password' && field.checkVisibility(); })()`), Boolean);
+      await page(`(() => {
+        const field = ${field};
+        field.value = ${JSON.stringify(privateFixtureValue)};
+        field.form.querySelector('button[type="submit"]').click();
+      })()`);
+      await until('lost Save response offers status recovery', () => page(`Boolean(Array.from(${formRoot}?.querySelectorAll('button') ?? [])
+        .find(button => button.textContent.trim() === 'Check status' && !button.disabled))`), Boolean);
+      assert.deepEqual(privateOperations, ['status', 'submit'], 'the scoped browser client sends one submit');
+      await page(`Array.from(${formRoot}.querySelectorAll('button')).find(button => button.textContent.trim() === 'Check status').click()`);
+      const waitForSaved = () => until('Private input renders the saved outcome',
+        () => page(`${formRoot}?.querySelector('[role="status"]')?.textContent.trim()`), text => text === 'File saved.');
+      await waitForSaved();
+      assert.deepEqual(privateOperations, ['status', 'submit', 'status']);
+      const earlier = `${transcript}?.querySelector('.history-load-button:not(:disabled)')`;
+      const checkEarlier = async () => {
+        await until('load-earlier control is ready', () => page(`Boolean(${earlier})`), Boolean);
+        await page(`${earlier}.click()`);
+        await until('earlier page precedes the bounded tail', messages, texts => {
+          const first = texts.indexOf('Earlier bounded page');
+          return first >= 0 && first < texts.indexOf('Latest bounded page') && texts.lastIndexOf('Earlier bounded page') === first;
+        });
+      };
+      await checkEarlier();
+      await reload();
+      await waitForTail();
+      await waitForSaved();
+      await checkEarlier();
+      assert.equal(privateOperations.filter(operation => operation === 'submit').length, 1, 'reload and recovery never resend the value');
+      assert.ok(privateOperations.every(operation => ['status', 'submit'].includes(operation)));
+    } finally { privateHistoryFixture = false; }
+  }
+
   await verifyVisibleReviewTriage();
   async function verifyVisibleReviewTriage() {
     const saved = await mkdtemp(join(tmpdir(), 'pi-web-questionnaire-'));
@@ -2248,7 +2357,12 @@ async function verifyGatewayModelLabels(page, until) {
   const editor = `${app}?.querySelector('prompt-editor')?.shadowRoot`;
   const hint = 'What would you like to do?';
   const composerLabels = await until('Codeflare composer copy', () => page(`[
-    ${editor}?.querySelector('.prompt-placeholder')?.getAttribute('data-placeholder'),
+    (() => {
+      const content = ${editor}?.querySelector('.cm-content[data-empty]');
+      if (!content) return null;
+      const hintStyle = getComputedStyle(content, '::before');
+      return hintStyle.fontSize === '14px' ? hintStyle.content.slice(1, -1) : null;
+    })(),
     ${editor}?.querySelector('.cm-content')?.getAttribute('aria-placeholder'),
     ${editor}?.querySelector('.cm-content')?.getAttribute('aria-label'),
   ]`), labels => labels?.[0] === hint && labels[1] === hint && labels[2] === 'Message Codeflare');

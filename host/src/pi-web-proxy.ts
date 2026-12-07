@@ -17,6 +17,7 @@ class BodyTooLarge extends Error {}
 const requestIdPattern = /^[a-f0-9-]{36}$/i;
 const privateInputRoute = /^\/api\/paired-plugin-backends\/private-input\/projects\/([^/]+)\/workspaces\/([^/]+)\/(status|submit|cancel|notify)$/;
 const privateInputBodyLimit = 260 * 1024; // Stock paired backend JSON plus its envelope.
+const privateSecretLimit = 64 * 1024; // UTF-8 bytes accepted by stock Private input.
 const providerLoginFlow = /^\/api\/auth\/oauth\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?:\/(respond|cancel))?$/;
 // These pinned stock reads can create the native writer, unlike HTML and assets.
 const writerReads = new Set(['transcript-snapshot', 'messages', 'stream-snapshot', 'status',
@@ -281,6 +282,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     try {
       let body: string | undefined;
       let commandName: string | undefined;
+      let privateSave: { requestId: string; destination: string } | undefined;
       if (privateInput) {
         const data = await jsonBody(req, privateInputBodyLimit).catch(() => undefined);
         const input = data?.input as Record<string, unknown> | undefined;
@@ -290,11 +292,15 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
           || data.projectId !== decodeURIComponent(privateInput[1]) || data.workspaceId !== decodeURIComponent(privateInput[2])
           || typeof input.requestId !== 'string' || !requestIdPattern.test(input.requestId)
           || Object.keys(input).length !== (submit ? 4 : 2)
-          || (submit && (typeof input.confirmedDestination !== 'string' || typeof input.secret !== 'string'))) {
+          || (submit && (typeof input.confirmedDestination !== 'string' || typeof input.secret !== 'string'
+            || input.secret.length === 0 || Buffer.byteLength(input.secret) > privateSecretLimit))) {
           send(res, 400, { error: 'Invalid Private input request' }); return;
         }
         if (input.sessionId !== binding?.id || runtime.binding?.id !== binding?.id || runtime.attachment !== attachment) {
           send(res, 409, { error: 'Request is outside the active Chat conversation' }); return;
+        }
+        if (submit && typeof input.confirmedDestination === 'string') {
+          privateSave = { requestId: input.requestId, destination: input.confirmedDestination };
         }
         body = JSON.stringify(data);
       } else if (login) {
@@ -451,6 +457,18 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       const status = result.statusCode;
       const ok = status >= 200 && status < 300;
       if (writerUncertainty && status >= 500 && !startup?.aborted) runtime.markWebRequestUnconfirmed();
+      if (privateSave && ok) {
+        const acknowledgment = await readJson(result) as { record?: {
+          sessionId?: string; requestId?: string; destination?: string; status?: string;
+        } } | null;
+        const record = acknowledgment?.record;
+        if (!acknowledgment || !record || record.sessionId !== binding?.id || record.requestId !== privateSave.requestId
+          || record.destination !== privateSave.destination) throw new Error('Unconfirmed Private input acknowledgment');
+        upstreamSettled = true;
+        if (record.status === 'saved' && attachment === runtime.attachment) options.recordInput();
+        send(res, status, acknowledgment, headers);
+        return;
+      }
       if (endpoint === 'prompt' && ok) {
         const acknowledgment = await readJson(result);
         if (!acknowledgment || typeof acknowledgment !== 'object' || !('accepted' in acknowledgment)

@@ -340,9 +340,9 @@ Clear the draft and repeat with `@` followed by a space and the same prefix. Bot
 
 #### Check Private input and bounded history
 
-For [Vibe Private input](../../sdd/spec/agents.md#req-agent-323-vibe-private-input-and-bounded-history), use synthetic text in a disposable workspace. Ask Pi for Private input with a new file in an existing directory. Confirm the destination before saving. Both input formats start masked; **Show** reveals the value, and changing formats conceals it. The field background is 20% transparent without fading the text. Verify the destination file exists and the value is absent from the conversation. If the result is uncertain, use **Check status** instead of resubmitting.
+For [Vibe Private input](../../sdd/spec/agents.md#req-agent-323-vibe-private-input-and-bounded-history), use a known synthetic value and a nonexistent destination in a disposable workspace. In each format, verify input starts masked, **Show** reveals the value, and **Hide** conceals it without losing it. The field background is 20% transparent without fading the text or controls. Confirm the destination, save, and compare the file contents exactly to the synthetic input. Verify the value is absent from the conversation. If the result is uncertain, use **Check status** instead of resubmitting.
 
-For bounded history, load earlier messages in a conversation with a turn longer than one page. Verify that every page stays within the requested limit, adjacent pages have no gaps or duplicate messages, and refreshing the conversation restores the latest page. This is not a check for Events disclosure persistence.
+For bounded history, open DevTools Network in a conversation with a turn longer than one page. Compare the message count in `transcript-snapshot` (`page.messages`) and earlier `messages` responses to their requested `limit`. Across a split turn, verify that `earlier.start + earlier.messages.length` equals `later.start`, with no duplicate entries. Reload the same idle conversation and verify it restores the bounded tail before loading earlier messages. This does not check Events disclosure persistence.
 
 #### Check Code startup questions
 

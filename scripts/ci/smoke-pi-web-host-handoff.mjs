@@ -9,6 +9,7 @@ import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { basename, dirname, join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
+import { inspect } from 'node:util';
 import { createActivityTracker } from '../../host/dist/activity-tracker.js';
 import { createPiWebProxy } from '../../host/dist/pi-web-proxy.js';
 import { createPiWebRuntime } from '../../host/dist/pi-web-runtime.js';
@@ -222,6 +223,7 @@ async function qualify(ambiguous, triageOnly = false) {
   const startupQuestion = 'Continue the original startup?';
   const privatePrompt = 'Request a private input fixture.';
   const privateFollowUp = 'The value was not included in the conversation.';
+  const privateOutcomeMarker = 'Private input outcome received.';
   const privateDestination = join(cwd, 'private-input-fixture.txt');
   const secret = 'synthetic-private-input-' + randomUUID();
   let secretReachedModel = false;
@@ -254,7 +256,7 @@ async function qualify(ambiguous, triageOnly = false) {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       if (prompt === seed) res.end(chunk({ role: 'assistant', content: reply }, null) + chunk({}, 'stop') + 'data: [DONE]\n\n');
       else if (isPrivateFollowUp) {
-        res.end(chunk({ role: 'assistant', content: 'Private input outcome received.' }, null) + chunk({}, 'stop') + 'data: [DONE]\n\n');
+        res.end(chunk({ role: 'assistant', content: privateOutcomeMarker }, null) + chunk({}, 'stop') + 'data: [DONE]\n\n');
       } else if (prompt === privatePrompt) {
         assert.ok(input.tools?.some(tool => tool.function?.name === 'request_private_input'));
         const call = { index: 0, id: 'private-input-fixture', type: 'function', function: {
@@ -1359,6 +1361,7 @@ export default function (pi) {
       const envelope = { revision: plugin.backendRevision, scope: 'workspace', projectId, workspaceId,
         input: { sessionId: id, requestId: privateInput.requestId } };
       const submission = { ...envelope, input: { ...envelope.input, confirmedDestination: privateDestination, secret } };
+      const activityBeforeSave = lastInput();
       assert.equal((await api(`${workspaceBackend}/status`, 200, envelope)).record.status, 'waiting');
       const crossOrigin = await nativeFetch(`${origin}${activeApp}${workspaceBackend}/submit`, {
         method: 'POST', headers: { ...browserHeaders, 'Content-Type': 'application/json', Origin: 'https://other.invalid' },
@@ -1371,9 +1374,15 @@ export default function (pi) {
       await api(`${workspaceBackend}/submit?unexpected=1`, 409, submission);
       await api(`${workspaceBackend.replace(workspaceId, 'other')}/submit`, 409, submission);
       await api(`${workspaceBackend.replace('private-input', 'other')}/submit`, 409, submission);
+      for (const invalid of ['', 'é'.repeat(32769)]) {
+        const rejected = await api(`${workspaceBackend}/submit`, 400, { ...submission, input: { ...submission.input, secret: invalid } });
+        assert.deepEqual(rejected, { error: 'Invalid Private input request' });
+      }
       assert.equal(existsSync(privateDestination), false);
+      assert.equal(lastInput(), activityBeforeSave, 'status and rejected requests do not refresh idle activity');
       const submitted = await api(`${workspaceBackend}/submit`, 200, submission);
       assert.equal(submitted.record.status, 'saved');
+      assert.ok(lastInput() > activityBeforeSave, 'confirmed Save refreshes idle activity');
       assert.ok(!JSON.stringify(submitted).includes(secret), 'the reply must not expose the value');
       assert.ok(readFileSync(privateDestination, 'utf8') === secret, 'only the confirmed file contains the synthetic value');
       assert.equal(statSync(privateDestination).mode & 0o777, 0o600);
@@ -1501,7 +1510,18 @@ export default function (pi) {
       assert.equal((await health()).activeSessions, 1);
       assert.equal(readFileSync(bindingFile, 'utf8'), `${id}\n`);
       assert.deepEqual(calls, expectedCalls, 'neither passive reads nor stale work replay a prompt');
-      await verifyPrivateInputAndPaging(original);
+      let secretReachedLogs = false;
+      const logMethods = ['log', 'info', 'warn', 'error'];
+      const previousLogMethods = logMethods.map(method => console[method]);
+      for (const [index, method] of logMethods.entries()) console[method] = (...args) => {
+        if (args.some(arg => inspect(arg).includes(secret))) { secretReachedLogs = true; return; }
+        previousLogMethods[index](...args);
+      };
+      try { await verifyPrivateInputAndPaging(original); }
+      finally {
+        for (const [index, method] of logMethods.entries()) console[method] = previousLogMethods[index];
+        assert.equal(secretReachedLogs, false, 'the Host qualification logs must not contain the value');
+      }
       expectedCalls.push(privatePrompt, privateFollowUp);
       const selected = chat();
       await proxy.close();
@@ -1560,7 +1580,7 @@ export default function (pi) {
           const stopped = json(join(dir, 'terminal.json'));
           assert.equal(stopped.released, true);
           assert.deepEqual(identity(stopped), identity(selected));
-        });
+        }, privateOutcomeMarker);
       });
       assert.deepEqual(calls, expectedCalls, 'Stop and exact Resume on either surface replay no work');
       // Missing, ambiguous and mismatched exact bindings are unavailable on

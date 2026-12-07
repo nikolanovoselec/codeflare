@@ -39,7 +39,7 @@
 :host(workspace-panel) .ui-tab,
 :host(notification-area) :is(.notification-heading, .notification-summary, .notification-overflow, .notification-metadata, .notification-truncated),
 :host(chat-view) :is(.label, .msg-meta-details, .queued-attachments, .queued-kind, .queued-dialogs, .shell-output),
-:host(prompt-editor) .prompt-placeholder,
+:host(prompt-editor) .cm-content[data-empty]::before,
 :host(chat-view) .history-boundary,
 :host(chat-view) .history-boundary small,
 :host(prompt-editor) .markdown-editor .cm-editor,

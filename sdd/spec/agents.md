@@ -1966,17 +1966,23 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. A Private input request can save its value to the confirmed new file, without including the value in the conversation, model input, or response. <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyPrivateInputAndPaging) -->
-2. The single-line and multiline Secret fields have a 20%-transparent background and fully opaque text. Preserve default masking and explicit Show/Hide. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.secret --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputField) -->
-3. History requests obey the requested page limit even within one turn. Adjacent pages meet without overlap or gaps, and refreshing the same conversation restores the bounded tail. <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyPrivateInputAndPaging) -->
+1. Private input saves only to the confirmed new file, without overwriting an existing file or including the value in chat, model input, responses, or logs. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyPrivateInputAndPaging) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputSaveAndHistoryReload) -->
+2. Both Secret fields have 20%-transparent backgrounds and opaque text and controls. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.secret --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputField) -->
+3. Both Secret fields start masked and support explicit Show and Hide without changing the entered value. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputField) -->
+4. History pages obey the requested limit and meet without gaps or duplicates even within one turn. <!-- @test: scripts/ci/smoke-pi-web-host-handoff.mjs (verifyPrivateInputAndPaging) -->
+5. Reloading the same conversation restores the bounded tail and allows earlier pages to load in order. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputSaveAndHistoryReload) -->
 
-**Constraints:** Only Private input operations for the same-origin, active attachment, workspace and transcript are admitted. Do not retry a secret submission. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy -->
+**Constraints:**
+
+- Admit only Private input operations from the same origin for the ready attachment and its exact project, workspace and transcript. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy -->
+- Check status after an uncertain Save; never retry the submission. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPrivateInputSaveAndHistoryReload) -->
+- The Host owns admission; pinned Pi Web owns the [exclusive file write](https://github.com/jmfederico/pi-web/blob/v1.202612.1/pi-packages/private-input/destination.ts) and [page slicing](https://github.com/jmfederico/pi-web/blob/v1.202612.1/src/server/sessions/messagePaging.ts).
 
 **Priority:** P1
 
 **Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
 
-**Verification:** Automated: [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs) and [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs)
+**Verification:** Automated: [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Chromium fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Check Private input and bounded history](../../documentation/lanes/terminal-and-ide.md#check-private-input-and-bounded-history)
 
 **Status:** Planned
 
