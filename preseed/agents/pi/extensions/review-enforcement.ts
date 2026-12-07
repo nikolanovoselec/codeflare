@@ -53,6 +53,7 @@ import {
   resultText,
   type CreatedPrTarget,
   reviewTranscriptFacts,
+  reviewerLaunchProblems,
   type ReviewBoundaryEvent,
   type ReviewLane,
   type ReviewLaunchIssue,
@@ -80,7 +81,7 @@ const REVIEWER_DEADLINE_MS = 15 * 60_000;
 // This resolves the public export's entrypoint in the managed Pi npm cache.
 const SUBAGENTS_SERVICE_ENTRYPOINT = "../npm/node_modules/@gotgenes/pi-subagents/src/service/service.ts";
 type ReviewerService = {
-  getRecord(id: string): { status: string; type: string; startedAt?: number } | undefined;
+  getRecord(id: string): { status: string; type: string; completedAt?: number } | undefined;
   abort(id: string): boolean;
 };
 
@@ -120,7 +121,8 @@ type ReviewContext = {
 };
 
 type ReviewPi = ToolActivationPi & Pick<ExtensionAPI, "appendEntry" | "events" | "registerTool"> & {
-  on(event: "input" | "session_start" | "session_shutdown" | "tool_call" | "tool_execution_start" | "tool_result" | "agent_end" | "agent_settled", handler: (event: any, ctx: ReviewContext) => void | Promise<void>): void;
+  on(event: "tool_call", handler: (event: any, ctx: ReviewContext) => { block: true; reason: string } | void | Promise<void>): void;
+  on(event: "input" | "session_start" | "session_shutdown" | "tool_execution_start" | "tool_execution_end" | "tool_result" | "agent_end" | "agent_settled", handler: (event: any, ctx: ReviewContext) => void | Promise<void>): void;
   on(event: "turn_end", handler: (event: TurnEndEvent, ctx: ReviewContext) => Promise<TurnEndEventResult | undefined>): void;
   sendMessage(
     message: { customType: string; content?: string; details?: Record<string, unknown>; display?: boolean },
@@ -671,9 +673,17 @@ type ActiveRound = {
   fixEligible?: boolean;
   fixBlockedReason?: string;
   launchRejectionsDelivered: Set<string>;
-  reviewerService?: ReviewerService;
-  reviewerDeadlines: Map<string, ReturnType<typeof setTimeout>>;
-  timedOutReviewerCalls: Set<string>;
+  reviewerAttempts: Map<ReviewLane, ReviewerAttempt>;
+  reviewerDeadlines?: Map<string, { agentId: string; expiresAt: number }>;
+  reviewerAgentIds: Set<string>;
+  reviewerTimedOut: boolean;
+};
+
+type ReviewerAttempt = {
+  callId: string;
+  agentId?: string;
+  timer?: ReturnType<typeof setTimeout>;
+  timedOut?: boolean;
 };
 
 function liveEntries(ctx: ReviewContext): Record<string, any>[] | undefined {
@@ -702,7 +712,7 @@ function roundFacts(ctx: ReviewContext, round: ActiveRound) {
     reviewHead: round.identity.head,
     activeBoundaryToolUseId: round.boundaryToolUseId,
     activeTriageToolUseId: round.submission?.toolUseId,
-    timedOutReviewerCalls: round.timedOutReviewerCalls,
+    reviewerDeadlines: round.reviewerDeadlines,
   });
 }
 
@@ -715,11 +725,18 @@ function statusReason(status: ReturnType<typeof readCompletion>["status"]): stri
 export type ConsentedReview = Pick<CurrentReview, "repo" | "identity">;
 type ConsentedLaunch = (review: ConsentedReview, ctx: ReviewContext) => Promise<void>;
 export type ReviewEnforcementController = {
+  captureReviewerService?(ctx: SessionContext): Promise<void>;
   consentClone(event: unknown, ctx: ReviewContext, launch: ConsentedLaunch, isCurrent: () => boolean): Promise<void>;
 };
 
 export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependencies): ReviewEnforcementController {
   let activeRound: ActiveRound | undefined;
+  let reviewerService: Promise<ReviewerService | undefined> | undefined;
+  const captureReviewerService = async (ctx: SessionContext): Promise<void> => {
+    if (!rootSessionFile(ctx)) return;
+    reviewerService ??= dependencies.loadReviewerService?.().catch(() => undefined);
+    await reviewerService;
+  };
   const dialogsInFlight = new Set<string>();
   let generation = 0;
   let autonomyOverride = false;
@@ -734,8 +751,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
 
   const clearReviewerDeadlines = (round: ActiveRound | undefined): void => {
     if (!round) return;
-    for (const timer of round.reviewerDeadlines.values()) clearTimeout(timer);
-    round.reviewerDeadlines.clear();
+    for (const attempt of round.reviewerAttempts.values()) clearTimeout(attempt.timer);
   };
   const clearRound = (): void => {
     clearReviewerDeadlines(activeRound);
@@ -755,40 +771,82 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     } catch { return false; }
   });
   const ownsRound = (ctx: SessionContext, round: ActiveRound) => activeRound === round && rootSessionFile(ctx) === round.file;
-  const syncReviewerDeadlines = (ctx: ReviewContext, round: ActiveRound, facts: ReturnType<typeof roundFacts>): void => {
-    const pending = new Set(facts.pendingReviewers.map(launch => launch.toolUseId));
-    for (const [call, timer] of round.reviewerDeadlines) {
-      if (pending.has(call)) continue;
-      clearTimeout(timer);
-      round.reviewerDeadlines.delete(call);
-    }
-    for (const { lane, toolUseId, agentId } of facts.pendingReviewers) {
-      if (round.reviewerDeadlines.has(toolUseId)) continue;
-      const service = round.reviewerService;
-      const startedAt = service?.getRecord(agentId)?.startedAt;
-      const delay = typeof startedAt === "number" && Number.isFinite(startedAt)
-        ? Math.max(0, Math.min(REVIEWER_DEADLINE_MS, startedAt + REVIEWER_DEADLINE_MS - Date.now()))
-        : REVIEWER_DEADLINE_MS;
-      const timer = setTimeout(() => {
-        round.reviewerDeadlines.delete(toolUseId);
-        if (!ownsRound(ctx, round) || !roundFacts(ctx, round).pendingReviewers.some(launch => launch.toolUseId === toolUseId)) return;
-        let stopRequested = false;
-        try {
-          const record = service?.getRecord(agentId);
-          if (record?.type === lane) {
-            if (record.status !== "running" && record.status !== "queued") return;
-            stopRequested = service?.abort(agentId) === true;
-          }
-        } catch { /* Still report the deadline without crediting this launch. */ }
-        round.timedOutReviewerCalls.add(toolUseId);
-        pi.sendMessage({ customType: "pr-boundary-triage-correction", display: true,
-          content: `PR #${round.pr.number} at ${round.identity.head}: ${lane} timed out after 15 minutes. ${stopRequested ? "Cancellation requested." : "Cancellation could not be confirmed."} No review credit was awarded. To continue, use the same plan to replace only this reviewer once the original has stopped; do not restart CI.` },
-          { deliverAs: "followUp", triggerTurn: true });
-      }, delay);
-      timer.unref?.();
-      round.reviewerDeadlines.set(toolUseId, timer);
-    }
+  const settledReviewer = (ctx: ReviewContext, lane: ReviewLane, agentId: string): { completedAt: number } | undefined => {
+    try {
+      return ctx.sessionManager.getBranch?.().find(entry => entry.type === "custom" && entry.customType === "subagents:record"
+        && entry.data?.id === agentId && entry.data.type === lane && Number.isFinite(entry.data.completedAt)
+        && ["completed", "stopped", "aborted", "error"].includes(entry.data.status))?.data;
+    } catch { return undefined; }
   };
+
+  pi.on("tool_call", (event, ctx) => {
+    const round = activeRound;
+    if (!round?.reviewerDeadlines || !ownsRound(ctx, round) || event.toolName !== "subagent") return;
+    const lane = event.input?.subagent_type as ReviewLane;
+    if (typeof event.input?.resume === "string" && round.reviewerAgentIds.has(event.input.resume.trim())) {
+      return { block: true, reason: "Do not resume an exact-round reviewer; use the existing plan for a timed-out lane replacement." };
+    }
+    if (!round.reviewers.includes(lane) || typeof event.toolCallId !== "string") return;
+    const current = round.reviewerAttempts.get(lane);
+    const problems = reviewerLaunchProblems(event.input, { range: round.range, base: round.pr.baseRefName,
+      prNumber: round.pr.number, head: round.identity.head }, lane);
+    if (problems.length) {
+      if (typeof event.input?.prompt === "string" && event.input.prompt.includes(reviewerOutputPath(round.pr, lane))) {
+        return { block: true, reason: `Use the exact reviewer assignments from the current plan: ${problems.join("; ")}.` };
+      }
+      return;
+    }
+    if (event.parentToolCallId) return { block: true, reason: "Launch the exact reviewer as a public top-level tool call." };
+    if (current && (!current.timedOut || !current.agentId || !settledReviewer(ctx, lane, current.agentId))) {
+      return { block: true, reason: "This lane already has a reviewer. Replace a timed-out reviewer only after its native run has settled." };
+    }
+    round.reviewerAttempts.set(lane, { callId: event.toolCallId });
+  });
+
+  pi.on("tool_result", async (event, ctx) => {
+    const round = activeRound;
+    if (!round?.reviewerDeadlines || !ownsRound(ctx, round) || event.toolName !== "subagent") return;
+    const lane = event.input?.subagent_type as ReviewLane;
+    const attempt = round.reviewerAttempts.get(lane);
+    if (!attempt || attempt.callId !== event.toolCallId || attempt.agentId) return;
+    const { agentId, subagentType, status } = event.details ?? {};
+    if (!successful(event) || status !== "background" || subagentType !== lane || typeof agentId !== "string" || !agentId) return;
+    const expiresAt = Date.now() + REVIEWER_DEADLINE_MS;
+    attempt.agentId = agentId;
+    round.reviewerAgentIds.add(agentId);
+    round.reviewerDeadlines.set(attempt.callId, { agentId, expiresAt });
+    const service = await reviewerService;
+    if (!ownsRound(ctx, round)) return;
+    attempt.timer = setTimeout(() => {
+      if (!ownsRound(ctx, round)) return;
+      const finished = settledReviewer(ctx, lane, agentId);
+      if (finished && finished.completedAt <= expiresAt) return;
+      let record: ReturnType<ReviewerService["getRecord"]>;
+      try { record = service?.getRecord(agentId); } catch { /* The owning service might be unavailable. */ }
+      if (!finished && record?.type === lane && record.status === "completed"
+        && typeof record.completedAt === "number" && record.completedAt <= expiresAt) return;
+      if (!finished && roundFacts(ctx, round).lanes[lane].state === "terminal") return;
+      attempt.timedOut = true;
+      round.reviewerTimedOut = true;
+      round.reviewerDeadlines?.delete(attempt.callId);
+      let stopRequested = false;
+      if (!finished && record?.type === lane && (record.status === "running" || record.status === "queued")) {
+        try { stopRequested = service?.abort(agentId) === true; } catch { /* Still alert the owner. */ }
+      }
+      pi.sendMessage({ customType: "pr-boundary-triage-correction", display: true,
+        content: `PR #${round.pr.number} at ${round.identity.head}: ${lane} timed out after 15 minutes. ${finished ? "The reviewer has since settled." : stopRequested ? "Cancellation requested." : "Cancellation could not be confirmed."} No review credit was awarded. To continue, use the same plan to replace only this reviewer once the original has settled; do not restart CI.` },
+        { deliverAs: "followUp", triggerTurn: true });
+    }, Math.max(0, expiresAt - Date.now()));
+    attempt.timer.unref?.();
+  });
+
+  pi.on("tool_execution_end", (event, ctx) => {
+    const round = activeRound;
+    if (!round?.reviewerDeadlines || !ownsRound(ctx, round) || event.toolName !== "subagent") return;
+    for (const [lane, attempt] of round.reviewerAttempts) {
+      if (attempt.callId === event.toolCallId && !attempt.agentId) round.reviewerAttempts.delete(lane);
+    }
+  });
   const triageReady = (round: ActiveRound, facts: ReturnType<typeof roundFacts>) => facts.triageReady
     && facts.reviewBoundaryToolUseId === round.boundaryToolUseId
     && facts.reviewHead === round.identity.head
@@ -986,13 +1044,12 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         });
         return;
       }
-      const reviewerService = await dependencies.loadReviewerService?.().catch(() => undefined);
-      if (!current() || activeRound && sameIdentity(activeRound.identity, refreshed.identity)) return;
       const round: ActiveRound = {
         ...refreshed,
-        reviewerService,
-        reviewerDeadlines: new Map(),
-        timedOutReviewerCalls: new Set(),
+        reviewerAttempts: new Map(),
+        reviewerDeadlines: dependencies.loadReviewerService ? new Map() : undefined,
+        reviewerAgentIds: new Set(),
+        reviewerTimedOut: false,
         boundaryToolUseId,
         ackHead,
         range,
@@ -1095,6 +1152,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     beforeCreation.clear();
     autonomyOverride = false;
     clearRound();
+    await captureReviewerService(ctx);
     if (!globalPrunePerformed && rootSessionFile(ctx)) {
       globalPrunePerformed = true;
       pruneCompletionState();
@@ -1105,6 +1163,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
 
   pi.on("session_shutdown", () => {
     generation += 1;
+    reviewerService = undefined;
     clearReviewerDeadlines(activeRound);
     activeRound = undefined;
   });
@@ -1193,7 +1252,6 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       return;
     }
     const facts = roundFacts(ctx, round);
-    syncReviewerDeadlines(ctx, round, facts);
     if (facts.ciRequired && !facts.ciTerminal && facts.ciMonitorSettled) {
       if (!round.ciRecoveryNoticeDelivered) {
         round.ciRecoveryNoticeDelivered = true;
@@ -1220,7 +1278,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     const laneStates = round.reviewers.map((lane) => facts.lanes[lane].state);
     if (laneStates.includes("in-flight")) return;
     if (laneStates.includes("missing") || (facts.ciRequired && !facts.ciLaunched)) {
-      if (endOfTurn && round.timedOutReviewerCalls.size === 0) clearRound();
+      if (endOfTurn && !round.reviewerTimedOut) clearRound();
       return;
     }
     if (facts.ciRequired && !facts.ciTerminal) return;
@@ -1301,10 +1359,6 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
   };
 
   pi.on("turn_end", async (event, ctx) => {
-    const active = activeRound;
-    if (active && ownsRound(ctx, active) && event.toolResults.some(result => result.toolName === "subagent")) {
-      syncReviewerDeadlines(ctx, active, roundFacts(ctx, active));
-    }
     const hasToolCall = event.message?.role === "assistant" && event.message.content.some((part) => part.type === "toolCall");
     if (event.toolResults.length > 0 || hasToolCall) revokeFixEligibility(ctx);
     if (event.outcome !== "completed") {
@@ -1350,7 +1404,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     discardUnpublishedSubmission(ctx);
     await settleRound(ctx, false);
   });
-  return { consentClone: async (event, ctx, launch, isCurrent) => {
+  return { captureReviewerService, consentClone: async (event, ctx, launch, isCurrent) => {
     if (isCurrent() && latestBoundary(event, ctx.cwd)?.classification.clone)
       await handleToolResult(event, ctx, launch, isCurrent);
   } };

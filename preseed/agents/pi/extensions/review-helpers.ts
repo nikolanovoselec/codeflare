@@ -53,7 +53,6 @@ export type TranscriptFacts = {
   fixDelivered: boolean;
   closedNotified: boolean;
   lanes: Record<ReviewLane, LaneFact>;
-  pendingReviewers: { lane: ReviewLane; toolUseId: string; agentId: string }[];
   launchIssues: ReviewLaunchIssue[];
 };
 
@@ -886,6 +885,22 @@ function reviewWindow(entry: Record<string, any>): ReviewWindow | undefined {
   return { head, range, repo, branch, prNumber, base, boundaryToolUseId, ciEvent, requiredLanes };
 }
 
+export function reviewerLaunchProblems(args: Record<string, unknown> | undefined,
+  window: { range?: string; base?: string; prNumber?: number; head?: string } | undefined, lane: ReviewLane): string[] {
+  const expectedScope = window?.range ? `review_range=${window.range}` : window?.base ? `review_base=origin/${window.base}` : undefined;
+  if (!expectedScope || !window?.prNumber || !window.head) return ["authoritative review window is unavailable"];
+  const expectedOutput = `output_file=/tmp/codeflare-pr-${window.prNumber}-${window.head.slice(0, 12)}-${lane}.md`;
+  const lines = new Set((typeof args?.prompt === "string" ? args.prompt : "").split(/\r?\n/).map(line => line.trim()));
+  return [
+    ...(args?.run_in_background === true ? [] : ["run_in_background must be true"]),
+    ...(args?.inherit_context === false ? [] : ["inherit_context must be false"]),
+    ...(args?.max_turns === undefined ? [] : ["max_turns must be omitted"]),
+    ...(lines.has("scope=diff") ? [] : ["prompt must include exact scope=diff"]),
+    ...(lines.has(expectedScope) ? [] : [`prompt must include exact ${expectedScope}`]),
+    ...(lines.has(expectedOutput) ? [] : [`prompt must include exact ${expectedOutput}`]),
+  ];
+}
+
 export function reviewTranscriptFacts(input: {
   sessionFile: string;
   entries?: Record<string, any>[];
@@ -895,9 +910,8 @@ export function reviewTranscriptFacts(input: {
   reviewHead?: string;
   activeBoundaryToolUseId?: string;
   activeTriageToolUseId?: string;
-  timedOutReviewerCalls?: ReadonlySet<string>;
+  reviewerDeadlines?: ReadonlyMap<string, { agentId: string; expiresAt: number }>;
 }): TranscriptFacts {
-  const pendingReviewers: TranscriptFacts["pendingReviewers"] = [];
   const entries = input.entries ?? readEntries(input.sessionFile);
   const successfulToolIds = new Set(entries
     .filter((entry) => entry.type === "message" && entry.message?.role === "toolResult" && entry.message?.isError !== true)
@@ -1027,33 +1041,8 @@ export function reviewTranscriptFacts(input: {
   later.forEach((entry, entryIndex) => {
     for (const call of toolCalls(entry)) {
       const lane = call.arguments?.subagent_type as ReviewLane;
-      const prompt = typeof call.arguments?.prompt === "string" ? call.arguments.prompt : "";
-      const expectedScope = window?.range
-        ? `review_range=${window.range}`
-        : window?.base ? `review_base=origin/${window.base}` : undefined;
-      const expectedOutput = window?.prNumber && window.head
-        ? `output_file=/tmp/codeflare-pr-${window.prNumber}-${window.head.slice(0, 12)}-${lane}.md`
-        : undefined;
-      const assignmentLines = new Set(prompt.split(/\r?\n/).map((line: string) => line.trim()).filter(Boolean));
-      if (call.name !== "subagent" || !input.requiredLanes.includes(lane) || input.timedOutReviewerCalls?.has(call.id)) continue;
-      if (!window || !expectedScope || !expectedOutput) {
-        if (successfulSubagentToolIds.has(call.id)) {
-          launchIssues.push({
-            toolUseId: call.id,
-            target: lane,
-            problems: ["authoritative review window is unavailable"],
-          });
-        }
-        continue;
-      }
-      const problems = [
-        ...(call.arguments?.run_in_background === true ? [] : ["run_in_background must be true"]),
-        ...(call.arguments?.inherit_context === false ? [] : ["inherit_context must be false"]),
-        ...(call.arguments?.max_turns === undefined ? [] : ["max_turns must be omitted"]),
-        ...(assignmentLines.has("scope=diff") ? [] : ["prompt must include exact scope=diff"]),
-        ...(assignmentLines.has(expectedScope) ? [] : [`prompt must include exact ${expectedScope}`]),
-        ...(assignmentLines.has(expectedOutput) ? [] : [`prompt must include exact ${expectedOutput}`]),
-      ];
+      if (call.name !== "subagent" || !input.requiredLanes.includes(lane)) continue;
+      const problems = reviewerLaunchProblems(call.arguments, window, lane);
       if (problems.length > 0) {
         if (successfulSubagentToolIds.has(call.id)) launchIssues.push({ toolUseId: call.id, target: lane, problems });
         continue;
@@ -1071,17 +1060,26 @@ export function reviewTranscriptFacts(input: {
       const launchedAgent = typeof launchResult?.message?.details?.agentId === "string"
         ? launchResult.message.details.agentId
         : undefined;
+      const deadline = input.reviewerDeadlines?.get(call.id);
+      if (input.reviewerDeadlines && (!deadline || deadline.agentId !== launchedAgent)) continue;
       const publicTerminal = launchedAgent && completedAgents.get(launchedAgent)?.lane === lane
         ? completedAgents.get(launchedAgent)
         : undefined;
-      // The subagent runtime persists completion even when no notification arrives.
-      // Credit only the agent ID issued by this exact successful public launch.
+      // A late observation can still prove an on-time finish through the exact native record.
       const recordedIndex = input.activeBranchKnown && input.entries && launchedAgent ? later.findIndex((entry, index) => index > entryIndex
         && entry.type === "custom" && entry.customType === "subagents:record"
         && entry.data?.id === launchedAgent && entry.data.type === lane
         && entry.data.status === "completed" && Number.isFinite(entry.data.completedAt)) : -1;
-      const terminalIndex = Math.min(nativeTerminal?.index ?? Infinity, publicTerminal?.index ?? Infinity,
-        recordedIndex >= 0 ? recordedIndex : Infinity);
+      const completedAt = recordedIndex >= 0 ? later[recordedIndex].data.completedAt : undefined;
+      const onTime = (index: number | undefined): number => {
+        if (index === undefined) return Infinity;
+        if (!deadline) return index;
+        // Receipt arrival alone only proves completion by that arrival time.
+        const finished = completedAt ?? Date.parse(later[index].timestamp);
+        return finished <= deadline.expiresAt ? index : Infinity;
+      };
+      const terminalIndex = Math.min(onTime(nativeTerminal?.index), onTime(publicTerminal?.index),
+        onTime(recordedIndex >= 0 ? recordedIndex : undefined));
       const failed = notifications.some((candidate) => candidate.value?.succeeded === false);
       if (Number.isFinite(terminalIndex)) {
         lanes[lane] = { state: "terminal", toolUseId: call.id };
@@ -1090,10 +1088,7 @@ export function reviewTranscriptFacts(input: {
           ? terminalIndex
           : Math.min(previousTerminal, terminalIndex));
       } else if (failed && lanes[lane].state !== "terminal") lanes[lane] = { state: "missing" };
-      else if (!failed) {
-        if (lanes[lane].state !== "terminal") lanes[lane] = { state: "in-flight", toolUseId: call.id };
-        if (launchedAgent) pendingReviewers.push({ lane, toolUseId: call.id, agentId: launchedAgent });
-      }
+      else if (!failed && lanes[lane].state !== "terminal") lanes[lane] = { state: "in-flight", toolUseId: call.id };
     }
   });
   const ci = input.ci;
@@ -1219,7 +1214,6 @@ export function reviewTranscriptFacts(input: {
     fixDelivered,
     closedNotified,
     lanes,
-    pendingReviewers,
     launchIssues,
   };
 }

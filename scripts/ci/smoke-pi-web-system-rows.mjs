@@ -998,6 +998,10 @@ const privateTail = [
   { role: 'toolResult', entryId: 'private-test-result', toolName: 'request_private_input', toolCallId: 'private-test-call',
     isError: false, content: [{ type: 'text', text: 'Private input requested' }], details: { privateInput: privateRequest } },
 ].map(message => ({ ...message, timestamp: Date.parse(created) }));
+const catchUpMarker = 'Bounded tail caught up';
+const privateCatchUpTail = [...privateTail, { role: 'user', entryId: 'bounded-catch-up', timestamp: Date.parse(created),
+  content: [{ type: 'text', text: catchUpMarker }] }];
+let privateSocketJoined = false;
 const { WebSocketServer } = stockRequire('ws');
 const triageSockets = new WebSocketServer({ noServer: true });
 const triageReport = { role: 'custom', customType: 'pr-boundary-triage-report', entryId: 'triage-report',
@@ -1206,7 +1210,8 @@ const server = createServer(async (req, res) => {
     }
     if (res.destroyed) return;
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
-      messages: [{ ...previousHistory, timestamp: Date.parse(created) }], start: 0, total: privateTail.length + 1,
+      messages: [{ ...previousHistory, timestamp: Date.parse(created) }], start: 0,
+      total: (privateSocketJoined ? privateCatchUpTail : privateTail).length + 1,
     }));
     return;
   }
@@ -1239,8 +1244,9 @@ const server = createServer(async (req, res) => {
     ] : [];
     const includesReport = messages.includes(triageReport);
     if (includesReport) reportSnapshots++;
+    const tail = privateSocketJoined ? privateCatchUpTail : privateTail;
     const page = privateHistoryFixture && snapshot === bound && prefix === attachment ?
-      { messages: privateTail, start: 1, total: privateTail.length + 1 } : { messages, start: 0, total: messages.length };
+      { messages: tail, start: 1, total: tail.length + 1 } : { messages, start: 0, total: messages.length };
     res.end(JSON.stringify({ page, status, seq: includesReport ? 5 : 0, partial: null }));
     return;
   }
@@ -2058,8 +2064,9 @@ async function verifyStockTranscriptControls(child, origin) {
       const rendered = part.shadowRoot?.querySelector('.formatted');
       return rendered?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? [rendered.innerText.trim()] : [];
     })`);
-    const waitForTail = () => until('bounded tail renders in the same conversation', messages,
-      texts => texts.includes('Latest bounded page') && !texts.includes('Earlier bounded page'));
+    const waitForTail = caughtUp => until('bounded tail renders in the same conversation', messages,
+      texts => texts.includes('Latest bounded page') && !texts.includes('Earlier bounded page')
+        && texts.includes(catchUpMarker) === caughtUp);
     const formState = () => page(`(() => {
       const form = ${formRoot};
       return { mounted: !!form, busy: form?.querySelector('section')?.getAttribute('aria-busy') === 'true',
@@ -2072,7 +2079,7 @@ async function verifyStockTranscriptControls(child, origin) {
       // A short tail can trigger stock automatic history loading immediately.
       // Hold the response until after checking the tail and the Save flow.
       earlierPage = { ...Promise.withResolvers(), requests: 0 };
-      const offset = startupEvents.length;
+      privateSocketJoined = false;
       let openSocket;
       allowTriageJoin = new Promise(resolve => { openSocket = resolve; });
       try {
@@ -2082,17 +2089,12 @@ async function verifyStockTranscriptControls(child, origin) {
           .forEach(key => sessionStorage.removeItem(key))`);
         await reload();
         milestone = 'rendering the initial bounded tail';
-        await waitForTail();
-        milestone = 'waiting for socket catch-up';
+        await waitForTail(false);
+        milestone = 'rendering the bounded tail after socket catch-up';
         openSocket();
-        // Socket join triggers a second snapshot. Let it finish before clicking,
-        // so it cannot replace the transcript renderer during Save.
-        await until('Private input reload completes the socket catch-up', () => startupEvents.slice(offset)
-          .filter(event => event.finished && event.pathname.endsWith(`/${bound}/transcript-snapshot`)).length,
-          count => count >= 2);
-        await afterRender();
-        milestone = 'rendering the bounded tail after catch-up';
-        await waitForTail();
+        // A visible row from the second snapshot proves that it was applied,
+        // not just downloaded while the initial renderer is still mounted.
+        await waitForTail(true);
       } finally {
         openSocket();
         allowTriageJoin = undefined;
@@ -2159,13 +2161,14 @@ async function verifyStockTranscriptControls(child, origin) {
     } catch {
       const view = await formState().catch(() => undefined);
       const visible = await messages().catch(() => []);
-      const history = { tail: visible.includes('Latest bounded page'), earlier: visible.includes('Earlier bounded page'),
-        earlierRequests: earlierPage?.requests ?? 0 };
+      const history = { tail: visible.includes('Latest bounded page'), catchUp: visible.includes(catchUpMarker),
+        earlier: visible.includes('Earlier bounded page'), earlierRequests: earlierPage?.requests ?? 0 };
       throw Error(`Private input qualification failed while ${milestone}: operations=${JSON.stringify(privateOperations)}; form=${JSON.stringify(view)}; history=${JSON.stringify(history)}`);
     } finally {
       earlierPage?.resolve();
       earlierPage = undefined;
       privateHistoryFixture = false;
+      privateSocketJoined = false;
       for (const socket of triageSockets.clients) socket.terminate();
     }
   }
@@ -2502,7 +2505,7 @@ server.on('upgrade', (req, socket, head) => {
   }
   void (allowTriageJoin ?? Promise.resolve()).then(() => {
     if ((!reviewTriageFixture && !privateHistoryFixture) || socket.destroyed) { socket.destroy(); return; }
-    triageSockets.handleUpgrade(req, socket, head, () => {});
+    triageSockets.handleUpgrade(req, socket, head, () => { if (privateHistoryFixture) privateSocketJoined = true; });
   });
 });
 

@@ -10,14 +10,14 @@ import { build } from 'esbuild';
 
 const extensions = fileURLToPath(new URL('../../preseed/agents/pi/extensions/', import.meta.url));
 const bundleRoot = mkdtempSync(join(tmpdir(), 'pi-review-protocol-module-'));
-let registerReviewEnforcement, PR_LOOKUP_FAILED, readCompletion, finalizeToolExposure;
+let registerReviewEnforcement, registerOperatorReviewSelector, PR_LOOKUP_FAILED, readCompletion, finalizeToolExposure;
 try {
   const output = join(bundleRoot, 'review.mjs');
   await build({
-    stdin: { contents: 'export { registerReviewEnforcement, PR_LOOKUP_FAILED } from "./review-enforcement.ts"; export { readCompletion } from "./review-completion-state.ts";', resolveDir: extensions },
+    stdin: { contents: 'export { registerReviewEnforcement, PR_LOOKUP_FAILED } from "./review-enforcement.ts"; export { readCompletion } from "./review-completion-state.ts"; export { registerOperatorReviewSelector } from "./operator-review-selector.ts";', resolveDir: extensions },
     bundle: true, platform: 'node', format: 'esm', outfile: output, logLevel: 'silent',
   });
-  ({ registerReviewEnforcement, PR_LOOKUP_FAILED, readCompletion } = await import(pathToFileURL(output).href));
+  ({ registerReviewEnforcement, registerOperatorReviewSelector, PR_LOOKUP_FAILED, readCompletion } = await import(pathToFileURL(output).href));
   // Separate bundles model extension loaders that do not share module instances.
   const finalizer = join(bundleRoot, 'finalizer.mjs');
   await build({ entryPoints: [join(extensions, 'zz-tool-exposure-finalizer.ts')],
@@ -53,7 +53,7 @@ function fixture(t) {
   const identity = { gitHost: 'github.com', repository: 'owner/repo', pr: 42, branch: 'feature', base: 'main', head: 'a'.repeat(40) };
   const stateRoot = join(home, '.codeflare/review-state/v1');
   const f = { home, repo, sessionFile, entries, identity, stateRoot };
-  f.application = (overrides = {}) => {
+  f.application = (overrides = {}, applicability) => {
     const handlers = new Map();
     const messages = [];
     const prompts = [];
@@ -80,14 +80,16 @@ function fixture(t) {
       sessionManager: { getSessionFile: () => sessionFile, getHeader: () => ({}), getBranch: () => entries, getEntries: () => entries },
       ui: { select: async (title, options) => { prompts.push({ title, options }); return undefined; }, notify() {} },
     };
-    registerReviewEnforcement(pi, {
+    const dependencies = {
       checkoutClean: async () => true,
       queryHead: async () => identity.head,
       queryBranch: async () => identity.branch,
       queryRepository: async () => ({ gitHost: identity.gitHost, repository: identity.repository }),
       queryPr: async () => ({ state: 'OPEN', baseRefName: identity.base, headRefOid: identity.head, headRefName: identity.branch, number: identity.pr }),
       headRetryDelaysMs: [0], ...overrides,
-    });
+    };
+    if (applicability) registerOperatorReviewSelector(pi, { applicability, local: localPi => registerReviewEnforcement(localPi, dependencies), remote() {} });
+    else registerReviewEnforcement(pi, dependencies);
     finalizeToolExposure(pi, () => undefined);
     const emit = async (name, event = {}) => {
       let result;
@@ -144,52 +146,104 @@ function fixture(t) {
   return f;
 }
 
-test('REQ-AGENT-170: a 15-minute reviewer deadline alerts root and keeps incomplete review gated', async t => {
+test('REQ-AGENT-053: a queued reviewer times out before a blocked sibling finishes', async t => {
   const f = fixture(t);
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000 });
   const records = new Map();
   const aborted = [];
-  const app = f.application({ loadReviewerService: async () => ({
-    getRecord: id => records.get(id),
-    abort: id => { aborted.push(id); records.get(id).status = 'stopped'; return true; },
-  }) });
+  const root = { getRecord: id => records.get(id), abort: id => {
+    aborted.push(id);
+    records.get(id).status = 'stopped'; // Cancellation is not yet settlement.
+    return true;
+  } };
+  let published = root;
+  const app = f.application({ loadReviewerService: async () => published }, async event =>
+    event.toolName === 'bash' ? 'local' : 'none');
   await app.emit('session_start');
+  published = { getRecord: () => undefined, abort: () => assert.fail('child manager must not cancel root reviewers') };
   await app.emit('tool_result', f.push('review-timeout'));
   await app.emit('agent_end');
   const plan = app.messages.find(message => message.customType === 'pr-boundary-launch-plan');
   f.terminal(plan);
-  const lane = plan.details.requiredLanes[0];
+  const [lane, ...healthyLanes] = plan.details.requiredLanes;
+  const launch = async (target, callId, agentId, { initial = false, blocked = false } = {}) => {
+    const original = `${plan.details.boundaryToolUseId}-${target}`;
+    const call = f.entries.flatMap(entry => entry.message?.content ?? []).find(part => part.id === original);
+    const input = call.arguments;
+    const event = { toolName: 'subagent', toolCallId: callId, input };
+    assert.equal((await app.emit('tool_call', event))?.block === true, blocked);
+    if (blocked) return;
+    records.set(agentId, { status: 'queued', type: target, startedAt: Date.now() });
+    const details = { agentId, subagentType: target, status: 'background' };
+    await app.emit('tool_result', { ...event, details, isError: false });
+    if (initial) f.entries.find(entry => entry.message?.toolCallId === original).message.details = details;
+    else f.entries.push(
+      { type: 'message', message: { role: 'assistant', content: [{ ...call, id: callId }] } },
+      { type: 'message', message: { role: 'toolResult', toolName: 'subagent', toolCallId: callId, details } },
+    );
+  };
+  const finish = (target, agentId, status, completedAt = Date.now()) => {
+    Object.assign(records.get(agentId), { status, completedAt });
+    f.entries.push({ type: 'custom', customType: 'subagents:record', data: { id: agentId, type: target, status, completedAt } });
+  };
   const callId = `${plan.details.boundaryToolUseId}-${lane}`;
-  const launch = f.entries.find(entry => entry.message?.toolCallId === callId);
-  launch.message.details = { agentId: 'stalled-reviewer', subagentType: lane, status: 'background' };
-  const done = f.entries.findIndex(entry => entry.customType === 'subagent-notification' && entry.content.includes(`<tool-use-id>${callId}</tool-use-id>`));
-  const [lateCompletion] = f.entries.splice(done, 1);
-  records.set('stalled-reviewer', { status: 'running', type: lane });
-  records.set('independent-ci', { status: 'running', type: 'ci-monitor' });
-  await app.turn([launch.message]);
+  const notification = f.entries.findIndex(entry => entry.customType === 'subagent-notification' && entry.content.includes(`<tool-use-id>${callId}</tool-use-id>`));
+  f.entries.splice(notification, 1);
+  await launch(lane, callId, 'stalled', { initial: true });
+  for (const healthy of healthyLanes) {
+    await launch(healthy, `${plan.details.boundaryToolUseId}-${healthy}`, healthy, { initial: true });
+    finish(healthy, healthy, 'completed');
+  }
+  await launch(lane, 'overlap', 'overlap', { blocked: true });
   t.mock.timers.tick(899_999);
+  Object.assign(records.get('stalled'), { status: 'running', startedAt: Date.now() });
   assert.deepEqual(aborted, []);
   t.mock.timers.tick(1);
-  assert.deepEqual(aborted, ['stalled-reviewer']);
+  assert.deepEqual(aborted, ['stalled']);
   const notice = app.messages.find(message => message.content?.includes('timed out'));
   assert.ok(notice?.display && notice.options.triggerTurn);
   assert.ok(notice.content.includes('#42') && notice.content.includes(plan.details.head) && notice.content.includes(lane));
-  f.entries.push(lateCompletion);
+  await launch(lane, 'premature', 'premature', { blocked: true });
+  await launch(healthyLanes[0], 'healthy-duplicate', 'healthy-duplicate', { blocked: true });
+  finish(lane, 'stalled', 'completed', Date.now() + 1);
   await app.submit({ expectError: true });
-  assert.notEqual(f.status(), 'complete');
-  assert.ok(!app.messages.some(message => message.customType === 'pr-boundary-fix-follow-up'));
-
-  const originalCall = f.entries.flatMap(entry => entry.message?.content ?? []).find(part => part.id === callId);
-  const replacementId = `${callId}-replacement`;
-  f.entries.push(
-    { type: 'message', message: { role: 'assistant', content: [{ ...originalCall, id: replacementId }] } },
-    { type: 'message', message: { ...launch.message, toolCallId: replacementId,
-      details: { ...launch.message.details, agentId: 'replacement-reviewer' } } },
-    { ...lateCompletion, content: lateCompletion.content.replace(callId, replacementId) },
-  );
+  await launch(lane, 'replacement', 'replacement');
+  await launch(lane, 'replacement-duplicate', 'replacement-duplicate', { blocked: true });
+  finish(lane, 'replacement', 'completed');
   await app.submit();
   await app.turn();
   assert.equal(f.status(), 'complete', 'an exact replacement can complete the round without restarting CI');
+});
+
+test('REQ-AGENT-053: completion credit uses finish time rather than timer callback order', async t => {
+  for (const late of [false, true]) await t.test(late ? 'overdue' : 'on time', async t => {
+    const f = fixture(t);
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000 });
+    const records = new Map();
+    const app = f.application({ loadReviewerService: async () => ({ getRecord: id => records.get(id),
+      abort: () => assert.fail('completed runs must not be aborted') }) });
+    await app.emit('session_start');
+    await app.emit('tool_result', f.push('finish-cutoff'));
+    await app.emit('agent_end');
+    const plan = app.messages.find(message => message.customType === 'pr-boundary-launch-plan');
+    f.terminal(plan);
+    for (const [index, lane] of plan.details.requiredLanes.entries()) {
+      const toolCallId = `${plan.details.boundaryToolUseId}-${lane}`;
+      const input = f.entries.flatMap(entry => entry.message?.content ?? []).find(part => part.id === toolCallId).arguments;
+      assert.equal((await app.emit('tool_call', { toolName: 'subagent', toolCallId, input }))?.block, undefined);
+      const details = { agentId: lane, subagentType: lane, status: 'background' };
+      await app.emit('tool_result', { toolName: 'subagent', toolCallId, input, details, isError: false });
+      f.entries.find(entry => entry.message?.toolCallId === toolCallId).message.details = details;
+      const completedAt = late && index === 0 ? 901_001 : 900_999;
+      const record = { id: lane, type: lane, status: 'completed', completedAt };
+      records.set(lane, record);
+      f.entries.push({ type: 'custom', customType: 'subagents:record', data: record });
+    }
+    t.mock.timers.setTime(901_002); // Wall time moved past the cutoff without running timers.
+    await app.submit({ expectError: late });
+    await app.turn();
+    assert.equal(f.status() === 'complete', !late);
+  });
 });
 
 test('REQ-AGENT-170/214: the finalizer exposes triage only in the owning root round', async t => {

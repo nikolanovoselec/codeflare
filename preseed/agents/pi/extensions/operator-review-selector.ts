@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
+import type { SessionContext } from './capability-helpers';
 import { createReviewEnforcement, successful, type ReviewEnforcementController } from './review-enforcement';
 import { createOperatorReviewRemote, githubRepository, type OperatorReviewRemoteController } from './operator-review-remote';
 import { compoundRestPrCandidate, findGitRoot, recallActiveRepo, resolveShellInvocationRepo, shellInvocations, type ShellInvocation } from './active-repo-memory';
@@ -46,6 +47,17 @@ export function registerOperatorReviewSelector(pi: SelectorPi, dependencies: Dep
   let unavailableReported = false;
   let selectionEpoch = 0;
   const dispatch = async (name: string, event: unknown, ctx: unknown) => {
+    if (name === 'session_start' && local) await local.captureReviewerService?.(ctx as SessionContext);
+    // Reviewer preflight can block; successful launch receipts arrive per tool,
+    // even if another tool in the same batch has not finished.
+    if ((event as { toolName?: string })?.toolName === 'subagent'
+      && (name === 'tool_call' || name === 'tool_result' || name === 'tool_execution_end')) {
+      for (const handler of handlers.local.get(name) ?? []) {
+        const result = await handler(event, ctx);
+        if (result !== undefined) return result;
+      }
+      return;
+    }
     // Attempted commands are not completed Git transitions. Preserve pre-tool guards.
     if (name === 'tool_result' && !successful(event)) return;
     if (name === 'session_shutdown') selectionEpoch += 1;
