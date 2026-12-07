@@ -62,6 +62,23 @@ test('REQ-MEM-044: rclone pulls and writes only the four fixed master objects', 
   assert.equal(readFileSync(f.path(root + 'other.md'), 'utf8'), 'Untouched');
 });
 
+test('REQ-MEM-044: changed or missing master readback leaves the local master intact', async t => {
+  const f = fixture(t);
+  const file = 'global/MEMORY.md';
+  const key = master(file);
+  const local = join(f.home, key);
+  const signal = AbortSignal.timeout(15_000);
+  await f.storage.writeMaster(file, Buffer.from('Validated master.'), signal);
+
+  f.put(key, 'Different remote bytes.');
+  assert.equal(Buffer.from(await f.storage.readMaster(file, signal)).toString(), 'Different remote bytes.');
+  assert.equal(readFileSync(local, 'utf8'), 'Validated master.');
+
+  rmSync(f.path(key));
+  assert.equal(await f.storage.readMaster(file, signal), null);
+  assert.equal(readFileSync(local, 'utf8'), 'Validated master.');
+});
+
 test('REQ-MEM-044: failed structural repair leaves fixed local masters untouched', async t => {
   const f = fixture(t);
   for (const file of files) {
@@ -69,15 +86,20 @@ test('REQ-MEM-044: failed structural repair leaves fixed local masters untouched
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, `Local ${file}`);
   }
+  let repairFeedback;
   const outcome = await f.run(f.source, input => stageHermesCandidates({ ...input,
     openAgent: ({ file, master: current, edit }) => ({ async run(correction) {
       if (file !== 'global/MEMORY.md') return;
-      if (correction) throw new Error('Synthetic repair failure');
+      if (correction) {
+        repairFeedback = correction;
+        throw new Error('Synthetic repair failure');
+      }
       assert.equal(current, 'Peer fact.');
       edit(null, 'bad\0entry');
     }, close() {} }),
   }));
   assert.deepEqual(outcome, { status: 'pending' });
+  assert.match(repairFeedback ?? '', /Invalid Hermes Markdown/);
   for (const file of files) assert.equal(readFileSync(join(f.home, master(file)), 'utf8'), `Local ${file}`);
   assert.equal(readFileSync(f.path(master('global/MEMORY.md')), 'utf8'), 'Peer fact.');
   assert.throws(() => readFileSync(f.path(master('global/USER.md'))), { code: 'ENOENT' });

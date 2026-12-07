@@ -366,7 +366,7 @@ Setup and Administration configuration remains in [Setup](setup.md); tier behavi
 
 **Dependencies:** [REQ-ENTERPRISE-004](#req-enterprise-004-outbound-interception-llm-routing-to-customer-ai-gateway), [REQ-ENTERPRISE-090](#req-enterprise-090-native-pi-forwarding-under-current-administration-permission)
 
-**Verification:** Automated: [headless inference](../../host/__tests__/hermes-shutdown-inference.test.js), [file-agent staging and structural repair](../../host/__tests__/hermes-merge-storage.test.js), [merge deadline](../../host/__tests__/hermes-shutdown-merge.test.js), [Gateway route refusal](../../src/__tests__/llm-interceptor.test.ts), [lifecycle handoff](../../src/__tests__/routes/session-shutdown.test.ts)
+**Verification:** Automated: [shared inference routing and cancellation helper](../../host/__tests__/hermes-shutdown-inference.test.js), [runtime file-agent routing, staging, and structural repair](../../host/__tests__/hermes-merge-storage.test.js), [staged file-agent cancellation and merge deadline](../../host/__tests__/hermes-shutdown-merge.test.js), [Gateway route refusal](../../src/__tests__/llm-interceptor.test.ts), [lifecycle handoff](../../src/__tests__/routes/session-shutdown.test.ts)
 
 **Status:** Planned
 
