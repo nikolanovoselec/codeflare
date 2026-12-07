@@ -457,6 +457,17 @@ try {
   assertTextSize(editor.querySelector('footer[data-mode="shell"] .mode-hint'), 'composer shell hint');
   view.dispatch({ changes: { from: 0, to: view.state.doc.length } });
   await composer.updateComplete;
+  composer.attachments = [{ id: 'fixture-file', kind: 'file', name: 'notes.txt', mimeType: 'text/plain', data: 'eA==', size: 1 }];
+  composer.attachmentError = 'Fixture read failure';
+  composer.chipError = { kind: 'retry' };
+  await composer.updateComplete;
+  assertTextSize(editor.querySelector('.attachment-file-name'), 'attachment filename');
+  assertTextSize(editor.querySelector('.attachment-error'), 'attachment error');
+  assertTextSize(editor.querySelector('.chip-error'), 'prompt-chip error');
+  composer.attachments = [];
+  composer.attachmentError = undefined;
+  composer.chipError = undefined;
+  await composer.updateComplete;
   const notices = document.body.appendChild(document.createElement('session-notices-panel'));
   notices.status = { ...typeStatus, warnings: [{ severity: 'warning', message: 'Fixture notice', source: 'Pi', path: '/fixture/file' }] };
   await notices.updateComplete;

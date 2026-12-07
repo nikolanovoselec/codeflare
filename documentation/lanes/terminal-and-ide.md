@@ -332,7 +332,9 @@ For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-tran
 
 For [REQ-AGENT-314](../../sdd/spec/agents.md#req-agent-314-chat-composer-branding), the empty composer displays “What would you like to do?” and exposes the same accessible hint and the name “Message Codeflare”.
 
-Start with an empty, focused editor for each trigger: `/`, `@`, `@` followed by a space, and `#`. Verify the command, tracked-file, all-file, and model completion lists respectively. Clear the unsent draft between checks.
+In a disposable Git workspace, use one tracked and one untracked, non-ignored file with the same name prefix. From an empty focused editor, type `@` and that prefix. Only the tracked file should appear.
+
+Clear the draft and repeat with `@` followed by a space and the same prefix. Both files should appear. From an empty focused editor, check `/` for commands and `#` for models. Clear the draft after each check.
 
 #### Check Code startup questions
 

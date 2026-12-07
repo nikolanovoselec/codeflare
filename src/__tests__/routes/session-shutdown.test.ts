@@ -1706,23 +1706,28 @@ it.each(['first diagnostic write', 'terminal transition'] as const)('REQ-SESSION
     A.save.release('saved'); A.merge.release('default-model'); A.exit.release();
     await expectAccepted(f.stop(a));
     await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-      status: 'stopped', shutdownPhase: 'memory-not-merged', mergeFailure: 'default-model',
+      status: 'stopped', shutdownPhase: 'memory-not-merged',
     }));
+    const ownerBatchStatus = (await f.batch())[a];
+    expect(ownerBatchStatus).not.toHaveProperty('mergeDiagnostic');
+    expect(ownerBatchStatus).not.toHaveProperty('mergeFailure');
     const stopped = await repository.getSession(f.owner, a);
     const status = await f.app().request(`${f.path(a)}/status`);
     expect(status.status).toBe(200);
     const ownerStatus = await status.json() as { session: { sessionId: string } };
     expect(ownerStatus).toMatchObject({
-      session: { sessionId: a }, status: 'stopped', shutdownPhase: 'memory-not-merged', mergeFailure: 'default-model',
+      session: { sessionId: a }, status: 'stopped', shutdownPhase: 'memory-not-merged',
     });
     expect(ownerStatus).not.toHaveProperty('mergeDiagnostic');
+    expect(ownerStatus).not.toHaveProperty('mergeFailure');
     expect(ownerStatus.session).not.toHaveProperty('mergeDiagnostic');
     expect(ownerStatus.session).not.toHaveProperty('shutdown');
     const catalog = await f.app().request('/api/sessions');
     const { sessions } = await catalog.json() as { sessions: { id: string }[] };
     const listed = sessions.find(session => session.id === a);
-    expect(listed).toBeDefined();
+    expect(listed).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged' });
     expect(listed).not.toHaveProperty('mergeDiagnostic');
+    expect(listed).not.toHaveProperty('mergeFailure');
     expect((await f.app(f.other).request(`${f.path(a)}/status`)).status).toBe(404);
     const failureEvents = () => errors.mock.calls.flatMap(([entry]) => {
       if (typeof entry !== 'string') return [];
@@ -1746,8 +1751,9 @@ it.each(['first diagnostic write', 'terminal transition'] as const)('REQ-SESSION
     A.retryResult.release('default-model');
     B.save.release('saved'); B.exit.release();
     await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-      status: 'stopped', generation: 2, mergeFailure: 'default-model',
+      status: 'stopped', generation: 2, shutdownPhase: 'memory-not-merged',
     }));
+    expect((await f.batch())[a]).not.toHaveProperty('mergeFailure');
     expect(A.retryLaunch).toEqual({ attemptGeneration: '2', sourceGeneration: '1' });
     expect(A.mergeRequest).toMatchObject({ intent: stopped!.shutdown!.intent, snapshotId });
     expect([...failedGenerations]).toEqual([1, 2]);
