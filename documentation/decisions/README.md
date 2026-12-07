@@ -3125,7 +3125,7 @@ Because `--server-base-path` makes OpenVSCode base-path native, the Worker and h
 
 **Category:** Agents
 
-**Status:** Partially superseded by [AD144](#ad144-user-scoped-review-completion-uses-marker-or-dialog-ingress) on 2026-08-27 for persisted boundary/checkpoint recovery, clone-local acknowledgement, and bypass state. Parallel visible reviewers plus triage-before-FIX remain accepted. The historical notification-only rule below is superseded by [REQ-AGENT-053 AC2](../../sdd/spec/agents.md#req-agent-053-pi-native-review-result-correlation). [REQ-AGENT-170](../../sdd/spec/agents.md#req-agent-170-joint-review-and-ci-triage) supersedes AD98’s tool-free assistant table with a structured Pi submission.
+**Status:** Partially superseded by [AD144](#ad144-user-scoped-review-completion-uses-marker-or-dialog-ingress) on 2026-08-27 for persisted boundary/checkpoint recovery, clone-local acknowledgement, and bypass state. Parallel visible reviewers plus triage-before-FIX remain accepted. [REQ-AGENT-053 AC2, AC3, and AC7](../../sdd/spec/agents.md#req-agent-053-pi-native-review-result-correlation) supersede the historical notification-only rule and indefinite local reviewer wait below with on-time evidence, a 15-minute deadline, and same-lane replacement after native settlement. [REQ-AGENT-170](../../sdd/spec/agents.md#req-agent-170-joint-review-and-ci-triage) supersedes AD98’s tool-free assistant table with a structured Pi submission.
 
 **Supersedes:** [AD76](#ad76-durable-review-lanes-run-as-detached-headless-pi-processes), [AD80](#ad80-pi-pr-boundary-merge-gate-is-report-only-and-defended-in-depth)
 

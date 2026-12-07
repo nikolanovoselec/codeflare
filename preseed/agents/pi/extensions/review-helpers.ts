@@ -890,14 +890,15 @@ export function reviewerLaunchProblems(args: Record<string, unknown> | undefined
   const expectedScope = window?.range ? `review_range=${window.range}` : window?.base ? `review_base=origin/${window.base}` : undefined;
   if (!expectedScope || !window?.prNumber || !window.head) return ["authoritative review window is unavailable"];
   const expectedOutput = `output_file=/tmp/codeflare-pr-${window.prNumber}-${window.head.slice(0, 12)}-${lane}.md`;
-  const lines = new Set((typeof args?.prompt === "string" ? args.prompt : "").split(/\r?\n/).map(line => line.trim()));
+  const lines = (typeof args?.prompt === "string" ? args.prompt : "").split(/\r?\n/).map(line => line.trim());
+  const outputs = lines.filter(line => /^output_file\s*=/i.test(line));
   return [
     ...(args?.run_in_background === true ? [] : ["run_in_background must be true"]),
     ...(args?.inherit_context === false ? [] : ["inherit_context must be false"]),
     ...(args?.max_turns === undefined ? [] : ["max_turns must be omitted"]),
-    ...(lines.has("scope=diff") ? [] : ["prompt must include exact scope=diff"]),
-    ...(lines.has(expectedScope) ? [] : [`prompt must include exact ${expectedScope}`]),
-    ...(lines.has(expectedOutput) ? [] : [`prompt must include exact ${expectedOutput}`]),
+    ...(lines.includes("scope=diff") ? [] : ["prompt must include exact scope=diff"]),
+    ...(lines.includes(expectedScope) ? [] : [`prompt must include exact ${expectedScope}`]),
+    ...(outputs.length === 1 && outputs[0] === expectedOutput ? [] : [`prompt must include exactly one output assignment: ${expectedOutput}`]),
   ];
 }
 

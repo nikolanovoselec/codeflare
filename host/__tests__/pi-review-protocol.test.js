@@ -147,76 +147,103 @@ function fixture(t) {
 }
 
 test('REQ-AGENT-053: a queued reviewer times out before a blocked sibling finishes', async t => {
-  const f = fixture(t);
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000 });
-  const records = new Map();
-  const aborted = [];
-  const root = { getRecord: id => records.get(id), abort: id => {
-    aborted.push(id);
-    records.get(id).status = 'stopped'; // Cancellation is not yet settlement.
-    return true;
-  } };
-  let published = root;
-  const app = f.application({ loadReviewerService: async () => published }, async event =>
-    event.toolName === 'bash' ? 'local' : 'none');
-  await app.emit('session_start');
-  published = { getRecord: () => undefined, abort: () => assert.fail('child manager must not cancel root reviewers') };
-  await app.emit('tool_result', f.push('review-timeout'));
-  await app.emit('agent_end');
-  const plan = app.messages.find(message => message.customType === 'pr-boundary-launch-plan');
-  f.terminal(plan);
-  const [lane, ...healthyLanes] = plan.details.requiredLanes;
-  const launch = async (target, callId, agentId, { initial = false, blocked = false } = {}) => {
-    const original = `${plan.details.boundaryToolUseId}-${target}`;
-    const call = f.entries.flatMap(entry => entry.message?.content ?? []).find(part => part.id === original);
-    const input = call.arguments;
-    const event = { toolName: 'subagent', toolCallId: callId, input };
-    assert.equal((await app.emit('tool_call', event))?.block === true, blocked);
-    if (blocked) return;
-    records.set(agentId, { status: 'queued', type: target, startedAt: Date.now() });
-    const details = { agentId, subagentType: target, status: 'background' };
-    await app.emit('tool_result', { ...event, details, isError: false });
-    if (initial) f.entries.find(entry => entry.message?.toolCallId === original).message.details = details;
-    else f.entries.push(
-      { type: 'message', message: { role: 'assistant', content: [{ ...call, id: callId }] } },
-      { type: 'message', message: { role: 'toolResult', toolName: 'subagent', toolCallId: callId, details } },
-    );
-  };
-  const finish = (target, agentId, status, completedAt = Date.now()) => {
-    Object.assign(records.get(agentId), { status, completedAt });
-    f.entries.push({ type: 'custom', customType: 'subagents:record', data: { id: agentId, type: target, status, completedAt } });
-  };
-  const callId = `${plan.details.boundaryToolUseId}-${lane}`;
-  const notification = f.entries.findIndex(entry => entry.customType === 'subagent-notification' && entry.content.includes(`<tool-use-id>${callId}</tool-use-id>`));
-  f.entries.splice(notification, 1);
-  await launch(lane, callId, 'stalled', { initial: true });
-  for (const healthy of healthyLanes) {
-    await launch(healthy, `${plan.details.boundaryToolUseId}-${healthy}`, healthy, { initial: true });
-    finish(healthy, healthy, 'completed');
-  }
-  await launch(lane, 'overlap', 'overlap', { blocked: true });
-  t.mock.timers.tick(899_999);
-  Object.assign(records.get('stalled'), { status: 'running', startedAt: Date.now() });
-  assert.deepEqual(aborted, []);
-  t.mock.timers.tick(1);
-  assert.deepEqual(aborted, ['stalled']);
-  const notice = app.messages.find(message => message.content?.includes('timed out'));
-  assert.ok(notice?.display && notice.options.triggerTurn);
-  assert.ok(notice.content.includes('#42') && notice.content.includes(plan.details.head) && notice.content.includes(lane));
-  await launch(lane, 'premature', 'premature', { blocked: true });
-  await launch(healthyLanes[0], 'healthy-duplicate', 'healthy-duplicate', { blocked: true });
-  finish(lane, 'stalled', 'completed', Date.now() + 1);
-  await app.submit({ expectError: true });
-  await launch(lane, 'replacement', 'replacement');
-  await launch(lane, 'replacement-duplicate', 'replacement-duplicate', { blocked: true });
-  finish(lane, 'replacement', 'completed');
-  await app.submit();
-  await app.turn();
-  assert.equal(f.status(), 'complete', 'an exact replacement can complete the round without restarting CI');
+  for (const startsRunning of [false, true]) await t.test(startsRunning ? 'moves from queued to running' : 'still queued at expiry', async t => {
+    const f = fixture(t);
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000 });
+    const records = new Map();
+    const aborted = [];
+    const root = { getRecord: id => records.get(id), abort: id => {
+      aborted.push(id);
+      records.get(id).status = 'stopped'; // Cancellation is not yet settlement.
+      return true;
+    } };
+    let published = root;
+    const app = f.application({ loadReviewerService: async () => published }, async event =>
+      event.toolName === 'bash' ? 'local' : 'none');
+    await app.emit('session_start');
+    published = { getRecord: () => undefined, abort: () => assert.fail('child manager must not cancel root reviewers') };
+    await app.emit('tool_result', f.push('review-timeout'));
+    await app.emit('agent_end');
+    const plan = app.messages.find(message => message.customType === 'pr-boundary-launch-plan');
+    f.terminal(plan);
+    const [lane, ...healthyLanes] = plan.details.requiredLanes;
+    const launch = async (target, callId, agentId, { initial = false, blocked = false, prompt } = {}) => {
+      const original = `${plan.details.boundaryToolUseId}-${target}`;
+      const call = f.entries.flatMap(entry => entry.message?.content ?? []).find(part => part.id === original);
+      const input = prompt === undefined ? call.arguments : { ...call.arguments, prompt };
+      const event = { toolName: 'subagent', toolCallId: callId, input };
+      assert.equal((await app.emit('tool_call', event))?.block === true, blocked);
+      if (blocked) return;
+      records.set(agentId, { status: 'queued', type: target, startedAt: Date.now() });
+      const details = { agentId, subagentType: target, status: 'background' };
+      await app.emit('tool_result', { ...event, details, isError: false });
+      if (initial) f.entries.find(entry => entry.message?.toolCallId === original).message.details = details;
+      else f.entries.push(
+        { type: 'message', message: { role: 'assistant', content: [{ ...call, id: callId }] } },
+        { type: 'message', message: { role: 'toolResult', toolName: 'subagent', toolCallId: callId, details } },
+      );
+    };
+    const finish = (target, agentId, status, completedAt = Date.now()) => {
+      Object.assign(records.get(agentId), { status, completedAt });
+      f.entries.push({ type: 'custom', customType: 'subagents:record', data: { id: agentId, type: target, status, completedAt } });
+    };
+    const callId = `${plan.details.boundaryToolUseId}-${lane}`;
+    const notification = f.entries.findIndex(entry => entry.customType === 'subagent-notification' && entry.content.includes(`<tool-use-id>${callId}</tool-use-id>`));
+    f.entries.splice(notification, 1);
+    await launch(lane, callId, 'stalled', { initial: true });
+    await launch(lane, 'overlap', 'overlap', { blocked: true });
+    const assignments = target => f.entries.flatMap(entry => entry.message?.content ?? [])
+      .find(part => part.id === `${plan.details.boundaryToolUseId}-${target}`).arguments.prompt;
+    await launch(healthyLanes[0], 'wrong-report', 'wrong-report', { blocked: true, prompt: assignments(lane) });
+    const secondOutput = assignments(lane).split('\n').at(-1);
+    await launch(healthyLanes[0], 'conflicting-report', 'conflicting-report', {
+      blocked: true, prompt: `${assignments(healthyLanes[0])}\n${secondOutput}`,
+    });
+    for (const healthy of healthyLanes) {
+      await launch(healthy, `${plan.details.boundaryToolUseId}-${healthy}`, healthy, { initial: true });
+      finish(healthy, healthy, 'completed');
+    }
+    let siblingFinished = false;
+    const pendingSibling = Promise.withResolvers();
+    const resultIndex = f.entries.findIndex(entry => entry.message?.toolCallId === callId);
+    const [unpublished] = f.entries.splice(resultIndex, 1);
+    // Model Pi's parallel batch: tool_result fires per tool, but result entries
+    // are not published to the branch until the unfinished sibling has returned.
+    const batch = pendingSibling.promise.then(async () => {
+      await app.emit('tool_result', { toolName: 'bash', toolCallId: 'sibling', input: { command: 'pwd' }, isError: false });
+      siblingFinished = true;
+      f.entries.splice(resultIndex, 0, unpublished);
+      await app.turn([unpublished.message]);
+    });
+    await app.emit('tool_execution_start', { toolName: 'bash', toolCallId: 'sibling', args: { command: 'pwd' } });
+    t.mock.timers.tick(899_999);
+    if (startsRunning) Object.assign(records.get('stalled'), { status: 'running', startedAt: Date.now() });
+    assert.deepEqual(aborted, []);
+    t.mock.timers.tick(1);
+    assert.deepEqual(aborted, ['stalled']);
+    assert.equal(siblingFinished, false);
+    assert.ok(!f.entries.some(entry => entry.message?.toolCallId === callId));
+    pendingSibling.resolve();
+    await batch;
+    const notice = app.messages.find(message => message.content?.includes('timed out'));
+    assert.ok(notice?.display && notice.options.triggerTurn);
+    assert.ok(notice.content.includes('#42') && notice.content.includes(plan.details.head) && notice.content.includes(lane));
+    await launch(lane, 'premature', 'premature', { blocked: true });
+    await launch(healthyLanes[0], 'healthy-duplicate', 'healthy-duplicate', { blocked: true });
+    finish(lane, 'stalled', 'completed', Date.now() + 1);
+    await app.submit({ expectError: true });
+    await launch(lane, 'replacement', 'replacement');
+    await launch(lane, 'replacement-duplicate', 'replacement-duplicate', { blocked: true });
+    finish(lane, 'replacement', 'completed');
+    await app.submit();
+    await app.turn();
+    assert.equal(f.status(), 'complete', 'an exact replacement can complete the round without restarting CI');
+  });
 });
 
 test('REQ-AGENT-053: completion credit uses finish time rather than timer callback order', async t => {
-  for (const late of [false, true]) await t.test(late ? 'overdue' : 'on time', async t => {
+  for (const outcome of ['on time', 'overdue success', 'overdue failure']) await t.test(outcome, async t => {
+    const late = outcome !== 'on time';
     const f = fixture(t);
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000 });
     const records = new Map();
@@ -235,14 +262,37 @@ test('REQ-AGENT-053: completion credit uses finish time rather than timer callba
       await app.emit('tool_result', { toolName: 'subagent', toolCallId, input, details, isError: false });
       f.entries.find(entry => entry.message?.toolCallId === toolCallId).message.details = details;
       const completedAt = late && index === 0 ? 901_001 : 900_999;
-      const record = { id: lane, type: lane, status: 'completed', completedAt };
+      const status = outcome === 'overdue failure' && index === 0 ? 'error' : 'completed';
+      const record = { id: lane, type: lane, status, completedAt };
+      if (status === 'error') {
+        const notice = f.entries.find(entry => entry.customType === 'subagent-notification' && entry.content.includes(`<tool-use-id>${toolCallId}</tool-use-id>`));
+        notice.content = notice.content.replace('<status>Done</status>', '<status>Failed</status>');
+      }
       records.set(lane, record);
       f.entries.push({ type: 'custom', customType: 'subagents:record', data: record });
     }
     t.mock.timers.setTime(901_002); // Wall time moved past the cutoff without running timers.
-    await app.submit({ expectError: late });
+    if (outcome === 'overdue failure') {
+      await app.emit('agent_end');
+      t.mock.timers.tick(1);
+      assert.equal(app.messages.filter(message => message.content?.includes('timed out')).length, 1);
+      await app.submit({ expectError: true });
+      const lane = plan.details.requiredLanes[0];
+      const originalCall = f.entries.flatMap(entry => entry.message?.content ?? [])
+        .find(part => part.id === `${plan.details.boundaryToolUseId}-${lane}`);
+      const args = { toolName: 'subagent', toolCallId: 'failed-reviewer-replacement', input: originalCall.arguments };
+      assert.equal((await app.emit('tool_call', args))?.block, undefined);
+      const details = { agentId: 'replacement', subagentType: lane, status: 'background' };
+      await app.emit('tool_result', { ...args, details, isError: false });
+      f.entries.push(
+        { type: 'message', message: { role: 'assistant', content: [{ ...originalCall, id: args.toolCallId }] } },
+        { type: 'message', message: { role: 'toolResult', toolName: 'subagent', toolCallId: args.toolCallId, details } },
+        { type: 'custom', customType: 'subagents:record', data: { id: 'replacement', type: lane, status: 'completed', completedAt: Date.now() } },
+      );
+    }
+    await app.submit({ expectError: outcome === 'overdue success' });
     await app.turn();
-    assert.equal(f.status() === 'complete', !late);
+    assert.equal(f.status() === 'complete', outcome !== 'overdue success');
   });
 });
 
