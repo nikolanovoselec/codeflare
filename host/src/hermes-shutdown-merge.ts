@@ -15,7 +15,7 @@ type MergeResult = { status: 'pending' | 'skipped' } | { status: 'merged'; recei
 type MergeStage = 'snapshot-read' | 'delta-validation' | 'master-read' | 'inference' | 'candidate-validation' | 'master-write' | 'master-readback';
 type InferenceStage = 'inference-edit' | 'inference-repair' | 'inference-verify' | 'inference-recheck';
 type VerdictFailure = 'verdict-not-object' | 'verdict-file-invalid' | 'verdict-issue-list-invalid' | 'verdict-issue-invalid'
-  | 'verdict-index-out-of-range' | 'verdict-issue-duplicate' | 'verdict-unresolved';
+  | 'verdict-reference-invalid' | 'verdict-issue-duplicate';
 export type HermesMergeDiagnostic = { stage: MergeStage | InferenceStage | 'profile-read'; reason: 'failed' | 'deadline' | 'canceled' | 'baseline-missing' | 'default-model' | HermesInferenceError['reason'] | VerdictFailure };
 class InferenceStageError extends Error {
   readonly stage: InferenceStage;
@@ -71,9 +71,23 @@ function candidate(value: Store<Uint8Array>): Store<Uint8Array> {
 
 type FileDiff = { added: string[]; removed: string[]; delta: string[]; alreadyPresent: number[]; retained?: string[] };
 type RepairCheck = { instructions: string; newlyRemoved: string[]; finalFile?: string };
-const defectFields = { missing: 'delta', lost: 'removed', unsupported: 'added' } as const;
+const defectFields = { missing: 'delta', lost: 'removed', unsupported: 'added', 'repair-loss': 'newlyRemoved' } as const;
+const evidencePrefixes = { delta: 'd', removed: 'r', added: 'a', newlyRemoved: 'n' } as const;
+const evidenceRef = (field: keyof typeof evidencePrefixes, index: number) => `${evidencePrefixes[field]}${index + 1}`;
+const referenceEntries = (field: keyof typeof evidencePrefixes, entries: string[]) =>
+  entries.map((text, index) => ({ ref: evidenceRef(field, index), text }));
+
+export function hermesVerifierEvidence(diffs: Partial<Store<FileDiff>>, recheck?: Partial<Store<RepairCheck>>) {
+  return Object.fromEntries(Object.entries(diffs).map(([file, diff]) => {
+    const repair = recheck?.[file as File];
+    return [file, { ...diff, delta: referenceEntries('delta', diff.delta), removed: referenceEntries('removed', diff.removed),
+      added: referenceEntries('added', diff.added), alreadyPresent: diff.alreadyPresent.map(index => evidenceRef('delta', index)),
+      ...(repair && { ...repair, newlyRemoved: referenceEntries('newlyRemoved', repair.newlyRemoved) }) }];
+  }));
+}
 const defectInstructions = { missing: 'Retain the essential saved fact', lost: 'Restore the unrelated existing fact',
-  unsupported: 'Correct or remove the unsupported, contradictory or misplaced addition' } as const;
+  unsupported: 'Correct or remove the unsupported, contradictory or misplaced addition',
+  'repair-loss': 'Restore the durable fact lost during repair' } as const;
 type FileAgent = { run(correction?: string): Promise<void>; close(): void };
 
 /** Each agent edits one preseeded stage. Only the merge coordinator can publish. */
@@ -170,59 +184,71 @@ export async function stageHermesCandidates(input: {
       await run();
     }));
     let output = snapshot();
-    const diffs: Partial<Store<FileDiff>> = {};
-    const repairs: Partial<Store<string[]>> = {};
-    for (const file of eligible) {
-      diffs[file] = diff(file, output, true);
-      if (decode(output[file]).length > maxUnits) {
-        repairs[file] = [`Shorten this file to ${maxUnits} UTF-16 units without dropping distinct durable facts.`];
-      }
-    }
-    for (const [file, issues] of await review(diffs)) {
-      const key = file as File;
-      const evidence = Object.hasOwn(diffs, file) ? diffs[key] : undefined;
-      if (!evidence) throw invalidVerdict('inference-verify', 'verdict-file-invalid');
-      if (!Array.isArray(issues) || !issues.length
-        || issues.length > evidence.delta.length + evidence.removed.length + evidence.added.length) {
-        throw invalidVerdict('inference-verify', 'verdict-issue-list-invalid');
-      }
-      const seen = new Set<string>();
-      const instructions = repairs[key] ??= [];
-      for (const issue of issues) {
-        if (!issue || typeof issue !== 'object' || Array.isArray(issue) || Object.keys(issue).length !== 2) {
-          throw invalidVerdict('inference-verify', 'verdict-issue-invalid');
+    let scope = eligible;
+    let recheck: Partial<Store<RepairCheck>> | undefined;
+    // Keep repair losses visible across rounds until restored or approved.
+    const removedDuringRepair = new Map<File, Set<string>>();
+    for (;;) {
+      signal.throwIfAborted();
+      const stage = recheck ? 'inference-recheck' : 'inference-verify';
+      const diffs: Partial<Store<FileDiff>> = {};
+      const repairs: Partial<Store<string[]>> = {};
+      for (const file of scope) {
+        diffs[file] = diff(file, output, !recheck);
+        if (decode(output[file]).length > maxUnits) {
+          repairs[file] = [`Shorten this file to ${maxUnits} UTF-16 units without dropping distinct durable facts.`];
         }
-        const { code, index } = issue as { code?: unknown; index?: unknown };
-        if (typeof code !== 'string' || !Object.hasOwn(defectFields, code) || typeof index !== 'number' || !Number.isSafeInteger(index)
-          || index < 0) throw invalidVerdict('inference-verify', 'verdict-issue-invalid');
-        const defect = code as keyof typeof defectFields;
-        const entry = evidence[defectFields[defect]][index];
-        const ref = `${code}:${index}`;
-        if (entry === undefined) throw invalidVerdict('inference-verify', 'verdict-index-out-of-range');
-        if (seen.has(ref)) throw invalidVerdict('inference-verify', 'verdict-issue-duplicate');
-        seen.add(ref);
-        instructions.push(`${defectInstructions[defect]}: ${JSON.stringify(entry)}`);
       }
-    }
-    const repaired = eligible.filter(file => repairs[file] !== undefined);
-    if (repaired.length) {
+      for (const [file, issues] of await review(diffs, recheck)) {
+        const key = file as File;
+        const evidence = Object.hasOwn(diffs, file) ? diffs[key] : undefined;
+        if (!evidence) throw invalidVerdict(stage, 'verdict-file-invalid');
+        const newlyRemoved = recheck?.[key]?.newlyRemoved ?? [];
+        const references = { ...evidence, newlyRemoved };
+        if (!Array.isArray(issues) || !issues.length
+          || issues.length > evidence.delta.length + evidence.removed.length + evidence.added.length + newlyRemoved.length) {
+          throw invalidVerdict(stage, 'verdict-issue-list-invalid');
+        }
+        const seen = new Set<string>();
+        const instructions = repairs[key] ??= [];
+        for (const issue of issues) {
+          if (!issue || typeof issue !== 'object' || Array.isArray(issue) || Object.keys(issue).length !== 2) {
+            throw invalidVerdict(stage, 'verdict-issue-invalid');
+          }
+          const { code, ref } = issue as { code?: unknown; ref?: unknown };
+          if (typeof code !== 'string' || !Object.hasOwn(defectFields, code) || typeof ref !== 'string') {
+            throw invalidVerdict(stage, 'verdict-issue-invalid');
+          }
+          const defect = code as keyof typeof defectFields;
+          const field = defectFields[defect];
+          const entry = references[field].find((_entry, index) => evidenceRef(field, index) === ref);
+          if (entry === undefined) throw invalidVerdict(stage, 'verdict-reference-invalid');
+          if (seen.has(ref)) throw invalidVerdict(stage, 'verdict-issue-duplicate');
+          seen.add(ref);
+          instructions.push(`${defectInstructions[defect]}: ${JSON.stringify(entry)}`);
+        }
+      }
+      scope = scope.filter(file => repairs[file] !== undefined);
+      if (!scope.length) break;
       const beforeRepair = output;
-      await group(repaired.map(file => agents.get(file)!(repairs[file]!.join('\n'))));
+      await group(scope.map(file => agents.get(file)!(repairs[file]!.join('\n'))));
       output = snapshot();
       candidate(output);
-      const targeted: Partial<Store<FileDiff>> = {};
-      const recheck: Partial<Store<RepairCheck>> = {};
-      for (const file of repaired) {
-        const finalDiff = targeted[file] = diff(file, output);
-        const finalFile = decode(output[file]); // Already bounded by candidate().
+      recheck = {};
+      for (const file of scope) {
+        const finalDiff = diff(file, output);
+        const finalFile = decode(output[file]);
         const retained = new Set(entries(finalFile).map(comparable));
-        const newlyRemoved = entries(decode(beforeRepair[file])).filter(entry => !retained.has(comparable(entry)));
+        const removed = removedDuringRepair.get(file) ?? new Set<string>();
+        for (const entry of entries(decode(beforeRepair[file]))) {
+          if (!retained.has(comparable(entry))) removed.add(entry);
+        }
+        for (const entry of removed) if (retained.has(comparable(entry))) removed.delete(entry);
+        removedDuringRepair.set(file, removed);
+        const newlyRemoved = [...removed];
         recheck[file] = { instructions: repairs[file]!.join('\n'), newlyRemoved,
           ...(finalDiff.added.length || finalDiff.removed.length || newlyRemoved.length ? { finalFile } : {}) };
       }
-      const unresolved = await review(targeted, recheck);
-      if (unresolved.some(([file]) => !Object.hasOwn(targeted, file))) throw invalidVerdict('inference-recheck', 'verdict-file-invalid');
-      if (unresolved.length) throw invalidVerdict('inference-recheck', 'verdict-unresolved');
     }
     return candidate(output);
   } finally {
@@ -306,7 +332,7 @@ export async function runHermesShutdownMerge(input: {
     const reason = error instanceof Error && error.name === 'HermesInferenceError' && 'reason' in error ? error.reason : undefined;
     return pending(Date.now() >= deadline || timeout.signal.aborted ? 'deadline' : input.signal.aborted ? 'canceled'
       : stage.startsWith('inference') && typeof reason === 'string'
-        && /^(?:setup-failed|transport|auth-rejected|rate-limited|upstream-unavailable|request-rejected|request-failed|response-invalid|empty-response|output-truncated|unexpected-tool-call|verdict-(?:json-invalid|not-object|file-invalid|issue-list-invalid|issue-invalid|index-out-of-range|issue-duplicate|unresolved))$/.test(reason)
+        && /^(?:setup-failed|transport|auth-rejected|rate-limited|upstream-unavailable|request-rejected|request-failed|response-invalid|empty-response|output-truncated|unexpected-tool-call|verdict-(?:json-invalid|not-object|file-invalid|issue-list-invalid|issue-invalid|reference-invalid|issue-duplicate))$/.test(reason)
         ? reason as HermesInferenceError['reason'] | VerdictFailure
         : error instanceof Error && error.name === 'PiDefaultModelError' ? 'default-model' : 'failed');
   }

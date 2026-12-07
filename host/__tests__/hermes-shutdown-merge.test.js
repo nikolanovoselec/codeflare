@@ -195,7 +195,7 @@ describe('REQ-MEM-044: staged file agents', () => {
         }
         assert.equal(diffs[user].added[0], drafts[user]);
         assert.deepEqual(diffs[user].removed, []);
-        return { [project]: [{ code: 'unsupported', index: 0 }] };
+        return { [project]: [{ code: 'unsupported', ref: 'a1' }] };
       },
     }));
     await Promise.race([started.promise, attempt.then(() => assert.fail('merge settled before four agents could start'))]);
@@ -222,7 +222,7 @@ describe('REQ-MEM-044: staged file agents', () => {
         const evidence = diffs[project];
         const index = evidence.added.indexOf(conflicting);
         return index >= 0 && evidence.retained?.includes(retained)
-          ? { [project]: [{ code: 'unsupported', index }] } : {};
+          ? { [project]: [{ code: 'unsupported', ref: `a${index + 1}` }] } : {};
       },
     }));
     assertPublished(f, outcome, id, prior);
@@ -270,7 +270,7 @@ describe('REQ-MEM-044: staged file agents', () => {
       openAgent: ({ edit }) => ({ async run(correction) {
         if (correction) edit(null, essential);
       }, close() {} }),
-      verify: diffs => diffs[project]?.added.includes(essential) ? {} : { [project]: [{ code: 'missing', index: 0 }] },
+      verify: diffs => diffs[project]?.added.includes(essential) ? {} : { [project]: [{ code: 'missing', ref: 'd1' }] },
     }));
     assertPublished(f, result, id, { ...original, [project]: essential });
   });
@@ -299,7 +299,7 @@ describe('REQ-MEM-044: staged file agents', () => {
         openAgent: () => ({ async run(correction) {
           if (Boolean(correction) === repair) throw new HermesInferenceError('rate-limited');
         }, close() {} }),
-        verify: () => ({ [project]: [{ code: 'missing', index: 0 }] }),
+        verify: () => ({ [project]: [{ code: 'missing', ref: 'd1' }] }),
       }), { onFailure: diagnostic => diagnostics.push(diagnostic) });
       assert.deepEqual(diagnostics, [{ stage: repair ? 'inference-repair' : 'inference-edit', reason: 'rate-limited' }]);
       assertUnpublished(f, outcome, original);
@@ -307,8 +307,10 @@ describe('REQ-MEM-044: staged file agents', () => {
   }
 
   for (const [defect, reason] of [[null, 'verdict-not-object'], ['Do not copy the other file secret', 'verdict-issue-list-invalid'],
-    [[{ code: 'missing', index: 7 }], 'verdict-index-out-of-range'],
-    [[{ code: 'missing', index: 0, text: 'Do not copy the other file secret' }], 'verdict-issue-invalid']]) {
+    [[{ code: 'missing', ref: 'd8' }], 'verdict-reference-invalid'],
+    [[{ code: 'missing', ref: 'a1' }], 'verdict-reference-invalid'],
+    [[{ code: 'missing', index: 0 }], 'verdict-issue-invalid'],
+    [[{ code: 'missing', ref: 'd1', text: 'Do not copy the other file secret' }], 'verdict-issue-invalid']]) {
     test('an invalid joint verdict cannot send repair instructions or publish', async () => {
       const f = fixture({ initial: original }), id = source(1);
       f.saved(id, original, { ...original, [project]: 'Verified fixture fact' });
@@ -324,23 +326,41 @@ describe('REQ-MEM-044: staged file agents', () => {
     });
   }
 
-  test('an unresolved defect after one repair never transfers a staged file', async () => {
+  test('REQ-MEM-044: a valid recheck defect triggers another targeted repair before publication', async () => {
     const f = fixture({ initial: original }), id = source(1);
-    f.saved(id, original, { ...original, [project]: 'Verified fixture fact' });
-    let repaired = false;
-    const diagnostics = [];
+    const saved = 'Verified fixture fact';
+    const wrong = 'Unsupported claim';
+    f.saved(id, original, { ...original, [project]: saved });
+    let repairs = 0;
     const outcome = await f.run(id, request => merge.stageHermesCandidates({ ...request,
       openAgent: ({ edit }) => ({ async run(correction) {
-        if (correction) {
-          assert.equal(repaired, false);
-          repaired = true;
-        } else edit(null, 'Unsupported claim');
+        if (!correction) return edit(null, wrong);
+        assert.match(correction, /Unsupported claim/);
+        if (++repairs === 2) edit(wrong, saved);
       }, close() {} }),
-      verify: () => ({ [project]: [{ code: 'unsupported', index: 0 }] }),
-    }), { onFailure: diagnostic => diagnostics.push(diagnostic) });
-    assert.equal(repaired, true);
-    assert.deepEqual(diagnostics, [{ stage: 'inference-recheck', reason: 'verdict-unresolved' }]);
-    assertUnpublished(f, outcome, original);
+      verify(diffs) {
+        assert.deepEqual(f.writes(), []);
+        return diffs[project].added.includes(wrong) ? { [project]: [{ code: 'unsupported', ref: 'a1' }] } : {};
+      },
+    }));
+    assert.equal(repairs, 2);
+    assertPublished(f, outcome, id, { ...original, [project]: saved });
+  });
+
+  test('REQ-MEM-044: an unresolved recheck at the deadline cannot publish', async t => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date('2026-11-23T00:00:00Z') });
+    const f = fixture({ initial: original }), id = source(1);
+    f.saved(id, original, { ...original, [project]: 'Verified fixture fact' });
+    let rounds = 0;
+    const result = await f.run(id, request => merge.stageHermesCandidates({ ...request,
+      openAgent: () => ({ async run() {}, close() {} }),
+      verify(_diffs, _signal, recheck) {
+        if (recheck && ++rounds === 2) t.mock.timers.tick(budget);
+        return { [project]: [{ code: 'missing', ref: 'd1' }] };
+      },
+    }));
+    assert.equal(rounds, 2);
+    assertUnpublished(f, result, original);
   });
 
   for (const resolved of [true, false]) {
@@ -355,29 +375,30 @@ describe('REQ-MEM-044: staged file agents', () => {
         openAgent: ({ edit }) => ({ async run(correction) {
           turns.push(correction);
           if (!correction) edit(`${delimiter}Keep the manifest.`, '');
-          else {
+          else if (turns.length === 2) {
             edit(long, 'redundant');
             edit(null, essential);
             if (resolved) edit(null, 'Keep the manifest.');
-          }
+          } else edit(null, 'Keep the manifest.');
         }, close() {} }),
         verify(diffs, _signal, recheck) {
           assert.deepEqual(f.writes(), []);
           if (!recheck) {
             assert.deepEqual(diffs[project].removed, ['Keep the manifest.']);
             assert.deepEqual(diffs[project].delta, [essential]);
-            return { [project]: [{ code: 'missing', index: 0 }, { code: 'lost', index: 0 }] };
+            return { [project]: [{ code: 'missing', ref: 'd1' }, { code: 'lost', ref: 'r1' }] };
           }
-          assert.match(recheck[project].instructions, /Shorten this file/);
-          assert.match(recheck[project].instructions, /Sign every manifest/);
+          if (turns.length === 2) {
+            assert.match(recheck[project].instructions, /Shorten this file/);
+            assert.match(recheck[project].instructions, /Sign every manifest/);
+          }
           assert.match(recheck[project].instructions, /Keep the manifest/);
           assert.deepEqual(diffs[project].added.includes(essential), true);
-          return diffs[project].removed.includes('Keep the manifest.') ? { [project]: ['lost'] } : {};
+          return diffs[project].removed.includes('Keep the manifest.') ? { [project]: [{ code: 'lost', ref: 'r2' }] } : {};
         },
       }));
-      assert.deepEqual(turns.map(Boolean), [false, true]);
-      if (resolved) assertPublished(f, outcome, id, { ...prior, [project]: ['redundant', essential, 'Keep the manifest.'].join(delimiter) });
-      else assertUnpublished(f, outcome, prior);
+      assert.deepEqual(turns.map(Boolean), resolved ? [false, true] : [false, true, true]);
+      assertPublished(f, outcome, id, { ...prior, [project]: ['redundant', essential, 'Keep the manifest.'].join(delimiter) });
     });
   }
 
@@ -386,21 +407,25 @@ describe('REQ-MEM-044: staged file agents', () => {
     const essential = 'Sign every manifest.';
     let checked = false;
     f.saved(id, original, { ...original, [user]: essential });
+    const cancel = new AbortController();
     const outcome = await f.run(id, request => merge.stageHermesCandidates({ ...request,
       openAgent: ({ edit }) => ({ async run(correction) {
-        if (correction) {
+        if (correction?.includes('Restore the durable fact lost during repair')) {
+          assert.deepEqual(f.writes(), []);
+          cancel.abort();
+        } else if (correction) {
           edit(`${delimiter}${metadata(inherited)}`, '');
           edit(null, essential);
         }
       }, close() {} }),
       verify(diffs, _signal, recheck) {
-        if (!recheck) return { [user]: [{ code: 'missing', index: 0 }] };
+        if (!recheck) return { [user]: [{ code: 'missing', ref: 'd1' }] };
         assert.deepEqual(diffs[user].added, [essential]);
         assert.deepEqual(recheck[user].newlyRemoved, [metadata(inherited)]);
         checked = true;
-        return { [user]: ['collateral loss'] };
+        return { [user]: [{ code: 'repair-loss', ref: 'n1' }] };
       },
-    }));
+    }), { signal: cancel.signal });
     assert.equal(checked, true);
     assertUnpublished(f, outcome, original);
   });
@@ -417,7 +442,7 @@ describe('REQ-MEM-044: staged file agents', () => {
         else edit(rewrite, [prior[project], incoming].join(delimiter));
       }, close() {} }),
       verify(diffs, _signal, recheck) {
-        if (!recheck) return { [project]: [{ code: 'missing', index: 0 }] };
+        if (!recheck) return { [project]: [{ code: 'missing', ref: 'd1' }] };
         assert.deepEqual(diffs[project].added, [incoming]);
         assert.deepEqual(recheck[project].newlyRemoved, [rewrite]);
         assert.equal(recheck[project].finalFile, [prior[project], incoming].join(delimiter));
@@ -441,7 +466,7 @@ describe('REQ-MEM-044: staged file agents', () => {
         else edit(null, incoming);
       }, close() {} }),
       verify(diffs, _signal, recheck) {
-        if (!recheck) return { [project]: [{ code: 'missing', index: 0 }] };
+        if (!recheck) return { [project]: [{ code: 'missing', ref: 'd1' }] };
         assert.deepEqual(diffs[project].removed, [removed]);
         assert.deepEqual(recheck[project].newlyRemoved, []);
         return recheck[project].finalFile === final ? {} : { [project]: ['missing retention evidence'] };
@@ -453,20 +478,24 @@ describe('REQ-MEM-044: staged file agents', () => {
   test('repair cannot publish after dropping an essential replacement accepted in the first stage', async () => {
     const f = fixture({ initial: original }), id = source(1);
     const missing = 'Sign every manifest.';
+    const cancel = new AbortController();
     f.saved(id, original, { ...original, [user]: [correction, missing].join(delimiter) });
     const outcome = await f.run(id, request => merge.stageHermesCandidates({ ...request,
       openAgent: ({ edit }) => ({ async run(repair) {
         if (!repair) edit(metadata(oldFact), correction);
-        else edit(`${correction}${delimiter}`, `${missing}${delimiter}`);
+        else if (repair.includes('Restore the durable fact lost during repair')) {
+          assert.deepEqual(f.writes(), []);
+          cancel.abort();
+        } else edit(`${correction}${delimiter}`, `${missing}${delimiter}`);
       }, close() {} }),
       verify(diffs, _signal, recheck) {
         if (!recheck) {
           assert.deepEqual(diffs[user].added, [correction]);
-          return { [user]: [{ code: 'missing', index: 1 }] };
+          return { [user]: [{ code: 'missing', ref: 'd2' }] };
         }
-        return recheck[user].newlyRemoved.includes(correction) ? { [user]: ['collateral loss'] } : {};
+        return recheck[user].newlyRemoved.includes(correction) ? { [user]: [{ code: 'repair-loss', ref: 'n1' }] } : {};
       },
-    }));
+    }), { signal: cancel.signal });
     assertUnpublished(f, outcome, original);
   });
 
@@ -550,7 +579,7 @@ describe('REQ-MEM-044 AC3: fixed deadline and cancellation', () => {
           edit(null, 'Incorrect');
         }
       }, close() {} }),
-      verify: () => ({ [project]: [{ code: 'missing', index: 0 }] }),
+      verify: () => ({ [project]: [{ code: 'missing', ref: 'd1' }] }),
     }), { deadline });
     assert.equal(repairStartedAt, deadline - 1);
     assertUnpublished(f, result, original);

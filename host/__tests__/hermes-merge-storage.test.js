@@ -122,7 +122,7 @@ test('REQ-MEM-044: missing baseline or a different durable snapshot never reache
 
 for (const [contradictory, name, invalidJson] of [
   [false, 'REQ-MEM-044: the shutdown runtime publishes an agent edit only after the guarded verifier approves'],
-  [true, 'REQ-MEM-044: an addition-only repair that introduces a contradiction never publishes'],
+  [true, 'REQ-MEM-044: an addition-only repair cannot publish a contradiction and is repaired again'],
   [false, 'REQ-MEM-044: malformed verifier JSON returns a correlated safe diagnostic without publishing', true],
 ]) {
   test(name, async t => {
@@ -134,6 +134,7 @@ for (const [contradictory, name, invalidJson] of [
     const file = 'global/MEMORY.md';
     f.put(master(file), old);
     let repairEvidence;
+    let lastRepairEvidence;
     const diagnostics = [];
     let verified = false;
     t.mock.method(globalThis, 'fetch', async (input, init) => {
@@ -145,29 +146,41 @@ for (const [contradictory, name, invalidJson] of [
       const body = await request.json();
       assert.equal(body.model, model);
       const prompt = JSON.stringify(body.messages);
+      const currentTurn = body.messages.slice(body.messages.findLastIndex(message => message.role === 'user'));
       let delta, stop = 'stop';
       if (!body.tools?.length) {
         assert.doesNotMatch(prompt, /Known fact/);
         if (contradictory && !verified) {
           verified = true;
-          delta = { content: JSON.stringify({ [file]: [{ code: 'missing', index: 0 }] }) };
+          const content = body.messages.at(-1).content;
+          const input = typeof content === 'string' ? content : content.map(part => part.text).join('');
+          const evidence = JSON.parse(input.slice(input.lastIndexOf('\n') + 1))[file];
+          const incoming = evidence.delta.find(item => item.text === 'New fact.');
+          assert.match(incoming.ref, /^d[1-9]\d*$/);
+          delta = { content: JSON.stringify({ [file]: [{ code: 'missing', ref: incoming.ref }] }) };
         } else if (contradictory) {
           const content = body.messages.at(-1).content;
           const input = typeof content === 'string' ? content : content.map(part => part.text).join('');
-          const { diffs, recheck } = JSON.parse(input.slice(input.lastIndexOf('\n') + 1));
-          repairEvidence = { added: diffs[file].added, removed: diffs[file].removed,
-            newlyRemoved: recheck[file].newlyRemoved, finalFile: recheck[file].finalFile };
+          const evidence = JSON.parse(input.slice(input.lastIndexOf('\n') + 1))[file];
+          repairEvidence = { added: evidence.added.map(item => item.text), removed: evidence.removed.map(item => item.text),
+            newlyRemoved: evidence.newlyRemoved.map(item => item.text), finalFile: evidence.finalFile };
           // The synthetic verifier enforces the explicit wire approval rule.
-          const rejectsContradiction = /Return \{\} only if [^;]*no final addition contradicts a retained fact/.test(input);
+          lastRepairEvidence ??= repairEvidence;
+          const rejectsContradiction = /compare additions with retained facts in the same finalFile/.test(input);
           delta = { content: rejectsContradiction && repairEvidence.finalFile?.includes(old) && repairEvidence.added.includes(conflict)
-            ? JSON.stringify({ [file]: ['contradiction'] }) : '{}' };
+            ? JSON.stringify({ [file]: [{ code: 'unsupported', ref: evidence.added.find(item => item.text === conflict).ref }] }) : '{}' };
         } else {
           assert.match(prompt, /added.*New fact/);
           verified = true;
           delta = { content: invalidJson ? 'private synthetic invalid verifier output' : '{}' };
         }
-      } else if (body.messages.some(message => message.role === 'tool')) {
+      } else if (currentTurn.some(message => message.role === 'tool')) {
         delta = { content: 'changed' };
+      } else if (contradictory && repairEvidence) {
+        delta = { tool_calls: [{ index: 0, id: 'call_fixture_remove', type: 'function', function: {
+          name: 'stage_edit', arguments: JSON.stringify({ before: `\n§\n${conflict}`, after: '' }),
+        } }] };
+        stop = 'tool_calls';
       } else if (contradictory && !verified) {
         delta = { content: 'unchanged' };
       } else {
@@ -193,14 +206,11 @@ for (const [contradictory, name, invalidJson] of [
       deadline: Date.now() + 15_000, allowPersonalPiProviders: false, gateway: { model, contextWindow: 128000 } }, AbortSignal.timeout(15_000));
     assert.equal(verified, true);
     if (contradictory) {
-      assert.deepEqual(repairEvidence, { added: ['New fact.', conflict], removed: [], newlyRemoved: [],
+      assert.deepEqual(lastRepairEvidence, { added: ['New fact.', conflict], removed: [], newlyRemoved: [],
         finalFile: `${old}\n§\nNew fact.\n§\n${conflict}` });
-      assert.equal(outcome.status, 'pending');
-      assert.equal(outcome.receipt, undefined);
-      for (const key of files) {
-        if (key === file) assert.equal(readFileSync(f.path(master(key)), 'utf8'), old);
-        else assert.throws(() => readFileSync(f.path(master(key))), { code: 'ENOENT' });
-      }
+      assert.deepEqual(repairEvidence.added, ['New fact.']);
+      assert.deepEqual(outcome, { status: 'merged', receipt: { source: f.source } });
+      assert.equal(readFileSync(f.path(master(file)), 'utf8'), `${old}\n§\nNew fact.`);
     } else if (invalidJson) {
       assert.deepEqual(outcome, { status: 'pending', diagnostic: 'inference-verify:verdict-json-invalid' });
       assert.deepEqual(diagnostics, [{ stage: 'inference-verify', reason: 'verdict-json-invalid',
