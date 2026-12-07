@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHermesMergeStorage, hermesSnapshotDigest, runHermesShutdownMerge, stageHermesCandidates } from '../src/hermes-shutdown-merge.ts';
@@ -16,7 +16,7 @@ const bytes = texts => Object.fromEntries(files.map(file => [file, Buffer.from(t
 
 const master = file => root + file.replace(/^global\//, '');
 
-function fixture(t) {
+function fixture(t, extraUserDelta = false) {
   const dir = mkdtempSync(join(tmpdir(), 'hermes-rclone-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const configFile = join(dir, 'rclone.conf');
@@ -26,6 +26,7 @@ function fixture(t) {
   const path = key => join(remote, bucket, key);
   const put = (key, data) => { mkdirSync(dirname(path(key)), { recursive: true }); writeFileSync(path(key), data); };
   const baseline = all('Known fact.'), snapshot = all('Known fact.\n§\nNew fact.');
+  if (extraUserDelta) snapshot['global/USER.md'] = 'Unrelated saved addition.';
   put(prefix + 'baseline.json', JSON.stringify(baseline));
   for (const file of files) put(prefix + file, snapshot[file]);
   put(master('global/MEMORY.md'), 'Peer fact.');
@@ -34,8 +35,8 @@ function fixture(t) {
   const source = { owner: bucket, sessionId: session, generation: 7, intent: 'stop-7',
     snapshotId: hermesSnapshotDigest(bytes(baseline), bytes(snapshot)) };
   const storage = createHermesMergeStorage({ bucket, configFile, home });
-  const run = (id = source, infer = () => bytes(all('Published fact.'))) => runHermesShutdownMerge({
-    source: id, deadline: Date.now() + 20_000, signal: new AbortController().signal, storage, infer,
+  const run = (id = source, infer = () => bytes(all('Published fact.')), onFailure) => runHermesShutdownMerge({
+    source: id, deadline: Date.now() + 20_000, signal: new AbortController().signal, storage, infer, onFailure,
   });
   return { path, put, source, run, home, configFile, storage };
 }
@@ -70,11 +71,39 @@ test('REQ-MEM-044: an invalid later local master prevents all publication', asyn
   mkdirSync(later, { recursive: true });
   writeFileSync(local, 'Original local master.');
   f.put(first, 'Original remote master.');
+  const failures = [];
+  const invalid = await f.run(f.source, () => bytes(all('bad\0entry')), failure => failures.push(failure));
+  assert.deepEqual(invalid, { status: 'pending' });
+  assert.deepEqual(failures, [{ stage: 'candidate-validation', reason: 'failed' }]);
   const outcome = await f.run();
   assert.deepEqual(outcome, { status: 'pending' });
   assert.equal(readFileSync(local, 'utf8'), 'Original local master.');
   assert.equal(readFileSync(f.path(first), 'utf8'), 'Original remote master.');
   assert.equal(readFileSync(f.path(master(files[1])), 'utf8'), 'Peer fact.');
+});
+
+test('REQ-MEM-044: an unwritable later local master prevents all publication', async t => {
+  const f = fixture(t);
+  const first = master(files[0]);
+  const local = join(f.home, first);
+  const laterParent = dirname(join(f.home, master(files.at(-1))));
+  mkdirSync(laterParent, { recursive: true });
+  chmodSync(laterParent, 0o500);
+  try {
+    try {
+      accessSync(laterParent, constants.W_OK | constants.X_OK);
+      return t.skip('Process can write to a read-only fixture directory');
+    } catch (error) {
+      assert.equal(error.code, 'EACCES');
+    }
+    writeFileSync(local, 'Original local master.');
+    f.put(first, 'Original remote master.');
+    const failures = [];
+    assert.deepEqual(await f.run(f.source, undefined, failure => failures.push(failure)), { status: 'pending' });
+    assert.deepEqual(failures, [{ stage: 'master-write', reason: 'failed' }]);
+    assert.equal(readFileSync(local, 'utf8'), 'Original local master.');
+    assert.equal(readFileSync(f.path(first), 'utf8'), 'Original remote master.');
+  } finally { chmodSync(laterParent, 0o700); }
 });
 
 test('REQ-MEM-044: changed or missing master readback leaves the local master intact', async t => {
@@ -176,10 +205,11 @@ test('REQ-MEM-044: missing baseline or a different durable snapshot never reache
 for (const malformed of [false, true]) {
   test(`REQ-MEM-044: runtime publishes structurally valid files without semantic inference (repair=${malformed})`, async t => {
     const { createHermesShutdownRuntime } = await import('../dist/hermes-shutdown-runtime.js');
-    const f = fixture(t);
+    const f = fixture(t, true);
     const model = 'cf-native-12345678-1234-4321-8432-123456789abc';
     const file = 'global/MEMORY.md';
-    f.put(master('global/USER.md'), 'Unrelated master fixture.');
+    const peer = 'global/USER.md';
+    f.put(master(peer), 'Unrelated master fixture.');
     const broken = 'New fact.\n§\n§\nInvalid boundary.';
     let repairs = 0;
     t.mock.method(globalThis, 'fetch', async (input, init) => {
@@ -192,15 +222,22 @@ for (const malformed of [false, true]) {
       assert.equal(body.model, model);
       assert.deepEqual(body.tools?.map(tool => tool.function.name), ['stage_edit']);
       const messages = JSON.stringify(body.messages);
-      assert.doesNotMatch(messages, /Known fact\.|Unrelated master fixture\./);
+      assert.doesNotMatch(messages, /Known fact\./);
       const turn = body.messages.slice(body.messages.findLastIndex(message => message.role === 'user'));
       const repair = JSON.stringify(turn[0]).includes('Invalid Hermes entry boundary');
       const content = turn[0].content;
       const prompt = typeof content === 'string' ? content : content.map(part => part.text).join('');
       const evidence = prompt.slice(prompt.lastIndexOf(repair ? 'Original evidence: ' : 'File inputs: ') + (repair ? 'Original evidence: ' : 'File inputs: ').length);
-      assert.deepEqual(JSON.parse(evidence), { file, master: 'Peer fact.', delta: ['New fact.'] });
+      const assigned = JSON.parse(evidence);
+      if (assigned.file === peer) {
+        assert.deepEqual(assigned, { file: peer, master: 'Unrelated master fixture.', delta: ['Unrelated saved addition.'] });
+        assert.doesNotMatch(messages, /Peer fact\.|New fact\./);
+      } else {
+        assert.deepEqual(assigned, { file, master: 'Peer fact.', delta: ['New fact.'] });
+        assert.doesNotMatch(messages, /Unrelated master fixture\.|Unrelated saved addition\./);
+      }
       let delta = { content: 'changed' }, stop = 'stop';
-      if (!turn.some(message => message.role === 'tool')) {
+      if (assigned.file === file && !turn.some(message => message.role === 'tool')) {
         if (repair) repairs++;
         delta = { tool_calls: [{ index: 0, id: repair ? 'call_repair' : 'call_edit', type: 'function', function: {
           name: 'stage_edit', arguments: JSON.stringify({ before: repair ? broken : null,

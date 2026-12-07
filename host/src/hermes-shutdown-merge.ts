@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { access, lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { constants, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import type { HermesInferenceError } from './hermes-shutdown-inference.js';
@@ -326,6 +326,7 @@ export function createHermesMergeStorage({ bucket, configFile, home, env = proce
     const name = parts.pop()!;
     let parent = home;
     for (const part of parts) {
+      const ancestor = parent;
       parent = join(parent, part);
       if (createParents) await mkdir(parent, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'EEXIST') throw error;
@@ -333,7 +334,10 @@ export function createHermesMergeStorage({ bucket, configFile, home, env = proce
       const directory = await lstat(parent).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'ENOENT' || createParents) throw error;
       });
-      if (!directory) return join(home, key);
+      if (!directory) {
+        await access(ancestor, constants.W_OK | constants.X_OK);
+        return join(home, key);
+      }
       if (!directory.isDirectory()) throw new Error('Invalid Hermes master directory');
     }
     const path = join(parent, name);
@@ -341,6 +345,7 @@ export function createHermesMergeStorage({ bucket, configFile, home, env = proce
       if (error.code !== 'ENOENT') throw error;
     });
     if (prior && !prior.isFile()) throw new Error('Invalid Hermes master file');
+    if (!createParents) await access(parent, constants.W_OK | constants.X_OK);
     return path;
   };
   const saveLocalMaster = async (key: string, bytes: Uint8Array, signal: AbortSignal) => {
