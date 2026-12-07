@@ -2351,19 +2351,38 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       await until('structured review triage renders inline without a reload', tableVisible, view => view?.ready && view.reports === 1 && view.hasDecision);
       assert.equal(reportSnapshots, 0, 'no snapshot may supply the report before live rendering');
       assert.equal((await state()).loadedAt, load);
-      const questionnaireVisible = (includeNested = true) => page(`(() => {
-        const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view');
-        const parts = [...(chat?.shadowRoot?.querySelectorAll('formatted-text') ?? [])];
-        const summaries = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('What should we call it?'));
-        const text = summaries[0]?.shadowRoot?.textContent ?? '';
-        const choices = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('Choose a color?'));
-        const direct = choices[0]?.shadowRoot?.textContent ?? '';
-        return choices.length === 1 && direct.includes('Automatic answer: Blue') && direct.includes('Choose any extras?')
-          && direct.includes('No options selected')
-          && (${includeNested} ? summaries.length === 1 && text.includes('Actual custom answer')
-            && text.includes('Choose any tags?') && text.includes('No options selected') : summaries.length === 0)
-          && !parts.some(part => /Type something|Cancelled fixture|Unsubmitted draft/.test(part.shadowRoot?.textContent ?? ''));
-      })()`);
+      await applyFixtureGraphite(page);
+      async function verifyQuestionnaireUserTheme(includeNested = true, accent = '#00baff') {
+        return page(`(() => {
+          const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view');
+          const parts = [...(chat?.shadowRoot?.querySelectorAll('formatted-text') ?? [])];
+          const visible = parts.filter(part => part.checkVisibility());
+          const summaries = visible.filter(part => part.shadowRoot?.textContent.includes('What should we call it?'));
+          const choices = visible.filter(part => part.shadowRoot?.textContent.includes('Choose a color?'));
+          const text = summaries[0]?.shadowRoot?.textContent ?? '';
+          const direct = choices[0]?.shadowRoot?.textContent ?? '';
+          const swatch = document.createElement('span');
+          swatch.style.backgroundColor = '#00baff30';
+          swatch.style.color = '${accent}';
+          document.body.append(swatch);
+          const { backgroundColor: tint, color: edge } = getComputedStyle(swatch);
+          swatch.remove();
+          const userTheme = [...choices, ...summaries].every(part => {
+            const article = part.closest('article');
+            const rendered = part.shadowRoot?.querySelector('p');
+            if (!article || !rendered?.checkVisibility()) return false;
+            const row = getComputedStyle(article);
+            return getComputedStyle(rendered).textAlign === 'right'
+              && row.backgroundColor === tint && row.borderRightColor === edge
+              && row.borderRightWidth === '4px' && row.borderLeftWidth === '0px';
+          });
+          return userTheme && choices.length === 1 && direct.includes('Automatic answer: Blue')
+            && direct.includes('Choose any extras?') && direct.includes('No options selected')
+            && (${includeNested} ? summaries.length === 1 && text.includes('Actual custom answer')
+              && text.includes('Choose any tags?') && text.includes('No options selected') : summaries.length === 0)
+            && !parts.some(part => /Type something|Cancelled fixture|Unsubmitted draft/.test(part.shadowRoot?.textContent ?? ''));
+        })()`);
+      }
       questionnaireHistory = await savedQuestionnaireFixture(saved);
       const messages = await questionnaireHistory();
       const nested = messages.find(message => message.customType === 'codeflare-questionnaire-result');
@@ -2371,7 +2390,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       for (const socket of triageSockets.clients) {
         socket.send(JSON.stringify({ type: 'message.end', message: directQuestionnaire, seq: 2 }));
       }
-      await until('direct questionnaire renders from message.end before replay', () => questionnaireVisible(false), Boolean);
+      await until('direct questionnaire uses the user theme from message.end before replay', () => verifyQuestionnaireUserTheme(false), Boolean);
       const replay = messages.find(message => message.toolCallId === directQuestionnaire.toolCallId);
       assert.ok(replay, 'reopened transcript keeps the direct result');
       const cancelled = messages.find(message => message.toolCallId === 'cancelled-questionnaire');
@@ -2381,11 +2400,17 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         socket.send(JSON.stringify({ type: 'message.append', message: replay, seq: 4 }));
         socket.send(JSON.stringify({ type: 'message.append', message: nested, seq: 5 }));
       }
-      await until('direct replay stays singular and the nested summary renders live', questionnaireVisible, Boolean);
+      await until('direct replay stays singular and the nested summary uses the user theme live', verifyQuestionnaireUserTheme, Boolean);
       assert.equal(reportSnapshots, 0, 'the live result was not supplied by a snapshot');
       await reload();
-      await until('the questionnaire persists once after reloading the same conversation', questionnaireVisible, Boolean);
       await applyFixtureGraphite(page);
+      await until('questionnaires retain the user theme once each after reload', verifyQuestionnaireUserTheme, Boolean);
+      try {
+        await page("document.documentElement.style.setProperty('--codeflare-prompt-focus', '#ff0000')");
+        await until('questionnaires follow an accent change without another reload', () => verifyQuestionnaireUserTheme(true, '#ff0000'), Boolean);
+      } finally {
+        await page("document.documentElement.style.removeProperty('--codeflare-prompt-focus')");
+      }
       await until('questionnaire history uses title, body, and supporting type', () => page(`(() => {
         const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view');
         const parts = [...(chat?.shadowRoot?.querySelectorAll('formatted-text') ?? [])];

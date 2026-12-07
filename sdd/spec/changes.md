@@ -7,6 +7,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 ## 2026-12-07: Vibe chat refinement
 
 - [Vibe messages](agents.md#req-agent-321-vibe-transcript-speaker-presentation) give user prompts a separate menu gutter, keep the agent edge neutral, and scroll without a visible scrollbar. [Typography](agents.md#req-agent-322-vibe-text-size) keeps the conversation prominent and makes events and notices quieter. The [composer hint](agents.md#req-agent-314-chat-composer-branding) names the stock shortcuts.
+- [Saved questionnaire summaries](agents.md#req-agent-297-readable-chat-overlays) use the user tint, right accent, and alignment without changing their format or stored results.
 
 ## 2026-12-07: Smart Compact repair budget
 

@@ -2149,6 +2149,8 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 7. In Vibe, an active questionnaire is labeled **Questionnaire**. Direct and nested questionnaires show each submitted question and final answer once, live and after reload or resume. Label automatic answers and deliberate empty selections; exclude cancelled results and unsent drafts. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-297: nested questionnaire records only the final submitted answers in the current Chat) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) -->
 
+8. Saved questionnaire summaries use the user message tint, right-aligned text, and the selected accent on the right, while keeping their existing title, question, and answer formatting. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article:has(formatted-text.codeflare-questionnaire) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireUserTheme) -->
+
 **Constraints:**
 
 - When an answered choice gives way to a custom-answer field in Vibe, the questionnaire region animates its height as the choice closes and as the input opens. The field remains focusable during the handoff. Reduced motion skips the height animation. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebManualAnswerHandoff --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyManualAnswerHandoff) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->

@@ -15,8 +15,13 @@
   font-weight: 400;
 }
 
-:host(chat-view) article[data-speaker="user"] {
+:host(chat-view) article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire)) {
   border-right: 4px solid var(--codeflare-prompt-focus, #00baff);
+}
+
+/* Match the user tint without changing the saved summary's projected role. */
+:host(chat-view) article:has(formatted-text.codeflare-questionnaire) {
+  --ui-transcript-bg: var(--pi-chat-user-bg, color-mix(in srgb, var(--pi-accent) 6%, var(--pi-bg)));
 }
 
 /* Preserve the stock bottom anchor and give the left-hand menu its own gutter. */
@@ -29,16 +34,17 @@
   padding-left: 32px;
 }
 
-:host(chat-view) article[data-speaker="assistant"] {
+:host(chat-view) article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire)) {
   --ui-transcript-bg: transparent;
   border-left: 4px solid #818181;
 }
 
-:host(chat-view) article[data-speaker="user"] formatted-text.part {
+:host(chat-view) article[data-speaker="user"] formatted-text.part,
+:host(chat-view) formatted-text.codeflare-questionnaire {
   --codeflare-speaker-alignment: right;
 }
 
-:host(chat-view) article[data-speaker="assistant"] formatted-text.part {
+:host(chat-view) article[data-speaker="assistant"] formatted-text.part:not(.codeflare-questionnaire) {
   --codeflare-speaker-alignment: left;
 }
 
