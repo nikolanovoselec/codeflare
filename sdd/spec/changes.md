@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-07: Smart Compact repair budget
+
+- [Managed Smart Compact](agents.md#req-agent-222-pi-smart-compact-defaults) advances to 10.9.0 with up to two verification repair calls reserved within the four-call automatic cap, without displacing required synthesis. [Shadow Pins](operations.md#req-ops-025-pi-preseed-bump-artifact-coherence) fails incompatible Smart Compact candidates before publication.
+
 ## 2026-12-06: GitHub OAuth App renewal
 
 - [Connect GitHub](github.md#req-github-001-github-token-capture-and-storage) preserves OAuth App refresh tokens when issued and renews expiring grants without turning legacy non-expiring tokens into renewable grants.

@@ -661,7 +661,7 @@ RUN if node /opt/codeflare/scripts/coding-agent-selection.mjs has "$CODEFLARE_CO
 # would run a slow npm install on first launch (~90s on mobile). Entrypoint
 # symlinks node_modules to this cache (instant, zero-copy).
 COPY preseed/agents/pi/package.json preseed/agents/pi/package-lock.json /opt/codeflare/pi-agent/npm/
-COPY scripts/patch-pi-hermes-live-index.mjs scripts/hermes-live-index.mjs scripts/hermes-live-index-worker.mjs /opt/codeflare/scripts/
+COPY scripts/patch-pi-hermes-live-index.mjs scripts/hermes-live-index.mjs scripts/hermes-live-index-worker.mjs scripts/patch-pi-smart-compact-repair.mjs /opt/codeflare/scripts/
 COPY scripts/verify-pi-lockstep.mjs scripts/patch-pi-goal-review-control.mjs scripts/patch-pi-plan-mode-tool-policy.mjs scripts/patch-pi-todo-loop-default-pause.mjs scripts/patch-pi-native-model-display.mjs scripts/patch-pi-subagents-notifications.mjs scripts/patch-rpiv-host-peers.mjs scripts/patch-rpiv-advisor-picker.mjs scripts/patch-rpiv-question-timeout.mjs scripts/rpiv-question-timeout.mjs /opt/codeflare/scripts/
 # better-sqlite3 / bufferutil / utf-8-validate are native (node-gyp) modules. Their
 # prebuilt-binary fetch is best-effort and falls back to a source compile, which needs
@@ -679,6 +679,9 @@ RUN cd /opt/codeflare/pi-agent/npm && \
     apt-get install -y --no-install-recommends make gcc g++ && \
     npm ci --omit=dev --no-audit --no-fund && \
     node /opt/codeflare/scripts/patch-pi-hermes-live-index.mjs ./node_modules/pi-hermes-memory && \
+    SMART_COMPACT_VERSION="$(node -p 'require("./package.json").dependencies["pi-smart-compact"]')" && \
+    node /opt/codeflare/scripts/patch-pi-smart-compact-repair.mjs \
+      "$SMART_COMPACT_VERSION" ./node_modules/pi-smart-compact && \
     node /opt/codeflare/scripts/patch-pi-todo-loop-default-pause.mjs ./node_modules/@dumbmice/pi-todo-loop && \
     node /opt/codeflare/scripts/patch-pi-subagents-notifications.mjs ./node_modules/@gotgenes/pi-subagents && \
     GOAL_VERSION="$(node -p 'require("./package.json").dependencies["@narumitw/pi-goal"]')" && \
