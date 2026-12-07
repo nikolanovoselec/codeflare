@@ -3,10 +3,10 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const BRACE_EXPANSION_5_1_0 = Object.freeze({
-  version: "5.1.0",
-  resolved: "https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.0.tgz",
-  integrity: "sha512-aa11Dv491GKnYqxaul3aRJ0szew7yMJMfZPnqD44NjGrZXoj62l41OEDDpdpC4eE2P88vBFfLuSyRhpG91NUvg==",
+const BRACE_EXPANSION_5_1_2 = Object.freeze({
+  version: "5.1.2",
+  resolved: "https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.2.tgz",
+  integrity: "sha512-ELhY3JEerIBbhgW+rh0/8glkZAaMqn1x3BAvp3yTULSEGozMK/5PT6WTdBgsdvJqwwmv7MAQNOydfYbvK1Vgfw==",
   license: "MIT",
   engines: {
     node: "20 || >=22"
@@ -107,7 +107,7 @@ function main() {
 
     let securityPin;
     if (packagePath === 'node_modules/brace-expansion' || packagePath.endsWith('/node_modules/brace-expansion')) {
-      securityPin = BRACE_EXPANSION_5_1_0;
+      securityPin = BRACE_EXPANSION_5_1_2;
     } else if (/(?:^|\/)node_modules\/dompurify$/.test(packagePath) && metadata.version.startsWith('3.')) {
       securityPin = DOMPURIFY_3_5_1;
     } else if (/(?:^|\/)node_modules\/minimatch$/.test(packagePath) && metadata.version.startsWith('11.')) {
