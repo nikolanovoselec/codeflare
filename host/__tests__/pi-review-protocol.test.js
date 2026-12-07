@@ -170,14 +170,16 @@ test('REQ-AGENT-177: reserve report assignments without blocking read-only refer
   const check = (toolCallId, subagent_type, prompt) => app.emit('tool_call', {
     toolName: 'subagent', toolCallId, input: { ...args, subagent_type, prompt },
   });
-  assert.equal((await check('owner', 'code-reviewer', ownerPrompt))?.block, undefined);
   const admission = {
     readOnlyBlocked: (await check('read-only', 'doc-updater', `Read ${report}; do not write it.`))?.block === true,
+    neighborBlocked: (await check('neighbor', 'doc-updater', `${ownerPrompt}.copy`))?.block === true,
     wrongLaneBlocked: (await check('wrong-lane', 'doc-updater', ownerPrompt))?.block === true,
     caseVariantBlocked: (await check('case-variant', 'CoDe-ReViEwEr', ownerPrompt))?.block === true,
     conflictBlocked: (await check('conflicting', 'code-reviewer', `${ownerPrompt}\noutput_file=/tmp/other-report.md`))?.block === true,
   };
-  assert.deepEqual(admission, { readOnlyBlocked: false, wrongLaneBlocked: true, caseVariantBlocked: true, conflictBlocked: true });
+  assert.deepEqual(admission, { readOnlyBlocked: false, neighborBlocked: false, wrongLaneBlocked: true,
+    caseVariantBlocked: true, conflictBlocked: true });
+  assert.equal((await check('owner', 'code-reviewer', ownerPrompt))?.block, undefined);
 });
 
 test('REQ-AGENT-053: a queued reviewer times out before a blocked sibling finishes', async t => {
@@ -208,7 +210,9 @@ test('REQ-AGENT-053: a queued reviewer times out before a blocked sibling finish
       const event = { toolName: 'subagent', toolCallId: callId, input };
       assert.equal((await app.emit('tool_call', event))?.block === true, blocked);
       if (blocked) return;
+      if (deferPublication) t.mock.timers.tick(1_000); // Admission precedes native enqueue.
       records.set(agentId, { status: 'queued', type: target, startedAt: Date.now() });
+      if (deferPublication) t.mock.timers.tick(1_000); // Enqueue precedes the public receipt.
       const details = { agentId, subagentType: target, status: 'background' };
       await app.emit('tool_result', { ...event, details, isError: false });
       if (deferPublication) return { toolName: 'subagent', role: 'toolResult', toolCallId: callId, details };
@@ -252,7 +256,11 @@ test('REQ-AGENT-053: a queued reviewer times out before a blocked sibling finish
       await launch(healthy, `${plan.details.boundaryToolUseId}-${healthy}`, healthy, { initial: true });
       finish(healthy, healthy, 'completed');
     }
-    t.mock.timers.tick(899_999);
+    t.mock.timers.tick(898_000); // Admission plus 15 minutes.
+    assert.deepEqual(aborted, []);
+    t.mock.timers.tick(1_000); // Enqueue plus 15 minutes.
+    assert.deepEqual(aborted, []);
+    t.mock.timers.tick(999); // One millisecond before the receipt deadline.
     if (startsRunning) Object.assign(records.get('stalled'), { status: 'running', startedAt: Date.now() });
     assert.deepEqual(aborted, []);
     t.mock.timers.tick(1);

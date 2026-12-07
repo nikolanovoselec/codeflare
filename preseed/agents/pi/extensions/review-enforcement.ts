@@ -818,7 +818,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     const lane = ALL_REVIEW_LANES.find(candidate => candidate === requestedType.toLowerCase());
     if (!lane) return;
     const outputs = reviewerOutputAssignments(typeof event.input?.prompt === "string" ? event.input.prompt : "");
-    const targetsRoundReport = round.reviewers.some(owner => outputs.some(output => output.includes(reviewerOutputPath(round.pr, owner))));
+    const destinations = outputs.map(output => output.slice(output.indexOf("=") + 1).trim());
+    const targetsRoundReport = round.reviewers.some(owner => destinations.includes(reviewerOutputPath(round.pr, owner)));
     if (requestedType !== lane || !round.reviewers.includes(lane)) {
       if (targetsRoundReport) return { block: true, reason: "Use the exact reviewer name and report assignment from the current plan." };
       return;
