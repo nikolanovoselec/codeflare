@@ -991,7 +991,8 @@ let savedPrivateInput = false;
 const privateFixtureValue = 'synthetic-browser-only';
 const previousHistory = { role: 'user', entryId: 'bounded-earlier', content: [{ type: 'text', text: 'Earlier bounded page' }] };
 const privateTail = [
-  { role: 'assistant', entryId: 'bounded-tail', content: [{ type: 'text', text: 'Latest bounded page' },
+  { role: 'user', entryId: 'bounded-tail', content: [{ type: 'text', text: 'Latest bounded page' }] },
+  { role: 'assistant', entryId: 'private-test-request', content: [
     { type: 'toolCall', id: 'private-test-call', name: 'request_private_input', arguments: { destination: privateRequest.destination, purpose: privateRequest.purpose } }] },
   { role: 'toolResult', entryId: 'private-test-result', toolName: 'request_private_input', toolCallId: 'private-test-call',
     isError: false, content: [{ type: 'text', text: 'Private input requested' }], details: { privateInput: privateRequest } },
@@ -1161,13 +1162,18 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
     return;
   }
-  if (privateHistoryFixture && prefix === attachment && req.method === 'POST'
-    && (scoped === `${privateBackend}/status` || scoped === `${privateBackend}/submit`)) {
+  if (privateHistoryFixture && /\/paired-plugin-backends\/private-input(?:\/|$)/.test(pathname)) {
+    const submit = scoped === `${privateBackend}/submit`;
+    if (prefix !== attachment || req.method !== 'POST' || (!submit && scoped !== `${privateBackend}/status`)) {
+      privateOperations.push('invalid');
+      req.resume();
+      res.writeHead(400).end();
+      return;
+    }
     try {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      const submit = scoped.endsWith('/submit');
       const { input } = body;
       const valid = !searchParams.size && req.headers.origin === `http://${req.headers.host}`
         && body.revision === 'fixture-private-input' && body.scope === 'workspace'
@@ -1184,7 +1190,7 @@ const server = createServer(async (req, res) => {
         res.writeHead(503, { 'content-type': 'application/json' })
           .end(JSON.stringify({ error: 'Chat service unavailable' }));
       } else res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
-        record: { ...privateRequest, status: savedPrivateInput ? 'saved' : 'waiting' }, delivered: savedPrivateInput,
+        record: { ...privateRequest, status: savedPrivateInput ? 'saved' : 'waiting' }, active: false,
       }));
     } catch { privateOperations.push('invalid'); res.writeHead(400).end(); }
     return;
@@ -1192,7 +1198,7 @@ const server = createServer(async (req, res) => {
   if (privateHistoryFixture && prefix === attachment && req.method === 'GET'
     && scoped === `api/machines/local/sessions/${bound}/messages` && searchParams.get('before') === '1') {
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
-      messages: [{ ...previousHistory, timestamp: Date.parse(created) }], start: 0, total: 3,
+      messages: [{ ...previousHistory, timestamp: Date.parse(created) }], start: 0, total: privateTail.length + 1,
     }));
     return;
   }
@@ -1226,7 +1232,7 @@ const server = createServer(async (req, res) => {
     const includesReport = messages.includes(triageReport);
     if (includesReport) reportSnapshots++;
     const page = privateHistoryFixture && snapshot === bound && prefix === attachment ?
-      { messages: privateTail, start: 1, total: 3 } : { messages, start: 0, total: messages.length };
+      { messages: privateTail, start: 1, total: privateTail.length + 1 } : { messages, start: 0, total: messages.length };
     res.end(JSON.stringify({ page, status, seq: includesReport ? 5 : 0, partial: null }));
     return;
   }
@@ -2050,13 +2056,17 @@ async function verifyStockTranscriptControls(child, origin) {
           .some(button => button.textContent.trim() === 'Check status'),
         saved: form?.querySelector('[role="status"]')?.textContent.trim() === 'File saved.' };
     })()`);
+    let milestone;
     async function reloadBoundedTail() {
       const offset = startupEvents.length;
       let openSocket;
       allowTriageJoin = new Promise(resolve => { openSocket = resolve; });
       try {
+        milestone = 'opening the selected conversation';
         await reload();
+        milestone = 'rendering the initial bounded tail';
         await waitForTail();
+        milestone = 'waiting for socket catch-up';
         openSocket();
         // Socket join triggers a second snapshot. Let it finish before clicking,
         // so it cannot replace the transcript renderer during Save.
@@ -2064,13 +2074,13 @@ async function verifyStockTranscriptControls(child, origin) {
           .filter(event => event.finished && event.pathname.endsWith(`/${bound}/transcript-snapshot`)).length,
           count => count >= 2);
         await afterRender();
+        milestone = 'rendering the bounded tail after catch-up';
         await waitForTail();
       } finally {
         openSocket();
         allowTriageJoin = undefined;
       }
     }
-    let milestone = 'opening bounded tail';
     privateHistoryFixture = true;
     try {
       await reloadBoundedTail();
@@ -2104,7 +2114,9 @@ async function verifyStockTranscriptControls(child, origin) {
       const waitForSaved = () => until('Private input renders the saved outcome', formState, view => view?.saved);
       milestone = 'awaiting the recovered saved outcome';
       await waitForSaved();
-      assert.ok(privateOperations.slice(recoveryOffset).includes('status'), 'the recovery action checks status without a secret');
+      const recoveryOperations = privateOperations.slice(recoveryOffset);
+      assert.ok(recoveryOperations.length > 0 && recoveryOperations.every(operation => operation === 'status'),
+        'the recovery action issues only scoped, secret-free status requests');
       const earlier = `${transcript}?.querySelector('.history-load-button:not(:disabled)')`;
       const checkEarlier = async () => {
         await until('load-earlier control is ready', () => page(`Boolean(${earlier})`), Boolean);

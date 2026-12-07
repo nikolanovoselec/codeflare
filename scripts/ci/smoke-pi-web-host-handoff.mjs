@@ -1623,7 +1623,7 @@ export default function (pi) {
       });
       assert.deepEqual(calls, expectedCalls, 'Stop and exact Resume on either surface replay no work');
       const invalidReceiptActivity = createActivityTracker();
-      await restoredRuntime('chat', generation + 3, async (resumed, call, boot) => {
+      await restoredRuntime('chat', generation + 3, async function verifyPrivateInputReceipts(resumed, call, boot) {
         const chatUrl = await until('isolated Chat for invalid Save receipt', () => resumed.status().chatUrl);
         const { pathname, searchParams } = new URL(chatUrl, origin);
         await call(`${pathname.slice(0, -1)}${ref}/transcript-snapshot?${query}`);
@@ -1631,7 +1631,6 @@ export default function (pi) {
         const projectId = searchParams.get('project'), workspaceId = searchParams.get('workspace');
         const backend = `/api/paired-plugin-backends/private-input/projects/${projectId}/workspaces/${workspaceId}`;
         const record = { sessionId: id, destination: privateDestination, purpose: 'Malformed receipt fixture' };
-        const activityBefore = invalidReceiptActivity.getActivityInfo(null).lastInputAt;
         let submits = 0;
         let replyFields;
         const dispatch = http.request;
@@ -1648,22 +1647,29 @@ export default function (pi) {
           return req;
         };
         try {
-          for (const [result, flags, expected] of [
-            [{ status: 'saved' }, { active: true }, 200],
-            [{ status: 'saved', failure: 'write_uncertain' }, { delivered: false }, 503],
-            [{ status: 'waiting' }, {}, 503],
-            [{}, {}, 503],
+          for (const [result, flags, expected, refreshesActivity] of [
+            [{ status: 'saved' }, { delivered: false }, 200, true],
+            [{ status: 'waiting' }, { unavailable: true }, 200, false],
+            [{ status: 'saved' }, { active: true }, 200, false],
+            [{ status: 'saved', failure: 'write_uncertain' }, { delivered: false }, 503, false],
+            [{ status: 'waiting' }, {}, 503, false],
+            [{}, {}, 503, false],
           ]) {
             const requestId = randomUUID();
             const before = submits;
+            const activityBefore = invalidReceiptActivity.getActivityInfo(null).lastInputAt;
+            if (refreshesActivity) await delay(2);
             replyFields = { record: { ...record, requestId, ...result }, ...flags };
             const response = await call(`${pathname.slice(0, -1)}${backend}/submit`, expected, {
               revision: 'synthetic-receipt', scope: 'workspace', projectId, workspaceId,
               input: { sessionId: id, requestId, confirmedDestination: record.destination, secret },
             });
             assert.deepEqual(response, expected === 200 ? replyFields : { error: 'Chat service unavailable' });
-            assert.equal(submits, before + 1, 'an unusable acknowledgement cannot replay the value');
-            assert.equal(invalidReceiptActivity.getActivityInfo(null).lastInputAt, activityBefore, 'no Save was newly confirmed');
+            assert.equal(submits, before + 1, 'each case dispatches exactly one Submit');
+            const activityAfter = invalidReceiptActivity.getActivityInfo(null).lastInputAt;
+            if (refreshesActivity) {
+              assert.ok(activityAfter > activityBefore, 'a confirmed Save refreshes idle activity even without notification');
+            } else assert.equal(activityAfter, activityBefore, 'a non-confirming receipt does not refresh idle activity');
           }
         } finally { http.request = dispatch; }
         // The helper now tries graceful Stop, which must not transfer an unconfirmed writer.
