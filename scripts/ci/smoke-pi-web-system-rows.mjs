@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { Script } from 'node:vm';
 
 const client = new URL('../../image/pi-web/node_modules/@jmfederico/pi-web/dist/client/', import.meta.url);
 const chromePlugin = new URL('../../image/pi-web/codeflare-chrome/browser/', import.meta.url);
@@ -22,6 +23,7 @@ const browserModules = new Map(installedBrowserModules.map(({ path, entry, paren
 ]));
 const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
+const stockPalette = await readFile(new URL('../pi-web-plugins/themes/assets/graphite.css', client), 'utf8');
 const workspaceCss = await Promise.all(['layout', 'header', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 const assets = await readdir(new URL('assets/', client));
@@ -114,69 +116,121 @@ try {
   const surface = document.body.appendChild(document.createElement('div'));
   surface.style.backgroundColor = 'var(--pi-bg)';
   if (getComputedStyle(surface).backgroundColor !== 'rgba(24, 24, 24, 0.2)') throw Error('Graphite base must be 80% transparent');
-  const user = getComputedStyle(root.querySelector('article.msg.user'));
-  const agent = getComputedStyle(root.querySelector('article.msg.assistant'));
-  const userRow = root.querySelector('article.msg.user');
-  const agentRow = root.querySelector('article.msg.assistant');
-  if (user.backgroundColor === agent.backgroundColor || agent.backgroundColor !== 'rgba(0, 0, 0, 0)'
-      || user.borderRightWidth !== '4px' || agent.borderLeftWidth !== user.borderRightWidth
-      || user.borderLeftWidth !== '0px' || agent.borderRightWidth !== '0px'
-      || user.borderRadius !== '0px' || agent.borderRadius !== '0px'
-      || getComputedStyle(userRow.querySelector('formatted-text')).textAlign !== 'right'
-      || getComputedStyle(agentRow.querySelector('formatted-text')).textAlign !== 'left'
-      || !(agentRow.getBoundingClientRect().top > userRow.getBoundingClientRect().bottom)
-      || Math.abs(userRow.getBoundingClientRect().width - agentRow.getBoundingClientRect().width) > 1) {
-    throw Error('Vibe turns must have full-width rows, mirrored square accent edges, opposite alignment, and separation');
-  }
-  const color = (value) => {
-    surface.style.color = value;
-    const context = document.createElement('canvas').getContext('2d');
-    context.fillStyle = getComputedStyle(surface).color;
-    context.fillRect(0, 0, 1, 1);
-    return [...context.getImageData(0, 0, 1, 1).data].join(',');
-  };
-  for (const [accent, complement] of [['#00baff', '#ff4500'], ['#ff0000', '#00ffff']]) {
-    chat.style.setProperty('--codeflare-prompt-focus', accent);
-    if (color(user.borderRightColor) !== color(accent) || color(agent.borderLeftColor) !== color(complement)) {
-      throw Error('Transcript edges must follow accent changes while the same rows are open');
+  await verifyVibePresentation();
+  async function verifyVibePresentation() {
+    const userRow = root.querySelector('article.msg.user');
+    const agentRow = root.querySelector('article.msg.assistant');
+    const user = getComputedStyle(userRow), agent = getComputedStyle(agentRow);
+    const color = value => {
+      surface.style.color = value;
+      const context = document.createElement('canvas').getContext('2d');
+      context.fillStyle = getComputedStyle(surface).color;
+      context.fillRect(0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data].join(',');
+    };
+    function checkTurns() {
+      if (user.backgroundColor === agent.backgroundColor || agent.backgroundColor !== 'rgba(0, 0, 0, 0)'
+          || user.borderRightWidth !== '4px' || agent.borderLeftWidth !== user.borderRightWidth
+          || user.borderLeftWidth !== '0px' || agent.borderRightWidth !== '0px'
+          || user.borderRadius !== '0px' || agent.borderRadius !== '0px'
+          || !(agentRow.getBoundingClientRect().top > userRow.getBoundingClientRect().bottom)
+          || Math.abs(userRow.getBoundingClientRect().width - agentRow.getBoundingClientRect().width) > 1) {
+        throw Error('Vibe turns must have full-width rows, mirrored square accent edges, and separation');
+      }
+      for (const [row, alignment] of [[userRow, 'right'], [agentRow, 'left']]) {
+        const formatted = row.querySelector('formatted-text').shadowRoot;
+        for (const selector of ['.pending-source', '.enhanced-content p']) {
+          const text = formatted.querySelector(selector);
+          if (!text || getComputedStyle(text).textAlign !== alignment) {
+            throw Error('Vibe must align the actual ' + selector + ' text ' + alignment);
+          }
+        }
+      }
+      for (const [accent, complement] of [['#00baff', '#ff4500'], ['#ff0000', '#00ffff']]) {
+        chat.style.setProperty('--codeflare-prompt-focus', accent);
+        if (color(user.borderRightColor) !== color(accent) || color(agent.borderLeftColor) !== color(complement)) {
+          throw Error('Transcript edges must follow accent changes while the same rows are open');
+        }
+      }
+      chat.style.removeProperty('--codeflare-prompt-focus');
     }
-  }
-  chat.style.removeProperty('--codeflare-prompt-focus');
-  chat.messages = [line('user', 'text', 'A long prompt that should wrap without widening the conversation. '.repeat(16)),
-    { role: 'assistant', parts: [{ type: 'thinking', text: 'Grouped activity' }, { type: 'text', text: 'Reply after activity' }] }];
-  chat.messageTotal = chat.messages.length;
-  await chat.updateComplete;
-  const prompt = root.querySelector('article[data-speaker="user"]');
-  const activity = root.querySelector('details.event-group');
-  const reply = root.querySelector('article[data-speaker="assistant"]');
-  if (!prompt || !activity || !reply) throw Error('Expected prompt, collapsed activity, and reply in the transcript');
-  const viewport = root.querySelector('.chat');
-  for (const width of [390, 1000]) {
-    chat.style.inlineSize = width + 'px';
-    const p = prompt.getBoundingClientRect(), a = activity.getBoundingClientRect(), r = reply.getBoundingClientRect();
-    if (Math.abs(chat.getBoundingClientRect().width - width) > 1 || Math.abs(p.width - viewport.clientWidth) > 1
-      || viewport.scrollWidth > viewport.clientWidth + 1 || Math.abs(r.width - p.width) > 1 || Math.abs(r.left - p.left) > 1
-      || a.top <= p.bottom || Math.abs(r.top - a.bottom) > 1 || activity.open) {
-      throw Error('At ' + width + 'px, prompt and reply must stay full width and the collapsed activity must stay with its reply');
+    for (const row of [userRow, agentRow]) {
+      const text = row.querySelector('formatted-text');
+      await text.updateComplete;
+      const shadow = text.shadowRoot;
+      shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
+      for (let frame = 0; frame < 60 && !shadow.querySelector('.enhanced-content p'); frame++) {
+        await new Promise(requestAnimationFrame);
+      }
     }
+    checkTurns();
+    const defaultTint = user.backgroundColor;
+    const stockTheme = new CSSStyleSheet();
+    stockTheme.replaceSync(${JSON.stringify(stockPalette).replaceAll('<', '\u003c')});
+    const originalSheets = document.adoptedStyleSheets;
+    const originalChatSheets = root.adoptedStyleSheets;
+    document.adoptedStyleSheets = originalSheets.map(style => style === theme ? stockTheme : style);
+    root.adoptedStyleSheets = originalChatSheets.map(style => style === theme ? stockTheme : style);
+    if (user.backgroundColor === defaultTint) throw Error('Vibe must retain the selected stock theme tint');
+    checkTurns();
+
+    userRow.querySelector('.msg-meta').click();
+    await chat.updateComplete;
+    assertTextSize(userRow.querySelector('.msg-meta-details:not([hidden])'), 'expanded Message Info');
+    userRow.querySelector('.msg-meta').click();
+    chat.messages = [line('user', 'text', 'A long prompt that should wrap without widening the conversation. '.repeat(16)),
+      { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Grouped activity' }, { type: 'text', text: '# Reply after activity' }] }];
+    chat.messageTotal = chat.messages.length;
+    await chat.updateComplete;
+    const prompt = root.querySelector('article[data-speaker="user"]');
+    const activity = root.querySelector('details.event-group');
+    const reply = root.querySelector('article[data-speaker="assistant"]');
+    if (!prompt || !activity || !reply) throw Error('Expected prompt, collapsed activity, and reply in the transcript');
+    const viewport = root.querySelector('.chat');
+    for (const width of [390, 1000]) {
+      chat.style.inlineSize = width + 'px';
+      const p = prompt.getBoundingClientRect(), a = activity.getBoundingClientRect(), r = reply.getBoundingClientRect();
+      if (Math.abs(chat.getBoundingClientRect().width - width) > 1 || Math.abs(p.width - viewport.clientWidth) > 1
+          || viewport.scrollWidth > viewport.clientWidth + 1 || Math.abs(r.width - p.width) > 1 || Math.abs(r.left - p.left) > 1
+          || a.top <= p.bottom || Math.abs(r.top - a.bottom) > 1 || activity.open) {
+        throw Error('At ' + width + 'px, prompt and reply must stay full width and the collapsed activity must stay with its reply');
+      }
+    }
+    activity.open = true;
+    activity.dispatchEvent(new Event('toggle'));
+    await chat.updateComplete;
+    assertTextSize(activity.querySelector('.tool-line > .ui-transcript-heading'), 'expanded tool heading');
+    const headingText = reply.querySelector('formatted-text');
+    await headingText.updateComplete;
+    const headingRoot = headingText.shadowRoot;
+    headingRoot.adoptedStyleSheets = [...headingRoot.adoptedStyleSheets, sheet];
+    for (let frame = 0; frame < 60 && !headingRoot.querySelector('h1'); frame++) await new Promise(requestAnimationFrame);
+    assertTextSize(headingRoot.querySelector('h1'), 'rendered Markdown heading');
+    document.adoptedStyleSheets = originalSheets;
+    root.adoptedStyleSheets = originalChatSheets;
+    chat.style.removeProperty('inline-size');
+    chat.messages = messages;
+    chat.messageTotal = messages.length;
+    await chat.updateComplete;
   }
-  chat.style.removeProperty('inline-size');
-  chat.messages = messages;
-  chat.messageTotal = messages.length;
-  await chat.updateComplete;
+  function assertTextSize(target, label) {
+    if (!target?.checkVisibility() || getComputedStyle(target).fontSize !== '14px') throw Error(label + ' must use 14px type');
+  }
   const typeStatus = { model: { id: 'fixture-model', provider: 'fixture' }, thinkingLevel: 'off',
-    tokens: { input: 100, output: 30 }, contextUsage: { percent: 5, contextWindow: 2600 }, cost: 0, pendingMessageCount: 0 };
+    tokens: { input: 100, output: 30 }, contextUsage: { percent: 5, contextWindow: 2600 }, cost: 0, pendingMessageCount: 1 };
   const composer = document.body.appendChild(document.createElement('prompt-editor'));
   const status = document.body.appendChild(document.createElement('status-bar'));
   composer.status = status.status = typeStatus;
   await Promise.all([composer.updateComplete, status.updateComplete]);
-  for (const element of [composer, status]) element.shadowRoot.adoptedStyleSheets = [...element.shadowRoot.adoptedStyleSheets, theme];
+  for (const element of [composer, status]) element.shadowRoot.adoptedStyleSheets = [...element.shadowRoot.adoptedStyleSheets, theme, sheet];
+  assertTextSize(status.shadowRoot.querySelector('.bar > span:last-child'), 'queued footer count');
   const boundary = root.querySelector('.history-boundary');
   const bodySize = '14px';
-  if (user.fontSize !== bodySize || agent.fontSize !== bodySize) throw Error('Vibe messages must use 14px type');
+  assertTextSize(root.querySelector('article.msg.user'), 'user message');
+  assertTextSize(root.querySelector('article.msg.assistant'), 'agent message');
   for (const target of [boundary.querySelector('span'), boundary.querySelector('small'),
     composer.shadowRoot.querySelector('.cm-content'), composer.shadowRoot.querySelector('.prompt-placeholder'),
-    composer.shadowRoot.querySelector('.select-model'), ...Array.from(status.shadowRoot.querySelectorAll('.bar > span')).slice(0, 3)]) {
+    composer.shadowRoot.querySelector('.select-model'), status.shadowRoot.querySelector('.bar > .context')]) {
     if (!target || getComputedStyle(target).fontSize !== bodySize) throw Error('Chat controls must match the message font size');
   }
   if (!(parseFloat(getComputedStyle(boundary).paddingBlockStart) > 0)) throw Error('Session beginning needs top padding');
@@ -798,6 +852,10 @@ try {
 }
 await fetch('/fixture-result', { method: 'POST', body: result });
 </script></body>`;
+
+// Parse interpolated browser code before starting Chromium so syntax failures do not time out.
+const fixtureModule = fixture.split('<script type="module">')[1].split('</script>')[0];
+new Script('(async () => {\n' + fixtureModule + '\n})', { filename: 'stock-system-rows.fixture.js' });
 
 // REQ-AGENT-274: boot the actual pinned app and load the production browser
 // plugin through its manifest. Only the gateway data is a fixture; this does
@@ -1571,7 +1629,8 @@ async function verifyStockTranscriptControls(child, origin) {
     const main = document.querySelector('pi-web-app').shadowRoot.querySelector('status-bar[slot="status"]').shadowRoot;
     const sidebar = ${navigationRoot}.querySelector('.codeflare-conversation-status');
     const bar = main.querySelector('.bar');
-    return ['minHeight', 'padding', 'borderTop', 'backgroundColor'].every(key => getComputedStyle(sidebar)[key] === getComputedStyle(bar)[key])
+    return getComputedStyle(sidebar).fontSize === '14px'
+      && ['minHeight', 'padding', 'borderTop', 'backgroundColor'].every(key => getComputedStyle(sidebar)[key] === getComputedStyle(bar)[key])
       && main.querySelector('.codeflare-copyright').getBoundingClientRect().left < main.querySelector('.context').getBoundingClientRect().left;
   })()`), true, 'the visible sidebar footer matches the main bar');
   const matchingStatusTypography = () => page(`(() => {

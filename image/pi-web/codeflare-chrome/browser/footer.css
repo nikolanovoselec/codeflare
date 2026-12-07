@@ -1,3 +1,57 @@
+/* Keep the stock full-width tint and mirror the two speaker edges. */
+:host(chat-view) article[data-speaker="user"],
+:host(chat-view) article[data-speaker="assistant"] {
+  border: 0;
+  border-radius: 0;
+}
+
+:host(chat-view) article[data-speaker="user"] {
+  border-right: 4px solid var(--codeflare-prompt-focus, #00baff);
+}
+
+:host(chat-view) article[data-speaker="assistant"] {
+  --ui-transcript-bg: transparent;
+  border-left: 4px solid #ff4500;
+  border-left-color: hsl(from var(--codeflare-prompt-focus, #00baff) calc(h + 180) s l);
+}
+
+:host(chat-view) article[data-speaker="user"] formatted-text.part {
+  --codeflare-speaker-alignment: right;
+}
+
+:host(chat-view) article[data-speaker="assistant"] formatted-text.part {
+  --codeflare-speaker-alignment: left;
+}
+
+:host(chat-view) article[data-speaker="assistant"] + article[data-speaker="user"],
+:host(chat-view) article[data-speaker="user"] + :is(article[data-speaker="assistant"], details.event-group),
+:host(chat-view) details.event-group + article[data-speaker="user"] {
+  margin-block-start: 8px;
+}
+
+:host(formatted-text) .formatted {
+  text-align: var(--codeflare-speaker-alignment, start);
+}
+
+/* Normalize text without changing icon sizes or the system typefaces. */
+:host(app-context-bar) .context-chip,
+:host(app-mobile-main-tabs) :is(.ui-tab, .tab-badge),
+:host(workspace-panel) .ui-tab,
+:host(notification-area) :is(.notification-heading, .notification-summary, .notification-overflow, .notification-metadata, .notification-truncated),
+:host(chat-view) :is(.label, .msg-meta-details, .queued-attachments, .queued-kind, .queued-dialogs, .shell-output),
+:host(prompt-editor) .prompt-placeholder,
+:host(chat-view) .history-boundary,
+:host(chat-view) .history-boundary small,
+:host(prompt-editor) .markdown-editor .cm-editor,
+:host(prompt-editor) .select-model,
+:host(chat-view) .tool-line > .ui-transcript-heading,
+:host(formatted-text) :is(h1, h2, h3, h4, h5, h6, code),
+:host(session-notices-panel) .mode-hint,
+:host(conversation-layout) .activity-dock,
+:host(status-bar) .bar > span {
+  font-size: 14px;
+}
+
 /* Pinned Pi Web puts cumulative input and output before context, and cost before queued count. */
 :host(status-bar[slot="status"]) .bar > span:nth-child(-n+2):has(~ span.context),
 :host(status-bar[slot="status"]) .bar > span.context + span:nth-child(4) {
@@ -126,7 +180,7 @@
   border-top: 1px solid var(--pi-border);
   background: var(--pi-bg);
   color: var(--pi-muted);
-  font: 12px var(--pi-font, system-ui, sans-serif);
+  font: 14px var(--pi-font, system-ui, sans-serif);
 }
 
 /* Give the fixed controls priority; clip the start of the provider/model label. */

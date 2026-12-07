@@ -222,8 +222,9 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - With empty Chat and both side panes closed, rotate a phone from landscape to portrait without opening the keyboard.
 - In portrait, the compact panel stays centered and edge to edge, with a gray outline and the complete copyright and context footer visible. The footer must not require a keyboard cycle.
 - At 641 CSS px, verify the centered header and frame return.
-- In a disposable Vibe session at phone and desktop widths, check a long prompt, a collapsed events row, and its reply. Prompts stay full-width and right-aligned; replies stay left-aligned without added tint. Compare the mirrored accent edges and keep the events row with its reply.
-- Check 14 px text in the header, tabs, notices, transcript, message information, composer and footer. An empty composer shows “What would you like to do?”; `/`, `@`, `@ space`, and `#` still open their stock completion lists.
+- For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), check a long prompt and reply at phone and desktop widths. Both stay full-width. The tinted prompt aligns right; the untinted reply aligns left.
+- Check equal-width, square, full-height accent edges: right for prompts, left for replies. The gap comes before a collapsed events row, not between events and the reply.
+- For [Vibe text size](../../sdd/spec/agents.md#req-agent-322-vibe-text-size), check 14 CSS px in the header, tabs, notices, transcript, expanded events and Message Info, composer and footer. Repeat these presentation checks with Codeflare and a stock theme.
 - Above the phone breakpoint, compare workspace widths of 760 and 761 CSS px at a height above 480 px. Expect 12 px gutters plus safe-area insets at 760 px and proportional sizing at 761 px.
 - With workspace width above 760 px, compare workspace heights of 480 and 481 CSS px. Expect gutters at 480 px and proportional sizing at 481 px. Both cases retain the size caps.
 - In the narrower header, verify Profile overflow actions and keyboard focus remain usable. Select Code and verify focus returns to the same mode trigger once Code attaches.
@@ -239,7 +240,6 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - In stock Appearance, verify **Codeflare** is selected in **Theme** and shown as the current theme ([REQ-AGENT-288 AC1](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
 - In a browser that saved a different theme with **Use in this browser** before the change, reload Codeflare and open Chat. Verify **Codeflare** is selected and active on this first open ([REQ-AGENT-288 AC2](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
 - With Codeflare active, verify the computed `pi-web-app` background inside the Chat iframe is `rgba(24, 24, 24, 0.2)` or equivalent. Confirm the outer gradient shows through ([REQ-AGENT-288 AC4](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
-- With Codeflare still active, verify user messages have a tint and stronger leading border without fading text ([REQ-AGENT-288 AC5](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
 - With the Codeflare theme active, open a TOML file in **Files** that contains a section, a quoted string, and a number. Choose **Highlighted** and check that these tokens have distinct colors from each other and from plain text ([REQ-AGENT-288 AC7](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
 - On desktop and mobile, verify the stock Refresh and Actions controls are absent, including their keyboard focus stops. Confirm navigation is still usable ([REQ-AGENT-282 AC5](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)).
 - Check that the sidebar omits Projects, its divider, and the stock title and mark. On mobile, check that the context header omits project, workspace, and machine identity ([REQ-AGENT-289 AC1–2](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome), [REQ-AGENT-290](../../sdd/spec/agents.md#req-agent-290-embedded-mobile-workspace-context)).
@@ -322,9 +322,17 @@ Dismiss the keyboard and compare the frame bounds to the starting size. Check th
 
 #### Check accent preferences
 
-For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme), check that the Vibe prompt outline matches the active Codeflare accent before focusing the prompt, while focused, and after blurring it. Change the accent without reopening Chat and repeat. The outline thickens on focus; the border and layout stay unchanged. With the Codeflare theme active, the existing prompt and reply edges also update without reopening Chat: the right edge uses the selected accent and the left edge uses its 180° hue complement.
+For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme), check that the Vibe prompt outline matches the active Codeflare accent before focusing the prompt, while focused, and after blurring it. Change the accent without reopening Chat and repeat. The outline thickens on focus; the border and layout stay unchanged.
 
 For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui), confirm the fresh-browser accent is `#00BAFF`. Save a custom accent and reload to verify it persists. Choose **Reset** in Appearance and confirm the accent returns to `#00BAFF`.
+
+For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), change the accent with an existing prompt and reply visible. Without reopening Chat, verify the right edge matches the selected accent and the left edge uses its 180° hue complement.
+
+#### Check Vibe composer shortcuts
+
+For [REQ-AGENT-314](../../sdd/spec/agents.md#req-agent-314-chat-composer-branding), the empty composer displays “What would you like to do?” and exposes the same accessible hint and the name “Message Codeflare”.
+
+Start with an empty, focused editor for each trigger: `/`, `@`, `@` followed by a space, and `#`. Verify the command, tracked-file, all-file, and model completion lists respectively. Clear the unsent draft between checks.
 
 #### Check Code startup questions
 
