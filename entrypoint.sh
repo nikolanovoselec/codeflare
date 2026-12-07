@@ -4105,7 +4105,7 @@ const path = process.argv[2];
 const required = [
   'npm:@dumbmice/pi-todo-loop@0.4.0',
   'npm:@calesennett/pi-codex-fast@0.1.14',
-  'npm:@gotgenes/pi-subagents@26.0.0',
+  'npm:@gotgenes/pi-subagents@26.0.2',
   // Pi tool extensions, always enabled (in `required`) so they are available
   // independently of the context-mode toggle — toggling /ctx never disables them.
   'npm:@juicesharp/rpiv-advisor@2.15.0',
