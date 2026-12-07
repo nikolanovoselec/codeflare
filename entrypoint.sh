@@ -4103,21 +4103,21 @@ configure_pi_packages_and_review_inventory() {
 const fs = require('fs');
 const path = process.argv[2];
 const required = [
-  'npm:@dumbmice/pi-todo-loop@0.4.0',
+  'npm:@dumbmice/pi-todo-loop@0.4.1',
   'npm:@calesennett/pi-codex-fast@0.1.14',
-  'npm:@gotgenes/pi-subagents@26.0.0',
+  'npm:@gotgenes/pi-subagents@26.0.2',
   // Pi tool extensions, always enabled (in `required`) so they are available
   // independently of the context-mode toggle — toggling /ctx never disables them.
-  'npm:@juicesharp/rpiv-advisor@2.15.0',
-  'npm:@juicesharp/rpiv-ask-user-question@2.15.0',
-  'npm:@juicesharp/rpiv-todo@2.15.0',
+  'npm:@juicesharp/rpiv-advisor@2.16.0',
+  'npm:@juicesharp/rpiv-ask-user-question@2.16.0',
+  'npm:@juicesharp/rpiv-todo@2.16.0',
   'npm:pi-web-access@0.48.0',
   'npm:pi-mcp-adapter@7.0.1',
   'npm:pi-evaluate@0.1.5',
   'npm:pi-smart-compact@10.8.1',
   // The Advanced-only Codeflare adapter owns foreground initialization.
   { source: 'npm:pi-hermes-memory@0.11.0', extensions: [] },
-  'npm:@narumitw/pi-goal@0.55.5',
+  'npm:@narumitw/pi-goal@0.55.11',
   'npm:@narumitw/pi-plan-mode@0.62.0',
   // The managed terminal adapter initializes the native UI once.
   { source: 'npm:pi-open-tui@0.4.7', extensions: [] },

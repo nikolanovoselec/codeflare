@@ -114,6 +114,10 @@ reviewedLayouts.set('2.15.0', [
   },
   { ...layouts[1], sha256: '0b452327088858ac04cd1c7000f45a9301ae48a6b4a3b18d147d8068804bcccd' },
 ]);
+// 2.16.0 adds terminal wait status; the timeout integration points are unchanged.
+reviewedLayouts.set('2.16.0', reviewedLayouts.get('2.15.0').map(layout => layout.path === 'ask-user-question.ts'
+  ? { ...layout, sha256: '0e36031c28193d6e137ddce1177af5356e81a4f76faf0232efabb4646d423f3b' }
+  : layout));
 const digest = source => createHash('sha256').update(source).digest('hex');
 function replaceOnce(source, before, after, path) {
   if (source.split(before).length !== 2) throw new Error(`Questionnaire source layout changed: ${path}`);
@@ -137,7 +141,7 @@ export function patchQuestionnaireTimeout(root) {
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   const selectedLayouts = reviewedLayouts.get(manifest.version);
   if (manifest.name !== '@juicesharp/rpiv-ask-user-question' || !selectedLayouts) {
-    throw new Error('Unsupported questionnaire package identity/version; expected @juicesharp/rpiv-ask-user-question 2.12.0 or 2.13.8 or 2.15.0');
+    throw new Error(`Unsupported questionnaire package identity/version; expected @juicesharp/rpiv-ask-user-question ${[...reviewedLayouts.keys()].join(' or ')}`);
   }
   for (const path of [...selectedLayouts.map(layout => join(root, layout.path)), destination]) {
     const info = lstatSync(path, { throwIfNoEntry: false });

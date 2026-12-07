@@ -3,10 +3,10 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const BRACE_EXPANSION_5_1_0 = Object.freeze({
-  version: "5.1.0",
-  resolved: "https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.0.tgz",
-  integrity: "sha512-aa11Dv491GKnYqxaul3aRJ0szew7yMJMfZPnqD44NjGrZXoj62l41OEDDpdpC4eE2P88vBFfLuSyRhpG91NUvg==",
+const BRACE_EXPANSION_5_1_2 = Object.freeze({
+  version: "5.1.2",
+  resolved: "https://registry.npmjs.org/brace-expansion/-/brace-expansion-5.1.2.tgz",
+  integrity: "sha512-ELhY3JEerIBbhgW+rh0/8glkZAaMqn1x3BAvp3yTULSEGozMK/5PT6WTdBgsdvJqwwmv7MAQNOydfYbvK1Vgfw==",
   license: "MIT",
   engines: {
     node: "20 || >=22"
@@ -54,20 +54,20 @@ const UNDICI_7_30_2 = Object.freeze({
   }
 });
 
-const UNDICI_8_13_1 = Object.freeze({
-  version: "8.13.1",
-  resolved: "https://registry.npmjs.org/undici/-/undici-8.13.1.tgz",
-  integrity: "sha512-Kt7EaPjh0s93lJH/PmW3d5rhkcpUa6fS3jqZ7+YGxNd9L7Xy/i827xe4C2uhhq+pJebM4tQOl5AgHmW11G5Skg==",
+const UNDICI_8_14_0 = Object.freeze({
+  version: "8.14.0",
+  resolved: "https://registry.npmjs.org/undici/-/undici-8.14.0.tgz",
+  integrity: "sha512-MqM6wqORYo0jb1WFUwFKZTFWFz6VeBMPj9op5Hq+RvlrQjISQCyLEfx5+/iqOLWC/LL1HliJ5t0NP1BgYpXeVQ==",
   license: "MIT",
   engines: {
     node: ">=22.19.0"
   }
 });
 
-const IP_ADDRESS_10_7_6 = Object.freeze({
-  version: "10.7.6",
-  resolved: "https://registry.npmjs.org/ip-address/-/ip-address-10.7.6.tgz",
-  integrity: "sha512-00LYkM6byILa9eQIx6qoaXCM40xTLd56AZ4vyaPW3YTyb49VZYPo5xsiAq4tuQ54GH4R7gVdYScJ1B7B77PuTg==",
+const IP_ADDRESS_10_7_7 = Object.freeze({
+  version: "10.7.7",
+  resolved: "https://registry.npmjs.org/ip-address/-/ip-address-10.7.7.tgz",
+  integrity: "sha512-He15rAs4jip5AEAz7XM9L+S6Y8LBMIDj6YewbYuJfmDnOCKWb+3TLOGnHFBTAIW7wpm5ohtZ+Xyo5PEaG+O2vQ==",
   license: "MIT",
   engines: {
     node: ">= 12"
@@ -107,7 +107,7 @@ function main() {
 
     let securityPin;
     if (packagePath === 'node_modules/brace-expansion' || packagePath.endsWith('/node_modules/brace-expansion')) {
-      securityPin = BRACE_EXPANSION_5_1_0;
+      securityPin = BRACE_EXPANSION_5_1_2;
     } else if (/(?:^|\/)node_modules\/dompurify$/.test(packagePath) && metadata.version.startsWith('3.')) {
       securityPin = DOMPURIFY_3_5_1;
     } else if (/(?:^|\/)node_modules\/minimatch$/.test(packagePath) && metadata.version.startsWith('11.')) {
@@ -116,9 +116,9 @@ function main() {
       securityPin = NONRECURSIVE_GLOB_MATCH_1_1_0;
     } else if (packagePath === 'node_modules/undici' || packagePath.endsWith('/node_modules/undici')) {
       if (metadata.version.startsWith('7.')) securityPin = UNDICI_7_30_2;
-      if (metadata.version.startsWith('8.')) securityPin = UNDICI_8_13_1;
+      if (metadata.version.startsWith('8.')) securityPin = UNDICI_8_14_0;
     } else if (packagePath === 'node_modules/ip-address' || packagePath.endsWith('/node_modules/ip-address')) {
-      if (metadata.version.startsWith('10.')) securityPin = IP_ADDRESS_10_7_6;
+      if (metadata.version.startsWith('10.')) securityPin = IP_ADDRESS_10_7_7;
     }
 
     if (!securityPin || compareVersions(metadata.version, securityPin.version) >= 0) continue;
