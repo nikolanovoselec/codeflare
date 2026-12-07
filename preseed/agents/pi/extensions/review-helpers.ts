@@ -53,6 +53,7 @@ export type TranscriptFacts = {
   fixDelivered: boolean;
   closedNotified: boolean;
   lanes: Record<ReviewLane, LaneFact>;
+  pendingReviewers: { lane: ReviewLane; toolUseId: string; agentId: string }[];
   launchIssues: ReviewLaunchIssue[];
 };
 
@@ -894,7 +895,9 @@ export function reviewTranscriptFacts(input: {
   reviewHead?: string;
   activeBoundaryToolUseId?: string;
   activeTriageToolUseId?: string;
+  timedOutReviewerCalls?: ReadonlySet<string>;
 }): TranscriptFacts {
+  const pendingReviewers: TranscriptFacts["pendingReviewers"] = [];
   const entries = input.entries ?? readEntries(input.sessionFile);
   const successfulToolIds = new Set(entries
     .filter((entry) => entry.type === "message" && entry.message?.role === "toolResult" && entry.message?.isError !== true)
@@ -1032,7 +1035,7 @@ export function reviewTranscriptFacts(input: {
         ? `output_file=/tmp/codeflare-pr-${window.prNumber}-${window.head.slice(0, 12)}-${lane}.md`
         : undefined;
       const assignmentLines = new Set(prompt.split(/\r?\n/).map((line: string) => line.trim()).filter(Boolean));
-      if (call.name !== "subagent" || !input.requiredLanes.includes(lane)) continue;
+      if (call.name !== "subagent" || !input.requiredLanes.includes(lane) || input.timedOutReviewerCalls?.has(call.id)) continue;
       if (!window || !expectedScope || !expectedOutput) {
         if (successfulSubagentToolIds.has(call.id)) {
           launchIssues.push({
@@ -1087,7 +1090,10 @@ export function reviewTranscriptFacts(input: {
           ? terminalIndex
           : Math.min(previousTerminal, terminalIndex));
       } else if (failed && lanes[lane].state !== "terminal") lanes[lane] = { state: "missing" };
-      else if (lanes[lane].state !== "terminal") lanes[lane] = { state: "in-flight", toolUseId: call.id };
+      else if (!failed) {
+        if (lanes[lane].state !== "terminal") lanes[lane] = { state: "in-flight", toolUseId: call.id };
+        if (launchedAgent) pendingReviewers.push({ lane, toolUseId: call.id, agentId: launchedAgent });
+      }
     }
   });
   const ci = input.ci;
@@ -1213,6 +1219,7 @@ export function reviewTranscriptFacts(input: {
     fixDelivered,
     closedNotified,
     lanes,
+    pendingReviewers,
     launchIssues,
   };
 }

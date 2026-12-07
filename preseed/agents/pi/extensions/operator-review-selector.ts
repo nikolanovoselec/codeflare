@@ -124,8 +124,8 @@ export function registerOperatorReviewSelector(pi: SelectorPi, dependencies: Dep
       // This actionable boundary must return the local owner's continuation draft.
       return await handlers.local.get(name)?.[0]?.(event, ctx);
     }
-    if (name === 'agent_end' || name === 'agent_settled') {
-      // The local handler settles its own active round after exact-PR validation.
+    if (name === 'agent_end' || name === 'agent_settled' || name === 'session_shutdown') {
+      // The local handler owns its active round and cleanup even after selection changes.
       // An unrelated boundary can change selection, not ownership of that round.
       for (const handler of handlers.local.get(name) ?? []) await handler(event, ctx);
       if (selected !== 'remote') return;

@@ -983,6 +983,7 @@ let reviewTriageSaved = false;
 let reportSnapshots = 0;
 let allowTriageJoin;
 let privateHistoryFixture = false;
+let earlierPage;
 const privateRequest = { requestId: '00000000-0000-4000-8000-000000000323', sessionId: bound,
   destination: `${cwd}/private-browser-fixture.txt`, purpose: 'Private browser fixture', status: 'waiting' };
 const privateBackend = 'api/paired-plugin-backends/private-input/projects/fixture-project/workspaces/fixture-workspace';
@@ -1176,6 +1177,7 @@ const server = createServer(async (req, res) => {
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       const { input } = body;
       const valid = !searchParams.size && req.headers.origin === `http://${req.headers.host}`
+        && Object.keys(body).length === 5
         && body.revision === 'fixture-private-input' && body.scope === 'workspace'
         && body.projectId === 'fixture-project' && body.workspaceId === 'fixture-workspace'
         && input?.sessionId === bound && input.requestId === privateRequest.requestId
@@ -1197,6 +1199,12 @@ const server = createServer(async (req, res) => {
   }
   if (privateHistoryFixture && prefix === attachment && req.method === 'GET'
     && scoped === `api/machines/local/sessions/${bound}/messages` && searchParams.get('before') === '1') {
+    const pending = earlierPage;
+    if (pending) {
+      pending.requests++;
+      await pending.promise;
+    }
+    if (res.destroyed) return;
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
       messages: [{ ...previousHistory, timestamp: Date.parse(created) }], start: 0, total: privateTail.length + 1,
     }));
@@ -2046,7 +2054,10 @@ async function verifyStockTranscriptControls(child, origin) {
     const transcript = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view')?.shadowRoot";
     const formRoot = `${transcript}?.querySelector('pi-web-transcript-renderer')?.shadowRoot?.querySelector('pi-web-private-input')?.shadowRoot`;
     const field = `${formRoot}?.querySelector('#secret-single-line:enabled')`;
-    const messages = () => page(`Array.from(${transcript}?.querySelectorAll('formatted-text') ?? [], part => part.text)`);
+    const messages = () => page(`Array.from(${transcript}?.querySelectorAll('formatted-text') ?? []).flatMap(part => {
+      const rendered = part.shadowRoot?.querySelector('.formatted');
+      return rendered?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? [rendered.innerText.trim()] : [];
+    })`);
     const waitForTail = () => until('bounded tail renders in the same conversation', messages,
       texts => texts.includes('Latest bounded page') && !texts.includes('Earlier bounded page'));
     const formState = () => page(`(() => {
@@ -2058,11 +2069,17 @@ async function verifyStockTranscriptControls(child, origin) {
     })()`);
     let milestone;
     async function reloadBoundedTail() {
+      // A short tail can trigger stock automatic history loading immediately.
+      // Hold the response until after checking the tail and the Save flow.
+      earlierPage = { ...Promise.withResolvers(), requests: 0 };
       const offset = startupEvents.length;
       let openSocket;
       allowTriageJoin = new Promise(resolve => { openSocket = resolve; });
       try {
         milestone = 'opening the selected conversation';
+        // Exercise the server tail on reload, not the stock cache of earlier pages.
+        await page(`Object.keys(sessionStorage).filter(key => key.startsWith('pi-web:chat-history:v2:'))
+          .forEach(key => sessionStorage.removeItem(key))`);
         await reload();
         milestone = 'rendering the initial bounded tail';
         await waitForTail();
@@ -2119,11 +2136,17 @@ async function verifyStockTranscriptControls(child, origin) {
         'the recovery action issues only scoped, secret-free status requests');
       const earlier = `${transcript}?.querySelector('.history-load-button:not(:disabled)')`;
       const checkEarlier = async () => {
-        await until('load-earlier control is ready', () => page(`Boolean(${earlier})`), Boolean);
-        await page(`${earlier}.click()`);
+        await until('earlier page is requested', async () => {
+          if (earlierPage.requests > 0) return true;
+          await page(`${earlier}?.click()`);
+          return earlierPage.requests > 0;
+        }, Boolean);
+        earlierPage.resolve();
         await until('earlier page precedes the bounded tail', messages, texts => {
           const first = texts.indexOf('Earlier bounded page');
-          return first >= 0 && first < texts.indexOf('Latest bounded page') && texts.lastIndexOf('Earlier bounded page') === first;
+          const tail = texts.indexOf('Latest bounded page');
+          return first >= 0 && first < tail && texts.lastIndexOf('Earlier bounded page') === first
+            && texts.lastIndexOf('Latest bounded page') === tail;
         });
       };
       milestone = 'checking history before and after reload';
@@ -2135,8 +2158,13 @@ async function verifyStockTranscriptControls(child, origin) {
       assert.ok(privateOperations.every(operation => ['status', 'submit'].includes(operation)));
     } catch {
       const view = await formState().catch(() => undefined);
-      throw Error(`Private input qualification failed while ${milestone}: operations=${JSON.stringify(privateOperations)}; form=${JSON.stringify(view)}`);
+      const visible = await messages().catch(() => []);
+      const history = { tail: visible.includes('Latest bounded page'), earlier: visible.includes('Earlier bounded page'),
+        earlierRequests: earlierPage?.requests ?? 0 };
+      throw Error(`Private input qualification failed while ${milestone}: operations=${JSON.stringify(privateOperations)}; form=${JSON.stringify(view)}; history=${JSON.stringify(history)}`);
     } finally {
+      earlierPage?.resolve();
+      earlierPage = undefined;
       privateHistoryFixture = false;
       for (const socket of triageSockets.clients) socket.terminate();
     }

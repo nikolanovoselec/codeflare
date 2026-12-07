@@ -144,6 +144,54 @@ function fixture(t) {
   return f;
 }
 
+test('REQ-AGENT-170: a 15-minute reviewer deadline alerts root and keeps incomplete review gated', async t => {
+  const f = fixture(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const records = new Map();
+  const aborted = [];
+  const app = f.application({ loadReviewerService: async () => ({
+    getRecord: id => records.get(id),
+    abort: id => { aborted.push(id); records.get(id).status = 'stopped'; return true; },
+  }) });
+  await app.emit('session_start');
+  await app.emit('tool_result', f.push('review-timeout'));
+  await app.emit('agent_end');
+  const plan = app.messages.find(message => message.customType === 'pr-boundary-launch-plan');
+  f.terminal(plan);
+  const lane = plan.details.requiredLanes[0];
+  const callId = `${plan.details.boundaryToolUseId}-${lane}`;
+  const launch = f.entries.find(entry => entry.message?.toolCallId === callId);
+  launch.message.details = { agentId: 'stalled-reviewer', subagentType: lane, status: 'background' };
+  const done = f.entries.findIndex(entry => entry.customType === 'subagent-notification' && entry.content.includes(`<tool-use-id>${callId}</tool-use-id>`));
+  const [lateCompletion] = f.entries.splice(done, 1);
+  records.set('stalled-reviewer', { status: 'running', type: lane });
+  records.set('independent-ci', { status: 'running', type: 'ci-monitor' });
+  await app.turn([launch.message]);
+  t.mock.timers.tick(899_999);
+  assert.deepEqual(aborted, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(aborted, ['stalled-reviewer']);
+  const notice = app.messages.find(message => message.content?.includes('timed out'));
+  assert.ok(notice?.display && notice.options.triggerTurn);
+  assert.ok(notice.content.includes('#42') && notice.content.includes(plan.details.head) && notice.content.includes(lane));
+  f.entries.push(lateCompletion);
+  await app.submit({ expectError: true });
+  assert.notEqual(f.status(), 'complete');
+  assert.ok(!app.messages.some(message => message.customType === 'pr-boundary-fix-follow-up'));
+
+  const originalCall = f.entries.flatMap(entry => entry.message?.content ?? []).find(part => part.id === callId);
+  const replacementId = `${callId}-replacement`;
+  f.entries.push(
+    { type: 'message', message: { role: 'assistant', content: [{ ...originalCall, id: replacementId }] } },
+    { type: 'message', message: { ...launch.message, toolCallId: replacementId,
+      details: { ...launch.message.details, agentId: 'replacement-reviewer' } } },
+    { ...lateCompletion, content: lateCompletion.content.replace(callId, replacementId) },
+  );
+  await app.submit();
+  await app.turn();
+  assert.equal(f.status(), 'complete', 'an exact replacement can complete the round without restarting CI');
+});
+
 test('REQ-AGENT-170/214: the finalizer exposes triage only in the owning root round', async t => {
   const f = fixture(t);
   const app = f.application();
