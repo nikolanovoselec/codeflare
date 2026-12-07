@@ -222,6 +222,8 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - With empty Chat and both side panes closed, rotate a phone from landscape to portrait without opening the keyboard.
 - In portrait, the compact panel stays centered and edge to edge, with a gray outline and the complete copyright and context footer visible. The footer must not require a keyboard cycle.
 - At 641 CSS px, verify the centered header and frame return.
+- In a disposable Vibe session at phone and desktop widths, check a long prompt, a collapsed events row, and its reply. Prompts stay full-width and right-aligned; replies stay left-aligned without added tint. Compare the mirrored accent edges and keep the events row with its reply.
+- Check 14 px text in the header, tabs, notices, transcript, message information, composer and footer. An empty composer shows “What would you like to do?”; `/`, `@`, `@ space`, and `#` still open their stock completion lists.
 - Above the phone breakpoint, compare workspace widths of 760 and 761 CSS px at a height above 480 px. Expect 12 px gutters plus safe-area insets at 760 px and proportional sizing at 761 px.
 - With workspace width above 760 px, compare workspace heights of 480 and 481 CSS px. Expect gutters at 480 px and proportional sizing at 481 px. Both cases retain the size caps.
 - In the narrower header, verify Profile overflow actions and keyboard focus remain usable. Select Code and verify focus returns to the same mode trigger once Code attaches.
@@ -320,7 +322,7 @@ Dismiss the keyboard and compare the frame bounds to the starting size. Check th
 
 #### Check accent preferences
 
-For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme), check that the Vibe prompt outline matches the active Codeflare accent before focusing the prompt, while focused, and after blurring it. Change the accent without reopening Chat and repeat. The outline thickens on focus; the border and layout stay unchanged.
+For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme), check that the Vibe prompt outline matches the active Codeflare accent before focusing the prompt, while focused, and after blurring it. Change the accent without reopening Chat and repeat. The outline thickens on focus; the border and layout stay unchanged. With the Codeflare theme active, the existing prompt and reply edges also update without reopening Chat: the right edge uses the selected accent and the left edge uses its 180° hue complement.
 
 For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui), confirm the fresh-browser accent is `#00BAFF`. Save a custom accent and reload to verify it persists. Choose **Reset** in Appearance and confirm the accent returns to `#00BAFF`.
 

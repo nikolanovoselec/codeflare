@@ -116,9 +116,54 @@ try {
   if (getComputedStyle(surface).backgroundColor !== 'rgba(24, 24, 24, 0.2)') throw Error('Graphite base must be 80% transparent');
   const user = getComputedStyle(root.querySelector('article.msg.user'));
   const agent = getComputedStyle(root.querySelector('article.msg.assistant'));
-  if (user.backgroundColor === agent.backgroundColor || !(parseFloat(user.borderInlineStartWidth) > parseFloat(agent.borderInlineStartWidth))) {
-    throw Error('Codeflare palette must distinguish user messages from agent replies');
+  const userRow = root.querySelector('article.msg.user');
+  const agentRow = root.querySelector('article.msg.assistant');
+  if (user.backgroundColor === agent.backgroundColor || agent.backgroundColor !== 'rgba(0, 0, 0, 0)'
+      || user.borderRightWidth !== '4px' || agent.borderLeftWidth !== user.borderRightWidth
+      || user.borderLeftWidth !== '0px' || agent.borderRightWidth !== '0px'
+      || user.borderRadius !== '0px' || agent.borderRadius !== '0px'
+      || getComputedStyle(userRow.querySelector('formatted-text')).textAlign !== 'right'
+      || getComputedStyle(agentRow.querySelector('formatted-text')).textAlign !== 'left'
+      || !(agentRow.getBoundingClientRect().top > userRow.getBoundingClientRect().bottom)
+      || Math.abs(userRow.getBoundingClientRect().width - agentRow.getBoundingClientRect().width) > 1) {
+    throw Error('Vibe turns must have full-width rows, mirrored square accent edges, opposite alignment, and separation');
   }
+  const color = (value) => {
+    surface.style.color = value;
+    const context = document.createElement('canvas').getContext('2d');
+    context.fillStyle = getComputedStyle(surface).color;
+    context.fillRect(0, 0, 1, 1);
+    return [...context.getImageData(0, 0, 1, 1).data].join(',');
+  };
+  for (const [accent, complement] of [['#00baff', '#ff4500'], ['#ff0000', '#00ffff']]) {
+    chat.style.setProperty('--codeflare-prompt-focus', accent);
+    if (color(user.borderRightColor) !== color(accent) || color(agent.borderLeftColor) !== color(complement)) {
+      throw Error('Transcript edges must follow accent changes while the same rows are open');
+    }
+  }
+  chat.style.removeProperty('--codeflare-prompt-focus');
+  chat.messages = [line('user', 'text', 'A long prompt that should wrap without widening the conversation. '.repeat(16)),
+    { role: 'assistant', parts: [{ type: 'thinking', text: 'Grouped activity' }, { type: 'text', text: 'Reply after activity' }] }];
+  chat.messageTotal = chat.messages.length;
+  await chat.updateComplete;
+  const prompt = root.querySelector('article[data-speaker="user"]');
+  const activity = root.querySelector('details.event-group');
+  const reply = root.querySelector('article[data-speaker="assistant"]');
+  if (!prompt || !activity || !reply) throw Error('Expected prompt, collapsed activity, and reply in the transcript');
+  const viewport = root.querySelector('.chat');
+  for (const width of [390, 1000]) {
+    chat.style.inlineSize = width + 'px';
+    const p = prompt.getBoundingClientRect(), a = activity.getBoundingClientRect(), r = reply.getBoundingClientRect();
+    if (Math.abs(chat.getBoundingClientRect().width - width) > 1 || Math.abs(p.width - viewport.clientWidth) > 1
+      || viewport.scrollWidth > viewport.clientWidth + 1 || Math.abs(r.width - p.width) > 1 || Math.abs(r.left - p.left) > 1
+      || a.top <= p.bottom || Math.abs(r.top - a.bottom) > 1 || activity.open) {
+      throw Error('At ' + width + 'px, prompt and reply must stay full width and the collapsed activity must stay with its reply');
+    }
+  }
+  chat.style.removeProperty('inline-size');
+  chat.messages = messages;
+  chat.messageTotal = messages.length;
+  await chat.updateComplete;
   const typeStatus = { model: { id: 'fixture-model', provider: 'fixture' }, thinkingLevel: 'off',
     tokens: { input: 100, output: 30 }, contextUsage: { percent: 5, contextWindow: 2600 }, cost: 0, pendingMessageCount: 0 };
   const composer = document.body.appendChild(document.createElement('prompt-editor'));
@@ -127,7 +172,8 @@ try {
   await Promise.all([composer.updateComplete, status.updateComplete]);
   for (const element of [composer, status]) element.shadowRoot.adoptedStyleSheets = [...element.shadowRoot.adoptedStyleSheets, theme];
   const boundary = root.querySelector('.history-boundary');
-  const bodySize = user.fontSize;
+  const bodySize = '14px';
+  if (user.fontSize !== bodySize || agent.fontSize !== bodySize) throw Error('Vibe messages must use 14px type');
   for (const target of [boundary.querySelector('span'), boundary.querySelector('small'),
     composer.shadowRoot.querySelector('.cm-content'), composer.shadowRoot.querySelector('.prompt-placeholder'),
     composer.shadowRoot.querySelector('.select-model'), ...Array.from(status.shadowRoot.querySelectorAll('.bar > span')).slice(0, 3)]) {
@@ -2055,7 +2101,7 @@ async function verifyGatewayModelLabels(page, until) {
   const button = `${app}?.querySelector('prompt-editor')?.shadowRoot?.querySelector('.select-model:not(:disabled)')`;
   await until('model picker control', () => page(`Boolean(${button})`), Boolean);
   const editor = `${app}?.querySelector('prompt-editor')?.shadowRoot`;
-  const hint = 'Message Codeflare... Use / for commands, @ for tracked files, @ space for all files, # for models';
+  const hint = 'What would you like to do?';
   const composerLabels = await until('Codeflare composer copy', () => page(`[
     ${editor}?.querySelector('.prompt-placeholder')?.getAttribute('data-placeholder'),
     ${editor}?.querySelector('.cm-content')?.getAttribute('aria-placeholder'),
