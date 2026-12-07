@@ -82,29 +82,33 @@ test('REQ-MEM-044: an invalid later local master prevents all publication', asyn
   assert.equal(readFileSync(f.path(master(files[1])), 'utf8'), 'Peer fact.');
 });
 
-test('REQ-MEM-044: an unwritable later local master prevents all publication', async t => {
-  const f = fixture(t);
-  const first = master(files[0]);
-  const local = join(f.home, first);
-  const laterParent = dirname(join(f.home, master(files.at(-1))));
-  mkdirSync(laterParent, { recursive: true });
-  chmodSync(laterParent, 0o500);
-  try {
+for (const missingParent of [false, true]) {
+  test(`REQ-MEM-044: an unwritable later local master prevents all publication (missing parent=${missingParent})`, async t => {
+    const f = fixture(t);
+    const first = master(files[0]);
+    const local = join(f.home, first);
+    const laterParent = dirname(join(f.home, master(files.at(-1))));
+    const blocked = missingParent ? dirname(laterParent) : laterParent;
+    mkdirSync(blocked, { recursive: true });
+    chmodSync(blocked, 0o500);
     try {
-      accessSync(laterParent, constants.W_OK | constants.X_OK);
-      return t.skip('Process can write to a read-only fixture directory');
-    } catch (error) {
-      assert.equal(error.code, 'EACCES');
-    }
-    writeFileSync(local, 'Original local master.');
-    f.put(first, 'Original remote master.');
-    const failures = [];
-    assert.deepEqual(await f.run(f.source, undefined, failure => failures.push(failure)), { status: 'pending' });
-    assert.deepEqual(failures, [{ stage: 'master-write', reason: 'failed' }]);
-    assert.equal(readFileSync(local, 'utf8'), 'Original local master.');
-    assert.equal(readFileSync(f.path(first), 'utf8'), 'Original remote master.');
-  } finally { chmodSync(laterParent, 0o700); }
-});
+      try {
+        accessSync(blocked, constants.W_OK | constants.X_OK);
+        return t.skip('Process can write to a read-only fixture directory');
+      } catch (error) {
+        assert.equal(error.code, 'EACCES');
+      }
+      writeFileSync(local, 'Original local master.');
+      f.put(first, 'Original remote master.');
+      const failures = [];
+      assert.deepEqual(await f.run(f.source, undefined, failure => failures.push(failure)), { status: 'pending' });
+      assert.deepEqual(failures, [{ stage: 'master-write', reason: 'failed' }]);
+      assert.equal(readFileSync(local, 'utf8'), 'Original local master.');
+      assert.equal(readFileSync(f.path(first), 'utf8'), 'Original remote master.');
+      if (missingParent) assert.throws(() => readdirSync(laterParent), { code: 'ENOENT' });
+    } finally { chmodSync(blocked, 0o700); }
+  });
+}
 
 test('REQ-MEM-044: changed or missing master readback leaves the local master intact', async t => {
   const f = fixture(t);
@@ -237,11 +241,11 @@ for (const malformed of [false, true]) {
         assert.doesNotMatch(messages, /Unrelated master fixture\.|Unrelated saved addition\./);
       }
       let delta = { content: 'changed' }, stop = 'stop';
-      if (assigned.file === file && !turn.some(message => message.role === 'tool')) {
+      if (!turn.some(message => message.role === 'tool')) {
         if (repair) repairs++;
-        delta = { tool_calls: [{ index: 0, id: repair ? 'call_repair' : 'call_edit', type: 'function', function: {
+        delta = { tool_calls: [{ index: 0, id: assigned.file === peer ? 'call_peer' : repair ? 'call_repair' : 'call_edit', type: 'function', function: {
           name: 'stage_edit', arguments: JSON.stringify({ before: repair ? broken : null,
-            after: malformed && !repair ? broken : 'New fact.' }),
+            after: assigned.file === peer ? 'Unrelated saved addition.' : malformed && !repair ? broken : 'New fact.' }),
         } }] };
         stop = 'tool_calls';
       }
@@ -260,6 +264,7 @@ for (const malformed of [false, true]) {
     assert.equal(repairs, malformed ? 1 : 0);
     assert.deepEqual(outcome, { status: 'merged', receipt: { source: f.source } });
     assert.equal(readFileSync(f.path(master(file)), 'utf8'), 'Peer fact.\n§\nNew fact.');
+    assert.equal(readFileSync(f.path(master(peer)), 'utf8'), 'Unrelated master fixture.\n§\nUnrelated saved addition.');
   });
 }
 

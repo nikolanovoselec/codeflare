@@ -1600,6 +1600,7 @@ describe('Pi marker-or-dialog review ingress', () => {
 
   it.each([false, true])('REQ-AGENT-244: offers FIX on the next native turn without waiting for settlement (prior continuation=%s)', async priorContinuation => {
     const input = fixture();
+    input.pr.number = input.identity.pr = 95;
     const app = await harness(input, [], {}, async () => 'local');
     await app.emit('tool_result', boundary('git push origin feature', 'timing-push'));
     await app.emit('agent_end');
@@ -1620,7 +1621,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     await app.emit('agent_end');
     await app.emit('agent_settled');
     expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan', 'pr-boundary-triage-report', 'pr-boundary-fix-follow-up']);
-    expect(app.notices).toEqual(['Codeflare Review System Launched: PR #42', 'Codeflare Review Remediation Launch: PR #42']);
+    expect(app.notices).toEqual(['Codeflare Review System Launched: PR #95', 'Codeflare Review Remediation Launch: PR #95']);
   });
 
   it('reminds once when a completed tool-free turn omits submission, even with a Markdown table', async () => {
