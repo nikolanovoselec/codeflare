@@ -29,7 +29,7 @@
     "hono": "^4.13.22",
     "ip-address": "10.7.6",
     "protobufjs": "7.6.6",
-    "undici": "8.13.1",
+    "undici": "8.14.0",
     "ws": "8.23.0"
   },
   "private": true
