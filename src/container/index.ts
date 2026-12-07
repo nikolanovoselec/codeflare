@@ -2289,7 +2289,7 @@ export class container extends Container<Env> implements ContainerEnvState {
       const diagnostic = result?.diagnostic;
       const stageCode = typeof diagnostic === 'string' && (
         /^(?:snapshot-read|delta-validation|master-read|inference(?:-edit|-repair|-verify|-recheck)?|candidate-validation|master-write|master-readback|profile-read):(?:failed|deadline|canceled|baseline-missing|default-model)$/.test(diagnostic)
-        || /^inference(?:-edit|-repair|-verify|-recheck)?:(?:setup-failed|transport|auth-rejected|rate-limited|upstream-unavailable|request-rejected|request-failed|response-invalid|empty-response|output-truncated|unexpected-tool-call|verdict-(?:json-invalid|not-object|file-invalid|issue-list-invalid|issue-invalid|index-out-of-range|reference-invalid|issue-duplicate|unresolved))$/.test(diagnostic)
+        || /^inference(?:-edit|-repair|-verify|-recheck)?:(?:setup-failed|transport|auth-rejected|rate-limited|upstream-unavailable|request-rejected|request-failed|response-invalid|empty-response|output-truncated|unexpected-tool-call|verdict-(?:json-invalid|not-object|file-invalid|issue-list-invalid|issue-invalid|index-out-of-range|issue-duplicate|unresolved))$/.test(diagnostic)
       ) ? diagnostic : undefined;
       mergeDiagnostic = result.status === 'pending'
         ? stageCode ?? 'host-merge:unclassified' : 'merge-acknowledgement:unverified';
