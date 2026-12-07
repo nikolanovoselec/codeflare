@@ -1453,9 +1453,10 @@ export default { ...plugin, activate(context) {
 });
 // Chromium's private DevTools pipe shares the existing CI browser process and
 // does not expose a debug port. Input.dispatch* produces trusted DOM events.
-function connectDevTools(child, onEvent) {
+function connectDevTools(child, onEvent, progress) {
   const [input, output] = child.stdio.slice(3);
   const pending = new Map();
+  progress.pendingMethods = () => [...pending.values()].map(({ method }) => method);
   let sequence = 0;
   let buffered = '';
   output.setEncoding('utf8');
@@ -1474,7 +1475,7 @@ function connectDevTools(child, onEvent) {
   });
   return (method, params = {}, sessionId) => new Promise((resolve, reject) => {
     const id = ++sequence;
-    pending.set(id, { resolve, reject });
+    pending.set(id, { method, resolve, reject });
     input.write(JSON.stringify({ id, method, params, sessionId }) + '\0', error => {
       if (!error) return;
       pending.delete(id);
@@ -1483,7 +1484,7 @@ function connectDevTools(child, onEvent) {
   });
 }
 
-async function verifyStockTranscriptControls(child, origin) {
+async function verifyStockTranscriptControls(child, origin, progress, runSeparately) {
   const requests = [];
   const sessionWrites = [];
   const startupRequests = new Map();
@@ -1514,7 +1515,7 @@ async function verifyStockTranscriptControls(child, origin) {
     } else if (method === 'Network.webSocketFrameReceived' && reviewTriageFixture && params.response.payloadData.includes(triageReport.entryId)) {
       triageFrames.push(JSON.parse(params.response.payloadData));
     }
-  });
+  }, progress);
   const { targetInfos } = await cdp('Target.getTargets');
   const target = targetInfos.find(({ type, url }) => type === 'page' && url === `${origin}/`);
   assert.ok(target, 'the stock rendering fixture must have a Chromium page');
@@ -1596,15 +1597,19 @@ async function verifyStockTranscriptControls(child, origin) {
   const until = async (label, read, accepts, timeoutMs = 6000) => {
     const expires = Date.now() + timeoutMs;
     let last;
-    do {
-      try { last = await read(); }
-      catch (error) {
-        if (!/Execution context was destroyed|Cannot find (?:default )?(?:execution )?context/i.test(error.message)) throw error;
-      }
-      if (accepts(last)) return last;
-      await delay(50);
-    } while (Date.now() < expires);
-    throw Error(`${label}: last observed ${JSON.stringify(last)}; requests=${JSON.stringify(requests)}`);
+    progress.waitingFor = label;
+    progress.lastWait = label;
+    try {
+      do {
+        try { last = await read(); }
+        catch (error) {
+          if (!/Execution context was destroyed|Cannot find (?:default )?(?:execution )?context/i.test(error.message)) throw error;
+        }
+        if (accepts(last)) return last;
+        await delay(50);
+      } while (Date.now() < expires);
+      throw Error(`${label}: last observed ${JSON.stringify(last)}; requests=${JSON.stringify(requests)}`);
+    } finally { progress.waitingFor = undefined; }
   };
   const app = id => `${origin}${attachment}?project=fixture-project&workspace=fixture-workspace&session=${id}&view=chat`;
   const list = `document.querySelector('pi-web-app')?.shadowRoot?.querySelector('app-navigation-panel')?.shadowRoot
@@ -1653,8 +1658,11 @@ async function verifyStockTranscriptControls(child, origin) {
   const snapshotReady = startupEvents.findIndex(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished);
   const firstInbox = startupEvents.findIndex(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === undefined && !event.finished);
   assert.ok(snapshotReady >= 0 && snapshotReady < firstInbox, 'request the bound inbox after the transcript snapshot');
-  await applyFixtureGraphite(page);
-  await verifyVibeComposerHint(page, send, until);
+  await runSeparately('Vibe composer hint and caret checks', async () => {
+    await applyFixtureGraphite(page);
+    await verifyVibeComposerHint(page, send, until);
+  }, 20_000);
+  progress.step = 'gateway model picker and browser navigation';
   await verifyGatewayModelLabels(page, until);
   await page(`(() => {
     history.pushState(null, '', ${JSON.stringify(app(savedPointer))});
@@ -1762,6 +1770,7 @@ async function verifyStockTranscriptControls(child, origin) {
       && todo.title === 'Create and track To-Do tasks' && loop.title === 'Enable loop for active To-Do tasks'
       && goal.title === 'Create a goal for the agent to work against';
   })()`), Boolean);
+  progress.step = 'composer workflow controls and screenshots';
   await waitForWorkflowButtons();
   if (process.env.CI_PI_WEB_COMPOSER_SCREENSHOTS) {
     await verifyWorkflowAppearance(process.env.CI_PI_WEB_COMPOSER_SCREENSHOTS);
@@ -1887,6 +1896,7 @@ async function verifyStockTranscriptControls(child, origin) {
       { url: app(bound), selected: bound, row: bound, ids, pending: false }, `${label} must leave takeover to the parent attachment`);
   }
 
+  progress.step = 'conversation navigation and responsive panels';
   await until('Vibe session list offers only conversation navigation and New session', () => page(`(() => {
     const list = ${list};
     const start = list?.querySelector('${plus}');
@@ -2151,9 +2161,11 @@ async function verifyStockTranscriptControls(child, origin) {
   assert.deepEqual(startupEvents.filter(event => event.pathname.startsWith(attachment)
     && event.pathname.endsWith('/terminal.list-runs') && event.requested), [],
     'embedded startup and browser resume do not look up workspace deletion runs');
+  progress.step = 'standalone startup and embedded discovery';
   await verifyStandaloneStartup();
   await verifyEmbeddedDiscovery(true);
 
+  progress.step = 'transcript recovery and Stop';
   await verifyTranscriptSnapshotRecovery();
   streamingFixture = true;
   try {
@@ -2170,6 +2182,7 @@ async function verifyStockTranscriptControls(child, origin) {
     assert.deepEqual(stopRequests, [{ cwd }], 'Stop sends one scoped request; an unconfirmed Stop is not replayed');
   } finally { streamingFixture = false; }
 
+  progress.step = 'Private Input and history reload';
   await verifyPrivateInputSaveAndHistoryReload();
   async function verifyPrivateInputSaveAndHistoryReload() {
     const transcript = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view')?.shadowRoot";
@@ -2288,6 +2301,7 @@ async function verifyStockTranscriptControls(child, origin) {
     }
   }
 
+  progress.step = 'review triage and questionnaire history';
   await verifyVisibleReviewTriage();
   async function verifyVisibleReviewTriage() {
     const saved = await mkdtemp(join(tmpdir(), 'pi-web-questionnaire-'));
@@ -2607,6 +2621,7 @@ async function verifyVibeComposerHint(page, send, until) {
       whiteSpace: style.whiteSpace, overflowWrap: style.overflowWrap });
     probe.textContent = copy;
     const neededHeight = probe.getBoundingClientRect().height;
+    const textOverflows = probe.scrollWidth > probe.clientWidth;
     probe.remove();
     const contentStyle = getComputedStyle(content);
     const availableHeight = content.clientHeight - parseFloat(contentStyle.paddingTop) - parseFloat(contentStyle.paddingBottom);
@@ -2623,7 +2638,7 @@ async function verifyVibeComposerHint(page, send, until) {
       size: style.fontSize, weight: style.fontWeight, color: style.color, clamp: style.webkitLineClamp,
       visible: content.checkVisibility() && style.visibility === 'visible' && style.display !== 'none'
         && style.opacity !== '0',
-      width, height, neededHeight, availableHeight, clip, atRest: scroller.scrollTop === 0 && scroller.scrollLeft === 0,
+      width, height, neededHeight, textOverflows, availableHeight, clip, atRest: scroller.scrollTop === 0 && scroller.scrollLeft === 0,
       attachLeft: attach.left, contentOrigin: [bounds.left, bounds.top], lineHeight: parseFloat(contentStyle.lineHeight),
       paneWidth: editor.getBoundingClientRect().width, viewportWidth: innerWidth };
   })()`);
@@ -2648,6 +2663,7 @@ async function verifyVibeComposerHint(page, send, until) {
     assert.deepEqual([result.copy, result.accessibleHint, result.name], [hint, hint, 'Message Codeflare'], label + ': visible and accessible copy');
     assert.deepEqual([result.size, result.weight, result.color], ['14px', '400', 'rgb(146, 146, 146)'], label + ': dim regular 14px type');
     const bounds = await hintBounds(result.contentOrigin);
+    assert.ok(!result.textOverflows, label + ': the full hint text must fit horizontally');
     assert.ok(result.visible && result.atRest && result.clamp === 'none' && result.width > 0
       && result.height >= result.neededHeight - 1 && result.height <= result.availableHeight + 1
       && bounds.every((edge, i) => i < 2 ? edge >= result.clip[i] - 1 : edge <= result.clip[i] + 1)
@@ -2765,7 +2781,10 @@ const profile = await mkdtemp(join(tmpdir(), 'pi-web-system-rows-'));
 let browser;
 let browserClosed;
 let stderr = '';
-const diagnostics = () => `document loads=${fixtureLoads}, modules served=${servedModules}; Chromium stderr: ${stderr.trim()}`;
+const progress = { step: 'browser startup and initial navigation' };
+const diagnostics = () => `document loads=${fixtureLoads}, modules served=${servedModules}; `
+  + `interaction step=${progress.step}, pending wait=${progress.waitingFor ?? 'none'}, last wait=${progress.lastWait ?? 'none'}, `
+  + `pending DevTools methods=${progress.pendingMethods?.().join(', ') || 'none'}; Chromium stderr: ${stderr.trim()}`;
 try {
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -2781,23 +2800,33 @@ try {
     }),
     new Promise((_, reject) => browser.once('error', reject)),
   ]);
-  const runPhase = async (label, run) => {
-    let deadline;
+  const runPhase = async (label, run, budgetMs = 40_000) => {
+    let deadline, startedAt, arm;
+    let remaining = budgetMs;
+    const watchdog = new Promise((_, reject) => {
+      arm = () => {
+        startedAt = performance.now();
+        deadline = setTimeout(() => reject(Error(`Timed out waiting for ${label}; ${diagnostics()}`)), remaining);
+      };
+      arm();
+    });
+    const runSeparately = async (name, check, budget) => {
+      // Preserve the remaining interaction budget while the added composer case runs.
+      clearTimeout(deadline);
+      remaining -= performance.now() - startedAt;
+      await runPhase(name, check, budget);
+      arm();
+    };
     try {
-      return await Promise.race([
-        browserFailure,
-        new Promise((_, reject) => {
-          deadline = setTimeout(() => reject(Error(`Timed out waiting for ${label}; ${diagnostics()}`)), 40_000);
-        }),
-        run(),
-      ]);
+      return await Promise.race([browserFailure, watchdog, run(runSeparately)]);
     } finally {
       clearTimeout(deadline);
     }
   };
   assert.equal(await runPhase('stock SYSTEM row fixture', () => browserResult), 'pass', 'stock SYSTEM row fixture');
   console.log('Stock Chat hides selected transcript, navigation and composer controls and keeps the remaining controls usable');
-  await runPhase('stock browser interaction checks', () => verifyStockTranscriptControls(browser, origin));
+  await runPhase('stock browser interaction checks', runSeparately =>
+    verifyStockTranscriptControls(browser, origin, progress, runSeparately));
   console.log('Stock Chat sends scoped transcript intents for trusted + and history activation, never for passive navigation');
 } finally {
   if (browser?.pid) {
