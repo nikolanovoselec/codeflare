@@ -8,8 +8,8 @@ import { pathToFileURL } from 'node:url';
 const layouts = [
   {
     path: 'src/index.ts',
-    pristine: '677355618c6306a39e5a9f8f7e3bc88329724731ff6549f5bcb9bfeca9bafaaf',
-    prepared: '1fc3200ab602b7a0b3f5dc598df602fff44e0e1bc2edb17d5fc3fe091e9d2d77',
+    pristine: '3c40ea414c1afbc9ed79e430f9c7b68597f1efa3e0c48ff727bd2377cf64170a',
+    prepared: '21117ccc9b2096267d935a0fa8d3c357ddb4d0ba68f3bc1dce4de3a513e74479',
     replacements: [
       [`  // Gate nudge delivery on the parent's agent run. agent_settled fires exactly
   // once per run (from a finally block, so it also covers error and abort),
@@ -24,14 +24,14 @@ const layouts = [
   },
   {
     path: 'src/observation/notification.ts',
-    pristine: '0ab98564669390039910c6761c4f21cbede133f56231c126302fab6c86babe47',
-    prepared: 'ddea13a2d28394e25e11b37b4013ce89cba526c514d48cfea71c1e97f57342f1',
+    pristine: 'c28122cde4de0d068d740bd17bddaec9c2ae1eeffd7215bce9bf84e62756126e',
+    prepared: 'ecd11694d210dae195fd6c5788e2fef6cadc4302d6d07a612d2a2b11988f21c3',
     replacements: [
       [`  // pi.sendMessage is fire-and-forget: while the parent's agent run is active,
   // a followUp is handed to a queue the extension cannot recall, yet it is only
   // delivered when the run drains that queue at turn end. A parent that pulls
   // the result in between would receive it twice. So nudges that arrive mid-run
-  // are withheld here — where record.consumed is still consultable — and
+  // are withheld here — where the run's consumption is still consultable — and
   // flushed once the run settles.`,
       `  // pi.sendMessage is fire-and-forget. Withhold mid-run announcements until
   // turn_end so every tool result has landed and consumption is re-checked.
@@ -61,28 +61,28 @@ const layouts = [
   private flushPending(deliverAs: "steer" | "followUp"): void {
     if (this.disposed) return;
     const withheld = this.pending.splice(0);`],
-      ['        if (entry.kind === "update") this.emitUpdate(entry.record, entry.message);\n        else this.emitIndividualNudge(entry.record);',
-        '        if (entry.kind === "update") this.emitUpdate(entry.record, entry.message, deliverAs);\n        else this.emitIndividualNudge(entry.record, deliverAs);'],
-      ['  private emitUpdate(record: Subagent, message: string): void {',
-        '  private emitUpdate(record: Subagent, message: string, deliverAs: "steer" | "followUp" = "followUp"): void {'],
+      ['        if (entry.kind === "update") this.emitUpdate(entry.record, entry.run, entry.message);\n        else this.emitIndividualNudge(entry.record, entry.run);',
+        '        if (entry.kind === "update") this.emitUpdate(entry.record, entry.run, entry.message, deliverAs);\n        else this.emitIndividualNudge(entry.record, entry.run, deliverAs);'],
+      ['  private emitUpdate(record: Subagent, run: RunOutcome, message: string): void {',
+        '  private emitUpdate(record: Subagent, run: RunOutcome, message: string, deliverAs: "steer" | "followUp" = "followUp"): void {'],
       [`      { deliverAs: "followUp", triggerTurn: true },
     );
   }
 
-  private emitIndividualNudge(record: Subagent): void {`,
+  private emitIndividualNudge(record: Subagent, run: RunOutcome): void {`,
       `      { deliverAs, triggerTurn: true },
     );
   }
 
-  private emitIndividualNudge(record: Subagent, deliverAs: "steer" | "followUp" = "followUp"): void {`],
+  private emitIndividualNudge(record: Subagent, run: RunOutcome, deliverAs: "steer" | "followUp" = "followUp"): void {`],
       [`        customType: "subagent-notification",
         content: notification + pointerLines,
         display: true,`,
         `        customType: "subagent-notification",
         content: notification + pointerLines,
         // Keep routine success in model context without displaying its raw payload.
-        display: record.status !== "completed" || Boolean(
-          record.pendingQuestion || record.resumeRefusal || record.workspaceNotice || record.runUpdates.length
+        display: run.status !== "completed" || Boolean(
+          run.pendingQuestion || record.resumeRefusal || run.workspaceNotice || run.runUpdates.length
         ),`],
       [`      { deliverAs: "followUp", triggerTurn: true },
     );
@@ -99,7 +99,7 @@ const layouts = [
     ],
   },
 ];
-const manifestDigest = '141b97562bcd37986e60098a34f3343ad2de8aa73ffc7edbdff6ed4c547c0efb';
+const manifestDigest = 'df909f1c8dc560a63702f60ef205cf3a6244b4e3a1916103eac17a2374c0f224';
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function readRegular(path) {
@@ -115,8 +115,8 @@ export function patchPiSubagentsNotifications(root) {
   }
   const manifestBytes = readRegular(join(root, 'package.json'));
   const manifest = JSON.parse(manifestBytes.toString('utf8'));
-  if (manifest.name !== '@gotgenes/pi-subagents' || manifest.version !== '26.0.0') {
-    throw new Error('Unsupported subagents package identity/version; expected @gotgenes/pi-subagents 26.0.0');
+  if (manifest.name !== '@gotgenes/pi-subagents' || manifest.version !== '26.0.2') {
+    throw new Error('Unsupported subagents package identity/version; expected @gotgenes/pi-subagents 26.0.2');
   }
   if (digest(manifestBytes) !== manifestDigest) throw new Error('Subagents manifest digest changed');
 

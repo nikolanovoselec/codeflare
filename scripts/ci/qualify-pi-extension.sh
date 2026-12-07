@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [ "$PKG" = 'pi-smart-compact' ]; then
+  (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
+  # The suite applies the same image transform to a copy of the exact candidate.
+  SMART_COMPACT_TEST_VERSION="$LAT" node --test host/__tests__/pi-smart-compact-repair.test.js
+fi
 if [ "$PKG" = '@narumitw/pi-goal' ]; then
   (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
   node scripts/patch-pi-goal-review-control.mjs \
@@ -27,6 +32,20 @@ fi
 if [ "$PKG" = '@dumbmice/pi-todo-loop' ]; then
   (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
   node scripts/patch-pi-todo-loop-default-pause.mjs preseed/agents/pi/node_modules/@dumbmice/pi-todo-loop
+fi
+if [ "$PKG" = '@gotgenes/pi-subagents' ]; then
+  (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
+  deps=preseed/agents/pi/node_modules
+  node scripts/patch-pi-subagents-notifications.mjs "$deps/@gotgenes/pi-subagents"
+  (
+    scratch=$(mktemp -d)
+    trap 'rm -rf -- "$scratch"' EXIT
+    mkdir -p "$scratch/jiti"
+    TMPDIR="$scratch" HOME="$scratch" PI_CODING_AGENT_DIR="$scratch/agent" \
+      PI_OFFLINE=1 PI_SKIP_VERSION_CHECK=1 \
+      node scripts/verify-pi-lockstep.mjs --warm-jiti-entrypoints \
+        "$deps/.bin/pi" "$scratch/jiti" "$deps/@gotgenes/pi-subagents/src/index.ts"
+  )
 fi
 case "$PKG" in
   @juicesharp/rpiv-advisor|@juicesharp/rpiv-ask-user-question|@juicesharp/rpiv-todo)

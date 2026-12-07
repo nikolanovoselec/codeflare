@@ -9,6 +9,7 @@ import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { basename, dirname, join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
+import { inspect } from 'node:util';
 import { createActivityTracker } from '../../host/dist/activity-tracker.js';
 import { createPiWebProxy } from '../../host/dist/pi-web-proxy.js';
 import { createPiWebRuntime } from '../../host/dist/pi-web-runtime.js';
@@ -220,6 +221,15 @@ async function qualify(ambiguous, triageOnly = false) {
   const startupQuestionSeen = join(home, 'startup-question');
   const startupAnswer = join(home, 'startup-answer');
   const startupQuestion = 'Continue the original startup?';
+  const privatePrompt = 'Request a private input fixture.';
+  const privateFollowUp = 'The value was not included in the conversation.';
+  const collisionPrompt = 'Request a Private input collision fixture.';
+  const collisionFollowUp = 'The destination already exists; it was not overwritten.';
+  const collisionDestination = join(cwd, 'private-input-collision.txt');
+  const privateOutcomeMarker = 'Private input outcome received.';
+  const privateDestination = join(cwd, 'private-input-fixture.txt');
+  const secret = 'synthetic-private-input-' + randomUUID();
+  let secretReachedModel = false;
   const owner = () => json(join(runtimeDir, 'owner.json'));
   const chat = () => json(join(runtimeDir, 'chat.json'));
   const terminal = () => json(join(runtimeDir, 'terminal.json'));
@@ -233,12 +243,14 @@ async function qualify(ambiguous, triageOnly = false) {
     try {
       let raw = '';
       for await (const chunk of req) raw += chunk;
+      if (raw.includes(secret)) secretReachedModel = true;
       const input = JSON.parse(raw);
       const content = input.messages.findLast(({ role }) => role === 'user')?.content;
       const prompt = text(content);
       if (prompt === seed) seedHadImage = Array.isArray(content) && content.some(part =>
         part.type === 'image_url' && part.image_url?.url?.startsWith('data:image/jpeg;base64,'));
-      calls.push(prompt);
+      const followUp = [privateFollowUp, collisionFollowUp].find(marker => text(content)?.includes(marker));
+      calls.push(followUp ?? prompt);
       assert.equal(req.url, '/v1/chat/completions');
       assert.equal(input.model, model);
       const chunk = (delta, finish_reason) => `data: ${JSON.stringify({ id: 'handoff-completion',
@@ -246,6 +258,15 @@ async function qualify(ambiguous, triageOnly = false) {
       })}\n\n`;
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       if (prompt === seed) res.end(chunk({ role: 'assistant', content: reply }, null) + chunk({}, 'stop') + 'data: [DONE]\n\n');
+      else if (followUp) {
+        res.end(chunk({ role: 'assistant', content: privateOutcomeMarker }, null) + chunk({}, 'stop') + 'data: [DONE]\n\n');
+      } else if (prompt === privatePrompt || prompt === collisionPrompt) {
+        assert.ok(input.tools?.some(tool => tool.function?.name === 'request_private_input'));
+        const call = { index: 0, id: prompt === privatePrompt ? 'private-input-fixture' : 'private-input-collision', type: 'function', function: {
+          name: 'request_private_input', arguments: JSON.stringify({ destination: prompt === privatePrompt ? privateDestination : collisionDestination, purpose: 'Qualification fixture only' }),
+        } };
+        res.end(chunk({ role: 'assistant', tool_calls: [call] }, null) + chunk({}, 'tool_calls') + 'data: [DONE]\n\n');
+      }
       else if (prompt === held) res.write(chunk({ role: 'assistant' }, null)); // Only native Abort can end this turn.
       else if (prompt === nativePrompt) {
         nativeStream = 'parked';
@@ -1316,6 +1337,94 @@ export default function (pi) {
     if (mode !== 'handoff') await qualifyRetry(expectedCalls, ticket.terminalTicket, reopened);
     else await qualifyHistory();
 
+    async function verifyPrivateInputAndPaging(retiredApp) {
+      const plugin = manifest.plugins.find(({ id }) => id === 'private-input');
+      assert.ok(plugin?.backendRevision, 'Private input must be available to the stock browser');
+      const { project: projectId, workspace: workspaceId } = Object.fromEntries(params);
+      const workspaceBackend = `/api/paired-plugin-backends/private-input/projects/${projectId}/workspaces/${workspaceId}`;
+      const startCalls = calls.length;
+      assert.equal((await api(`${ref}/prompt`, 200, { cwd, text: privatePrompt })).accepted, true);
+      const privateInput = await until('stock private input tool persists a request', async () => {
+        if (await writer() !== 'idle') return;
+        return (await snapshot()).page.messages.find(message => message.toolName === 'request_private_input' && message.details?.privateInput)?.details.privateInput;
+      });
+      assert.equal(privateInput.destination, privateDestination);
+      const latest = (await api(`${ref}/transcript-snapshot?${query}&limit=1`)).page;
+      assert.equal(latest.messages.length, 1);
+      const [toolResult] = latest.messages;
+      assert.equal(toolResult.details?.privateInput?.requestId, privateInput.requestId);
+      const previous = await api(`${ref}/messages?${query}&before=${latest.start}&limit=1`);
+      assert.equal(previous.messages.length, 1);
+      assert.equal(previous.total, latest.total);
+      assert.equal(previous.start + previous.messages.length, latest.start, 'adjacent pages meet without overlap or gap');
+      assert.ok(previous.messages[0].content.some(part => part.type === 'toolCall' && part.id === toolResult.toolCallId),
+        'the two pages split the tool call and result from the same turn');
+      assert.deepEqual((await api(`${ref}/transcript-snapshot?${query}&limit=1`)).page, latest,
+        'same-conversation refresh restores the same bounded tail');
+      const envelope = { revision: plugin.backendRevision, scope: 'workspace', projectId, workspaceId,
+        input: { sessionId: id, requestId: privateInput.requestId } };
+      const submission = { ...envelope, input: { ...envelope.input, confirmedDestination: privateDestination, secret } };
+      const activityBeforeSave = lastInput();
+      assert.equal((await api(`${workspaceBackend}/status`, 200, envelope)).record.status, 'waiting');
+      const crossOrigin = await nativeFetch(`${origin}${activeApp}${workspaceBackend}/submit`, {
+        method: 'POST', headers: { ...browserHeaders, 'Content-Type': 'application/json', Origin: 'https://other.invalid' },
+        body: JSON.stringify(submission), signal: AbortSignal.timeout(8000),
+      });
+      assert.equal(crossOrigin.status, 409);
+      await crossOrigin.body?.cancel();
+      await request(origin, `${retiredApp}${workspaceBackend}/submit`, 409, submission, browserHeaders);
+      await api(`${workspaceBackend}/submit`, 409, { ...submission, input: { ...submission.input, sessionId: randomUUID() } });
+      await api(`${workspaceBackend}/submit?unexpected=1`, 409, submission);
+      await api(`${workspaceBackend.replace(workspaceId, 'other')}/submit`, 409, submission);
+      await api(`${workspaceBackend.replace('private-input', 'other')}/submit`, 409, submission);
+      for (const invalid of ['', 'é'.repeat(32769)]) {
+        const rejected = await api(`${workspaceBackend}/submit`, 400, { ...submission, input: { ...submission.input, secret: invalid } });
+        assert.deepEqual(rejected, { error: 'Invalid Private input request' });
+      }
+      assert.equal(existsSync(privateDestination), false);
+      assert.equal(lastInput(), activityBeforeSave, 'status and rejected requests do not refresh idle activity');
+      const submitted = await api(`${workspaceBackend}/submit`, 200, submission);
+      assert.equal(submitted.record.status, 'saved');
+      assert.ok(lastInput() > activityBeforeSave, 'confirmed Save refreshes idle activity');
+      assert.ok(!JSON.stringify(submitted).includes(secret), 'the reply must not expose the value');
+      assert.ok(readFileSync(privateDestination, 'utf8') === secret, 'only the confirmed file contains the synthetic value');
+      assert.equal(statSync(privateDestination).mode & 0o777, 0o600);
+      await until('private input follow-up settles', async () => await writer() === 'idle' && calls.length >= startCalls + 2);
+      const activityAfterSave = lastInput();
+      const dispatch = http.request;
+      let forwardedSubmit = false;
+      http.request = (options, receive) => {
+        if (options.port === PI_WEB_PORT && options.path === `${workspaceBackend}/submit`) forwardedSubmit = true;
+        return dispatch(options, receive);
+      };
+      try {
+        const historical = await api(`${workspaceBackend}/submit`, 200, submission);
+        assert.equal(historical.record.status, 'saved');
+      } finally { http.request = dispatch; }
+      assert.equal(forwardedSubmit, false, 'a historical Save does not forward the value again');
+      assert.equal(lastInput(), activityAfterSave, 'a historical saved result does not refresh idle activity');
+
+      const originalBytes = 'synthetic file must survive';
+      writeFileSync(collisionDestination, originalBytes, { flag: 'wx' });
+      assert.equal((await api(`${ref}/prompt`, 200, { cwd, text: collisionPrompt })).accepted, true);
+      const collision = await until('Private input request resolves an existing destination', async () => {
+        if (await writer() !== 'idle') return;
+        return (await snapshot()).page.messages.find(message => message.details?.privateInput?.destination === collisionDestination)?.details.privateInput;
+      });
+      const activityBeforeCollision = lastInput();
+      const collided = await api(`${workspaceBackend}/submit`, 200, { ...envelope, input: {
+        sessionId: id, requestId: collision.requestId, confirmedDestination: collisionDestination, secret,
+      } });
+      assert.equal(collided.record.status, 'failed');
+      assert.equal(collided.record.failure, 'exists');
+      assert.equal(readFileSync(collisionDestination, 'utf8'), originalBytes);
+      assert.equal(lastInput(), activityBeforeCollision, 'a failed Save does not refresh idle activity');
+      await until('collision follow-up settles', async () => await writer() === 'idle' && calls.length >= startCalls + 4);
+      assert.deepEqual(calls.slice(startCalls), [privatePrompt, privateFollowUp, collisionPrompt, collisionFollowUp]);
+      assert.equal(secretReachedModel, false, 'neither model request contains the value');
+      assert.ok(!readFileSync(path, 'utf8').includes(secret), 'the transcript must not contain the value');
+    }
+
     async function qualifyHistory() {
       const original = activeApp;
       const staleEvents = connectEvents();
@@ -1434,23 +1543,62 @@ export default function (pi) {
       assert.equal((await health()).activeSessions, 1);
       assert.equal(readFileSync(bindingFile, 'utf8'), `${id}\n`);
       assert.deepEqual(calls, expectedCalls, 'neither passive reads nor stale work replay a prompt');
-      const selected = chat();
+      const forkPoint = (await command(200, '/tree')).tree.activeLeafId;
+      assert.ok(forkPoint);
+      let secretReachedLogs = false;
+      const logMethods = ['log', 'info', 'warn', 'error'];
+      const previousLogMethods = logMethods.map(method => console[method]);
+      for (const [index, method] of logMethods.entries()) console[method] = (...args) => {
+        if (args.some(arg => inspect(arg).includes(secret))) { secretReachedLogs = true; return; }
+        previousLogMethods[index](...args);
+      };
+      try { await verifyPrivateInputAndPaging(original); }
+      finally {
+        for (const [index, method] of logMethods.entries()) console[method] = previousLogMethods[index];
+        assert.equal(secretReachedLogs, false, 'the captured Host console output must not contain the value');
+      }
+      expectedCalls.push(privatePrompt, privateFollowUp, collisionPrompt, collisionFollowUp);
+      const selectedBranchLeaf = (await command(200, '/tree')).tree.activeLeafId;
+      assert.ok(selectedBranchLeaf && selectedBranchLeaf !== forkPoint);
+      await api(`${ref}/tree/navigate`, 200, { cwd, targetId: forkPoint, expectedLeafId: selectedBranchLeaf, summary: { mode: 'none' } });
+      await until('Chat returns to the shared branch point', () => chat().leaf === forkPoint);
+      assert.equal((await prompt(seed)).accepted, true);
+      const alternateLeaf = await until('alternate branch has a persisted reply', async () => {
+        if (await writer() !== 'idle') return;
+        const last = JSON.parse(readFileSync(path, 'utf8').trimEnd().split('\n').at(-1));
+        if (last.id !== forkPoint && last.type === 'message' && text(last.message.content) === reply) return last.id;
+      });
+      await api(`${ref}/tree/navigate`, 200, { cwd, targetId: selectedBranchLeaf, expectedLeafId: alternateLeaf, summary: { mode: 'none' } });
+      const activeWriter = await until('Chat selects the off-tail branch before Stop', () => {
+        const report = chat();
+        return report.leaf === selectedBranchLeaf && report.idle && report;
+      });
+      assert.equal(JSON.parse(readFileSync(path, 'utf8').trimEnd().split('\n').at(-1)).id, alternateLeaf,
+        'the selected leaf is not the physical tail before release');
+      expectedCalls.push(seed);
       await proxy.close();
-      assert.equal(chat().instance, selected.instance);
-      assert.equal(chat().released, true, 'graceful Stop proves retirement of the committed writer');
+      const selected = chat();
+      assert.deepEqual(identity(selected), identity(activeWriter));
+      assert.equal(selected.instance, activeWriter.instance);
+      assert.equal(selected.released, true, 'graceful Stop proves retirement of the committed writer');
+      const savedEntries = readFileSync(path, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line));
+      assert.equal(selected.leaf, savedEntries.at(-1).id, 'release receipt agrees with the persisted transcript tail');
+      assert.equal(savedEntries.at(-1).parentId, selectedBranchLeaf, 'release persists a leaf on the chosen off-tail branch');
+      assert.ok(savedEntries.some(entry => entry.type === 'message' && text(entry.message.content) === privateOutcomeMarker),
+        'the persisted transcript contains the non-secret outcome marker');
       assert.equal(readFileSync(bindingFile, 'utf8'), `${id}\n`);
-      async function restoredRuntime(surface, nextGeneration, exercise, expectedCloseError) {
+      async function restoredRuntime(surface, nextGeneration, exercise, expectedCloseError, recordInput = () => {}) {
         const nextRoot = join(home, `run-${nextGeneration}`);
         const nextRuntimeDir = join(nextRoot, 'pi-web');
         Object.assign(process.env, { CODEFLARE_RUNTIME_ROOT: nextRoot, CODEFLARE_PI_GENERATION: String(nextGeneration), CODEFLARE_PI_SURFACE: surface });
         const resumed = createPiWebRuntime({ sessionId, generation: nextGeneration, initialSurface: surface,
           terminalMode: 'classic', home, cwd, runtimeDir: nextRuntimeDir, profileRestored: () => true, cloneRestored: () => false });
-        const resumedProxy = createPiWebProxy({ sessionId, runtime: resumed, recordInput() {} });
+        const resumedProxy = createPiWebProxy({ sessionId, runtime: resumed, recordInput });
         const server = createServer((req, res) => void resumedProxy.handle(req, res));
         const resumedOrigin = await listen(server);
         const boot = resumed.initialize();
         void boot.catch(() => {});
-        const get = (url, expected = 200) => request(resumedOrigin, url, expected, undefined, {
+        const get = (url, expected = 200, body) => request(resumedOrigin, url, expected, body, {
           'x-forwarded-host': new URL(resumedOrigin).host, 'x-forwarded-proto': 'http', 'x-codeflare-pi-generation': String(nextGeneration),
         });
         try { await exercise(resumed, get, boot, nextRuntimeDir, resumedProxy); }
@@ -1477,6 +1625,12 @@ export default function (pi) {
         const restored = await get(`${dest.pathname.slice(0, -1)}${ref}/transcript-snapshot?${query}`);
         assert.ok(restored.page.messages.some(message => text(message.content) === reply));
         await boot;
+        const restoredTree = await get(`${dest.pathname.slice(0, -1)}${ref}/commands/run`, 200, { cwd, text: '/tree' });
+        assert.equal(restoredTree.type, 'tree');
+        assert.equal(restoredTree.tree.activeLeafId, selected.leaf, 'fresh Chat restores the exact released leaf');
+        assert.ok(restoredTree.tree.nodes.some(node => node.id === alternateLeaf), 'the sibling leaf remains in the same transcript');
+        assert.ok(restoredTree.tree.activePathIds.includes(selectedBranchLeaf), 'the restored leaf descends from the chosen branch');
+        assert.ok(!restoredTree.tree.activePathIds.includes(alternateLeaf), 'fresh Chat did not select the sibling branch');
         assert.equal(resumed.ready, true);
         const rows = await get(`${dest.pathname.slice(0, -1)}/api/sessions?${query}`);
         assert.deepEqual(rows.map(row => row.id).sort(), [id, newId].sort(), 'restored membership is session-scoped');
@@ -1491,14 +1645,77 @@ export default function (pi) {
           const stopped = json(join(dir, 'terminal.json'));
           assert.equal(stopped.released, true);
           assert.deepEqual(identity(stopped), identity(selected));
-        });
+        }, privateOutcomeMarker);
       });
       assert.deepEqual(calls, expectedCalls, 'Stop and exact Resume on either surface replay no work');
+      const invalidReceiptActivity = createActivityTracker();
+      async function verifyPrivateInputReceipts(resumed, call, boot, unexpectedStatus = false) {
+        const chatUrl = await until('isolated Chat for invalid Save receipt', () => resumed.status().chatUrl);
+        const { pathname, searchParams } = new URL(chatUrl, origin);
+        await call(`${pathname.slice(0, -1)}${ref}/transcript-snapshot?${query}`);
+        await boot;
+        const projectId = searchParams.get('project'), workspaceId = searchParams.get('workspace');
+        const backend = `/api/paired-plugin-backends/private-input/projects/${projectId}/workspaces/${workspaceId}`;
+        const record = { sessionId: id, destination: privateDestination, purpose: 'Malformed receipt fixture' };
+        let submits = 0;
+        let replyFields;
+        const dispatch = http.request;
+        http.request = (options, receive) => {
+          if (options.port !== PI_WEB_PORT || ![`${backend}/status`, `${backend}/submit`].includes(options.path)) {
+            return dispatch(options, receive);
+          }
+          const submit = options.path.endsWith('/submit');
+          if (submit) submits++;
+          const req = new PassThrough();
+          req.once('finish', () => receive(Object.assign(Readable.from([JSON.stringify(submit ? replyFields : {
+            record: { ...record, requestId: replyFields.record.requestId, status: 'waiting' }, active: false,
+          })]), { statusCode: submit && unexpectedStatus ? 409 : 200, headers: {} })));
+          return req;
+        };
+        try {
+          for (const [result, flags, expected, refreshesActivity] of unexpectedStatus ? [[{ status: 'saved' }, { delivered: false }, 503, false]] : [
+            [{ status: 'saved' }, { delivered: false }, 200, true],
+            [{ status: 'waiting' }, { unavailable: true }, 200, false],
+            [{ status: 'saved' }, { active: true }, 200, false],
+            [{ status: 'saved', failure: 'write_uncertain' }, { delivered: false }, 503, false],
+            [{ status: 'waiting' }, {}, 503, false],
+            [{}, {}, 503, false],
+          ]) {
+            const requestId = randomUUID();
+            const before = submits;
+            const activityBefore = invalidReceiptActivity.getActivityInfo(null).lastInputAt;
+            if (refreshesActivity) await delay(2);
+            replyFields = { record: { ...record, requestId, ...result }, ...flags };
+            const base = `${pathname.slice(0, -1)}${backend}`;
+            const envelope = { revision: 'synthetic-receipt', scope: 'workspace', projectId, workspaceId };
+            const submitBody = { ...envelope, input: { sessionId: id, requestId, confirmedDestination: record.destination, secret } };
+            const response = await call(`${base}/submit`, expected, submitBody);
+            assert.deepEqual(response, expected === 200 ? replyFields : { error: 'Chat service unavailable' });
+            assert.equal(submits, before + 1, 'each case dispatches exactly one Submit');
+            if (unexpectedStatus) {
+              const status = await call(`${base}/status`, 200, { ...envelope, input: { sessionId: id, requestId } });
+              assert.deepEqual(status, { record: { ...record, requestId, status: 'waiting' }, active: false });
+              await call(`${base}/submit`, 409, submitBody);
+              assert.equal(submits, before + 1, 'an inactive waiting status cannot authorize a second upstream Submit');
+            }
+            const activityAfter = invalidReceiptActivity.getActivityInfo(null).lastInputAt;
+            if (refreshesActivity) {
+              assert.ok(activityAfter > activityBefore, 'a confirmed Save refreshes idle activity even without notification');
+            } else assert.equal(activityAfter, activityBefore, 'a non-confirming receipt does not refresh idle activity');
+          }
+        } finally { http.request = dispatch; }
+        // The helper now tries graceful Stop, which must not transfer an unconfirmed writer.
+      }
+      await restoredRuntime('chat', generation + 3, (resumed, call, boot) => verifyPrivateInputReceipts(resumed, call, boot),
+        'Could not retire the Pi writer', invalidReceiptActivity.recordInput);
+      // Isolate this case so malformed 2xx receipts cannot supply its fence.
+      await restoredRuntime('chat', generation + 4, (resumed, call, boot) => verifyPrivateInputReceipts(resumed, call, boot, true),
+        'Could not retire the Pi writer', invalidReceiptActivity.recordInput);
       // Missing, ambiguous and mismatched exact bindings are unavailable on
       // either surface, even while the other history member is still on disk.
       const committed = readFileSync(path, 'utf8');
       const duplicate = join(dirname(path), `duplicate_${id}.jsonl`);
-      let failedGeneration = generation + 3;
+      let failedGeneration = generation + 5;
       async function verifyUnavailable() {
         const before = readdirSync(dirname(path));
         for (const surface of ['chat', 'terminal']) {

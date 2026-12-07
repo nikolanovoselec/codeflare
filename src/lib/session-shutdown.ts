@@ -55,8 +55,7 @@ export function shutdownProjection(session: D1Session) {
     status: session.lifecycleState !== 'stopped' && terminalFenced(job) ? 'stopping' as const : session.lifecycleState,
     shutdownPhase,
     pendingDelete: job.delete,
-    ...(shutdownPhase === 'memory-not-merged' && job.mergeDiagnostic && { mergeDiagnostic: job.mergeDiagnostic }),
-    ...(shutdownPhase === 'memory-not-merged' && job.mergeFailure && { mergeFailure: job.mergeFailure }),
+    ...(shutdownPhase === 'memory-not-merged' && job.mergeFailure === 'no-snapshot' && { mergeFailure: 'no-snapshot' as const }),
     ...(job.snapshotUnavailable ? { snapshotUnavailable: true as const } : {}),
     ...(retryingMemory ? { retryingMemory: true as const } : {}),
   };

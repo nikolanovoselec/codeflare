@@ -918,8 +918,9 @@ it.each([true, false])('REQ-SESSION-043: failed headless acknowledgment reports 
     await read.entered.promise;
   } finally { read.resume.release(); }
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-    status: 'stopped', generation: 2, pendingDelete: false, shutdownPhase: 'memory-not-merged', mergeDiagnostic: 'merge-acknowledgement:failed',
+    status: 'stopped', generation: 2, pendingDelete: false, shutdownPhase: 'memory-not-merged',
   }));
+  expect((await repository.getSession(f.owner, a))?.shutdown?.mergeDiagnostic).toBe('merge-acknowledgement:failed');
   expect((await f.batch())[a]?.snapshotUnavailable).toBe(evicted ? true : undefined);
 });
 
@@ -1222,7 +1223,6 @@ it('REQ-SESSION-043: a monitored exit attributes a failed idle Stop to the idle 
     A.crash();
     await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
       status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false,
-      mergeDiagnostic: 'shutdown:interrupted',
     }));
     expect(events).toEqual([expect.objectContaining({ attempt: 'idle-stop', diagnostic: 'shutdown:interrupted' })]);
   } finally { A.save.release('saved'); setLogLevel('silent'); errors.mockRestore(); }
@@ -1487,7 +1487,8 @@ it.each(['missing snapshot', 'lookup unavailable', 'lookup deadline'] as const)(
     await expectAccepted(f.retry(a));
     await vi.waitFor(async () => {
       expect(await repository.shutdownHead(f.owner)).toBeNull();
-      expect((await f.batch())[a]).toMatchObject({ status: 'stopped', generation: 2, shutdownPhase: 'memory-not-merged',
+      expect((await f.batch())[a]).toMatchObject({ status: 'stopped', generation: 2, shutdownPhase: 'memory-not-merged' });
+      expect((await repository.getSession(f.owner, a))?.shutdown).toMatchObject({
         mergeDiagnostic: outcome === 'lookup deadline' ? 'snapshot-read:deadline'
           : outcome === 'lookup unavailable' ? 'snapshot-read:failed' : 'retry-snapshot-read:failed',
       });
@@ -1592,8 +1593,8 @@ it('REQ-SESSION-043: a Host that never responds reaches the merge observation de
     A.exit.release(); B.save.release('saved'); B.exit.release();
     await vi.waitFor(async () => {
       const settled = await f.batch();
-      expect(settled[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false,
-        mergeDiagnostic: 'merge-acknowledgement:deadline' });
+      expect(settled[a]).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged', pendingDelete: false });
+      expect((await repository.getSession(f.owner, a))?.shutdown?.mergeDiagnostic).toBe('merge-acknowledgement:deadline');
       expect(settled[b]?.status).toBe('stopped');
     });
     expect(f.trace.indexOf(`${a}:exit`)).toBeLessThan(f.trace.indexOf(`${b}:save`));
@@ -1654,8 +1655,9 @@ it('REQ-SESSION-043: merge deadline before private-port dispatch is a coordinati
     } finally { time.mockRestore(); }
     A.exit.release();
     await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-      status: 'stopped', shutdownPhase: 'memory-not-merged', mergeDiagnostic: 'merge-coordination:deadline',
+      status: 'stopped', shutdownPhase: 'memory-not-merged',
     }));
+    expect((await repository.getSession(f.owner, a))?.shutdown?.mergeDiagnostic).toBe('merge-coordination:deadline');
     expect(f.trace).not.toContain(`${a}:merge`);
   } finally { hold?.resume.release(); timeouts.mockRestore(); }
 });
@@ -1671,17 +1673,19 @@ it('REQ-SESSION-011: non-Enterprise Stop retains the ordinary final-sync and exi
 });
 
 
-it('REQ-SESSION-043: Stop preserves a classified verifier failure in owner status', async () => {
+it('REQ-SESSION-043: Stop preserves a classified verifier failure internally without exposing it in owner status', async () => {
   const f = rig();
   const A = await f.create(a, { holdMerge: true });
   A.save.release('saved'); A.merge.release('invalid-verdict'); A.exit.release();
   await expectAccepted(f.stop(a));
   await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-    status: 'stopped', shutdownPhase: 'memory-not-merged', mergeDiagnostic: 'inference-verify:verdict-json-invalid',
+    status: 'stopped', shutdownPhase: 'memory-not-merged',
   }));
+  expect((await f.batch())[a]).not.toHaveProperty('mergeDiagnostic');
+  expect((await repository.getSession(f.owner, a))?.shutdown?.mergeDiagnostic).toBe('inference-verify:verdict-json-invalid');
 });
 
-it.each(['first diagnostic write', 'terminal transition'] as const)('REQ-SESSION-043: publishes the settled diagnostic to owner reads and structured logs, then clears it on Retry (%s)', async failure => {
+it.each(['first diagnostic write', 'terminal transition'] as const)('REQ-SESSION-043: logs the settled diagnostic without exposing it to owner reads, then clears it on Retry (%s)', async failure => {
   const f = rig();
   const [A, B] = await Promise.all([f.create(a, { holdMerge: true }), f.create(b)]);
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -1702,15 +1706,28 @@ it.each(['first diagnostic write', 'terminal transition'] as const)('REQ-SESSION
     A.save.release('saved'); A.merge.release('default-model'); A.exit.release();
     await expectAccepted(f.stop(a));
     await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-      status: 'stopped', shutdownPhase: 'memory-not-merged', mergeFailure: 'default-model', mergeDiagnostic: 'inference:default-model',
+      status: 'stopped', shutdownPhase: 'memory-not-merged',
     }));
+    const ownerBatchStatus = (await f.batch())[a];
+    expect(ownerBatchStatus).not.toHaveProperty('mergeDiagnostic');
+    expect(ownerBatchStatus).not.toHaveProperty('mergeFailure');
     const stopped = await repository.getSession(f.owner, a);
     const status = await f.app().request(`${f.path(a)}/status`);
-    expect(await status.json()).toMatchObject({ mergeDiagnostic: 'inference:default-model' });
+    expect(status.status).toBe(200);
+    const ownerStatus = await status.json() as { session: { sessionId: string } };
+    expect(ownerStatus).toMatchObject({
+      session: { sessionId: a }, status: 'stopped', shutdownPhase: 'memory-not-merged',
+    });
+    expect(ownerStatus).not.toHaveProperty('mergeDiagnostic');
+    expect(ownerStatus).not.toHaveProperty('mergeFailure');
+    expect(ownerStatus.session).not.toHaveProperty('mergeDiagnostic');
+    expect(ownerStatus.session).not.toHaveProperty('shutdown');
     const catalog = await f.app().request('/api/sessions');
-    expect(await catalog.json()).toMatchObject({ sessions: expect.arrayContaining([
-      expect.objectContaining({ id: a, mergeDiagnostic: 'inference:default-model' }),
-    ]) });
+    const { sessions } = await catalog.json() as { sessions: { id: string }[] };
+    const listed = sessions.find(session => session.id === a);
+    expect(listed).toMatchObject({ status: 'stopped', shutdownPhase: 'memory-not-merged' });
+    expect(listed).not.toHaveProperty('mergeDiagnostic');
+    expect(listed).not.toHaveProperty('mergeFailure');
     expect((await f.app(f.other).request(`${f.path(a)}/status`)).status).toBe(404);
     const failureEvents = () => errors.mock.calls.flatMap(([entry]) => {
       if (typeof entry !== 'string') return [];
@@ -1734,8 +1751,9 @@ it.each(['first diagnostic write', 'terminal transition'] as const)('REQ-SESSION
     A.retryResult.release('default-model');
     B.save.release('saved'); B.exit.release();
     await vi.waitFor(async () => expect((await f.batch())[a]).toMatchObject({
-      status: 'stopped', generation: 2, mergeDiagnostic: 'inference:default-model', mergeFailure: 'default-model',
+      status: 'stopped', generation: 2, shutdownPhase: 'memory-not-merged',
     }));
+    expect((await f.batch())[a]).not.toHaveProperty('mergeFailure');
     expect(A.retryLaunch).toEqual({ attemptGeneration: '2', sourceGeneration: '1' });
     expect(A.mergeRequest).toMatchObject({ intent: stopped!.shutdown!.intent, snapshotId });
     expect([...failedGenerations]).toEqual([1, 2]);

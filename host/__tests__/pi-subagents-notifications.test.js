@@ -9,7 +9,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { patchPiSubagentsNotifications } from '../../scripts/patch-pi-subagents-notifications.mjs';
 
-const capture = JSON.parse(readFileSync(new URL('../__fixtures__/pi-subagents-26.0.0-source.json', import.meta.url)));
+const capture = JSON.parse(readFileSync(new URL('../__fixtures__/pi-subagents-26.0.2-source.json', import.meta.url)));
 const lock = JSON.parse(readFileSync(new URL('../../preseed/agents/pi/package-lock.json', import.meta.url)));
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const moduleUrl = source => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
@@ -123,6 +123,8 @@ async function host(t) {
   }
   return {
     notifications: boundary.notifications, sent, followUps, emit,
+    finish(record, run = record) { boundary.notifications.sendCompletion(record, run); },
+    update(record, message, run = record) { boundary.notifications.sendUpdate(record, run, message); },
     queueUserFollowUp(content) { followUps.push({ role: 'user', content }); },
     async toolBatch(...results) {
       model.push(...results.map(content => ({ role: 'toolResult', content })));
@@ -153,7 +155,7 @@ test('REQ-AGENT-053: queued parent follow-ups cannot starve completion past the 
   const h = await host(t);
   await h.emit('agent_start');
   h.queueUserFollowUp('Already queued parent request');
-  h.notifications.sendCompletion(record('native-result', { result: 'Finished <verified> & ready' }));
+  h.finish(record('native-result', { result: 'Finished <verified> & ready' }));
   assert.deepEqual(h.sent, [], 'no notification is handed off while tools are in flight');
   assert.deepEqual(h.nextModelMessages(), []);
   await h.toolBatch('first tool finished', 'last tool finished');
@@ -206,7 +208,7 @@ test('REQ-AGENT-059 AC1: native retrieval delivers findings beyond the completio
     }),
     observer: {
       onSubagentCreated() {}, onSubagentRunStarted() {},
-      onSubagentRunFinished: (reviewer) => h.notifications.sendCompletion(reviewer),
+      onSubagentRunFinished: (reviewer, run) => h.finish(reviewer, run),
     },
   });
   try {
@@ -236,7 +238,7 @@ test('REQ-AGENT-059 AC1: native retrieval delivers findings beyond the completio
 test('Task118: result consumed by a tool in the same batch is not announced', async t => {
   const h = await host(t), result = record('pulled');
   await h.emit('agent_start');
-  h.notifications.sendCompletion(result);
+  h.finish(result);
   result.consumed = true;
   await h.toolBatch('Tool returned the full pulled result');
   await h.emit('turn_end');
@@ -248,11 +250,11 @@ test('Task118: result consumed by a tool in the same batch is not announced', as
 test('Task118: repeated turn and settled boundaries announce each queued fact once and keep the run active', async t => {
   const h = await host(t);
   await h.emit('agent_start');
-  h.notifications.sendCompletion(record('first'));
+  h.finish(record('first'));
   await h.toolBatch('batch one');
   await h.emit('turn_end');
   // No new agent_start: a turn boundary must not release the mid-tool latch.
-  h.notifications.sendCompletion(record('second'));
+  h.finish(record('second'));
   assert.deepEqual(announcements(h.nextModelMessages()), [completion('first')]);
   await h.toolBatch('batch two');
   await h.emit('turn_end');
@@ -265,10 +267,10 @@ test('Task118: repeated turn and settled boundaries announce each queued fact on
 test('Task118: multiple completions retain arrival order and same-agent coalescing', async t => {
   const h = await host(t);
   await h.emit('agent_start');
-  h.notifications.sendCompletion(record('a', { result: 'superseded' }));
-  h.notifications.sendCompletion(record('b'));
-  h.notifications.sendCompletion(record('a', { result: 'latest' }));
-  h.notifications.sendCompletion(record('c'));
+  h.finish(record('a', { result: 'superseded' }));
+  h.finish(record('b'));
+  h.finish(record('a', { result: 'latest' }));
+  h.finish(record('c'));
   await h.toolBatch('tools done');
   await h.emit('agent_settled');
   assert.deepEqual(announcements(h.nextModelMessages()), [completion('a', 'latest'), completion('b'), completion('c')]);
@@ -279,13 +281,13 @@ test('Task118: claimed and consumed outcomes are suppressed both at enqueue and 
   await h.emit('agent_start');
   const claimedAtEnqueue = record('claimed-enqueue', { claimed: true });
   const consumedAtEnqueue = record('consumed-enqueue', { consumed: true });
-  h.notifications.sendCompletion(claimedAtEnqueue);
-  h.notifications.sendCompletion(consumedAtEnqueue);
+  h.finish(claimedAtEnqueue);
+  h.finish(consumedAtEnqueue);
   claimedAtEnqueue.claimed = false;
   consumedAtEnqueue.consumed = false;
   const claimedAtFlush = record('claimed-flush'), consumedAtFlush = record('consumed-flush');
-  h.notifications.sendCompletion(claimedAtFlush);
-  h.notifications.sendCompletion(consumedAtFlush);
+  h.finish(claimedAtFlush);
+  h.finish(consumedAtFlush);
   claimedAtFlush.claimed = true;
   consumedAtFlush.consumed = true;
   await h.toolBatch('carrier returned owned outcomes');
@@ -296,9 +298,9 @@ test('Task118: claimed and consumed outcomes are suppressed both at enqueue and 
 test('Task118: settled fallback and already-idle completion retain followUp delivery', async t => {
   const h = await host(t);
   await h.emit('agent_start');
-  h.notifications.sendCompletion(record('aborted-run'));
+  h.finish(record('aborted-run'));
   await h.emit('agent_settled', { aborted: true });
-  h.notifications.sendCompletion(record('idle'));
+  h.finish(record('idle'));
   await h.emit('turn_end');
   const messages = h.nextModelMessages();
   assert.deepEqual(announcements(messages), [completion('aborted-run'), completion('idle')]);
@@ -320,7 +322,7 @@ test('#57: actionable completion nudges retain visibility and their payloads', a
     ['stopped', { status: 'stopped', stoppedWhileQueued: true }, /Stopped before starting/],
   ];
   await h.emit('agent_start');
-  for (const [id, overrides] of cases) h.notifications.sendCompletion(record(id, overrides));
+  for (const [id, overrides] of cases) h.finish(record(id, overrides));
   await h.toolBatch('tools done');
   const messages = h.nextModelMessages().slice(1);
   assert.deepEqual(messages.map(message => [message.details.id, message.display]), cases.map(([id]) => [id, true]));
@@ -330,7 +332,7 @@ test('#57: actionable completion nudges retain visibility and their payloads', a
 test('#57: standalone updates and workspace notices retain visibility', async t => {
   const h = await host(t);
   const running = record('running', { status: 'running', runUpdates: ['still relevant'] });
-  h.notifications.sendUpdate(running, 'still relevant');
+  h.update(running, 'still relevant');
   h.notifications.sendWorkspaceNotice(record('workspace'), 'Workspace preserved for inspection');
   assert.deepEqual(h.sent.map(({ message, options }) => [message.customType, message.display, options]), [
     ['subagent-update', true, { deliverAs: 'followUp', triggerTurn: true }],
@@ -343,8 +345,8 @@ for (const outcome of ['aborted', 'error']) {
     const h = await host(t);
     const running = record('running', { status: 'running', runUpdates: ['still relevant'] });
     await h.emit('agent_start');
-    h.notifications.sendCompletion(record('finished'));
-    h.notifications.sendUpdate(running, 'still relevant');
+    h.finish(record('finished'));
+    h.update(running, 'still relevant');
     await h.emit('turn_end', { outcome, toolResults: [] });
     assert.deepEqual(h.sent, [], 'an interrupted turn must not strand outcomes in steering');
     assert.deepEqual(running.runUpdates, ['still relevant']);
@@ -371,11 +373,11 @@ test('Task118: live updates stay ordered and distinct while stale/claimed update
   const terminated = record('terminated', { status: 'running' });
   const claimed = record('claimed', { status: 'running' });
   await h.emit('agent_start');
-  h.notifications.sendUpdate(running, 'one');
-  h.notifications.sendCompletion(record('done'));
-  h.notifications.sendUpdate(running, 'two');
-  h.notifications.sendUpdate(terminated, 'stale');
-  h.notifications.sendUpdate(claimed, 'owned');
+  h.update(running, 'one');
+  h.finish(record('done'));
+  h.update(running, 'two');
+  h.update(terminated, 'stale');
+  h.update(claimed, 'owned');
   terminated.status = 'completed';
   claimed.claimed = true;
   assert.deepEqual(h.sent, []);
@@ -390,19 +392,36 @@ test('Task118: live updates stay ordered and distinct while stale/claimed update
   assert.deepEqual(running.runUpdates, []);
 });
 
+test('REQ-AGENT-053: a resume does not announce a superseded run as live progress', async t => {
+  const h = await host(t);
+  const agent = record('resumed');
+  const earlier = record('earlier', { status: 'running', runUpdates: ['superseded update'] });
+  await h.emit('agent_start');
+  h.update(agent, 'superseded update', earlier);
+  earlier.status = 'completed';
+  h.finish(agent, earlier);
+  earlier.replaced = true;
+  await h.toolBatch('resume returned while the new run is active');
+  assert.deepEqual(h.sent, [], 'no superseded announcement reaches the parent');
+  h.finish(agent, record('latest', { result: 'Current run completed' }));
+  await h.toolBatch('current run completed');
+  assert.deepEqual(announcements(h.nextModelMessages()), [completion('resumed', 'Current run completed')]);
+  assert.equal(h.sent[0].message.display, false);
+});
+
 test('Task118: shutdown discards queued announcements and remains silent afterwards', async t => {
   const h = await host(t), running = record('running', { status: 'running' });
   await h.emit('agent_start');
-  h.notifications.sendCompletion(record('pending'));
-  h.notifications.sendUpdate(running, 'pending update');
+  h.finish(record('pending'));
+  h.update(running, 'pending update');
   await h.emit('session_shutdown');
-  h.notifications.sendCompletion(record('shutdown-abort'));
-  h.notifications.sendUpdate(running, 'late update');
+  h.finish(record('shutdown-abort'));
+  h.update(running, 'late update');
   h.notifications.sendWorkspaceNotice(running, 'late workspace notice');
   await h.emit('turn_end');
   await h.emit('agent_settled');
   await h.emit('agent_start');
-  h.notifications.sendCompletion(record('after-shutdown'));
+  h.finish(record('after-shutdown'));
   await h.emit('turn_end');
   assert.deepEqual(h.sent, []);
   assert.deepEqual(h.nextModelMessages(), []);

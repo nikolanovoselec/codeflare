@@ -28,7 +28,7 @@ function runBump(failure, packageName = '@juicesharp/rpiv-advisor') {
   const questionnaireLane = packageName === '@juicesharp/rpiv-ask-user-question';
   const advisorLane = packageName === '@juicesharp/rpiv-advisor';
   const current = questionnaireLane ? '2.12.0' : advisorLane ? '2.14.0' : '1.0.0';
-  const candidate = questionnaireLane ? '2.13.8' : advisorLane ? (failure === 'advisor-version' ? '2.16.0' : '2.15.0') : '1.0.1';
+  const candidate = questionnaireLane ? '2.16.0' : advisorLane ? (failure === 'advisor-version' ? '2.16.1' : '2.16.0') : '1.0.1';
   const questionnaireVersion = questionnaireLane ? candidate : '2.12.0';
   const home = mkdtempSync(join(tmpdir(), 'rpiv-bump-gate-'));
   const repo = join(home, 'repo'); const remote = join(home, 'remote.git');
@@ -96,9 +96,10 @@ function runBump(failure, packageName = '@juicesharp/rpiv-advisor') {
     }
     // Authentic transforms plus a mocked SDK prove publication gating, not real-SDK compatibility.
     const advisor = join(repo, 'preseed/agents/pi/node_modules/@juicesharp/rpiv-advisor');
-    const advisorArchive = join(ROOT, 'host/__fixtures__/rpiv-advisor-2.15.0.tgz');
+    const advisorArchive = join(ROOT, `host/__fixtures__/rpiv-advisor-${advisorLane ? '2.16.0' : '2.15.0'}.tgz`);
     assert.equal(createHash('sha256').update(readFileSync(advisorArchive)).digest('hex'),
-      '3f5be9ad4e29d0efd70fff8c9d0cce9e127e2de0c264b0fd3b15579ef1715faf');
+      advisorLane ? 'e672b6ecc402c92251bd3befb4d9175b9122caed72224d5394d3f621275cb177'
+        : '3f5be9ad4e29d0efd70fff8c9d0cce9e127e2de0c264b0fd3b15579ef1715faf');
     execFileSync('tar', ['-xzf', advisorArchive, '-C', advisor, '--strip-components=1', '--no-same-owner']);
     if (failure === 'advisor-version') {
       const path = join(advisor, 'package.json');
@@ -109,7 +110,7 @@ function runBump(failure, packageName = '@juicesharp/rpiv-advisor') {
     }
     const archive = join(ROOT, `host/__fixtures__/rpiv-ask-user-question-${questionnaireVersion}.tgz`);
     const archiveSha256 = questionnaireLane
-      ? '1c27ed656cf56b0af7eb45d1e4240fc3c9e3e064a05880f15acc380893159cd5'
+      ? '4105b14ae16008ab1698e15e0e784419af61058488ea90fef4831ad5454023f3'
       : 'f407893638f1893a3730444f467b4edc1924cf2d206ae584f7525e1e8ae860f6';
     assert.equal(createHash('sha256').update(readFileSync(archive)).digest('hex'),
       archiveSha256, 'reviewed npm archive integrity contract');
@@ -159,7 +160,7 @@ for (const packageName of names.map(name => `@juicesharp/${name}`)) {
     assert.equal(result.status, 0, result.stderr);
     assert.notEqual(published, '');
     assert.deepEqual(manifests.map(manifest => manifest.dependencies), [
-      { [packageName]: ({ '@juicesharp/rpiv-ask-user-question': '2.13.8', '@juicesharp/rpiv-advisor': '2.15.0' })[packageName] ?? '1.0.1', 'unrelated-agent': '3.0.0' },
+      { [packageName]: ({ '@juicesharp/rpiv-ask-user-question': '2.16.0', '@juicesharp/rpiv-advisor': '2.16.0' })[packageName] ?? '1.0.1', 'unrelated-agent': '3.0.0' },
       { 'unrelated-agent': '3.0.0' },
     ], 'the published candidate belongs to the extension tree; shared SDK startup must not require a duplicate installation');
   });
@@ -174,7 +175,7 @@ for (const packageName of names.map(name => `@juicesharp/${name}`)) {
 }
 
 for (const [failure, diagnostic] of [
-  ['advisor-version', /RPIV Advisor 2\.16\.0 is not qualified for the Vibe picker/],
+  ['advisor-version', /RPIV Advisor 2\.16\.1 is not qualified for the Vibe picker/],
   ['advisor-source', /RPIV Advisor Vibe picker layout changed|RPIV Advisor Vibe picker source changed/],
   ['advisor-behavior', /Vibe Advisor must not require the terminal picker/],
 ]) {

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 const root = new URL('./node_modules/@jmfederico/pi-web/', import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'));
-if (manifest.name !== '@jmfederico/pi-web' || manifest.version !== '1.202611.6') {
+if (manifest.name !== '@jmfederico/pi-web' || manifest.version !== '1.202612.1') {
   throw new Error('Review the client patches against the new Pi Web artifact');
 }
 const assets = new URL('dist/client/assets/', root);
@@ -14,11 +14,11 @@ if (mains.length !== 1) throw new Error('Expected one pinned Pi Web main asset')
 const path = new URL(join(mains[0]), assets);
 const label = 'codeflarePickerModelLabel';
 const modelLabels = [
-  ['function NN(e){', `function ${label}(e){return e.provider===\`codeflare-gateway\`&&e.name||e.id||\`\`}function NN(e){`],
+  ['function WC(e){', `function ${label}(e){return e.provider===\`codeflare-gateway\`&&e.name||e.id||\`\`}function WC(e){`],
   ['model:e.id}):e.id}</span>', `model:${label}(e)}):${label}(e)}</span>`],
   ['this.renderDefaultPin(n,e.name??e.id,e.enabled)', `this.renderDefaultPin(n,e.provider===\`codeflare-gateway\`?${label}(e):e.name??e.id,e.enabled)`],
   ['model:r}):r},description:n', `model:${label}(e)}):${label}(e)},description:n`],
-  ['let t=e.model?.id??G.t(`noModel`),n=e.model?.provider', `let t=e.model?.provider===\`codeflare-gateway\`?${label}(e.model):e.model?.id??G.t(\`noModel\`),n=e.model?.provider`],
+  ['let t=e.model?.id??K.t(`noModel`),n=e.model?.provider', `let t=e.model?.provider===\`codeflare-gateway\`?${label}(e.model):e.model?.id??K.t(\`noModel\`),n=e.model?.provider`],
 ];
 function replaceReviewed(source, replacements) {
   if (replacements.every(([, changed]) => source.split(changed).length === 2)) return source;
@@ -48,7 +48,7 @@ export function patchPiWebUserText(source) {
 export function patchPiWebReviewTriage(source) {
   // Stock projects custom messages as SYSTEM rows, which embedded Chat hides.
   // Stock already discards display:false and omits display on saved visible rows.
-  const row = 'return[fd({role:`system`,parts:[{type:`customMessage`,customType:a,content:r,';
+  const row = 'return[jd({role:`system`,parts:[{type:`customMessage`,customType:a,content:r,';
   return replaceReviewed(source, [[row, row.replace('role:`system`',
     'role:a===`pr-boundary-triage-report`||a===`pr-boundary-triage-correction`?`assistant`:`system`')]]);
 }
@@ -56,12 +56,12 @@ export function patchPiWebReviewTriage(source) {
 function patchPiWebQuestionnaire(source) {
   // Project the already-persisted result in Vibe; don't create another transcript entry.
   const embedded = 'location.pathname.startsWith(`/api/pi-web/`)';
-  const projection = 'let t=P(e,`role`),n=Td(t),r=Bd(e,`content`),i=Ed(r,e),a=P(e,`customType`);';
+  const projection = 'let t=F(e,`role`),n=Wd(t),r=of(e,`content`),i=Gd(r,e),a=F(e,`customType`);';
   const summary = String.raw`
     function codeflareQuestionnaireSummary(e) {
-    const t=P(e,\`role\`),a=P(e,\`customType\`);
-    if(${embedded}&&(t===\`toolResult\`&&P(e,\`toolName\`)===\`ask_user_question\`&&Vd(e,\`isError\`)!==!0||t===\`custom\`&&a===\`codeflare-questionnaire-result\`)){
-      const details=Bd(e,\`details\`);
+    const t=F(e,\`role\`),a=F(e,\`customType\`);
+    if(${embedded}&&(t===\`toolResult\`&&F(e,\`toolName\`)===\`ask_user_question\`&&sf(e,\`isError\`)!==!0||t===\`custom\`&&a===\`codeflare-questionnaire-result\`)){
+      const details=of(e,\`details\`);
       if(details?.cancelled===false&&Array.isArray(details.answers)){
         const escape=text=>text.replace(/[\x00-\x1f]+/g,' ').replace(/[\\\x60*_{}\[\]()<>#+.!|~&$-]/g,char=>'\\'+char);
         const answers=details.answers.flatMap(row=>{
@@ -70,11 +70,11 @@ function patchPiWebQuestionnaire(source) {
           if(['option','custom','multi'].includes(row.kind)&&typeof row.answer==='string'&&row.answer.trim())selected.push(row.answer);
           const empty=row.kind==='multi'&&row.answer===null&&Array.isArray(row.selected)&&row.selected.length===0;
           if(!selected.length&&!empty)return [];
-          return ['**'+escape(row.question)+'**\n'+(row.automatic===true?'Automatic answer: ':'Answer: ')+(empty?'No options selected':selected.map(escape).join(', '))];
+          return [escape(row.question).trimStart()+'  \n'+(row.automatic===true?'*Automatic answer:* ':'*Answer:* ')+(empty?'No options selected':selected.map(escape).join(', '))];
         });
         if(answers.length){
-          const row=fd({role:'assistant',parts:[{type:'text',text:'### Questionnaire\n\n'+answers.join('\n\n')}]},e);
-          const call=P(e,\`toolCallId\`);
+          const row=jd({role:'assistant',parts:[{type:'text',codeflareQuestionnaire:true,text:'### Questionnaire\n\n'+answers.join('\n\n')}]},e);
+          const call=F(e,\`toolCallId\`);
           return t===\`toolResult\`&&call?{...row,entryId:'codeflare-questionnaire:'+call}:row;
         }
       }
@@ -82,13 +82,15 @@ function patchPiWebQuestionnaire(source) {
     }`.replaceAll('\\`', '`');
   const heading = '<h2 id="extension-dialog-heading" dir="auto">';
   const questionnaire = "(e.kind==='select'&&e.options?.at(-1)?.endsWith('. Type something.')||e.kind==='input'&&(e.title.endsWith('\\n\\nType your answer:')||e.placeholder==='1,3; custom answer'))";
-  const live = ['Tp', 'Zp'].map(name => {
+  const live = ['Wp', 'gm'].map(name => {
     const start = `function ${name}(e,t){`;
     return [start, start + `const summary=codeflareQuestionnaireSummary(t);if(summary)return summary.entryId&&e.some(row=>row.entryId===summary.entryId)?e:[...e,summary];`];
   });
-  return replaceReviewed(source, [['function hd(e){', summary + 'function hd(e){'],
+  const part = '.intentKey=${a} class="part" .contentRendering=${e.contentRendering}';
+  return replaceReviewed(source, [['function Pd(e){', summary + 'function Pd(e){'],
     [projection, projection + 'const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];'],
-    ...live, [heading, heading + '${' + embedded + '&&' + questionnaire + '?"Questionnaire: ":""}']]);
+    ...live, [heading, heading + '${' + embedded + '&&' + questionnaire + '?"Questionnaire: ":""}'],
+    [part, part.replace('class="part"', 'class=${t.codeflareQuestionnaire?`part codeflare-questionnaire`:`part`}')]]);
 }
 
 function patchPiWebFilesChevron(source) {
@@ -237,7 +239,7 @@ function patchPiWebStartupDiscovery(source) {
   // The scoped Chat URL already identifies its local project and workspace.
   // Read their metadata concurrently; stock still validates the selection and
   // opens the transcript with its normal subscription and event buffer.
-  const start = 'async loadProjectsAndRestoreRoute(){this.restoreSettingsRoute();let e=Pf();';
+  const start = 'async loadProjectsAndRestoreRoute(){this.restoreSettingsRoute();let e=$f();';
   const restore = 'this.withChatScrollTransition(()=>this.restoreRouteFor(n,!1))';
   const route = 'async restoreRouteFor(e,t,n=this.readWorkspaceRouteSurface(e),r,i=`current-url`){';
   const project = 'this.workspaces.selectProject(m,{workspaceId:a.workspaceId,sessionId:a.sessionId,updateUrl:!1,navigation:u})';
@@ -248,7 +250,7 @@ function patchPiWebStartupDiscovery(source) {
       const startupWorkspace = /^\\/api\\/pi-web\\/[^/]+\\/g\\/[1-9][0-9]*\\/a\\/[a-f0-9-]{36}\\/$/.test(location.pathname)
         && (e.machineId ?? 'local') === 'local'
         && e.view === 'chat' && e.projectId && e.workspaceId && e.sessionId && !e.tool
-        ? tc.workspaceResolution(e.projectId, 'local').catch(() => undefined) : undefined;
+        ? lc.workspaceResolution(e.projectId, 'local').catch(() => undefined) : undefined;
     `],
     [restore, 'this.withChatScrollTransition(()=>this.restoreRouteFor(n,!1,void 0,void 0,void 0,location.href===startupHref?startupWorkspace:void 0))'],
     [route, route.replace('i=`current-url`)', 'i=`current-url`,startupWorkspace)')],
@@ -267,11 +269,11 @@ function patchPiWebStartupReads(source) {
   // The Terminal panel's invalidation refreshes inventory independently of
   // its badge. Neither read is available on embedded Chat's scoped transport.
   const terminal = `(${embedded}&&t.id===\`workspace.terminal\`)`;
-  const badge = 'badge:i=>this.isContributionActive(e,n,i.machine.id,r)?t.badge?.(c(i)):void 0';
-  const invalidate = 'onInvalidate:i=>this.isContributionActive(e,n,i.machine.id,r)?t.onInvalidate?.(c(i)):void 0';
+  const badge = 'badge:i=>this.isContributionActive(e,n,i.machine.id,r)?t.badge?.(s(i)):void 0';
+  const invalidate = 'onInvalidate:i=>this.isContributionActive(e,n,i.machine.id,r)?t.onInvalidate?.(s(i)):void 0';
   // Workspace deletion is a standalone Terminal feature. Skip its shared
   // refresh entry point, including on browser resume, without widening Host access.
-  const deletionRuns = 'async refreshWorkspaceDeletionRuns(){let e=M(this.state),t=this.state.selectedProject,n=vR(this.state);if(';
+  const deletionRuns = 'async refreshWorkspaceDeletionRuns(){let e=N(this.state),t=this.state.selectedProject,n=jO(this.state);if(';
   return replaceReviewed(source, [
     [earlyInbox, `(${embedded}||${inbox}),this.selectedSessionRefreshes.request(t,async()=>`],
     [endSnapshot, `this.selectedSessionRecoveryTarget===e&&(this.selectedSessionRecoveryTarget=void 0)}}if(${embedded}&&this.isCurrentRefreshTarget(e))void this.refreshSessionNotifications(e.session,e.machineId)}).catch(t=>`],
@@ -285,9 +287,9 @@ function patchPiWebSnapshotRecovery(source) {
   // Reuse the stock bounded backoff and selection guard. Only the embedded
   // transcript GET gains HTTP retries; writes and standalone recovery do not.
   const embedded = 'location.pathname.startsWith(`/api/pi-web/`)';
-  const snapshot = 'if(e.recoverNetwork!==!0)await n();else{this.selectedSessionRecoveryTarget=e;try{await fh(n,()=>this.isCurrentRefreshTarget(e))}';
-  const retry = 'async function fh(e,t){';
-  const eligible = 'if(!(e instanceof ne)||r===void 0)throw e;';
+  const snapshot = 'if(e.recoverNetwork!==!0)await n();else{this.selectedSessionRecoveryTarget=e;try{await jh(n,()=>this.isCurrentRefreshTarget(e))}';
+  const retry = 'async function jh(e,t){';
+  const eligible = 'if(!(e instanceof ie)||r===void 0)throw e;';
   const commit = 'this.transcripts.historyRevision(t)===o&&this.isCurrentRefreshTarget(e)&&(this.setState({conversationSync:this.sessionConnectionOpen?`checked`:`stale`,conversationRefreshedAt:Date.now()}),i?.(s),this.initialSnapshotReady?.selectionSeq===e.selectionSeq&&this.initialSnapshotReady.complete())';
   // Refresh messages reuses the snapshot reader, but no longer has the
   // initial join waiting to publish readiness after an interrupted first read.
@@ -301,9 +303,9 @@ function patchPiWebSnapshotRecovery(source) {
     }
   })()`);
   return replaceReviewed(source, [
-    [snapshot, `if(e.recoverNetwork!==!0&&!${embedded})await n();else{this.selectedSessionRecoveryTarget=e;try{await fh(n,()=>this.isCurrentRefreshTarget(e),${embedded})}`],
-    [retry, 'async function fh(e,t,retrySnapshotHttp){'],
-    [eligible, 'if(r===void 0||!(e instanceof ne||retrySnapshotHttp&&e?.name===`HttpRequestError`&&[408,500,502,503,504].includes(e.status)))throw e;'],
+    [snapshot, `if(e.recoverNetwork!==!0&&!${embedded})await n();else{this.selectedSessionRecoveryTarget=e;try{await jh(n,()=>this.isCurrentRefreshTarget(e),${embedded})}`],
+    [retry, 'async function jh(e,t,retrySnapshotHttp){'],
+    [eligible, 'if(r===void 0||!(e instanceof ie||retrySnapshotHttp&&e?.name===`HttpRequestError`&&[408,500,502,503,504].includes(e.status)))throw e;'],
     [commit, recovered],
   ]);
 }
@@ -311,8 +313,8 @@ function patchPiWebSnapshotRecovery(source) {
 const source = readFileSync(path, 'utf8');
 // Empty history can become ready without changing any rendered rows. Let the
 // embedding layout observe the stock Lit property without polling indefinitely.
-const readiness = 'C({type:Boolean})],W.prototype,`historyReady`,void 0)';
-const reflectedReadiness = 'C({type:Boolean,reflect:!0,attribute:`data-codeflare-history-ready`})],W.prototype,`historyReady`,void 0)';
+const readiness = 'w({type:Boolean})],G.prototype,`historyReady`,void 0)';
+const reflectedReadiness = 'w({type:Boolean,reflect:!0,attribute:`data-codeflare-history-ready`})],G.prototype,`historyReady`,void 0)';
 const updateHistory = 'updated(e){const handoff=this.codeflarePendingHandoff;';
 const notifyHistory = updateHistory + 'if(e.has(`historyReady`)||e.has(`sessionId`))this.dispatchEvent(new Event(`codeflare-transcript-readiness`,{bubbles:!0,composed:!0}));';
 const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebDialogDismissal,

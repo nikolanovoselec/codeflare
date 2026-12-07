@@ -39,6 +39,7 @@ const archives = {
   '2.12.0': 'f407893638f1893a3730444f467b4edc1924cf2d206ae584f7525e1e8ae860f6',
   '2.13.8': '1c27ed656cf56b0af7eb45d1e4240fc3c9e3e064a05880f15acc380893159cd5',
   '2.15.0': 'deltas-from-2.13.8',
+  '2.16.0': '4105b14ae16008ab1698e15e0e784419af61058488ea90fef4831ad5454023f3',
 };
 const artifacts = ['package.json', 'ask-user-question.ts', 'state/questionnaire-session.ts', 'codeflare-question-timeout.mjs'];
 function pristine(t, version) {

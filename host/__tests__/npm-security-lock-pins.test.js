@@ -82,10 +82,10 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
 
       const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
       const patched = lock.packages['node_modules/vendor/node_modules/brace-expansion'];
-      assert.equal(patched.version, '5.1.0');
+      assert.equal(patched.version, '5.1.2');
       assert.equal(
         patched.integrity,
-        'sha512-aa11Dv491GKnYqxaul3aRJ0szew7yMJMfZPnqD44NjGrZXoj62l41OEDDpdpC4eE2P88vBFfLuSyRhpG91NUvg==',
+        'sha512-ELhY3JEerIBbhgW+rh0/8glkZAaMqn1x3BAvp3yTULSEGozMK/5PT6WTdBgsdvJqwwmv7MAQNOydfYbvK1Vgfw==',
       );
       assert.deepEqual(lock.packages['node_modules/vendor-7/node_modules/undici'], {
         version: '7.30.2',
@@ -95,17 +95,17 @@ describe('REQ-OPS-003 AC5: bounded npm security lock pins', () => {
         engines: { node: '>=20.18.1' },
       });
       assert.deepEqual(lock.packages['node_modules/vendor-8/node_modules/undici'], {
-        version: '8.13.1',
-        resolved: 'https://registry.npmjs.org/undici/-/undici-8.13.1.tgz',
-        integrity: 'sha512-Kt7EaPjh0s93lJH/PmW3d5rhkcpUa6fS3jqZ7+YGxNd9L7Xy/i827xe4C2uhhq+pJebM4tQOl5AgHmW11G5Skg==',
+        version: '8.14.0',
+        resolved: 'https://registry.npmjs.org/undici/-/undici-8.14.0.tgz',
+        integrity: 'sha512-MqM6wqORYo0jb1WFUwFKZTFWFz6VeBMPj9op5Hq+RvlrQjISQCyLEfx5+/iqOLWC/LL1HliJ5t0NP1BgYpXeVQ==',
         license: 'MIT',
         engines: { node: '>=22.19.0' },
         dev: true,
       });
       assert.deepEqual(lock.packages['node_modules/vendor/node_modules/ip-address'], {
-        version: '10.7.6',
-        resolved: 'https://registry.npmjs.org/ip-address/-/ip-address-10.7.6.tgz',
-        integrity: 'sha512-00LYkM6byILa9eQIx6qoaXCM40xTLd56AZ4vyaPW3YTyb49VZYPo5xsiAq4tuQ54GH4R7gVdYScJ1B7B77PuTg==',
+        version: '10.7.7',
+        resolved: 'https://registry.npmjs.org/ip-address/-/ip-address-10.7.7.tgz',
+        integrity: 'sha512-He15rAs4jip5AEAz7XM9L+S6Y8LBMIDj6YewbYuJfmDnOCKWb+3TLOGnHFBTAIW7wpm5ohtZ+Xyo5PEaG+O2vQ==',
         license: 'MIT',
         engines: { node: '>= 12' },
       });

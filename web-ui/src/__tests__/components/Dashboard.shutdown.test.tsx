@@ -1020,21 +1020,21 @@ it.each(['default-model', 'no-snapshot'] as const)('REQ-SESSION-045: both cards 
   expect(operations).toContain(`POST ${sessionPath}/retry-memory-consolidation`);
 });
 
-
-it('REQ-SESSION-045: recovery displays the current safe consolidation diagnostic', async () => {
+it('REQ-SESSION-045: recovery cards do not show internal consolidation diagnostics', async () => {
+  const diagnostic = 'inference-recheck:verdict-unresolved';
   project('stopped', 12, 'memory-not-merged');
-  catalog = polled = { ...polled!, mergeDiagnostic: 'inference-verify:verdict-json-invalid' };
+  catalog = polled = { ...polled!, mergeDiagnostic: diagnostic };
   await sessionStore.loadSessions();
   renderDashboard();
-  expect(screen.getByText('inference-verify:verdict-json-invalid')).toBeVisible();
-
-  project('stopped', 13, 'memory-not-merged');
-  polled = { ...polled!, mergeDiagnostic: 'inference-recheck:verdict-unresolved' };
-  await sessionStore.refreshSessionStatuses();
-  expect(screen.getByText('inference-recheck:verdict-unresolved')).toBeVisible();
-  expect(screen.queryByText('inference-verify:verdict-json-invalid')).not.toBeInTheDocument();
-
-  project('running', 14, undefined, undefined, 8);
-  await sessionStore.refreshSessionStatuses();
-  expect(screen.queryByText('inference-recheck:verdict-unresolved')).not.toBeInTheDocument();
+  render(() => <SessionDropdown isOpen sessions={sessionStore.sessions} activeSessionId={id}
+    onSelectSession={() => {}} onStopSession={() => {}} onDeleteSession={() => {}}
+    onCreateSession={() => {}} onClose={() => {}} isMobileView={false} />);
+  const cards = screen.getAllByTestId(`session-stat-card-${id}`);
+  expect(cards).toHaveLength(2);
+  for (const card of cards) {
+    const surface = within(card);
+    expect(surface.getByRole('status', { name: 'Memory consolidation failed' })).toBeVisible();
+    expect(surface.getByRole('button', { name: 'Retry' })).toBeEnabled();
+    expect(surface.queryByText(diagnostic)).not.toBeInTheDocument();
+  }
 });

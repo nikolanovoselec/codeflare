@@ -21,6 +21,7 @@ export const SUPPORTED_PI_GOAL_VERSIONS = Object.freeze([
   '0.55.0',
   '0.55.1',
   '0.55.5',
+  '0.55.11',
 ]);
 // 0.54.15 npm SHA-512 verified; all src bytes also matched authenticated
 // narumiruna/pi-extensions@980db40db9b1db3b8dc92b2b1837eb06841bfea2.
@@ -110,6 +111,12 @@ const REVIEWED_0555 = {
   'src/wait-renderer.ts': ['8b44a833ce2aa00b7d41ab1efad0ec6a56e711c9c7615efc0e5f11cbf5fe6ff7'],
   'src/wait.ts': ['49590fa18cfdc14dd456349fc36acdc6fb9020d054ae3dd12f58fc54f1e31406'],
   'src/workflow-mutex.ts': ['46b8103f49e48092d95d00b5e0877041537c7ee41453689def457c4addbc15d3'],
+};
+// The verified 0.55.11 sources retain the 0.55.5 profile except for the
+// checkpoint reader. It reads compact checkpoints but leaves full writes intact.
+const REVIEWED_05511 = {
+  ...REVIEWED_0555,
+  'src/persistence.ts': ['f943c4f9b702c145a11adbfaedf16f37c6b0a588a7a436b0eaffbf63036741a5', 'f8989e1e28c2755d88bbc76de8603ae4b4e9f403ea8d66e0c410f07acdf21feb'],
 };
 function validateReviewedGoal(directory, profile) {
   for (const [path, reviewed] of Object.entries(profile)) {
@@ -1607,7 +1614,8 @@ export function patchPiGoalDirectory(expectedVersion, directory) {
     throw new Error(`${directory}: pi-goal package layout is incomplete for ${expectedVersion}`);
   }
 
-  const reviewed = expectedVersion === '0.55.5' ? REVIEWED_0555 : (expectedVersion === '0.55.0' || expectedVersion === '0.55.1') ? REVIEWED_0550 : expectedVersion === '0.54.15' ? REVIEWED_05415 : undefined;
+  const workflowObservation = expectedVersion === '0.55.5' || expectedVersion === '0.55.11';
+  const reviewed = expectedVersion === '0.55.11' ? REVIEWED_05511 : expectedVersion === '0.55.5' ? REVIEWED_0555 : (expectedVersion === '0.55.0' || expectedVersion === '0.55.1') ? REVIEWED_0550 : expectedVersion === '0.54.15' ? REVIEWED_05415 : undefined;
   if (reviewed) {
     const info = lstatSync(paths.packageJson);
     if (!info.isFile() || info.isSymbolicLink()) throw new Error('Unsafe Goal package manifest');
@@ -1653,12 +1661,12 @@ export function patchPiGoalDirectory(expectedVersion, directory) {
   };
   // These reviewed releases use two-space indentation. Round-trip only
   // leading indentation through the existing exact, fail-closed patch anchors.
-  if (expectedVersion === '0.54.8' || expectedVersion === '0.54.11' || expectedVersion === '0.54.13' || expectedVersion === '0.54.15' || expectedVersion === '0.55.0' || expectedVersion === '0.55.1' || expectedVersion === '0.55.5') {
+  if (expectedVersion === '0.54.8' || expectedVersion === '0.54.11' || expectedVersion === '0.54.13' || expectedVersion === '0.54.15' || expectedVersion === '0.55.0' || expectedVersion === '0.55.1' || workflowObservation) {
     for (const name of Object.keys(originals)) {
       originals[name] = originals[name].replace(/^(?:  )+/gm, (indent) => '\t'.repeat(indent.length / 2));
     }
   }
-  const patched = preparePiGoalSources(originals, expectedVersion === '0.55.5');
+  const patched = preparePiGoalSources(originals, workflowObservation);
 
   const markers = {
     commands: COMMANDS_PATCH_MARKER,
@@ -1689,7 +1697,7 @@ export function patchPiGoalDirectory(expectedVersion, directory) {
   }
   writeFileSync(paths.packageJson, patchedPackageManifest);
   for (const name of Object.keys(patched)) {
-    const source = expectedVersion === '0.54.8' || expectedVersion === '0.54.11' || expectedVersion === '0.54.13' || expectedVersion === '0.54.15' || expectedVersion === '0.55.0' || expectedVersion === '0.55.1' || expectedVersion === '0.55.5'
+    const source = expectedVersion === '0.54.8' || expectedVersion === '0.54.11' || expectedVersion === '0.54.13' || expectedVersion === '0.54.15' || expectedVersion === '0.55.0' || expectedVersion === '0.55.1' || workflowObservation
       ? patched[name].replace(/^\t+/gm, (indent) => '  '.repeat(indent.length))
       : patched[name];
     writeFileSync(paths[name], source);

@@ -4,6 +4,16 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-07: Vibe chat refinement
+
+- [Vibe messages](agents.md#req-agent-321-vibe-transcript-speaker-presentation) give user prompts a separate menu gutter, keep the ordinary agent reply edge neutral, and scroll without a visible scrollbar. [Typography](agents.md#req-agent-322-vibe-text-size) keeps the conversation prominent and makes events and notices quieter. The [composer hint](agents.md#req-agent-314-chat-composer-branding) names the stock shortcuts.
+- [Saved questionnaire summaries](agents.md#req-agent-324-vibe-saved-questionnaire-presentation) use the user tint, right accent, and alignment without changing their format or stored results.
+- The [running-tool label](agents.md#req-agent-322-vibe-text-size) uses 12 px text without changing the badge’s position or height.
+
+## 2026-12-07: Smart Compact repair budget
+
+- [Managed Smart Compact](agents.md#req-agent-222-pi-smart-compact-defaults) advances to 10.9.0 with up to two verification repair calls reserved within the four-call automatic cap, without displacing required synthesis. [Shadow Pins](operations.md#req-ops-025-pi-preseed-bump-artifact-coherence) fails incompatible Smart Compact candidates before publication.
+
 ## 2026-12-06: GitHub OAuth App renewal
 
 - [Connect GitHub](github.md#req-github-001-github-token-capture-and-storage) preserves OAuth App refresh tokens when issued and renews expiring grants without turning legacy non-expiring tokens into renewable grants.

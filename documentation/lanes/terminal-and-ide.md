@@ -222,6 +222,13 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - With empty Chat and both side panes closed, rotate a phone from landscape to portrait without opening the keyboard.
 - In portrait, the compact panel stays centered and edge to edge, with a gray outline and the complete copyright and context footer visible. The footer must not require a keyboard cycle.
 - At 641 CSS px, verify the centered header and frame return.
+- For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), check a long prompt and an ordinary agent reply at phone and desktop widths. Both stay full-width. The prompt has the Codeflare `#00baff30` tint and aligns right; the untinted reply aligns left.
+- The [packaged browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks visible pending source and rendered prose separately, without requiring a source flash. It samples typography; the manual check covers all listed surfaces.
+- Check equal-width, square, full-height accent edges: right for prompts, left for ordinary agent replies. The gap comes before a collapsed events row, not between events and the reply.
+- For [Vibe text size](../../sdd/spec/agents.md#req-agent-322-vibe-text-size), check 14 CSS px in the header, tabs, notices, transcript, expanded events and Message Info, composer and footer. Include shell and compaction hints and notice sources and paths.
+- Attach a non-image file. Check that its filename is 14 CSS px and does not overlap the file-type badge.
+- Check that attachment errors and prompt-chip errors are 14 CSS px. The [packaged browser fixture](../../scripts/ci/smoke-pi-web-system-rows.mjs) shows how to render both states with disposable inputs.
+- At the same viewport and zoom as a known-good Codeflare baseline, compare computed font families for the same text and rendered width and height for the same icons. Those values should not change.
 - Above the phone breakpoint, compare workspace widths of 760 and 761 CSS px at a height above 480 px. Expect 12 px gutters plus safe-area insets at 760 px and proportional sizing at 761 px.
 - With workspace width above 760 px, compare workspace heights of 480 and 481 CSS px. Expect gutters at 480 px and proportional sizing at 481 px. Both cases retain the size caps.
 - In the narrower header, verify Profile overflow actions and keyboard focus remain usable. Select Code and verify focus returns to the same mode trigger once Code attaches.
@@ -232,12 +239,10 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - If [**Stop**](../../sdd/spec/agents.md#req-agent-318-chat-stop-failure-diagnostics) returns 503, record its UTC time, `cf-ray`, and any `X-Request-ID` and `Server-Timing` response headers. Do not replay an unconfirmed Stop.
 - If present, match `X-Request-ID` to `Pi Web Stop failed` in that Worker’s logs. If sampling omitted the warning, `pi-web-stop` (when present) gives the failure category, stage, and dispatch duration when known. <!-- @impl: src/routes/pi-web.ts::reportStopFailure -->
 - For [REQ-AGENT-282 AC3](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults), verify context usage remains visible without cumulative input/output token totals or a USD amount.
-- On a disposable session, queue a harmless message during a turn and verify the nonzero queued count remains visible. Repeat the footer check with a different stock theme.
+- On a disposable session, queue a harmless message during a turn and verify the nonzero queued count remains visible.
 - In the disposable Chat frame’s DevTools network log, inspect the successful scoped `GET …/api/machines` response. Verify the local machine is named **Codeflare**; the embedded label is hidden ([REQ-AGENT-274 AC5](../../sdd/spec/agents.md#req-agent-274-stock-pi-chat-controls)).
-- In stock Appearance, verify **Codeflare** is selected in **Theme** and shown as the current theme ([REQ-AGENT-288 AC1](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
-- In a browser that saved a different theme with **Use in this browser** before the change, reload Codeflare and open Chat. Verify **Codeflare** is selected and active on this first open ([REQ-AGENT-288 AC2](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
-- With Codeflare active, verify the computed `pi-web-app` background inside the Chat iframe is `rgba(24, 24, 24, 0.2)` or equivalent. Confirm the outer gradient shows through ([REQ-AGENT-288 AC4](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
-- With Codeflare still active, verify user messages have a tint and stronger leading border without fading text ([REQ-AGENT-288 AC5](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
+- In a fresh browser, open embedded Vibe. Inside the Chat iframe, verify `--pi-bg` is `#18181833` or equivalent ([REQ-AGENT-288 AC1](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
+- Check that the iframe’s `pi-web-app` has computed `background-color: rgba(24, 24, 24, 0.2)` or equivalent and that the outer gradient shows through ([REQ-AGENT-288 AC4](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
 - With the Codeflare theme active, open a TOML file in **Files** that contains a section, a quoted string, and a number. Choose **Highlighted** and check that these tokens have distinct colors from each other and from plain text ([REQ-AGENT-288 AC7](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
 - On desktop and mobile, verify the stock Refresh and Actions controls are absent, including their keyboard focus stops. Confirm navigation is still usable ([REQ-AGENT-282 AC5](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)).
 - Check that the sidebar omits Projects, its divider, and the stock title and mark. On mobile, check that the context header omits project, workspace, and machine identity ([REQ-AGENT-289 AC1–2](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome), [REQ-AGENT-290](../../sdd/spec/agents.md#req-agent-290-embedded-mobile-workspace-context)).
@@ -257,7 +262,7 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - Answer a questionnaire at the tail of a scrollable Vibe conversation and scroll to the bottom. At expiry, the result fades and collapses over one second without a final scroll jump. Reduced motion dismisses it immediately ([REQ-AGENT-297 AC5](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - In a separate questionnaire run, select **Keep visible** before the countdown expires. Confirm the result is still visible after the original deadline.
 - Repeat at the scrolled transcript tail with normal motion. During collapse, click **Keep visible** in one run and **Show answer** in the other. Each card immediately returns to full visibility and stays past the original removal deadline.
-- Confirm the Chat base still has alpha `0.2`. Switch to a stock theme and compare the same overlays with that stock theme outside Codeflare; their backgrounds should match.
+- After closing the overlays, recheck the iframe’s `pi-web-app` computed `background-color`. It should still be `rgba(24, 24, 24, 0.2)` or equivalent.
 - On Samsung Browser, send a two-paragraph message with a workspace file reference and ask the agent to read the file. As tool activity appears beneath it, the bubble should keep its formatted paragraph spacing without flashing raw text ([REQ-AGENT-298](../../sdd/spec/agents.md#req-agent-298-stable-user-messages-during-tool-updates)). <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebUserText -->
 - Verify Vibe hides the navigation hamburger at every width. In Sessions, confirm the title and + remain, with no per-row overflow button, selector, count, or Clean up. Session rows still open conversations ([REQ-AGENT-289 AC8](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome)).
 - Open Vibe with previously saved unpinned or collapsed tabs. Verify Chat and Files stay available, the hamburger takes no space or keyboard focus, and opening Sessions through the picker does not bring it back.
@@ -271,6 +276,12 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - Open empty Chat on mobile. Verify the header does not show **(no messages)** and that the Sessions picker remains labeled and keyboard-operable ([REQ-AGENT-289 AC7](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome)).
 - Send a first message and verify the title appears when stock supplies it. An authored **(no messages)** title stays visible.
 - With Codeflare active, verify the session-start summary and count, composer and placeholder, model label, and footer context readout match the normal message font size ([REQ-AGENT-282 AC6](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)).
+- At phone and desktop widths, scroll a long transcript without a visible scrollbar ([REQ-AGENT-321 AC6](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation)).
+- Check the lower-left user menu button before opening it. It should clear wrapped prompt text and match the agent button’s bottom offset on the right ([REQ-AGENT-321 AC5](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation)).
+- Check that Events and Live events share the Notifications background without a left edge ([REQ-AGENT-321 AC7](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation)).
+- For direct and nested questionnaire summaries, check the user tint, right alignment, and selected right accent when each result appears and after reopening the conversation ([REQ-AGENT-324](../../sdd/spec/agents.md#req-agent-324-vibe-saved-questionnaire-presentation)).
+- Check saved questionnaire questions and answers for regular 14 px soft white, a semibold title and gray answer labels. The hint and event details are dimmer ([REQ-AGENT-322 AC1–3](../../sdd/spec/agents.md#req-agent-322-vibe-text-size)).
+- Compare the badge above the composer before and after applying Vibe styling, at the same viewport and running-tool state. Position and height stay unchanged; the label’s computed font size is 12 CSS px ([REQ-AGENT-322 AC4](../../sdd/spec/agents.md#req-agent-322-vibe-text-size)).
 - Verify the session-start summary has top padding and the controls remain usable ([REQ-AGENT-282 AC7](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)).
 - Open a fresh Vibe conversation with the side pane closed. Verify zero-height history and a usable composer. Above the phone breakpoint the header stays immediately above the frame; on phones only the Chat frame centers below the top-edge header ([REQ-AGENT-287](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
 - Send the first message. Verify Chat grows up and down without replacing the frame or losing composer focus. On phones, confirm the same header stays at the top.
@@ -300,10 +311,9 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - On a phone, type without sending, then close and reopen the keyboard. History stays collapsed while the controls fit. Otherwise, Chat uses normal sizing without reloading ([REQ-AGENT-287 AC5](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
 - On mobile, switch between Chat and Files. The selected tab keeps its background shade but has no underline ([REQ-AGENT-289 AC9](../../sdd/spec/agents.md#req-agent-289-embedded-chat-chrome)).
 - In Samsung Browser, lock then unlock the phone with Chat open, once empty and once populated. Check that the same frame visibly refits without a reload or another handoff ([REQ-AGENT-287 AC6](../../sdd/spec/agents.md#req-agent-287-empty-and-restored-vibe-layout)).
-- Save a different theme with **Use in this browser**, reload Codeflare, and reopen Chat. Verify the new choice is still selected and active ([REQ-AGENT-288 AC3](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme)).
-- With the alternate theme saved after the first open, repeat the [failed frame navigation check](#switch-one-writer-at-a-time) and verify automatic recovery still opens the same conversation. Confirm navigation stays available ([REQ-AGENT-282 AC5](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)).
+- Repeat the [failed frame navigation check](#switch-one-writer-at-a-time). Verify automatic recovery still opens the same conversation and navigation stays available ([REQ-AGENT-282 AC5](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults)).
 
-The [Chat wrapper tests](../../web-ui/src/__tests__/components/PiWebChat.test.tsx) check that fresh browsers have no stored override, previously saved overrides are cleared on first open, and later values survive wrapper remount. They supplement the browser checks; they do not verify the stock picker or rendered theme.
+Embedded Vibe has no theme picker. The [Chat wrapper tests](../../web-ui/src/__tests__/components/PiWebChat.test.tsx) check browser preference storage separately: a fresh browser has no override, first open clears an old override, and a later stored value survives remount. They do not verify rendered themes.
 
 #### Check tablet Chat keyboard fit
 
@@ -320,9 +330,27 @@ Dismiss the keyboard and compare the frame bounds to the starting size. Check th
 
 #### Check accent preferences
 
-For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme), check that the Vibe prompt outline matches the active Codeflare accent before focusing the prompt, while focused, and after blurring it. Change the accent without reopening Chat and repeat. The outline thickens on focus; the border and layout stay unchanged.
+For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme), check that the Vibe prompt outline matches the active Codeflare accent before focusing the prompt, while focused, and after blurring it. Change the accent without reopening Chat and repeat. In chat and shell modes, the outline stays 2 CSS px in all three states; the editor surface indicates focus without resizing it. Confirm that the surface retains its shell tint before, during, and after focus.
 
 For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui), confirm the fresh-browser accent is `#00BAFF`. Save a custom accent and reload to verify it persists. Choose **Reset** in Appearance and confirm the accent returns to `#00BAFF`.
+
+For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), change the accent with a prompt and an ordinary agent reply visible. Without reopening Chat, verify that the prompt’s right edge matches the selected accent. The ordinary reply’s left edge stays neutral gray and its background stays transparent.
+
+#### Check Vibe composer shortcuts
+
+For [REQ-AGENT-314](../../sdd/spec/agents.md#req-agent-314-chat-composer-branding), the empty composer displays “What would you like to do? Use / for commands, @ for files and # for models...” and exposes the same accessible hint and the name “Message Codeflare”.
+
+In a disposable Git workspace, use one tracked and one untracked, non-ignored file with the same name prefix. From an empty focused editor, type `@` and that prefix. Only the tracked file should appear.
+
+Clear the draft and repeat with `@` followed by a space and the same prefix. Both files should appear. From an empty focused editor, check `/` for commands and `#` for models. Clear the draft after each check.
+
+#### Check Private input and bounded history
+
+For [Vibe Private input](../../sdd/spec/agents.md#req-agent-323-vibe-private-input-and-bounded-history), ask Pi for Private input at a nonexistent file in an existing directory in a disposable workspace. Do not put the value in your prompt; enter a known synthetic value only in the form. In both formats, verify default masking and **Show** and **Hide**. Switch formats while the value is revealed and verify it becomes masked without losing it. The field background is 20% transparent without fading the text or controls. Confirm the destination, save, and compare the file contents exactly to the synthetic input. Verify the value is absent from the conversation. If the result is uncertain, use **Check status** instead of resubmitting.
+
+The manual procedure checks exact file contents and absence from the visible conversation. The [packaged Host fixture](../../scripts/ci/smoke-pi-web-host-handoff.mjs) also checks an existing-file collision and absence from model input, the Save response, the persisted transcript, and captured Host console output. It does not collect every upstream or browser log.
+
+For bounded history, open DevTools Network in a conversation with a turn longer than one page. Check that the message count in `transcript-snapshot` (`page.messages`) and earlier `messages` responses is at most the requested `limit`. Across a split turn, verify that `earlier.start + earlier.messages.length` equals `later.start`, with no duplicate entries. Reload the same idle conversation and verify it restores the bounded tail. Load earlier messages again and confirm each older entry appears once, before the tail. This does not check Events disclosure persistence.
 
 #### Check Code startup questions
 

@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { Script } from 'node:vm';
 
 const client = new URL('../../image/pi-web/node_modules/@jmfederico/pi-web/dist/client/', import.meta.url);
 const chromePlugin = new URL('../../image/pi-web/codeflare-chrome/browser/', import.meta.url);
@@ -114,26 +115,215 @@ try {
   const surface = document.body.appendChild(document.createElement('div'));
   surface.style.backgroundColor = 'var(--pi-bg)';
   if (getComputedStyle(surface).backgroundColor !== 'rgba(24, 24, 24, 0.2)') throw Error('Graphite base must be 80% transparent');
-  const user = getComputedStyle(root.querySelector('article.msg.user'));
-  const agent = getComputedStyle(root.querySelector('article.msg.assistant'));
-  if (user.backgroundColor === agent.backgroundColor || !(parseFloat(user.borderInlineStartWidth) > parseFloat(agent.borderInlineStartWidth))) {
-    throw Error('Codeflare palette must distinguish user messages from agent replies');
+  const beginning = root.querySelector('.history-boundary:not(:has(> .history-load-button))');
+  if (!beginning || !(parseFloat(getComputedStyle(beginning).paddingBlockStart) > 0)) {
+    throw Error('Session beginning needs top padding');
+  }
+  await verifyVibePresentation();
+  async function verifyVibePresentation() {
+    // Mount fresh rows so the pending state is checked before the first deferred render.
+    chat.messages = [];
+    await chat.updateComplete;
+    chat.messages = messages;
+    await chat.updateComplete;
+    const userRow = root.querySelector('article.msg.user');
+    const agentRow = root.querySelector('article.msg.assistant');
+    const user = getComputedStyle(userRow), agent = getComputedStyle(agentRow);
+    const color = value => {
+      surface.style.color = value;
+      const context = document.createElement('canvas').getContext('2d');
+      context.fillStyle = getComputedStyle(surface).color;
+      context.fillRect(0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data].join(',');
+    };
+    function checkTurns() {
+      if (color(user.backgroundColor) !== color('#00baff30') || agent.backgroundColor !== 'rgba(0, 0, 0, 0)'
+          || user.borderRightWidth !== '4px' || agent.borderLeftWidth !== user.borderRightWidth
+          || user.borderLeftWidth !== '0px' || agent.borderRightWidth !== '0px'
+          || user.borderRadius !== '0px' || agent.borderRadius !== '0px'
+          || !(agentRow.getBoundingClientRect().top > userRow.getBoundingClientRect().bottom)
+          || Math.abs(userRow.getBoundingClientRect().width - agentRow.getBoundingClientRect().width) > 1) {
+        throw Error('Vibe turns must have full-width rows, mirrored square accent edges, and separation');
+      }
+      for (const accent of ['#00baff', '#ff0000']) {
+        chat.style.setProperty('--codeflare-prompt-focus', accent);
+        if (color(user.borderRightColor) !== color(accent) || color(agent.borderLeftColor) !== color('#818181')) {
+          throw Error('The user edge must follow the accent while the agent edge stays gray');
+        }
+      }
+      chat.style.removeProperty('--codeflare-prompt-focus');
+    }
+    const speakers = [[userRow, 'right'], [agentRow, 'left']].map(([row, alignment]) => [row.querySelector('formatted-text'), alignment]);
+    await Promise.all(speakers.map(([text]) => text.updateComplete));
+    function checkText(shadow, selector, alignment) {
+      const text = shadow.querySelector(selector);
+      const style = text && getComputedStyle(text);
+      if (!text?.checkVisibility() || !text.textContent.trim() || style.textAlign !== alignment
+          || style.fontSize !== '14px' || style.fontWeight !== '400' || style.color !== 'rgb(232, 232, 232)') {
+        throw Error('Visible Vibe ' + selector + ' text must align ' + alignment + ' and use regular soft-white type');
+      }
+    }
+    for (const [text, alignment] of speakers) {
+      const shadow = text.shadowRoot;
+      shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
+      checkText(shadow, '.pending-source', alignment);
+    }
+    for (const [text, alignment] of speakers) {
+      const shadow = text.shadowRoot;
+      for (let frame = 0; frame < 60 && !shadow.querySelector('.enhanced-content p')?.checkVisibility(); frame++) {
+        await new Promise(requestAnimationFrame);
+      }
+      checkText(shadow, '.enhanced-content p', alignment);
+    }
+    checkTurns();
+
+    const messageActions = userRow.querySelector('pi-message-actions-menu');
+    await messageActions.updateComplete;
+    const trigger = messageActions.shadowRoot.querySelector('button[aria-controls="actions"]');
+    trigger.click();
+    await messageActions.updateComplete;
+    const popup = messageActions.shadowRoot.querySelector('#actions');
+    for (let frame = 0; frame < 20 && !popup.matches(':popover-open'); frame++) await new Promise(requestAnimationFrame);
+    if (!popup.matches(':popover-open')) throw Error('Message actions must open');
+    assertTextSize(userRow.querySelector('.msg-meta-details'), 'expanded Message Info');
+    trigger.click();
+    await messageActions.updateComplete;
+    chat.messages = [line('user', 'text', 'A long prompt that should wrap without widening the conversation. '.repeat(16)),
+      { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Grouped activity' }, { type: 'text', text: '# Reply after activity' }] }];
+    chat.messageTotal = chat.messages.length;
+    await chat.updateComplete;
+    await verifyVibeEventBars(root.querySelector('details.event-group'));
+    const prompt = root.querySelector('article[data-speaker="user"]');
+    const activity = root.querySelector('details.event-group');
+    const reply = root.querySelector('article[data-speaker="assistant"]');
+    if (!prompt || !activity || !reply) throw Error('Expected prompt, collapsed activity, and reply in the transcript');
+    const viewport = root.querySelector('.chat');
+    if (getComputedStyle(viewport).scrollbarWidth !== 'none' || getComputedStyle(viewport).overflowY !== 'auto') {
+      throw Error('Vibe transcript must scroll without a visible scrollbar');
+    }
+    async function verifyVibeEventBars(completed) {
+      const area = document.body.appendChild(document.createElement('notification-area'));
+      try {
+        area.groups = [{ items: ['info', 'warning', 'error'].map(severity => ({
+          id: severity, severity, source: 'browser', message: 'Fixture ' + severity,
+        })) }];
+        await area.updateComplete;
+        const noticeRoot = area.shadowRoot;
+        noticeRoot.adoptedStyleSheets = [...noticeRoot.adoptedStyleSheets, theme];
+        const header = noticeRoot.querySelector('.notification-header');
+        const countColor = severity => getComputedStyle(header.querySelector('.notification-count.' + severity)).color;
+        const warning = countColor('warning'), error = countColor('error');
+        noticeRoot.adoptedStyleSheets = [...noticeRoot.adoptedStyleSheets, sheet];
+        const quiet = style => style.fontSize === '14px' && style.fontWeight === '400' && style.color === 'rgb(188, 188, 188)';
+        const title = getComputedStyle(header.querySelector('.notification-heading'));
+        if (!quiet(title) || countColor('info') !== 'rgb(146, 146, 146)' || warning === error
+            || countColor('warning') !== warning || countColor('error') !== error) {
+          throw Error('Dim informational counts without changing warning and error cues');
+        }
+        function checkDisclosure(group, label) {
+          const summary = group?.querySelector('summary');
+          const heading = summary?.querySelector('.label');
+          if (heading?.textContent.trim().toLowerCase() !== label || !quiet(getComputedStyle(heading))
+              || getComputedStyle(group).borderLeftWidth !== '0px'
+              || getComputedStyle(summary).backgroundColor !== getComputedStyle(header).backgroundColor
+              || getComputedStyle(summary.querySelector('span:last-child')).color !== 'rgb(146, 146, 146)') {
+            throw Error(label + ' must use the quiet Notifications background without a left edge');
+          }
+        }
+        checkDisclosure(completed, 'events');
+        // Drive the pinned renderer's live tail, not a manually applied CSS class.
+        const original = chat.messages;
+        const previousActivity = chat.activity;
+        try {
+          chat.activity = { phase: 'active', label: 'running tool', detail: 'read' };
+          chat.messages = [original[0], { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Live activity' }] }];
+          await chat.updateComplete;
+          checkDisclosure(root.querySelector('details.event-group.live'), 'live events');
+        } finally {
+          chat.activity = previousActivity;
+          chat.messages = original;
+          await chat.updateComplete;
+        }
+      } finally { area.remove(); }
+    }
+    chat.style.blockSize = '120px';
+    viewport.scrollTop = 40;
+    if (viewport.scrollTop <= 0) throw Error('Transcript still scrolls when the scrollbar is hidden');
+    viewport.scrollTop = 0;
+    chat.style.removeProperty('block-size');
+    for (const width of [390, 1000]) {
+      chat.style.inlineSize = width + 'px';
+      const p = prompt.getBoundingClientRect(), a = activity.getBoundingClientRect(), r = reply.getBoundingClientRect();
+      const menuBounds = row => row.querySelector('pi-message-actions-menu').getBoundingClientRect();
+      const userMenu = menuBounds(prompt), agentMenu = menuBounds(reply);
+      if (userMenu.right > prompt.querySelector('formatted-text').getBoundingClientRect().left
+          || userMenu.left > p.left + 20 || agentMenu.right < r.right - 20
+          || Math.abs((p.bottom - userMenu.bottom) - (r.bottom - agentMenu.bottom)) > 1) {
+        throw Error('Message menus must share their bottom offset and leave the wrapped user text clear at ' + width + 'px');
+      }
+      if (Math.abs(chat.getBoundingClientRect().width - width) > 1 || Math.abs(p.width - viewport.clientWidth) > 1
+          || viewport.scrollWidth > viewport.clientWidth + 1 || Math.abs(r.width - p.width) > 1 || Math.abs(r.left - p.left) > 1
+          || a.top <= p.bottom || Math.abs(r.top - a.bottom) > 1 || activity.open) {
+        throw Error('At ' + width + 'px, prompt and reply must stay full width and the collapsed activity must stay with its reply');
+      }
+    }
+    activity.open = true;
+    activity.dispatchEvent(new Event('toggle'));
+    await chat.updateComplete;
+    assertTextSize(activity.querySelector('.tool-line > .ui-transcript-heading'), 'expanded tool heading');
+    const headingText = reply.querySelector('formatted-text');
+    await headingText.updateComplete;
+    const headingRoot = headingText.shadowRoot;
+    headingRoot.adoptedStyleSheets = [...headingRoot.adoptedStyleSheets, sheet];
+    for (let frame = 0; frame < 60 && !headingRoot.querySelector('h1'); frame++) await new Promise(requestAnimationFrame);
+    const heading = headingRoot.querySelector('h1');
+    assertTextSize(heading, 'rendered Markdown heading');
+    if (getComputedStyle(heading).fontWeight !== '600' || getComputedStyle(heading).color !== 'rgb(232, 232, 232)') {
+      throw Error('Content headings must be semibold in the same soft white as messages');
+    }
+    chat.style.removeProperty('inline-size');
+    chat.messages = messages;
+    chat.messageTotal = messages.length;
+    await chat.updateComplete;
+  }
+  function assertTextSize(target, label) {
+    if (!target?.checkVisibility() || getComputedStyle(target).fontSize !== '14px') throw Error(label + ' must use 14px type');
   }
   const typeStatus = { model: { id: 'fixture-model', provider: 'fixture' }, thinkingLevel: 'off',
-    tokens: { input: 100, output: 30 }, contextUsage: { percent: 5, contextWindow: 2600 }, cost: 0, pendingMessageCount: 0 };
+    tokens: { input: 100, output: 30 }, contextUsage: { percent: 5, contextWindow: 2600 }, cost: 0, pendingMessageCount: 1 };
+  await verifyVibeToolBadge();
+  async function verifyVibeToolBadge() {
+    const layout = document.body.appendChild(document.createElement('conversation-layout'));
+    layout.activity = { phase: 'active', label: 'running tool', detail: 'bash' };
+    await layout.updateComplete;
+    const layoutRoot = layout.shadowRoot;
+    const dock = layoutRoot.querySelector('.activity-dock');
+    const position = () => {
+      const { x, y, width, height } = dock.getBoundingClientRect();
+      const parent = layout.getBoundingClientRect();
+      return [x + width / 2 - parent.x, y - parent.y, height];
+    };
+    const resting = position();
+    layoutRoot.adoptedStyleSheets = [...layoutRoot.adoptedStyleSheets, sheet];
+    if (getComputedStyle(dock.querySelector('.activity-text')).fontSize !== '12px'
+        || position().some((value, i) => Math.abs(value - resting[i]) > 1)) {
+      throw Error('Tool status must use 12px text without moving the badge or changing its height');
+    }
+    layout.remove();
+  }
   const composer = document.body.appendChild(document.createElement('prompt-editor'));
   const status = document.body.appendChild(document.createElement('status-bar'));
   composer.status = status.status = typeStatus;
   await Promise.all([composer.updateComplete, status.updateComplete]);
-  for (const element of [composer, status]) element.shadowRoot.adoptedStyleSheets = [...element.shadowRoot.adoptedStyleSheets, theme];
+  status.shadowRoot.adoptedStyleSheets = [...status.shadowRoot.adoptedStyleSheets, theme, sheet];
+  composer.shadowRoot.adoptedStyleSheets = [...composer.shadowRoot.adoptedStyleSheets, theme];
+  assertTextSize(status.shadowRoot.querySelector('.bar > span:last-child'), 'queued footer count');
   const boundary = root.querySelector('.history-boundary');
-  const bodySize = user.fontSize;
-  for (const target of [boundary.querySelector('span'), boundary.querySelector('small'),
-    composer.shadowRoot.querySelector('.cm-content'), composer.shadowRoot.querySelector('.prompt-placeholder'),
-    composer.shadowRoot.querySelector('.select-model'), ...Array.from(status.shadowRoot.querySelectorAll('.bar > span')).slice(0, 3)]) {
-    if (!target || getComputedStyle(target).fontSize !== bodySize) throw Error('Chat controls must match the message font size');
-  }
-  if (!(parseFloat(getComputedStyle(boundary).paddingBlockStart) > 0)) throw Error('Session beginning needs top padding');
+  assertTextSize(root.querySelector('article.msg.user'), 'user message');
+  assertTextSize(root.querySelector('article.msg.assistant'), 'agent message');
+  assertTextSize(boundary.querySelector('span'), 'history boundary');
+  assertTextSize(boundary.querySelector('small'), 'history range');
+  assertTextSize(status.shadowRoot.querySelector('.bar > .context'), 'footer context usage');
   composer.chatNavigation = document.createElement('button');
   composer.chatNavigation.textContent = 'Jump to end';
   composer.canStop = true;
@@ -335,6 +525,65 @@ try {
     viewer.remove();
   };
   await verifyPreviewSurfaces();
+  async function verifyPrivateInputField() {
+    const { default: privateInputPlugin } = await import('/pi-web-plugins/private-input/pi-web-plugin.js');
+    privateInputPlugin.activate({ html() {} });
+    const form = document.body.appendChild(document.createElement('pi-web-private-input'));
+    form.style.setProperty('--pi-bg', '#18181833');
+    form.style.setProperty('--pi-text', '#ffffff');
+    const record = { requestId: crypto.randomUUID(), sessionId: 'private-fixture', status: 'waiting',
+      destination: '/fixture/secret.txt', purpose: 'Synthetic fixture' };
+    form.stylesIntegration = { registerRoot(root) {
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+      return () => { root.adoptedStyleSheets = root.adoptedStyleSheets.filter(item => item !== sheet); };
+    } };
+    form.context = { entry: { details: { privateInput: record } }, signal: new AbortController().signal,
+      scope: { sessionId: record.sessionId, projectId: 'fixture', workspaceId: 'fixture' },
+      backend: { forScope: () => ({ request: async () => ({ record }) }) } };
+    await form.updateComplete;
+    const formRoot = form.shadowRoot;
+    for (let frame = 0; frame < 20 && !formRoot.querySelector('#secret-single-line:enabled'); frame++) await new Promise(requestAnimationFrame);
+    const single = formRoot.querySelector('#secret-single-line:enabled');
+    const textarea = formRoot.querySelector('#secret-multiline');
+    if (!single || single.type !== 'password') throw Error('Private input must start masked');
+    single.value = 'synthetic-only';
+    formRoot.querySelector('button[aria-label="Show secret"]').click();
+    await form.updateComplete;
+    if (single.type !== 'text' || single.value !== 'synthetic-only') throw Error('Show must reveal the same synthetic value');
+    formRoot.querySelector('button[aria-label="Hide secret"]').click();
+    await form.updateComplete;
+    if (single.type !== 'password' || single.value !== 'synthetic-only') throw Error('Hide must preserve the masked value');
+    formRoot.querySelector('button[aria-label="Show secret"]').click();
+    await form.updateComplete;
+    if (single.type !== 'text') throw Error('Show must reveal the value before switching formats');
+    formRoot.querySelector('.format-toggle').click();
+    await form.updateComplete;
+    if (textarea.hidden || getComputedStyle(textarea).webkitTextSecurity !== 'disc' || textarea.value !== 'synthetic-only') throw Error('Multiline input must be remasked when switching format');
+    formRoot.querySelector('button[aria-label="Show secret"]').click();
+    await form.updateComplete;
+    if (getComputedStyle(textarea).webkitTextSecurity !== 'none') throw Error('Show must reveal multiline input');
+    formRoot.querySelector('button[aria-label="Hide secret"]').click();
+    await form.updateComplete;
+    if (getComputedStyle(textarea).webkitTextSecurity !== 'disc' || textarea.value !== 'synthetic-only') throw Error('Hide must preserve the masked multiline value');
+    const pixel = document.createElement('canvas').getContext('2d');
+    const alpha = color => {
+      pixel.clearRect(0, 0, 1, 1);
+      pixel.fillStyle = color;
+      pixel.fillRect(0, 0, 1, 1);
+      return pixel.getImageData(0, 0, 1, 1).data[3];
+    };
+    for (const field of [single, textarea]) {
+      const style = getComputedStyle(field);
+      if (alpha(style.backgroundColor) !== 204 || alpha(style.color) !== 255 || style.opacity !== '1') {
+        throw Error('Only the Secret field background may be 20% transparent');
+      }
+    }
+    if (getComputedStyle(formRoot.querySelector('button[aria-label="Show secret"]')).opacity !== '1') {
+      throw Error('The Secret field controls must stay opaque');
+    }
+    form.remove();
+  }
+  await verifyPrivateInputField();
   const dimensions = element => [element.getBoundingClientRect().width, element.getBoundingClientRect().height];
   const verifySize = (target, reference) => {
     const [width, height] = dimensions(target);
@@ -348,24 +597,87 @@ try {
   editor.activeElement?.blur();
   const restingBorder = getComputedStyle(prompt).borderColor;
   editor.adoptedStyleSheets = [...editor.adoptedStyleSheets, sheet];
-  const checkPromptOutline = (accent, focused) => {
-    const style = getComputedStyle(prompt);
-    if (prompt.matches(':focus-within') !== focused || style.outlineColor !== accent
-      || style.outlineStyle === 'none' || parseFloat(style.outlineWidth) <= 0) {
-      throw Error('The prompt must show the current Codeflare accent with focus=' + focused);
-    }
-    return parseFloat(style.outlineWidth);
-  };
-  for (const accent of ['rgb(0, 186, 255)', 'rgb(255, 120, 0)']) {
-    document.documentElement.style.setProperty('--codeflare-prompt-focus', accent);
-    const restingWidth = checkPromptOutline(accent, false);
-    composer.focusInput();
-    if (checkPromptOutline(accent, true) <= restingWidth) throw Error('The prompt must still indicate keyboard focus');
-    editor.activeElement?.blur();
-    checkPromptOutline(accent, false);
-    if (getComputedStyle(prompt).borderColor !== restingBorder) throw Error('The prompt border must remain unchanged');
+  for (const selector of ['.cm-content[data-empty][data-placeholder]', '.select-model']) {
+    assertTextSize(editor.querySelector(selector), 'composer ' + selector);
   }
-  document.documentElement.style.removeProperty('--codeflare-prompt-focus');
+  composer.isCompacting = true;
+  await composer.updateComplete;
+  assertTextSize(editor.querySelector('footer[data-compacting="true"] .mode-hint'), 'composer compaction hint');
+  composer.isCompacting = false;
+  const view = composer.view;
+  view.dispatch({ changes: { from: 0, insert: '!pwd' } });
+  await composer.updateComplete;
+  assertTextSize(editor.querySelector('footer[data-mode="shell"] .mode-hint'), 'composer shell hint');
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length } });
+  await composer.updateComplete;
+  composer.attachments = [{ id: 'fixture-file', kind: 'file', name: 'notes.txt', mimeType: 'text/plain', data: 'eA==', size: 1 }];
+  composer.attachmentError = 'Fixture read failure';
+  composer.chipError = { kind: 'retry' };
+  await composer.updateComplete;
+  const filename = editor.querySelector('.attachment-file-name');
+  assertTextSize(filename, 'attachment filename');
+  const fileBadge = editor.querySelector('.attachment-file-preview');
+  if (!fileBadge?.checkVisibility() || fileBadge.getBoundingClientRect().bottom > filename.getBoundingClientRect().top) {
+    throw Error('The file-type badge must be visible above the 14px attachment filename without overlap');
+  }
+  assertTextSize(editor.querySelector('.attachment-error'), 'attachment error');
+  assertTextSize(editor.querySelector('.chip-error'), 'prompt-chip error');
+  composer.attachments = [];
+  composer.attachmentError = undefined;
+  composer.chipError = undefined;
+  await composer.updateComplete;
+  const notices = document.body.appendChild(document.createElement('session-notices-panel'));
+  notices.status = { ...typeStatus, warnings: [{ severity: 'warning', message: 'Fixture notice', source: 'Pi', path: '/fixture/file' }] };
+  await notices.updateComplete;
+  const noticeRoot = notices.shadowRoot;
+  noticeRoot.adoptedStyleSheets = [...noticeRoot.adoptedStyleSheets, sheet];
+  assertTextSize(noticeRoot.querySelector('.session-warning-source'), 'session notice source');
+  assertTextSize(noticeRoot.querySelector('.session-warning-path'), 'session notice path');
+  notices.remove();
+  await verifyVibeComposerFocus();
+  async function verifyVibeComposerFocus() {
+    const checkOutline = (accent, focused) => {
+      const style = getComputedStyle(prompt);
+      if (prompt.matches(':focus-within') !== focused || style.outlineColor !== accent || style.outlineWidth !== '2px'
+          || style.outlineStyle === 'none' || style.borderColor !== restingBorder) {
+        throw Error('Vibe composer must retain its 2px selected-accent outline and unchanged border with focus=' + focused);
+      }
+    };
+    try {
+      for (const [mode, draft] of [['text', ''], ['shell', '! echo fixture']]) {
+        composer.replaceText(draft);
+        await composer.updateComplete;
+        if (!editor.querySelector('footer[data-mode=' + mode + ']')) throw Error('Missing composer mode: ' + mode);
+        for (const accent of ['rgb(0, 186, 255)', 'rgb(255, 120, 0)']) {
+          document.documentElement.style.setProperty('--codeflare-prompt-focus', accent);
+          checkOutline(accent, false);
+          const input = editor.querySelector('.cm-editor');
+          const restingBackground = getComputedStyle(input).backgroundColor;
+          composer.focusInput();
+          checkOutline(accent, true);
+          const focusedBackground = getComputedStyle(input).backgroundColor;
+          const shellTint = () => {
+            const swatch = editor.appendChild(document.createElement('span'));
+            swatch.style.backgroundColor = 'color-mix(in srgb, var(--pi-text) 6%, var(--pi-success-bg))';
+            const tint = getComputedStyle(swatch).backgroundColor;
+            swatch.remove();
+            return tint;
+          };
+          if (focusedBackground === restingBackground || (mode === 'shell'
+              && (restingBackground !== 'rgb(28, 36, 30)' || focusedBackground !== shellTint()))) {
+            throw Error('Focus must remain visible and preserve the shell tint in ' + mode + ' mode');
+          }
+          editor.activeElement?.blur();
+          checkOutline(accent, false);
+          if (getComputedStyle(input).backgroundColor !== restingBackground) throw Error('Blur must restore the resting surface');
+        }
+      }
+    } finally {
+      document.documentElement.style.removeProperty('--codeflare-prompt-focus');
+      composer.replaceText('');
+      await composer.updateComplete;
+    }
+  }
   const jumps = editor.querySelector('.editor-chat-navigation');
   jumps.querySelector('button').focus();
   if (dimensions(jumps).some(Boolean) || editor.activeElement === jumps.querySelector('button')) throw Error('composer jumps must not render or take focus');
@@ -753,6 +1065,10 @@ try {
 await fetch('/fixture-result', { method: 'POST', body: result });
 </script></body>`;
 
+// Parse interpolated browser code before starting Chromium so syntax failures do not time out.
+const fixtureModule = fixture.split('<script type="module">')[1].split('</script>')[0];
+new Script('(async () => {\n' + fixtureModule + '\n})', { filename: 'stock-system-rows.fixture.js' });
+
 // REQ-AGENT-274: boot the actual pinned app and load the production browser
 // plugin through its manifest. Only the gateway data is a fixture; this does
 // not claim a writer was transferred (the packaged Host smoke covers that).
@@ -779,6 +1095,26 @@ let reviewTriageFixture = false;
 let reviewTriageSaved = false;
 let reportSnapshots = 0;
 let allowTriageJoin;
+let privateHistoryFixture = false;
+let earlierPage;
+const privateRequest = { requestId: '00000000-0000-4000-8000-000000000323', sessionId: bound,
+  destination: `${cwd}/private-browser-fixture.txt`, purpose: 'Private browser fixture', status: 'waiting' };
+const privateBackend = 'api/paired-plugin-backends/private-input/projects/fixture-project/workspaces/fixture-workspace';
+const privateOperations = [];
+let savedPrivateInput = false;
+const privateFixtureValue = 'synthetic-browser-only';
+const previousHistory = { role: 'user', entryId: 'bounded-earlier', content: [{ type: 'text', text: 'Earlier bounded page' }] };
+const privateTail = [
+  { role: 'user', entryId: 'bounded-tail', content: [{ type: 'text', text: 'Latest bounded page' }] },
+  { role: 'assistant', entryId: 'private-test-request', content: [
+    { type: 'toolCall', id: 'private-test-call', name: 'request_private_input', arguments: { destination: privateRequest.destination, purpose: privateRequest.purpose } }] },
+  { role: 'toolResult', entryId: 'private-test-result', toolName: 'request_private_input', toolCallId: 'private-test-call',
+    isError: false, content: [{ type: 'text', text: 'Private input requested' }], details: { privateInput: privateRequest } },
+].map(message => ({ ...message, timestamp: Date.parse(created) }));
+const catchUpMarker = 'Bounded tail caught up';
+const privateCatchUpTail = [...privateTail, { role: 'user', entryId: 'bounded-catch-up', timestamp: Date.parse(created),
+  content: [{ type: 'text', text: catchUpMarker }] }];
+let privateSocketJoined = false;
 const { WebSocketServer } = stockRequire('ws');
 const triageSockets = new WebSocketServer({ noServer: true });
 const triageReport = { role: 'custom', customType: 'pr-boundary-triage-report', entryId: 'triage-report',
@@ -787,11 +1123,11 @@ const { historyMessagesFromEntries } = await import(new URL('../server/sessions/
 const directQuestionnaire = { role: 'toolResult', toolName: 'ask_user_question', toolCallId: 'questionnaire-call',
   isError: false, timestamp: Date.parse(created), content: [{ type: 'text', text: 'Raw questionnaire tool output' }],
   details: { cancelled: false, answers: [
-    { question: 'Choose a color?', kind: 'option', answer: 'Blue', automatic: true },
+    { question: '    Choose a color?', kind: 'option', answer: 'Blue', automatic: true },
     { question: 'Choose any extras?', kind: 'multi', answer: null, selected: [] },
   ] } };
 const nestedQuestionnaire = { cancelled: false, answers: [
-  { question: 'What should we call it?', kind: 'custom', answer: 'Actual custom answer' },
+  { question: '    What should we call it?', kind: 'custom', answer: 'Actual custom answer' },
   { question: 'Choose any tags?', kind: 'multi', answer: null, selected: [] },
 ] };
 let questionnaireHistory = async () => [];
@@ -852,6 +1188,8 @@ const gateway = new Map(Object.entries({
       { id: 'codeflare-chrome', module: './codeflare-chrome/fixture.js', machineSpecific: false },
       { id: 'files', module: './files-fixture.js', machineSpecific: false },
       { id: 'code-highlight', module: './code-highlight/pi-web-plugin.js', machineSpecific: false },
+      { id: 'private-input', module: './private-input/pi-web-plugin.js', scope: 'user', source: 'user', machineSpecific: true,
+        backendRevision: 'fixture-private-input', pairedRequestVersion: 1 },
     ],
   },
 }));
@@ -893,7 +1231,7 @@ const server = createServer(async (req, res) => {
     res.end(fixture);
     return;
   }
-  const pathname = new URL(req.url, 'http://fixture').pathname;
+  const { pathname, searchParams } = new URL(req.url, 'http://fixture');
   const prefix = [attachment, standalone].find(prefix => pathname.startsWith(prefix));
   const scoped = prefix ? pathname.slice(prefix.length) : undefined;
   if (req.method === 'POST' && scoped === '_intent') {
@@ -942,6 +1280,54 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
     return;
   }
+  if (privateHistoryFixture && /\/paired-plugin-backends\/private-input(?:\/|$)/.test(pathname)) {
+    const submit = scoped === `${privateBackend}/submit`;
+    if (prefix !== attachment || req.method !== 'POST' || (!submit && scoped !== `${privateBackend}/status`)) {
+      privateOperations.push('invalid');
+      req.resume();
+      res.writeHead(400).end();
+      return;
+    }
+    try {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const { input } = body;
+      const valid = !searchParams.size && req.headers.origin === `http://${req.headers.host}`
+        && Object.keys(body).length === 5
+        && body.revision === 'fixture-private-input' && body.scope === 'workspace'
+        && body.projectId === 'fixture-project' && body.workspaceId === 'fixture-workspace'
+        && input?.sessionId === bound && input.requestId === privateRequest.requestId
+        && Object.keys(input).length === (submit ? 4 : 2)
+        && (!submit || input.confirmedDestination === privateRequest.destination && input.secret === privateFixtureValue);
+      privateOperations.push(valid ? (submit ? 'submit' : 'status') : 'invalid');
+      if (!valid) { res.writeHead(400).end(); return; }
+      if (submit) {
+        savedPrivateInput = true;
+        // Model the Host losing the upstream acknowledgement after commitment.
+        // A complete 503 leaves browser transport retries out of this fixture.
+        res.writeHead(503, { 'content-type': 'application/json' })
+          .end(JSON.stringify({ error: 'Chat service unavailable' }));
+      } else res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+        record: { ...privateRequest, status: savedPrivateInput ? 'saved' : 'waiting' }, active: false,
+      }));
+    } catch { privateOperations.push('invalid'); res.writeHead(400).end(); }
+    return;
+  }
+  if (privateHistoryFixture && prefix === attachment && req.method === 'GET'
+    && scoped === `api/machines/local/sessions/${bound}/messages` && searchParams.get('before') === '1') {
+    const pending = earlierPage;
+    if (pending) {
+      pending.requests++;
+      await pending.promise;
+    }
+    if (res.destroyed) return;
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      messages: [{ ...previousHistory, timestamp: Date.parse(created) }], start: 0,
+      total: (privateSocketJoined ? privateCatchUpTail : privateTail).length + 1,
+    }));
+    return;
+  }
   const snapshot = /^api\/machines\/local\/sessions\/([\w-]+)\/transcript-snapshot$/.exec(scoped)?.[1];
   if (req.method === 'GET' && ids.includes(snapshot)) {
     if (prefix === attachment && snapshot === bound) {
@@ -971,7 +1357,10 @@ const server = createServer(async (req, res) => {
     ] : [];
     const includesReport = messages.includes(triageReport);
     if (includesReport) reportSnapshots++;
-    res.end(JSON.stringify({ page: { messages, start: 0, total: messages.length }, status, seq: includesReport ? 5 : 0, partial: null }));
+    const tail = privateSocketJoined ? privateCatchUpTail : privateTail;
+    const page = privateHistoryFixture && snapshot === bound && prefix === attachment ?
+      { messages: tail, start: 1, total: tail.length + 1 } : { messages, start: 0, total: messages.length };
+    res.end(JSON.stringify({ page, status, seq: includesReport ? 5 : 0, partial: null }));
     return;
   }
   if (req.method === 'POST' && prefix === attachment && scoped === `api/machines/local/sessions/${bound}/abort`) {
@@ -1046,7 +1435,9 @@ export default { ...plugin, activate(context) {
   const assetPath = scoped ?? pathname.slice(1);
   const name = /^assets\/([\w.-]+)$/.exec(assetPath)?.[1];
   const stockPlugin = /^pi-web-plugins\/(code-highlight|files|pi-web\.terminal)\/pi-web-plugin\.js$/.exec(assetPath)?.[1];
-  const file = stockPlugin
+  const file = assetPath === 'pi-web-plugins/private-input/pi-web-plugin.js'
+    ? new URL('../pi-packages/private-input/browser/pi-web-plugin.js', client)
+    : stockPlugin
     ? new URL('../pi-web-plugins/' + (stockPlugin === 'pi-web.terminal' ? 'terminal' : stockPlugin) + '/browser/pi-web-plugin.js', client)
     : pluginAsset ? new URL(pluginAsset, chromePlugin)
       : name && assets.includes(name) ? new URL(assetPath, client) : browserModules.get(assetPath);
@@ -1062,9 +1453,10 @@ export default { ...plugin, activate(context) {
 });
 // Chromium's private DevTools pipe shares the existing CI browser process and
 // does not expose a debug port. Input.dispatch* produces trusted DOM events.
-function connectDevTools(child, onEvent) {
+function connectDevTools(child, onEvent, progress) {
   const [input, output] = child.stdio.slice(3);
   const pending = new Map();
+  progress.pendingMethods = () => [...pending.values()].map(({ method }) => method);
   let sequence = 0;
   let buffered = '';
   output.setEncoding('utf8');
@@ -1083,7 +1475,7 @@ function connectDevTools(child, onEvent) {
   });
   return (method, params = {}, sessionId) => new Promise((resolve, reject) => {
     const id = ++sequence;
-    pending.set(id, { resolve, reject });
+    pending.set(id, { method, resolve, reject });
     input.write(JSON.stringify({ id, method, params, sessionId }) + '\0', error => {
       if (!error) return;
       pending.delete(id);
@@ -1092,7 +1484,7 @@ function connectDevTools(child, onEvent) {
   });
 }
 
-async function verifyStockTranscriptControls(child, origin) {
+async function verifyStockTranscriptControls(child, origin, progress, runSeparately) {
   const requests = [];
   const sessionWrites = [];
   const startupRequests = new Map();
@@ -1123,7 +1515,7 @@ async function verifyStockTranscriptControls(child, origin) {
     } else if (method === 'Network.webSocketFrameReceived' && reviewTriageFixture && params.response.payloadData.includes(triageReport.entryId)) {
       triageFrames.push(JSON.parse(params.response.payloadData));
     }
-  });
+  }, progress);
   const { targetInfos } = await cdp('Target.getTargets');
   const target = targetInfos.find(({ type, url }) => type === 'page' && url === `${origin}/`);
   assert.ok(target, 'the stock rendering fixture must have a Chromium page');
@@ -1205,15 +1597,19 @@ async function verifyStockTranscriptControls(child, origin) {
   const until = async (label, read, accepts, timeoutMs = 6000) => {
     const expires = Date.now() + timeoutMs;
     let last;
-    do {
-      try { last = await read(); }
-      catch (error) {
-        if (!/Execution context was destroyed|Cannot find (?:default )?(?:execution )?context/i.test(error.message)) throw error;
-      }
-      if (accepts(last)) return last;
-      await delay(50);
-    } while (Date.now() < expires);
-    throw Error(`${label}: last observed ${JSON.stringify(last)}; requests=${JSON.stringify(requests)}`);
+    progress.waitingFor = label;
+    progress.lastWait = label;
+    try {
+      do {
+        try { last = await read(); }
+        catch (error) {
+          if (!/Execution context was destroyed|Cannot find (?:default )?(?:execution )?context/i.test(error.message)) throw error;
+        }
+        if (accepts(last)) return last;
+        await delay(50);
+      } while (Date.now() < expires);
+      throw Error(`${label}: last observed ${JSON.stringify(last)}; requests=${JSON.stringify(requests)}`);
+    } finally { progress.waitingFor = undefined; }
   };
   const app = id => `${origin}${attachment}?project=fixture-project&workspace=fixture-workspace&session=${id}&view=chat`;
   const list = `document.querySelector('pi-web-app')?.shadowRoot?.querySelector('app-navigation-panel')?.shadowRoot
@@ -1262,6 +1658,11 @@ async function verifyStockTranscriptControls(child, origin) {
   const snapshotReady = startupEvents.findIndex(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished);
   const firstInbox = startupEvents.findIndex(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === undefined && !event.finished);
   assert.ok(snapshotReady >= 0 && snapshotReady < firstInbox, 'request the bound inbox after the transcript snapshot');
+  await runSeparately('Vibe composer hint and caret checks', async () => {
+    await applyFixtureGraphite(page);
+    await verifyVibeComposerHint(page, send, until);
+  }, 20_000);
+  progress.step = 'gateway model picker and browser navigation';
   await verifyGatewayModelLabels(page, until);
   await page(`(() => {
     history.pushState(null, '', ${JSON.stringify(app(savedPointer))});
@@ -1369,6 +1770,7 @@ async function verifyStockTranscriptControls(child, origin) {
       && todo.title === 'Create and track To-Do tasks' && loop.title === 'Enable loop for active To-Do tasks'
       && goal.title === 'Create a goal for the agent to work against';
   })()`), Boolean);
+  progress.step = 'composer workflow controls and screenshots';
   await waitForWorkflowButtons();
   if (process.env.CI_PI_WEB_COMPOSER_SCREENSHOTS) {
     await verifyWorkflowAppearance(process.env.CI_PI_WEB_COMPOSER_SCREENSHOTS);
@@ -1494,6 +1896,7 @@ async function verifyStockTranscriptControls(child, origin) {
       { url: app(bound), selected: bound, row: bound, ids, pending: false }, `${label} must leave takeover to the parent attachment`);
   }
 
+  progress.step = 'conversation navigation and responsive panels';
   await until('Vibe session list offers only conversation navigation and New session', () => page(`(() => {
     const list = ${list};
     const start = list?.querySelector('${plus}');
@@ -1525,7 +1928,8 @@ async function verifyStockTranscriptControls(child, origin) {
     const main = document.querySelector('pi-web-app').shadowRoot.querySelector('status-bar[slot="status"]').shadowRoot;
     const sidebar = ${navigationRoot}.querySelector('.codeflare-conversation-status');
     const bar = main.querySelector('.bar');
-    return ['minHeight', 'padding', 'borderTop', 'backgroundColor'].every(key => getComputedStyle(sidebar)[key] === getComputedStyle(bar)[key])
+    return getComputedStyle(sidebar).fontSize === '14px'
+      && ['minHeight', 'padding', 'borderTop', 'backgroundColor'].every(key => getComputedStyle(sidebar)[key] === getComputedStyle(bar)[key])
       && main.querySelector('.codeflare-copyright').getBoundingClientRect().left < main.querySelector('.context').getBoundingClientRect().left;
   })()`), true, 'the visible sidebar footer matches the main bar');
   const matchingStatusTypography = () => page(`(() => {
@@ -1757,9 +2161,11 @@ async function verifyStockTranscriptControls(child, origin) {
   assert.deepEqual(startupEvents.filter(event => event.pathname.startsWith(attachment)
     && event.pathname.endsWith('/terminal.list-runs') && event.requested), [],
     'embedded startup and browser resume do not look up workspace deletion runs');
+  progress.step = 'standalone startup and embedded discovery';
   await verifyStandaloneStartup();
   await verifyEmbeddedDiscovery(true);
 
+  progress.step = 'transcript recovery and Stop';
   await verifyTranscriptSnapshotRecovery();
   streamingFixture = true;
   try {
@@ -1776,6 +2182,126 @@ async function verifyStockTranscriptControls(child, origin) {
     assert.deepEqual(stopRequests, [{ cwd }], 'Stop sends one scoped request; an unconfirmed Stop is not replayed');
   } finally { streamingFixture = false; }
 
+  progress.step = 'Private Input and history reload';
+  await verifyPrivateInputSaveAndHistoryReload();
+  async function verifyPrivateInputSaveAndHistoryReload() {
+    const transcript = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view')?.shadowRoot";
+    const formRoot = `${transcript}?.querySelector('pi-web-transcript-renderer')?.shadowRoot?.querySelector('pi-web-private-input')?.shadowRoot`;
+    const field = `${formRoot}?.querySelector('#secret-single-line:enabled')`;
+    const messages = () => page(`Array.from(${transcript}?.querySelectorAll('formatted-text') ?? []).flatMap(part => {
+      const rendered = part.shadowRoot?.querySelector('.formatted');
+      return rendered?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? [rendered.innerText.trim()] : [];
+    })`);
+    const waitForTail = caughtUp => until('bounded tail renders in the same conversation', messages,
+      texts => texts.includes('Latest bounded page') && !texts.includes('Earlier bounded page')
+        && texts.includes(catchUpMarker) === caughtUp);
+    const formState = () => page(`(() => {
+      const form = ${formRoot};
+      return { mounted: !!form, busy: form?.querySelector('section')?.getAttribute('aria-busy') === 'true',
+        enabled: !!(${field}), recovery: Array.from(form?.querySelectorAll('button:enabled') ?? [])
+          .some(button => button.textContent.trim() === 'Check status'),
+        saved: form?.querySelector('[role="status"]')?.textContent.trim() === 'File saved.' };
+    })()`);
+    let milestone;
+    async function reloadBoundedTail() {
+      // A short tail can trigger stock automatic history loading immediately.
+      // Hold the response until after checking the tail and the Save flow.
+      earlierPage = { ...Promise.withResolvers(), requests: 0 };
+      privateSocketJoined = false;
+      let openSocket;
+      allowTriageJoin = new Promise(resolve => { openSocket = resolve; });
+      try {
+        milestone = 'opening the selected conversation';
+        // Exercise the server tail on reload, not the stock cache of earlier pages.
+        await page(`Object.keys(sessionStorage).filter(key => key.startsWith('pi-web:chat-history:v2:'))
+          .forEach(key => sessionStorage.removeItem(key))`);
+        await reload();
+        milestone = 'rendering the initial bounded tail';
+        await waitForTail(false);
+        milestone = 'rendering the bounded tail after socket catch-up';
+        openSocket();
+        // A visible row from the second snapshot proves that it was applied,
+        // not just downloaded while the initial renderer is still mounted.
+        await waitForTail(true);
+      } finally {
+        openSocket();
+        allowTriageJoin = undefined;
+      }
+    }
+    privateHistoryFixture = true;
+    try {
+      await reloadBoundedTail();
+      milestone = 'clicking Save';
+      await until('stock transcript renderer submits Private input once', () => page(`(() => {
+        if (window.fixturePrivateSaveClicked) return true;
+        const field = ${field};
+        const save = field?.form?.querySelector('button[type="submit"]:enabled');
+        if (field?.type !== 'password' || !field.checkVisibility() || !save?.checkVisibility()) return false;
+        field.value = ${JSON.stringify(privateFixtureValue)};
+        window.fixturePrivateSaveClicked = true;
+        save.click();
+        return true;
+      })()`), Boolean);
+      milestone = 'awaiting the scoped Submit';
+      await until('the fixture receives the scoped Submit', () => [...privateOperations], operations => operations.includes('submit') || operations.includes('invalid'));
+      assert.ok(savedPrivateInput && !privateOperations.includes('invalid'), 'the fixture committed the valid synthetic Submit');
+      assert.equal(privateOperations.filter(operation => operation === 'submit').length, 1, 'the scoped browser client sends one submit');
+      milestone = 'awaiting Check status';
+      await until('lost Save response offers status recovery', formState, view => view?.recovery);
+      const recoveryOffset = privateOperations.length;
+      await until('check status after the lost acknowledgement', () => page(`(() => {
+        if (window.fixturePrivateStatusClicked) return true;
+        const check = Array.from(${formRoot}?.querySelectorAll('button:enabled') ?? [])
+          .find(button => button.textContent.trim() === 'Check status');
+        if (!check) return false;
+        window.fixturePrivateStatusClicked = true;
+        check.click();
+        return true;
+      })()`), Boolean);
+      const waitForSaved = () => until('Private input renders the saved outcome', formState, view => view?.saved);
+      milestone = 'awaiting the recovered saved outcome';
+      await waitForSaved();
+      const recoveryOperations = privateOperations.slice(recoveryOffset);
+      assert.ok(recoveryOperations.length > 0 && recoveryOperations.every(operation => operation === 'status'),
+        'the recovery action issues only scoped, secret-free status requests');
+      const earlier = `${transcript}?.querySelector('.history-load-button:not(:disabled)')`;
+      const checkEarlier = async () => {
+        await until('earlier page is requested', async () => {
+          if (earlierPage.requests > 0) return true;
+          await page(`${earlier}?.click()`);
+          return earlierPage.requests > 0;
+        }, Boolean);
+        earlierPage.resolve();
+        await until('earlier page precedes the bounded tail', messages, texts => {
+          const first = texts.indexOf('Earlier bounded page');
+          const tail = texts.indexOf('Latest bounded page');
+          return first >= 0 && first < tail && texts.lastIndexOf('Earlier bounded page') === first
+            && texts.lastIndexOf('Latest bounded page') === tail;
+        });
+      };
+      milestone = 'checking history before and after reload';
+      await checkEarlier();
+      await reloadBoundedTail();
+      await waitForSaved();
+      await checkEarlier();
+      assert.equal(privateOperations.filter(operation => operation === 'submit').length, 1, 'reload and recovery never resend the value');
+      assert.ok(privateOperations.every(operation => ['status', 'submit'].includes(operation)));
+    } catch {
+      const view = await formState().catch(() => undefined);
+      const visible = await messages().catch(() => []);
+      const history = { tail: visible.includes('Latest bounded page'), catchUp: visible.includes(catchUpMarker),
+        earlier: visible.includes('Earlier bounded page'), earlierRequests: earlierPage?.requests ?? 0 };
+      throw Error(`Private input qualification failed while ${milestone}: operations=${JSON.stringify(privateOperations)}; form=${JSON.stringify(view)}; history=${JSON.stringify(history)}`);
+    } finally {
+      earlierPage?.resolve();
+      earlierPage = undefined;
+      privateHistoryFixture = false;
+      privateSocketJoined = false;
+      for (const socket of triageSockets.clients) socket.terminate();
+    }
+  }
+
+  progress.step = 'review triage and questionnaire history';
   await verifyVisibleReviewTriage();
   async function verifyVisibleReviewTriage() {
     const saved = await mkdtemp(join(tmpdir(), 'pi-web-questionnaire-'));
@@ -1825,19 +2351,38 @@ async function verifyStockTranscriptControls(child, origin) {
       await until('structured review triage renders inline without a reload', tableVisible, view => view?.ready && view.reports === 1 && view.hasDecision);
       assert.equal(reportSnapshots, 0, 'no snapshot may supply the report before live rendering');
       assert.equal((await state()).loadedAt, load);
-      const questionnaireVisible = (includeNested = true) => page(`(() => {
-        const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view');
-        const parts = [...(chat?.shadowRoot?.querySelectorAll('formatted-text') ?? [])];
-        const summaries = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('What should we call it?'));
-        const text = summaries[0]?.shadowRoot?.textContent ?? '';
-        const choices = parts.filter(part => part.checkVisibility() && part.shadowRoot?.textContent.includes('Choose a color?'));
-        const direct = choices[0]?.shadowRoot?.textContent ?? '';
-        return choices.length === 1 && direct.includes('Automatic answer: Blue') && direct.includes('Choose any extras?')
-          && direct.includes('No options selected')
-          && (${includeNested} ? summaries.length === 1 && text.includes('Actual custom answer')
-            && text.includes('Choose any tags?') && text.includes('No options selected') : summaries.length === 0)
-          && !parts.some(part => /Type something|Cancelled fixture|Unsubmitted draft/.test(part.shadowRoot?.textContent ?? ''));
-      })()`);
+      await applyFixtureGraphite(page);
+      async function verifyQuestionnaireUserTheme(includeNested = true, accent = '#00baff') {
+        return page(`(() => {
+          const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view');
+          const parts = [...(chat?.shadowRoot?.querySelectorAll('formatted-text') ?? [])];
+          const visible = parts.filter(part => part.checkVisibility());
+          const summaries = visible.filter(part => part.shadowRoot?.textContent.includes('What should we call it?'));
+          const choices = visible.filter(part => part.shadowRoot?.textContent.includes('Choose a color?'));
+          const text = summaries[0]?.shadowRoot?.textContent ?? '';
+          const direct = choices[0]?.shadowRoot?.textContent ?? '';
+          const swatch = document.createElement('span');
+          swatch.style.backgroundColor = '#00baff30';
+          swatch.style.color = '${accent}';
+          document.body.append(swatch);
+          const { backgroundColor: tint, color: edge } = getComputedStyle(swatch);
+          swatch.remove();
+          const userTheme = [...choices, ...summaries].every(part => {
+            const article = part.closest('article');
+            const rendered = part.shadowRoot?.querySelector('p');
+            if (!article || !rendered?.checkVisibility()) return false;
+            const row = getComputedStyle(article);
+            return getComputedStyle(rendered).textAlign === 'right'
+              && row.backgroundColor === tint && row.borderRightColor === edge
+              && row.borderRightWidth === '4px' && row.borderLeftWidth === '0px';
+          });
+          return userTheme && choices.length === 1 && direct.includes('Automatic answer: Blue')
+            && direct.includes('Choose any extras?') && direct.includes('No options selected')
+            && (${includeNested} ? summaries.length === 1 && text.includes('Actual custom answer')
+              && text.includes('Choose any tags?') && text.includes('No options selected') : summaries.length === 0)
+            && !parts.some(part => /Type something|Cancelled fixture|Unsubmitted draft/.test(part.shadowRoot?.textContent ?? ''));
+        })()`);
+      }
       questionnaireHistory = await savedQuestionnaireFixture(saved);
       const messages = await questionnaireHistory();
       const nested = messages.find(message => message.customType === 'codeflare-questionnaire-result');
@@ -1845,7 +2390,7 @@ async function verifyStockTranscriptControls(child, origin) {
       for (const socket of triageSockets.clients) {
         socket.send(JSON.stringify({ type: 'message.end', message: directQuestionnaire, seq: 2 }));
       }
-      await until('direct questionnaire renders from message.end before replay', () => questionnaireVisible(false), Boolean);
+      await until('direct questionnaire uses the user theme from message.end before replay', () => verifyQuestionnaireUserTheme(false), Boolean);
       const replay = messages.find(message => message.toolCallId === directQuestionnaire.toolCallId);
       assert.ok(replay, 'reopened transcript keeps the direct result');
       const cancelled = messages.find(message => message.toolCallId === 'cancelled-questionnaire');
@@ -1855,10 +2400,35 @@ async function verifyStockTranscriptControls(child, origin) {
         socket.send(JSON.stringify({ type: 'message.append', message: replay, seq: 4 }));
         socket.send(JSON.stringify({ type: 'message.append', message: nested, seq: 5 }));
       }
-      await until('direct replay stays singular and the nested summary renders live', questionnaireVisible, Boolean);
+      await until('direct replay stays singular and the nested summary uses the user theme live', verifyQuestionnaireUserTheme, Boolean);
       assert.equal(reportSnapshots, 0, 'the live result was not supplied by a snapshot');
       await reload();
-      await until('the questionnaire persists once after reloading the same conversation', questionnaireVisible, Boolean);
+      await applyFixtureGraphite(page);
+      await until('questionnaires retain the user theme once each after reload', verifyQuestionnaireUserTheme, Boolean);
+      try {
+        await page("document.documentElement.style.setProperty('--codeflare-prompt-focus', '#ff0000')");
+        await until('questionnaires follow an accent change without another reload', () => verifyQuestionnaireUserTheme(true, '#ff0000'), Boolean);
+      } finally {
+        await page("document.documentElement.style.removeProperty('--codeflare-prompt-focus')");
+      }
+      await until('questionnaire history uses title, body, and supporting type', () => page(`(() => {
+        const chat = document.querySelector('pi-web-app')?.shadowRoot?.querySelector('chat-view');
+        const parts = [...(chat?.shadowRoot?.querySelectorAll('formatted-text') ?? [])];
+        const summaries = parts.filter(part => part.checkVisibility()).map(part => part.shadowRoot?.querySelector('.enhanced-content'))
+          .filter(body => body?.querySelector('p')?.checkVisibility() && ['Choose a color?', 'What should we call it?'].some(text => body.textContent.includes(text)));
+        const matches = (el, weight, color) => {
+          const style = el && getComputedStyle(el);
+          return style?.fontSize === '14px' && style.fontWeight === weight && style.color === color;
+        };
+        return summaries.length === 2 && summaries.every(body => {
+          const question = body.querySelector('p');
+          const label = question?.querySelector('em');
+          return matches(body.querySelector('h3'), '600', 'rgb(232, 232, 232)')
+            && matches(question, '400', 'rgb(232, 232, 232)') && !body.querySelector('pre, code, strong')
+            && ['Choose a color?', 'What should we call it?'].some(text => question.textContent.startsWith(text))
+            && matches(label, '400', 'rgb(188, 188, 188)') && getComputedStyle(label).fontStyle === 'normal';
+        });
+      })()`), Boolean);
       await until('the committed triage report renders once after reconnect', tableVisible, view => view?.ready && view.reports === 1 && view.hasDecision);
     } finally {
       reviewTriageFixture = false;
@@ -2048,20 +2618,145 @@ async function verifyStockTranscriptControls(child, origin) {
 
 }
 
+async function applyFixtureGraphite(page) {
+  await page(`(() => {
+    const theme = new CSSStyleSheet();
+    theme.replaceSync(${JSON.stringify(palette)});
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, theme];
+  })()`);
+}
+
+async function verifyVibeComposerHint(page, send, until) {
+  const host = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('prompt-editor')";
+  const emptyContent = `${host}?.shadowRoot?.querySelector('.cm-content[data-empty]')`;
+  const narrowPane = `(${host}).style.setProperty('inline-size', '320px')`;
+  new Script(narrowPane, { filename: 'vibe-narrow-pane.fixture.js' });
+  const hint = 'What would you like to do? Use / for commands, @ for files and # for models...';
+  const probe = () => page(`(() => {
+    const editor = ${host};
+    const content = ${emptyContent};
+    if (!content) return null;
+    const style = getComputedStyle(content, '::before');
+    const copy = style.content.slice(1, -1);
+    const width = parseFloat(style.width);
+    const height = parseFloat(style.height);
+    const probe = document.body.appendChild(document.createElement('span'));
+    Object.assign(probe.style, { position: 'fixed', visibility: 'hidden', display: 'block', width: style.width,
+      font: style.font, lineHeight: style.lineHeight, letterSpacing: style.letterSpacing,
+      whiteSpace: style.whiteSpace, overflowWrap: style.overflowWrap });
+    probe.textContent = copy;
+    const neededHeight = probe.getBoundingClientRect().height;
+    const textOverflows = probe.scrollWidth > probe.clientWidth;
+    probe.remove();
+    const contentStyle = getComputedStyle(content);
+    const availableHeight = content.clientHeight - parseFloat(contentStyle.paddingTop) - parseFloat(contentStyle.paddingBottom);
+    const scroller = content.closest('.cm-scroller');
+    const scrollBounds = scroller.getBoundingClientRect();
+    const top = scrollBounds.top + scroller.clientTop;
+    const left = scrollBounds.left + scroller.clientLeft;
+    const editorBounds = content.closest('.cm-editor').getBoundingClientRect();
+    const clip = [Math.max(left, editorBounds.left), Math.max(top, editorBounds.top),
+      Math.min(left + scroller.clientWidth, editorBounds.right), Math.min(top + scroller.clientHeight, editorBounds.bottom)];
+    const attach = editor.shadowRoot.querySelector('[data-composer-action="attach"]').getBoundingClientRect();
+    const bounds = content.getBoundingClientRect();
+    return { copy, accessibleHint: content.getAttribute('aria-placeholder'), name: content.getAttribute('aria-label'),
+      size: style.fontSize, weight: style.fontWeight, color: style.color, clamp: style.webkitLineClamp,
+      visible: content.checkVisibility() && style.visibility === 'visible' && style.display !== 'none'
+        && style.opacity !== '0',
+      width, height, neededHeight, textOverflows, availableHeight, clip, atRest: scroller.scrollTop === 0 && scroller.scrollLeft === 0,
+      attachLeft: attach.left, contentOrigin: [bounds.left, bounds.top], lineHeight: parseFloat(contentStyle.lineHeight),
+      paneWidth: editor.getBoundingClientRect().width, viewportWidth: innerWidth };
+  })()`);
+  // DOM exposes a layout box for generated content that page JavaScript cannot query.
+  async function hintBounds(contentOrigin) {
+    const { result } = await send('Runtime.evaluate', { expression: emptyContent });
+    assert.ok(result.objectId, 'Locate the empty composer for its rendered hint box');
+    try {
+      const { node } = await send('DOM.describeNode', { objectId: result.objectId, depth: 1 });
+      const hint = node.pseudoElements?.find(pseudo => pseudo.pseudoType === 'before');
+      assert.ok(hint, 'The empty composer must have a rendered hint pseudo-element');
+      const { model: contentModel } = await send('DOM.getBoxModel', { objectId: result.objectId });
+      const { model: hintModel } = await send('DOM.getBoxModel', { backendNodeId: hint.backendNodeId });
+      // Convert the protocol quad to the same viewport coordinates as the clipping rect.
+      const box = hintModel.border.map((value, i) => value - contentModel.border[i % 2] + contentOrigin[i % 2]);
+      return [Math.min(box[0], box[2], box[4], box[6]), Math.min(box[1], box[3], box[5], box[7]),
+        Math.max(box[0], box[2], box[4], box[6]), Math.max(box[1], box[3], box[5], box[7])];
+    } finally { await send('Runtime.releaseObject', { objectId: result.objectId }); }
+  }
+  async function checkHint(label) {
+    const result = await until(label + ': branded placeholder', probe, value => value?.accessibleHint === hint);
+    assert.deepEqual([result.copy, result.accessibleHint, result.name], [hint, hint, 'Message Codeflare'], label + ': visible and accessible copy');
+    assert.deepEqual([result.size, result.weight, result.color], ['14px', '400', 'rgb(146, 146, 146)'], label + ': dim regular 14px type');
+    const bounds = await hintBounds(result.contentOrigin);
+    assert.ok(!result.textOverflows, label + ': the full hint text must fit horizontally');
+    assert.ok(result.visible && result.atRest && result.clamp === 'none' && result.width > 0
+      && result.height >= result.neededHeight - 1 && result.height <= result.availableHeight + 1
+      && bounds.every((edge, i) => i < 2 ? edge >= result.clip[i] - 1 : edge <= result.clip[i] + 1)
+      && bounds[2] <= result.attachLeft + 1, label + ': full hint fits inside the editor without clipping '
+      + JSON.stringify({ ...result, bounds }));
+    return { ...result, bounds };
+  }
+  async function checkNarrowCaret() {
+    await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    try {
+      await page(`(${host}).focusInput()`);
+      const focused = await checkHint('Focused narrow composer');
+      const [left, top, right, bottom] = focused.clip;
+      const [hintLeft, hintTop] = focused.bounds;
+      await until('Visible caret on the first hint line', () => page(`(() => {
+        const editor = ${host};
+        const content = ${emptyContent};
+        const cursor = editor.shadowRoot.querySelector('.cm-cursor-primary');
+        if (editor.shadowRoot.activeElement !== content || !cursor?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return null;
+        const style = getComputedStyle(cursor);
+        if (parseFloat(style.borderLeftWidth) <= 0 || style.borderLeftColor === 'rgba(0, 0, 0, 0)') return null;
+        const { left, top, right, bottom, height } = cursor.getBoundingClientRect();
+        return { left, top, right, bottom, height };
+      })()`), caret => caret?.height > 0 && caret.left >= left - 1 && caret.right <= right + 1
+        && caret.top >= top - 1 && caret.bottom <= bottom + 1 && Math.abs(caret.left - hintLeft) <= 2
+        && caret.top >= hintTop - 2 && caret.bottom <= hintTop + focused.lineHeight + 2);
+      await send('Input.insertText', { text: 'x' });
+      await until('First typed character replaces the hint', () => page(`(() => {
+        const content = (${host}).shadowRoot.querySelector('.cm-content:not([data-empty])');
+        const line = content?.querySelector('.cm-line');
+        return line?.checkVisibility() && line.textContent === 'x'
+          && ['none', 'normal'].includes(getComputedStyle(content, '::before').content);
+      })()`), Boolean);
+      const backspace = { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 };
+      await send('Input.dispatchKeyEvent', { ...backspace, type: 'keyDown' });
+      await send('Input.dispatchKeyEvent', { ...backspace, type: 'keyUp' });
+      await checkHint('Narrow hint returns after clearing the draft');
+    } finally {
+      await page(`(${host}).shadowRoot.activeElement?.blur()`);
+      await send('Emulation.setFocusEmulationEnabled', { enabled: false });
+    }
+  }
+  await checkHint('Vibe composer');
+  try {
+    for (const width of [320, 361]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: false });
+      const result = await checkHint(width + 'px phone');
+      assert.equal(result.viewportWidth, width);
+      assert.ok(result.paneWidth <= width);
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 1080, height: 844, deviceScaleFactor: 1, mobile: false });
+    await page(narrowPane);
+    const result = await checkHint('Narrow pane in a wide viewport');
+    assert.equal(result.viewportWidth, 1080);
+    assert.ok(Math.abs(result.paneWidth - 320) <= 1);
+    await checkNarrowCaret();
+  } finally {
+    await page(`(${host}).style.removeProperty('inline-size')`);
+    await send('Emulation.clearDeviceMetricsOverride');
+  }
+}
+
 // REQ-ENTERPRISE-082: use the stock dialog and the real selection/default UI.
 async function verifyGatewayModelLabels(page, until) {
   const app = "document.querySelector('pi-web-app')?.shadowRoot";
   const dialog = `${app}?.querySelector('model-picker')?.shadowRoot`;
   const button = `${app}?.querySelector('prompt-editor')?.shadowRoot?.querySelector('.select-model:not(:disabled)')`;
   await until('model picker control', () => page(`Boolean(${button})`), Boolean);
-  const editor = `${app}?.querySelector('prompt-editor')?.shadowRoot`;
-  const hint = 'Message Codeflare... Use / for commands, @ for tracked files, @ space for all files, # for models';
-  const composerLabels = await until('Codeflare composer copy', () => page(`[
-    ${editor}?.querySelector('.prompt-placeholder')?.getAttribute('data-placeholder'),
-    ${editor}?.querySelector('.cm-content')?.getAttribute('aria-placeholder'),
-    ${editor}?.querySelector('.cm-content')?.getAttribute('aria-label'),
-  ]`), labels => labels?.[0] === hint && labels[1] === hint && labels[2] === 'Message Codeflare');
-  assert.deepEqual(composerLabels, [hint, hint, 'Message Codeflare']);
   await page(`${button}.click()`);
   const rows = () => page(`Array.from(${dialog}?.querySelectorAll('.options button.ui-selection-option > span') ?? [], element => element.textContent.trim())`);
   const expected = ['Native Route - Approved native model', 'Dynamic Route - Approved dynamic route'];
@@ -2097,13 +2792,13 @@ async function verifyGatewayModelLabels(page, until) {
 }
 
 server.on('upgrade', (req, socket, head) => {
-  if (!reviewTriageFixture || new URL(req.url, 'http://fixture').pathname !== `${attachment}api/machines/local/sessions/${bound}/events`) {
+  if ((!reviewTriageFixture && !privateHistoryFixture) || new URL(req.url, 'http://fixture').pathname !== `${attachment}api/machines/local/sessions/${bound}/events`) {
     socket.destroy();
     return;
   }
   void (allowTriageJoin ?? Promise.resolve()).then(() => {
-    if (!reviewTriageFixture || socket.destroyed) { socket.destroy(); return; }
-    triageSockets.handleUpgrade(req, socket, head, () => {});
+    if ((!reviewTriageFixture && !privateHistoryFixture) || socket.destroyed) { socket.destroy(); return; }
+    triageSockets.handleUpgrade(req, socket, head, () => { if (privateHistoryFixture) privateSocketJoined = true; });
   });
 });
 
@@ -2111,7 +2806,10 @@ const profile = await mkdtemp(join(tmpdir(), 'pi-web-system-rows-'));
 let browser;
 let browserClosed;
 let stderr = '';
-const diagnostics = () => `document loads=${fixtureLoads}, modules served=${servedModules}; Chromium stderr: ${stderr.trim()}`;
+const progress = { step: 'browser startup and initial navigation' };
+const diagnostics = () => `document loads=${fixtureLoads}, modules served=${servedModules}; `
+  + `interaction step=${progress.step}, pending wait=${progress.waitingFor ?? 'none'}, last wait=${progress.lastWait ?? 'none'}, `
+  + `pending DevTools methods=${progress.pendingMethods?.().join(', ') || 'none'}; Chromium stderr: ${stderr.trim()}`;
 try {
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -2127,23 +2825,33 @@ try {
     }),
     new Promise((_, reject) => browser.once('error', reject)),
   ]);
-  const runPhase = async (label, run) => {
-    let deadline;
+  const runPhase = async (label, run, budgetMs = 40_000) => {
+    let deadline, startedAt, arm;
+    let remaining = budgetMs;
+    const watchdog = new Promise((_, reject) => {
+      arm = () => {
+        startedAt = performance.now();
+        deadline = setTimeout(() => reject(Error(`Timed out waiting for ${label}; ${diagnostics()}`)), remaining);
+      };
+      arm();
+    });
+    const runSeparately = async (name, check, budget) => {
+      // Preserve the remaining interaction budget while the added composer case runs.
+      clearTimeout(deadline);
+      remaining -= performance.now() - startedAt;
+      await runPhase(name, check, budget);
+      arm();
+    };
     try {
-      return await Promise.race([
-        browserFailure,
-        new Promise((_, reject) => {
-          deadline = setTimeout(() => reject(Error(`Timed out waiting for ${label}; ${diagnostics()}`)), 40_000);
-        }),
-        run(),
-      ]);
+      return await Promise.race([browserFailure, watchdog, run(runSeparately)]);
     } finally {
       clearTimeout(deadline);
     }
   };
   assert.equal(await runPhase('stock SYSTEM row fixture', () => browserResult), 'pass', 'stock SYSTEM row fixture');
   console.log('Stock Chat hides selected transcript, navigation and composer controls and keeps the remaining controls usable');
-  await runPhase('stock browser interaction checks', () => verifyStockTranscriptControls(browser, origin));
+  await runPhase('stock browser interaction checks', runSeparately =>
+    verifyStockTranscriptControls(browser, origin, progress, runSeparately));
   console.log('Stock Chat sends scoped transcript intents for trusted + and history activation, never for passive navigation');
 } finally {
   if (browser?.pid) {

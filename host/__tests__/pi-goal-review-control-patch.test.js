@@ -15,8 +15,9 @@ import { patchPiPlanModeDirectory } from '../../scripts/patch-pi-plan-mode-tool-
 const GOAL_FIXTURES = {
   '0.55.1': 'sha512-Bx+J9yk0gfb4+nis2FRvwYcMGBH10KN4HK9ebY/QhcU137LPGjrfqmy2lDse6Zm1qycTzZ4T+Jde/mzvPfH8EQ==',
   '0.55.5': 'sha512-rM3PzGFehFAF/6FD/JrN694G254uZqTaZIZwU8gtyPvBzoyTSGHwcBUKXfHbPGnoyBZ7BHdgD4LFlBJmzkd8nA==',
+  '0.55.11': 'sha512-4AiswhBPxnEvozJypbanFBSlWORmemSXs9LVRiVBsEjZaCeUh/chDIdYbO1C3hmf2fpj00eXxQB7+TGLoxWibA==',
 };
-const LATEST = '0.55.5';
+const LATEST = '0.55.11';
 
 function unpack(t, fixture, integrity) {
   const archive = fileURLToPath(new URL(`../__fixtures__/${fixture}`, import.meta.url));

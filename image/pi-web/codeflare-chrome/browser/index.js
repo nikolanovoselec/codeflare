@@ -97,13 +97,14 @@ function brandComposer({ lifetimeSignal }) {
   let editor;
   const update = () => {
     for (const [selector, name] of [
-      ['.prompt-placeholder', 'data-placeholder'], ['.cm-content', 'aria-placeholder'],
+      ['.cm-content', 'data-placeholder'], ['.cm-content', 'aria-placeholder'],
       ['.cm-content, .markdown-editor', 'aria-label'],
     ]) {
       for (const element of editor?.querySelectorAll(selector) ?? []) {
         const value = element.getAttribute(name);
         if (value === 'Message pi' || value?.startsWith('Message pi...')) {
-          element.setAttribute(name, 'Message Codeflare' + value.slice('Message pi'.length));
+          element.setAttribute(name, name === 'aria-label' ? 'Message Codeflare'
+            : 'What would you like to do? Use / for commands, @ for files and # for models...');
         }
       }
     }

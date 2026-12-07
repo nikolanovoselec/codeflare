@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -18,7 +19,11 @@ function fixture(t) {
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const imageModules = join(home, 'image', 'node_modules');
   const pkg = join(imageModules, name);
-  cpSync(join(modules, name), pkg, { recursive: true });
+  const archive = fileURLToPath(new URL('../__fixtures__/dumbmice-pi-todo-loop-0.4.1.tgz', import.meta.url));
+  assert.equal(`sha512-${createHash('sha512').update(readFileSync(archive)).digest('base64')}`,
+    'sha512-bxQ0P3C1MHQSZuydOzQK6lQlWkw7RmobT/tSfXUj5TGDpW0OWbjpOy5X2faZG4896XNSiJD4T+3Wgv1R2YauiA==');
+  mkdirSync(pkg, { recursive: true });
+  execFileSync('tar', ['-xzf', archive, '-C', pkg, '--strip-components=1', '--no-same-owner']);
   return { home, imageModules, pkg };
 }
 
@@ -60,7 +65,7 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
   // Same resolver path as a restored profile: settings are synced, npm modules are image-owned.
   symlinkSync(imageModules, join(npmDir, 'node_modules'), 'dir');
   writeFileSync(join(agentDir, 'settings.json'), JSON.stringify({
-    packages: [`npm:${name}@0.4.0`], retry: { enabled: false }, compaction: { enabled: false },
+    packages: [`npm:${name}@0.4.1`], retry: { enabled: false }, compaction: { enabled: false },
   }));
   writeFileSync(join(agentDir, 'todo-loop.json'), '{"maxRounds":1}');
   for (const [key, value] of Object.entries({ HOME: home, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: '1', TMPDIR: home })) {
@@ -252,7 +257,7 @@ test('REQ-AGENT-111: Todo Loop transform fails closed on version, entrypoint or 
     assert.equal(result.status, 1);
     assert.match(result.stderr, expected);
   };
-  writeFileSync(manifest, JSON.stringify({ ...JSON.parse(original), version: '0.4.1' }));
+  writeFileSync(manifest, JSON.stringify({ ...JSON.parse(original), version: '0.0.0' }));
   reject(/unsupported Todo Loop package/i);
   writeFileSync(manifest, JSON.stringify({ ...JSON.parse(original), pi: { extensions: ['./somewhere.ts'] } }));
   reject(/extension entrypoint/i);
