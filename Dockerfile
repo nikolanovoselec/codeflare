@@ -343,7 +343,7 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
 # Drop each overlay after its upstream artifact contains at least the pinned
 # fixed version.
 RUN CODE_SERVER_VERSION="4.149.0" && \
-    CODE_SERVER_SHA256="NEEDS_UPDATE_SEE_PR_BODY" && \
+    CODE_SERVER_SHA256="2a6afc1696d11214b03ac6114e7a46e87d6454efb022f9d5bee4d1fd10e510c1" && \
     CODE_SERVER_COMMIT="cac7a020a180dab915bf11ba65615bf1c29c18d3" && \
     CODE_SERVER_CODE_VERSION="1.149.0" && \
     CODE_SERVER_VSCODE_COMMIT="fd90a6deb021003d28f232fd2199a70348aa3d28" && \
