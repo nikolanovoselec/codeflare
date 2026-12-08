@@ -2097,9 +2097,18 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       && active.color !== 'rgb(18, 52, 86)' && inactive.color !== 'rgb(18, 52, 86)';
   })()`), Boolean);
   const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
-  const press = async (expression, { preventScroll = false } = {}) => {
+  const press = async (expression, { readiness } = {}) => {
     await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-    assert.ok(await page(`(() => { const button = ${expression}; if (!button?.checkVisibility()) return false; button.focus({ preventScroll: ${preventScroll} }); return document.hasFocus() && button.getRootNode().activeElement === button; })()`));
+    const focused = await page(`(() => {
+      const button = ${expression};
+      const readState = ${readiness ? `() => ${readiness}` : 'undefined'};
+      let state = readState?.();
+      if (readState ? !state?.ready : !button?.checkVisibility()) return { focused: false, state };
+      button.focus({ preventScroll: Boolean(readState) });
+      state = readState?.();
+      return { focused: (!readState || state?.ready) && document.hasFocus() && button.getRootNode().activeElement === button, state };
+    })()`);
+    assert.ok(focused.focused, 'Cannot focus test button: ' + JSON.stringify(focused.state));
     // Unlike the custom history-row keydown handler, native buttons need the
     // Enter character event synthesized by CDP from the keydown text.
     await send('Input.dispatchKeyEvent', { type: 'keyDown', ...enter, text: '\r', unmodifiedText: '\r' });
@@ -2568,12 +2577,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     }
   }
   async function verifyVibeHistoryMenus() {
-    const view = `(${appRoot})?.querySelector('chat-view')`;
+    const mountedView = `(${appRoot})?.querySelector('chat-view')`;
+    const scrolledView = `(${appRoot})?.querySelector('#fixture-scrolled-reply')`;
     const wrappedText = 'This line contains enough ordinary words to wrap inside the transcript at either viewport width. '.repeat(3).trimEnd();
     const promptText = `History prompt: ${wrappedText}`;
     const questionnaireText = `Questionnaire: ${wrappedText}`;
     const replyText = 'History reply fixture';
-    const originalDirection = await page(`(${view}).getAttribute('dir')`);
+    const originalDirection = await page(`(${mountedView}).getAttribute('dir')`);
     const replySelector = 'article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire))';
     await page(`(() => {
       const clipboard = navigator.clipboard;
@@ -2603,48 +2613,72 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         for (const { kind, selector, text: expected, direction } of cases) {
           const toMessage = ([, , text, role, codeflareQuestionnaire]) => ({ role, parts: [{ type: 'text', text, codeflareQuestionnaire }] });
           const target = history.find(([type]) => type === kind);
-          const filler = { role: 'user', parts: [{ type: 'text', text: wrappedText.repeat(12) }] };
-          const rows = direction ? [filler, toMessage(target), filler]
+          const filler = label => Array.from({ length: 20 }, (_, i) => ({
+            role: 'user', parts: [{ type: 'text', text: label + ' fixture message ' + i }],
+          }));
+          const rows = direction ? [...filler('Earlier'), toMessage(target), ...filler('Later')]
             : [...history.filter(([type]) => type !== kind), target].map(toMessage);
+          const view = direction ? scrolledView : mountedView;
           const expectedDirection = direction ?? 'ltr';
           const label = width + 'px ' + (direction ? 'scrolled ' + direction + ' reply' : 'latest ' + kind);
           const row = `${view}?.shadowRoot?.querySelector(${JSON.stringify(selector)})`;
           const menu = `(${row})?.querySelector('pi-message-actions-menu')`;
           const trigger = `(${menu})?.shadowRoot?.querySelector('button[aria-controls="actions"]')`;
           await page(`(async () => {
-            const chat = ${view};
+            const mounted = ${mountedView};
+            (${scrolledView})?.remove();
+            let chat = mounted;
+            if (${Boolean(direction)}) {
+              // The live shell owns its chat's messages and scroll state. Give the
+              // earlier-reply fixture its own transcript with the same renderer and actions.
+              chat = document.createElement('chat-view');
+              chat.id = 'fixture-scrolled-reply';
+              const { top, left, width, height } = mounted.getBoundingClientRect();
+              chat.style.cssText = 'position:fixed;z-index:10;top:' + top + 'px;left:' + left
+                + 'px;width:' + width + 'px;height:' + height + 'px';
+              for (const prop of ['machineId', 'sessionId', 'contentRendering', 'messageActions',
+                'messageActionContext', 'onMessageAction', 'onDisplayedMessageAction']) chat[prop] = mounted[prop];
+              chat.behaviors = { ...mounted.behaviors, followTail: false, rememberPosition: false,
+                automaticHistory: false, anchorEnhancements: false };
+              chat.toggleAttribute('data-codeflare-embedded-vibe', mounted.hasAttribute('data-codeflare-embedded-vibe'));
+              mounted.after(chat);
+              chat.shadowRoot.adoptedStyleSheets = mounted.shadowRoot.adoptedStyleSheets;
+              chat.messageTotal = chat.messageEnd = ${rows.length};
+            }
             chat.setAttribute('dir', ${JSON.stringify(expectedDirection)});
             chat.messages = ${JSON.stringify(rows)};
             await chat.updateComplete;
             const transcript = chat.shadowRoot.querySelector('.chat');
             if (${Boolean(direction)}) {
-              // A scripted scroll alone does not pause follow-tail while the history height changes.
-              transcript.dispatchEvent(new WheelEvent('wheel', { deltaY: -1 }));
-              transcript.scrollTop += (${trigger}).getBoundingClientRect().top - Math.max(136, transcript.getBoundingClientRect().top + 24);
+              await (${menu})?.updateComplete;
+              const button = ${trigger};
+              if (button) transcript.scrollTop += button.getBoundingClientRect().top - Math.max(136, transcript.getBoundingClientRect().top + 24);
             } else {
               transcript.scrollTop = transcript.scrollHeight;
             }
           })()`);
-          if (direction) await afterRender();
-          const placement = () => page(`(() => {
+          const scrolledReadiness = `(() => {
+            const row = ${row};
+            if (!row) return { reason: 'reply row missing' };
+            const button = ${trigger};
+            if (!button) return { reason: 'reply trigger missing' };
+            const box = button.getBoundingClientRect();
+            const transcript = (${view}).shadowRoot.querySelector('.chat');
+            const clip = transcript.getBoundingClientRect();
+            const painted = button.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+            return { left: box.left, top: box.top, direction: getComputedStyle(button).direction,
+              scrollTop: transcript.scrollTop, button: box.toJSON(), transcript: clip.toJSON(),
+              reason: painted ? undefined : 'reply trigger not painted',
+              ready: painted && transcript.scrollTop > 0 && box.width > 0 && box.height > 0
+                && box.left >= Math.max(0, clip.left) && box.right <= Math.min(innerWidth, clip.right)
+                && box.top >= Math.max(0, clip.top) && box.bottom <= Math.min(innerHeight, clip.bottom)
+                && box.top < innerHeight / 3 };
+          })()`;
+          const placement = () => page(direction ? scrolledReadiness : `(() => {
             const button = ${trigger};
             if (!button?.checkVisibility({ visibilityProperty: true })) return null;
             const box = button.getBoundingClientRect();
-            // Scrolled replies can keep deferred Markdown while the menu button is ready.
-            if (${kind === 'reply'}) {
-              if (${Boolean(direction)}) {
-                const transcript = (${view}).shadowRoot.querySelector('.chat');
-                const clip = transcript.getBoundingClientRect();
-                const painted = button.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-                return { left: box.left, top: box.top, direction: getComputedStyle(button).direction,
-                  scrollTop: transcript.scrollTop, button: box.toJSON(), transcript: clip.toJSON(), painted,
-                  ready: painted && transcript.scrollTop > 0 && box.width > 0 && box.height > 0
-                    && box.left >= Math.max(0, clip.left) && box.right <= Math.min(innerWidth, clip.right)
-                    && box.top >= Math.max(0, clip.top) && box.bottom <= Math.min(innerHeight, clip.bottom)
-                    && box.top < innerHeight / 3 };
-              }
-              return { left: box.left, top: box.top, direction: getComputedStyle(button).direction };
-            }
+            if (${kind === 'reply'}) return { left: box.left, top: box.top, direction: getComputedStyle(button).direction };
             const row = ${row};
             const reply = (${view}).shadowRoot.querySelector(${JSON.stringify(replySelector)});
             const agent = reply?.querySelector('pi-message-actions-menu');
@@ -2667,7 +2701,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             assert.ok(before.inset >= -1 && before.inset <= 20 && before.beforeText && Math.abs(before.offsetDiff) <= 1,
               label + ' trigger must stay in the lower-left gutter');
           }
-          await press(trigger, { preventScroll: Boolean(direction) });
+          await press(trigger, { readiness: direction ? scrolledReadiness : undefined });
           await until(label + ' opaque menu above its trigger and clear of the composer', () => page(`(() => {
             const popup = (${menu})?.shadowRoot?.querySelector('#actions:popover-open');
             const panel = (${row})?.querySelector('.msg-actions-panel');
@@ -2729,7 +2763,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       }
     } finally {
       await page(`(() => {
-        const chat = ${view};
+        (${scrolledView})?.remove();
+        const chat = ${mountedView};
         const direction = ${JSON.stringify(originalDirection)};
         if (direction === null) chat?.removeAttribute('dir');
         else chat?.setAttribute('dir', direction);
