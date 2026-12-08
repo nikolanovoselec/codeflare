@@ -35,6 +35,7 @@ import { Container } from '@cloudflare/containers';
 import { captureRawValue } from '../../host/src/operator-raw-logging';
 import { DispatcherSdkStorageError, handleDispatcherSdkCredentials, type DispatcherSdkCredentialResult, type SdkStorageScope, type SdkCredentialAuthority } from '../operators/dispatcher-sdk-storage';
 import { PiSurfaceSchema, type Env, type ManagedResourcePolicy, type PiSurface, type SessionWorkspace, type TabConfig, type TerminalMode, type UserPreferences } from '../types';
+import { PI_WEB_REQUEST_ID, piWebDiagnosticId, piWebDiagnosticKind, piWebDiagnosticOperation, piWebTransportEvidence } from './pi-web-diagnostics';
 import { isPiWebEligible, isPiWebPath, isPiWebStopRequest, matchesPiWebGeneration, PI_WEB_FAILURE_HEADER, PI_WEB_GENERATION_HEADER, PI_MODE_RECEIPT_PATH, PiModeReceiptSchema, piWebAppPrefix, piWebSessionId } from './pi-web';
 import type { PiDefaultSource } from '../lib/personal-pi-policy';
 import { getContainerId, type OperatorLoggingContext, type PiWebReadAuthority } from '../lib/container-helpers';
@@ -1427,25 +1428,38 @@ export class container extends Container<Env> implements ContainerEnvState {
     stillOwned?: () => boolean, onDispatch?: () => void): Promise<Response> {
     const url = new URL(request.url);
     const stop = isPiWebStopRequest(url.pathname, request.method);
+    const piWeb = isPiWebPath(url.pathname);
+    const logFailure = (stage: string, cause: string, status: number, error?: unknown) => {
+      if (!piWeb || request.signal.aborted) return;
+      const transport = piWebTransportEvidence(error);
+      this.logger.warn('Pi Web private port failure', { hop: 'durable-object',
+        requestId: piWebDiagnosticId(request.headers.get(PI_WEB_REQUEST_ID)),
+        kind: piWebDiagnosticKind(url.pathname), operation: piWebDiagnosticOperation(request.method),
+        stage, cause, status, transportCode: transport.transportCode });
+    };
     const unavailable = (cause: 'container-not-ready' | 'container-authority' | 'container-port') => new Response('Existing container unavailable', {
-      status: 503, ...(stop && { headers: { [PI_WEB_FAILURE_HEADER]: cause } }),
+      status: 503, ...(piWeb && { headers: { [PI_WEB_FAILURE_HEADER]: cause } }),
     });
     let token: string | undefined;
     try {
       token = await this.ctx.storage.get<string>('containerAuthToken');
     } catch (error) {
+      logFailure('load-port-authority', 'container-authority', 503, error);
       if (!stop) throw error;
       return unavailable('container-authority');
     }
-    if (!this.ctx.container || !token) return unavailable('container-not-ready');
+    if (!this.ctx.container || !token) {
+      logFailure('prepare-private-port', !this.ctx.container ? 'container-missing' : 'port-authority-missing', 503);
+      return unavailable('container-not-ready');
+    }
     let atPort = false;
     let response: Response | undefined;
     try {
       request.signal.throwIfAborted();
       // The private port accepts HTTP only. Preserve the public request's path,
       // query, method and upgrade headers, but never forward its HTTPS origin.
-      const piWeb = isPiWebPath(url.pathname);
       if (piWeb && (!await this.admitsPiWeb(url, request.headers) || (stillOwned && !stillOwned()))) {
+        logFailure('admit-private-port', 'authority-changed', 409);
         return Response.json({ error: 'Pi web lifecycle no longer authorized' }, { status: 409 });
       }
       const privateUrl = new URL('http://container');
@@ -1480,6 +1494,7 @@ export class container extends Container<Env> implements ContainerEnvState {
         } else if (response.body) {
           void response.body.cancel().catch(() => {});
         }
+        logFailure('revalidate-port-response', 'authority-changed', 409);
         return Response.json({ error: 'Pi web lifecycle no longer authorized' }, { status: 409 });
       }
       if (response.ok && this.monitoredGeneration === null) {
@@ -1492,7 +1507,8 @@ export class container extends Container<Env> implements ContainerEnvState {
       return response;
     } catch (error) {
       if (stop && response?.body) void response.body.cancel().catch(() => {});
-      if (!stop) this.logger.warn('Existing container port unavailable', { error: toErrorMessage(error) });
+      if (piWeb) logFailure(atPort ? 'dispatch-private-port' : 'check-port-authority', piWebTransportEvidence(error).cause, 503, error);
+      else this.logger.warn('Existing container port unavailable', { error: toErrorMessage(error) });
       return unavailable(atPort ? 'container-port' : 'container-authority');
     }
   }

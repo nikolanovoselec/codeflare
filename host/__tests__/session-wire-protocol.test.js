@@ -301,6 +301,9 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
   const server = http.createServer((req, res) => { void proxy.handle(req, res); });
   const { origin, headers } = await listenOnLoopback(t, server);
   const nativeRequest = http.request;
+  const records = [];
+  t.mock.method(console, 'warn', output => records.push(JSON.parse(output)));
+  const requestId = '97146664-64e9-4bf8-9835-ecc840abd784';
   let unavailableAttempts = 0;
   let uncertain = false;
   let promptAttempts = 0;
@@ -352,7 +355,7 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
   await snapshot.text();
   assert.equal(uncertain, false);
   const sendPrompt = () => fetch(origin + app + '/api/sessions/pi-session/prompt', {
-    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', 'x-codeflare-vibe-request-id': requestId },
     body: JSON.stringify({ cwd: runtime.cwd, text: 'fixture' }),
   });
   const accepted = await sendPrompt();
@@ -363,6 +366,9 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
   const prompt = await sendPrompt();
   assert.equal(prompt.status, 503);
   assert.equal(promptAttempts, 2);
+  assert.deepEqual(records.find(record => record.requestId === requestId), { message: 'Pi Web upstream failure',
+    hop: 'container-host', requestId, operation: 'POST', kind: 'other', stage: 'awaiting-stock-headers',
+    cause: 'connection', status: 503, transportCode: 'ECONNRESET' });
   assert.equal(uncertain, true);
   assert.deepEqual(await prompt.json(), { error: 'Chat service unavailable' });
 

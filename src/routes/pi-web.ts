@@ -1,6 +1,7 @@
 import { getContainer } from '@cloudflare/containers';
 import { z } from 'zod';
 import { isPiWebEligible, isPiWebStopRequest, matchesPiWebGeneration, PI_WEB_FAILURE_HEADER, PI_WEB_GENERATION_HEADER, PI_WEB_ROOT, PiModeReceiptSchema, piWebAppPrefix, piWebSessionId } from '../container/pi-web';
+import { PI_WEB_REQUEST_ID, piWebDiagnosticId, piWebDiagnosticKind, piWebDiagnosticOperation, piWebTransportEvidence } from '../container/pi-web-diagnostics';
 import { authenticateRequest } from '../lib/access';
 import { allowedAgents } from '../lib/agent-allowlist';
 import { WS_RATE_LIMIT_MAX_CONNECTIONS, WS_RATE_LIMIT_TTL_SECONDS, WS_RATE_LIMIT_WINDOW_MS } from '../lib/constants';
@@ -27,6 +28,19 @@ const StartIntent = z.discriminatedUnion('action', [
   IntentBase.extend({ action: z.literal('new') }),
   IntentBase.extend({ action: z.literal('select'), id: z.string().regex(/^[a-zA-Z0-9](?:[a-zA-Z0-9_.-]{0,126}[a-zA-Z0-9])?$/) }),
 ]);
+const BrowserDiagnostic = z.object({ operation: z.enum(['navigation-load', 'navigation-save']), requestId: z.uuid() }).strict();
+let browserLogMinute = -1;
+let browserLogs = 0;
+
+function reportBrowserDiagnostic(data: z.infer<typeof BrowserDiagnostic>): void {
+  const minute = Math.floor(Date.now() / 60_000);
+  if (minute !== browserLogMinute) { browserLogMinute = minute; browserLogs = 0; }
+  if (browserLogs >= 60) return;
+  browserLogs++;
+  logger.warn('Pi Web browser failure', { ...data, hop: 'browser', kind: 'navigation-order', stage: 'request',
+    cause: 'fetch-rejected', rootCause: 'unknown' });
+}
+
 const FORWARDED_HEADERS = [
   'Accept', 'Accept-Encoding', 'Accept-Language', 'Content-Type', 'Content-Length',
   'Range', 'If-Range', 'If-Match', 'If-None-Match', 'If-Modified-Since', 'If-Unmodified-Since',
@@ -91,7 +105,7 @@ function scopedResponse(response: Response, url: URL, prefix: string): Response 
   const headers = new Headers(response.headers);
   for (const name of ['Set-Cookie', 'Set-Cookie2', 'Clear-Site-Data', 'Service-Worker-Allowed',
     'Access-Control-Allow-Origin', 'Access-Control-Allow-Credentials', 'CDN-Cache-Control', 'Cloudflare-CDN-Cache-Control',
-    PI_MODE_RECEIPT_HEADER, PI_WEB_FAILURE_HEADER, PI_WEB_STOP_STAGE_HEADER]) headers.delete(name);
+    PI_MODE_RECEIPT_HEADER, PI_WEB_FAILURE_HEADER, PI_WEB_STOP_STAGE_HEADER, PI_WEB_REQUEST_ID]) headers.delete(name);
   if (response.webSocket) return new Response(null, { status: 101, headers, webSocket: response.webSocket });
   headers.set('Cache-Control', 'no-store');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
@@ -100,8 +114,8 @@ function scopedResponse(response: Response, url: URL, prefix: string): Response 
 type StopFailure = 'timeout' | 'connection' | 'unclassified' | 'cancelled' | 'upstream-503'
   | 'worker-admission' | 'worker-forward' | 'container-not-ready' | 'container-authority' | 'container-port';
 
-function reportStopFailure(response: Response, cause: StopFailure, dispatchMs: number | null, privateStage: string | null = null): Response {
-  const requestId = crypto.randomUUID();
+function reportStopFailure(response: Response, cause: StopFailure, dispatchMs: number | null, privateStage: string | null = null,
+  requestId: string = crypto.randomUUID()): Response {
   const stage = privateStage === 'before-stock-dispatch' || privateStage === 'awaiting-stock-headers'
     || privateStage === 'after-stock-headers' ? privateStage : null;
   logger.warn('Pi Web Stop failed', { requestId, cause, stage, dispatchMs });
@@ -114,8 +128,32 @@ function reportStopFailure(response: Response, cause: StopFailure, dispatchMs: n
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
+const diagnosticPath = /^g\/[1-9][0-9]*\/a\/[a-f0-9-]{36}\/_diagnostic$/;
+const reportedCauses = new Set(['timeout', 'connection', 'unclassified', 'cancelled',
+  'container-not-ready', 'container-authority', 'container-port']);
+
 /** Authenticated same-origin proxy; neither an app read nor an upgrade starts a container. */
 export async function handlePiWebRequest(request: Request, env: Env): Promise<Response> {
+  const pathname = new URL(request.url).pathname;
+  const kind = piWebDiagnosticKind(pathname);
+  // Only navigation diagnostics accept a browser correlation hint; never use it for authority.
+  const requestId = (kind === 'navigation-order' ? piWebDiagnosticId(request.headers.get(PI_WEB_REQUEST_ID)) : undefined)
+    ?? crypto.randomUUID();
+  const evidence: { stage: string; cause?: string; transportCode?: string; dispatchMs?: number } = { stage: 'admission' };
+  const response = await dispatchPiWebRequest(request, env, requestId, evidence);
+  const sid = piWebSessionId(pathname);
+  const path = sid && pathname.slice(`${PI_WEB_ROOT}/${sid}/`.length);
+  if (response.status >= 400 && !request.signal.aborted && evidence.cause !== 'cancelled'
+      && !(response.status === 503 && isPiWebStopRequest(pathname, request.method)) && !(path && diagnosticPath.test(path))) {
+    logger.warn('Pi Web proxy failure', { requestId, hop: 'worker', kind,
+      operation: piWebDiagnosticOperation(request.method), ...evidence, cause: evidence.cause ?? 'http-status', status: response.status,
+      ...(!evidence.cause && { rootCause: 'unknown' }) });
+  }
+  return response;
+}
+
+async function dispatchPiWebRequest(request: Request, env: Env, requestId: string,
+  evidence: { stage: string; cause?: string; transportCode?: string; dispatchMs?: number }): Promise<Response> {
   const url = new URL(request.url);
   const sessionId = piWebSessionId(url.pathname);
   if (!sessionId) return Response.json({ error: 'Pi web route not found' }, { status: 404 });
@@ -162,6 +200,13 @@ export async function handlePiWebRequest(request: Request, env: Env): Promise<Re
     if (!matchesPiWebGeneration(url.pathname, sessionId, generation)) {
       return Response.json({ error: 'Pi web generation changed' }, { status: 409 });
     }
+    if (diagnosticPath.test(path)) {
+      if (request.method !== 'POST' || upgrade || url.search) return new Response(null, { status: 405 });
+      const report = BrowserDiagnostic.safeParse((await readControlBody(authenticatedRequest)).value);
+      if (!report.success) return new Response(null, { status: 400 });
+      reportBrowserDiagnostic(report.data);
+      return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+    }
     let controlBody: Uint8Array<ArrayBuffer> | undefined;
     const intent = /^g\/[1-9][0-9]*\/a\/[a-f0-9-]{36}\/_intent$/.test(path);
     const control = path === '_switch' || path === '_cancel' || intent;
@@ -202,6 +247,7 @@ export async function handlePiWebRequest(request: Request, env: Env): Promise<Re
     }
 
     const headers = forwardHeaders(authenticatedRequest, url, generation, upgrade);
+    headers.set(PI_WEB_REQUEST_ID, requestId);
     // Control reads consumed the original stream; rebuild with exactly those bytes.
     if (controlBody) headers.delete('Content-Length');
     const forwarded = controlBody
@@ -210,9 +256,14 @@ export async function handlePiWebRequest(request: Request, env: Env): Promise<Re
     // 101 responses require native Stub.fetch rather than DO RPC serialization.
     const dispatchStartedAt = performance.now();
     if (stop) stopDispatchStartedAt = dispatchStartedAt;
+    evidence.stage = 'upstream-dispatch';
     const response = appRead ? await forwardPiWebRead(container, forwarded, { ...owner, generation })
       : upgrade ? await container.fetch(forwarded) : await forwardExisting(container, forwarded);
     const headersReceivedAt = performance.now();
+    evidence.stage = 'upstream-response';
+    evidence.dispatchMs = Math.round(headersReceivedAt - dispatchStartedAt);
+    const upstreamCause = response.headers.get(PI_WEB_FAILURE_HEADER);
+    if (upstreamCause && reportedCauses.has(upstreamCause)) evidence.cause = upstreamCause;
     if (path === '_switch' && request.method === 'GET' && response.ok) {
       const header = response.headers.get(PI_MODE_RECEIPT_HEADER);
       if (header && header.length <= 128) {
@@ -246,22 +297,16 @@ export async function handlePiWebRequest(request: Request, env: Env): Promise<Re
     }
     const appPrefix = piWebAppPrefix(sessionId, generation);
     const scoped = scopedResponse(response, url, control ? prefix : appPrefix);
-    if (!control && !upgrade && scoped.status === 503) {
-      const cause = response.headers.get(PI_WEB_FAILURE_HEADER);
-      if (stop) {
-        return reportStopFailure(scoped,
-          cause === 'timeout' || cause === 'connection' || cause === 'unclassified' || cause === 'cancelled'
-            || cause === 'container-not-ready' || cause === 'container-authority' || cause === 'container-port' ? cause : 'upstream-503',
-          Math.round(headersReceivedAt - dispatchStartedAt), response.headers.get(PI_WEB_STOP_STAGE_HEADER));
-      }
-      if (cause === 'timeout' || cause === 'connection' || cause === 'unclassified') {
-        const appPath = url.pathname.slice(appPrefix.length).replace(/^a\/[a-f0-9-]{36}\//, '');
-        const endpoint = /^api\/(?:machines\/local\/)?sessions\/[^/]+\/(.+)$/.exec(appPath)?.[1];
-        const kind = endpoint === 'commands/run' ? 'command' : endpoint === 'prompt' ? 'prompt'
-          : endpoint === 'transcript-snapshot' ? 'snapshot' : endpoint === 'status' ? 'status'
-          : !appPath ? 'document' : appPath.startsWith('assets/') ? 'asset' : 'other';
-        logger.warn('Pi Web proxy failure', { kind, cause, dispatchMs: Math.round(headersReceivedAt - dispatchStartedAt) });
-      }
+    if (scoped.status === 502 && response.status !== 502) {
+      evidence.stage = 'redirect-validation';
+      evidence.cause = 'invalid-upstream-redirect';
+    }
+    if (stop && scoped.status === 503) {
+      const cause = evidence.cause;
+      return reportStopFailure(scoped,
+        cause === 'timeout' || cause === 'connection' || cause === 'unclassified' || cause === 'cancelled'
+          || cause === 'container-not-ready' || cause === 'container-authority' || cause === 'container-port' ? cause : 'upstream-503',
+        evidence.dispatchMs, response.headers.get(PI_WEB_STOP_STAGE_HEADER), requestId);
     }
     if (!control && !upgrade && request.method === 'GET' && scoped.ok) {
       const appPath = url.pathname.slice(appPrefix.length).replace(/^a\/[a-f0-9-]{36}\//, '');
@@ -282,10 +327,10 @@ export async function handlePiWebRequest(request: Request, env: Env): Promise<Re
     const response = error instanceof AppError ? Response.json(error.toJSON(), { status: error.statusCode })
       : Response.json({ error: 'Pi web unavailable' }, { status: 503 });
     if (stop && response.status === 503) {
-      return stopDispatchStartedAt === undefined ? reportStopFailure(response, 'worker-admission', null)
-        : reportStopFailure(response, 'worker-forward', Math.round(performance.now() - stopDispatchStartedAt));
+      return stopDispatchStartedAt === undefined ? reportStopFailure(response, 'worker-admission', null, null, requestId)
+        : reportStopFailure(response, 'worker-forward', Math.round(performance.now() - stopDispatchStartedAt), null, requestId);
     }
-    if (!(error instanceof AppError)) logger.warn('Pi web proxy unavailable');
+    if (!(error instanceof AppError)) Object.assign(evidence, piWebTransportEvidence(error));
     return response;
   }
 }

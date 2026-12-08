@@ -2512,6 +2512,34 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   assert.deepEqual(startupEvents.filter(event => event.pathname.startsWith(attachment)
     && event.pathname.endsWith('/terminal.list-runs') && event.requested), [],
     'embedded startup and browser resume do not look up workspace deletion runs');
+  assert.deepEqual(await page(`(async () => {
+    const app = document.querySelector('pi-web-app');
+    const originalFetch = window.fetch;
+    const requests = [], reports = [], errors = [];
+    const base = location.pathname;
+    window.fetch = async (input, options) => {
+      const target = new URL(input instanceof Request ? input.url : input, location.href);
+      if (target.pathname === base + '_diagnostic') {
+        reports.push(JSON.parse(options.body));
+        return new Response(null, { status: 204 });
+      }
+      if (target.pathname === base + 'api/machines/local/navigation/projects') {
+        requests.push(new Headers(options?.headers).get('x-codeflare-vibe-request-id'));
+        throw new TypeError('Failed to fetch');
+      }
+      return originalFetch(input, options);
+    };
+    try {
+      for (let i = 0; i < 2; i++) {
+        try { await app.navigationOrder.load({ kind: 'projects', machineId: 'local' }); }
+        catch (error) { errors.push(error.message); }
+      }
+      return [requests.length, reports.length, reports[0]?.operation,
+        reports[0]?.requestId === requests[0] && !!requests[0],
+        Object.keys(reports[0] ?? {}).sort().join(','), errors.join(',')];
+    } finally { window.fetch = originalFetch; }
+  })()`), [2, 1, 'navigation-load', true, 'operation,requestId', 'Failed to fetch,Failed to fetch'],
+  'embedded navigation fetch failure reports bounded correlated evidence without retrying or replacing the original errors');
   progress.step = 'standalone startup and embedded discovery';
   await verifyStandaloneStartup();
   await verifyEmbeddedDiscovery(true);

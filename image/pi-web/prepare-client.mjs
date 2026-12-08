@@ -95,6 +95,36 @@ function patchPiWebQuestionnaire(source) {
     [part, part.replace('class="part"', 'class=${t.codeflareQuestionnaire?`part codeflare-questionnaire`:`part`}')]]);
 }
 
+function patchPiWebNavigationDiagnostics(source) {
+  const load = 'load:e=>v(Iu(e),Lu,{cache:`no-store`})';
+  const save = 'return v(Iu(e),Lu,{method:`PUT`,body:JSON.stringify(r)})';
+  const port = 'var zu={';
+  const bridge = `const codeflareNavigationDiagnosticTimes = new Map();
+function codeflareNavigationRequest(path, options, operation) {
+  const base = location.pathname.match(/^\\/api\\/pi-web\\/[^/]+\\/g\\/[1-9][0-9]*\\/a\\/[a-f0-9-]{36}\\//)?.[0];
+  if (!base || typeof crypto.randomUUID !== 'function') return v(path, Lu, options);
+  const requestId = crypto.randomUUID();
+  const headers = { 'x-codeflare-vibe-request-id': requestId };
+  return v(path, Lu, { ...options, headers }).catch(error => {
+    const cause = error?.cause; // The pinned JSON client wraps fetch TypeErrors.
+    if (cause instanceof TypeError && /^(Failed to fetch|Load failed|NetworkError when attempting to fetch resource\\.?)$/.test(cause.message)) {
+      const now = Date.now();
+      if (now - (codeflareNavigationDiagnosticTimes.get(operation) ?? 0) >= 60_000) {
+        codeflareNavigationDiagnosticTimes.set(operation, now);
+        void fetch(base + '_diagnostic', { method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operation, requestId }),
+          signal: AbortSignal.timeout(5000) }).catch(() => {});
+      }
+    }
+    throw error;
+  });
+}
+`;
+  return replaceReviewed(source, [[port, bridge + port],
+    [load, 'load:e=>codeflareNavigationRequest(Iu(e),{cache:`no-store`},"navigation-load")'],
+    [save, 'return codeflareNavigationRequest(Iu(e),{method:`PUT`,body:JSON.stringify(r)},"navigation-save")']]);
+}
+
 function patchPiWebActivityPresentation(source) {
   const embedded = 'location.pathname.startsWith(`/api/pi-web/`)';
   // Reuse the stock transition, error reveal, and per-context state. In Vibe
@@ -335,7 +365,7 @@ const updateHistory = 'updated(e){const handoff=this.codeflarePendingHandoff;';
 const notifyHistory = updateHistory + 'if(e.has(`historyReady`)||e.has(`sessionId`))this.dispatchEvent(new Event(`codeflare-transcript-readiness`,{bubbles:!0,composed:!0}));';
 const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebDialogDismissal,
   patchPiWebManualAnswerHandoff, patchPiWebFilesChevron, patchPiWebStartupDiscovery, patchPiWebStartupReads,
-  patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebActivityPresentation].reduce((asset, patch) => patch(asset), source);
+  patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebActivityPresentation, patchPiWebNavigationDiagnostics].reduce((asset, patch) => patch(asset), source);
 const patched = replaceReviewed(chromePatched, [[readiness, reflectedReadiness], [updateHistory, notifyHistory]]);
 function patchPiWebStartupDocument(documentSource) {
   const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));

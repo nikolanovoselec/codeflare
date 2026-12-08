@@ -271,24 +271,68 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
       expect(response.status).toBe(503);
       expect(response.headers.get(header)).toBeNull();
       expect(await response.text()).toBe('pi-web private port');
-      expect(records).toEqual([{ kind: 'command', cause: 'timeout', dispatchMs: expect.any(Number) }]);
+      expect(records).toEqual([{ requestId: expect.any(String), hop: 'worker', kind: 'command', operation: 'POST', stage: 'upstream-response',
+        cause: 'timeout', status: 503, dispatchMs: expect.any(Number) }]);
 
       const snapshotPath = `${APP}a/${ATTEMPT}/api/machines/local/sessions/private-fixture-id/transcript-snapshot${QUERY}`;
       const snapshot = await handlePiWebRequest(request(snapshotPath), env);
       expect(snapshot.status).toBe(503);
       expect(snapshot.headers.get(header)).toBeNull();
-      expect(records[1]).toEqual({ kind: 'snapshot', cause: 'timeout', dispatchMs: expect.any(Number) });
+      expect(records[1]).toEqual({ requestId: expect.any(String), hop: 'worker', kind: 'snapshot', operation: 'GET', stage: 'upstream-response',
+        cause: 'timeout', status: 503, dispatchMs: expect.any(Number) });
 
       for (const cause of ['private-fixture-value', 'cancelled']) {
         upstreamHeaders = { [header]: cause };
         const ignored = await handlePiWebRequest(request(path, { body }), env);
         expect(ignored.headers.get(header)).toBeNull();
       }
-      expect(records).toHaveLength(2);
+      expect(records).toHaveLength(3);
+      expect(records[2]).toMatchObject({ cause: 'http-status', status: 503 });
+      expect(JSON.stringify(records)).not.toContain('private-fixture');
     } finally {
       setLogLevel('silent');
       warn.mockRestore();
     }
+  });
+
+  it('records authenticated browser navigation failures without forwarding diagnostics or accepting arbitrary data', async () => {
+    const requestId = '97146664-64e9-4bf8-9835-ecc840abd784';
+    const diagnostic = `${APP}a/${ATTEMPT}/_diagnostic`;
+    const body = { operation: 'navigation-load', requestId };
+    const logs: Record<string, unknown>[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((output: string) => {
+      if (output.includes('Pi Web browser failure')) logs.push(JSON.parse(output).data);
+    });
+    setLogLevel('warn');
+    try {
+      expect((await handlePiWebRequest(request(diagnostic, { body, headers: { Cookie: '' } }), env)).status).toBe(401);
+      expect((await handlePiWebRequest(request(diagnostic, { body: { ...body, detail: 'private' } }), env)).status).toBe(400);
+      expect((await handlePiWebRequest(request(diagnostic, { body }), env)).status).toBe(204);
+      expect(ingress).toEqual([]);
+      expect(logs).toEqual([{ requestId, hop: 'browser', kind: 'navigation-order', operation: 'navigation-load',
+        stage: 'request', cause: 'fetch-rejected', rootCause: 'unknown' }]);
+    } finally { setLogLevel('silent'); warn.mockRestore(); }
+  });
+
+  it('correlates a failed navigation read with the private hop without logging its URL or response body', async () => {
+    const requestId = 'f125ae43-4dd9-4d33-bbf7-aa330fa653e6';
+    const header = 'x-codeflare-vibe-request-id';
+    const logs: Record<string, unknown>[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((output: string) => {
+      if (output.includes('Pi Web proxy failure')) logs.push(JSON.parse(output).data);
+    });
+    setLogLevel('warn');
+    try {
+      upstreamStatus = 502;
+      const response = await handlePiWebRequest(request(`${APP}a/${ATTEMPT}/api/machines/local/navigation/projects/private/workspaces${QUERY}`,
+        { headers: { [header]: requestId } }), env);
+      expect(response.status).toBe(502);
+      expect(await response.text()).toBe('pi-web private port');
+      expect(ingress.at(-1)?.request.headers.get(header)).toBe(requestId);
+      expect(response.headers.has(header)).toBe(false);
+      expect(logs).toEqual([{ requestId, hop: 'worker', kind: 'navigation-order', operation: 'GET', stage: 'upstream-response',
+        cause: 'http-status', status: 502, rootCause: 'unknown', dispatchMs: expect.any(Number) }]);
+    } finally { setLogLevel('silent'); warn.mockRestore(); }
   });
 
   it('correlates an authorized Chat Stop 503 without leaking private diagnostic data or replaying Stop', async () => {

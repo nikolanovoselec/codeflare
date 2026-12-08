@@ -389,6 +389,12 @@ If an authorized fixture confirms that a late answer reached Pi, verify the same
 - For the error check, place a directory at the fixture's `advisor.json` path and attempt to save. Verify the inbox reports the save failure.
 - For [REQ-STOR-263](../../sdd/spec/storage.md#req-stor-263-advisor-settings-persistence), save a selection, confirm a successful sync, then restore into a fresh container and verify model and effort. Repeat for Include and Exclude. Mark unexercised setups as such; the Host smoke does not establish browser or R2 behavior.
 
+#### Trace Vibe proxy failures
+
+In Cloudflare logs, filter for `Pi Web proxy failure`, `Pi Web private port failure`, or `Pi Web upstream failure`. Match `requestId` across Worker, Durable Object, and container Host records. Use `stage`, `status`, and `transportCode` as observed evidence, not as proof of the root cause.
+
+`Pi Web browser failure` records a navigation load/save rejected by fetch. No matching proxy record means no matching hop was observed, not necessarily that Cloudflare was down. Reports are best effort; they cannot be delivered while the reporting path is unreachable. The notification bar is unchanged ([REQ-AGENT-328](../../sdd/spec/agents.md#req-agent-328-vibe-failure-diagnostics)).
+
 #### Check stale frames and native questions
 
 For [Vibe provider sign-in](../../sdd/spec/agents.md#req-agent-304-vibe-provider-sign-in), use a disposable session without credentials for the selected provider. Run `/login` and select a listed provider. Verify instructions or a prompt appear instead of an HTTP error. Cancel and verify the prompt closes and the cancel response for that same flow reports `status: "cancelled"`. Leave response submission to the packaged smoke; do not enter credentials in this check.

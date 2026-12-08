@@ -1840,6 +1840,7 @@ describe('container DO class / REQ-SESSION-002 (one container per session) / REQ
       mockCtx.blockConcurrencyWhile.mockImplementation((work: () => Promise<void>) => { ready = work(); return ready; });
       const instance = new ContainerClass(mockCtx as any, mockEnv);
       await ready;
+      const requestId = '97146664-64e9-4bf8-9835-ecc840abd784';
       let reachedPort = false;
       let cancelledResponse = false;
       mockTcpPortFetch.mockImplementation(async () => {
@@ -1859,12 +1860,15 @@ describe('container DO class / REQ-SESSION-002 (one container per session) / REQ
       });
       const stop = await instance.forwardExisting(new Request(
         `https://codeflare.ch/api/pi-web/${sessionId}/g/7/a/12345678-1234-4234-8234-123456789abc/api/machines/local/sessions/test/abort`,
-        { method: 'POST', headers: { 'x-codeflare-pi-generation': '7', 'x-forwarded-host': 'codeflare.ch', 'x-forwarded-proto': 'https' } },
+        { method: 'POST', headers: { 'x-codeflare-pi-generation': '7', 'x-forwarded-host': 'codeflare.ch', 'x-forwarded-proto': 'https', 'x-codeflare-vibe-request-id': requestId } },
       ));
       expect(stop.status).toBe(503);
       expect(stop.headers.get('x-codeflare-pi-web-failure')).toBe(
         failure === 'missing token' ? 'container-not-ready' : failure === 'port' ? 'container-port' : 'container-authority',
       );
+      if (failure === 'port') expect(instance.logger.warn).toHaveBeenCalledWith('Pi Web private port failure',
+        { hop: 'durable-object', requestId, kind: 'other', operation: 'POST', stage: 'dispatch-private-port',
+          cause: 'unknown', status: 503, transportCode: undefined });
       expect(reachedPort).toBe(failure === 'port' || failure === 'revalidation');
       expect(cancelledResponse).toBe(failure === 'revalidation');
       expect(mockContainerRuntime.running).toBe(false);

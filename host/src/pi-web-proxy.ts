@@ -27,6 +27,20 @@ const sessionMutations = new Set(['prompt', 'commands/run', ...settlers, 'queue/
   'warnings/dismiss', 'notifications/dismiss', 'notifications/dismiss-all', 'model', 'model/cycle',
   'models/enabled', 'models/scope', 'defaults', 'thinking-level', 'thinking-level/cycle', 'tree/navigate', 'attachments']);
 
+const diagnosticTransportCodes = new Set(['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH']);
+function logProxyFailure(req: IncomingMessage, path: string | undefined, stage: string, cause: string,
+  status?: number, error?: unknown): void {
+  const id = req.headers['x-codeflare-vibe-request-id'];
+  const requestId = typeof id === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id) ? id : undefined;
+  const operation = req.method && ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? req.method : 'other';
+  const kind = path && /^\/api\/machines\/[^/]+\/navigation\/projects(?:\/|$)/.test(path) ? 'navigation-order'
+    : path?.startsWith('/assets/') ? 'asset' : path?.endsWith('/transcript-snapshot') ? 'snapshot' : 'other';
+  const code = error instanceof Error && 'code' in error && typeof error.code === 'string' && diagnosticTransportCodes.has(error.code)
+    ? error.code : undefined;
+  console.warn(JSON.stringify({ message: 'Pi Web upstream failure', hop: 'container-host', requestId,
+    operation, kind, stage, cause, status, transportCode: code, ...(cause === 'http-status' && { rootCause: 'unknown' }) }));
+}
+
 function send(res: ServerResponse, code: number, data: object, headers: http.OutgoingHttpHeaders = {}): void {
   res.writeHead(code, { ...headers, 'content-type': 'application/json', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(data));
@@ -238,7 +252,19 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     const receivedAt = performance.now();
     const url = route(req);
     const origin = publicOrigin(req);
-    if (!url || !origin) { send(res, 409, { error: 'Pi workspace unavailable' }); return; }
+    const logPath = url && browserPath(url.pathname);
+    let failureLogged = false;
+    const report = (stage: string, cause: string, status?: number, error?: unknown) => {
+      failureLogged = true;
+      logProxyFailure(req, logPath, stage, cause, status, error);
+    };
+    res.once('finish', () => {
+      if (!failureLogged && res.statusCode >= 400) report('host-response', 'http-status', res.statusCode);
+    });
+    if (!url || !origin) {
+      report('host-admission', !url ? 'attachment-or-path-rejected' : 'origin-unavailable', 409);
+      send(res, 409, { error: 'Pi workspace unavailable' }); return;
+    }
     const path = browserPath(url.pathname);
     if (path === '/_switch' || path === '/_cancel') {
       if (req.url?.startsWith(appPrefix)) { send(res, 409, { error: 'Pi workspace unavailable' }); return; }
@@ -529,6 +555,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
           ? 'SAMEORIGIN' : 'DENY';
       }
       const status = result.statusCode;
+      if (status >= 400) report('stock-response', 'http-status', status);
       const ok = status >= 200 && status < 300;
       if (privateSave) {
         // After Submit dispatch an HTTP error alone cannot settle the write.
@@ -622,13 +649,16 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
       if (!detachedDeadlineReached && writerUncertainty && dispatched && !upstreamSettled && !startup?.aborted) {
         runtime.markWebRequestUnconfirmed();
       }
+      const code = error instanceof Error && 'code' in error ? error.code : undefined;
+      const cause = startup?.aborted || detachedDeadlineReached ? 'cancelled'
+        : privateDeadline?.aborted ? 'timeout'
+        : code === 'ECONNREFUSED' || code === 'ECONNRESET' || code === 'EPIPE' ? 'connection'
+        : 'unclassified';
+      const stage = !dispatched ? 'before-stock-dispatch' : stockHeadersReceived ? 'after-stock-headers' : 'awaiting-stock-headers';
+      if (cause !== 'cancelled' && !res.destroyed) {
+        report(stage, cause === 'unclassified' ? 'unknown' : cause, res.headersSent ? res.statusCode : 503, error);
+      } else if (cause === 'cancelled') failureLogged = true;
       if (!res.destroyed && !res.headersSent) {
-        const code = error instanceof Error && 'code' in error ? error.code : undefined;
-        const cause = startup?.aborted || detachedDeadlineReached ? 'cancelled'
-          : privateDeadline?.aborted ? 'timeout'
-          : code === 'ECONNREFUSED' || code === 'ECONNRESET' || code === 'EPIPE' ? 'connection'
-          : 'unclassified';
-        const stage = !dispatched ? 'before-stock-dispatch' : stockHeadersReceived ? 'after-stock-headers' : 'awaiting-stock-headers';
         send(res, 503, { error: 'Chat service unavailable' }, { 'x-codeflare-pi-web-failure': cause,
           ...(endpoint === 'abort' && req.method === 'POST' && { 'x-codeflare-pi-web-stop-stage': stage }) });
       } else res.destroy();
@@ -679,6 +709,7 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     }
     if (!url || !origin || !path || (!runtime.ready && !runtime.opening) || !runtime.handoff.permits('chat', 'read') || !isScoped(path, url)
       || !/^\/api\/(?:events|sessions\/(?:events|[^/]+\/events))$/.test(path)) {
+      logProxyFailure(req, path, 'websocket-admission', 'attachment-or-route-rejected', 409);
       socket.end('HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n'); return;
     }
     const startup = runtime.chatStartupSignal;
@@ -693,7 +724,10 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     let upgraded = false;
     ws.once('close', () => { sockets.delete(ws); if (!upgraded) socket.destroy(); });
     socket.once('close', () => ws.terminate());
-    ws.once('error', () => socket.destroy());
+    ws.once('error', error => {
+      if (current() && !socket.destroyed) logProxyFailure(req, path, upgraded ? 'websocket-stream' : 'websocket-handshake', 'unknown', undefined, error);
+      socket.destroy();
+    });
     ws.once('open', () => {
       if (socket.destroyed || !current()) { ws.terminate(); socket.destroy(); return; }
       wss.handleUpgrade(req, socket, head, client => {

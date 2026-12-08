@@ -1364,7 +1364,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 - The first dispatch of a writer-opening Chat read or session mutation uses a fresh socket, and neither operation is replayed. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: host/__tests__/session-wire-protocol.test.js (recovers passive reads and sends writer requests once on a fresh socket) -->
 - After a pre-header reset on a reused socket, retry only a static asset or unread catalog GET once on a fresh socket; a failed passive unread GET does not create writer uncertainty. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: host/__tests__/session-wire-protocol.test.js (recovers passive reads and sends writer requests once on a fresh socket) -->
 - Do not log raw errors, child output, profile data, or response bodies.
-- General proxy failures log only category, bounded cause, and dispatch duration; expected cancellations are excluded and the private header is not exposed. [REQ-AGENT-318](#req-agent-318-chat-stop-failure-diagnostics) owns the Stop-specific exception. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (logs a bounded private Chat failure without disclosing its diagnostic header) -->
+- General proxy failures use [bounded Vibe diagnostics](#req-agent-328-vibe-failure-diagnostics); [REQ-AGENT-318](#req-agent-318-chat-stop-failure-diagnostics) retains the Stop-specific response metadata.
 - Use `snapshot` as the request category for machine-local transcript-snapshot warnings. For buffered replies, classify a private deadline as `timeout` even after upstream headers arrive, provided downstream headers have not been sent.
 - Successful GET timing logs contain only request category and separate durations for authentication, session eligibility, and authorized dispatch through receipt of response headers. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (reports bounded proxy timings only for a successful authorized document) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (samples successful stock GETs but does not time non-success responses) -->
 
@@ -1375,6 +1375,30 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Verification:** Automated: [Handoff coordinator](../../host/__tests__/pi-web-handoff.test.js), [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Stock service smoke](../../scripts/ci/smoke-pi-web-services.mjs), [Worker proxy](../../src/__tests__/routes/pi-web-auth-chain.test.ts), [Host wire protocol](../../host/__tests__/session-wire-protocol.test.js)
 
 **Status:** Planned
+
+---
+
+### REQ-AGENT-328: Vibe failure diagnostics
+
+**Intent:** Make embedded Vibe proxy failures explainable through Cloudflare logs without adding diagnostic text to Chat.
+
+**Applies To:** Operator
+
+**Acceptance Criteria:**
+
+1. Worker and Durable Object proxy failures log the observed hop, stage, safe category, operation, and available HTTP status or bounded transport evidence. The forwarded opaque request ID joins related failure records. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: src/container/index.ts::logFailure --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (correlates a failed navigation read with the private hop without logging its URL or response body) --> <!-- @test: src/__tests__/container/index.test.ts (reports Stop failure at the %s boundary without starting a writer) -->
+2. The container Host logs failed stock responses or dispatches with the same request ID, stage, and available status or transport code. It does not replay a failed writer request. <!-- @impl: host/src/pi-web-proxy.ts::logProxyFailure --> <!-- @test: host/__tests__/session-wire-protocol.test.js (recovers passive reads and sends writer requests once on a fresh socket) -->
+3. An embedded navigation-order fetch rejection can send a bounded same-origin diagnostic correlated to the original attempt. The Worker logs the reported rejection and leaves the root cause unknown if not observed. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebNavigationDiagnostics --> <!-- @impl: src/routes/pi-web.ts::reportBrowserDiagnostic --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (records authenticated browser navigation failures without forwarding diagnostics or accepting arbitrary data) -->
+
+**Constraints:** Do not log request content, raw errors, URLs, credentials, or user/workspace IDs. Keep the notification bar, authorization, and request semantics unchanged. Browser reports are best effort and do not replay requests. Exclude expected cancellations from general failure warnings.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
+
+**Verification:** Automated: [Worker proxy](../../src/__tests__/routes/pi-web-auth-chain.test.ts), [Durable Object proxy](../../src/__tests__/container/index.test.ts), [Host wire protocol](../../host/__tests__/session-wire-protocol.test.js), [Packaged browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs)
+
+**Status:** Implemented
 
 ---
 
