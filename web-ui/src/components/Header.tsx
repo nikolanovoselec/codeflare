@@ -65,6 +65,7 @@ const Header: Component<HeaderProps> = (props) => {
   const [showUserMenu, setShowUserMenu] = createSignal(false);
   const [profileEmail, setProfileEmail] = createSignal<HTMLDivElement>();
   const [userMenuPos, setUserMenuPos] = createSignal({ top: 0, right: 0, sheet: false });
+  const [headerEntryEnabled, setHeaderEntryEnabled] = createSignal(true);
   const profileSheetOpen = () => showUserMenu() && userMenuPos().sheet;
   const [gravatarOk, setGravatarOk] = createSignal(false);
   // Probe Gravatar existence once via fetch (no <img onError> console noise).
@@ -82,7 +83,11 @@ const Header: Component<HeaderProps> = (props) => {
     const update = () => {
       const emailHeight = email?.parentElement
         ? email.offsetHeight + (Number.parseFloat(getComputedStyle(email.parentElement).rowGap) || 0) : 0;
-      if (userMenuRef) setUserMenuPos(measureProfileMenu(userMenuRef, emailHeight));
+      if (!userMenuRef) return;
+      const position = measureProfileMenu(userMenuRef, emailHeight);
+      // A transformed header traps fixed descendants. Do not replay entry when the sheet closes.
+      if (position.sheet) setHeaderEntryEnabled(false);
+      setUserMenuPos(position);
     };
     update();
     window.addEventListener('resize', update);
@@ -157,7 +162,7 @@ const Header: Component<HeaderProps> = (props) => {
   });
 
   return (
-    <header ref={headerRef} class="header animate-fadeInUp" classList={{ 'header-with-workspace-mode': !!props.workspaceMode, 'header--profile-sheet-open': profileSheetOpen() }} data-header-fits={headerFits()}>
+    <header ref={headerRef} class="header" classList={{ 'animate-fadeInUp': headerEntryEnabled(), 'header-with-workspace-mode': !!props.workspaceMode, 'header--profile-sheet-open': profileSheetOpen() }} data-header-fits={headerFits()}>
       <div classList={{ 'header-navigation': !!props.workspaceMode, 'header-navigation--contents': !props.workspaceMode }}>
       {/* Logo */}
       <div

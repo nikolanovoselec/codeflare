@@ -1107,21 +1107,26 @@ try {
       backgroundButton.textContent = 'Background action';
       let activations = 0;
       backgroundButton.onclick = () => { activations++; };
-      outside.addEventListener('click', () => wrapper.remove());
+      outside.addEventListener('click', () => {
+        wrapper.remove();
+        header.classList.remove('header--profile-sheet-open');
+      });
       header.style.animationDelay = '-100ms';
       header.style.animationPlayState = 'paused';
       header.classList.add('animate-fadeInUp');
       if (doc.defaultView.getComputedStyle(header).transform === 'none') {
         throw Error('Profile fixture must start during the transformed Header entry');
       }
+      header.classList.remove('animate-fadeInUp');
       header.classList.add('header--profile-sheet-open');
+      const sheetAction = sheet.querySelector('button');
       const hit = (element, fraction = 0.5) => {
         const box = element.getBoundingClientRect();
         return doc.elementFromPoint(box.left + box.width / 2, box.top + box.height * fraction);
       };
       for (const [label, target, expected, fraction] of [
         ['Chat frame', frame, outside, 0.25], ['Profile trigger', trigger, trigger],
-        ['sheet action', sheet.querySelector('button'), sheet], ['banner action', backgroundButton, outside],
+        ['sheet action', sheetAction, sheetAction], ['banner action', backgroundButton, outside],
       ]) {
         const actual = hit(target, fraction);
         if (!expected.contains(actual)) {
@@ -1132,7 +1137,10 @@ try {
       if (wrapper.isConnected || activations !== 0 || hit(backgroundButton) !== backgroundButton) {
         throw Error('A tap over a workspace action must dismiss Profile without activating that action');
       }
-      header.classList.remove('animate-fadeInUp', 'header--profile-sheet-open');
+      const closedStyle = doc.defaultView.getComputedStyle(header);
+      if (closedStyle.animationName !== 'none' || closedStyle.transform !== 'none' || closedStyle.opacity !== '1') {
+        throw Error('Closing Profile must not replay Header entry');
+      }
       header.style.removeProperty('animation-delay');
       header.style.removeProperty('animation-play-state');
       background.remove();
