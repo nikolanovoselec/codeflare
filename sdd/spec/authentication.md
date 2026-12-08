@@ -514,7 +514,7 @@ None.
 1. An outside tap dismisses the sheet without activating the underlying target, including over embedded Chat and workspace banners, even when Profile opens during Header entry. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @impl: web-ui/src/styles/header.css::.header-profile-dismiss-surface --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyProfileDismissalLayer) -->
 2. Inside taps leave the sheet open unless the action itself closes it. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) -->
 3. The Profile button still toggles the sheet. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) -->
-4. Closing the sheet does not replay Header entry. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyProfileDismissalLayer) -->
+4. Closing the sheet does not replay Header entry. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) -->
 
 **Constraints:** Preserve the anchored desktop dropdown and existing account actions.
 

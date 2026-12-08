@@ -162,10 +162,32 @@ const Header: Component<HeaderProps> = (props) => {
     document.removeEventListener('mousedown', handleClickOutside);
   });
 
+  const dismissProfileSheet = () => {
+    setShowUserMenu(false);
+    userButtonRef?.focus();
+  };
+  const focusProfileSheet = (sheet: HTMLDivElement) => {
+    queueMicrotask(() => {
+      if (!sheet.isConnected || !profileSheetOpen()) return;
+      for (const action of sheet.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)')) {
+        if (action.tabIndex < 0 || action.closest('[hidden], [inert]')) continue;
+        action.focus();
+        if (document.activeElement === action) break;
+      }
+    });
+  };
+
   // Keep the existing account links delegated to the router in either placement.
-  const profileMenu = () => (
+  const profileMenu = (sheet = false) => (
     <div class="header-user-dropdown header-user-dropdown--profile" data-testid="header-user-dropdown"
-      classList={{ 'header-user-dropdown--sheet': userMenuPos().sheet }}
+      classList={{ 'header-user-dropdown--sheet': sheet }}
+      ref={element => { if (sheet) focusProfileSheet(element); }}
+      onKeyDown={sheet ? event => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        dismissProfileSheet();
+      } : undefined}
       style={{ '--profile-menu-top': `${userMenuPos().top}px`, '--profile-menu-right': `${userMenuPos().right}px` }}>
       <Show when={props.userName}>{email => (
         <div class="header-user-email" ref={element => {
@@ -339,8 +361,8 @@ const Header: Component<HeaderProps> = (props) => {
               <Portal>
                 {/* Keep the sheet and its shield outside the workspace size container. */}
                 <div class="header-profile-dismiss-surface" data-testid="header-profile-dismiss-surface"
-                  aria-hidden="true" onClick={() => setShowUserMenu(false)} />
-                {profileMenu()}
+                  aria-hidden="true" onClick={dismissProfileSheet} />
+                {profileMenu(true)}
               </Portal>
             </Show>
           </Show>

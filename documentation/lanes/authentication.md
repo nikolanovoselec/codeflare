@@ -375,7 +375,7 @@ For [REQ-AUTH-016 AC3](../../sdd/spec/authentication.md#req-auth-016-header-user
 
 For [REQ-AUTH-028](../../sdd/spec/authentication.md#req-auth-028-workspace-profile-sheet-dismissal), tap unused space inside the sheet and confirm it stays open. With the sheet closed, confirm a harmless Chat control such as Events changes state, then restore it. With Profile open, tap the same control: the sheet must close and the control must stay unchanged. Reopen Profile and confirm the icon still toggles it closed.
 
-Record the banner and header-entry cases separately. Use the same baseline and dismissal check over a harmless banner control. For the entry case, open Profile while the header is entering, then tap the previously checked Chat control. Profile should close without activating it, and the header must not fade or shift again. Only exercise these cases where a safe target and the required state are observable; otherwise mark each unavailable case unverified.
+Record the banner and header-entry cases separately. Use the same baseline and dismissal check over a harmless banner control. For the entry case, open Profile while the header is entering, then tap the previously checked Chat control. Profile should close without activating it, and the header must not fade or shift again. Only exercise these cases where a safe target and the required state are observable. Record the browser engine and version, and mark each unexercised case unverified.
 
 ### Access redirect acceptance
 

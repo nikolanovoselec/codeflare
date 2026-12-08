@@ -410,23 +410,27 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
     expect(within(actions).queryByText(email)).not.toBeInTheDocument();
   });
 
-  it('dismisses the Profile sheet on its outside surface, not on clicks inside', () => {
+  it('dismisses the Profile sheet on its outside surface, not on clicks inside', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query === '(max-width: 640px)', media: query,
       addEventListener: vi.fn(), removeEventListener: vi.fn(),
     }));
     try {
-      render(() => <Header {...defaultSessionProps} />);
+      render(() => <div class="layout-workspace--chat" data-testid="profile-test-workspace"><Header {...defaultSessionProps} /></div>);
       const profile = screen.getByRole('button', { name: 'User menu' });
       const header = profile.closest('header');
+      const workspace = screen.getByTestId('profile-test-workspace');
       expect(header).toHaveClass('animate-fadeInUp');
-      fireEvent.click(profile);
+      profile.focus();
+      fireEvent.click(profile, { detail: 0 });
+      await Promise.resolve();
       const menu = screen.getByTestId('header-user-dropdown');
       const outside = screen.getByTestId('header-profile-dismiss-surface');
       expect(profile).toHaveAttribute('aria-expanded', 'true');
-      // The sheet and shield must escape the real Header's containing block.
-      expect(header).not.toContainElement(menu);
-      expect(header).not.toContainElement(outside);
+      expect(workspace).not.toContainElement(menu);
+      expect(workspace).not.toContainElement(outside);
+      const usage = within(menu).getByRole('link', { name: /usage/i });
+      expect(usage).toHaveFocus();
       expect(header).not.toHaveClass('animate-fadeInUp');
       fireEvent.click(within(menu).getByRole('group', { name: 'Account actions' }));
       expect(menu).toBeVisible();
@@ -435,6 +439,14 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
       expect(outside).not.toBeInTheDocument();
       expect(header).not.toHaveClass('animate-fadeInUp');
       expect(profile).toHaveAttribute('aria-expanded', 'false');
+      expect(profile).toHaveFocus();
+      fireEvent.click(profile, { detail: 0 });
+      await Promise.resolve();
+      const reopenedUsage = screen.getByTestId('header-user-dropdown-usage');
+      expect(reopenedUsage).toHaveFocus();
+      fireEvent.keyDown(reopenedUsage, { key: 'Escape' });
+      expect(screen.queryByTestId('header-user-dropdown')).not.toBeInTheDocument();
+      expect(profile).toHaveFocus();
       fireEvent.click(profile);
       expect(screen.getByTestId('header-user-dropdown')).toBeVisible();
       fireEvent.click(profile);
