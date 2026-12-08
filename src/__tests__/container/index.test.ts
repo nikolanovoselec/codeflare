@@ -1867,7 +1867,7 @@ describe('container DO class / REQ-SESSION-002 (one container per session) / REQ
         failure === 'missing token' ? 'container-not-ready' : failure === 'port' ? 'container-port' : 'container-authority',
       );
       if (failure === 'port') expect(instance.logger.warn).toHaveBeenCalledWith('Pi Web private port failure',
-        { hop: 'durable-object', requestId, kind: 'other', operation: 'POST', stage: 'dispatch-private-port',
+        { hop: 'durable-object', requestId, kind: 'stop', operation: 'POST', stage: 'dispatch-private-port',
           cause: 'unknown', status: 503, transportCode: undefined });
       expect(reachedPort).toBe(failure === 'port' || failure === 'revalidation');
       expect(cancelledResponse).toBe(failure === 'revalidation');

@@ -279,7 +279,7 @@ The Worker’s `Pi Web proxy timing` log separates authentication, session eligi
 
 When `info` logging is enabled, successful stock document GETs are logged and other successful stock GETs are sampled ([REQ-AGENT-283 AC7](../../sdd/spec/agents.md#req-agent-283-initial-chat-service-recovery)). <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest -->
 
-See [Trace Vibe proxy failures](terminal-and-ide.md#trace-vibe-proxy-failures) for failure warnings and correlation across Cloudflare logs. Expected cancellations emit no general proxy warning; browsers never receive the private Host header.
+See [Trace Vibe proxy failures](terminal-and-ide.md#trace-vibe-proxy-failures) for failure warnings and correlation across Cloudflare logs.
 
 [Stop 503 diagnostics](../../sdd/spec/agents.md#req-agent-318-chat-stop-failure-diagnostics) use a separate warning, including when a Stop is cancelled, with a bounded browser timing marker and request ID. See [the capture procedure](terminal-and-ide.md#check-desktop-and-mobile-layout).
 

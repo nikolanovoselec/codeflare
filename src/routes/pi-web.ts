@@ -39,6 +39,12 @@ async function browserCorrelation(scope: string, owner: string, hint: string): P
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+// Keep crypto failure local to diagnostics; never substitute the raw browser hint.
+async function tryBrowserCorrelation(scope: string, owner: string, hint: string): Promise<string | undefined> {
+  try { return await browserCorrelation(scope, owner, hint); }
+  catch { return undefined; }
+}
+
 function reportBrowserDiagnostic(data: z.infer<typeof BrowserDiagnostic>): void {
   const minute = Math.floor(Date.now() / 60_000);
   if (minute !== browserLogMinute) { browserLogMinute = minute; browserLogs = 0; }
@@ -144,7 +150,7 @@ const reportedCauses = new Set(['timeout', 'connection', 'unclassified', 'cancel
 /** Authenticated same-origin proxy; neither an app read nor an upgrade starts a container. */
 export async function handlePiWebRequest(request: Request, env: Env): Promise<Response> {
   const pathname = new URL(request.url).pathname;
-  const kind = piWebDiagnosticKind(pathname);
+  const kind = piWebDiagnosticKind(pathname, request.method);
   const evidence: ProxyEvidence = { requestId: crypto.randomUUID(), stage: 'admission' };
   const response = await dispatchPiWebRequest(request, env, evidence);
   const sid = piWebSessionId(pathname);
@@ -212,7 +218,8 @@ async function dispatchPiWebRequest(request: Request, env: Env, evidence: ProxyE
       const report = BrowserDiagnostic.safeParse((await readControlBody(authenticatedRequest)).value);
       if (!report.success) return new Response(null, { status: 400 });
       const scope = url.pathname.slice(0, -'_diagnostic'.length);
-      reportBrowserDiagnostic({ operation: report.data.operation, requestId: await browserCorrelation(scope, bucketName, report.data.requestId) });
+      const requestId = await tryBrowserCorrelation(scope, bucketName, report.data.requestId);
+      if (requestId) reportBrowserDiagnostic({ operation: report.data.operation, requestId });
       return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
     }
     let controlBody: Uint8Array<ArrayBuffer> | undefined;
@@ -257,7 +264,9 @@ async function dispatchPiWebRequest(request: Request, env: Env, evidence: ProxyE
     const headers = forwardHeaders(authenticatedRequest, url, generation, upgrade);
     const scopedNavigation = /^(g\/[1-9][0-9]*\/a\/[a-f0-9-]{36}\/)api\/machines\/[^/]+\/navigation\/projects(?:\/|$)/.exec(path);
     const hint = scopedNavigation && piWebDiagnosticId(request.headers.get(PI_WEB_REQUEST_ID));
-    if (scopedNavigation && hint) evidence.requestId = await browserCorrelation(prefix + scopedNavigation[1], bucketName, hint);
+    if (scopedNavigation && hint) {
+      evidence.requestId = await tryBrowserCorrelation(prefix + scopedNavigation[1], bucketName, hint) ?? evidence.requestId;
+    }
     headers.set(PI_WEB_REQUEST_ID, evidence.requestId);
     // Control reads consumed the original stream; rebuild with exactly those bytes.
     if (controlBody) headers.delete('Content-Length');

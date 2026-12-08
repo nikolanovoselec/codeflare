@@ -328,9 +328,66 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
         { requestId, hop: 'worker', kind: 'navigation-order', operation: 'GET', stage: 'upstream-response',
           cause: 'http-status', status: 502, rootCause: 'unknown', dispatchMs: expect.any(Number) },
       ]);
+      const secondScope = `${APP}a/97146664-64e9-4bf8-9835-ecc840abd784/`;
+      expect((await handlePiWebRequest(request(secondScope + '_diagnostic', { body }), env)).status).toBe(204);
+      expect(ingress).toHaveLength(1);
+      const second = await handlePiWebRequest(request(secondScope + 'api/machines/local/navigation/projects',
+        { headers: { [header]: hint } }), env);
+      expect(second.status).toBe(502);
+      const secondId = ingress[1]?.request.headers.get(header);
+      expect(secondId).toMatch(/^[a-f0-9-]{36}$/);
+      expect(secondId).not.toBe(hint);
+      expect(secondId).not.toBe(requestId);
+      expect(logs.slice(3).map(record => [record.hop, record.requestId])).toEqual([['browser', secondId], ['worker', secondId]]);
       expect(logs[0].requestId).not.toBe(requestId);
       expect(JSON.stringify(logs)).not.toContain(hint);
       expect(JSON.stringify(logs)).not.toContain('private');
+    } finally { setLogLevel('silent'); warn.mockRestore(); }
+  });
+
+  it('forwards a navigation PUT once with its original bytes when optional correlation fails', async () => {
+    const path = `${APP}a/${ATTEMPT}/api/machines/local/navigation/projects`;
+    const body = '{ "ids": ["fixture-project"], "revision": 3 }';
+    const header = 'x-codeflare-vibe-request-id';
+    const originalDigest = crypto.subtle.digest.bind(crypto.subtle);
+    const digest = vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (algorithm, bytes) => {
+      if (ArrayBuffer.isView(bytes) && new TextDecoder().decode(bytes).startsWith('["vibe-diagnostic-v1",')) {
+        throw new Error('fixture correlation failure');
+      }
+      return originalDigest(algorithm, bytes);
+    });
+    try {
+      upstreamStatus = 409;
+      const response = await handlePiWebRequest(new Request(ORIGIN + path, { method: 'PUT', body, headers: {
+        Origin: ORIGIN, Cookie: cookie, 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', [header]: ATTEMPT,
+      } }), env);
+      expect(response.status).toBe(409);
+      expect(await response.text()).toBe('pi-web private port');
+      expect(ingress).toHaveLength(1);
+      const forwarded = ingress[0].request;
+      expect(forwarded.method).toBe('PUT');
+      expect(await forwarded.text()).toBe(body);
+      expect(forwarded.headers.get(header)).toMatch(/^[a-f0-9-]{36}$/);
+      expect(forwarded.headers.get(header)).not.toBe(ATTEMPT);
+    } finally { digest.mockRestore(); }
+  });
+
+  it('classifies a non-503 Stop refusal without changing the response or retrying', async () => {
+    const logs: unknown[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((output: string) => {
+      if (output.includes('Pi Web proxy failure')) logs.push(JSON.parse(output).data);
+    });
+    setLogLevel('warn');
+    try {
+      upstreamStatus = 409;
+      const path = `${APP}a/${ATTEMPT}/api/machines/local/sessions/private-fixture-id/abort`;
+      const response = await handlePiWebRequest(request(path, { body: {} }), env);
+      expect(response.status).toBe(409);
+      expect(await response.text()).toBe('pi-web private port');
+      expect(response.headers.has('Server-Timing')).toBe(false);
+      expect(response.headers.has('X-Request-ID')).toBe(false);
+      expect(ingress).toHaveLength(1);
+      expect(logs).toEqual([expect.objectContaining({ hop: 'worker', kind: 'stop', operation: 'POST', status: 409 })]);
     } finally { setLogLevel('silent'); warn.mockRestore(); }
   });
 

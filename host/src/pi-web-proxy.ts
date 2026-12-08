@@ -33,7 +33,8 @@ function logProxyFailure(req: IncomingMessage, path: string | undefined, stage: 
   const id = req.headers['x-codeflare-vibe-request-id'];
   const requestId = typeof id === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id) ? id : undefined;
   const operation = req.method && ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? req.method : 'other';
-  const kind = path && /^\/api\/(?:machines\/[^/]+\/)?navigation\/projects(?:\/|$)/.test(path) ? 'navigation-order'
+  const kind = operation === 'POST' && path && /^\/api\/sessions\/[^/]+\/abort$/.test(path) ? 'stop'
+    : path && /^\/api\/(?:machines\/[^/]+\/)?navigation\/projects(?:\/|$)/.test(path) ? 'navigation-order'
     : path?.startsWith('/assets/') ? 'asset' : path?.endsWith('/transcript-snapshot') ? 'snapshot' : 'other';
   const code = error instanceof Error && 'code' in error && typeof error.code === 'string' && diagnosticTransportCodes.has(error.code)
     ? error.code : undefined;

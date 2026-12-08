@@ -310,10 +310,18 @@ it('logs a stock WebSocket rejection and closes without leaking the response', {
   const records = [];
   t.mock.method(console, 'warn', output => records.push(JSON.parse(output)));
   const requestId = '97146664-64e9-4bf8-9835-ecc840abd784';
-  const client = new WebSocket('ws://' + host + app + '/api/events', { headers: { ...headers, 'x-codeflare-vibe-request-id': requestId } });
+  const wire = [];
+  const client = new WebSocket('ws://' + host + app + '/api/events', {
+    headers: { ...headers, 'x-codeflare-vibe-request-id': requestId },
+    finishRequest(request) {
+      request.once('socket', socket => socket.on('data', chunk => wire.push(chunk)));
+      request.end();
+    },
+  });
   client.on('error', () => {});
   const code = await new Promise(resolve => client.once('close', resolve));
   assert.equal(code, 1006);
+  assert.equal(Buffer.concat(wire).length, 0, 'the rejected private response must not be sent downstream');
   assert.deepEqual(records, [{ message: 'Pi Web upstream failure', hop: 'container-host', requestId,
     operation: 'GET', kind: 'other', stage: 'websocket-handshake', cause: 'http-status', status: 403, rootCause: 'unknown' }]);
 });

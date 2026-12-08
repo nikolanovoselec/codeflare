@@ -1434,7 +1434,7 @@ export class container extends Container<Env> implements ContainerEnvState {
       const transport = piWebTransportEvidence(error);
       this.logger.warn('Pi Web private port failure', { hop: 'durable-object',
         requestId: piWebDiagnosticId(request.headers.get(PI_WEB_REQUEST_ID)),
-        kind: piWebDiagnosticKind(url.pathname), operation: piWebDiagnosticOperation(request.method),
+        kind: piWebDiagnosticKind(url.pathname, request.method), operation: piWebDiagnosticOperation(request.method),
         stage, cause, status, transportCode: transport.transportCode });
     };
     const unavailable = (cause: 'container-not-ready' | 'container-authority' | 'container-port') => new Response('Existing container unavailable', {

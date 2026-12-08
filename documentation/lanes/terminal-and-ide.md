@@ -253,7 +253,8 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - With Codeflare active, open slash commands, model, reasoning, and touch attachment menus over text. In DevTools, verify popup `background-color` alpha is `0.8` and panel, label, and icon opacity is `1` ([REQ-AGENT-297](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - Open a long multi-select questionnaire at phone, tablet, and desktop sizes. The focused answer field should match the Chat theme’s base RGB with alpha `1` ([REQ-AGENT-327 AC1](../../sdd/spec/agents.md#req-agent-327-vibe-active-questionnaire-input)).
 - <a id="questionnaire-focused-resize"></a> Open a long questionnaire after scrollable chat history. Focus the answer before the phone keyboard opens or before shortening the tablet or desktop viewport ([REQ-AGENT-327 AC2](../../sdd/spec/agents.md#req-agent-327-vibe-active-questionnaire-input)).
-- On a phone, keep the real keyboard open. At each size, check that the field, typed text, and buttons are unobstructed. Note the transcript position, scroll only the question, then verify the controls remain unobstructed and the transcript position is unchanged.
+- With the phone keyboard open or the wider viewport shortened, verify you can focus the field, see typed text, and reach Cancel and Send without activating them. Note the transcript position.
+- Scroll only the question. Verify it moved, the transcript stayed put, and the field and both buttons remain reachable.
 - In separate disposable runs, verify Cancel closes without submitting the draft and Send closes with the entered answer shown once.
 - Open a file in **Files** and enlarge an image over a busy conversation. Verify each preview frame has background alpha `0.8` without fading its image, text, or controls ([REQ-AGENT-297 AC2](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - Open the upload confirmation without submitting, then cancel it. Its background should have alpha `0.8`, with fully opaque text and controls ([REQ-AGENT-297 AC3](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
@@ -391,9 +392,10 @@ If an authorized fixture confirms that a late answer reached Pi, verify the same
 
 #### Trace Vibe proxy failures
 
-In Cloudflare logs, filter for `Pi Web proxy failure`, `Pi Web private port failure`, `Pi Web upstream failure`, `Pi Web browser failure`, or `Pi Web Stop failed`. Match available Worker, Durable Object, and container Host records by `requestId`. Use `stage`, `status`, and `transportCode` as observed evidence, not as proof of the root cause.
-
-`Pi Web browser failure` records a navigation load/save rejected by fetch. Missing or partial log matches leave the unrecorded hops and cause unconfirmed. Reports are best effort; they cannot be delivered while the reporting path is unreachable. The notification bar is unchanged ([REQ-AGENT-328](../../sdd/spec/agents.md#req-agent-328-vibe-failure-diagnostics)).
+- Join available Worker, Durable Object, and Host failure records by the opaque log-side `requestId`, not a browser hint. Missing or partial matches leave the unrecorded hops and cause unconfirmed ([REQ-AGENT-328](../../sdd/spec/agents.md#req-agent-328-vibe-failure-diagnostics)).
+- `Pi Web browser failure` is a best-effort report of a recognized navigation fetch rejection, not an observed HTTP status. It cannot reach the logs while the reporting path is unreachable. <!-- @impl: src/routes/pi-web.ts::reportBrowserDiagnostic -->
+- For `Pi Web proxy failure`, `Pi Web private port failure`, and `Pi Web upstream failure`, compare `stage`, `status`, and `transportCode`. Host `navigation-order` and `websocket-handshake` statuses describe the stock response, not necessarily what the browser received. <!-- @impl: host/src/pi-web-proxy.ts::logProxyFailure -->
+- For `Pi Web Stop failed`, use the request ID from the [Stop 503 capture procedure](#check-desktop-and-mobile-layout). Keep diagnostic evidence in Cloudflare logs; the notification bar is unchanged ([REQ-AGENT-318](../../sdd/spec/agents.md#req-agent-318-chat-stop-failure-diagnostics)).
 
 #### Check stale frames and native questions
 
