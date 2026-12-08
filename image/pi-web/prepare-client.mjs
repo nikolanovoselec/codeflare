@@ -149,7 +149,10 @@ function patchPiWebMessageActions(source) {
   const userSide = 'this.closest(`article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire))`)';
   const sideHeight = 'g[`max-height`]=p(u-c),i?g.left';
   const sideTop = 'g.top=p(f(r.bottom-(n?.getBoundingClientRect().height??0),c,u-(n?.getBoundingClientRect().height??0))),g}';
+  // Embedded Chat cannot create native forks under its bound writer.
+  const cloneAction = '{...t,id:`message.fork`,get title()';
   return replaceReviewed(source, [
+    [cloneAction, '{...t,id:`message.fork`,visible:e=>!location.pathname.startsWith(`/api/pi-web/`)&&t.visible(e),get title()'],
     [placement, 'options:document.documentElement.hasAttribute(`data-codeflare-vibe-events`)&&' + conversationMenu + '?'
       + '{placement:' + userSide + '?(getComputedStyle(this.trigger).direction===`rtl`?`below-end`:`below-start`):`inline-start-end`,'
       + 'codeflareAbove:!0,padding:8}:' + placement.slice('options:'.length)],

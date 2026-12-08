@@ -237,7 +237,6 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - Confirm the composer and controls stay reachable without a second page scrollbar at rest, with the mobile keyboard open, and with browser zoom.
 - Confirm the regular Dashboard, startup, and Code/Terminal layouts are unchanged. On returning to the same running Chat from Dashboard, confirm it reappears in the panel without reloading.
 - For [Vibe resume](../../sdd/spec/agents.md#req-agent-319-embedded-chat-skips-background-terminal-reads), background Vibe with DevTools Network open and return to it. First observe the bound Chat transcript refresh in Network. Then confirm there are no `terminal.list-runs` requests. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebStartupReads -->
-- Repeat in standalone Pi Web as a positive control for the Terminal lookup.
 - If [**Stop**](../../sdd/spec/agents.md#req-agent-318-chat-stop-failure-diagnostics) returns 503, record its UTC time, `cf-ray`, and any `X-Request-ID` and `Server-Timing` response headers. Do not replay an unconfirmed Stop.
 - If present, match `X-Request-ID` to `Pi Web Stop failed` in that Worker’s logs. If sampling omitted the warning, `pi-web-stop` (when present) gives the failure category, stage, and dispatch duration when known. <!-- @impl: src/routes/pi-web.ts::reportStopFailure -->
 - For [REQ-AGENT-282 AC3](../../sdd/spec/agents.md#req-agent-282-stock-pi-chat-navigation-and-footer-defaults), verify context usage remains visible without cumulative input/output token totals or a USD amount.
