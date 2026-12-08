@@ -1775,20 +1775,19 @@ For managed Impeccable update suppression ([REQ-AGENT-181 AC6](../../sdd/spec/ag
 In an image with the managed launcher and pinned binary, use a temporary directory to test a cached newer release. Run from the repository root:
 
 ```sh
-launcher="$PWD/preseed/agents/pi/skills/impeccable/scripts/impeccable"
-work=$(mktemp -d)
 (
-  cd "$work" || exit 1
+  set -eu
+  launcher="$PWD/preseed/agents/pi/skills/impeccable/scripts/impeccable"
+  work=$(mktemp -d) || exit 1
+  trap 'rm -rf -- "$work"' EXIT
+  cd "${work:?}" || exit 1
   printf '{"lastCheck":%s000,"latestVersion":"999.0.0"}\n' "$(date +%s)" > baseline.json
   cp baseline.json update.json
-  IMPECCABLE_UPDATE_CACHE="$work/update.json" "$launcher" context > output &&
+  IMPECCABLE_UPDATE_CACHE="$PWD/update.json" "$launcher" context > output &&
     grep -q '^RESOLVED_CONTEXT:' output &&
     ! grep -q 'UPDATE_AVAILABLE' output &&
     cmp baseline.json update.json
 )
-result=$?
-rm -rf -- "$work"
-test "$result" -eq 0
 ```
 
 Expect normal context, no update notice, and an unchanged cache. This probe does not test unrelated account or network operations.

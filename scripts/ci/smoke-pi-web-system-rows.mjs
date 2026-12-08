@@ -236,9 +236,11 @@ try {
             await setDisclosure(false);
             const style = getComputedStyle(summary);
             const arrow = getComputedStyle(summary, '::before');
-            if (arrow.content === 'none' || arrow.visibility !== 'visible' || parseFloat(arrow.borderInlineStartWidth) <= 0
-                || arrow.borderInlineStartColor === 'rgba(0, 0, 0, 0)') throw Error(label + ' must show a collapsed arrow');
+            if (arrow.content === 'none' || arrow.display === 'none' || arrow.visibility !== 'visible'
+                || Number(arrow.opacity) <= 0 || parseFloat(arrow.borderInlineStartWidth) <= 0
+                || color(arrow.borderInlineStartColor).endsWith(',0')) throw Error(label + ' must show a collapsed arrow');
             if (getComputedStyle(heading).fontSize !== '14px' || style.borderLeftStyle !== 'solid' || parseFloat(style.borderLeftWidth) < 1
+                || color(style.borderLeftColor).endsWith(',0')
                 || summary.getBoundingClientRect().width >= group.getBoundingClientRect().width
                 || getComputedStyle(group).backgroundColor !== 'rgba(0, 0, 0, 0)') {
               throw Error(label + ' must use a compact outlined disclosure, not a full-width bar');

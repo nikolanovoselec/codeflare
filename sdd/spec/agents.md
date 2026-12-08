@@ -2135,9 +2135,13 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. Events start hidden in embedded Vibe. The header button uses MDI flip-vertical and matches the Todo, Loop, and Goal buttons in its inactive and accented active states. It toggles Events in place, immediately left of the Files chevron or at the right edge when the chevron is absent. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateEventsToggle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventsToggle) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-2. A collapsed Events group uses a compact outlined disclosure with a visible label and chevron. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group:not([open]) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) -->
+1. Events start hidden in embedded Vibe. The header button shows or hides them in place. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateEventsToggle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventsToggle) -->
+2. Collapsed Events and Live events use compact outlined disclosures with visible labels and chevrons. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group:not([open]) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) -->
 3. Notifications start collapsed in embedded Vibe. The stock disclosure and automatic reveal of newly observed errors still work. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebActivityPresentation --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeNotificationsDefault) -->
+4. The Events button uses MDI flip-vertical and matches Todo, Loop, and Goal in its inactive and accented active states. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-events-toggle --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+5. The button sits immediately left of the Files chevron, or at the right edge without it. It keeps keyboard focus if resizing removes the chevron. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateEventsToggle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+6. With Events visible, Live events open automatically on a fresh tool turn and can be collapsed and reopened. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+7. Collapsed branch and compaction groups retain their stock summary labels. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebActivityPresentation --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventsToggle) -->
 
 **Constraints:** Preserve the [expanded group](#req-agent-321-vibe-transcript-speaker-presentation) and [running-tool badge](#req-agent-322-vibe-text-size) presentation. Do not change standalone Pi Web, notification delivery, or stored transcript data.
 
