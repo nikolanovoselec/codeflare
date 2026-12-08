@@ -235,7 +235,8 @@ try {
           try {
             await setDisclosure(false);
             const visibility = { opacityProperty: true, visibilityProperty: true };
-            if (!summary.checkVisibility(visibility) || !heading.checkVisibility(visibility)) {
+            if (!summary.checkVisibility(visibility) || !heading.checkVisibility(visibility)
+                || color(getComputedStyle(heading).color).endsWith(',0')) {
               throw Error(label + ' must show its collapsed control and label');
             }
             const style = getComputedStyle(summary);
@@ -2411,7 +2412,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   }
 
   progress.step = 'review triage and questionnaire history';
-  await verifyVisibleReviewTriage();
+  await runSeparately('review triage and questionnaire history', verifyVisibleReviewTriage);
   async function verifyVisibleReviewTriage() {
     const saved = await mkdtemp(join(tmpdir(), 'pi-web-questionnaire-'));
     reviewTriageFixture = true;
@@ -2969,7 +2970,7 @@ try {
       arm();
     });
     const runSeparately = async (name, check, budget) => {
-      // Preserve the remaining interaction budget while the added composer case runs.
+      // Preserve the remaining interaction budget while the separate phase runs.
       clearTimeout(deadline);
       remaining -= performance.now() - startedAt;
       await runPhase(name, check, budget);
