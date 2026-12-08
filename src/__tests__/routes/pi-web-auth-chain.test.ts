@@ -350,8 +350,10 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
     const body = '{ "ids": ["fixture-project"], "revision": 3 }';
     const header = 'x-codeflare-vibe-request-id';
     const originalDigest = crypto.subtle.digest.bind(crypto.subtle);
+    let correlationRejected = false;
     const digest = vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (algorithm, bytes) => {
       if (ArrayBuffer.isView(bytes) && new TextDecoder().decode(bytes).startsWith('["vibe-diagnostic-v1",')) {
+        correlationRejected = true;
         throw new Error('fixture correlation failure');
       }
       return originalDigest(algorithm, bytes);
@@ -361,6 +363,7 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
       const response = await handlePiWebRequest(new Request(ORIGIN + path, { method: 'PUT', body, headers: {
         Origin: ORIGIN, Cookie: cookie, 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', [header]: ATTEMPT,
       } }), env);
+      expect(correlationRejected, 'the scoped digest fault must actually fire').toBe(true);
       expect(response.status).toBe(409);
       expect(await response.text()).toBe('pi-web private port');
       expect(ingress).toHaveLength(1);

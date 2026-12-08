@@ -339,7 +339,8 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
   let unavailableAttempts = 0;
   let uncertain = false;
   let promptAttempts = 0;
-  let abortAttempts = 0;
+  const stopDispatches = [];
+  let refuseStop = false;
   let unreadUnavailable = false;
   let losePromptAck = false;
   t.mock.method(http, 'request', (options, receive) => {
@@ -355,7 +356,15 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
       }
       if (options.path.endsWith('/prompt')) promptAttempts++;
       const abort = options.path.endsWith('/abort');
-      if (abort) abortAttempts++;
+      if (abort) {
+        stopDispatches.push(options.method);
+        if (refuseStop) {
+          const response = Object.assign(new PassThrough(), { statusCode: 409, headers: { 'content-type': 'text/plain' } });
+          receive(response);
+          response.end('stock Stop refused');
+          return;
+        }
+      }
       const reset = options.path === '/assets/still-down.js' ? ++unavailableAttempts <= 2
         : abort || (losePromptAck && options.path.endsWith('/prompt')) || (unreadUnavailable && options.path === '/api/sessions/unread') || options.agent !== false;
       if (reset) {
@@ -425,8 +434,23 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
   assert.equal(abort.headers.get('x-codeflare-pi-web-failure'), 'connection');
   assert.equal(abort.headers.get('x-codeflare-pi-web-stop-stage'), 'awaiting-stock-headers');
   assert.deepEqual(await abort.json(), { error: 'Chat service unavailable' });
-  assert.equal(abortAttempts, 1);
+  assert.deepEqual(stopDispatches, ['POST']);
   assert.equal(uncertain, true);
+
+  refuseStop = true;
+  const refused = await fetch(origin + app + '/api/machines/local/sessions/pi-session/abort', {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cwd: runtime.cwd }),
+  });
+  assert.equal(refused.status, 409);
+  assert.equal(await refused.text(), 'stock Stop refused');
+  assert.equal(refused.headers.get('content-type'), 'text/plain');
+  for (const header of ['x-codeflare-pi-web-failure', 'x-codeflare-pi-web-stop-stage', 'server-timing', 'x-request-id']) {
+    assert.equal(refused.headers.has(header), false);
+  }
+  assert.deepEqual(stopDispatches, ['POST', 'POST']);
+  assert.deepEqual(records.at(-1), { message: 'Pi Web upstream failure', hop: 'container-host',
+    operation: 'POST', kind: 'stop', stage: 'stock-response', cause: 'http-status', status: 409, rootCause: 'unknown' });
 });
 
 it('reports a private Chat deadline when the upstream command body stalls after headers', { timeout: 5000 }, async t => {

@@ -1390,11 +1390,16 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 2. The container Host logs failed stock responses, including rejected upgrades, or dispatches with the same request ID, stage, and available status or transport code. <!-- @impl: host/src/pi-web-proxy.ts::logProxyFailure --> <!-- @test: host/__tests__/session-wire-protocol.test.js (recovers passive reads and sends writer requests once on a fresh socket) --> <!-- @test: host/__tests__/session-wire-protocol.test.js (logs a stock WebSocket rejection and closes without leaking the response) -->
 3. An embedded navigation-order fetch rejection can send a bounded same-origin diagnostic correlated to the original attempt. The Worker logs the reported rejection and leaves the root cause unknown if not observed. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebNavigationDiagnostics --> <!-- @impl: src/routes/pi-web.ts::reportBrowserDiagnostic --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (records authenticated browser navigation failures without forwarding diagnostics or accepting arbitrary data) -->
 
+4. A rejected stock WebSocket upgrade closes downstream without forwarding the private stock response headers or body. <!-- @impl: host/src/pi-web-proxy.ts::upgrade --> <!-- @test: host/__tests__/session-wire-protocol.test.js (logs a stock WebSocket rejection and closes without leaking the response) -->
+5. Non-503 Stop failures use the Stop category in general proxy warnings without adding the Stop 503 response metadata. <!-- @impl: src/container/pi-web-diagnostics.ts::piWebDiagnosticKind --> <!-- @impl: host/src/pi-web-proxy.ts::logProxyFailure --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (classifies a non-503 Stop refusal without changing the response or retrying) --> <!-- @test: host/__tests__/session-wire-protocol.test.js (recovers passive reads and sends writer requests once on a fresh socket) -->
+
 **Constraints:**
 
-- Bind browser-derived correlation to the authorized owner, session, generation, and attachment scope. Never forward or log raw browser hints. <!-- @impl: src/routes/pi-web.ts::browserCorrelation -->
+- Bind browser-derived correlation to the authorized owner, session, generation, and attachment scope. <!-- @impl: src/routes/pi-web.ts::browserCorrelation -->
+- Never forward or log raw browser hints.
 - Do not log request content, raw errors, URLs, credentials, or user/workspace IDs.
-- Keep reporting best effort. Preserve authorization, notification UI, and original request semantics, including no replay. <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (forwards a navigation PUT once with its original bytes when optional correlation fails) -->
+- Keep reporting best effort.
+- Preserve authorization, notification UI, and original request semantics, including no replay. <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (forwards a navigation PUT once with its original bytes when optional correlation fails) -->
 - Exclude expected cancellations from general failure warnings.
 
 **Priority:** P1
