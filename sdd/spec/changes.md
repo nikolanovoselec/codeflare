@@ -7,7 +7,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 ## 2026-12-08: Vibe speaker spacing and questionnaire input
 
 - [Ordinary speaker transitions](agents.md#req-agent-321-vibe-transcript-speaker-presentation) retain the same 8 px gap in both directions when intervening Events or system rows are hidden.
-- [Active questionnaire inputs](agents.md#req-agent-297-readable-chat-overlays) are opaque in Vibe. Long questions scroll separately when height is limited, keeping the answer field and actions usable.
+- [Active questionnaire inputs](agents.md#req-agent-327-vibe-active-questionnaire-input) are opaque in Vibe. Long questions scroll separately when height is limited, keeping the answer field and actions usable.
 
 ## 2026-12-08: Vibe activity visibility and managed update checks
 

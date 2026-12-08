@@ -200,17 +200,17 @@
 }
 
 /* Size long input questions against the actual Chat viewport, including keyboard resize. */
-:host-context(html[data-codeflare-vibe-events]) .chat:has(extension-dialog-card.open-dialog-card) {
+:host(chat-view) .chat:has(> .codeflare-dialog-region > [data-codeflare-questionnaire-input]) {
   container-type: size;
 }
 
-:host-context(html[data-codeflare-vibe-events]) .open-card:has(.dialog-input-form) {
+:host(extension-dialog-card[data-codeflare-questionnaire-input]) .open-card {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   max-block-size: calc(100cqb - 14px);
 }
 
-:host-context(html[data-codeflare-vibe-events]) .open-card:has(.dialog-input-form) .card-header {
+:host(extension-dialog-card[data-codeflare-questionnaire-input]) .open-card .card-header {
   position: static;
   min-block-size: 0;
   align-items: start;
@@ -218,7 +218,7 @@
   overscroll-behavior: contain;
 }
 
-:host-context(html[data-codeflare-vibe-events]) .open-card .dialog-input {
+:host(extension-dialog-card[data-codeflare-questionnaire-input]) .dialog-input {
   background-color: rgb(from var(--pi-bg) r g b / 1);
 }
 

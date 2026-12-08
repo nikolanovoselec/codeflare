@@ -486,10 +486,18 @@ try {
     picker.remove();
   }
   async function verifyQuestionnaireInputLayout() {
+    const url = location.href;
+    history.replaceState(null, '', '/api/pi-web/questionnaire-fixture/');
     const view = document.body.appendChild(document.createElement('chat-view'));
+    const frame = () => new Promise(requestAnimationFrame);
     try {
-      view.pendingDialogs = [{ dialogId: 'long-questionnaire', kind: 'input', placeholder: '1,3; custom answer',
-        timeoutAt: Date.now() + 300_000, title: 'What would you like to include? ' + 'Choose an option with a long explanation. '.repeat(60) }];
+      view.style.cssText = 'width:390px; height:500px';
+      view.messages = Array.from({ length: 60 }, (_, i) => line('user', 'text', 'Earlier message ' + i));
+      view.messageTotal = view.messages.length;
+      view.historyReady = true;
+      const dialog = { dialogId: 'long-questionnaire', kind: 'input', placeholder: '1,3; custom answer',
+        timeoutAt: Date.now() + 300_000, title: 'What would you like to include? ' + 'Choose an option with a long explanation. '.repeat(60) };
+      view.pendingDialogs = [dialog];
       await view.updateComplete;
       const viewport = view.shadowRoot.querySelector('.chat');
       const answer = viewport.querySelector('extension-dialog-card.open-dialog-card');
@@ -501,26 +509,52 @@ try {
       const question = root.querySelector('.card-header');
       const input = root.querySelector('input[name="dialog-answer"]');
       const actions = [...root.querySelectorAll('.dialog-footer button')];
-      const alpha = document.createElement('canvas').getContext('2d');
-      for (const [width, height] of [[390, 240], [768, 285], [1280, 320]]) {
-        view.style.cssText = 'width:' + width + 'px; height:' + height + 'px';
+      const canvas = document.createElement('canvas').getContext('2d');
+      const rgba = color => {
+        canvas.clearRect(0, 0, 1, 1);
+        canvas.fillStyle = color;
+        canvas.fillRect(0, 0, 1, 1);
+        return [...canvas.getImageData(0, 0, 1, 1).data].join(',');
+      };
+      for (const [width, height, themeColor, solid] of [[390, 240, '#18181833', '#181818'],
+        [768, 285, '#c6d9ec80', '#c6d9ec'], [1280, 320, '#18181833', '#181818']]) {
+        view.style.cssText = 'width:' + width + 'px; height:500px; --pi-bg:' + themeColor;
         input.focus();
-        viewport.scrollTop = viewport.scrollHeight;
-        question.scrollTop = question.scrollHeight;
-        const field = input.getBoundingClientRect(), header = question.getBoundingClientRect();
-        const visible = viewport.getBoundingClientRect();
-        alpha.fillStyle = getComputedStyle(input).backgroundColor;
-        alpha.clearRect(0, 0, 1, 1);
-        alpha.fillRect(0, 0, 1, 1);
-        if (alpha.getImageData(0, 0, 1, 1).data[3] !== 255 || root.activeElement !== input
-            || !input.checkVisibility() || input.disabled || question.scrollTop <= 0
-            || header.bottom > field.top + 0.5 || header.top < visible.top - 0.5
-            || actions.length !== 2 || actions.some(button => {
+        await frame();
+        if (viewport.scrollHeight <= viewport.clientHeight || root.activeElement !== input) {
+          throw Error('A focused questionnaire must have preceding scrollable history');
+        }
+        view.style.height = height + 'px';
+        window.dispatchEvent(new Event('resize'));
+        const formFits = () => {
+          const field = input.getBoundingClientRect(), header = question.getBoundingClientRect();
+          const visible = viewport.getBoundingClientRect();
+          return root.activeElement === input && input.checkVisibility() && !input.disabled
+            && header.bottom <= field.top + 0.5 && header.top >= visible.top - 0.5
+            && actions.length === 2 && actions.every(button => {
               const bounds = button.getBoundingClientRect();
-              return !button.checkVisibility() || button.disabled || bounds.top < field.bottom - 0.5 || bounds.bottom > visible.bottom + 0.5;
-            })) throw Error('Long questionnaire must scroll above an opaque, usable answer form at ' + width + 'px');
+              return button.checkVisibility() && !button.disabled && bounds.top >= field.bottom - 0.5 && bounds.bottom <= visible.bottom + 0.5;
+            });
+        };
+        for (let i = 0; i < 30 && !formFits(); i++) await frame();
+        question.scrollTop = question.scrollHeight;
+        if (!formFits() || question.scrollTop <= 0 || rgba(getComputedStyle(input).backgroundColor) !== rgba(solid)) {
+          throw Error('Long questionnaire must scroll above an opaque, theme-matched, usable answer form at ' + width + 'px');
+        }
       }
-    } finally { view.remove(); }
+      view.pendingDialogs = [{ ...dialog, title: 'Name this workspace', placeholder: 'Workspace name' }];
+      await view.updateComplete;
+      const generic = viewport.querySelector('extension-dialog-card.open-dialog-card');
+      await generic.updateComplete;
+      const genericRoot = generic.shadowRoot;
+      if (rgba(getComputedStyle(genericRoot.querySelector('.dialog-input')).backgroundColor) !== rgba('rgba(24, 24, 24, 0.8)')
+          || getComputedStyle(genericRoot.querySelector('.card-header')).position !== 'sticky') {
+        throw Error('Ordinary extension inputs must retain their existing surface and heading behavior');
+      }
+    } finally {
+      view.remove();
+      history.replaceState(null, '', url);
+    }
   }
   await verifyQuestionnaireInputLayout();
   async function verifyQuestionnaireEntrance() {
