@@ -147,6 +147,9 @@ function patchPiWebMessageActions(source) {
   const placement = 'options:{placement:`inline-start-end`,padding:8}';
   const conversationMenu = 'this.matches(`article:is([data-speaker="user"], [data-speaker="assistant"], :has(formatted-text.codeflare-questionnaire)) > .message-frame--corner > .message-frame-header > pi-message-actions-menu`)';
   const userSide = 'this.closest(`article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire))`)';
+  // Native top-layer popovers are not clipped by the transcript's scrollport.
+  const refresh = 'if(!C8(e.anchor)||!e.panel.isConnected){this.close();return}';
+  const show = 'T8.push(this),this.refresh();let c=';
   const sideHeight = 'g[`max-height`]=p(u-c),i?g.left';
   const sideTop = 'g.top=p(f(r.bottom-(n?.getBoundingClientRect().height??0),c,u-(n?.getBoundingClientRect().height??0))),g}';
   // Embedded Chat cannot create native forks under its bound writer.
@@ -155,7 +158,11 @@ function patchPiWebMessageActions(source) {
     [cloneAction, '{...t,id:`message.fork`,visible:e=>!location.pathname.startsWith(`/api/pi-web/`)&&t.visible(e),get title()'],
     [placement, 'options:document.documentElement.hasAttribute(`data-codeflare-vibe-events`)&&' + conversationMenu + '?'
       + '{placement:' + userSide + '?(getComputedStyle(this.trigger).direction===`rtl`?`below-end`:`below-start`):`inline-start-end`,'
-      + 'codeflareAbove:!0,padding:8}:' + placement.slice('options:'.length)],
+      + 'codeflareAbove:!0,padding:8,keepOpen:()=>{const clip=this.closest(`.chat`)?.getBoundingClientRect();'
+      + 'const button=this.trigger.getBoundingClientRect();return !!clip&&button.bottom>clip.top&&button.bottom<=clip.bottom+1}}:'
+      + placement.slice('options:'.length)],
+    [refresh, 'if(!C8(e.anchor)||!e.panel.isConnected||e.options?.keepOpen?.()===!1){this.close();return}'],
+    [show, 'T8.push(this),this.refresh();if(this.current!==e)return;let c='],
     [sideHeight, 'g[`max-height`]=p(t.codeflareAbove?Math.max(0,m-c-d):u-c),i?g.left'],
     [sideTop, 't.codeflareAbove?g.bottom=p(window.innerHeight-m+d):' + sideTop],
     ['oe=re||ne<ae&&_>ne;', 'oe=t.codeflareAbove||re||ne<ae&&_>ne;'],

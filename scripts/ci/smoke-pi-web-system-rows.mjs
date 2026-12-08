@@ -2678,7 +2678,20 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, ...point });
           await until(label + ' Copy writes the selected history text', () => page('window.fixtureHistoryCopies.slice(' + copies + ')'),
             values => values.length === 1 && values[0] === expected);
-          if (await page(`(${trigger})?.getAttribute('aria-expanded') === 'true'`)) await press(trigger);
+          if (width === 390 && direction === 'ltr') {
+            const popup = `(${menu})?.shadowRoot?.querySelector('#actions:popover-open')`;
+            if (!await page(`Boolean(${popup})`)) await press(trigger, { scrolled: true });
+            await until(label + ' menu is open before scrolling', () => page(`Boolean(${popup})`), Boolean);
+            assert.ok(await page(`(() => {
+              const transcript = (${view}).shadowRoot.querySelector('.chat');
+              const button = ${trigger};
+              const bottom = transcript.getBoundingClientRect().bottom;
+              transcript.scrollTop += button.getBoundingClientRect().top - bottom - 8;
+              return button.getBoundingClientRect().top > bottom;
+            })()`), label + ' fixture scrolls the open menu trigger below the transcript');
+            await until(label + ' menu closes at the transcript edge', () => page(`!(${popup})
+              && (${trigger})?.getAttribute('aria-expanded') === 'false'`), Boolean);
+          } else if (await page(`(${trigger})?.getAttribute('aria-expanded') === 'true'`)) await press(trigger);
         }
       }
     } finally {

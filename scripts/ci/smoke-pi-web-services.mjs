@@ -57,12 +57,24 @@ let restored = false;
 const options = { runtimeDir, cwd, profileRestored: () => restored };
 let services = createPiWebServices(options);
 
-async function verifyStartupWithoutDaemonMarker() {
+async function verifyStartupWithoutDaemonMarker(exhaustBudget = false) {
   const spawn = childProcess.spawn;
   const info = console.info;
+  const fetch = globalThis.fetch;
+  const now = Date.now;
+  let coldProbe = false;
   const records = [];
   const prefix = '[pi-web] service boot timing ';
   try {
+    globalThis.fetch = async (url, ...args) => {
+      if (!coldProbe && String(url) === `http://127.0.0.1:${PI_WEB_PORT}/api/sessiond/health`) {
+        // Cross the old health deadline without delaying the real stock children.
+        coldProbe = true;
+        Date.now = () => now() + (exhaustBudget ? 61_000 : 31_000);
+        return Response.json({ error: 'Session daemon unavailable' }, { status: 502 });
+      }
+      return fetch(url, ...args);
+    };
     childProcess.spawn = (command, args, options) => spawn(command, args,
       command === join(webPackage, 'dist/bin/pi-web-sessiond.sh') && Array.isArray(options?.stdio)
         ? { ...options, stdio: [options.stdio[0], 'ignore', options.stdio[2]] } : options);
@@ -71,13 +83,22 @@ async function verifyStartupWithoutDaemonMarker() {
       if (typeof args[0] === 'string' && args[0].startsWith(prefix)) records.push(JSON.parse(args[0].slice(prefix.length)));
       info(...args);
     };
+    if (exhaustBudget) {
+      await assert.rejects(services.start(), /Stock pi-web startup did not settle/);
+      assert.ok(coldProbe, 'exercise an unavailable daemon through the cold deadline');
+      assert.deepEqual(children(), [], 'an expired cold boot must reap both processes');
+      return;
+    }
     await services.start();
+    assert.ok(coldProbe, 'exercise a cold 502 beyond the old health deadline');
     assert.equal((await services.request('/api/sessiond/health')).ok, true);
     assert.equal(records.length, 1);
     const { sessiondListenMs, gatewayListenMs, readyMs } = records[0];
     assert.equal(sessiondListenMs, null);
     assert.ok(Number.isSafeInteger(gatewayListenMs) && gatewayListenMs > 0 && gatewayListenMs <= readyMs);
   } finally {
+    Date.now = now;
+    globalThis.fetch = fetch;
     console.info = info;
     childProcess.spawn = spawn;
     syncBuiltinESMExports();
@@ -344,6 +365,9 @@ try {
   await verifyIntentionalShutdownIsQuiet();
   await verifyPendingBootRequestCancellation();
   await verifyPendingBootRequestCancellation(true);
+  services = createPiWebServices(options);
+  await verifyStartupWithoutDaemonMarker(true);
+  await services.close();
 
   // Model a restored profile with a preexisting registration. The same path
   // can be an explicit user choice, so startup must leave it alone.

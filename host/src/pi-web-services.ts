@@ -17,6 +17,8 @@ const origin = `http://127.0.0.1:${PI_WEB_PORT}`;
 
 const bootErrnos = new Set(['EACCES', 'EADDRINUSE', 'EEXIST', 'EISDIR', 'ENOENT', 'ENOSPC', 'ENOTDIR', 'EPERM', 'EROFS']);
 const bootSignals = new Set(['SIGABRT', 'SIGILL', 'SIGKILL', 'SIGSEGV', 'SIGTERM']);
+const SERVICE_HEALTH_MS = 30_000;
+const COLD_SERVICE_BOOT_MS = 60_000;
 
 class StockBootCancelled extends Error {}
 
@@ -244,15 +246,32 @@ export function createPiWebServices(options: {
     }, () => { gatewayListenMs = elapsed(); });
     const launchMs = elapsed();
     mark('service-health');
+    const launchedAt = Date.now();
+    const bootLimit = AbortSignal.timeout(COLD_SERVICE_BOOT_MS);
+    const healthSignal = AbortSignal.any([bootShutdown.signal, bootLimit]);
+    let healthDeadline = launchedAt + SERVICE_HEALTH_MS;
+    let observedListeners = false;
     await until(async () => {
       if (processes.some(process => !process.running)) throw new Error('Stock pi-web process exited');
-      try { return (await bootRequest<{ ok: boolean }>('/api/sessiond/health')).ok; }
-      catch (error) {
+      if (!observedListeners && gatewayListenMs !== null && sessiondListenMs !== null) {
+        observedListeners = true;
+        healthDeadline = launchedAt + Math.max(0, Math.max(gatewayListenMs, sessiondListenMs) - launchMs) + SERVICE_HEALTH_MS;
+      }
+      let coldTransport = false;
+      try {
+        if ((await request<{ ok: boolean }>('/api/sessiond/health', undefined, healthSignal)).ok) return true;
+      } catch (error) {
         if (error instanceof StockBootCancelled) throw error;
         diagnostic.healthHttpStatus = error instanceof StockApiError ? error.status : undefined;
-        return false;
+        coldTransport = isTransientPiWebRequest(error);
       }
-    }, 30_000);
+      // A gateway can serve HTTP before sessiond accepts connections. Keep
+      // probing on cold transport failures without relying on stdout for readiness.
+      if (bootLimit.aborted || ((observedListeners || !coldTransport) && Date.now() >= healthDeadline)) {
+        throw new Error('Stock pi-web startup did not settle');
+      }
+      return false;
+    }, COLD_SERVICE_BOOT_MS);
     const healthyMs = elapsed();
     mark('package-list');
     const packages = await bootRequest<{ packages: { source: string; scope: string }[] }>('/api/pi-packages');
