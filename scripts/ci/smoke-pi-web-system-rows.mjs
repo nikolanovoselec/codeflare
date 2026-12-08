@@ -832,6 +832,12 @@ try {
   editor.activeElement?.blur();
   const restingBorder = getComputedStyle(prompt).borderColor;
   editor.adoptedStyleSheets = [...editor.adoptedStyleSheets, sheet];
+  const attachmentSources = editor.querySelector('#attach-source-panel');
+  attachmentSources.showPopover();
+  for (const source of ['photos', 'camera', 'files']) {
+    assertTextSize(attachmentSources.querySelector('[data-composer-action="attach-' + source + '"] .attach-source-label'), 'attachment source: ' + source);
+  }
+  attachmentSources.hidePopover();
   for (const selector of ['.cm-content[data-empty][data-placeholder]', '.select-model']) {
     assertTextSize(editor.querySelector(selector), 'composer ' + selector);
   }
@@ -1080,6 +1086,22 @@ try {
       workspace.removeAttribute('data-chat-keyboard');
       workspace.style.removeProperty('--chat-keyboard-inset');
       viewport.style.height = '844px';
+    }
+    if (width === 390) {
+      const wrapper = header.appendChild(doc.createElement('div'));
+      wrapper.className = 'header-user-wrapper';
+      wrapper.innerHTML = '<button class="header-user-menu header-user-menu--sheet-open">Profile</button>'
+        + '<div class="header-profile-dismiss-surface"></div>'
+        + '<div class="header-user-dropdown header-user-dropdown--profile header-user-dropdown--sheet" style="animation:none">'
+        + '<div class="header-user-profile-actions"><button>Usage</button></div></div>';
+      const [trigger, outside, sheet] = wrapper.children;
+      const hit = box => doc.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      if (hit(frame.getBoundingClientRect()) !== outside
+          || !trigger.contains(hit(trigger.getBoundingClientRect()))
+          || !sheet.contains(hit(sheet.getBoundingClientRect()))) {
+        throw Error('Profile dismissal surface must cover embedded Chat without covering the sheet or Profile button');
+      }
+      wrapper.remove();
     }
     // The shared Profile component styles must clip only the email, not grow its menu.
     const profile = doc.createElement('div');
@@ -2493,6 +2515,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     const wrappedText = 'This line contains enough ordinary words to wrap inside the transcript at either viewport width. '.repeat(3).trimEnd();
     const promptText = `History prompt: ${wrappedText}`;
     const questionnaireText = `Questionnaire: ${wrappedText}`;
+    const replyText = 'History reply fixture';
+    const replySelector = 'article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire))';
     await page(`(() => {
       const clipboard = navigator.clipboard;
       const original = Object.getOwnPropertyDescriptor(clipboard, 'writeText');
@@ -2516,19 +2540,20 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           chat.messages = [
             { role: 'user', parts: [{ type: 'text', text: ${JSON.stringify(promptText)} }] },
             { role: 'assistant', parts: [{ type: 'text', codeflareQuestionnaire: true, text: ${JSON.stringify(questionnaireText)} }] },
-            { role: 'assistant', parts: [{ type: 'text', text: 'History reply fixture' }] },
+            { role: 'assistant', parts: [{ type: 'text', text: ${JSON.stringify(replyText)} }] },
           ];
           await chat.updateComplete;
         })()`);
         for (const [kind, selector, expected] of [['prompt', 'article[data-speaker="user"]', promptText],
-          ['questionnaire', 'article:has(formatted-text.codeflare-questionnaire)', questionnaireText]]) {
+          ['questionnaire', 'article:has(formatted-text.codeflare-questionnaire)', questionnaireText],
+          ['reply', replySelector, replyText]]) {
           const label = width + 'px ' + kind;
           const row = `${view}?.shadowRoot?.querySelector(${JSON.stringify(selector)})`;
           const menu = `(${row})?.querySelector('pi-message-actions-menu')`;
           const trigger = `(${menu})?.shadowRoot?.querySelector('button[aria-controls="actions"]')`;
           const placement = () => page(`(() => {
             const row = ${row}, button = ${trigger};
-            const reply = (${view}).shadowRoot.querySelector('article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire))');
+            const reply = (${view}).shadowRoot.querySelector(${JSON.stringify(replySelector)});
             const agent = reply?.querySelector('pi-message-actions-menu');
             const text = row?.querySelector('formatted-text');
             const paragraph = text?.shadowRoot?.querySelector('.enhanced-content p');
@@ -2541,10 +2566,26 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
               beforeText: box.right <= text.getBoundingClientRect().left && lines.every(rect => box.right <= rect.left),
               inset: box.left - frame.left, offsetDiff: frame.bottom - box.bottom - (reply.getBoundingClientRect().bottom - agent.getBoundingClientRect().bottom) };
           })()`);
-          const before = await until(label + ' text wraps and trigger is visible', placement, value => value?.wrapped === true);
-          assert.ok(before.inset >= -1 && before.inset <= 20 && before.beforeText && Math.abs(before.offsetDiff) <= 1,
-            label + ' trigger must stay in the lower-left gutter');
+          const before = await until(label + ' trigger is visible', placement, value => kind === 'reply' ? Boolean(value) : value?.wrapped === true);
+          if (kind !== 'reply') {
+            assert.ok(before.inset >= -1 && before.inset <= 20 && before.beforeText && Math.abs(before.offsetDiff) <= 1,
+              label + ' trigger must stay in the lower-left gutter');
+          }
           await press(trigger);
+          await until(label + ' opaque menu background', () => page(`(() => {
+            const popup = (${menu})?.shadowRoot?.querySelector('#actions:popover-open');
+            const panel = (${row})?.querySelector('.msg-actions-panel');
+            if (!popup || getComputedStyle(popup).opacity !== '1'
+                || !panel?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
+            const pixel = document.createElement('canvas').getContext('2d');
+            pixel.fillStyle = getComputedStyle(panel).backgroundColor;
+            pixel.fillRect(0, 0, 1, 1);
+            return pixel.getImageData(0, 0, 1, 1).data[3] === 255;
+          })()`), Boolean);
+          if (kind === 'reply') {
+            await press(trigger);
+            continue;
+          }
           const point = await until(label + ' readable menu and Copy action inside viewport', () => page(`(() => {
             const popup = (${menu})?.shadowRoot?.querySelector('#actions:popover-open');
             const info = (${row})?.querySelector('.msg-meta-details');

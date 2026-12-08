@@ -2146,8 +2146,9 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 1. Opened prompt and saved questionnaire menus fit within the viewport and show readable Message Info. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebMessageActions --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
 2. Copy message copies the selected prompt or saved questionnaire text. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebMessageActions --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
+3. Opened prompt, saved questionnaire, and agent reply menus have opaque backgrounds that conceal the underlying transcript. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.msg-actions-panel --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
 
-**Constraints:** Do not reposition triggers or change which actions are available or how they work. Preserve ordinary agent menus and standalone Pi Web.
+**Constraints:** Do not reposition triggers or change which actions are available or how they work. Keep agent menu behavior unchanged apart from its background. Preserve standalone Pi Web.
 
 **Priority:** P2
 
@@ -2167,7 +2168,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. Embedded Vibe text uses 14 CSS px across the transcript, events, Message Info, composer, header, tabs, notices and footer, except the tool activity label. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.msg-meta-details --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+1. Embedded Vibe text uses 14 CSS px across the transcript, events, Message Info, composer and its touch attachment labels, header, tabs, notices and footer, except the tool activity label. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.msg-meta-details --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.attach-source-label --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 2. Prompts, replies, questionnaire questions and answers use regular soft-white text. Content headings, including the questionnaire title, use the same color at semibold weight. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article[data-speaker="assistant"] --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::h6, strong --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) -->
 3. Notification labels are regular gray; informational counts and the composer hint are dimmer. Events header typography follows [REQ-AGENT-325](#req-agent-325-vibe-activity-visibility). <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.notification-heading --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) -->
 4. The tool activity label uses 12 CSS px without changing the badge’s position or height. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.activity-dock = font-size: 12px --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeToolBadge) -->

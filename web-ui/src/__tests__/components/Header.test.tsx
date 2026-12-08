@@ -410,6 +410,29 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
     expect(within(actions).queryByText(email)).not.toBeInTheDocument();
   });
 
+  it('dismisses the Profile sheet on its outside surface, not on clicks inside', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 640px)', media: query,
+      addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+    try {
+      render(() => <Header {...defaultSessionProps} />);
+      const profile = screen.getByRole('button', { name: 'User menu' });
+      fireEvent.click(profile);
+      const menu = screen.getByTestId('header-user-dropdown');
+      fireEvent.click(within(menu).getByRole('group', { name: 'Account actions' }));
+      expect(menu).toBeVisible();
+      fireEvent.click(screen.getByTestId('header-profile-dismiss-surface'));
+      expect(menu).not.toBeInTheDocument();
+      fireEvent.click(profile);
+      expect(screen.getByTestId('header-user-dropdown')).toBeVisible();
+      fireEvent.click(profile);
+      expect(screen.queryByTestId('header-user-dropdown')).not.toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('keeps Profile actions reachable when an open menu loses its email', () => {
     const [email, setEmail] = createSignal<string | undefined>('fixture@example.com');
     render(() => <Header {...defaultSessionProps} userName={email()} />);
