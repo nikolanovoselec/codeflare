@@ -2483,8 +2483,86 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           && getComputedStyle(saved).borderBlockEndWidth === '0px' && getComputedStyle(prompt).borderBlockStartWidth === '0px'
           && Math.abs(prompt.getBoundingClientRect().top - saved.getBoundingClientRect().bottom - 3) <= 0.1;
       })()`), Boolean);
+      await runSeparately('Vibe history menus', verifyVibeHistoryMenus);
     } finally {
       await page(`(${appRoot}).querySelector('chat-view').messages = ${JSON.stringify(setupEvents)}`);
+    }
+  }
+  async function verifyVibeHistoryMenus() {
+    const view = `(${appRoot})?.querySelector('chat-view')`;
+    await page(`(() => {
+      const clipboard = navigator.clipboard;
+      const original = Object.getOwnPropertyDescriptor(clipboard, 'writeText');
+      window.fixtureHistoryCopies = [];
+      Object.defineProperty(clipboard, 'writeText', { configurable: true,
+        value: async text => { window.fixtureHistoryCopies.push(text); } });
+      window.restoreFixtureClipboard = () => {
+        if (original) Object.defineProperty(clipboard, 'writeText', original);
+        else delete clipboard.writeText;
+        delete window.fixtureHistoryCopies;
+        delete window.restoreFixtureClipboard;
+      };
+    })()`);
+    try {
+      for (const width of [390, 1198]) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height: 650, deviceScaleFactor: 1, mobile: false });
+        await afterRender();
+        assert.equal(await page('innerWidth'), width);
+        await page(`(async () => {
+          const chat = ${view};
+          chat.messages = [
+            { role: 'user', parts: [{ type: 'text', text: 'History prompt fixture' }] },
+            { role: 'assistant', parts: [{ type: 'text', codeflareQuestionnaire: true, text: 'Questionnaire: Blue' }] },
+            { role: 'assistant', parts: [{ type: 'text', text: 'History reply fixture' }] },
+          ];
+          await chat.updateComplete;
+        })()`);
+        for (const [selector, expected] of [['article[data-speaker="user"]', 'History prompt fixture'],
+          ['article:has(formatted-text.codeflare-questionnaire)', 'Questionnaire: Blue']]) {
+          const label = width + 'px ' + expected;
+          const row = `${view}?.shadowRoot?.querySelector(${JSON.stringify(selector)})`;
+          const menu = `(${row})?.querySelector('pi-message-actions-menu')`;
+          const trigger = `(${menu})?.shadowRoot?.querySelector('button[aria-controls="actions"]')`;
+          const placement = () => page(`(() => {
+            const row = ${row}, button = ${trigger};
+            const reply = (${view}).shadowRoot.querySelector('article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire))');
+            const agent = reply?.querySelector('pi-message-actions-menu');
+            if (!button?.checkVisibility() || !agent?.checkVisibility()) return null;
+            const box = button.getBoundingClientRect(), frame = row.getBoundingClientRect();
+            return { left: box.left, top: box.top, beforeText: box.right <= row.querySelector('formatted-text').getBoundingClientRect().left,
+              inset: box.left - frame.left, offsetDiff: frame.bottom - box.bottom - (reply.getBoundingClientRect().bottom - agent.getBoundingClientRect().bottom) };
+          })()`);
+          const before = await until(label + ' trigger visible', placement, Boolean);
+          assert.ok(before.inset >= -1 && before.inset <= 20 && before.beforeText && Math.abs(before.offsetDiff) <= 1,
+            label + ' trigger must stay in the lower-left gutter');
+          await press(trigger);
+          const point = await until(label + ' readable menu and Copy action inside viewport', () => page(`(() => {
+            const popup = (${menu})?.shadowRoot?.querySelector('#actions:popover-open');
+            const info = (${row})?.querySelector('.msg-meta-details');
+            const copy = (${row})?.querySelector('button.msg-action[title="Copy message"]:not(:disabled)');
+            if (!popup || !info?.checkVisibility() || !info.textContent.trim() || !copy?.checkVisibility()) return null;
+            const box = popup.getBoundingClientRect();
+            const inside = (rect, outer) => rect.width > 0 && rect.height > 0 && rect.left >= outer.left - 1
+              && rect.right <= outer.right + 1 && rect.top >= outer.top - 1 && rect.bottom <= outer.bottom + 1;
+            const action = copy.getBoundingClientRect();
+            if (!inside(box, { left: 0, top: 0, right: innerWidth, bottom: innerHeight }) || popup.scrollWidth > popup.clientWidth + 1
+                || !inside(info.getBoundingClientRect(), box) || !inside(action, box)) return null;
+            return { x: action.left + action.width / 2, y: action.top + action.height / 2 };
+          })()`), Boolean);
+          const opened = await placement();
+          assert.ok(opened && Math.abs(opened.left - before.left) <= 1 && Math.abs(opened.top - before.top) <= 1,
+            label + ' trigger must not move when opening');
+          const copies = await page('window.fixtureHistoryCopies.length');
+          await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, ...point });
+          await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, ...point });
+          await until(label + ' Copy writes the selected history text', () => page('window.fixtureHistoryCopies.slice(' + copies + ')'),
+            values => values.length === 1 && values[0] === expected);
+          if (await page(`(${trigger})?.getAttribute('aria-expanded') === 'true'`)) await press(trigger);
+        }
+      }
+    } finally {
+      await page('window.restoreFixtureClipboard()');
+      await send('Emulation.setDeviceMetricsOverride', { width: 1198, height: 650, deviceScaleFactor: 1, mobile: false });
     }
   }
   await verifyVibeNotificationsDefault();
