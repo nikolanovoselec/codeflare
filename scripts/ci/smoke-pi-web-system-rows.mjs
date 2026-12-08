@@ -546,19 +546,26 @@ try {
               return button.checkVisibility() && !button.disabled && bounds.top >= field.bottom - 0.5 && bounds.bottom <= visible.bottom + 0.5;
             });
         };
-        for (let i = 0; i < 30 && !formFits(); i++) await frame();
+        const formIsReachable = () => formFits() && [input, ...actions].every(canHit);
+        question.scrollTop = 0;
+        for (let i = 0; i < 30 && !formIsReachable(); i++) await frame();
+        if (!formIsReachable()) throw Error('Answer controls must be reachable before scrolling the question at ' + width + 'px');
+        const transcriptTop = viewport.scrollTop;
         question.scrollTop = question.scrollHeight;
-        if (!formFits() || question.scrollTop <= 0 || ![input, ...actions].every(canHit)
+        await frame();
+        if (!formIsReachable() || question.scrollTop <= 0 || viewport.scrollTop !== transcriptTop
             || rgba(getComputedStyle(input).backgroundColor) !== rgba(solid)) {
           throw Error('Long questionnaire must scroll above an opaque, theme-matched, usable answer form at ' + width + 'px');
         }
       }
+      const titleOnly = 'What would you like?\\n\\nType your answer:';
       for (const [id, pathname, title, placeholder, color, position] of [
-        ['title-only', '/api/pi-web/questionnaire-fixture/', 'What would you like?\\n\\nType your answer:',
+        ['title-only', '/api/pi-web/questionnaire-fixture/', titleOnly,
           undefined, '#181818', 'static'],
         ['ordinary', '/api/pi-web/questionnaire-fixture/', 'Name this workspace',
           'Workspace name', 'rgba(24, 24, 24, 0.8)', 'sticky'],
         ['standalone', url, dialog.title, dialog.placeholder, 'rgba(24, 24, 24, 0.8)', 'sticky'],
+        ['standalone-title-only', url, titleOnly, undefined, 'rgba(24, 24, 24, 0.8)', 'sticky'],
       ]) {
         history.replaceState(null, '', pathname);
         view.pendingDialogs = [{ ...dialog, dialogId: id, title, placeholder }];
