@@ -175,6 +175,21 @@
           position: relative;
         }
 
+        .header.header--profile-sheet-open {
+          z-index: 101;
+        }
+
+        .header-profile-dismiss-surface {
+          position: fixed;
+          inset: 0;
+          z-index: 79;
+        }
+
+        .header-user-menu--sheet-open {
+          position: relative;
+          z-index: 80;
+        }
+
         .header-usage-inline {
           margin-left: auto;
           font-size: var(--text-xs);

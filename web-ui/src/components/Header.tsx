@@ -65,6 +65,8 @@ const Header: Component<HeaderProps> = (props) => {
   const [showUserMenu, setShowUserMenu] = createSignal(false);
   const [profileEmail, setProfileEmail] = createSignal<HTMLDivElement>();
   const [userMenuPos, setUserMenuPos] = createSignal({ top: 0, right: 0, sheet: false });
+  const [headerEntryEnabled, setHeaderEntryEnabled] = createSignal(true);
+  const profileSheetOpen = () => showUserMenu() && userMenuPos().sheet;
   const [gravatarOk, setGravatarOk] = createSignal(false);
   // Probe Gravatar existence once via fetch (no <img onError> console noise).
   createEffect(() => {
@@ -81,7 +83,11 @@ const Header: Component<HeaderProps> = (props) => {
     const update = () => {
       const emailHeight = email?.parentElement
         ? email.offsetHeight + (Number.parseFloat(getComputedStyle(email.parentElement).rowGap) || 0) : 0;
-      if (userMenuRef) setUserMenuPos(measureProfileMenu(userMenuRef, emailHeight));
+      if (!userMenuRef) return;
+      const position = measureProfileMenu(userMenuRef, emailHeight);
+      // A transformed header traps fixed descendants. Do not replay entry when the sheet closes.
+      if (position.sheet) setHeaderEntryEnabled(false);
+      setUserMenuPos(position);
     };
     update();
     window.addEventListener('resize', update);
@@ -156,7 +162,7 @@ const Header: Component<HeaderProps> = (props) => {
   });
 
   return (
-    <header ref={headerRef} class="header animate-fadeInUp" classList={{ 'header-with-workspace-mode': !!props.workspaceMode }} data-header-fits={headerFits()}>
+    <header ref={headerRef} class="header" classList={{ 'animate-fadeInUp': headerEntryEnabled(), 'header-with-workspace-mode': !!props.workspaceMode, 'header--profile-sheet-open': profileSheetOpen() }} data-header-fits={headerFits()}>
       <div classList={{ 'header-navigation': !!props.workspaceMode, 'header-navigation--contents': !props.workspaceMode }}>
       {/* Logo */}
       <div
@@ -249,8 +255,10 @@ const Header: Component<HeaderProps> = (props) => {
             type="button"
             ref={userButtonRef}
             class="header-user-menu"
+            classList={{ 'header-user-menu--sheet-open': profileSheetOpen() }}
             data-testid="header-user-menu"
             aria-label="User menu"
+            aria-expanded={showUserMenu()}
             title="User menu"
             onClick={() => setShowUserMenu(!showUserMenu())}
           >
@@ -267,6 +275,11 @@ const Header: Component<HeaderProps> = (props) => {
               top-level DOM listener intercepts clicks for client-side navigation.
               No onClick handlers = no touch event race conditions on mobile. */}
           <Show when={showUserMenu()}>
+            <Show when={userMenuPos().sheet}>
+              {/* Embedded frames do not bubble outside clicks to the header document. */}
+              <div class="header-profile-dismiss-surface" data-testid="header-profile-dismiss-surface"
+                aria-hidden="true" onClick={() => setShowUserMenu(false)} />
+            </Show>
             <div class="header-user-dropdown header-user-dropdown--profile" data-testid="header-user-dropdown"
               classList={{ 'header-user-dropdown--sheet': userMenuPos().sheet }}
               style={{ '--profile-menu-top': `${userMenuPos().top}px`, '--profile-menu-right': `${userMenuPos().right}px` }}>

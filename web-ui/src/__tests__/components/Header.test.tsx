@@ -410,6 +410,42 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
     expect(within(actions).queryByText(email)).not.toBeInTheDocument();
   });
 
+  it('dismisses the Profile sheet on its outside surface, not on clicks inside', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 640px)', media: query,
+      addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+    try {
+      render(() => <Header {...defaultSessionProps} />);
+      const profile = screen.getByRole('button', { name: 'User menu' });
+      const header = profile.closest('header');
+      expect(header).toHaveClass('animate-fadeInUp');
+      fireEvent.click(profile);
+      const menu = screen.getByTestId('header-user-dropdown');
+      const outside = screen.getByTestId('header-profile-dismiss-surface');
+      expect(profile).toHaveAttribute('aria-expanded', 'true');
+      // The layer tested in Chromium must be activated by the real Header state.
+      expect(header).toHaveClass('header--profile-sheet-open');
+      expect(profile).toHaveClass('header-user-menu--sheet-open');
+      fireEvent.click(within(menu).getByRole('group', { name: 'Account actions' }));
+      expect(menu).toBeVisible();
+      fireEvent.click(outside);
+      expect(menu).not.toBeInTheDocument();
+      expect(outside).not.toBeInTheDocument();
+      expect(header).not.toHaveClass('header--profile-sheet-open');
+      expect(header).not.toHaveClass('animate-fadeInUp');
+      expect(profile).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(profile);
+      expect(screen.getByTestId('header-user-dropdown')).toBeVisible();
+      fireEvent.click(profile);
+      expect(screen.queryByTestId('header-user-dropdown')).not.toBeInTheDocument();
+      expect(header).not.toHaveClass('header--profile-sheet-open');
+      expect(header).not.toHaveClass('animate-fadeInUp');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('keeps Profile actions reachable when an open menu loses its email', () => {
     const [email, setEmail] = createSignal<string | undefined>('fixture@example.com');
     render(() => <Header {...defaultSessionProps} userName={email()} />);

@@ -28,6 +28,11 @@
   align-content: center;
 }
 
+/* Keep the transcript from showing through either history menu. */
+:host(chat-view[data-codeflare-embedded-vibe]) .msg-actions-panel {
+  background-color: rgb(from var(--pi-surface, #222) r g b / 1);
+}
+
 /* Preserve the stock bottom anchor and give the left-hand menu its own gutter. */
 :host(chat-view) article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire)) .message-frame--corner > .message-frame-header {
   inset-inline: auto;
@@ -182,6 +187,7 @@
 :host(chat-view) .tool-line > .ui-transcript-heading,
 :host(formatted-text) :is(h1, h2, h3, h4, h5, h6, code),
 :host(prompt-editor) :is(.mode-hint, .attachment-file-name, .attachment-error, .chip-error),
+:host(prompt-editor[data-codeflare-embedded-vibe]) .attach-source-panel .attach-source-label,
 :host(session-notices-panel) :is(.session-warning-source, .session-warning-path),
 :host(status-bar) .bar > span {
   font-size: 14px;

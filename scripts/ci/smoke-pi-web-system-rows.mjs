@@ -23,7 +23,7 @@ const browserModules = new Map(installedBrowserModules.map(({ path, entry, paren
 ]));
 const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
-const workspaceCss = await Promise.all(['layout', 'header', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser'].map(file =>
+const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 const assets = await readdir(new URL('assets/', client));
 const mains = assets.filter(name => /^main-[\w-]+\.js$/.test(name));
@@ -831,7 +831,16 @@ try {
   const prompt = editor.querySelector('.markdown-editor');
   editor.activeElement?.blur();
   const restingBorder = getComputedStyle(prompt).borderColor;
+  const attachmentSources = editor.querySelector('#attach-source-panel');
+  attachmentSources.showPopover();
+  const attachmentLabels = ['photos', 'camera', 'files'].map(source =>
+    attachmentSources.querySelector('[data-composer-action="attach-' + source + '"] .attach-source-label'));
+  const stockLabelSizes = attachmentLabels.map(label => getComputedStyle(label).fontSize);
   editor.adoptedStyleSheets = [...editor.adoptedStyleSheets, sheet];
+  if (attachmentLabels.some((label, index) => getComputedStyle(label).fontSize !== stockLabelSizes[index])) {
+    throw Error('Standalone attachment labels must retain their stock font sizes');
+  }
+  attachmentSources.hidePopover();
   for (const selector of ['.cm-content[data-empty][data-placeholder]', '.select-model']) {
     assertTextSize(editor.querySelector(selector), 'composer ' + selector);
   }
@@ -1080,6 +1089,61 @@ try {
       workspace.removeAttribute('data-chat-keyboard');
       workspace.style.removeProperty('--chat-keyboard-inset');
       viewport.style.height = '844px';
+    }
+    if (width === 390) verifyProfileDismissalLayer();
+    function verifyProfileDismissalLayer() {
+      const wrapper = header.appendChild(doc.createElement('div'));
+      wrapper.className = 'header-user-wrapper';
+      wrapper.innerHTML = '<button class="header-user-menu header-user-menu--sheet-open">Profile</button>'
+        + '<div class="header-profile-dismiss-surface"></div>'
+        + '<div class="header-user-dropdown header-user-dropdown--profile header-user-dropdown--sheet" style="animation:none">'
+        + '<div class="header-user-profile-actions"><button>Usage</button></div></div>';
+      const [trigger, outside, sheet] = wrapper.children;
+      const background = doc.createElement('div');
+      workspace.before(background);
+      background.className = 'layout-auth-banner';
+      background.style.cssText = 'position:fixed;inset:64px auto auto 12px';
+      const backgroundButton = background.appendChild(doc.createElement('button'));
+      backgroundButton.textContent = 'Background action';
+      let activations = 0;
+      backgroundButton.onclick = () => { activations++; };
+      outside.addEventListener('click', () => {
+        wrapper.remove();
+        header.classList.remove('header--profile-sheet-open');
+      });
+      header.style.animationDelay = '-100ms';
+      header.style.animationPlayState = 'paused';
+      header.classList.add('animate-fadeInUp');
+      if (doc.defaultView.getComputedStyle(header).transform === 'none') {
+        throw Error('Profile fixture must start during the transformed Header entry');
+      }
+      header.classList.remove('animate-fadeInUp');
+      header.classList.add('header--profile-sheet-open');
+      const sheetAction = sheet.querySelector('button');
+      const hit = (element, fraction = 0.5) => {
+        const box = element.getBoundingClientRect();
+        return doc.elementFromPoint(box.left + box.width / 2, box.top + box.height * fraction);
+      };
+      for (const [label, target, expected, fraction] of [
+        ['Chat frame', frame, outside, 0.25], ['Profile trigger', trigger, trigger],
+        ['sheet action', sheetAction, sheetAction], ['banner action', backgroundButton, outside],
+      ]) {
+        const actual = hit(target, fraction);
+        if (!expected.contains(actual)) {
+          throw Error('Profile hit test over ' + label + ': expected ' + expected.className + ', got ' + actual?.outerHTML.slice(0, 130));
+        }
+      }
+      hit(backgroundButton).click();
+      if (wrapper.isConnected || activations !== 0 || hit(backgroundButton) !== backgroundButton) {
+        throw Error('A tap over a workspace action must dismiss Profile without activating that action');
+      }
+      const closedStyle = doc.defaultView.getComputedStyle(header);
+      if (closedStyle.animationName !== 'none' || closedStyle.transform !== 'none' || closedStyle.opacity !== '1') {
+        throw Error('Closing Profile must not replay Header entry');
+      }
+      header.style.removeProperty('animation-delay');
+      header.style.removeProperty('animation-play-state');
+      background.remove();
     }
     // The shared Profile component styles must clip only the email, not grow its menu.
     const profile = doc.createElement('div');
@@ -2256,6 +2320,16 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await until('stock refresh failure remains visible', notice, value => value?.visible && value.text.includes('Could not refresh messages.'));
 
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  assert.deepEqual(await page(`(() => {
+    const panel = (${workflowEditor}).shadowRoot.querySelector('#attach-source-panel');
+    panel.showPopover();
+    try {
+      return ['photos', 'camera', 'files'].map(source => {
+        const label = panel.querySelector('[data-composer-action="attach-' + source + '"] .attach-source-label');
+        return label?.checkVisibility() ? getComputedStyle(label).fontSize : null;
+      });
+    } finally { panel.hidePopover(); }
+  })()`), ['14px', '14px', '14px'], 'packaged embedded Attachment Sources label sizes');
   await until('copyright typography still matches at narrow width', matchingStatusTypography, Boolean);
   const clippedModel = await page(`(async () => {
     const editor = ${workflowEditor};
@@ -2493,6 +2567,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     const wrappedText = 'This line contains enough ordinary words to wrap inside the transcript at either viewport width. '.repeat(3).trimEnd();
     const promptText = `History prompt: ${wrappedText}`;
     const questionnaireText = `Questionnaire: ${wrappedText}`;
+    const replyText = 'History reply fixture';
+    const replySelector = 'article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire))';
     await page(`(() => {
       const clipboard = navigator.clipboard;
       const original = Object.getOwnPropertyDescriptor(clipboard, 'writeText');
@@ -2516,19 +2592,20 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           chat.messages = [
             { role: 'user', parts: [{ type: 'text', text: ${JSON.stringify(promptText)} }] },
             { role: 'assistant', parts: [{ type: 'text', codeflareQuestionnaire: true, text: ${JSON.stringify(questionnaireText)} }] },
-            { role: 'assistant', parts: [{ type: 'text', text: 'History reply fixture' }] },
+            { role: 'assistant', parts: [{ type: 'text', text: ${JSON.stringify(replyText)} }] },
           ];
           await chat.updateComplete;
         })()`);
         for (const [kind, selector, expected] of [['prompt', 'article[data-speaker="user"]', promptText],
-          ['questionnaire', 'article:has(formatted-text.codeflare-questionnaire)', questionnaireText]]) {
+          ['questionnaire', 'article:has(formatted-text.codeflare-questionnaire)', questionnaireText],
+          ['reply', replySelector, replyText]]) {
           const label = width + 'px ' + kind;
           const row = `${view}?.shadowRoot?.querySelector(${JSON.stringify(selector)})`;
           const menu = `(${row})?.querySelector('pi-message-actions-menu')`;
           const trigger = `(${menu})?.shadowRoot?.querySelector('button[aria-controls="actions"]')`;
           const placement = () => page(`(() => {
             const row = ${row}, button = ${trigger};
-            const reply = (${view}).shadowRoot.querySelector('article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire))');
+            const reply = (${view}).shadowRoot.querySelector(${JSON.stringify(replySelector)});
             const agent = reply?.querySelector('pi-message-actions-menu');
             const text = row?.querySelector('formatted-text');
             const paragraph = text?.shadowRoot?.querySelector('.enhanced-content p');
@@ -2541,10 +2618,26 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
               beforeText: box.right <= text.getBoundingClientRect().left && lines.every(rect => box.right <= rect.left),
               inset: box.left - frame.left, offsetDiff: frame.bottom - box.bottom - (reply.getBoundingClientRect().bottom - agent.getBoundingClientRect().bottom) };
           })()`);
-          const before = await until(label + ' text wraps and trigger is visible', placement, value => value?.wrapped === true);
-          assert.ok(before.inset >= -1 && before.inset <= 20 && before.beforeText && Math.abs(before.offsetDiff) <= 1,
-            label + ' trigger must stay in the lower-left gutter');
+          const before = await until(label + ' trigger is visible', placement, value => kind === 'reply' ? Boolean(value) : value?.wrapped === true);
+          if (kind !== 'reply') {
+            assert.ok(before.inset >= -1 && before.inset <= 20 && before.beforeText && Math.abs(before.offsetDiff) <= 1,
+              label + ' trigger must stay in the lower-left gutter');
+          }
           await press(trigger);
+          await until(label + ' opaque menu background', () => page(`(() => {
+            const popup = (${menu})?.shadowRoot?.querySelector('#actions:popover-open');
+            const panel = (${row})?.querySelector('.msg-actions-panel');
+            if (!popup || getComputedStyle(popup).opacity !== '1'
+                || !panel?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
+            const pixel = document.createElement('canvas').getContext('2d');
+            pixel.fillStyle = getComputedStyle(panel).backgroundColor;
+            pixel.fillRect(0, 0, 1, 1);
+            return pixel.getImageData(0, 0, 1, 1).data[3] === 255;
+          })()`), Boolean);
+          if (kind === 'reply') {
+            await press(trigger);
+            continue;
+          }
           const point = await until(label + ' readable menu and Copy action inside viewport', () => page(`(() => {
             const popup = (${menu})?.shadowRoot?.querySelector('#actions:popover-open');
             const info = (${row})?.querySelector('.msg-meta-details');
