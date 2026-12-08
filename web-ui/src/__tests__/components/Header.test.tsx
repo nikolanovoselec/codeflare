@@ -420,14 +420,24 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
       const profile = screen.getByRole('button', { name: 'User menu' });
       fireEvent.click(profile);
       const menu = screen.getByTestId('header-user-dropdown');
+      const header = profile.closest('header');
+      const outside = screen.getByTestId('header-profile-dismiss-surface');
+      expect(profile).toHaveAttribute('aria-expanded', 'true');
+      // The layer tested in Chromium must be activated by the real Header state.
+      expect(header).toHaveClass('header--profile-sheet-open');
+      expect(profile).toHaveClass('header-user-menu--sheet-open');
       fireEvent.click(within(menu).getByRole('group', { name: 'Account actions' }));
       expect(menu).toBeVisible();
-      fireEvent.click(screen.getByTestId('header-profile-dismiss-surface'));
+      fireEvent.click(outside);
       expect(menu).not.toBeInTheDocument();
+      expect(outside).not.toBeInTheDocument();
+      expect(header).not.toHaveClass('header--profile-sheet-open');
+      expect(profile).toHaveAttribute('aria-expanded', 'false');
       fireEvent.click(profile);
       expect(screen.getByTestId('header-user-dropdown')).toBeVisible();
       fireEvent.click(profile);
       expect(screen.queryByTestId('header-user-dropdown')).not.toBeInTheDocument();
+      expect(header).not.toHaveClass('header--profile-sheet-open');
     } finally {
       vi.unstubAllGlobals();
     }

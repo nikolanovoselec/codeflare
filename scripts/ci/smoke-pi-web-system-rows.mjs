@@ -840,8 +840,6 @@ try {
   if (attachmentLabels.some((label, index) => getComputedStyle(label).fontSize !== stockLabelSizes[index])) {
     throw Error('Standalone attachment labels must retain their stock font sizes');
   }
-  composer.setAttribute('data-codeflare-embedded-vibe', '');
-  for (const label of attachmentLabels) assertTextSize(label, 'attachment source: ' + label.textContent);
   attachmentSources.hidePopover();
   for (const selector of ['.cm-content[data-empty][data-placeholder]', '.select-model']) {
     assertTextSize(editor.querySelector(selector), 'composer ' + selector);
@@ -1092,7 +1090,8 @@ try {
       workspace.style.removeProperty('--chat-keyboard-inset');
       viewport.style.height = '844px';
     }
-    if (width === 390) {
+    if (width === 390) verifyProfileDismissalLayer();
+    function verifyProfileDismissalLayer() {
       const wrapper = header.appendChild(doc.createElement('div'));
       wrapper.className = 'header-user-wrapper';
       wrapper.innerHTML = '<button class="header-user-menu header-user-menu--sheet-open">Profile</button>'
@@ -1100,8 +1099,8 @@ try {
         + '<div class="header-user-dropdown header-user-dropdown--profile header-user-dropdown--sheet" style="animation:none">'
         + '<div class="header-user-profile-actions"><button>Usage</button></div></div>';
       const [trigger, outside, sheet] = wrapper.children;
-      workspace.before(doc.createElement('div'));
-      const background = workspace.previousElementSibling;
+      const background = doc.createElement('div');
+      workspace.before(background);
       background.className = 'layout-auth-banner';
       background.style.cssText = 'position:fixed;inset:64px auto auto 12px';
       const backgroundButton = background.appendChild(doc.createElement('button'));
@@ -1109,18 +1108,33 @@ try {
       let activations = 0;
       backgroundButton.onclick = () => { activations++; };
       outside.addEventListener('click', () => wrapper.remove());
-      header.classList.add('animate-fadeInUp', 'header--profile-sheet-open');
-      const hit = box => doc.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-      if (hit(frame.getBoundingClientRect()) !== outside
-          || !trigger.contains(hit(trigger.getBoundingClientRect()))
-          || !sheet.contains(hit(sheet.getBoundingClientRect()))) {
-        throw Error('Profile dismissal surface must cover embedded Chat without covering the sheet or Profile button');
+      header.style.animationDelay = '-100ms';
+      header.style.animationPlayState = 'paused';
+      header.classList.add('animate-fadeInUp');
+      if (doc.defaultView.getComputedStyle(header).transform === 'none') {
+        throw Error('Profile fixture must start during the transformed Header entry');
       }
-      hit(backgroundButton.getBoundingClientRect())?.click();
-      if (wrapper.isConnected || activations !== 0 || hit(backgroundButton.getBoundingClientRect()) !== backgroundButton) {
+      header.classList.add('header--profile-sheet-open');
+      const hit = (element, fraction = 0.5) => {
+        const box = element.getBoundingClientRect();
+        return doc.elementFromPoint(box.left + box.width / 2, box.top + box.height * fraction);
+      };
+      for (const [label, target, expected, fraction] of [
+        ['Chat frame', frame, outside, 0.25], ['Profile trigger', trigger, trigger],
+        ['sheet action', sheet.querySelector('button'), sheet], ['banner action', backgroundButton, outside],
+      ]) {
+        const actual = hit(target, fraction);
+        if (!expected.contains(actual)) {
+          throw Error('Profile hit test over ' + label + ': expected ' + expected.className + ', got ' + actual?.outerHTML.slice(0, 130));
+        }
+      }
+      hit(backgroundButton).click();
+      if (wrapper.isConnected || activations !== 0 || hit(backgroundButton) !== backgroundButton) {
         throw Error('A tap over a workspace action must dismiss Profile without activating that action');
       }
       header.classList.remove('animate-fadeInUp', 'header--profile-sheet-open');
+      header.style.removeProperty('animation-delay');
+      header.style.removeProperty('animation-play-state');
       background.remove();
     }
     // The shared Profile component styles must clip only the email, not grow its menu.
@@ -2298,6 +2312,16 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await until('stock refresh failure remains visible', notice, value => value?.visible && value.text.includes('Could not refresh messages.'));
 
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  assert.deepEqual(await page(`(() => {
+    const panel = (${workflowEditor}).shadowRoot.querySelector('#attach-source-panel');
+    panel.showPopover();
+    try {
+      return ['photos', 'camera', 'files'].map(source => {
+        const label = panel.querySelector('[data-composer-action="attach-' + source + '"] .attach-source-label');
+        return label?.checkVisibility() ? getComputedStyle(label).fontSize : null;
+      });
+    } finally { panel.hidePopover(); }
+  })()`), ['14px', '14px', '14px'], 'packaged embedded Attachment Sources label sizes');
   await until('copyright typography still matches at narrow width', matchingStatusTypography, Boolean);
   const clippedModel = await page(`(async () => {
     const editor = ${workflowEditor};

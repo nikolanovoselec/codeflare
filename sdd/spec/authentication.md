@@ -511,8 +511,9 @@ None.
 
 **Acceptance Criteria:**
 
-1. An outside tap dismisses the sheet without activating the underlying target, including over embedded Chat and workspace banners. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @impl: web-ui/src/styles/header.css::.header-profile-dismiss-surface --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (Profile dismissal surface must cover embedded Chat) -->
-2. Inside taps leave the sheet open unless the action itself closes it; the Profile button still toggles the sheet. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) -->
+1. An outside tap dismisses the sheet without activating the underlying target, including over embedded Chat and workspace banners. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @impl: web-ui/src/styles/header.css::.header-profile-dismiss-surface --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyProfileDismissalLayer) -->
+2. Inside taps leave the sheet open unless the action itself closes it. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) -->
+3. The Profile button still toggles the sheet. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) -->
 
 **Constraints:** Preserve the anchored desktop dropdown and existing account actions.
 
@@ -520,7 +521,7 @@ None.
 
 **Dependencies:** [REQ-AUTH-016](#req-auth-016-header-user-dropdown)
 
-**Verification:** Automated: [Header component tests](../../web-ui/src/__tests__/components/Header.test.tsx), [Packaged Chromium smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs).
+**Verification:** Automated: [Header component tests](../../web-ui/src/__tests__/components/Header.test.tsx), [Packaged Chromium smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs)
 
 **Status:** Implemented
 
