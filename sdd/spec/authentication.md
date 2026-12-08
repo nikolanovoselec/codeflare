@@ -482,7 +482,7 @@ None.
 
 1. The icon-only Profile control opens the account-action dropdown described in [REQ-AGENT-278](agents.md#req-agent-278-narrow-workspace-header-fallback). <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (shows the Profile email only at the top of the open workspace menu) -->
 2. The available account actions follow the deployment-mode contract in [REQ-SUB-023](subscription.md#req-sub-023-deployment-mode-account-actions). <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (Subscription/Usage gating) --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (opens a Usage-only dropdown in enterprise mode) -->
-3. Mobile renders as bottom sheet. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @manual -->
+3. Mobile renders Profile as a bottom sheet. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @manual: documentation/lanes/authentication.md#account-dropdown-layout-acceptance -->
 4. At widths above 640 CSS px, Profile opens 8px below the control when one 44px action and any email label fit above the 8px viewport-bottom margin; otherwise it opens as a bottom sheet. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @impl: web-ui/src/lib/header-fit.ts::measureProfileMenu = max-width: 640px --> <!-- @impl: web-ui/src/lib/header-fit.ts::measureProfileMenu = rect.bottom + 8 --> <!-- @impl: web-ui/src/lib/header-fit.ts::measureProfileMenu --> <!-- @impl: web-ui/src/lib/header-fit.ts::HEADER_ICON_SLOT = 44 --> <!-- @test: web-ui/src/__tests__/lib/header-fit.test.ts (chooses Profile placement at viewport %s × %s) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#workspace-header-acceptance -->
 5. In Dashboard and workspace headers, a Profile menu that exceeds the available viewport height scrolls internally so every action remains reachable. <!-- @impl: web-ui/src/styles/header.css::.header-user-dropdown--profile --> <!-- @manual: documentation/lanes/terminal-and-ide.md#workspace-header-acceptance -->
 
@@ -491,13 +491,41 @@ None.
 
 **Constraints:**
 
-- Deployment mode controls only the action set; the dropdown interaction and responsive presentation remain shared.
+- Deployment mode controls only the action set. Responsive presentation is shared; workspace sheet interaction follows [REQ-AUTH-028](#req-auth-028-workspace-profile-sheet-dismissal).
 
 **Priority:** P2
 
 **Dependencies:** None.
 
 **Verification:** Automated: [Header.test.tsx](../../web-ui/src/__tests__/components/Header.test.tsx), [Layout.test.tsx](../../web-ui/src/__tests__/components/Layout.test.tsx); Manual: [Account dropdown layout acceptance](../../documentation/lanes/authentication.md#account-dropdown-layout-acceptance), [short-viewport Profile acceptance](../../documentation/lanes/terminal-and-ide.md#workspace-header-acceptance)
+
+**Status:** Implemented
+
+---
+
+### REQ-AUTH-028: Workspace Profile sheet dismissal
+
+**Intent:** Dismiss the workspace Profile sheet without activating content underneath it.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. An outside tap dismisses the sheet without activating the underlying target, including over embedded Chat and workspace banners, even when Profile opens during Header entry. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @impl: web-ui/src/styles/header.css::.header-profile-dismiss-surface --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyProfileDismissalLayer) -->
+2. Inside taps leave the sheet open unless the action itself closes it. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) -->
+3. The Profile button still toggles the sheet. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) -->
+4. Closing the sheet does not replay Header entry. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) -->
+5. Opening the sheet focuses the first reachable account action. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) -->
+6. Escape or an outside tap closes the sheet and returns focus to Profile. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (moves VS Code, Operators, then Vault into Profile and restores them in reverse order) -->
+7. Switching to inline placement dismisses a sheet that owns focus and returns focus to Profile; focus elsewhere stays put. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (keeps focus when Profile leaves sheet placement (sheet owns focus: %s)) -->
+
+**Constraints:** Preserve the anchored desktop dropdown and existing account actions.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AUTH-016](#req-auth-016-header-user-dropdown)
+
+**Verification:** Automated: [Header component tests](../../web-ui/src/__tests__/components/Header.test.tsx), [Packaged Chromium smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs)
 
 **Status:** Implemented
 

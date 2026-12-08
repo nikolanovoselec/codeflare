@@ -142,11 +142,21 @@ function patchPiWebActivityPresentation(source) {
 }
 
 function patchPiWebMessageActions(source) {
-  // Stock opens this popover inline-start, which leaves no usable width at Vibe's left gutter.
+  // Only conversation-row menus move above the trigger. Keep the existing
+  // horizontal positioning paths, including the stock inward reply edge.
   const placement = 'options:{placement:`inline-start-end`,padding:8}';
+  const conversationMenu = 'this.matches(`article:is([data-speaker="user"], [data-speaker="assistant"], :has(formatted-text.codeflare-questionnaire)) > .message-frame--corner > .message-frame-header > pi-message-actions-menu`)';
   const userSide = 'this.closest(`article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire))`)';
-  return replaceReviewed(source, [[placement, 'options:{placement:document.documentElement.hasAttribute(`data-codeflare-vibe-events`)&&'
-    + userSide + '?(getComputedStyle(this.trigger).direction===`rtl`?`below-end`:`below-start`):`inline-start-end`,padding:8}']]);
+  const sideHeight = 'g[`max-height`]=p(u-c),i?g.left';
+  const sideTop = 'g.top=p(f(r.bottom-(n?.getBoundingClientRect().height??0),c,u-(n?.getBoundingClientRect().height??0))),g}';
+  return replaceReviewed(source, [
+    [placement, 'options:document.documentElement.hasAttribute(`data-codeflare-vibe-events`)&&' + conversationMenu + '?'
+      + '{placement:' + userSide + '?(getComputedStyle(this.trigger).direction===`rtl`?`below-end`:`below-start`):`inline-start-end`,'
+      + 'codeflareAbove:!0,padding:8}:' + placement.slice('options:'.length)],
+    [sideHeight, 'g[`max-height`]=p(t.codeflareAbove?Math.max(0,m-c-d):u-c),i?g.left'],
+    [sideTop, 't.codeflareAbove?g.bottom=p(window.innerHeight-m+d):' + sideTop],
+    ['oe=re||ne<ae&&_>ne;', 'oe=t.codeflareAbove||re||ne<ae&&_>ne;'],
+  ]);
 }
 
 function patchPiWebFilesChevron(source) {

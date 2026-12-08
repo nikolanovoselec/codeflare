@@ -172,6 +172,8 @@ bash /home/user/.pi/agent/scripts/safe-graphify-update.sh .
 
 The safety wrapper bounds workers, virtual memory, and runtime before running upstream `graphify update`. AST build and refresh default to 600 seconds; `GRAPHIFY_BUILD_TIMEOUT` overrides that limit.
 
+Do not add another timeout to the AST refresh: omit the shell tool timeout and do not wrap the command in `timeout`. The managed wrapper owns the runtime limit. If the refresh would hold up the main session, run it as a background task and wait for its completion notification.
+
 If the user requests community labels, use **Optional local main-session community labels** below. Otherwise keep Graphify's official generated report/html, export `callflow.html`, and continue without `.graphify_labels.json`.
 
 ## Full build/update without provider LLMs

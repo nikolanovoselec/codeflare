@@ -23,7 +23,7 @@ const browserModules = new Map(installedBrowserModules.map(({ path, entry, paren
 ]));
 const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
-const workspaceCss = await Promise.all(['layout', 'header', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser'].map(file =>
+const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 const assets = await readdir(new URL('assets/', client));
 const mains = assets.filter(name => /^main-[\w-]+\.js$/.test(name));
@@ -202,8 +202,9 @@ try {
         const info = row.querySelector('.msg-meta-details');
         if (!popup.matches(':popover-open') || box.width <= trigger.getBoundingClientRect().width || box.height <= 0
             || box.left < -1 || box.right > innerWidth + 1 || box.top < -1 || box.bottom > innerHeight + 1
+            || box.bottom > trigger.getBoundingClientRect().top + 1
             || popup.scrollWidth > popup.clientWidth + 1 || !info?.checkVisibility()) {
-          throw Error('User-side message actions must open with readable content inside the viewport');
+          throw Error('User-side message actions must open above the trigger with readable content inside the viewport');
         }
         assertTextSize(info, 'expanded Message Info');
       } finally {
@@ -831,7 +832,16 @@ try {
   const prompt = editor.querySelector('.markdown-editor');
   editor.activeElement?.blur();
   const restingBorder = getComputedStyle(prompt).borderColor;
+  const attachmentSources = editor.querySelector('#attach-source-panel');
+  attachmentSources.showPopover();
+  const attachmentLabels = ['photos', 'camera', 'files'].map(source =>
+    attachmentSources.querySelector('[data-composer-action="attach-' + source + '"] .attach-source-label'));
+  const stockLabelSizes = attachmentLabels.map(label => getComputedStyle(label).fontSize);
   editor.adoptedStyleSheets = [...editor.adoptedStyleSheets, sheet];
+  if (attachmentLabels.some((label, index) => getComputedStyle(label).fontSize !== stockLabelSizes[index])) {
+    throw Error('Standalone attachment labels must retain their stock font sizes');
+  }
+  attachmentSources.hidePopover();
   for (const selector of ['.cm-content[data-empty][data-placeholder]', '.select-model']) {
     assertTextSize(editor.querySelector(selector), 'composer ' + selector);
   }
@@ -1080,6 +1090,65 @@ try {
       workspace.removeAttribute('data-chat-keyboard');
       workspace.style.removeProperty('--chat-keyboard-inset');
       viewport.style.height = '844px';
+    }
+    if (width === 390) verifyProfileDismissalLayer();
+    function verifyProfileDismissalLayer() {
+      // Older size-query containers also acted as fixed containing blocks and stacking contexts.
+      workspace.style.contain = 'layout';
+      const trigger = header.appendChild(doc.createElement('button'));
+      trigger.className = 'header-user-menu';
+      trigger.textContent = 'Profile';
+      const portal = doc.body.appendChild(doc.createElement('div'));
+      portal.innerHTML = '<div class="header-profile-dismiss-surface"></div>'
+        + '<div class="header-user-dropdown header-user-dropdown--profile header-user-dropdown--sheet" style="animation:none">'
+        + '<div class="header-user-profile-actions"><button>Usage</button></div></div>';
+      const [outside, sheet] = portal.children;
+      const background = doc.createElement('div');
+      workspace.before(background);
+      background.className = 'layout-auth-banner';
+      background.style.cssText = 'position:fixed;inset:64px auto auto 12px';
+      const backgroundButton = background.appendChild(doc.createElement('button'));
+      backgroundButton.textContent = 'Background action';
+      let activations = 0;
+      backgroundButton.onclick = () => { activations++; };
+      outside.addEventListener('click', () => {
+        portal.remove();
+      });
+      header.style.animationDelay = '-100ms';
+      header.style.animationPlayState = 'paused';
+      header.classList.add('animate-fadeInUp');
+      if (doc.defaultView.getComputedStyle(header).transform === 'none') {
+        throw Error('Profile fixture must start during the transformed Header entry');
+      }
+      header.classList.remove('animate-fadeInUp');
+      const sheetAction = sheet.querySelector('button');
+      const hit = (element, fraction = 0.5) => {
+        const box = element.getBoundingClientRect();
+        return doc.elementFromPoint(box.left + box.width / 2, box.top + box.height * fraction);
+      };
+      for (const [label, target, expected, fraction] of [
+        ['Chat frame', frame, outside, 0.25], ['open Profile toggle location', trigger, outside],
+        ['sheet action', sheetAction, sheetAction], ['banner action', backgroundButton, outside],
+      ]) {
+        const actual = hit(target, fraction);
+        if (!expected.contains(actual)) {
+          throw Error('Profile hit test over ' + label + ': expected ' + expected.className + ', got ' + actual?.outerHTML.slice(0, 130));
+        }
+      }
+      hit(backgroundButton).click();
+      if (portal.isConnected || activations !== 0 || hit(backgroundButton) !== backgroundButton) {
+        throw Error('A tap over a workspace action must dismiss Profile without activating that action');
+      }
+      const closedStyle = doc.defaultView.getComputedStyle(header);
+      if (closedStyle.animationName !== 'none' || closedStyle.transform !== 'none' || closedStyle.opacity !== '1') {
+        throw Error('Closing Profile must not replay Header entry');
+      }
+      header.style.removeProperty('animation-delay');
+      header.style.removeProperty('animation-play-state');
+      background.remove();
+      if (!trigger.contains(hit(trigger))) throw Error('Profile toggle must be reachable again after dismissal');
+      trigger.remove();
+      workspace.style.removeProperty('contain');
     }
     // The shared Profile component styles must clip only the email, not grow its menu.
     const profile = doc.createElement('div');
@@ -2028,9 +2097,54 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       && active.color !== 'rgb(18, 52, 86)' && inactive.color !== 'rgb(18, 52, 86)';
   })()`), Boolean);
   const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
-  const press = async expression => {
+  // Pass the browser object and options to fixed code, rather than composing a
+  // new script from selector and readiness expressions.
+  const inspectButton = async (expression, { scrolled = false, focus = false } = {}) => {
+    const receiver = await send('Runtime.evaluate', { expression: scrolled ? 'document' : expression });
+    if (receiver.exceptionDetails) throw Error(receiver.exceptionDetails.exception?.description ?? receiver.exceptionDetails.text);
+    const { objectId } = receiver.result;
+    if (!objectId) return { focused: false, state: { reason: 'button missing' } };
+    try {
+      const { result, exceptionDetails } = await send('Runtime.callFunctionOn', {
+        objectId,
+        arguments: [{ value: { scrolled, focus } }],
+        returnByValue: true,
+        functionDeclaration: `function ({ scrolled, focus }) {
+          const chat = scrolled ? this.querySelector('pi-web-app')?.shadowRoot?.querySelector('#fixture-scrolled-reply') : null;
+          const row = chat?.shadowRoot?.querySelector('article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire))');
+          const button = scrolled ? row?.querySelector('pi-message-actions-menu')?.shadowRoot?.querySelector('button[aria-controls="actions"]') : this;
+          const readState = () => {
+            if (!row) return { reason: 'reply row missing' };
+            if (!button) return { reason: 'reply trigger missing' };
+            const box = button.getBoundingClientRect();
+            const transcript = chat.shadowRoot.querySelector('.chat');
+            const clip = transcript.getBoundingClientRect();
+            const painted = button.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+            return { left: box.left, top: box.top, direction: getComputedStyle(button).direction,
+              scrollTop: transcript.scrollTop, button: box.toJSON(), transcript: clip.toJSON(),
+              reason: painted ? undefined : 'reply trigger not painted',
+              ready: painted && transcript.scrollTop > 0 && box.width > 0 && box.height > 0
+                && box.left >= Math.max(0, clip.left) && box.right <= Math.min(innerWidth, clip.right)
+                && box.top >= Math.max(0, clip.top) && box.bottom <= Math.min(innerHeight, clip.bottom)
+                && box.top < innerHeight / 3 };
+          };
+          let state = scrolled ? readState() : undefined;
+          if (!focus || (scrolled ? !state.ready : !button.checkVisibility())) return { focused: false, state };
+          button.focus({ preventScroll: scrolled });
+          if (scrolled) state = readState();
+          return { focused: (!scrolled || state.ready) && document.hasFocus() && button.getRootNode().activeElement === button, state };
+        }`,
+      });
+      if (exceptionDetails) throw Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+      return result.value;
+    } finally {
+      await send('Runtime.releaseObject', { objectId });
+    }
+  };
+  const press = async (expression, { scrolled = false } = {}) => {
     await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-    assert.ok(await page(`(() => { const button = ${expression}; if (!button?.checkVisibility()) return false; button.focus(); return document.hasFocus() && button.getRootNode().activeElement === button; })()`));
+    const focused = await inspectButton(expression, { scrolled, focus: true });
+    assert.ok(focused.focused, 'Cannot focus test button: ' + JSON.stringify(focused.state));
     // Unlike the custom history-row keydown handler, native buttons need the
     // Enter character event synthesized by CDP from the keydown text.
     await send('Input.dispatchKeyEvent', { type: 'keyDown', ...enter, text: '\r', unmodifiedText: '\r' });
@@ -2256,6 +2370,16 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await until('stock refresh failure remains visible', notice, value => value?.visible && value.text.includes('Could not refresh messages.'));
 
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  assert.deepEqual(await page(`(() => {
+    const panel = (${workflowEditor}).shadowRoot.querySelector('#attach-source-panel');
+    panel.showPopover();
+    try {
+      return ['photos', 'camera', 'files'].map(source => {
+        const label = panel.querySelector('[data-composer-action="attach-' + source + '"] .attach-source-label');
+        return label?.checkVisibility() ? getComputedStyle(label).fontSize : null;
+      });
+    } finally { panel.hidePopover(); }
+  })()`), ['14px', '14px', '14px'], 'packaged embedded Attachment Sources label sizes');
   await until('copyright typography still matches at narrow width', matchingStatusTypography, Boolean);
   const clippedModel = await page(`(async () => {
     const editor = ${workflowEditor};
@@ -2489,10 +2613,14 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     }
   }
   async function verifyVibeHistoryMenus() {
-    const view = `(${appRoot})?.querySelector('chat-view')`;
+    const mountedView = `(${appRoot})?.querySelector('chat-view')`;
+    const scrolledView = `(${appRoot})?.querySelector('#fixture-scrolled-reply')`;
     const wrappedText = 'This line contains enough ordinary words to wrap inside the transcript at either viewport width. '.repeat(3).trimEnd();
     const promptText = `History prompt: ${wrappedText}`;
     const questionnaireText = `Questionnaire: ${wrappedText}`;
+    const replyText = 'History reply fixture';
+    const originalDirection = await page(`(${mountedView}).getAttribute('dir')`);
+    const replySelector = 'article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire))';
     await page(`(() => {
       const clipboard = navigator.clipboard;
       const original = Object.getOwnPropertyDescriptor(clipboard, 'writeText');
@@ -2511,40 +2639,122 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         await send('Emulation.setDeviceMetricsOverride', { width, height: 650, deviceScaleFactor: 1, mobile: false });
         await afterRender();
         assert.equal(await page('innerWidth'), width);
-        await page(`(async () => {
-          const chat = ${view};
-          chat.messages = [
-            { role: 'user', parts: [{ type: 'text', text: ${JSON.stringify(promptText)} }] },
-            { role: 'assistant', parts: [{ type: 'text', codeflareQuestionnaire: true, text: ${JSON.stringify(questionnaireText)} }] },
-            { role: 'assistant', parts: [{ type: 'text', text: 'History reply fixture' }] },
-          ];
-          await chat.updateComplete;
-        })()`);
-        for (const [kind, selector, expected] of [['prompt', 'article[data-speaker="user"]', promptText],
-          ['questionnaire', 'article:has(formatted-text.codeflare-questionnaire)', questionnaireText]]) {
-          const label = width + 'px ' + kind;
+        const history = [
+          ['prompt', 'article[data-speaker="user"]', promptText, 'user', false],
+          ['questionnaire', 'article:has(formatted-text.codeflare-questionnaire)', questionnaireText, 'assistant', true],
+          ['reply', replySelector, replyText, 'assistant', false],
+        ];
+        const cases = [...history.map(([kind, selector, text]) => ({ kind, selector, text })),
+          ...['ltr', 'rtl'].map(direction => ({ kind: 'reply', selector: replySelector, text: replyText, direction }))];
+        for (const { kind, selector, text: expected, direction } of cases) {
+          const toMessage = ([, , text, role, codeflareQuestionnaire]) => ({ role, parts: [{ type: 'text', text, codeflareQuestionnaire }] });
+          const target = history.find(([type]) => type === kind);
+          const filler = label => Array.from({ length: 20 }, (_, i) => ({
+            role: 'user', parts: [{ type: 'text', text: label + ' fixture message ' + i }],
+          }));
+          const rows = direction ? [...filler('Earlier'), toMessage(target), ...filler('Later')]
+            : [...history.filter(([type]) => type !== kind), target].map(toMessage);
+          const view = direction ? scrolledView : mountedView;
+          const expectedDirection = direction ?? 'ltr';
+          const label = width + 'px ' + (direction ? 'scrolled ' + direction + ' reply' : 'latest ' + kind);
           const row = `${view}?.shadowRoot?.querySelector(${JSON.stringify(selector)})`;
           const menu = `(${row})?.querySelector('pi-message-actions-menu')`;
           const trigger = `(${menu})?.shadowRoot?.querySelector('button[aria-controls="actions"]')`;
-          const placement = () => page(`(() => {
-            const row = ${row}, button = ${trigger};
-            const reply = (${view}).shadowRoot.querySelector('article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire))');
+          await page(`(async () => {
+            const mounted = ${mountedView};
+            (${scrolledView})?.remove();
+            let chat = mounted;
+            if (${Boolean(direction)}) {
+              // The live shell owns its chat's messages and scroll state. Give the
+              // earlier-reply fixture its own transcript with the same renderer and actions.
+              chat = document.createElement('chat-view');
+              chat.id = 'fixture-scrolled-reply';
+              const { top, left, width, height } = mounted.getBoundingClientRect();
+              chat.style.cssText = 'position:fixed;z-index:10;top:' + top + 'px;left:' + left
+                + 'px;width:' + width + 'px;height:' + height + 'px';
+              for (const prop of ['machineId', 'sessionId', 'contentRendering', 'messageActions',
+                'messageActionContext', 'onMessageAction', 'onDisplayedMessageAction']) chat[prop] = mounted[prop];
+              chat.behaviors = { ...mounted.behaviors, followTail: false, rememberPosition: false,
+                automaticHistory: false, anchorEnhancements: false };
+              chat.toggleAttribute('data-codeflare-embedded-vibe', mounted.hasAttribute('data-codeflare-embedded-vibe'));
+              mounted.after(chat);
+              chat.shadowRoot.adoptedStyleSheets = mounted.shadowRoot.adoptedStyleSheets;
+              chat.messageTotal = chat.messageEnd = ${rows.length};
+            }
+            chat.setAttribute('dir', ${JSON.stringify(expectedDirection)});
+            chat.messages = ${JSON.stringify(rows)};
+            await chat.updateComplete;
+            const transcript = chat.shadowRoot.querySelector('.chat');
+            if (${Boolean(direction)}) {
+              await (${menu})?.updateComplete;
+              const button = ${trigger};
+              if (button) transcript.scrollTop += button.getBoundingClientRect().top - Math.max(136, transcript.getBoundingClientRect().top + 24);
+            } else {
+              transcript.scrollTop = transcript.scrollHeight;
+            }
+          })()`);
+          const placement = async () => direction ? (await inspectButton(trigger, { scrolled: true })).state : page(`(() => {
+            const button = ${trigger};
+            if (!button?.checkVisibility({ visibilityProperty: true })) return null;
+            const box = button.getBoundingClientRect();
+            if (${kind === 'reply'}) return { left: box.left, top: box.top, direction: getComputedStyle(button).direction };
+            const row = ${row};
+            const reply = (${view}).shadowRoot.querySelector(${JSON.stringify(replySelector)});
             const agent = reply?.querySelector('pi-message-actions-menu');
             const text = row?.querySelector('formatted-text');
             const paragraph = text?.shadowRoot?.querySelector('.enhanced-content p');
-            if (!button?.checkVisibility() || !agent?.checkVisibility() || !paragraph?.checkVisibility()) return null;
+            if (!agent?.checkVisibility() || !paragraph?.checkVisibility()) return null;
             const range = document.createRange();
             range.selectNodeContents(paragraph);
             const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
-            const box = button.getBoundingClientRect(), frame = row.getBoundingClientRect();
+            const frame = row.getBoundingClientRect();
             return { left: box.left, top: box.top, wrapped: new Set(lines.map(rect => rect.top)).size > 1,
               beforeText: box.right <= text.getBoundingClientRect().left && lines.every(rect => box.right <= rect.left),
               inset: box.left - frame.left, offsetDiff: frame.bottom - box.bottom - (reply.getBoundingClientRect().bottom - agent.getBoundingClientRect().bottom) };
           })()`);
-          const before = await until(label + ' text wraps and trigger is visible', placement, value => value?.wrapped === true);
-          assert.ok(before.inset >= -1 && before.inset <= 20 && before.beforeText && Math.abs(before.offsetDiff) <= 1,
-            label + ' trigger must stay in the lower-left gutter');
-          await press(trigger);
+          const before = await until(label + ' trigger is visible', placement,
+            value => direction ? value?.ready === true : kind === 'reply' ? Boolean(value) : value?.wrapped === true);
+          if (kind === 'reply') {
+            assert.equal(before.direction, expectedDirection, label + ' trigger must inherit the tested direction');
+          } else {
+            assert.ok(before.inset >= -1 && before.inset <= 20 && before.beforeText && Math.abs(before.offsetDiff) <= 1,
+              label + ' trigger must stay in the lower-left gutter');
+          }
+          await press(trigger, { scrolled: Boolean(direction) });
+          await until(label + ' opaque menu above its trigger and clear of the composer', () => page(`(() => {
+            const popup = (${menu})?.shadowRoot?.querySelector('#actions:popover-open');
+            const panel = (${row})?.querySelector('.msg-actions-panel');
+            const trigger = ${trigger};
+            const button = trigger?.getBoundingClientRect();
+            const scrollTop = (${view})?.shadowRoot?.querySelector('.chat')?.scrollTop;
+            const expanded = trigger?.getAttribute('aria-expanded');
+            if (!popup || !panel || !button) return { open: Boolean(popup), expanded, scrollTop, button: button?.toJSON() };
+            const box = popup.getBoundingClientRect();
+            const composer = (${workflowEditor})?.getBoundingClientRect();
+            const opacity = getComputedStyle(popup).opacity;
+            const visible = panel.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+            let expectedEdge, actualEdge;
+            if (${kind === 'reply'}) {
+              const rtl = ${expectedDirection === 'rtl'};
+              const viewport = window.visualViewport;
+              expectedEdge = rtl ? Math.min(button.right, (viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth) - 8)
+                : Math.max(button.left, (viewport?.offsetLeft ?? 0) + 8);
+              actualEdge = rtl ? box.left : box.right;
+            }
+            const pixel = document.createElement('canvas').getContext('2d');
+            pixel.fillStyle = getComputedStyle(panel).backgroundColor;
+            pixel.fillRect(0, 0, 1, 1);
+            const alpha = pixel.getImageData(0, 0, 1, 1).data[3];
+            const checks = {
+              above: box.height > 0 && box.bottom <= button.top + 1,
+              clearOfComposer: Boolean(composer?.height) && button.bottom <= composer.top + 1 && box.bottom <= composer.top + 1,
+              insideViewport: box.top >= -1 && box.left >= -1 && box.right <= innerWidth + 1,
+              inwardEdge: expectedEdge === undefined || Math.abs(actualEdge - expectedEdge) <= 1,
+              opaque: opacity === '1' && visible && alpha === 255,
+            };
+            return { open: true, expanded, checks, box: box.toJSON(), button: button.toJSON(),
+              composer: composer?.toJSON(), scrollTop, expectedEdge, actualEdge, opacity, alpha };
+          })()`), value => value?.checks && Object.values(value.checks).every(Boolean));
           const point = await until(label + ' readable menu and Copy action inside viewport', () => page(`(() => {
             const popup = (${menu})?.shadowRoot?.querySelector('#actions:popover-open');
             const info = (${row})?.querySelector('.msg-meta-details');
@@ -2571,7 +2781,14 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         }
       }
     } finally {
-      await page('window.restoreFixtureClipboard()');
+      await page(`(() => {
+        (${scrolledView})?.remove();
+        const chat = ${mountedView};
+        const direction = ${JSON.stringify(originalDirection)};
+        if (direction === null) chat?.removeAttribute('dir');
+        else chat?.setAttribute('dir', direction);
+        window.restoreFixtureClipboard();
+      })()`);
       await send('Emulation.setDeviceMetricsOverride', { width: 1198, height: 650, deviceScaleFactor: 1, mobile: false });
     }
   }

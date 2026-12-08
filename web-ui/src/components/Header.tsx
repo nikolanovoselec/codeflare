@@ -1,3 +1,4 @@
+import { Portal } from 'solid-js/web';
 import { Component, Show, createMemo, createSignal, createEffect, onMount, onCleanup } from 'solid-js';
 import PiWorkspaceMode, { type PiWorkspaceModeBinding } from './PiWorkspaceMode';
 import {
@@ -65,6 +66,8 @@ const Header: Component<HeaderProps> = (props) => {
   const [showUserMenu, setShowUserMenu] = createSignal(false);
   const [profileEmail, setProfileEmail] = createSignal<HTMLDivElement>();
   const [userMenuPos, setUserMenuPos] = createSignal({ top: 0, right: 0, sheet: false });
+  const [headerEntryEnabled, setHeaderEntryEnabled] = createSignal(true);
+  const profileSheetOpen = () => showUserMenu() && userMenuPos().sheet;
   const [gravatarOk, setGravatarOk] = createSignal(false);
   // Probe Gravatar existence once via fetch (no <img onError> console noise).
   createEffect(() => {
@@ -75,13 +78,26 @@ const Header: Component<HeaderProps> = (props) => {
   const [showTimerDropdown, setShowTimerDropdown] = createSignal(false);
   let userMenuRef: HTMLDivElement | undefined;
   let userButtonRef: HTMLButtonElement | undefined;
+  let profileSheetRef: HTMLDivElement | undefined;
+  const dismissProfileSheet = () => {
+    setShowUserMenu(false);
+    userButtonRef?.focus();
+  };
   createEffect(() => {
     if (!showUserMenu()) return;
     const email = profileEmail();
     const update = () => {
       const emailHeight = email?.parentElement
         ? email.offsetHeight + (Number.parseFloat(getComputedStyle(email.parentElement).rowGap) || 0) : 0;
-      if (userMenuRef) setUserMenuPos(measureProfileMenu(userMenuRef, emailHeight));
+      if (!userMenuRef) return;
+      const position = measureProfileMenu(userMenuRef, emailHeight);
+      if (!position.sheet && profileSheetRef?.contains(document.activeElement)) {
+        dismissProfileSheet();
+        return;
+      }
+      // A transformed header traps fixed descendants. Do not replay entry when the sheet closes.
+      if (position.sheet) setHeaderEntryEnabled(false);
+      setUserMenuPos(position);
     };
     update();
     window.addEventListener('resize', update);
@@ -134,7 +150,7 @@ const Header: Component<HeaderProps> = (props) => {
     return getSleepTimerInfo(lastActiveAt, sessionStore.preferences.sleepAfter);
   });
   const handleClickOutside = (e: MouseEvent) => {
-    if (showUserMenu() && userMenuRef && !userMenuRef.contains(e.target as Node)) {
+    if (showUserMenu() && !profileSheetOpen() && userMenuRef && !userMenuRef.contains(e.target as Node)) {
       setShowUserMenu(false);
     }
     if (showTimerDropdown() && timerMenuRef && !timerMenuRef.contains(e.target as Node)) {
@@ -155,8 +171,94 @@ const Header: Component<HeaderProps> = (props) => {
     document.removeEventListener('mousedown', handleClickOutside);
   });
 
+  const focusProfileSheet = (sheet: HTMLDivElement) => {
+    queueMicrotask(() => {
+      if (!sheet.isConnected || !profileSheetOpen()) return;
+      for (const action of sheet.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)')) {
+        if (action.tabIndex < 0 || action.closest('[hidden], [inert]')) continue;
+        action.focus();
+        if (document.activeElement === action) break;
+      }
+    });
+  };
+
+  // Keep the existing account links delegated to the router in either placement.
+  const profileMenu = (sheet = false) => (
+    <div class="header-user-dropdown header-user-dropdown--profile" data-testid="header-user-dropdown"
+      classList={{ 'header-user-dropdown--sheet': sheet }}
+      ref={element => {
+        if (!sheet) return;
+        profileSheetRef = element;
+        onCleanup(() => { if (profileSheetRef === element) profileSheetRef = undefined; });
+        focusProfileSheet(element);
+      }}
+      on:keydown={sheet ? (event: KeyboardEvent) => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        dismissProfileSheet();
+      } : undefined}
+      style={{ '--profile-menu-top': `${userMenuPos().top}px`, '--profile-menu-right': `${userMenuPos().right}px` }}>
+      <Show when={props.userName}>{email => (
+        <div class="header-user-email" ref={element => {
+          setProfileEmail(element);
+          onCleanup(() => setProfileEmail(current => current === element ? undefined : current));
+        }}><span title={email()}>{email()}</span></div>
+      )}</Show>
+      <div class="header-user-profile-actions" role="group" aria-label="Account actions">
+        <Show when={inProfile('vscode') && props.onVscodeOpen}>{onOpen =>
+          <button type="button" class="header-user-dropdown-item" onClick={() => { setShowUserMenu(false); onOpen()(); }}>
+            <Icon path={mdiMicrosoftVisualStudioCode} size={20} /><span>Open editor (VS Code)</span>
+          </button>}
+        </Show>
+        <Show when={inProfile('operators')}><div ref={setOperatorProfileMount} /></Show>
+        <Show when={inProfile('vault') && props.onVaultOpen}>{onOpen =>
+          <VaultButton status={props.vaultStatus ?? (props.vaultReady ? 'ready' : 'prewarming')} onOpen={onOpen()} inProfile />}
+        </Show>
+        <Show when={sessionStore.saasMode}>
+          <a
+            href="/app/subscribe"
+            class="header-user-dropdown-item"
+            data-testid="header-user-dropdown-profile"
+          >
+            <Icon path={mdiAccountOutline} size={16} />
+            <span>Subscription</span>
+          </a>
+        </Show>
+        <a
+          href="/app/usage"
+          class="header-user-dropdown-item"
+          data-testid="header-user-dropdown-usage"
+        >
+          <Icon path={mdiChartBar} size={16} />
+          <span>Usage</span>
+          <UsageInlineBadge />
+        </a>
+        <Show when={!sessionStore.enterpriseMode}>
+          <a
+            href="/app/onboarding"
+            class="header-user-dropdown-item"
+            data-testid="header-user-dropdown-onboarding"
+          >
+            <Icon path={mdiRocketLaunchOutline} size={16} />
+            <span>Guided Setup</span>
+          </a>
+          <button
+            type="button"
+            class="header-user-dropdown-item header-user-dropdown-item--danger"
+            data-testid="header-user-dropdown-logout"
+            onClick={() => { window.location.href = '/auth/logout'; }}
+          >
+            <Icon path={mdiLogout} size={16} />
+            <span>Logout</span>
+          </button>
+        </Show>
+      </div>
+    </div>
+  );
+
   return (
-    <header ref={headerRef} class="header animate-fadeInUp" classList={{ 'header-with-workspace-mode': !!props.workspaceMode }} data-header-fits={headerFits()}>
+    <header ref={headerRef} class="header" classList={{ 'animate-fadeInUp': headerEntryEnabled(), 'header-with-workspace-mode': !!props.workspaceMode }} data-header-fits={headerFits()}>
       <div classList={{ 'header-navigation': !!props.workspaceMode, 'header-navigation--contents': !props.workspaceMode }}>
       {/* Logo */}
       <div
@@ -251,6 +353,7 @@ const Header: Component<HeaderProps> = (props) => {
             class="header-user-menu"
             data-testid="header-user-menu"
             aria-label="User menu"
+            aria-expanded={showUserMenu()}
             title="User menu"
             onClick={() => setShowUserMenu(!showUserMenu())}
           >
@@ -263,69 +366,15 @@ const Header: Component<HeaderProps> = (props) => {
               />
             </Show>
           </button>
-          {/* Profile and Guided Setup use plain <a> tags — SolidJS Router's
-              top-level DOM listener intercepts clicks for client-side navigation.
-              No onClick handlers = no touch event race conditions on mobile. */}
           <Show when={showUserMenu()}>
-            <div class="header-user-dropdown header-user-dropdown--profile" data-testid="header-user-dropdown"
-              classList={{ 'header-user-dropdown--sheet': userMenuPos().sheet }}
-              style={{ '--profile-menu-top': `${userMenuPos().top}px`, '--profile-menu-right': `${userMenuPos().right}px` }}>
-              <Show when={props.userName}>{email => (
-                <div class="header-user-email" ref={element => {
-                  setProfileEmail(element);
-                  onCleanup(() => setProfileEmail(current => current === element ? undefined : current));
-                }}><span title={email()}>{email()}</span></div>
-              )}</Show>
-              <div class="header-user-profile-actions" role="group" aria-label="Account actions">
-                <Show when={inProfile('vscode') && props.onVscodeOpen}>{onOpen =>
-                  <button type="button" class="header-user-dropdown-item" onClick={() => { setShowUserMenu(false); onOpen()(); }}>
-                    <Icon path={mdiMicrosoftVisualStudioCode} size={20} /><span>Open editor (VS Code)</span>
-                  </button>}
-                </Show>
-                <Show when={inProfile('operators')}><div ref={setOperatorProfileMount} /></Show>
-                <Show when={inProfile('vault') && props.onVaultOpen}>{onOpen =>
-                  <VaultButton status={props.vaultStatus ?? (props.vaultReady ? 'ready' : 'prewarming')} onOpen={onOpen()} inProfile />}
-                </Show>
-                <Show when={sessionStore.saasMode}>
-                  <a
-                    href="/app/subscribe"
-                    class="header-user-dropdown-item"
-                    data-testid="header-user-dropdown-profile"
-                  >
-                    <Icon path={mdiAccountOutline} size={16} />
-                    <span>Subscription</span>
-                  </a>
-                </Show>
-                <a
-                  href="/app/usage"
-                  class="header-user-dropdown-item"
-                  data-testid="header-user-dropdown-usage"
-                >
-                  <Icon path={mdiChartBar} size={16} />
-                  <span>Usage</span>
-                  <UsageInlineBadge />
-                </a>
-                <Show when={!sessionStore.enterpriseMode}>
-                  <a
-                    href="/app/onboarding"
-                    class="header-user-dropdown-item"
-                    data-testid="header-user-dropdown-onboarding"
-                  >
-                    <Icon path={mdiRocketLaunchOutline} size={16} />
-                    <span>Guided Setup</span>
-                  </a>
-                  <button
-                    type="button"
-                    class="header-user-dropdown-item header-user-dropdown-item--danger"
-                    data-testid="header-user-dropdown-logout"
-                    onClick={() => { window.location.href = '/auth/logout'; }}
-                  >
-                    <Icon path={mdiLogout} size={16} />
-                    <span>Logout</span>
-                  </button>
-                </Show>
-              </div>
-            </div>
+            <Show when={profileSheetOpen()} fallback={profileMenu()}>
+              <Portal>
+                {/* Keep the sheet and its shield outside the workspace size container. */}
+                <div class="header-profile-dismiss-surface" data-testid="header-profile-dismiss-surface"
+                  aria-hidden="true" onClick={dismissProfileSheet} />
+                {profileMenu(true)}
+              </Portal>
+            </Show>
           </Show>
         </div>
 

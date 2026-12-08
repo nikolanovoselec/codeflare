@@ -323,14 +323,23 @@ function activateEventsToggle({ lifetimeSignal }) {
     if (tabList && tabList.nextSibling !== button) tabList.after(button);
   };
   const tabObserver = new MutationObserver(place);
-  let chatRoot, stopSpacing;
+  let chatRoot, composer, stopSpacing;
+  const markEmbedded = (previous, next) => {
+    if (previous !== next) {
+      previous?.removeAttribute('data-codeflare-embedded-vibe');
+      next?.setAttribute('data-codeflare-embedded-vibe', '');
+    }
+    return next;
+  };
   const attach = () => {
     const nextChat = shell.querySelector('chat-view')?.shadowRoot;
     if (nextChat !== chatRoot) {
       stopSpacing?.();
+      markEmbedded(chatRoot?.host, nextChat?.host);
       chatRoot = nextChat;
       stopSpacing = chatRoot ? observeUserRowSpacing(chatRoot) : undefined;
     }
+    composer = markEmbedded(composer, shell.querySelector('prompt-editor'));
     const next = shell.querySelector('main > app-mobile-main-tabs')?.shadowRoot;
     if (next !== tabs) {
       tabObserver.disconnect();
@@ -349,6 +358,8 @@ function activateEventsToggle({ lifetimeSignal }) {
     shellObserver.disconnect();
     tabObserver.disconnect();
     stopSpacing?.();
+    markEmbedded(chatRoot?.host);
+    markEmbedded(composer);
     tabs?.host.removeAttribute('data-codeflare-events-header');
     button.remove();
     page.removeAttribute('data-codeflare-events-hidden');

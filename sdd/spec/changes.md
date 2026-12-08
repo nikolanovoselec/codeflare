@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-08: Vibe and Profile menu polish
+
+- Vibe [attachment labels](agents.md#req-agent-322-vibe-text-size) use 14 CSS px, [history menus](agents.md#req-agent-329-vibe-history-menu-usability) open above their buttons with opaque backgrounds, and the [workspace Profile sheet](authentication.md#req-auth-028-workspace-profile-sheet-dismissal) closes on outside taps without activating underlying controls.
+
 ## 2026-12-08: Vibe history menus and saved questionnaire spacing
 
 - [Prompt and saved questionnaire menus](agents.md#req-agent-329-vibe-history-menu-usability) open inside the visible viewport instead of toward the outside edge.

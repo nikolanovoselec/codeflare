@@ -175,6 +175,12 @@
           position: relative;
         }
 
+        .header-profile-dismiss-surface {
+          position: fixed;
+          inset: 0;
+          z-index: 299;
+        }
+
         .header-usage-inline {
           margin-left: auto;
           font-size: var(--text-xs);
@@ -272,6 +278,7 @@
 
         .header-user-dropdown.header-user-dropdown--profile.header-user-dropdown--sheet {
           max-block-size: calc(100dvh - 8px);
+          z-index: 300;
         }
 
         .header-user-dropdown--sheet > .header-user-profile-actions {
