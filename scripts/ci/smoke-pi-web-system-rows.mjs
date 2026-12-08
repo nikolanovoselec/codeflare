@@ -259,11 +259,12 @@ try {
             }
             const headerPaint = () => {
               const headerStyle = getComputedStyle(summary), labelStyle = getComputedStyle(heading);
-              return [headerStyle.backgroundColor, headerStyle.borderTop, headerStyle.borderRadius,
+              return [headerStyle.borderTop, headerStyle.borderRadius,
                 labelStyle.color, labelStyle.fontSize, labelStyle.fontWeight,
                 getComputedStyle(summary.querySelector('span:last-child')).color].join('|');
             };
             const collapsedPaint = headerPaint();
+            if (color(style.backgroundColor).endsWith(',255')) throw Error(label + ' must keep its translucent collapsed background');
             const textRange = document.createRange();
             textRange.selectNodeContents(summary.querySelector('span:last-child'));
             if (style.paddingInlineEnd !== '12px' || summary.getBoundingClientRect().right - textRange.getBoundingClientRect().right < 12
@@ -273,6 +274,9 @@ try {
             }
             await setDisclosure(true);
             checkChevron(true);
+            if (!color(getComputedStyle(summary).backgroundColor).endsWith(',255')) {
+              throw Error(label + ' must hide scrolling content behind its expanded header');
+            }
             if (headerPaint() !== collapsedPaint || getComputedStyle(group).borderLeftWidth !== '0px'
                 || Math.abs(group.getBoundingClientRect().width - summary.getBoundingClientRect().width - 24) > 1
                 || !group.querySelector('.group-body')?.checkVisibility()) {
@@ -2678,7 +2682,20 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, ...point });
           await until(label + ' Copy writes the selected history text', () => page('window.fixtureHistoryCopies.slice(' + copies + ')'),
             values => values.length === 1 && values[0] === expected);
-          if (await page(`(${trigger})?.getAttribute('aria-expanded') === 'true'`)) await press(trigger);
+          if (width === 390 && direction === 'ltr') {
+            const popup = `(${menu})?.shadowRoot?.querySelector('#actions:popover-open')`;
+            if (!await page(`Boolean(${popup})`)) await press(trigger, { scrolled: true });
+            await until(label + ' menu is open before scrolling', () => page(`Boolean(${popup})`), Boolean);
+            assert.ok(await page(`(() => {
+              const transcript = (${view}).shadowRoot.querySelector('.chat');
+              const button = ${trigger};
+              const bottom = transcript.getBoundingClientRect().bottom;
+              transcript.scrollTop += button.getBoundingClientRect().top - bottom - 8;
+              return button.getBoundingClientRect().top > bottom;
+            })()`), label + ' fixture scrolls the open menu trigger below the transcript');
+            await until(label + ' menu closes at the transcript edge', () => page(`!(${popup})
+              && (${trigger})?.getAttribute('aria-expanded') === 'false'`), Boolean);
+          } else if (await page(`(${trigger})?.getAttribute('aria-expanded') === 'true'`)) await press(trigger);
         }
       }
     } finally {

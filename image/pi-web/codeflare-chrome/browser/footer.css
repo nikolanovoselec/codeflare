@@ -146,6 +146,10 @@
   max-width: calc(100% - 24px);
 }
 
+:host-context(html[data-codeflare-vibe-events]) details.event-group[open] > summary {
+  background-color: var(--pi-surface-hover);
+}
+
 :host-context(html[data-codeflare-vibe-events]) details.event-group > summary:focus-visible {
   outline: 2px solid var(--codeflare-prompt-focus, var(--pi-accent));
   outline-offset: 2px;

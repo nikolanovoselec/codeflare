@@ -57,27 +57,73 @@ let restored = false;
 const options = { runtimeDir, cwd, profileRestored: () => restored };
 let services = createPiWebServices(options);
 
-async function verifyStartupWithoutDaemonMarker() {
+async function verifyColdHealthRecovery({ omitDaemonMarker = false, exhaustBudget = false } = {}) {
   const spawn = childProcess.spawn;
   const info = console.info;
+  const fetch = globalThis.fetch;
+  const now = Date.now;
+  const timeout = AbortSignal.timeout;
+  const deadline = new AbortController();
+  let coldProbe = false;
+  let recoveredHealth = false;
+  let abortedByDeadline = false;
   const records = [];
   const prefix = '[pi-web] service boot timing ';
   try {
-    childProcess.spawn = (command, args, options) => spawn(command, args,
-      command === join(webPackage, 'dist/bin/pi-web-sessiond.sh') && Array.isArray(options?.stdio)
-        ? { ...options, stdio: [options.stdio[0], 'ignore', options.stdio[2]] } : options);
-    syncBuiltinESMExports();
+    if (exhaustBudget) AbortSignal.timeout = ms => ms === 60_000 ? deadline.signal : timeout(ms);
+    globalThis.fetch = async (url, init) => {
+      if (String(url) !== `http://127.0.0.1:${PI_WEB_PORT}/api/sessiond/health`) return fetch(url, init);
+      if (exhaustBudget) {
+        const reason = new DOMException('Fixture cold deadline', 'TimeoutError');
+        const aborted = once(init.signal, 'abort', { signal: timeout(1000) });
+        setImmediate(() => {
+          Date.now = () => now() + 61_000;
+          deadline.abort(reason);
+        });
+        await aborted;
+        abortedByDeadline = init.signal.reason === reason;
+        init.signal.throwIfAborted();
+      }
+      const response = await fetch(url, init);
+      if (response.ok && (await response.clone().json()).ok) {
+        if (!coldProbe) {
+          // Both children are listening. Return a transient 502 beyond the old cutoff.
+          coldProbe = true;
+          Date.now = () => now() + 31_000;
+          await response.body?.cancel();
+          return Response.json({ error: 'Session daemon unavailable' }, { status: 502 });
+        }
+        recoveredHealth = true;
+      }
+      return response;
+    };
+    if (omitDaemonMarker) {
+      childProcess.spawn = (command, args, options) => spawn(command, args,
+        command === join(webPackage, 'dist/bin/pi-web-sessiond.sh') && Array.isArray(options?.stdio)
+          ? { ...options, stdio: [options.stdio[0], 'ignore', options.stdio[2]] } : options);
+      syncBuiltinESMExports();
+    }
     console.info = (...args) => {
       if (typeof args[0] === 'string' && args[0].startsWith(prefix)) records.push(JSON.parse(args[0].slice(prefix.length)));
       info(...args);
     };
+    if (exhaustBudget) {
+      await assert.rejects(services.start(), /Stock pi-web startup did not settle/);
+      assert.ok(abortedByDeadline, 'the cold deadline must abort the pending health probe');
+      assert.deepEqual(children(), [], 'an expired cold boot must reap both processes');
+      return;
+    }
     await services.start();
-    assert.equal((await services.request('/api/sessiond/health')).ok, true);
+    assert.ok(recoveredHealth, 'startup must obtain real health after the late 502 before resolving');
     assert.equal(records.length, 1);
     const { sessiondListenMs, gatewayListenMs, readyMs } = records[0];
-    assert.equal(sessiondListenMs, null);
+    if (omitDaemonMarker) assert.equal(sessiondListenMs, null);
+    else assert.ok(Number.isSafeInteger(sessiondListenMs) && sessiondListenMs > 0 && sessiondListenMs <= readyMs);
     assert.ok(Number.isSafeInteger(gatewayListenMs) && gatewayListenMs > 0 && gatewayListenMs <= readyMs);
   } finally {
+    AbortSignal.timeout = timeout;
+    Date.now = now;
+    globalThis.fetch = fetch;
     console.info = info;
     childProcess.spawn = spawn;
     syncBuiltinESMExports();
@@ -344,6 +390,12 @@ try {
   await verifyIntentionalShutdownIsQuiet();
   await verifyPendingBootRequestCancellation();
   await verifyPendingBootRequestCancellation(true);
+  services = createPiWebServices(options);
+  await verifyColdHealthRecovery({ exhaustBudget: true });
+  await services.close();
+  services = createPiWebServices(options);
+  await verifyColdHealthRecovery();
+  await closeAndCheckReaping();
 
   // Model a restored profile with a preexisting registration. The same path
   // can be an explicit user choice, so startup must leave it alone.
@@ -355,7 +407,7 @@ try {
   rmSync(join(runtimeDir, 'data'), { recursive: true, force: true });
   writeFileSync(settingsPath, JSON.stringify({ ...savedSettings, packages: [...savedSettings.packages, userManager] }));
   services = createPiWebServices(options);
-  await verifyStartupWithoutDaemonMarker();
+  await verifyColdHealthRecovery({ omitDaemonMarker: true });
   await checkReady({ preexistingManager: true });
   await closeAndCheckReaping();
 
