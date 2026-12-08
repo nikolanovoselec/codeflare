@@ -296,42 +296,41 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
   });
 
   it('records authenticated browser navigation failures without forwarding diagnostics or accepting arbitrary data', async () => {
-    const requestId = '97146664-64e9-4bf8-9835-ecc840abd784';
+    const hint = ATTEMPT;
     const diagnostic = `${APP}a/${ATTEMPT}/_diagnostic`;
-    const body = { operation: 'navigation-load', requestId };
+    const navigation = `${APP}a/${ATTEMPT}/api/machines/local/navigation/projects/private/workspaces${QUERY}`;
+    const header = 'x-codeflare-vibe-request-id';
+    const body = { operation: 'navigation-load', requestId: hint };
     const logs: Record<string, unknown>[] = [];
     const warn = vi.spyOn(console, 'warn').mockImplementation((output: string) => {
-      if (output.includes('Pi Web browser failure')) logs.push(JSON.parse(output).data);
+      if (output.includes('Pi Web browser failure') || output.includes('Pi Web proxy failure')) logs.push(JSON.parse(output).data);
     });
     setLogLevel('warn');
     try {
       expect((await handlePiWebRequest(request(diagnostic, { body, headers: { Cookie: '' } }), env)).status).toBe(401);
       expect((await handlePiWebRequest(request(diagnostic, { body: { ...body, detail: 'private' } }), env)).status).toBe(400);
+      expect((await handlePiWebRequest(request(navigation, { headers: { [header]: hint, Cookie: '' } }), env)).status).toBe(401);
       expect((await handlePiWebRequest(request(diagnostic, { body }), env)).status).toBe(204);
       expect(ingress).toEqual([]);
-      expect(logs).toEqual([{ requestId, hop: 'browser', kind: 'navigation-order', operation: 'navigation-load',
-        stage: 'request', cause: 'fetch-rejected', rootCause: 'unknown' }]);
-    } finally { setLogLevel('silent'); warn.mockRestore(); }
-  });
-
-  it('correlates a failed navigation read with the private hop without logging its URL or response body', async () => {
-    const requestId = 'f125ae43-4dd9-4d33-bbf7-aa330fa653e6';
-    const header = 'x-codeflare-vibe-request-id';
-    const logs: Record<string, unknown>[] = [];
-    const warn = vi.spyOn(console, 'warn').mockImplementation((output: string) => {
-      if (output.includes('Pi Web proxy failure')) logs.push(JSON.parse(output).data);
-    });
-    setLogLevel('warn');
-    try {
       upstreamStatus = 502;
-      const response = await handlePiWebRequest(request(`${APP}a/${ATTEMPT}/api/machines/local/navigation/projects/private/workspaces${QUERY}`,
-        { headers: { [header]: requestId } }), env);
+      const response = await handlePiWebRequest(request(navigation, { headers: { [header]: hint } }), env);
       expect(response.status).toBe(502);
       expect(await response.text()).toBe('pi-web private port');
-      expect(ingress.at(-1)?.request.headers.get(header)).toBe(requestId);
+      const requestId = ingress.at(-1)?.request.headers.get(header);
+      expect(requestId).toMatch(/^[a-f0-9-]{36}$/);
+      expect(requestId).not.toBe(hint);
       expect(response.headers.has(header)).toBe(false);
-      expect(logs).toEqual([{ requestId, hop: 'worker', kind: 'navigation-order', operation: 'GET', stage: 'upstream-response',
-        cause: 'http-status', status: 502, rootCause: 'unknown', dispatchMs: expect.any(Number) }]);
+      expect(logs).toEqual([
+        { requestId: expect.any(String), hop: 'worker', kind: 'navigation-order', operation: 'GET', stage: 'admission',
+          cause: 'http-status', status: 401, rootCause: 'unknown' },
+        { requestId, hop: 'browser', kind: 'navigation-order', operation: 'navigation-load', stage: 'request',
+          cause: 'fetch-rejected', rootCause: 'unknown' },
+        { requestId, hop: 'worker', kind: 'navigation-order', operation: 'GET', stage: 'upstream-response',
+          cause: 'http-status', status: 502, rootCause: 'unknown', dispatchMs: expect.any(Number) },
+      ]);
+      expect(logs[0].requestId).not.toBe(requestId);
+      expect(JSON.stringify(logs)).not.toContain(hint);
+      expect(JSON.stringify(logs)).not.toContain('private');
     } finally { setLogLevel('silent'); warn.mockRestore(); }
   });
 
@@ -360,7 +359,9 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
         expect(response.headers.has(header)).toBe(false);
         expect(response.headers.has(stage)).toBe(false);
         expect(response.headers.get('Server-Timing')).toMatch(new RegExp(`^pi-web-stop;desc="${expected}${expectedStage ? `:${expectedStage}` : ''}";dur=\\d+$`));
-        expect(records.at(-1)).toEqual({ requestId, cause: expected, stage: expectedStage, dispatchMs: expect.any(Number) });
+        expect(records.at(-1)).toEqual({ requestId, cause: expected, hop: 'worker', kind: 'stop', operation: 'POST', status: 503,
+          stage: expectedStage ?? 'upstream-response', dispatchMs: expect.any(Number),
+          ...(expected === 'upstream-503' && { rootCause: 'unknown' }) });
         expect(ingress.slice(offset).map(({ request }) => request.method)).toEqual(['POST']);
       }
       upstreamFailure = new Error('private-fixture-platform-detail');
@@ -371,7 +372,8 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
       expect(requestId).toMatch(/^[a-f0-9-]{36}$/);
       expect(failure.headers.get('Server-Timing')).toMatch(/^pi-web-stop;desc="worker-forward";dur=\d+$/);
       expect(await failure.json()).toEqual({ error: 'Pi web unavailable' });
-      expect(records.at(-1)).toEqual({ requestId, cause: 'worker-forward', stage: null, dispatchMs: expect.any(Number) });
+      expect(records.at(-1)).toEqual({ requestId, cause: 'worker-forward', hop: 'worker', kind: 'stop', operation: 'POST', status: 503,
+        stage: 'upstream-dispatch', dispatchMs: expect.any(Number), rootCause: 'unknown' });
       expect(ingress.slice(offset).map(({ request }) => request.method)).toEqual(['POST']);
       expect(records).toHaveLength(8);
     } finally {

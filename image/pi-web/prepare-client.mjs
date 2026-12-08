@@ -102,20 +102,22 @@ function patchPiWebNavigationDiagnostics(source) {
   const bridge = `const codeflareNavigationDiagnosticTimes = new Map();
 function codeflareNavigationRequest(path, options, operation) {
   const base = location.pathname.match(/^\\/api\\/pi-web\\/[^/]+\\/g\\/[1-9][0-9]*\\/a\\/[a-f0-9-]{36}\\//)?.[0];
-  if (!base || typeof crypto.randomUUID !== 'function') return v(path, Lu, options);
-  const requestId = crypto.randomUUID();
+  let requestId;
+  try { if (base) requestId = crypto.randomUUID(); } catch { /* Optional correlation. */ }
+  if (!requestId) return v(path, Lu, options);
   const headers = { 'x-codeflare-vibe-request-id': requestId };
   return v(path, Lu, { ...options, headers }).catch(error => {
-    const cause = error?.cause; // The pinned JSON client wraps fetch TypeErrors.
-    if (cause instanceof TypeError && /^(Failed to fetch|Load failed|NetworkError when attempting to fetch resource\\.?)$/.test(cause.message)) {
+    // Never let diagnostic setup or delivery replace the stock rejection.
+    void Promise.resolve().then(() => {
+      const cause = error?.cause; // The pinned JSON client wraps fetch TypeErrors.
+      if (!(cause instanceof TypeError) || !/^(Failed to fetch|Load failed|NetworkError when attempting to fetch resource\\.?)$/.test(cause.message)) return;
       const now = Date.now();
-      if (now - (codeflareNavigationDiagnosticTimes.get(operation) ?? 0) >= 60_000) {
-        codeflareNavigationDiagnosticTimes.set(operation, now);
-        void fetch(base + '_diagnostic', { method: 'POST', credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operation, requestId }),
-          signal: AbortSignal.timeout(5000) }).catch(() => {});
-      }
-    }
+      if (now - (codeflareNavigationDiagnosticTimes.get(operation) ?? 0) < 60_000) return;
+      const signal = AbortSignal.timeout(5000);
+      codeflareNavigationDiagnosticTimes.set(operation, now);
+      return fetch(base + '_diagnostic', { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operation, requestId }), signal });
+    }).catch(() => {});
     throw error;
   });
 }

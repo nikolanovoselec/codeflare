@@ -1386,11 +1386,11 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Acceptance Criteria:**
 
-1. Worker and Durable Object proxy failures log the observed hop, stage, safe category, operation, and available HTTP status or bounded transport evidence. The forwarded opaque request ID joins related failure records. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: src/container/index.ts::logFailure --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (correlates a failed navigation read with the private hop without logging its URL or response body) --> <!-- @test: src/__tests__/container/index.test.ts (reports Stop failure at the %s boundary without starting a writer) -->
-2. The container Host logs failed stock responses or dispatches with the same request ID, stage, and available status or transport code. It does not replay a failed writer request. <!-- @impl: host/src/pi-web-proxy.ts::logProxyFailure --> <!-- @test: host/__tests__/session-wire-protocol.test.js (recovers passive reads and sends writer requests once on a fresh socket) -->
+1. Worker and Durable Object proxy failures log the observed hop, stage, safe category, operation, and available HTTP status or bounded transport evidence. The forwarded opaque request ID joins related failure records. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: src/container/index.ts::logFailure --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (records authenticated browser navigation failures without forwarding diagnostics or accepting arbitrary data) --> <!-- @test: src/__tests__/container/index.test.ts (reports Stop failure at the %s boundary without starting a writer) -->
+2. The container Host logs failed stock responses or dispatches with the same request ID, stage, and available status or transport code. <!-- @impl: host/src/pi-web-proxy.ts::logProxyFailure --> <!-- @test: host/__tests__/session-wire-protocol.test.js (recovers passive reads and sends writer requests once on a fresh socket) -->
 3. An embedded navigation-order fetch rejection can send a bounded same-origin diagnostic correlated to the original attempt. The Worker logs the reported rejection and leaves the root cause unknown if not observed. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebNavigationDiagnostics --> <!-- @impl: src/routes/pi-web.ts::reportBrowserDiagnostic --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (records authenticated browser navigation failures without forwarding diagnostics or accepting arbitrary data) -->
 
-**Constraints:** Do not log request content, raw errors, URLs, credentials, or user/workspace IDs. Keep the notification bar, authorization, and request semantics unchanged. Browser reports are best effort and do not replay requests. Exclude expected cancellations from general failure warnings.
+**Constraints:** Do not log request content, raw errors, URLs, credentials, or user/workspace IDs. Keep the notification bar and authorization unchanged. Preserve existing request semantics, including no replay of failed writer requests. Browser reports are best effort and do not replay requests. Exclude expected cancellations from general failure warnings.
 
 **Priority:** P1
 
@@ -1414,7 +1414,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Constraints:**
 
-- Warnings are limited to request ID, bounded cause and stage, and available dispatch duration.
+- Response metadata exposes only the opaque request ID, bounded cause and stage, and available dispatch duration. Safe log fields follow [REQ-AGENT-328](#req-agent-328-vibe-failure-diagnostics).
 - Authority read failures stay distinct from missing runtime credentials and private-port failures. <!-- @impl: src/container/index.ts::forwardPrivatePort --> <!-- @test: src/__tests__/container/index.test.ts (reports Stop failure at the %s boundary without starting a writer) -->
 - No request paths, content, or raw errors appear in warnings or diagnostic headers.
 

@@ -548,15 +548,24 @@ try {
         };
         const formIsReachable = () => formFits() && [input, ...actions].every(canHit);
         question.scrollTop = 0;
-        for (let i = 0; i < 30 && !formIsReachable(); i++) await frame();
-        if (!formIsReachable()) throw Error('Answer controls must be reachable before scrolling the question at ' + width + 'px');
+        // Stock follows the transcript tail on resize; measure the baseline only after that position settles.
+        let stableFrames = 0;
+        let previousTop = viewport.scrollTop;
+        for (let i = 0; i < 30 && stableFrames < 3; i++) {
+          await frame();
+          const top = viewport.scrollTop;
+          stableFrames = top === previousTop && formIsReachable() ? stableFrames + 1 : 0;
+          previousTop = top;
+        }
+        if (stableFrames < 3) throw Error('Answer form did not settle into reach at ' + width + 'px; transcript top=' + previousTop);
         const transcriptTop = viewport.scrollTop;
         question.scrollTop = question.scrollHeight;
         await frame();
-        if (!formIsReachable() || question.scrollTop <= 0 || viewport.scrollTop !== transcriptTop
-            || rgba(getComputedStyle(input).backgroundColor) !== rgba(solid)) {
-          throw Error('Long questionnaire must scroll above an opaque, theme-matched, usable answer form at ' + width + 'px');
-        }
+        if (question.scrollTop <= 0) throw Error('Question did not scroll at ' + width + 'px; extent=' + question.scrollHeight + ', height=' + question.clientHeight);
+        if (viewport.scrollTop !== transcriptTop) throw Error('Transcript moved at ' + width + 'px: ' + transcriptTop + ' -> ' + viewport.scrollTop);
+        if (!formIsReachable()) throw Error('Answer controls obstructed after question scroll at ' + width + 'px');
+        const paint = getComputedStyle(input).backgroundColor;
+        if (rgba(paint) !== rgba(solid)) throw Error('Unexpected answer field paint at ' + width + 'px: ' + paint);
       }
       const titleOnly = 'What would you like?\\n\\nType your answer:';
       for (const [id, pathname, title, placeholder, color, position] of [
@@ -2515,7 +2524,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   assert.deepEqual(await page(`(async () => {
     const app = document.querySelector('pi-web-app');
     const originalFetch = window.fetch;
+    const originalTimeout = AbortSignal.timeout;
     const requests = [], reports = [], errors = [];
+    const scope = { kind: 'projects', machineId: 'local' };
     const base = location.pathname;
     window.fetch = async (input, options) => {
       const target = new URL(input instanceof Request ? input.url : input, location.href);
@@ -2524,22 +2535,34 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         return new Response(null, { status: 204 });
       }
       if (target.pathname === base + 'api/machines/local/navigation/projects') {
-        requests.push(new Headers(options?.headers).get('x-codeflare-vibe-request-id'));
+        requests.push({ requestId: new Headers(options?.headers).get('x-codeflare-vibe-request-id'),
+          method: options?.method ?? 'GET', body: options?.body ?? null });
         throw new TypeError('Failed to fetch');
       }
       return originalFetch(input, options);
     };
+    const rejected = async operation => {
+      try { await operation(); }
+      catch (error) { errors.push(error.message); }
+    };
     try {
-      for (let i = 0; i < 2; i++) {
-        try { await app.navigationOrder.load({ kind: 'projects', machineId: 'local' }); }
-        catch (error) { errors.push(error.message); }
-      }
-      return [requests.length, reports.length, reports[0]?.operation,
-        reports[0]?.requestId === requests[0] && !!requests[0],
-        Object.keys(reports[0] ?? {}).sort().join(','), errors.join(',')];
-    } finally { window.fetch = originalFetch; }
-  })()`), [2, 1, 'navigation-load', true, 'operation,requestId', 'Failed to fetch,Failed to fetch'],
-  'embedded navigation fetch failure reports bounded correlated evidence without retrying or replacing the original errors');
+      AbortSignal.timeout = undefined;
+      await rejected(() => app.navigationOrder.load(scope));
+      const reportsWithoutTimeout = reports.length;
+      AbortSignal.timeout = originalTimeout;
+      await rejected(() => app.navigationOrder.load(scope));
+      await rejected(() => app.navigationOrder.load(scope));
+      await rejected(() => app.navigationOrder.port.save(scope, ['fixture-project'], 3));
+      return { attempts: requests.map(({ method, body }) => [method, body]), reportsWithoutTimeout,
+        reports: reports.map(report => [report.operation, requests.findIndex(request => request.requestId === report.requestId),
+          Object.keys(report).sort().join(',')]), errors };
+    } finally { AbortSignal.timeout = originalTimeout; window.fetch = originalFetch; }
+  })()`), {
+    attempts: [['GET', null], ['GET', null], ['GET', null], ['PUT', JSON.stringify({ ids: ['fixture-project'], revision: 3 })]],
+    reportsWithoutTimeout: 0,
+    reports: [['navigation-load', 1, 'operation,requestId'], ['navigation-save', 3, 'operation,requestId']],
+    errors: Array(4).fill('Failed to fetch'),
+  }, 'navigation diagnostics preserve the original failure and PUT body without replay, even when bounded reporting is unavailable');
   progress.step = 'standalone startup and embedded discovery';
   await verifyStandaloneStartup();
   await verifyEmbeddedDiscovery(true);

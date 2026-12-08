@@ -294,6 +294,30 @@ it('REQ-TERM-028 AC7: detached Cancel clears only the input alert captured at di
   assert.deepEqual(pending(), [unrelated, later]);
 });
 
+it('logs a stock WebSocket rejection and closes without leaking the response', { timeout: 5000 }, async t => {
+  const session = new Session('workspace-1');
+  const { proxy, app } = attentionProxy(session);
+  t.after(async () => { session.kill(); await proxy.close(); });
+  const upstream = await listenOnLoopback(t, http.createServer((_req, res) => {
+    res.writeHead(403, { 'x-private': 'private-stock-header' }).end('private-stock-body');
+  }));
+  const server = http.createServer();
+  server.on('upgrade', proxy.upgrade);
+  const { host, headers } = await listenOnLoopback(t, server);
+  const nativeRequest = http.request;
+  t.mock.method(http, 'request', (options, receive) => nativeRequest(
+    Number(options.port) === PI_WEB_PORT ? { ...options, port: Number(new URL(upstream.origin).port) } : options, receive));
+  const records = [];
+  t.mock.method(console, 'warn', output => records.push(JSON.parse(output)));
+  const requestId = '97146664-64e9-4bf8-9835-ecc840abd784';
+  const client = new WebSocket('ws://' + host + app + '/api/events', { headers: { ...headers, 'x-codeflare-vibe-request-id': requestId } });
+  client.on('error', () => {});
+  const code = await new Promise(resolve => client.once('close', resolve));
+  assert.equal(code, 1006);
+  assert.deepEqual(records, [{ message: 'Pi Web upstream failure', hop: 'container-host', requestId,
+    operation: 'GET', kind: 'other', stage: 'websocket-handshake', cause: 'http-status', status: 403, rootCause: 'unknown' }]);
+});
+
 it('recovers passive reads and sends writer requests once on a fresh socket', { timeout: 5000 }, async t => {
   const session = new Session('workspace-1');
   const { runtime, proxy, app } = attentionProxy(session);
@@ -315,6 +339,12 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
     const request = new PassThrough();
     request.reusedSocket = options.agent !== false && options.path !== '/assets/fresh.js';
     request.once('finish', () => {
+      if (options.path === '/api/machines/local/navigation/projects') {
+        const response = Object.assign(new PassThrough(), { statusCode: 502, headers: {} });
+        receive(response);
+        response.end('private navigation failure');
+        return;
+      }
       if (options.path.endsWith('/prompt')) promptAttempts++;
       const abort = options.path.endsWith('/abort');
       if (abort) abortAttempts++;
@@ -333,6 +363,12 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
     return request;
   });
   runtime.markWebRequestUnconfirmed = () => { uncertain = true; };
+
+  const navigation = await fetch(origin + app + '/api/machines/local/navigation/projects', { headers });
+  assert.equal(navigation.status, 502);
+  await navigation.text();
+  assert.deepEqual(records.shift(), { message: 'Pi Web upstream failure', hop: 'container-host', operation: 'GET',
+    kind: 'navigation-order', stage: 'stock-response', cause: 'http-status', status: 502, rootCause: 'unknown' });
 
   const asset = await fetch(origin + app + '/assets/main.js', { headers });
   assert.equal(asset.status, 200);

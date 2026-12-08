@@ -253,7 +253,7 @@ Close the on-screen keyboard before checking centering above the phone breakpoin
 - With Codeflare active, open slash commands, model, reasoning, and touch attachment menus over text. In DevTools, verify popup `background-color` alpha is `0.8` and panel, label, and icon opacity is `1` ([REQ-AGENT-297](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - Open a long multi-select questionnaire at phone, tablet, and desktop sizes. The focused answer field should match the Chat theme’s base RGB with alpha `1` ([REQ-AGENT-327 AC1](../../sdd/spec/agents.md#req-agent-327-vibe-active-questionnaire-input)).
 - <a id="questionnaire-focused-resize"></a> Open a long questionnaire after scrollable chat history. Focus the answer before the phone keyboard opens or before shortening the tablet or desktop viewport ([REQ-AGENT-327 AC2](../../sdd/spec/agents.md#req-agent-327-vibe-active-questionnaire-input)).
-- On a phone, keep the real keyboard open. At each size, scroll only the question and verify the field, typed text, and buttons stay unobstructed without moving the transcript.
+- On a phone, keep the real keyboard open. At each size, check that the field, typed text, and buttons are unobstructed. Note the transcript position, scroll only the question, then verify the controls remain unobstructed and the transcript position is unchanged.
 - In separate disposable runs, verify Cancel closes without submitting the draft and Send closes with the entered answer shown once.
 - Open a file in **Files** and enlarge an image over a busy conversation. Verify each preview frame has background alpha `0.8` without fading its image, text, or controls ([REQ-AGENT-297 AC2](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - Open the upload confirmation without submitting, then cancel it. Its background should have alpha `0.8`, with fully opaque text and controls ([REQ-AGENT-297 AC3](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
@@ -391,9 +391,9 @@ If an authorized fixture confirms that a late answer reached Pi, verify the same
 
 #### Trace Vibe proxy failures
 
-In Cloudflare logs, filter for `Pi Web proxy failure`, `Pi Web private port failure`, or `Pi Web upstream failure`. Match `requestId` across Worker, Durable Object, and container Host records. Use `stage`, `status`, and `transportCode` as observed evidence, not as proof of the root cause.
+In Cloudflare logs, filter for `Pi Web proxy failure`, `Pi Web private port failure`, `Pi Web upstream failure`, `Pi Web browser failure`, or `Pi Web Stop failed`. Match available Worker, Durable Object, and container Host records by `requestId`. Use `stage`, `status`, and `transportCode` as observed evidence, not as proof of the root cause.
 
-`Pi Web browser failure` records a navigation load/save rejected by fetch. No matching proxy record means no matching hop was observed, not necessarily that Cloudflare was down. Reports are best effort; they cannot be delivered while the reporting path is unreachable. The notification bar is unchanged ([REQ-AGENT-328](../../sdd/spec/agents.md#req-agent-328-vibe-failure-diagnostics)).
+`Pi Web browser failure` records a navigation load/save rejected by fetch. Missing or partial log matches leave the unrecorded hops and cause unconfirmed. Reports are best effort; they cannot be delivered while the reporting path is unreachable. The notification bar is unchanged ([REQ-AGENT-328](../../sdd/spec/agents.md#req-agent-328-vibe-failure-diagnostics)).
 
 #### Check stale frames and native questions
 

@@ -33,7 +33,7 @@ function logProxyFailure(req: IncomingMessage, path: string | undefined, stage: 
   const id = req.headers['x-codeflare-vibe-request-id'];
   const requestId = typeof id === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id) ? id : undefined;
   const operation = req.method && ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? req.method : 'other';
-  const kind = path && /^\/api\/machines\/[^/]+\/navigation\/projects(?:\/|$)/.test(path) ? 'navigation-order'
+  const kind = path && /^\/api\/(?:machines\/[^/]+\/)?navigation\/projects(?:\/|$)/.test(path) ? 'navigation-order'
     : path?.startsWith('/assets/') ? 'asset' : path?.endsWith('/transcript-snapshot') ? 'snapshot' : 'other';
   const code = error instanceof Error && 'code' in error && typeof error.code === 'string' && diagnosticTransportCodes.has(error.code)
     ? error.code : undefined;
@@ -724,8 +724,21 @@ export function createPiWebProxy(options: { sessionId: string; runtime: PiWebRun
     let upgraded = false;
     ws.once('close', () => { sockets.delete(ws); if (!upgraded) socket.destroy(); });
     socket.once('close', () => ws.terminate());
+    let handshakeRejected = false;
+    ws.once('unexpected-response', (request, response) => {
+      handshakeRejected = true;
+      if (current() && !socket.destroyed) {
+        logProxyFailure(req, path, 'websocket-handshake', 'http-status', response.statusCode);
+      }
+      // A listener takes over ws's default rejection handling. Discard the response
+      // and terminate both ends rather than keeping a rejected upgrade alive.
+      response.destroy();
+      request.destroy();
+      ws.terminate();
+      socket.destroy();
+    });
     ws.once('error', error => {
-      if (current() && !socket.destroyed) logProxyFailure(req, path, upgraded ? 'websocket-stream' : 'websocket-handshake', 'unknown', undefined, error);
+      if (!handshakeRejected && current() && !socket.destroyed) logProxyFailure(req, path, upgraded ? 'websocket-stream' : 'websocket-handshake', 'unknown', undefined, error);
       socket.destroy();
     });
     ws.once('open', () => {

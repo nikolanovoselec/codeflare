@@ -32,6 +32,13 @@ const BrowserDiagnostic = z.object({ operation: z.enum(['navigation-load', 'navi
 let browserLogMinute = -1;
 let browserLogs = 0;
 
+async function browserCorrelation(scope: string, owner: string, hint: string): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(['vibe-diagnostic-v1', owner, scope, hint]));
+  const hex = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].slice(0, 16)
+    .map(byte => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 function reportBrowserDiagnostic(data: z.infer<typeof BrowserDiagnostic>): void {
   const minute = Math.floor(Date.now() / 60_000);
   if (minute !== browserLogMinute) { browserLogMinute = minute; browserLogs = 0; }
@@ -118,7 +125,9 @@ function reportStopFailure(response: Response, cause: StopFailure, dispatchMs: n
   requestId: string = crypto.randomUUID()): Response {
   const stage = privateStage === 'before-stock-dispatch' || privateStage === 'awaiting-stock-headers'
     || privateStage === 'after-stock-headers' ? privateStage : null;
-  logger.warn('Pi Web Stop failed', { requestId, cause, stage, dispatchMs });
+  logger.warn('Pi Web Stop failed', { requestId, cause, hop: 'worker', kind: 'stop', operation: 'POST', status: response.status,
+    stage: stage ?? (cause === 'worker-admission' ? 'admission' : cause === 'worker-forward' ? 'upstream-dispatch' : 'upstream-response'),
+    dispatchMs, ...(['upstream-503', 'unclassified', 'worker-admission', 'worker-forward'].includes(cause) && { rootCause: 'unknown' }) });
   const headers = new Headers(response.headers);
   headers.set('X-Request-ID', requestId);
   headers.set('Cache-Control', 'no-store');
@@ -136,24 +145,22 @@ const reportedCauses = new Set(['timeout', 'connection', 'unclassified', 'cancel
 export async function handlePiWebRequest(request: Request, env: Env): Promise<Response> {
   const pathname = new URL(request.url).pathname;
   const kind = piWebDiagnosticKind(pathname);
-  // Only navigation diagnostics accept a browser correlation hint; never use it for authority.
-  const requestId = (kind === 'navigation-order' ? piWebDiagnosticId(request.headers.get(PI_WEB_REQUEST_ID)) : undefined)
-    ?? crypto.randomUUID();
-  const evidence: { stage: string; cause?: string; transportCode?: string; dispatchMs?: number } = { stage: 'admission' };
-  const response = await dispatchPiWebRequest(request, env, requestId, evidence);
+  const evidence: ProxyEvidence = { requestId: crypto.randomUUID(), stage: 'admission' };
+  const response = await dispatchPiWebRequest(request, env, evidence);
   const sid = piWebSessionId(pathname);
   const path = sid && pathname.slice(`${PI_WEB_ROOT}/${sid}/`.length);
   if (response.status >= 400 && !request.signal.aborted && evidence.cause !== 'cancelled'
       && !(response.status === 503 && isPiWebStopRequest(pathname, request.method)) && !(path && diagnosticPath.test(path))) {
-    logger.warn('Pi Web proxy failure', { requestId, hop: 'worker', kind,
+    logger.warn('Pi Web proxy failure', { hop: 'worker', kind,
       operation: piWebDiagnosticOperation(request.method), ...evidence, cause: evidence.cause ?? 'http-status', status: response.status,
       ...(!evidence.cause && { rootCause: 'unknown' }) });
   }
   return response;
 }
 
-async function dispatchPiWebRequest(request: Request, env: Env, requestId: string,
-  evidence: { stage: string; cause?: string; transportCode?: string; dispatchMs?: number }): Promise<Response> {
+type ProxyEvidence = { requestId: string; stage: string; cause?: string; transportCode?: string; dispatchMs?: number };
+
+async function dispatchPiWebRequest(request: Request, env: Env, evidence: ProxyEvidence): Promise<Response> {
   const url = new URL(request.url);
   const sessionId = piWebSessionId(url.pathname);
   if (!sessionId) return Response.json({ error: 'Pi web route not found' }, { status: 404 });
@@ -204,7 +211,8 @@ async function dispatchPiWebRequest(request: Request, env: Env, requestId: strin
       if (request.method !== 'POST' || upgrade || url.search) return new Response(null, { status: 405 });
       const report = BrowserDiagnostic.safeParse((await readControlBody(authenticatedRequest)).value);
       if (!report.success) return new Response(null, { status: 400 });
-      reportBrowserDiagnostic(report.data);
+      const scope = url.pathname.slice(0, -'_diagnostic'.length);
+      reportBrowserDiagnostic({ operation: report.data.operation, requestId: await browserCorrelation(scope, bucketName, report.data.requestId) });
       return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
     }
     let controlBody: Uint8Array<ArrayBuffer> | undefined;
@@ -247,7 +255,10 @@ async function dispatchPiWebRequest(request: Request, env: Env, requestId: strin
     }
 
     const headers = forwardHeaders(authenticatedRequest, url, generation, upgrade);
-    headers.set(PI_WEB_REQUEST_ID, requestId);
+    const scopedNavigation = /^(g\/[1-9][0-9]*\/a\/[a-f0-9-]{36}\/)api\/machines\/[^/]+\/navigation\/projects(?:\/|$)/.exec(path);
+    const hint = scopedNavigation && piWebDiagnosticId(request.headers.get(PI_WEB_REQUEST_ID));
+    if (scopedNavigation && hint) evidence.requestId = await browserCorrelation(prefix + scopedNavigation[1], bucketName, hint);
+    headers.set(PI_WEB_REQUEST_ID, evidence.requestId);
     // Control reads consumed the original stream; rebuild with exactly those bytes.
     if (controlBody) headers.delete('Content-Length');
     const forwarded = controlBody
@@ -306,7 +317,7 @@ async function dispatchPiWebRequest(request: Request, env: Env, requestId: strin
       return reportStopFailure(scoped,
         cause === 'timeout' || cause === 'connection' || cause === 'unclassified' || cause === 'cancelled'
           || cause === 'container-not-ready' || cause === 'container-authority' || cause === 'container-port' ? cause : 'upstream-503',
-        evidence.dispatchMs, response.headers.get(PI_WEB_STOP_STAGE_HEADER), requestId);
+        evidence.dispatchMs, response.headers.get(PI_WEB_STOP_STAGE_HEADER), evidence.requestId);
     }
     if (!control && !upgrade && request.method === 'GET' && scoped.ok) {
       const appPath = url.pathname.slice(appPrefix.length).replace(/^a\/[a-f0-9-]{36}\//, '');
@@ -327,8 +338,8 @@ async function dispatchPiWebRequest(request: Request, env: Env, requestId: strin
     const response = error instanceof AppError ? Response.json(error.toJSON(), { status: error.statusCode })
       : Response.json({ error: 'Pi web unavailable' }, { status: 503 });
     if (stop && response.status === 503) {
-      return stopDispatchStartedAt === undefined ? reportStopFailure(response, 'worker-admission', null, null, requestId)
-        : reportStopFailure(response, 'worker-forward', Math.round(performance.now() - stopDispatchStartedAt), null, requestId);
+      return stopDispatchStartedAt === undefined ? reportStopFailure(response, 'worker-admission', null, null, evidence.requestId)
+        : reportStopFailure(response, 'worker-forward', Math.round(performance.now() - stopDispatchStartedAt), null, evidence.requestId);
     }
     if (!(error instanceof AppError)) Object.assign(evidence, piWebTransportEvidence(error));
     return response;
