@@ -516,6 +516,16 @@ try {
         canvas.fillRect(0, 0, 1, 1);
         return [...canvas.getImageData(0, 0, 1, 1).data].join(',');
       };
+      const canHit = element => {
+        const rect = element.getBoundingClientRect();
+        const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+        let target = element;
+        for (let tree = target.getRootNode(); ; tree = target.getRootNode()) {
+          if (!target.contains(tree.elementFromPoint(x, y))) return false;
+          if (!(tree instanceof ShadowRoot)) return true;
+          target = tree.host;
+        }
+      };
       for (const [width, height, themeColor, solid] of [[390, 240, '#18181833', '#181818'],
         [768, 285, '#c6d9ec80', '#c6d9ec'], [1280, 320, '#18181833', '#181818']]) {
         view.style.cssText = 'width:' + width + 'px; height:500px; --pi-bg:' + themeColor;
@@ -538,18 +548,30 @@ try {
         };
         for (let i = 0; i < 30 && !formFits(); i++) await frame();
         question.scrollTop = question.scrollHeight;
-        if (!formFits() || question.scrollTop <= 0 || rgba(getComputedStyle(input).backgroundColor) !== rgba(solid)) {
+        if (!formFits() || question.scrollTop <= 0 || ![input, ...actions].every(canHit)
+            || rgba(getComputedStyle(input).backgroundColor) !== rgba(solid)) {
           throw Error('Long questionnaire must scroll above an opaque, theme-matched, usable answer form at ' + width + 'px');
         }
       }
-      view.pendingDialogs = [{ ...dialog, title: 'Name this workspace', placeholder: 'Workspace name' }];
-      await view.updateComplete;
-      const generic = viewport.querySelector('extension-dialog-card.open-dialog-card');
-      await generic.updateComplete;
-      const genericRoot = generic.shadowRoot;
-      if (rgba(getComputedStyle(genericRoot.querySelector('.dialog-input')).backgroundColor) !== rgba('rgba(24, 24, 24, 0.8)')
-          || getComputedStyle(genericRoot.querySelector('.card-header')).position !== 'sticky') {
-        throw Error('Ordinary extension inputs must retain their existing surface and heading behavior');
+      for (const [id, pathname, title, placeholder, color, position] of [
+        ['title-only', '/api/pi-web/questionnaire-fixture/', 'What would you like?\\n\\nType your answer:',
+          undefined, '#181818', 'static'],
+        ['ordinary', '/api/pi-web/questionnaire-fixture/', 'Name this workspace',
+          'Workspace name', 'rgba(24, 24, 24, 0.8)', 'sticky'],
+        ['standalone', url, dialog.title, dialog.placeholder, 'rgba(24, 24, 24, 0.8)', 'sticky'],
+      ]) {
+        history.replaceState(null, '', pathname);
+        view.pendingDialogs = [{ ...dialog, dialogId: id, title, placeholder }];
+        await view.updateComplete;
+        const variant = viewport.querySelector('extension-dialog-card.open-dialog-card');
+        await variant.updateComplete;
+        const shadow = variant.shadowRoot;
+        if (!shadow.adoptedStyleSheets.includes(theme)) applyTheme(variant);
+        if (!shadow.adoptedStyleSheets.includes(sheet)) shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
+        if (rgba(getComputedStyle(shadow.querySelector('.dialog-input')).backgroundColor) !== rgba(color)
+            || getComputedStyle(shadow.querySelector('.card-header')).position !== position) {
+          throw Error(id + ' input must have the expected surface and heading behavior');
+        }
       }
     } finally {
       view.remove();

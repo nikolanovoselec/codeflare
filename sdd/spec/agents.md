@@ -2224,8 +2224,8 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. The active questionnaire answer field uses the opaque version of the active Chat theme’s base color at phone, tablet, and desktop sizes. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.dialog-input --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireInputLayout) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-2. At constrained heights the question scrolls separately without overlapping the usable answer field, Cancel, or Send. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::[data-codeflare-questionnaire-input] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireInputLayout) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+1. The active questionnaire answer field uses the opaque version of the active Chat theme’s base color at phone, tablet, and desktop sizes. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.dialog-input --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireInputLayout) -->
+2. At constrained heights the question scrolls separately without overlapping the usable answer field, Cancel, or Send. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::[data-codeflare-questionnaire-input] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireInputLayout) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#questionnaire-focused-resize -->
 
 **Constraints:** Embedded questionnaires only; preserve ordinary extension inputs, standalone Pi Web, and saved history.
 
@@ -2233,7 +2233,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Dependencies:** [REQ-AGENT-297](#req-agent-297-readable-chat-overlays)
 
-**Verification:** Automated: [Pi Web browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Automated: [Pi Web browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Focused questionnaire resize](../../documentation/lanes/terminal-and-ide.md#questionnaire-focused-resize)
 
 **Status:** Implemented
 
