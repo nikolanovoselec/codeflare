@@ -230,9 +230,20 @@
 }
 
 :host(app-mobile-main-tabs) .codeflare-events-toggle {
+  position: relative;
   flex: 0 0 44px;
   margin-inline-start: auto;
-  border-inline-start: 1px solid var(--pi-border-muted);
+}
+
+/* Paint the separator independently of the stock icon button border. */
+:host(app-mobile-main-tabs) .codeflare-events-toggle::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: 1px;
+  background: var(--pi-border-muted);
+  pointer-events: none;
 }
 
 :host(app-mobile-main-tabs) .codeflare-events-toggle + [data-panel-toggle="workspace"] {

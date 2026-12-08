@@ -2226,6 +2226,39 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await until('Chat opens directly from Sessions', () => page(chatSelected), Boolean);
     assert.equal(await page(`localStorage.getItem('pi-web:navigation-preferences')`), saved);
   }
+  const eventsToggle = `${mobileTabs}?.querySelector('button[aria-label="Events"]')`;
+  async function verifyEventsSeparator(label) {
+    const sample = await until(label + ': Events and Loop are visible', () => page(`(() => {
+      const button = ${eventsToggle}, loop = ${workflowButton('Loop')};
+      if (!button?.checkVisibility() || !loop?.checkVisibility()) return null;
+      const rect = button.getBoundingClientRect();
+      if (rect.left < 1 || rect.top < 0 || rect.bottom > innerHeight || rect.right > innerWidth) return null;
+      return { x: Math.round(rect.left + scrollX) - 1, y: Math.round(rect.top + scrollY) + 8,
+        color: getComputedStyle(loop).borderLeftColor };
+    })()`), Boolean);
+    const { data } = await send('Page.captureScreenshot', { format: 'png',
+      clip: { x: sample.x, y: sample.y, width: 3, height: 2, scale: 1 } });
+    const matches = await page(`(async () => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,${data}';
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = 3;
+      canvas.height = 2;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const pixel = x => [...ctx.getImageData(x, 0, 1, 2).data].join(',');
+      const [outside, edge, inside] = [0, 1, 2].map(pixel);
+      ctx.fillStyle = ${JSON.stringify(sample.color)};
+      ctx.fillRect(0, 0, 1, 2);
+      return edge === pixel(0) && edge !== outside && edge !== inside;
+    })()`);
+    assert.equal(matches, true, label + ': the left edge must paint a one-pixel divider matching Loop');
+  }
+  await verifyEventsSeparator('Phone Events off');
+  await press(eventsToggle);
+  await verifyEventsSeparator('Phone Events on');
+  await press(eventsToggle);
   await send('Emulation.setDeviceMetricsOverride', { width: 1081, height: 844, deviceScaleFactor: 1, mobile: false });
   await until('no desktop navigation hamburger', () => page(`(() => {
     const root = ${appRoot};
@@ -2262,16 +2295,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   })()`), Boolean);
   await send('Emulation.setDeviceMetricsOverride', { width: 1198, height: 650, deviceScaleFactor: 1, mobile: false });
   await until('Files chevron returns when desktop width is restored', closed, Boolean);
-  const eventsToggle = `${mobileTabs}?.querySelector('button[aria-label="Events"]')`;
   await verifyVibeEventsToggle();
   async function verifyVibeEventsToggle() {
-    const separatorMatchesWorkflow = `(button => {
-      const loop = ${workflowButton('Loop')};
-      if (!button || !loop) return false;
-      const border = getComputedStyle(button), reference = getComputedStyle(loop);
-      return border.borderLeftWidth === '1px' && border.borderLeftStyle === 'solid'
-        && border.borderLeftColor === reference.borderLeftColor;
-    })`;
     const eventGroup = `${appRoot}?.querySelector('chat-view')?.shadowRoot?.querySelector('details.event-group')`;
     const setupEvents = await page(`(async () => {
       const view = ${appRoot}?.querySelector('chat-view');
@@ -2285,15 +2310,17 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       await until('Events are hidden by default and the toggle precedes the Files chevron', () => page(`(() => {
         const button = ${eventsToggle}, chevron = ${expandFiles}, group = ${eventGroup};
         return button?.checkVisibility() && !button.disabled && button.getAttribute('aria-pressed') === 'false'
-          && ${separatorMatchesWorkflow}(button) && chevron && group && !group.checkVisibility()
+          && chevron && group && !group.checkVisibility()
           && Math.abs(button.getBoundingClientRect().right - chevron.getBoundingClientRect().left) <= 1;
       })()`), Boolean);
+      await verifyEventsSeparator('Desktop Events off');
       await press(eventsToggle);
       await until('Events toggle reveals existing event groups and shows its active style', () => page(`(() => {
         const button = ${eventsToggle}, group = ${eventGroup};
         return button?.getAttribute('aria-pressed') === 'true' && group?.checkVisibility()
-          && ${separatorMatchesWorkflow}(button) && getComputedStyle(button).backgroundColor !== 'rgba(0, 0, 0, 0)';
+          && getComputedStyle(button).backgroundColor !== 'rgba(0, 0, 0, 0)';
       })()`), Boolean);
+      await verifyEventsSeparator('Desktop Events on');
       assert.deepEqual(await page(`(async () => {
         const view = ${appRoot}.querySelector('chat-view');
         const labels = [];
