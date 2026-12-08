@@ -24,14 +24,22 @@
   --ui-transcript-bg: var(--pi-chat-user-bg, color-mix(in srgb, var(--pi-accent) 6%, var(--pi-bg)));
 }
 
+:host-context(html[data-codeflare-vibe-events]) article:is([data-speaker="user"], [data-speaker="assistant"], :has(formatted-text.codeflare-questionnaire)) .message-frame--corner > .message-frame-body {
+  align-content: center;
+}
+
 /* Preserve the stock bottom anchor and give the left-hand menu its own gutter. */
-:host(chat-view) article[data-speaker="user"] .message-frame--corner > .message-frame-header {
+:host(chat-view) article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire)) .message-frame--corner > .message-frame-header {
   inset-inline: auto;
   left: 0;
 }
 
-:host(chat-view) article[data-speaker="user"] .message-frame--corner > .message-frame-body {
+:host(chat-view) article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire)) .message-frame--corner > .message-frame-body {
   padding-left: 32px;
+}
+
+:host-context(html[data-codeflare-vibe-events]) article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire)) .message-frame--corner > .message-frame-body {
+  padding-right: 32px;
 }
 
 :host(chat-view) article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire)) {
@@ -51,6 +59,22 @@
 :host(chat-view) article[data-speaker="assistant"] + article[data-speaker="user"],
 :host(chat-view) article[data-speaker="user"] + :is(article[data-speaker="assistant"], details.event-group),
 :host(chat-view) details.event-group + article[data-speaker="user"] {
+  margin-block-start: 8px;
+}
+
+:host-context(html[data-codeflare-vibe-events]) details.event-group {
+  margin-block: 8px;
+}
+
+:host-context(html[data-codeflare-vibe-events]) details.event-group + article[data-speaker="user"] {
+  margin-block-start: 0;
+}
+
+:host-context(html[data-codeflare-vibe-events][data-codeflare-events-hidden]) .chat > article[data-codeflare-after-user-row] {
+  margin-block-start: 3px;
+}
+
+:host-context(html[data-codeflare-vibe-events][data-codeflare-events-hidden]) .chat > article[data-codeflare-speaker-transition] {
   margin-block-start: 8px;
 }
 
@@ -86,6 +110,51 @@
 :host(prompt-editor) .cm-content[data-empty]::before,
 :host(prompt-editor) .prompt-placeholder {
   color: var(--pi-dim);
+}
+
+:host-context(html[data-codeflare-events-hidden]) details.event-group {
+  display: none;
+}
+
+:host-context(html[data-codeflare-vibe-events]) details.event-group {
+  background-color: transparent;
+}
+
+:host-context(html[data-codeflare-vibe-events]) details.event-group > .group-body {
+  background: var(--pi-bg-overlay);
+}
+
+:host-context(html[data-codeflare-vibe-events]) details.event-group > summary {
+  width: calc(100% - 24px);
+  min-height: 28px;
+  box-sizing: border-box;
+  margin: 0 12px;
+  padding: 3px 12px 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--pi-text-secondary) 55%, var(--pi-bg));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--pi-text) 5%, transparent);
+  cursor: pointer;
+}
+
+:host-context(html[data-codeflare-vibe-events]) details.event-group:not([open]) > summary {
+  width: fit-content;
+  max-width: calc(100% - 24px);
+}
+
+:host-context(html[data-codeflare-vibe-events]) details.event-group > summary:focus-visible {
+  outline: 2px solid var(--codeflare-prompt-focus, var(--pi-accent));
+  outline-offset: 2px;
+}
+
+:host-context(html[data-codeflare-vibe-events]) details.event-group > summary .label {
+  flex: none;
+  color: var(--pi-text);
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+:host-context(html[data-codeflare-vibe-events]) details.event-group > summary > span:not(.label) {
+  color: var(--pi-text-secondary);
 }
 
 :host(chat-view) :is(.history-boundary, .history-boundary small, .msg-meta-details),
@@ -130,6 +199,29 @@
   display: none;
 }
 
+/* Size long input questions against the actual Chat viewport, including keyboard resize. */
+:host(chat-view) .chat:has(> .codeflare-dialog-region > [data-codeflare-questionnaire-input]) {
+  container-type: size;
+}
+
+:host(extension-dialog-card[data-codeflare-questionnaire-input]) .open-card {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  max-block-size: calc(100cqb - 14px);
+}
+
+:host(extension-dialog-card[data-codeflare-questionnaire-input]) .open-card .card-header {
+  position: static;
+  min-block-size: 0;
+  align-items: start;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+:host(extension-dialog-card[data-codeflare-questionnaire-input]) .dialog-input {
+  background-color: rgb(from var(--pi-bg) r g b / 1);
+}
+
 /* Fade the question, but keep the active answer field legible from first paint. */
 @media (prefers-reduced-motion: no-preference) {
   :host(extension-dialog-card) .open-card:not(:has(.dialog-input-form)),
@@ -154,6 +246,35 @@
 /* The selected mobile tab already has a shaded background. */
 :host(app-mobile-main-tabs) .mobile-tabs .ui-tab[aria-pressed="true"] {
   box-shadow: none;
+}
+
+:host(pi-web-app) main.chat-view > app-mobile-main-tabs[data-codeflare-events-header] {
+  display: block;
+}
+
+:host-context(main:not(.chat-view)) .codeflare-events-toggle {
+  display: none;
+}
+
+:host(app-mobile-main-tabs) .codeflare-events-toggle {
+  position: relative;
+  flex: 0 0 44px;
+  margin-inline-start: auto;
+}
+
+/* Paint the separator independently of the stock icon button border. */
+:host(app-mobile-main-tabs) .codeflare-events-toggle::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: 1px;
+  background: var(--pi-border-muted);
+  pointer-events: none;
+}
+
+:host(app-mobile-main-tabs) .codeflare-events-toggle + [data-panel-toggle="workspace"] {
+  margin-inline-start: 0;
 }
 
 /* Vibe keeps session selection and New session, not stock session management. */
@@ -215,12 +336,14 @@
   font-weight: 400;
 }
 
+:host(app-mobile-main-tabs) .codeflare-events-toggle[aria-pressed="true"],
 :host(prompt-editor) .codeflare-workflow-button[aria-pressed="true"] {
   background-color: color-mix(in srgb, var(--codeflare-prompt-focus, var(--pi-accent)) 25%, transparent);
   color: var(--pi-text);
 }
 
 /* Match the stock Reasoning gauge's inactive bars. */
+:host(app-mobile-main-tabs) .codeflare-events-toggle[aria-pressed="false"] > svg,
 :host(prompt-editor) .codeflare-workflow-button[aria-pressed="false"] > svg {
   opacity: .28;
 }
@@ -231,6 +354,7 @@
   color: var(--pi-danger, var(--pi-fg));
 }
 
+:host(app-mobile-main-tabs) .codeflare-events-toggle > svg,
 :host(prompt-editor) .codeflare-workflow-button > svg {
   width: 18px;
   height: 18px;

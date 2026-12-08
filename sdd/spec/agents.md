@@ -1364,7 +1364,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 - The first dispatch of a writer-opening Chat read or session mutation uses a fresh socket, and neither operation is replayed. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: host/__tests__/session-wire-protocol.test.js (recovers passive reads and sends writer requests once on a fresh socket) -->
 - After a pre-header reset on a reused socket, retry only a static asset or unread catalog GET once on a fresh socket; a failed passive unread GET does not create writer uncertainty. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy --> <!-- @test: host/__tests__/session-wire-protocol.test.js (recovers passive reads and sends writer requests once on a fresh socket) -->
 - Do not log raw errors, child output, profile data, or response bodies.
-- General proxy failures log only category, bounded cause, and dispatch duration; expected cancellations are excluded and the private header is not exposed. [REQ-AGENT-318](#req-agent-318-chat-stop-failure-diagnostics) owns the Stop-specific exception. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (logs a bounded private Chat failure without disclosing its diagnostic header) -->
+- General proxy failures use [bounded Vibe diagnostics](#req-agent-328-vibe-failure-diagnostics); [REQ-AGENT-318](#req-agent-318-chat-stop-failure-diagnostics) retains the Stop-specific response metadata.
 - Use `snapshot` as the request category for machine-local transcript-snapshot warnings. For buffered replies, classify a private deadline as `timeout` even after upstream headers arrive, provided downstream headers have not been sent.
 - Successful GET timing logs contain only request category and separate durations for authentication, session eligibility, and authorized dispatch through receipt of response headers. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (reports bounded proxy timings only for a successful authorized document) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (samples successful stock GETs but does not time non-success responses) -->
 
@@ -1375,6 +1375,40 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 **Verification:** Automated: [Handoff coordinator](../../host/__tests__/pi-web-handoff.test.js), [Packaged Host handoff](../../scripts/ci/smoke-pi-web-host-handoff.mjs), [Stock service smoke](../../scripts/ci/smoke-pi-web-services.mjs), [Worker proxy](../../src/__tests__/routes/pi-web-auth-chain.test.ts), [Host wire protocol](../../host/__tests__/session-wire-protocol.test.js)
 
 **Status:** Planned
+
+---
+
+### REQ-AGENT-328: Vibe failure diagnostics
+
+**Intent:** Make embedded Vibe proxy failures explainable through Cloudflare logs without adding diagnostic text to Chat.
+
+**Applies To:** Operator
+
+**Acceptance Criteria:**
+
+1. Worker and Durable Object proxy failures log the observed hop, stage, safe category, operation, and available HTTP status or bounded transport evidence. The forwarded opaque request ID joins related failure records. <!-- @impl: src/routes/pi-web.ts::handlePiWebRequest --> <!-- @impl: src/container/index.ts::logFailure --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (records authenticated browser navigation failures without forwarding diagnostics or accepting arbitrary data) --> <!-- @test: src/__tests__/container/index.test.ts (reports Stop failure at the %s boundary without starting a writer) -->
+2. The container Host logs failed stock responses, including rejected upgrades, or dispatches with the same request ID, stage, and available status or transport code. <!-- @impl: host/src/pi-web-proxy.ts::logProxyFailure --> <!-- @test: host/__tests__/session-wire-protocol.test.js (recovers passive reads and sends writer requests once on a fresh socket) --> <!-- @test: host/__tests__/session-wire-protocol.test.js (logs a stock WebSocket rejection and closes without leaking the response) -->
+3. An embedded navigation-order fetch rejection can send a bounded same-origin diagnostic correlated to the original attempt. The Worker logs the reported rejection and leaves the root cause unknown if not observed. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebNavigationDiagnostics --> <!-- @impl: src/routes/pi-web.ts::reportBrowserDiagnostic --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (records authenticated browser navigation failures without forwarding diagnostics or accepting arbitrary data) -->
+
+4. A rejected stock WebSocket upgrade closes downstream without forwarding the private stock response headers or body. <!-- @impl: host/src/pi-web-proxy.ts::upgrade --> <!-- @test: host/__tests__/session-wire-protocol.test.js (logs a stock WebSocket rejection and closes without leaking the response) -->
+5. Non-503 Stop failures use the Stop category in general proxy warnings without adding the Stop 503 response metadata. <!-- @impl: src/container/pi-web-diagnostics.ts::piWebDiagnosticKind --> <!-- @impl: host/src/pi-web-proxy.ts::logProxyFailure --> <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (classifies a non-503 Stop refusal without changing the response or retrying) --> <!-- @test: host/__tests__/session-wire-protocol.test.js (recovers passive reads and sends writer requests once on a fresh socket) -->
+
+**Constraints:**
+
+- Bind browser-derived correlation to the authorized owner, session, generation, and attachment scope. <!-- @impl: src/routes/pi-web.ts::browserCorrelation -->
+- Never forward or log raw browser hints.
+- Do not log request content, raw errors, URLs, credentials, or user/workspace IDs.
+- Keep reporting best effort.
+- Preserve authorization, notification UI, and original request semantics, including no replay. <!-- @test: src/__tests__/routes/pi-web-auth-chain.test.ts (forwards a navigation PUT once with its original bytes when optional correlation fails) -->
+- Exclude expected cancellations from general failure warnings.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-272](#req-agent-272-pi-chat-and-terminal-transcript-handoff)
+
+**Verification:** Automated: [Worker proxy](../../src/__tests__/routes/pi-web-auth-chain.test.ts), [Durable Object proxy](../../src/__tests__/container/index.test.ts), [Host wire protocol](../../host/__tests__/session-wire-protocol.test.js), [Packaged browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs)
+
+**Status:** Implemented
 
 ---
 
@@ -1390,7 +1424,7 @@ The former REQ-AGENT-112, REQ-AGENT-113, REQ-AGENT-114, REQ-AGENT-117, and REQ-A
 
 **Constraints:**
 
-- Warnings are limited to request ID, bounded cause and stage, and available dispatch duration.
+- Response metadata exposes only the opaque request ID, bounded cause and stage, and available dispatch duration. Safe log fields follow [REQ-AGENT-328](#req-agent-328-vibe-failure-diagnostics).
 - Authority read failures stay distinct from missing runtime credentials and private-port failures. <!-- @impl: src/container/index.ts::forwardPrivatePort --> <!-- @test: src/__tests__/container/index.test.ts (reports Stop failure at the %s boundary without starting a writer) -->
 - No request paths, content, or raw errors appear in warnings or diagnostic headers.
 
@@ -2085,10 +2119,10 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 1. User prompts stay full-width with the Codeflare tint and right-aligned text. Ordinary agent replies stay full-width with left-aligned text and no added tint. Alignment applies to rendered prose and to pending source when visible. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::--codeflare-speaker-alignment --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 2. Prompts have a right edge; ordinary agent replies have a left edge. Both edges have the same width, square ends and full row height. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article[data-speaker="user"] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 3. Changing the selected accent updates the prompt edge without reopening Vibe. Ordinary agent reply edges remain neutral gray. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article[data-speaker="assistant"] --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::updatePromptAccent --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-accent-preferences -->
-4. Speaker transitions have a small gap. A collapsed events row remains adjacent to its reply, with the transition gap before the events. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
-5. The user message menu sits clear of wrapped text on the left at the same bottom offset as the agent menu on the right. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.message-frame--corner --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
+4. With Events hidden, visible user-side rows and ordinary agent replies have an 8 px gap at each transition, even across hidden system and Events rows. [REQ-AGENT-326](#req-agent-326-vibe-history-and-events-spacing) covers Events and user-side spacing. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::[data-codeflare-speaker-transition] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
+5. User prompt and saved questionnaire menu triggers clear wrapped text on the left at the same bottom offset as the agent trigger on the right. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.message-frame--corner --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
 6. The transcript scrolls without displaying a scrollbar. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::scrollbar-width --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
-7. Events and Live events share the Notifications background and have no left accent. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) -->
+7. Expanded Events and Live events retain their existing details styling and have no left accent. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) -->
 
 **Constraints:** Embedded Vibe only; preserve standalone Pi Web. [Saved questionnaire summaries](#req-agent-324-vibe-saved-questionnaire-presentation) use the user theme rather than the ordinary agent reply theme.
 
@@ -2097,6 +2131,29 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
 
 **Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Accent preferences](../../documentation/lanes/terminal-and-ide.md#check-accent-preferences)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-329: Vibe history menu usability
+
+**Intent:** Make prompt and saved questionnaire menu contents and actions usable at phone and desktop widths.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Opened prompt and saved questionnaire menus fit within the viewport and show readable Message Info. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebMessageActions --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
+2. Copy message copies the selected prompt or saved questionnaire text. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebMessageActions --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
+
+**Constraints:** Do not reposition triggers or change which actions are available or how they work. Preserve ordinary agent menus and standalone Pi Web.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-321](#req-agent-321-vibe-transcript-speaker-presentation)
+
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs)
 
 **Status:** Implemented
 
@@ -2112,7 +2169,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 1. Embedded Vibe text uses 14 CSS px across the transcript, events, Message Info, composer, header, tabs, notices and footer, except the tool activity label. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.msg-meta-details --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 2. Prompts, replies, questionnaire questions and answers use regular soft-white text. Content headings, including the questionnaire title, use the same color at semibold weight. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article[data-speaker="assistant"] --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::h6, strong --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) -->
-3. Supporting labels are gray. Events, Live events and Notifications labels are regular weight; event details, informational counts and the composer hint are dimmer. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.notification-heading --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) -->
+3. Notification labels are regular gray; informational counts and the composer hint are dimmer. Events header typography follows [REQ-AGENT-325](#req-agent-325-vibe-activity-visibility). <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.notification-heading --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) -->
 4. The tool activity label uses 12 CSS px without changing the badge’s position or height. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.activity-dock = font-size: 12px --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeToolBadge) -->
 
 **Constraints:** Preserve typefaces and icon sizes.
@@ -2120,6 +2177,59 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Priority:** P2
 
 **Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
+
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-325: Vibe activity visibility
+
+**Intent:** Keep embedded Chat focused on the conversation while making activity available on demand.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Events start hidden in embedded Vibe. The header button shows or hides them in place. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateEventsToggle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventsToggle) -->
+2. Events and Live events headers share the same border, background, and type in both states, with centered labels and visible chevrons. Collapsed headers fit the text with 12 px of trailing padding; expanded headers fill the content width. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group = padding: 3px 12px 3px 8px --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) -->
+3. Notifications start collapsed in embedded Vibe. The stock disclosure and automatic reveal of newly observed errors still work. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebActivityPresentation --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeNotificationsDefault) -->
+4. The Events button uses MDI flip-vertical and matches Todo, Loop, and Goal in its inactive and accented active states, including the thin gray left separator at phone and desktop widths. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateEventsToggle --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.codeflare-events-toggle::before --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyEventsSeparator) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+5. The button sits immediately left of the Files chevron, or at the right edge without it. It keeps keyboard focus if resizing removes the chevron. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateEventsToggle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStockTranscriptControls) -->
+6. With Events visible, Live events open automatically on a fresh tool turn and can be collapsed and reopened. <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+7. Collapsed branch and compaction groups retain their stock summary labels. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebActivityPresentation --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventsToggle) -->
+
+**Constraints:** Preserve the [expanded group](#req-agent-321-vibe-transcript-speaker-presentation) and [running-tool badge](#req-agent-322-vibe-text-size) presentation. Do not change standalone Pi Web, notification delivery, or stored transcript data.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
+
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-326: Vibe history and Events spacing
+
+**Intent:** Separate visible history rows consistently without adding visual clutter.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. With Events hidden, consecutive visible user-side rows have exactly 3 px of empty space and no divider. Prompts and saved questionnaires count as user-side rows even across hidden system and Events rows. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeUserRowSpacing --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::[data-codeflare-after-user-row] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventsToggle) -->
+2. Visible Events groups have equal outer spacing next to prompts, replies, and saved questionnaires. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group = margin-block: 8px --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
+3. Single-line prompts and replies are vertically centered in their own rows. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::align-content = center --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
+4. Saved questionnaire text is vertically centered as a block in its own row. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::align-content = center --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+
+**Constraints:** Embedded Vibe only; preserve the expanded Events details and existing disclosure behavior.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-321](#req-agent-321-vibe-transcript-speaker-presentation), [REQ-AGENT-325](#req-agent-325-vibe-activity-visibility)
 
 **Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
@@ -2137,22 +2247,20 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 1. In the Codeflare theme, slash completions, the attachment-source menu, and the model and reasoning dialogs use 20%-transparent backgrounds without fading their text or icons. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.attach-source-panel --> <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::modal-surface --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkPopupSurface) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-2. In the Codeflare theme, the questionnaire’s free-text answer field uses a 20%-transparent background without fading the answer text. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::.dialog-input --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (checkPopupSurface) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+2. In the Codeflare theme, file viewers and image preview windows use 20%-transparent backgrounds without fading the preview or controls. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::dialog.image-zoom --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPreviewSurfaces) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-3. In the Codeflare theme, file viewers and image preview windows use 20%-transparent backgrounds without fading the preview or controls. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::dialog.image-zoom --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyPreviewSurfaces) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+3. In the Codeflare theme, the file upload confirmation uses a 20%-transparent background without fading its contents. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::dialog.upload-dialog --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-4. In the Codeflare theme, the file upload confirmation uses a 20%-transparent background without fading its contents. <!-- @impl: image/pi-web/codeflare-chrome/browser/graphite.css::dialog.upload-dialog --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+4. When an answered questionnaire auto-dismisses in Vibe, its visible card fades and collapses before removal. Reduced motion dismisses it immediately. Keep visible or revealing the answer stops an active collapse. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebDialogDismissal --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireCollapse) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireCollapseCancellation) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-5. When an answered questionnaire auto-dismisses in Vibe, its visible card fades and collapses before removal. Reduced motion dismisses it immediately. Keep visible or revealing the answer stops an active collapse. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebDialogDismissal --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireCollapse) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireCollapseCancellation) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+5. The Vibe questionnaire entrance reverses the one-second dismissal fade, but the custom-answer field and its text stay fully legible from the moment the field opens. Reduced motion skips the fade. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::codeflare-question-in --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireEntrance) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 
-6. The Vibe questionnaire entrance reverses the one-second dismissal fade, but the custom-answer field and its text stay fully legible from the moment the field opens. Reduced motion skips the fade. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::codeflare-question-in --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireEntrance) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-
-7. In Vibe, an active questionnaire is labeled **Questionnaire**. Direct and nested questionnaires show each submitted question and final answer once, live and after reload or resume. Label automatic answers and deliberate empty selections; exclude cancelled results and unsent drafts. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-297: nested questionnaire records only the final submitted answers in the current Chat) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) -->
+6. In Vibe, an active questionnaire is labeled **Questionnaire**. Direct and nested questionnaires show each submitted question and final answer once, live and after reload or resume. Label automatic answers and deliberate empty selections; exclude cancelled results and unsent drafts. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: host/__tests__/pi-web-native-stop.test.js (REQ-AGENT-297: nested questionnaire records only the final submitted answers in the current Chat) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) -->
 
 **Constraints:**
 
 - When an answered choice gives way to a custom-answer field in Vibe, the questionnaire region animates its height as the choice closes and as the input opens. The field remains focusable during the handoff. Reduced motion skips the height animation. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebManualAnswerHandoff --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyManualAnswerHandoff) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
-- Overlay background changes apply only to the Codeflare theme and leave the ordinary Chat base unchanged.
+- Other overlay background changes apply only to the Codeflare theme and leave the ordinary Chat base unchanged.
 - Questionnaire motion applies across Vibe themes. Countdown and manual dismissal are unchanged.
 
 **Priority:** P1
@@ -2160,6 +2268,29 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
 
 **Verification:** Automated: [Pi Web browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs), [nested result record](../../host/__tests__/pi-web-native-stop.test.js). Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-327: Vibe active questionnaire input
+
+**Intent:** Keep active questionnaire answers readable and usable without obscuring the question.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. The active questionnaire answer field uses the opaque version of the active Chat theme’s base color at phone, tablet, and desktop sizes. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.dialog-input --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireInputLayout) -->
+2. At constrained heights the question scrolls separately without overlapping the usable answer field, Cancel, or Send. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::[data-codeflare-questionnaire-input] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireInputLayout) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#questionnaire-focused-resize -->
+
+**Constraints:** Embedded questionnaires only; preserve ordinary extension inputs, standalone Pi Web, and saved history.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-AGENT-297](#req-agent-297-readable-chat-overlays)
+
+**Verification:** Automated: [Pi Web browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Focused questionnaire resize](../../documentation/lanes/terminal-and-ide.md#questionnaire-focused-resize)
 
 **Status:** Implemented
 
@@ -2174,6 +2305,8 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Acceptance Criteria:**
 
 1. Saved direct and nested questionnaire summaries use the user message tint, right-aligned text, and the selected accent on the right, both live and after reopening. Their title, question, and answer formatting stays unchanged. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article:has(formatted-text.codeflare-questionnaire) --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::border-right = 4px solid var(--codeflare-prompt-focus, #00baff) --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::--codeflare-speaker-alignment = right --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireUserTheme) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) -->
+
+2. The summary’s overflow menu matches the lower-left position of a user prompt’s menu and stays clear of the answer text. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.message-frame--corner --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireUserTheme) -->
 
 **Constraints:** Presentation only in embedded Vibe; styling does not change the summary’s projected role. Stored results, live controls, and standalone Pi Web are unchanged.
 
@@ -5152,7 +5285,14 @@ None.
 6. Delivered Pi Continuity guidance says to call `todo_loop_block` once with the reason when all open TODOs depend on an event or human action, then end the turn and resume on that event or a user reply without polling. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::Continuity --> <!-- @manual -->
 7. A clear user instruction, direct or recorded in a Goal or TODO, authorizes merging the named PR into the named branch and its normal automatic workflows. Only after required checks pass, disclose those effects and merge without reconfirmation. Manual deploys and bypasses remain excluded. <!-- @impl: preseed/agents/claude/rules/engineering-constitution.md::User authority --> <!-- @manual -->
 
-**Constraints:** Related corrections remain part of the active task; overrides remain bounded by the named action, security, privacy, authentication, authorization, tenant isolation, least privilege, secret handling, and system or platform limits outside Codeflare's control. Resolve current conflicts once. In Pi, Advisor requires an explicit request in the current message. If user input is still needed, ask one specific question and block once.
+**Constraints:**
+
+- Keep related corrections in the active task and resolve current conflicts once.
+- Overrides remain bounded by the named action, security, privacy, authentication, authorization, tenant isolation, least privilege, secret handling, and system or platform limits outside Codeflare's control.
+- In Pi, Advisor requires an explicit request in the current message.
+- Do not ask for decisions already made or information that can be verified or inferred.
+- When progress requires user input, use the structured questionnaire even for one question (`ask_user_question` in Pi, `AskUserQuestion` in Claude).
+- Fall back to one specific chat question only if the questionnaire is unavailable, fails, or cannot faithfully capture the answer.
 
 **Priority:** P1
 
@@ -5683,9 +5823,11 @@ None.
 4. When Impeccable is installed, implicit discovery remains limited to critique and bounded finishing; new-work methodology requires explicit Impeccable invocation and the selected platform owner retains art direction. <!-- @impl: preseed/agents/claude/skills/design/SKILL.md::Dispatch exactly one owner --> <!-- @impl: preseed/agents/claude/skills/impeccable/SKILL.md::Codeflare routing boundary --> <!-- @manual: Compare thesis-changing redesign, explicit Impeccable new-work, and bounded finishing prompts. -->
 5. `motion-design` implements motion and interaction only after direction exists. <!-- @manual: Request focused motion refinement after selecting a platform-owner direction. -->
 
+6. Managed Impeccable skips automatic update checks and notices without disabling normal design commands. <!-- @impl: scripts/impeccable-launcher.mjs::IMPECCABLE_NO_UPDATE_CHECK = 1 --> <!-- @test: host/__tests__/impeccable-runtime-policy.test.js (REQ-AGENT-181: child receives enforced managed opt-outs) --> <!-- @manual: documentation/lanes/preseed.md#design-guidance-and-routing-review -->
+
 **Constraints:**
 
-- The native Impeccable launcher uses only the reviewed image engine, with no runtime install or self-update.
+- The native Impeccable launcher uses only the reviewed image engine and refuses runtime install and self-update.
 - Managed dispatch preserves local reports and native inputs/results while disabling automatic report transmission, global-rule sync and Pro dispatch via no-telemetry, no-switch-sync and Pro-off controls. <!-- @impl: scripts/impeccable-launcher.mjs::managedImpeccableLauncher --> <!-- @test: host/__tests__/impeccable-runtime-policy.test.js (REQ-AGENT-181: native launcher uses only the image engine and refuses runtime updates) --> <!-- @test: host/__tests__/impeccable-runtime-policy.test.js (REQ-AGENT-181: managed dispatch preserves local command inputs, output and failure status) -->
 - Boot and successful sync restore executable permissions only for the known Claude and Pi Impeccable launchers. <!-- @impl: entrypoint.sh::repair_hook_exec_bits --> <!-- @test: host/__tests__/entrypoint-hook-exec-bits.test.js (REQ-AGENT-181: native Impeccable launchers remain executable after boot and bisync) -->
 - Bundle refresh preserves runtime ownership under [REQ-AGENT-259](#req-agent-259-reviewed-impeccable-bundle-refresh).
@@ -5700,7 +5842,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-179](#req-agent-179-portable-visual-design-routing), [REQ-AGENT-180](#req-agent-180-portable-frontend-design-authority), [REQ-AGENT-135](#req-agent-135-unsafe-design-preset-exclusion), [REQ-AGENT-194](#req-agent-194-evidence-bound-impeccable-policy)
 
-**Verification:** Automated: [impeccable-runtime-policy.test.js](../../host/__tests__/impeccable-runtime-policy.test.js); Manual: [Design guidance and routing review](../../documentation/lanes/preseed.md#design-guidance-and-routing-review)
+**Verification:** Manual: [Design guidance and routing review](../../documentation/lanes/preseed.md#design-guidance-and-routing-review)
 
 **Status:** Implemented
 

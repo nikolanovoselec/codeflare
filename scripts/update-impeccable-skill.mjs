@@ -92,7 +92,7 @@ const CODEFLARE_IMPECCABLE_410_OVERLAY = Object.freeze([
     [
       [
         "- **Tool version.** The installed skill is older than the published one. `impeccable context` reports that at boot as `UPDATE_AVAILABLE` and `npx impeccable update` fixes it, or the harness's plugin manager for a plugin install. Not this command's job.",
-        "- **Tool version.** The installed skill is older than the published one. `impeccable context` reports that at boot as `UPDATE_AVAILABLE`; a reviewed Codeflare image update owns the remedy, not a runtime package installation or self-update. Not this command's job; keep image updates separate from artifact-schema repair."
+        "- **Tool version.** The installed skill is older than the published one. Managed Impeccable skips update checks and notices. Only a reviewed Codeflare image update changes its version; runtime package installation and self-update are not supported. Not this command's job; keep image updates separate from artifact-schema repair."
       ]
     ]
   ],

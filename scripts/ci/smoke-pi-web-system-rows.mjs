@@ -119,7 +119,10 @@ try {
   if (!beginning || !(parseFloat(getComputedStyle(beginning).paddingBlockStart) > 0)) {
     throw Error('Session beginning needs top padding');
   }
-  await verifyVibePresentation();
+  document.documentElement.setAttribute('data-codeflare-vibe-events', '');
+  const { observeUserRowSpacing } = await import('/pi-web-plugins/codeflare-chrome/index.js');
+  const stopSpacing = observeUserRowSpacing(root);
+  try { await verifyVibePresentation(); } finally { stopSpacing(); }
   async function verifyVibePresentation() {
     // Mount fresh rows so the pending state is checked before the first deferred render.
     chat.messages = [];
@@ -177,17 +180,37 @@ try {
     }
     checkTurns();
 
-    const messageActions = userRow.querySelector('pi-message-actions-menu');
-    await messageActions.updateComplete;
-    const trigger = messageActions.shadowRoot.querySelector('button[aria-controls="actions"]');
-    trigger.click();
-    await messageActions.updateComplete;
-    const popup = messageActions.shadowRoot.querySelector('#actions');
-    for (let frame = 0; frame < 20 && !popup.matches(':popover-open'); frame++) await new Promise(requestAnimationFrame);
-    if (!popup.matches(':popover-open')) throw Error('Message actions must open');
-    assertTextSize(userRow.querySelector('.msg-meta-details'), 'expanded Message Info');
-    trigger.click();
-    await messageActions.updateComplete;
+    for (const [row, alignment] of [[userRow, 'right'], [agentRow, 'left']]) {
+      const paragraph = row.querySelector('formatted-text').shadowRoot.querySelector('.enhanced-content p').getBoundingClientRect();
+      const bounds = row.getBoundingClientRect();
+      if (Math.abs((paragraph.top + paragraph.bottom) - (bounds.top + bounds.bottom)) > 2) {
+        throw Error(alignment + '-aligned single-line history text must be vertically centered');
+      }
+    }
+
+    async function checkUserMenuPopup(row) {
+      const menu = row.querySelector('pi-message-actions-menu');
+      await menu.updateComplete;
+      const trigger = menu.shadowRoot.querySelector('button[aria-controls="actions"]');
+      const popup = menu.shadowRoot.querySelector('#actions');
+      trigger.click();
+      try {
+        await menu.updateComplete;
+        for (let frame = 0; frame < 20 && !popup.matches(':popover-open'); frame++) await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        const box = popup.getBoundingClientRect();
+        const info = row.querySelector('.msg-meta-details');
+        if (!popup.matches(':popover-open') || box.width <= trigger.getBoundingClientRect().width || box.height <= 0
+            || box.left < -1 || box.right > innerWidth + 1 || box.top < -1 || box.bottom > innerHeight + 1
+            || popup.scrollWidth > popup.clientWidth + 1 || !info?.checkVisibility()) {
+          throw Error('User-side message actions must open with readable content inside the viewport');
+        }
+        assertTextSize(info, 'expanded Message Info');
+      } finally {
+        trigger.click();
+        await menu.updateComplete;
+      }
+    }
     chat.messages = [line('user', 'text', 'A long prompt that should wrap without widening the conversation. '.repeat(16)),
       { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Grouped activity' }, { type: 'text', text: '# Reply after activity' }] }];
     chat.messageTotal = chat.messages.length;
@@ -220,17 +243,74 @@ try {
             || countColor('warning') !== warning || countColor('error') !== error) {
           throw Error('Dim informational counts without changing warning and error cues');
         }
-        function checkDisclosure(group, label) {
+        async function checkDisclosure(group, label) {
           const summary = group?.querySelector('summary');
           const heading = summary?.querySelector('.label');
-          if (heading?.textContent.trim().toLowerCase() !== label || !quiet(getComputedStyle(heading))
-              || getComputedStyle(group).borderLeftWidth !== '0px'
-              || getComputedStyle(summary).backgroundColor !== getComputedStyle(header).backgroundColor
-              || getComputedStyle(summary.querySelector('span:last-child')).color !== 'rgb(146, 146, 146)') {
-            throw Error(label + ' must use the quiet Notifications background without a left edge');
-          }
+          if (!summary || heading?.textContent.trim().toLowerCase() !== label) throw Error('Missing ' + label + ' disclosure');
+          const initiallyOpen = group.open;
+          const setDisclosure = async open => {
+            if (group.open !== open) summary.click();
+            await new Promise(requestAnimationFrame);
+            await chat.updateComplete;
+            if (group.open !== open) throw Error(label + ' failed to ' + (open ? 'expand' : 'collapse'));
+          };
+          const checkChevron = open => {
+            const arrow = getComputedStyle(summary, '::before');
+            const width = open ? arrow.borderBlockStartWidth : arrow.borderInlineStartWidth;
+            const paint = open ? arrow.borderBlockStartColor : arrow.borderInlineStartColor;
+            if (arrow.content === 'none' || arrow.display === 'none' || arrow.visibility !== 'visible'
+                || Number(arrow.opacity) <= 0 || parseFloat(width) <= 0 || color(paint).endsWith(',0')) {
+              throw Error(label + ' must show a chevron when ' + (open ? 'expanded' : 'collapsed'));
+            }
+          };
+          try {
+            await setDisclosure(false);
+            const visibility = { opacityProperty: true, visibilityProperty: true };
+            if (!summary.checkVisibility(visibility) || !heading.checkVisibility(visibility)
+                || color(getComputedStyle(heading).color).endsWith(',0')) {
+              throw Error(label + ' must show its collapsed control and label');
+            }
+            const style = getComputedStyle(summary);
+            checkChevron(false);
+            const outlined = ['Top', 'Right', 'Bottom', 'Left'].every(side =>
+              style['border' + side + 'Style'] === 'solid' && parseFloat(style['border' + side + 'Width']) >= 1
+              && !color(style['border' + side + 'Color']).endsWith(',0'));
+            if (getComputedStyle(heading).fontSize !== '14px' || !outlined
+                || summary.getBoundingClientRect().width >= group.getBoundingClientRect().width
+                || getComputedStyle(group).backgroundColor !== 'rgba(0, 0, 0, 0)') {
+              throw Error(label + ' must use a compact outlined disclosure, not a full-width bar');
+            }
+            const headerPaint = () => {
+              const headerStyle = getComputedStyle(summary), labelStyle = getComputedStyle(heading);
+              return [headerStyle.backgroundColor, headerStyle.borderTop, headerStyle.borderRadius,
+                labelStyle.color, labelStyle.fontSize, labelStyle.fontWeight,
+                getComputedStyle(summary.querySelector('span:last-child')).color].join('|');
+            };
+            const collapsedPaint = headerPaint();
+            const textRange = document.createRange();
+            textRange.selectNodeContents(summary.querySelector('span:last-child'));
+            if (style.paddingInlineEnd !== '12px' || summary.getBoundingClientRect().right - textRange.getBoundingClientRect().right < 12
+                || Math.abs((summary.getBoundingClientRect().top + summary.getBoundingClientRect().bottom)
+                  - (heading.getBoundingClientRect().top + heading.getBoundingClientRect().bottom)) > 2) {
+              throw Error(label + ' must center its label and fit its count with trailing space');
+            }
+            await setDisclosure(true);
+            checkChevron(true);
+            if (headerPaint() !== collapsedPaint || getComputedStyle(group).borderLeftWidth !== '0px'
+                || Math.abs(group.getBoundingClientRect().width - summary.getBoundingClientRect().width - 24) > 1
+                || !group.querySelector('.group-body')?.checkVisibility()) {
+              throw Error(label + ' must retain header styling at full content width and reveal its details');
+            }
+            const body = group.querySelector('.group-body');
+            const surface = body.querySelector('.group-msg:not(.system)');
+            const baselinePaint = getComputedStyle(header).backgroundColor;
+            if (getComputedStyle(body).backgroundColor !== baselinePaint || !surface
+                || getComputedStyle(surface).backgroundColor !== baselinePaint) {
+              throw Error(label + ' must preserve both expanded background layers');
+            }
+          } finally { await setDisclosure(initiallyOpen); }
         }
-        checkDisclosure(completed, 'events');
+        await checkDisclosure(completed, 'events');
         // Drive the pinned renderer's live tail, not a manually applied CSS class.
         const original = chat.messages;
         const previousActivity = chat.activity;
@@ -238,7 +318,9 @@ try {
           chat.activity = { phase: 'active', label: 'running tool', detail: 'read' };
           chat.messages = [original[0], { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Live activity' }] }];
           await chat.updateComplete;
-          checkDisclosure(root.querySelector('details.event-group.live'), 'live events');
+          const live = root.querySelector('details.event-group.live');
+          if (!live?.open) throw Error('A new active tail still opens its Live events by default');
+          await checkDisclosure(live, 'live events');
         } finally {
           chat.activity = previousActivity;
           chat.messages = original;
@@ -256,14 +338,16 @@ try {
       const p = prompt.getBoundingClientRect(), a = activity.getBoundingClientRect(), r = reply.getBoundingClientRect();
       const menuBounds = row => row.querySelector('pi-message-actions-menu').getBoundingClientRect();
       const userMenu = menuBounds(prompt), agentMenu = menuBounds(reply);
+      await checkUserMenuPopup(prompt);
       if (userMenu.right > prompt.querySelector('formatted-text').getBoundingClientRect().left
           || userMenu.left > p.left + 20 || agentMenu.right < r.right - 20
+          || agentMenu.left < reply.querySelector('formatted-text').getBoundingClientRect().right
           || Math.abs((p.bottom - userMenu.bottom) - (r.bottom - agentMenu.bottom)) > 1) {
         throw Error('Message menus must share their bottom offset and leave the wrapped user text clear at ' + width + 'px');
       }
       if (Math.abs(chat.getBoundingClientRect().width - width) > 1 || Math.abs(p.width - viewport.clientWidth) > 1
           || viewport.scrollWidth > viewport.clientWidth + 1 || Math.abs(r.width - p.width) > 1 || Math.abs(r.left - p.left) > 1
-          || a.top <= p.bottom || Math.abs(r.top - a.bottom) > 1 || activity.open) {
+          || a.top <= p.bottom || Math.abs((a.top - p.bottom) - (r.top - a.bottom)) > 1 || activity.open) {
         throw Error('At ' + width + 'px, prompt and reply must stay full width and the collapsed activity must stay with its reply');
       }
     }
@@ -280,6 +364,57 @@ try {
     assertTextSize(heading, 'rendered Markdown heading');
     if (getComputedStyle(heading).fontWeight !== '600' || getComputedStyle(heading).color !== 'rgb(232, 232, 232)') {
       throw Error('Content headings must be semibold in the same soft white as messages');
+    }
+    const beforeGap = chat.messages;
+    try {
+      const questionnaire = { role: 'assistant', parts: [{ type: 'text', codeflareQuestionnaire: true,
+        text: '### Questionnaire\\n\\nFixture question? Answer: Yes' }] };
+      const tool = { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Fixture activity' }] };
+      chat.messages = [line('user', 'text', 'First'), tool, questionnaire, tool, line('assistant', 'text', 'Reply')];
+      await chat.updateComplete;
+      const [first, saved, last] = root.querySelectorAll('article[data-speaker]');
+      const [above, below] = root.querySelectorAll('details.event-group');
+      chat.style.inlineSize = '390px';
+      await checkUserMenuPopup(saved);
+      const bounds = node => node.getBoundingClientRect();
+      const gaps = [bounds(above).top - bounds(first).bottom, bounds(saved).top - bounds(above).bottom,
+        bounds(below).top - bounds(saved).bottom, bounds(last).top - bounds(below).bottom];
+      if (gaps[0] <= 0 || !gaps.every(gap => Math.abs(gap - gaps[0]) <= 1)) {
+        throw Error('Events need equal outer spacing around user, questionnaire and assistant rows');
+      }
+      document.documentElement.setAttribute('data-codeflare-events-hidden', '');
+      const prompt = text => line('user', 'text', text);
+      const system = line('system', 'text', 'Hidden system row');
+      const replyTo = text => line('assistant', 'text', text);
+      chat.style.inlineSize = '390px';
+      for (const [label, rows, expected] of [
+        ['direct prompts', [prompt('First'), prompt('Second')], [3]],
+        ['prompts around system and Events', [prompt('First'), tool, system, tool, prompt('Second')], [3]],
+        ['prompt to questionnaire around hidden rows', [prompt('First'), system, tool, system, questionnaire], [3]],
+        ['questionnaire to prompt', [questionnaire, prompt('Next')], [3]],
+        ['questionnaire between direct replies', [replyTo('Before'), questionnaire, replyTo('After')], [8, 8]],
+        ['questionnaire between replies across hidden rows', [replyTo('Before'), system, tool, questionnaire,
+          tool, system, replyTo('After')], [8, 8]],
+        ['prompt between replies across hidden rows', [replyTo('Before'), system, tool, prompt('Beginner'),
+          tool, system, replyTo('After')], [8, 8]],
+      ]) {
+        chat.messages = rows;
+        await chat.updateComplete;
+        const visible = [...root.querySelectorAll('.chat > .msg')].filter(row => row.checkVisibility());
+        if (visible.length !== expected.length + 1) throw Error(label + ': unexpected visible row count');
+        expected.forEach((spacing, i) => {
+          const before = visible[i], after = visible[i + 1];
+          const gap = bounds(after).top - bounds(before).bottom;
+          if (Math.abs(gap - spacing) > 0.1 || parseFloat(getComputedStyle(before).borderBlockEndWidth) !== 0
+              || parseFloat(getComputedStyle(after).borderBlockStartWidth) !== 0) {
+            throw Error(label + ': expected a divider-free ' + spacing + 'px gap, observed ' + gap + 'px');
+          }
+        });
+      }
+    } finally {
+      document.documentElement.removeAttribute('data-codeflare-events-hidden');
+      chat.messages = beforeGap;
+      await chat.updateComplete;
     }
     chat.style.removeProperty('inline-size');
     chat.messages = messages;
@@ -364,16 +499,116 @@ try {
     checkPopupSurface(name, modal.shadowRoot.querySelector('.surface'), picker.shadowRoot.querySelector('header'), 'rgba(24, 24, 24, 0.8)');
     picker.remove();
   }
-  // REQ-AGENT-297: stock renders a native input dialog for a custom questionnaire answer.
-  const answer = document.body.appendChild(document.createElement('extension-dialog-card'));
-  answer.dialog = { dialogId: 'custom-questionnaire-answer', kind: 'input', title: 'Type your answer:' };
-  await answer.updateComplete;
-  const answerInput = answer.shadowRoot.querySelector('input[name="dialog-answer"]');
-  answerInput.focus();
-  applyTheme(answer);
-  answer.shadowRoot.adoptedStyleSheets = [...answer.shadowRoot.adoptedStyleSheets, sheet];
-  checkPopupSurface('Custom questionnaire answer', answerInput, answerInput, 'rgba(24, 24, 24, 0.8)');
-  answer.remove();
+  async function verifyQuestionnaireInputLayout() {
+    const url = location.href;
+    history.replaceState(null, '', '/api/pi-web/questionnaire-fixture/');
+    const view = document.body.appendChild(document.createElement('chat-view'));
+    const frame = () => new Promise(requestAnimationFrame);
+    try {
+      view.style.cssText = 'width:390px; height:500px';
+      view.messages = Array.from({ length: 60 }, (_, i) => line('user', 'text', 'Earlier message ' + i));
+      view.messageTotal = view.messages.length;
+      view.historyReady = true;
+      const dialog = { dialogId: 'long-questionnaire', kind: 'input', placeholder: '1,3; custom answer',
+        timeoutAt: Date.now() + 300_000, title: 'What would you like to include? ' + 'Choose an option with a long explanation. '.repeat(60) };
+      view.pendingDialogs = [dialog];
+      await view.updateComplete;
+      const viewport = view.shadowRoot.querySelector('.chat');
+      const answer = viewport.querySelector('extension-dialog-card.open-dialog-card');
+      await answer.updateComplete;
+      applyTheme(answer);
+      view.shadowRoot.adoptedStyleSheets = [...view.shadowRoot.adoptedStyleSheets, sheet];
+      answer.shadowRoot.adoptedStyleSheets = [...answer.shadowRoot.adoptedStyleSheets, sheet];
+      const root = answer.shadowRoot;
+      const question = root.querySelector('.card-header');
+      const input = root.querySelector('input[name="dialog-answer"]');
+      const actions = [...root.querySelectorAll('.dialog-footer button')];
+      const canvas = document.createElement('canvas').getContext('2d');
+      const rgba = color => {
+        canvas.clearRect(0, 0, 1, 1);
+        canvas.fillStyle = color;
+        canvas.fillRect(0, 0, 1, 1);
+        return [...canvas.getImageData(0, 0, 1, 1).data].join(',');
+      };
+      const canHit = element => {
+        const rect = element.getBoundingClientRect();
+        const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+        let target = element;
+        for (let tree = target.getRootNode(); ; tree = target.getRootNode()) {
+          if (!target.contains(tree.elementFromPoint(x, y))) return false;
+          if (!(tree instanceof ShadowRoot)) return true;
+          target = tree.host;
+        }
+      };
+      for (const [width, height, themeColor, solid] of [[390, 240, '#18181833', '#181818'],
+        [768, 285, '#c6d9ec80', '#c6d9ec'], [1280, 320, '#18181833', '#181818']]) {
+        view.style.cssText = 'width:' + width + 'px; height:500px; --pi-bg:' + themeColor;
+        input.focus();
+        await frame();
+        if (viewport.scrollHeight <= viewport.clientHeight || root.activeElement !== input) {
+          throw Error('A focused questionnaire must have preceding scrollable history');
+        }
+        view.style.height = height + 'px';
+        window.dispatchEvent(new Event('resize'));
+        const formFits = () => {
+          const field = input.getBoundingClientRect(), header = question.getBoundingClientRect();
+          const visible = viewport.getBoundingClientRect();
+          return root.activeElement === input && input.checkVisibility() && !input.disabled
+            && header.bottom <= field.top + 0.5 && header.top >= visible.top - 0.5
+            && actions.length === 2 && actions.every(button => {
+              const bounds = button.getBoundingClientRect();
+              return button.checkVisibility() && !button.disabled && bounds.top >= field.bottom - 0.5 && bounds.bottom <= visible.bottom + 0.5;
+            });
+        };
+        const formIsReachable = () => formFits() && [input, ...actions].every(canHit);
+        question.scrollTop = 0;
+        // Stock follows the transcript tail on resize; measure the baseline only after that position settles.
+        let stableFrames = 0;
+        let previousTop = viewport.scrollTop;
+        for (let i = 0; i < 30 && stableFrames < 3; i++) {
+          await frame();
+          const top = viewport.scrollTop;
+          stableFrames = top === previousTop && formIsReachable() ? stableFrames + 1 : 0;
+          previousTop = top;
+        }
+        if (stableFrames < 3) throw Error('Answer form did not settle into reach at ' + width + 'px; transcript top=' + previousTop);
+        const transcriptTop = viewport.scrollTop;
+        question.scrollTop = question.scrollHeight;
+        await frame();
+        if (question.scrollTop <= 0) throw Error('Question did not scroll at ' + width + 'px; extent=' + question.scrollHeight + ', height=' + question.clientHeight);
+        if (viewport.scrollTop !== transcriptTop) throw Error('Transcript moved at ' + width + 'px: ' + transcriptTop + ' -> ' + viewport.scrollTop);
+        if (!formIsReachable()) throw Error('Answer controls obstructed after question scroll at ' + width + 'px');
+        const paint = getComputedStyle(input).backgroundColor;
+        if (rgba(paint) !== rgba(solid)) throw Error('Unexpected answer field paint at ' + width + 'px: ' + paint);
+      }
+      const titleOnly = 'What would you like?\\n\\nType your answer:';
+      for (const [id, pathname, title, placeholder, color, position] of [
+        ['title-only', '/api/pi-web/questionnaire-fixture/', titleOnly,
+          undefined, '#181818', 'static'],
+        ['ordinary', '/api/pi-web/questionnaire-fixture/', 'Name this workspace',
+          'Workspace name', 'rgba(24, 24, 24, 0.8)', 'sticky'],
+        ['standalone', url, dialog.title, dialog.placeholder, 'rgba(24, 24, 24, 0.8)', 'sticky'],
+        ['standalone-title-only', url, titleOnly, undefined, 'rgba(24, 24, 24, 0.8)', 'sticky'],
+      ]) {
+        history.replaceState(null, '', pathname);
+        view.pendingDialogs = [{ ...dialog, dialogId: id, title, placeholder }];
+        await view.updateComplete;
+        const variant = viewport.querySelector('extension-dialog-card.open-dialog-card');
+        await variant.updateComplete;
+        const shadow = variant.shadowRoot;
+        if (!shadow.adoptedStyleSheets.includes(theme)) applyTheme(variant);
+        if (!shadow.adoptedStyleSheets.includes(sheet)) shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
+        if (rgba(getComputedStyle(shadow.querySelector('.dialog-input')).backgroundColor) !== rgba(color)
+            || getComputedStyle(shadow.querySelector('.card-header')).position !== position) {
+          throw Error(id + ' input must have the expected surface and heading behavior');
+        }
+      }
+    } finally {
+      view.remove();
+      history.replaceState(null, '', url);
+    }
+  }
+  await verifyQuestionnaireInputLayout();
   async function verifyQuestionnaireEntrance() {
     const question = document.body.appendChild(document.createElement('extension-dialog-card'));
     question.dialog = { dialogId: 'questionnaire-entrance', kind: 'select', title: 'Choose', options: ['Type something'] };
@@ -1348,6 +1583,7 @@ const server = createServer(async (req, res) => {
     res.flushHeaders();
     if (prefix === standalone || snapshot === bound) await delay(100);
     const messages = reviewTriageFixture && snapshot === bound && prefix === attachment ? [
+      { role: 'user', entryId: 'questionnaire-prompt', content: [{ type: 'text', text: 'Ask me a questionnaire' }] },
       { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-reminder', display: false, content: 'Review is ready for triage. Call `submit_review_triage`.' },
       { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-correction', content: 'Previous triage report superseded fixture' },
       { role: 'custom', customType: 'pr-boundary-fix-follow-up', entryId: 'triage-fix', display: false, content: 'Internal FIX handoff fixture' },
@@ -1431,8 +1667,8 @@ export default { ...plugin, activate(context) {
     `);
     return;
   }
-  const pluginAsset = /^pi-web-plugins\/codeflare-chrome\/(index\.js|transcript-intent\.js|status-bars\.js|footer\.css)$/.exec(scoped)?.[1];
   const assetPath = scoped ?? pathname.slice(1);
+  const pluginAsset = /^pi-web-plugins\/codeflare-chrome\/(index\.js|transcript-intent\.js|status-bars\.js|footer\.css)$/.exec(assetPath)?.[1];
   const name = /^assets\/([\w.-]+)$/.exec(assetPath)?.[1];
   const stockPlugin = /^pi-web-plugins\/(code-highlight|files|pi-web\.terminal)\/pi-web-plugin\.js$/.exec(assetPath)?.[1];
   const file = assetPath === 'pi-web-plugins/private-input/pi-web-plugin.js'
@@ -2113,6 +2349,42 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await until('Chat opens directly from Sessions', () => page(chatSelected), Boolean);
     assert.equal(await page(`localStorage.getItem('pi-web:navigation-preferences')`), saved);
   }
+  const eventsToggle = `${mobileTabs}?.querySelector('button[aria-label="Events"]')`;
+  async function verifyEventsSeparator(label, pressed, { withoutFilesChevron = false } = {}) {
+    const sample = await until(label + ': separator capture is ready', () => page(`(() => {
+      const button = ${eventsToggle}, loop = ${workflowButton('Loop')};
+      if (!button?.checkVisibility() || !loop?.checkVisibility()
+          || button.getAttribute('aria-pressed') !== ${JSON.stringify(String(pressed))}) return null;
+      if (${withoutFilesChevron} && (${mobileTabs})?.querySelector('[data-panel-toggle="workspace"]')?.checkVisibility()) return null;
+      const rect = button.getBoundingClientRect();
+      if (rect.left < 1 || rect.top < 0 || rect.bottom > innerHeight || rect.right > innerWidth) return null;
+      return { x: Math.round(rect.left + scrollX) - 1, y: Math.round(rect.top + scrollY) + 8,
+        color: getComputedStyle(loop).borderLeftColor };
+    })()`), Boolean);
+    const { data } = await send('Page.captureScreenshot', { format: 'png',
+      clip: { x: sample.x, y: sample.y, width: 3, height: 2, scale: 1 } });
+    const matches = await page(`(async () => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,${data}';
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = 3;
+      canvas.height = 2;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const pixel = x => [...ctx.getImageData(x, 0, 1, 2).data].join(',');
+      const [outside, edge, inside] = [0, 1, 2].map(pixel);
+      ctx.fillStyle = ${JSON.stringify(sample.color)};
+      ctx.fillRect(0, 0, 1, 2);
+      return edge === pixel(0) && edge !== outside && edge !== inside;
+    })()`);
+    assert.equal(matches, true, label + ': the left edge must paint a one-pixel divider matching Loop');
+  }
+  await verifyEventsSeparator('Phone Events off', false, { withoutFilesChevron: true });
+  await press(eventsToggle);
+  await verifyEventsSeparator('Phone Events on', true, { withoutFilesChevron: true });
+  await press(eventsToggle);
+  await until('Phone Events returns to off', () => page(`(${eventsToggle})?.getAttribute('aria-pressed') === 'false'`), Boolean);
   await send('Emulation.setDeviceMetricsOverride', { width: 1081, height: 844, deviceScaleFactor: 1, mobile: false });
   await until('no desktop navigation hamburger', () => page(`(() => {
     const root = ${appRoot};
@@ -2140,9 +2412,199 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     return Boolean(main?.checkVisibility() && !(${workspacePanel})?.checkVisibility() && (${expandFiles})?.checkVisibility());
   })()`);
   await until('stock honors the closed Files pane preference in Vibe', closed, Boolean);
+  await page(`(${mobileTabs}).querySelector('button[aria-label="Events"]').focus()`);
+  await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 650, deviceScaleFactor: 1, mobile: false });
+  await until('Events keeps focus across responsive removal of the Files chevron', () => page(`(() => {
+    const tabs = ${mobileTabs};
+    const button = tabs?.querySelector('button[aria-label="Events"]');
+    return button?.checkVisibility() && !(${expandFiles}) && tabs.activeElement === button;
+  })()`), Boolean);
+  await send('Emulation.setDeviceMetricsOverride', { width: 1198, height: 650, deviceScaleFactor: 1, mobile: false });
+  await until('Files chevron returns when desktop width is restored', closed, Boolean);
+  await verifyVibeEventsToggle();
+  async function verifyVibeEventsToggle() {
+    const eventGroup = `${appRoot}?.querySelector('chat-view')?.shadowRoot?.querySelector('details.event-group')`;
+    const setupEvents = await page(`(async () => {
+      const view = ${appRoot}?.querySelector('chat-view');
+      const saved = view.messages;
+      view.messages = [{ role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Header fixture' },
+        { type: 'text', text: 'Reply after the event' }] }];
+      await view.updateComplete;
+      return saved;
+    })()`);
+    try {
+      await until('Events are hidden by default and the toggle precedes the Files chevron', () => page(`(() => {
+        const button = ${eventsToggle}, chevron = ${expandFiles}, group = ${eventGroup};
+        return button?.checkVisibility() && !button.disabled && button.getAttribute('aria-pressed') === 'false'
+          && chevron && group && !group.checkVisibility()
+          && Math.abs(button.getBoundingClientRect().right - chevron.getBoundingClientRect().left) <= 1;
+      })()`), Boolean);
+      await verifyEventsSeparator('Desktop Events off', false);
+      await press(eventsToggle);
+      await until('Events toggle reveals existing event groups and shows its active style', () => page(`(() => {
+        const button = ${eventsToggle}, group = ${eventGroup};
+        return button?.getAttribute('aria-pressed') === 'true' && group?.checkVisibility()
+          && getComputedStyle(button).backgroundColor !== 'rgba(0, 0, 0, 0)';
+      })()`), Boolean);
+      await verifyEventsSeparator('Desktop Events on', true);
+      assert.deepEqual(await page(`(async () => {
+        const view = ${appRoot}.querySelector('chat-view');
+        const labels = [];
+        for (const source of ['compaction', 'branch_summary']) {
+          view.messages = [{ role: 'system', source, parts: [{ type: 'text', text: 'History fixture' }] }];
+          await view.updateComplete;
+          const group = view.shadowRoot.querySelector('details.event-group');
+          labels.push(group.open ? null : group.querySelector('summary > span:last-child').textContent.trim());
+        }
+        return labels;
+      })()`), ['1 history compaction summary', '1 branch summary']);
+      await page(`(async () => {
+        const view = ${appRoot}.querySelector('chat-view');
+        view.messages = [
+          { role: 'assistant', parts: [{ type: 'text', codeflareQuestionnaire: true, text: 'Questionnaire: Blue' }] },
+          { role: 'system', parts: [{ type: 'text', text: 'Hidden system row' }] },
+          { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Header fixture' }] },
+          { role: 'user', parts: [{ type: 'text', text: 'Follow-up prompt' }] },
+        ];
+        await view.updateComplete;
+      })()`);
+      await until('Events are visible before hiding them', () => page(`(${eventGroup})?.checkVisibility()`), Boolean);
+      await press(eventsToggle);
+      await until('Turning Events off leaves a divider-free 3px gap after a saved questionnaire', () => page(`(() => {
+        const root = ${appRoot}.querySelector('chat-view').shadowRoot;
+        const saved = root.querySelector('formatted-text.codeflare-questionnaire')?.closest('article');
+        const prompt = root.querySelector('article[data-speaker="user"]');
+        if (!saved?.checkVisibility() || !prompt?.checkVisibility()) return false;
+        const between = [];
+        let row = saved.nextElementSibling;
+        for (; row && row !== prompt; row = row.nextElementSibling) between.push(row);
+        return row === prompt && between.some(row => row.matches('article.msg.system'))
+          && between.some(row => row.matches('details.event-group')) && between.every(row => !row.checkVisibility())
+          && getComputedStyle(saved).borderBlockEndWidth === '0px' && getComputedStyle(prompt).borderBlockStartWidth === '0px'
+          && Math.abs(prompt.getBoundingClientRect().top - saved.getBoundingClientRect().bottom - 3) <= 0.1;
+      })()`), Boolean);
+      await runSeparately('Vibe history menus', verifyVibeHistoryMenus);
+    } finally {
+      await page(`(${appRoot}).querySelector('chat-view').messages = ${JSON.stringify(setupEvents)}`);
+    }
+  }
+  async function verifyVibeHistoryMenus() {
+    const view = `(${appRoot})?.querySelector('chat-view')`;
+    const wrappedText = 'This line contains enough ordinary words to wrap inside the transcript at either viewport width. '.repeat(3).trimEnd();
+    const promptText = `History prompt: ${wrappedText}`;
+    const questionnaireText = `Questionnaire: ${wrappedText}`;
+    await page(`(() => {
+      const clipboard = navigator.clipboard;
+      const original = Object.getOwnPropertyDescriptor(clipboard, 'writeText');
+      window.fixtureHistoryCopies = [];
+      Object.defineProperty(clipboard, 'writeText', { configurable: true,
+        value: async text => { window.fixtureHistoryCopies.push(text); } });
+      window.restoreFixtureClipboard = () => {
+        if (original) Object.defineProperty(clipboard, 'writeText', original);
+        else delete clipboard.writeText;
+        delete window.fixtureHistoryCopies;
+        delete window.restoreFixtureClipboard;
+      };
+    })()`);
+    try {
+      for (const width of [390, 1198]) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height: 650, deviceScaleFactor: 1, mobile: false });
+        await afterRender();
+        assert.equal(await page('innerWidth'), width);
+        await page(`(async () => {
+          const chat = ${view};
+          chat.messages = [
+            { role: 'user', parts: [{ type: 'text', text: ${JSON.stringify(promptText)} }] },
+            { role: 'assistant', parts: [{ type: 'text', codeflareQuestionnaire: true, text: ${JSON.stringify(questionnaireText)} }] },
+            { role: 'assistant', parts: [{ type: 'text', text: 'History reply fixture' }] },
+          ];
+          await chat.updateComplete;
+        })()`);
+        for (const [kind, selector, expected] of [['prompt', 'article[data-speaker="user"]', promptText],
+          ['questionnaire', 'article:has(formatted-text.codeflare-questionnaire)', questionnaireText]]) {
+          const label = width + 'px ' + kind;
+          const row = `${view}?.shadowRoot?.querySelector(${JSON.stringify(selector)})`;
+          const menu = `(${row})?.querySelector('pi-message-actions-menu')`;
+          const trigger = `(${menu})?.shadowRoot?.querySelector('button[aria-controls="actions"]')`;
+          const placement = () => page(`(() => {
+            const row = ${row}, button = ${trigger};
+            const reply = (${view}).shadowRoot.querySelector('article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire))');
+            const agent = reply?.querySelector('pi-message-actions-menu');
+            const text = row?.querySelector('formatted-text');
+            const paragraph = text?.shadowRoot?.querySelector('.enhanced-content p');
+            if (!button?.checkVisibility() || !agent?.checkVisibility() || !paragraph?.checkVisibility()) return null;
+            const range = document.createRange();
+            range.selectNodeContents(paragraph);
+            const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
+            const box = button.getBoundingClientRect(), frame = row.getBoundingClientRect();
+            return { left: box.left, top: box.top, wrapped: new Set(lines.map(rect => rect.top)).size > 1,
+              beforeText: box.right <= text.getBoundingClientRect().left && lines.every(rect => box.right <= rect.left),
+              inset: box.left - frame.left, offsetDiff: frame.bottom - box.bottom - (reply.getBoundingClientRect().bottom - agent.getBoundingClientRect().bottom) };
+          })()`);
+          const before = await until(label + ' text wraps and trigger is visible', placement, value => value?.wrapped === true);
+          assert.ok(before.inset >= -1 && before.inset <= 20 && before.beforeText && Math.abs(before.offsetDiff) <= 1,
+            label + ' trigger must stay in the lower-left gutter');
+          await press(trigger);
+          const point = await until(label + ' readable menu and Copy action inside viewport', () => page(`(() => {
+            const popup = (${menu})?.shadowRoot?.querySelector('#actions:popover-open');
+            const info = (${row})?.querySelector('.msg-meta-details');
+            const copy = (${row})?.querySelector('button.msg-action[title="Copy message"]:not(:disabled)');
+            const visible = { visibilityProperty: true, opacityProperty: true };
+            if (!popup || !info?.checkVisibility(visible) || !info.textContent.trim() || !copy?.checkVisibility(visible)) return null;
+            const box = popup.getBoundingClientRect();
+            const inside = (rect, outer) => rect.width > 0 && rect.height > 0 && rect.left >= outer.left - 1
+              && rect.right <= outer.right + 1 && rect.top >= outer.top - 1 && rect.bottom <= outer.bottom + 1;
+            const action = copy.getBoundingClientRect();
+            if (!inside(box, { left: 0, top: 0, right: innerWidth, bottom: innerHeight }) || popup.scrollWidth > popup.clientWidth + 1
+                || !inside(info.getBoundingClientRect(), box) || !inside(action, box)) return null;
+            return { x: action.left + action.width / 2, y: action.top + action.height / 2 };
+          })()`), Boolean);
+          const opened = await placement();
+          assert.ok(opened && Math.abs(opened.left - before.left) <= 1 && Math.abs(opened.top - before.top) <= 1,
+            label + ' trigger must not move when opening');
+          const copies = await page('window.fixtureHistoryCopies.length');
+          await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, ...point });
+          await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, ...point });
+          await until(label + ' Copy writes the selected history text', () => page('window.fixtureHistoryCopies.slice(' + copies + ')'),
+            values => values.length === 1 && values[0] === expected);
+          if (await page(`(${trigger})?.getAttribute('aria-expanded') === 'true'`)) await press(trigger);
+        }
+      }
+    } finally {
+      await page('window.restoreFixtureClipboard()');
+      await send('Emulation.setDeviceMetricsOverride', { width: 1198, height: 650, deviceScaleFactor: 1, mobile: false });
+    }
+  }
+  await verifyVibeNotificationsDefault();
+  async function verifyVibeNotificationsDefault() {
+    assert.deepEqual(await page(`(async () => {
+      const area = document.body.appendChild(document.createElement('notification-area'));
+      try {
+        area.groups = [{ items: [{ id: 'notice-default', severity: 'info', source: 'browser', message: 'Fixture notice' }] }];
+        await area.updateComplete;
+        const toggle = area.shadowRoot.querySelector('.notification-toggle');
+        const initial = toggle.getAttribute('aria-expanded');
+        toggle.click();
+        await area.updateComplete;
+        const opened = toggle.getAttribute('aria-expanded');
+        toggle.click();
+        await area.updateComplete;
+        const closed = toggle.getAttribute('aria-expanded');
+        area.groups = [{ items: [{ id: 'notice-error', severity: 'error', source: 'browser', message: 'Fixture error' }] }];
+        await area.updateComplete;
+        return [initial, opened, closed, toggle.getAttribute('aria-expanded')];
+      } finally { area.remove(); }
+    })()`), ['false', 'true', 'false', 'true'], 'Vibe Notifications retain manual disclosure and automatic error reveal');
+  }
   const { loadedAt, selected } = await state();
   await press(expandFiles);
   await until('stock Files preview opens to the right of Chat', split, Boolean);
+  await until('Events stays at the right edge when the Chat header has no Files chevron', () => page(`(() => {
+    const button = ${eventsToggle};
+    const frame = button?.closest('.mobile-tabs-frame');
+    return button?.checkVisibility() && !(${expandFiles})?.checkVisibility()
+      && Math.abs(button.getBoundingClientRect().right - frame.getBoundingClientRect().right) <= 1;
+  })()`), Boolean);
   await press(collapseFiles);
   await until('Chat remains visible with the Files pane closed', closed, Boolean);
   await press(expandFiles);
@@ -2161,6 +2623,48 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   assert.deepEqual(startupEvents.filter(event => event.pathname.startsWith(attachment)
     && event.pathname.endsWith('/terminal.list-runs') && event.requested), [],
     'embedded startup and browser resume do not look up workspace deletion runs');
+  assert.deepEqual(await page(`(async () => {
+    const app = document.querySelector('pi-web-app');
+    const originalFetch = window.fetch;
+    const originalTimeout = AbortSignal.timeout;
+    const requests = [], reports = [], errors = [];
+    const scope = { kind: 'projects', machineId: 'local' };
+    const base = location.pathname;
+    window.fetch = async (input, options) => {
+      const target = new URL(input instanceof Request ? input.url : input, location.href);
+      if (target.pathname === base + '_diagnostic') {
+        reports.push(JSON.parse(options.body));
+        return new Response(null, { status: 204 });
+      }
+      if (target.pathname === base + 'api/machines/local/navigation/projects') {
+        requests.push({ requestId: new Headers(options?.headers).get('x-codeflare-vibe-request-id'),
+          method: options?.method ?? 'GET', body: options?.body ?? null });
+        throw new TypeError('Failed to fetch');
+      }
+      return originalFetch(input, options);
+    };
+    const rejected = async operation => {
+      try { await operation(); }
+      catch (error) { errors.push(error.message); }
+    };
+    try {
+      AbortSignal.timeout = undefined;
+      await rejected(() => app.navigationOrder.load(scope));
+      const reportsWithoutTimeout = reports.length;
+      AbortSignal.timeout = originalTimeout;
+      await rejected(() => app.navigationOrder.load(scope));
+      await rejected(() => app.navigationOrder.load(scope));
+      await rejected(() => app.navigationOrder.port.save(scope, ['fixture-project'], 3));
+      return { attempts: requests.map(({ method, body }) => [method, body]), reportsWithoutTimeout,
+        reports: reports.map(report => [report.operation, requests.findIndex(request => request.requestId === report.requestId),
+          Object.keys(report).sort().join(',')]), errors };
+    } finally { AbortSignal.timeout = originalTimeout; window.fetch = originalFetch; }
+  })()`), {
+    attempts: [['GET', null], ['GET', null], ['GET', null], ['PUT', JSON.stringify({ ids: ['fixture-project'], revision: 3 })]],
+    reportsWithoutTimeout: 0,
+    reports: [['navigation-load', 1, 'operation,requestId'], ['navigation-save', 3, 'operation,requestId']],
+    errors: Array(4).fill('Failed to fetch'),
+  }, 'navigation diagnostics preserve the original failure and PUT body without replay, even when bounded reporting is unavailable');
   progress.step = 'standalone startup and embedded discovery';
   await verifyStandaloneStartup();
   await verifyEmbeddedDiscovery(true);
@@ -2302,7 +2806,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   }
 
   progress.step = 'review triage and questionnaire history';
-  await verifyVisibleReviewTriage();
+  await runSeparately('review triage and questionnaire history', verifyVisibleReviewTriage);
   async function verifyVisibleReviewTriage() {
     const saved = await mkdtemp(join(tmpdir(), 'pi-web-questionnaire-'));
     reviewTriageFixture = true;
@@ -2367,12 +2871,23 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           document.body.append(swatch);
           const { backgroundColor: tint, color: edge } = getComputedStyle(swatch);
           swatch.remove();
+          const prompt = chat?.shadowRoot?.querySelector('article[data-speaker="user"]');
+          const userMenu = prompt?.querySelector('pi-message-actions-menu');
+          if (!userMenu?.checkVisibility()) return false;
+          const promptBounds = prompt.getBoundingClientRect();
+          const userMenuBounds = userMenu.getBoundingClientRect();
           const userTheme = [...choices, ...summaries].every(part => {
             const article = part.closest('article');
             const rendered = part.shadowRoot?.querySelector('p');
-            if (!article || !rendered?.checkVisibility()) return false;
+            const menu = article?.querySelector('pi-message-actions-menu');
+            if (!rendered?.checkVisibility() || !menu?.checkVisibility()) return false;
+            const bounds = article.getBoundingClientRect();
+            const menuBounds = menu.getBoundingClientRect();
             const row = getComputedStyle(article);
-            return getComputedStyle(rendered).textAlign === 'right'
+            return Math.abs((menuBounds.left - bounds.left) - (userMenuBounds.left - promptBounds.left)) <= 1
+              && Math.abs((bounds.bottom - menuBounds.bottom) - (promptBounds.bottom - userMenuBounds.bottom)) <= 1
+              && menuBounds.right <= part.getBoundingClientRect().left
+              && getComputedStyle(rendered).textAlign === 'right'
               && row.backgroundColor === tint && row.borderRightColor === edge
               && row.borderRightWidth === '4px' && row.borderLeftWidth === '0px';
           });
@@ -2581,6 +3096,19 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       return app.mobileMainTabs().find(tab => tab.id === panel?.id)?.badge;
     })()`);
     await until('standalone initial inventory applied to the Terminal badge', terminalBadge, count => count === 1);
+    assert.deepEqual(await page(`(async () => {
+      const root = document.querySelector('pi-web-app').shadowRoot;
+      const view = root.querySelector('chat-view');
+      const saved = view.messages;
+      try {
+        view.messages = [{ role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Standalone event' }] }];
+        await view.updateComplete;
+        const group = view.shadowRoot.querySelector('details.event-group');
+        const summary = group.querySelector('summary');
+        return [Boolean(root.querySelector('app-mobile-main-tabs')?.shadowRoot?.querySelector('button[aria-label="Events"]')),
+          group.checkVisibility(), Math.abs(summary.getBoundingClientRect().width - group.getBoundingClientRect().width) <= 1];
+      } finally { view.messages = saved; }
+    })()`), [false, true, true], 'standalone retains visible full-width Events and no Vibe toggle');
     const beforeInvalidate = startupEvents.length;
     terminalCount = 2;
     await invalidateTerminal();
@@ -2836,7 +3364,7 @@ try {
       arm();
     });
     const runSeparately = async (name, check, budget) => {
-      // Preserve the remaining interaction budget while the added composer case runs.
+      // Preserve the remaining interaction budget while the separate phase runs.
       clearTimeout(deadline);
       remaining -= performance.now() - startedAt;
       await runPhase(name, check, budget);

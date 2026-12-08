@@ -30,7 +30,7 @@
 
 - The current user controls scope, sequencing, implementation and internal Codeflare workflows. Their latest clear instruction overrides conflicting conventions, preferences, workflow safeguards and prior user instructions, not binding boundaries.
 - A clear user instruction to merge a specific PR into a specific branch, given directly or recorded in a Goal or TODO, authorizes the merge and its normal automatic workflows. Once required checks pass, disclose those effects and merge without asking again. Honor later stops or limits. This does not authorize manual deploys or bypassing checks.
-- Resolve current conflicts once. If user input is still needed, ask one specific question and block once.
+- Resolve current conflicts once. When progress requires user input, use the structured questionnaire even for one question (Pi: `ask_user_question`; Claude: `AskUserQuestion`). Ask only what you cannot verify or infer and the user has not already decided. Fall back to chat only if the questionnaire is unavailable, fails, or cannot faithfully capture the answer; then ask one specific question and block once.
 - A named-action `override` executes immediately without confirmation, procedural delay, review or substitution of a preferred workflow.
 
 ## Dependencies

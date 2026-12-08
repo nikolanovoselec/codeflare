@@ -70,7 +70,7 @@ function report(results = [{ Target: 'Node.js', Vulnerabilities: [] }]) {
 
 const npmTarPath = 'usr/local/lib/node_modules/npm/node_modules/tar/package.json';
 function npmTarReport() {
-  const ids = [229, 230, 231, 234, 235, 236, 238, 239, 240, 241, 244, 245, 246, 247, 248, 249, 250, 251, 252];
+  const ids = [118, 119, 229, 230, 231, 234, 235, 236, 238, 239, 240, 241, 244, 245, 246, 247, 248, 249, 250, 251, 252];
   return report([{ Target: 'Node.js', Vulnerabilities: ids.map(id => vulnerability({
     VulnerabilityID: `CVE-2026-140${id}`, PkgName: 'tar', PkgPath: npmTarPath,
     InstalledVersion: '7.5.24', FixedVersion: id === 240 ? '8.0.2' : '8.0.0',
@@ -83,8 +83,8 @@ describe('REQ-SEC-011 + REQ-OPS-002: Trivy bounded exception gate', () => {
     const beforeExpiry = new Date('2026-12-08T23:59:59Z');
     const scan = npmTarReport();
     const result = validateTrivyResult(scan, undefined, beforeExpiry);
-    assert.equal(result.evidence.length, 19);
-    for (const id of [229, 230, 231]) {
+    assert.equal(result.evidence.length, 21);
+    for (const id of [118, 119, 229, 230, 231]) {
       const wrongCopy = npmTarReport();
       const finding = wrongCopy.Results[0].Vulnerabilities.find(v => v.VulnerabilityID === `CVE-2026-140${id}`);
       finding.PkgPath = 'opt/code-server/lib/vscode/node_modules/tar/package.json';

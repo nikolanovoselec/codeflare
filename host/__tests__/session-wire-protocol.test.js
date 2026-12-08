@@ -294,6 +294,38 @@ it('REQ-TERM-028 AC7: detached Cancel clears only the input alert captured at di
   assert.deepEqual(pending(), [unrelated, later]);
 });
 
+it('logs a stock WebSocket rejection and closes without leaking the response', { timeout: 5000 }, async t => {
+  const session = new Session('workspace-1');
+  const { proxy, app } = attentionProxy(session);
+  t.after(async () => { session.kill(); await proxy.close(); });
+  const upstream = await listenOnLoopback(t, http.createServer((_req, res) => {
+    res.writeHead(403, { 'x-private': 'private-stock-header' }).end('private-stock-body');
+  }));
+  const server = http.createServer();
+  server.on('upgrade', proxy.upgrade);
+  const { host, headers } = await listenOnLoopback(t, server);
+  const nativeRequest = http.request;
+  t.mock.method(http, 'request', (options, receive) => nativeRequest(
+    Number(options.port) === PI_WEB_PORT ? { ...options, port: Number(new URL(upstream.origin).port) } : options, receive));
+  const records = [];
+  t.mock.method(console, 'warn', output => records.push(JSON.parse(output)));
+  const requestId = '97146664-64e9-4bf8-9835-ecc840abd784';
+  const wire = [];
+  const client = new WebSocket('ws://' + host + app + '/api/events', {
+    headers: { ...headers, 'x-codeflare-vibe-request-id': requestId },
+    finishRequest(request) {
+      request.once('socket', socket => socket.on('data', chunk => wire.push(chunk)));
+      request.end();
+    },
+  });
+  client.on('error', () => {});
+  const code = await new Promise(resolve => client.once('close', resolve));
+  assert.equal(code, 1006);
+  assert.equal(Buffer.concat(wire).length, 0, 'the rejected private response must not be sent downstream');
+  assert.deepEqual(records, [{ message: 'Pi Web upstream failure', hop: 'container-host', requestId,
+    operation: 'GET', kind: 'other', stage: 'websocket-handshake', cause: 'http-status', status: 403, rootCause: 'unknown' }]);
+});
+
 it('recovers passive reads and sends writer requests once on a fresh socket', { timeout: 5000 }, async t => {
   const session = new Session('workspace-1');
   const { runtime, proxy, app } = attentionProxy(session);
@@ -301,10 +333,14 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
   const server = http.createServer((req, res) => { void proxy.handle(req, res); });
   const { origin, headers } = await listenOnLoopback(t, server);
   const nativeRequest = http.request;
+  const records = [];
+  t.mock.method(console, 'warn', output => records.push(JSON.parse(output)));
+  const requestId = '97146664-64e9-4bf8-9835-ecc840abd784';
   let unavailableAttempts = 0;
   let uncertain = false;
   let promptAttempts = 0;
-  let abortAttempts = 0;
+  const stopDispatches = [];
+  let refuseStop = false;
   let unreadUnavailable = false;
   let losePromptAck = false;
   t.mock.method(http, 'request', (options, receive) => {
@@ -312,9 +348,23 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
     const request = new PassThrough();
     request.reusedSocket = options.agent !== false && options.path !== '/assets/fresh.js';
     request.once('finish', () => {
+      if (options.path === '/api/machines/local/navigation/projects') {
+        const response = Object.assign(new PassThrough(), { statusCode: 502, headers: {} });
+        receive(response);
+        response.end('private navigation failure');
+        return;
+      }
       if (options.path.endsWith('/prompt')) promptAttempts++;
       const abort = options.path.endsWith('/abort');
-      if (abort) abortAttempts++;
+      if (abort) {
+        stopDispatches.push(options.method);
+        if (refuseStop) {
+          const response = Object.assign(new PassThrough(), { statusCode: 409, headers: { 'content-type': 'text/plain' } });
+          receive(response);
+          response.end('stock Stop refused');
+          return;
+        }
+      }
       const reset = options.path === '/assets/still-down.js' ? ++unavailableAttempts <= 2
         : abort || (losePromptAck && options.path.endsWith('/prompt')) || (unreadUnavailable && options.path === '/api/sessions/unread') || options.agent !== false;
       if (reset) {
@@ -330,6 +380,12 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
     return request;
   });
   runtime.markWebRequestUnconfirmed = () => { uncertain = true; };
+
+  const navigation = await fetch(origin + app + '/api/machines/local/navigation/projects', { headers });
+  assert.equal(navigation.status, 502);
+  await navigation.text();
+  assert.deepEqual(records.shift(), { message: 'Pi Web upstream failure', hop: 'container-host', operation: 'GET',
+    kind: 'navigation-order', stage: 'stock-response', cause: 'http-status', status: 502, rootCause: 'unknown' });
 
   const asset = await fetch(origin + app + '/assets/main.js', { headers });
   assert.equal(asset.status, 200);
@@ -352,7 +408,7 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
   await snapshot.text();
   assert.equal(uncertain, false);
   const sendPrompt = () => fetch(origin + app + '/api/sessions/pi-session/prompt', {
-    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', 'x-codeflare-vibe-request-id': requestId },
     body: JSON.stringify({ cwd: runtime.cwd, text: 'fixture' }),
   });
   const accepted = await sendPrompt();
@@ -363,6 +419,9 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
   const prompt = await sendPrompt();
   assert.equal(prompt.status, 503);
   assert.equal(promptAttempts, 2);
+  assert.deepEqual(records.find(record => record.requestId === requestId), { message: 'Pi Web upstream failure',
+    hop: 'container-host', requestId, operation: 'POST', kind: 'other', stage: 'awaiting-stock-headers',
+    cause: 'connection', status: 503, transportCode: 'ECONNRESET' });
   assert.equal(uncertain, true);
   assert.deepEqual(await prompt.json(), { error: 'Chat service unavailable' });
 
@@ -375,8 +434,23 @@ it('recovers passive reads and sends writer requests once on a fresh socket', { 
   assert.equal(abort.headers.get('x-codeflare-pi-web-failure'), 'connection');
   assert.equal(abort.headers.get('x-codeflare-pi-web-stop-stage'), 'awaiting-stock-headers');
   assert.deepEqual(await abort.json(), { error: 'Chat service unavailable' });
-  assert.equal(abortAttempts, 1);
+  assert.deepEqual(stopDispatches, ['POST']);
   assert.equal(uncertain, true);
+
+  refuseStop = true;
+  const refused = await fetch(origin + app + '/api/machines/local/sessions/pi-session/abort', {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cwd: runtime.cwd }),
+  });
+  assert.equal(refused.status, 409);
+  assert.equal(await refused.text(), 'stock Stop refused');
+  assert.equal(refused.headers.get('content-type'), 'text/plain');
+  for (const header of ['x-codeflare-pi-web-failure', 'x-codeflare-pi-web-stop-stage', 'server-timing', 'x-request-id']) {
+    assert.equal(refused.headers.has(header), false);
+  }
+  assert.deepEqual(stopDispatches, ['POST', 'POST']);
+  assert.deepEqual(records.at(-1), { message: 'Pi Web upstream failure', hop: 'container-host',
+    operation: 'POST', kind: 'stop', stage: 'stock-response', cause: 'http-status', status: 409, rootCause: 'unknown' });
 });
 
 it('reports a private Chat deadline when the upstream command body stalls after headers', { timeout: 5000 }, async t => {

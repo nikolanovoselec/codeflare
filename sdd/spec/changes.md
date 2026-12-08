@@ -4,6 +4,30 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-08: Vibe history menus and saved questionnaire spacing
+
+- [Prompt and saved questionnaire menus](agents.md#req-agent-329-vibe-history-menu-usability) open inside the visible viewport instead of toward the outside edge.
+- With Events hidden, [saved questionnaires and adjacent agent replies](agents.md#req-agent-321-vibe-transcript-speaker-presentation) have the same 8 px gap as prompt-to-reply transitions.
+
+## 2026-12-08: Vibe failure diagnostics
+
+- [Vibe proxy and browser failure diagnostics](agents.md#req-agent-328-vibe-failure-diagnostics) make navigation failures traceable in Cloudflare logs without changing notifications.
+
+## 2026-12-08: Vibe speaker spacing and questionnaire input
+
+- [Ordinary speaker transitions](agents.md#req-agent-321-vibe-transcript-speaker-presentation) retain the same 8 px gap in both directions when intervening Events or system rows are hidden.
+- [Active questionnaire inputs](agents.md#req-agent-327-vibe-active-questionnaire-input) are opaque in Vibe. Long questions scroll separately when height is limited, keeping the answer field and actions usable.
+
+## 2026-12-08: Vibe activity visibility and managed update checks
+
+- [Vibe Events and Notifications](agents.md#req-agent-325-vibe-activity-visibility) start hidden and collapsed respectively, and the Events toggle has a thin left separator. Collapsed Events headers fit their content; expanded headers use the same style at full width without changing the details.
+- [Vibe history spacing](agents.md#req-agent-326-vibe-history-and-events-spacing) gives visible Events equal outer gaps and separates consecutive user-side rows by 3 px without a divider when Events are hidden. Single-line messages and saved questionnaire text are vertically centered in their rows.
+- [Managed Impeccable](agents.md#req-agent-181-design-specialist-compatibility) skips automatic update checks and notices. The reviewed engine and normal design commands are unchanged.
+
+## 2026-12-08: Saved questionnaire menu
+
+- [Saved Vibe questionnaire summaries](agents.md#req-agent-324-vibe-saved-questionnaire-presentation) align their overflow menus with user prompts at the lower left, clear of the answer text.
+
 ## 2026-12-07: Vibe chat refinement
 
 - [Vibe messages](agents.md#req-agent-321-vibe-transcript-speaker-presentation) give user prompts a separate menu gutter, keep the ordinary agent reply edge neutral, and scroll without a visible scrollbar. [Typography](agents.md#req-agent-322-vibe-text-size) keeps the conversation prominent and makes events and notices quieter. The [composer hint](agents.md#req-agent-314-chat-composer-branding) names the stock shortcuts.

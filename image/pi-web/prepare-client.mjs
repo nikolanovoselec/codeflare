@@ -82,6 +82,7 @@ function patchPiWebQuestionnaire(source) {
     }`.replaceAll('\\`', '`');
   const heading = '<h2 id="extension-dialog-heading" dir="auto">';
   const questionnaire = "(e.kind==='select'&&e.options?.at(-1)?.endsWith('. Type something.')||e.kind==='input'&&(e.title.endsWith('\\n\\nType your answer:')||e.placeholder==='1,3; custom answer'))";
+  const openDialog = 'class="open-dialog-card"';
   const live = ['Wp', 'gm'].map(name => {
     const start = `function ${name}(e,t){`;
     return [start, start + `const summary=codeflareQuestionnaireSummary(t);if(summary)return summary.entryId&&e.some(row=>row.entryId===summary.entryId)?e:[...e,summary];`];
@@ -90,7 +91,62 @@ function patchPiWebQuestionnaire(source) {
   return replaceReviewed(source, [['function Pd(e){', summary + 'function Pd(e){'],
     [projection, projection + 'const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];'],
     ...live, [heading, heading + '${' + embedded + '&&' + questionnaire + '?"Questionnaire: ":""}'],
+    [openDialog, openDialog + '\n          ?data-codeflare-questionnaire-input=${' + embedded + '&&e.kind==="input"&&' + questionnaire + '}'],
     [part, part.replace('class="part"', 'class=${t.codeflareQuestionnaire?`part codeflare-questionnaire`:`part`}')]]);
+}
+
+function patchPiWebNavigationDiagnostics(source) {
+  const load = 'load:e=>v(Iu(e),Lu,{cache:`no-store`})';
+  const save = 'return v(Iu(e),Lu,{method:`PUT`,body:JSON.stringify(r)})';
+  const port = 'var zu={';
+  const bridge = `const codeflareNavigationDiagnosticTimes = new Map();
+function codeflareNavigationRequest(path, options, operation) {
+  const base = location.pathname.match(/^\\/api\\/pi-web\\/[^/]+\\/g\\/[1-9][0-9]*\\/a\\/[a-f0-9-]{36}\\//)?.[0];
+  let requestId;
+  try { if (base) requestId = crypto.randomUUID(); } catch { /* Optional correlation. */ }
+  if (!requestId) return v(path, Lu, options);
+  const headers = { 'x-codeflare-vibe-request-id': requestId };
+  return v(path, Lu, { ...options, headers }).catch(error => {
+    // Never let diagnostic setup or delivery replace the stock rejection.
+    void Promise.resolve().then(() => {
+      const cause = error?.cause; // The pinned JSON client wraps fetch TypeErrors.
+      if (!(cause instanceof TypeError) || !/^(Failed to fetch|Load failed|NetworkError when attempting to fetch resource\\.?)$/.test(cause.message)) return;
+      const now = Date.now();
+      if (now - (codeflareNavigationDiagnosticTimes.get(operation) ?? 0) < 60_000) return;
+      const signal = AbortSignal.timeout(5000);
+      codeflareNavigationDiagnosticTimes.set(operation, now);
+      return fetch(base + '_diagnostic', { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operation, requestId }), signal });
+    }).catch(() => {});
+    throw error;
+  });
+}
+`;
+  return replaceReviewed(source, [[port, bridge + port],
+    [load, 'load:e=>codeflareNavigationRequest(Iu(e),{cache:`no-store`},"navigation-load")'],
+    [save, 'return codeflareNavigationRequest(Iu(e),{method:`PUT`,body:JSON.stringify(r)},"navigation-save")']]);
+}
+
+function patchPiWebActivityPresentation(source) {
+  const embedded = 'location.pathname.startsWith(`/api/pi-web/`)';
+  // Reuse the stock transition, error reveal, and per-context state. In Vibe
+  // the set records exceptions to a collapsed default instead of an open one.
+  const collapsed = 'get collapsed(){return this.collapsedContexts.has(this.contextKey)}';
+  const setCollapsed = 'setCollapsed(e){let t=new Set(this.collapsedContexts);e?t.add(this.contextKey):t.delete(this.contextKey),this.collapsedContexts=t}';
+  const count = 'e7(a.map(e=>e.message),H5)';
+  return replaceReviewed(source, [
+    [collapsed, collapsed.replace('return ', 'return (' + embedded + ')!==')],
+    [setCollapsed, setCollapsed.replace(';e?', ';((' + embedded + ')!==e)?')],
+    [count, `e7(a.map(e=>e.message),${embedded}&&!s?e=>e.kind===\`events\`?b.list(Object.entries(e.roles).map(([role,count])=>W.t(\`roleCount\`,{role,count}))):H5(e):H5)`],
+  ]);
+}
+
+function patchPiWebMessageActions(source) {
+  // Stock opens this popover inline-start, which leaves no usable width at Vibe's left gutter.
+  const placement = 'options:{placement:`inline-start-end`,padding:8}';
+  const userSide = 'this.closest(`article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire))`)';
+  return replaceReviewed(source, [[placement, 'options:{placement:document.documentElement.hasAttribute(`data-codeflare-vibe-events`)&&'
+    + userSide + '?(getComputedStyle(this.trigger).direction===`rtl`?`below-end`:`below-start`):`inline-start-end`,padding:8}']]);
 }
 
 function patchPiWebFilesChevron(source) {
@@ -319,7 +375,7 @@ const updateHistory = 'updated(e){const handoff=this.codeflarePendingHandoff;';
 const notifyHistory = updateHistory + 'if(e.has(`historyReady`)||e.has(`sessionId`))this.dispatchEvent(new Event(`codeflare-transcript-readiness`,{bubbles:!0,composed:!0}));';
 const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebDialogDismissal,
   patchPiWebManualAnswerHandoff, patchPiWebFilesChevron, patchPiWebStartupDiscovery, patchPiWebStartupReads,
-  patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire].reduce((asset, patch) => patch(asset), source);
+  patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebActivityPresentation, patchPiWebNavigationDiagnostics, patchPiWebMessageActions].reduce((asset, patch) => patch(asset), source);
 const patched = replaceReviewed(chromePatched, [[readiness, reflectedReadiness], [updateHistory, notifyHistory]]);
 function patchPiWebStartupDocument(documentSource) {
   const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));
