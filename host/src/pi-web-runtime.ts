@@ -388,8 +388,8 @@ export function createPiWebRuntime(options: {
       chatReady = true;
       const attachedAt = chatAttachedAt;
       // Only report milestones from this attachment, not an earlier writer or reload.
-      const writerMilestoneMs = (timestamp: number | undefined) => {
-        if (attachedAt === undefined || timestamp === undefined) return null;
+      const writerMilestoneMs = (timestamp: unknown) => {
+        if (attachedAt === undefined || typeof timestamp !== 'number' || !Number.isFinite(timestamp)) return null;
         const at = timestamp - performance.timeOrigin;
         return at >= attachedAt && at <= writerConfirmedAt ? Math.round(at - attachedAt) : null;
       };

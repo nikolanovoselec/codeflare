@@ -130,7 +130,9 @@ async function verifyColdHealthRecovery({ omitDaemonMarker = false, exhaustBudge
     await services.start();
     assert.ok(recoveredHealth, 'startup must obtain real health after the late 502 before resolving');
     assert.equal(records.length, 1);
-    const { sessiondListenMs, gatewayListenMs, readyMs } = records[0];
+    const { sessiondListenMs, gatewayListenMs, readyMs, firstHealth, lastHealth } = records[0];
+    assert.ok(firstHealth && firstHealth.outcome !== 'healthy', 'keep the first failed health result');
+    assert.equal(lastHealth?.outcome, 'healthy', 'keep the final healthy result');
     if (omitDaemonMarker) assert.equal(sessiondListenMs, null);
     else assert.ok(Number.isSafeInteger(sessiondListenMs) && sessiondListenMs > 0 && sessiondListenMs <= readyMs);
     assert.ok(Number.isSafeInteger(gatewayListenMs) && gatewayListenMs > 0 && gatewayListenMs <= readyMs);

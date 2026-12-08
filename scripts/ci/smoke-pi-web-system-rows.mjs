@@ -2698,10 +2698,17 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             assert.ok(await scrollTrigger(true), label + ' fixture partially clips the open menu trigger');
             await afterRender();
             assert.ok(await page(`(() => {
-              const popup = ${popup};
+              const box = (${popup})?.getBoundingClientRect();
+              const button = (${trigger})?.getBoundingClientRect();
               const composer = (${workflowEditor})?.getBoundingClientRect();
-              return Boolean(popup && composer && popup.getBoundingClientRect().bottom <= composer.top + 1);
-            })()`), label + ' menu stays open and clear of the composer while the trigger is partly visible');
+              if (!box || !button || !composer || box.height <= 0 || box.bottom > Math.min(button.top, composer.top) + 1) return false;
+              return [...(${row}).querySelectorAll('button.msg-action:enabled')].some(action => {
+                const hit = action.getBoundingClientRect();
+                return action.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+                  && hit.width > 0 && hit.height > 0 && hit.left >= box.left - 1 && hit.right <= box.right + 1
+                  && hit.top >= box.top - 1 && hit.bottom <= box.bottom + 1;
+              });
+            })()`), label + ' menu stays usable above the partly visible trigger and clear of the composer');
             assert.ok(await scrollTrigger(false), label + ' fixture scrolls the trigger below the transcript');
             await until(label + ' menu closes at the transcript edge', () => page(`!(${popup})
               && (${trigger})?.getAttribute('aria-expanded') === 'false'`), Boolean);

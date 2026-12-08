@@ -267,7 +267,7 @@ Shutdown-caused cancellation does not emit this warning. Other errors that reach
 
 Host starts ordinary health probes for up to 30 seconds from child launch. A transient transport failure permits another probe within a 60-second hard cap. These limits apply to probing, not to the entire resume ([REQ-AGENT-283 AC8](../../sdd/spec/agents.md#req-agent-283-initial-chat-service-recovery)). <!-- @impl: host/src/pi-web-services.ts::createPiWebServices -->
 
-`[pi-web] service boot timing` reports cumulative time to child launch, daemon config and provider bootstrap milestones, listener observations, pair health, package listing, and readiness. It records the first and last health outcomes. On failure it also reports cleanup duration and whether both processes exited ([REQ-AGENT-283 AC5](../../sdd/spec/agents.md#req-agent-283-initial-chat-service-recovery)). <!-- @impl: host/src/pi-web-services.ts::createPiWebServices -->
+`[pi-web] service boot timing` reports cumulative time to child launch, daemon config and provider bootstrap milestones, listener observations, pair health, package listing, and readiness. It records the first and last health outcomes. On failure it reports cleanup duration and whether exit was confirmed for all children started. Shutdown cancellation emits no timing summary ([REQ-AGENT-283 AC5](../../sdd/spec/agents.md#req-agent-283-initial-chat-service-recovery)). <!-- @impl: host/src/pi-web-services.ts::createPiWebServices -->
 
 Stock milestone times reflect when Host observed the markers. Missing milestones are `null` and do not affect startup. Use the same container instance and UTC window to correlate these records with the resume. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices -->
 
