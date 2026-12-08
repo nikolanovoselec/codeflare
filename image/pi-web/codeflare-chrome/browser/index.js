@@ -261,16 +261,23 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
 
 export function observeUserRowSpacing(root) {
   const marker = 'data-codeflare-after-user-row';
+  const transition = 'data-codeflare-speaker-transition';
   const refresh = () => {
     const transcript = root.querySelector('.chat');
     if (!transcript) return;
-    let previousUser = false;
+    let previous;
     for (const row of transcript.children) {
-      // Both are hidden when the spacing rule is in effect; other rows break adjacency.
+      // Both are hidden when the spacing rules are in effect; other rows break adjacency.
       if (row.matches('article.msg.system, details.event-group')) continue;
-      const user = row.matches('article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire))');
-      row.toggleAttribute(marker, user && previousUser);
-      previousUser = user;
+      let speaker;
+      if (row.matches('article:has(formatted-text.codeflare-questionnaire)')) speaker = 'questionnaire';
+      else if (row.matches('article[data-speaker="user"]')) speaker = 'user';
+      else if (row.matches('article[data-speaker="assistant"]')) speaker = 'assistant';
+      const userSide = role => role === 'user' || role === 'questionnaire';
+      row.toggleAttribute(marker, userSide(speaker) && userSide(previous));
+      row.toggleAttribute(transition, (speaker === 'user' && previous === 'assistant')
+        || (speaker === 'assistant' && previous === 'user'));
+      previous = speaker;
     }
   };
   const observer = new MutationObserver(refresh);
@@ -278,7 +285,10 @@ export function observeUserRowSpacing(root) {
   refresh();
   return () => {
     observer.disconnect();
-    for (const row of root.querySelectorAll(`[${marker}]`)) row.removeAttribute(marker);
+    for (const row of root.querySelectorAll(`[${marker}], [${transition}]`)) {
+      row.removeAttribute(marker);
+      row.removeAttribute(transition);
+    }
   };
 }
 

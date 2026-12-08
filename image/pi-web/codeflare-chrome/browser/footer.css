@@ -74,6 +74,10 @@
   margin-block-start: 3px;
 }
 
+:host-context(html[data-codeflare-vibe-events][data-codeflare-events-hidden]) .chat > article[data-codeflare-speaker-transition] {
+  margin-block-start: 8px;
+}
+
 :host(formatted-text) .formatted {
   text-align: var(--codeflare-speaker-alignment, start);
 }
@@ -193,6 +197,29 @@
 :host(chat-view) article.msg.system,
 :host(chat-view) section.group-msg.system {
   display: none;
+}
+
+/* Size long input questions against the actual Chat viewport, including keyboard resize. */
+:host-context(html[data-codeflare-vibe-events]) .chat:has(extension-dialog-card.open-dialog-card) {
+  container-type: size;
+}
+
+:host-context(html[data-codeflare-vibe-events]) .open-card:has(.dialog-input-form) {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  max-block-size: calc(100cqb - 14px);
+}
+
+:host-context(html[data-codeflare-vibe-events]) .open-card:has(.dialog-input-form) .card-header {
+  position: static;
+  min-block-size: 0;
+  align-items: start;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+:host-context(html[data-codeflare-vibe-events]) .open-card .dialog-input {
+  background-color: rgb(from var(--pi-bg) r g b / 1);
 }
 
 /* Fade the question, but keep the active answer field legible from first paint. */

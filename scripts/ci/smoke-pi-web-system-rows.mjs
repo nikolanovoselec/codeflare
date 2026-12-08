@@ -388,6 +388,15 @@ try {
           throw Error(label + ' must preserve the expected empty spacing; observed ' + gap + 'px');
         }
       }
+      chat.style.inlineSize = '390px';
+      chat.messages = [line('assistant', 'text', 'Previous reply'), system, tool, prompt('Beginner'),
+        tool, system, line('assistant', 'text', 'Next reply')];
+      await chat.updateComplete;
+      const [before, middle, after] = [...root.querySelectorAll('.chat > .msg')].filter(row => row.checkVisibility());
+      if (Math.abs(bounds(middle).top - bounds(before).bottom - 8) > 0.1
+          || Math.abs(bounds(after).top - bounds(middle).bottom - 8) > 0.1) {
+        throw Error('Visible ordinary speaker transitions need an 8px gap in both directions');
+      }
     } finally {
       document.documentElement.removeAttribute('data-codeflare-events-hidden');
       chat.messages = beforeGap;
@@ -476,16 +485,44 @@ try {
     checkPopupSurface(name, modal.shadowRoot.querySelector('.surface'), picker.shadowRoot.querySelector('header'), 'rgba(24, 24, 24, 0.8)');
     picker.remove();
   }
-  // REQ-AGENT-297: stock renders a native input dialog for a custom questionnaire answer.
-  const answer = document.body.appendChild(document.createElement('extension-dialog-card'));
-  answer.dialog = { dialogId: 'custom-questionnaire-answer', kind: 'input', title: 'Type your answer:' };
-  await answer.updateComplete;
-  const answerInput = answer.shadowRoot.querySelector('input[name="dialog-answer"]');
-  answerInput.focus();
-  applyTheme(answer);
-  answer.shadowRoot.adoptedStyleSheets = [...answer.shadowRoot.adoptedStyleSheets, sheet];
-  checkPopupSurface('Custom questionnaire answer', answerInput, answerInput, 'rgba(24, 24, 24, 0.8)');
-  answer.remove();
+  async function verifyQuestionnaireInputLayout() {
+    const view = document.body.appendChild(document.createElement('chat-view'));
+    try {
+      view.pendingDialogs = [{ dialogId: 'long-questionnaire', kind: 'input', placeholder: '1,3; custom answer',
+        timeoutAt: Date.now() + 300_000, title: 'What would you like to include? ' + 'Choose an option with a long explanation. '.repeat(60) }];
+      await view.updateComplete;
+      const viewport = view.shadowRoot.querySelector('.chat');
+      const answer = viewport.querySelector('extension-dialog-card.open-dialog-card');
+      await answer.updateComplete;
+      applyTheme(answer);
+      view.shadowRoot.adoptedStyleSheets = [...view.shadowRoot.adoptedStyleSheets, sheet];
+      answer.shadowRoot.adoptedStyleSheets = [...answer.shadowRoot.adoptedStyleSheets, sheet];
+      const root = answer.shadowRoot;
+      const question = root.querySelector('.card-header');
+      const input = root.querySelector('input[name="dialog-answer"]');
+      const actions = [...root.querySelectorAll('.dialog-footer button')];
+      const alpha = document.createElement('canvas').getContext('2d');
+      for (const [width, height] of [[390, 240], [768, 285], [1280, 320]]) {
+        view.style.cssText = 'width:' + width + 'px; height:' + height + 'px';
+        input.focus();
+        viewport.scrollTop = viewport.scrollHeight;
+        question.scrollTop = question.scrollHeight;
+        const field = input.getBoundingClientRect(), header = question.getBoundingClientRect();
+        const visible = viewport.getBoundingClientRect();
+        alpha.fillStyle = getComputedStyle(input).backgroundColor;
+        alpha.clearRect(0, 0, 1, 1);
+        alpha.fillRect(0, 0, 1, 1);
+        if (alpha.getImageData(0, 0, 1, 1).data[3] !== 255 || root.activeElement !== input
+            || !input.checkVisibility() || input.disabled || question.scrollTop <= 0
+            || header.bottom > field.top + 0.5 || header.top < visible.top - 0.5
+            || actions.length !== 2 || actions.some(button => {
+              const bounds = button.getBoundingClientRect();
+              return !button.checkVisibility() || button.disabled || bounds.top < field.bottom - 0.5 || bounds.bottom > visible.bottom + 0.5;
+            })) throw Error('Long questionnaire must scroll above an opaque, usable answer form at ' + width + 'px');
+      }
+    } finally { view.remove(); }
+  }
+  await verifyQuestionnaireInputLayout();
   async function verifyQuestionnaireEntrance() {
     const question = document.body.appendChild(document.createElement('extension-dialog-card'));
     question.dialog = { dialogId: 'questionnaire-entrance', kind: 'select', title: 'Choose', options: ['Type something'] };

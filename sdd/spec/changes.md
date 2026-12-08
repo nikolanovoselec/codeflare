@@ -4,6 +4,11 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-08: Vibe speaker spacing and questionnaire input
+
+- [Ordinary speaker transitions](agents.md#req-agent-321-vibe-transcript-speaker-presentation) retain the same 8 px gap in both directions when intervening Events or system rows are hidden.
+- [Active questionnaire inputs](agents.md#req-agent-297-readable-chat-overlays) are opaque in Vibe. Long questions scroll separately when height is limited, keeping the answer field and actions usable.
+
 ## 2026-12-08: Vibe activity visibility and managed update checks
 
 - [Vibe Events and Notifications](agents.md#req-agent-325-vibe-activity-visibility) start hidden and collapsed respectively, and the Events toggle has a thin left separator. Collapsed Events headers fit their content; expanded headers use the same style at full width without changing the details.
