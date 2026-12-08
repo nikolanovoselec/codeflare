@@ -2755,6 +2755,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             return { open: true, expanded, checks, box: box.toJSON(), button: button.toJSON(),
               composer: composer?.toJSON(), scrollTop, expectedEdge, actualEdge, opacity, alpha };
           })()`), value => value?.checks && Object.values(value.checks).every(Boolean));
+          assert.equal(await page(`Boolean((${row})?.querySelector('button[title="Clone session from this message"]'))`),
+            false, label + ' must not offer the unsupported Clone action');
           const point = await until(label + ' readable menu and Copy action inside viewport', () => page(`(() => {
             const popup = (${menu})?.shadowRoot?.querySelector('#actions:popover-open');
             const info = (${row})?.querySelector('.msg-meta-details');
@@ -3326,6 +3328,22 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           group.checkVisibility(), Math.abs(summary.getBoundingClientRect().width - group.getBoundingClientRect().width) <= 1];
       } finally { view.messages = saved; }
     })()`), [false, true, true], 'standalone retains visible full-width Events and no Vibe toggle');
+    assert.equal(await page(`(async () => {
+      const view = (${appRoot}).querySelector('chat-view');
+      const saved = view.messages;
+      try {
+        view.messages = [{ role: 'assistant', parts: [{ type: 'text', text: 'Standalone reply' }] }];
+        await view.updateComplete;
+        const row = view.shadowRoot.querySelector('article[data-speaker="assistant"]');
+        const menu = row.querySelector('pi-message-actions-menu');
+        await menu.updateComplete;
+        const trigger = menu.shadowRoot.querySelector('button[aria-controls="actions"]');
+        trigger.click();
+        await menu.updateComplete;
+        return menu.shadowRoot.querySelector('#actions').matches(':popover-open')
+          && Boolean(row.querySelector('button[title="Clone session from this message"]:not(:disabled)'));
+      } finally { view.messages = saved; }
+    })()`), true, 'standalone reply menu still offers Clone');
     const beforeInvalidate = startupEvents.length;
     terminalCount = 2;
     await invalidateTerminal();

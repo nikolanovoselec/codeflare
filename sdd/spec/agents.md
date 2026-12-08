@@ -2148,8 +2148,9 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 2. Copy message copies the selected prompt or saved questionnaire text. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebMessageActions --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
 3. Opened prompt, saved questionnaire, and agent reply menus have opaque backgrounds that conceal the underlying transcript. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.msg-actions-panel --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
 4. Prompt, saved questionnaire, and agent reply menus always open above their own trigger, clear of the composer even for the latest message. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebMessageActions --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
+5. Embedded Vibe history menus omit **Clone session from this message**. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebMessageActions --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyStandaloneStartup) -->
 
-**Constraints:** Preserve triggers, their side alignment, available actions, and standalone Pi Web behavior.
+**Constraints:** Preserve triggers, side alignment, other actions, and standalone Pi Web, including its Clone action.
 
 **Priority:** P2
 
