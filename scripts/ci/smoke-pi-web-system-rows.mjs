@@ -2097,17 +2097,53 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       && active.color !== 'rgb(18, 52, 86)' && inactive.color !== 'rgb(18, 52, 86)';
   })()`), Boolean);
   const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
-  const press = async (expression, { readiness } = {}) => {
+  // Pass the browser object and options to fixed code, rather than composing a
+  // new script from selector and readiness expressions.
+  const inspectButton = async (expression, { scrolled = false, focus = false } = {}) => {
+    const receiver = await send('Runtime.evaluate', { expression: scrolled ? 'document' : expression });
+    if (receiver.exceptionDetails) throw Error(receiver.exceptionDetails.exception?.description ?? receiver.exceptionDetails.text);
+    const { objectId } = receiver.result;
+    if (!objectId) return { focused: false, state: { reason: 'button missing' } };
+    try {
+      const { result, exceptionDetails } = await send('Runtime.callFunctionOn', {
+        objectId,
+        arguments: [{ value: { scrolled, focus } }],
+        returnByValue: true,
+        functionDeclaration: `function ({ scrolled, focus }) {
+          const chat = scrolled ? this.querySelector('pi-web-app')?.shadowRoot?.querySelector('#fixture-scrolled-reply') : null;
+          const row = chat?.shadowRoot?.querySelector('article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire))');
+          const button = scrolled ? row?.querySelector('pi-message-actions-menu')?.shadowRoot?.querySelector('button[aria-controls="actions"]') : this;
+          const readState = () => {
+            if (!row) return { reason: 'reply row missing' };
+            if (!button) return { reason: 'reply trigger missing' };
+            const box = button.getBoundingClientRect();
+            const transcript = chat.shadowRoot.querySelector('.chat');
+            const clip = transcript.getBoundingClientRect();
+            const painted = button.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+            return { left: box.left, top: box.top, direction: getComputedStyle(button).direction,
+              scrollTop: transcript.scrollTop, button: box.toJSON(), transcript: clip.toJSON(),
+              reason: painted ? undefined : 'reply trigger not painted',
+              ready: painted && transcript.scrollTop > 0 && box.width > 0 && box.height > 0
+                && box.left >= Math.max(0, clip.left) && box.right <= Math.min(innerWidth, clip.right)
+                && box.top >= Math.max(0, clip.top) && box.bottom <= Math.min(innerHeight, clip.bottom)
+                && box.top < innerHeight / 3 };
+          };
+          let state = scrolled ? readState() : undefined;
+          if (!focus || (scrolled ? !state.ready : !button.checkVisibility())) return { focused: false, state };
+          button.focus({ preventScroll: scrolled });
+          if (scrolled) state = readState();
+          return { focused: (!scrolled || state.ready) && document.hasFocus() && button.getRootNode().activeElement === button, state };
+        }`,
+      });
+      if (exceptionDetails) throw Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+      return result.value;
+    } finally {
+      await send('Runtime.releaseObject', { objectId });
+    }
+  };
+  const press = async (expression, { scrolled = false } = {}) => {
     await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-    const focused = await page(`(() => {
-      const button = ${expression};
-      const readState = ${readiness ? `() => ${readiness}` : 'undefined'};
-      let state = readState?.();
-      if (readState ? !state?.ready : !button?.checkVisibility()) return { focused: false, state };
-      button.focus({ preventScroll: Boolean(readState) });
-      state = readState?.();
-      return { focused: (!readState || state?.ready) && document.hasFocus() && button.getRootNode().activeElement === button, state };
-    })()`);
+    const focused = await inspectButton(expression, { scrolled, focus: true });
     assert.ok(focused.focused, 'Cannot focus test button: ' + JSON.stringify(focused.state));
     // Unlike the custom history-row keydown handler, native buttons need the
     // Enter character event synthesized by CDP from the keydown text.
@@ -2657,24 +2693,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
               transcript.scrollTop = transcript.scrollHeight;
             }
           })()`);
-          const scrolledReadiness = `(() => {
-            const row = ${row};
-            if (!row) return { reason: 'reply row missing' };
-            const button = ${trigger};
-            if (!button) return { reason: 'reply trigger missing' };
-            const box = button.getBoundingClientRect();
-            const transcript = (${view}).shadowRoot.querySelector('.chat');
-            const clip = transcript.getBoundingClientRect();
-            const painted = button.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-            return { left: box.left, top: box.top, direction: getComputedStyle(button).direction,
-              scrollTop: transcript.scrollTop, button: box.toJSON(), transcript: clip.toJSON(),
-              reason: painted ? undefined : 'reply trigger not painted',
-              ready: painted && transcript.scrollTop > 0 && box.width > 0 && box.height > 0
-                && box.left >= Math.max(0, clip.left) && box.right <= Math.min(innerWidth, clip.right)
-                && box.top >= Math.max(0, clip.top) && box.bottom <= Math.min(innerHeight, clip.bottom)
-                && box.top < innerHeight / 3 };
-          })()`;
-          const placement = () => page(direction ? scrolledReadiness : `(() => {
+          const placement = async () => direction ? (await inspectButton(trigger, { scrolled: true })).state : page(`(() => {
             const button = ${trigger};
             if (!button?.checkVisibility({ visibilityProperty: true })) return null;
             const box = button.getBoundingClientRect();
@@ -2701,7 +2720,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             assert.ok(before.inset >= -1 && before.inset <= 20 && before.beforeText && Math.abs(before.offsetDiff) <= 1,
               label + ' trigger must stay in the lower-left gutter');
           }
-          await press(trigger, { readiness: direction ? scrolledReadiness : undefined });
+          await press(trigger, { scrolled: Boolean(direction) });
           await until(label + ' opaque menu above its trigger and clear of the composer', () => page(`(() => {
             const popup = (${menu})?.shadowRoot?.querySelector('#actions:popover-open');
             const panel = (${row})?.querySelector('.msg-actions-panel');
