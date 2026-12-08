@@ -119,6 +119,7 @@ try {
   if (!beginning || !(parseFloat(getComputedStyle(beginning).paddingBlockStart) > 0)) {
     throw Error('Session beginning needs top padding');
   }
+  document.documentElement.setAttribute('data-codeflare-vibe-events', '');
   await verifyVibePresentation();
   async function verifyVibePresentation() {
     // Mount fresh rows so the pending state is checked before the first deferred render.
@@ -220,17 +221,46 @@ try {
             || countColor('warning') !== warning || countColor('error') !== error) {
           throw Error('Dim informational counts without changing warning and error cues');
         }
-        function checkDisclosure(group, label) {
+        async function checkDisclosure(group, label) {
           const summary = group?.querySelector('summary');
           const heading = summary?.querySelector('.label');
-          if (heading?.textContent.trim().toLowerCase() !== label || !quiet(getComputedStyle(heading))
-              || getComputedStyle(group).borderLeftWidth !== '0px'
-              || getComputedStyle(summary).backgroundColor !== getComputedStyle(header).backgroundColor
-              || getComputedStyle(summary.querySelector('span:last-child')).color !== 'rgb(146, 146, 146)') {
-            throw Error(label + ' must use the quiet Notifications background without a left edge');
-          }
+          if (!summary || heading?.textContent.trim().toLowerCase() !== label) throw Error('Missing ' + label + ' disclosure');
+          const initiallyOpen = group.open;
+          const setDisclosure = async open => {
+            if (group.open !== open) summary.click();
+            await new Promise(requestAnimationFrame);
+            await chat.updateComplete;
+            if (group.open !== open) throw Error(label + ' failed to ' + (open ? 'expand' : 'collapse'));
+          };
+          try {
+            await setDisclosure(false);
+            const visibility = { opacityProperty: true, visibilityProperty: true };
+            if (!summary.checkVisibility(visibility) || !heading.checkVisibility(visibility)
+                || color(getComputedStyle(heading).color).endsWith(',0')) {
+              throw Error(label + ' must show its collapsed control and label');
+            }
+            const style = getComputedStyle(summary);
+            const arrow = getComputedStyle(summary, '::before');
+            if (arrow.content === 'none' || arrow.display === 'none' || arrow.visibility !== 'visible'
+                || Number(arrow.opacity) <= 0 || parseFloat(arrow.borderInlineStartWidth) <= 0
+                || color(arrow.borderInlineStartColor).endsWith(',0')) throw Error(label + ' must show a collapsed arrow');
+            const outlined = ['Top', 'Right', 'Bottom', 'Left'].every(side =>
+              style['border' + side + 'Style'] === 'solid' && parseFloat(style['border' + side + 'Width']) >= 1
+              && !color(style['border' + side + 'Color']).endsWith(',0'));
+            if (getComputedStyle(heading).fontSize !== '14px' || !outlined
+                || summary.getBoundingClientRect().width >= group.getBoundingClientRect().width
+                || getComputedStyle(group).backgroundColor !== 'rgba(0, 0, 0, 0)') {
+              throw Error(label + ' must use a compact outlined disclosure, not a full-width bar');
+            }
+            await setDisclosure(true);
+            if (!quiet(getComputedStyle(heading)) || getComputedStyle(group).borderLeftWidth !== '0px'
+                || getComputedStyle(summary).backgroundColor !== getComputedStyle(header).backgroundColor
+                || getComputedStyle(summary.querySelector('span:last-child')).color !== 'rgb(146, 146, 146)') {
+              throw Error(label + ' must retain its expanded presentation');
+            }
+          } finally { await setDisclosure(initiallyOpen); }
         }
-        checkDisclosure(completed, 'events');
+        await checkDisclosure(completed, 'events');
         // Drive the pinned renderer's live tail, not a manually applied CSS class.
         const original = chat.messages;
         const previousActivity = chat.activity;
@@ -238,7 +268,9 @@ try {
           chat.activity = { phase: 'active', label: 'running tool', detail: 'read' };
           chat.messages = [original[0], { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Live activity' }] }];
           await chat.updateComplete;
-          checkDisclosure(root.querySelector('details.event-group.live'), 'live events');
+          const live = root.querySelector('details.event-group.live');
+          if (!live?.open) throw Error('A new active tail still opens its Live events by default');
+          await checkDisclosure(live, 'live events');
         } finally {
           chat.activity = previousActivity;
           chat.messages = original;
@@ -1348,6 +1380,7 @@ const server = createServer(async (req, res) => {
     res.flushHeaders();
     if (prefix === standalone || snapshot === bound) await delay(100);
     const messages = reviewTriageFixture && snapshot === bound && prefix === attachment ? [
+      { role: 'user', entryId: 'questionnaire-prompt', content: [{ type: 'text', text: 'Ask me a questionnaire' }] },
       { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-reminder', display: false, content: 'Review is ready for triage. Call `submit_review_triage`.' },
       { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-correction', content: 'Previous triage report superseded fixture' },
       { role: 'custom', customType: 'pr-boundary-fix-follow-up', entryId: 'triage-fix', display: false, content: 'Internal FIX handoff fixture' },
@@ -2140,9 +2173,86 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     return Boolean(main?.checkVisibility() && !(${workspacePanel})?.checkVisibility() && (${expandFiles})?.checkVisibility());
   })()`);
   await until('stock honors the closed Files pane preference in Vibe', closed, Boolean);
+  await page(`(${mobileTabs}).querySelector('button[aria-label="Events"]').focus()`);
+  await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 650, deviceScaleFactor: 1, mobile: false });
+  await until('Events keeps focus across responsive removal of the Files chevron', () => page(`(() => {
+    const tabs = ${mobileTabs};
+    const button = tabs?.querySelector('button[aria-label="Events"]');
+    return button?.checkVisibility() && !(${expandFiles}) && tabs.activeElement === button;
+  })()`), Boolean);
+  await send('Emulation.setDeviceMetricsOverride', { width: 1198, height: 650, deviceScaleFactor: 1, mobile: false });
+  await until('Files chevron returns when desktop width is restored', closed, Boolean);
+  const eventsToggle = `${mobileTabs}?.querySelector('button[aria-label="Events"]')`;
+  await verifyVibeEventsToggle();
+  async function verifyVibeEventsToggle() {
+    const eventGroup = `${appRoot}?.querySelector('chat-view')?.shadowRoot?.querySelector('details.event-group')`;
+    const setupEvents = await page(`(async () => {
+      const view = ${appRoot}?.querySelector('chat-view');
+      const saved = view.messages;
+      view.messages = [{ role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Header fixture' },
+        { type: 'text', text: 'Reply after the event' }] }];
+      await view.updateComplete;
+      return saved;
+    })()`);
+    try {
+      await until('Events are hidden by default and the toggle precedes the Files chevron', () => page(`(() => {
+        const button = ${eventsToggle}, chevron = ${expandFiles}, group = ${eventGroup};
+        return button?.checkVisibility() && !button.disabled && button.getAttribute('aria-pressed') === 'false'
+          && chevron && group && !group.checkVisibility() && Math.abs(button.getBoundingClientRect().right - chevron.getBoundingClientRect().left) <= 1;
+      })()`), Boolean);
+      await press(eventsToggle);
+      await until('Events toggle reveals existing event groups and shows its active style', () => page(`(() => {
+        const button = ${eventsToggle}, group = ${eventGroup};
+        return button?.getAttribute('aria-pressed') === 'true' && group?.checkVisibility()
+          && getComputedStyle(button).backgroundColor !== 'rgba(0, 0, 0, 0)';
+      })()`), Boolean);
+      assert.deepEqual(await page(`(async () => {
+        const view = ${appRoot}.querySelector('chat-view');
+        const labels = [];
+        for (const source of ['compaction', 'branch_summary']) {
+          view.messages = [{ role: 'system', source, parts: [{ type: 'text', text: 'History fixture' }] }];
+          await view.updateComplete;
+          const group = view.shadowRoot.querySelector('details.event-group');
+          labels.push(group.open ? null : group.querySelector('summary > span:last-child').textContent.trim());
+        }
+        return labels;
+      })()`), ['1 history compaction summary', '1 branch summary']);
+      await press(eventsToggle);
+      await until('Turning Events off hides the group again', () => page(`(${eventGroup})?.checkVisibility() === false`), Boolean);
+    } finally {
+      await page(`(${appRoot}).querySelector('chat-view').messages = ${JSON.stringify(setupEvents)}`);
+    }
+  }
+  await verifyVibeNotificationsDefault();
+  async function verifyVibeNotificationsDefault() {
+    assert.deepEqual(await page(`(async () => {
+      const area = document.body.appendChild(document.createElement('notification-area'));
+      try {
+        area.groups = [{ items: [{ id: 'notice-default', severity: 'info', source: 'browser', message: 'Fixture notice' }] }];
+        await area.updateComplete;
+        const toggle = area.shadowRoot.querySelector('.notification-toggle');
+        const initial = toggle.getAttribute('aria-expanded');
+        toggle.click();
+        await area.updateComplete;
+        const opened = toggle.getAttribute('aria-expanded');
+        toggle.click();
+        await area.updateComplete;
+        const closed = toggle.getAttribute('aria-expanded');
+        area.groups = [{ items: [{ id: 'notice-error', severity: 'error', source: 'browser', message: 'Fixture error' }] }];
+        await area.updateComplete;
+        return [initial, opened, closed, toggle.getAttribute('aria-expanded')];
+      } finally { area.remove(); }
+    })()`), ['false', 'true', 'false', 'true'], 'Vibe Notifications retain manual disclosure and automatic error reveal');
+  }
   const { loadedAt, selected } = await state();
   await press(expandFiles);
   await until('stock Files preview opens to the right of Chat', split, Boolean);
+  await until('Events stays at the right edge when the Chat header has no Files chevron', () => page(`(() => {
+    const button = ${eventsToggle};
+    const frame = button?.closest('.mobile-tabs-frame');
+    return button?.checkVisibility() && !(${expandFiles})?.checkVisibility()
+      && Math.abs(button.getBoundingClientRect().right - frame.getBoundingClientRect().right) <= 1;
+  })()`), Boolean);
   await press(collapseFiles);
   await until('Chat remains visible with the Files pane closed', closed, Boolean);
   await press(expandFiles);
@@ -2302,7 +2412,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   }
 
   progress.step = 'review triage and questionnaire history';
-  await verifyVisibleReviewTriage();
+  await runSeparately('review triage and questionnaire history', verifyVisibleReviewTriage);
   async function verifyVisibleReviewTriage() {
     const saved = await mkdtemp(join(tmpdir(), 'pi-web-questionnaire-'));
     reviewTriageFixture = true;
@@ -2367,12 +2477,23 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           document.body.append(swatch);
           const { backgroundColor: tint, color: edge } = getComputedStyle(swatch);
           swatch.remove();
+          const prompt = chat?.shadowRoot?.querySelector('article[data-speaker="user"]');
+          const userMenu = prompt?.querySelector('pi-message-actions-menu');
+          if (!userMenu?.checkVisibility()) return false;
+          const promptBounds = prompt.getBoundingClientRect();
+          const userMenuBounds = userMenu.getBoundingClientRect();
           const userTheme = [...choices, ...summaries].every(part => {
             const article = part.closest('article');
             const rendered = part.shadowRoot?.querySelector('p');
-            if (!article || !rendered?.checkVisibility()) return false;
+            const menu = article?.querySelector('pi-message-actions-menu');
+            if (!rendered?.checkVisibility() || !menu?.checkVisibility()) return false;
+            const bounds = article.getBoundingClientRect();
+            const menuBounds = menu.getBoundingClientRect();
             const row = getComputedStyle(article);
-            return getComputedStyle(rendered).textAlign === 'right'
+            return Math.abs((menuBounds.left - bounds.left) - (userMenuBounds.left - promptBounds.left)) <= 1
+              && Math.abs((bounds.bottom - menuBounds.bottom) - (promptBounds.bottom - userMenuBounds.bottom)) <= 1
+              && menuBounds.right <= part.getBoundingClientRect().left
+              && getComputedStyle(rendered).textAlign === 'right'
               && row.backgroundColor === tint && row.borderRightColor === edge
               && row.borderRightWidth === '4px' && row.borderLeftWidth === '0px';
           });
@@ -2581,6 +2702,19 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       return app.mobileMainTabs().find(tab => tab.id === panel?.id)?.badge;
     })()`);
     await until('standalone initial inventory applied to the Terminal badge', terminalBadge, count => count === 1);
+    assert.deepEqual(await page(`(async () => {
+      const root = document.querySelector('pi-web-app').shadowRoot;
+      const view = root.querySelector('chat-view');
+      const saved = view.messages;
+      try {
+        view.messages = [{ role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Standalone event' }] }];
+        await view.updateComplete;
+        const group = view.shadowRoot.querySelector('details.event-group');
+        const summary = group.querySelector('summary');
+        return [Boolean(root.querySelector('app-mobile-main-tabs')?.shadowRoot?.querySelector('button[aria-label="Events"]')),
+          group.checkVisibility(), Math.abs(summary.getBoundingClientRect().width - group.getBoundingClientRect().width) <= 1];
+      } finally { view.messages = saved; }
+    })()`), [false, true, true], 'standalone retains visible full-width Events and no Vibe toggle');
     const beforeInvalidate = startupEvents.length;
     terminalCount = 2;
     await invalidateTerminal();
@@ -2836,7 +2970,7 @@ try {
       arm();
     });
     const runSeparately = async (name, check, budget) => {
-      // Preserve the remaining interaction budget while the added composer case runs.
+      // Preserve the remaining interaction budget while the separate phase runs.
       clearTimeout(deadline);
       remaining -= performance.now() - startedAt;
       await runPhase(name, check, budget);

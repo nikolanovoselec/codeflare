@@ -259,6 +259,62 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
   }, { once: true });
 }
 
+function activateEventsToggle({ lifetimeSignal }) {
+  const shell = document.querySelector('pi-web-app')?.shadowRoot;
+  if (!shell || !location.pathname.startsWith('/api/pi-web/')) return;
+  const page = document.documentElement;
+  page.setAttribute('data-codeflare-vibe-events', '');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'ui-button ui-button--icon codeflare-workflow-button codeflare-events-toggle';
+  button.setAttribute('aria-label', 'Events');
+  // MDI flip-vertical (Pictogrammers, Apache-2.0).
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const glyph = document.createElementNS(svg.namespaceURI, 'path');
+  glyph.setAttribute('d', 'M3 15V17H5V15M15 19V21H17V19M19 3H5C3.9 3 3 3.9 3 5V9H5V5H19V9H21V5C21 3.9 20.1 3 19 3M21 19H19V21C20.1 21 21 20.1 21 19M1 11V13H23V11M7 19V21H9V19M19 15V17H21V15M11 19V21H13V19M3 19C3 20.1 3.9 21 5 21V19Z');
+  svg.append(glyph);
+  button.append(svg);
+  let shown = false;
+  const render = () => {
+    page.toggleAttribute('data-codeflare-events-hidden', !shown);
+    button.setAttribute('aria-pressed', String(shown));
+    button.title = shown ? 'Hide events' : 'Show events';
+  };
+  button.addEventListener('click', () => { shown = !shown; render(); }, { signal: lifetimeSignal });
+  let tabs;
+  const place = () => {
+    const tabList = tabs?.querySelector('.mobile-tabs-frame > .mobile-tabs');
+    // Insert before the Lit marker for the trailing control, not inside it.
+    if (tabList && tabList.nextSibling !== button) tabList.after(button);
+  };
+  const tabObserver = new MutationObserver(place);
+  const attach = () => {
+    const next = shell.querySelector('main > app-mobile-main-tabs')?.shadowRoot;
+    if (next !== tabs) {
+      tabObserver.disconnect();
+      tabs?.host.removeAttribute('data-codeflare-events-header');
+      tabs = next;
+      tabs?.host.setAttribute('data-codeflare-events-header', '');
+      if (tabs) tabObserver.observe(tabs, { childList: true, subtree: true });
+    }
+    place();
+  };
+  const shellObserver = new MutationObserver(attach);
+  shellObserver.observe(shell, { childList: true, subtree: true });
+  render();
+  attach();
+  lifetimeSignal.addEventListener('abort', () => {
+    shellObserver.disconnect();
+    tabObserver.disconnect();
+    tabs?.host.removeAttribute('data-codeflare-events-header');
+    button.remove();
+    page.removeAttribute('data-codeflare-events-hidden');
+    page.removeAttribute('data-codeflare-vibe-events');
+  }, { once: true });
+}
+
 export default {
   apiVersion: 5,
   name: 'Codeflare Chat presentation',
@@ -267,6 +323,7 @@ export default {
     activateStatusBars(context);
     brandComposer(context);
     activateWorkflowButtons(context);
+    activateEventsToggle(context);
     hideStaleConversationNotice(context);
     hideEmptySessionTitle(context);
     fixVibeNavigation(context);

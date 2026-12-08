@@ -93,6 +93,20 @@ function patchPiWebQuestionnaire(source) {
     [part, part.replace('class="part"', 'class=${t.codeflareQuestionnaire?`part codeflare-questionnaire`:`part`}')]]);
 }
 
+function patchPiWebActivityPresentation(source) {
+  const embedded = 'location.pathname.startsWith(`/api/pi-web/`)';
+  // Reuse the stock transition, error reveal, and per-context state. In Vibe
+  // the set records exceptions to a collapsed default instead of an open one.
+  const collapsed = 'get collapsed(){return this.collapsedContexts.has(this.contextKey)}';
+  const setCollapsed = 'setCollapsed(e){let t=new Set(this.collapsedContexts);e?t.add(this.contextKey):t.delete(this.contextKey),this.collapsedContexts=t}';
+  const count = 'e7(a.map(e=>e.message),H5)';
+  return replaceReviewed(source, [
+    [collapsed, collapsed.replace('return ', 'return (' + embedded + ')!==')],
+    [setCollapsed, setCollapsed.replace(';e?', ';((' + embedded + ')!==e)?')],
+    [count, `e7(a.map(e=>e.message),${embedded}&&!s?e=>e.kind===\`events\`?b.list(Object.entries(e.roles).map(([role,count])=>W.t(\`roleCount\`,{role,count}))):H5(e):H5)`],
+  ]);
+}
+
 function patchPiWebFilesChevron(source) {
   // While the pane is closed, the derived split state stays false on resize.
   // The tabs still need the raw desktop breakpoint to render the expand button.
@@ -319,7 +333,7 @@ const updateHistory = 'updated(e){const handoff=this.codeflarePendingHandoff;';
 const notifyHistory = updateHistory + 'if(e.has(`historyReady`)||e.has(`sessionId`))this.dispatchEvent(new Event(`codeflare-transcript-readiness`,{bubbles:!0,composed:!0}));';
 const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebDialogDismissal,
   patchPiWebManualAnswerHandoff, patchPiWebFilesChevron, patchPiWebStartupDiscovery, patchPiWebStartupReads,
-  patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire].reduce((asset, patch) => patch(asset), source);
+  patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebActivityPresentation].reduce((asset, patch) => patch(asset), source);
 const patched = replaceReviewed(chromePatched, [[readiness, reflectedReadiness], [updateHistory, notifyHistory]]);
 function patchPiWebStartupDocument(documentSource) {
   const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));

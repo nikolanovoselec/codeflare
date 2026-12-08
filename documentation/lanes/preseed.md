@@ -377,7 +377,7 @@ Impeccable is scoped to Claude + Pi only: Claude gets the vendored tree in
 
 A fail-closed updater overlay preserves evidence-bound web and native audit scoring, complete rating thresholds, platform-aware target guidance, `PRODUCT.md` context, contextual browser-surface advice, neutral specialist framing, and removal of mutable package permission across upstream refreshes. The image builds the native engine from checksum-pinned source with configured idle-grace and no-symlink raster-scan corrections. Behavioral tests cover executable wait state and updater mutation boundaries without pinning aesthetic prose. The vendored bundle is shadow-pinned by `bump-shadow-pins.yml`, whose reviewed repository update refreshes both copies, updates both manifests, and regenerates the seed ([REQ-AGENT-259](../../sdd/spec/agents.md#req-agent-259-reviewed-impeccable-bundle-refresh)). ([REQ-AGENT-137](../../sdd/spec/agents.md#req-agent-137-design-skill-review-boundary), [REQ-AGENT-163](../../sdd/spec/agents.md#req-agent-163-impeccable-browser-question-idle-lifecycle), [REQ-AGENT-164](../../sdd/spec/agents.md#req-agent-164-impeccable-raster-scan-traversal), [REQ-AGENT-181](../../sdd/spec/agents.md#req-agent-181-design-specialist-compatibility), [REQ-AGENT-194](../../sdd/spec/agents.md#req-agent-194-evidence-bound-impeccable-policy))
 
-Impeccable 4.10 separates critique scoring/personas into `reference/critique-rubric.md` and conditionally loads the new-work world/comp references. Managed handoffs use isolated generic subagents with delivered role references when named specialists are not shipped; read-only reviewers receive explicit evidence, and documenter writes settle before later corrections. Normal native dispatch forces the supported no-switch-sync, no-telemetry and Pro-off controls while retaining local context, detector and report operations. These controls suppress the corresponding automatic channels, not every account/network command; optional account operations still require explicit authorization, and native diagnostics never authorize mutable `npx` execution. Browser `shot` defaults and the fixed motion-capture viewport are evidence for those captures, not proof of every device or smoothness condition. ([REQ-AGENT-181](../../sdd/spec/agents.md#req-agent-181-design-specialist-compatibility), [REQ-AGENT-194](../../sdd/spec/agents.md#req-agent-194-evidence-bound-impeccable-policy))
+Impeccable 4.10 separates critique scoring/personas into `reference/critique-rubric.md` and conditionally loads the new-work world/comp references. Managed handoffs use isolated generic subagents with delivered role references when named specialists are not shipped; read-only reviewers receive explicit evidence, and documenter writes settle before later corrections. Normal native dispatch forces the supported no-switch-sync, no-update-check, no-telemetry and Pro-off controls while retaining local context, detector and report operations. These controls suppress the corresponding automatic channels, not every account/network command; optional account operations still require explicit authorization, and native diagnostics never authorize mutable `npx` execution. Browser `shot` defaults and the fixed motion-capture viewport are evidence for those captures, not proof of every device or smoothness condition. ([REQ-AGENT-181](../../sdd/spec/agents.md#req-agent-181-design-specialist-compatibility), [REQ-AGENT-194](../../sdd/spec/agents.md#req-agent-194-evidence-bound-impeccable-policy))
 
 Impeccable launcher/engine pairings and retained compatibility engines are owned by the [image manifests](../../image/impeccable-engine.json) and [`Dockerfile`](../../Dockerfile). Neither launcher downloads a missing engine or silently selects another version. The native-layout refresh excludes the retired JavaScript-server overlay; the Rust toolchain and every upstream source are checksum-pinned. PR Checks compile focused probes from the exact affected upstream Rust logic, reproduce early closure and symlink traversal, and verify the patched wait and scan boundaries in under one minute without building a container. The deployment image build separately compiles and exercises the complete native binary. ([REQ-AGENT-163](../../sdd/spec/agents.md#req-agent-163-impeccable-browser-question-idle-lifecycle), [REQ-AGENT-164](../../sdd/spec/agents.md#req-agent-164-impeccable-raster-scan-traversal), [REQ-AGENT-181](../../sdd/spec/agents.md#req-agent-181-design-specialist-compatibility), [REQ-OPS-058](../../sdd/spec/operations.md#req-ops-058-fast-impeccable-native-engine-regression), [REQ-OPS-059](../../sdd/spec/operations.md#req-ops-059-complete-impeccable-native-binary-verification))
 
@@ -1768,6 +1768,30 @@ Existing executable procedures: [Gate](../../preseed/agents/pi/skills/herdr/SKIL
 Manually review managed guidance/projection and fresh-context instruction responses using the named briefs. Use existing design owners and focused references; no new UI, rendering stack, registry, package command, aesthetic test suite or scored prose snapshot is needed. Fresh-context agent use still requires authorization and the existing context; do not spawn agents or select a model for this review. Policy/proposal review does not prove rendered/device/accessibility/performance behavior. Preserve brief/incumbent/platform truth and report unavailable evidence explicitly.
 
 Evaluate the existing mixed Impeccable suite by assertion body: launcher input/output/status preservation and fail-before-mutation cases exercise runtime behavior; policy wording checks do not. Exact canonical-constitution inclusion can establish its named generated-artifact contract, but not agent compliance, routing quality or design quality. [REQ-AGENT-137](../../sdd/spec/agents.md#req-agent-137-design-skill-review-boundary) acknowledges existing wording/inventory checks without treating them as routing, output or aesthetic evidence.
+
+
+For managed Impeccable update suppression ([REQ-AGENT-181 AC6](../../sdd/spec/agents.md#req-agent-181-design-specialist-compatibility)), the launcher probe checks delivery of the opt-out. The [pinned engine](https://github.com/pbakaus/impeccable/blob/b49177d32788f2dc585c42831d845dacf1ebed2c/crates/context/src/context_cli.rs#L781-L816) returns before fetching the version, reading the cache, or building a notice when that opt-out is set.
+
+In an image with the managed launcher and pinned binary, use a temporary directory to test a cached newer release. Run from the repository root:
+
+```sh
+(
+  set -eu
+  launcher="$PWD/preseed/agents/pi/skills/impeccable/scripts/impeccable"
+  work=$(mktemp -d) || exit 1
+  case "${work:?}" in /*) ;; *) work="$PWD/$work" ;; esac
+  trap 'rm -rf -- "$work"' EXIT
+  cd "$work" || exit 1
+  printf '{"lastCheck":%s000,"latestVersion":"999.0.0"}\n' "$(date +%s)" > baseline.json
+  cp baseline.json update.json
+  IMPECCABLE_UPDATE_CACHE="$PWD/update.json" "$launcher" context > output &&
+    grep -q '^RESOLVED_CONTEXT:' output &&
+    ! grep -q 'UPDATE_AVAILABLE' output &&
+    cmp baseline.json update.json
+)
+```
+
+Expect normal context, no update notice, and an unchanged cache. This probe does not test unrelated account or network operations.
 
 
 
