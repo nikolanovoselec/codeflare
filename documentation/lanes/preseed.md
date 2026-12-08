@@ -1779,8 +1779,9 @@ In an image with the managed launcher and pinned binary, use a temporary directo
   set -eu
   launcher="$PWD/preseed/agents/pi/skills/impeccable/scripts/impeccable"
   work=$(mktemp -d) || exit 1
+  case "${work:?}" in /*) ;; *) work="$PWD/$work" ;; esac
   trap 'rm -rf -- "$work"' EXIT
-  cd "${work:?}" || exit 1
+  cd "$work" || exit 1
   printf '{"lastCheck":%s000,"latestVersion":"999.0.0"}\n' "$(date +%s)" > baseline.json
   cp baseline.json update.json
   IMPECCABLE_UPDATE_CACHE="$PWD/update.json" "$launcher" context > output &&

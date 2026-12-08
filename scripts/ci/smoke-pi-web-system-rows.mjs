@@ -234,13 +234,19 @@ try {
           };
           try {
             await setDisclosure(false);
+            const visibility = { opacityProperty: true, visibilityProperty: true };
+            if (!summary.checkVisibility(visibility) || !heading.checkVisibility(visibility)) {
+              throw Error(label + ' must show its collapsed control and label');
+            }
             const style = getComputedStyle(summary);
             const arrow = getComputedStyle(summary, '::before');
             if (arrow.content === 'none' || arrow.display === 'none' || arrow.visibility !== 'visible'
                 || Number(arrow.opacity) <= 0 || parseFloat(arrow.borderInlineStartWidth) <= 0
                 || color(arrow.borderInlineStartColor).endsWith(',0')) throw Error(label + ' must show a collapsed arrow');
-            if (getComputedStyle(heading).fontSize !== '14px' || style.borderLeftStyle !== 'solid' || parseFloat(style.borderLeftWidth) < 1
-                || color(style.borderLeftColor).endsWith(',0')
+            const outlined = ['Top', 'Right', 'Bottom', 'Left'].every(side =>
+              style['border' + side + 'Style'] === 'solid' && parseFloat(style['border' + side + 'Width']) >= 1
+              && !color(style['border' + side + 'Color']).endsWith(',0'));
+            if (getComputedStyle(heading).fontSize !== '14px' || !outlined
                 || summary.getBoundingClientRect().width >= group.getBoundingClientRect().width
                 || getComputedStyle(group).backgroundColor !== 'rgba(0, 0, 0, 0)') {
               throw Error(label + ' must use a compact outlined disclosure, not a full-width bar');
