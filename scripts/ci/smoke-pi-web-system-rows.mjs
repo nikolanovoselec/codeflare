@@ -2545,6 +2545,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           }));
           const rows = direction ? [...filler('Earlier'), toMessage(target), ...filler('Later')]
             : [...history.filter(([type]) => type !== kind), target].map(toMessage);
+          const savedReply = !direction && kind === 'reply';
+          if (savedReply) rows.at(-1).entryId = 'vibe-history-reply';
           const view = direction ? scrolledView : mountedView;
           const expectedDirection = direction ?? 'ltr';
           const label = width + 'px ' + (direction ? 'scrolled ' + direction + ' reply' : 'latest ' + kind);
@@ -2646,6 +2648,10 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             return { open: true, expanded, checks, box: box.toJSON(), button: button.toJSON(),
               composer: composer?.toJSON(), scrollTop, expectedEdge, actualEdge, opacity, alpha };
           })()`), value => value?.checks && Object.values(value.checks).every(Boolean));
+          if (savedReply) {
+            assert.equal(await page(`Boolean((${row})?.querySelector('button[title="Go back to this message"]'))`),
+              true, label + ' must still offer Go back for saved history');
+          }
           assert.equal(await page(`Boolean((${row})?.querySelector('button[title="Clone session from this message"]'))`),
             false, label + ' must not offer the unsupported Clone action');
           const point = await until(label + ' readable menu and Copy action inside viewport', () => page(`(() => {
