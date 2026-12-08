@@ -242,6 +242,15 @@ try {
             await chat.updateComplete;
             if (group.open !== open) throw Error(label + ' failed to ' + (open ? 'expand' : 'collapse'));
           };
+          const checkChevron = open => {
+            const arrow = getComputedStyle(summary, '::before');
+            const width = open ? arrow.borderBlockStartWidth : arrow.borderInlineStartWidth;
+            const paint = open ? arrow.borderBlockStartColor : arrow.borderInlineStartColor;
+            if (arrow.content === 'none' || arrow.display === 'none' || arrow.visibility !== 'visible'
+                || Number(arrow.opacity) <= 0 || parseFloat(width) <= 0 || color(paint).endsWith(',0')) {
+              throw Error(label + ' must show a chevron when ' + (open ? 'expanded' : 'collapsed'));
+            }
+          };
           try {
             await setDisclosure(false);
             const visibility = { opacityProperty: true, visibilityProperty: true };
@@ -250,10 +259,7 @@ try {
               throw Error(label + ' must show its collapsed control and label');
             }
             const style = getComputedStyle(summary);
-            const arrow = getComputedStyle(summary, '::before');
-            if (arrow.content === 'none' || arrow.display === 'none' || arrow.visibility !== 'visible'
-                || Number(arrow.opacity) <= 0 || parseFloat(arrow.borderInlineStartWidth) <= 0
-                || color(arrow.borderInlineStartColor).endsWith(',0')) throw Error(label + ' must show a collapsed arrow');
+            checkChevron(false);
             const outlined = ['Top', 'Right', 'Bottom', 'Left'].every(side =>
               style['border' + side + 'Style'] === 'solid' && parseFloat(style['border' + side + 'Width']) >= 1
               && !color(style['border' + side + 'Color']).endsWith(',0'));
@@ -271,12 +277,13 @@ try {
             const collapsedPaint = headerPaint();
             const textRange = document.createRange();
             textRange.selectNodeContents(summary.querySelector('span:last-child'));
-            if (summary.getBoundingClientRect().right - textRange.getBoundingClientRect().right < 12
+            if (style.paddingInlineEnd !== '12px' || summary.getBoundingClientRect().right - textRange.getBoundingClientRect().right < 12
                 || Math.abs((summary.getBoundingClientRect().top + summary.getBoundingClientRect().bottom)
                   - (heading.getBoundingClientRect().top + heading.getBoundingClientRect().bottom)) > 2) {
               throw Error(label + ' must center its label and fit its count with trailing space');
             }
             await setDisclosure(true);
+            checkChevron(true);
             if (headerPaint() !== collapsedPaint || getComputedStyle(group).borderLeftWidth !== '0px'
                 || Math.abs(group.getBoundingClientRect().width - summary.getBoundingClientRect().width - 24) > 1
                 || !group.querySelector('.group-body')?.checkVisibility()) {
@@ -2298,8 +2305,31 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         }
         return labels;
       })()`), ['1 history compaction summary', '1 branch summary']);
+      await page(`(async () => {
+        const view = ${appRoot}.querySelector('chat-view');
+        view.messages = [
+          { role: 'assistant', parts: [{ type: 'text', codeflareQuestionnaire: true, text: 'Questionnaire: Blue' }] },
+          { role: 'system', parts: [{ type: 'text', text: 'Hidden system row' }] },
+          { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Header fixture' }] },
+          { role: 'user', parts: [{ type: 'text', text: 'Follow-up prompt' }] },
+        ];
+        await view.updateComplete;
+      })()`);
+      await until('Events are visible before hiding them', () => page(`(${eventGroup})?.checkVisibility()`), Boolean);
       await press(eventsToggle);
-      await until('Turning Events off hides the group again', () => page(`(${eventGroup})?.checkVisibility() === false`), Boolean);
+      await until('Turning Events off leaves a divider-free 3px gap after a saved questionnaire', () => page(`(() => {
+        const root = ${appRoot}.querySelector('chat-view').shadowRoot;
+        const saved = root.querySelector('formatted-text.codeflare-questionnaire')?.closest('article');
+        const prompt = root.querySelector('article[data-speaker="user"]');
+        if (!saved?.checkVisibility() || !prompt?.checkVisibility()) return false;
+        const between = [];
+        let row = saved.nextElementSibling;
+        for (; row && row !== prompt; row = row.nextElementSibling) between.push(row);
+        return row === prompt && between.some(row => row.matches('article.msg.system'))
+          && between.some(row => row.matches('details.event-group')) && between.every(row => !row.checkVisibility())
+          && getComputedStyle(saved).borderBlockEndWidth === '0px' && getComputedStyle(prompt).borderBlockStartWidth === '0px'
+          && Math.abs(prompt.getBoundingClientRect().top - saved.getBoundingClientRect().bottom - 3) <= 0.1;
+      })()`), Boolean);
     } finally {
       await page(`(${appRoot}).querySelector('chat-view').messages = ${JSON.stringify(setupEvents)}`);
     }

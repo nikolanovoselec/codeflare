@@ -2085,7 +2085,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 1. User prompts stay full-width with the Codeflare tint and right-aligned text. Ordinary agent replies stay full-width with left-aligned text and no added tint. Alignment applies to rendered prose and to pending source when visible. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::--codeflare-speaker-alignment --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 2. Prompts have a right edge; ordinary agent replies have a left edge. Both edges have the same width, square ends and full row height. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article[data-speaker="user"] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 3. Changing the selected accent updates the prompt edge without reopening Vibe. Ordinary agent reply edges remain neutral gray. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article[data-speaker="assistant"] --> <!-- @impl: web-ui/src/components/PiWebChat.tsx::updatePromptAccent --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-accent-preferences -->
-4. Speaker transitions have a small gap. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
+4. Adjacent ordinary prompts and agent replies have a small transition gap. [REQ-AGENT-326](#req-agent-326-vibe-history-and-events-spacing) covers Events and user-side spacing. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 5. The user message menu sits clear of wrapped text on the left at the same bottom offset as the agent menu on the right. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.message-frame--corner --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 6. The transcript scrolls without displaying a scrollbar. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::scrollbar-width --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 7. Expanded Events and Live events retain their existing details styling and have no left accent. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) -->
@@ -2163,7 +2163,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. With Events hidden, consecutive visible user-side rows have exactly 3 px of empty space and no divider. Prompts and saved questionnaires count as user-side rows even across hidden system and Events rows. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeUserRowSpacing --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::[data-codeflare-after-user-row] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
+1. With Events hidden, consecutive visible user-side rows have exactly 3 px of empty space and no divider. Prompts and saved questionnaires count as user-side rows even across hidden system and Events rows. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::observeUserRowSpacing --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::[data-codeflare-after-user-row] --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventsToggle) -->
 2. Visible Events groups have equal outer spacing next to prompts, replies, and saved questionnaires. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group = margin-block: 8px --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 3. Single-line prompts and replies are vertically centered in their own rows. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::align-content = center --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 4. Saved questionnaire text is vertically centered as a block in its own row. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::align-content = center --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
@@ -2174,7 +2174,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Dependencies:** [REQ-AGENT-321](#req-agent-321-vibe-transcript-speaker-presentation), [REQ-AGENT-325](#req-agent-325-vibe-activity-visibility)
 
-**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs) for spacing and ordinary-message centering; Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout) for questionnaire centering.
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Implemented
 

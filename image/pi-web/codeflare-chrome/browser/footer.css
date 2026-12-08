@@ -70,7 +70,7 @@
   margin-block-start: 0;
 }
 
-:host-context(html[data-codeflare-events-hidden]) .chat > article[data-codeflare-after-user-row] {
+:host-context(html[data-codeflare-vibe-events][data-codeflare-events-hidden]) .chat > article[data-codeflare-after-user-row] {
   margin-block-start: 3px;
 }
 
