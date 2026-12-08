@@ -2606,13 +2606,14 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           const filler = { role: 'user', parts: [{ type: 'text', text: wrappedText.repeat(12) }] };
           const rows = direction ? [filler, toMessage(target), filler]
             : [...history.filter(([type]) => type !== kind), target].map(toMessage);
+          const expectedDirection = direction ?? 'ltr';
           const label = width + 'px ' + (direction ? 'scrolled ' + direction + ' reply' : 'latest ' + kind);
           const row = `${view}?.shadowRoot?.querySelector(${JSON.stringify(selector)})`;
           const menu = `(${row})?.querySelector('pi-message-actions-menu')`;
           const trigger = `(${menu})?.shadowRoot?.querySelector('button[aria-controls="actions"]')`;
           await page(`(async () => {
             const chat = ${view};
-            chat.setAttribute('dir', ${JSON.stringify(direction ?? 'ltr')});
+            chat.setAttribute('dir', ${JSON.stringify(expectedDirection)});
             chat.messages = ${JSON.stringify(rows)};
             await chat.updateComplete;
             const transcript = chat.shadowRoot.querySelector('.chat');
@@ -2629,22 +2630,29 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             })()`), true, label + ' fixture must place the trigger high in scrolled history');
           }
           const placement = () => page(`(() => {
-            const row = ${row}, button = ${trigger};
+            const button = ${trigger};
+            if (!button?.checkVisibility({ visibilityProperty: true })) return null;
+            const box = button.getBoundingClientRect();
+            // Scrolled replies can keep deferred Markdown while the menu button is ready.
+            if (${kind === 'reply'}) return { left: box.left, top: box.top, direction: getComputedStyle(button).direction };
+            const row = ${row};
             const reply = (${view}).shadowRoot.querySelector(${JSON.stringify(replySelector)});
             const agent = reply?.querySelector('pi-message-actions-menu');
             const text = row?.querySelector('formatted-text');
             const paragraph = text?.shadowRoot?.querySelector('.enhanced-content p');
-            if (!button?.checkVisibility() || !agent?.checkVisibility() || !paragraph?.checkVisibility()) return null;
+            if (!agent?.checkVisibility() || !paragraph?.checkVisibility()) return null;
             const range = document.createRange();
             range.selectNodeContents(paragraph);
             const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
-            const box = button.getBoundingClientRect(), frame = row.getBoundingClientRect();
+            const frame = row.getBoundingClientRect();
             return { left: box.left, top: box.top, wrapped: new Set(lines.map(rect => rect.top)).size > 1,
               beforeText: box.right <= text.getBoundingClientRect().left && lines.every(rect => box.right <= rect.left),
               inset: box.left - frame.left, offsetDiff: frame.bottom - box.bottom - (reply.getBoundingClientRect().bottom - agent.getBoundingClientRect().bottom) };
           })()`);
           const before = await until(label + ' trigger is visible', placement, value => kind === 'reply' ? Boolean(value) : value?.wrapped === true);
-          if (kind !== 'reply') {
+          if (kind === 'reply') {
+            assert.equal(before.direction, expectedDirection, label + ' trigger must inherit the tested direction');
+          } else {
             assert.ok(before.inset >= -1 && before.inset <= 20 && before.beforeText && Math.abs(before.offsetDiff) <= 1,
               label + ' trigger must stay in the lower-left gutter');
           }
@@ -2661,7 +2669,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
                 || box.bottom > Math.min(button.top, composer.top) + 1
                 || box.top < -1 || box.left < -1 || box.right > innerWidth + 1) return false;
             if (${kind === 'reply'}) {
-              const rtl = getComputedStyle(${trigger}).direction === 'rtl';
+              const rtl = ${expectedDirection === 'rtl'};
               const viewport = window.visualViewport;
               const edge = rtl ? Math.min(button.right, (viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth) - 8)
                 : Math.max(button.left, (viewport?.offsetLeft ?? 0) + 8);
