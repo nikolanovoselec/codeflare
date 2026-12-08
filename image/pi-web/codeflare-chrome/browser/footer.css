@@ -70,11 +70,7 @@
   margin-block-start: 0;
 }
 
-/* Stock groups consecutive activity into one element, even when it is hidden. */
-:host-context(html[data-codeflare-events-hidden]) article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire))
-  + article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire)),
-:host-context(html[data-codeflare-events-hidden]) article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire))
-  + details.event-group + article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire)) {
+:host-context(html[data-codeflare-events-hidden]) .chat > article[data-codeflare-after-user-row] {
   margin-block-start: 3px;
 }
 
@@ -117,7 +113,7 @@
 }
 
 :host-context(html[data-codeflare-vibe-events]) details.event-group {
-  --ui-transcript-bg: transparent;
+  background-color: transparent;
 }
 
 :host-context(html[data-codeflare-vibe-events]) details.event-group > .group-body {

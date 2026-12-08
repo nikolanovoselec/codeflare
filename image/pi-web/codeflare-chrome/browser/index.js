@@ -259,6 +259,29 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
   }, { once: true });
 }
 
+export function observeUserRowSpacing(root) {
+  const marker = 'data-codeflare-after-user-row';
+  const refresh = () => {
+    const transcript = root.querySelector('.chat');
+    if (!transcript) return;
+    let previousUser = false;
+    for (const row of transcript.children) {
+      // Both are hidden when the spacing rule is in effect; other rows break adjacency.
+      if (row.matches('article.msg.system, details.event-group')) continue;
+      const user = row.matches('article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire))');
+      row.toggleAttribute(marker, user && previousUser);
+      previousUser = user;
+    }
+  };
+  const observer = new MutationObserver(refresh);
+  observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  refresh();
+  return () => {
+    observer.disconnect();
+    for (const row of root.querySelectorAll(`[${marker}]`)) row.removeAttribute(marker);
+  };
+}
+
 function activateEventsToggle({ lifetimeSignal }) {
   const shell = document.querySelector('pi-web-app')?.shadowRoot;
   if (!shell || !location.pathname.startsWith('/api/pi-web/')) return;
@@ -290,7 +313,14 @@ function activateEventsToggle({ lifetimeSignal }) {
     if (tabList && tabList.nextSibling !== button) tabList.after(button);
   };
   const tabObserver = new MutationObserver(place);
+  let chatRoot, stopSpacing;
   const attach = () => {
+    const nextChat = shell.querySelector('chat-view')?.shadowRoot;
+    if (nextChat !== chatRoot) {
+      stopSpacing?.();
+      chatRoot = nextChat;
+      stopSpacing = chatRoot ? observeUserRowSpacing(chatRoot) : undefined;
+    }
     const next = shell.querySelector('main > app-mobile-main-tabs')?.shadowRoot;
     if (next !== tabs) {
       tabObserver.disconnect();
@@ -308,6 +338,7 @@ function activateEventsToggle({ lifetimeSignal }) {
   lifetimeSignal.addEventListener('abort', () => {
     shellObserver.disconnect();
     tabObserver.disconnect();
+    stopSpacing?.();
     tabs?.host.removeAttribute('data-codeflare-events-header');
     button.remove();
     page.removeAttribute('data-codeflare-events-hidden');

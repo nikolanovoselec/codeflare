@@ -120,7 +120,9 @@ try {
     throw Error('Session beginning needs top padding');
   }
   document.documentElement.setAttribute('data-codeflare-vibe-events', '');
-  await verifyVibePresentation();
+  const { observeUserRowSpacing } = await import('/pi-web-plugins/codeflare-chrome/index.js');
+  const stopSpacing = observeUserRowSpacing(root);
+  try { await verifyVibePresentation(); } finally { stopSpacing(); }
   async function verifyVibePresentation() {
     // Mount fresh rows so the pending state is checked before the first deferred render.
     chat.messages = [];
@@ -280,6 +282,13 @@ try {
                 || !group.querySelector('.group-body')?.checkVisibility()) {
               throw Error(label + ' must retain header styling at full content width and reveal its details');
             }
+            const body = group.querySelector('.group-body');
+            const surface = body.querySelector('.group-msg:not(.system)');
+            const baselinePaint = getComputedStyle(header).backgroundColor;
+            if (getComputedStyle(body).backgroundColor !== baselinePaint || !surface
+                || getComputedStyle(surface).backgroundColor !== baselinePaint) {
+              throw Error(label + ' must preserve both expanded background layers');
+            }
           } finally { await setDisclosure(initiallyOpen); }
         }
         await checkDisclosure(completed, 'events');
@@ -352,8 +361,25 @@ try {
         throw Error('Events need equal outer spacing around user, questionnaire and assistant rows');
       }
       document.documentElement.setAttribute('data-codeflare-events-hidden', '');
-      if (above.checkVisibility() || Math.abs(bounds(saved).top - bounds(first).bottom - 3) > 0.1) {
-        throw Error('Two user-side rows separated only by hidden Events need exactly 3px of empty space');
+      const prompt = text => line('user', 'text', text);
+      const system = line('system', 'text', 'Hidden system row');
+      for (const [label, rows] of [
+        ['direct prompts', [prompt('First'), prompt('Second')]],
+        ['prompts around system and Events', [prompt('First'), tool, system, tool, prompt('Second')]],
+        ['prompt to questionnaire around hidden rows', [prompt('First'), system, tool, system, questionnaire]],
+        ['agent reply interrupts adjacency', [prompt('First'), system, line('assistant', 'text', 'Reply'), questionnaire]],
+      ]) {
+        chat.messages = rows;
+        await chat.updateComplete;
+        const visible = [...root.querySelectorAll('.chat > .msg')].filter(row => row.checkVisibility());
+        const interrupted = label.startsWith('agent');
+        const last = visible.at(-1), previous = visible.at(-2);
+        const gap = bounds(last).top - bounds(previous).bottom;
+        const style = getComputedStyle(last);
+        if (visible.length !== (interrupted ? 3 : 2) || Math.abs(gap - (interrupted ? 0 : 3)) > 0.1
+            || parseFloat(style.borderBlockStartWidth) !== 0 || parseFloat(getComputedStyle(previous).borderBlockEndWidth) !== 0) {
+          throw Error(label + ' must preserve the expected empty spacing; observed ' + gap + 'px');
+        }
       }
     } finally {
       document.documentElement.removeAttribute('data-codeflare-events-hidden');
@@ -1511,8 +1537,8 @@ export default { ...plugin, activate(context) {
     `);
     return;
   }
-  const pluginAsset = /^pi-web-plugins\/codeflare-chrome\/(index\.js|transcript-intent\.js|status-bars\.js|footer\.css)$/.exec(scoped)?.[1];
   const assetPath = scoped ?? pathname.slice(1);
+  const pluginAsset = /^pi-web-plugins\/codeflare-chrome\/(index\.js|transcript-intent\.js|status-bars\.js|footer\.css)$/.exec(assetPath)?.[1];
   const name = /^assets\/([\w.-]+)$/.exec(assetPath)?.[1];
   const stockPlugin = /^pi-web-plugins\/(code-highlight|files|pi-web\.terminal)\/pi-web-plugin\.js$/.exec(assetPath)?.[1];
   const file = assetPath === 'pi-web-plugins/private-input/pi-web-plugin.js'

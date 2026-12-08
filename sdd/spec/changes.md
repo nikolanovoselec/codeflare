@@ -6,7 +6,8 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-08: Vibe activity visibility and managed update checks
 
-- [Vibe Events and Notifications](agents.md#req-agent-325-vibe-activity-visibility) start hidden and collapsed respectively. Events are available from the header, with the same thin left separator as the composer workflow buttons. Collapsed headers fit their content; expanded headers use the same style at full width without changing the details. Visible groups have equal outer spacing. With Events hidden, consecutive user-side rows have a 3 px gap and no divider.
+- [Vibe Events and Notifications](agents.md#req-agent-325-vibe-activity-visibility) start hidden and collapsed respectively, and the Events toggle has a thin left separator. Collapsed Events headers fit their content; expanded headers use the same style at full width without changing the details.
+- [Vibe history spacing](agents.md#req-agent-326-vibe-history-and-events-spacing) gives visible Events equal outer gaps and separates consecutive user-side rows by 3 px without a divider when Events are hidden. Single-line messages and saved questionnaire text are vertically centered in their rows.
 - [Managed Impeccable](agents.md#req-agent-181-design-specialist-compatibility) skips automatic update checks and notices. The reviewed engine and normal design commands are unchanged.
 
 ## 2026-12-08: Saved questionnaire menu
