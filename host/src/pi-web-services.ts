@@ -246,17 +246,11 @@ export function createPiWebServices(options: {
     }, () => { gatewayListenMs = elapsed(); });
     const launchMs = elapsed();
     mark('service-health');
-    const launchedAt = Date.now();
+    const healthDeadline = Date.now() + SERVICE_HEALTH_MS;
     const bootLimit = AbortSignal.timeout(COLD_SERVICE_BOOT_MS);
     const healthSignal = AbortSignal.any([bootShutdown.signal, bootLimit]);
-    let healthDeadline = launchedAt + SERVICE_HEALTH_MS;
-    let observedListeners = false;
     await until(async () => {
       if (processes.some(process => !process.running)) throw new Error('Stock pi-web process exited');
-      if (!observedListeners && gatewayListenMs !== null && sessiondListenMs !== null) {
-        observedListeners = true;
-        healthDeadline = launchedAt + Math.max(0, Math.max(gatewayListenMs, sessiondListenMs) - launchMs) + SERVICE_HEALTH_MS;
-      }
       let coldTransport = false;
       try {
         if ((await request<{ ok: boolean }>('/api/sessiond/health', undefined, healthSignal)).ok) return true;
@@ -265,9 +259,9 @@ export function createPiWebServices(options: {
         diagnostic.healthHttpStatus = error instanceof StockApiError ? error.status : undefined;
         coldTransport = isTransientPiWebRequest(error);
       }
-      // A gateway can serve HTTP before sessiond accepts connections. Keep
-      // probing on cold transport failures without relying on stdout for readiness.
-      if (bootLimit.aborted || ((observedListeners || !coldTransport) && Date.now() >= healthDeadline)) {
+      // Listen markers are diagnostic. Only a successful health response
+      // ends cold transport retries before their deadline.
+      if (bootLimit.aborted || (!coldTransport && Date.now() >= healthDeadline)) {
         throw new Error('Stock pi-web startup did not settle');
       }
       return false;
