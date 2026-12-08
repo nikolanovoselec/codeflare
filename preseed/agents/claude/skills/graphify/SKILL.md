@@ -58,6 +58,8 @@ bash /home/user/.claude/plugins/graphify/scripts/safe-graphify-update.sh .
 ```
 Re-extracts code structure only. Use after source code changes. Memory-safe (OOM-guarded).
 
+Do not add another timeout to the AST refresh: omit the shell tool timeout and do not wrap the command in `timeout`. The managed wrapper owns the runtime limit. If the refresh would hold up the main session, run it as a background task and wait for its completion notification.
+
 ### Recipe 2: Full semantic update (existing repo)
 1. Detect files (Step 1 below)
 2. Check semantic cache (Step B0) - note cached vs uncached counts
