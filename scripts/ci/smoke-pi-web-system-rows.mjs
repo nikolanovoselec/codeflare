@@ -202,8 +202,9 @@ try {
         const info = row.querySelector('.msg-meta-details');
         if (!popup.matches(':popover-open') || box.width <= trigger.getBoundingClientRect().width || box.height <= 0
             || box.left < -1 || box.right > innerWidth + 1 || box.top < -1 || box.bottom > innerHeight + 1
+            || box.bottom > trigger.getBoundingClientRect().top + 1
             || popup.scrollWidth > popup.clientWidth + 1 || !info?.checkVisibility()) {
-          throw Error('User-side message actions must open with readable content inside the viewport');
+          throw Error('User-side message actions must open above the trigger with readable content inside the viewport');
         }
         assertTextSize(info, 'expanded Message Info');
       } finally {
@@ -2591,18 +2592,21 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         await send('Emulation.setDeviceMetricsOverride', { width, height: 650, deviceScaleFactor: 1, mobile: false });
         await afterRender();
         assert.equal(await page('innerWidth'), width);
-        await page(`(async () => {
-          const chat = ${view};
-          chat.messages = [
-            { role: 'user', parts: [{ type: 'text', text: ${JSON.stringify(promptText)} }] },
-            { role: 'assistant', parts: [{ type: 'text', codeflareQuestionnaire: true, text: ${JSON.stringify(questionnaireText)} }] },
-            { role: 'assistant', parts: [{ type: 'text', text: ${JSON.stringify(replyText)} }] },
-          ];
-          await chat.updateComplete;
-        })()`);
-        for (const [kind, selector, expected] of [['prompt', 'article[data-speaker="user"]', promptText],
-          ['questionnaire', 'article:has(formatted-text.codeflare-questionnaire)', questionnaireText],
-          ['reply', replySelector, replyText]]) {
+        const history = [
+          ['prompt', 'article[data-speaker="user"]', promptText, 'user', false],
+          ['questionnaire', 'article:has(formatted-text.codeflare-questionnaire)', questionnaireText, 'assistant', true],
+          ['reply', replySelector, replyText, 'assistant', false],
+        ];
+        for (const [kind, selector, expected] of history) {
+          const rows = [...history.filter(([type]) => type !== kind), history.find(([type]) => type === kind)]
+            .map(([, , text, role, codeflareQuestionnaire]) => ({ role, parts: [{ type: 'text', text, codeflareQuestionnaire }] }));
+          await page(`(async () => {
+            const chat = ${view};
+            chat.messages = ${JSON.stringify(rows)};
+            await chat.updateComplete;
+            const transcript = chat.shadowRoot.querySelector('.chat');
+            transcript.scrollTop = transcript.scrollHeight;
+          })()`);
           const label = width + 'px ' + kind;
           const row = `${view}?.shadowRoot?.querySelector(${JSON.stringify(selector)})`;
           const menu = `(${row})?.querySelector('pi-message-actions-menu')`;
@@ -2628,11 +2632,17 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
               label + ' trigger must stay in the lower-left gutter');
           }
           await press(trigger);
-          await until(label + ' opaque menu background', () => page(`(() => {
+          await until(label + ' opaque menu above the latest trigger and clear of the composer', () => page(`(() => {
             const popup = (${menu})?.shadowRoot?.querySelector('#actions:popover-open');
             const panel = (${row})?.querySelector('.msg-actions-panel');
             if (!popup || getComputedStyle(popup).opacity !== '1'
                 || !panel?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
+            const box = popup.getBoundingClientRect();
+            const button = (${trigger}).getBoundingClientRect();
+            const composer = (${workflowEditor})?.getBoundingClientRect();
+            if (!composer?.height || button.bottom > composer.top + 1 || box.height <= 0
+                || box.bottom > Math.min(button.top, composer.top) + 1
+                || box.top < -1 || box.left < -1 || box.right > innerWidth + 1) return false;
             const pixel = document.createElement('canvas').getContext('2d');
             pixel.fillStyle = getComputedStyle(panel).backgroundColor;
             pixel.fillRect(0, 0, 1, 1);

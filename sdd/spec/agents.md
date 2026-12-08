@@ -2138,7 +2138,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 ### REQ-AGENT-329: Vibe history menu usability
 
-**Intent:** Make prompt and saved questionnaire menu contents and actions usable at phone and desktop widths.
+**Intent:** Keep history menu contents and actions usable at phone and desktop widths without covering the composer.
 
 **Applies To:** User
 
@@ -2147,8 +2147,9 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 1. Opened prompt and saved questionnaire menus fit within the viewport and show readable Message Info. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebMessageActions --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
 2. Copy message copies the selected prompt or saved questionnaire text. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebMessageActions --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
 3. Opened prompt, saved questionnaire, and agent reply menus have opaque backgrounds that conceal the underlying transcript. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.msg-actions-panel --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
+4. Prompt, saved questionnaire, and agent reply menus always open above their own trigger, clear of the composer even for the latest message. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebMessageActions --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
 
-**Constraints:** Do not reposition triggers or change which actions are available or how they work. Keep agent menu behavior unchanged apart from its background. Preserve standalone Pi Web.
+**Constraints:** Preserve triggers, their side alignment, available actions, and standalone Pi Web behavior.
 
 **Priority:** P2
 

@@ -142,11 +142,16 @@ function patchPiWebActivityPresentation(source) {
 }
 
 function patchPiWebMessageActions(source) {
-  // Stock opens this popover inline-start, which leaves no usable width at Vibe's left gutter.
+  // Use the stock viewport clamp and height limit, but never flip a Vibe
+  // history menu below its trigger where it could cover the composer.
   const placement = 'options:{placement:`inline-start-end`,padding:8}';
   const userSide = 'this.closest(`article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire))`)';
-  return replaceReviewed(source, [[placement, 'options:{placement:document.documentElement.hasAttribute(`data-codeflare-vibe-events`)&&'
-    + userSide + '?(getComputedStyle(this.trigger).direction===`rtl`?`below-end`:`below-start`):`inline-start-end`,padding:8}']]);
+  const alignLeft = '(' + userSide + '!==null)!==(getComputedStyle(this.trigger).direction===`rtl`)';
+  return replaceReviewed(source, [
+    [placement, 'options:document.documentElement.hasAttribute(`data-codeflare-vibe-events`)?'
+      + '{placement:(' + alignLeft + ')?`below-start`:`below-end`,codeflareAbove:!0,padding:8}:' + placement.slice('options:'.length)],
+    ['oe=re||ne<ae&&_>ne;', 'oe=t.codeflareAbove||re||ne<ae&&_>ne;'],
+  ]);
 }
 
 function patchPiWebFilesChevron(source) {
