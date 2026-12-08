@@ -78,6 +78,11 @@ const Header: Component<HeaderProps> = (props) => {
   const [showTimerDropdown, setShowTimerDropdown] = createSignal(false);
   let userMenuRef: HTMLDivElement | undefined;
   let userButtonRef: HTMLButtonElement | undefined;
+  let profileSheetRef: HTMLDivElement | undefined;
+  const dismissProfileSheet = () => {
+    setShowUserMenu(false);
+    userButtonRef?.focus();
+  };
   createEffect(() => {
     if (!showUserMenu()) return;
     const email = profileEmail();
@@ -86,6 +91,10 @@ const Header: Component<HeaderProps> = (props) => {
         ? email.offsetHeight + (Number.parseFloat(getComputedStyle(email.parentElement).rowGap) || 0) : 0;
       if (!userMenuRef) return;
       const position = measureProfileMenu(userMenuRef, emailHeight);
+      if (!position.sheet && profileSheetRef?.contains(document.activeElement)) {
+        dismissProfileSheet();
+        return;
+      }
       // A transformed header traps fixed descendants. Do not replay entry when the sheet closes.
       if (position.sheet) setHeaderEntryEnabled(false);
       setUserMenuPos(position);
@@ -162,10 +171,6 @@ const Header: Component<HeaderProps> = (props) => {
     document.removeEventListener('mousedown', handleClickOutside);
   });
 
-  const dismissProfileSheet = () => {
-    setShowUserMenu(false);
-    userButtonRef?.focus();
-  };
   const focusProfileSheet = (sheet: HTMLDivElement) => {
     queueMicrotask(() => {
       if (!sheet.isConnected || !profileSheetOpen()) return;
@@ -181,8 +186,13 @@ const Header: Component<HeaderProps> = (props) => {
   const profileMenu = (sheet = false) => (
     <div class="header-user-dropdown header-user-dropdown--profile" data-testid="header-user-dropdown"
       classList={{ 'header-user-dropdown--sheet': sheet }}
-      ref={element => { if (sheet) focusProfileSheet(element); }}
-      onKeyDown={sheet ? event => {
+      ref={element => {
+        if (!sheet) return;
+        profileSheetRef = element;
+        onCleanup(() => { if (profileSheetRef === element) profileSheetRef = undefined; });
+        focusProfileSheet(element);
+      }}
+      on:keydown={sheet ? (event: KeyboardEvent) => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
         event.stopPropagation();

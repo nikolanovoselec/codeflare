@@ -457,6 +457,36 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
     }
   });
 
+  it.each([true, false])('keeps focus when Profile leaves sheet placement (sheet owns focus: %s)', async ownsFocus => {
+    let narrow = true;
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: narrow && query === '(max-width: 640px)', media: query,
+      addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+    vi.stubGlobal('innerHeight', 800);
+    try {
+      render(() => <><Header {...defaultSessionProps} /><button>Background control</button></>);
+      const profile = screen.getByRole('button', { name: 'User menu' });
+      const background = screen.getByRole('button', { name: 'Background control' });
+      fireEvent.click(profile);
+      await Promise.resolve();
+      expect(screen.getByTestId('header-user-dropdown-usage')).toHaveFocus();
+      if (!ownsFocus) background.focus();
+      narrow = false;
+      window.dispatchEvent(new Event('resize'));
+      expect(screen.queryByTestId('header-profile-dismiss-surface')).not.toBeInTheDocument();
+      if (ownsFocus) {
+        expect(screen.queryByTestId('header-user-dropdown')).not.toBeInTheDocument();
+        expect(profile).toHaveFocus();
+      } else {
+        expect(screen.getByTestId('header-user-dropdown')).toBeVisible();
+        expect(background).toHaveFocus();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('keeps Profile actions reachable when an open menu loses its email', () => {
     const [email, setEmail] = createSignal<string | undefined>('fixture@example.com');
     render(() => <Header {...defaultSessionProps} userName={email()} />);
@@ -482,6 +512,10 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
   it('moves VS Code, Operators, then Vault into Profile and restores them in reverse order', async () => {
     isMobileMock.value = true;
     sessionStoreState.enterpriseMode = true;
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 640px)', media: query,
+      addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
     let width = 800;
     const measurements: Array<() => void> = [];
     const measure = () => measurements.forEach(callback => callback());
@@ -520,8 +554,16 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
       await fireEvent.click(screen.getByTestId('header-user-menu'));
       const menu = screen.getByTestId('header-user-dropdown');
       expect(menu).toHaveTextContent(/VS Code.*Operators.*Vault/);
-      await fireEvent.click(within(menu).getByTestId('header-vault-button'));
-      expect(within(menu).getByRole('status')).toHaveTextContent('Preparing Vault on this device');
+      const operators = within(menu).getByRole('button', { name: 'Operator activity' });
+      operators.focus();
+      fireEvent.keyDown(operators, { key: 'Escape' });
+      expect(menu).not.toBeInTheDocument();
+      const profile = screen.getByTestId('header-user-menu');
+      expect(profile).toHaveFocus();
+      await fireEvent.click(profile);
+      const reopened = screen.getByTestId('header-user-dropdown');
+      await fireEvent.click(within(reopened).getByTestId('header-vault-button'));
+      expect(within(reopened).getByRole('status')).toHaveTextContent('Preparing Vault on this device');
       expect(openVault).not.toHaveBeenCalled();
       await fireEvent.click(screen.getByRole('button', { name: 'Open editor (VS Code)' }));
       expect(openEditor).toHaveBeenCalledOnce();

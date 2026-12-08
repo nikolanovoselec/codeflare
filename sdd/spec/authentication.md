@@ -515,6 +515,9 @@ None.
 2. Inside taps leave the sheet open unless the action itself closes it. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) -->
 3. The Profile button still toggles the sheet. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) -->
 4. Closing the sheet does not replay Header entry. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) -->
+5. Opening the sheet focuses the first reachable account action. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) -->
+6. Escape or an outside tap closes the sheet and returns focus to Profile. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (dismisses the Profile sheet on its outside surface, not on clicks inside) --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (moves VS Code, Operators, then Vault into Profile and restores them in reverse order) -->
+7. Switching to inline placement dismisses a sheet that owns focus and returns focus to Profile; focus elsewhere stays put. <!-- @impl: web-ui/src/components/Header.tsx::Header --> <!-- @test: web-ui/src/__tests__/components/Header.test.tsx (keeps focus when Profile leaves sheet placement (sheet owns focus: %s)) -->
 
 **Constraints:** Preserve the anchored desktop dropdown and existing account actions.
 
