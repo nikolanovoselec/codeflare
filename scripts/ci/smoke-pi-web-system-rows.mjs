@@ -178,6 +178,14 @@ try {
     }
     checkTurns();
 
+    for (const [row, alignment] of [[userRow, 'right'], [agentRow, 'left']]) {
+      const paragraph = row.querySelector('formatted-text').shadowRoot.querySelector('.enhanced-content p').getBoundingClientRect();
+      const bounds = row.getBoundingClientRect();
+      if (Math.abs((paragraph.top + paragraph.bottom) - (bounds.top + bounds.bottom)) > 2) {
+        throw Error(alignment + '-aligned single-line history text must be vertically centered');
+      }
+    }
+
     const messageActions = userRow.querySelector('pi-message-actions-menu');
     await messageActions.updateComplete;
     const trigger = messageActions.shadowRoot.querySelector('button[aria-controls="actions"]');
@@ -252,11 +260,25 @@ try {
                 || getComputedStyle(group).backgroundColor !== 'rgba(0, 0, 0, 0)') {
               throw Error(label + ' must use a compact outlined disclosure, not a full-width bar');
             }
+            const headerPaint = () => {
+              const headerStyle = getComputedStyle(summary), labelStyle = getComputedStyle(heading);
+              return [headerStyle.backgroundColor, headerStyle.borderTop, headerStyle.borderRadius,
+                labelStyle.color, labelStyle.fontSize, labelStyle.fontWeight,
+                getComputedStyle(summary.querySelector('span:last-child')).color].join('|');
+            };
+            const collapsedPaint = headerPaint();
+            const textRange = document.createRange();
+            textRange.selectNodeContents(summary.querySelector('span:last-child'));
+            if (summary.getBoundingClientRect().right - textRange.getBoundingClientRect().right < 12
+                || Math.abs((summary.getBoundingClientRect().top + summary.getBoundingClientRect().bottom)
+                  - (heading.getBoundingClientRect().top + heading.getBoundingClientRect().bottom)) > 2) {
+              throw Error(label + ' must center its label and fit its count with trailing space');
+            }
             await setDisclosure(true);
-            if (!quiet(getComputedStyle(heading)) || getComputedStyle(group).borderLeftWidth !== '0px'
-                || getComputedStyle(summary).backgroundColor !== getComputedStyle(header).backgroundColor
-                || getComputedStyle(summary.querySelector('span:last-child')).color !== 'rgb(146, 146, 146)') {
-              throw Error(label + ' must retain its expanded presentation');
+            if (headerPaint() !== collapsedPaint || getComputedStyle(group).borderLeftWidth !== '0px'
+                || Math.abs(group.getBoundingClientRect().width - summary.getBoundingClientRect().width - 24) > 1
+                || !group.querySelector('.group-body')?.checkVisibility()) {
+              throw Error(label + ' must retain header styling at full content width and reveal its details');
             }
           } finally { await setDisclosure(initiallyOpen); }
         }
@@ -290,12 +312,13 @@ try {
       const userMenu = menuBounds(prompt), agentMenu = menuBounds(reply);
       if (userMenu.right > prompt.querySelector('formatted-text').getBoundingClientRect().left
           || userMenu.left > p.left + 20 || agentMenu.right < r.right - 20
+          || agentMenu.left < reply.querySelector('formatted-text').getBoundingClientRect().right
           || Math.abs((p.bottom - userMenu.bottom) - (r.bottom - agentMenu.bottom)) > 1) {
         throw Error('Message menus must share their bottom offset and leave the wrapped user text clear at ' + width + 'px');
       }
       if (Math.abs(chat.getBoundingClientRect().width - width) > 1 || Math.abs(p.width - viewport.clientWidth) > 1
           || viewport.scrollWidth > viewport.clientWidth + 1 || Math.abs(r.width - p.width) > 1 || Math.abs(r.left - p.left) > 1
-          || a.top <= p.bottom || Math.abs(r.top - a.bottom) > 1 || activity.open) {
+          || a.top <= p.bottom || Math.abs((a.top - p.bottom) - (r.top - a.bottom)) > 1 || activity.open) {
         throw Error('At ' + width + 'px, prompt and reply must stay full width and the collapsed activity must stay with its reply');
       }
     }
@@ -312,6 +335,30 @@ try {
     assertTextSize(heading, 'rendered Markdown heading');
     if (getComputedStyle(heading).fontWeight !== '600' || getComputedStyle(heading).color !== 'rgb(232, 232, 232)') {
       throw Error('Content headings must be semibold in the same soft white as messages');
+    }
+    const beforeGap = chat.messages;
+    try {
+      const questionnaire = { role: 'assistant', parts: [{ type: 'text', codeflareQuestionnaire: true,
+        text: '### Questionnaire\\n\\nFixture question? Answer: Yes' }] };
+      const tool = { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Fixture activity' }] };
+      chat.messages = [line('user', 'text', 'First'), tool, questionnaire, tool, line('assistant', 'text', 'Reply')];
+      await chat.updateComplete;
+      const [first, saved, last] = root.querySelectorAll('article[data-speaker]');
+      const [above, below] = root.querySelectorAll('details.event-group');
+      const bounds = node => node.getBoundingClientRect();
+      const gaps = [bounds(above).top - bounds(first).bottom, bounds(saved).top - bounds(above).bottom,
+        bounds(below).top - bounds(saved).bottom, bounds(last).top - bounds(below).bottom];
+      if (gaps[0] <= 0 || !gaps.every(gap => Math.abs(gap - gaps[0]) <= 1)) {
+        throw Error('Events need equal outer spacing around user, questionnaire and assistant rows');
+      }
+      document.documentElement.setAttribute('data-codeflare-events-hidden', '');
+      if (above.checkVisibility() || Math.abs(bounds(saved).top - bounds(first).bottom - 3) > 0.1) {
+        throw Error('Two user-side rows separated only by hidden Events need exactly 3px of empty space');
+      }
+    } finally {
+      document.documentElement.removeAttribute('data-codeflare-events-hidden');
+      chat.messages = beforeGap;
+      await chat.updateComplete;
     }
     chat.style.removeProperty('inline-size');
     chat.messages = messages;
@@ -2185,6 +2232,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   const eventsToggle = `${mobileTabs}?.querySelector('button[aria-label="Events"]')`;
   await verifyVibeEventsToggle();
   async function verifyVibeEventsToggle() {
+    const separatorMatchesWorkflow = `(button => {
+      const loop = ${workflowButton('Loop')};
+      if (!button || !loop) return false;
+      const border = getComputedStyle(button), reference = getComputedStyle(loop);
+      return border.borderLeftWidth === '1px' && border.borderLeftStyle === 'solid'
+        && border.borderLeftColor === reference.borderLeftColor;
+    })`;
     const eventGroup = `${appRoot}?.querySelector('chat-view')?.shadowRoot?.querySelector('details.event-group')`;
     const setupEvents = await page(`(async () => {
       const view = ${appRoot}?.querySelector('chat-view');
@@ -2198,13 +2252,14 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       await until('Events are hidden by default and the toggle precedes the Files chevron', () => page(`(() => {
         const button = ${eventsToggle}, chevron = ${expandFiles}, group = ${eventGroup};
         return button?.checkVisibility() && !button.disabled && button.getAttribute('aria-pressed') === 'false'
-          && chevron && group && !group.checkVisibility() && Math.abs(button.getBoundingClientRect().right - chevron.getBoundingClientRect().left) <= 1;
+          && ${separatorMatchesWorkflow}(button) && chevron && group && !group.checkVisibility()
+          && Math.abs(button.getBoundingClientRect().right - chevron.getBoundingClientRect().left) <= 1;
       })()`), Boolean);
       await press(eventsToggle);
       await until('Events toggle reveals existing event groups and shows its active style', () => page(`(() => {
         const button = ${eventsToggle}, group = ${eventGroup};
         return button?.getAttribute('aria-pressed') === 'true' && group?.checkVisibility()
-          && getComputedStyle(button).backgroundColor !== 'rgba(0, 0, 0, 0)';
+          && ${separatorMatchesWorkflow}(button) && getComputedStyle(button).backgroundColor !== 'rgba(0, 0, 0, 0)';
       })()`), Boolean);
       assert.deepEqual(await page(`(async () => {
         const view = ${appRoot}.querySelector('chat-view');
