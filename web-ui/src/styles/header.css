@@ -175,6 +175,12 @@
           position: relative;
         }
 
+        .header.header--profile-sheet-open {
+          z-index: 101;
+          /* Keep fixed descendants viewport-relative during the entry animation. */
+          transform: none !important;
+        }
+
         .header-profile-dismiss-surface {
           position: fixed;
           inset: 0;

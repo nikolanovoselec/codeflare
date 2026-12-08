@@ -23,7 +23,7 @@ const browserModules = new Map(installedBrowserModules.map(({ path, entry, paren
 ]));
 const css = await readFile(new URL('footer.css', chromePlugin), 'utf8');
 const palette = await readFile(new URL('graphite.css', chromePlugin), 'utf8');
-const workspaceCss = await Promise.all(['layout', 'header', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser'].map(file =>
+const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-web-chat', 'dashboard', 'dashboard-card', 'storage-browser'].map(file =>
   readFile(new URL(`../../web-ui/src/styles/${file}.css`, import.meta.url), 'utf8')));
 const assets = await readdir(new URL('assets/', client));
 const mains = assets.filter(name => /^main-[\w-]+\.js$/.test(name));
@@ -831,12 +831,17 @@ try {
   const prompt = editor.querySelector('.markdown-editor');
   editor.activeElement?.blur();
   const restingBorder = getComputedStyle(prompt).borderColor;
-  editor.adoptedStyleSheets = [...editor.adoptedStyleSheets, sheet];
   const attachmentSources = editor.querySelector('#attach-source-panel');
   attachmentSources.showPopover();
-  for (const source of ['photos', 'camera', 'files']) {
-    assertTextSize(attachmentSources.querySelector('[data-composer-action="attach-' + source + '"] .attach-source-label'), 'attachment source: ' + source);
+  const attachmentLabels = ['photos', 'camera', 'files'].map(source =>
+    attachmentSources.querySelector('[data-composer-action="attach-' + source + '"] .attach-source-label'));
+  const stockLabelSizes = attachmentLabels.map(label => getComputedStyle(label).fontSize);
+  editor.adoptedStyleSheets = [...editor.adoptedStyleSheets, sheet];
+  if (attachmentLabels.some((label, index) => getComputedStyle(label).fontSize !== stockLabelSizes[index])) {
+    throw Error('Standalone attachment labels must retain their stock font sizes');
   }
+  composer.setAttribute('data-codeflare-embedded-vibe', '');
+  for (const label of attachmentLabels) assertTextSize(label, 'attachment source: ' + label.textContent);
   attachmentSources.hidePopover();
   for (const selector of ['.cm-content[data-empty][data-placeholder]', '.select-model']) {
     assertTextSize(editor.querySelector(selector), 'composer ' + selector);
@@ -1095,13 +1100,28 @@ try {
         + '<div class="header-user-dropdown header-user-dropdown--profile header-user-dropdown--sheet" style="animation:none">'
         + '<div class="header-user-profile-actions"><button>Usage</button></div></div>';
       const [trigger, outside, sheet] = wrapper.children;
+      workspace.before(doc.createElement('div'));
+      const background = workspace.previousElementSibling;
+      background.className = 'layout-auth-banner';
+      background.style.cssText = 'position:fixed;inset:64px auto auto 12px';
+      const backgroundButton = background.appendChild(doc.createElement('button'));
+      backgroundButton.textContent = 'Background action';
+      let activations = 0;
+      backgroundButton.onclick = () => { activations++; };
+      outside.addEventListener('click', () => wrapper.remove());
+      header.classList.add('animate-fadeInUp', 'header--profile-sheet-open');
       const hit = box => doc.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
       if (hit(frame.getBoundingClientRect()) !== outside
           || !trigger.contains(hit(trigger.getBoundingClientRect()))
           || !sheet.contains(hit(sheet.getBoundingClientRect()))) {
         throw Error('Profile dismissal surface must cover embedded Chat without covering the sheet or Profile button');
       }
-      wrapper.remove();
+      hit(backgroundButton.getBoundingClientRect())?.click();
+      if (wrapper.isConnected || activations !== 0 || hit(backgroundButton.getBoundingClientRect()) !== backgroundButton) {
+        throw Error('A tap over a workspace action must dismiss Profile without activating that action');
+      }
+      header.classList.remove('animate-fadeInUp', 'header--profile-sheet-open');
+      background.remove();
     }
     // The shared Profile component styles must clip only the email, not grow its menu.
     const profile = doc.createElement('div');

@@ -65,6 +65,7 @@ const Header: Component<HeaderProps> = (props) => {
   const [showUserMenu, setShowUserMenu] = createSignal(false);
   const [profileEmail, setProfileEmail] = createSignal<HTMLDivElement>();
   const [userMenuPos, setUserMenuPos] = createSignal({ top: 0, right: 0, sheet: false });
+  const profileSheetOpen = () => showUserMenu() && userMenuPos().sheet;
   const [gravatarOk, setGravatarOk] = createSignal(false);
   // Probe Gravatar existence once via fetch (no <img onError> console noise).
   createEffect(() => {
@@ -156,7 +157,7 @@ const Header: Component<HeaderProps> = (props) => {
   });
 
   return (
-    <header ref={headerRef} class="header animate-fadeInUp" classList={{ 'header-with-workspace-mode': !!props.workspaceMode }} data-header-fits={headerFits()}>
+    <header ref={headerRef} class="header animate-fadeInUp" classList={{ 'header-with-workspace-mode': !!props.workspaceMode, 'header--profile-sheet-open': profileSheetOpen() }} data-header-fits={headerFits()}>
       <div classList={{ 'header-navigation': !!props.workspaceMode, 'header-navigation--contents': !props.workspaceMode }}>
       {/* Logo */}
       <div
@@ -249,7 +250,7 @@ const Header: Component<HeaderProps> = (props) => {
             type="button"
             ref={userButtonRef}
             class="header-user-menu"
-            classList={{ 'header-user-menu--sheet-open': showUserMenu() && userMenuPos().sheet }}
+            classList={{ 'header-user-menu--sheet-open': profileSheetOpen() }}
             data-testid="header-user-menu"
             aria-label="User menu"
             aria-expanded={showUserMenu()}
