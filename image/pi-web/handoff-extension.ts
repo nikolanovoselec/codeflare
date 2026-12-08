@@ -185,6 +185,8 @@ export default function (pi: ExtensionAPI) {
 	let unsubscribe: (() => void) | undefined;
 	let editorIsIdle: (() => boolean) | undefined;
 	let ready = false;
+	let sessionStartedAt: number | undefined;
+	let resourcesReadyAt: number | undefined;
 	let promptRenderedAt: number | undefined;
 	let requestStartupRender: (() => void) | undefined;
 	let startupQuestionOpenedAt: number | undefined;
@@ -304,7 +306,7 @@ export default function (pi: ExtensionAPI) {
 		}
 		atomicWrite(reportPath, JSON.stringify({
 			generation, pid: process.pid, startTime, instance, ...binding, leaf, idle, persisted,
-			...(terminal ? { ticket, promptRenderedAt: uiPrompt ? undefined : promptRenderedAt } : {}),
+			...(terminal ? { ticket, promptRenderedAt: uiPrompt ? undefined : promptRenderedAt } : { sessionStartedAt, resourcesReadyAt }),
 			...(stopping && stopRequested === stopping ? { stopRequested } : {}),
 			...(releasing && idle ? { releaseReady: owner.requestId } : {}),
 			...(released ? { released: true, ...(release?.draft ? { draft: release.draft } : {}) } : {}),
@@ -471,6 +473,7 @@ export default function (pi: ExtensionAPI) {
 		if (context.mode !== (terminal ? "tui" : "rpc") || claims.has(context.sessionManager)) return;
 		claims.add(context.sessionManager);
 		if (!terminal) {
+			sessionStartedAt = performance.timeOrigin + performance.now();
 			// Reload replaces extension code, not the native writer/manager.
 			if (event.reason === "reload") instance = chatInstances.get(context.sessionManager) ?? instance;
 			chatInstances.set(context.sessionManager, instance);
@@ -485,6 +488,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("resources_discover", () => {
 		if (!ctx || ready) return;
 		if (terminal) fenceEditor(ctx);
+		else resourcesReadyAt = performance.timeOrigin + performance.now();
 		ready = true;
 		publish();
 		updateTodo(ctx);

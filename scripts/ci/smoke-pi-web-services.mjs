@@ -57,27 +57,89 @@ let restored = false;
 const options = { runtimeDir, cwd, profileRestored: () => restored };
 let services = createPiWebServices(options);
 
-async function verifyStartupWithoutDaemonMarker() {
+async function verifyColdHealthRecovery({ omitDaemonMarker = false, exhaustBudget = false, normalCutoff = false } = {}) {
   const spawn = childProcess.spawn;
   const info = console.info;
+  const fetch = globalThis.fetch;
+  const now = Date.now;
+  const timeout = AbortSignal.timeout;
+  const deadline = new AbortController();
+  let firstProbeAt;
+  let probes = 0;
+  let coldProbe = false;
+  let recoveredHealth = false;
+  let abortedByDeadline = false;
   const records = [];
   const prefix = '[pi-web] service boot timing ';
   try {
-    childProcess.spawn = (command, args, options) => spawn(command, args,
-      command === join(webPackage, 'dist/bin/pi-web-sessiond.sh') && Array.isArray(options?.stdio)
-        ? { ...options, stdio: [options.stdio[0], 'ignore', options.stdio[2]] } : options);
-    syncBuiltinESMExports();
+    if (exhaustBudget) AbortSignal.timeout = ms => ms === 60_000 ? deadline.signal : timeout(ms);
+    globalThis.fetch = async (url, init) => {
+      if (String(url) !== `http://127.0.0.1:${PI_WEB_PORT}/api/sessiond/health`) return fetch(url, init);
+      firstProbeAt ??= now();
+      if (normalCutoff) {
+        return { ok: true, json: async () => {
+          if (++probes > 1) return { ok: true };
+          // Observe the unhealthy result just before the cutoff; the next poll is after it.
+          let tick = firstProbeAt + 29_950;
+          Date.now = () => { const time = tick; tick = firstProbeAt + 30_050; return time; };
+          return { ok: false };
+        } };
+      }
+      if (exhaustBudget) {
+        const reason = new DOMException('Fixture cold deadline', 'TimeoutError');
+        const aborted = once(init.signal, 'abort', { signal: timeout(1000) });
+        setImmediate(() => {
+          Date.now = () => now() + 61_000;
+          deadline.abort(reason);
+        });
+        await aborted;
+        abortedByDeadline = init.signal.reason === reason;
+        init.signal.throwIfAborted();
+      }
+      const response = await fetch(url, init);
+      if (response.ok && (await response.clone().json()).ok) {
+        if (!coldProbe) {
+          // Both children are listening. Return a transient 502 beyond the old cutoff.
+          coldProbe = true;
+          const offset = Math.max(0, firstProbeAt + 31_000 - now());
+          Date.now = () => now() + offset;
+          await response.body?.cancel();
+          return Response.json({ error: 'Session daemon unavailable' }, { status: 502 });
+        }
+        recoveredHealth = true;
+      }
+      return response;
+    };
+    if (omitDaemonMarker) {
+      childProcess.spawn = (command, args, options) => spawn(command, args,
+        command === join(webPackage, 'dist/bin/pi-web-sessiond.sh') && Array.isArray(options?.stdio)
+          ? { ...options, stdio: [options.stdio[0], 'ignore', options.stdio[2]] } : options);
+      syncBuiltinESMExports();
+    }
     console.info = (...args) => {
       if (typeof args[0] === 'string' && args[0].startsWith(prefix)) records.push(JSON.parse(args[0].slice(prefix.length)));
       info(...args);
     };
+    if (exhaustBudget || normalCutoff) {
+      await assert.rejects(services.start(), /Stock pi-web startup did not settle/);
+      if (normalCutoff) assert.equal(probes, 1, 'no second ordinary health probe after the cutoff');
+      else assert.ok(abortedByDeadline, 'the cold deadline must abort the pending health probe');
+      assert.deepEqual(children(), [], 'an expired boot must reap both processes');
+      return;
+    }
     await services.start();
-    assert.equal((await services.request('/api/sessiond/health')).ok, true);
+    assert.ok(recoveredHealth, 'startup must obtain real health after the late 502 before resolving');
     assert.equal(records.length, 1);
-    const { sessiondListenMs, gatewayListenMs, readyMs } = records[0];
-    assert.equal(sessiondListenMs, null);
+    const { sessiondListenMs, gatewayListenMs, readyMs, firstHealth, lastHealth } = records[0];
+    assert.ok(firstHealth && firstHealth.outcome !== 'healthy', 'keep the first failed health result');
+    assert.equal(lastHealth?.outcome, 'healthy', 'keep the final healthy result');
+    if (omitDaemonMarker) assert.equal(sessiondListenMs, null);
+    else assert.ok(Number.isSafeInteger(sessiondListenMs) && sessiondListenMs > 0 && sessiondListenMs <= readyMs);
     assert.ok(Number.isSafeInteger(gatewayListenMs) && gatewayListenMs > 0 && gatewayListenMs <= readyMs);
   } finally {
+    AbortSignal.timeout = timeout;
+    Date.now = now;
+    globalThis.fetch = fetch;
     console.info = info;
     childProcess.spawn = spawn;
     syncBuiltinESMExports();
@@ -152,7 +214,9 @@ async function verifyPackageListFailureDiagnostic(shutdownOverlaps = false) {
   services = createPiWebServices(options);
   const originalFetch = globalThis.fetch;
   const originalWarn = console.warn;
+  const originalInfo = console.info;
   const diagnostics = [];
+  const timings = [];
   let pids = [];
   let childrenAtWarning;
   let closing;
@@ -171,6 +235,11 @@ async function verifyPackageListFailureDiagnostic(shutdownOverlaps = false) {
     diagnostics.push(line);
     if (line.startsWith('[pi-web] service boot failed ')) childrenAtWarning = children();
   };
+  const prefix = '[pi-web] service boot timing ';
+  console.info = (line, ...args) => {
+    if (typeof line === 'string' && line.startsWith(prefix)) timings.push(JSON.parse(line.slice(prefix.length)));
+    else originalInfo(line, ...args);
+  };
   try {
     await assert.rejects(services.start(), /private API returned 503/);
     assert.equal(pids.length, 2);
@@ -182,9 +251,16 @@ async function verifyPackageListFailureDiagnostic(shutdownOverlaps = false) {
     }
     assert.deepEqual(children(), [], 'failed start must reap both stock children');
     assert.deepEqual(listeners(), [], 'failed start must release the gateway');
+    assert.equal(timings.length, 1, 'record one timing summary for the failed boot');
+    const timing = timings[0];
+    assert.equal(timing.readyMs, null);
+    assert.equal(timing.lastHealth.outcome, 'healthy');
+    assert.ok(timing.firstHealth.elapsedMs <= timing.lastHealth.elapsedMs);
+    assert.ok(Number.isSafeInteger(timing.cleanupMs) && timing.cleanupMs >= 0 && timing.cleanupConfirmed);
   } finally {
     globalThis.fetch = originalFetch;
     console.warn = originalWarn;
+    console.info = originalInfo;
     await services.close();
   }
   assert.ok(diagnostics.every(line => !line.includes('private fixture body must not be logged')));
@@ -344,6 +420,15 @@ try {
   await verifyIntentionalShutdownIsQuiet();
   await verifyPendingBootRequestCancellation();
   await verifyPendingBootRequestCancellation(true);
+  services = createPiWebServices(options);
+  await verifyColdHealthRecovery({ exhaustBudget: true });
+  await services.close();
+  services = createPiWebServices(options);
+  await verifyColdHealthRecovery({ normalCutoff: true });
+  await services.close();
+  services = createPiWebServices(options);
+  await verifyColdHealthRecovery();
+  await closeAndCheckReaping();
 
   // Model a restored profile with a preexisting registration. The same path
   // can be an explicit user choice, so startup must leave it alone.
@@ -355,7 +440,7 @@ try {
   rmSync(join(runtimeDir, 'data'), { recursive: true, force: true });
   writeFileSync(settingsPath, JSON.stringify({ ...savedSettings, packages: [...savedSettings.packages, userManager] }));
   services = createPiWebServices(options);
-  await verifyStartupWithoutDaemonMarker();
+  await verifyColdHealthRecovery({ omitDaemonMarker: true });
   await checkReady({ preexistingManager: true });
   await closeAndCheckReaping();
 

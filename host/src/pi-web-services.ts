@@ -17,6 +17,8 @@ const origin = `http://127.0.0.1:${PI_WEB_PORT}`;
 
 const bootErrnos = new Set(['EACCES', 'EADDRINUSE', 'EEXIST', 'EISDIR', 'ENOENT', 'ENOSPC', 'ENOTDIR', 'EPERM', 'EROFS']);
 const bootSignals = new Set(['SIGABRT', 'SIGILL', 'SIGKILL', 'SIGSEGV', 'SIGTERM']);
+const SERVICE_HEALTH_MS = 30_000;
+const COLD_SERVICE_BOOT_MS = 60_000;
 
 class StockBootCancelled extends Error {}
 
@@ -41,6 +43,19 @@ export function managedPiPackage(): string {
     throw new Error('Managed Pi SDK is unavailable');
   }
   return piPackage;
+}
+
+type HealthSample = { elapsedMs: number; outcome: number | 'healthy' | 'unhealthy' | 'transport' | 'error' };
+interface BootTiming {
+  launchMs: number | null;
+  gatewayListenMs: number | null;
+  sessiondConfigMs: number | null;
+  sessiondProvidersMs: number | null;
+  sessiondListenMs: number | null;
+  firstHealth: HealthSample | null;
+  lastHealth: HealthSample | null;
+  healthyMs: number | null;
+  listedMs: number | null;
 }
 
 export interface PiWebServices {
@@ -143,9 +158,7 @@ export function createPiWebServices(options: {
     if (processes === retiring) processes = [];
   }
 
-  async function boot(diagnostic: { operation: string; healthHttpStatus?: number }): Promise<void> {
-    const startedAt = performance.now();
-    const elapsed = () => Math.round(performance.now() - startedAt);
+  async function boot(diagnostic: { operation: string; healthHttpStatus?: number }, timing: BootTiming, elapsed: () => number): Promise<void> {
     const mark = (operation: string) => { diagnostic.operation = operation; };
     const bootRequest = <T>(path: string, body?: object) => request<T>(path, body, bootShutdown.signal);
     mark('profile-restore');
@@ -226,37 +239,58 @@ export function createPiWebServices(options: {
     };
     // No private container credential or parent authority in agent child env.
     delete env.CONTAINER_AUTH_TOKEN;
-    let gatewayListenMs: number | null = null;
-    let sessiondListenMs: number | null = null;
     mark('sessiond-launch');
     launch('pi-web-sessiond.sh', env, line => {
       try {
         const record = JSON.parse(line);
-        return record?.level === 30 && record.msg === `Server listening at ${env.PI_WEB_SESSIOND_SOCKET}`;
+        if (record?.level !== 30) return false;
+        if (record.msg === 'daemon-only environment keys hidden from agent processes') timing.sessiondConfigMs ??= elapsed();
+        if (record.msg === 'global extension provider baseline bootstrapped and frozen') timing.sessiondProvidersMs ??= elapsed();
+        return record.msg === `Server listening at ${env.PI_WEB_SESSIOND_SOCKET}`;
       } catch { return false; }
-    }, () => { sessiondListenMs = elapsed(); });
+    }, () => { timing.sessiondListenMs = elapsed(); });
     mark('gateway-launch');
     launch('pi-web-server.sh', env, line => {
       try {
         const record = JSON.parse(line);
         return record?.event === 'web.ready' && record.address === '127.0.0.1' && record.port === PI_WEB_PORT;
       } catch { return false; }
-    }, () => { gatewayListenMs = elapsed(); });
-    const launchMs = elapsed();
+    }, () => { timing.gatewayListenMs = elapsed(); });
+    timing.launchMs = elapsed();
     mark('service-health');
+    const healthDeadline = Date.now() + SERVICE_HEALTH_MS;
+    const bootLimit = AbortSignal.timeout(COLD_SERVICE_BOOT_MS);
+    const healthSignal = AbortSignal.any([bootShutdown.signal, bootLimit]);
+    let coldRetry = false;
+    const checkDeadline = () => {
+      if (bootLimit.aborted || (!coldRetry && Date.now() >= healthDeadline)) {
+        throw new Error('Stock pi-web startup did not settle');
+      }
+    };
     await until(async () => {
       if (processes.some(process => !process.running)) throw new Error('Stock pi-web process exited');
-      try { return (await bootRequest<{ ok: boolean }>('/api/sessiond/health')).ok; }
-      catch (error) {
+      checkDeadline(); // The previous result governs admission after the poll delay.
+      coldRetry = false;
+      let outcome: HealthSample['outcome'];
+      try {
+        const { ok } = await request<{ ok: boolean }>('/api/sessiond/health', undefined, healthSignal);
+        outcome = ok === true ? 'healthy' : 'unhealthy';
+      } catch (error) {
         if (error instanceof StockBootCancelled) throw error;
         diagnostic.healthHttpStatus = error instanceof StockApiError ? error.status : undefined;
-        return false;
+        coldRetry = isTransientPiWebRequest(error);
+        outcome = diagnostic.healthHttpStatus ?? (coldRetry ? 'transport' : 'error');
       }
-    }, 30_000);
-    const healthyMs = elapsed();
+      timing.lastHealth = { elapsedMs: elapsed(), outcome };
+      timing.firstHealth ??= timing.lastHealth;
+      if (outcome === 'healthy') return true;
+      checkDeadline();
+      return false;
+    }, COLD_SERVICE_BOOT_MS);
+    timing.healthyMs = elapsed();
     mark('package-list');
     const packages = await bootRequest<{ packages: { source: string; scope: string }[] }>('/api/pi-packages');
-    const listedMs = elapsed();
+    timing.listedMs = elapsed();
     const userSources = new Set(packages.packages.filter(row => row.scope === 'user').map(row => row.source));
     let expectedPackages = before;
     // A restored registration of this exact bundled source must not block Chat.
@@ -286,7 +320,7 @@ export function createPiWebServices(options: {
         if (!removed.removed) throw new Error('Bundled MCP Manager could not be dismissed');
       }
     }
-    console.info(`[pi-web] service boot timing ${JSON.stringify({ launchMs, gatewayListenMs, sessiondListenMs, healthyMs, listedMs, readyMs: elapsed() })}`);
+    console.info(`[pi-web] service boot timing ${JSON.stringify({ ...timing, readyMs: elapsed() })}`);
   }
 
   return {
@@ -302,14 +336,17 @@ export function createPiWebServices(options: {
       if (!starting) {
         const startedAt = performance.now();
         const diagnostic: { operation: string; healthHttpStatus?: number } = { operation: 'profile-restore' };
-        starting = boot(diagnostic).catch(async (error: unknown) => {
+        const elapsed = () => Math.round(performance.now() - startedAt);
+        const timing: BootTiming = { launchMs: null, gatewayListenMs: null, sessiondConfigMs: null, sessiondProvidersMs: null,
+          sessiondListenMs: null, firstHealth: null, lastHealth: null, healthyMs: null, listedMs: null };
+        starting = boot(diagnostic, timing, elapsed).catch(async (error: unknown) => {
           if (!(error instanceof StockBootCancelled)) {
             const stopped = processes.find(({ child, running, spawnErrno }) =>
               !running || spawnErrno !== undefined || child.exitCode !== null || child.signalCode !== null);
             const errno = (error as NodeJS.ErrnoException | undefined)?.code ?? stopped?.spawnErrno;
             const signal = stopped?.child.signalCode;
             console.warn(`[pi-web] service boot failed ${JSON.stringify({
-              operation: diagnostic.operation, elapsedMs: Math.round(performance.now() - startedAt),
+              operation: diagnostic.operation, elapsedMs: elapsed(),
               errno: errno && bootErrnos.has(errno) ? errno : undefined,
               role: stopped?.role, exitCode: stopped?.child.exitCode ?? undefined,
               signal: signal && bootSignals.has(signal) ? signal : undefined,
@@ -317,8 +354,18 @@ export function createPiWebServices(options: {
                 : diagnostic.operation === 'service-health' ? diagnostic.healthHttpStatus : undefined,
             })}`);
           }
-          await stopProcesses();
-          starting = undefined;
+          const cleanupStartedAt = performance.now();
+          let cleanupConfirmed = false;
+          try {
+            await stopProcesses();
+            cleanupConfirmed = true;
+            starting = undefined;
+          } finally {
+            if (!(error instanceof StockBootCancelled)) {
+              console.info(`[pi-web] service boot timing ${JSON.stringify({ ...timing, readyMs: null,
+                cleanupMs: Math.round(performance.now() - cleanupStartedAt), cleanupConfirmed })}`);
+            }
+          }
           throw error;
         });
       }
