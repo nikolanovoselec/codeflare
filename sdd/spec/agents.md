@@ -1795,7 +1795,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Dependencies:** [REQ-AGENT-317](#req-agent-317-native-workflow-state-for-vibe-chat)
 
-**Verification:** The [packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs) checks order, disabled and pressed states, accent, and phone reachability, not icon-size or glyph-opacity parity. Use the existing [Vibe visual checks](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout) for appearance and [Chat wrapper tests](../../web-ui/src/__tests__/components/PiWebChat.test.tsx) for attachment state.
+**Verification:** Automated: [Packaged Chat browser smoke (order, disabled and pressed states, active/inactive background difference, and phone reachability)](../../scripts/ci/smoke-pi-web-system-rows.mjs), [Chat wrapper tests](../../web-ui/src/__tests__/components/PiWebChat.test.tsx); Manual: [Vibe visual checks](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Planned
 

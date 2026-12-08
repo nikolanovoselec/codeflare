@@ -2649,7 +2649,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
               composer: composer?.toJSON(), scrollTop, expectedEdge, actualEdge, opacity, alpha };
           })()`), value => value?.checks && Object.values(value.checks).every(Boolean));
           if (savedReply) {
-            assert.equal(await page(`Boolean((${row})?.querySelector('button[title="Go back to this message"]'))`),
+            assert.equal(await page(`Boolean((${row})?.querySelector('button[title="Go back to this message"]:enabled')
+              ?.checkVisibility({ visibilityProperty: true, opacityProperty: true }))`),
               true, label + ' must still offer Go back for saved history');
           }
           assert.equal(await page(`Boolean((${row})?.querySelector('button[title="Clone session from this message"]'))`),
