@@ -2175,6 +2175,8 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 1. Saved direct and nested questionnaire summaries use the user message tint, right-aligned text, and the selected accent on the right, both live and after reopening. Their title, question, and answer formatting stays unchanged. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article:has(formatted-text.codeflare-questionnaire) --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::border-right = 4px solid var(--codeflare-prompt-focus, #00baff) --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::--codeflare-speaker-alignment = right --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireUserTheme) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) -->
 
+2. The summary’s overflow menu matches the lower-left position of a user prompt’s menu and stays clear of the answer text. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.message-frame--corner --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyQuestionnaireUserTheme) -->
+
 **Constraints:** Presentation only in embedded Vibe; styling does not change the summary’s projected role. Stored results, live controls, and standalone Pi Web are unchanged.
 
 **Priority:** P2

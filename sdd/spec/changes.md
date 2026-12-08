@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-08: Saved questionnaire menu
+
+- [Saved Vibe questionnaire summaries](agents.md#req-agent-324-vibe-saved-questionnaire-presentation) align their overflow menus with user prompts at the lower left, clear of the answer text.
+
 ## 2026-12-07: Vibe chat refinement
 
 - [Vibe messages](agents.md#req-agent-321-vibe-transcript-speaker-presentation) give user prompts a separate menu gutter, keep the ordinary agent reply edge neutral, and scroll without a visible scrollbar. [Typography](agents.md#req-agent-322-vibe-text-size) keeps the conversation prominent and makes events and notices quieter. The [composer hint](agents.md#req-agent-314-chat-composer-branding) names the stock shortcuts.

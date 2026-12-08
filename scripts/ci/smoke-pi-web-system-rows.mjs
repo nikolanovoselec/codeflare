@@ -1348,6 +1348,7 @@ const server = createServer(async (req, res) => {
     res.flushHeaders();
     if (prefix === standalone || snapshot === bound) await delay(100);
     const messages = reviewTriageFixture && snapshot === bound && prefix === attachment ? [
+      { role: 'user', entryId: 'questionnaire-prompt', content: [{ type: 'text', text: 'Ask me a questionnaire' }] },
       { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-reminder', display: false, content: 'Review is ready for triage. Call `submit_review_triage`.' },
       { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-correction', content: 'Previous triage report superseded fixture' },
       { role: 'custom', customType: 'pr-boundary-fix-follow-up', entryId: 'triage-fix', display: false, content: 'Internal FIX handoff fixture' },
@@ -2367,12 +2368,23 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           document.body.append(swatch);
           const { backgroundColor: tint, color: edge } = getComputedStyle(swatch);
           swatch.remove();
+          const prompt = chat?.shadowRoot?.querySelector('article[data-speaker="user"]');
+          const userMenu = prompt?.querySelector('pi-message-actions-menu');
+          if (!userMenu?.checkVisibility()) return false;
+          const promptBounds = prompt.getBoundingClientRect();
+          const userMenuBounds = userMenu.getBoundingClientRect();
           const userTheme = [...choices, ...summaries].every(part => {
             const article = part.closest('article');
             const rendered = part.shadowRoot?.querySelector('p');
-            if (!article || !rendered?.checkVisibility()) return false;
+            const menu = article?.querySelector('pi-message-actions-menu');
+            if (!rendered?.checkVisibility() || !menu?.checkVisibility()) return false;
+            const bounds = article.getBoundingClientRect();
+            const menuBounds = menu.getBoundingClientRect();
             const row = getComputedStyle(article);
-            return getComputedStyle(rendered).textAlign === 'right'
+            return Math.abs((menuBounds.left - bounds.left) - (userMenuBounds.left - promptBounds.left)) <= 1
+              && Math.abs((bounds.bottom - menuBounds.bottom) - (promptBounds.bottom - userMenuBounds.bottom)) <= 1
+              && menuBounds.right <= part.getBoundingClientRect().left
+              && getComputedStyle(rendered).textAlign === 'right'
               && row.backgroundColor === tint && row.borderRightColor === edge
               && row.borderRightWidth === '4px' && row.borderLeftWidth === '0px';
           });

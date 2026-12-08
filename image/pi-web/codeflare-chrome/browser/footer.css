@@ -25,12 +25,12 @@
 }
 
 /* Preserve the stock bottom anchor and give the left-hand menu its own gutter. */
-:host(chat-view) article[data-speaker="user"] .message-frame--corner > .message-frame-header {
+:host(chat-view) article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire)) .message-frame--corner > .message-frame-header {
   inset-inline: auto;
   left: 0;
 }
 
-:host(chat-view) article[data-speaker="user"] .message-frame--corner > .message-frame-body {
+:host(chat-view) article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire)) .message-frame--corner > .message-frame-body {
   padding-left: 32px;
 }
 
