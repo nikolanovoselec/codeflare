@@ -4,6 +4,11 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-08: Vibe activity visibility and managed update checks
+
+- [Vibe Events and Notifications](agents.md#req-agent-325-vibe-activity-visibility) start hidden and collapsed respectively. Events are available from the header; only collapsed event groups change appearance.
+- [Managed Impeccable](agents.md#req-agent-181-design-specialist-compatibility) skips automatic update checks and notices. The reviewed engine and normal design commands are unchanged.
+
 ## 2026-12-08: Saved questionnaire menu
 
 - [Saved Vibe questionnaire summaries](agents.md#req-agent-324-vibe-saved-questionnaire-presentation) align their overflow menus with user prompts at the lower left, clear of the answer text.

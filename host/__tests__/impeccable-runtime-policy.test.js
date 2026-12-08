@@ -201,7 +201,7 @@ const { readFileSync } = require('node:fs');
 process.stdout.write(JSON.stringify({
   argv: process.argv.slice(2), cwd: process.cwd(), stdin: readFileSync(0, 'utf8'),
   switchSync: process.env.IMPECCABLE_NO_SWITCH_SYNC,
-  telemetry: process.env.IMPECCABLE_NO_TELEMETRY, pro: process.env.IMPECCABLE_PRO,
+  telemetry: process.env.IMPECCABLE_NO_TELEMETRY, noUpdateCheck: process.env.IMPECCABLE_NO_UPDATE_CHECK, pro: process.env.IMPECCABLE_PRO,
   skill: process.env.IMPECCABLE_SKILL_DIR, self: process.env.IMPECCABLE_SELF,
   metadata: process.env.IMPECCABLE_CRITIQUE_META, ci: process.env.CI,
 }));
@@ -221,7 +221,7 @@ describe('Impeccable managed runtime policy', () => {
     it(`REQ-AGENT-181: child receives enforced managed opt-outs with inherited ${JSON.stringify(inherited)}`, () => withTempDir(root => {
       const targets = runtimeProbe(root);
       const env = { ...process.env, CI: '' };
-      for (const key of ['IMPECCABLE_NO_SWITCH_SYNC', 'IMPECCABLE_NO_TELEMETRY', 'IMPECCABLE_PRO']) {
+      for (const key of ['IMPECCABLE_NO_SWITCH_SYNC', 'IMPECCABLE_NO_TELEMETRY', 'IMPECCABLE_NO_UPDATE_CHECK', 'IMPECCABLE_PRO']) {
         if (inherited === undefined) delete env[key];
         else env[key] = key === 'IMPECCABLE_PRO' && inherited ? 'on' : inherited;
       }
@@ -233,8 +233,8 @@ describe('Impeccable managed runtime policy', () => {
         assert.equal(result.status, 0, result.stderr);
         const child = JSON.parse(result.stdout);
         assert.equal(child.ci, '', 'CI must not mask missing managed policy');
-        assert.deepEqual({ switchSync: child.switchSync, telemetry: child.telemetry, pro: child.pro },
-          { switchSync: '1', telemetry: '1', pro: 'off' });
+        assert.deepEqual({ switchSync: child.switchSync, telemetry: child.telemetry, noUpdateCheck: child.noUpdateCheck, pro: child.pro },
+          { switchSync: '1', telemetry: '1', noUpdateCheck: '1', pro: 'off' });
       }
     }));
   }

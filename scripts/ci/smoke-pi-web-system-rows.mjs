@@ -223,12 +223,21 @@ try {
         function checkDisclosure(group, label) {
           const summary = group?.querySelector('summary');
           const heading = summary?.querySelector('.label');
-          if (heading?.textContent.trim().toLowerCase() !== label || !quiet(getComputedStyle(heading))
-              || getComputedStyle(group).borderLeftWidth !== '0px'
-              || getComputedStyle(summary).backgroundColor !== getComputedStyle(header).backgroundColor
-              || getComputedStyle(summary.querySelector('span:last-child')).color !== 'rgb(146, 146, 146)') {
-            throw Error(label + ' must use the quiet Notifications background without a left edge');
+          const style = summary && getComputedStyle(summary);
+          if (heading?.textContent.trim().toLowerCase() !== label || getComputedStyle(heading).fontSize !== '14px'
+              || style.borderLeftStyle !== 'solid' || parseFloat(style.borderLeftWidth) < 1
+              || summary.getBoundingClientRect().width >= group.getBoundingClientRect().width
+              || getComputedStyle(group).backgroundColor !== 'rgba(0, 0, 0, 0)') {
+            throw Error(label + ' must use a compact outlined disclosure, not a full-width bar');
           }
+          group.open = true;
+          try {
+            if (!quiet(getComputedStyle(heading)) || getComputedStyle(group).borderLeftWidth !== '0px'
+                || getComputedStyle(summary).backgroundColor !== getComputedStyle(header).backgroundColor
+                || getComputedStyle(summary.querySelector('span:last-child')).color !== 'rgb(146, 146, 146)') {
+              throw Error(label + ' must retain its expanded presentation');
+            }
+          } finally { group.open = false; }
         }
         checkDisclosure(completed, 'events');
         // Drive the pinned renderer's live tail, not a manually applied CSS class.
@@ -2141,9 +2150,66 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     return Boolean(main?.checkVisibility() && !(${workspacePanel})?.checkVisibility() && (${expandFiles})?.checkVisibility());
   })()`);
   await until('stock honors the closed Files pane preference in Vibe', closed, Boolean);
+  const eventsToggle = `${mobileTabs}?.querySelector('button[aria-label="Events"]')`;
+  await verifyVibeEventsToggle();
+  async function verifyVibeEventsToggle() {
+    const eventGroup = `${appRoot}?.querySelector('chat-view')?.shadowRoot?.querySelector('details.event-group')`;
+    const setupEvents = await page(`(async () => {
+      const view = ${appRoot}?.querySelector('chat-view');
+      const saved = view.messages;
+      view.messages = [{ role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Header fixture' },
+        { type: 'text', text: 'Reply after the event' }] }];
+      await view.updateComplete;
+      return saved;
+    })()`);
+    try {
+      await until('Events are hidden by default and the toggle precedes the Files chevron', () => page(`(() => {
+        const button = ${eventsToggle}, chevron = ${expandFiles}, group = ${eventGroup};
+        return button?.checkVisibility() && !button.disabled && button.getAttribute('aria-pressed') === 'false'
+          && chevron && group && !group.checkVisibility() && Math.abs(button.getBoundingClientRect().right - chevron.getBoundingClientRect().left) <= 1;
+      })()`), Boolean);
+      await press(eventsToggle);
+      await until('Events toggle reveals existing event groups and shows its active style', () => page(`(() => {
+        const button = ${eventsToggle}, group = ${eventGroup};
+        return button?.getAttribute('aria-pressed') === 'true' && group?.checkVisibility()
+          && getComputedStyle(button).backgroundColor !== 'rgba(0, 0, 0, 0)';
+      })()`), Boolean);
+      await press(eventsToggle);
+      await until('Turning Events off hides the group again', () => page(`(${eventGroup})?.checkVisibility() === false`), Boolean);
+    } finally {
+      await page(`(${appRoot}).querySelector('chat-view').messages = ${JSON.stringify(setupEvents)}`);
+    }
+  }
+  await verifyVibeNotificationsDefault();
+  async function verifyVibeNotificationsDefault() {
+    assert.deepEqual(await page(`(async () => {
+      const area = document.body.appendChild(document.createElement('notification-area'));
+      try {
+        area.groups = [{ items: [{ id: 'notice-default', severity: 'info', source: 'browser', message: 'Fixture notice' }] }];
+        await area.updateComplete;
+        const toggle = area.shadowRoot.querySelector('.notification-toggle');
+        const initial = toggle.getAttribute('aria-expanded');
+        toggle.click();
+        await area.updateComplete;
+        const opened = toggle.getAttribute('aria-expanded');
+        toggle.click();
+        await area.updateComplete;
+        const closed = toggle.getAttribute('aria-expanded');
+        area.groups = [{ items: [{ id: 'notice-error', severity: 'error', source: 'browser', message: 'Fixture error' }] }];
+        await area.updateComplete;
+        return [initial, opened, closed, toggle.getAttribute('aria-expanded')];
+      } finally { area.remove(); }
+    })()`), ['false', 'true', 'false', 'true'], 'Vibe Notifications retain manual disclosure and automatic error reveal');
+  }
   const { loadedAt, selected } = await state();
   await press(expandFiles);
   await until('stock Files preview opens to the right of Chat', split, Boolean);
+  await until('Events stays at the right edge when the Chat header has no Files chevron', () => page(`(() => {
+    const button = ${eventsToggle};
+    const frame = button?.closest('.mobile-tabs-frame');
+    return button?.checkVisibility() && !(${expandFiles})?.checkVisibility()
+      && Math.abs(button.getBoundingClientRect().right - frame.getBoundingClientRect().right) <= 1;
+  })()`), Boolean);
   await press(collapseFiles);
   await until('Chat remains visible with the Files pane closed', closed, Boolean);
   await press(expandFiles);

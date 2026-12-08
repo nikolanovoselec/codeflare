@@ -2088,7 +2088,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 4. Speaker transitions have a small gap. A collapsed events row remains adjacent to its reply, with the transition gap before the events. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 5. The user message menu sits clear of wrapped text on the left at the same bottom offset as the agent menu on the right. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.message-frame--corner --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
 6. The transcript scrolls without displaying a scrollbar. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::scrollbar-width --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) -->
-7. Events and Live events share the Notifications background and have no left accent. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) -->
+7. Expanded Events and Live events share the Notifications background and have no left accent. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) -->
 
 **Constraints:** Embedded Vibe only; preserve standalone Pi Web. [Saved questionnaire summaries](#req-agent-324-vibe-saved-questionnaire-presentation) use the user theme rather than the ordinary agent reply theme.
 
@@ -2112,7 +2112,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 1. Embedded Vibe text uses 14 CSS px across the transcript, events, Message Info, composer, header, tabs, notices and footer, except the tool activity label. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.msg-meta-details --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
 2. Prompts, replies, questionnaire questions and answers use regular soft-white text. Content headings, including the questionnaire title, use the same color at semibold weight. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::article[data-speaker="assistant"] --> <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::h6, strong --> <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebQuestionnaire --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibePresentation) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVisibleReviewTriage) -->
-3. Supporting labels are gray. Events, Live events and Notifications labels are regular weight; event details, informational counts and the composer hint are dimmer. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.notification-heading --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) -->
+3. Supporting labels are gray. Expanded Events, expanded Live events and Notifications labels are regular weight; event details, informational counts and the composer hint are dimmer. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.notification-heading --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeComposerHint) -->
 4. The tool activity label uses 12 CSS px without changing the badge’s position or height. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::.activity-dock = font-size: 12px --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeToolBadge) -->
 
 **Constraints:** Preserve typefaces and icon sizes.
@@ -2122,6 +2122,30 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
 
 **Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+
+**Status:** Implemented
+
+---
+
+### REQ-AGENT-325: Vibe activity visibility
+
+**Intent:** Keep embedded Chat focused on the conversation while making activity available on demand.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Events start hidden in embedded Vibe. The Events button toggles them in place, shows the selected accent background only when on, and sits immediately left of the Files chevron or at the right edge when the chevron is absent. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateEventsToggle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventsToggle) -->
+2. A collapsed Events group uses a compact outlined disclosure with a visible label and chevron. Expanded groups and the running-tool label keep their existing appearance. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group:not([open]) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) -->
+3. Notifications start collapsed in embedded Vibe. The stock disclosure and automatic reveal of newly observed errors still work. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebActivityPresentation --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeNotificationsDefault) -->
+
+**Constraints:** Do not change standalone Pi Web, notification delivery, or stored transcript data.
+
+**Priority:** P2
+
+**Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
+
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs)
 
 **Status:** Implemented
 
@@ -5687,7 +5711,7 @@ None.
 
 **Constraints:**
 
-- The native Impeccable launcher uses only the reviewed image engine, with no runtime install or self-update.
+- The native Impeccable launcher uses only the reviewed image engine. Runtime install and self-update are refused, and automatic update checks and notices are disabled. <!-- @impl: scripts/impeccable-launcher.mjs::IMPECCABLE_NO_UPDATE_CHECK = 1 --> <!-- @test: host/__tests__/impeccable-runtime-policy.test.js (REQ-AGENT-181: child receives enforced managed opt-outs) -->
 - Managed dispatch preserves local reports and native inputs/results while disabling automatic report transmission, global-rule sync and Pro dispatch via no-telemetry, no-switch-sync and Pro-off controls. <!-- @impl: scripts/impeccable-launcher.mjs::managedImpeccableLauncher --> <!-- @test: host/__tests__/impeccable-runtime-policy.test.js (REQ-AGENT-181: native launcher uses only the image engine and refuses runtime updates) --> <!-- @test: host/__tests__/impeccable-runtime-policy.test.js (REQ-AGENT-181: managed dispatch preserves local command inputs, output and failure status) -->
 - Boot and successful sync restore executable permissions only for the known Claude and Pi Impeccable launchers. <!-- @impl: entrypoint.sh::repair_hook_exec_bits --> <!-- @test: host/__tests__/entrypoint-hook-exec-bits.test.js (REQ-AGENT-181: native Impeccable launchers remain executable after boot and bisync) -->
 - Bundle refresh preserves runtime ownership under [REQ-AGENT-259](#req-agent-259-reviewed-impeccable-bundle-refresh).
