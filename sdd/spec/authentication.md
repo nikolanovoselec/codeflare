@@ -491,7 +491,7 @@ None.
 
 **Constraints:**
 
-- Deployment mode controls only the action set; the dropdown interaction and responsive presentation remain shared.
+- Deployment mode controls only the action set. Responsive presentation is shared; workspace sheet interaction follows [REQ-AUTH-028](#req-auth-028-workspace-profile-sheet-dismissal).
 
 **Priority:** P2
 
