@@ -30,7 +30,7 @@
 
 /* Keep the transcript from showing through either history menu. */
 :host(chat-view[data-codeflare-embedded-vibe]) .msg-actions-panel {
-  background-color: rgb(from var(--pi-surface, #222) r g b / 1);
+  background-color: #222;
 }
 
 /* Preserve the stock bottom anchor and give the left-hand menu its own gutter. */

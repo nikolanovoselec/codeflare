@@ -424,22 +424,21 @@ describe('Header Component / REQ-VAULT-012 (vault button render and readiness ga
       const menu = screen.getByTestId('header-user-dropdown');
       const outside = screen.getByTestId('header-profile-dismiss-surface');
       expect(profile).toHaveAttribute('aria-expanded', 'true');
-      // The layer tested in Chromium must be activated by the real Header state.
-      expect(header).toHaveClass('header--profile-sheet-open');
-      expect(profile).toHaveClass('header-user-menu--sheet-open');
+      // The sheet and shield must escape the real Header's containing block.
+      expect(header).not.toContainElement(menu);
+      expect(header).not.toContainElement(outside);
+      expect(header).not.toHaveClass('animate-fadeInUp');
       fireEvent.click(within(menu).getByRole('group', { name: 'Account actions' }));
       expect(menu).toBeVisible();
       fireEvent.click(outside);
       expect(menu).not.toBeInTheDocument();
       expect(outside).not.toBeInTheDocument();
-      expect(header).not.toHaveClass('header--profile-sheet-open');
       expect(header).not.toHaveClass('animate-fadeInUp');
       expect(profile).toHaveAttribute('aria-expanded', 'false');
       fireEvent.click(profile);
       expect(screen.getByTestId('header-user-dropdown')).toBeVisible();
       fireEvent.click(profile);
       expect(screen.queryByTestId('header-user-dropdown')).not.toBeInTheDocument();
-      expect(header).not.toHaveClass('header--profile-sheet-open');
       expect(header).not.toHaveClass('animate-fadeInUp');
     } finally {
       vi.unstubAllGlobals();

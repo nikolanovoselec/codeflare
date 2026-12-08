@@ -1092,13 +1092,16 @@ try {
     }
     if (width === 390) verifyProfileDismissalLayer();
     function verifyProfileDismissalLayer() {
-      const wrapper = header.appendChild(doc.createElement('div'));
-      wrapper.className = 'header-user-wrapper';
-      wrapper.innerHTML = '<button class="header-user-menu header-user-menu--sheet-open">Profile</button>'
-        + '<div class="header-profile-dismiss-surface"></div>'
+      // Older size-query containers also acted as fixed containing blocks and stacking contexts.
+      workspace.style.contain = 'layout';
+      const trigger = header.appendChild(doc.createElement('button'));
+      trigger.className = 'header-user-menu';
+      trigger.textContent = 'Profile';
+      const portal = doc.body.appendChild(doc.createElement('div'));
+      portal.innerHTML = '<div class="header-profile-dismiss-surface"></div>'
         + '<div class="header-user-dropdown header-user-dropdown--profile header-user-dropdown--sheet" style="animation:none">'
         + '<div class="header-user-profile-actions"><button>Usage</button></div></div>';
-      const [trigger, outside, sheet] = wrapper.children;
+      const [outside, sheet] = portal.children;
       const background = doc.createElement('div');
       workspace.before(background);
       background.className = 'layout-auth-banner';
@@ -1108,8 +1111,7 @@ try {
       let activations = 0;
       backgroundButton.onclick = () => { activations++; };
       outside.addEventListener('click', () => {
-        wrapper.remove();
-        header.classList.remove('header--profile-sheet-open');
+        portal.remove();
       });
       header.style.animationDelay = '-100ms';
       header.style.animationPlayState = 'paused';
@@ -1118,14 +1120,13 @@ try {
         throw Error('Profile fixture must start during the transformed Header entry');
       }
       header.classList.remove('animate-fadeInUp');
-      header.classList.add('header--profile-sheet-open');
       const sheetAction = sheet.querySelector('button');
       const hit = (element, fraction = 0.5) => {
         const box = element.getBoundingClientRect();
         return doc.elementFromPoint(box.left + box.width / 2, box.top + box.height * fraction);
       };
       for (const [label, target, expected, fraction] of [
-        ['Chat frame', frame, outside, 0.25], ['Profile trigger', trigger, trigger],
+        ['Chat frame', frame, outside, 0.25], ['open Profile toggle location', trigger, outside],
         ['sheet action', sheetAction, sheetAction], ['banner action', backgroundButton, outside],
       ]) {
         const actual = hit(target, fraction);
@@ -1134,7 +1135,7 @@ try {
         }
       }
       hit(backgroundButton).click();
-      if (wrapper.isConnected || activations !== 0 || hit(backgroundButton) !== backgroundButton) {
+      if (portal.isConnected || activations !== 0 || hit(backgroundButton) !== backgroundButton) {
         throw Error('A tap over a workspace action must dismiss Profile without activating that action');
       }
       const closedStyle = doc.defaultView.getComputedStyle(header);
@@ -1144,6 +1145,9 @@ try {
       header.style.removeProperty('animation-delay');
       header.style.removeProperty('animation-play-state');
       background.remove();
+      if (!trigger.contains(hit(trigger))) throw Error('Profile toggle must be reachable again after dismissal');
+      trigger.remove();
+      workspace.style.removeProperty('contain');
     }
     // The shared Profile component styles must clip only the email, not grow its menu.
     const profile = doc.createElement('div');

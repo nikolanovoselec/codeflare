@@ -1,3 +1,4 @@
+import { Portal } from 'solid-js/web';
 import { Component, Show, createMemo, createSignal, createEffect, onMount, onCleanup } from 'solid-js';
 import PiWorkspaceMode, { type PiWorkspaceModeBinding } from './PiWorkspaceMode';
 import {
@@ -140,7 +141,7 @@ const Header: Component<HeaderProps> = (props) => {
     return getSleepTimerInfo(lastActiveAt, sessionStore.preferences.sleepAfter);
   });
   const handleClickOutside = (e: MouseEvent) => {
-    if (showUserMenu() && userMenuRef && !userMenuRef.contains(e.target as Node)) {
+    if (showUserMenu() && !profileSheetOpen() && userMenuRef && !userMenuRef.contains(e.target as Node)) {
       setShowUserMenu(false);
     }
     if (showTimerDropdown() && timerMenuRef && !timerMenuRef.contains(e.target as Node)) {
@@ -161,8 +162,71 @@ const Header: Component<HeaderProps> = (props) => {
     document.removeEventListener('mousedown', handleClickOutside);
   });
 
+  // Keep the existing account links delegated to the router in either placement.
+  const profileMenu = () => (
+    <div class="header-user-dropdown header-user-dropdown--profile" data-testid="header-user-dropdown"
+      classList={{ 'header-user-dropdown--sheet': userMenuPos().sheet }}
+      style={{ '--profile-menu-top': `${userMenuPos().top}px`, '--profile-menu-right': `${userMenuPos().right}px` }}>
+      <Show when={props.userName}>{email => (
+        <div class="header-user-email" ref={element => {
+          setProfileEmail(element);
+          onCleanup(() => setProfileEmail(current => current === element ? undefined : current));
+        }}><span title={email()}>{email()}</span></div>
+      )}</Show>
+      <div class="header-user-profile-actions" role="group" aria-label="Account actions">
+        <Show when={inProfile('vscode') && props.onVscodeOpen}>{onOpen =>
+          <button type="button" class="header-user-dropdown-item" onClick={() => { setShowUserMenu(false); onOpen()(); }}>
+            <Icon path={mdiMicrosoftVisualStudioCode} size={20} /><span>Open editor (VS Code)</span>
+          </button>}
+        </Show>
+        <Show when={inProfile('operators')}><div ref={setOperatorProfileMount} /></Show>
+        <Show when={inProfile('vault') && props.onVaultOpen}>{onOpen =>
+          <VaultButton status={props.vaultStatus ?? (props.vaultReady ? 'ready' : 'prewarming')} onOpen={onOpen()} inProfile />}
+        </Show>
+        <Show when={sessionStore.saasMode}>
+          <a
+            href="/app/subscribe"
+            class="header-user-dropdown-item"
+            data-testid="header-user-dropdown-profile"
+          >
+            <Icon path={mdiAccountOutline} size={16} />
+            <span>Subscription</span>
+          </a>
+        </Show>
+        <a
+          href="/app/usage"
+          class="header-user-dropdown-item"
+          data-testid="header-user-dropdown-usage"
+        >
+          <Icon path={mdiChartBar} size={16} />
+          <span>Usage</span>
+          <UsageInlineBadge />
+        </a>
+        <Show when={!sessionStore.enterpriseMode}>
+          <a
+            href="/app/onboarding"
+            class="header-user-dropdown-item"
+            data-testid="header-user-dropdown-onboarding"
+          >
+            <Icon path={mdiRocketLaunchOutline} size={16} />
+            <span>Guided Setup</span>
+          </a>
+          <button
+            type="button"
+            class="header-user-dropdown-item header-user-dropdown-item--danger"
+            data-testid="header-user-dropdown-logout"
+            onClick={() => { window.location.href = '/auth/logout'; }}
+          >
+            <Icon path={mdiLogout} size={16} />
+            <span>Logout</span>
+          </button>
+        </Show>
+      </div>
+    </div>
+  );
+
   return (
-    <header ref={headerRef} class="header" classList={{ 'animate-fadeInUp': headerEntryEnabled(), 'header-with-workspace-mode': !!props.workspaceMode, 'header--profile-sheet-open': profileSheetOpen() }} data-header-fits={headerFits()}>
+    <header ref={headerRef} class="header" classList={{ 'animate-fadeInUp': headerEntryEnabled(), 'header-with-workspace-mode': !!props.workspaceMode }} data-header-fits={headerFits()}>
       <div classList={{ 'header-navigation': !!props.workspaceMode, 'header-navigation--contents': !props.workspaceMode }}>
       {/* Logo */}
       <div
@@ -255,7 +319,6 @@ const Header: Component<HeaderProps> = (props) => {
             type="button"
             ref={userButtonRef}
             class="header-user-menu"
-            classList={{ 'header-user-menu--sheet-open': profileSheetOpen() }}
             data-testid="header-user-menu"
             aria-label="User menu"
             aria-expanded={showUserMenu()}
@@ -271,74 +334,15 @@ const Header: Component<HeaderProps> = (props) => {
               />
             </Show>
           </button>
-          {/* Profile and Guided Setup use plain <a> tags — SolidJS Router's
-              top-level DOM listener intercepts clicks for client-side navigation.
-              No onClick handlers = no touch event race conditions on mobile. */}
           <Show when={showUserMenu()}>
-            <Show when={userMenuPos().sheet}>
-              {/* Embedded frames do not bubble outside clicks to the header document. */}
-              <div class="header-profile-dismiss-surface" data-testid="header-profile-dismiss-surface"
-                aria-hidden="true" onClick={() => setShowUserMenu(false)} />
+            <Show when={profileSheetOpen()} fallback={profileMenu()}>
+              <Portal>
+                {/* Keep the sheet and its shield outside the workspace size container. */}
+                <div class="header-profile-dismiss-surface" data-testid="header-profile-dismiss-surface"
+                  aria-hidden="true" onClick={() => setShowUserMenu(false)} />
+                {profileMenu()}
+              </Portal>
             </Show>
-            <div class="header-user-dropdown header-user-dropdown--profile" data-testid="header-user-dropdown"
-              classList={{ 'header-user-dropdown--sheet': userMenuPos().sheet }}
-              style={{ '--profile-menu-top': `${userMenuPos().top}px`, '--profile-menu-right': `${userMenuPos().right}px` }}>
-              <Show when={props.userName}>{email => (
-                <div class="header-user-email" ref={element => {
-                  setProfileEmail(element);
-                  onCleanup(() => setProfileEmail(current => current === element ? undefined : current));
-                }}><span title={email()}>{email()}</span></div>
-              )}</Show>
-              <div class="header-user-profile-actions" role="group" aria-label="Account actions">
-                <Show when={inProfile('vscode') && props.onVscodeOpen}>{onOpen =>
-                  <button type="button" class="header-user-dropdown-item" onClick={() => { setShowUserMenu(false); onOpen()(); }}>
-                    <Icon path={mdiMicrosoftVisualStudioCode} size={20} /><span>Open editor (VS Code)</span>
-                  </button>}
-                </Show>
-                <Show when={inProfile('operators')}><div ref={setOperatorProfileMount} /></Show>
-                <Show when={inProfile('vault') && props.onVaultOpen}>{onOpen =>
-                  <VaultButton status={props.vaultStatus ?? (props.vaultReady ? 'ready' : 'prewarming')} onOpen={onOpen()} inProfile />}
-                </Show>
-                <Show when={sessionStore.saasMode}>
-                  <a
-                    href="/app/subscribe"
-                    class="header-user-dropdown-item"
-                    data-testid="header-user-dropdown-profile"
-                  >
-                    <Icon path={mdiAccountOutline} size={16} />
-                    <span>Subscription</span>
-                  </a>
-                </Show>
-                <a
-                  href="/app/usage"
-                  class="header-user-dropdown-item"
-                  data-testid="header-user-dropdown-usage"
-                >
-                  <Icon path={mdiChartBar} size={16} />
-                  <span>Usage</span>
-                  <UsageInlineBadge />
-                </a>
-                <Show when={!sessionStore.enterpriseMode}>
-                  <a
-                    href="/app/onboarding"
-                    class="header-user-dropdown-item"
-                    data-testid="header-user-dropdown-onboarding"
-                  >
-                    <Icon path={mdiRocketLaunchOutline} size={16} />
-                    <span>Guided Setup</span>
-                  </a>
-                  <button
-                    type="button"
-                    class="header-user-dropdown-item header-user-dropdown-item--danger"
-                    data-testid="header-user-dropdown-logout"
-                    onClick={() => { window.location.href = '/auth/logout'; }}
-                  >
-                    <Icon path={mdiLogout} size={16} />
-                    <span>Logout</span>
-                  </button>
-                </Show>
-              </div>
-            </div>
           </Show>
         </div>
 

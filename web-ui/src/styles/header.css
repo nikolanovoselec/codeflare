@@ -175,19 +175,10 @@
           position: relative;
         }
 
-        .header.header--profile-sheet-open {
-          z-index: 101;
-        }
-
         .header-profile-dismiss-surface {
           position: fixed;
           inset: 0;
-          z-index: 79;
-        }
-
-        .header-user-menu--sheet-open {
-          position: relative;
-          z-index: 80;
+          z-index: 299;
         }
 
         .header-usage-inline {
@@ -287,6 +278,7 @@
 
         .header-user-dropdown.header-user-dropdown--profile.header-user-dropdown--sheet {
           max-block-size: calc(100dvh - 8px);
+          z-index: 300;
         }
 
         .header-user-dropdown--sheet > .header-user-profile-actions {
