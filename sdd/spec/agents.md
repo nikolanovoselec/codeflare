@@ -2145,15 +2145,15 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Acceptance Criteria:**
 
 1. Opened prompt and saved questionnaire menus fit within the viewport and show readable Message Info. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebMessageActions --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
-2. Available actions remain usable from both menus. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebMessageActions --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
+2. Copy message copies the selected prompt or saved questionnaire text. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebMessageActions --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeHistoryMenus) -->
 
-**Constraints:** Do not reposition triggers or add actions. Preserve ordinary agent menus and standalone Pi Web.
+**Constraints:** Do not reposition triggers or change which actions are available or how they work. Preserve ordinary agent menus and standalone Pi Web.
 
 **Priority:** P2
 
 **Dependencies:** [REQ-AGENT-321](#req-agent-321-vibe-transcript-speaker-presentation)
 
-**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [History menus](../../documentation/lanes/terminal-and-ide.md#vibe-history-menu-check)
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs)
 
 **Status:** Implemented
 
