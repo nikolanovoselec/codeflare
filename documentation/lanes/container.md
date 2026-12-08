@@ -265,13 +265,15 @@ For a stock Pi Web service boot failure ([REQ-AGENT-283 AC3](../../sdd/spec/agen
 
 Shutdown-caused cancellation does not emit this warning. Other errors that reach the boot failure handler are logged even during shutdown. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices -->
 
-On successful service boot, `[pi-web] service boot timing` reports cumulative milliseconds to child launch, observed gateway and daemon listen markers, pair health, package listing, and readiness ([REQ-AGENT-283 AC5](../../sdd/spec/agents.md#req-agent-283-initial-chat-service-recovery)). <!-- @impl: host/src/pi-web-services.ts::createPiWebServices -->
+Host starts ordinary health probes for up to 30 seconds from child launch. A transient transport failure permits another probe within a 60-second hard cap. These limits apply to probing, not to the entire resume ([REQ-AGENT-283 AC8](../../sdd/spec/agents.md#req-agent-283-initial-chat-service-recovery)). <!-- @impl: host/src/pi-web-services.ts::createPiWebServices -->
 
-`gatewayListenMs` and `sessiondListenMs` measure when Host received the stock listen markers, not the exact bind times. Missing markers are `null` and do not affect startup. Host does not log child output. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices -->
+`[pi-web] service boot timing` reports cumulative time to child launch, daemon config and provider bootstrap milestones, listener observations, pair health, package listing, and readiness. It records the first and last health outcomes. On failure it also reports cleanup duration and whether both processes exited ([REQ-AGENT-283 AC5](../../sdd/spec/agents.md#req-agent-283-initial-chat-service-recovery)). <!-- @impl: host/src/pi-web-services.ts::createPiWebServices -->
+
+Stock milestone times reflect when Host observed the markers. Missing milestones are `null` and do not affect startup. Use the same container instance and UTC window to correlate these records with the resume. <!-- @impl: host/src/pi-web-services.ts::createPiWebServices -->
 
 On successful writer confirmation, `[pi-web] Chat open timing` separates service wait, project/workspace setup, URL to admission, and admission to writer confirmation ([REQ-AGENT-283 AC6](../../sdd/spec/agents.md#req-agent-283-initial-chat-service-recovery)). Admission means the Host accepts the first qualifying startup request, not that the browser loaded the iframe. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime -->
 
-Without observed admission, the last two durations are null, not zero. The `handoff` leg’s [packaged smoke timing checks](../../scripts/ci/smoke-pi-web-host-handoff.mjs#L509-L519) verify the admitted case only. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime -->
+The same record reports time from admission to Pi’s `session_start` and `resources_discover` hooks. Missing milestones are `null`. These are points on the same timeline; do not add them to writer confirmation or overlapping transcript timings. <!-- @impl: host/src/pi-web-runtime.ts::createPiWebRuntime -->
 
 For the first admitted transcript snapshot on each Chat attachment, `[pi-web] initial transcript timing` reports milliseconds from arrival at the Host proxy to dispatch, receipt inside stock sessiond, stock response headers, and request completion or cancellation. A missing milestone is null. Host consumes the private receipt timestamp without forwarding it to the browser. Compare these milestones with the writer receipt and browser timings to isolate the wait. <!-- @impl: host/src/pi-web-proxy.ts::createPiWebProxy -->
 

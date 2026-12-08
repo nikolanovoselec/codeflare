@@ -14,6 +14,8 @@ interface NativeReceipt extends PiTranscript {
   ticket?: string;
   idle: boolean;
   promptRenderedAt?: number;
+  sessionStartedAt?: number;
+  resourcesReadyAt?: number;
   stopRequested?: string;
   releaseReady?: string;
   released?: boolean;
@@ -385,10 +387,18 @@ export function createPiWebRuntime(options: {
       chatWriter = confirmed;
       chatReady = true;
       const attachedAt = chatAttachedAt;
+      // Only report milestones from this attachment, not an earlier writer or reload.
+      const writerMilestoneMs = (timestamp: number | undefined) => {
+        if (attachedAt === undefined || timestamp === undefined) return null;
+        const at = timestamp - performance.timeOrigin;
+        return at >= attachedAt && at <= writerConfirmedAt ? Math.round(at - attachedAt) : null;
+      };
       console.info(`[pi-web] Chat open timing ${JSON.stringify({
         serviceWaitMs: Math.round(servicesReadyAt - startedAt),
         projectWorkspaceMs: Math.round(urlPublishedAt - servicesReadyAt),
         frameAdmissionMs: attachedAt === undefined ? null : Math.round(attachedAt - urlPublishedAt),
+        writerSessionStartMs: writerMilestoneMs(confirmed.sessionStartedAt),
+        writerResourcesReadyMs: writerMilestoneMs(confirmed.resourcesReadyAt),
         writerReceiptMs: attachedAt === undefined ? null : Math.round(writerConfirmedAt - attachedAt),
       })}`);
       return true;

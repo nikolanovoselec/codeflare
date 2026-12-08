@@ -849,12 +849,12 @@ export default function (pi) {
     await verifyWorkflowState();
     console.info = info;
     globalThis.fetch = nativeFetch;
-    const timings = (name, fields, missingField) => {
+    const timings = (name, fields, missingField, extraFields = []) => {
       const prefix = `[pi-web] ${name} `;
       const rows = startupLogs.filter(line => line.startsWith(prefix));
       assert.equal(rows.length >= 1, true, `record ${name}`);
       const record = JSON.parse(rows.at(-1).slice(prefix.length));
-      assert.deepEqual(Object.keys(record).sort(), [...fields].sort(), 'timing record contains only bounded milestones');
+      assert.deepEqual(Object.keys(record).sort(), [...fields, ...extraFields].sort(), 'timing record contains only bounded milestones');
       for (const key of fields) {
         if (key === missingField) assert.equal(record[key], null, 'discarding the gateway marker must not block startup');
         else assert.ok(Number.isSafeInteger(record[key]) && record[key] >= 0, key);
@@ -863,7 +863,12 @@ export default function (pi) {
     };
     function verifyStockListenTimings() {
       const services = timings('service boot timing', ['launchMs', 'gatewayListenMs', 'sessiondListenMs', 'healthyMs', 'listedMs', 'readyMs'],
-        ambiguous ? 'gatewayListenMs' : undefined);
+        ambiguous ? 'gatewayListenMs' : undefined, ['sessiondConfigMs', 'sessiondProvidersMs', 'firstHealth', 'lastHealth']);
+      assert.ok(services.sessiondConfigMs > 0 && services.sessiondConfigMs <= services.sessiondListenMs);
+      if (services.sessiondProvidersMs !== null) assert.ok(services.sessiondConfigMs <= services.sessiondProvidersMs
+        && services.sessiondProvidersMs <= services.sessiondListenMs);
+      assert.equal(services.lastHealth.outcome, 'healthy');
+      assert.ok(services.firstHealth.elapsedMs <= services.lastHealth.elapsedMs && services.lastHealth.elapsedMs <= services.healthyMs);
       assert.ok(services.launchMs <= services.healthyMs && services.healthyMs <= services.listedMs && services.listedMs <= services.readyMs);
       if (!ambiguous) assert.ok(services.gatewayListenMs > 0 && services.gatewayListenMs <= services.readyMs, 'observe the stock gateway listen marker');
       assert.ok(services.sessiondListenMs > 0 && services.sessiondListenMs <= services.readyMs, 'observe the stock daemon listen marker');
@@ -872,7 +877,10 @@ export default function (pi) {
         'the package-list milestone, not pair health, must include the controlled response wait');
     }
     verifyStockListenTimings();
-    const chatTiming = timings('Chat open timing', ['serviceWaitMs', 'projectWorkspaceMs', 'frameAdmissionMs', 'writerReceiptMs']);
+    const chatTiming = timings('Chat open timing', ['serviceWaitMs', 'projectWorkspaceMs', 'frameAdmissionMs', 'writerReceiptMs',
+      'writerSessionStartMs', 'writerResourcesReadyMs']);
+    assert.ok(chatTiming.writerSessionStartMs <= chatTiming.writerResourcesReadyMs
+      && chatTiming.writerResourcesReadyMs <= chatTiming.writerReceiptMs);
     assert.equal(startupLogs.filter(line => line.startsWith('[pi-web] initial transcript timing ')).length, 1);
     const snapshotTiming = timings('initial transcript timing', ['dispatchMs', 'stockReceivedMs', 'headersMs', 'finishedMs'],
       ambiguous ? 'stockReceivedMs' : undefined);

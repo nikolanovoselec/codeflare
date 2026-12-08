@@ -2686,13 +2686,23 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             const popup = `(${menu})?.shadowRoot?.querySelector('#actions:popover-open')`;
             if (!await page(`Boolean(${popup})`)) await press(trigger, { scrolled: true });
             await until(label + ' menu is open before scrolling', () => page(`Boolean(${popup})`), Boolean);
-            assert.ok(await page(`(() => {
+            const scrollTrigger = clipped => page(`(() => {
               const transcript = (${view}).shadowRoot.querySelector('.chat');
               const button = ${trigger};
               const bottom = transcript.getBoundingClientRect().bottom;
-              transcript.scrollTop += button.getBoundingClientRect().top - bottom - 8;
-              return button.getBoundingClientRect().top > bottom;
-            })()`), label + ' fixture scrolls the open menu trigger below the transcript');
+              const box = button.getBoundingClientRect();
+              transcript.scrollTop += box.top - bottom + (${clipped} ? box.height / 2 : -8);
+              const moved = button.getBoundingClientRect();
+              return ${clipped} ? moved.top < bottom && moved.bottom > bottom : moved.top > bottom;
+            })()`);
+            assert.ok(await scrollTrigger(true), label + ' fixture partially clips the open menu trigger');
+            await afterRender();
+            assert.ok(await page(`(() => {
+              const popup = ${popup};
+              const composer = (${workflowEditor})?.getBoundingClientRect();
+              return Boolean(popup && composer && popup.getBoundingClientRect().bottom <= composer.top + 1);
+            })()`), label + ' menu stays open and clear of the composer while the trigger is partly visible');
+            assert.ok(await scrollTrigger(false), label + ' fixture scrolls the trigger below the transcript');
             await until(label + ' menu closes at the transcript edge', () => page(`!(${popup})
               && (${trigger})?.getAttribute('aria-expanded') === 'false'`), Boolean);
           } else if (await page(`(${trigger})?.getAttribute('aria-expanded') === 'true'`)) await press(trigger);

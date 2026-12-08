@@ -159,7 +159,7 @@ function patchPiWebMessageActions(source) {
     [placement, 'options:document.documentElement.hasAttribute(`data-codeflare-vibe-events`)&&' + conversationMenu + '?'
       + '{placement:' + userSide + '?(getComputedStyle(this.trigger).direction===`rtl`?`below-end`:`below-start`):`inline-start-end`,'
       + 'codeflareAbove:!0,padding:8,keepOpen:()=>{const clip=this.closest(`.chat`)?.getBoundingClientRect();'
-      + 'const button=this.trigger.getBoundingClientRect();return !!clip&&button.bottom>clip.top&&button.bottom<=clip.bottom+1}}:'
+      + 'const button=this.trigger.getBoundingClientRect();return !!clip&&button.bottom>clip.top&&button.top<clip.bottom}}:'
       + placement.slice('options:'.length)],
     [refresh, 'if(!C8(e.anchor)||!e.panel.isConnected||e.options?.keepOpen?.()===!1){this.close();return}'],
     [show, 'T8.push(this),this.refresh();if(this.current!==e)return;let c='],
