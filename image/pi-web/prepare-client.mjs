@@ -141,6 +141,14 @@ function patchPiWebActivityPresentation(source) {
   ]);
 }
 
+function patchPiWebMessageActions(source) {
+  // Stock opens this popover inline-start, which leaves no usable width at Vibe's left gutter.
+  const placement = 'options:{placement:`inline-start-end`,padding:8}';
+  const userSide = 'this.closest(`article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire))`)';
+  return replaceReviewed(source, [[placement, 'options:{placement:document.documentElement.hasAttribute(`data-codeflare-vibe-events`)&&'
+    + userSide + '?(getComputedStyle(this.trigger).direction===`rtl`?`below-end`:`below-start`):`inline-start-end`,padding:8}']]);
+}
+
 function patchPiWebFilesChevron(source) {
   // While the pane is closed, the derived split state stays false on resize.
   // The tabs still need the raw desktop breakpoint to render the expand button.
@@ -367,7 +375,7 @@ const updateHistory = 'updated(e){const handoff=this.codeflarePendingHandoff;';
 const notifyHistory = updateHistory + 'if(e.has(`historyReady`)||e.has(`sessionId`))this.dispatchEvent(new Event(`codeflare-transcript-readiness`,{bubbles:!0,composed:!0}));';
 const chromePatched = [patchPiWebModelPicker, patchPiWebUserText, patchPiWebDialogDismissal,
   patchPiWebManualAnswerHandoff, patchPiWebFilesChevron, patchPiWebStartupDiscovery, patchPiWebStartupReads,
-  patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebActivityPresentation, patchPiWebNavigationDiagnostics].reduce((asset, patch) => patch(asset), source);
+  patchPiWebSnapshotRecovery, patchPiWebReviewTriage, patchPiWebQuestionnaire, patchPiWebActivityPresentation, patchPiWebNavigationDiagnostics, patchPiWebMessageActions].reduce((asset, patch) => patch(asset), source);
 const patched = replaceReviewed(chromePatched, [[readiness, reflectedReadiness], [updateHistory, notifyHistory]]);
 function patchPiWebStartupDocument(documentSource) {
   const entrypoints = assetNames.filter(name => /^index-[\w-]+\.js$/.test(name));

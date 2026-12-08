@@ -188,17 +188,29 @@ try {
       }
     }
 
-    const messageActions = userRow.querySelector('pi-message-actions-menu');
-    await messageActions.updateComplete;
-    const trigger = messageActions.shadowRoot.querySelector('button[aria-controls="actions"]');
-    trigger.click();
-    await messageActions.updateComplete;
-    const popup = messageActions.shadowRoot.querySelector('#actions');
-    for (let frame = 0; frame < 20 && !popup.matches(':popover-open'); frame++) await new Promise(requestAnimationFrame);
-    if (!popup.matches(':popover-open')) throw Error('Message actions must open');
-    assertTextSize(userRow.querySelector('.msg-meta-details'), 'expanded Message Info');
-    trigger.click();
-    await messageActions.updateComplete;
+    async function checkUserMenuPopup(row) {
+      const menu = row.querySelector('pi-message-actions-menu');
+      await menu.updateComplete;
+      const trigger = menu.shadowRoot.querySelector('button[aria-controls="actions"]');
+      const popup = menu.shadowRoot.querySelector('#actions');
+      trigger.click();
+      try {
+        await menu.updateComplete;
+        for (let frame = 0; frame < 20 && !popup.matches(':popover-open'); frame++) await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        const box = popup.getBoundingClientRect();
+        const info = row.querySelector('.msg-meta-details');
+        if (!popup.matches(':popover-open') || box.width <= trigger.getBoundingClientRect().width || box.height <= 0
+            || box.left < -1 || box.right > innerWidth + 1 || box.top < -1 || box.bottom > innerHeight + 1
+            || popup.scrollWidth > popup.clientWidth + 1 || !info?.checkVisibility()) {
+          throw Error('User-side message actions must open with readable content inside the viewport');
+        }
+        assertTextSize(info, 'expanded Message Info');
+      } finally {
+        trigger.click();
+        await menu.updateComplete;
+      }
+    }
     chat.messages = [line('user', 'text', 'A long prompt that should wrap without widening the conversation. '.repeat(16)),
       { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Grouped activity' }, { type: 'text', text: '# Reply after activity' }] }];
     chat.messageTotal = chat.messages.length;
@@ -326,6 +338,7 @@ try {
       const p = prompt.getBoundingClientRect(), a = activity.getBoundingClientRect(), r = reply.getBoundingClientRect();
       const menuBounds = row => row.querySelector('pi-message-actions-menu').getBoundingClientRect();
       const userMenu = menuBounds(prompt), agentMenu = menuBounds(reply);
+      await checkUserMenuPopup(prompt);
       if (userMenu.right > prompt.querySelector('formatted-text').getBoundingClientRect().left
           || userMenu.left > p.left + 20 || agentMenu.right < r.right - 20
           || agentMenu.left < reply.querySelector('formatted-text').getBoundingClientRect().right
@@ -361,6 +374,8 @@ try {
       await chat.updateComplete;
       const [first, saved, last] = root.querySelectorAll('article[data-speaker]');
       const [above, below] = root.querySelectorAll('details.event-group');
+      chat.style.inlineSize = '390px';
+      await checkUserMenuPopup(saved);
       const bounds = node => node.getBoundingClientRect();
       const gaps = [bounds(above).top - bounds(first).bottom, bounds(saved).top - bounds(above).bottom,
         bounds(below).top - bounds(saved).bottom, bounds(last).top - bounds(below).bottom];
@@ -370,32 +385,31 @@ try {
       document.documentElement.setAttribute('data-codeflare-events-hidden', '');
       const prompt = text => line('user', 'text', text);
       const system = line('system', 'text', 'Hidden system row');
-      for (const [label, rows] of [
-        ['direct prompts', [prompt('First'), prompt('Second')]],
-        ['prompts around system and Events', [prompt('First'), tool, system, tool, prompt('Second')]],
-        ['prompt to questionnaire around hidden rows', [prompt('First'), system, tool, system, questionnaire]],
-        ['agent reply interrupts adjacency', [prompt('First'), system, line('assistant', 'text', 'Reply'), questionnaire]],
+      const replyTo = text => line('assistant', 'text', text);
+      chat.style.inlineSize = '390px';
+      for (const [label, rows, expected] of [
+        ['direct prompts', [prompt('First'), prompt('Second')], [3]],
+        ['prompts around system and Events', [prompt('First'), tool, system, tool, prompt('Second')], [3]],
+        ['prompt to questionnaire around hidden rows', [prompt('First'), system, tool, system, questionnaire], [3]],
+        ['questionnaire to prompt', [questionnaire, prompt('Next')], [3]],
+        ['questionnaire between direct replies', [replyTo('Before'), questionnaire, replyTo('After')], [8, 8]],
+        ['questionnaire between replies across hidden rows', [replyTo('Before'), system, tool, questionnaire,
+          tool, system, replyTo('After')], [8, 8]],
+        ['prompt between replies across hidden rows', [replyTo('Before'), system, tool, prompt('Beginner'),
+          tool, system, replyTo('After')], [8, 8]],
       ]) {
         chat.messages = rows;
         await chat.updateComplete;
         const visible = [...root.querySelectorAll('.chat > .msg')].filter(row => row.checkVisibility());
-        const interrupted = label.startsWith('agent');
-        const last = visible.at(-1), previous = visible.at(-2);
-        const gap = bounds(last).top - bounds(previous).bottom;
-        const style = getComputedStyle(last);
-        if (visible.length !== (interrupted ? 3 : 2) || Math.abs(gap - (interrupted ? 0 : 3)) > 0.1
-            || parseFloat(style.borderBlockStartWidth) !== 0 || parseFloat(getComputedStyle(previous).borderBlockEndWidth) !== 0) {
-          throw Error(label + ' must preserve the expected empty spacing; observed ' + gap + 'px');
-        }
-      }
-      chat.style.inlineSize = '390px';
-      chat.messages = [line('assistant', 'text', 'Previous reply'), system, tool, prompt('Beginner'),
-        tool, system, line('assistant', 'text', 'Next reply')];
-      await chat.updateComplete;
-      const [before, middle, after] = [...root.querySelectorAll('.chat > .msg')].filter(row => row.checkVisibility());
-      if (Math.abs(bounds(middle).top - bounds(before).bottom - 8) > 0.1
-          || Math.abs(bounds(after).top - bounds(middle).bottom - 8) > 0.1) {
-        throw Error('Visible ordinary speaker transitions need an 8px gap in both directions');
+        if (visible.length !== expected.length + 1) throw Error(label + ': unexpected visible row count');
+        expected.forEach((spacing, i) => {
+          const before = visible[i], after = visible[i + 1];
+          const gap = bounds(after).top - bounds(before).bottom;
+          if (Math.abs(gap - spacing) > 0.1 || parseFloat(getComputedStyle(before).borderBlockEndWidth) !== 0
+              || parseFloat(getComputedStyle(after).borderBlockStartWidth) !== 0) {
+            throw Error(label + ': expected a divider-free ' + spacing + 'px gap, observed ' + gap + 'px');
+          }
+        });
       }
     } finally {
       document.documentElement.removeAttribute('data-codeflare-events-hidden');

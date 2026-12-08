@@ -275,8 +275,8 @@ export function observeUserRowSpacing(root) {
       else if (row.matches('article[data-speaker="assistant"]')) speaker = 'assistant';
       const userSide = role => role === 'user' || role === 'questionnaire';
       row.toggleAttribute(marker, userSide(speaker) && userSide(previous));
-      row.toggleAttribute(transition, (speaker === 'user' && previous === 'assistant')
-        || (speaker === 'assistant' && previous === 'user'));
+      row.toggleAttribute(transition, (userSide(speaker) && previous === 'assistant')
+        || (speaker === 'assistant' && userSide(previous)));
       previous = speaker;
     }
   };

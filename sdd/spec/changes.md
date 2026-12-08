@@ -4,6 +4,11 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-08: Vibe history menus and saved questionnaire spacing
+
+- [Prompt and saved questionnaire menus](agents.md#req-agent-321-vibe-transcript-speaker-presentation) open inside the visible viewport instead of toward the outside edge.
+- With Events hidden, [saved questionnaires and adjacent agent replies](agents.md#req-agent-321-vibe-transcript-speaker-presentation) have the same 8 px gap as prompt-to-reply transitions.
+
 ## 2026-12-08: Vibe failure diagnostics
 
 - [Vibe proxy and browser failure diagnostics](agents.md#req-agent-328-vibe-failure-diagnostics) make navigation failures traceable in Cloudflare logs without changing notifications.
