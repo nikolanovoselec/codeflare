@@ -103,7 +103,7 @@ function patchPiWebActivityPresentation(source) {
   return replaceReviewed(source, [
     [collapsed, collapsed.replace('return ', 'return (' + embedded + ')!==')],
     [setCollapsed, setCollapsed.replace(';e?', ';((' + embedded + ')!==e)?')],
-    [count, `e7(a.map(e=>e.message),${embedded}&&!s?e=>b.list(Object.entries(e.roles).map(([role,count])=>W.t(\`roleCount\`,{role,count}))):H5)`],
+    [count, `e7(a.map(e=>e.message),${embedded}&&!s?e=>e.kind===\`events\`?b.list(Object.entries(e.roles).map(([role,count])=>W.t(\`roleCount\`,{role,count}))):H5(e):H5)`],
   ]);
 }
 

@@ -1770,6 +1770,30 @@ Manually review managed guidance/projection and fresh-context instruction respon
 Evaluate the existing mixed Impeccable suite by assertion body: launcher input/output/status preservation and fail-before-mutation cases exercise runtime behavior; policy wording checks do not. Exact canonical-constitution inclusion can establish its named generated-artifact contract, but not agent compliance, routing quality or design quality. [REQ-AGENT-137](../../sdd/spec/agents.md#req-agent-137-design-skill-review-boundary) acknowledges existing wording/inventory checks without treating them as routing, output or aesthetic evidence.
 
 
+For managed Impeccable update suppression ([REQ-AGENT-181 AC6](../../sdd/spec/agents.md#req-agent-181-design-specialist-compatibility)), the launcher probe checks delivery of the opt-out. The [pinned engine](https://github.com/pbakaus/impeccable/blob/b49177d32788f2dc585c42831d845dacf1ebed2c/crates/context/src/context_cli.rs#L781-L816) returns before fetching the version, reading the cache, or building a notice when that opt-out is set.
+
+In an image with the managed launcher and pinned binary, use a temporary directory to test a cached newer release. Run from the repository root:
+
+```sh
+launcher="$PWD/preseed/agents/pi/skills/impeccable/scripts/impeccable"
+work=$(mktemp -d)
+(
+  cd "$work" || exit 1
+  printf '{"lastCheck":%s000,"latestVersion":"999.0.0"}\n' "$(date +%s)" > baseline.json
+  cp baseline.json update.json
+  IMPECCABLE_UPDATE_CACHE="$work/update.json" "$launcher" context > output &&
+    grep -q '^RESOLVED_CONTEXT:' output &&
+    ! grep -q 'UPDATE_AVAILABLE' output &&
+    cmp baseline.json update.json
+)
+result=$?
+rm -rf -- "$work"
+test "$result" -eq 0
+```
+
+Expect normal context, no update notice, and an unchanged cache. This probe does not test unrelated account or network operations.
+
+
 
 | Contract | Action | Required observation |
 |---|---|---|

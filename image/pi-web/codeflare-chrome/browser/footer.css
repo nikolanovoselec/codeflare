@@ -92,11 +92,11 @@
   display: none;
 }
 
-:host(chat-view) details.event-group:not([open]) {
+:host-context(html[data-codeflare-vibe-events]) details.event-group:not([open]) {
   --ui-transcript-bg: transparent;
 }
 
-:host(chat-view) details.event-group:not([open]) > summary {
+:host-context(html[data-codeflare-vibe-events]) details.event-group:not([open]) > summary {
   width: fit-content;
   max-width: calc(100% - 24px);
   min-height: 28px;
@@ -109,19 +109,19 @@
   cursor: pointer;
 }
 
-:host(chat-view) details.event-group:not([open]) > summary:focus-visible {
+:host-context(html[data-codeflare-vibe-events]) details.event-group:not([open]) > summary:focus-visible {
   outline: 2px solid var(--codeflare-prompt-focus, var(--pi-accent));
   outline-offset: 2px;
 }
 
-:host(chat-view) details.event-group:not([open]) > summary .label {
+:host-context(html[data-codeflare-vibe-events]) details.event-group:not([open]) > summary .label {
   flex: none;
   color: var(--pi-text);
   font-weight: 600;
   text-transform: capitalize;
 }
 
-:host(chat-view) details.event-group:not([open]) > summary > span:not(.label) {
+:host-context(html[data-codeflare-vibe-events]) details.event-group:not([open]) > summary > span:not(.label) {
   color: var(--pi-text-secondary);
 }
 

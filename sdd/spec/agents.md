@@ -2135,17 +2135,17 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Acceptance Criteria:**
 
-1. Events start hidden in embedded Vibe. The Events button toggles them in place, shows the selected accent background only when on, and sits immediately left of the Files chevron or at the right edge when the chevron is absent. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateEventsToggle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventsToggle) -->
-2. A collapsed Events group uses a compact outlined disclosure with a visible label and chevron. Expanded groups and the running-tool label keep their existing appearance. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group:not([open]) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) -->
+1. Events start hidden in embedded Vibe. The header button uses MDI flip-vertical and matches the Todo, Loop, and Goal buttons in its inactive and accented active states. It toggles Events in place, immediately left of the Files chevron or at the right edge when the chevron is absent. <!-- @impl: image/pi-web/codeflare-chrome/browser/index.js::activateEventsToggle --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventsToggle) --> <!-- @manual: documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout -->
+2. A collapsed Events group uses a compact outlined disclosure with a visible label and chevron. <!-- @impl: image/pi-web/codeflare-chrome/browser/footer.css::details.event-group:not([open]) --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeEventBars) -->
 3. Notifications start collapsed in embedded Vibe. The stock disclosure and automatic reveal of newly observed errors still work. <!-- @impl: image/pi-web/prepare-client.mjs::patchPiWebActivityPresentation --> <!-- @test: scripts/ci/smoke-pi-web-system-rows.mjs (verifyVibeNotificationsDefault) -->
 
-**Constraints:** Do not change standalone Pi Web, notification delivery, or stored transcript data.
+**Constraints:** Preserve the [expanded group](#req-agent-321-vibe-transcript-speaker-presentation) and [running-tool badge](#req-agent-322-vibe-text-size) presentation. Do not change standalone Pi Web, notification delivery, or stored transcript data.
 
 **Priority:** P2
 
 **Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
 
-**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs)
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Implemented
 
@@ -5709,9 +5709,11 @@ None.
 4. When Impeccable is installed, implicit discovery remains limited to critique and bounded finishing; new-work methodology requires explicit Impeccable invocation and the selected platform owner retains art direction. <!-- @impl: preseed/agents/claude/skills/design/SKILL.md::Dispatch exactly one owner --> <!-- @impl: preseed/agents/claude/skills/impeccable/SKILL.md::Codeflare routing boundary --> <!-- @manual: Compare thesis-changing redesign, explicit Impeccable new-work, and bounded finishing prompts. -->
 5. `motion-design` implements motion and interaction only after direction exists. <!-- @manual: Request focused motion refinement after selecting a platform-owner direction. -->
 
+6. Managed Impeccable skips automatic update checks and notices without disabling normal design commands. <!-- @impl: scripts/impeccable-launcher.mjs::IMPECCABLE_NO_UPDATE_CHECK = 1 --> <!-- @test: host/__tests__/impeccable-runtime-policy.test.js (REQ-AGENT-181: child receives enforced managed opt-outs) --> <!-- @manual: documentation/lanes/preseed.md#design-guidance-and-routing-review -->
+
 **Constraints:**
 
-- The native Impeccable launcher uses only the reviewed image engine. Runtime install and self-update are refused, and automatic update checks and notices are disabled. <!-- @impl: scripts/impeccable-launcher.mjs::IMPECCABLE_NO_UPDATE_CHECK = 1 --> <!-- @test: host/__tests__/impeccable-runtime-policy.test.js (REQ-AGENT-181: child receives enforced managed opt-outs) -->
+- The native Impeccable launcher uses only the reviewed image engine and refuses runtime install and self-update.
 - Managed dispatch preserves local reports and native inputs/results while disabling automatic report transmission, global-rule sync and Pro dispatch via no-telemetry, no-switch-sync and Pro-off controls. <!-- @impl: scripts/impeccable-launcher.mjs::managedImpeccableLauncher --> <!-- @test: host/__tests__/impeccable-runtime-policy.test.js (REQ-AGENT-181: native launcher uses only the image engine and refuses runtime updates) --> <!-- @test: host/__tests__/impeccable-runtime-policy.test.js (REQ-AGENT-181: managed dispatch preserves local command inputs, output and failure status) -->
 - Boot and successful sync restore executable permissions only for the known Claude and Pi Impeccable launchers. <!-- @impl: entrypoint.sh::repair_hook_exec_bits --> <!-- @test: host/__tests__/entrypoint-hook-exec-bits.test.js (REQ-AGENT-181: native Impeccable launchers remain executable after boot and bisync) -->
 - Bundle refresh preserves runtime ownership under [REQ-AGENT-259](#req-agent-259-reviewed-impeccable-bundle-refresh).
@@ -5726,7 +5728,7 @@ None.
 
 **Dependencies:** [REQ-AGENT-179](#req-agent-179-portable-visual-design-routing), [REQ-AGENT-180](#req-agent-180-portable-frontend-design-authority), [REQ-AGENT-135](#req-agent-135-unsafe-design-preset-exclusion), [REQ-AGENT-194](#req-agent-194-evidence-bound-impeccable-policy)
 
-**Verification:** Automated: [impeccable-runtime-policy.test.js](../../host/__tests__/impeccable-runtime-policy.test.js); Manual: [Design guidance and routing review](../../documentation/lanes/preseed.md#design-guidance-and-routing-review)
+**Verification:** Manual: [Design guidance and routing review](../../documentation/lanes/preseed.md#design-guidance-and-routing-review)
 
 **Status:** Implemented
 

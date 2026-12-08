@@ -261,8 +261,9 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
 
 function activateEventsToggle({ lifetimeSignal }) {
   const shell = document.querySelector('pi-web-app')?.shadowRoot;
-  if (!shell) return;
+  if (!shell || !location.pathname.startsWith('/api/pi-web/')) return;
   const page = document.documentElement;
+  page.setAttribute('data-codeflare-vibe-events', '');
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'ui-button ui-button--icon codeflare-workflow-button codeflare-events-toggle';
@@ -284,10 +285,9 @@ function activateEventsToggle({ lifetimeSignal }) {
   button.addEventListener('click', () => { shown = !shown; render(); }, { signal: lifetimeSignal });
   let tabs;
   const place = () => {
-    const frame = tabs?.querySelector('.mobile-tabs-frame');
-    if (!frame) return;
-    const chevron = frame.querySelector('[data-panel-toggle="workspace"]');
-    if (button.parentNode !== frame || button.nextElementSibling !== chevron) frame.insertBefore(button, chevron);
+    const tabList = tabs?.querySelector('.mobile-tabs-frame > .mobile-tabs');
+    // Insert before the Lit marker for the trailing control, not inside it.
+    if (tabList && tabList.nextSibling !== button) tabList.after(button);
   };
   const tabObserver = new MutationObserver(place);
   const attach = () => {
@@ -311,6 +311,7 @@ function activateEventsToggle({ lifetimeSignal }) {
     tabs?.host.removeAttribute('data-codeflare-events-header');
     button.remove();
     page.removeAttribute('data-codeflare-events-hidden');
+    page.removeAttribute('data-codeflare-vibe-events');
   }, { once: true });
 }
 
