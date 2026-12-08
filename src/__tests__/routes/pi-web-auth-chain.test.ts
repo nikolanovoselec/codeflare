@@ -369,7 +369,7 @@ describe('Pi web Worker proxy (REQ-AGENT-272 AC5)', () => {
       expect(ingress).toHaveLength(1);
       const forwarded = ingress[0].request;
       expect(forwarded.method).toBe('PUT');
-      expect(await forwarded.text()).toBe(body);
+      expect(new Uint8Array(await forwarded.arrayBuffer())).toEqual(new TextEncoder().encode(body));
       expect(forwarded.headers.get(header)).toMatch(/^[a-f0-9-]{36}$/);
       expect(forwarded.headers.get(header)).not.toBe(ATTEMPT);
     } finally { digest.mockRestore(); }

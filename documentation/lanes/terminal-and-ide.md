@@ -395,7 +395,8 @@ If an authorized fixture confirms that a late answer reached Pi, verify the same
 - Within the incident’s authorized scope, join matching browser reports and available Worker, Durable Object, and Host failure records by the opaque log-side `requestId`, never the browser hint. Missing or partial matches leave the unrecorded hops and cause unconfirmed ([REQ-AGENT-328](../../sdd/spec/agents.md#req-agent-328-vibe-failure-diagnostics)).
 - `Pi Web browser failure` is a best-effort report of a recognized navigation fetch rejection, not an observed HTTP status. It cannot reach the logs while the reporting path is unreachable. <!-- @impl: src/routes/pi-web.ts::reportBrowserDiagnostic -->
 - For `Pi Web proxy failure`, `Pi Web private port failure`, and `Pi Web upstream failure`, compare `stage`, `status`, and `transportCode`.
-- Use stage and cause: `stock-response` or a handshake `http-status` describes stock; failures before stock headers may carry a Host-generated status. Neither proves what the browser received. <!-- @impl: host/src/pi-web-proxy.ts::logProxyFailure -->
+- Attribute a Host status to stock only for `http-status` records at `stock-response` or `websocket-handshake`. These records do not prove what the browser received. <!-- @impl: host/src/pi-web-proxy.ts::handle --> <!-- @impl: host/src/pi-web-proxy.ts::upgrade -->
+- The Host can generate its own 503 even at `after-stock-headers`, for example when reading a buffered stock response fails before downstream headers are sent. <!-- @impl: host/src/pi-web-proxy.ts::handle -->
 - For Stop failures other than 503, look for `kind: stop` in general Cloudflare failure logs. Do not expect Stop-specific response headers or replay an unconfirmed Stop.
 - For `Pi Web Stop failed`, use the request ID from the [Stop 503 capture procedure](#check-desktop-and-mobile-layout). The notification bar is unchanged ([REQ-AGENT-318](../../sdd/spec/agents.md#req-agent-318-chat-stop-failure-diagnostics)).
 
