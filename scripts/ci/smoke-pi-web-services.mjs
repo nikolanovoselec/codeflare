@@ -65,6 +65,7 @@ async function verifyColdHealthRecovery({ omitDaemonMarker = false, exhaustBudge
   const timeout = AbortSignal.timeout;
   const deadline = new AbortController();
   let coldProbe = false;
+  let recoveredHealth = false;
   let abortedByDeadline = false;
   const records = [];
   const prefix = '[pi-web] service boot timing ';
@@ -84,12 +85,15 @@ async function verifyColdHealthRecovery({ omitDaemonMarker = false, exhaustBudge
         init.signal.throwIfAborted();
       }
       const response = await fetch(url, init);
-      if (!coldProbe && response.ok && (await response.clone().json()).ok) {
-        // Both children are listening. Return a transient 502 beyond the old cutoff.
-        coldProbe = true;
-        Date.now = () => now() + 31_000;
-        await response.body?.cancel();
-        return Response.json({ error: 'Session daemon unavailable' }, { status: 502 });
+      if (response.ok && (await response.clone().json()).ok) {
+        if (!coldProbe) {
+          // Both children are listening. Return a transient 502 beyond the old cutoff.
+          coldProbe = true;
+          Date.now = () => now() + 31_000;
+          await response.body?.cancel();
+          return Response.json({ error: 'Session daemon unavailable' }, { status: 502 });
+        }
+        recoveredHealth = true;
       }
       return response;
     };
@@ -110,8 +114,7 @@ async function verifyColdHealthRecovery({ omitDaemonMarker = false, exhaustBudge
       return;
     }
     await services.start();
-    assert.ok(coldProbe, 'exercise a cold 502 beyond the old health deadline');
-    assert.equal((await services.request('/api/sessiond/health')).ok, true);
+    assert.ok(recoveredHealth, 'startup must obtain real health after the late 502 before resolving');
     assert.equal(records.length, 1);
     const { sessiondListenMs, gatewayListenMs, readyMs } = records[0];
     if (omitDaemonMarker) assert.equal(sessiondListenMs, null);

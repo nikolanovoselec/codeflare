@@ -8,6 +8,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - [Chat startup](agents.md#req-agent-283-initial-chat-service-recovery) tolerates transient cold health failures without prematurely restarting its services.
 - An open [history menu](agents.md#req-agent-329-vibe-history-menu-usability) closes when its trigger scrolls out of the transcript, keeping the composer clear.
+- Expanded [Events and Live Events headers](agents.md#req-agent-325-vibe-activity-visibility) are opaque so scrolling details cannot show through them.
 
 ## 2026-12-08: Vibe and Profile menu polish
 
