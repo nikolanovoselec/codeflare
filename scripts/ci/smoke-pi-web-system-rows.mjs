@@ -2097,9 +2097,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       && active.color !== 'rgb(18, 52, 86)' && inactive.color !== 'rgb(18, 52, 86)';
   })()`), Boolean);
   const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
-  const press = async expression => {
+  const press = async (expression, { preventScroll = false } = {}) => {
     await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-    assert.ok(await page(`(() => { const button = ${expression}; if (!button?.checkVisibility()) return false; button.focus(); return document.hasFocus() && button.getRootNode().activeElement === button; })()`));
+    assert.ok(await page(`(() => { const button = ${expression}; if (!button?.checkVisibility()) return false; button.focus({ preventScroll: ${preventScroll} }); return document.hasFocus() && button.getRootNode().activeElement === button; })()`));
     // Unlike the custom history-row keydown handler, native buttons need the
     // Enter character event synthesized by CDP from the keydown text.
     await send('Input.dispatchKeyEvent', { type: 'keyDown', ...enter, text: '\r', unmodifiedText: '\r' });
@@ -2617,24 +2617,34 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             chat.messages = ${JSON.stringify(rows)};
             await chat.updateComplete;
             const transcript = chat.shadowRoot.querySelector('.chat');
-            transcript.scrollTop = ${direction
-              ? `transcript.scrollTop + (${trigger}).getBoundingClientRect().top - Math.max(136, transcript.getBoundingClientRect().top + 24)`
-              : 'transcript.scrollHeight'};
+            if (${Boolean(direction)}) {
+              // A scripted scroll alone does not pause follow-tail while the history height changes.
+              transcript.dispatchEvent(new WheelEvent('wheel', { deltaY: -1 }));
+              transcript.scrollTop += (${trigger}).getBoundingClientRect().top - Math.max(136, transcript.getBoundingClientRect().top + 24);
+            } else {
+              transcript.scrollTop = transcript.scrollHeight;
+            }
           })()`);
-          if (direction) {
-            assert.equal(await page(`(() => {
-              const transcript = (${view}).shadowRoot.querySelector('.chat');
-              const button = (${trigger}).getBoundingClientRect();
-              return transcript.scrollTop > 0 && button.top >= transcript.getBoundingClientRect().top
-                && button.top < innerHeight / 3 && button.bottom < transcript.getBoundingClientRect().bottom;
-            })()`), true, label + ' fixture must place the trigger high in scrolled history');
-          }
+          if (direction) await afterRender();
           const placement = () => page(`(() => {
             const button = ${trigger};
             if (!button?.checkVisibility({ visibilityProperty: true })) return null;
             const box = button.getBoundingClientRect();
             // Scrolled replies can keep deferred Markdown while the menu button is ready.
-            if (${kind === 'reply'}) return { left: box.left, top: box.top, direction: getComputedStyle(button).direction };
+            if (${kind === 'reply'}) {
+              if (${Boolean(direction)}) {
+                const transcript = (${view}).shadowRoot.querySelector('.chat');
+                const clip = transcript.getBoundingClientRect();
+                const painted = button.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+                return { left: box.left, top: box.top, direction: getComputedStyle(button).direction,
+                  scrollTop: transcript.scrollTop, button: box.toJSON(), transcript: clip.toJSON(), painted,
+                  ready: painted && transcript.scrollTop > 0 && box.width > 0 && box.height > 0
+                    && box.left >= Math.max(0, clip.left) && box.right <= Math.min(innerWidth, clip.right)
+                    && box.top >= Math.max(0, clip.top) && box.bottom <= Math.min(innerHeight, clip.bottom)
+                    && box.top < innerHeight / 3 };
+              }
+              return { left: box.left, top: box.top, direction: getComputedStyle(button).direction };
+            }
             const row = ${row};
             const reply = (${view}).shadowRoot.querySelector(${JSON.stringify(replySelector)});
             const agent = reply?.querySelector('pi-message-actions-menu');
@@ -2649,37 +2659,49 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
               beforeText: box.right <= text.getBoundingClientRect().left && lines.every(rect => box.right <= rect.left),
               inset: box.left - frame.left, offsetDiff: frame.bottom - box.bottom - (reply.getBoundingClientRect().bottom - agent.getBoundingClientRect().bottom) };
           })()`);
-          const before = await until(label + ' trigger is visible', placement, value => kind === 'reply' ? Boolean(value) : value?.wrapped === true);
+          const before = await until(label + ' trigger is visible', placement,
+            value => direction ? value?.ready === true : kind === 'reply' ? Boolean(value) : value?.wrapped === true);
           if (kind === 'reply') {
             assert.equal(before.direction, expectedDirection, label + ' trigger must inherit the tested direction');
           } else {
             assert.ok(before.inset >= -1 && before.inset <= 20 && before.beforeText && Math.abs(before.offsetDiff) <= 1,
               label + ' trigger must stay in the lower-left gutter');
           }
-          await press(trigger);
+          await press(trigger, { preventScroll: Boolean(direction) });
           await until(label + ' opaque menu above its trigger and clear of the composer', () => page(`(() => {
             const popup = (${menu})?.shadowRoot?.querySelector('#actions:popover-open');
             const panel = (${row})?.querySelector('.msg-actions-panel');
-            if (!popup || getComputedStyle(popup).opacity !== '1'
-                || !panel?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
+            const trigger = ${trigger};
+            const button = trigger?.getBoundingClientRect();
+            const scrollTop = (${view})?.shadowRoot?.querySelector('.chat')?.scrollTop;
+            const expanded = trigger?.getAttribute('aria-expanded');
+            if (!popup || !panel || !button) return { open: Boolean(popup), expanded, scrollTop, button: button?.toJSON() };
             const box = popup.getBoundingClientRect();
-            const button = (${trigger}).getBoundingClientRect();
             const composer = (${workflowEditor})?.getBoundingClientRect();
-            if (!composer?.height || button.bottom > composer.top + 1 || box.height <= 0
-                || box.bottom > Math.min(button.top, composer.top) + 1
-                || box.top < -1 || box.left < -1 || box.right > innerWidth + 1) return false;
+            const opacity = getComputedStyle(popup).opacity;
+            const visible = panel.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+            let expectedEdge, actualEdge;
             if (${kind === 'reply'}) {
               const rtl = ${expectedDirection === 'rtl'};
               const viewport = window.visualViewport;
-              const edge = rtl ? Math.min(button.right, (viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth) - 8)
+              expectedEdge = rtl ? Math.min(button.right, (viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth) - 8)
                 : Math.max(button.left, (viewport?.offsetLeft ?? 0) + 8);
-              if (Math.abs((rtl ? box.left : box.right) - edge) > 1) return false;
+              actualEdge = rtl ? box.left : box.right;
             }
             const pixel = document.createElement('canvas').getContext('2d');
             pixel.fillStyle = getComputedStyle(panel).backgroundColor;
             pixel.fillRect(0, 0, 1, 1);
-            return pixel.getImageData(0, 0, 1, 1).data[3] === 255;
-          })()`), Boolean);
+            const alpha = pixel.getImageData(0, 0, 1, 1).data[3];
+            const checks = {
+              above: box.height > 0 && box.bottom <= button.top + 1,
+              clearOfComposer: Boolean(composer?.height) && button.bottom <= composer.top + 1 && box.bottom <= composer.top + 1,
+              insideViewport: box.top >= -1 && box.left >= -1 && box.right <= innerWidth + 1,
+              inwardEdge: expectedEdge === undefined || Math.abs(actualEdge - expectedEdge) <= 1,
+              opaque: opacity === '1' && visible && alpha === 255,
+            };
+            return { open: true, expanded, checks, box: box.toJSON(), button: button.toJSON(),
+              composer: composer?.toJSON(), scrollTop, expectedEdge, actualEdge, opacity, alpha };
+          })()`), value => value?.checks && Object.values(value.checks).every(Boolean));
           const point = await until(label + ' readable menu and Copy action inside viewport', () => page(`(() => {
             const popup = (${menu})?.shadowRoot?.querySelector('#actions:popover-open');
             const info = (${row})?.querySelector('.msg-meta-details');
