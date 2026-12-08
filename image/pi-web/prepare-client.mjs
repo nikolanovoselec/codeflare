@@ -142,14 +142,19 @@ function patchPiWebActivityPresentation(source) {
 }
 
 function patchPiWebMessageActions(source) {
-  // Use the stock viewport clamp and height limit, but never flip a Vibe
-  // history menu below its trigger where it could cover the composer.
+  // Only conversation-row menus move above the trigger. Keep the existing
+  // horizontal positioning paths, including the stock inward reply edge.
   const placement = 'options:{placement:`inline-start-end`,padding:8}';
+  const conversationMenu = 'this.matches(`article:is([data-speaker="user"], [data-speaker="assistant"], :has(formatted-text.codeflare-questionnaire)) > .message-frame--corner > .message-frame-header > pi-message-actions-menu`)';
   const userSide = 'this.closest(`article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire))`)';
-  const alignLeft = '(' + userSide + '!==null)!==(getComputedStyle(this.trigger).direction===`rtl`)';
+  const sideHeight = 'g[`max-height`]=p(u-c),i?g.left';
+  const sideTop = 'g.top=p(f(r.bottom-(n?.getBoundingClientRect().height??0),c,u-(n?.getBoundingClientRect().height??0))),g}';
   return replaceReviewed(source, [
-    [placement, 'options:document.documentElement.hasAttribute(`data-codeflare-vibe-events`)?'
-      + '{placement:(' + alignLeft + ')?`below-start`:`below-end`,codeflareAbove:!0,padding:8}:' + placement.slice('options:'.length)],
+    [placement, 'options:document.documentElement.hasAttribute(`data-codeflare-vibe-events`)&&' + conversationMenu + '?'
+      + '{placement:' + userSide + '?(getComputedStyle(this.trigger).direction===`rtl`?`below-end`:`below-start`):`inline-start-end`,'
+      + 'codeflareAbove:!0,padding:8}:' + placement.slice('options:'.length)],
+    [sideHeight, 'g[`max-height`]=p(t.codeflareAbove?Math.max(0,m-c-d):u-c),i?g.left'],
+    [sideTop, 't.codeflareAbove?g.bottom=p(window.innerHeight-m+d):' + sideTop],
     ['oe=re||ne<ae&&_>ne;', 'oe=t.codeflareAbove||re||ne<ae&&_>ne;'],
   ]);
 }

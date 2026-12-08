@@ -2573,6 +2573,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     const promptText = `History prompt: ${wrappedText}`;
     const questionnaireText = `Questionnaire: ${wrappedText}`;
     const replyText = 'History reply fixture';
+    const originalDirection = await page(`(${view}).getAttribute('dir')`);
     const replySelector = 'article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire))';
     await page(`(() => {
       const clipboard = navigator.clipboard;
@@ -2597,20 +2598,36 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           ['questionnaire', 'article:has(formatted-text.codeflare-questionnaire)', questionnaireText, 'assistant', true],
           ['reply', replySelector, replyText, 'assistant', false],
         ];
-        for (const [kind, selector, expected] of history) {
-          const rows = [...history.filter(([type]) => type !== kind), history.find(([type]) => type === kind)]
-            .map(([, , text, role, codeflareQuestionnaire]) => ({ role, parts: [{ type: 'text', text, codeflareQuestionnaire }] }));
-          await page(`(async () => {
-            const chat = ${view};
-            chat.messages = ${JSON.stringify(rows)};
-            await chat.updateComplete;
-            const transcript = chat.shadowRoot.querySelector('.chat');
-            transcript.scrollTop = transcript.scrollHeight;
-          })()`);
-          const label = width + 'px ' + kind;
+        const cases = [...history.map(([kind, selector, text]) => ({ kind, selector, text })),
+          ...['ltr', 'rtl'].map(direction => ({ kind: 'reply', selector: replySelector, text: replyText, direction }))];
+        for (const { kind, selector, text: expected, direction } of cases) {
+          const toMessage = ([, , text, role, codeflareQuestionnaire]) => ({ role, parts: [{ type: 'text', text, codeflareQuestionnaire }] });
+          const target = history.find(([type]) => type === kind);
+          const filler = { role: 'user', parts: [{ type: 'text', text: wrappedText.repeat(12) }] };
+          const rows = direction ? [filler, toMessage(target), filler]
+            : [...history.filter(([type]) => type !== kind), target].map(toMessage);
+          const label = width + 'px ' + (direction ? 'scrolled ' + direction + ' reply' : 'latest ' + kind);
           const row = `${view}?.shadowRoot?.querySelector(${JSON.stringify(selector)})`;
           const menu = `(${row})?.querySelector('pi-message-actions-menu')`;
           const trigger = `(${menu})?.shadowRoot?.querySelector('button[aria-controls="actions"]')`;
+          await page(`(async () => {
+            const chat = ${view};
+            chat.setAttribute('dir', ${JSON.stringify(direction ?? 'ltr')});
+            chat.messages = ${JSON.stringify(rows)};
+            await chat.updateComplete;
+            const transcript = chat.shadowRoot.querySelector('.chat');
+            transcript.scrollTop = ${direction
+              ? `transcript.scrollTop + (${trigger}).getBoundingClientRect().top - Math.max(136, transcript.getBoundingClientRect().top + 24)`
+              : 'transcript.scrollHeight'};
+          })()`);
+          if (direction) {
+            assert.equal(await page(`(() => {
+              const transcript = (${view}).shadowRoot.querySelector('.chat');
+              const button = (${trigger}).getBoundingClientRect();
+              return transcript.scrollTop > 0 && button.top >= transcript.getBoundingClientRect().top
+                && button.top < innerHeight / 3 && button.bottom < transcript.getBoundingClientRect().bottom;
+            })()`), true, label + ' fixture must place the trigger high in scrolled history');
+          }
           const placement = () => page(`(() => {
             const row = ${row}, button = ${trigger};
             const reply = (${view}).shadowRoot.querySelector(${JSON.stringify(replySelector)});
@@ -2632,7 +2649,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
               label + ' trigger must stay in the lower-left gutter');
           }
           await press(trigger);
-          await until(label + ' opaque menu above the latest trigger and clear of the composer', () => page(`(() => {
+          await until(label + ' opaque menu above its trigger and clear of the composer', () => page(`(() => {
             const popup = (${menu})?.shadowRoot?.querySelector('#actions:popover-open');
             const panel = (${row})?.querySelector('.msg-actions-panel');
             if (!popup || getComputedStyle(popup).opacity !== '1'
@@ -2643,15 +2660,18 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             if (!composer?.height || button.bottom > composer.top + 1 || box.height <= 0
                 || box.bottom > Math.min(button.top, composer.top) + 1
                 || box.top < -1 || box.left < -1 || box.right > innerWidth + 1) return false;
+            if (${kind === 'reply'}) {
+              const rtl = getComputedStyle(${trigger}).direction === 'rtl';
+              const viewport = window.visualViewport;
+              const edge = rtl ? Math.min(button.right, (viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth) - 8)
+                : Math.max(button.left, (viewport?.offsetLeft ?? 0) + 8);
+              if (Math.abs((rtl ? box.left : box.right) - edge) > 1) return false;
+            }
             const pixel = document.createElement('canvas').getContext('2d');
             pixel.fillStyle = getComputedStyle(panel).backgroundColor;
             pixel.fillRect(0, 0, 1, 1);
             return pixel.getImageData(0, 0, 1, 1).data[3] === 255;
           })()`), Boolean);
-          if (kind === 'reply') {
-            await press(trigger);
-            continue;
-          }
           const point = await until(label + ' readable menu and Copy action inside viewport', () => page(`(() => {
             const popup = (${menu})?.shadowRoot?.querySelector('#actions:popover-open');
             const info = (${row})?.querySelector('.msg-meta-details');
@@ -2678,7 +2698,13 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         }
       }
     } finally {
-      await page('window.restoreFixtureClipboard()');
+      await page(`(() => {
+        const chat = ${view};
+        const direction = ${JSON.stringify(originalDirection)};
+        if (direction === null) chat?.removeAttribute('dir');
+        else chat?.setAttribute('dir', direction);
+        window.restoreFixtureClipboard();
+      })()`);
       await send('Emulation.setDeviceMetricsOverride', { width: 1198, height: 650, deviceScaleFactor: 1, mobile: false });
     }
   }
