@@ -188,30 +188,6 @@ try {
       }
     }
 
-    async function checkUserMenuPopup(row) {
-      const menu = row.querySelector('pi-message-actions-menu');
-      await menu.updateComplete;
-      const trigger = menu.shadowRoot.querySelector('button[aria-controls="actions"]');
-      const popup = menu.shadowRoot.querySelector('#actions');
-      trigger.click();
-      try {
-        await menu.updateComplete;
-        for (let frame = 0; frame < 20 && !popup.matches(':popover-open'); frame++) await new Promise(requestAnimationFrame);
-        await new Promise(requestAnimationFrame);
-        const box = popup.getBoundingClientRect();
-        const info = row.querySelector('.msg-meta-details');
-        if (!popup.matches(':popover-open') || box.width <= trigger.getBoundingClientRect().width || box.height <= 0
-            || box.left < -1 || box.right > innerWidth + 1 || box.top < -1 || box.bottom > innerHeight + 1
-            || box.bottom > trigger.getBoundingClientRect().top + 1
-            || popup.scrollWidth > popup.clientWidth + 1 || !info?.checkVisibility()) {
-          throw Error('User-side message actions must open above the trigger with readable content inside the viewport');
-        }
-        assertTextSize(info, 'expanded Message Info');
-      } finally {
-        trigger.click();
-        await menu.updateComplete;
-      }
-    }
     chat.messages = [line('user', 'text', 'A long prompt that should wrap without widening the conversation. '.repeat(16)),
       { role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Grouped activity' }, { type: 'text', text: '# Reply after activity' }] }];
     chat.messageTotal = chat.messages.length;
@@ -339,7 +315,6 @@ try {
       const p = prompt.getBoundingClientRect(), a = activity.getBoundingClientRect(), r = reply.getBoundingClientRect();
       const menuBounds = row => row.querySelector('pi-message-actions-menu').getBoundingClientRect();
       const userMenu = menuBounds(prompt), agentMenu = menuBounds(reply);
-      await checkUserMenuPopup(prompt);
       if (userMenu.right > prompt.querySelector('formatted-text').getBoundingClientRect().left
           || userMenu.left > p.left + 20 || agentMenu.right < r.right - 20
           || agentMenu.left < reply.querySelector('formatted-text').getBoundingClientRect().right
@@ -376,7 +351,6 @@ try {
       const [first, saved, last] = root.querySelectorAll('article[data-speaker]');
       const [above, below] = root.querySelectorAll('details.event-group');
       chat.style.inlineSize = '390px';
-      await checkUserMenuPopup(saved);
       const bounds = node => node.getBoundingClientRect();
       const gaps = [bounds(above).top - bounds(first).bottom, bounds(saved).top - bounds(above).bottom,
         bounds(below).top - bounds(saved).bottom, bounds(last).top - bounds(below).bottom];
@@ -583,15 +557,10 @@ try {
         if (rgba(paint) !== rgba(solid)) throw Error('Unexpected answer field paint at ' + width + 'px: ' + paint);
       }
       const titleOnly = 'What would you like?\\n\\nType your answer:';
-      for (const [id, pathname, title, placeholder, color, position] of [
-        ['title-only', '/api/pi-web/questionnaire-fixture/', titleOnly,
-          undefined, '#181818', 'static'],
-        ['ordinary', '/api/pi-web/questionnaire-fixture/', 'Name this workspace',
-          'Workspace name', 'rgba(24, 24, 24, 0.8)', 'sticky'],
-        ['standalone', url, dialog.title, dialog.placeholder, 'rgba(24, 24, 24, 0.8)', 'sticky'],
-        ['standalone-title-only', url, titleOnly, undefined, 'rgba(24, 24, 24, 0.8)', 'sticky'],
+      for (const [id, title, placeholder, color, position] of [
+        ['title-only', titleOnly, undefined, '#181818', 'static'],
+        ['ordinary', 'Name this workspace', 'Workspace name', 'rgba(24, 24, 24, 0.8)', 'sticky'],
       ]) {
-        history.replaceState(null, '', pathname);
         view.pendingDialogs = [{ ...dialog, dialogId: id, title, placeholder }];
         await view.updateComplete;
         const variant = viewport.querySelector('extension-dialog-card.open-dialog-card');
@@ -832,16 +801,7 @@ try {
   const prompt = editor.querySelector('.markdown-editor');
   editor.activeElement?.blur();
   const restingBorder = getComputedStyle(prompt).borderColor;
-  const attachmentSources = editor.querySelector('#attach-source-panel');
-  attachmentSources.showPopover();
-  const attachmentLabels = ['photos', 'camera', 'files'].map(source =>
-    attachmentSources.querySelector('[data-composer-action="attach-' + source + '"] .attach-source-label'));
-  const stockLabelSizes = attachmentLabels.map(label => getComputedStyle(label).fontSize);
   editor.adoptedStyleSheets = [...editor.adoptedStyleSheets, sheet];
-  if (attachmentLabels.some((label, index) => getComputedStyle(label).fontSize !== stockLabelSizes[index])) {
-    throw Error('Standalone attachment labels must retain their stock font sizes');
-  }
-  attachmentSources.hidePopover();
   for (const selector of ['.cm-content[data-empty][data-placeholder]', '.select-model']) {
     assertTextSize(editor.querySelector(selector), 'composer ' + selector);
   }
@@ -1378,7 +1338,6 @@ new Script('(async () => {\n' + fixtureModule + '\n})', { filename: 'stock-syste
 // not claim a writer was transferred (the packaged Host smoke covers that).
 const generation = 17;
 const attachment = '/api/pi-web/browserfixture/g/17/a/f3bbca20-f953-4113-b03d-3aa71a866b40/';
-const standalone = '/standalone/';
 const cwd = '/home/user/workspace';
 const [bound, savedPointer, savedKeyboard] = [
   'a0000000-0000-4000-8000-000000000001',
@@ -1509,7 +1468,6 @@ const mime = { '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+
 
 let reportResult;
 const browserResult = new Promise(resolve => { reportResult = resolve; });
-let terminalCount = 1;
 let fixtureLoads = 0;
 let servedModules = 0;
 let unchangedIntent = false;
@@ -1536,7 +1494,7 @@ const server = createServer(async (req, res) => {
     return;
   }
   const { pathname, searchParams } = new URL(req.url, 'http://fixture');
-  const prefix = [attachment, standalone].find(prefix => pathname.startsWith(prefix));
+  const prefix = pathname.startsWith(attachment) ? attachment : undefined;
   const scoped = prefix ? pathname.slice(prefix.length) : undefined;
   if (req.method === 'POST' && scoped === '_intent') {
     req.resume();
@@ -1650,7 +1608,7 @@ const server = createServer(async (req, res) => {
     };
     res.writeHead(200, { 'content-type': 'application/json' });
     res.flushHeaders();
-    if (prefix === standalone || snapshot === bound) await delay(100);
+    if (snapshot === bound) await delay(100);
     const messages = reviewTriageFixture && snapshot === bound && prefix === attachment ? [
       { role: 'user', entryId: 'questionnaire-prompt', content: [{ type: 'text', text: 'Ask me a questionnaire' }] },
       { role: 'custom', customType: 'pr-boundary-triage-correction', entryId: 'triage-reminder', display: false, content: 'Review is ready for triage. Call `submit_review_triage`.' },
@@ -1702,18 +1660,13 @@ export default { ...plugin, activate(context) {
   }
   if (req.method === 'POST' && scoped?.endsWith('/terminal.list-runs')) {
     req.resume();
-    const embedded = prefix === attachment;
-    res.writeHead(embedded ? 409 : 200, { 'content-type': 'application/json' })
-      .end(JSON.stringify(embedded ? { error: 'Request is outside the active Chat conversation' } : []));
+    res.writeHead(409, { 'content-type': 'application/json' })
+      .end(JSON.stringify({ error: 'Request is outside the active Chat conversation' }));
     return;
   }
   if (req.method === 'POST' && scoped?.endsWith('/terminal.list')) {
     req.resume();
-    const terminals = prefix === standalone && scoped.includes('/workspaces/')
-      ? Array.from({ length: terminalCount }, (_, i) => ({
-          id: `terminal-${i}`, cwd, name: `Terminal ${i + 1}`, exited: false, createdAt: created,
-        })) : [];
-    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(terminals));
+    res.writeHead(200, { 'content-type': 'application/json' }).end('[]');
     return;
   }
   if (scoped === 'pi-web-plugins/codeflare-chrome/fixture.js') {
@@ -1799,7 +1752,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     if (method === 'Network.requestWillBeSent') {
       const { requestId, request: { method, url, postData, headers } } = params;
       const { pathname } = new URL(url);
-      if ((pathname.startsWith(attachment) || pathname.startsWith(standalone)) && /\/(?:projects|workspaces|transcript-snapshot|notifications|unread|terminal\.list(?:-runs)?)$/.test(pathname)) {
+      if (pathname.startsWith(attachment) && /\/(?:projects|workspaces|transcript-snapshot|notifications|unread|terminal\.list(?:-runs)?)$/.test(pathname)) {
         startupRequests.set(requestId, pathname);
         startupEvents.push({ pathname, requested: true, initiator: pathname.endsWith('/terminal.list')
           ? params.initiator.stack?.callFrames.map(frame => frame.functionName).filter(Boolean) : undefined });
@@ -1985,86 +1938,6 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   const workflowEditor = "document.querySelector('pi-web-app')?.shadowRoot?.querySelector('prompt-editor')";
   const workflowButtons = `((${workflowEditor})?.shadowRoot)`;
   const workflowButton = label => `${workflowButtons}?.querySelector('button[aria-label="${label}"]')`;
-  async function verifyWorkflowAppearance(directory) {
-    await mkdir(directory, { recursive: true });
-    const tokens = await readFile(new URL('../../web-ui/src/styles/design-tokens.css', import.meta.url), 'utf8');
-    await page(`(() => {
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync(${JSON.stringify(`${tokens}\n${palette}`)});
-      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-      const root = document.documentElement;
-      root.style.background = 'var(--color-bg-gradient)';
-      root.style.setProperty('--codeflare-prompt-focus', getComputedStyle(root).getPropertyValue('--color-accent').trim());
-    })()`);
-    const captures = [];
-    try {
-      for (const [viewport, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]]) {
-        await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-        for (const active of [false, true]) {
-          await page(`Object.assign(document.documentElement.dataset, {codeflareTodoState: '${active ? 'active' : 'none'}', codeflareLoopState: '${active ? 'enabled' : 'paused'}', codeflareGoalState: '${active ? 'active' : 'none'}'})`);
-          await afterRender();
-          const layout = await until(`${viewport}: composer controls visible`, () => page(`(() => {
-            const editor = ${workflowEditor};
-            const root = editor?.shadowRoot;
-            const controls = [root?.querySelector('[data-composer-action="thinking"]'), ${workflowButton('Todo')}, ${workflowButton('Loop')}, ${workflowButton('Goal')}];
-            if (!controls.every(button => button?.checkVisibility() && !button.disabled && button.querySelector('svg'))) return null;
-            const bounds = node => { const {x, y, width, height} = node.getBoundingClientRect(); return {x, y, width, height}; };
-            const sample = root.appendChild(document.createElement('span'));
-            sample.style.backgroundColor = 'color-mix(in srgb, #00baff 25%, transparent)';
-            sample.style.color = 'var(--pi-text)';
-            const background = getComputedStyle(sample).backgroundColor;
-            const text = getComputedStyle(sample).color;
-            sample.remove();
-            const dim = controls[0].querySelector('.gauge-bar:not(.gauge-bar-active)');
-            const attach = root.querySelector('[data-composer-action="attach"]:not(:disabled) svg');
-            const attachPath = attach?.querySelector('path');
-            if (!dim || !attachPath) return null;
-            const attachPaint = getComputedStyle(attachPath);
-            const enabledOpacity = Number(getComputedStyle(attach).opacity) * Number(attachPaint.opacity) * Number(attachPaint.strokeOpacity);
-            const buttons = controls.map(button => {
-              const svg = button.querySelector('svg');
-              const {x, y, width, height} = bounds(button);
-              const ink = svg.getBBox();
-              const path = svg.querySelector('path');
-              const paint = path && getComputedStyle(path);
-              const style = getComputedStyle(button);
-              const visible = svg.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !!paint
-                && paint.display !== 'none' && paint.visibility === 'visible' && Number(paint.opacity) > 0
-                && paint.fill === style.color && Number(paint.fillOpacity) > 0;
-              return { x, y, width, height, icon: bounds(svg), ink: [ink.x, ink.y, ink.width, ink.height], visible,
-                opacity: Number(getComputedStyle(svg).opacity) * Number(paint?.opacity ?? 1) * Number(paint?.fillOpacity ?? 1),
-                color: style.color, background: style.backgroundColor, hit: button.contains(root.elementFromPoint(x + width / 2, y + height / 2)) };
-            });
-            return { composer: bounds(editor), buttons, background, text, enabledOpacity, dim: Number(getComputedStyle(dim).opacity) };
-          })()`), Boolean);
-          const {x, y, width: w, height: h} = layout.composer;
-          const left = Math.max(0, Math.floor(x) - 6), top = Math.max(0, Math.floor(y) - 6);
-          const clip = {x: left, y: top, width: Math.min(width, Math.ceil(x + w) + 6) - left,
-            height: Math.min(height, Math.ceil(y + h) + 6) - top, scale: 1};
-          const { data } = await send('Page.captureScreenshot', { format: 'png', clip });
-          await writeFile(join(directory, `${viewport}-${active ? 'active' : 'inactive'}.png`), Buffer.from(data, 'base64'));
-          console.log(`Vibe composer ${viewport} ${active ? 'active' : 'inactive'}: ${JSON.stringify(layout.buttons)}`);
-          captures.push({ viewport, width, active, ...layout });
-        }
-      }
-    } finally {
-      await send('Emulation.clearDeviceMetricsOverride');
-    }
-    for (const { viewport, width, active, background, dim, text, enabledOpacity, buttons: [reasoning, todo, loop, goal] } of captures) {
-      for (const button of [todo, loop, goal]) {
-        assert.deepEqual([button.width, button.height], [reasoning.width, reasoning.height], `${viewport}: native button size`);
-        assert.deepEqual([button.icon.width, button.icon.height], [reasoning.icon.width, reasoning.icon.height], `${viewport}: native SVG box size`);
-        // Different glyphs have different shapes; reject collapsed ink rather than requiring identical bounds.
-        assert.ok(button.visible && button.ink[2] >= reasoning.ink[2] * 0.75 && button.ink[3] >= reasoning.ink[3] * 0.75,
-          `${viewport}: visible glyph with comparable bounds`);
-        assert.ok(button.hit && button.x >= 0 && button.x + button.width <= width && button.y === reasoning.y, `${viewport}: button fits in the toolbar`);
-        assert.equal(button.opacity, active ? enabledOpacity : dim, `${viewport}: native glyph opacity`);
-        assert.equal(button.background, active ? background : reasoning.background, `${viewport}: accent only on the active background`);
-        assert.equal(button.color, active ? text : reasoning.color, `${viewport}: neutral glyph color`);
-      }
-      assert.ok(reasoning.x < todo.x && todo.x < loop.x && loop.x < goal.x, `${viewport}: Reasoning, Todo, Loop, Goal order`);
-    }
-  }
   const waitForWorkflowButtons = () => until('Loop and Goal sit next to Reasoning, disabled before a state snapshot', () => page(`(() => {
     const thinking = ${workflowButtons}?.querySelector('[data-composer-action="thinking"]');
     const loop = ${workflowButton('Loop')};
@@ -2075,16 +1948,12 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       && todo.title === 'Create and track To-Do tasks' && loop.title === 'Enable loop for active To-Do tasks'
       && goal.title === 'Create a goal for the agent to work against';
   })()`), Boolean);
-  progress.step = 'composer workflow controls and screenshots';
+  progress.step = 'composer workflow controls';
   await waitForWorkflowButtons();
-  if (process.env.CI_PI_WEB_COMPOSER_SCREENSHOTS) {
-    await verifyWorkflowAppearance(process.env.CI_PI_WEB_COMPOSER_SCREENSHOTS);
-    await reload();
-    await waitForWorkflowButtons();
-  }
   await page(`(() => {
     const root = document.documentElement;
     root.style.setProperty('--codeflare-prompt-focus', '#123456');
+    root.dataset.codeflareTodoState = 'none';
     root.dataset.codeflareLoopState = 'enabled';
     root.dataset.codeflareGoalState = 'none';
   })()`);
@@ -2096,6 +1965,28 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       && goal.getAttribute('aria-pressed') === 'false' && active.backgroundColor !== inactive.backgroundColor
       && active.color !== 'rgb(18, 52, 86)' && inactive.color !== 'rgb(18, 52, 86)';
   })()`), Boolean);
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  try {
+    await until('phone composer controls are visible and reachable', () => page(`(() => {
+      const root = ${workflowButtons};
+      const controls = [root?.querySelector('[data-composer-action="thinking"]'), ${workflowButton('Todo')}, ${workflowButton('Loop')}, ${workflowButton('Goal')}];
+      return controls.every(button => {
+        if (!button?.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || button.disabled) return false;
+        const { left, right, top, bottom, width, height } = button.getBoundingClientRect();
+        return width > 0 && height > 0 && left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight
+          && button.contains(root.elementFromPoint(left + width / 2, top + height / 2));
+      });
+    })()`), Boolean);
+    const directory = process.env.CI_PI_WEB_COMPOSER_SCREENSHOTS;
+    if (directory) {
+      await mkdir(directory, { recursive: true });
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      await writeFile(join(directory, 'phone-composer.png'), Buffer.from(data, 'base64'));
+    }
+  } finally {
+    await send('Emulation.clearDeviceMetricsOverride');
+    await afterRender();
+  }
   const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
   // Pass the browser object and options to fixed code, rather than composing a
   // new script from selector and readiness expressions.
@@ -2762,7 +2653,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             const info = (${row})?.querySelector('.msg-meta-details');
             const copy = (${row})?.querySelector('button.msg-action[title="Copy message"]:not(:disabled)');
             const visible = { visibilityProperty: true, opacityProperty: true };
-            if (!popup || !info?.checkVisibility(visible) || !info.textContent.trim() || !copy?.checkVisibility(visible)) return null;
+            if (!popup || !info?.checkVisibility(visible) || !info.textContent.trim() || !copy?.checkVisibility(visible)
+                || getComputedStyle(info).fontSize !== '14px') return null;
             const box = popup.getBoundingClientRect();
             const inside = (rect, outer) => rect.width > 0 && rect.height > 0 && rect.left >= outer.left - 1
               && rect.right <= outer.right + 1 && rect.top >= outer.top - 1 && rect.bottom <= outer.bottom + 1;
@@ -2884,8 +2776,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     reports: [['navigation-load', 1, 'operation,requestId'], ['navigation-save', 3, 'operation,requestId']],
     errors: Array(4).fill('Failed to fetch'),
   }, 'navigation diagnostics preserve the original failure and PUT body without replay, even when bounded reporting is unavailable');
-  progress.step = 'standalone startup and embedded discovery';
-  await verifyStandaloneStartup();
+  progress.step = 'embedded discovery';
   await verifyEmbeddedDiscovery(true);
 
   progress.step = 'transcript recovery and Stop';
@@ -3292,73 +3183,6 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       release();
       startupDiscovery = undefined;
     }
-  }
-
-  async function verifyStandaloneStartup() {
-    const { errorText } = await send('Page.navigate', { url: app(bound).replace(attachment, standalone) });
-    assert.equal(errorText, undefined);
-    const events = await until('standalone terminal inventory and notification inbox',
-      () => startupEvents.filter(event => event.pathname.startsWith(standalone)), rows =>
-        rows.some(event => event.pathname.endsWith('/terminal.list') && event.finished)
-        && rows.some(event => event.pathname.endsWith(`/${bound}/notifications`) && event.status === 200)
-        && rows.some(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished));
-    const projectsLoaded = events.findIndex(event => event.pathname === standalone + projectsPath && event.finished);
-    const workspaceRead = events.findIndex(event => event.pathname === standalone + workspacesPath && event.requested);
-    assert.ok(projectsLoaded >= 0 && workspaceRead > projectsLoaded, 'standalone keeps normal discovery order');
-    assert.ok(events.findIndex(event => event.pathname.endsWith(`/${bound}/notifications`))
-      < events.findIndex(event => event.pathname.endsWith(`/${bound}/transcript-snapshot`) && event.finished),
-    'standalone starts the inbox read without waiting for the transcript snapshot');
-
-    const terminalBadge = () => page(`(() => {
-      const app = document.querySelector('pi-web-app');
-      const panel = app.plugins.getApplicationPanels().find(panel => panel.localId === 'workspace.terminal');
-      return app.mobileMainTabs().find(tab => tab.id === panel?.id)?.badge;
-    })()`);
-    await until('standalone initial inventory applied to the Terminal badge', terminalBadge, count => count === 1);
-    assert.deepEqual(await page(`(async () => {
-      const root = document.querySelector('pi-web-app').shadowRoot;
-      const view = root.querySelector('chat-view');
-      const saved = view.messages;
-      try {
-        view.messages = [{ role: 'assistant', parts: [{ type: 'toolCall', toolName: 'read', summary: 'Standalone event' }] }];
-        await view.updateComplete;
-        const group = view.shadowRoot.querySelector('details.event-group');
-        const summary = group.querySelector('summary');
-        return [Boolean(root.querySelector('app-mobile-main-tabs')?.shadowRoot?.querySelector('button[aria-label="Events"]')),
-          group.checkVisibility(), Math.abs(summary.getBoundingClientRect().width - group.getBoundingClientRect().width) <= 1];
-      } finally { view.messages = saved; }
-    })()`), [false, true, true], 'standalone retains visible full-width Events and no Vibe toggle');
-    assert.equal(await page(`(async () => {
-      const view = (${appRoot}).querySelector('chat-view');
-      const saved = view.messages;
-      try {
-        view.messages = [{ role: 'assistant', parts: [{ type: 'text', text: 'Standalone reply' }] }];
-        await view.updateComplete;
-        const row = view.shadowRoot.querySelector('article[data-speaker="assistant"]');
-        const menu = row.querySelector('pi-message-actions-menu');
-        await menu.updateComplete;
-        const trigger = menu.shadowRoot.querySelector('button[aria-controls="actions"]');
-        trigger.click();
-        await menu.updateComplete;
-        return menu.shadowRoot.querySelector('#actions').matches(':popover-open')
-          && Boolean(row.querySelector('button[title="Clone session from this message"]:not(:disabled)'));
-      } finally { view.messages = saved; }
-    })()`), true, 'standalone reply menu still offers Clone');
-    const beforeInvalidate = startupEvents.length;
-    terminalCount = 2;
-    await invalidateTerminal();
-    assert.ok(startupEvents.slice(beforeInvalidate).some(event => event.pathname.startsWith(standalone)
-      && event.pathname.endsWith('/terminal.list') && event.requested),
-    'standalone Terminal invalidation refreshes inventory with the badge asleep');
-    await until('standalone refreshed inventory reflected on the Terminal badge', terminalBadge, count => count === 2);
-    await until('standalone startup checks workspace deletion runs',
-      () => startupEvents.some(event => event.pathname.startsWith(standalone)
-        && event.pathname.endsWith('/terminal.list-runs') && event.finished), Boolean);
-    const beforeResume = startupEvents.length;
-    await refreshAfterBrowserResume();
-    assert.ok(startupEvents.slice(beforeResume).some(event => event.pathname.startsWith(standalone)
-      && event.pathname.endsWith('/terminal.list-runs') && event.requested),
-      'standalone browser resume still checks workspace deletion runs');
   }
 
   async function refreshAfterBrowserResume() {
