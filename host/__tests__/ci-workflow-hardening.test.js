@@ -165,10 +165,10 @@ describe('PR lane selection', () => {
         const lane = piWeb.strategy.matrix.lane.find(value => value === 'services');
         assert.ok(lane, 'Pi Web qualification includes services');
         const prepare = step(piWeb, 'Prepare locked Pi Web artifacts');
-        const evaluatesTrue = expression => runInNewContext(
+        const evaluate = expression => runInNewContext(
           expression.trim().replace(/^\$\{\{\s*(.*?)\s*\}\}$/s, '$1'), { needs, matrix: { lane } }, { timeout: 100 });
-        assert.ok(evaluatesTrue(prepare.if ?? 'true'), 'services runs preparation');
-        assert.ok(evaluatesTrue(prepare.with['qualify-candidate']), 'services qualifies the candidate');
+        assert.ok(evaluate(prepare.if ?? 'true'), 'services runs preparation');
+        assert.equal(String(evaluate(prepare.with['qualify-candidate'])), 'true', 'services qualifies the candidate');
       }
     }
   });
