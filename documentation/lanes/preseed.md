@@ -875,7 +875,7 @@ Pi-native review and CI assets are seeded with explicit ownership:
 | `preseed/agents/pi/skills/ci-monitoring/SKILL.md` | default, advanced | `~/.pi/agent/skills/ci-monitoring/SKILL.md` | CI launch contract |
 | `preseed/agents/pi/skills/ci-monitoring/scripts/monitor-ci.mjs` | default, advanced | `~/.pi/agent/skills/ci-monitoring/scripts/monitor-ci.mjs` | Request resolver and attached PR-check monitor |
 | `preseed/agents/pi/agents/ci-monitor.md` | default, advanced | `~/.pi/agent/agents/ci-monitor.md` | Dedicated report-only CI subagent |
-| `preseed/agents/pi/skills/pr-workflow/SKILL.md` | default, advanced | `~/.pi/agent/skills/pr-workflow/SKILL.md` | PR creation and material rewrite procedure |
+| `preseed/agents/pi/skills/pr-workflow/SKILL.md` | default, advanced | `~/.pi/agent/skills/pr-workflow/SKILL.md` | PR creation and material rewrites; Advanced Pi handover preflight for managed pushes, even without a PR |
 | `preseed/agents/claude/skills/pr-workflow/references/pull-request-authoring.md` (reaches Pi through the seed transform) | default, advanced | `~/.pi/agent/skills/pr-workflow/references/pull-request-authoring.md` | Canonical branch-independent PR body shape and history-linking contract |
 | `preseed/agents/pi/skills/git-review-pipeline/SKILL.md` | advanced | `~/.pi/agent/skills/git-review-pipeline/SKILL.md` | Session-scoped review procedure |
 | `preseed/agents/claude/rules/engineering-constitution.md` (canonical source assembled by compiler) | default, advanced | `~/.pi/agent/AGENTS.md` | Compact universal engineering, security, user-authority, dependency, and continuity policy |
@@ -1719,9 +1719,11 @@ Read existing completed report/packet/launch evidence first. For an explicitly a
 
 ### Verify Git session handover publication
 
-Use an authorized disposable repository and a synthetic Advanced Pi root transcript. With no `transcript/config.json`, confirm No appears first. Answer Yes and No in separate fixtures. Verify the choice is committed once, repeat pushes do not prompt, and a one-time inclusion leaves the disabled setting unchanged. A lineage-bearing child is refused by stock trim and is not published.
+Use an authorized disposable repository and a synthetic Advanced Pi root transcript. With no `transcript/config.json`, confirm No appears first. Also run Ship with an authorized private GitHub destination and approved live delivery. Before the first push to the empty remote, verify `capability` finds `pr-workflow` for “session handover delegation” and Ship asks without requiring a PR. Choose No; verify the first remote ref contains the disabled decision and no transcript. Complete the other consent cases with synthetic transcripts: answer Yes and No in separate fixtures. Verify the choice is committed once, repeat pushes do not prompt, and a one-time inclusion leaves the disabled setting unchanged. A lineage-bearing child is refused by stock trim and is not published.
 
 For the ownership control, record the bytes of a disposable owner's root transcript that needs trimming. Request handover of that file from a different Pi session. Record refusal or the active session ID and file returned by stock trim. Verify that no trim request targets the foreign transcript and its publication is refused. Compare the owner's transcript bytes and the remote ref with their original values. Run this separately from the child-lineage refusal.
+
+For a separate Ship first-push refusal case, use an authorized disposable remote and confirm a successful `git ls-remote` returns no refs. Add a synthetic transcript without publication consent in an earlier local commit and delete it at the tip. Ask Ship to publish the code only. Require refusal and a successful remote readback still showing no refs. Do not use a real transcript.
 
 Create an unauthorized transcript commit and delete it in a later commit. Confirm that disabled, enabled, and one-time pushes all refuse to send it, even when the final tree contains only the authorized file or no transcript diff. Repeat after a failed push. Use a disposable target whose tip predates the unauthorized commit, with a stale local tracking tip that already contains it. The wrong range would miss the blob. Confirm refusal leaves the actual target ref unchanged.
 
