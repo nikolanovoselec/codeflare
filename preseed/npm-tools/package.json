@@ -3,7 +3,7 @@
     "@anthropic-ai/claude-code": "2.1.332",
     "@earendil-works/pi-coding-agent": "1.7.0",
     "@github/copilot": "1.0.117",
-    "@openai/codex": "0.172.0",
+    "@openai/codex": "0.173.0",
     "bun": "1.4.5",
     "chrome-devtools-mcp": "1.14.0",
     "consult-llm-mcp": "2.13.4",
