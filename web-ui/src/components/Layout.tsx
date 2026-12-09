@@ -828,12 +828,16 @@ const Layout: Component<LayoutProps> = (props) => {
     return piWebSid() !== id || !awaitingChatStart()
       || (chatStartupReady() && piWebStatus()?.surface === 'chat' && !piWebStatus()?.startupQuestion);
   };
-  createEffect(on(() => sessionStore.sessions, (sessions, previous) => {
+  // Track nested store writes and snapshot values, not the live row proxies.
+  const readinessStates = () => new Map(sessionStore.sessions.map(({ id, generation, status, workspace }) =>
+    [id, { generation, status, workspace }] as const));
+  createEffect(on(readinessStates, (sessions, previous) => {
     for (const [id, request] of graphNotifications) {
       if (!graphReady(id, request.generation)) { clearGraphNotification(id); continue; }
-      const current = sessions.find(session => session.id === id);
+      const current = sessions.get(id);
+      const before = previous?.get(id);
       if (current?.workspace === 'vscode' && current.status === 'running'
-        && previous?.some(session => session.id === id && session.generation === request.generation && session.status === 'unreachable')) {
+        && before?.status === 'unreachable' && before.generation === request.generation) {
         request.recover?.();
       }
     }

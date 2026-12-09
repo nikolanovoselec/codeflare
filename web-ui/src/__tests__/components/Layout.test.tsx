@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
 import { createSignal, For, Show } from 'solid-js';
+import { createStore } from 'solid-js/store';
 import type { SessionWithStatus } from '../../types';
 import PiWorkspaceMode from '../../components/PiWorkspaceMode';
 import CreateSessionDialog from '../../components/CreateSessionDialog';
@@ -2570,32 +2571,33 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       } finally { open.mockRestore(); }
     });
 
-    it('rearms exhausted readiness delivery when an openable IDE recovers in the same generation', async () => {
+    it.each([true, false])('rearms exhausted readiness delivery after a nested IDE status update (admitted: %s)', async admitted => {
       vi.useFakeTimers();
       const id = 'abcdef0123456789';
-      mockSessions = [createMockSession({ id, workspace: 'vscode', status: 'unreachable', generation: 7, editorReady: true })];
+      const [store, setStore] = createStore({ sessions: [createMockSession({
+        id, workspace: 'vscode', status: 'unreachable', generation: 7, editorReady: true,
+      })] });
+      mockSessions = store.sessions;
       mockActiveSessionId = id;
       mockPreferences = { sessionMode: 'advanced' };
-      const notify = vi.fn(async () => new Response(null, { status: mockSessions[0].status === 'running' ? 204 : 409 }));
+      const notify = vi.fn(async () => new Response(null, { status: admitted && store.sessions[0].status === 'running' ? 204 : 409 }));
       vi.stubGlobal('fetch', async (url: string) => url.endsWith('/workspace-ready?generation=7') ? notify() : Response.json({}));
       const open = vi.spyOn(window, 'open');
-      const status = (value: 'unreachable' | 'running') => {
-        mockSessions = [{ ...mockSessions[0], status: value }];
-        bumpSessionStoreVersion();
-      };
+      const status = (value: 'unreachable' | 'running') => setStore('sessions', 0, 'status', value);
       try {
         render(() => <Layout />);
         expect(notify).toHaveBeenCalledOnce();
         await vi.advanceTimersByTimeAsync(8000);
         expect(notify).toHaveBeenCalledTimes(4);
         status('running');
-        await vi.advanceTimersByTimeAsync(0);
-        expect(notify).toHaveBeenCalledTimes(5);
+        await vi.advanceTimersByTimeAsync(8000);
+        const expected = admitted ? 5 : 8;
+        expect(notify).toHaveBeenCalledTimes(expected);
         status('unreachable');
         await vi.advanceTimersByTimeAsync(0);
         status('running');
         await vi.advanceTimersByTimeAsync(8000);
-        expect(notify).toHaveBeenCalledTimes(5);
+        expect(notify).toHaveBeenCalledTimes(expected);
         expect(open).not.toHaveBeenCalled();
       } finally { open.mockRestore(); vi.useRealTimers(); }
     });

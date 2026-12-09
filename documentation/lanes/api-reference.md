@@ -850,7 +850,7 @@ When the client is unconfigured, `/api/cloudflare/connect` returns `503 CLOUDFLA
 | POST | `/api/cloudflare/account` | Session cookie | [REQ-AGENT-064](../../sdd/spec/agents.md#req-agent-064-connect-to-cloudflare-via-oauth) AC2/AC4 (token context) | Select the account `{accountId}` for a connected token; `400 ACCOUNT_INVALID` when the token cannot access it or, for managed OAuth only, the [allowlist](../../sdd/spec/setup.md#req-setup-031-restrict-managed-cloudflare-oauth-accounts) disallows it (rate-limited 20/min). <!-- @impl: src/routes/cloudflare.ts::app --> <!-- @impl: src/lib/cloudflare-token.ts::setCloudflareAccount --> |
 | POST | `/api/cloudflare/disconnect` | Session cookie | [REQ-AGENT-064](../../sdd/spec/agents.md#req-agent-064-connect-to-cloudflare-via-oauth) | For OAuth, revoke before clearing; unavailable provider or failed revocation retains local retry state. Non-OAuth/absent credentials can clear without a provider. `503` means reload and retry, not a confirmed clear; an overlapping newer authorization can remain connected (rate-limited 20/min). |
 
-For managed OAuth, the configured allowlist filters picker choices. If it excludes a saved selection, status omits `accountId` and the grant stays connected.
+For managed OAuth, the configured allowlist filters picker choices. If it excludes a saved selection, status omits `accountId` and the grant stays connected. [REQ-SETUP-031 AC2](../../sdd/spec/setup.md#req-setup-031-restrict-managed-cloudflare-oauth-accounts) <!-- @impl: src/routes/cloudflare.ts::app.get('/status', --> <!-- @impl: src/lib/cloudflare-token.ts::getCloudflareConnectionStatus -->
 
 | Method | Path | Auth | Implements | Description |
 |--------|----------|------|------------|-------------|

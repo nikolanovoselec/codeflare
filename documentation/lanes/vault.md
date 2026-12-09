@@ -206,14 +206,16 @@ The Pi subagent authors a request-specific canonical chunk, then holds one 300-s
 
 Write sites that touch the global graph:
 
-- The ready-workspace publisher. The Host queues it in the background at low priority as soon as **Open** is available in Vibe or Code, or **Open VS Code** is available in Browser IDE. No click is required ([REQ-MEM-034](../../sdd/spec/memory.md#req-mem-034-cumulative-vault-graph-boot-publication) AC1–AC4).
+- The ready-workspace publisher. The browser sends a notice as soon as **Open** is available in Vibe or Code, or **Open VS Code** is available in Browser IDE, including an openable unreachable editor. No click is required ([REQ-MEM-034](../../sdd/spec/memory.md#req-mem-034-cumulative-vault-graph-boot-publication) AC1–AC4).
 - Claude’s launcher-owned `publish-memory-capture.sh`, invoked after the synthesis worker exits; the Claude worker writes the note/build chunk but does not merge or publish. Pi’s capture worker owns its required locked publication ([REQ-VAULT-002](../../sdd/spec/vault.md#req-vault-002-conversation-captures-land-in-the-vault-as-markdown)).
 - The vault-extract agent, after user-edit extraction ([REQ-VAULT-003](../../sdd/spec/vault.md#req-vault-003-user-curated-edits-use-bounded-prompt-cadenced-ingestion)).
 - `graphify-active-repo.sh` (Claude) and `codeflare-pi.ts::reconcileGlobalGraph` (Pi), whenever reconciliation finds the manifest's repo entries out of step with the active checkout (single-active-repo invariant; see below).
 - The `/graphify` skill, on commit, after building a repo's graph.
 - Daily Vault session compaction, after readiness and a successful natural sync. It relocates provenance and republishes before deleting source captures.
 
-The browser retries transient readiness delivery only within a fixed budget and only while that generation is current and ready. Host acceptance is not publication. The Host retries the accepted job once on transient failure if the workspace is still ready, without another Open event. An expired clone-restore wait is terminal for that generation, even after redelivery ([REQ-MEM-034](../../sdd/spec/memory.md#req-mem-034-cumulative-vault-graph-boot-publication) AC4).
+The server admits only a same-origin notice for the owner’s current unfenced running generation, without starting a container. The browser retries transient delivery within a fixed budget while the generation is current and ready. When an unreachable IDE recovers in the same generation, an unadmitted notice gets at most one extra bounded window. The browser does not resend an admitted notice.
+
+Admission queues low-priority Host work; it does not mean publication completed. The Host retries the job once on transient failure if the workspace is still ready, without another Open event. An expired clone-restore wait is terminal for that generation, even after redelivery ([REQ-MEM-034](../../sdd/spec/memory.md#req-mem-034-cumulative-vault-graph-boot-publication) AC4).
 
 Under the shared lock, the publisher reads the cumulative `graphify-out/vault-graph.json`, never its derived sibling, and publishes it as `user_vault`. A missing cumulative graph is a silent no-op for the Vault contribution. After clone restore, the publisher does not guess among ambiguous checkouts.
 
