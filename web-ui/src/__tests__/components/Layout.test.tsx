@@ -2607,6 +2607,38 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       } finally { open.mockRestore(); vi.useRealTimers(); }
     });
 
+    it('keeps an IDE readiness admission received while paused', async () => {
+      vi.useFakeTimers();
+      const id = 'abcdef0123456789';
+      const [store, setStore] = createStore({ sessions: [createMockSession({
+        id, workspace: 'vscode', status: 'running', generation: 7, editorReady: true,
+      })] });
+      mockSessions = store.sessions;
+      mockActiveSessionId = id;
+      mockPreferences = { sessionMode: 'advanced' };
+      let admit!: (response: Response) => void;
+      const notify = vi.fn((signal?: AbortSignal | null) => new Promise<Response>((resolve, reject) => {
+        admit = resolve;
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }));
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
+        url.endsWith('/workspace-ready?generation=7') ? notify(init?.signal) : Response.json({}));
+      const open = vi.spyOn(window, 'open');
+      try {
+        render(() => <Layout />);
+        expect(notify).toHaveBeenCalledOnce();
+        setStore('sessions', 0, 'status', 'stopping');
+        await vi.advanceTimersByTimeAsync(8000);
+        expect(notify.mock.calls[0]?.[0]?.aborted).toBe(false);
+        admit(new Response(null, { status: 204 }));
+        await vi.advanceTimersByTimeAsync(0);
+        setStore('sessions', 0, 'status', 'running');
+        await vi.advanceTimersByTimeAsync(8000);
+        expect(notify).toHaveBeenCalledOnce();
+        expect(open).not.toHaveBeenCalled();
+      } finally { open.mockRestore(); vi.useRealTimers(); }
+    });
+
     it('retries a transient ready notification without opening the IDE and stops on generation change', async () => {
       vi.useFakeTimers();
       const id = 'abcdef0123456789';
@@ -2614,13 +2646,13 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       mockActiveSessionId = id;
       mockPreferences = { sessionMode: 'advanced' };
       const notify = vi.fn().mockResolvedValueOnce(new Response(null, { status: 409 }))
-        .mockResolvedValueOnce(new Response(null, { status: 204 })).mockRejectedValue(new Error('offline'));
+        .mockRejectedValue(new Error('offline'));
       vi.stubGlobal('fetch', async (url: string) => url.includes('/workspace-ready?') ? notify(url) : Response.json({}));
       const open = vi.spyOn(window, 'open');
       try {
         render(() => <Layout />);
-        await vi.advanceTimersByTimeAsync(2000);
-        expect(notify.mock.calls.map(([url]) => url)).toEqual(Array(2).fill(`/api/sessions/${id}/workspace-ready?generation=7`));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(notify.mock.calls.map(([url]) => url)).toEqual([`/api/sessions/${id}/workspace-ready?generation=7`]);
         expect(open).not.toHaveBeenCalled();
         mockSessions = [{ ...mockSessions[0], generation: 8 }];
         bumpSessionStoreVersion();
@@ -2628,12 +2660,12 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         mockSessions = [{ ...mockSessions[0], editorReady: false }];
         bumpSessionStoreVersion();
         await vi.advanceTimersByTimeAsync(10000);
-        expect(notify).toHaveBeenCalledTimes(3);
+        expect(notify).toHaveBeenCalledTimes(2);
         mockSessions = [{ ...mockSessions[0], editorReady: true }];
         bumpSessionStoreVersion();
         await vi.advanceTimersByTimeAsync(10000);
         expect(notify.mock.calls.map(([url]) => url)).toEqual([
-          ...Array(2).fill(`/api/sessions/${id}/workspace-ready?generation=7`),
+          `/api/sessions/${id}/workspace-ready?generation=7`,
           ...Array(4).fill(`/api/sessions/${id}/workspace-ready?generation=8`),
         ]);
         expect(open).not.toHaveBeenCalled();
