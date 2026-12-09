@@ -5909,6 +5909,14 @@ configure_tab_autostart
 
 restore_startup_repositories() (
 # REQ-GITHUB-014 / REQ-GITHUB-015: repository restore at container start.
+report_startup_handover() {
+    # Restoring a saved repository on a later generation is not a new handover.
+    [ "${SESSION_MODE:-}" = advanced ] && [ "${CODEFLARE_PI_GENERATION:-${CODEFLARE_HERMES_GENERATION:-}}" = 1 ] \
+        && [ "$clone_repo" = "${GIT_CLONE_REPO:-}" ] && [ -n "${CONTAINER_AUTH_TOKEN:-}" ] || return 0
+    printf 'Authorization: Bearer %s\nX-Codeflare-Clone-Path: %s\n' "$CONTAINER_AUTH_TOKEN" "$CLONE_DIR" \
+        | curl --silent --fail --max-time 2 --output /dev/null -X POST -H @- \
+            http://127.0.0.1:8080/internal/startup-clone-complete || true
+}
 clone_targets="${GIT_CLONE_TARGETS:-}"
 if [ -z "$clone_targets" ] && [ -n "${GIT_CLONE_REPO:-}" ]; then
     if [ -n "${GIT_CLONE_REF:-}" ]; then
@@ -6007,15 +6015,20 @@ if [ -n "$clone_targets" ]; then
             ' restore-ref "$clone_repo" "$clone_ref" "https://${GITHUB_HOST:-github.com}/${clone_remote}.git" "$clone_stage/checkout" \
                 && mv -nT -- "$clone_stage/checkout" "$CLONE_DIR" && [ ! -e "$clone_stage/checkout" ]; then
                 rmdir -- "$clone_stage" || true
+                report_startup_handover
             else
                 rm -rf -- "$clone_stage" || true
                 outcome=issues
                 echo "[entrypoint] clone failed for $clone_repo (ref $clone_ref); continuing startup"
             fi
         else
-            GIT_TERMINAL_PROMPT=0 timeout "$clone_per_repo_timeout" \
-                git clone -- "https://${GITHUB_HOST:-github.com}/${clone_remote}.git" "$CLONE_DIR" \
-                || { outcome=issues; echo "[entrypoint] clone failed for $clone_repo; continuing startup"; }
+            if GIT_TERMINAL_PROMPT=0 timeout "$clone_per_repo_timeout" \
+                git clone -- "https://${GITHUB_HOST:-github.com}/${clone_remote}.git" "$CLONE_DIR"; then
+                report_startup_handover
+            else
+                outcome=issues
+                echo "[entrypoint] clone failed for $clone_repo; continuing startup"
+            fi
         fi
     done
 fi

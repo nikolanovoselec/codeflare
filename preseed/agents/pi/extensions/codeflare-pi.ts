@@ -44,6 +44,7 @@ type ExtensionAPI = ToolActivationPi & {
     },
   ): void;
   on(event: string, handler: (event: any, ctx: ExtensionContext) => unknown): void;
+  events?: { emit(event: string, payload: unknown): void };
   sendUserMessage(message: string, options?: { deliverAs?: string }): void;
   sendMessage(message: { customType: string; content: string; display: boolean },
     options: { deliverAs: "followUp"; triggerTurn: boolean }): void;
@@ -569,6 +570,7 @@ function newestVaultMtime(): number | undefined {
 export default function registerCodeflarePi(pi: ExtensionAPI) {
   const toolStartArgs = new Map<string, any>();
   const gatedToolIds = new Set<string>();
+  const completedClones = new Set<string>();
 
 
   function toolEventId(event: any): string | undefined {
@@ -762,6 +764,11 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
     // so warning on each would be noise. `void` marks the discard as deliberate.
     if (repo) void reconcileGlobalGraph(repo);
 
+    if (decision && !completedClones.has(decision.repo)) {
+      completedClones.add(decision.repo);
+      pi.events?.emit("codeflare:repository-cloned", decision.repo);
+    }
+
     if (decision && !existsSync(decision.marker)) {
       writeFileSync(decision.marker, "1", "utf8");
       if (decision.action.freshness === "fresh") {
@@ -791,6 +798,7 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
 
   pi.on("agent_end", (_event, _ctx) => {
     gatedToolIds.clear();
+    completedClones.clear();
     clearCloneTargetState();
   });
 }

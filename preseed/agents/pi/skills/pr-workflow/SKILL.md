@@ -47,7 +47,7 @@ The next turn begins when the queued launch plan arrives. Execute that supplied 
 3. Collect the issues, incorporated PRs, requirements, decisions, exact commits, CI, releases, deployments, and deferred work that explain the change.
 4. Draft a concise title under 70 characters, using the repository convention when visible.
 5. Draft the body through `references/pull-request-authoring.md`; explain every relationship and mark pending evidence truthfully.
-6. Verify that the checked-out branch is the intended PR head and check whether it already has an open PR. Run the push as a dedicated foreground shell call from that checkout (`cd /path/to/checkout && git push -u origin HEAD` for a new upstream; `git push origin HEAD` for an existing upstream). Do not combine push and PR creation, background the push, or pipe its output.
+6. Run [session handover preparation](#session-handover-before-a-push-advanced-pi-only) if applicable. Verify that the checked-out branch is the intended PR head and check whether it already has an open PR. Run the push as a dedicated foreground shell call from that checkout (`cd /path/to/checkout && git push -u origin HEAD` for a new upstream; `git push origin HEAD` for an existing upstream). Do not combine push and PR creation, background the push, or pipe its output.
 7. If the push updated an open PR to `main`/`master`/`develop`, report the push result and **end the turn immediately**. If no PR existed yet, the push cannot launch that PR's reviews; continue to creation.
 8. Prepare the body file in a **separate tool call**. Create the PR in its own foreground shell call from the checked-out head, with explicit branches and unmodified stdout. For example:
 
@@ -63,6 +63,18 @@ The next turn begins when the queued launch plan arrives. Execute that supplied 
 13. In the next turn started by the queued FIX follow-up, apply only the accepted minimal fixes unless the latest user instruction says to wait or not autofix. Only the root main session may commit or push those fixes.
 
 No open PR targeting `main`/`master`/`develop`, or no JSON request from the resolver, means no automatic CI monitor. Do not relaunch an aborted monitor automatically. A later extension-issued boundary plan or explicit user request is the only other launch path.
+
+## Session handover before a push (Advanced Pi only)
+
+Before step 6 in an Advanced session, read `transcript/config.json` at the intended repository root. A repo without a decision gets one `ask_user_question` (“Enable session handover?”; No first). Commit `{"enabled": true}` only after a manual Yes, or `{"enabled": false}` after No. Never treat a missing, invalid or cancelled answer as permission to publish. After the decision is saved, do not ask again. An explicit one-time instruction to include the transcript does not enable future pushes. Only an explicit enable/disable instruction changes the saved setting.
+
+When enabled, or when the user explicitly asks for one-time inclusion:
+
+1. Include the active transcript in the existing authorization for the named Git destination. Do not send secrets or content outside its authorized audience. Never use a repo's setting alone as permission to push.
+2. Call `transcript_trim` with `operation: request`. Use the returned active session ID and file, not a guessed or most-recent file. An `already-compliant` result needs no cut. Otherwise follow the existing controller-issued background request unchanged and wait for a verified `trimmed` result. `scheduled` and `verification-pending` are not success. Do not manually trim, redact, rewrite, or export alternative transcript bytes.
+3. Copy the exact persisted JSONL to `transcript/` with its original filename. Stage only the intended files. When the filename changes, remove the prior tracked handover file in the same commit, so there is exactly one tracked transcript. Do not remove the live session file or the config. Verify the staged blob matches the authorized source bytes and is no larger than 25,000,000 bytes. If it grew beyond that limit, resume the stock trim flow before publishing.
+
+When disabled and no one-time inclusion is authorized, check the outgoing commits for transcript updates, including leftovers from failed pushes. Do not push any outgoing commit that contains an unauthorized transcript update. A follow-up deletion does not remove it from the pushed history. Leave unrelated commits intact; if the outgoing commits cannot be made safe without rewriting work, stop and ask before rewriting or sending them. Leave raw terminal Git alone and preserve the mandatory post-push stop above.
 
 ## Body contract
 

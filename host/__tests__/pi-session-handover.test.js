@@ -1,0 +1,225 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { importPiExtension } from './fixtures/pi-extension-module.mjs';
+
+const { createHandoverBaseline, decideTranscriptHandover, confirmTranscriptHandover, readCloneHandover, buildImportedTranscript, findLocalHandover, prepareImportedTranscript, resumeAfterNativeTeardown } = await importPiExtension('session-handover');
+const time = minute => new Date(Date.UTC(2026, 11, 9, 8, minute)).toISOString();
+const entry = (id, minute, role = 'user') => ({ id, timestamp: time(minute), type: 'message', message: { role } });
+const repo = { id: 'pi-shared', branch: [entry('begin', 0), entry('shared', 10, 'assistant')] };
+const match = (branch, active = true, openedOldest) => ({ id: repo.id, branch, active, openedOldest });
+
+test('REQ-AGENT-330: only a native reopen establishes the saved comparison baseline', () => {
+  const baseline = createHandoverBaseline();
+  baseline.open(repo.id, [entry('old', 2)], true);
+  const branch = [entry('weather', 30), entry('recap', 31), entry('clone', 32)];
+  baseline.open(repo.id, branch, false);
+  assert.equal(decideTranscriptHandover(repo, match(branch, true, baseline.get(repo.id))), 'replace-local');
+  const lost = createHandoverBaseline();
+  lost.open(repo.id, branch, false);
+  assert.equal(decideTranscriptHandover(repo, match(branch, true, lost.get(repo.id))), 'replace-local');
+  assert.equal(decideTranscriptHandover(repo, match([...branch, repo.branch.at(-1)], true, lost.get(repo.id))), 'none');
+  baseline.open(repo.id, branch, true);
+  assert.equal(decideTranscriptHandover(repo, match(branch, true, baseline.get(repo.id))), 'none');
+});
+
+test('REQ-AGENT-330: offers only one committed native transcript and reads the saved leaf branch', t => {
+  const root = mkdtempSync(join(tmpdir(), 'git-handover-test-'));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const git = (...args) => execFileSync('git', ['-C', root, ...args], { stdio: 'pipe' });
+  git('init', '--template=');
+  mkdirSync(join(root, 'transcript'));
+  const name = '2026-12-09T08-00-00-000Z_pi-shared.jsonl';
+  const file = join(root, 'transcript', name);
+  const header = { type: 'session', id: repo.id, version: 3, cwd: '/old/workspace', timestamp: time(0) };
+  const rows = [header, { ...entry('begin', 0), parentId: 'trimmed-away', message: { role: 'user', content: 'Keep my question' } },
+    { ...entry('other-branch', 20), parentId: 'begin' },
+    { id: 'foreign-workflow', parentId: 'begin', type: 'custom', customType: 'rpiv-todo-state', data: { active: true } },
+    { ...entry('shared', 10, 'assistant'), parentId: 'foreign-workflow', message: { role: 'assistant',
+      content: [{ type: 'text', text: 'Keep my reply' }, { type: 'toolCall', id: 'foreign-tool', name: 'bash' }], stopReason: 'toolUse' } }];
+  const commit = () => {
+    git('add', '--', 'transcript');
+    git('-c', 'user.name=Test User', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-m', 'test fixture');
+  };
+  writeFileSync(file, rows.map(row => JSON.stringify(row)).join('\n') + '\n');
+  assert.equal(readCloneHandover(root), undefined, 'an untracked transcript cannot be offered');
+  commit();
+  writeFileSync(file, 'changed worktree bytes');
+  const saved = readCloneHandover(root);
+  assert.equal(saved?.id, repo.id);
+  assert.equal(saved?.name, name);
+  assert.deepEqual(saved?.branch.map(item => item.id), ['begin', 'foreign-workflow', 'shared']);
+  const imported = buildImportedTranscript(saved, '/receiving/workspace').trim().split('\n').map(JSON.parse);
+  assert.deepEqual(imported[0], { ...header, cwd: '/receiving/workspace' });
+  assert.deepEqual(imported.slice(1).map(item => [item.id, item.parentId]), [['begin', null], ['shared', 'begin']]);
+  assert.equal(imported[1].message.content, 'Keep my question');
+  assert.deepEqual(imported[2].message.content, [{ type: 'text', text: 'Keep my reply' }]);
+  assert.equal(imported[2].message.stopReason, 'stop');
+  writeFileSync(join(root, 'transcript', 'second.jsonl'), 'ambiguous');
+  git('checkout', '--', `transcript/${name}`);
+  commit();
+  assert.equal(readCloneHandover(root), undefined, 'a second committed JSONL is ambiguous');
+  rmSync(file);
+  rmSync(join(root, 'transcript', 'second.jsonl'));
+  symlinkSync('../outside.jsonl', file);
+  commit();
+  assert.equal(readCloneHandover(root), undefined, 'a tracked symlink is not a transcript');
+});
+
+test('REQ-AGENT-330: saved local comparison finds a matching message above the repository size cap', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'git-local-handover-'));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const path = join(dir, '2026-12-09T08-00-00-000Z_pi-shared.jsonl');
+  const header = { type: 'session', id: repo.id, version: 3, cwd: dir, timestamp: time(0) };
+  const history = [header, { ...entry('shared', 10, 'assistant'), parentId: 'trimmed-away',
+    message: { role: 'assistant', content: [{ type: 'text', text: 'a'.repeat(25_000_000) }] } }];
+  writeFileSync(path, history.map(row => JSON.stringify(row)).join('\n') + '\n');
+  const local = await findLocalHandover(dir, repo.id);
+  assert.equal(local.path, path);
+  assert.equal(decideTranscriptHandover(repo, { ...local.saved, active: false }), 'resume-local');
+});
+
+test('REQ-AGENT-330: replacement is deferred and refuses a different local file after consent', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'git-install-handover-'));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const name = '2026-12-09T08-00-00-000Z_pi-shared.jsonl';
+  const path = join(dir, name);
+  const header = { type: 'session', id: repo.id, version: 3, cwd: '/old/workspace', timestamp: time(0) };
+  const remote = { id: repo.id, name, header, branch: [{ ...entry('shared', 10), message: { role: 'user', content: 'remote history' } }] };
+  const local = content => `${JSON.stringify({ ...header, cwd: dir })}\n${JSON.stringify({ ...entry('local', 5), message: { role: 'user', content } })}\n`;
+  writeFileSync(path, local('current history'));
+  const superseded = prepareImportedTranscript(remote, dir, dir, 'replace-local');
+  assert.equal(readFileSync(path, 'utf8'), local('current history'), 'preparation is read-only');
+  renameSync(path, join(dir, 'original.bak'));
+  writeFileSync(path, local('unrelated replacement'));
+  assert.throws(superseded, /changed/);
+  assert.equal(readFileSync(path, 'utf8'), local('unrelated replacement'));
+  const install = prepareImportedTranscript(remote, dir, dir, 'replace-local');
+  assert.deepEqual(install(), { id: repo.id, path, cwd: dir });
+  assert.match(readFileSync(path, 'utf8'), /remote history/);
+  assert.throws(() => prepareImportedTranscript(remote, dir, dir, 'import'), /changed/);
+});
+
+test('REQ-AGENT-330: native Code installs only in the replacement context and opens the same file', async () => {
+  const path = '/native/pi-shared.jsonl';
+  let released = false;
+  let installed = false;
+  const result = await resumeAfterNativeTeardown({ async newSession({ withSession }) {
+    assert.equal(installed, false);
+    released = true;
+    await withSession({ sessionManager: { getSessionFile: () => undefined }, async switchSession(file) {
+      assert.equal(file, path);
+      assert.equal(installed, true);
+      return { cancelled: false };
+    } });
+    return { cancelled: false };
+  } }, () => {
+    assert.equal(released, true);
+    installed = true;
+    return { id: 'pi-shared', path };
+  });
+  assert.equal(result, true);
+});
+
+test('REQ-AGENT-330: a cancelled native release never installs the imported transcript', async () => {
+  assert.equal(await resumeAfterNativeTeardown({ async newSession() { return { cancelled: true }; } }, () => {
+    assert.fail('an unconfirmed native release cannot write a transcript');
+  }), false);
+});
+
+for (const [label, local, expected] of [
+  ['no saved match', undefined, 'import'],
+  ['newer conversation with another session ID', { ...match([entry('weather', 40)], true, time(40)), id: 'pi-weather' }, 'import'],
+  ['matching message already loaded', match([...repo.branch, entry('weather', 40)]), 'none'],
+  ['matching message in an unloaded session', match(repo.branch, false), 'resume-local'],
+  ['same ID has a newer retained range after repeated trims', match([entry('retained', 30)], true, time(28)), 'none'],
+  ['unloaded match starts after the repo ends', match([entry('retained', 30)], false), 'resume-local'],
+  ['weather, recap and clone after opening an older transcript', match([
+    entry('weather', 30), entry('recap', 31), entry('clone', 32), entry('clone-result', 33, 'toolResult'),
+  ], true, time(2)), 'replace-local'],
+  ['same range boundary without the shared entry', match([entry('different', 10)], true, time(10)), 'replace-local'],
+  ['newer tail but missing loaded baseline', match([entry('recap', 31), entry('clone', 32)]), 'replace-local'],
+  ['tool results are not saved conversation messages', match([entry('tool', 45, 'toolResult')], false), 'replace-local'],
+]) {
+  test(`REQ-AGENT-330: Git handover chooses ${expected} for ${label}`, () => {
+    assert.equal(decideTranscriptHandover(repo, local), expected);
+  });
+}
+
+for (const answer of ['No', undefined, 'Yes']) {
+  test(`REQ-AGENT-330: only explicit Yes authorizes transcript replacement (${answer ?? 'timeout'})`, async () => {
+    const ui = { async select(question, options, { timeout }) {
+      assert.match(question, /replace.*local transcript.*resume/i);
+      assert.deepEqual(options, ['No', 'Yes']);
+      assert.equal(timeout, 300_000);
+      return answer;
+    } };
+    assert.equal(await confirmTranscriptHandover(ui, 'replace-local', 'example'), answer === 'Yes');
+  });
+}
+
+test('REQ-AGENT-330: installed Pi SDK reopens overwritten same-ID history without persisting an intermediate session', async t => {
+  const localSdk = fileURLToPath(new URL('../../preseed/agents/pi/node_modules/@earendil-works/pi-coding-agent/dist/index.js', import.meta.url));
+  const imageSdk = '/opt/codeflare/pi-agent/npm/node_modules/@earendil-works/pi-coding-agent/dist/index.js';
+  const sdk = existsSync(localSdk) ? localSdk : imageSdk;
+  if (!existsSync(sdk)) return t.skip('requires packaged Pi SDK');
+  const { createAgentSessionRuntime, createAgentSessionServices, createAgentSessionFromServices, ModelRuntime, SessionManager } = await import(pathToFileURL(sdk));
+  const { createAssistantMessageEventStream } = await import(pathToFileURL(resolve(dirname(sdk), '../../pi-ai/dist/index.js')));
+  const cwd = mkdtempSync(join(tmpdir(), 'pi-native-handover-'));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  const agentDir = join(cwd, 'profile');
+  const sessionDir = join(agentDir, 'sessions');
+  mkdirSync(sessionDir, { recursive: true });
+  const path = join(sessionDir, '2026-12-09T08-00-00-000Z_pi-shared.jsonl');
+  const header = { type: 'session', id: repo.id, version: 3, cwd, timestamp: time(0) };
+  const serialize = (id, content) => [header, { ...entry(id, 1), parentId: null,
+    message: { role: 'user', content, timestamp: Date.now() } }].map(row => JSON.stringify(row)).join('\n') + '\n';
+  writeFileSync(path, serialize('old-message', 'Old saved history'));
+  const modelRuntime = await ModelRuntime.create({ authPath: join(agentDir, 'auth.json'), refreshOnCreate: false });
+  await modelRuntime.setRuntimeApiKey('anthropic', 'synthetic-offline-handover');
+  const model = modelRuntime.getModels('anthropic')[0];
+  assert.ok(model);
+  const runtime = await createAgentSessionRuntime(async ({ sessionManager, sessionStartEvent }) => {
+    const services = await createAgentSessionServices({ cwd, agentDir, modelRuntime });
+    return { ...await createAgentSessionFromServices({ services, sessionManager, sessionStartEvent, model }), services, diagnostics: services.diagnostics };
+  }, { cwd, agentDir, sessionManager: SessionManager.open(path, sessionDir) });
+  t.after(() => runtime.dispose());
+  const actions = {
+    newSession: runtime.newSession.bind(runtime), switchSession: runtime.switchSession.bind(runtime),
+  };
+  runtime.setRebindSession(session => session.bindExtensions({ mode: 'interactive', commandContextActions: actions }));
+  let releases = 0;
+  runtime.setBeforeSessionInvalidate(() => { releases++; });
+  const { promise: streaming, resolve: streamStarted } = Promise.withResolvers();
+  runtime.session.agent.streamFunction = (_model, _context, { signal }) => {
+    const stream = createAssistantMessageEventStream();
+    signal.addEventListener('abort', () => {
+      const message = { role: 'assistant', content: [], api: model.api, provider: model.provider, model: model.id,
+        stopReason: 'aborted', timestamp: Date.now(), errorMessage: 'Fixture aborted', usage: { input: 0, output: 0,
+          cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } };
+      stream.push({ type: 'error', reason: 'aborted', error: message });
+      stream.end(message);
+    }, { once: true });
+    streamStarted(signal);
+    return stream;
+  };
+  const held = runtime.session.prompt('Stay active until the native stop');
+  void held.catch(() => {});
+  const signal = await streaming;
+  assert.equal(await resumeAfterNativeTeardown(actions, () => {
+    assert.equal(releases, 1);
+    assert.equal(signal.aborted, true);
+    assert.equal(readFileSync(path, 'utf8').includes('Old saved history'), true);
+    writeFileSync(path, serialize('received-message', 'Received saved history'));
+    return { path };
+  }), true);
+  await held;
+  assert.equal(runtime.session.sessionManager.getSessionId(), repo.id);
+  assert.equal(runtime.session.sessionManager.getSessionFile(), path);
+  assert.deepEqual(runtime.session.sessionManager.getBranch().filter(row => row.type === 'message').map(row => row.id), ['received-message']);
+  assert.deepEqual(readdirSync(sessionDir), [path.split('/').at(-1)]);
+});

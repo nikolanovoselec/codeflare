@@ -1719,11 +1719,79 @@ export default function (pi) {
       // Isolate this case so malformed 2xx receipts cannot supply its fence.
       await restoredRuntime('chat', generation + 4, (resumed, call, boot) => verifyPrivateInputReceipts(resumed, call, boot, true),
         'Could not retire the Pi writer', invalidReceiptActivity.recordInput);
+      const originalTranscript = readFileSync(path, 'utf8');
+      const receivedMessage = 'Resume the transcript received from Git.';
+      const receivedLeaf = 'a0b1c2d3';
+      const makeReplacement = () => {
+        assert.equal(messages(readFileSync(path, 'utf8')).at(-1)?.stopReason, 'aborted',
+          'the native writer must finish persisting the interrupted turn before replacement');
+        const stamp = new Date().toISOString();
+        const stage = path + '.handover-fixture';
+        writeFileSync(stage, [JSON.parse(originalTranscript.split('\n')[0]), {
+          type: 'message', id: receivedLeaf, parentId: null, timestamp: stamp,
+          message: { role: 'user', content: receivedMessage, timestamp: Date.now() },
+        }].map(row => JSON.stringify(row)).join('\n') + '\n', { flag: 'wx' });
+        renameSync(stage, path);
+        return identity(selected);
+      };
+      try {
+        await restoredRuntime('chat', generation + 5, async (resumed, call, boot, dir) => {
+          const chatApp = () => new URL(resumed.status().chatUrl, origin).pathname.slice(0, -1);
+          const suffix = `${ref}/transcript-snapshot?${query}`;
+          await until('initial Chat attachment is available for Git handover', () => resumed.status().chatUrl);
+          const oldApp = chatApp();
+          await call(oldApp + suffix);
+          await boot;
+          assert.equal((await call(oldApp + `${ref}/prompt`, 200, { cwd, text: held })).accepted, true);
+          await until('Git handover has a held Chat turn to interrupt', async () => {
+            const status = await call(oldApp + `${ref}/status?${query}`);
+            return status.isStreaming && calls.at(-1) === held;
+          });
+          const source = json(join(dir, 'chat.json'));
+          assert.throws(() => resumed.rebindNativeTranscript({ ...source, instance: 'stale' }, makeReplacement), /writer changed/);
+          const done = resumed.rebindNativeTranscript(source, async () => makeReplacement());
+          await until('same-ID Git handover publishes the new Chat attachment', () => {
+            return resumed.status().phase === 'opening' && resumed.status().chatUrl && chatApp() !== oldApp;
+          });
+          await call(oldApp + suffix, 409);
+          const snapshot = await call(chatApp() + suffix);
+          assert.equal(snapshot.status.sessionId, id);
+          assert.ok(snapshot.page.messages.some(message => text(message.content) === receivedMessage));
+          assert.equal((await done).phase, 'complete');
+          assert.deepEqual(resumed.binding, identity(selected));
+          assert.equal(calls.at(-1), held, 'imported history did not submit another model prompt');
+        });
+        writeFileSync(path, originalTranscript);
+        await restoredRuntime('terminal', generation + 6, async (resumed, _get, boot, dir, resumedProxy) => {
+          await boot;
+          const ticket = json(join(dir, 'owner.json'));
+          let done;
+          await reopenTerminal(cwd, ticket, selected, async () => resumed.status(), async (stdin, native) => {
+            nativeStream = undefined;
+            stdin.write(`${nativePrompt}\r`);
+            await until('Git handover has a held Terminal turn to interrupt', () => nativeStream === 'parked');
+            done = resumed.rebindNativeTranscript(native, async () => makeReplacement());
+            await until('approved Terminal Git handover retired its writer', () => {
+              const next = json(join(dir, 'owner.json'));
+              return next.phase === 'opening' && next.terminalTicket !== ticket.terminalTicket;
+            });
+          }, privateOutcomeMarker);
+          assert.equal(nativeStream, 'closed');
+          const next = json(join(dir, 'owner.json'));
+          await reopenTerminal(cwd, next, { leaf: receivedLeaf }, async () => resumed.status(), async (_stdin, native) => {
+            assert.deepEqual(identity(native), identity(selected));
+            assert.equal((await done).phase, 'complete');
+            await resumedProxy.close();
+          }, receivedMessage);
+          assert.equal(calls.at(-1), nativePrompt, 'Terminal import did not trigger a replay');
+        });
+      } finally { writeFileSync(path, originalTranscript); }
+      console.log('PI_WEB_HOST_GIT_HANDOVER_WRITER_FENCE_OK');
       // Missing, ambiguous and mismatched exact bindings are unavailable on
       // either surface, even while the other history member is still on disk.
       const committed = readFileSync(path, 'utf8');
       const duplicate = join(dirname(path), `duplicate_${id}.jsonl`);
-      let failedGeneration = generation + 5;
+      let failedGeneration = generation + 7;
       async function verifyUnavailable() {
         const before = readdirSync(dirname(path));
         for (const surface of ['chat', 'terminal']) {

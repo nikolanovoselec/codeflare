@@ -36,6 +36,7 @@ import { shutdownPiMemoryOwners } from './pi-memory-shutdown.js';
 import { createPiWebProxy } from './pi-web-proxy.js';
 import { createPiWebRuntime } from './pi-web-runtime.js';
 import { listenForPiWebAttention } from './pi-web-attention-ingress.js';
+import { createCloneHandoverInbox, createPiWebTranscriptHandover, prepareNativeHandover } from './pi-web-transcript-handover.js';
 import { createHermesShutdownRuntime } from './hermes-shutdown-runtime.js';
 import { SYNC_RUNTIME_DIR } from './runtime-paths.js';
 import { createOperatorPiService } from './operator-pi-service.js';
@@ -327,10 +328,22 @@ const piWebRuntime = !headlessHermesRetry && !process.env.CODEFLARE_OPERATOR_SES
       && fs.existsSync(process.env.CODEFLARE_CLONE_RESTORE_FLAG_FILE),
   }) : undefined;
 const primaryTerminal = () => [...sessionManager.sessions.values()].find(session => session.terminalId === '1');
-const piWebAttention = piWebRuntime && listenForPiWebAttention(
+const piHandover = piWebRuntime && process.env.SESSION_MODE === 'advanced' ? createPiWebTranscriptHandover(piWebRuntime,
+  prepareNativeHandover(`${process.env.HOME ?? '/home/user'}/.pi/agent/sessions/--${WORKSPACE_DEFAULT.slice(1).replace(/[/:]/g, '-')}--`,
+    WORKSPACE_DEFAULT, '/opt/codeflare/pi-agent/extensions/session-handover.ts'),
+  () => log('warn', 'Pi transcript handover did not complete')) : undefined;
+const nativeHandover = !piWebRuntime && !headlessHermesRetry && !process.env.CODEFLARE_OPERATOR_SESSION
+  && SESSION_WORKSPACE === 'terminal' && TERMINAL_MODE === 'herdr' && process.env.SESSION_MODE === 'advanced'
+  && /^[a-z0-9]{8,24}$/.test(piSessionId) ? createCloneHandoverInbox(WORKSPACE_DEFAULT) : undefined;
+const piWebAttention = (piWebRuntime || nativeHandover) && listenForPiWebAttention(
   `${process.env.CODEFLARE_RUNTIME_ROOT ?? '/run/codeflare'}/pi-web-attention.sock`,
-  () => piWebRuntime.ready && piWebRuntime.handoff.permits('chat', 'work') ? piWebRuntime.binding?.id : undefined,
+  () => piWebRuntime?.ready && piWebRuntime.handoff.permits('chat', 'work') ? piWebRuntime.binding?.id : undefined,
   kind => primaryTerminal()?.enqueueAgentEvent(kind),
+  piHandover?.request ?? (nativeHandover && (async (message: unknown) => {
+    // Legacy Herdr only receives the checkout path; its native Pi owns consent and writes.
+    const request = message as { op?: unknown; session?: unknown } | null;
+    if (request?.op === 'next-native-clone' && request.session === piSessionId) return nativeHandover.take();
+  })),
 );
 piWebAttention?.on('error', () => log('warn', 'Vibe attention ingress unavailable'));
 
@@ -363,6 +376,7 @@ const server = http.createServer(createRequestHandler({
   ...(operatorSync ? { operatorSync } : {}),
   hermesShutdown,
   ...(!headlessHermesRetry && !process.env.CODEFLARE_OPERATOR_SESSION && { workspaceReady: publishReadyWorkspaceGraphs }),
+  onRepositoryCloned: piHandover?.enqueue ?? nativeHandover?.enqueue,
   sessionManager,
   wsEventLog: state.wsEventLog,
   activityTracker: state.activityTracker,

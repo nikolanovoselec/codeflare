@@ -109,6 +109,7 @@ export interface RequestRouterDeps {
   drainAgentEvents?: AgentEventDrainer['drainAgentEvents'];
   enqueueAgentEvent?: (kind: AgentEventKind) => boolean;
   workspaceReady?: () => Promise<boolean>;
+  onRepositoryCloned?: (path: string) => void | Promise<void>;
   /** Quiesce registered foreground memory writers before the authoritative final sync. */
   prepareTranscriptSync?: () => Promise<void>;
   prepareFinalSync?: (deadline: number) => Promise<PiMemoryShutdown>;
@@ -329,6 +330,17 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
         void deps.workspaceReady().then(finish, () => finish(false));
       }
       res.writeHead(204).end();
+      return;
+    }
+
+    if (pathname === '/internal/startup-clone-complete') {
+      if (!deps.onRepositoryCloned || method !== 'POST' || search) { res.writeHead(404).end(); return; }
+      const path = req.headers['x-codeflare-clone-path'];
+      if (typeof path !== 'string' || path.length > 1024 || !path.startsWith('/')) { res.writeHead(400).end(); return; }
+      res.writeHead(204).end();
+      void Promise.resolve().then(() => deps.onRepositoryCloned?.(path)).catch(() => {
+        log('warn', 'Could not deliver startup clone completion');
+      });
       return;
     }
 
@@ -943,6 +955,12 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
           if (code === 0) {
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ status: 'cloned', path: resolution.dir }));
+            // Handover is optional and must not extend or change the clone response.
+            if (deps.onRepositoryCloned) {
+              void Promise.resolve().then(() => deps.onRepositoryCloned?.(resolution.dir)).catch(() => {
+                log('warn', 'Could not deliver repository clone completion');
+              });
+            }
           } else {
             res.writeHead(502, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ error: 'Clone failed', code: 'CLONE_FAILED' }));

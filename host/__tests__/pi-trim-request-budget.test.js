@@ -6,10 +6,35 @@ import {join} from 'node:path';
 import {importPiExtension} from './fixtures/pi-extension-module.mjs';
 const {registerMemoryVault}=await importPiExtension('memory-vault');
 const jsonl=rows=>rows.map(e=>JSON.stringify(e)+'\n').join('');
-test('REQ-MEM-030 AC1: parent request uses shared launch before cadence and scoped trim immediately admits roughly twenty MB',async t=>{
+test('REQ-AGENT-330: stock manual trim request at or below 25 MB is already compliant and leaves the file unchanged', async t => {
+  const root = fs.mkdtempSync(join(tmpdir(), 'trim-under-cap-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const header = { type: 'session', id: 'fixture', version: 3 };
+  const file = join(root, 'session.jsonl');
+  const message = { type: 'message', id: 'message', parentId: null, message: { role: 'user', content: '' } };
+  const paths = { vaultRoot: join(root, 'Vault'), cacheDir: join(root, 'cache'), memoryCounterDir: join(root, 'counters'),
+    memoryPromptFile: join(root, 'memory.md'), vaultPromptFile: join(root, 'vault.md'), vaultManifestFile: join(root, 'manifest.json'),
+    vaultInitializationFile: join(root, 'initialized'), vaultMarkerFile: join(root, 'marker') };
+  const tools = new Map();
+  registerMemoryVault({ on() {}, registerTool(tool) { tools.set(tool.name, tool); }, getActiveTools: () => [], getAllTools: () => [], setActiveTools() {} }, { paths });
+  const ctx = { sessionManager: { getSessionId: () => header.id, getSessionFile: () => file, getHeader: () => header, getBranch: () => [message] } };
+  for (const size of [1000, 25_000_000]) {
+    message.message.content = '';
+    message.message.content = 'x'.repeat(size - Buffer.byteLength(jsonl([header, message])));
+    const bytes = jsonl([header, message]);
+    fs.writeFileSync(file, bytes);
+    const result = await tools.get('transcript_trim').execute('manual', { operation: 'request' }, undefined, undefined, ctx);
+    assert.equal(result.details.status, 'already-compliant');
+    assert.equal(result.details.committed, false);
+    assert.equal(fs.readFileSync(file, 'utf8'), bytes);
+  }
+});
+
+for (const size of [25_000_001, 50_100_000]) test(`REQ-MEM-030 / REQ-AGENT-330: stock manual trim at ${size} bytes uses the shared worker and persists the retained suffix`,async t=>{
  const root=fs.mkdtempSync(join(tmpdir(),'trim-request-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const file=join(root,'session.jsonl'),rows=[{type:'session',version:3,id:'fixture'}];fs.writeFileSync(file,jsonl(rows));
  const append=row=>{const entry={id:'e'+rows.length,parentId:rows.length===1?null:rows.at(-1).id,...row};rows.push(entry);fs.appendFileSync(file,jsonl([entry]));return entry;};
- append({type:'message',message:{role:'assistant',content:[{type:'text',text:'x'.repeat(50_100_000)}]}});const user=append({type:'message',message:{role:'user',content:'u'.repeat(19_000_000)}});append({type:'compaction',firstKeptEntryId:user.id,summary:'Current summary'});
+ const old=append({type:'message',message:{role:'assistant',content:[{type:'text',text:''}]}});const user=append({type:'message',message:{role:'user',content:'u'.repeat(19_000_000)}});append({type:'compaction',firstKeptEntryId:user.id,summary:'Current summary'});
+ old.message.content[0].text='x'.repeat(size - fs.statSync(file).size);fs.writeFileSync(file,jsonl(rows));assert.equal(fs.statSync(file).size,size);
  const paths={vaultRoot:join(root,'Vault'),cacheDir:join(root,'cache'),memoryCounterDir:join(root,'counters'),memoryPromptFile:join(root,'memory.md'),vaultPromptFile:join(root,'vault.md'),vaultManifestFile:join(root,'Vault/graphify-out/manifest.json'),vaultInitializationFile:join(root,'Vault/graphify-out/initialized'),vaultMarkerFile:join(root,'marker')};fs.writeFileSync(paths.memoryPromptFile,'Memory');fs.writeFileSync(paths.vaultPromptFile,'Vault');
  const handlers=new Map(),tools=new Map(),sent=[],ctx={sessionManager:{getSessionId:()=> 'fixture',getSessionFile:()=>file,getHeader:()=>rows[0],getLeafId:()=>rows.at(-1).id,getBranch:()=>rows.slice(1)}};
  const pi={on(name,fn){handlers.set(name,fn);},registerTool(tool){tools.set(tool.name,tool);},getActiveTools:()=>[],getAllTools:()=>[{name:'subagent'}],setActiveTools(){},sendMessage(message){sent.push(message);}};

@@ -12,6 +12,10 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - [Cloudflare Connect](agents.md#req-agent-239-cloudflare-oauth-recovery-preserves-saved-authorization) shows scope configuration guidance without clearing an existing connection or reflecting raw provider details.
 
+## 2026-12-09: Hand over the active Pi conversation with Git
+
+- Advanced Pi [session handover](agents.md#req-agent-330-git-handover-for-advanced-pi-sessions) saves a repository's publication preference and ships one stock-trimmed transcript. A successful new clone offers the correct conversation in Vibe and Code; only an explicit Yes can resume or replace local history.
+
 ## 2026-12-08: Vibe resume and scrolling menus
 
 - [Chat startup](agents.md#req-agent-283-initial-chat-service-recovery) tolerates transient cold health failures without prematurely restarting its services.

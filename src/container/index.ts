@@ -1381,7 +1381,8 @@ export class container extends Container<Env> implements ContainerEnvState {
   /** Ordinary forwarding cannot invoke the private shutdown protocol. */
   async forwardExisting(request: Request, loggingContext?: OperatorLoggingContext): Promise<Response> {
     const path = new URL(request.url).pathname;
-    if (path === '/internal/workspace-ready' || path === PI_MODE_RECEIPT_PATH || path === '/internal/hermes-merge' || path === '/internal/hermes-saved-snapshot' || request.headers.has('x-codeflare-hermes-merge')) {
+    if (path === '/internal/workspace-ready' || path === '/internal/startup-clone-complete' || path === PI_MODE_RECEIPT_PATH
+        || path === '/internal/hermes-merge' || path === '/internal/hermes-saved-snapshot' || request.headers.has('x-codeflare-hermes-merge')) {
       return new Response(null, { status: 404 });
     }
     const canWrite = !['/health', '/activity', '/internal/runtime-observation'].includes(path)
