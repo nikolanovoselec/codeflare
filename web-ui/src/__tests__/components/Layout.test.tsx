@@ -2645,16 +2645,24 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       mockSessions = [createMockSession({ id, workspace: 'vscode', status: 'running', generation: 7, editorReady: true })];
       mockActiveSessionId = id;
       mockPreferences = { sessionMode: 'advanced' };
-      const notify = vi.fn().mockResolvedValueOnce(new Response(null, { status: 409 }))
-        .mockRejectedValue(new Error('offline'));
-      vi.stubGlobal('fetch', async (url: string) => url.includes('/workspace-ready?') ? notify(url) : Response.json({}));
+      const notify = vi.fn<(url: string, signal?: AbortSignal | null) => Promise<Response>>()
+        .mockResolvedValueOnce(new Response(null, { status: 409 })).mockRejectedValue(new Error('offline'));
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
+        url.includes('/workspace-ready?') ? notify(url, init?.signal) : Response.json({}));
       const open = vi.spyOn(window, 'open');
       try {
         render(() => <Layout />);
         await vi.advanceTimersByTimeAsync(0);
         expect(notify.mock.calls.map(([url]) => url)).toEqual([`/api/sessions/${id}/workspace-ready?generation=7`]);
         expect(open).not.toHaveBeenCalled();
-        mockSessions = [{ ...mockSessions[0], generation: 8 }];
+        const oldSignal = notify.mock.calls[0]?.[1];
+        expect(oldSignal?.aborted).toBe(false);
+        mockSessions = [{ ...mockSessions[0], generation: 8, editorReady: false }];
+        bumpSessionStoreVersion();
+        await vi.advanceTimersByTimeAsync(10000);
+        expect(oldSignal?.aborted).toBe(true);
+        expect(notify).toHaveBeenCalledOnce();
+        mockSessions = [{ ...mockSessions[0], editorReady: true }];
         bumpSessionStoreVersion();
         await vi.advanceTimersByTimeAsync(0);
         mockSessions = [{ ...mockSessions[0], editorReady: false }];
