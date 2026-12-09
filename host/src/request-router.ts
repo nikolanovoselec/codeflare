@@ -108,6 +108,7 @@ export interface RequestRouterDeps {
   /** Production composition and focused router tests can provide the queue owner directly. */
   drainAgentEvents?: AgentEventDrainer['drainAgentEvents'];
   enqueueAgentEvent?: (kind: AgentEventKind) => boolean;
+  workspaceReady?: () => Promise<boolean>;
   /** Quiesce registered foreground memory writers before the authoritative final sync. */
   prepareTranscriptSync?: () => Promise<void>;
   prepareFinalSync?: (deadline: number) => Promise<PiMemoryShutdown>;
@@ -285,6 +286,7 @@ function safeJsonResponseBody(body: string): string {
 
 export function createRequestHandler(deps: RequestRouterDeps): (req: http.IncomingMessage, res: http.ServerResponse) => Promise<void> {
   const { sessionManager, log } = deps;
+  let graphPublication: 'idle' | 'pending' | 'complete' = 'idle';
 
   return async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
     const { pathname, search } = parseUrl(req.url ?? '');
@@ -309,6 +311,24 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
 
     if (deps.piWeb && pathname?.startsWith('/api/pi-web/')) {
       await deps.piWeb.handle(req, res);
+      return;
+    }
+
+    if (pathname === '/internal/workspace-ready') {
+      if (!deps.workspaceReady || method !== 'POST' || search) { res.writeHead(404).end(); return; }
+      const ready = deps.readiness();
+      if (!ready.initFlagObserved || ready.startupPolicyError || (!ready.terminalServiceReady && !ready.editorReady)) {
+        res.writeHead(409).end(); return;
+      }
+      if (graphPublication === 'idle') {
+        graphPublication = 'pending';
+        const finish = (published: boolean) => {
+          graphPublication = published ? 'complete' : 'idle';
+          if (!published) log('warn', 'Workspace graph publication did not complete');
+        };
+        void deps.workspaceReady().then(finish, () => finish(false));
+      }
+      res.writeHead(204).end();
       return;
     }
 

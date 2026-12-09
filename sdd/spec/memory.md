@@ -347,22 +347,26 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 ---
 
-### REQ-MEM-034: Cumulative Vault Graph Boot Publication
+<a id="req-mem-034-cumulative-vault-graph-boot-publication"></a>
+### REQ-MEM-034: Background Graph Publication When Ready to Open
 
-**Intent:** Boot publishes the cumulative vault contribution without replacing it with an empty derived scaffold or failing before the first capture.
+**Intent:** Make restored graphs available without making the user wait to start working.
 
 **Applies To:** System
 
 **Acceptance Criteria:**
 
-1. The boot seed publishes the cumulative vault graph under the `user_vault` tag, never the derived sibling graph that is empty until the first extraction. <!-- @impl: entrypoint.sh::init_user_vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (publishes vault-graph.json under the user_vault tag, never the empty scaffold (REQ-MEM-009)) -->
-2. A first boot with no captures yet, and therefore no cumulative vault graph on disk, publishes nothing to the global graph and reports no failure. <!-- @impl: entrypoint.sh::init_user_vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (publishes nothing when no cumulative vault graph exists yet (REQ-MEM-009)) -->
+1. Once the workspace is ready to open, publish the cumulative Vault graph under `user_vault`, never its derived sibling. Resolve the active checkout after clone restore under the shared lock. <!-- @impl: scripts/publish-workspace-graphs.sh::vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (publishes vault-graph.json under the user_vault tag, never the empty scaffold (REQ-MEM-009)) --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (waits for clone restore and resolves a changed active checkout under the shared lock) -->
+2. A missing cumulative Vault graph is a silent no-op for the Vault contribution. <!-- @impl: scripts/publish-workspace-graphs.sh::vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (publishes nothing when no cumulative vault graph exists yet (REQ-MEM-009)) -->
+
+3. Queue automatic publication when **Open** becomes available in Vibe and Code or **Open VS Code** becomes available in Browser IDE. No click is needed. Startup and first-prompt bookkeeping do not publish; opening and input do not wait for the background job. <!-- @impl: web-ui/src/components/Layout.tsx::publishReadyWorkspace --> <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (groups the existing header with the same Chat frame only after Open) --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (notifies Code readiness when Open becomes available, without requiring a click) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (queues graph publication before opening a ready IDE (popup opens: %s)) --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (does not publish the restored graph during Vault initialization) -->
+4. A same-origin readiness notification for a ready, current, running workspace queues publication on the existing Host without starting a container. Repeated notifications do not duplicate completed or in-flight work. <!-- @impl: src/container/index.ts::publishWorkspaceGraphs --> <!-- @impl: host/src/request-router.ts::createRequestHandler --> <!-- @test: src/__tests__/routes/session-lifecycle.test.ts (only accepts readiness for a same-origin running generation (%s, %s, %s)) --> <!-- @test: host/__tests__/request-router.test.js (admits one background graph job for a ready authenticated workspace and retries failure on later readiness) -->
 
 **Constraints:**
 
-- Vault is always-on in the global graph.
+- Retain the Vault contribution whenever it is available.
 - Missing or unreadable graph files retain the established fresh-graph recovery path.
-- Boot publication shares the capture-pipeline/global-graph lock with [REQ-MEM-001](#req-mem-001-conversation-context-automatically-captured-to-vault) publishers; its timeout bounds lock acquisition. <!-- @impl: entrypoint.sh::init_user_vault -->
+- Publication shares the capture-pipeline/global-graph lock with [REQ-MEM-001](#req-mem-001-conversation-context-automatically-captured-to-vault) publishers; its timeout bounds lock acquisition. <!-- @impl: scripts/publish-workspace-graphs.sh::flock -->
 - Each merge copies the cumulative `vault-graph.json` to the sibling `graph.json`; only `vault-graph.json` is read back and published, and an empty `graph.json` at boot is not evidence there is nothing to publish.
 - No HTML visualization is generated for the unified global graph; structural queries are the interface; only the curated vault subset receives a rendered visualization shipped to users.
 
@@ -370,7 +374,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 **Dependencies:** [REQ-MEM-001](#req-mem-001-conversation-context-automatically-captured-to-vault), [REQ-VAULT-002](vault.md#req-vault-002-conversation-captures-land-in-the-vault-as-markdown)
 
-**Verification:** Automated: [entrypoint-vault-boot.test.js](../../host/__tests__/entrypoint-vault-boot.test.js)
+**Verification:** Automated: [Vault publication](../../host/__tests__/entrypoint-vault-boot.test.js), [Host readiness admission](../../host/__tests__/request-router.test.js), [session readiness route](../../src/__tests__/routes/session-lifecycle.test.ts), [workspace opening](../../web-ui/src/__tests__/components/Layout.test.tsx)
 
 **Status:** Implemented
 ---

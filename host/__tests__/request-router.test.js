@@ -129,6 +129,32 @@ describe('request router seam (server.ts decomposition)', () => {
     rmSync(workspace, { recursive: true, force: true });
   });
 
+  it('admits one background graph job for a ready authenticated workspace and retries failure on later readiness', async () => {
+    const jobs = [];
+    const { deps, readinessState: live } = makeDeps({ workspaceReady: () => new Promise(resolve => { jobs.push(resolve); }) });
+    const router = http.createServer(createRequestHandler(deps));
+    router.listen(0, '127.0.0.1');
+    await once(router, 'listening');
+    try {
+      const address = `http://127.0.0.1:${router.address().port}/internal/workspace-ready`;
+      const auth = { Authorization: 'Bearer seam-test-token' };
+      const notify = () => fetch(address, { method: 'POST', headers: auth });
+      assert.equal((await fetch(address, { method: 'POST' })).status, 401);
+      assert.equal((await notify()).status, 409);
+      assert.equal(jobs.length, 0);
+      live.initFlagObserved = live.terminalServiceReady = true;
+      assert.equal((await notify()).status, 204, 'does not await the held job');
+      assert.equal((await notify()).status, 204);
+      assert.equal(jobs.length, 1, 'coalesces while running');
+      jobs[0](false);
+      assert.equal((await notify()).status, 204);
+      assert.equal(jobs.length, 2, 'permits retry after a failed job');
+      jobs[1](true);
+      assert.equal((await notify()).status, 204);
+      assert.equal(jobs.length, 2, 'does not duplicate a completed job');
+    } finally { router.close(); }
+  });
+
   it('routes protected paths through the REQ-SEC-022 auth gate (401 without the bearer token)', async () => {
     const { status, body } = await getJson(port, '/sessions');
     assert.equal(status, 401);

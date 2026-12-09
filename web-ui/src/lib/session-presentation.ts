@@ -32,6 +32,12 @@ export function sessionCardStatus(session: SessionWithStatus): SessionWithStatus
     ? 'stopped' : session.status;
 }
 
+export function canOpenBrowserIde(session: SessionWithStatus): boolean {
+  const status = sessionCardStatus(session);
+  return session.workspace === 'vscode' && session.editorReady === true && !session.editorReadyError
+    && !isShutdownInProgress(session.shutdownPhase) && (status === 'running' || status === 'unreachable');
+}
+
 /** Live clone destinations exclude rows retained only for local workspace ownership. */
 export function isSessionCloneTarget(session: SessionWithStatus): boolean {
   return isSessionCardVisible(session) && sessionCardStatus(session) === 'running'

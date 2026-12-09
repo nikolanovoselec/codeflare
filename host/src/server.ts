@@ -26,7 +26,7 @@
 import http from 'node:http';
 import { WebSocketServer } from 'ws';
 import fs from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createActivityTracker } from './activity-tracker.js';
 import { isPrewarmTimeoutReady, resolveHostTerminalConfig } from './terminal-mode.js';
 import { getPrewarmConfig } from './prewarm-config.js';
@@ -339,6 +339,21 @@ const piWeb = piWebRuntime && createPiWebProxy({
   recordInput: () => state.activityTracker.recordInput(),
 });
 
+async function publishReadyWorkspaceGraphs(): Promise<boolean> {
+  const runtime = process.env.CODEFLARE_RUNTIME_ROOT ?? '/run/codeflare';
+  const home = process.env.HOME ?? '/home/user';
+  await fs.promises.writeFile(`${runtime}/services/workspace-ready`, '', { mode: 0o600 });
+  return new Promise(resolve => {
+    const child = spawn('nice', ['-n', '19', 'bash', '/opt/codeflare/scripts/publish-workspace-graphs.sh', home, WORKSPACE_DEFAULT], {
+      stdio: 'ignore',
+      env: { HOME: home, PATH: process.env.PATH, CODEFLARE_RUNTIME_ROOT: runtime,
+        CODEFLARE_CLONE_RESTORE_FLAG_FILE: process.env.CODEFLARE_CLONE_RESTORE_FLAG_FILE, GRAPHIFY_NO_AUTO_REFRESH: '1' },
+    });
+    child.once('error', () => resolve(false));
+    child.once('close', code => resolve(code === 0));
+  });
+}
+
 // Create HTTP server; all plain-HTTP branches live in request-router.ts.
 const server = http.createServer(createRequestHandler({
   piWeb,
@@ -347,6 +362,7 @@ const server = http.createServer(createRequestHandler({
   ...(operatorPi ? { operatorPi } : {}),
   ...(operatorSync ? { operatorSync } : {}),
   hermesShutdown,
+  ...(!headlessHermesRetry && !process.env.CODEFLARE_OPERATOR_SESSION && { workspaceReady: publishReadyWorkspaceGraphs }),
   sessionManager,
   wsEventLog: state.wsEventLog,
   activityTracker: state.activityTracker,

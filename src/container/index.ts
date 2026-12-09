@@ -1361,10 +1361,27 @@ export class container extends Container<Env> implements ContainerEnvState {
     return this.hermesAttempt !== undefined || terminalFenced(row?.shutdown);
   }
 
+  async publishWorkspaceGraphs({ bucket, sessionId, generation }: SessionStopRequest): Promise<Response> {
+    const epoch = this._teardownEpoch;
+    const stillOwned = () => this._bucketName === bucket && this._sessionId === sessionId
+      && this._teardownEpoch === epoch && !this._operatorContainerProfile && !this._operatorPolicy
+      && !this._shutdownStartedAt && !this.sessionStopInFlight && !this.sessionKillInFlight && !this.hermesAttempt;
+    const denied = () => new Response(null, { status: 409 });
+    if (!stillOwned() || !Number.isSafeInteger(generation) || generation < 1) return denied();
+    const [row, currentGeneration, shutdown] = await Promise.all([
+      new D1SessionRepository(this.env.USAGE_DB).getSession(bucket, sessionId),
+      this.ctx.storage.get<number>('lifecycleGeneration'), this.ctx.storage.get(SHUTDOWN_REQUESTED_KEY),
+    ]);
+    if (!stillOwned() || currentGeneration !== generation || shutdown != null || row?.lifecycleGeneration !== generation
+      || row.lifecycleState !== 'running' || row.boundaryActivityId || row.terminationIntentId || terminalFenced(row.shutdown)) return denied();
+    return this.#forwardPrivatePort(new Request('http://container/internal/workspace-ready', { method: 'POST' }),
+      undefined, undefined, () => { if (!stillOwned()) throw new Error('Workspace no longer owned'); });
+  }
+
   /** Ordinary forwarding cannot invoke the private shutdown protocol. */
   async forwardExisting(request: Request, loggingContext?: OperatorLoggingContext): Promise<Response> {
     const path = new URL(request.url).pathname;
-    if (path === PI_MODE_RECEIPT_PATH || path === '/internal/hermes-merge' || path === '/internal/hermes-saved-snapshot' || request.headers.has('x-codeflare-hermes-merge')) {
+    if (path === '/internal/workspace-ready' || path === PI_MODE_RECEIPT_PATH || path === '/internal/hermes-merge' || path === '/internal/hermes-saved-snapshot' || request.headers.has('x-codeflare-hermes-merge')) {
       return new Response(null, { status: 404 });
     }
     const canWrite = !['/health', '/activity', '/internal/runtime-observation'].includes(path)

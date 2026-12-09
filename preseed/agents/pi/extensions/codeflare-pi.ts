@@ -644,7 +644,7 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
 
   pi.on("session_start", (_event, ctx) => {
     const repo = activeRepo(ctx);
-    if (repo && !reconcileGlobalGraph(repo)) {
+    if (repo && process.env.CODEFLARE_GRAPH_PUBLICATION_ON_READY !== "1" && !reconcileGlobalGraph(repo)) {
       ctx.ui.notify(
         `Graphify global graph not reconciled for ${basename(repo)}; queries may miss this repo. Re-run /graphify or check the graphify CLI.`,
         "warning",

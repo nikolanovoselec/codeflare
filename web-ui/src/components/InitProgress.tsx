@@ -1,4 +1,4 @@
-import { Component, For, Show, createMemo, createUniqueId } from 'solid-js';
+import { Component, For, Show, createEffect, createMemo, createUniqueId } from 'solid-js';
 import {
   mdiCheck,
   mdiLoading,
@@ -24,6 +24,7 @@ interface InitProgressProps {
   sessionId?: string;
   progress: InitProgress | null;
   onOpen?: (event: MouseEvent) => void;
+  onReady?: () => void;
   openReady?: boolean;
   connectingTerminal?: string;
 }
@@ -65,7 +66,8 @@ const InitProgressComponent: Component<InitProgressProps> = (props) => {
   const preparingChat = () => props.progress?.stage === 'ready' && props.openReady === false;
   const connectingTerminal = () => props.progress?.stage === 'ready' && !!props.connectingTerminal;
   const displayStage = () => props.progress?.stage === 'verifying' ? 'syncing' : props.progress?.stage;
-  const isComplete = () => props.progress?.stage === 'ready' && props.openReady !== false && !connectingTerminal();
+  const isComplete = createMemo(() => props.progress?.stage === 'ready' && props.openReady !== false && !connectingTerminal());
+  createEffect(() => { if (isComplete()) props.onReady?.(); });
   const { getElapsedTime, formatTotalTime } = useStageTimings(
     displayStage,
     () => props.progress,

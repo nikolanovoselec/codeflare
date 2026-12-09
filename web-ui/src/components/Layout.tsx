@@ -1,4 +1,4 @@
-import { Component, batch, createSignal, createMemo, createEffect, createRoot, mapArray, onMount, onCleanup, For, Show, untrack } from 'solid-js';
+import { Component, batch, createSignal, createMemo, createEffect, createRoot, mapArray, on, onMount, onCleanup, For, Show, untrack } from 'solid-js';
 import Header from './Header';
 import TerminalArea from './TerminalArea';
 import PiWebChat, { type ChatConversationAction, type ChatPanelSize } from './PiWebChat';
@@ -30,7 +30,7 @@ import VaultButton, { type VaultButtonStatus } from './VaultButton';
 import { requestBrowserStoragePersistence } from '../lib/browser-storage-persistence';
 import { dashboardPath, parseSessionPath, sessionPath } from '../lib/session-path';
 import { createBrowserIdeWindowOpener } from '../lib/browser-ide-window';
-import { isMountedLifecycle, isSessionCardVisible, isShutdownInProgress, sessionCardStatus } from '../lib/session-presentation';
+import { canOpenBrowserIde, isMountedLifecycle, isSessionCardVisible, isShutdownInProgress, sessionCardStatus } from '../lib/session-presentation';
 import { parseCloudflareReturn, type CloudflareReturnOutcome } from '../lib/cloudflare-oauth-return';
 
 type ViewState = 'dashboard' | 'expanding' | 'terminal' | 'collapsing';
@@ -806,6 +806,28 @@ const Layout: Component<LayoutProps> = (props) => {
     // flushed after prewarm) lost that race -> auth-error -> top-level /.auth 403 (#3).
     window.open(`/api/vault/${sid}/.codeflare-bootstrap`, '_blank', 'noopener');
   };
+
+  const publishReadyWorkspace = (id: string) => {
+    const session = sessionStore.sessions.find(item => item.id === id);
+    const generation = session?.generation;
+    if (!SESSION_ID_RE.test(id) || !generation || !Number.isSafeInteger(generation) || generation < 1
+      || session?.status !== 'running' || isShutdownInProgress(session.shutdownPhase)) return;
+    // Readiness never waits for this notification, and auth failure must not navigate.
+    void fetch(`/api/sessions/${id}/workspace-ready?generation=${generation}`, {
+      method: 'POST', credentials: 'same-origin', redirect: 'manual', keepalive: true,
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    }).catch(() => {});
+  };
+
+  const readyEditorGenerations = createMemo(() => sessionStore.sessions
+    .filter(session => canOpenBrowserIde(session) && isSessionCardVisible(session) && session.status === 'running')
+    .map(session => `${session.id}:${session.generation}`).sort().join(','));
+  createEffect(on(readyEditorGenerations, (ready, previous) => {
+    const alreadyReady = new Set(previous?.split(','));
+    for (const key of ready.split(',')) {
+      if (key && !alreadyReady.has(key)) publishReadyWorkspace(key.split(':', 1)[0]);
+    }
+  }));
 
   // Keep browser opening synchronous and isolated behind one explicit gesture
   // seam. Startup, selection, readiness, and routing never call this.
@@ -1641,6 +1663,7 @@ const Layout: Component<LayoutProps> = (props) => {
             onCloseTilingOverlay={handleCloseTilingOverlay}
             onTileClick={handleTileClick}
             onOpenSessionById={handleOpenSessionById}
+            onWorkspaceReady={publishReadyWorkspace}
             onOpenMultiView={handleOpenMultiView}
             onDashboardSessionSelect={handleSelectSession}
             onCreateSession={handleCreateSession}
