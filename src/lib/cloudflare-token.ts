@@ -339,13 +339,25 @@ export { connectStateSecret } from './github-token';
  * token cannot be refreshed — fail closed: never returns a stale token.
  */
 export async function getValidCloudflareToken(env: Env, bucketName: string): Promise<string | null> {
+  const credential = await getValidCloudflareCredential(env, bucketName);
+  return credential && credential !== 'denied' ? credential.token : null;
+}
+
+/** Resolve source and token from the same credential revision, including refresh. */
+export async function getValidCloudflareCredential(env: Env, bucketName: string,
+  permits?: (source: CloudflareTokenSource) => Promise<boolean>,
+): Promise<{ source: CloudflareTokenSource; token: string } | 'denied' | null> {
   const { keys, revision } = await readCloudflareCredential(env, bucketName);
   const conn = readConnection(keys);
   if (!conn) return null;
-  if (!needsCloudflareRefresh(conn)) return conn.accessToken;
+  if (permits && !await permits(conn.source)) return 'denied';
+  if (!needsCloudflareRefresh(conn)) return { source: conn.source, token: conn.accessToken };
   if (!conn.refreshToken) return null;
-  try { return await cloudflareCredentialOwner(env, bucketName).refreshOwnedCloudflareDeployKeys(bucketName, revision); }
-  catch { logger.warn('Cloudflare token refresh failed; failing closed'); return null; }
+  try {
+    const token = await cloudflareCredentialOwner(env, bucketName).refreshOwnedCloudflareDeployKeys(bucketName, revision);
+    // The owner refreshes only the expected OAuth revision or reuses its committed renewal.
+    return token ? { source: conn.source, token } : null;
+  } catch { logger.warn('Cloudflare token refresh failed; failing closed'); return null; }
 }
 
 function needsCloudflareRefresh(conn: CloudflareConnection): boolean {

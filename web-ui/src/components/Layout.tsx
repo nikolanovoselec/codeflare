@@ -818,8 +818,9 @@ const Layout: Component<LayoutProps> = (props) => {
   onCleanup(() => { for (const id of graphNotifications.keys()) clearGraphNotification(id); });
   const graphReady = (id: string, generation: number) => {
     const session = sessionStore.sessions.find(item => item.id === id);
-    if (session?.generation !== generation || session.status !== 'running' || isShutdownInProgress(session.shutdownPhase)) return false;
+    if (session?.generation !== generation || isShutdownInProgress(session.shutdownPhase)) return false;
     if (session.workspace === 'vscode') return canOpenBrowserIde(session) && isSessionCardVisible(session);
+    if (session.status !== 'running') return false;
     // Dismissing an already-ready overlay (including via Open) is not lost readiness.
     if (!sessionStore.isSessionInitializing(id)) return true;
     if (sessionStore.getInitProgressForSession(id)?.stage !== 'ready') return false;
@@ -853,7 +854,7 @@ const Layout: Component<LayoutProps> = (props) => {
   };
 
   const readyEditorGenerations = createMemo(() => sessionStore.sessions
-    .filter(session => canOpenBrowserIde(session) && isSessionCardVisible(session) && session.status === 'running')
+    .filter(session => canOpenBrowserIde(session) && isSessionCardVisible(session))
     .map(session => `${session.id}:${session.generation}`).sort().join(','));
   createEffect(on(readyEditorGenerations, (ready, previous) => {
     const alreadyReady = new Set(previous?.split(','));

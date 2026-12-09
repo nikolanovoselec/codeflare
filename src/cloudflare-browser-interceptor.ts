@@ -52,7 +52,7 @@ import { WorkerEntrypoint } from 'cloudflare:workers';
 import { forwardPersonalPi, type PersonalPiProps } from './lib/personal-pi-forwarding';
 import type { Env } from './types';
 import { createLogger } from './lib/logger';
-import { fetchCloudflareAccounts, getValidCloudflareToken } from './lib/cloudflare-token';
+import { fetchCloudflareAccounts, getValidCloudflareCredential, type CloudflareTokenSource } from './lib/cloudflare-token';
 import { classifyCloudflareOAuthTarget, readCloudflareOAuthAccountAllowlist } from './lib/cloudflare-oauth-account-policy';
 import { classifyCloudflareCredentials } from './lib/cloudflare-credentials';
 import { CLOUDFLARE_OAUTH_TOKEN_PLACEHOLDER, ENTERPRISE_BROWSER_TOKEN_PLACEHOLDER } from './lib/constants';
@@ -308,14 +308,20 @@ export class CloudflareBrowserInterceptor extends WorkerEntrypoint<Env> {
     return null;
   }
 
-  private async managedOwnerToken(request: Request, bucket: string, send: typeof fetch): Promise<string | Response> {
+  private async managedOwnerToken(request: Request, bucket: string, send: typeof fetch, enterpriseOwner = false): Promise<string | Response> {
     const url = new URL(request.url);
     const denied = () => jsonError(403, 'CF_ACCOUNT_BLOCKED', 'Cloudflare account is not permitted by this installation');
     try {
-      const before = await readCloudflareOAuthAccountAllowlist(this.env.USAGE_DB);
-      if (before && classifyCloudflareOAuthTarget(url, request.method, before).kind === 'deny') return denied();
-      const token = await getValidCloudflareToken(this.env, bucket);
-      if (!token) return jsonError(401, 'CF_NOT_CONNECTED', 'Cloudflare not connected');
+      const policyApplies = (source: CloudflareTokenSource) => !enterpriseOwner || source === 'oauth';
+      const credential = await getValidCloudflareCredential(this.env, bucket, async source => {
+        if (!policyApplies(source)) return true;
+        const before = await readCloudflareOAuthAccountAllowlist(this.env.USAGE_DB);
+        return !before || classifyCloudflareOAuthTarget(url, request.method, before).kind !== 'deny';
+      });
+      if (credential === 'denied') return denied();
+      if (!credential) return jsonError(401, 'CF_NOT_CONNECTED', 'Cloudflare not connected');
+      const { token, source } = credential;
+      if (!policyApplies(source)) return token;
       // A token exchange may have been in flight while an administrator applied a change.
       const policy = await readCloudflareOAuthAccountAllowlist(this.env.USAGE_DB);
       const target = policy ? classifyCloudflareOAuthTarget(url, request.method, policy) : undefined;
@@ -404,7 +410,7 @@ export class CloudflareBrowserInterceptor extends WorkerEntrypoint<Env> {
         const discovery = new Request(input, { ...init, headers: metadata, redirect: 'manual' });
         return props?.strict ? this.env.EGRESS!.fetch(discovery) : fetch(discovery);
       };
-      const token = await this.managedOwnerToken(forward, ownerBucket, send);
+      const token = await this.managedOwnerToken(forward, ownerBucket, send, true);
       if (typeof token !== 'string') return token;
       forward.headers.set('authorization', `Bearer ${token}`);
     }
@@ -422,7 +428,7 @@ export class CloudflareBrowserInterceptor extends WorkerEntrypoint<Env> {
 
   /**
    * OAuth mode (REQ-AGENT-078, non-enterprise): resolve a FRESH token for the bound bucket
-   * (`getValidCloudflareToken` refreshes via the stored refresh_token), stamp managed
+   * (refresh via the stored refresh token if needed), stamp managed
    * api.cloudflare.com requests/upgrades, and forward DIRECT. The container holds only the
    * placeholder. Fail closed 401 (no upstream) when no valid token can be minted. Identity is
    * the bound bucket ONLY — never read from the request (no cross-user spoofing).

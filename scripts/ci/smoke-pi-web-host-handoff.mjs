@@ -13,6 +13,7 @@ import { inspect } from 'node:util';
 import { createActivityTracker } from '../../host/dist/activity-tracker.js';
 import { createPiWebProxy } from '../../host/dist/pi-web-proxy.js';
 import { createPiWebRuntime } from '../../host/dist/pi-web-runtime.js';
+import { createPiWebTranscriptHandover } from '../../host/dist/pi-web-transcript-handover.js';
 import { PI_WEB_PORT } from '../../host/dist/pi-web-services.js';
 
 const [, , mode, ...extraArgs] = process.argv;
@@ -1554,6 +1555,17 @@ export default function (pi) {
       assert.equal(historical.status.sessionId, id);
       assert.ok(historical.page.messages.some(message => text(message.content) === reply));
       await until('selected history commits', () => runtime.ready);
+      const handover = createPiWebTranscriptHandover(runtime, () => assert.fail('baseline read cannot prepare a replacement'),
+        () => assert.fail('baseline read cannot start a replacement'));
+      const { pid, instance } = chat();
+      const writer = { generation, id, instance };
+      const saved = readFileSync(path, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line));
+      const openedOldest = saved.find(row => row.type === 'message' && row.message.role === 'user').timestamp;
+      const stamp = await handover.request({ op: 'next-clone', writer, openedOldest }, pid);
+      assert.equal(stamp.oldest, openedOldest, 'genuine saved Chat selection admits its opening baseline');
+      const newer = new Date(Date.parse(openedOldest) + 60_000).toISOString();
+      const later = await handover.request({ op: 'next-clone', writer, openedOldest: newer }, pid);
+      assert.equal(later.oldest, openedOldest, 'later prompts must not replace the opening baseline');
       assert.equal((await health()).activeSessions, 1);
       assert.equal(readFileSync(bindingFile, 'utf8'), `${id}\n`);
       assert.deepEqual(calls, expectedCalls, 'neither passive reads nor stale work replay a prompt');

@@ -29,7 +29,7 @@ test('REQ-AGENT-330: only a native reopen establishes the saved comparison basel
   assert.equal(decideTranscriptHandover(repo, match(branch, true, baseline.get(repo.id))), 'none');
 });
 
-test('REQ-AGENT-330: offers only one committed native transcript and reads the saved leaf branch', t => {
+test('REQ-AGENT-330: offers only one committed native transcript and reads the saved leaf branch', async t => {
   const root = mkdtempSync(join(tmpdir(), 'git-handover-test-'));
   t.after(() => rmSync(root, { force: true, recursive: true }));
   const git = (...args) => execFileSync('git', ['-C', root, ...args], { stdio: 'pipe' });
@@ -96,11 +96,12 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
   const extendedHeader = animation.subarray(12, 30);
   const animationControl = animation.subarray(30, 44);
   const animationFrames = animation.subarray(44);
-  const withWebpChunks = (...chunks) => {
+  const webpWithChunks = (...chunks) => {
     const bytes = Buffer.concat([animation.subarray(0, 12), ...chunks]);
     bytes.writeUInt32LE(bytes.length - 8, 4);
-    return withImage(bytes.toString('base64'), 'image/webp');
+    return bytes.toString('base64');
   };
+  const withWebpChunks = (...chunks) => withImage(webpWithChunks(...chunks), 'image/webp');
   // Indexed PNG and lossy animated WebP with separate alpha, generated with Pillow.
   const transparentPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQMAAAAl21bKAAAABlBMVEUAAAD///+l2Z/dAAAAAXRSTlMAQObYZgAAAApJREFUeJxjYAAAAAIAAUivpHEAAAAASUVORK5CYII=', 'base64');
   const transparency = transparentPng.subarray(51, 64);
@@ -115,11 +116,28 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
     frame.writeUInt32LE(frame.length - 8, 4);
     return withWebpChunks(alphaAnimation.subarray(12, 44), frame, alphaAnimation.subarray(114));
   };
+  const gifHeader = Buffer.from('R0lGODlhAQABAIEAAAAAAAAAAAAAAAAAAA==', 'base64');
+  const gifFrame = Buffer.from(gif, 'base64').subarray(25);
+  const withGifExtension = extension => Buffer.concat([gifHeader, Buffer.from(extension, 'hex'), gifFrame]).toString('base64');
+  const webpStillHeader = stillAlpha.subarray(12, 30);
+  const stillBitstream = stillAlpha.subarray(30);
+  const nonzeroPadding = Buffer.from(stillBitstream);
+  nonzeroPadding[13] = 1;
+  const frameHeaderOnlyAlpha = Buffer.from('414c5048010000000000', 'hex');
+  const iccChunk = Buffer.from('SUNDUEwCAAAAAAJMbGNtcwRAAABtbnRyUkdCIFhZWiAH6gAMAAkADQA3AAZhY3NwQVBQTAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA9tYAAQAAAADTLWxjbXMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAtkZXNjAAABCAAAADZjcHJ0AAABQAAAAEx3dHB0AAABjAAAABRjaGFkAAABoAAAACxyWFlaAAABzAAAABRiWFlaAAAB4AAAABRnWFlaAAAB9AAAABRyVFJDAAACCAAAACBnVFJDAAACCAAAACBiVFJDAAACCAAAACBjaHJtAAACKAAAACRtbHVjAAAAAAAAAAEAAAAMZW5VUwAAABoAAAAcAHMAUgBHAEIAIABiAHUAaQBsAHQALQBpAG4AAG1sdWMAAAAAAAAAAQAAAAxlblVTAAAAMAAAABwATgBvACAAYwBvAHAAeQByAGkAZwBoAHQALAAgAHUAcwBlACAAZgByAGUAZQBsAHlYWVogAAAAAAAA9tYAAQAAAADTLXNmMzIAAAAAAAEMQgAABd7///MlAAAHkwAA/ZD///uh///9ogAAA9wAAMBuWFlaIAAAAAAAAG+gAAA49QAAA5BYWVogAAAAAAAAJJ8AAA+EAAC2w1hZWiAAAAAAAABilwAAt4cAABjZcGFyYQAAAAAAAwAAAAJmZgAA8qcAAA1ZAAAT0AAACltjaHJtAAAAAAADAAAAAKPXAABUewAATM0AAJmaAAAmZgAAD1w=', 'base64');
+  const iccHeader = Buffer.from(webpStillHeader);
+  iccHeader[8] |= 0x20;
   const jpeg = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJ/AB//Z';
   const jpegBytes = Buffer.from(jpeg, 'base64');
   const gifBytes = Buffer.from(gif, 'base64');
   const timestampOutsideDateRange = row => ({ ...row, message: { ...row.message, timestamp: 9e15 } });
   const invalid = [
+    ['GIF graphic control with a short fixed block', withImage(withGifExtension('21f90300000000'), 'image/gif')],
+    ['GIF graphic control with an extra sub-block', withImage(withGifExtension('21f90400000000010000'), 'image/gif')],
+    ['WebP frame with an empty ALPH', withAlphaFrameChunks(Buffer.from('414c504800000000', 'hex'), lossyFrame)],
+    ['WebP frame with only an ALPH header byte', withAlphaFrameChunks(frameHeaderOnlyAlpha, lossyFrame)],
+    ['WebP with nonzero RIFF padding', withWebpChunks(webpStillHeader, nonzeroPadding)],
+    ['WebP with ICC after the bitstream', withWebpChunks(iccHeader, stillBitstream, iccChunk)],
     ['invalid header date', [{ ...header, timestamp: 'invalid' }, ...rows.slice(1)]],
     ['PNG with a repeated header', withImage(Buffer.concat([pngBytes.subarray(0, 33), pngBytes.subarray(8)]).toString('base64'), 'image/png')],
     ['PNG with nonconsecutive image data', withImage(Buffer.concat([pngBytes.subarray(0, -12), pngTextChunk, pngImageData, pngBytes.subarray(-12)]).toString('base64'), 'image/png')],
@@ -154,12 +172,12 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
   }
   const discardedDateHistory = rows.map(row => row.id === 'other-branch' ? timestampOutsideDateRange(row) : row);
   commitRows(discardedDateHistory);
-  assert.deepEqual({ offered, retained: readCloneHandover(root)?.branch.map(row => row.id) },
-    { offered: [], retained: ['begin', 'foreign-workflow', 'shared'] }, 'reject bad retained records, not dates on discarded branches');
+  const retained = readCloneHandover(root)?.branch.map(row => row.id);
 
   for (const [mimeType, data] of [['image/png', png], ['image/gif', gif], ['image/webp', webp],
     ['image/webp', animation.toString('base64')], ['image/webp', alphaAnimation.toString('base64')],
-    ['image/webp', stillAlpha.toString('base64')],
+    ['image/webp', stillAlpha.toString('base64')], ['image/webp', webpWithChunks(iccHeader, iccChunk, stillBitstream)],
+    ['image/gif', withGifExtension('21f9040000000000')],
     ['image/png', transparentPng.toString('base64')], ['image/jpeg', jpeg]]) {
     commitRows([...withImage(data, mimeType), sessionName]);
     const valid = readCloneHandover(root);
@@ -168,6 +186,53 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
     assert.deepEqual(projected[1].message.content, [{ type: 'image', data, mimeType }]);
     assert.deepEqual(projected.at(-1), sessionName);
   }
+  await t.test('Herdr reload retains the newer opening range without a shared last message', async sub => {
+    const env = { SESSION_ID: 'synthetic', SESSION_MODE: 'advanced', CODEFLARE_TERMINAL_MODE: 'herdr', TERMINAL_ID: '1',
+      MANUAL_TAB: undefined, CODEFLARE_OPERATOR_SESSION: undefined, CODEFLARE_PI_TERMINAL_PID: undefined };
+    const previousEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+    const setEnv = values => { for (const [key, value] of Object.entries(values)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    } };
+    setEnv(env);
+    sub.after(() => setEnv(previousEnv));
+    const receiving = join(root, 'receiving');
+    mkdirSync(receiving);
+    writeFileSync(join(receiving, name), 'synthetic local transcript\n');
+    let branch = [entry('newer-local', 30)];
+    const manager = { getSessionId: () => repo.id, getBranch: () => branch, getHeader: () => header,
+      getSessionDir: () => receiving, getCwd: () => root, getLeafId: () => branch.at(-1).id };
+    const dialogs = [];
+    const context = { hasUI: true, mode: 'tui', sessionManager: manager, ui: { async select(title) { dialogs.push(title); return 'No'; } } };
+    let tick;
+    sub.mock.method(globalThis, 'setInterval', callback => { tick = callback; return { unref() {} }; });
+    sub.mock.method(globalThis, 'clearInterval', () => {});
+    const open = async (version, reason, sessionManager = manager) => {
+      const events = new Map();
+      const pi = { on: (name, callback) => events.set(name, callback), registerCommand() {},
+        events: { on: (name, callback) => { events.set(name, callback); return () => events.delete(name); } } };
+      (await importPiExtension('session-handover', version)).default(pi);
+      events.get('session_start')({ reason }, { ...context, sessionManager });
+      return { async clone() {
+        events.get('codeflare:repository-cloned')(root);
+        tick();
+        await new Promise(resolve => setImmediate(resolve));
+      }, close: () => events.get('session_shutdown')({ reason: 'reload' }) };
+    };
+    const first = await open('initial-herdr', 'resume');
+    first.close();
+    branch = [entry('later-prompt', 35)];
+    const reloaded = await open('reloaded-herdr', 'reload');
+    await reloaded.clone();
+    assert.deepEqual(dialogs, [], 'extension reload must not discard the strictly newer opening range');
+    reloaded.close();
+    const lost = await open('lost-herdr', 'reload', { ...manager });
+    await lost.clone();
+    assert.equal(dialogs.length, 1, 'a lost baseline must not be reconstructed from newer prompts');
+    assert.match(dialogs[0], /^Replace the local transcript/);
+    lost.close();
+  });
+  assert.deepEqual({ offered, retained },
+    { offered: [], retained: ['begin', 'foreign-workflow', 'shared'] }, 'reject bad retained records, not dates on discarded branches');
   writeFileSync(file, [{ ...header, parentSession: '/old/private-parent.jsonl' }, ...rows.slice(1)].map(row => JSON.stringify(row)).join('\n') + '\n');
   commit();
   assert.equal(readCloneHandover(root), undefined, 'lineage-bearing history cannot be offered');

@@ -11,6 +11,8 @@
  * props on ctx (browserAccountId, browserToken, strict).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { createMockKV } from './helpers/mock-kv';
+import { withDeployCredentialOwner } from './helpers/deploy-credential-owner';
 import { mockCloudflareOAuthAccountPolicy } from './helpers/mock-cloudflare-oauth-account-policy';
 import type { Env } from '../types';
 import {
@@ -19,12 +21,14 @@ import {
   INTERCEPTED_CF_BROWSER_HOSTS,
   INTERCEPTED_CF_OAUTH_HOSTS,
 } from '../cloudflare-browser-interceptor';
-import { getValidCloudflareToken, fetchCloudflareAccounts } from '../lib/cloudflare-token';
+import { getValidCloudflareCredential, fetchCloudflareAccounts } from '../lib/cloudflare-token';
 import type { JwtStampingAuthority, JwtStampingPolicy } from '../operators/jwt-stamping';
 import type { OperatorPolicy } from '../operators/policy';
 
-vi.mock('../lib/cloudflare-token', () => ({ getValidCloudflareToken: vi.fn(), fetchCloudflareAccounts: vi.fn() }));
-const mockGetValidToken = vi.mocked(getValidCloudflareToken);
+vi.mock('../lib/cloudflare-token', () => ({ getValidCloudflareCredential: vi.fn(), fetchCloudflareAccounts: vi.fn() }));
+const mockGetValidCredential = vi.mocked(getValidCloudflareCredential);
+const mockCredential = (token: string) => mockGetValidCredential.mockImplementation(async (_env, _bucket, permits) =>
+  permits && !await permits('oauth') ? 'denied' : { source: 'oauth', token });
 
 const PLACEHOLDER = 'codeflare-enterprise';
 const REAL_TOKEN = 'real-browser-rendering-token';
@@ -68,7 +72,7 @@ describe('REQ-SETUP-031: live owner Cloudflare account policy', () => {
     const personal = 'b'.repeat(32);
     const policy = mockCloudflareOAuthAccountPolicy(allowed);
     const { interceptor, egressFetch } = makeInterceptor({ ownerBucket: 'workspace-owner' }, { USAGE_DB: policy.db });
-    mockGetValidToken.mockResolvedValue('owner-oauth');
+    mockCredential('owner-oauth');
     const deploy = (account: string) => interceptor.fetch(new Request(`https://api.cloudflare.com/client/v4/accounts/${account}/workers/scripts/release`, { method: 'PUT' }));
     expect((await deploy(personal)).status).toBe(403);
     expect(egressFetch).not.toHaveBeenCalled();
@@ -86,7 +90,7 @@ describe('REQ-SETUP-031: live owner Cloudflare account policy', () => {
     const zone = 'c'.repeat(32);
     const policy = mockCloudflareOAuthAccountPolicy(allowed);
     const { interceptor, egressFetch } = makeInterceptor({ ownerBucket: 'workspace-owner' }, { USAGE_DB: policy.db });
-    mockGetValidToken.mockResolvedValue('owner-oauth');
+    mockCredential('owner-oauth');
     vi.mocked(fetchCloudflareAccounts).mockResolvedValue([{ id: allowed, name: 'Approved' }, { id: personal, name: 'Personal' }]);
     const response = await interceptor.fetch(new Request('https://api.cloudflare.com/client/v4/accounts'));
     expect(await response.json()).toMatchObject({ success: true, result: [{ id: allowed, name: 'Approved' }] });
@@ -104,7 +108,7 @@ describe('REQ-SETUP-031: live owner Cloudflare account policy', () => {
     const allowed = 'a'.repeat(32), personal = 'b'.repeat(32);
     const policy = mockCloudflareOAuthAccountPolicy(allowed);
     const interceptor = makeOAuthInterceptor('workspace-owner', policy);
-    mockGetValidToken.mockResolvedValue('owner-oauth');
+    mockCredential('owner-oauth');
     const transport = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('approved'));
     try {
       const invoke = (account: string) => interceptor.fetch(new Request(`https://gateway.ai.cloudflare.com/v1/${account}/gateway/run`,
@@ -117,6 +121,22 @@ describe('REQ-SETUP-031: live owner Cloudflare account policy', () => {
       if (!(forwarded instanceof Request)) throw new Error('Expected upstream request');
       expect(forwarded.headers.get('cf-aig-authorization')).toBe('Bearer owner-oauth');
     } finally { transport.mockRestore(); }
+  });
+  it('keeps stored Enterprise PAT and administrator Browser Run outside the managed OAuth account policy', async () => {
+    const policy = mockCloudflareOAuthAccountPolicy('a'.repeat(32));
+    const kv = createMockKV();
+    kv._set('deploy-keys:workspace-owner', { cloudflareTokenSource: 'pat', cloudflareApiToken: 'stored-owner-pat' });
+    const env = withDeployCredentialOwner(kv as unknown as Env['KV'], { USAGE_DB: policy.db });
+    const { interceptor, egressFetch } = makeInterceptor({ ownerBucket: 'workspace-owner' },
+      { KV: env.KV, CONTAINER: env.CONTAINER, USAGE_DB: policy.db });
+    const actual = await vi.importActual<typeof import('../lib/cloudflare-token')>('../lib/cloudflare-token');
+    mockGetValidCredential.mockImplementation(actual.getValidCloudflareCredential);
+    const pat = await interceptor.fetch(new Request(`https://api.cloudflare.com/client/v4/accounts/${'b'.repeat(32)}/workers/scripts`));
+    expect(await pat.text()).toBe('gateway');
+    expect(egressFetch.mock.calls.at(-1)?.[0].headers.get('authorization')).toBe('Bearer stored-owner-pat');
+    const browser = await interceptor.fetch(new Request('https://api.cloudflare.com/client/v4/accounts/acc/browser-rendering/snapshot'));
+    expect(browser.status).toBe(200);
+    expect(egressFetch.mock.calls.at(-1)?.[0].headers.get('authorization')).toBe(`Bearer ${REAL_TOKEN}`);
   });
   it('does not apply managed policy to explicitly supplied credentials', async () => {
     const policy = mockCloudflareOAuthAccountPolicy('a'.repeat(32));
@@ -285,7 +305,7 @@ describe('REQ-BROWSER-008: CloudflareBrowserInterceptor REST path', () => {
   });
 
   it.each(['workers/scripts', 'browser-run/markdown'])('routes own-account %s through Gateway with only the owner grant', async path => {
-    mockGetValidToken.mockResolvedValue(FRESH_TOKEN);
+    mockCredential(FRESH_TOKEN);
     const direct: Request[] = [];
     const inspected: Request[] = [];
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
@@ -434,26 +454,26 @@ describe('REQ-BROWSER-008: CloudflareBrowserInterceptor CDP WebSocket', () => {
 });
 
 describe('REQ-AGENT-078: CloudflareBrowserInterceptor OAuth mode (non-enterprise) — REST', () => {
-  beforeEach(() => { mockGetValidToken.mockReset(); });
+  beforeEach(() => { mockGetValidCredential.mockReset(); });
 
   it('stamps a FRESH refreshed token on ANY api.cloudflare.com path (e.g. wrangler), egress DIRECT', async () => {
-    mockGetValidToken.mockResolvedValue(FRESH_TOKEN);
+    mockCredential(FRESH_TOKEN);
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok', { status: 200 }));
     const interceptor = makeOAuthInterceptor('session-bucket');
     // A NON-browser-rendering path — OAuth mode trusts ALL paths (the OAuth token is a full API token).
     await interceptor.fetch(new Request('https://api.cloudflare.com/client/v4/accounts/x/workers/scripts', {
       method: 'GET', headers: { authorization: `Bearer ${OAUTH_PLACEHOLDER}` },
     }));
-    expect(mockGetValidToken).toHaveBeenCalledWith(expect.anything(), 'session-bucket');
+    expect(mockGetValidCredential).toHaveBeenCalledWith(expect.anything(), 'session-bucket', expect.any(Function));
     const fwd = fetchSpy.mock.calls[0][0] as Request;
     // The forwarded credential is the REFRESHED token, not the placeholder — fails if a static
-    // baked token were used instead of getValidCloudflareToken (the whole point of the fix).
+    // baked token were used instead of the managed credential resolver.
     expect(fwd.headers.get('authorization')).toBe(`Bearer ${FRESH_TOKEN}`);
     fetchSpy.mockRestore();
   });
 
   it('strips the container placeholder — never forwards it upstream', async () => {
-    mockGetValidToken.mockResolvedValue(FRESH_TOKEN);
+    mockCredential(FRESH_TOKEN);
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
     const interceptor = makeOAuthInterceptor();
     await interceptor.fetch(new Request('https://api.cloudflare.com/client/v4/user/tokens/verify', {
@@ -465,7 +485,7 @@ describe('REQ-AGENT-078: CloudflareBrowserInterceptor OAuth mode (non-enterprise
   });
 
   it('fails closed 401 with NO upstream when no valid token can be minted', async () => {
-    mockGetValidToken.mockResolvedValue(null);
+    mockGetValidCredential.mockResolvedValue(null);
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const interceptor = makeOAuthInterceptor();
     const res = await interceptor.fetch(new Request('https://api.cloudflare.com/client/v4/user/tokens/verify'));
@@ -475,19 +495,19 @@ describe('REQ-AGENT-078: CloudflareBrowserInterceptor OAuth mode (non-enterprise
   });
 
   it('resolves the token from the BOUND bucket only, never from the request (no cross-user spoof)', async () => {
-    mockGetValidToken.mockResolvedValue(FRESH_TOKEN);
+    mockCredential(FRESH_TOKEN);
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
     const interceptor = makeOAuthInterceptor('the-session-bucket');
     await interceptor.fetch(new Request('https://api.cloudflare.com/client/v4/user', {
       headers: { 'x-bucket': 'attacker-bucket', authorization: `Bearer ${OAUTH_PLACEHOLDER}` },
     }));
-    expect(mockGetValidToken).toHaveBeenCalledWith(expect.anything(), 'the-session-bucket');
-    expect(mockGetValidToken).not.toHaveBeenCalledWith(expect.anything(), 'attacker-bucket');
+    expect(mockGetValidCredential).toHaveBeenCalledWith(expect.anything(), 'the-session-bucket', expect.any(Function));
+    expect(mockGetValidCredential).not.toHaveBeenCalledWith(expect.anything(), 'attacker-bucket', expect.any(Function));
     fetchSpy.mockRestore();
   });
 
   it('fails closed 502 with NO upstream when the token lookup THROWS (not just null)', async () => {
-    mockGetValidToken.mockRejectedValue(new Error('kv decrypt boom'));
+    mockGetValidCredential.mockRejectedValue(new Error('kv decrypt boom'));
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const interceptor = makeOAuthInterceptor();
     const res = await interceptor.fetch(new Request('https://api.cloudflare.com/client/v4/user'));
@@ -497,7 +517,7 @@ describe('REQ-AGENT-078: CloudflareBrowserInterceptor OAuth mode (non-enterprise
   });
 
   it('returns 502 when the upstream fetch throws after a token is minted', async () => {
-    mockGetValidToken.mockResolvedValue(FRESH_TOKEN);
+    mockCredential(FRESH_TOKEN);
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network down'));
     const interceptor = makeOAuthInterceptor();
     const res = await interceptor.fetch(new Request('https://api.cloudflare.com/client/v4/user', {
@@ -509,17 +529,17 @@ describe('REQ-AGENT-078: CloudflareBrowserInterceptor OAuth mode (non-enterprise
 });
 
 describe('REQ-AGENT-078: OAuth mode — AI Gateway data-plane (gateway.ai.cloudflare.com)', () => {
-  beforeEach(() => { mockGetValidToken.mockReset(); });
+  beforeEach(() => { mockGetValidCredential.mockReset(); });
 
   it('stamps the FRESH token as cf-aig-authorization (gateway auth), NOT as Authorization', async () => {
-    mockGetValidToken.mockResolvedValue(FRESH_TOKEN);
+    mockCredential(FRESH_TOKEN);
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok', { status: 200 }));
     const interceptor = makeOAuthInterceptor('session-bucket');
     await interceptor.fetch(new Request(
       'https://gateway.ai.cloudflare.com/v1/acct/codeflare-enterprise/compat/chat/completions',
       { method: 'POST', headers: { authorization: 'Bearer provider-key' }, body: '{}' },
     ));
-    expect(mockGetValidToken).toHaveBeenCalledWith(expect.anything(), 'session-bucket');
+    expect(mockGetValidCredential).toHaveBeenCalledWith(expect.anything(), 'session-bucket', expect.any(Function));
     const fwd = fetchSpy.mock.calls[0][0] as Request;
     // Gateway auth rides cf-aig-authorization with the refreshed token (the aig.run scope) — fails if
     // a static/placeholder token were used, or if it were stamped on Authorization instead.
@@ -528,7 +548,7 @@ describe('REQ-AGENT-078: OAuth mode — AI Gateway data-plane (gateway.ai.cloudf
   });
 
   it('leaves the caller Authorization (upstream provider / BYOK key) untouched on the gateway host', async () => {
-    mockGetValidToken.mockResolvedValue(FRESH_TOKEN);
+    mockCredential(FRESH_TOKEN);
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
     const interceptor = makeOAuthInterceptor();
     await interceptor.fetch(new Request(
@@ -541,7 +561,7 @@ describe('REQ-AGENT-078: OAuth mode — AI Gateway data-plane (gateway.ai.cloudf
   });
 
   it('strips a container-supplied cf-aig-authorization placeholder before stamping the fresh token', async () => {
-    mockGetValidToken.mockResolvedValue(FRESH_TOKEN);
+    mockCredential(FRESH_TOKEN);
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
     const interceptor = makeOAuthInterceptor();
     await interceptor.fetch(new Request(
@@ -555,7 +575,7 @@ describe('REQ-AGENT-078: OAuth mode — AI Gateway data-plane (gateway.ai.cloudf
   });
 
   it('fails closed 401 with NO upstream on the gateway host when no valid token can be minted', async () => {
-    mockGetValidToken.mockResolvedValue(null);
+    mockGetValidCredential.mockResolvedValue(null);
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const interceptor = makeOAuthInterceptor();
     const res = await interceptor.fetch(new Request(
@@ -583,7 +603,7 @@ describe('REQ-AGENT-078: enterprise isolation — the AI Gateway host is OAuth-m
 // container/browser-interception.test.ts; no owned token helper is mocked there.
 
 describe('REQ-AGENT-078: caller Cloudflare credential precedence', () => {
-  beforeEach(() => { mockGetValidToken.mockRejectedValue(new Error('Managed connection unavailable')); });
+  beforeEach(() => { mockGetValidCredential.mockRejectedValue(new Error('Managed connection unavailable')); });
   afterEach(() => vi.restoreAllMocks());
 
   // Wire contract: caller identity survives even with no usable managed connection,
@@ -638,7 +658,7 @@ describe('REQ-AGENT-078: Enterprise owner API boundary', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('rejects missing JWT authority before owner credential resolution', async () => {
-    mockGetValidToken.mockRejectedValue(new Error('Owner lookup must not precede authorization'));
+    mockGetValidCredential.mockRejectedValue(new Error('Owner lookup must not precede authorization'));
     const { interceptor } = makeInterceptor({ ownerBucket: 'bound-owner',
       jwtStamping: { mode: 'all', destinations: [] }, jwtAuthority: undefined });
     const response = await interceptor.fetch(new Request('https://api.cloudflare.com/client/v4/accounts'));
@@ -647,7 +667,7 @@ describe('REQ-AGENT-078: Enterprise owner API boundary', () => {
   });
 
   it.each([false, true])('preserves encoded management resource keys with strict=%s', async strict => {
-    mockGetValidToken.mockResolvedValue(FRESH_TOKEN);
+    mockCredential(FRESH_TOKEN);
     const outgoing: Request[] = [];
     const respond = async (request: Request) => { outgoing.push(request); return new Response('stored value'); };
     vi.spyOn(globalThis, 'fetch').mockImplementation(async input => respond(input as Request));
@@ -666,7 +686,7 @@ describe('REQ-AGENT-078: Enterprise owner API boundary', () => {
     { url: 'https://api.cloudflare.com/client/v4/accounts/acc/%62rowser-rendering/snapshot', status: 403 },
     { url: 'https://api.cloudflare.com/client/v4/accounts', status: 503 },
   ])('validates destination and required binding before unavailable owner lookup: $url', async ({ url, status, code }) => {
-    mockGetValidToken.mockRejectedValue(new Error('Owner lookup must not precede validation'));
+    mockGetValidCredential.mockRejectedValue(new Error('Owner lookup must not precede validation'));
     const outgoing: Request[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
       outgoing.push(input as Request); return new Response('unsafe direct');
@@ -679,7 +699,7 @@ describe('REQ-AGENT-078: Enterprise owner API boundary', () => {
   });
 
   it.each([false, true])('reuses JWT stamping and hop-header sanitation for owner traffic strict=%s', async strict => {
-    mockGetValidToken.mockResolvedValue(FRESH_TOKEN);
+    mockCredential(FRESH_TOKEN);
     const outgoing: Request[] = [];
     const respond = async (request: Request) => {
       outgoing.push(request);
@@ -704,7 +724,7 @@ describe('REQ-AGENT-078: Enterprise owner API boundary', () => {
 });
 
 describe('REQ-AGENT-078/REQ-BROWSER-008: Enterprise caller credential precedence', () => {
-  beforeEach(() => { mockGetValidToken.mockRejectedValue(new Error('Owner grant unavailable')); });
+  beforeEach(() => { mockGetValidCredential.mockRejectedValue(new Error('Owner grant unavailable')); });
   afterEach(() => vi.restoreAllMocks());
 
   it.each([false, true])('preserves caller auth refusal without owner/admin replay with strict=%s', async strict => {

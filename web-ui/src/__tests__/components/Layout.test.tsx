@@ -2570,6 +2570,21 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       } finally { open.mockRestore(); }
     });
 
+    it('queues graph publication without opening an unreachable but ready IDE', () => {
+      const id = 'abcdef0123456789';
+      mockSessions = [createMockSession({ id, workspace: 'vscode', status: 'unreachable', generation: 7, editorReady: true })];
+      mockActiveSessionId = id;
+      mockPreferences = { sessionMode: 'advanced' };
+      const notify = vi.fn(() => Promise.resolve(new Response(null, { status: 204 })));
+      vi.stubGlobal('fetch', async (url: string) => url.endsWith('/workspace-ready?generation=7') ? notify() : Response.json({}));
+      const open = vi.spyOn(window, 'open');
+      try {
+        render(() => <Layout />);
+        expect(notify).toHaveBeenCalledOnce();
+        expect(open).not.toHaveBeenCalled();
+      } finally { open.mockRestore(); }
+    });
+
     it('retries a transient ready notification without opening the IDE and stops on generation change', async () => {
       vi.useFakeTimers();
       const id = 'abcdef0123456789';

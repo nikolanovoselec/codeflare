@@ -128,7 +128,7 @@ export function createPiWebRuntime(options: {
   let legacyHerdr = false;
   let releaseReceipt: NativeReceipt | undefined;
   let firstChatRequest: string | undefined;
-  let handoverChatRequest: string | undefined;
+  let nativeChatOpenRequest: string | undefined;
   let stopDeadline = 0;
   let webRequestUnconfirmed = false;
   let closing: Promise<void> | undefined;
@@ -635,7 +635,11 @@ export function createPiWebRuntime(options: {
     let rejected = false;
     // The coordinator fences synchronously. The originating frame can go
     // away without cancelling an accepted transaction; the parent observes it.
-    void handoff.rebindChat({ generation, requestId }, async () => selected ?? seedChat()).catch(() => { rejected = true; });
+    void handoff.rebindChat({ generation, requestId }, async () => {
+      const target = selected ?? await seedChat();
+      nativeChatOpenRequest = requestId;
+      return target;
+    }).catch(() => { rejected = true; });
     await Promise.resolve();
     if (rejected) throw new Error('Chat selection was not accepted');
     return 'switching';
@@ -674,7 +678,7 @@ export function createPiWebRuntime(options: {
     const surface = verifyNativeHandoverWriter(source);
     const state = handoff.status();
     return (surface === 'terminal' && terminalTicket === 'initial')
-      || (surface === 'chat' && (state.requestId === firstChatRequest || state.requestId === handoverChatRequest))
+      || (surface === 'chat' && (state.requestId === firstChatRequest || state.requestId === nativeChatOpenRequest))
       || state.rebindTerminal === true;
   }
 
@@ -683,10 +687,10 @@ export function createPiWebRuntime(options: {
     const surface = verifyNativeHandoverWriter(source);
     const rebind = surface === 'chat' ? handoff.rebindChat : handoff.rebindTerminal;
     const requestId = randomUUID();
-    if (surface === 'chat') handoverChatRequest = requestId;
     return rebind({ generation, requestId }, async () => {
       const target = await candidate();
       if (exactSaved(target.id).path !== target.path || target.cwd !== cwd) throw new Error('Pi handover target is unavailable');
+      if (surface === 'chat') nativeChatOpenRequest = requestId;
       return target;
     });
   }

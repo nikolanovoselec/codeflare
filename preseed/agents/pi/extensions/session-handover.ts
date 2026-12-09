@@ -198,8 +198,16 @@ function hasGifData(bytes: Buffer): boolean {
   while (at < bytes.length) {
     const tag = bytes[at++];
     if (tag === 0x3b) return frame && at === bytes.length;
-    if (tag === 0x21) at++; // Extension label, then length-prefixed sub-blocks.
-    else if (tag === 0x2c) {
+    if (tag === 0x21) {
+      const label = bytes[at++];
+      if (label === 0xf9) {
+        if (bytes[at] !== 4 || bytes[at + 5] !== 0) return false;
+        at += 6;
+        continue;
+      }
+      // Plain Text and Application extensions begin with fixed-size blocks.
+      if ((label === 0x01 && bytes[at] !== 12) || (label === 0xff && bytes[at] !== 11)) return false;
+    } else if (tag === 0x2c) {
       if (at + 9 > bytes.length || !bytes.readUInt16LE(at + 4) || !bytes.readUInt16LE(at + 6)) return false;
       at += 9 + tableBytes(bytes[at + 8]!);
       const codeSize = bytes[at++];
@@ -217,6 +225,8 @@ function hasWebpFrame(bytes: Buffer, start: number, end: number, topLevel: boole
   let animated = false;
   let animationControl = false;
   let extendedAlpha = false;
+  let extendedIcc = false;
+  let icc = false;
   let alpha = false;
   let at = start;
   for (; at + 8 <= end;) {
@@ -224,12 +234,16 @@ function hasWebpFrame(bytes: Buffer, start: number, end: number, topLevel: boole
     const size = bytes.readUInt32LE(at + 4);
     const data = at + 8;
     at = data + size + (size & 1);
-    if (at > end) return false;
+    if (at > end || ((size & 1) !== 0 && bytes[at - 1] !== 0)) return false;
     if (type === 'VP8X') {
       // Extended WebP starts with a single VP8X, which declares its features.
       if (!topLevel || data !== start + 8 || size !== 10) return false;
       animated = (bytes[data]! & 0x02) !== 0;
       extendedAlpha = (bytes[data]! & 0x10) !== 0;
+      extendedIcc = (bytes[data]! & 0x20) !== 0;
+    } else if (type === 'ICCP') {
+      if (!extendedIcc || icc || animationControl || alpha || frame || size === 0) return false;
+      icc = true;
     } else if (type === 'ANIM') {
       if (!animated || animationControl || size !== 6) return false;
       animationControl = true;
@@ -238,8 +252,8 @@ function hasWebpFrame(bytes: Buffer, start: number, end: number, topLevel: boole
       frame = true;
     } else if (type === 'ALPH') {
       // Separate alpha precedes the lossy bitstream, either in a still image or inside ANMF.
-      // Top-level alpha needs its header byte and at least one payload byte.
-      if (animated || alpha || frame || (topLevel && (!extendedAlpha || size < 2))) return false;
+      // Both contexts need a header byte and at least one payload byte.
+      if (animated || alpha || frame || size < 2 || (topLevel && !extendedAlpha)) return false;
       alpha = true;
     } else if (type === 'VP8 ' || type === 'VP8L') {
       // A still image, or the inside of a frame, has just one image bitstream.
@@ -249,7 +263,7 @@ function hasWebpFrame(bytes: Buffer, start: number, end: number, topLevel: boole
       frame = true;
     }
   }
-  return frame && at === end;
+  return frame && icc === extendedIcc && at === end;
 }
 
 function matchesImageFormat(data: string, mimeType: string): boolean {
@@ -555,6 +569,13 @@ export async function resumeAfterNativeTeardown(ctx: Pick<ExtensionCommandContex
 }
 
 /** Legacy Herdr does not use a Host-owned writer; the native Pi owns its switch. */
+const herdrBaselinesKey = Symbol.for('codeflare.pi.herdr-handover-baselines');
+const herdrState = globalThis as typeof globalThis & {
+  [herdrBaselinesKey]?: WeakMap<object, ReturnType<typeof createHandoverBaseline>>;
+};
+// Native session managers survive extension reload, but not a native replacement.
+const herdrBaselines = herdrState[herdrBaselinesKey] ??= new WeakMap();
+
 export default function registerHerdrHandover(pi: ExtensionAPI): void {
   const session = process.env.SESSION_ID;
   if (process.env.SESSION_MODE !== 'advanced' || process.env.CODEFLARE_TERMINAL_MODE !== 'herdr'
@@ -562,7 +583,6 @@ export default function registerHerdrHandover(pi: ExtensionAPI): void {
     || process.env.CODEFLARE_PI_TERMINAL_PID || !session) return;
   const runtime = process.env.CODEFLARE_RUNTIME_ROOT ?? '/run/codeflare';
   const offers = new Set<string>();
-  const baseline = createHandoverBaseline();
   const abort = new AbortController();
   const command = 'codeflare-resume-clone';
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -604,7 +624,7 @@ export default function registerHerdrHandover(pi: ExtensionAPI): void {
       const dir = manager.getSessionDir();
       const leaf = manager.getLeafId();
       const compared = snapshotHandoverTarget(dir, saved.id);
-      const local = active ? { id: saved.id, branch: manager.getBranch(), openedOldest: baseline.get(saved.id) }
+      const local = active ? { id: saved.id, branch: manager.getBranch(), openedOldest: herdrBaselines.get(manager)?.get(saved.id) }
         : (await findLocalHandover(dir, saved.id))?.saved;
       const action = decideTranscriptHandover(saved, local && { ...local, active });
       if (action === 'none') return;
@@ -622,7 +642,12 @@ export default function registerHerdrHandover(pi: ExtensionAPI): void {
 
   pi.on('session_start', (event, context) => {
     if (!context.hasUI || context.mode !== 'tui' || context.sessionManager.getHeader()?.parentSession) return;
-    baseline.open(context.sessionManager.getSessionId(), context.sessionManager.getBranch(), event.reason !== 'reload');
+    if (event.reason !== 'reload') {
+      const manager = context.sessionManager;
+      const baseline = createHandoverBaseline();
+      baseline.open(manager.getSessionId(), manager.getBranch(), true);
+      herdrBaselines.set(manager, baseline);
+    }
     timer = setInterval(() => { void offer(context); }, 1500);
     timer.unref();
   });
