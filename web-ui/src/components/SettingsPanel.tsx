@@ -26,7 +26,7 @@ import {
   setAgentNotificationsEnabled,
 } from '../lib/agent-notifications';
 import type { AgentNotificationEnablement } from '../lib/agent-notifications';
-import { cloudflareRetryMessage, type CloudflareReturnOutcome } from '../lib/cloudflare-oauth-return';
+import type { CloudflareReturnOutcome } from '../lib/cloudflare-oauth-return';
 // SubscriptionManagement moved to standalone admin page at /admin/subscriptions
 import '../styles/settings-panel.css';
 
@@ -443,9 +443,6 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
             isOpen={openGroup() === 'deploy'}
             onToggle={() => handleAccordionClick('deploy')}
           >
-            <Show when={cloudflareRetryMessage(props.cloudflareReturn)}>
-              {(message) => <p class="settings-hint type-hint" role="alert">{message()}</p>}
-            </Show>
             <DeployKeysSection accountSelectionReturn={props.cloudflareReturn === 'select-account'} />
           </AccordionSection>
 

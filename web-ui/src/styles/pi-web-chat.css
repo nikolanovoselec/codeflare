@@ -18,7 +18,7 @@
 }
 
 .pi-web-chat__frame,
-.layout-workspace--chat > :is(header, .layout-middle) {
+.layout-workspace--chat > :is(header, .layout-middle, .repository-restore-anchor--chat) {
   box-sizing: border-box;
   inline-size: min(80%, 800px);
 }
@@ -33,7 +33,7 @@
 
 @container (max-width: 760px) or (max-height: 480px) {
   .pi-web-chat__frame,
-  .layout-workspace--chat > :is(header, .layout-middle) {
+  .layout-workspace--chat > :is(header, .layout-middle, .repository-restore-anchor--chat) {
     inline-size: min(800px, max(0px, calc(100% - 24px - 2 * max(env(safe-area-inset-left), env(safe-area-inset-right)))));
   }
 
@@ -44,7 +44,7 @@
 
 @media (max-width: 640px) {
   .pi-web-chat__frame,
-  .layout-workspace--chat > :is(header, .layout-middle) {
+  .layout-workspace--chat > :is(header, .layout-middle, .repository-restore-anchor--chat) {
     inline-size: 100%;
   }
 
@@ -94,7 +94,7 @@
 
 @container chat-workspace (min-width: 1440px) {
   /* Leave at least 1181px inside the bordered iframe for Pi Web's stock split. */
-  .layout-workspace--chat > :is(header, .layout-middle) {
+  .layout-workspace--chat > :is(header, .layout-middle, .repository-restore-anchor--chat) {
     inline-size: 1200px;
   }
 }

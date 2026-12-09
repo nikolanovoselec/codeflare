@@ -514,6 +514,34 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     expect(tabs).toBeInTheDocument();
   });
 
+  it('REQ-GITHUB-320 AC4: puts running Vibe clone progress below the header outside the compact Chat body', async () => {
+    navigationRendering.realTerminalArea = true;
+    mockPhone = true;
+    const id = 'abcdef0123456789';
+    const prefix = `/api/pi-web/${id}/`;
+    mockPreferences = { defaultPiSurface: 'chat' };
+    mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7, piSurface: 'chat' })];
+    mockRepositoryNotices = { [id]: { status: 'restoring', repo: 'octocat/hello' } };
+    window.history.replaceState(null, '', `/app/session/${id}`);
+    vi.stubGlobal('fetch', async (url: string) => url === `${prefix}_switch?generation=7`
+      ? Response.json({ phase: 'active', surface: 'chat',
+        chatUrl: `${prefix}g/7/a/00000000-0000-4000-8000-000000000001/?session=saved-pi&view=chat` })
+      : Response.json({}));
+    try {
+      render(() => <Layout />);
+      await screen.findByTitle('Pi Chat');
+      const workspace = screen.getByRole('group', { name: 'Vibe Chat' });
+      const header = within(workspace).getByTestId('header');
+      const notice = within(workspace).getByRole('region', { name: 'Activity notifications' });
+      expect(header.nextElementSibling).toContainElement(notice);
+      expect(within(notice).getByText('Cloning repository…')).toBeVisible();
+      expect(within(notice).getByText('octocat/hello')).toBeVisible();
+      fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss repository clone notification' }));
+      expect(screen.queryByText('Cloning repository…')).not.toBeInTheDocument();
+      expect(screen.getByTitle('Pi Chat')).toBeInTheDocument();
+    } finally { cleanup(); vi.unstubAllGlobals(); }
+  });
+
   it.each([
     ['chat', 'terminal', {}, false],
     ['terminal', 'chat', {}, false],
@@ -2083,49 +2111,42 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     expect(cloudflare.selectAccount).not.toHaveBeenCalled();
   });
 
-  it('REQ-AGENT-239 AC4: a failed Cloudflare return offers retry in Integrations without disconnecting', async () => {
-    navigationRendering.realSettingsPanel = true;
-    appAuth.getUser.mockResolvedValue({ email: 'owner@example.com', role: 'user', authenticated: true });
-    cloudflare.getStatus.mockResolvedValue({ configured: true, connected: true, accountId: 'saved' });
-    window.history.replaceState(null, '', '/app/?cloudflare=error');
-
-    render(() => <App />);
-    const panel = within(await screen.findByRole('dialog', { name: 'Settings' }));
-    const integrations = within(panel.getByRole('region', { name: 'Integrations' }));
-    expect(integrations.getByRole('alert')).toHaveTextContent('Try again');
-    expect(await integrations.findByRole('button', { name: 'Re-authorize' })).toBeEnabled();
-    expect(integrations.getByText('saved', { exact: true })).toBeVisible();
-    expect(window.location.search).toBe('');
-  });
-
-  it('REQ-AGENT-239: a Cloudflare scope rejection opens Integrations with actionable feedback', async () => {
+  it.each([
+    ['error', /could not be completed/i],
+    ['invalid-scope', /rejected a requested permission.*oauth client/i],
+    ['account-not-allowed', /none.*approved.*Allowed account IDs/i],
+    ['no-accounts', /choose a Cloudflare account.*try again/i],
+    ['denied', /didn’t grant access/i],
+    ['expired', /authorization.*expired/i],
+    ['unavailable', /Cloudflare Connect is unavailable/i],
+  ] as const)('REQ-AGENT-239: tells the returning user why Cloudflare Connect failed (%s)', async (outcome, reason) => {
     navigationRendering.realSettingsPanel = true;
     appAuth.getUser.mockResolvedValue({ email: 'owner@example.com', role: 'user', authenticated: true, enterpriseMode: true });
     cloudflare.getStatus.mockResolvedValue({ configured: true, connected: true, accountId: 'saved' });
-    window.history.replaceState(null, '', '/app/?cloudflare=invalid-scope');
+    window.history.replaceState(null, '', `/app/?cloudflare=${outcome}`);
 
     render(() => <App />);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(reason);
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+    expect(window.location.search).toBe('');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Integrations' }));
     const panel = within(await screen.findByRole('dialog', { name: 'Settings' }));
     const integrations = within(panel.getByRole('region', { name: 'Integrations' }));
-    expect(integrations.getByRole('alert')).toHaveTextContent(/ask your admin.*oauth client/i);
     expect(await integrations.findByRole('button', { name: 'Re-authorize' })).toBeEnabled();
     expect(integrations.getByText('saved', { exact: true })).toBeVisible();
-    expect(window.location.search).toBe('');
+    expect(integrations.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('REQ-AGENT-239 AC5: a no-accounts return explains how to retry without disconnecting', async () => {
+  it('dismisses the Cloudflare connection failure without opening Settings', async () => {
     navigationRendering.realSettingsPanel = true;
-    appAuth.getUser.mockResolvedValue({ email: 'owner@example.com', role: 'user', authenticated: true });
-    cloudflare.getStatus.mockResolvedValue({ configured: true, connected: true, accountId: 'saved' });
-    window.history.replaceState(null, '', '/app/?cloudflare=no-accounts');
-
+    appAuth.getUser.mockResolvedValue({ email: 'owner@example.com', role: 'user', authenticated: true, enterpriseMode: true });
+    window.history.replaceState(null, '', '/app/?cloudflare=account-not-allowed');
     render(() => <App />);
-    const panel = within(await screen.findByRole('dialog', { name: 'Settings' }));
-    const integrations = within(panel.getByRole('region', { name: 'Integrations' }));
-    expect(integrations.getByRole('alert')).toHaveTextContent(/choose a Cloudflare account.*try again/i);
-    expect(await integrations.findByRole('button', { name: 'Re-authorize' })).toBeEnabled();
-    expect(integrations.queryByRole('combobox')).not.toBeInTheDocument();
-    expect(window.location.search).toBe('');
+    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss Cloudflare connection failure' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
   });
 
   it('REQ-OPERATOR-033 AC5: real Layout never renders cached A sessions under B while B reload is pending', async () => {

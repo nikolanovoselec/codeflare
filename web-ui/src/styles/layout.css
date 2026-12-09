@@ -98,6 +98,17 @@ html, body {
   background: rgb(var(--color-warning-rgb) / 0.4);
 }
 
+.layout-cloudflare-return,
+.layout-cloudflare-return__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.layout-cloudflare-return button {
+  min-block-size: 44px;
+}
+
 .layout-auth-banner .layout-banner-dismiss {
   flex-shrink: 0;
   padding: 0;

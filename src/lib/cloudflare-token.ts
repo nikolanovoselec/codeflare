@@ -426,7 +426,12 @@ export async function connectCloudflare(
     const accessible = await fetchCloudflareAccounts(conn.accessToken);
     const policy = await readCloudflareOAuthAccountAllowlist(env.USAGE_DB);
     const accounts = policy ? accessible.filter(account => policy.has(account.id)) : accessible;
-    if (accounts.length === 0) throw new CloudflareNoAccountsError('Cloudflare authorization returned no accessible accounts');
+    if (accounts.length === 0) {
+      if (policy && accessible.length > 0) {
+        throw new CloudflareAccountPolicyError('No accessible Cloudflare account matched the allowlist');
+      }
+      throw new CloudflareNoAccountsError('Cloudflare authorization returned no accessible accounts');
+    }
     writeAttempted = true;
     const accountId = await storeCloudflareConnection(env, bucketName, conn, accounts, epoch);
     return { accounts, accountId };
@@ -442,6 +447,7 @@ export async function connectCloudflare(
 }
 
 export class CloudflareNoAccountsError extends Error {}
+export class CloudflareAccountPolicyError extends Error {}
 
 /**
  * Select the Cloudflare account for an already-connected token. Re-validates the

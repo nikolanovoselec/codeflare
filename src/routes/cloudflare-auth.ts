@@ -15,6 +15,7 @@ import { verifyOauthState, parseOauthState, claimOauthNonce } from '../lib/oauth
 import { createRateLimiter } from '../middleware/rate-limit';
 import { authenticateRequest } from '../lib/access';
 import {
+  CloudflareAccountPolicyError,
   CloudflareNoAccountsError,
   CloudflareTokenEndpointError,
   connectCloudflare,
@@ -43,7 +44,9 @@ app.get('/connect/callback', callbackRateLimiter, async (c) => {
   const providerError = url.searchParams.get('error');
   if (providerError) {
     // Never reflect provider text, authorization codes, or state on this early return.
-    return c.redirect(`${appUrl}?cloudflare=${providerError === 'invalid_scope' ? 'invalid-scope' : 'denied'}`);
+    const outcome = providerError === 'invalid_scope' ? 'invalid-scope'
+      : providerError === 'access_denied' ? 'denied' : 'error';
+    return c.redirect(`${appUrl}?cloudflare=${outcome}`);
   }
 
   const secret = connectStateSecret(c.env);
@@ -80,6 +83,7 @@ app.get('/connect/callback', callbackRateLimiter, async (c) => {
     // A selected account is valid for the new grant; otherwise prompt for selection.
     return c.redirect(`${appUrl}?cloudflare=${accountId ? 'connected' : 'select-account'}`);
   } catch (err) {
+    if (err instanceof CloudflareAccountPolicyError) return c.redirect(`${appUrl}?cloudflare=account-not-allowed`);
     if (err instanceof CloudflareNoAccountsError) return c.redirect(`${appUrl}?cloudflare=no-accounts`);
     const requestId = c.get('requestId');
     logger.error('Cloudflare connect failed', undefined, {

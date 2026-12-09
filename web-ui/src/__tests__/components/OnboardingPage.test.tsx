@@ -89,6 +89,10 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
     ['error', 'Cloudflare authorization could not be completed. Try again.'],
     ['invalid-scope', /ask your admin.*oauth client/i],
     ['no-accounts', 'No Cloudflare accounts were authorized. Choose a Cloudflare account you can access and try again.'],
+    ['account-not-allowed', /none.*approved.*ask your admin.*Allowed account IDs/i],
+    ['expired', /authorization.*expired.*try again/i],
+    ['unavailable', /unavailable.*ask your admin/i],
+    ['denied', /didn’t grant access/i],
   ])('offers retry beside Cloudflare Connect after an OAuth %s return', async (outcome, message) => {
     mockLocation.search = `?cloudflare=${outcome}`;
     render(() => <OnboardingPage />);

@@ -237,8 +237,11 @@ describe('App onboarding routing', () => {
     ['select-account', '?cloudflare=select-account'],
     ['error', '?cloudflare=error'],
     ['no-accounts', '?cloudflare=no-accounts'],
+    ['account-not-allowed', '?cloudflare=account-not-allowed'],
     ['invalid-scope', '?cloudflare=invalid-scope'],
-    ['denied', ''],
+    ['expired', '?cloudflare=expired'],
+    ['unavailable', '?cloudflare=unavailable'],
+    ['denied', '?cloudflare=denied'],
     ['unknown', ''],
   ])('preserves only recognized Cloudflare returns when redirecting to Guided Setup (%s)', async (outcome, query) => {
     getSetupStatusMock.mockResolvedValue({ configured: true });

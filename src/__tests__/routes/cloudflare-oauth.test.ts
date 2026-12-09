@@ -300,7 +300,7 @@ describe('GET /auth/cloudflare/connect/callback', () => {
     mockFetch.mockResolvedValueOnce(ok({ access_token: 'personal-grant', expires_in: 3600 }))
       .mockResolvedValueOnce(ok({ success: true, result: [personal] }))
       .mockResolvedValueOnce(ok({}));
-    expect((await connect()).headers.get('location')).toContain('cloudflare=no-accounts');
+    expect(new URL((await connect()).headers.get('location')!).search).toBe('?cloudflare=account-not-allowed');
     expect(await readGrant()).toMatchObject({ cloudflareApiToken: 'approved-grant', cloudflareAccountId: allowed.id });
     policy.set(replacement.id);
     mockFetch.mockResolvedValueOnce(ok({ success: true, result: [allowed, personal, replacement] }));
@@ -510,6 +510,13 @@ describe('GET /auth/cloudflare/connect/callback', () => {
     configureClient();
     const res = await createTestApp(BASE_ENV).request('/auth/cloudflare/connect/callback?error=access_denied');
     expect(res.headers.get('location')).toContain('cloudflare=denied');
+  });
+
+  it('returns a safe generic failure when the authorization provider is unavailable', async () => {
+    configureClient();
+    const query = new URLSearchParams({ error: 'temporarily_unavailable', error_description: 'private-provider-details' });
+    const res = await createTestApp(BASE_ENV).request(`/auth/cloudflare/connect/callback?${query}`);
+    expect(new URL(res.headers.get('location')!).search).toBe('?cloudflare=error');
   });
 
   it('redirects unavailable when no OAuth client is configured', async () => {

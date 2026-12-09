@@ -31,7 +31,7 @@ import { requestBrowserStoragePersistence } from '../lib/browser-storage-persist
 import { dashboardPath, parseSessionPath, sessionPath } from '../lib/session-path';
 import { createBrowserIdeWindowOpener } from '../lib/browser-ide-window';
 import { canOpenBrowserIde, isMountedLifecycle, isSessionCardVisible, isShutdownInProgress, sessionCardStatus } from '../lib/session-presentation';
-import { parseCloudflareReturn, type CloudflareReturnOutcome } from '../lib/cloudflare-oauth-return';
+import { cloudflareRetryMessage, parseCloudflareReturn, type CloudflareReturnOutcome } from '../lib/cloudflare-oauth-return';
 
 type ViewState = 'dashboard' | 'expanding' | 'terminal' | 'collapsing';
 
@@ -1030,7 +1030,7 @@ const Layout: Component<LayoutProps> = (props) => {
         const rest = query.toString();
         window.history.replaceState(window.history.state, '', `${dashboardPath()}${rest ? `?${rest}` : ''}${window.location.hash}`);
         setCloudflareReturn(outcome);
-        setIsSettingsOpen(true);
+        if (outcome === 'select-account') setIsSettingsOpen(true);
       }
     }
 
@@ -1549,6 +1549,44 @@ const Layout: Component<LayoutProps> = (props) => {
     setTerminalError(null);
   };
 
+  const RepositoryRestoreNotices = () => (
+    <section class="repository-restore-notices" aria-label="Activity notifications">
+      <MigrationRetryNotice retry={migrationRetry} />
+      <For each={Object.keys(sessionStore.repositoryRestoreNotices ?? {})}>{id => {
+        const notice = () => sessionStore.repositoryRestoreNotices[id];
+        const status = () => notice()?.status;
+        const name = () => sessionStore.sessions.find(session => session.id === id)?.name;
+        return (
+          <Show when={status() && name()}>
+            <div class="repository-restore-notice">
+              <div role="status" aria-atomic="true">
+                <strong>{notice()?.repo
+                  ? status() === 'restoring' ? 'Cloning repository…'
+                    : notice()?.outcome === 'exists' ? 'Repository folder already exists'
+                    : notice()?.outcome === 'tracking-unconfirmed' ? 'Repository cloned; automatic restore not confirmed'
+                    : status() === 'complete' ? 'Repository cloned' : 'Repository clone failed'
+                  : status() === 'restoring' ? 'Restoring repositories…'
+                    : status() === 'complete' ? 'Repositories restored' : 'Some repositories weren’t restored'}</strong>
+                <Show when={!notice()?.repo && notice()?.repos?.length} fallback={<div class="repository-restore-notice__session">{name()}</div>}>
+                  <ul class="repository-restore-notice__repos repository-restore-notice__session" role="list" aria-label="Repositories" tabIndex={0}>
+                    <For each={notice()?.repos}>{repo => <li>{repo}</li>}</For>
+                  </ul>
+                </Show>
+                <Show when={notice()?.repo}>{repo => <div class="repository-restore-notice__session">{repo()}</div>}</Show>
+              </div>
+              <button type="button" aria-label={notice()?.repo ? 'Dismiss repository clone notification' : 'Dismiss repository restore notification'}
+                onClick={() => sessionStore.dismissRepositoryRestore(id)}>
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="m6 6 12 12M18 6 6 18" />
+                </svg>
+              </button>
+            </div>
+          </Show>
+        );
+      }}</For>
+    </section>
+  );
+
   return (
     <div class="layout">
       {/* SplashCursor - layout-level so it covers header + content */}
@@ -1562,6 +1600,19 @@ const Layout: Component<LayoutProps> = (props) => {
             Refresh
           </button>
         </div>
+      </Show>
+
+      <Show when={!isSettingsOpen() && cloudflareRetryMessage(cloudflareReturn())}>
+        {message => (
+          <div class="layout-auth-banner layout-cloudflare-return">
+            <div role="alert"><strong>Cloudflare Connect failed.</strong> {message()}</div>
+            <div class="layout-cloudflare-return__actions">
+              <button type="button" onClick={handleSettingsClick}>Open Integrations</button>
+              <button type="button" aria-label="Dismiss Cloudflare connection failure"
+                onClick={() => setCloudflareReturn(undefined)}>Dismiss</button>
+            </div>
+          </div>
+        )}
       </Show>
 
       {/* Usage quota banners — dismissal persists per UTC month via localStorage. Implements REQ-SUB-018.
@@ -1630,6 +1681,10 @@ const Layout: Component<LayoutProps> = (props) => {
           />
         </Show>
 
+        <Show when={showOpenChatPanel()}>
+          <div class="repository-restore-anchor repository-restore-anchor--chat"><RepositoryRestoreNotices /></div>
+        </Show>
+
         {/* Middle section - main content */}
         <div class="layout-middle" classList={{ 'layout-middle--chat-expanding': !!activeChatPanelSize()?.expanding }}>
           <p class="pi-web-conversation-announcement" role="status">{conversationChange()?.action === 'new'
@@ -1641,41 +1696,7 @@ const Layout: Component<LayoutProps> = (props) => {
             launchingVibe={launchingVibe()}
             migrationRetry={migrationRetry}
             repositoryRestoreNotices={
-              <section class="repository-restore-notices" aria-label="Activity notifications">
-                <MigrationRetryNotice retry={migrationRetry} />
-                <For each={Object.keys(sessionStore.repositoryRestoreNotices ?? {})}>{id => {
-                  const notice = () => sessionStore.repositoryRestoreNotices[id];
-                  const status = () => notice()?.status;
-                  const name = () => sessionStore.sessions.find(session => session.id === id)?.name;
-                  return (
-                    <Show when={status() && name()}>
-                      <div class="repository-restore-notice">
-                        <div role="status" aria-atomic="true">
-                          <strong>{notice()?.repo
-                            ? status() === 'restoring' ? 'Cloning repository…'
-                              : notice()?.outcome === 'exists' ? 'Repository folder already exists'
-                              : notice()?.outcome === 'tracking-unconfirmed' ? 'Repository cloned; automatic restore not confirmed'
-                              : status() === 'complete' ? 'Repository cloned' : 'Repository clone failed'
-                            : status() === 'restoring' ? 'Restoring repositories…'
-                              : status() === 'complete' ? 'Repositories restored' : 'Some repositories weren’t restored'}</strong>
-                          <Show when={!notice()?.repo && notice()?.repos?.length} fallback={<div class="repository-restore-notice__session">{name()}</div>}>
-                            <ul class="repository-restore-notice__repos repository-restore-notice__session" role="list" aria-label="Repositories" tabIndex={0}>
-                              <For each={notice()?.repos}>{repo => <li>{repo}</li>}</For>
-                            </ul>
-                          </Show>
-                          <Show when={notice()?.repo}>{repo => <div class="repository-restore-notice__session">{repo()}</div>}</Show>
-                        </div>
-                        <button type="button" aria-label={notice()?.repo ? 'Dismiss repository clone notification' : 'Dismiss repository restore notification'}
-                          onClick={() => sessionStore.dismissRepositoryRestore(id)}>
-                          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="m6 6 12 12M18 6 6 18" />
-                          </svg>
-                        </button>
-                      </div>
-                    </Show>
-                  );
-                }}</For>
-              </section>
+              <Show when={!showOpenChatPanel()}><RepositoryRestoreNotices /></Show>
             }
             showTerminal={showTerminal()}
             showPiWebPanel={showPiWebPanel()}
