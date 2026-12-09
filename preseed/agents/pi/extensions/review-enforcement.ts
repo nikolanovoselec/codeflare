@@ -67,6 +67,7 @@ type PrState = {
   baseRefName: "main" | "master" | "develop";
   headRefOid: string;
   headRefName: string;
+  headRepository?: { nameWithOwner: string } | null;
   number: number;
   isDraft?: boolean;
   mergeCommit?: { oid: string } | null;
@@ -380,7 +381,7 @@ async function currentReview(
     if (createdPr && (pr.number !== createdPr.number
       || (createdPr.revision && pr.baseRefName !== createdPr.revision.base))) return undefined;
     if (command && !exposureTargetsCheckedOutBranch(command, {
-      branch: pr.headRefName, head,
+      branch: pr.headRefName, head, pinnedRepository: pr.headRepository?.nameWithOwner ?? null,
       pr: pr.number,
       repository: repositoryIdentity.repository,
     })) return undefined;
@@ -1478,7 +1479,7 @@ export async function queryRepository(repo: string, runner: QueryRunner = execFi
 
 export async function queryPr(repo: string, runner: QueryRunner = execFileAsync, target?: string): Promise<PrLookup> {
   try {
-    const args = ["pr", "view", ...(target ? [target] : []), "--json", "state,baseRefName,headRefOid,headRefName,number,isDraft,mergeCommit"];
+    const args = ["pr", "view", ...(target ? [target] : []), "--json", "state,baseRefName,headRefOid,headRefName,headRepository,number,isDraft,mergeCommit"];
     const { stdout } = await runner("gh", args, { cwd: repo, encoding: "utf8", timeout: 10_000 });
     const value = JSON.parse(String(stdout)) as PrState;
     // Only an explicit GitHub miss proves absence. Existing PRs against

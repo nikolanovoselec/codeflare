@@ -11,7 +11,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { clearCloneTargetState, cloneTargetHadGit, cloneTargetPath, isNewCloneCheckout, effectiveCwdForCommand, graphifyClonePromptDecision, isFailedToolExecution, isVaultRepository, rememberCloneTargetHadGit, renderGraphifyCloneDirective } from "./graphify-helpers";
 import { activateRegisteredTools, type ToolActivationPi } from "./capability-helpers";
 import { sddCommandDecision, sddWorkflowExecutionText, sddWorkflowScopeText, type SddRepoState, SDD_HELP_TEXT } from "./sdd-helpers";
-import { recallActiveRepo, rememberActiveRepo, resolveShellInvocationRepo, shellInvocations } from "./active-repo-memory";
+import { recallActiveRepo, rememberActiveRepo, shellInvocations } from "./active-repo-memory";
 import { attributionBlockReason, localBuildBlockReason, executableShellCommands, shellCommandArguments, shellCommandExecutable } from "./guard-helpers";
 
 export { recallActiveRepo, rememberActiveRepo } from "./active-repo-memory";
@@ -405,10 +405,14 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
       const [remote, refspec] = positional;
       if (positional.length !== 2 || !remote || !/^[\w][\w.-]*$/.test(remote) || !refspec) return dedicated;
       const match = /^(HEAD|(?:refs\/heads\/)?[\w][\w./-]*)(?::((?:refs\/heads\/)?[\w][\w./-]*))?$/.exec(refspec);
-      const checkout = resolveShellInvocationRepo(invocation);
-      if (!match || !checkout) return dedicated;
+      if (!match || !invocation.certain || event.toolName.toLowerCase() !== 'bash') return dedicated;
       let repo: string;
-      try { repo = realpathSync(checkout); } catch { return dedicated; }
+      try {
+        const gitDir = words[1] === '-C' ? words[2] : undefined;
+        const directory = realpathSync(gitDir?.startsWith('/') ? gitDir : `${invocation.cwd}/${gitDir ?? '.'}`);
+        repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: directory, encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).replace(/\n$/, '');
+      } catch { return dedicated; }
       if (!/^\/[\w./ -]+$/.test(repo)) return dedicated;
       const git = (...argv: string[]) => execFileSync("git", argv, {
         cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000,
@@ -433,16 +437,18 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
           catch (error) { if ((error as { status?: number }).status === 1) return false; throw error; }
         };
         if (config(`remote.${remote}.mirror`) || config('push.followTags') || git('rev-parse', '--is-shallow-repository').trim() !== 'false') return dedicated;
-        const url = git('remote', 'get-url', '--push', '--all', remote).trim();
-        if (!/^(?:https:\/\/[\w.-]+\/[\w./~-]+|git@[\w.-]+:[\w./~-]+|\/[\w./ -]+)$/.test(url)) return dedicated;
-        // A literal endpoint must not be rewritten again by either Git transport.
-        try {
-          const rules = git('config', '--get-regexp', '^url\\..*\\.(insteadof|pushinsteadof)$');
-          if (rules.trimEnd().split('\n').some(line => url.startsWith(line.slice(line.indexOf(' ') + 1)))) return dedicated;
-        } catch (error) { if ((error as { status?: number }).status !== 1) throw error; }
+        const endpoint = () => git('remote', 'get-url', '--push', '--all', remote).replace(/\n$/, '');
+        const url = endpoint();
+        if (!/^(?:https:\/\/github\.com\/[\w.-]+\/[\w.-]+|\/[\w./ -]+)$/.test(url)) return dedicated;
+        if (url.startsWith('/') && realpathSync(url) !== url) return dedicated;
+        const transport = ['-c', 'http.followRedirects=false', '-c', 'credential.helper=!gh auth git-credential'];
+        const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+        Object.assign(gitEnv, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' });
+        const readRemote = (...args: string[]) => execFileSync('git', [...transport, ...args], { cwd: '/', env: gitEnv,
+          encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
         const readTarget = () => {
           const shortTarget = target.slice('refs/heads/'.length);
-          const rows = git('ls-remote', '--refs', '--', url, target,
+          const rows = readRemote('ls-remote', '--refs', '--', url, target,
             ...(match[2] && !match[2].startsWith('refs/heads/') ? [`refs/tags/${shortTarget}`] : [])).trim();
           if (!rows) return undefined;
           const [tip, remoteRef] = rows.split('\t');
@@ -487,16 +493,31 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
             ['No', 'Yes'], { timeout: 300_000, signal: ctx.signal });
           if (choice !== 'Yes' || ctx.signal?.aborted || manager.getSessionFile?.() !== file || manager.getSessionId?.() !== id
               || !matchesPersistedTranscript(repo, file, blob, size)
-              || git('remote', 'get-url', '--push', '--all', remote).trim() !== url
+              || endpoint() !== url
               || git('rev-parse', '--verify', `${source}^{commit}`).trim() !== head || readTarget() !== tip) {
             return 'Managed push refused: transcript publication was not authorized or the audited source or destination changed.';
           }
         }
         // Rewrite the operation itself. The explicit lease protects the same
         // baseline used by the ancestry and history checks, including absence.
-        input[field] = ['git', '-C', `'${repo}'`, 'push', '--no-follow-tags', '--recurse-submodules=no',
-          `--force-with-lease=${target}:${tip ?? ''}`, ...args.filter(arg => displayOptions.includes(arg)),
-          '--', `'${url}'`, `'${head}:${target}'`].join(' ');
+        const objects = realpathSync(resolve(repo, git('rev-parse', '--git-path', 'objects').replace(/\n$/, '')));
+        if (!/^\/[\w./ -]+$/.test(objects)) return dedicated;
+        const format = git('rev-parse', '--show-object-format').trim();
+        if (!['sha1', 'sha256'].includes(format)) return dedicated;
+        // Run with an empty Git config and the audited object database, not the
+        // mutable checkout transport settings. Review still sees the pinned push.
+        input[field] = [
+          'set -e', 'unset "${!GIT_@}"',
+          'export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0',
+          'pushGitDir=$(mktemp -d /tmp/codeflare-push.XXXXXXXX)',
+          `trap 'rm -rf -- "$pushGitDir"' EXIT`,
+          `git init --quiet --bare --template= --object-format=${format} "$pushGitDir"`,
+          `export GIT_OBJECT_DIRECTORY='${objects}'`,
+          ['git', '-C', `'${repo}'`, '--git-dir', '"$pushGitDir"', '-c', 'http.followRedirects=false',
+            '-c', "'credential.helper=!gh auth git-credential'", 'push', '--no-follow-tags', '--recurse-submodules=no',
+            `--force-with-lease=${target}:${tip ?? ''}`, ...args.filter(arg => displayOptions.includes(arg)),
+            '--', `'${url}'`, `'${head}:${target}'`].join(' '),
+        ].join('\n');
         return undefined;
       } catch {
         return `Managed push refused: could not audit the actual destination and outgoing history. ${dedicated}`;

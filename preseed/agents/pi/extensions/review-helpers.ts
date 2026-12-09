@@ -513,9 +513,21 @@ function ghRepository(words: string[]): string | undefined {
   return undefined;
 }
 
+export function githubRepository(value: string): string | undefined {
+  const ssh = /^git@github\.com:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?$/.exec(value);
+  if (ssh) return ssh[1]!.toLowerCase();
+  try {
+    const url = new URL(value);
+    if (url.hostname !== 'github.com' || url.password || url.port || url.search || url.hash
+      || !['https:', 'ssh:'].includes(url.protocol)
+      || url.username && !(url.protocol === 'ssh:' && url.username === 'git')) return;
+    const match = /^\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(url.pathname);
+    return match?.[1]?.toLowerCase();
+  } catch { return; }
+}
 export function exposureTargetsCheckedOutBranch(
   command: string,
-  identity: { branch: string; head?: string; pr?: number; repository?: string },
+  identity: { branch: string; head?: string; pr?: number; repository?: string; pinnedRepository?: string | null },
 ): boolean {
   const relevant = executableShellCommands(command)
     .flatMap((words) => {
@@ -573,7 +585,9 @@ export function exposureTargetsCheckedOutBranch(
     // Managed handover pins the source to the reviewed checkout OID.
     const lease = relevant.args.find(arg => arg.startsWith('--force-with-lease=refs/heads/'));
     const pinned = !!lease && source === identity.head && destination === `refs/heads/${branch}`
-      && lease.startsWith(`--force-with-lease=${destination}:`);
+      && lease.startsWith(`--force-with-lease=${destination}:`)
+      && (identity.pinnedRepository === undefined || (typeof identity.pinnedRepository === 'string'
+        && githubRepository(positional[0] ?? '') === identity.pinnedRepository.toLowerCase()));
     return (sourceMatches || pinned) && destinationMatches;
   });
 }

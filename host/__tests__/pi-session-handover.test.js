@@ -72,11 +72,32 @@ test('REQ-AGENT-330: a managed first push waits for a committed handover decisio
   git(repo, 'checkout', 'clean-policy');
   assert.equal((await check('git -C project/../project push origin HEAD:main'))?.block, true,
     'parent-traversing paths are outside the managed push contract');
+  assert.equal((await check('git -C project/no-such-directory push origin HEAD:main'))?.block, true);
+  assert.equal(git(remote, 'for-each-ref'), '');
   const initial = await admission('git -C project push origin HEAD:main');
   assert.equal(initial.result?.block, undefined);
   assert.match(initial.command, /--force-with-lease=refs\/heads\/main:/, 'an absent remote ref is an explicit precondition');
   assert.ok(initial.command.includes(git(repo, 'rev-parse', 'HEAD').trim() + ':refs/heads/main'));
+  const source = git(repo, 'rev-parse', 'HEAD').trim();
+  const unrelatedRemote = join(dir, 'unrelated.git');
+  git(dir, 'init', '--template=', '--bare', unrelatedRemote);
+  git(repo, 'remote', 'set-url', 'origin', unrelatedRemote);
+  commitEmpty();
   run(initial.command);
+  assert.equal(git(unrelatedRemote, 'for-each-ref'), '');
+  assert.equal(git(remote, 'rev-parse', 'refs/heads/main').trim(), source);
+  git(repo, 'remote', 'set-url', 'origin', remote);
+  function commitEmpty() {
+    git(repo, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-m', 'advance fixture');
+  }
+  git(repo, 'push', 'origin', 'HEAD:main');
+  // Use a different fast-forward source so Git cannot treat this as up to date.
+  commitEmpty();
+  const audited = await admission('git -C project push origin HEAD:main');
+  assert.equal(audited.result?.block, undefined);
+  git(remote, 'update-ref', 'refs/heads/main', source);
+  assert.throws(() => run(audited.command), /stale info/);
+  assert.equal(git(remote, 'rev-parse', 'refs/heads/main').trim(), source);
   assert.deepEqual(JSON.parse(git(remote, 'show', 'refs/heads/main:transcript/config.json')), { enabled: false });
   assert.equal(git(remote, 'ls-tree', '-r', '--name-only', 'refs/heads/main', '--', 'transcript'), 'transcript/config.json\n');
 

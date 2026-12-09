@@ -3204,12 +3204,38 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           () => page(`Boolean((${closed(id)})?.shadowRoot.querySelector('.auto-dismiss'))`), Boolean);
       };
       await openAndAnswer('direct', 2, directDialogId);
-      sendFrame('message.end', 4, { message: directQuestionnaire });
-      await until('Decoded and recorded result starts its fade', () => page(`(() => {
+      await page(`void (() => {
+        const transcript = (${dialogs}).querySelector('.chat');
+        transcript.style.maxHeight = '100px';
         const card = ${closed('direct')};
-        return !!card?.getAnimations().some(animation => animation.effect.getKeyframes().some(frame => frame.height))
-          && !card.shadowRoot.querySelector('.auto-dismiss');
-      })()`), Boolean);
+        const observer = new MutationObserver(() => {
+          const fade = card.getAnimations().find(animation => animation.effect.getKeyframes().some(frame => frame.height));
+          if (!fade) return;
+          observer.disconnect();
+          fade.pause();
+          window.fixtureQuestionFade = fade;
+        });
+        observer.observe(card, { attributes: true });
+      })()`);
+      sendFrame('message.end', 4, { message: directQuestionnaire });
+      await until('Decoded and recorded result starts its fade', () => page(`Boolean(window.fixtureQuestionFade)
+        && !(${closed('direct')})?.shadowRoot.querySelector('.auto-dismiss')`), Boolean);
+      const collapse = await page(`(async () => {
+        const transcript = (${dialogs}).querySelector('.chat');
+        const fade = window.fixtureQuestionFade;
+        fade.currentTime = 0;
+        const expanded = transcript.scrollHeight;
+        fade.currentTime = fade.effect.getComputedTiming().duration / 2;
+        const intermediate = transcript.scrollHeight;
+        fade.finish();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const collapsed = transcript.scrollHeight;
+        transcript.style.removeProperty('max-height');
+        delete window.fixtureQuestionFade;
+        return { expanded, intermediate, collapsed, removed: !(${closed('direct')}) };
+      })()`);
+      assert.ok(collapse.removed && collapse.intermediate < collapse.expanded - 2 && collapse.intermediate > collapse.collapsed + 2,
+        'A recorded questionnaire shrinks real Chat scroll extent before removal: ' + JSON.stringify(collapse));
       await until('direct questionnaire uses the user theme from message.end before replay', () => verifyQuestionnaireUserTheme(false), Boolean);
       const replay = messages.find(message => message.toolCallId === directQuestionnaire.toolCallId);
       assert.ok(replay, 'reopened transcript keeps the direct result');
@@ -3220,13 +3246,19 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       await openAndAnswer('nested', 7, nestedDialogId);
       await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
       try {
-        await page(`window.fixtureReducedDialog = (${closed('nested')})`);
+        await page(`void (() => {
+          const card = ${closed('nested')};
+          window.fixtureReducedDialog = card;
+          window.fixtureReducedFadeStarted = false;
+          const animate = card.animate.bind(card);
+          card.animate = (...args) => { window.fixtureReducedFadeStarted = true; return animate(...args); };
+        })()`);
         sendFrame('message.append', 9, { message: nested });
         await until('Decoded reduced-motion answer is removed without a fade', () => page(`!window.fixtureReducedDialog.isConnected
-          && window.fixtureReducedDialog.getAnimations().length === 0`), Boolean);
+          && !window.fixtureReducedFadeStarted`), Boolean);
       } finally {
         await send('Emulation.setEmulatedMedia', { features: [] });
-        await page('delete window.fixtureReducedDialog');
+        await page('void (delete window.fixtureReducedDialog, delete window.fixtureReducedFadeStarted)');
       }
       await until('direct replay stays singular and the nested summary uses the user theme live', verifyQuestionnaireUserTheme, Boolean);
       assert.equal(reportSnapshots, 0, 'the live result was not supplied by a snapshot');

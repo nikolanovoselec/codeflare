@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import type { ConsentedReview } from './review-enforcement';
 import { findGitRoot, recallActiveRepo, shellInvocations, resolveShellInvocationRepo } from './active-repo-memory';
-import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdPrTarget, createdRestPrTarget, exposureTargetsCheckedOutBranch, reviewApiPrCreationRepository, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
+import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdPrTarget, createdRestPrTarget, exposureTargetsCheckedOutBranch, githubRepository, reviewApiPrCreationRepository, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
 import { executableShellCommands, shellCommandArguments, shellCommandExecutable } from './guard-helpers';
 
 const execFile = promisify(execFileCallback);
@@ -379,18 +379,7 @@ export function registerOperatorReviewRemote(pi: ReviewPi, dependencies: Depende
   } };
 }
 
-export function githubRepository(value: string): string | undefined {
-  const ssh = /^git@github\.com:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?$/.exec(value);
-  if (ssh) return ssh[1]!.toLowerCase();
-  try {
-    const url = new URL(value);
-    if (url.hostname !== 'github.com' || url.password || url.port || url.search || url.hash
-      || !['https:', 'ssh:'].includes(url.protocol)
-      || url.username && !(url.protocol === 'ssh:' && url.username === 'git')) return;
-    const match = /^\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(url.pathname);
-    return match?.[1]?.toLowerCase();
-  } catch { return; }
-}
+export { githubRepository } from "./review-helpers";
 export async function currentOperatorBoundary(event: any, ctx: any,
   runner: typeof execFile = execFile): Promise<Boundary | undefined> {
   const candidates = shellInvocations(event, ctx.cwd).filter(item =>
@@ -462,7 +451,7 @@ export async function currentOperatorBoundary(event: any, ctx: any,
       || pr.headRefName !== branch || pr.headRefOid !== localHead
       || created && pr.number !== created.number
       || invocation && !exposureTargetsCheckedOutBranch(invocation.command,
-        { branch, head: localHead, pr: pr.number, repository: target.nameWithOwner })) return;
+        { branch, head: localHead, pinnedRepository: pr.headRepository?.nameWithOwner ?? target.nameWithOwner, pr: pr.number, repository: target.nameWithOwner })) return;
     if (operation === 'pr-create' && !apiRepository) {
       const inline = args.find(arg => arg.startsWith('--head='))?.slice(7);
       const index = args.findIndex(arg => arg === '--head' || arg === '-H');

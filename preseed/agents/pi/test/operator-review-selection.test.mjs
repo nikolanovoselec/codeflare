@@ -212,14 +212,28 @@ test('REQ-OPERATOR-053: confirmed active Action selects only remote Review handl
   assert.equal(app.remoteActive(), false);
 });
 
-test('REQ-AGENT-036: an audited immutable push still exposes the checked-out PR', async t => {
-  const app = fixture(t);
-  const cwd = app.repo('audited-push', wire('remote'));
-  const command = `git -C '${cwd}' push --no-follow-tags --recurse-submodules=no --force-with-lease=refs/heads/feature: -- 'https://github.com/owner/repo.git' '${head}:refs/heads/feature'`;
-  await app.emit('tool_call', cwd, { input: { command } });
-  await app.emit('tool_result', cwd, { input: { command } });
-  assert.ok(app.messages.some(message => message.customType === 'remote-tool_result'));
-});
+for (const [endpoint, qualifies] of [['owner/fork', true], ['owner/repo', false]]) {
+  test(`REQ-AGENT-036: pinned push to ${endpoint} matches only the PR head repository`, async t => {
+    const app = fixture(t, 'remote-candidate', 'owner/repo', {
+      context: { hasUI: true, ui: { select: async () => undefined, notify() {} } },
+      review: {
+        queryBranch: async () => 'feature', queryHead: async () => head,
+        queryRepository: async () => ({ gitHost: 'github.com', repository: 'owner/repo' }),
+        queryPr: async () => ({ number: 42, state: 'OPEN', headRefName: 'feature', headRefOid: head,
+          headRepository: { nameWithOwner: 'owner/fork' }, baseRefName: 'main' }),
+        headRetryDelaysMs: [0],
+      },
+    });
+    delete process.env.ENTERPRISE_MODE;
+    const cwd = app.repo('audited-push', wire('remote'));
+    const command = `git -C '${cwd}' push --force-with-lease=refs/heads/feature: -- 'https://github.com/${endpoint}.git' '${head}:refs/heads/feature'`;
+    const event = { toolCallId: 'audited-push', input: { command } };
+    await app.emit('tool_call', cwd, event);
+    await app.emit('tool_result', cwd, event);
+    assert.deepEqual(app.messages.map(({ customType, details }) => [customType, details?.prNumber, details?.head]),
+      qualifies ? [['pr-boundary-launch-plan', 42, head]] : []);
+  });
+}
 
 for (const [reason, response] of [
   ['unavailable verdict', wire('unavailable')],
