@@ -1321,10 +1321,13 @@ writeFileSync(join(root, 'prepared'), version);
     const deduplicate = job.steps.find(step => step.name === 'Skip if a branch for this bump already exists')!;
     const archiveName = 'narumitw-pi-plan-mode-0.62.0.tgz';
     const archive = readFileSync(join(REPO, 'host/__fixtures__', archiveName));
-    const goalVersion = '0.55.13';
-    const goalCandidate = '0.55.14';
-    const goalArchive = `narumitw-pi-goal-${goalVersion}.tgz`;
     const goalLockPath = 'preseed/agents/pi/package-lock.json';
+    const lockedGoal = JSON.parse(readFileSync(join(REPO, goalLockPath), 'utf8')).packages['node_modules/@narumitw/pi-goal'];
+    const goalVersion: string = lockedGoal.version;
+    const [major, minor, patch] = goalVersion.split('.');
+    const goalCandidate = `${major}.${minor}.${BigInt(patch) + 1n}`;
+    const goalWrongVersion = `${major}.${minor}.${BigInt(patch) + 2n}`;
+    const goalArchive = `narumitw-pi-goal-${goalVersion}.tgz`;
     const goalInstallPath = 'preseed/agents/pi/node_modules/@narumitw/pi-goal/package.json';
     const uploaded = new Map<string, Buffer>();
     const scenarios = ['policy', 'load', 'plan success', 'none', 'missing', 'mismatch',
@@ -1349,10 +1352,8 @@ writeFileSync(join(root, 'prepared'), version);
         },
       } }));
       if (goalSkip) {
-        const locked = JSON.parse(readFileSync(join(REPO, goalLockPath), 'utf8')).packages[`node_modules/${pkg}`];
-        expect(locked.version).toBe(goalVersion);
         writeFileSync(join(cwd, goalLockPath), JSON.stringify({ packages: {
-          [`node_modules/${pkg}`]: { ...locked, version: goalMismatch ? '0.55.12' : locked.version },
+          [`node_modules/${pkg}`]: { ...lockedGoal, version: goalMismatch ? goalWrongVersion : goalVersion },
         } }));
         copyFileSync(join(REPO, 'host/__fixtures__', goalArchive), join(cwd, 'host/__fixtures__', goalArchive));
         copyFileSync(join(REPO, 'scripts/patch-pi-goal-review-control.mjs'), join(cwd, 'scripts/patch-pi-goal-review-control.mjs'));
