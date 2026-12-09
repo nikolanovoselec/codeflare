@@ -102,6 +102,8 @@ function patchPiWebQuestionnaire(source) {
   return replaceReviewed(source, [['function Pd(e){', summary + 'function Pd(e){'],
     [projection, projection + 'const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];'],
     ...live, [heading, namedHeading],
+    ['kind:n,title:$i(t,`title`,Tn),...A(`message`,ea(t,`message`,Tn)),',
+      'kind:n,title:$i(t,`title`,Tn),...(typeof t.codeflareQuestionId===`string`&&/^[a-f0-9-]{36}$/.test(t.codeflareQuestionId)?{codeflareQuestionId:t.codeflareQuestionId}:{}),...A(`message`,ea(t,`message`,Tn)),'],
     ['.outcome=${e}\n            .onDismiss=${this.onDismissClosedDialog}',
       '.outcome=${codeflareAcknowledgedOutcome(e,this.messages)}\n            .onDismiss=${this.onDismissClosedDialog}'],
     [openDialog, openDialog + '\n          ?data-codeflare-questionnaire-input=${' + embedded + '&&e.kind==="input"&&' + questionnaire + '}'],

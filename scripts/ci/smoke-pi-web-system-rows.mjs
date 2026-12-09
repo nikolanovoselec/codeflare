@@ -1366,10 +1366,10 @@ try {
       fade.currentTime = 500;
       const intermediate = transcript.scrollHeight;
       fade.finish();
-      await fade.finished;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       await view.updateComplete;
       if (card.isConnected || intermediate >= expanded - 2 || intermediate <= transcript.scrollHeight + 2) {
-        throw Error('An acknowledged questionnaire must shrink the scroll extent before removal');
+        throw Error('Questionnaire collapse: ' + JSON.stringify({ expanded, intermediate, collapsed: transcript.scrollHeight, removed: !card.isConnected }));
       }
       window.matchMedia = query => query === '(prefers-reduced-motion: reduce)' ? { matches: true } : originalMatchMedia.call(window, query);
       view.closedDialogs = [ordinary, answered('reduced', token)];
@@ -1445,13 +1445,15 @@ const triageSockets = new WebSocketServer({ noServer: true });
 const triageReport = { role: 'custom', customType: 'pr-boundary-triage-report', entryId: 'triage-report',
   content: '## PR boundary — joint triage\n\n| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |\n|---|---|---|---|---|\n| Stop diagnostics | Confirmed | Add request ID \\| stage | Narrow | fix: Diagnose admission |' };
 const { historyMessagesFromEntries } = await import(new URL('../server/sessions/transcriptMessages.js', client));
+const directDialogId = '10000000-0000-4000-8000-000000000001';
+const nestedDialogId = '10000000-0000-4000-8000-000000000002';
 const directQuestionnaire = { role: 'toolResult', toolName: 'ask_user_question', toolCallId: 'questionnaire-call',
   isError: false, timestamp: Date.parse(created), content: [{ type: 'text', text: 'Raw questionnaire tool output' }],
-  details: { cancelled: false, answers: [
+  details: { cancelled: false, codeflareDialogIds: [directDialogId], answers: [
     { question: '    Choose a color?', kind: 'option', answer: 'Blue', automatic: true },
     { question: 'Choose any extras?', kind: 'multi', answer: null, selected: [] },
   ] } };
-const nestedQuestionnaire = { cancelled: false, answers: [
+const nestedQuestionnaire = { cancelled: false, codeflareDialogIds: [nestedDialogId], answers: [
   { question: '    What should we call it?', kind: 'custom', answer: 'Actual custom answer' },
   { question: 'Choose any tags?', kind: 'multi', answer: null, selected: [] },
 ] };
@@ -1685,7 +1687,7 @@ const server = createServer(async (req, res) => {
     const tail = privateSocketJoined ? privateCatchUpTail : privateTail;
     const page = privateHistoryFixture && snapshot === bound && prefix === attachment ?
       { messages: tail, start: 1, total: tail.length + 1 } : { messages, start: 0, total: messages.length };
-    res.end(JSON.stringify({ page, status, seq: includesReport ? 5 : 0, partial: null }));
+    res.end(JSON.stringify({ page, status, seq: includesReport ? 9 : 0, partial: null }));
     return;
   }
   if (req.method === 'POST' && prefix === attachment && scoped === `api/machines/local/sessions/${bound}/abort`) {
@@ -3188,18 +3190,43 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       const messages = await questionnaireHistory();
       const nested = messages.find(message => message.customType === 'codeflare-questionnaire-result');
       assert.ok(nested, 'reopened transcript keeps the nested custom entry');
-      for (const socket of triageSockets.clients) {
-        socket.send(JSON.stringify({ type: 'message.end', message: directQuestionnaire, seq: 2 }));
-      }
+      const dialogs = `document.querySelector('pi-web-app').shadowRoot.querySelector('chat-view').shadowRoot`;
+      const sendFrame = (type, seq, fields) => {
+        for (const socket of triageSockets.clients) socket.send(JSON.stringify({ type, seq, ...fields }));
+      };
+      const closed = id => `[...(${dialogs}).querySelectorAll('extension-dialog-card')].find(card => card.outcome?.dialog.dialogId === ${JSON.stringify(id)})`;
+      const openAndAnswer = async (id, seq, codeflareQuestionId) => {
+        sendFrame('dialog.opened', seq, { dialog: { dialogId: id, kind: 'input', title: 'Choose a color?',
+          placeholder: '1,3; custom answer', askedAt: created, runScoped: true, codeflareQuestionId } });
+        await until('Chat opens ' + id, () => page(`Boolean((${dialogs}).querySelector('.open-dialog-card'))`), Boolean);
+        sendFrame('dialog.closed', seq + 1, { dialogId: id, reason: 'answered', answer: 'Blue' });
+        await until('Unconfirmed answer keeps its countdown: ' + id,
+          () => page(`Boolean((${closed(id)})?.shadowRoot.querySelector('.auto-dismiss'))`), Boolean);
+      };
+      await openAndAnswer('direct', 2, directDialogId);
+      sendFrame('message.end', 4, { message: directQuestionnaire });
+      await until('Decoded and recorded result starts its fade', () => page(`(() => {
+        const card = ${closed('direct')};
+        return !!card?.getAnimations().some(animation => animation.effect.getKeyframes().some(frame => frame.height))
+          && !card.shadowRoot.querySelector('.auto-dismiss');
+      })()`), Boolean);
       await until('direct questionnaire uses the user theme from message.end before replay', () => verifyQuestionnaireUserTheme(false), Boolean);
       const replay = messages.find(message => message.toolCallId === directQuestionnaire.toolCallId);
       assert.ok(replay, 'reopened transcript keeps the direct result');
       const cancelled = messages.find(message => message.toolCallId === 'cancelled-questionnaire');
       assert.ok(cancelled, 'the wire fixture includes a cancelled result');
-      for (const socket of triageSockets.clients) {
-        socket.send(JSON.stringify({ type: 'message.end', message: cancelled, seq: 3 }));
-        socket.send(JSON.stringify({ type: 'message.append', message: replay, seq: 4 }));
-        socket.send(JSON.stringify({ type: 'message.append', message: nested, seq: 5 }));
+      sendFrame('message.end', 5, { message: cancelled });
+      sendFrame('message.append', 6, { message: replay });
+      await openAndAnswer('nested', 7, nestedDialogId);
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      try {
+        await page(`window.fixtureReducedDialog = (${closed('nested')})`);
+        sendFrame('message.append', 9, { message: nested });
+        await until('Decoded reduced-motion answer is removed without a fade', () => page(`!window.fixtureReducedDialog.isConnected
+          && window.fixtureReducedDialog.getAnimations().length === 0`), Boolean);
+      } finally {
+        await send('Emulation.setEmulatedMedia', { features: [] });
+        await page('delete window.fixtureReducedDialog');
       }
       await until('direct replay stays singular and the nested summary uses the user theme live', verifyQuestionnaireUserTheme, Boolean);
       assert.equal(reportSnapshots, 0, 'the live result was not supplied by a snapshot');

@@ -29,7 +29,13 @@ test('REQ-AGENT-330: a managed first push waits for a committed handover decisio
   registerCodeflarePi({ registerCommand() {}, on: (name, handler) => { callbacks[name] = handler; },
     getAllTools: () => [], getActiveTools: () => [] });
   const ctx = { cwd: dir, sessionManager: { getCwd: () => dir } };
-  const check = (command, cwd) => callbacks.tool_call({ toolName: 'bash', input: { command, cwd } }, ctx);
+  const admission = async (command, cwd) => {
+    const input = { command, cwd };
+    const result = await callbacks.tool_call({ toolName: 'bash', input }, ctx);
+    return { result, command: input.command };
+  };
+  const check = async (...args) => (await admission(...args)).result;
+  const run = command => execFileSync('bash', ['-c', command], { cwd: dir, stdio: 'pipe' });
   assert.match((await check('git push origin HEAD:main', repo))?.reason ?? '', /pr-workflow.*ask_user_question/);
   assert.match((await check('git -C project push origin HEAD:main'))?.reason ?? '', /pr-workflow/);
   assert.match((await check('cd project && git push origin HEAD:main'))?.reason ?? '', /pr-workflow/);
@@ -64,7 +70,13 @@ test('REQ-AGENT-330: a managed first push waits for a committed handover decisio
   assert.equal(git(remote, 'for-each-ref'), '');
   assert.equal((await check('git push origin clean-policy:main', repo))?.block, undefined);
   git(repo, 'checkout', 'clean-policy');
-  git(repo, 'push', 'origin', 'HEAD:main');
+  assert.equal((await check('git -C project/../project push origin HEAD:main'))?.block, true,
+    'parent-traversing paths are outside the managed push contract');
+  const initial = await admission('git -C project push origin HEAD:main');
+  assert.equal(initial.result?.block, undefined);
+  assert.match(initial.command, /--force-with-lease=refs\/heads\/main:/, 'an absent remote ref is an explicit precondition');
+  assert.ok(initial.command.includes(git(repo, 'rev-parse', 'HEAD').trim() + ':refs/heads/main'));
+  run(initial.command);
   assert.deepEqual(JSON.parse(git(remote, 'show', 'refs/heads/main:transcript/config.json')), { enabled: false });
   assert.equal(git(remote, 'ls-tree', '-r', '--name-only', 'refs/heads/main', '--', 'transcript'), 'transcript/config.json\n');
 
@@ -87,8 +99,11 @@ test('REQ-AGENT-330: a managed first push waits for a committed handover decisio
   assert.match((await check('git push origin HEAD:refs/heads/main', repo))?.reason ?? '', /not authorized/);
   assert.equal(git(remote, 'ls-tree', '-r', '--name-only', 'refs/heads/main', '--', 'transcript'), 'transcript/config.json\n');
   choice = 'Yes';
-  assert.equal((await check('git push origin HEAD:refs/heads/main', repo))?.block, undefined);
-  git(repo, 'push', 'origin', 'HEAD:refs/heads/main');
+  const before = git(remote, 'rev-parse', 'refs/heads/main').trim();
+  const approved = await admission('git push origin HEAD:refs/heads/main', repo);
+  assert.equal(approved.result?.block, undefined);
+  assert.ok(approved.command.includes('--force-with-lease=refs/heads/main:' + before));
+  run(approved.command);
   assert.equal(git(remote, 'show', `refs/heads/main:transcript/${name}`), bytes);
 });
 

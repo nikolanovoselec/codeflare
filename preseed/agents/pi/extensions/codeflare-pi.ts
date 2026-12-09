@@ -374,7 +374,7 @@ function matchesPersistedTranscript(repo: string, file: string, blob: string, si
   } finally { closeSync(fd); }
 }
 
-async function managedPushHandoverBlock(event: unknown, ctx: ExtensionContext): Promise<string | undefined> {
+async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Promise<string | undefined> {
   const invocations = shellInvocations(event, ctx.sessionManager.getCwd());
   const dedicated = `${handoverWorkflow} Use a dedicated push of one branch to a named remote: git push origin HEAD:refs/heads/<branch>.`;
   for (const invocation of invocations) {
@@ -391,13 +391,25 @@ async function managedPushHandoverBlock(event: unknown, ctx: ExtensionContext): 
       // expressions, git overrides, implicit push refspecs, or forced updates.
       if (!/^git(?:\s+-C\s+(?:"[\w ./-]+"|'[\w ./-]+'|[\w./-]+))?\s+push(?:[ \t]+[\w./:-]+)+[ \t]*$/.test(invocation.command)
           || invocations.some(other => other !== invocation && !/^cd (?:-- )?[\w./-]+$/.test(other.command))) return dedicated;
-      const positional = args.slice(1).filter(arg => !['-u', '--set-upstream', '-q', '--quiet', '-v', '--verbose', '--porcelain'].includes(arg));
+      const input = event.input ?? event.args;
+      const field = /^(bash|Bash)$/.test(event.toolName) ? 'command' : event.toolName.endsWith('ctx_execute') ? 'code' : undefined;
+      const original = field && input?.[field];
+      const hasParentSegment = (path: string) => path.split('/').includes('..');
+      if (!field || typeof original !== 'string' || hasParentSegment(input.cwd ?? '')
+          || words.some(word => hasParentSegment(word))
+          || invocations.some(other => other !== invocation && hasParentSegment(other.command.replace(/^cd (?:-- )?/, '')))
+          || original.trim() !== invocations.map(item => item.command).join(' && ')) return dedicated;
+      const displayOptions = ['-q', '--quiet', '-v', '--verbose', '--porcelain'];
+      const positional = args.slice(1).filter(arg => !displayOptions.includes(arg));
       if (positional.includes('--dry-run') || positional.includes('-n')) continue;
       const [remote, refspec] = positional;
       if (positional.length !== 2 || !remote || !/^[\w][\w.-]*$/.test(remote) || !refspec) return dedicated;
       const match = /^(HEAD|(?:refs\/heads\/)?[\w][\w./-]*)(?::((?:refs\/heads\/)?[\w][\w./-]*))?$/.exec(refspec);
-      const repo = resolveShellInvocationRepo(invocation);
-      if (!match || !repo) return dedicated;
+      const checkout = resolveShellInvocationRepo(invocation);
+      if (!match || !checkout) return dedicated;
+      let repo: string;
+      try { repo = realpathSync(checkout); } catch { return dedicated; }
+      if (!/^\/[\w./ -]+$/.test(repo)) return dedicated;
       const git = (...argv: string[]) => execFileSync("git", argv, {
         cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000,
         maxBuffer: 2_000_000, env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' },
@@ -423,6 +435,11 @@ async function managedPushHandoverBlock(event: unknown, ctx: ExtensionContext): 
         if (config(`remote.${remote}.mirror`) || config('push.followTags') || git('rev-parse', '--is-shallow-repository').trim() !== 'false') return dedicated;
         const url = git('remote', 'get-url', '--push', '--all', remote).trim();
         if (!/^(?:https:\/\/[\w.-]+\/[\w./~-]+|git@[\w.-]+:[\w./~-]+|\/[\w./ -]+)$/.test(url)) return dedicated;
+        // A literal endpoint must not be rewritten again by either Git transport.
+        try {
+          const rules = git('config', '--get-regexp', '^url\\..*\\.(insteadof|pushinsteadof)$');
+          if (rules.trimEnd().split('\n').some(line => url.startsWith(line.slice(line.indexOf(' ') + 1)))) return dedicated;
+        } catch (error) { if ((error as { status?: number }).status !== 1) throw error; }
         const readTarget = () => {
           const shortTarget = target.slice('refs/heads/'.length);
           const rows = git('ls-remote', '--refs', '--', url, target,
@@ -475,6 +492,12 @@ async function managedPushHandoverBlock(event: unknown, ctx: ExtensionContext): 
             return 'Managed push refused: transcript publication was not authorized or the audited source or destination changed.';
           }
         }
+        // Rewrite the operation itself. The explicit lease protects the same
+        // baseline used by the ancestry and history checks, including absence.
+        input[field] = ['git', '-C', `'${repo}'`, 'push', '--no-follow-tags', '--recurse-submodules=no',
+          `--force-with-lease=${target}:${tip ?? ''}`, ...args.filter(arg => displayOptions.includes(arg)),
+          '--', `'${url}'`, `'${head}:${target}'`].join(' ');
+        return undefined;
       } catch {
         return `Managed push refused: could not audit the actual destination and outgoing history. ${dedicated}`;
       }

@@ -357,7 +357,7 @@ async function currentReview(
     repositoryIdentity = await lookupRepository(root);
   }
   const unrelated = ciEvent && command && !exposureTargetsCheckedOutBranch(command, {
-    branch, repository: repositoryIdentity?.repository,
+    branch, head, repository: repositoryIdentity?.repository,
   });
   if (!repositoryIdentity) return unrelated ? undefined : PR_LOOKUP_FAILED;
   if (createdPr && (repositoryIdentity.gitHost !== createdPr.gitHost
@@ -380,7 +380,7 @@ async function currentReview(
     if (createdPr && (pr.number !== createdPr.number
       || (createdPr.revision && pr.baseRefName !== createdPr.revision.base))) return undefined;
     if (command && !exposureTargetsCheckedOutBranch(command, {
-      branch: pr.headRefName,
+      branch: pr.headRefName, head,
       pr: pr.number,
       repository: repositoryIdentity.repository,
     })) return undefined;

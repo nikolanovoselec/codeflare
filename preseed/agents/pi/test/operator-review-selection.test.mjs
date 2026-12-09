@@ -212,6 +212,15 @@ test('REQ-OPERATOR-053: confirmed active Action selects only remote Review handl
   assert.equal(app.remoteActive(), false);
 });
 
+test('REQ-AGENT-036: an audited immutable push still exposes the checked-out PR', async t => {
+  const app = fixture(t);
+  const cwd = app.repo('audited-push', wire('remote'));
+  const command = `git -C '${cwd}' push --no-follow-tags --recurse-submodules=no --force-with-lease=refs/heads/feature: -- 'https://github.com/owner/repo.git' '${head}:refs/heads/feature'`;
+  await app.emit('tool_call', cwd, { input: { command } });
+  await app.emit('tool_result', cwd, { input: { command } });
+  assert.ok(app.messages.some(message => message.customType === 'remote-tool_result'));
+});
+
 for (const [reason, response] of [
   ['unavailable verdict', wire('unavailable')],
   ['missing verdict', `HTTP/2 200\n\n${JSON.stringify({ number: 42, head: { sha: head } })}`],

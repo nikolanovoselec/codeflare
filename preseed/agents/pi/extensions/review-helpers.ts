@@ -515,7 +515,7 @@ function ghRepository(words: string[]): string | undefined {
 
 export function exposureTargetsCheckedOutBranch(
   command: string,
-  identity: { branch: string; pr?: number; repository?: string },
+  identity: { branch: string; head?: string; pr?: number; repository?: string },
 ): boolean {
   const relevant = executableShellCommands(command)
     .flatMap((words) => {
@@ -570,7 +570,11 @@ export function exposureTargetsCheckedOutBranch(
     const [source, destination] = refspec.replace(/^\+/, "").split(":", 2);
     const sourceMatches = source === branch || source === `refs/heads/${branch}` || source === "HEAD";
     const destinationMatches = !destination || destination === branch || destination === `refs/heads/${branch}`;
-    return sourceMatches && destinationMatches;
+    // Managed handover pins the source to the reviewed checkout OID.
+    const lease = relevant.args.find(arg => arg.startsWith('--force-with-lease=refs/heads/'));
+    const pinned = !!lease && source === identity.head && destination === `refs/heads/${branch}`
+      && lease.startsWith(`--force-with-lease=${destination}:`);
+    return (sourceMatches || pinned) && destinationMatches;
   });
 }
 
