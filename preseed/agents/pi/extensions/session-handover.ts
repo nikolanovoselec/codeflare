@@ -238,7 +238,8 @@ function hasWebpFrame(bytes: Buffer, start: number, end: number, topLevel: boole
       frame = true;
     } else if (type === 'ALPH') {
       // Separate alpha precedes the lossy bitstream, either in a still image or inside ANMF.
-      if (animated || alpha || frame || (topLevel && !extendedAlpha)) return false;
+      // Top-level alpha needs its header byte and at least one payload byte.
+      if (animated || alpha || frame || (topLevel && (!extendedAlpha || size < 2))) return false;
       alpha = true;
     } else if (type === 'VP8 ' || type === 'VP8L') {
       // A still image, or the inside of a frame, has just one image bitstream.

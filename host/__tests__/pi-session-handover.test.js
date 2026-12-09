@@ -128,6 +128,8 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
     ['PNG duplicate transparency', withImage(Buffer.concat([transparentPng.subarray(0, 64), transparency, transparentPng.subarray(64)]).toString('base64'), 'image/png')],
     ['still WebP with separate alpha but no extended header', withWebpChunks(stillAlpha.subarray(30))],
     ['still WebP with separate alpha but no alpha feature flag', withWebpChunks(stillHeaderWithoutAlpha, stillAlpha.subarray(30))],
+    ['still WebP with empty ALPH', withWebpChunks(stillAlpha.subarray(12, 30), Buffer.from('414c504800000000', 'hex'), stillAlpha.subarray(44))],
+    ['still WebP with only an ALPH header byte', withWebpChunks(stillAlpha.subarray(12, 30), Buffer.from('414c5048010000000000', 'hex'), stillAlpha.subarray(44))],
     ['WebP frame with trailing alpha', withAlphaFrameChunks(lossyFrame, alpha)],
     ['WebP frame with duplicate alpha', withAlphaFrameChunks(alpha, alpha, lossyFrame)],
     ['WebP lossless frame with separate alpha', withAlphaFrameChunks(alpha, animation.subarray(68, 90))],
