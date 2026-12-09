@@ -453,9 +453,9 @@ describe('REQ-OPS-003 AC6: Browser IDE extension suite ownership', () => {
     for (const name of directWorkloads) expect(testWorkflow.jobs[name].needs).toBe('changes');
   });
 
-  it('REQ-OPS-045 AC3: exposes every backend, frontend, and host matrix leg concurrently', () => {
+  it('REQ-OPS-045 AC3: exposes every backend and host matrix leg concurrently', () => {
     const { testWorkflow } = readCacheWorkflowContract();
-    for (const name of ['backend-tests', 'backend-node-tests', 'frontend-tests', 'host-tests']) {
+    for (const name of ['backend-tests', 'backend-node-tests', 'host-tests']) {
       const strategy = (testWorkflow.jobs[name] as {
         strategy?: { 'max-parallel'?: number; matrix?: { include?: unknown[] } };
       }).strategy;
