@@ -105,6 +105,9 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
   const transparentPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQMAAAAl21bKAAAABlBMVEUAAAD///+l2Z/dAAAAAXRSTlMAQObYZgAAAApJREFUeJxjYAAAAAIAAUivpHEAAAAASUVORK5CYII=', 'base64');
   const transparency = transparentPng.subarray(51, 64);
   const alphaAnimation = Buffer.from('UklGRrAAAABXRUJQVlA4WAoAAAASAAAAAQAAAQAAQU5JTQYAAAAAAAAAAABBTk1GPgAAAAAAAAAAAAEAAAEAAGQAAAJBTFBIBQAAAACAgICAAFZQOCAYAAAAMAEAnQEqAgACAAFAJiWkAANwAP79NmgAQU5NRj4AAAAAAAAAAAABAAABAABkAAACQUxQSAUAAAAAQEBAQABWUDggGAAAADABAJ0BKgIAAgABQCYlpAADcAD+/PQAAA==', 'base64');
+  const stillAlpha = Buffer.from('UklGRkQAAABXRUJQVlA4WAoAAAAQAAAAAQAAAQAAQUxQSAUAAAAAgICAgABWUDggGAAAADABAJ0BKgIAAgABQCYlpAADcAD+/TZoAA==', 'base64');
+  const stillHeaderWithoutAlpha = Buffer.from(stillAlpha.subarray(12, 30));
+  stillHeaderWithoutAlpha[8] &= ~0x10;
   const alpha = alphaAnimation.subarray(68, 82);
   const lossyFrame = alphaAnimation.subarray(82, 114);
   const withAlphaFrameChunks = (...chunks) => {
@@ -123,6 +126,8 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
     ['PNG transparency after image data', withImage(Buffer.concat([transparentPng.subarray(0, 51), transparentPng.subarray(64, 86), transparency, transparentPng.subarray(86)]).toString('base64'), 'image/png')],
     ['PNG transparency before palette', withImage(Buffer.concat([transparentPng.subarray(0, 33), transparency, transparentPng.subarray(33, 51), transparentPng.subarray(64)]).toString('base64'), 'image/png')],
     ['PNG duplicate transparency', withImage(Buffer.concat([transparentPng.subarray(0, 64), transparency, transparentPng.subarray(64)]).toString('base64'), 'image/png')],
+    ['still WebP with separate alpha but no extended header', withWebpChunks(stillAlpha.subarray(30))],
+    ['still WebP with separate alpha but no alpha feature flag', withWebpChunks(stillHeaderWithoutAlpha, stillAlpha.subarray(30))],
     ['WebP frame with trailing alpha', withAlphaFrameChunks(lossyFrame, alpha)],
     ['WebP frame with duplicate alpha', withAlphaFrameChunks(alpha, alpha, lossyFrame)],
     ['WebP lossless frame with separate alpha', withAlphaFrameChunks(alpha, animation.subarray(68, 90))],
@@ -152,6 +157,7 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
 
   for (const [mimeType, data] of [['image/png', png], ['image/gif', gif], ['image/webp', webp],
     ['image/webp', animation.toString('base64')], ['image/webp', alphaAnimation.toString('base64')],
+    ['image/webp', stillAlpha.toString('base64')],
     ['image/png', transparentPng.toString('base64')], ['image/jpeg', jpeg]]) {
     commitRows([...withImage(data, mimeType), sessionName]);
     const valid = readCloneHandover(root);

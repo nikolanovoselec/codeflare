@@ -216,6 +216,7 @@ function hasWebpFrame(bytes: Buffer, start: number, end: number, topLevel: boole
   let frame = false;
   let animated = false;
   let animationControl = false;
+  let extendedAlpha = false;
   let alpha = false;
   let at = start;
   for (; at + 8 <= end;) {
@@ -225,9 +226,10 @@ function hasWebpFrame(bytes: Buffer, start: number, end: number, topLevel: boole
     at = data + size + (size & 1);
     if (at > end) return false;
     if (type === 'VP8X') {
-      // Extended WebP starts with a single VP8X; bit 1 enables animation.
+      // Extended WebP starts with a single VP8X, which declares its features.
       if (!topLevel || data !== start + 8 || size !== 10) return false;
       animated = (bytes[data]! & 0x02) !== 0;
+      extendedAlpha = (bytes[data]! & 0x10) !== 0;
     } else if (type === 'ANIM') {
       if (!animated || animationControl || size !== 6) return false;
       animationControl = true;
@@ -236,7 +238,7 @@ function hasWebpFrame(bytes: Buffer, start: number, end: number, topLevel: boole
       frame = true;
     } else if (type === 'ALPH') {
       // Separate alpha precedes the lossy bitstream, either in a still image or inside ANMF.
-      if (animated || alpha || frame) return false;
+      if (animated || alpha || frame || (topLevel && !extendedAlpha)) return false;
       alpha = true;
     } else if (type === 'VP8 ' || type === 'VP8L') {
       // A still image, or the inside of a frame, has just one image bitstream.
