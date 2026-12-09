@@ -234,7 +234,7 @@ export default function (pi: ExtensionAPI) {
 		const action = helpers.decideTranscriptHandover(saved, local && { ...local, active });
 		if (action === "none" || context !== ctx) return;
 		const token = await helpers.requestHandoverMailbox<string>(runtime,
-			{ op: "offer-clone", repo, id: saved.id, blob: saved.blob, action, writer, comparedStamp });
+			{ op: "offer-clone", repo, id: saved.id, blob: saved.blob, action, writer, comparedStamp, leaf });
 		if (!token || context !== ctx || offerAbort.signal.aborted) return;
 		const yes = await helpers.confirmTranscriptHandover(context.ui, action, repo, offerAbort.signal)
 			&& (!active || manager.getLeafId() === leaf);

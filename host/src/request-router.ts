@@ -108,7 +108,7 @@ export interface RequestRouterDeps {
   /** Production composition and focused router tests can provide the queue owner directly. */
   drainAgentEvents?: AgentEventDrainer['drainAgentEvents'];
   enqueueAgentEvent?: (kind: AgentEventKind) => boolean;
-  workspaceReady?: () => Promise<boolean>;
+  workspaceReady?: () => Promise<boolean | 'restore-timeout'>;
   onRepositoryCloned?: (path: string) => void | Promise<void>;
   /** Quiesce registered foreground memory writers before the authoritative final sync. */
   prepareTranscriptSync?: () => Promise<void>;
@@ -316,18 +316,28 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
     }
 
     if (pathname === '/internal/workspace-ready') {
-      if (!deps.workspaceReady || method !== 'POST' || search) { res.writeHead(404).end(); return; }
-      const ready = deps.readiness();
-      if (!ready.initFlagObserved || ready.startupPolicyError || (!ready.terminalServiceReady && !ready.editorReady)) {
-        res.writeHead(409).end(); return;
-      }
+      const publish = deps.workspaceReady;
+      if (!publish || method !== 'POST' || search) { res.writeHead(404).end(); return; }
+      const readyToPublish = () => {
+        const ready = deps.readiness();
+        return ready.initFlagObserved && !ready.startupPolicyError && (ready.terminalServiceReady || ready.editorReady);
+      };
+      if (!readyToPublish()) { res.writeHead(409).end(); return; }
       if (graphPublication === 'idle') {
         graphPublication = 'pending';
         const finish = (published: boolean) => {
           graphPublication = published ? 'complete' : 'idle';
           if (!published) log('warn', 'Workspace graph publication did not complete');
         };
-        void deps.workspaceReady().then(finish, () => finish(false));
+        const attempt = () => Promise.resolve().then(publish).catch(() => false);
+        void (async () => {
+          const first = await attempt();
+          if (first === false) {
+            await new Promise<void>(resolve => setTimeout(resolve, 1000).unref());
+            // Retry the accepted job, including a failed marker write or spawn.
+            finish(readyToPublish() && await attempt() === true);
+          } else finish(first === true);
+        })();
       }
       res.writeHead(204).end();
       return;

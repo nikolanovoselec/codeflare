@@ -20,7 +20,8 @@ if [[ -n "$clone" ]]; then
     # The last checkout may have started immediately before the total deadline.
     end=$((SECONDS + 10#$total + 10#$per_repo + 15))
     while [[ ! -e "$clone" ]] && (( 10#$per_repo == 0 || SECONDS < end )); do sleep 1; done
-    [[ -e "$clone" ]] || exit 1
+    # Tell Host not to repeat a full expired restore wait. Other failures remain retryable.
+    [[ -e "$clone" ]] || exit 124
 fi
 
 exec 9>"$runtime/locks/graphify-global.lock"

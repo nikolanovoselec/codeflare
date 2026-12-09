@@ -1721,7 +1721,7 @@ Read existing completed report/packet/launch evidence first. For an explicitly a
 
 Use an authorized disposable repository and a synthetic Advanced Pi root transcript. With no `transcript/config.json`, confirm No appears first. Answer Yes and No in separate fixtures. Verify the choice is committed once, repeat pushes do not prompt, and a one-time inclusion leaves the disabled setting unchanged. A lineage-bearing child is refused by stock trim and is not published.
 
-For disabled publication, create an unpushed transcript commit and then delete the file in a later commit. Confirm the managed push does not send either commit even though the final tree shows no transcript diff. Include the same control after a failed push.
+Create an unauthorized transcript commit and delete it in a later commit. Confirm that disabled, enabled, and one-time pushes all refuse to send it, even when the final tree contains only the authorized file or no transcript diff. Include the same control after a failed push; inspect the actual destination and ref.
 
 In the enabled fixture, verify the staged original filename, byte-for-byte match to the live JSONL after verified stock trim or an already-compliant result, and staged blob size no greater than 25,000,000 bytes. From a different synthetic session, add its file and remove the previous one in the same commit. Publication after the trim does not modify either native file. Verify exactly one tracked transcript and the usual post-push review stop. [REQ-AGENT-330](../../sdd/spec/agents.md#req-agent-330-git-handover-for-advanced-pi-sessions) owns this behavior.
 

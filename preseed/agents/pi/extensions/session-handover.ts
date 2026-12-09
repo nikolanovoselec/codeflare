@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { constants, existsSync, linkSync, lstatSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, linkSync, lstatSync, openSync, readSync, readdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import type { ExtensionAPI, ExtensionContext, ExtensionCommandContext } from '@earendil-works/pi-coding-agent';
+import { hashTranscriptPrefix } from "./transcript-trim/engine.mjs";
 
 const QUESTION_TIMEOUT_MS = 300_000;
 const MAXIMUM_BYTES = 25_000_000;
@@ -110,6 +111,18 @@ function validAssistantUsage(value: unknown): boolean {
     && Number.isFinite(usage.totalTokens) && Number.isFinite(cost?.total);
 }
 
+const handoverImageMime = /^image\/(?:png|jpeg|gif|webp)$/;
+function validConversationPart(value: unknown, role: 'user' | 'assistant'): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const part = value as Record<string, unknown>;
+  if (part.type === 'text') return typeof part.text === 'string';
+  if (part.type === 'image') return role === 'user' && typeof part.data === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(part.data)
+    && (part.data.endsWith('=') ? part.data.length % 4 === 0 : part.data.length % 4 !== 1)
+    && typeof part.mimeType === 'string' && handoverImageMime.test(part.mimeType);
+  // These native assistant blocks are deliberately not imported.
+  return role === 'assistant' && (part.type === 'thinking' || part.type === 'toolCall');
+}
+
 function decodeHandover(bytes: Buffer, name: string): SavedHandover | undefined {
   const id = FILE_NAME.exec(name)?.[1];
   if (!id || !bytes.length || bytes.length > MAXIMUM_BYTES || bytes.at(-1) !== 10) return;
@@ -127,7 +140,12 @@ function decodeHandover(bytes: Buffer, name: string): SavedHandover | undefined 
         if (!message || typeof message.role !== 'string') return;
         if (message.role === 'assistant' && (!Array.isArray(message.content) || !validAssistantUsage(message.usage)
           || typeof message.provider !== 'string' || typeof message.model !== 'string' || typeof message.api !== 'string')) return;
-        if (message.role === 'user' && typeof message.content !== 'string' && !Array.isArray(message.content)) return;
+        const role = message.role;
+        if (role === 'user' || role === 'assistant') {
+          if (typeof entry.timestamp !== 'string' || time(entry.timestamp) === undefined || !Number.isFinite(message.timestamp)) return;
+          if (!(role === 'user' && typeof message.content === 'string')
+            && (!Array.isArray(message.content) || !message.content.every((part: unknown) => validConversationPart(part, role)))) return;
+        }
       }
       known.set(entry.id, entry);
     }
@@ -225,33 +243,69 @@ export async function findLocalHandover(dir: string, id: string): Promise<{ path
 /** Capture the receiving target before comparison, not after answering the dialog. */
 export function snapshotHandoverTarget(dir: string, id: string) {
   const path = localPath(dir, id);
-  if (!path) return { path, stamp: '', identity: '' };
+  if (!path) return { path, stamp: '', identity: '', size: 0 };
   const info = lstatSync(path, { bigint: true });
   if (!info.isFile() || info.nlink !== 1n) throw new Error('Local Pi transcript changed during handover');
   const identity = `${info.dev}:${info.ino}`;
-  return { path, identity, stamp: `${identity}:${info.size}:${info.mtimeNs}:${info.ctimeNs}` };
+  return { path, identity, size: Number(info.size), stamp: `${identity}:${info.size}:${info.mtimeNs}:${info.ctimeNs}` };
+}
+
+/** Only the interrupted response and the branch receipt may appear after Yes. */
+function isReleaseAppend(path: string, start: number, size: number, leaf: string | null): boolean {
+  const length = size - start;
+  if (length <= 0 || length > 1_048_576) return false;
+  const file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const tail = Buffer.alloc(length);
+    for (let at = 0; at < length;) {
+      const count = readSync(file, tail, at, length - at, start + at);
+      if (!count) return false;
+      at += count;
+    }
+    if (tail.at(-1) !== 10) return false;
+    const rows = new TextDecoder('utf-8', { fatal: true }).decode(tail).slice(0, -1).split('\n');
+    let aborted = false;
+    for (const [index, line] of rows.entries()) {
+      const row = JSON.parse(line);
+      if (typeof row?.id !== 'string' || !row.id || row.parentId !== leaf || row.id === leaf) return false;
+      if (!aborted && row.type === 'message' && row.message?.role === 'assistant' && row.message.stopReason === 'aborted') {
+        aborted = true;
+        leaf = row.id;
+      } else if (index !== rows.length - 1 || row.type !== 'custom' || row.customType !== 'codeflare-handoff-branch'
+        || row.data?.leaf !== leaf) return false;
+    }
+    return true;
+  } catch { return false; }
+  finally { closeSync(file); }
 }
 
 export function prepareHandoverTarget(saved: SavedHandover, dir: string, cwd: string, action: Exclude<TranscriptHandover, 'none'>,
-  comparedStamp: string, active: boolean) {
+  comparedStamp: string, activeLeaf?: string | null) {
   if (FILE_NAME.exec(saved.name)?.[1] !== saved.id || realpathSync(dir) !== dir) throw new Error('Invalid Pi handover target');
   const previous = snapshotHandoverTarget(dir, saved.id);
   if (previous.stamp !== comparedStamp || (action === 'import') === !!previous.path) throw new Error('Local Pi transcript changed before handover');
   const path = previous.path ?? join(dir, saved.name);
   const contents = action === 'resume-local' ? undefined : buildImportedTranscript(saved, cwd);
+  const prefix = action === 'replace-local' && activeLeaf !== undefined ? hashTranscriptPrefix(path, previous.size) : undefined;
   const validate = (released = false) => {
     const current = snapshotHandoverTarget(dir, saved.id);
-    // The fenced outgoing writer can append its Abort/branch entry, but not change file identity.
-    if (current.path !== previous.path || (released && active ? current.identity !== previous.identity : current.stamp !== previous.stamp)) {
-      throw new Error('Local Pi transcript changed during handover');
-    }
+    if (current.path === previous.path && current.stamp === previous.stamp) return;
+    // Prove both the original prefix and the exact permitted release suffix.
+    if (released && prefix !== undefined && activeLeaf !== undefined && current.path === previous.path
+      && current.identity === previous.identity && isReleaseAppend(path, previous.size, current.size, activeLeaf)
+      && hashTranscriptPrefix(path, previous.size) === prefix && snapshotHandoverTarget(dir, saved.id).stamp === current.stamp) return;
+    throw new Error('Local Pi transcript changed during handover');
   };
+  validate();
   const install = () => {
-    validate(true);
-    if (contents === undefined) return { id: saved.id, path, cwd };
+    if (contents === undefined) {
+      validate(true);
+      return { id: saved.id, path, cwd };
+    }
     const staged = join(dir, `.pi-handover-${randomUUID()}.tmp`);
     writeFileSync(staged, contents, { flag: 'wx', mode: 0o600 });
     try {
+      validate(true);
       if (previous.path) renameSync(staged, path);
       else linkSync(staged, path);
     } finally {
@@ -292,7 +346,7 @@ export function buildImportedTranscript(saved: SavedHandover, cwd: string): stri
         >(part => {
           if (part?.type === 'text' && typeof part.text === 'string') return [{ type: 'text', text: part.text }];
           if (part?.type === 'image' && typeof part.data === 'string'
-            && /^image\/(?:png|jpeg|gif|webp)$/.test(part.mimeType)) return [{ type: 'image', data: part.data, mimeType: part.mimeType }];
+            && handoverImageMime.test(part.mimeType)) return [{ type: 'image', data: part.data, mimeType: part.mimeType }];
           return [];
         });
         rows.push({ ...base, message: { role: 'user', content, timestamp: message.timestamp } });
@@ -388,7 +442,7 @@ export default function registerHerdrHandover(pi: ExtensionAPI): void {
         : (await findLocalHandover(dir, saved.id))?.saved;
       const action = decideTranscriptHandover(saved, local && { ...local, active });
       if (action === 'none') return;
-      const install = prepareHandoverTarget(saved, dir, manager.getCwd(), action, compared.stamp, active);
+      const install = prepareHandoverTarget(saved, dir, manager.getCwd(), action, compared.stamp, active ? leaf : undefined);
       if (!await confirmTranscriptHandover(context.ui, action, repo, abort.signal)) return;
       if (readCloneHandover(repo)?.blob !== saved.blob || abort.signal.aborted || (active && manager.getLeafId() !== leaf)) return;
       install.validate();

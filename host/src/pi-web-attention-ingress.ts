@@ -9,7 +9,7 @@ function peerPid(socket: Socket): Promise<number | undefined> {
       'import socket, struct; s=socket.socket(fileno=3); print(struct.unpack("3i", s.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))[0])'],
     { stdio: ['ignore', 'pipe', 'ignore', socket], env: {}, timeout: 750 });
     let output = '';
-    child.stdout.on('data', chunk => { output += chunk; });
+    child.stdout?.on('data', chunk => { output += chunk; });
     child.on('error', () => resolve(undefined));
     child.on('close', code => {
       const pid = Number(output.trim());

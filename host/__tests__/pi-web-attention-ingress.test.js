@@ -87,7 +87,7 @@ test('Git handover offers only to a current writer and consumes consent before t
     assert.equal(await request({ op: 'next-clone' }, { ...current, generation: 2 }), null);
     assert.deepEqual(await request({ op: 'next-clone', openedOldest: stamp }), { path: repo, oldest: stamp });
     assert.deepEqual(await request({ op: 'next-clone', openedOldest: lateStamp }), { oldest: stamp });
-    const candidate = { op: 'offer-clone', action: 'replace-local', id: 'pi-session', repo, blob: 'f'.repeat(40), comparedStamp: '1:2:3:4:5' };
+    const candidate = { op: 'offer-clone', action: 'replace-local', id: 'pi-session', repo, blob: 'f'.repeat(40), comparedStamp: '1:2:3:4:5', leaf: 'local' };
     assert.equal(await request({ ...candidate, op: 'resume-clone' }), null, 'an unsolicited replacement never stops the writer');
     assert.equal(await request({ ...candidate, repo: dir }), null);
     assert.equal(prepared, undefined);
@@ -109,7 +109,7 @@ test('Git handover offers only to a current writer and consumes consent before t
     assert.equal(stdout, 'null', 'another process cannot act as the native dialog owner');
     assert.equal(await request({ op: 'resume-clone', token }), true);
     assert.equal(await request({ op: 'resume-clone', token }), null, 'only one acceptance per offer');
-    assert.deepEqual(prepared, { action: candidate.action, id: candidate.id, repo, blob: candidate.blob, comparedStamp: candidate.comparedStamp });
+    assert.deepEqual(prepared, { action: candidate.action, id: candidate.id, repo, blob: candidate.blob, comparedStamp: candidate.comparedStamp, leaf: candidate.leaf });
     assert.equal(installed, false, 'no installation until the coordinator invokes the post-release callback');
     assert.deepEqual(await installAfterRelease(), { path: '/saved.jsonl', id: candidate.id, cwd });
     assert.equal(installed, true);

@@ -353,12 +353,12 @@ const piWeb = piWebRuntime && createPiWebProxy({
   recordInput: () => state.activityTracker.recordInput(),
 });
 
-async function publishReadyWorkspaceGraphs(): Promise<boolean> {
+async function publishReadyWorkspaceGraphs(): Promise<boolean | 'restore-timeout'> {
   const runtime = process.env.CODEFLARE_RUNTIME_ROOT ?? '/run/codeflare';
   const home = process.env.HOME ?? '/home/user';
   await fs.promises.writeFile(`${runtime}/services/workspace-ready`, '', { mode: 0o600 });
   const cloneFlag = process.env.CODEFLARE_CLONE_RESTORE_FLAG_FILE;
-  const publish = () => new Promise<boolean>(resolve => {
+  return new Promise(resolve => {
     const child = spawn('nice', ['-n', '19', 'bash', '/opt/codeflare/scripts/publish-workspace-graphs.sh', home, WORKSPACE_DEFAULT], {
       stdio: 'ignore',
       env: { HOME: home, PATH: process.env.PATH, CODEFLARE_RUNTIME_ROOT: runtime,
@@ -367,14 +367,8 @@ async function publishReadyWorkspaceGraphs(): Promise<boolean> {
         GIT_CLONE_PER_REPO_TIMEOUT_SECONDS: process.env.GIT_CLONE_PER_REPO_TIMEOUT_SECONDS, GRAPHIFY_NO_AUTO_REFRESH: '1' },
     });
     child.once('error', () => resolve(false));
-    child.once('close', code => resolve(code === 0));
+    child.once('close', code => resolve(code === 124 ? 'restore-timeout' : code === 0));
   });
-  if (await publish()) return true;
-  // The script already waits for restore. Don't spend another restore window
-  // if it never reported an outcome; retry once for a transient publish failure.
-  if (cloneFlag && !fs.existsSync(cloneFlag)) return false;
-  await new Promise<void>(resolve => setTimeout(resolve, 1000).unref());
-  return publish();
 }
 
 // Create HTTP server; all plain-HTTP branches live in request-router.ts.

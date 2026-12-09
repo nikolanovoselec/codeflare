@@ -851,7 +851,7 @@ When the client is unconfigured, `/api/cloudflare/connect` returns `503 CLOUDFLA
 
 | Method | Path | Auth | Implements | Description |
 |--------|----------|------|------------|-------------|
-| GET | `/auth/cloudflare/connect/callback` | Session cookie | [REQ-AGENT-064](../../sdd/spec/agents.md#req-agent-064-connect-to-cloudflare-via-oauth) | Redirects to `/?error=session-expired` on failed live authentication; otherwise redirects with `?cloudflare=connected\|select-account\|no-accounts\|denied\|invalid-scope\|expired\|unavailable\|error`. |
+| GET | `/auth/cloudflare/connect/callback` | Session cookie for code exchange; fixed early redirects are public | [REQ-AGENT-064](../../sdd/spec/agents.md#req-agent-064-connect-to-cloudflare-via-oauth) | Redirects to `/?error=session-expired` on failed live authentication; otherwise redirects with `?cloudflare=connected\|select-account\|no-accounts\|denied\|invalid-scope\|expired\|unavailable\|error`. |
 
 The callback re-derives session identity and verifies bucket-bound, single-use OAuth state before exchanging the code. After intersecting accessible accounts with the active [allowlist](../../sdd/spec/setup.md#req-setup-031-restrict-managed-cloudflare-oauth-accounts), it saves the grant only if the owner accepts the write, then retains a valid prior selection or selects the sole accessible account ([REQ-AGENT-064](../../sdd/spec/agents.md#req-agent-064-connect-to-cloudflare-via-oauth)). An offboarding refusal redirects with `?cloudflare=error` ([REQ-AUTH-026](../../sdd/spec/authentication.md#req-auth-026-admin-user-offboarding)).
 

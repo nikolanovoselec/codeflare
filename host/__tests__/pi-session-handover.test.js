@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { importPiExtension } from './fixtures/pi-extension-module.mjs';
+import { createPiWebHandoff } from '../src/pi-web-handoff.ts';
 
 const { createHandoverBaseline, decideTranscriptHandover, confirmTranscriptHandover, readCloneHandover, buildImportedTranscript, findLocalHandover, prepareHandoverTarget, snapshotHandoverTarget, resumeAfterNativeTeardown } = await importPiExtension('session-handover');
 const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
@@ -37,11 +38,11 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
   const name = '2026-12-09T08-00-00-000Z_pi-shared.jsonl';
   const file = join(root, 'transcript', name);
   const header = { type: 'session', id: repo.id, version: 3, cwd: '/old/workspace', timestamp: time(0) };
-  const rows = [header, { ...entry('begin', 0), parentId: 'trimmed-away', message: { role: 'user', content: 'Keep my question' } },
-    { ...entry('other-branch', 20), parentId: 'begin', message: { role: 'user', content: 'Other branch' } },
+  const rows = [header, { ...entry('begin', 0), parentId: 'trimmed-away', message: { role: 'user', timestamp: Date.parse(time(0)), content: 'Keep my question' } },
+    { ...entry('other-branch', 20), parentId: 'begin', message: { role: 'user', timestamp: Date.parse(time(20)), content: 'Other branch' } },
     { id: 'foreign-workflow', parentId: 'begin', type: 'custom', customType: 'rpiv-todo-state', data: { active: true } },
     { ...entry('shared', 10, 'assistant'), parentId: 'foreign-workflow', message: { role: 'assistant',
-      api: 'anthropic-messages', provider: 'anthropic', model: 'synthetic', usage,
+      api: 'anthropic-messages', provider: 'anthropic', model: 'synthetic', usage, timestamp: Date.parse(time(10)),
       content: [{ type: 'text', text: 'Keep my reply' }, { type: 'toolCall', id: 'foreign-tool', name: 'bash' }], stopReason: 'toolUse' } }];
   const commit = () => {
     git('add', '--', 'transcript');
@@ -65,6 +66,17 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
     ? { ...row, message: { ...row.message, usage: { cost: null } } } : row)).join('\n') + '\n');
   commit();
   assert.equal(readCloneHandover(root), undefined, 'malformed assistant statistics cannot reach the replacement question');
+  for (const [label, target, patch] of [
+    ['malformed user text', 'begin', row => ({ ...row, message: { ...row.message, content: [{ type: 'text', text: 42 }] } })],
+    ['malformed user image', 'begin', row => ({ ...row, message: { ...row.message, content: [{ type: 'image', data: null, mimeType: 'image/png' }] } })],
+    ['malformed assistant text', 'shared', row => ({ ...row, message: { ...row.message, content: [{ type: 'text' }] } })],
+    ['malformed entry timestamp', 'shared', row => ({ ...row, timestamp: 'invalid' })],
+    ['malformed native message timestamp', 'begin', row => ({ ...row, message: { ...row.message, timestamp: null } })],
+  ]) {
+    writeFileSync(file, rows.map(row => JSON.stringify(row.id === target ? patch(row) : row)).join('\n') + '\n');
+    commit();
+    assert.equal(readCloneHandover(root), undefined, `${label} cannot reach the replacement question`);
+  }
   writeFileSync(file, [{ ...header, parentSession: '/old/private-parent.jsonl' }, ...rows.slice(1)].map(row => JSON.stringify(row)).join('\n') + '\n');
   commit();
   assert.equal(readCloneHandover(root), undefined, 'lineage-bearing history cannot be offered');
@@ -92,7 +104,7 @@ test('REQ-AGENT-330: saved local comparison finds a matching message above the r
   assert.equal(decideTranscriptHandover(repo, { ...local.saved, active: false }), 'resume-local');
 });
 
-test('REQ-AGENT-330: replacement is deferred and refuses a different local file after consent', t => {
+test('REQ-AGENT-330: replacement is deferred and refuses a different local file after consent', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'git-install-handover-'));
   t.after(() => rmSync(dir, { force: true, recursive: true }));
   const name = '2026-12-09T08-00-00-000Z_pi-shared.jsonl';
@@ -102,18 +114,47 @@ test('REQ-AGENT-330: replacement is deferred and refuses a different local file 
   const local = content => `${JSON.stringify({ ...header, cwd: dir })}\n${JSON.stringify({ ...entry('local', 5), message: { role: 'user', content } })}\n`;
   writeFileSync(path, local('current history'));
   const compared = snapshotHandoverTarget(dir, repo.id);
-  const superseded = prepareHandoverTarget(remote, dir, dir, 'replace-local', compared.stamp, true);
+  const superseded = prepareHandoverTarget(remote, dir, dir, 'replace-local', compared.stamp, 'local');
   assert.equal(readFileSync(path, 'utf8'), local('current history'), 'preparation is read-only');
   renameSync(path, join(dir, 'original.bak'));
   writeFileSync(path, local('unrelated replacement'));
-  assert.throws(() => prepareHandoverTarget(remote, dir, dir, 'replace-local', compared.stamp, true), /changed/, 'refuses a change while the dialog was open');
+  assert.throws(() => prepareHandoverTarget(remote, dir, dir, 'replace-local', compared.stamp, 'local'), /changed/, 'refuses a change while the dialog was open');
   assert.throws(() => superseded.validate(), /changed/, "refuses before interrupting the writer");
   assert.throws(superseded, /changed/);
   assert.equal(readFileSync(path, 'utf8'), local('unrelated replacement'));
-  const install = prepareHandoverTarget(remote, dir, dir, 'replace-local', snapshotHandoverTarget(dir, repo.id).stamp, true);
+  const prepare = () => prepareHandoverTarget(remote, dir, dir, 'replace-local', snapshotHandoverTarget(dir, repo.id).stamp, 'local');
+  // The coordinator invokes the installer after the outgoing writer releases.
+  const appended = prepare();
+  appended.validate();
+  const lateEntry = JSON.stringify({ ...entry('new-user', 6), parentId: 'local', message: { role: 'user', content: 'New local work' } }) + '\n';
+  const beforeRelease = readFileSync(path, 'utf8');
+  const handoff = createPiWebHandoff({ generation: 1, initialSurface: 'chat',
+    async stopWork() {}, async waitForIdle() {},
+    async release() { appendFileSync(path, lateEntry); return { id: repo.id, path, cwd: dir }; },
+    async open() { assert.fail('must not open an installation refused after release'); },
+  });
+  const state = await handoff.rebindChat({ generation: 1, requestId: 'synthetic-approval' }, async () => appended());
+  assert.equal(state.phase, 'failed');
+  assert.equal(readFileSync(path, 'utf8'), beforeRelease + lateEntry);
+
+  const release = [
+    { ...entry('aborted', 6, 'assistant'), parentId: 'local', message: { role: 'assistant', stopReason: 'aborted', content: [] } },
+    { type: 'custom', id: 'release-marker', parentId: 'aborted', customType: 'codeflare-handoff-branch', data: { leaf: 'aborted' } },
+  ].map(row => JSON.stringify(row)).join('\n') + '\n';
+  writeFileSync(path, local('current history'));
+  const rewritten = prepare();
+  rewritten.validate();
+  writeFileSync(path, local('changed history') + release);
+  assert.throws(rewritten, /changed/);
+  assert.equal(readFileSync(path, 'utf8'), local('changed history') + release);
+
+  writeFileSync(path, local('current history'));
+  const install = prepare();
+  install.validate();
+  appendFileSync(path, release);
   assert.deepEqual(install(), { id: repo.id, path, cwd: dir });
   assert.match(readFileSync(path, 'utf8'), /remote history/);
-  assert.throws(() => prepareHandoverTarget(remote, dir, dir, 'import', '', false), /changed/);
+  assert.throws(() => prepareHandoverTarget(remote, dir, dir, 'import', ''), /changed/);
 });
 
 test('REQ-AGENT-330: native Code installs only in the replacement context and opens the same file', async () => {

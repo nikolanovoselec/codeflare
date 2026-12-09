@@ -140,10 +140,12 @@ export function cloneTargetPath(command: string, cwd: string, output?: string): 
   const tokens = shellCommandArguments(clone, executable).slice(executable === "git" ? 1 : 2);
   const positional: string[] = [];
   let passthrough = false;
+  let forwarded = false;
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index];
     if (!passthrough && token === "--") {
-      passthrough = true;
+      if (executable === "gh" && !forwarded) forwarded = true;
+      else passthrough = true;
       continue;
     }
     if (!passthrough && token.startsWith("--") && token.includes("=")) continue;

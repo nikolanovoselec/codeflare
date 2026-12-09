@@ -129,9 +129,15 @@ describe('request router seam (server.ts decomposition)', () => {
     rmSync(workspace, { recursive: true, force: true });
   });
 
-  it('admits one background graph job for a ready authenticated workspace and retries failure on later readiness', async () => {
+  it('admits one background graph job and recovers from rejected setup without another readiness event', { timeout: 5000 }, async () => {
     const jobs = [];
-    const { deps, readinessState: live } = makeDeps({ workspaceReady: () => new Promise(resolve => { jobs.push(resolve); }) });
+    const retried = Promise.withResolvers();
+    const { deps, readinessState: live } = makeDeps({ workspaceReady: () => {
+      const attempt = Promise.withResolvers();
+      jobs.push(attempt);
+      if (jobs.length === 2) retried.resolve();
+      return attempt.promise;
+    } });
     const router = http.createServer(createRequestHandler(deps));
     router.listen(0, '127.0.0.1');
     await once(router, 'listening');
@@ -146,10 +152,10 @@ describe('request router seam (server.ts decomposition)', () => {
       assert.equal((await notify()).status, 204, 'does not await the held job');
       assert.equal((await notify()).status, 204);
       assert.equal(jobs.length, 1, 'coalesces while running');
-      jobs[0](false);
-      assert.equal((await notify()).status, 204);
-      assert.equal(jobs.length, 2, 'permits retry after a failed job');
-      jobs[1](true);
+      jobs[0].reject(new Error('ready marker unavailable on first attempt'));
+      await retried.promise;
+      assert.equal(jobs.length, 2, 'retries the accepted job without another readiness event');
+      jobs[1].resolve(true);
       assert.equal((await notify()).status, 204);
       assert.equal(jobs.length, 2, 'does not duplicate a completed job');
     } finally { router.close(); }

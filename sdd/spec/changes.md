@@ -14,7 +14,7 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 ## 2026-12-09: Hand over the active Pi conversation with Git
 
-- Advanced Pi [session handover](agents.md#req-agent-330-git-handover-for-advanced-pi-sessions) saves a repository's publication preference and ships one stock-trimmed transcript. A successful new clone offers the correct conversation in Vibe and Code; only an explicit Yes can resume or replace local history.
+- Advanced Pi [session handover](agents.md#req-agent-330-git-handover-for-advanced-pi-sessions) saves a repository's publication preference and ships one stock-trimmed transcript. A successful new clone [offers the correct conversation](agents.md#req-agent-331-resume-a-shared-pi-transcript-after-clone) in Vibe and Code; only an explicit Yes can resume or replace local history.
 
 ## 2026-12-09: Limit managed Cloudflare OAuth to approved accounts
 
