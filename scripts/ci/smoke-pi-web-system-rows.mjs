@@ -201,8 +201,7 @@ try {
       const paragraph = row.querySelector('formatted-text').shadowRoot.querySelector('.enhanced-content p').getBoundingClientRect();
       const body = row.querySelector('.message-frame-body');
       const bounds = body.getBoundingClientRect();
-      const clearance = parseFloat(getComputedStyle(body).paddingBottom);
-      if (Math.abs((paragraph.top + paragraph.bottom) - (bounds.top + bounds.bottom - clearance)) > 2) {
+      if (Math.abs((paragraph.top + paragraph.bottom) - (bounds.top + bounds.bottom)) > 2) {
         throw Error(alignment + '-aligned single-line history text must be centered above its action corner');
       }
     }
@@ -1326,31 +1325,63 @@ try {
   async function verifyQuestionnaireCollapse() {
     const url = location.href;
     history.replaceState(null, '', '/api/pi-web/questionnaire-fixture/');
-    const flow = document.body.appendChild(document.createElement('div'));
-    flow.style.cssText = 'height: 160px; overflow: auto; overflow-anchor: none';
-    const earlier = flow.appendChild(document.createElement('div'));
-    earlier.style.height = '320px';
-    const card = flow.appendChild(document.createElement('extension-dialog-card'));
-    card.outcome = { dialog: { dialogId: 'answered-questionnaire', kind: 'input', title: 'Choose a name.\\n\\nType your answer:' },
-      reason: 'answered', answer: 'Fixture answer' };
-    card.onDismiss = () => card.remove();
-    await card.updateComplete;
-    if (card.shadowRoot.querySelector('.auto-dismiss')) throw Error('Answered questionnaire must not render a countdown');
-    flow.scrollTop = flow.scrollHeight;
-    const expanded = flow.scrollHeight;
-    const collapsed = earlier.offsetHeight;
-    const deadline = performance.now() + 3000;
-    let intermediate = false;
-    while (card.isConnected && performance.now() < deadline) {
-      await new Promise(resolve => requestAnimationFrame(resolve));
-      const extent = flow.scrollHeight;
-      if (card.isConnected && extent < expanded - 2 && extent > collapsed + 2) intermediate = true;
+    const view = document.body.appendChild(document.createElement('chat-view'));
+    view.style.cssText = 'height: 160px; width: 360px';
+    const originalMatchMedia = window.matchMedia;
+    try {
+      const token = '10000000-0000-4000-8000-000000000001';
+      const title = 'Choose a name.\\n\\nType your answer:';
+      const answered = (dialogId, codeflareQuestionId) => ({ dialog: { dialogId, kind: 'input', title, codeflareQuestionId },
+        reason: 'answered', answer: 'Fixture answer' });
+      const ordinary = answered('ordinary');
+      const outcome = answered('questionnaire', token);
+      view.onDismissClosedDialog = id => { view.closedDialogs = view.closedDialogs.filter(row => row.dialog.dialogId !== id); };
+      view.closedDialogs = [ordinary, outcome];
+      await view.updateComplete;
+      const transcript = view.shadowRoot.querySelector('.chat');
+      transcript.style.overflowAnchor = 'none';
+      const history = document.createElement('div');
+      history.style.height = '320px';
+      transcript.prepend(history);
+      const cards = () => [...transcript.querySelectorAll('extension-dialog-card')];
+      const [ordinaryCard, card] = cards();
+      await Promise.all(cards().map(element => element.updateComplete));
+      const countdown = element => element.shadowRoot.querySelector('.auto-dismiss');
+      if (!countdown(ordinaryCard) || !countdown(card)) throw Error('Unconfirmed and ordinary outcomes keep stock controls');
+      // A different acknowledged token must not dismiss either outcome.
+      const summary = ids => ({ role: 'assistant', codeflareDialogIds: ids,
+        parts: [{ type: 'text', codeflareQuestionnaire: true, text: 'Questionnaire answer fixture' }] });
+      view.messages = [summary(['different-token'])];
+      await view.updateComplete;
+      await card.updateComplete;
+      if (!countdown(card) || card.getAnimations().length) throw Error('Unmatched result must not start dismissal');
+      view.messages = [summary([token])];
+      await view.updateComplete;
+      await card.updateComplete;
+      const [fade] = card.getAnimations();
+      if (!fade || countdown(card) || !countdown(ordinaryCard)) throw Error('Only the matched outcome fades immediately without a countdown');
+      fade.pause();
+      fade.currentTime = 0;
+      const expanded = transcript.scrollHeight;
+      fade.currentTime = 500;
+      const intermediate = transcript.scrollHeight;
+      fade.finish();
+      await fade.finished;
+      await view.updateComplete;
+      if (card.isConnected || intermediate >= expanded - 2 || intermediate <= transcript.scrollHeight + 2) {
+        throw Error('An acknowledged questionnaire must shrink the scroll extent before removal');
+      }
+      window.matchMedia = query => query === '(prefers-reduced-motion: reduce)' ? { matches: true } : originalMatchMedia.call(window, query);
+      view.closedDialogs = [ordinary, answered('reduced', token)];
+      await view.updateComplete;
+      await Promise.all(cards().map(element => element.updateComplete));
+      await view.updateComplete;
+      if (cards().length !== 1 || cards()[0] !== ordinaryCard) throw Error('Reduced motion must remove the matched outcome immediately');
+    } finally {
+      window.matchMedia = originalMatchMedia;
+      view.remove();
+      history.replaceState(null, '', url);
     }
-    if (card.isConnected || !intermediate || flow.scrollHeight !== collapsed) {
-      throw Error('A questionnaire at the transcript tail must shrink the scroll extent before removal');
-    }
-    flow.remove();
-    history.replaceState(null, '', url);
   }
   await verifyQuestionnaireCollapse();
   result = 'pass';
@@ -2787,20 +2818,33 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             (${scrolledView})?.remove();
             mounted.messages = [{ role: 'assistant', parts: [{ type: 'text', text: ${JSON.stringify(markdown)} }] }];
             await mounted.updateComplete;
+            const transcript = mounted.shadowRoot.querySelector('.chat');
+            transcript.scrollTop = transcript.scrollHeight;
           })()`);
-          await until('wide table uses the reply width and keeps horizontal scrolling', () => page(`(() => {
+          const viewport = await until('wide table uses the reply width and has a reachable scroll surface', () => page(`(() => {
             const chat = ${mountedView};
-            const text = chat?.shadowRoot?.querySelector('article[data-speaker="assistant"] formatted-text');
-            const table = text?.shadowRoot?.querySelector('.enhanced-content table');
-            if (!table?.checkVisibility()) return false;
-            let scroll = table.parentElement;
-            while (scroll && !/auto|scroll/.test(getComputedStyle(scroll).overflowX)) scroll = scroll.parentElement;
-            if (!scroll || scroll.scrollWidth <= scroll.clientWidth
-                || scroll.getBoundingClientRect().width < text.closest('article').getBoundingClientRect().width - 30) return false;
-            scroll.scrollLeft = scroll.scrollWidth;
-            const last = table.rows[table.rows.length - 1].cells[3].getBoundingClientRect();
-            return scroll.scrollLeft > 0 && last.right <= scroll.getBoundingClientRect().right + 1;
+            const row = chat?.shadowRoot?.querySelector(${JSON.stringify(replySelector)});
+            const text = row?.querySelector('formatted-text');
+            const scroll = text?.shadowRoot?.querySelector('.table-scroll');
+            const menu = row?.querySelector('pi-message-actions-menu');
+            if (!scroll?.checkVisibility() || !menu?.checkVisibility() || scroll.scrollWidth <= scroll.clientWidth
+                || scroll.getBoundingClientRect().width < row.getBoundingClientRect().width - 30) return null;
+            const box = scroll.getBoundingClientRect();
+            const x = box.right - 12, y = box.bottom - 8;
+            if (!scroll.contains(text.shadowRoot.elementFromPoint(x, y)) || menu.getBoundingClientRect().top < box.bottom - 1) return null;
+            return { x, y, deltaX: scroll.scrollWidth };
           })()`), Boolean);
+          await send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...viewport, deltaY: 0 });
+          await until('horizontal wheel reaches the last table column', () => page(`(() => {
+            const row = (${mountedView}).shadowRoot.querySelector(${JSON.stringify(replySelector)});
+            const scroll = row.querySelector('formatted-text').shadowRoot.querySelector('.table-scroll');
+            const last = scroll.querySelector('tbody tr:last-child td:last-child');
+            return scroll.scrollLeft > 0 && last.getBoundingClientRect().right <= scroll.getBoundingClientRect().right + 1;
+          })()`), Boolean);
+          const tableMenu = `(${mountedView}).shadowRoot.querySelector(${JSON.stringify(replySelector)}).querySelector('pi-message-actions-menu')`;
+          await press(`(${tableMenu}).shadowRoot.querySelector('button[aria-controls="actions"]')`);
+          await until('wide table menu opens after scrolling', () => page(`Boolean((${tableMenu}).shadowRoot.querySelector('#actions:popover-open'))`), Boolean);
+          await press(`(${tableMenu}).shadowRoot.querySelector('button[aria-controls="actions"]')`);
         }
       }
     } finally {
@@ -3128,7 +3172,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             const row = getComputedStyle(article);
             return Math.abs((menuBounds.left - bounds.left) - (userMenuBounds.left - promptBounds.left)) <= 1
               && Math.abs((bounds.bottom - menuBounds.bottom) - (promptBounds.bottom - userMenuBounds.bottom)) <= 1
-              && menuBounds.right <= part.getBoundingClientRect().left
+              && rendered.getBoundingClientRect().bottom <= menuBounds.top + 1
               && getComputedStyle(rendered).textAlign === 'right'
               && row.backgroundColor === tint && row.borderRightColor === edge
               && row.borderRightWidth === '4px' && row.borderLeftWidth === '0px';

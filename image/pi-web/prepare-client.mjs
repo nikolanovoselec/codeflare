@@ -61,6 +61,11 @@ function patchPiWebQuestionnaire(source) {
   const embedded = 'location.pathname.startsWith(`/api/pi-web/`)';
   const projection = 'let t=F(e,`role`),n=Wd(t),r=of(e,`content`),i=Gd(r,e),a=F(e,`customType`);';
   const summary = String.raw`
+    function codeflareAcknowledgedOutcome(outcome, messages) {
+      const token = ${embedded} && outcome.dialog.codeflareQuestionId;
+      return token && outcome.reason === 'answered' && messages.some(row => row.codeflareDialogIds?.includes(token))
+        ? {...outcome, codeflareAcknowledged:true} : outcome;
+    }
     function codeflareQuestionnaireSummary(e) {
     const t=F(e,\`role\`),a=F(e,\`customType\`);
     if(${embedded}&&(t===\`toolResult\`&&F(e,\`toolName\`)===\`ask_user_question\`&&sf(e,\`isError\`)!==!0||t===\`custom\`&&a===\`codeflare-questionnaire-result\`)){
@@ -76,7 +81,8 @@ function patchPiWebQuestionnaire(source) {
           return [escape(row.question).trimStart()+'  \n'+(row.automatic===true?'*Automatic answer:* ':'*Answer:* ')+(empty?'No options selected':selected.map(escape).join(', '))];
         });
         if(answers.length){
-          const row=jd({role:'assistant',parts:[{type:'text',codeflareQuestionnaire:true,text:'### Questionnaire\n\n'+answers.join('\n\n')}]},e);
+          const ids=Array.isArray(details.codeflareDialogIds)?details.codeflareDialogIds:[];
+          const row=jd({role:'assistant',codeflareDialogIds:ids,parts:[{type:'text',codeflareQuestionnaire:true,text:'### Questionnaire\n\n'+answers.join('\n\n')}]},e);
           const call=F(e,\`toolCallId\`);
           return t===\`toolResult\`&&call?{...row,entryId:'codeflare-questionnaire:'+call}:row;
         }
@@ -96,6 +102,8 @@ function patchPiWebQuestionnaire(source) {
   return replaceReviewed(source, [['function Pd(e){', summary + 'function Pd(e){'],
     [projection, projection + 'const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];'],
     ...live, [heading, namedHeading],
+    ['.outcome=${e}\n            .onDismiss=${this.onDismissClosedDialog}',
+      '.outcome=${codeflareAcknowledgedOutcome(e,this.messages)}\n            .onDismiss=${this.onDismissClosedDialog}'],
     [openDialog, openDialog + '\n          ?data-codeflare-questionnaire-input=${' + embedded + '&&e.kind==="input"&&' + questionnaire + '}'],
     [part, part.replace('class="part"', 'class=${t.codeflareQuestionnaire?`part codeflare-questionnaire`:`part`}')]]);
 }
@@ -189,8 +197,7 @@ export function patchPiWebDialogDismissal(source) {
   const start = 'syncDismissTimer(){let e=this.outcome;';
   const immediate = `
     ${acknowledged} {
-      return ${isEmbeddedDialog} && e?.reason === 'answered' && ${isQuestionnaire('e.dialog')}
-        && !(e.dialog.kind === 'select' && e.answer === e.dialog.options.at(-1));
+      return ${isEmbeddedDialog} && e?.reason === 'answered' && e.codeflareAcknowledged === true;
     }
     ${start}
       if (this.${acknowledged}) {
@@ -476,7 +483,18 @@ const transcriptPatched = replaceReviewed(transcriptSource, [[customMessage, `  
             message = { role: 'custom', customType: 'codeflare-questionnaire-result', details: entry["data"] };
 ${customMessage}`]]);
 
+// Carry the questionnaire correlation through the stock dialog record without
+// changing its visible title or consuming its authored text length budget.
+const dialogs = new URL('dist/server/sessions/pendingExtensionDialogStore.js', root);
+const dialogsSource = readFileSync(dialogs, 'utf8');
+const dialogOpen = '    open(input) {\n        const sessionId';
+const dialogTitle = '            title: requireText(input.title, "dialog title"),';
+const dialogsPatched = replaceReviewed(dialogsSource, [[dialogOpen, String.raw`    open(input) {
+        const questionnaire = process.env.CODEFLARE_PI_WEB_DAEMON === '1' && /^\[cf-question:([a-f0-9-]{36})\]/.exec(input.title);
+        const sessionId`], [dialogTitle, `            title: requireText(questionnaire ? input.title.slice(questionnaire[0].length) : input.title, "dialog title"),
+            ...(questionnaire ? { codeflareQuestionId: questionnaire[1] } : {}),`]]);
+
 for (const [file, original, updated] of [[path, source, patched], [index, documentSource, documentPatched],
-  [routes, routesSource, routesPatched], [gateway, gatewaySource, gatewayPatched], [transcript, transcriptSource, transcriptPatched]]) {
+  [routes, routesSource, routesPatched], [gateway, gatewaySource, gatewayPatched], [transcript, transcriptSource, transcriptPatched], [dialogs, dialogsSource, dialogsPatched]]) {
   if (updated !== original) writeFileSync(file, updated);
 }

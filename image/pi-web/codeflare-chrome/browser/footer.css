@@ -40,15 +40,19 @@
 }
 
 /* Keep the full inline measure; clear only the bottom corner occupied by the trigger. */
-:host-context(html[data-codeflare-vibe-events]) article:is([data-speaker="user"], [data-speaker="assistant"], :has(formatted-text.codeflare-questionnaire)) .message-frame--corner:has(> .message-frame-header > pi-message-actions-menu) > .message-frame-body {
+:host-context(html[data-codeflare-vibe-events]) article:is([data-speaker="user"], [data-speaker="assistant"], :has(formatted-text.codeflare-questionnaire)) .message-frame--corner:has(> .message-frame-header > pi-message-actions-menu) {
   padding-block-end: 28px;
 }
 
-:host(pi-message-actions-menu) .ui-popup-trigger {
+:host-context(html:not([data-codeflare-vibe-events])) article[data-speaker="user"] .message-frame--corner > .message-frame-body {
+  padding-left: 32px;
+}
+
+:host-context(html[data-codeflare-vibe-events]) .ui-popup-trigger[aria-controls="actions"] {
   background-color: rgb(from var(--pi-bg) r g b / 1);
 }
 
-:host(pi-message-actions-menu) .ui-popup-trigger:hover:not(:disabled) {
+:host-context(html[data-codeflare-vibe-events]) .ui-popup-trigger[aria-controls="actions"]:hover:not(:disabled) {
   background-color: rgb(from color-mix(in srgb, var(--pi-bg), var(--pi-text) 8%) r g b / 1);
 }
 

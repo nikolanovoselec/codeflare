@@ -2172,7 +2172,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 **Acceptance Criteria:**
 
 1. On the first managed push without a saved repository decision, including Ship to a new repository, ask whether to enable handover, with No first. Commit the decision and reuse it. The Advanced Pi shell tool blocks a direct push without a committed decision and routes back to the same preflight. Authorized one-time inclusion does not change the setting. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::managedPushHandoverBlock --> <!-- @test: host/__tests__/pi-session-handover.test.js (REQ-AGENT-330: a managed first push waits for a committed handover decision) --> <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 4: Push to private GitHub --> <!-- @impl: preseed/agents/pi/skills/pr-workflow/SKILL.md::Session handover before a push --> <!-- @manual: documentation/lanes/preseed.md#verify-git-session-handover-publication -->
-2. Audit every managed push against its destination and ref. Never send an unauthorized transcript blob in any outgoing commit, including during one-time inclusion or after a later deletion. <!-- @impl: preseed/agents/pi/skills/pr-workflow/SKILL.md::Session handover before a push --> <!-- @manual: documentation/lanes/preseed.md#verify-git-session-handover-publication -->
+2. Audit every managed push against its destination and ref. Never send an unauthorized transcript blob in any outgoing commit, including during one-time inclusion or after a later deletion. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::managedPushHandoverBlock --> <!-- @test: host/__tests__/pi-session-handover.test.js (REQ-AGENT-330: a managed first push waits for a committed handover decision) --> <!-- @impl: preseed/agents/pi/skills/pr-workflow/SKILL.md::Session handover before a push --> <!-- @manual: documentation/lanes/preseed.md#verify-git-session-handover-publication -->
 3. Only the owning session initiates stock trim. After verified stock trim or an already-compliant result, publish exact persisted eligible root Pi JSONL under its original filename. Stage at most 25,000,000 bytes; keep one tracked transcript, removing its predecessor in the same commit. <!-- @impl: preseed/agents/pi/extensions/active-session-transcript-trimming.ts::createSimpleTrimRequest --> <!-- @impl: preseed/agents/pi/skills/pr-workflow/SKILL.md::Session handover before a push --> <!-- @test: host/__tests__/pi-trim-request-budget.test.js (REQ-AGENT-330: stock manual trim request at or below 25 MB is already compliant and leaves the file unchanged) --> <!-- @test: host/__tests__/pi-trim-request-budget.test.js (REQ-MEM-030 / REQ-AGENT-330: stock manual trim at) --> <!-- @manual: documentation/lanes/preseed.md#verify-git-session-handover-publication --> <!-- @test: host/__tests__/pi-trim-request-budget.test.js (REQ-AGENT-330: automatic cadence does not supersede a pending manual trim) -->
 
 **Constraints:** Advanced Vibe and Pi Code, including Classic and Herdr. Automatic trim admission and raw Git are unchanged. Preserve unrelated files and history.
@@ -2181,7 +2181,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Dependencies:** [REQ-MEM-028](memory.md#req-mem-028-pi-active-transcript-size-retention), [REQ-MEM-029](memory.md#req-mem-029-active-transcript-replacement-safety), [REQ-MEM-030](memory.md#req-mem-030-visible-agent-owned-transcript-maintenance)
 
-**Verification:** Automated: [Managed push gate](../../host/__tests__/pi-session-handover.test.js); Manual: [Managed push and published blob](../../documentation/lanes/preseed.md#verify-git-session-handover-publication)
+**Verification:** Manual: [Live consent and published blob](../../documentation/lanes/preseed.md#verify-git-session-handover-publication)
 
 **Status:** Implemented
 
@@ -2323,7 +2323,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Dependencies:** [REQ-AGENT-288](#req-agent-288-codeflare-chat-theme)
 
-**Verification:** Automated: [Pi Web browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs), [nested result record](../../host/__tests__/pi-web-native-stop.test.js). Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
+**Verification:** Automated: [Pi Web browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs), [nested result record](../../host/__tests__/pi-web-native-stop.test.js); Manual: [Desktop and mobile layout](../../documentation/lanes/terminal-and-ide.md#check-desktop-and-mobile-layout)
 
 **Status:** Implemented
 

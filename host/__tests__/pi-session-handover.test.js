@@ -11,7 +11,7 @@ import { createPiWebHandoff } from '../src/pi-web-handoff.ts';
 const { createHandoverBaseline, decideTranscriptHandover, confirmTranscriptHandover, readCloneHandover, buildImportedTranscript, findLocalHandover, prepareHandoverTarget, snapshotHandoverTarget, resumeAfterNativeTeardown } = await importPiExtension('session-handover');
 const { default: registerCodeflarePi } = await importPiExtension('codeflare-pi');
 
-test('REQ-AGENT-330: a managed first push waits for a committed handover decision', t => {
+test('REQ-AGENT-330: a managed first push waits for a committed handover decision', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'pi-handover-push-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const repo = join(dir, 'project');
@@ -30,26 +30,66 @@ test('REQ-AGENT-330: a managed first push waits for a committed handover decisio
     getAllTools: () => [], getActiveTools: () => [] });
   const ctx = { cwd: dir, sessionManager: { getCwd: () => dir } };
   const check = (command, cwd) => callbacks.tool_call({ toolName: 'bash', input: { command, cwd } }, ctx);
-  assert.match(check('git push origin HEAD:main', repo)?.reason ?? '', /pr-workflow.*ask_user_question/);
-  assert.match(check('git -C project push origin HEAD:main')?.reason ?? '', /pr-workflow/);
-  assert.match(check('cd project && git push origin HEAD:main')?.reason ?? '', /pr-workflow/);
-  assert.match(check('gh repo create owner/project --private --source=. --push', repo)?.reason ?? '', /without --push/);
+  assert.match((await check('git push origin HEAD:main', repo))?.reason ?? '', /pr-workflow.*ask_user_question/);
+  assert.match((await check('git -C project push origin HEAD:main'))?.reason ?? '', /pr-workflow/);
+  assert.match((await check('cd project && git push origin HEAD:main'))?.reason ?? '', /pr-workflow/);
+  assert.match((await check('gh repo create owner/project --private --source=. --push', repo))?.reason ?? '', /without --push/);
   assert.equal(git(remote, 'for-each-ref'), '');
+  git(repo, 'branch', 'before-policy');
   mkdirSync(join(repo, 'transcript'));
   const config = join(repo, 'transcript/config.json');
   writeFileSync(config, '{"enabled":false}');
-  assert.equal(check('git push origin HEAD:main', repo)?.block, true, 'an uncommitted No is not saved');
+  assert.equal((await check('git push origin HEAD:main', repo))?.block, true, 'an uncommitted No is not saved');
+  git(repo, 'checkout', '-b', 'invalid-policy');
   writeFileSync(config, '{"enabled":"false"}');
   git(repo, 'add', 'transcript/config.json');
   commit('invalid decision');
-  assert.equal(check('git push origin HEAD:main', repo)?.block, true, 'a malformed decision is not saved');
+  assert.equal((await check('git push origin HEAD:main', repo))?.block, true, 'a malformed decision is not saved');
+  git(repo, 'checkout', 'main');
+  mkdirSync(join(repo, 'transcript'), { recursive: true });
   writeFileSync(config, '{"enabled":false}');
   git(repo, 'add', 'transcript/config.json');
   commit('save No');
-  assert.equal(check('git push origin HEAD:main', repo)?.block, undefined);
+  assert.equal((await check('git push origin before-policy:main', repo))?.block, true);
+  git(repo, 'branch', 'clean-policy');
+  git(repo, 'checkout', 'before-policy');
+  assert.equal((await check('git push origin clean-policy:main', repo))?.block, undefined);
+  git(repo, 'checkout', 'main');
+  writeFileSync(join(repo, 'transcript/synthetic.jsonl'), 'synthetic transcript');
+  git(repo, 'add', '--', 'transcript');
+  commit('add unauthorized synthetic history');
+  git(repo, 'rm', '--', 'transcript/synthetic.jsonl');
+  commit('remove synthetic file from tip');
+  assert.equal((await check('git push origin HEAD:main', repo))?.block, true);
+  assert.equal(git(remote, 'for-each-ref'), '');
+  assert.equal((await check('git push origin clean-policy:main', repo))?.block, undefined);
+  git(repo, 'checkout', 'clean-policy');
   git(repo, 'push', 'origin', 'HEAD:main');
   assert.deepEqual(JSON.parse(git(remote, 'show', 'refs/heads/main:transcript/config.json')), { enabled: false });
   assert.equal(git(remote, 'ls-tree', '-r', '--name-only', 'refs/heads/main', '--', 'transcript'), 'transcript/config.json\n');
+
+  const name = '2026-12-09T08-00-00-000Z_fixture.jsonl';
+  const active = join(dir, name);
+  const bytes = JSON.stringify({ type: 'session', id: 'fixture', version: 3, cwd: repo }) + '\n';
+  writeFileSync(active, bytes);
+  writeFileSync(join(repo, 'transcript', name), bytes);
+  git(repo, 'add', '--', 'transcript');
+  commit('stage owned transcript');
+  appendFileSync(active, JSON.stringify({ type: 'message', id: 'appended-after-stage' }) + '\n');
+  let choice = 'No';
+  Object.assign(ctx.sessionManager, { getSessionFile: () => active, getSessionId: () => 'fixture',
+    getHeader: () => ({ id: 'fixture' }) });
+  Object.assign(ctx, { ui: { select: async (prompt, options) => {
+    assert.deepEqual(options, ['No', 'Yes']);
+    assert.ok(prompt.includes(remote) && prompt.endsWith('refs/heads/main?'));
+    return choice;
+  } } });
+  assert.match((await check('git push origin HEAD:refs/heads/main', repo))?.reason ?? '', /not authorized/);
+  assert.equal(git(remote, 'ls-tree', '-r', '--name-only', 'refs/heads/main', '--', 'transcript'), 'transcript/config.json\n');
+  choice = 'Yes';
+  assert.equal((await check('git push origin HEAD:refs/heads/main', repo))?.block, undefined);
+  git(repo, 'push', 'origin', 'HEAD:refs/heads/main');
+  assert.equal(git(remote, 'show', `refs/heads/main:transcript/${name}`), bytes);
 });
 
 const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
