@@ -4,6 +4,11 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-09: Cloudflare Connect feedback and mobile clone notices
+
+- [Cloudflare Connect](agents.md#req-agent-239-cloudflare-oauth-recovery-preserves-saved-authorization) explains failures to the returning user, with dismissible feedback and retry in the app and Guided Setup.
+- The [clone notice](github.md#req-github-320-nonblocking-terminal-repository-restore-notice) stays below the mobile Vibe Chat header and remains mounted when switching between Chat and Code.
+
 ## 2026-12-09: Publish workspace graphs once ready to open
 
 - Vibe, Code, and Browser IDE [queue graph publication as soon as they can be opened](memory.md#req-mem-034-background-graph-publication-when-ready-to-open). No click is needed. The Host publishes existing graphs in the background without rebuilding them.

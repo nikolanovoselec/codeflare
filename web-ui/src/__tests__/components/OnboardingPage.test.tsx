@@ -92,6 +92,7 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
     ['account-not-allowed', /none.*approved.*ask your admin.*Allowed account IDs/i],
     ['expired', /authorization.*expired.*try again/i],
     ['unavailable', /unavailable.*ask your admin/i],
+    ['provider-unavailable', /Cloudflare is temporarily unavailable.*try again later/i],
     ['denied', /didn’t grant access/i],
   ])('offers retry beside Cloudflare Connect after an OAuth %s return', async (outcome, message) => {
     mockLocation.search = `?cloudflare=${outcome}`;

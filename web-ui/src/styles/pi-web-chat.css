@@ -182,12 +182,20 @@
   }
 }
 
-@media (max-width: 600px), (pointer: coarse) and (max-width: 640px) {
-  /* Share the spare space above and below compact Chat. Only take more of
-     the top gutter when the notice would otherwise overlap the composer. */
-  .layout-workspace--chat[data-chat-compact]:has(> .repository-restore-anchor--chat .repository-restore-notice)::after {
+@media (max-width: 600px), (pointer: coarse) {
+  /* Fit the measured frame before dividing surplus between the notice and
+     the lower gutter. Leave the existing keyboard spacer in charge when open. */
+  .layout-workspace--chat[data-chat-compact]:not([data-chat-keyboard='open']):has(> .repository-restore-anchor--chat .repository-restore-notice)::before {
+    content: none;
+  }
+
+  .layout-workspace--chat[data-chat-compact]:not([data-chat-keyboard='open']):has(> .repository-restore-anchor--chat .repository-restore-notice)::after {
     content: '';
     flex: 1 1 0;
+  }
+
+  .layout-workspace--chat[data-chat-compact]:has(> .repository-restore-anchor--chat .repository-restore-notice) > .layout-middle {
+    flex: 0 1 var(--chat-compact-height);
   }
 
   .layout-workspace--chat[data-chat-compact] > .repository-restore-anchor--chat:has(.repository-restore-notice) {

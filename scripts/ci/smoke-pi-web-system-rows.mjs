@@ -29,6 +29,23 @@ const assets = await readdir(new URL('assets/', client));
 const mains = assets.filter(name => /^main-[\w-]+\.js$/.test(name));
 assert.equal(mains.length, 1, 'expected one pinned stock client entry');
 
+const compactCloneFixture = '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">' +
+  '<style>:root{--header-height:48px;--color-border-default:#3f3f46}' + workspaceCss.join('\n') + '</style>' +
+  '<div class="layout"><div class="layout-workspace layout-workspace--chat" data-chat-compact style="--chat-compact-height:200px"><header class="header">Codeflare</header>' +
+  '<div class="repository-restore-anchor repository-restore-anchor--chat"><section class="repository-restore-notices"><div class="repository-restore-notice"><div>Cloning repository…<br>Pi #1<br>octocat/hello</div><button type="button">Dismiss</button></div></section></div>' +
+  '<div class="layout-middle"><iframe class="pi-web-chat__frame" title="Pi Chat"></iframe></div></div></div>';
+
+function checkShortCloneClearance(doc, width, height) {
+  const header = doc.querySelector('header').getBoundingClientRect();
+  const clone = doc.querySelector('.repository-restore-notice').getBoundingClientRect();
+  const frame = doc.querySelector('.pi-web-chat__frame').getBoundingClientRect();
+  if (clone.top - header.bottom !== 8 || clone.bottom >= frame.top || frame.height !== 200 || frame.bottom > height) {
+    throw Error(width + '×' + height + ': clone notice must clear compact Chat without shrinking it when it fits; ' +
+      JSON.stringify({ headerBottom: header.bottom, cloneTop: clone.top, cloneBottom: clone.bottom,
+        chatTop: frame.top, chatHeight: frame.height, chatBottom: frame.bottom }));
+  }
+}
+
 const fixture = `<!doctype html><title>Pi Web SYSTEM rows</title>${importMap}<body>
 <script type="module">
 let result;
@@ -960,14 +977,10 @@ try {
     throw Error('the live SYSTEM entry did not render as a hidden row');
   }
   // Use the real workspace styles with the outer header and Chat shell boxes.
-  const layoutCss = ${JSON.stringify(workspaceCss.join('\n')).replaceAll('<', '\\u003c')};
   for (const width of [390, 640, 641, 660, 797, 1024, 1440]) {
     const viewport = document.createElement('iframe');
     viewport.style.cssText = 'position:fixed;left:-3000px;top:0;border:0;width:' + width + 'px;height:844px';
-    viewport.srcdoc = '<!doctype html><style>:root{--header-height:48px;--color-border-default:#3f3f46}' + layoutCss + '</style>' +
-      '<div class="layout"><div class="layout-workspace layout-workspace--chat" data-chat-compact style="--chat-compact-height:200px"><header class="header">Codeflare</header>' +
-      '<div class="repository-restore-anchor repository-restore-anchor--chat"><section class="repository-restore-notices"><div class="repository-restore-notice"><div>Cloning repository…<br>Pi #1<br>octocat/hello</div><button type="button">Dismiss</button></div></section></div>' +
-      '<div class="layout-middle"><iframe class="pi-web-chat__frame" title="Pi Chat"></iframe></div></div></div>';
+    viewport.srcdoc = ${JSON.stringify(compactCloneFixture).replaceAll('<', '\\u003c')};
     await new Promise(resolve => {
       viewport.addEventListener('load', resolve, { once: true });
       document.body.appendChild(viewport);
@@ -986,12 +999,7 @@ try {
         throw Error(width + ': clone progress must appear directly below the header, outside centered compact Chat');
       }
       viewport.style.height = '360px';
-      const shortHeader = header.getBoundingClientRect();
-      const shortClone = doc.querySelector('.repository-restore-notice').getBoundingClientRect();
-      const shortFrame = frame.getBoundingClientRect();
-      if (shortClone.top - shortHeader.bottom !== 8 || shortClone.bottom >= shortFrame.top || shortFrame.height !== 200 || shortFrame.bottom > 360) {
-        throw Error(width + ': short phone viewport must clear the clone notice without shrinking Chat when it fits');
-      }
+      (${checkShortCloneClearance.toString()})(doc, width, 360);
       viewport.style.height = '844px';
     }
     workspace.style.removeProperty('--chat-compact-height');
@@ -1805,6 +1813,28 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     if (exceptionDetails) throw Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     return result.value;
   };
+  await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 360, deviceScaleFactor: 1, mobile: true });
+  try {
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await page(`(async () => {
+      const viewport = document.createElement('iframe');
+      viewport.style.cssText = 'position:fixed;left:-3000px;top:0;border:0;width:900px;height:360px';
+      viewport.srcdoc = ${JSON.stringify(compactCloneFixture)};
+      try {
+        await new Promise(resolve => {
+          viewport.addEventListener('load', resolve, { once: true });
+          document.body.appendChild(viewport);
+        });
+        if (!viewport.contentWindow.matchMedia('(pointer: coarse)').matches) throw Error('Expected a coarse-pointer tablet');
+        (${checkShortCloneClearance.toString()})(viewport.contentDocument, 900, 360);
+      } finally {
+        viewport.remove();
+      }
+    })()`);
+  } finally {
+    await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await send('Emulation.clearDeviceMetricsOverride');
+  }
   async function verifyQuestionnaireCollapseCancellation() {
     const point = await page(`(async () => {
       const card = document.body.appendChild(document.createElement('extension-dialog-card'));
