@@ -2583,7 +2583,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       const notify = vi.fn(async () => new Response(null, { status: admitted && store.sessions[0].status === 'running' ? 204 : 409 }));
       vi.stubGlobal('fetch', async (url: string) => url.endsWith('/workspace-ready?generation=7') ? notify() : Response.json({}));
       const open = vi.spyOn(window, 'open');
-      const status = (value: 'unreachable' | 'running') => setStore('sessions', 0, 'status', value);
+      const status = (value: 'unreachable' | 'running' | 'stopping') => setStore('sessions', 0, 'status', value);
       try {
         render(() => <Layout />);
         expect(notify).toHaveBeenCalledOnce();
@@ -2595,6 +2595,11 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         expect(notify).toHaveBeenCalledTimes(expected);
         status('unreachable');
         await vi.advanceTimersByTimeAsync(0);
+        status('running');
+        await vi.advanceTimersByTimeAsync(8000);
+        expect(notify).toHaveBeenCalledTimes(expected);
+        status('stopping');
+        await vi.advanceTimersByTimeAsync(8000);
         status('running');
         await vi.advanceTimersByTimeAsync(8000);
         expect(notify).toHaveBeenCalledTimes(expected);
@@ -2624,6 +2629,14 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         bumpSessionStoreVersion();
         await vi.advanceTimersByTimeAsync(10000);
         expect(notify).toHaveBeenCalledTimes(3);
+        mockSessions = [{ ...mockSessions[0], editorReady: true }];
+        bumpSessionStoreVersion();
+        await vi.advanceTimersByTimeAsync(10000);
+        expect(notify.mock.calls.map(([url]) => url)).toEqual([
+          ...Array(2).fill(`/api/sessions/${id}/workspace-ready?generation=7`),
+          ...Array(4).fill(`/api/sessions/${id}/workspace-ready?generation=8`),
+        ]);
+        expect(open).not.toHaveBeenCalled();
       } finally { open.mockRestore(); vi.useRealTimers(); }
     });
 

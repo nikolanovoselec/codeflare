@@ -213,7 +213,7 @@ Write sites that touch the global graph:
 - The `/graphify` skill, on commit, after building a repo's graph.
 - Daily Vault session compaction, after readiness and a successful natural sync. It relocates provenance and republishes before deleting source captures.
 
-The server admits only a same-origin notice for the owner’s current unfenced running generation, without starting a container. The browser retries transient delivery within a fixed budget while the generation is current and ready. When an unreachable IDE recovers in the same generation, an unadmitted notice gets at most one extra bounded window. The browser does not resend an admitted notice.
+The server admits only a same-origin notice for the owner’s current unfenced running generation, without starting a container. The browser retries transient delivery within a fixed budget while the generation is current and ready. When an unreachable IDE recovers in the same generation, an unadmitted notice gets at most one extra bounded window. The browser does not resend an admitted notice. [REQ-MEM-034 AC4](../../sdd/spec/memory.md#req-mem-034-background-graph-publication-when-ready-to-open) <!-- @impl: web-ui/src/components/Layout.tsx::publishReadyWorkspace --> <!-- @impl: src/routes/session/lifecycle.ts::app.post('/:id/workspace-ready', --> <!-- @impl: src/container/index.ts::publishWorkspaceGraphs -->
 
 Admission queues low-priority Host work; it does not mean publication completed. The Host retries the job once on transient failure if the workspace is still ready, without another Open event. An expired clone-restore wait is terminal for that generation, even after redelivery ([REQ-MEM-034](../../sdd/spec/memory.md#req-mem-034-cumulative-vault-graph-boot-publication) AC4).
 

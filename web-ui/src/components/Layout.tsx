@@ -807,7 +807,8 @@ const Layout: Component<LayoutProps> = (props) => {
     window.open(`/api/vault/${sid}/.codeflare-bootstrap`, '_blank', 'noopener');
   };
 
-  type GraphNotification = { generation: number; pending?: ReturnType<typeof setTimeout>; abort: AbortController; recover?: () => void };
+  type GraphNotification = { generation: number; pending?: ReturnType<typeof setTimeout>; abort: AbortController;
+    recover?: () => void; resume?: () => void };
   const graphNotifications = new Map<string, GraphNotification>();
   const clearGraphNotification = (id: string) => {
     const request = graphNotifications.get(id);
@@ -817,10 +818,11 @@ const Layout: Component<LayoutProps> = (props) => {
     graphNotifications.delete(id);
   };
   onCleanup(() => { for (const id of graphNotifications.keys()) clearGraphNotification(id); });
+  const editorOpenReady = (session: SessionWithStatus) => canOpenBrowserIde(session) && isSessionCardVisible(session);
   const graphReady = (id: string, generation: number) => {
     const session = sessionStore.sessions.find(item => item.id === id);
     if (session?.generation !== generation || isShutdownInProgress(session.shutdownPhase)) return false;
-    if (session.workspace === 'vscode') return canOpenBrowserIde(session) && isSessionCardVisible(session);
+    if (session.workspace === 'vscode') return editorOpenReady(session);
     if (session.status !== 'running') return false;
     // Dismissing an already-ready overlay (including via Open) is not lost readiness.
     if (!sessionStore.isSessionInitializing(id)) return true;
@@ -829,16 +831,26 @@ const Layout: Component<LayoutProps> = (props) => {
       || (chatStartupReady() && piWebStatus()?.surface === 'chat' && !piWebStatus()?.startupQuestion);
   };
   // Track nested store writes and snapshot values, not the live row proxies.
-  const readinessStates = () => new Map(sessionStore.sessions.map(({ id, generation, status, workspace }) =>
-    [id, { generation, status, workspace }] as const));
+  const readinessStates = () => new Map(sessionStore.sessions.map(session =>
+    [session.id, { generation: session.generation, status: session.status, workspace: session.workspace,
+      editorReady: editorOpenReady(session) }] as const));
   createEffect(on(readinessStates, (sessions, previous) => {
     for (const [id, request] of graphNotifications) {
-      if (!graphReady(id, request.generation)) { clearGraphNotification(id); continue; }
       const current = sessions.get(id);
+      if (!current || current.generation !== request.generation) { clearGraphNotification(id); continue; }
+      if (current.workspace !== 'vscode') {
+        if (!graphReady(id, request.generation)) clearGraphNotification(id);
+        continue;
+      }
       const before = previous?.get(id);
-      if (current?.workspace === 'vscode' && current.status === 'running'
-        && before?.status === 'unreachable' && before.generation === request.generation) {
+      if (current.status === 'running' && before?.status === 'unreachable' && before.generation === request.generation) {
         request.recover?.();
+      }
+      if (current.editorReady) request.resume?.();
+      else {
+        // Pause only the scheduled retry. An in-flight response can still record admission.
+        clearTimeout(request.pending);
+        request.pending = undefined;
       }
     }
   }));
@@ -851,11 +863,24 @@ const Layout: Component<LayoutProps> = (props) => {
     graphNotifications.set(id, request);
     let exhausted = false;
     let recovered = false;
+    const activeAndReady = () => !request.abort.signal.aborted && graphReady(id, generation);
+    const queueAttempt = (attempt: number, delay: number) => {
+      request.resume = () => {
+        if (request.pending !== undefined || !activeAndReady()) return;
+        request.pending = setTimeout(() => {
+          request.pending = undefined;
+          if (!activeAndReady()) return;
+          request.resume = undefined;
+          void deliver(attempt);
+        }, delay);
+      };
+      request.resume();
+    };
     const retryAfterRecovery = () => {
-      if (!exhausted || !recovered || request.abort.signal.aborted || !graphReady(id, generation)) return;
+      if (!exhausted || !recovered || request.abort.signal.aborted) return;
       recovered = false;
       exhausted = false;
-      void deliver(0);
+      queueAttempt(0, 0);
     };
     request.recover = () => {
       request.recover = undefined; // Only one recovery window per readiness delivery.
@@ -863,7 +888,7 @@ const Layout: Component<LayoutProps> = (props) => {
       retryAfterRecovery();
     };
     const deliver = async (attempt: number) => {
-      if (request.abort.signal.aborted || !graphReady(id, generation)) return;
+      if (!activeAndReady()) return;
       try {
         const response = await fetch(`/api/sessions/${id}/workspace-ready?generation=${generation}`, {
           method: 'POST', credentials: 'same-origin', redirect: 'manual', keepalive: true,
@@ -874,8 +899,8 @@ const Layout: Component<LayoutProps> = (props) => {
           return;
         }
       } catch { /* Retry a transient transport failure without involving Open. */ }
-      if (request.abort.signal.aborted || !graphReady(id, generation)) return;
-      if (attempt < 3) request.pending = setTimeout(() => { void deliver(attempt + 1); }, 1000 * (2 ** attempt));
+      if (request.abort.signal.aborted) return;
+      if (attempt < 3) queueAttempt(attempt + 1, 1000 * (2 ** attempt));
       else {
         exhausted = true;
         retryAfterRecovery();
@@ -885,7 +910,7 @@ const Layout: Component<LayoutProps> = (props) => {
   };
 
   const readyEditorGenerations = createMemo(() => sessionStore.sessions
-    .filter(session => canOpenBrowserIde(session) && isSessionCardVisible(session))
+    .filter(editorOpenReady)
     .map(session => `${session.id}:${session.generation}`).sort().join(','));
   createEffect(on(readyEditorGenerations, (ready, previous) => {
     const alreadyReady = new Set(previous?.split(','));
