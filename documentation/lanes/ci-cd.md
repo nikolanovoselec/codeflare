@@ -118,7 +118,7 @@ For [OPS-020/055/025](../../sdd/spec/operations.md), inspect existing shadow-pin
 <a id="shadow-pin-goal-no-op-record-inspection"></a>
 **Goal no-op record inspection.** Check both reasons separately: no eligible newer release and an existing bump branch. Use the Goal leg’s **Diff @narumitw/pi-goal against npm latest** decision or **Skip if a branch for this bump already exists** notice to identify the reason. The branch notice names the newer candidate, not the version being qualified.
 
-At that leg’s checked-out base, read the Goal version in `preseed/agents/pi/package-lock.json`. Match it to `LAT` and confirm **Qualify candidate in isolated container** succeeded in the same leg and attempt. A skip receipt alone does not prove qualification ran.
+At that leg’s checked-out base, read the Goal version in `preseed/agents/pi/package-lock.json`. Match it to `LAT` in the environment of **Qualify candidate in isolated container**, not the receipt-recording step. Confirm the isolated step succeeded in the same Goal leg and attempt. A skip receipt alone does not prove qualification ran.
 
 In the matching publisher leg, confirm **Validate receipt and reconstruct bump** succeeded on the skip receipt for that package and base, then confirm **Push bump branch** and **Open PR** were skipped. A failed validation does not establish an intentional no-op. Mark either missing hosted case unverified.
 
@@ -126,7 +126,7 @@ For the [Pi extension publication boundary](../../sdd/spec/operations.md#req-ops
 
 Match the receipt upload and download by package and attempt. For a forward bump, confirm that the fresh publisher validates the receipt and reconstructs the bump before publication, and that only push and PR creation bind the publication token. Check retained mismatch evidence for no push or PR. In a mixed-result run, confirm that a passing package can publish and a failed package has no uploaded receipt, branch, or PR. Mark missing observations unavailable.
 
-Hosted acceptance and rejection remain unverified for these transforms, both Plan Mode qualification gates, and the Subagents locked-Pi loader. Mark missing records unavailable. Fixtures, source-only checks, and complete-image qualification do not establish hosted Shadow Pins outcomes.
+Record each hosted outcome separately, including each Goal no-op reason, each candidate transform, both Plan Mode qualification gates, and the Subagents locked-Pi loader. Record acceptance and rejection only when the corresponding Actions evidence exists; mark missing cases unverified. Fixtures, source-only checks, and complete-image qualification do not establish hosted Shadow Pins outcomes.
 
 <a id="keyless-release-signing"></a>
 <a id="keyless-release-signing-req-ops-034-req-ops-035"></a>
