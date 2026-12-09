@@ -261,6 +261,7 @@ jobs:
               - 'host/__fixtures__/enterprise-pi-startup.mjs'
               - '.github/workflows/test.yml'
               - '.github/actions/install-deps/**'
+              - '.github/actions/prepare-pi-web/**'
               - 'package.json'
               - 'package-lock.json'
               - 'preseed/agents/pi/**'

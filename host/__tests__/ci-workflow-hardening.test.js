@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, matchesGlob } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
@@ -131,12 +131,17 @@ describe('PR lane selection', () => {
 
   it('routes one Chromium smoke to Node-rest on overlap and services on Pi-only runs', () => {
     const browserSmoke = /\bnode\s+scripts\/ci\/smoke-pi-web-system-rows\.mjs\b/;
-    for (const [full, backend, pi, expected] of [
+    const filterStep = prChecks.jobs.changes.steps.find(candidate => candidate.id === 'filter');
+    const filters = parseYaml(filterStep.with.filters);
+    const actionOnly = '.github/actions/prepare-pi-web/action.yml';
+    const selects = lane => filters[lane].flat(Infinity).some(pattern => matchesGlob(actionOnly, pattern));
+    for (const [full, backend, pi, expected, label] of [
       [true, false, false, ['backend-node-tests/rest']],
       [false, true, true, ['backend-node-tests/rest']],
       [false, false, true, ['pi-web/services']],
       [false, true, false, []],
       [false, false, false, []],
+      [false, selects('backend'), selects('pi'), ['backend-node-tests/rest'], actionOnly],
     ]) {
       const needs = { changes: { outputs: { full: String(full), backend: String(backend), pi: String(pi) } } };
       const selected = [];
@@ -153,7 +158,14 @@ describe('PR lane selection', () => {
           }
         }
       }
-      assert.deepEqual(selected, expected, JSON.stringify({ full, backend, pi }));
+      assert.deepEqual(selected, expected, label ?? JSON.stringify({ full, backend, pi }));
+      if (label === actionOnly) {
+        const services = prChecks.jobs['pi-web'];
+        assert.ok(runInNewContext(services.if, { needs }, { timeout: 100 }));
+        const prepare = step(services, 'Prepare locked Pi Web artifacts');
+        const qualify = prepare.with['qualify-candidate'].trim().replace(/^\$\{\{\s*(.*?)\s*\}\}$/, '$1');
+        assert.ok(runInNewContext(qualify, { matrix: { lane: 'services' } }, { timeout: 100 }));
+      }
     }
   });
 
