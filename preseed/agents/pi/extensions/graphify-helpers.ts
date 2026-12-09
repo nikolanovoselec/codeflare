@@ -123,7 +123,12 @@ function cloneTargetPathFromOutput(output: string | undefined, cwd: string): str
   return match?.[1] ? resolveMaybeRelative(match[1], cwd) : undefined;
 }
 
-const OPTIONS_WITH_VALUE = new Set(["-b", "--branch", "--depth", "--filter", "--origin", "-o", "--template", "--reference", "--reference-if-able", "--separate-git-dir", "--jobs", "-j", "--config", "-c"]);
+// Required arguments from git clone -h. Optional submodule pathspecs use =.
+const OPTIONS_WITH_VALUE = new Set([
+  "-b", "--branch", "--depth", "--shallow-since", "--shallow-exclude", "--filter", "--origin", "-o",
+  "--template", "--reference", "--reference-if-able", "--separate-git-dir", "--jobs", "-j", "--config", "-c",
+  "-u", "--upload-pack", "--server-option", "--bundle-uri",
+]);
 
 export function cloneTargetPath(command: string, cwd: string, output?: string): string | undefined {
   const outputTarget = cloneTargetPathFromOutput(output, cwd);

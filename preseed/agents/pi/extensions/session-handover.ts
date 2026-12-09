@@ -112,13 +112,48 @@ function validAssistantUsage(value: unknown): boolean {
 }
 
 const handoverImageMime = /^image\/(?:png|jpeg|gif|webp)$/;
+function matchesImageFormat(data: string, mimeType: string): boolean {
+  // Check container signatures and framing without decoding untrusted pixels.
+  // The committed JSONL byte ceiling bounds the base64 input.
+  const bytes = Buffer.from(data, 'base64');
+  switch (mimeType) {
+    case 'image/png':
+      return bytes.length >= 45 && bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
+        && bytes.readUInt32BE(8) === 13 && bytes.toString('latin1', 12, 16) === 'IHDR'
+        && bytes.subarray(-12).toString('hex') === '0000000049454e44ae426082';
+    case 'image/jpeg':
+      return bytes.length >= 10 && bytes.subarray(0, 3).toString('hex') === 'ffd8ff'
+        && bytes.readUInt16BE(bytes.length - 2) === 0xffd9;
+    case 'image/gif':
+      return bytes.length >= 14 && /^GIF8[79]a$/.test(bytes.toString('latin1', 0, 6))
+        && bytes.at(-1) === 0x3b;
+    case 'image/webp':
+      return bytes.length >= 20 && bytes.toString('latin1', 0, 4) === 'RIFF'
+        && bytes.readUInt32LE(4) === bytes.length - 8 && bytes.toString('latin1', 8, 12) === 'WEBP'
+        && ['VP8 ', 'VP8L', 'VP8X'].includes(bytes.toString('latin1', 12, 16));
+    default: return false;
+  }
+}
+
+function importedMetadata(entry: NativeEntry) {
+  if (entry.type === 'session_info' && typeof entry.name === 'string') return { name: entry.name };
+  if (entry.type === 'branch_summary' && typeof entry.summary === 'string' && typeof entry.fromId === 'string') {
+    return { summary: entry.summary, fromId: entry.fromId };
+  }
+  if (entry.type === 'compaction' && typeof entry.summary === 'string'
+    && (entry.firstKeptEntryId === null || typeof entry.firstKeptEntryId === 'string')) {
+    return { summary: entry.summary, firstKeptEntryId: entry.firstKeptEntryId,
+      tokensBefore: typeof entry.tokensBefore === 'number' ? entry.tokensBefore : 0 };
+  }
+}
+
 function validConversationPart(value: unknown, role: 'user' | 'assistant'): boolean {
   if (!value || typeof value !== 'object') return false;
   const part = value as Record<string, unknown>;
   if (part.type === 'text') return typeof part.text === 'string';
   if (part.type === 'image') return role === 'user' && typeof part.data === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(part.data)
     && (part.data.endsWith('=') ? part.data.length % 4 === 0 : part.data.length % 4 !== 1)
-    && typeof part.mimeType === 'string' && handoverImageMime.test(part.mimeType);
+    && typeof part.mimeType === 'string' && matchesImageFormat(part.data, part.mimeType);
   // These native assistant blocks are deliberately not imported.
   return role === 'assistant' && (part.type === 'thinking' || part.type === 'toolCall');
 }
@@ -142,7 +177,8 @@ function decodeHandover(bytes: Buffer, name: string): SavedHandover | undefined 
           || typeof message.provider !== 'string' || typeof message.model !== 'string' || typeof message.api !== 'string')) return;
         const role = message.role;
         if (role === 'user' || role === 'assistant') {
-          if (typeof entry.timestamp !== 'string' || time(entry.timestamp) === undefined || !Number.isFinite(message.timestamp)) return;
+          if (typeof entry.timestamp !== 'string' || time(entry.timestamp) === undefined
+            || typeof message.timestamp !== 'number' || !Number.isFinite(new Date(message.timestamp).getTime())) return;
           if (!(role === 'user' && typeof message.content === 'string')
             && (!Array.isArray(message.content) || !message.content.every((part: unknown) => validConversationPart(part, role)))) return;
         }
@@ -154,6 +190,7 @@ function decodeHandover(bytes: Buffer, name: string): SavedHandover | undefined 
     let last: NativeEntry | undefined = entries.at(-1);
     while (last) {
       if (seen.has(last.id)) return;
+      if (importedMetadata(last) && (typeof last.timestamp !== 'string' || time(last.timestamp) === undefined)) return;
       seen.add(last.id);
       branch.push(last);
       // A stock byte trim can remove the parent of the first retained entry.
@@ -326,15 +363,9 @@ export function buildImportedTranscript(saved: SavedHandover, cwd: string): stri
   let parentId: string | null = null;
   for (const entry of saved.branch) {
     const base = { type: entry.type, id: entry.id, parentId, timestamp: entry.timestamp };
-    if (entry.type === 'session_info' && typeof entry.name === 'string') {
-      rows.push({ ...base, name: entry.name });
-    } else if (entry.type === 'branch_summary' && typeof entry.summary === 'string' && typeof entry.fromId === 'string') {
-      rows.push({ ...base, summary: entry.summary, fromId: entry.fromId });
-    } else if (entry.type === 'compaction' && typeof entry.summary === 'string'
-      && (entry.firstKeptEntryId === null || typeof entry.firstKeptEntryId === 'string')) {
-      rows.push({ ...base, summary: entry.summary, firstKeptEntryId: entry.firstKeptEntryId,
-        tokensBefore: typeof entry.tokensBefore === 'number' ? entry.tokensBefore : 0 });
-    } else if (entry.type === 'message' && entry.message) {
+    const metadata = importedMetadata(entry);
+    if (metadata) rows.push({ ...base, ...metadata });
+    else if (entry.type === 'message' && entry.message) {
       const message = entry.message as Record<string, unknown>;
       if (message.role !== 'user' && message.role !== 'assistant') continue;
       const parts = Array.isArray(message.content) ? message.content : [];

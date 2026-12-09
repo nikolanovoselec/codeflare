@@ -836,7 +836,7 @@ Under [REQ-GITHUB-015](../../sdd/spec/github.md#req-github-015-workspace-reposit
 
 ## Cloudflare Integration
 
-Per-user "Connect to Cloudflare" OAuth is available in every deployment mode when the shared client is configured. Mounted at `/api/cloudflare` (`src/routes/cloudflare.ts`), whose routes use `authMiddleware` (`requireActiveUser`); pending/blocked users are rejected in app-owned OIDC modes. The callback is mounted separately under `/auth/cloudflare` (`src/routes/cloudflare-auth.ts`) and reauthenticates the live session. Guided Setup and Settings expose connection without an advanced-session entitlement.
+Per-user "Connect to Cloudflare" OAuth is available in every deployment mode when the shared client is configured. Mounted at `/api/cloudflare` (`src/routes/cloudflare.ts`), whose routes use `authMiddleware` (`requireActiveUser`); pending/blocked users are rejected in app-owned OIDC modes. The callback is mounted separately under `/auth/cloudflare` (`src/routes/cloudflare-auth.ts`) and authenticates the live session before exchanging a code. Fixed early redirects are public. Guided Setup and Settings expose connection without an advanced-session entitlement.
 
 GitHub and Cloudflare status include `customScopesEnabled: true` when [custom OAuth scopes](../../sdd/spec/setup.md#req-setup-030-custom-integration-oauth-scopes) apply. Connect then uses only the saved list, regardless of `tier`. The status response does not include the list.
 

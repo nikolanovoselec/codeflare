@@ -77,6 +77,34 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
     commit();
     assert.equal(readCloneHandover(root), undefined, `${label} cannot reach the replacement question`);
   }
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5QAAAABJRU5ErkJggg==';
+  const withImage = (data, mimeType) => rows.map(row => row.id === 'begin'
+    ? { ...row, message: { ...row.message, content: [{ type: 'image', data, mimeType }] } } : row);
+  const commitRows = history => {
+    writeFileSync(file, history.map(row => JSON.stringify(row)).join('\n') + '\n');
+    commit();
+  };
+  const sessionName = { type: 'session_info', id: 'named', parentId: 'shared', name: 'Shared', timestamp: time(11) };
+  const { timestamp: _timestamp, ...untimedName } = sessionName;
+  const invalid = [
+    ['out-of-range native message date', rows.map(row => row.id === 'begin'
+      ? { ...row, message: { ...row.message, timestamp: 9e15 } } : row)],
+    ['non-image bytes declared as PNG', withImage(Buffer.from('not an image').toString('base64'), 'image/png')],
+    ['PNG declared as JPEG', withImage(png, 'image/jpeg')],
+    ['retained metadata with an invalid date', [...rows, { ...sessionName, timestamp: 'invalid' }]],
+    ['retained metadata missing its date', [...rows, untimedName]],
+  ];
+  const offered = [];
+  for (const [label, history] of invalid) {
+    commitRows(history);
+    if (readCloneHandover(root)) offered.push(label);
+  }
+  assert.deepEqual(offered, [], 'invalid retained records must not reach the replacement question');
+
+  commitRows([...withImage(png, 'image/png'), sessionName]);
+  const projected = buildImportedTranscript(readCloneHandover(root), '/receiving/workspace').trim().split('\n').map(JSON.parse);
+  assert.deepEqual(projected[1].message.content, [{ type: 'image', data: png, mimeType: 'image/png' }]);
+  assert.deepEqual(projected.at(-1), sessionName);
   writeFileSync(file, [{ ...header, parentSession: '/old/private-parent.jsonl' }, ...rows.slice(1)].map(row => JSON.stringify(row)).join('\n') + '\n');
   commit();
   assert.equal(readCloneHandover(root), undefined, 'lineage-bearing history cannot be offered');

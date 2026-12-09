@@ -46,11 +46,13 @@ describe('REQ-AGENT-025 AC1: clone target parser uses executable commands', () =
 
 describe('REQ-AGENT-330 shell clone offer', () => {
   it('resolves forwarded gh clone options to the same checkout before and after the command', () => {
-    const command = 'gh repo clone OWNER/REPO -- --depth 1';
-    const target = cloneTargetPath(command, '/workspace');
-    const checkedOut = cloneTargetPath(command, '/workspace', "Cloning into 'REPO'...");
-    expect(target).toBe('/workspace/REPO');
-    expect(isNewCloneCheckout(target, checkedOut!, false)).toBe(true);
+    for (const options of ['--depth 1', '--shallow-since 2025-01-01', '--shallow-exclude releases --server-option example']) {
+      const command = `gh repo clone OWNER/REPO -- ${options}`;
+      const target = cloneTargetPath(command, '/workspace');
+      const checkedOut = cloneTargetPath(command, '/workspace', "Cloning into 'REPO'...");
+      expect(target).toBe('/workspace/REPO');
+      expect(isNewCloneCheckout(target, checkedOut!, false)).toBe(true);
+    }
     expect(cloneTargetPath('gh repo clone OWNER/REPO custom -- --branch develop', '/workspace')).toBe('/workspace/custom');
     expect(cloneTargetPath('git clone -- https://example.test/a.git --literal', '/workspace')).toBe('/workspace/--literal');
   });
