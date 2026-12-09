@@ -87,13 +87,31 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
   const sessionName = { type: 'session_info', id: 'named', parentId: 'shared', name: 'Shared', timestamp: time(11) };
   const { timestamp: _timestamp, ...untimedName } = sessionName;
   const pngBytes = Buffer.from(png, 'base64');
+  const pngImageData = pngBytes.subarray(33, -12);
+  const pngTextChunk = Buffer.from('00000003744558744b0056c82795b8', 'hex');
   const gif = 'R0lGODdhAQABAIEAAAAAAAAAAAAAAAAAACwAAAAAAQABAAAIBAABBAQAOw==';
   const webp = 'UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAUAmJaQAA3AA/v02aAA=';
+  // Two lossless 2×2 frames, generated with Pillow.
+  const animation = Buffer.from('UklGRoQAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAAAAAAAAABBTk1GJgAAAAAAAAAAAAEAAAEAAGQAAAJWUDhMDgAAAC8BQAAABxAR/Q9ERP8DQU5NRioAAAAAAAAAAAABAAABAABkAAAAVlA4TBEAAAAvAUAAAAfQ//73v/+BiOh/AAA=', 'base64');
+  const extendedHeader = animation.subarray(12, 30);
+  const animationControl = animation.subarray(30, 44);
+  const animationFrames = animation.subarray(44);
+  const withWebpChunks = (...chunks) => {
+    const bytes = Buffer.concat([animation.subarray(0, 12), ...chunks]);
+    bytes.writeUInt32LE(bytes.length - 8, 4);
+    return withImage(bytes.toString('base64'), 'image/webp');
+  };
   const jpeg = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJ/AB//Z';
   const jpegBytes = Buffer.from(jpeg, 'base64');
   const gifBytes = Buffer.from(gif, 'base64');
   const timestampOutsideDateRange = row => ({ ...row, message: { ...row.message, timestamp: 9e15 } });
   const invalid = [
+    ['invalid header date', [{ ...header, timestamp: 'invalid' }, ...rows.slice(1)]],
+    ['PNG with a repeated header', withImage(Buffer.concat([pngBytes.subarray(0, 33), pngBytes.subarray(8)]).toString('base64'), 'image/png')],
+    ['PNG with nonconsecutive image data', withImage(Buffer.concat([pngBytes.subarray(0, -12), pngTextChunk, pngImageData, pngBytes.subarray(-12)]).toString('base64'), 'image/png')],
+    ['WebP frame without its animation envelope', withWebpChunks(animationFrames)],
+    ['WebP frame before animation control', withWebpChunks(extendedHeader, animationFrames, animationControl)],
+    ['WebP with duplicate animation control', withWebpChunks(extendedHeader, animationControl, animationControl, animationFrames)],
     ['out-of-range native message date', rows.map(row => row.id === 'begin'
       ? timestampOutsideDateRange(row) : row)],
     ['non-image bytes declared as PNG', withImage(Buffer.from('not an image').toString('base64'), 'image/png')],
@@ -115,7 +133,8 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
   assert.deepEqual({ offered, retained: readCloneHandover(root)?.branch.map(row => row.id) },
     { offered: [], retained: ['begin', 'foreign-workflow', 'shared'] }, 'reject bad retained records, not dates on discarded branches');
 
-  for (const [mimeType, data] of Object.entries({ 'image/png': png, 'image/gif': gif, 'image/webp': webp, 'image/jpeg': jpeg })) {
+  for (const [mimeType, data] of [['image/png', png], ['image/gif', gif], ['image/webp', webp],
+    ['image/webp', animation.toString('base64')], ['image/jpeg', jpeg]]) {
     commitRows([...withImage(data, mimeType), sessionName]);
     const valid = readCloneHandover(root);
     assert.ok(valid, `${mimeType} remains eligible`);

@@ -392,8 +392,9 @@ export async function applyCloudflareOAuthToken(
 
 /**
  * Exchange an authorization code, persist the connection, and resolve the
- * account. Auto-select the sole accessible account or retain a previous selection
- * that the new grant can still access; otherwise let the user choose.
+ * account. Eligibility requires grant access and compliance with the optional
+ * allowlist. Retain an eligible prior selection or select the sole eligible
+ * account; otherwise let the user choose.
  */
 export async function connectCloudflare(
   env: Env,
@@ -408,7 +409,7 @@ export async function connectCloudflare(
 
   let writeAttempted = false;
   try {
-    // Do not replace a saved grant unless the new grant exposes an account.
+    // Do not replace a saved grant unless the new grant exposes an eligible account.
     const accessible = await fetchCloudflareAccounts(conn.accessToken);
     const policy = await readCloudflareOAuthAccountAllowlist(env.USAGE_DB);
     const accounts = policy ? accessible.filter(account => policy.has(account.id)) : accessible;

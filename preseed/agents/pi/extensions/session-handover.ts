@@ -118,13 +118,26 @@ function hasPngData(bytes: Buffer): boolean {
   if (bytes.length < 45 || bytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a'
     || bytes.readUInt32BE(8) !== 13 || bytes.toString('latin1', 12, 16) !== 'IHDR'
     || !bytes.readUInt32BE(16) || !bytes.readUInt32BE(20)) return false;
+  const colorType = bytes[25];
+  let palette = false;
   let data = false;
+  let dataStarted = false;
+  let dataEnded = false;
   for (let at = 33; at + 12 <= bytes.length;) {
     const size = bytes.readUInt32BE(at);
     const end = at + 12 + size;
     if (end > bytes.length) return false;
     const type = bytes.toString('latin1', at + 4, at + 8);
-    if (type === 'IDAT' && size) data = true;
+    if (type === 'IHDR') return false;
+    if (type === 'PLTE') {
+      if (palette || dataStarted || colorType === 0 || colorType === 4 || !size || size > 768 || size % 3 !== 0) return false;
+      palette = true;
+    }
+    if (type === 'IDAT') {
+      if (dataEnded || (colorType === 3 && !palette)) return false;
+      dataStarted = true;
+      data ||= size > 0;
+    } else if (dataStarted) dataEnded = true;
     if (type === 'IEND') return data && size === 0 && end === bytes.length && bytes.readUInt32BE(at + 8) === 0xae426082;
     at = end;
   }
@@ -194,8 +207,10 @@ function hasGifData(bytes: Buffer): boolean {
   return false;
 }
 
-function hasWebpFrame(bytes: Buffer, start: number, end: number, animated: boolean): boolean {
+function hasWebpFrame(bytes: Buffer, start: number, end: number, topLevel: boolean): boolean {
   let frame = false;
+  let animated = false;
+  let animationControl = false;
   let at = start;
   for (; at + 8 <= end;) {
     const type = bytes.toString('latin1', at, at + 4);
@@ -203,14 +218,21 @@ function hasWebpFrame(bytes: Buffer, start: number, end: number, animated: boole
     const data = at + 8;
     at = data + size + (size & 1);
     if (at > end) return false;
-    if (type === 'VP8 ') {
-      if (size <= 10 || (bytes[data]! & 1) !== 0 || bytes.readUIntBE(data + 3, 3) !== 0x9d012a) return false;
-      frame = true;
-    } else if (type === 'VP8L') {
-      if (size <= 5 || bytes[data] !== 0x2f) return false;
-      frame = true;
+    if (type === 'VP8X') {
+      // Extended WebP starts with a single VP8X; bit 1 enables animation.
+      if (!topLevel || data !== start + 8 || size !== 10) return false;
+      animated = (bytes[data]! & 0x02) !== 0;
+    } else if (type === 'ANIM') {
+      if (!animated || animationControl || size !== 6) return false;
+      animationControl = true;
     } else if (type === 'ANMF') {
-      if (!animated || size < 16 || !hasWebpFrame(bytes, data + 16, data + size, false)) return false;
+      if (!animationControl || size < 16 || !hasWebpFrame(bytes, data + 16, data + size, false)) return false;
+      frame = true;
+    } else if (type === 'VP8 ' || type === 'VP8L') {
+      // A still image, or the inside of a frame, has just one image bitstream.
+      if (animated || frame) return false;
+      if (type === 'VP8 ' ? size <= 10 || (bytes[data]! & 1) !== 0 || bytes.readUIntBE(data + 3, 3) !== 0x9d012a
+        : size <= 5 || bytes[data] !== 0x2f) return false;
       frame = true;
     }
   }
