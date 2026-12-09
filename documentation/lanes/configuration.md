@@ -247,6 +247,12 @@ For `invalid_client` symptoms, registration causes and remediation, see [Trouble
 
 For a per-scope dashboard display-name lookup (Cloudflare's picker shows descriptive names; the scope ID appears only after saving) and the `zone-access.write` vs `access.write` duplicate-label gotcha, see the [OAuth scope registration table](#cloudflare-api-token-user).
 
+### Restrict Cloudflare OAuth accounts
+
+In **Administration → Environment → Integrations → Cloudflare OAuth client**, enable **Restrict allowed account IDs**, enter one 32-character Cloudflare account ID per line, then **Review changes → Apply change**. The account list is separate from custom scopes. Turn it off to restore unrestricted account selection and managed API behavior. [REQ-SETUP-031](../../sdd/spec/setup.md#req-setup-031-restrict-managed-cloudflare-oauth-accounts) applies to all deployment modes.
+
+With the restriction enabled, users only see allowed accounts their grant can access. A grant with no allowed account leaves any saved connection untouched. Changes apply to existing managed connections without restarting; if a saved selection is no longer allowed, choose another allowed account or reauthorize on Cloudflare. Managed API requests cannot use disallowed or unverified account targets. For example, Wrangler can list its allowed accounts, but an account-wide zone listing must specify `account.id`; zone-specific calls require ownership proof, and global API endpoints without a provable account are denied. This does not change Cloudflare Access sign-in, explicitly supplied API credentials, or the administrator’s separate Browser Run connection.
+
 ### Custom integration OAuth scopes
 
 In **Administration → Environment → Integrations**, open the Cloudflare OAuth client or select **OAuth App** in the GitHub settings. Turn on **Custom scope definition**, enter one scope per line, then use **Review changes → Apply change**. GitHub Apps use their registration permissions and do not offer the override. See [REQ-SETUP-030](../../sdd/spec/setup.md#req-setup-030-custom-integration-oauth-scopes). <!-- @impl: web-ui/src/components/admin/EnvironmentAreaFields.tsx::CustomScopeFields -->

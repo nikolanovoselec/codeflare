@@ -1,3 +1,4 @@
+import { mockCloudflareOAuthAccountPolicy } from '../helpers/mock-cloudflare-oauth-account-policy';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
@@ -43,7 +44,7 @@ import githubRoutes from '../../routes/github';
 
 function createApp(envOverrides: Partial<Env> = {}) {
   const kv = createMockKV();
-  const env = { KV: kv as unknown as KVNamespace, ...envOverrides } as Env;
+  const env = { KV: kv as unknown as KVNamespace, USAGE_DB: mockCloudflareOAuthAccountPolicy().db, ...envOverrides } as Env;
   if (env.ENTERPRISE_MODE === 'active' && env.AIG_TOKEN) kv._set(SETUP_KEYS.REASONING_CONFIGURATION, verifiedRoutingConfiguration({
     schemaVersion: 1, customProfileRevisions: [], routeAssignments: { claude: { activeProfile: getBuiltInProfileRef('workers-ai-glm-thinking') } },
   }, { gatewayUrl: routingGatewayUrl, token: env.AIG_TOKEN }));
@@ -127,6 +128,43 @@ describe('POST /admin/configuration-previews (REQ-SETUP-018)', () => {
       const { sections } = await reload();
       expect(sections[section].customScopes).toBe(saved);
       expect(sections[section === 'github' ? 'cloudflareConnection' : 'github'].customScopes).toBeUndefined();
+    }
+  });
+
+  it('REQ-SETUP-031: reviews, saves, preserves and clears normalized Cloudflare account IDs', async () => {
+    const { app } = createApp({ ENCRYPTION_KEY: Buffer.alloc(32, 11).toString('base64') });
+    const section = 'cloudflareConnection';
+    const account = 'a'.repeat(32);
+    const second = 'b'.repeat(32);
+    const client = { clientId: 'cf-client', replacementSecret: 'test-secret' };
+    function request(baseRevision: number, values: object) { return { section, baseRevision, values: { ...client, ...values } }; }
+    function apply(baseRevision: number, values: object) {
+      return app.request('/admin/configuration-runs', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(request(baseRevision, values)) });
+    }
+    async function read() {
+      return ((await (await app.request('/admin/configuration')).json()) as { sections: { cloudflareConnection: { allowedAccountIds?: string } } })
+        .sections.cloudflareConnection.allowedAccountIds;
+    }
+    for (const bad of ['', 'not-an-account', `${account} ${second}`]) {
+      expect((await post(app, request(0, { allowedAccountIds: bad }))).status).toBe(400);
+    }
+    const input = ` ${account.toUpperCase()}\r\n${second}\n${account}`;
+    const expected = `${account}\n${second}`;
+    mockRole = 'user';
+    expect((await post(app, request(0, { allowedAccountIds: input }))).status).toBe(403);
+    mockRole = 'admin';
+    const preview = await post(app, request(0, { allowedAccountIds: input }));
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toMatchObject({ changes: expect.arrayContaining([expect.objectContaining({ field: 'allowedAccountIds', after: expected })]) });
+    expect(await read()).toBeUndefined();
+    for (const [revision, patch, saved] of [
+      [0, { allowedAccountIds: input }, expected], [1, { clientId: 'updated-cf-client' }, expected], [2, { allowedAccountIds: null }, undefined],
+    ] as const) {
+      const response = await apply(revision, patch);
+      expect(response.status).toBe(200);
+      expect(JSON.parse((await response.text()).trim().split('\n').at(-1)!)).toMatchObject({ run: { state: 'succeeded' } });
+      expect(await read()).toBe(saved);
     }
   });
 

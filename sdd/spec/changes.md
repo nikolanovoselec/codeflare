@@ -16,6 +16,10 @@ Earlier history is retained in the [November archive](changes-archive-2026-11.md
 
 - Advanced Pi [session handover](agents.md#req-agent-330-git-handover-for-advanced-pi-sessions) saves a repository's publication preference and ships one stock-trimmed transcript. A successful new clone offers the correct conversation in Vibe and Code; only an explicit Yes can resume or replace local history.
 
+## 2026-12-09: Limit managed Cloudflare OAuth to approved accounts
+
+- An optional [account restriction](setup.md#req-setup-031-restrict-managed-cloudflare-oauth-accounts) filters Connect and account choice and enforces the active allowlist before managed API access, including for previously authorized grants.
+
 ## 2026-12-08: Vibe resume and scrolling menus
 
 - [Chat startup](agents.md#req-agent-283-initial-chat-service-recovery) tolerates transient cold health failures without prematurely restarting its services.

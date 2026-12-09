@@ -13,6 +13,7 @@
  * The configured client supports user connections in every deployment mode;
  * Enterprise admin Browser Run credentials remain separate from owner grants.
  */
+import { readCloudflareOAuthAccountAllowlist } from './cloudflare-oauth-account-policy';
 import { z } from 'zod';
 import type { DeployKeys, Env } from '../types';
 import { SETUP_KEYS } from './kv-keys';
@@ -119,7 +120,9 @@ export async function getCloudflareConnectionStatus(
   if (pending || awaitingVisibility) throw new CloudflareCredentialWriteRefused();
   const conn = readConnection(keys);
   if (!conn) return { connected: false };
-  return { connected: true, accountId: conn.accountId, source: conn.source };
+  const policy = conn.source === 'oauth' ? await readCloudflareOAuthAccountAllowlist(env.USAGE_DB) : null;
+  const accountId = conn.accountId && (!policy || policy.has(conn.accountId)) ? conn.accountId : undefined;
+  return { connected: true, accountId, source: conn.source };
 }
 
 // --- accounts --------------------------------------------------------------
@@ -136,13 +139,13 @@ const accountsPageSchema = z.object({
 });
 
 /** List accounts without ever returning a partial paged result. */
-export async function fetchCloudflareAccounts(accessToken: string): Promise<CloudflareAccount[]> {
+export async function fetchCloudflareAccounts(accessToken: string, fetcher: typeof fetch = fetch): Promise<CloudflareAccount[]> {
   const accounts = new Map<string, CloudflareAccount>();
   let total: number | undefined;
   let pageSize: number | undefined;
   const signal = AbortSignal.timeout(8000);
   for (let page = 1; page <= 100; page++) {
-    const res = await fetch(page === 1 ? ACCOUNTS_URL : `${ACCOUNTS_URL}?page=${page}`, {
+    const res = await fetcher(page === 1 ? ACCOUNTS_URL : `${ACCOUNTS_URL}?page=${page}`, {
       headers: { Authorization: `Bearer ${accessToken}` }, signal,
     });
     if (!res.ok) throw new Error(`Cloudflare accounts endpoint returned ${res.status}`);
@@ -406,7 +409,9 @@ export async function connectCloudflare(
   let writeAttempted = false;
   try {
     // Do not replace a saved grant unless the new grant exposes an account.
-    const accounts = await fetchCloudflareAccounts(conn.accessToken);
+    const accessible = await fetchCloudflareAccounts(conn.accessToken);
+    const policy = await readCloudflareOAuthAccountAllowlist(env.USAGE_DB);
+    const accounts = policy ? accessible.filter(account => policy.has(account.id)) : accessible;
     if (accounts.length === 0) throw new CloudflareNoAccountsError('Cloudflare authorization returned no accessible accounts');
     writeAttempted = true;
     const accountId = await storeCloudflareConnection(env, bucketName, conn, accounts, epoch);
@@ -435,6 +440,11 @@ export async function setCloudflareAccount(
 ): Promise<boolean> {
   // Resolve a currently-valid token (refresh-on-expiry) and guard the API call so an
   // expired-but-refreshable token can still select an account instead of 500ing.
+  const initial = readConnection((await readCloudflareCredential(env, bucketName)).keys);
+  if (initial?.source === 'oauth') {
+    const policy = await readCloudflareOAuthAccountAllowlist(env.USAGE_DB);
+    if (policy && !policy.has(accountId)) return false;
+  }
   const token = await getValidCloudflareToken(env, bucketName);
   if (!token) return false;
   const accounts = await fetchCloudflareAccounts(token).catch(() => null);
@@ -443,6 +453,10 @@ export async function setCloudflareAccount(
   const { keys, revision } = await readCloudflareCredential(env, bucketName);
   const conn = readConnection(keys);
   if (!conn || conn.accessToken !== token) return false;
+  if (conn.source === 'oauth') {
+    const policy = await readCloudflareOAuthAccountAllowlist(env.USAGE_DB);
+    if (policy && !policy.has(accountId)) return false;
+  }
   await storeCloudflareConnection(env, bucketName, { ...conn, accountId }, undefined, undefined, revision);
   return true;
 }

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import type { Env, DeployKeys } from '../../types';
 import { withDeployCredentialOwner } from '../helpers/deploy-credential-owner';
+import { mockCloudflareOAuthAccountPolicy } from '../helpers/mock-cloudflare-oauth-account-policy';
 import { createMockKV } from '../helpers/mock-kv';
 import { AppError } from '../../lib/error-types';
 import { readCloudflareDeployKeys } from '../../lib/deploy-credentials';
@@ -280,6 +281,33 @@ describe('GET /auth/cloudflare/connect/callback', () => {
   async function validState() {
     return signOauthState(STATE_SECRET, 'test-bucket');
   }
+
+  it('REQ-SETUP-031: filters mixed grants, preserves a prior grant on rejection and enforces a changed account policy', async () => {
+    configureClient();
+    const allowed = { id: 'a'.repeat(32), name: 'Approved' };
+    const personal = { id: 'b'.repeat(32), name: 'Personal' };
+    const replacement = { id: 'c'.repeat(32), name: 'Replacement' };
+    const policy = mockCloudflareOAuthAccountPolicy(allowed.id);
+    const app = createTestApp({ ...BASE_ENV, USAGE_DB: policy.db });
+    const connect = async () => app.request(`/auth/cloudflare/connect/callback?code=received&state=${encodeURIComponent(await validState())}`);
+    const select = (accountId: string) => app.request('/api/cloudflare/account', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accountId }) });
+    mockFetch.mockResolvedValueOnce(ok({ access_token: 'approved-grant', expires_in: 3600 }))
+      .mockResolvedValueOnce(ok({ success: true, result: [allowed, personal] }));
+    expect((await connect()).headers.get('location')).toContain('cloudflare=connected');
+    expect(await readGrant()).toMatchObject({ cloudflareApiToken: 'approved-grant', cloudflareAccountId: allowed.id });
+    expect((await select(personal.id)).status).toBe(400);
+    mockFetch.mockResolvedValueOnce(ok({ access_token: 'personal-grant', expires_in: 3600 }))
+      .mockResolvedValueOnce(ok({ success: true, result: [personal] }))
+      .mockResolvedValueOnce(ok({}));
+    expect((await connect()).headers.get('location')).toContain('cloudflare=no-accounts');
+    expect(await readGrant()).toMatchObject({ cloudflareApiToken: 'approved-grant', cloudflareAccountId: allowed.id });
+    policy.set(replacement.id);
+    mockFetch.mockResolvedValueOnce(ok({ success: true, result: [allowed, personal, replacement] }));
+    const status = await (await app.request('/api/cloudflare/status')).json();
+    expect(status).toMatchObject({ connected: true, accounts: [replacement] });
+    expect(status).not.toHaveProperty('accountId');
+  });
 
   it('REQ-AGENT-018: an unconfirmed first grant does not report connected or disconnected', async () => {
     configureClient();

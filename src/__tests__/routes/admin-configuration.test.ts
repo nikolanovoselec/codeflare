@@ -1,3 +1,4 @@
+import { mockCloudflareOAuthAccountPolicy } from '../helpers/mock-cloudflare-oauth-account-policy';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
@@ -32,6 +33,7 @@ function createApp(envOverrides: Partial<Env> = {}) {
   const kv = createMockKV();
   const env = {
     KV: kv as unknown as KVNamespace,
+    USAGE_DB: mockCloudflareOAuthAccountPolicy().db,
     ...envOverrides,
   } as Env;
   const app = new Hono<{ Bindings: Env; Variables: AuthVariables }>();
