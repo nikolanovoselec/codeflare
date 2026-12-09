@@ -195,7 +195,7 @@ In a repository containing `sdd/README.md`, a push qualifies only when the check
 
 <a id="pi-pinned-push-review"></a>
 
-Pinned managed pushes require GitHub’s authoritative PR **head** repository to match the pinned destination, including for forks and recovery. A temporary lookup failure may preserve a pending delivery; it does not authorize Review or CI until the match is verified.
+Pinned delivery and recovered CI require the authoritative PR **head** repository’s host and slug to match the pinned destination, including for forks ([REQ-AGENT-036 AC7](../../sdd/spec/agents.md#req-agent-036-pr-boundary-review-trigger-conditions)). If attribution is unavailable or mismatched, an otherwise eligible head can still offer ordinary Review consent without recovered CI.
 
 <a id="pi-rest-pr-creation"></a>
 
@@ -1722,6 +1722,8 @@ Read existing completed report/packet/launch evidence first. For an explicitly a
 | [REQ-AGENT-268](../../sdd/spec/agents.md#req-agent-268-user-invoked-review-disposition) | In the same receipt, inspect the triage, approval and defer/ignore/debt history. Compare known, applicable-but-unknown and irrelevant debt metadata through history and approved issue bodies. | Root records exactly one disposition per finding, fixes only after approval and persists defer/ignore/debt history. Supplied debt metadata survives; applicable unknowns remain unknown and irrelevant fields are omitted, without invented thresholds or a parallel tracker. |
 
 ### Verify Git session handover publication
+
+Managed pushes accept named remotes resolving to `github.com` HTTPS. Local paths are refused because managed transfer cannot bind their effective ref and object stores. The [disposable Git test](../../host/__tests__/pi-session-handover.test.js) checks that local refusal changes no refs. Raw terminal Git is unchanged; this test does not qualify live acceptance.
 
 Use authorized disposable repositories and synthetic Advanced Pi root transcripts. In Ship, use an authorized private GitHub destination and approved live delivery. Before the first push to the empty remote, verify `capability` finds `pr-workflow` for “session handover delegation” and Ship offers the No-first prompt without requiring a PR. Choose No; the first remote ref must contain the committed disabled decision and no transcript.
 

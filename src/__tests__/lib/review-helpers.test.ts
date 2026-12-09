@@ -42,7 +42,8 @@ type PlannedReviewHelpers = {
   executableShellSegments(command: string): Array<{ command: string; separatorBefore?: string; separatorAfter?: string }>;
   classifyReviewBoundaryCommand(command: string): BoundarySurfaces;
   isReviewMergeCommand(command: string): boolean;
-  exposureTargetsCheckedOutBranch(command: string, identity: { branch: string; pr: number; repository: string }): boolean;
+  exposureTargetsCheckedOutBranch(command: string, identity: { branch: string; pr: number; repository: string;
+    head?: string; gitHost?: string; pinnedRepository?: string }): boolean;
   isReviewTransitionSuspended(repo: string): boolean;
   requiredReviewLanes(input: { repo: string; ackHead?: string; head: string; prover?: string }): ReviewLane[];
   roundLimitReached(repo: string, lane: ReviewLane, autonomyOverride?: boolean): boolean;
@@ -317,6 +318,11 @@ describe('Claude-equivalent review boundary helpers', () => {
     expect(exposureTargetsCheckedOutBranch('gh pr reopen 42', current)).toBe(true);
     expect(exposureTargetsCheckedOutBranch('gh pr reopen 99', current)).toBe(false);
     expect(exposureTargetsCheckedOutBranch('gh --repo other/repo pr reopen 42', current)).toBe(false);
+    const head = 'a'.repeat(40);
+    const pinned = `git push --force-with-lease=refs/heads/feature: -- https://github.com/fork/repo.git ${head}:refs/heads/feature`;
+    const fork = { ...current, head, pinnedRepository: 'fork/repo' };
+    expect(exposureTargetsCheckedOutBranch(pinned, { ...fork, gitHost: 'github.com' })).toBe(true);
+    expect(exposureTargetsCheckedOutBranch(pinned, { ...fork, gitHost: 'github.example.test' })).toBe(false);
   });
 
   it('REQ-AGENT-092/REQ-AGENT-047: suspends root and nested SDD layouts only during an open transition', async () => {

@@ -527,7 +527,7 @@ export function githubRepository(value: string): string | undefined {
 }
 export function exposureTargetsCheckedOutBranch(
   command: string,
-  identity: { branch: string; head?: string; pr?: number; repository?: string; pinnedRepository?: string | null },
+  identity: { branch: string; head?: string; pr?: number; repository?: string; gitHost?: string; pinnedRepository?: string | null },
   provisional = false,
 ): boolean {
   const relevant = executableShellCommands(command)
@@ -589,7 +589,7 @@ export function exposureTargetsCheckedOutBranch(
     const pinned = !!lease && source === identity.head && destination === `refs/heads/${branch}`
       && lease.startsWith(`--force-with-lease=${destination}:`)
       && !!githubRepository(positional[0] ?? '')
-      && (provisional || (typeof identity.pinnedRepository === 'string'
+      && (provisional || (identity.gitHost === 'github.com' && typeof identity.pinnedRepository === 'string'
         && githubRepository(positional[0] ?? '') === identity.pinnedRepository.toLowerCase()));
     return (sourceMatches || pinned) && destinationMatches;
   });

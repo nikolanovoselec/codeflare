@@ -1141,13 +1141,21 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(app.notices).toEqual([expect.stringContaining('PR verification unavailable')]);
   });
 
-  it.each(['fork/repo', 'other/repo', null])('recovers pinned push CI only with a matching PR head repository (%s)', async headRepository => {
+  it.each([
+    ['PR outage', 'fork/repo', 'github.com', true],
+    ['repository outage', 'fork/repo', 'github.com', true],
+    ['wrong slug', 'other/repo', 'github.com', false],
+    ['missing slug', null, 'github.com', false],
+    ['wrong host', 'fork/repo', 'github.example.test', false],
+  ] as const)('recovers pinned push CI only with a matching PR head repository (%s)', async (scenario, headRepository, gitHost, matches) => {
     const { PR_LOOKUP_FAILED } = await import('../../../preseed/agents/pi/extensions/review-enforcement');
     const input = fixture();
     let offline = true;
     const app = await harness(input, ['Launch review'], {
+      queryRepository: async () => offline && scenario === 'repository outage' ? undefined : { gitHost, repository: 'owner/repo' },
       queryPr: async () => offline ? PR_LOOKUP_FAILED : { ...input.pr,
         headRepository: headRepository ? { nameWithOwner: headRepository } : null },
+      sleep: async () => {},
     });
     const branch = input.pr.headRefName;
     const command = `git push --force-with-lease=refs/heads/${branch}: -- 'https://github.com/fork/repo.git' '${input.head}:refs/heads/${branch}'`;
@@ -1156,9 +1164,25 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(app.sent).toEqual([]);
     offline = false;
     await app.emit('session_start');
-    const matches = headRepository === 'fork/repo';
     expect(app.prompts[0]?.options).toEqual(matches ? ['Launch review'] : ['Mark review complete', 'Launch review']);
+    expect(app.sent).toHaveLength(1);
+    expect(app.sent[0]).toMatchObject({ customType: 'pr-boundary-launch-plan', details: { head: input.head } });
     expect(app.sent[0]?.details?.ciEvent).toBe(matches ? 'push' : undefined);
+  });
+
+  it.each([null, 'other/repo'])('does not credit a develop push when the final lookup returns %s', async finalRepository => {
+    const input = fixture();
+    let finalLookup = false;
+    const app = await harness(input, [], {
+      queryPr: async () => ({ ...input.pr, baseRefName: 'develop', headRepository: finalLookup
+        ? (finalRepository ? { nameWithOwner: finalRepository } : null) : { nameWithOwner: 'fork/repo' } }),
+      queryCiJson: async () => { finalLookup = true; return undefined; },
+    });
+    const branch = input.pr.headRefName;
+    const command = `git push --force-with-lease=refs/heads/${branch}: -- 'https://github.com/fork/repo.git' '${input.head}:refs/heads/${branch}'`;
+    await app.emit('tool_result', boundary(command, 'pinned-develop-refresh'));
+    expect(finalLookup).toBe(true);
+    expect(app.sent).toEqual([]);
   });
 
   it('keeps explicit other-repository reopens silent during a PR lookup outage', async () => {

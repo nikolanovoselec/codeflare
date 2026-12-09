@@ -443,40 +443,18 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
         if (config(`remote.${remote}.mirror`) || config('push.followTags') || git('rev-parse', '--is-shallow-repository').trim() !== 'false') return dedicated;
         const endpoint = () => git('remote', 'get-url', '--push', '--all', remote).replace(/\n$/, '');
         const url = endpoint();
-        if (!/^(?:https:\/\/github\.com\/[\w.-]+\/[\w.-]+|\/[\w./ -]+)$/.test(url)) return dedicated;
-        const local = url.startsWith('/');
-        if (local && realpathSync(url) !== url) return dedicated;
-        let localIdentity: string | undefined;
-        const identity = (stat: { dev: bigint; ino: bigint }) => `${stat.dev}:${stat.ino}`;
+        // A filesystem pathname cannot bind the server's effective ref and
+        // object stores through transfer. Do not admit managed local delivery.
+        if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(url)) {
+          return 'Managed push refused: the destination must be a github.com HTTPS endpoint; local Git delivery is not supported.';
+        }
         const transport = ['-c', 'http.followRedirects=false', '-c', 'credential.helper=!gh auth git-credential'];
         const transportEnv = { ...gitEnv, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
         const conflictingTag = match[2] && !match[2].startsWith('refs/heads/') ? `refs/tags/${match[2]}` : undefined;
-        // A held directory is the endpoint only when Git can use it directly.
-        // Reject worktrees, common-dir links and indirect metadata on both sides.
-        const localChecks = [
-          ...['.git', 'commondir'].map(name => `test ! -e "$1/${name}" && test ! -L "$1/${name}"`),
-          ...['HEAD', 'config', 'packed-refs', 'objects', 'refs', 'reftable',
-            ...target.split('/').slice(1).map((_, index) => target.split('/').slice(0, index + 2).join('/'))]
-            .map(name => `test ! -L "$1/${name}"`),
-          'test "$(git --git-dir="$1" rev-parse --is-bare-repository)" = true',
-        ].join(' && ');
         const readTarget = () => {
-          const fd = local ? openSync(url, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW) : undefined;
-          let rows: string;
-          try {
-            if (fd !== undefined) {
-              const actual = identity(fstatSync(fd, { bigint: true }));
-              if (localIdentity !== undefined && actual !== localIdentity) throw new Error('destination repository changed');
-              localIdentity = actual;
-              execFileSync('bash', ['-c', localChecks, 'check-local-git', `/proc/${process.pid}/fd/${fd}`], {
-                env: transportEnv, cwd: '/', stdio: 'ignore', timeout: 5000,
-              });
-            }
-            rows = execFileSync('git', [...transport, 'ls-remote', '--refs', '--',
-              fd === undefined ? url : `/proc/${process.pid}/fd/${fd}`, target,
-              ...(conflictingTag ? [conflictingTag] : [])], { cwd: '/', env: transportEnv,
-              encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim();
-          } finally { if (fd !== undefined) closeSync(fd); }
+          const rows = execFileSync('git', [...transport, 'ls-remote', '--refs', '--', url, target,
+            ...(conflictingTag ? [conflictingTag] : [])], { cwd: '/', env: transportEnv,
+            encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim();
           if (!rows) return undefined;
           const [tip, remoteRef] = rows.split('\t');
           if (!tip || !gitOid.test(tip) || remoteRef !== target) throw new Error('ambiguous remote ref');
@@ -535,14 +513,10 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
         // mutable checkout transport settings. Review still sees the pinned push.
         const gitCommand = ['git', '-C', `'${repo}'`, '--git-dir', '"$pushGitDir"', '-c', 'http.followRedirects=false',
           '-c', "'credential.helper=!gh auth git-credential'"].join(' ');
-        const destination = local ? '"/proc/$$/fd/9"' : `'${url}'`;
+        const destination = `'${url}'`;
         input[field] = [
           'set -eo pipefail', 'unset "${!GIT_@}"',
           'export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_GRAFT_FILE=/dev/null GIT_NO_REPLACE_OBJECTS=1',
-          ...(local ? [`exec 9<'${url}'`,
-            `test "$(stat -Lc '%d:%i' ${destination})" = '${localIdentity}' || { echo 'Managed push refused: destination repository changed.' >&2; exit 1; }`,
-            `checkLocalGit() { ${localChecks}; }`,
-            `checkLocalGit ${destination} || { echo 'Managed push refused: destination is not a self-contained bare repository.' >&2; exit 1; }`] : []),
           'pushGitDir=$(mktemp -d /tmp/codeflare-push.XXXXXXXX)',
           `trap 'rm -rf -- "$pushGitDir"' EXIT`,
           `git init --quiet --bare --template= --object-format=${format} "$pushGitDir"`,

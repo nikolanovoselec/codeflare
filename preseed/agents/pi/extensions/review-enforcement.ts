@@ -381,7 +381,7 @@ async function currentReview(
     if (createdPr && (pr.number !== createdPr.number
       || (createdPr.revision && pr.baseRefName !== createdPr.revision.base))) return undefined;
     if (command && !exposureTargetsCheckedOutBranch(command, {
-      branch: pr.headRefName, head, pinnedRepository: pr.headRepository?.nameWithOwner ?? null,
+      branch: pr.headRefName, head, gitHost: repositoryIdentity.gitHost, pinnedRepository: pr.headRepository?.nameWithOwner ?? null,
       pr: pr.number,
       repository: repositoryIdentity.repository,
     })) return undefined;
@@ -1036,7 +1036,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (ciEvent === "push" && refreshed.identity.base === "develop" && dependencies.queryCiJson) {
         const skip = await verifiedDocsCiSkip(refreshed, dependencies, current);
         if (!current()) return;
-        const latest = await currentReview(ctx, dependencies, refreshed.repo);
+        const latest = await currentReview(ctx, dependencies, refreshed.repo, undefined, recovery?.command ?? command);
         if (!current()) return;
         if (latest === PR_LOOKUP_FAILED) return reportLaunchBlocked();
         if (!latest || !sameIdentity(refreshed.identity, latest.identity)

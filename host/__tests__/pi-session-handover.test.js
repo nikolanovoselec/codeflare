@@ -59,6 +59,41 @@ test('REQ-AGENT-330: a managed first push waits for a committed handover decisio
   commit('save No');
   assert.equal((await check('git push origin before-policy:main', repo))?.block, true);
   git(repo, 'branch', 'clean-policy');
+  const indirect = join(dir, 'indirect');
+  const metadata = join(dir, 'indirect.git');
+  git(dir, 'init', '--template=', `--separate-git-dir=${metadata}`, indirect);
+  git(repo, 'remote', 'set-url', 'origin', indirect);
+  assert.equal((await check('git -C project push origin HEAD:main'))?.block, true);
+  assert.equal(git(metadata, 'for-each-ref'), '');
+  assert.equal(git(remote, 'for-each-ref'), '');
+  git(repo, 'remote', 'set-url', 'origin', remote);
+  assert.equal((await check('git -C project push origin HEAD:main'))?.block, true);
+  assert.equal(git(remote, 'for-each-ref'), '');
+  // Exercise the admitted command against real disposable refs with an offline
+  // transport stand-in. Only the exact synthetic HTTPS endpoint is mapped.
+  const endpoint = 'https://github.com/fixture/handover.git';
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  const gitBin = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(bin, 'git'), `#!/bin/bash
+args=("$@")
+transport=0
+for arg in "\${args[@]}"; do
+  case "$arg" in ls-remote|push) transport=1; break ;; esac
+done
+if [ "\${transport:-}" != 1 ]; then exec '${gitBin}' "$@"; fi
+for i in "\${!args[@]}"; do
+  case "\${args[i]}" in
+    '${endpoint}') args[i]='${remote}' ;;
+    https://*) exit 1 ;;
+  esac
+done
+exec '${gitBin}' "\${args[@]}"
+`, { mode: 0o755 });
+  const oldPath = process.env.PATH;
+  t.after(() => { if (oldPath === undefined) delete process.env.PATH; else process.env.PATH = oldPath; });
+  process.env.PATH = `${bin}:${oldPath}`;
+  git(repo, 'remote', 'set-url', 'origin', endpoint);
   git(repo, 'checkout', 'before-policy');
   assert.equal((await check('git push origin clean-policy:main', repo))?.block, undefined);
   git(repo, 'checkout', 'main');
@@ -77,22 +112,6 @@ test('REQ-AGENT-330: a managed first push waits for a committed handover decisio
     'parent-traversing paths are outside the managed push contract');
   assert.equal((await check('git -C project/no-such-directory push origin HEAD:main'))?.block, true);
   assert.equal(git(remote, 'for-each-ref'), '');
-  const indirect = join(dir, 'indirect');
-  const metadata = join(dir, 'indirect.git');
-  git(dir, 'init', '--template=', `--separate-git-dir=${metadata}`, indirect);
-  git(repo, 'remote', 'set-url', 'origin', indirect);
-  assert.equal((await check('git -C project push origin HEAD:main'))?.block, true);
-  assert.equal(git(metadata, 'for-each-ref'), '');
-  assert.equal(git(remote, 'for-each-ref'), '');
-  git(repo, 'remote', 'set-url', 'origin', remote);
-  const replaced = await admission('git -C project push origin HEAD:main');
-  assert.equal(replaced.result?.block, undefined);
-  renameSync(remote, remote + '.original');
-  git(dir, 'init', '--template=', '--bare', remote);
-  assert.throws(() => run(replaced.command), /destination repository changed/);
-  assert.equal(git(remote, 'for-each-ref'), '');
-  renameSync(remote, remote + '.replacement');
-  renameSync(remote + '.original', remote);
   const initial = await admission('git -C project push origin HEAD:main');
   assert.equal(initial.result?.block, undefined);
   assert.match(initial.command, /--force-with-lease=refs\/heads\/main:/, 'an absent remote ref is an explicit precondition');
@@ -105,17 +124,17 @@ test('REQ-AGENT-330: a managed first push waits for a committed handover decisio
   run(initial.command);
   assert.equal(git(unrelatedRemote, 'for-each-ref'), '');
   assert.equal(git(remote, 'rev-parse', 'refs/heads/main').trim(), source);
-  git(repo, 'remote', 'set-url', 'origin', remote);
+  git(repo, 'remote', 'set-url', 'origin', endpoint);
   function commitEmpty() {
     git(repo, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-m', 'advance fixture');
   }
   const staleCreation = await admission('git -C project push origin HEAD:refs/heads/other');
   assert.equal(staleCreation.result?.block, undefined);
-  git(repo, 'push', 'origin', 'HEAD:refs/heads/other');
+  git(repo, 'push', remote, 'HEAD:refs/heads/other');
   assert.throws(() => run(staleCreation.command), /destination ref changed/);
   const staleToSource = await admission('git -C project push origin HEAD:main');
   assert.equal(staleToSource.result?.block, undefined);
-  git(repo, 'push', 'origin', 'HEAD:main');
+  git(repo, 'push', remote, 'HEAD:main');
   assert.throws(() => run(staleToSource.command), /destination ref changed/);
   // Use a different fast-forward source so Git cannot treat this as up to date.
   commitEmpty();
@@ -140,7 +159,7 @@ test('REQ-AGENT-330: a managed first push waits for a committed handover decisio
     getHeader: () => ({ id: 'fixture' }) });
   Object.assign(ctx, { ui: { select: async (prompt, options) => {
     assert.deepEqual(options, ['No', 'Yes']);
-    assert.ok(prompt.includes(remote) && prompt.endsWith('refs/heads/main?'));
+    assert.ok(prompt.includes(endpoint) && prompt.endsWith('refs/heads/main?'));
     return choice;
   } } });
   const before = git(remote, 'rev-parse', 'refs/heads/main').trim();
