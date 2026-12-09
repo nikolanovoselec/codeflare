@@ -160,11 +160,15 @@ describe('PR lane selection', () => {
       }
       assert.deepEqual(selected, expected, label ?? JSON.stringify({ full, backend, pi }));
       if (label === actionOnly) {
-        const services = prChecks.jobs['pi-web'];
-        assert.ok(runInNewContext(services.if, { needs }, { timeout: 100 }));
-        const prepare = step(services, 'Prepare locked Pi Web artifacts');
-        const qualify = prepare.with['qualify-candidate'].trim().replace(/^\$\{\{\s*(.*?)\s*\}\}$/, '$1');
-        assert.ok(runInNewContext(qualify, { matrix: { lane: 'services' } }, { timeout: 100 }));
+        const piWeb = prChecks.jobs['pi-web'];
+        assert.ok(runInNewContext(piWeb.if, { needs }, { timeout: 100 }));
+        const lane = piWeb.strategy.matrix.lane.find(value => value === 'services');
+        assert.ok(lane, 'Pi Web qualification includes services');
+        const prepare = step(piWeb, 'Prepare locked Pi Web artifacts');
+        const evaluatesTrue = expression => runInNewContext(
+          expression.trim().replace(/^\$\{\{\s*(.*?)\s*\}\}$/s, '$1'), { needs, matrix: { lane } }, { timeout: 100 });
+        assert.ok(evaluatesTrue(prepare.if ?? 'true'), 'services runs preparation');
+        assert.ok(evaluatesTrue(prepare.with['qualify-candidate']), 'services qualifies the candidate');
       }
     }
   });
