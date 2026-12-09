@@ -103,7 +103,7 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
     expect(cloudflare.queryByRole('button', { name: 'Re-authorize' })).not.toBeInTheDocument();
   });
 
-  it.each(['error', 'no-accounts', 'invalid-scope'])('retries OAuth %s with a saved Guided Setup grant only after explicit tier selection', async (outcome) => {
+  it.each(['error', 'no-accounts', 'invalid-scope', 'provider-unavailable'])('retries OAuth %s with a saved Guided Setup grant only after explicit tier selection', async (outcome) => {
     mockLocation.search = `?cloudflare=${outcome}`;
     mockGetCloudflareStatus.mockResolvedValue({ configured: true, connected: true, accountId: 'saved' });
     render(() => <OnboardingPage />);

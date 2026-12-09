@@ -35,12 +35,12 @@ const compactCloneFixture = '<!doctype html><meta name="viewport" content="width
   '<div class="repository-restore-anchor repository-restore-anchor--chat"><section class="repository-restore-notices"><div class="repository-restore-notice"><div>Cloning repository…<br>Pi #1<br>octocat/hello</div><button type="button">Dismiss</button></div></section></div>' +
   '<div class="layout-middle"><iframe class="pi-web-chat__frame" title="Pi Chat"></iframe></div></div></div>';
 
-function checkShortCloneClearance(doc, width, height) {
+function checkShortCloneClearance(doc, width, height, keyboardInset = 0) {
   const header = doc.querySelector('header').getBoundingClientRect();
   const clone = doc.querySelector('.repository-restore-notice').getBoundingClientRect();
   const frame = doc.querySelector('.pi-web-chat__frame').getBoundingClientRect();
-  if (clone.top - header.bottom !== 8 || clone.bottom >= frame.top || frame.height !== 200 || frame.bottom > height) {
-    throw Error(width + '×' + height + ': clone notice must clear compact Chat without shrinking it when it fits; ' +
+  if (clone.top - header.bottom !== 8 || clone.bottom >= frame.top || frame.height !== 200 || frame.bottom > height - keyboardInset) {
+    throw Error(width + '×' + height + ' (keyboard inset ' + keyboardInset + '): clone notice must clear compact Chat without shrinking it when it fits; ' +
       JSON.stringify({ headerBottom: header.bottom, cloneTop: clone.top, cloneBottom: clone.bottom,
         chatTop: frame.top, chatHeight: frame.height, chatBottom: frame.bottom }));
   }
@@ -1826,7 +1826,14 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           document.body.appendChild(viewport);
         });
         if (!viewport.contentWindow.matchMedia('(pointer: coarse)').matches) throw Error('Expected a coarse-pointer tablet');
-        (${checkShortCloneClearance.toString()})(viewport.contentDocument, 900, 360);
+        const doc = viewport.contentDocument;
+        const check = ${checkShortCloneClearance.toString()};
+        check(doc, 900, 360);
+        viewport.style.height = '400px';
+        const workspace = doc.querySelector('.layout-workspace--chat');
+        workspace.style.setProperty('--chat-keyboard-inset', '48px');
+        workspace.setAttribute('data-chat-keyboard', 'open');
+        check(doc, 900, 400, 48);
       } finally {
         viewport.remove();
       }

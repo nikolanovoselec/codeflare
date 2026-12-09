@@ -184,7 +184,7 @@
 
 @media (max-width: 600px), (pointer: coarse) {
   /* Fit the measured frame before dividing surplus between the notice and
-     the lower gutter. Leave the existing keyboard spacer in charge when open. */
+     the lower gutter. Count only the keyboard and safe area as required space. */
   .layout-workspace--chat[data-chat-compact]:not([data-chat-keyboard='open']):has(> .repository-restore-anchor--chat .repository-restore-notice)::before {
     content: none;
   }
@@ -192,6 +192,10 @@
   .layout-workspace--chat[data-chat-compact]:not([data-chat-keyboard='open']):has(> .repository-restore-anchor--chat .repository-restore-notice)::after {
     content: '';
     flex: 1 1 0;
+  }
+
+  .layout-workspace--chat[data-chat-compact][data-chat-keyboard='open']:has(> .repository-restore-anchor--chat .repository-restore-notice)::after {
+    flex: 1 0 max(var(--chat-keyboard-inset), var(--chat-keyboard-safe-area));
   }
 
   .layout-workspace--chat[data-chat-compact]:has(> .repository-restore-anchor--chat .repository-restore-notice) > .layout-middle {
