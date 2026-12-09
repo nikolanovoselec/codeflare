@@ -807,7 +807,8 @@ const Layout: Component<LayoutProps> = (props) => {
     window.open(`/api/vault/${sid}/.codeflare-bootstrap`, '_blank', 'noopener');
   };
 
-  const graphNotifications = new Map<string, { generation: number; pending?: ReturnType<typeof setTimeout>; abort: AbortController }>();
+  type GraphNotification = { generation: number; pending?: ReturnType<typeof setTimeout>; abort: AbortController; recover?: () => void };
+  const graphNotifications = new Map<string, GraphNotification>();
   const clearGraphNotification = (id: string) => {
     const request = graphNotifications.get(id);
     if (!request) return;
@@ -827,16 +828,36 @@ const Layout: Component<LayoutProps> = (props) => {
     return piWebSid() !== id || !awaitingChatStart()
       || (chatStartupReady() && piWebStatus()?.surface === 'chat' && !piWebStatus()?.startupQuestion);
   };
-  createEffect(on(() => sessionStore.sessions, () => {
-    for (const [id, request] of graphNotifications) if (!graphReady(id, request.generation)) clearGraphNotification(id);
+  createEffect(on(() => sessionStore.sessions, (sessions, previous) => {
+    for (const [id, request] of graphNotifications) {
+      if (!graphReady(id, request.generation)) { clearGraphNotification(id); continue; }
+      const current = sessions.find(session => session.id === id);
+      if (current?.workspace === 'vscode' && current.status === 'running'
+        && previous?.some(session => session.id === id && session.generation === request.generation && session.status === 'unreachable')) {
+        request.recover?.();
+      }
+    }
   }));
   const publishReadyWorkspace = (id: string) => {
     const generation = sessionStore.sessions.find(item => item.id === id)?.generation;
     if (!SESSION_ID_RE.test(id) || !generation || !Number.isSafeInteger(generation) || generation < 1 || !graphReady(id, generation)) return;
     if (graphNotifications.get(id)?.generation === generation) return;
     clearGraphNotification(id);
-    const request: { generation: number; pending?: ReturnType<typeof setTimeout>; abort: AbortController } = { generation, abort: new AbortController() };
+    const request: GraphNotification = { generation, abort: new AbortController() };
     graphNotifications.set(id, request);
+    let exhausted = false;
+    let recovered = false;
+    const retryAfterRecovery = () => {
+      if (!exhausted || !recovered || request.abort.signal.aborted || !graphReady(id, generation)) return;
+      recovered = false;
+      exhausted = false;
+      void deliver(0);
+    };
+    request.recover = () => {
+      request.recover = undefined; // Only one recovery window per readiness delivery.
+      recovered = true;
+      retryAfterRecovery();
+    };
     const deliver = async (attempt: number) => {
       if (request.abort.signal.aborted || !graphReady(id, generation)) return;
       try {
@@ -844,10 +865,16 @@ const Layout: Component<LayoutProps> = (props) => {
           method: 'POST', credentials: 'same-origin', redirect: 'manual', keepalive: true,
           headers: { 'X-Requested-With': 'XMLHttpRequest' }, signal: request.abort.signal,
         });
-        if (response.status !== 409 && response.status !== 429 && response.status < 500) return;
+        if (response.status !== 409 && response.status !== 429 && response.status < 500) {
+          request.recover = undefined;
+          return;
+        }
       } catch { /* Retry a transient transport failure without involving Open. */ }
-      if (attempt < 3 && !request.abort.signal.aborted && graphReady(id, generation)) {
-        request.pending = setTimeout(() => { void deliver(attempt + 1); }, 1000 * (2 ** attempt));
+      if (request.abort.signal.aborted || !graphReady(id, generation)) return;
+      if (attempt < 3) request.pending = setTimeout(() => { void deliver(attempt + 1); }, 1000 * (2 ** attempt));
+      else {
+        exhausted = true;
+        retryAfterRecovery();
       }
     };
     void deliver(0);

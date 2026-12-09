@@ -1,6 +1,6 @@
 // CI only: use the locked stock services and managed CLI in the isolated Node image.
 import assert from 'node:assert/strict';
-import childProcess, { spawn } from 'node:child_process';
+import childProcess, { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -13,7 +13,8 @@ import { inspect } from 'node:util';
 import { createActivityTracker } from '../../host/dist/activity-tracker.js';
 import { createPiWebProxy } from '../../host/dist/pi-web-proxy.js';
 import { createPiWebRuntime } from '../../host/dist/pi-web-runtime.js';
-import { createPiWebTranscriptHandover } from '../../host/dist/pi-web-transcript-handover.js';
+import { listenForPiWebAttention } from '../../host/dist/pi-web-attention-ingress.js';
+import { createPiWebTranscriptHandover, prepareNativeHandover } from '../../host/dist/pi-web-transcript-handover.js';
 import { PI_WEB_PORT } from '../../host/dist/pi-web-services.js';
 
 const [, , mode, ...extraArgs] = process.argv;
@@ -241,7 +242,8 @@ async function qualify(ambiguous, triageOnly = false) {
   const chat = () => json(join(runtimeDir, 'chat.json'));
   const terminal = () => json(join(runtimeDir, 'terminal.json'));
   Object.assign(process.env, { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), PI_CODING_AGENT_DIR: agentDir, CODEFLARE_RUNTIME_ROOT: runtimeRoot,
-    CODEFLARE_PI_GENERATION: String(generation), CODEFLARE_PI_SURFACE: 'chat', SESSION_ID: sessionId });
+    CODEFLARE_PI_GENERATION: String(generation), CODEFLARE_PI_SURFACE: 'chat', SESSION_ID: sessionId,
+    SESSION_MODE: mode === 'handoff' ? 'advanced' : 'standard' });
 
   const calls = [];
   let seedHadImage = false;
@@ -317,6 +319,9 @@ async function qualify(ambiguous, triageOnly = false) {
   });
   let startupEvents;
   let qualificationFailure;
+  let handoverSocket;
+  let handover;
+  let nativeBaseline;
   const occupiedGateway = createServer((_req, res) => res.writeHead(503).end());
   const startupLogs = [];
   const info = console.info;
@@ -355,6 +360,20 @@ async function qualify(ambiguous, triageOnly = false) {
     }
     mkdirSync(cwd);
     mkdirSync(extensions, { recursive: true });
+    if (mode === 'handoff') {
+      mkdirSync(runtimeRoot, { recursive: true, mode: 0o700 });
+      const modulePath = '/opt/codeflare/pi-agent/extensions/session-handover.ts';
+      const sessionDir = join(agentDir, 'sessions', `--${cwd.slice(1).replace(/[/:]/g, '-')}--`);
+      handover = createPiWebTranscriptHandover(runtime, prepareNativeHandover(sessionDir, cwd, modulePath),
+        () => assert.fail('the fixture declines all handover offers'));
+      handoverSocket = listenForPiWebAttention(join(runtimeRoot, 'pi-web-attention.sock'), () => undefined, () => {},
+        async (request, peer) => {
+          const response = await handover.request(request, peer);
+          if (peer && request.op === 'next-clone' && response) nativeBaseline = { instance: request.writer.instance, oldest: response.oldest };
+          return response;
+        });
+      await once(handoverSocket, 'listening');
+    }
     const modelOrigin = await listen(modelServer);
     const advisorPackage = '/opt/codeflare/npm-tools/node_modules/@juicesharp/rpiv-advisor';
     const advisorModels = Array.from({ length: 26 }, (_, index) => ({ id: `advisor-fixture-${index}`, name: 'Shared display name', reasoning: true }));
@@ -1440,6 +1459,45 @@ export default function (pi) {
       assert.ok(!readFileSync(path, 'utf8').includes(secret), 'the transcript must not contain the value');
     }
 
+    async function qualifySelectedChatHandover() {
+      const { instance: selectedInstance, leaf } = chat();
+      const saved = readFileSync(path, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line));
+      const entries = new Map(saved.slice(1).map(row => [row.id, row]));
+      let opening = Infinity;
+      for (let row = entries.get(leaf); row; row = entries.get(row.parentId)) {
+        if (row.type === 'message' && ['user', 'assistant'].includes(row.message.role)) {
+          opening = Math.min(opening, Date.parse(row.timestamp));
+        }
+      }
+      assert.ok(Number.isFinite(opening));
+      const observed = await until('selected native Chat writer checks the handover mailbox before input', () =>
+        nativeBaseline?.instance === selectedInstance ? nativeBaseline : undefined);
+      assert.equal(observed.oldest, new Date(opening).toISOString());
+      const addClone = (label, timestamp) => {
+        const repo = join(cwd, label);
+        mkdirSync(join(repo, 'transcript'), { recursive: true });
+        const iso = new Date(timestamp).toISOString();
+        const remote = [{ ...saved[0], timestamp: iso }, { type: 'message', timestamp: iso, id: randomUUID(), parentId: null,
+          message: { role: 'user', content: 'Synthetic Git handover candidate', timestamp } }];
+        writeFileSync(join(repo, 'transcript', basename(path)), remote.map(row => JSON.stringify(row)).join('\n') + '\n');
+        const git = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'pipe', timeout: 5000 });
+        git('init', '--template=');
+        git('add', '--', 'transcript');
+        git('-c', 'user.name=Handover Fixture', '-c', 'user.email=fixture@example.test', '-c', 'commit.gpgsign=false', 'commit', '-m', 'fixture');
+        handover.enqueue(repo);
+        return repo;
+      };
+      // Neither committed candidate shares a message ID. The older one must
+      // not open a dialog; the newer control proves that the mailbox was read.
+      addClone('older-handover', opening - 60_000);
+      const newer = addClone('newer-handover', opening + 60_000);
+      const dialog = await until('selected Chat only offers the newer shared history', async () =>
+        (await api(`${ref}/status?${query}`)).pendingDialogs?.find(item => item.title.startsWith('Replace the local transcript')));
+      assert.equal(dialog.title, `Replace the local transcript with the version from ${newer} and resume it?`);
+      assert.deepEqual(dialog.options, ['No', 'Yes']);
+      assert.equal((await api(`${ref}/dialogs/answer`, 200, { cwd, dialogId: dialog.dialogId, value: 'No' })).result, 'closed');
+    }
+
     async function qualifyHistory() {
       const original = activeApp;
       const staleEvents = connectEvents();
@@ -1555,17 +1613,7 @@ export default function (pi) {
       assert.equal(historical.status.sessionId, id);
       assert.ok(historical.page.messages.some(message => text(message.content) === reply));
       await until('selected history commits', () => runtime.ready);
-      const handover = createPiWebTranscriptHandover(runtime, () => assert.fail('baseline read cannot prepare a replacement'),
-        () => assert.fail('baseline read cannot start a replacement'));
-      const { pid, instance } = chat();
-      const writer = { generation, id, instance };
-      const saved = readFileSync(path, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line));
-      const openedOldest = saved.find(row => row.type === 'message' && row.message.role === 'user').timestamp;
-      const stamp = await handover.request({ op: 'next-clone', writer, openedOldest }, pid);
-      assert.equal(stamp.oldest, openedOldest, 'genuine saved Chat selection admits its opening baseline');
-      const newer = new Date(Date.parse(openedOldest) + 60_000).toISOString();
-      const later = await handover.request({ op: 'next-clone', writer, openedOldest: newer }, pid);
-      assert.equal(later.oldest, openedOldest, 'later prompts must not replace the opening baseline');
+      await qualifySelectedChatHandover();
       assert.equal((await health()).activeSessions, 1);
       assert.equal(readFileSync(bindingFile, 'utf8'), `${id}\n`);
       assert.deepEqual(calls, expectedCalls, 'neither passive reads nor stale work replay a prompt');
@@ -1959,7 +2007,8 @@ export default function (pi) {
     writeFileSync(nativeResume, '');
     const retire = proxy.close();
     try {
-      await Promise.all([retire, close(server), close(modelServer), close(occupiedGateway)]).catch(error => {
+      await Promise.all([retire, close(server), close(modelServer), close(occupiedGateway),
+        handoverSocket && new Promise(resolve => handoverSocket.close(resolve))]).catch(error => {
         if (qualificationFailure && qualificationFailure !== error) {
           throw new AggregateError([qualificationFailure, error], 'Host handoff and cleanup both failed');
         }

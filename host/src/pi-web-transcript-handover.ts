@@ -47,11 +47,11 @@ export function createCloneHandoverInbox(cwd: string) {
 
 /** Private in-memory delivery; a queued path is never authority to switch. */
 export function createPiWebTranscriptHandover(
-  runtime: Pick<PiWebRuntime, 'cwd' | 'verifyNativeHandoverWriter' | 'permitsHandoverBaseline' | 'rebindNativeTranscript'>,
+  runtime: Pick<PiWebRuntime, 'cwd' | 'verifyNativeHandoverWriter' | 'nativeHandoverOpening' | 'rebindNativeTranscript'>,
   prepare: Prepare, failed: () => void,
 ) {
   const inbox = createCloneHandoverInbox(runtime.cwd);
-  let baseline: { id: string; oldest?: string } | undefined;
+  let baseline: { key: string; id: string; oldest?: string } | undefined;
   let offer: { token: string; source: Source; peer: number; expires: number; install: Installer } | undefined;
   return {
     enqueue: inbox.enqueue,
@@ -60,13 +60,14 @@ export function createPiWebTranscriptHandover(
       const input = value as Partial<Clone> & { op?: unknown; writer?: unknown; openedOldest?: unknown; token?: unknown };
       const source = writer(input.writer);
       if (!source) return;
-      runtime.verifyNativeHandoverWriter(source, peer);
+      const surface = runtime.verifyNativeHandoverWriter(source, peer);
       if (input.op === 'next-clone') {
-        if (baseline?.id !== source.id) {
+        const opening = runtime.nativeHandoverOpening(surface);
+        if (baseline?.key !== opening.key || baseline.id !== source.id) {
           const oldest = input.openedOldest;
-          baseline = { id: source.id };
+          baseline = { key: opening.key, id: source.id };
           if (typeof oldest === 'string' && oldest.length <= 30 && Number.isFinite(Date.parse(oldest))
-            && runtime.permitsHandoverBaseline(source)) baseline.oldest = oldest;
+            && opening.capture) baseline.oldest = oldest;
         }
         return { path: inbox.take(), oldest: baseline.oldest };
       }

@@ -2570,19 +2570,34 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       } finally { open.mockRestore(); }
     });
 
-    it('queues graph publication without opening an unreachable but ready IDE', () => {
+    it('rearms exhausted readiness delivery when an openable IDE recovers in the same generation', async () => {
+      vi.useFakeTimers();
       const id = 'abcdef0123456789';
       mockSessions = [createMockSession({ id, workspace: 'vscode', status: 'unreachable', generation: 7, editorReady: true })];
       mockActiveSessionId = id;
       mockPreferences = { sessionMode: 'advanced' };
-      const notify = vi.fn(() => Promise.resolve(new Response(null, { status: 204 })));
+      const notify = vi.fn(async () => new Response(null, { status: mockSessions[0].status === 'running' ? 204 : 409 }));
       vi.stubGlobal('fetch', async (url: string) => url.endsWith('/workspace-ready?generation=7') ? notify() : Response.json({}));
       const open = vi.spyOn(window, 'open');
+      const status = (value: 'unreachable' | 'running') => {
+        mockSessions = [{ ...mockSessions[0], status: value }];
+        bumpSessionStoreVersion();
+      };
       try {
         render(() => <Layout />);
         expect(notify).toHaveBeenCalledOnce();
+        await vi.advanceTimersByTimeAsync(8000);
+        expect(notify).toHaveBeenCalledTimes(4);
+        status('running');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(notify).toHaveBeenCalledTimes(5);
+        status('unreachable');
+        await vi.advanceTimersByTimeAsync(0);
+        status('running');
+        await vi.advanceTimersByTimeAsync(8000);
+        expect(notify).toHaveBeenCalledTimes(5);
         expect(open).not.toHaveBeenCalled();
-      } finally { open.mockRestore(); }
+      } finally { open.mockRestore(); vi.useRealTimers(); }
     });
 
     it('retries a transient ready notification without opening the IDE and stops on generation change', async () => {

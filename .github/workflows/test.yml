@@ -1200,24 +1200,34 @@ jobs:
           set -euo pipefail
           node_image=$(awk '$1 == "FROM" && NF == 2 && $2 ~ /^mirror[.]gcr[.]io\/library\/node:/ { print $2 }' Dockerfile)
           [[ "$node_image" =~ ^mirror\.gcr\.io/library/node:[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]]
+          # Only the existing handoff lane uses real Git blobs and Unix peer credentials.
+          qualification_image="$node_image"
+          if [[ "$PI_WEB_LANE" == handoff ]]; then
+            qualification_image="pi-web-handoff:${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            docker build --tag "$qualification_image" - <<DOCKERFILE
+          FROM $node_image
+          RUN apt-get update && apt-get install -y --no-install-recommends git python3 && rm -rf /var/lib/apt/lists/*
+          DOCKERFILE
+          fi
           # Transpile, do not bundle: production relative .js imports remain usable by other smoke modules.
           host_dist=$(mktemp -d "$RUNNER_TEMP/pi-web-host.XXXXXXXX")
           chmod 0755 "$host_dist" # Readable by the container without DAC override.
           node_modules/.bin/esbuild host/src/activity-tracker.ts host/src/pi-web-handoff.ts host/src/pi-web-proxy.ts \
-            host/src/pi-web-runtime.ts host/src/pi-web-services.ts host/src/pi-web-transcript-handover.ts \
+            host/src/pi-web-runtime.ts host/src/pi-web-services.ts host/src/pi-web-transcript-handover.ts host/src/pi-web-attention-ingress.ts \
             --format=esm --target=es2022 --outdir="$host_dist"
           docker run --rm --init --network=none --cap-drop=ALL --security-opt=no-new-privileges \
             --env PI_OFFLINE=1 --env PI_SKIP_VERSION_CHECK=1 --env PI_WEB_LANE \
             --mount "type=bind,src=$GITHUB_WORKSPACE/image/pi-web,dst=/qualification/pi-web,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/agents/pi/node_modules,dst=/opt/codeflare/npm-tools/node_modules,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/npm-tools/package.json,dst=/opt/codeflare/npm-tools/package.json,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/agents/pi/extensions,dst=/opt/codeflare/pi-agent/extensions,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE/scripts/ci,dst=/qualification/scripts/ci,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE/entrypoint.sh,dst=/qualification/entrypoint.sh,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/agents/pi/extensions/00-mcp-adapter-config.ts,dst=/qualification/00-mcp-adapter-config.ts,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE/host/__fixtures__/pi-mcp-extension-server.mjs,dst=/qualification/pi-mcp-extension-server.mjs,readonly" \
             --mount "type=bind,src=$GITHUB_WORKSPACE/image/pi-web/node_modules/ws,dst=/qualification/host/node_modules/ws,readonly" \
             --mount "type=bind,src=$host_dist,dst=/qualification/host/dist,readonly" \
-            "$node_image" sh -euc '
+            "$qualification_image" sh -euc '
               # Exercise file preservation on the disposable container filesystem.
               mkdir -p /opt/codeflare/pi-web
               cp -R /qualification/pi-web/. /opt/codeflare/pi-web/

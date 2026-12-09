@@ -40,6 +40,34 @@ test('Vibe attention admits fixed signals only for the current writable conversa
   }
 });
 
+test('a genuine reopen of A gets a new baseline even when B never reports', async t => {
+  const cwd = await mkdtemp(join(tmpdir(), 'cf-handover-baseline-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  let opening = 'first-A';
+  let admitsBaseline = true;
+  let current = { generation: 1, id: 'pi-A', instance: '07c848ab-44f2-4e16-bc21-3a4b9b81a2bf' };
+  const handover = createPiWebTranscriptHandover({ cwd, verifyNativeHandoverWriter: source => {
+    assert.deepEqual(source, current);
+    return 'chat';
+  }, nativeHandoverOpening: () => ({ key: opening, capture: admitsBaseline }) }, () => assert.fail('unexpected offer'), () => assert.fail('unexpected switch'));
+  const observe = oldest => handover.request({ op: 'next-clone', writer: current, openedOldest: oldest }, process.pid);
+  const first = '2026-12-09T08:00:00.000Z';
+  const reopened = '2026-12-09T09:00:00.000Z';
+  const later = '2026-12-09T10:00:00.000Z';
+  assert.equal((await observe(first)).oldest, first);
+  opening = 'B';
+  current = { ...current, id: 'pi-B' };
+  opening = 'second-A';
+  current = { ...current, id: 'pi-A', instance: '22063fb2-5168-43b6-afa3-119e3a8179e9' };
+  assert.equal((await observe(reopened)).oldest, reopened);
+  assert.equal((await observe(later)).oldest, reopened);
+  admitsBaseline = false;
+  current = { ...current, instance: '20cc7d52-2635-4fad-9d8f-da5b8f5af67d' };
+  assert.equal((await observe(later)).oldest, reopened, 'alternate surface keeps the native-open baseline');
+  opening = 'third-A';
+  assert.equal((await observe(later)).oldest, undefined, 'an unobserved native open is never reconstructed from another surface');
+});
+
 test('Git handover offers only to a current writer and consumes consent before the existing switch', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'cf-handover-ingress-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -55,7 +83,7 @@ test('Git handover offers only to a current writer and consumes consent before t
   };
   let prepared, installAfterRelease, installed = false;
   const runtime = {
-    cwd, verifyNativeHandoverWriter: verify, permitsHandoverBaseline: () => true,
+    cwd, verifyNativeHandoverWriter: verify, nativeHandoverOpening: () => ({ key: 'initial', capture: true }),
     async rebindNativeTranscript(source, install) {
       verify(source);
       installAfterRelease = install;

@@ -128,7 +128,8 @@ export function createPiWebRuntime(options: {
   let legacyHerdr = false;
   let releaseReceipt: NativeReceipt | undefined;
   let firstChatRequest: string | undefined;
-  let nativeChatOpenRequest: string | undefined;
+  let nativeOpenRequest: string | undefined;
+  let handoverOpeningKey = 'initial-terminal';
   let stopDeadline = 0;
   let webRequestUnconfirmed = false;
   let closing: Promise<void> | undefined;
@@ -463,6 +464,11 @@ export function createPiWebRuntime(options: {
     // its branch until all admitted answers and reads have actually drained.
     onChange: state => {
       publish(state.phase === 'releasing' && state.surface === 'chat' ? { ...state, phase: 'stopping' } : state);
+      // Surface attachment preserves the last genuine opening, even if it never polled.
+      if (state.phase === 'complete' && state.surface && state.requestId
+        && (state.requestId === firstChatRequest || state.requestId === nativeOpenRequest)) {
+        handoverOpeningKey = state.requestId;
+      }
       if (state.phase === 'releasing' && state.surface === 'chat') revokeAttachment?.();
     },
     async terminateChat() {
@@ -637,7 +643,7 @@ export function createPiWebRuntime(options: {
     // away without cancelling an accepted transaction; the parent observes it.
     void handoff.rebindChat({ generation, requestId }, async () => {
       const target = selected ?? await seedChat();
-      nativeChatOpenRequest = requestId;
+      nativeOpenRequest = requestId;
       return target;
     }).catch(() => { rejected = true; });
     await Promise.resolve();
@@ -674,12 +680,10 @@ export function createPiWebRuntime(options: {
     return surface;
   }
 
-  function permitsHandoverBaseline(source: { generation: number; id: string; instance: string }): boolean {
-    const surface = verifyNativeHandoverWriter(source);
+  function nativeHandoverOpening(surface: PiSurface) {
     const state = handoff.status();
-    return (surface === 'terminal' && terminalTicket === 'initial')
-      || (surface === 'chat' && (state.requestId === firstChatRequest || state.requestId === nativeChatOpenRequest))
-      || state.rebindTerminal === true;
+    return { key: handoverOpeningKey, capture: state.requestId === handoverOpeningKey
+      || (surface === 'terminal' && terminalTicket === 'initial' && handoverOpeningKey === 'initial-terminal') };
   }
 
   /** Called by private Host composition only after a manual consent for this native writer. */
@@ -690,7 +694,7 @@ export function createPiWebRuntime(options: {
     return rebind({ generation, requestId }, async () => {
       const target = await candidate();
       if (exactSaved(target.id).path !== target.path || target.cwd !== cwd) throw new Error('Pi handover target is unavailable');
-      if (surface === 'chat') nativeChatOpenRequest = requestId;
+      nativeOpenRequest = requestId;
       return target;
     });
   }
@@ -816,7 +820,7 @@ export function createPiWebRuntime(options: {
     chatIntent,
     rebindNativeTranscript,
     verifyNativeHandoverWriter,
-    permitsHandoverBaseline,
+    nativeHandoverOpening,
     get ready() { return chatReady && !closed; },
     get opening() { return chatUrl !== undefined && !chatReady && !closed; },
     get chatStartupSignal() { return chatStartup?.signal; },
