@@ -1,10 +1,12 @@
 ---
 name: pr-workflow
-description: Create a pull request with review, REQ backlinks, push, and CI handoff.
-version: 3.1.1
+description: Manage pull requests, review and CI, and Advanced Pi session handover or delegation before Git pushes.
+version: 3.1.2
 ---
 
 # Pull Request Workflow in Pi
+
+For an Advanced Pi managed push without a PR, including a new repository in Ship, follow only [session handover preparation](#session-handover-before-a-push-advanced-pi-only) before the push. Do not create a PR just to run the preflight.
 
 Use this when the user asks to create or materially rewrite a pull request. Before drafting every pull request, on any source or base branch, read [`references/pull-request-authoring.md`](references/pull-request-authoring.md) and follow its canonical shape.
 
@@ -74,7 +76,7 @@ When enabled, or when the user explicitly asks for one-time inclusion, use the f
 2. Call `transcript_trim` with `operation: request`. Use the returned active session ID and file, not a guessed or most-recent file. An `already-compliant` result needs no cut. Otherwise follow the existing controller-issued background request unchanged and wait for a verified `trimmed` result. `scheduled` and `verification-pending` are not success. Do not manually trim, redact, rewrite, or export alternative transcript bytes.
 3. Copy the exact persisted JSONL to `transcript/` with its original filename. Stage only the intended files. When the filename changes, remove the prior tracked handover file in the same commit, so there is exactly one tracked transcript. Do not remove the live session file or the config. Verify the staged blob matches the authorized source bytes and is no larger than 25,000,000 bytes. If it grew beyond that limit, resume the stock trim flow before publishing.
 
-Before every managed push, audit every outgoing commit for the actual destination and ref, including after a failed push. Resolve the destination's current refs, not just a local tracking guess, and inspect transcript additions or changes in each outgoing commit, including merges. A final-tree diff alone misses earlier blobs. When inclusion is authorized, only the approved exact original-name blob and its intended cleanup may be sent. Otherwise no unauthorized transcript update may be sent. A later deletion does not remove a blob from earlier outgoing history. Leave unrelated commits intact; if the history cannot be made safe without rewriting work, stop and ask before rewriting or sending it. Leave raw terminal Git and the post-push review stop unchanged.
+Before every managed push, audit every outgoing commit for the actual destination and ref, including after a failed push. Resolve the destination's current refs, not just a local tracking guess, and inspect transcript additions or changes in each outgoing commit, including merges. For a confirmed empty remote, inspect the entire history reachable from the ref being pushed. A final-tree diff alone misses earlier blobs. When inclusion is authorized, only the approved exact original-name blob and its intended cleanup may be sent. Otherwise no unauthorized transcript update may be sent. A later deletion does not remove a blob from earlier outgoing history. Leave unrelated commits intact; if the history cannot be made safe without rewriting work, stop and ask before rewriting or sending it. Leave raw terminal Git and the post-push review stop unchanged.
 
 ## Body contract
 

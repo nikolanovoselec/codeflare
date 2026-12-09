@@ -1719,7 +1719,7 @@ Read existing completed report/packet/launch evidence first. For an explicitly a
 
 ### Verify Git session handover publication
 
-Use an authorized disposable repository and a synthetic Advanced Pi root transcript. With no `transcript/config.json`, confirm No appears first. Answer Yes and No in separate fixtures. Verify the choice is committed once, repeat pushes do not prompt, and a one-time inclusion leaves the disabled setting unchanged. A lineage-bearing child is refused by stock trim and is not published.
+Use an authorized disposable repository and a synthetic Advanced Pi root transcript. With no `transcript/config.json`, confirm No appears first. Also run Ship with an authorized private GitHub destination and approved live delivery. Before the first push to the empty remote, verify `capability` finds `pr-workflow` for “session handover delegation” and Ship asks without requiring a PR. Choose No; verify the first remote ref contains the disabled decision and no transcript. Complete the other consent cases with synthetic transcripts: answer Yes and No in separate fixtures. Verify the choice is committed once, repeat pushes do not prompt, and a one-time inclusion leaves the disabled setting unchanged. A lineage-bearing child is refused by stock trim and is not published.
 
 For the ownership control, record the bytes of a disposable owner's root transcript that needs trimming. Request handover of that file from a different Pi session. Record refusal or the active session ID and file returned by stock trim. Verify that no trim request targets the foreign transcript and its publication is refused. Compare the owner's transcript bytes and the remote ref with their original values. Run this separately from the child-lineage refusal.
 
