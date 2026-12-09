@@ -1321,17 +1321,24 @@ writeFileSync(join(root, 'prepared'), version);
     const deduplicate = job.steps.find(step => step.name === 'Skip if a branch for this bump already exists')!;
     const archiveName = 'narumitw-pi-plan-mode-0.62.0.tgz';
     const archive = readFileSync(join(REPO, 'host/__fixtures__', archiveName));
+    const goalVersion = '0.55.13';
+    const goalCandidate = '0.55.14';
+    const goalArchive = `narumitw-pi-goal-${goalVersion}.tgz`;
+    const goalLockPath = 'preseed/agents/pi/package-lock.json';
+    const goalInstallPath = 'preseed/agents/pi/node_modules/@narumitw/pi-goal/package.json';
     const uploaded = new Map<string, Buffer>();
-    const scenarios = ['policy', 'load', 'plan success', 'none', 'missing', 'mismatch', 'goal no candidate', 'goal branch exists'];
+    const scenarios = ['policy', 'load', 'plan success', 'none', 'missing', 'mismatch',
+      'goal no candidate', 'goal branch exists', 'goal lock mismatch'];
     const legs = scenarios.map((failure, index) => {
       const goalSkip = failure.startsWith('goal ');
+      const goalMismatch = failure === 'goal lock mismatch';
       const pkg = goalSkip ? '@narumitw/pi-goal' : failure === 'none' ? 'pi-web-access' : '@narumitw/pi-plan-mode';
       const cwd = mkdtempSync(join(work, 'plan-mode-publication-'));
       for (const dir of ['bin', 'preseed/agents/pi', 'preseed/npm-tools', 'host/__fixtures__', 'host/__tests__', 'scripts/ci', 'src/lib']) {
         mkdirSync(join(cwd, dir), { recursive: true });
       }
       for (const path of ['preseed/agents/pi/package.json', 'preseed/npm-tools/package.json']) {
-        writeFileSync(join(cwd, path), JSON.stringify({ dependencies: { [pkg]: '0.61.0' } }));
+        writeFileSync(join(cwd, path), JSON.stringify({ dependencies: { [pkg]: goalSkip ? goalVersion : '0.61.0' } }));
       }
       for (const path of ['entrypoint.sh', 'host/__tests__/pi-settings-packages.test.js']) writeFileSync(join(cwd, path), '');
       copyFileSync(join(REPO, 'Dockerfile'), join(cwd, 'Dockerfile'));
@@ -1341,6 +1348,15 @@ writeFileSync(join(root, 'prepared'), version);
           version: '0.62.0', integrity: `sha512-${createHash('sha512').update(archive).digest('base64')}`,
         },
       } }));
+      if (goalSkip) {
+        const locked = JSON.parse(readFileSync(join(REPO, goalLockPath), 'utf8')).packages[`node_modules/${pkg}`];
+        expect(locked.version).toBe(goalVersion);
+        writeFileSync(join(cwd, goalLockPath), JSON.stringify({ packages: {
+          [`node_modules/${pkg}`]: { ...locked, version: goalMismatch ? '0.55.12' : locked.version },
+        } }));
+        copyFileSync(join(REPO, 'host/__fixtures__', goalArchive), join(cwd, 'host/__fixtures__', goalArchive));
+        copyFileSync(join(REPO, 'scripts/patch-pi-goal-review-control.mjs'), join(cwd, 'scripts/patch-pi-goal-review-control.mjs'));
+      }
       writeFileSync(join(cwd, 'preseed/npm-tools/package-lock.json'), '{}');
       writeFileSync(join(cwd, 'scripts/regenerate-npm-package-lock.mjs'), '');
       writeFileSync(join(cwd, 'scripts/generate-agent-seed.mjs'), '');
@@ -1358,11 +1374,6 @@ case "\${1:-}" in
   --test) check=policy; [ "$PLAN_MODE_CANDIDATE" = "$LAT" ] ;;
   scripts/verify-pi-lockstep.mjs) check=load ;;
   scripts/patch-pi-plan-mode-tool-policy.mjs) exit 0 ;;
-  scripts/patch-pi-goal-review-control.mjs)
-    [ "$2" = "$CUR" ]
-    [ "$("$REAL_NODE" -p 'require("./preseed/agents/pi/package.json").dependencies["@narumitw/pi-goal"]')" = "$CUR" ]
-    echo goal >> "$EVIDENCE"
-    exit 0 ;;
   *) exec "$REAL_NODE" "$@" ;;
 esac
 printf '%s\\n' "$check" >> "$EVIDENCE"
@@ -1376,17 +1387,37 @@ case " $* " in *" --cap-drop=ALL "*" --user 1000:1000 "*) ;; *) exit 98 ;; esac
 printf '%s\\n' "\${!#}" | grep -Eq '^[[:space:]]*bash scripts/ci/qualify-pi-extension[.]sh[[:space:]]*$'
 bash scripts/ci/qualify-pi-extension.sh
 `);
-      shim('npm', 'exit 0');
+      // Model only the install boundary; the real transform runs on these archive bytes.
+      shim('npm', goalSkip ? `
+[ "$1" = ci ]
+[ "$PWD" != "$GITHUB_WORKSPACE" ] || exit 0
+[ "$PWD" = "$GITHUB_WORKSPACE/preseed/agents/pi" ]
+exec "$REAL_NODE" --input-type=module <<'NODE'
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync } from 'node:fs';
+const name = '@narumitw/pi-goal';
+const locked = JSON.parse(readFileSync('package-lock.json', 'utf8')).packages['node_modules/' + name];
+const pinned = JSON.parse(readFileSync('package.json', 'utf8')).dependencies[name];
+if (locked?.version !== pinned) throw Error('Goal lock version does not match the manifest');
+const archive = '../../../host/__fixtures__/narumitw-pi-goal-' + locked.version + '.tgz';
+const integrity = 'sha512-' + createHash('sha512').update(readFileSync(archive)).digest('base64');
+if (locked.integrity !== integrity) throw Error('Goal archive does not match the lock integrity');
+const target = 'node_modules/' + name;
+mkdirSync(target, { recursive: true });
+execFileSync('tar', ['-xzf', archive, '-C', target, '--strip-components=1']);
+NODE
+` : 'exit 0');
       shim('git', `case "$1" in
   push) test "$GH_TOKEN" = synthetic; echo push >> "$EVIDENCE" ;;
-  ls-remote) [ "$FAILURE" = 'goal branch exists' ] && [ "\${!#}" = 'bump/pi-ext-narumitw-pi-goal-0.62.0' ] ;;
+  ls-remote) [ "$FAILURE" = 'goal branch exists' ] && [ "\${!#}" = 'bump/pi-ext-narumitw-pi-goal-${goalCandidate}' ] ;;
   rev-parse) echo test-base ;;
 esac`);
       shim('gh', 'test "$GH_TOKEN" = synthetic; echo pr >> "$EVIDENCE"');
       const output = join(cwd, 'outputs');
       const env = { ...process.env, PATH: `${join(cwd, 'bin')}:${process.env.PATH ?? ''}`,
         REAL_NODE: process.execPath, EVIDENCE: evidence, FAILURE: failure, PKG: pkg, GITHUB_WORKSPACE: cwd,
-        CUR: '0.61.0', LAT: '0.62.0', GITHUB_REPOSITORY: 'owner/repo', RUNNER_TEMP: cwd,
+        CUR: goalSkip ? goalVersion : '0.61.0', LAT: goalSkip ? goalCandidate : '0.62.0', GITHUB_REPOSITORY: 'owner/repo', RUNNER_TEMP: cwd,
         GITHUB_OUTPUT: output, SKIP: String(goalSkip), GH_TOKEN: '',
       };
       const run = (script: string, extra = {}) => spawnSync('bash', ['-e', '-c', script], {
@@ -1416,7 +1447,9 @@ esac`);
           uploaded.set(artifactName(step, index), readFileSync(receipt));
         } else {
           const result = run(step.run!, goalSkip && step.name === 'Qualify candidate in isolated container' ? { LAT: env.CUR } : {});
-          const failsGate = step.name === 'Qualify candidate in isolated container' && ['policy', 'load'].includes(failure);
+          const failsGate = step.name === 'Qualify candidate in isolated container'
+            && (goalMismatch || ['policy', 'load'].includes(failure));
+          if (goalMismatch && failsGate) expect(result.stderr).toContain('Goal lock version does not match the manifest');
           expect(result.status, result.stderr).toBe(failsGate ? 1 : 0);
           succeeded = result.status === 0;
         }
@@ -1425,6 +1458,11 @@ esac`);
       if (goalSkip) {
         expect(JSON.parse(readFileSync(receipt, 'utf8'))).toEqual({ package: pkg, base: 'test-base', skip: true });
         expect(manifests.map(path => readFileSync(join(cwd, path)))).toEqual(originals);
+        const installed = join(cwd, goalInstallPath);
+        if (goalMismatch) expect(existsSync(installed)).toBe(false);
+        else expect(JSON.parse(readFileSync(installed, 'utf8'))).toMatchObject({
+          name: pkg, version: goalVersion, pi: { extensions: ['./src/index.ts'] },
+        });
       }
       return { cwd, receipt, failure, index, succeeded, run, manifests, originals, output, evidence, goalSkip };
     });
@@ -1452,7 +1490,7 @@ esac`);
       if (failure === 'mismatch') writeFileSync(join(cwd, 'preseed/npm-tools/package-lock.json'), '{"unexpected":true}');
       const prepared = run(reconstruct!.run!);
       const ready = failure === 'none' || failure === 'plan success';
-      expect(prepared.status, prepared.stderr).toBe(ready || goalSkip ? 0 : 1);
+      expect(prepared.status, prepared.stderr).toBe(ready || (goalSkip && failure !== 'goal lock mismatch') ? 0 : 1);
       const readiness = existsSync(output) ? readFileSync(output, 'utf8') : '';
       expect(readiness.includes('ready=true\n')).toBe(ready);
       if (readiness.includes('ready=true\n')) {
@@ -1464,7 +1502,7 @@ esac`);
           expect(result.status, result.stderr).toBe(0);
         }
       }
-      expect(readFileSync(evidence, 'utf8').trim().split('\n')).toEqual(goalSkip ? ['goal'] : failure === 'policy'
+      expect(readFileSync(evidence, 'utf8').trim().split('\n').filter(Boolean)).toEqual(goalSkip ? [] : failure === 'policy'
         ? ['policy'] : failure === 'none' ? ['push', 'pr']
           : failure === 'plan success' ? ['policy', 'load', 'push', 'pr'] : ['policy', 'load']);
     }
