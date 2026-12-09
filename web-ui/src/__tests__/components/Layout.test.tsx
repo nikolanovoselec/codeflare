@@ -2119,6 +2119,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     ['denied', /didn’t grant access/i],
     ['expired', /authorization.*expired/i],
     ['unavailable', /Cloudflare Connect is unavailable/i],
+    ['provider-unavailable', /Cloudflare is temporarily unavailable.*try again later/i],
   ] as const)('REQ-AGENT-239: tells the returning user why Cloudflare Connect failed (%s)', async (outcome, reason) => {
     navigationRendering.realSettingsPanel = true;
     appAuth.getUser.mockResolvedValue({ email: 'owner@example.com', role: 'user', authenticated: true, enterpriseMode: true });

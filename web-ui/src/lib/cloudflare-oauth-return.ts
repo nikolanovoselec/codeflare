@@ -5,6 +5,7 @@ const failureMessages = {
   denied: 'Cloudflare didn’t grant access. If you didn’t cancel, check your access in Cloudflare and try again.',
   expired: 'The Cloudflare authorization request expired or is no longer valid. Start a new connection and try again.',
   unavailable: 'Cloudflare Connect is unavailable. Ask your admin to check the integration configuration.',
+  'provider-unavailable': 'Cloudflare is temporarily unavailable. Try again later.',
   error: 'Cloudflare authorization could not be completed. Try again.',
 } as const;
 
@@ -12,7 +13,7 @@ type CloudflareFailure = keyof typeof failureMessages;
 export type CloudflareReturnOutcome = 'select-account' | CloudflareFailure;
 
 function isCloudflareFailure(value: string): value is CloudflareFailure {
-  return Object.hasOwn(failureMessages, value);
+  return Object.prototype.hasOwnProperty.call(failureMessages, value);
 }
 
 export function parseCloudflareReturn(value: string | null): CloudflareReturnOutcome | undefined {

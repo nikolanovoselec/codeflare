@@ -182,6 +182,28 @@
   }
 }
 
+@media (max-width: 600px), (pointer: coarse) and (max-width: 640px) {
+  /* Share the spare space above and below compact Chat. Only take more of
+     the top gutter when the notice would otherwise overlap the composer. */
+  .layout-workspace--chat[data-chat-compact]:has(> .repository-restore-anchor--chat .repository-restore-notice)::after {
+    content: '';
+    flex: 1 1 0;
+  }
+
+  .layout-workspace--chat[data-chat-compact] > .repository-restore-anchor--chat:has(.repository-restore-notice) {
+    flex: 1 1 0;
+    min-block-size: min-content;
+  }
+
+  .layout-workspace--chat[data-chat-compact] .repository-restore-anchor--chat .repository-restore-notices:has(.repository-restore-notice) {
+    position: relative;
+    inset: auto;
+    inline-size: auto;
+    margin-inline: max(0.75rem, env(safe-area-inset-left)) max(0.75rem, env(safe-area-inset-right));
+    padding-block: 0.5rem;
+  }
+}
+
 .pi-web-controls {
   display: flex;
   align-items: center;

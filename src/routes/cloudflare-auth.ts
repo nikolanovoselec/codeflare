@@ -26,6 +26,12 @@ import {
 
 const logger = createLogger('cloudflare-auth');
 
+function providerFailureOutcome(code: string | undefined) {
+  if (code === 'invalid_scope') return 'invalid-scope';
+  if (code === 'temporarily_unavailable') return 'provider-unavailable';
+  return 'error';
+}
+
 const app = new Hono<{ Bindings: Env; Variables: { requestId?: string } }>();
 
 /** Rate limit the callback to prevent token-endpoint exhaustion (10 req/min per IP). */
@@ -44,8 +50,7 @@ app.get('/connect/callback', callbackRateLimiter, async (c) => {
   const providerError = url.searchParams.get('error');
   if (providerError) {
     // Never reflect provider text, authorization codes, or state on this early return.
-    const outcome = providerError === 'invalid_scope' ? 'invalid-scope'
-      : providerError === 'access_denied' ? 'denied' : 'error';
+    const outcome = providerError === 'access_denied' ? 'denied' : providerFailureOutcome(providerError);
     return c.redirect(`${appUrl}?cloudflare=${outcome}`);
   }
 
@@ -92,8 +97,8 @@ app.get('/connect/callback', callbackRateLimiter, async (c) => {
         ? { outcome: 'token_exchange_failed', providerCode: err.providerCode, providerStatus: err.providerStatus }
         : { outcome: 'connection_failed' }),
     });
-    const scopeRejected = err instanceof CloudflareTokenEndpointError && err.providerCode === 'invalid_scope';
-    return c.redirect(`${appUrl}?cloudflare=${scopeRejected ? 'invalid-scope' : 'error'}`);
+    const outcome = providerFailureOutcome(err instanceof CloudflareTokenEndpointError ? err.providerCode : undefined);
+    return c.redirect(`${appUrl}?cloudflare=${outcome}`);
   }
 });
 

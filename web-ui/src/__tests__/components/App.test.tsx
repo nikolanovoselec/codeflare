@@ -241,8 +241,10 @@ describe('App onboarding routing', () => {
     ['invalid-scope', '?cloudflare=invalid-scope'],
     ['expired', '?cloudflare=expired'],
     ['unavailable', '?cloudflare=unavailable'],
+    ['provider-unavailable', '?cloudflare=provider-unavailable'],
     ['denied', '?cloudflare=denied'],
     ['unknown', ''],
+    ['toString', ''],
   ])('preserves only recognized Cloudflare returns when redirecting to Guided Setup (%s)', async (outcome, query) => {
     getSetupStatusMock.mockResolvedValue({ configured: true });
     getUserMock.mockResolvedValue({ email: 'owner@example.com', authenticated: true, role: 'user',

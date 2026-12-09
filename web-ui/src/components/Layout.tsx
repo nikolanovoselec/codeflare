@@ -1549,7 +1549,9 @@ const Layout: Component<LayoutProps> = (props) => {
     setTerminalError(null);
   };
 
-  const RepositoryRestoreNotices = () => (
+  const [codeNoticeAnchor, setCodeNoticeAnchor] = createSignal<HTMLDivElement>();
+  const [chatNoticeAnchor, setChatNoticeAnchor] = createSignal<HTMLDivElement>();
+  const repositoryRestoreNotices = (
     <section class="repository-restore-notices" aria-label="Activity notifications">
       <MigrationRetryNotice retry={migrationRetry} />
       <For each={Object.keys(sessionStore.repositoryRestoreNotices ?? {})}>{id => {
@@ -1585,7 +1587,12 @@ const Layout: Component<LayoutProps> = (props) => {
         );
       }}</For>
     </section>
-  );
+  ) as HTMLElement;
+  createEffect(() => {
+    const anchor = showOpenChatPanel() ? chatNoticeAnchor() : codeNoticeAnchor();
+    // Move the existing live region so a surface switch does not remount its notices.
+    if (anchor && repositoryRestoreNotices.parentNode !== anchor) anchor.appendChild(repositoryRestoreNotices);
+  });
 
   return (
     <div class="layout">
@@ -1682,7 +1689,7 @@ const Layout: Component<LayoutProps> = (props) => {
         </Show>
 
         <Show when={showOpenChatPanel()}>
-          <div class="repository-restore-anchor repository-restore-anchor--chat"><RepositoryRestoreNotices /></div>
+          <div class="repository-restore-anchor repository-restore-anchor--chat" ref={setChatNoticeAnchor} />
         </Show>
 
         {/* Middle section - main content */}
@@ -1696,7 +1703,7 @@ const Layout: Component<LayoutProps> = (props) => {
             launchingVibe={launchingVibe()}
             migrationRetry={migrationRetry}
             repositoryRestoreNotices={
-              <Show when={!showOpenChatPanel()}><RepositoryRestoreNotices /></Show>
+              <div class="repository-restore-anchor" ref={setCodeNoticeAnchor} />
             }
             showTerminal={showTerminal()}
             showPiWebPanel={showPiWebPanel()}

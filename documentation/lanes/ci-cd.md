@@ -389,9 +389,9 @@ Method for [REQ-OPS-045](../../sdd/spec/operations.md#req-ops-045-parallel-pr-ch
 2. Record run ID, attempt, SHA, workflow start/completion and affected-gate durations from GitHub's recorded timing. Report queued time separately and retain the observations with the existing run/PR evidence, not as current-success prose in this lane.
 3. PASS requires both the complete run duration and affected-gate durations below the existing three-minute target. An over-target duration is FAIL; unavailable timing or incomplete affected-workload evidence is BLOCKED. Do not add timeout caps or omit workloads to pass.
 
-For the slot-transfer experiment, use comparable successful full runs. Report the first-to-last finish spread across Workers, Node, frontend, Host, and Pi Web matrix jobs (target: at most 20 seconds). Separately report workflow start to required `test` completion (target: under 200 seconds). These do not replace the standing three-minute target. Label failed runs and baseline heads separately; neither verifies the candidate targets.
+For the unverified optimization targets, use comparable successful full runs of the restored topology: three frontend shards and Chromium in Pi Web `services`. Report the first-to-last finish spread across Workers, Node, frontend, Host, and Pi Web matrix jobs (target: at most 20 seconds). Separately report workflow start to required `test` completion (target: under 200 seconds). These do not replace the standing three-minute target. Label failed runs and baseline heads separately; neither verifies the candidate targets.
 
-Any future slot transfer must preserve the runner budget, frontend shard coverage, and one Chromium smoke per eligible Pi route. Check full, overlapping, and single-area routes.
+Verify the runner budget, frontend shard coverage, and one Chromium smoke per eligible Pi route on full, overlapping, and single-area runs.
 
 ### Attached monitor artifact acceptance
 

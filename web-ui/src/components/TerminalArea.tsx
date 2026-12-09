@@ -196,7 +196,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
         <TerminalTabs sessionId={activeTerminalSession()!.id} inert={props.switchShadeVisible} />
       </Show>
 
-      <div class="repository-restore-anchor">{props.repositoryRestoreNotices}</div>
+      {props.repositoryRestoreNotices}
 
       <Show when={(props.showTerminal && (props.showPiWebPanel || props.preparePiWebPanel)) || props.retainPiWebPanel}>
         <Show when={chatStartupOverlay()}>

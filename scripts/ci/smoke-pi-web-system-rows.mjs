@@ -966,7 +966,7 @@ try {
     viewport.style.cssText = 'position:fixed;left:-3000px;top:0;border:0;width:' + width + 'px;height:844px';
     viewport.srcdoc = '<!doctype html><style>:root{--header-height:48px;--color-border-default:#3f3f46}' + layoutCss + '</style>' +
       '<div class="layout"><div class="layout-workspace layout-workspace--chat" data-chat-compact style="--chat-compact-height:200px"><header class="header">Codeflare</header>' +
-      '<div class="repository-restore-anchor repository-restore-anchor--chat"><section class="repository-restore-notices"><div class="repository-restore-notice">Cloning repository…</div></section></div>' +
+      '<div class="repository-restore-anchor repository-restore-anchor--chat"><section class="repository-restore-notices"><div class="repository-restore-notice"><div>Cloning repository…<br>Pi #1<br>octocat/hello</div><button type="button">Dismiss</button></div></section></div>' +
       '<div class="layout-middle"><iframe class="pi-web-chat__frame" title="Pi Chat"></iframe></div></div></div>';
     await new Promise(resolve => {
       viewport.addEventListener('load', resolve, { once: true });
@@ -985,6 +985,14 @@ try {
       if (clone.top - compactHeader.bottom !== 8 || clone.height <= 0 || clone.bottom >= compactFrame.top || clone.width < width / 2) {
         throw Error(width + ': clone progress must appear directly below the header, outside centered compact Chat');
       }
+      viewport.style.height = '360px';
+      const shortHeader = header.getBoundingClientRect();
+      const shortClone = doc.querySelector('.repository-restore-notice').getBoundingClientRect();
+      const shortFrame = frame.getBoundingClientRect();
+      if (shortClone.top - shortHeader.bottom !== 8 || shortClone.bottom >= shortFrame.top || shortFrame.height !== 200 || shortFrame.bottom > 360) {
+        throw Error(width + ': short phone viewport must clear the clone notice without shrinking Chat when it fits');
+      }
+      viewport.style.height = '844px';
     }
     workspace.style.removeProperty('--chat-compact-height');
     workspace.removeAttribute('data-chat-compact');

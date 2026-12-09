@@ -132,6 +132,20 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
     expect(mockDisconnectCloudflare).not.toHaveBeenCalled();
   });
 
+  it('REQ-AGENT-239: dismisses Guided Setup failure feedback without losing retry', async () => {
+    mockLocation.search = '?cloudflare=account-not-allowed';
+    mockGetCloudflareStatus.mockResolvedValue({ configured: true, connected: true, accountId: 'saved' });
+    render(() => <OnboardingPage />);
+    const cloudflare = within(await screen.findByTestId('onboarding-cloudflare-section'));
+    expect(cloudflare.getByRole('alert')).toBeVisible();
+    fireEvent.click(cloudflare.getByRole('button', { name: 'Dismiss Cloudflare connection failure' }));
+    expect(cloudflare.queryByRole('alert')).not.toBeInTheDocument();
+    expect(cloudflare.getByText('saved', { exact: true })).toBeVisible();
+    expect(cloudflare.getByRole('button', { name: 'Retry authorization' })).toBeEnabled();
+    expect(mockDisconnectCloudflare).not.toHaveBeenCalled();
+    expect(mockLocation.href).toBe('');
+  });
+
   it('REQ-AGENT-239: retries with custom scopes and preserves the saved Guided Setup grant', async () => {
     mockLocation.search = '?cloudflare=error';
     mockGetCloudflareStatus.mockResolvedValue({ configured: true, connected: true, accountId: 'saved', customScopesEnabled: true });

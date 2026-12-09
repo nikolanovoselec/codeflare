@@ -512,11 +512,25 @@ describe('GET /auth/cloudflare/connect/callback', () => {
     expect(res.headers.get('location')).toContain('cloudflare=denied');
   });
 
-  it('returns a safe generic failure when the authorization provider is unavailable', async () => {
+  it.each([
+    ['temporarily_unavailable', 'provider-unavailable'],
+    ['server_error', 'error'],
+  ])('returns only the safe outcome for provider error %s before exchange', async (error, outcome) => {
     configureClient();
-    const query = new URLSearchParams({ error: 'temporarily_unavailable', error_description: 'private-provider-details' });
+    const query = new URLSearchParams({ error, error_description: 'private-provider-details' });
     const res = await createTestApp(BASE_ENV).request(`/auth/cloudflare/connect/callback?${query}`);
-    expect(new URL(res.headers.get('location')!).search).toBe('?cloudflare=error');
+    expect(new URL(res.headers.get('location')!).search).toBe(`?cloudflare=${outcome}`);
+  });
+
+  it('returns the provider outage outcome after a failed exchange without replacing the saved grant', async () => {
+    configureClient();
+    const saved = { cloudflareApiToken: 'existing-token', cloudflareTokenSource: 'oauth', cloudflareAccountId: 'saved' } satisfies DeployKeys;
+    mockKV._set(KEY, saved);
+    const query = new URLSearchParams({ code: 'private-code', state: await validState() });
+    mockFetch.mockResolvedValueOnce(Response.json({ error: 'temporarily_unavailable', error_description: 'private-provider-details' }, { status: 503 }));
+    const res = await createTestApp(BASE_ENV).request(`/auth/cloudflare/connect/callback?${query}`);
+    expect(new URL(res.headers.get('location')!).search).toBe('?cloudflare=provider-unavailable');
+    expect(await readGrant()).toMatchObject(saved);
   });
 
   it('redirects unavailable when no OAuth client is configured', async () => {

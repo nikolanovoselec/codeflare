@@ -972,9 +972,6 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 3
-      # Fresh per-file durations from all four artifacts of run 41877010056
-      # redistribute the complete frontend population across three runners;
-      # the released matrix slot goes to the Workers backend.
       matrix:
         include:
           - group: '1/3'
