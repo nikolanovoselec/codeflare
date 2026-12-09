@@ -112,25 +112,121 @@ function validAssistantUsage(value: unknown): boolean {
 }
 
 const handoverImageMime = /^image\/(?:png|jpeg|gif|webp)$/;
+// These walks check framing and the presence of image data, not pixel integrity.
+// The tracked JSONL byte ceiling bounds all input; no decompression is needed.
+function hasPngData(bytes: Buffer): boolean {
+  if (bytes.length < 45 || bytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a'
+    || bytes.readUInt32BE(8) !== 13 || bytes.toString('latin1', 12, 16) !== 'IHDR'
+    || !bytes.readUInt32BE(16) || !bytes.readUInt32BE(20)) return false;
+  let data = false;
+  for (let at = 33; at + 12 <= bytes.length;) {
+    const size = bytes.readUInt32BE(at);
+    const end = at + 12 + size;
+    if (end > bytes.length) return false;
+    const type = bytes.toString('latin1', at + 4, at + 8);
+    if (type === 'IDAT' && size) data = true;
+    if (type === 'IEND') return data && size === 0 && end === bytes.length && bytes.readUInt32BE(at + 8) === 0xae426082;
+    at = end;
+  }
+  return false;
+}
+
+function hasJpegData(bytes: Buffer): boolean {
+  if (bytes.length < 10 || bytes.readUInt16BE(0) !== 0xffd8) return false;
+  let frame = false;
+  let scan = false;
+  let at = 2;
+  while (at < bytes.length && bytes[at] === 0xff) {
+    while (bytes[at] === 0xff) at++;
+    const marker = bytes[at++];
+    if (marker === 0xd9) return frame && scan && at === bytes.length;
+    if (marker === 0x01) continue;
+    if (marker === undefined || marker < 0xc0 || (marker >= 0xd0 && marker <= 0xd8) || at + 2 > bytes.length) return false;
+    const length = bytes.readUInt16BE(at);
+    const end = at + length;
+    if (length < 2 || end > bytes.length) return false;
+    if (marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      if (length < 11 || !bytes.readUInt16BE(at + 5) || length !== 8 + 3 * bytes[at + 7]!) return false;
+      frame = true;
+    }
+    if (marker === 0xda) {
+      if (!frame || length < 8 || length !== 6 + 2 * bytes[at + 2]!) return false;
+      at = end;
+      let payload = false;
+      while (at < bytes.length) {
+        const next = bytes.indexOf(0xff, at);
+        if (next < 0) return false;
+        if (next > at) payload = true;
+        at = next;
+        while (bytes[at + 1] === 0xff) at++;
+        const code = bytes[at + 1];
+        if (code === 0x00) payload = true;
+        else if (code === undefined || code < 0xd0 || code > 0xd7) break;
+        at += 2;
+      }
+      if (!payload) return false;
+      scan = true;
+    } else at = end;
+  }
+  return false;
+}
+
+function hasGifData(bytes: Buffer): boolean {
+  if (bytes.length < 14 || !/^GIF8[79]a$/.test(bytes.toString('latin1', 0, 6))
+    || !bytes.readUInt16LE(6) || !bytes.readUInt16LE(8)) return false;
+  const tableBytes = (flags: number) => flags & 0x80 ? 3 * (2 << (flags & 7)) : 0;
+  let at = 13 + tableBytes(bytes[10]!);
+  let frame = false;
+  while (at < bytes.length) {
+    const tag = bytes[at++];
+    if (tag === 0x3b) return frame && at === bytes.length;
+    if (tag === 0x21) at++; // Extension label, then length-prefixed sub-blocks.
+    else if (tag === 0x2c) {
+      if (at + 9 > bytes.length || !bytes.readUInt16LE(at + 4) || !bytes.readUInt16LE(at + 6)) return false;
+      at += 9 + tableBytes(bytes[at + 8]!);
+      const codeSize = bytes[at++];
+      if (codeSize === undefined || codeSize < 2 || codeSize > 8 || !bytes[at]) return false;
+      frame = true;
+    } else return false;
+    while (at < bytes.length && bytes[at]) at += 1 + bytes[at]!;
+    if (bytes[at++] !== 0) return false;
+  }
+  return false;
+}
+
+function hasWebpFrame(bytes: Buffer, start: number, end: number, animated: boolean): boolean {
+  let frame = false;
+  let at = start;
+  for (; at + 8 <= end;) {
+    const type = bytes.toString('latin1', at, at + 4);
+    const size = bytes.readUInt32LE(at + 4);
+    const data = at + 8;
+    at = data + size + (size & 1);
+    if (at > end) return false;
+    if (type === 'VP8 ') {
+      if (size <= 10 || (bytes[data]! & 1) !== 0 || bytes.readUIntBE(data + 3, 3) !== 0x9d012a) return false;
+      frame = true;
+    } else if (type === 'VP8L') {
+      if (size <= 5 || bytes[data] !== 0x2f) return false;
+      frame = true;
+    } else if (type === 'ANMF') {
+      if (!animated || size < 16 || !hasWebpFrame(bytes, data + 16, data + size, false)) return false;
+      frame = true;
+    }
+  }
+  return frame && at === end;
+}
+
 function matchesImageFormat(data: string, mimeType: string): boolean {
-  // Check container signatures and framing without decoding untrusted pixels.
-  // The committed JSONL byte ceiling bounds the base64 input.
   const bytes = Buffer.from(data, 'base64');
   switch (mimeType) {
-    case 'image/png':
-      return bytes.length >= 45 && bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
-        && bytes.readUInt32BE(8) === 13 && bytes.toString('latin1', 12, 16) === 'IHDR'
-        && bytes.subarray(-12).toString('hex') === '0000000049454e44ae426082';
-    case 'image/jpeg':
-      return bytes.length >= 10 && bytes.subarray(0, 3).toString('hex') === 'ffd8ff'
-        && bytes.readUInt16BE(bytes.length - 2) === 0xffd9;
-    case 'image/gif':
-      return bytes.length >= 14 && /^GIF8[79]a$/.test(bytes.toString('latin1', 0, 6))
-        && bytes.at(-1) === 0x3b;
+    case 'image/png': return hasPngData(bytes);
+    case 'image/jpeg': return hasJpegData(bytes);
+    case 'image/gif': return hasGifData(bytes);
     case 'image/webp':
       return bytes.length >= 20 && bytes.toString('latin1', 0, 4) === 'RIFF'
         && bytes.readUInt32LE(4) === bytes.length - 8 && bytes.toString('latin1', 8, 12) === 'WEBP'
-        && ['VP8 ', 'VP8L', 'VP8X'].includes(bytes.toString('latin1', 12, 16));
+        && hasWebpFrame(bytes, 12, bytes.length, true);
     default: return false;
   }
 }
@@ -177,8 +273,6 @@ function decodeHandover(bytes: Buffer, name: string): SavedHandover | undefined 
           || typeof message.provider !== 'string' || typeof message.model !== 'string' || typeof message.api !== 'string')) return;
         const role = message.role;
         if (role === 'user' || role === 'assistant') {
-          if (typeof entry.timestamp !== 'string' || time(entry.timestamp) === undefined
-            || typeof message.timestamp !== 'number' || !Number.isFinite(new Date(message.timestamp).getTime())) return;
           if (!(role === 'user' && typeof message.content === 'string')
             && (!Array.isArray(message.content) || !message.content.every((part: unknown) => validConversationPart(part, role)))) return;
         }
@@ -190,7 +284,13 @@ function decodeHandover(bytes: Buffer, name: string): SavedHandover | undefined 
     let last: NativeEntry | undefined = entries.at(-1);
     while (last) {
       if (seen.has(last.id)) return;
-      if (importedMetadata(last) && (typeof last.timestamp !== 'string' || time(last.timestamp) === undefined)) return;
+      const message = last.type === 'message' ? last.message : undefined;
+      const conversation = message?.role === 'user' || message?.role === 'assistant';
+      if ((conversation || importedMetadata(last)) && (typeof last.timestamp !== 'string' || time(last.timestamp) === undefined)) return;
+      if (conversation) {
+        const timestamp = (message as { timestamp?: unknown }).timestamp;
+        if (typeof timestamp !== 'number' || !Number.isFinite(new Date(timestamp).getTime())) return;
+      }
       seen.add(last.id);
       branch.push(last);
       // A stock byte trim can remove the parent of the first retained entry.

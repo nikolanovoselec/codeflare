@@ -213,7 +213,7 @@ Write sites that touch the global graph:
 - The `/graphify` skill, on commit, after building a repo's graph.
 - Daily Vault session compaction, after readiness and a successful natural sync. It relocates provenance and republishes before deleting source captures.
 
-The browser retries transient readiness delivery only within a fixed budget and only while that generation is current and ready. Host acceptance is not publication. The Host retries the accepted job once on transient failure if the workspace is still ready, without another Open event. It does not retry an expired clone-restore wait.
+The browser retries transient readiness delivery only within a fixed budget and only while that generation is current and ready. Host acceptance is not publication. The Host retries the accepted job once on transient failure if the workspace is still ready, without another Open event. An expired clone-restore wait is terminal for that generation, even after redelivery ([REQ-MEM-034](../../sdd/spec/memory.md#req-mem-034-cumulative-vault-graph-boot-publication) AC4).
 
 Under the shared lock, the publisher reads the cumulative `graphify-out/vault-graph.json`, never its derived sibling, and publishes it as `user_vault`. A missing cumulative graph is a silent no-op for the Vault contribution. After clone restore, the publisher does not guess among ambiguous checkouts.
 

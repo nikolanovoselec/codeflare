@@ -77,7 +77,7 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
     commit();
     assert.equal(readCloneHandover(root), undefined, `${label} cannot reach the replacement question`);
   }
-  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5QAAAABJRU5ErkJggg==';
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mNgYGAAAAAEAAHI6uv5AAAAAElFTkSuQmCC';
   const withImage = (data, mimeType) => rows.map(row => row.id === 'begin'
     ? { ...row, message: { ...row.message, content: [{ type: 'image', data, mimeType }] } } : row);
   const commitRows = history => {
@@ -86,11 +86,22 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
   };
   const sessionName = { type: 'session_info', id: 'named', parentId: 'shared', name: 'Shared', timestamp: time(11) };
   const { timestamp: _timestamp, ...untimedName } = sessionName;
+  const pngBytes = Buffer.from(png, 'base64');
+  const gif = 'R0lGODdhAQABAIEAAAAAAAAAAAAAAAAAACwAAAAAAQABAAAIBAABBAQAOw==';
+  const webp = 'UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAUAmJaQAA3AA/v02aAA=';
+  const jpeg = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJ/AB//Z';
+  const jpegBytes = Buffer.from(jpeg, 'base64');
+  const gifBytes = Buffer.from(gif, 'base64');
+  const timestampOutsideDateRange = row => ({ ...row, message: { ...row.message, timestamp: 9e15 } });
   const invalid = [
     ['out-of-range native message date', rows.map(row => row.id === 'begin'
-      ? { ...row, message: { ...row.message, timestamp: 9e15 } } : row)],
+      ? timestampOutsideDateRange(row) : row)],
     ['non-image bytes declared as PNG', withImage(Buffer.from('not an image').toString('base64'), 'image/png')],
     ['PNG declared as JPEG', withImage(png, 'image/jpeg')],
+    ['PNG without image data', withImage(Buffer.concat([pngBytes.subarray(0, 33), pngBytes.subarray(-12)]).toString('base64'), 'image/png')],
+    ['JPEG without a scan', withImage(Buffer.concat([jpegBytes.subarray(0, jpegBytes.indexOf(Buffer.from([0xff, 0xda]))), jpegBytes.subarray(-2)]).toString('base64'), 'image/jpeg')],
+    ['GIF without an image', withImage(Buffer.concat([gifBytes.subarray(0, 25), gifBytes.subarray(-1)]).toString('base64'), 'image/gif')],
+    ['WebP with an empty frame chunk', withImage(Buffer.from('524946460c000000574542505650382000000000', 'hex').toString('base64'), 'image/webp')],
     ['retained metadata with an invalid date', [...rows, { ...sessionName, timestamp: 'invalid' }]],
     ['retained metadata missing its date', [...rows, untimedName]],
   ];
@@ -99,12 +110,19 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
     commitRows(history);
     if (readCloneHandover(root)) offered.push(label);
   }
-  assert.deepEqual(offered, [], 'invalid retained records must not reach the replacement question');
+  const discardedDateHistory = rows.map(row => row.id === 'other-branch' ? timestampOutsideDateRange(row) : row);
+  commitRows(discardedDateHistory);
+  assert.deepEqual({ offered, retained: readCloneHandover(root)?.branch.map(row => row.id) },
+    { offered: [], retained: ['begin', 'foreign-workflow', 'shared'] }, 'reject bad retained records, not dates on discarded branches');
 
-  commitRows([...withImage(png, 'image/png'), sessionName]);
-  const projected = buildImportedTranscript(readCloneHandover(root), '/receiving/workspace').trim().split('\n').map(JSON.parse);
-  assert.deepEqual(projected[1].message.content, [{ type: 'image', data: png, mimeType: 'image/png' }]);
-  assert.deepEqual(projected.at(-1), sessionName);
+  for (const [mimeType, data] of Object.entries({ 'image/png': png, 'image/gif': gif, 'image/webp': webp, 'image/jpeg': jpeg })) {
+    commitRows([...withImage(data, mimeType), sessionName]);
+    const valid = readCloneHandover(root);
+    assert.ok(valid, `${mimeType} remains eligible`);
+    const projected = buildImportedTranscript(valid, '/receiving/workspace').trim().split('\n').map(JSON.parse);
+    assert.deepEqual(projected[1].message.content, [{ type: 'image', data, mimeType }]);
+    assert.deepEqual(projected.at(-1), sessionName);
+  }
   writeFileSync(file, [{ ...header, parentSession: '/old/private-parent.jsonl' }, ...rows.slice(1)].map(row => JSON.stringify(row)).join('\n') + '\n');
   commit();
   assert.equal(readCloneHandover(root), undefined, 'lineage-bearing history cannot be offered');

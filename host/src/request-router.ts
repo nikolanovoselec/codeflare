@@ -287,7 +287,7 @@ function safeJsonResponseBody(body: string): string {
 
 export function createRequestHandler(deps: RequestRouterDeps): (req: http.IncomingMessage, res: http.ServerResponse) => Promise<void> {
   const { sessionManager, log } = deps;
-  let graphPublication: 'idle' | 'pending' | 'complete' = 'idle';
+  let graphPublication: 'idle' | 'pending' | 'complete' | 'restore-timeout' = 'idle';
 
   return async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
     const { pathname, search } = parseUrl(req.url ?? '');
@@ -325,18 +325,17 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
       if (!readyToPublish()) { res.writeHead(409).end(); return; }
       if (graphPublication === 'idle') {
         graphPublication = 'pending';
-        const finish = (published: boolean) => {
-          graphPublication = published ? 'complete' : 'idle';
-          if (!published) log('warn', 'Workspace graph publication did not complete');
-        };
-        const attempt = () => Promise.resolve().then(publish).catch(() => false);
+        const attempt = () => Promise.resolve().then(publish).catch(() => false as const);
         void (async () => {
-          const first = await attempt();
-          if (first === false) {
+          let result = await attempt();
+          if (result === false) {
             await new Promise<void>(resolve => setTimeout(resolve, 1000).unref());
             // Retry the accepted job, including a failed marker write or spawn.
-            finish(readyToPublish() && await attempt() === true);
-          } else finish(first === true);
+            if (readyToPublish()) result = await attempt();
+          }
+          // Restore expiry is terminal for this Host even if readiness is redelivered.
+          graphPublication = result === true ? 'complete' : result || 'idle';
+          if (result !== true) log('warn', 'Workspace graph publication did not complete');
         })();
       }
       res.writeHead(204).end();
