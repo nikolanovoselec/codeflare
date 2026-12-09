@@ -13,12 +13,22 @@ ionice -c 3 -p "$$" 2>/dev/null || true
 # Classic Vibe can be ready before the background repository restore finishes.
 # Never keep the graph lock while waiting for Git.
 if [[ -n "$clone" ]]; then
-    end=$((SECONDS + 120))
-    while [[ ! -e "$clone" && "$SECONDS" -lt "$end" ]]; do sleep 1; done
+    total=${GIT_CLONE_TOTAL_BUDGET_SECONDS:-180}
+    per_repo=${GIT_CLONE_PER_REPO_TIMEOUT_SECONDS:-120}
+    [[ "$total" =~ ^[0-9]{1,6}$ ]] || total=180
+    [[ "$per_repo" =~ ^[0-9]{1,6}$ ]] || per_repo=120
+    # The last checkout may have started immediately before the total deadline.
+    end=$((SECONDS + 10#$total + 10#$per_repo + 15))
+    while [[ ! -e "$clone" ]] && (( 10#$per_repo == 0 || SECONDS < end )); do sleep 1; done
+    [[ -e "$clone" ]] || exit 1
 fi
 
 exec 9>"$runtime/locks/graphify-global.lock"
-flock -w 5 9
+for attempt in 1 2 3; do
+    flock -w 5 9 && break
+    [[ "$attempt" != 3 ]] || exit 1
+    sleep 1
+done
 [[ ! -f "$vault" ]] || graphify global add "$vault" --as user_vault
 
 # Re-read the active hint inside the writer lock. Do not select arbitrarily

@@ -1017,6 +1017,7 @@ describe('entrypoint.sh ready-workspace Vault graph publication (real init_user_
     const bin = join(root, 'bin');
     mkdirSync(bin, { recursive: true });
     writeFileSync(join(bin, 'graphify'), '#!/bin/sh\nprintf "%s\\n" "$*"\n', { mode: 0o755 });
+    writeFileSync(join(bin, 'flock'), '#!/bin/sh\nif [ ! -e "$HOME/lock-attempt" ]; then touch "$HOME/lock-attempt"; exit 1; fi\nexec /usr/bin/flock "$@"\n', { mode: 0o755 });
     const publisher = resolve(__dirname, '../../scripts/publish-workspace-graphs.sh');
     const result = runBash(`
       set -eu

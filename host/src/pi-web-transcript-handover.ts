@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { isAbsolute, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -6,8 +7,9 @@ import type { PiWebRuntime } from './pi-web-runtime.js';
 
 type Source = { generation: number; id: string; instance: string };
 type Action = 'import' | 'resume-local' | 'replace-local';
-type Clone = { repo: string; blob: string; id: string; action: Action };
-type Prepare = (clone: Clone) => Promise<() => PiTranscript>;
+type Clone = { repo: string; blob: string; id: string; action: Action; comparedStamp: string };
+type Installer = (() => PiTranscript) & { validate(): void };
+type Prepare = (clone: Clone, active: boolean) => Promise<Installer>;
 
 function writer(value: unknown): Source | undefined {
   if (!value || typeof value !== 'object') return;
@@ -50,14 +52,15 @@ export function createPiWebTranscriptHandover(
 ) {
   const inbox = createCloneHandoverInbox(runtime.cwd);
   let baseline: { id: string; oldest?: string } | undefined;
+  let offer: { token: string; source: Source; peer: number; expires: number; install: Installer } | undefined;
   return {
     enqueue: inbox.enqueue,
-    async request(value: unknown): Promise<unknown> {
-      if (!value || typeof value !== 'object') return;
-      const input = value as Partial<Clone> & { op?: unknown; writer?: unknown; openedOldest?: unknown };
+    async request(value: unknown, peer?: number): Promise<unknown> {
+      if (peer === undefined || !value || typeof value !== 'object') return;
+      const input = value as Partial<Clone> & { op?: unknown; writer?: unknown; openedOldest?: unknown; token?: unknown };
       const source = writer(input.writer);
       if (!source) return;
-      runtime.verifyNativeHandoverWriter(source);
+      runtime.verifyNativeHandoverWriter(source, peer);
       if (input.op === 'next-clone') {
         if (baseline?.id !== source.id) {
           const oldest = input.openedOldest;
@@ -67,11 +70,25 @@ export function createPiWebTranscriptHandover(
         }
         return { path: inbox.take(), oldest: baseline.oldest };
       }
-      if (input.op !== 'resume-clone' || !['import', 'resume-local', 'replace-local'].includes(input.action ?? '')) return;
-      const repo = inbox.repoPath(input.repo);
-      if (!repo || typeof input.blob !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(input.blob)
-        || typeof input.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(input.id)) return;
-      const install = await prepare({ repo, blob: input.blob, id: input.id, action: input.action! });
+      if (input.op === 'offer-clone') {
+        if (!['import', 'resume-local', 'replace-local'].includes(input.action ?? '')) return;
+        const repo = inbox.repoPath(input.repo);
+        if (!repo || typeof input.blob !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(input.blob)
+          || typeof input.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(input.id)
+          || typeof input.comparedStamp !== 'string' || !/^(?:\d+:\d+:\d+:\d+:\d+)?$/.test(input.comparedStamp)) return;
+        const install = await prepare({ repo, blob: input.blob, id: input.id, action: input.action!, comparedStamp: input.comparedStamp }, source.id === input.id);
+        runtime.verifyNativeHandoverWriter(source, peer);
+        const token = randomUUID();
+        offer = { token, peer, source, expires: Date.now() + 305_000, install };
+        return token;
+      }
+      if ((input.op !== 'resume-clone' && input.op !== 'decline-clone') || !offer || input.token !== offer.token
+        || offer.peer !== peer || offer.source.generation !== source.generation || offer.source.instance !== source.instance
+        || offer.source.id !== source.id || offer.expires < Date.now()) return;
+      const { install } = offer;
+      offer = undefined;
+      if (input.op === 'decline-clone') return;
+      install.validate();
       // A stale request cannot stop the newer writer even when prepare took time.
       void runtime.rebindNativeTranscript(source, async () => {
         const target = install();
@@ -86,16 +103,15 @@ export function createPiWebTranscriptHandover(
 }
 
 export function prepareNativeHandover(dir: string, cwd: string, modulePath: string): Prepare {
-  return async ({ repo, blob, id, action }) => {
+  return async ({ repo, blob, id, action, comparedStamp }, active) => {
     // The managed module is image-owned, not loaded from a checkout or synced profile.
     const handover = await import(pathToFileURL(modulePath).href);
     const saved = handover.readCloneHandover(repo);
     if (!saved || saved.id !== id || saved.blob !== blob) throw new Error('The approved Git transcript changed');
-    if (action === 'resume-local') {
-      const local = await handover.findLocalHandover(dir, id);
-      if (!local) throw new Error('The saved Pi transcript no longer exists');
-      return () => ({ id, path: local.path, cwd });
-    }
-    return handover.prepareImportedTranscript(saved, dir, cwd, action);
+    const install = handover.prepareHandoverTarget(saved, dir, cwd, action, comparedStamp, active) as Installer;
+    return Object.assign(() => install(), { validate() {
+      if (handover.readCloneHandover(repo)?.blob !== blob) throw new Error('The approved Git transcript changed');
+      install.validate();
+    } });
   };
 }

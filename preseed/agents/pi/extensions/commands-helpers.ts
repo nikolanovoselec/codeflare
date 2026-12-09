@@ -54,7 +54,7 @@ export const DEPLOY_WORKFLOW = [
   "Step 2 - Cancel stale CI: cancel any still-running runs from previous pushes on this branch before pushing again:",
   "  gh run list --branch <branch> --limit 5 --json databaseId,status --jq '.[] | select(.status != \"completed\") | .databaseId' | xargs -I{} gh run cancel {}",
   "",
-  "Step 3 - Push: git push origin <branch>",
+  "Step 3 - Push: in Advanced Pi, follow the pr-workflow session handover preflight before each push, including retries. Then git push origin <branch>.",
   "",
   "Step 4 - Monitor CI with bounded per-iteration polling. Do NOT spawn a 'while true' loop and never use 'gh run watch' (it hangs). Run ONE 15-second-spaced check per iteration, read the table, decide, repeat. Cap at ~30 iterations (~7-8 min) before escalating to the user. Each iteration:",
   "  sleep 15; gh run list --branch <branch> --limit 5 --json databaseId,name,status,conclusion --template '{{range .}}{{.databaseId}}{{\"\\t\"}}{{.name}}{{\"\\t\"}}{{.status}}{{\"\\t\"}}{{.conclusion}}{{\"\\n\"}}{{end}}'",

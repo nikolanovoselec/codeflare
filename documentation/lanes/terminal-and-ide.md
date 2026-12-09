@@ -983,7 +983,11 @@ Retain only nonsecret observations and stop on failed permission or ownership ch
 
 ### Verify Git session handover resume
 
-Use a disposable repository with one verified stock-trimmed Pi transcript. In Advanced Vibe, Classic Code and Herdr Code, exercise a successful agent clone, a live panel clone and a new clone-created session. Check no offer on a normal restore or clone without a transcript. Exercise the local-win cases (loaded and saved but unloaded), import with no local ID, and replacement with the same ID. Before cloning from an older loaded transcript, add small talk and a recap; repeat across reload and Vibe/Code switching to check later messages do not reset comparison. For replacement, decline once and let the five-minute default run once; neither may change the transcript or binding. Then accept with the current turn held: the turn must be interrupted, the same native ID must reopen on the selected history, and old authority must not replay. Do not exercise this procedure on a real user transcript. [REQ-AGENT-330](../../sdd/spec/agents.md#req-agent-330-git-handover-for-advanced-pi-sessions) owns this behavior.
+Use a disposable repository with one verified stock-trimmed root Pi transcript. In Advanced Vibe, Classic Code and Herdr Code, exercise agent clone, live panel clone and a new clone-created session. A failed clone, ordinary restore or clone without an eligible transcript must give no offer.
+
+Exercise no local match (offer import), a shared last message ID (keep local), and a strictly newer local range (keep local even if trim removed the last shared message). A loaded local winner gives no offer; an unloaded winner offers to resume the local copy. With no opening baseline, verify the shared message ID still wins but timestamps do not. Small talk and recap, reload, and Vibe/Code switching must not move the opening baseline.
+
+For same-ID replacement, verify No is first, then decline or wait five minutes. Both leave history and binding untouched, as does a different local file arriving while the dialog is open. With a held synthetic turn, manually answer Yes. Verify interruption, same-ID resume on the selected history, and no replayed authority or prompt. Do not exercise this on a user's real transcript. [REQ-AGENT-330](../../sdd/spec/agents.md#req-agent-330-git-handover-for-advanced-pi-sessions) owns this behavior.
 
 ## GitHub workspace acceptance
 

@@ -80,10 +80,13 @@ function atomicWrite(path: string, data: string): void {
   try { renameSync(temp, path); }
   finally { rmSync(temp, { force: true }); }
 }
+function processFields(pid: number): string[] {
+  const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+  return stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+}
 function processMatches(receipt: Pick<NativeReceipt, 'pid' | 'startTime'>): boolean {
   try {
-    const stat = readFileSync(`/proc/${receipt.pid}/stat`, 'utf8');
-    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    const fields = processFields(receipt.pid);
     return fields[0] !== 'Z' && fields[19] === receipt.startTime;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
@@ -94,6 +97,7 @@ function processMatches(receipt: Pick<NativeReceipt, 'pid' | 'startTime'>): bool
 export function createPiWebRuntime(options: {
   sessionId: string; generation: number; initialSurface: PiSurface; terminalMode: 'classic' | 'herdr';
   runtimeDir: string; cwd: string; home: string; profileRestored: () => boolean; cloneRestored: () => boolean;
+  terminalPtyPid?: () => number | null | undefined;
 }) {
   const { sessionId, generation, runtimeDir, cwd, home, initialSurface } = options;
   // Pi’s Chat SDK runs in the supervised daemon process. Revoke observed
@@ -637,7 +641,7 @@ export function createPiWebRuntime(options: {
     return 'switching';
   }
 
-  function verifyNativeHandoverWriter(source: { generation: number; id: string; instance: string }): PiSurface {
+  function verifyNativeHandoverWriter(source: { generation: number; id: string; instance: string }, peer?: number): PiSurface {
     const surface = handoff.status().surface;
     if (retiring || closed || bootPhase || legacyHerdr || source.generation !== generation || !surface
       || !handoff.permits(surface, 'work') || (surface === 'chat' && !chatReady)) {
@@ -648,6 +652,20 @@ export function createPiWebRuntime(options: {
       || current.quit || current.released || !processMatches(current)
       || (surface === 'chat' && (!chatWriter || !sameNativeWriter(current, chatWriter)))) {
       throw new Error('Pi writer changed before the handover');
+    }
+    if (peer !== undefined) {
+      if (current.pid !== peer) throw new Error('Pi handover peer is not the native dialog owner');
+      if (surface === 'terminal') {
+        const pty = options.terminalPtyPid?.();
+        const wrapper = loadJson<Pick<NativeReceipt, 'pid' | 'generation' | 'startTime'>>(join(runtimeDir, 'wrapper.json'));
+        // The socket peer must be the managed wrapper's foreground child in the Host's PTY.
+        if (!pty || !wrapper || wrapper.generation !== generation || !Number.isSafeInteger(wrapper.pid) || wrapper.pid <= 1
+          || !processMatches(wrapper) || Number(processFields(peer)[1]) !== wrapper.pid
+          || Number(processFields(wrapper.pid)[3]) !== pty
+          || readFileSync(join(runtimeDir, 'terminal-tickets', String(generation), terminalTicket!), 'utf8').trim() !== String(peer)) {
+          throw new Error('Pi handover peer is not the native dialog owner');
+        }
+      }
     }
     return surface;
   }

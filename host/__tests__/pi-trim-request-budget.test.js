@@ -30,6 +30,26 @@ test('REQ-AGENT-330: stock manual trim request at or below 25 MB is already comp
   }
 });
 
+test('REQ-AGENT-330: automatic cadence does not supersede a pending manual trim', async t => {
+  const { registerActiveSessionTranscriptTrimming } = await importPiExtension('active-session-transcript-trimming');
+  const dir = fs.mkdtempSync(join(tmpdir(), 'trim-cadence-race-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'session.jsonl');
+  const header = { type: 'session', id: 'fixture', version: 3 };
+  const row = { type: 'message', id: 'message', parentId: null, message: { role: 'user', content: 'x'.repeat(25_000_001) } };
+  fs.writeFileSync(file, jsonl([header, row]));
+  const ctx = { sessionManager: { getSessionId: () => header.id, getSessionFile: () => file, getHeader: () => header, getLeafId: () => row.id, getBranch: () => [row] } };
+  const tools = new Map();
+  const trim = registerActiveSessionTranscriptTrimming({ registerTool(tool) { tools.set(tool.name, tool); }, on() {} });
+  trim.markDue(ctx);
+  assert.equal(trim.collect(ctx), undefined, 'automatic-only cadence skips a transcript below 50 MB');
+  const asked = await tools.get('transcript_trim').execute('manual', { operation: 'request' }, undefined, undefined, ctx);
+  assert.equal(asked.details.status, 'scheduled');
+  trim.markDue(ctx);
+  assert.equal(trim.collect(ctx)?.jobType, 'transcript-trim');
+  trim.cancel();
+});
+
 for (const size of [25_000_001, 50_100_000]) test(`REQ-MEM-030 / REQ-AGENT-330: stock manual trim at ${size} bytes uses the shared worker and persists the retained suffix`,async t=>{
  const root=fs.mkdtempSync(join(tmpdir(),'trim-request-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const file=join(root,'session.jsonl'),rows=[{type:'session',version:3,id:'fixture'}];fs.writeFileSync(file,jsonl(rows));
  const append=row=>{const entry={id:'e'+rows.length,parentId:rows.length===1?null:rows.at(-1).id,...row};rows.push(entry);fs.appendFileSync(file,jsonl([entry]));return entry;};

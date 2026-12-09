@@ -162,6 +162,12 @@ export function cloneTargetPath(command: string, cwd: string, output?: string): 
   return resolveMaybeRelative(dest, effectiveCwd);
 }
 
+/** A parent's Git root is useful for graph triage, never for handover after clone. */
+export function isNewCloneCheckout(target: string | undefined, root: string, hadGit: boolean | undefined): boolean {
+  // Require a pre-tool observation of this exact destination; output alone cannot prove it was new.
+  return target !== undefined && hadGit === false && target === root;
+}
+
 export type GraphifyClonePromptDecision = {
   repo: string;
   marker: string;

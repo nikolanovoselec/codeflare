@@ -493,6 +493,19 @@ describe('GET /auth/cloudflare/connect/callback', () => {
     for (const privateValue of [state, code, detail, saved.cloudflareApiToken]) expect(logs).not.toContain(privateValue);
   });
 
+  it('REQ-AGENT-239: token exchange scope rejection preserves the grant and returns only safe detail', async () => {
+    configureClient();
+    const saved = { cloudflareApiToken: 'existing-token', cloudflareTokenSource: 'oauth', cloudflareAccountId: 'saved' } satisfies DeployKeys;
+    mockKV._set(KEY, saved);
+    const state = await validState(), code = 'synthetic-exchange-code', detail = 'synthetic-provider-description';
+    mockFetch.mockResolvedValueOnce(Response.json({ error: 'invalid_scope', error_description: detail }, { status: 400 }));
+    const r = await createTestApp(BASE_ENV).request(`/auth/cloudflare/connect/callback?${new URLSearchParams({ code, state })}`);
+    expect(new URL(r.headers.get('location')!).search).toBe('?cloudflare=invalid-scope');
+    expect(await readGrant()).toMatchObject(saved);
+    expect(logError.mock.calls.flat()).toContainEqual(expect.objectContaining({ providerCode: 'invalid_scope' }));
+    for (const value of [state, code, detail, saved.cloudflareApiToken]) expect(JSON.stringify(logError.mock.calls)).not.toContain(value);
+  });
+
   it('redirects denied when the user declines at Cloudflare', async () => {
     configureClient();
     const res = await createTestApp(BASE_ENV).request('/auth/cloudflare/connect/callback?error=access_denied');

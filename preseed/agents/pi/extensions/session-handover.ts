@@ -101,6 +101,15 @@ type NativeEntry = TranscriptEntry & { id: string; parentId?: string | null; [ke
 export type SavedHandover = { id: string; name: string; branch: readonly NativeEntry[];
   header: { type: 'session'; version: 3; id: string; cwd: string; timestamp: string } };
 
+const usageFields = ['input', 'output', 'cacheRead', 'cacheWrite'] as const;
+function validAssistantUsage(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const usage = value as Record<string, unknown>;
+  const cost = usage.cost as Record<string, unknown> | null;
+  return usageFields.every(key => Number.isFinite(usage[key]) && Number.isFinite(cost?.[key]))
+    && Number.isFinite(usage.totalTokens) && Number.isFinite(cost?.total);
+}
+
 function decodeHandover(bytes: Buffer, name: string): SavedHandover | undefined {
   const id = FILE_NAME.exec(name)?.[1];
   if (!id || !bytes.length || bytes.length > MAXIMUM_BYTES || bytes.at(-1) !== 10) return;
@@ -113,6 +122,13 @@ function decodeHandover(bytes: Buffer, name: string): SavedHandover | undefined 
     for (const entry of entries) {
       if (!entry || typeof entry.type !== 'string' || typeof entry.id !== 'string' || !entry.id
         || known.has(entry.id) || (entry.parentId !== undefined && entry.parentId !== null && typeof entry.parentId !== 'string')) return;
+      if (entry.type === 'message') {
+        const message = entry.message;
+        if (!message || typeof message.role !== 'string') return;
+        if (message.role === 'assistant' && (!Array.isArray(message.content) || !validAssistantUsage(message.usage)
+          || typeof message.provider !== 'string' || typeof message.model !== 'string' || typeof message.api !== 'string')) return;
+        if (message.role === 'user' && typeof message.content !== 'string' && !Array.isArray(message.content)) return;
+      }
       known.set(entry.id, entry);
     }
     const seen = new Set<string>();
@@ -206,28 +222,37 @@ export async function findLocalHandover(dir: string, id: string): Promise<{ path
   }
 }
 
-/** Capture the receiving file identity before release. The returned installer belongs inside the writer fence. */
-export function prepareImportedTranscript(saved: SavedHandover, dir: string, cwd: string, action: 'import' | 'replace-local') {
+/** Capture the receiving target before comparison, not after answering the dialog. */
+export function snapshotHandoverTarget(dir: string, id: string) {
+  const path = localPath(dir, id);
+  if (!path) return { path, stamp: '', identity: '' };
+  const info = lstatSync(path, { bigint: true });
+  if (!info.isFile() || info.nlink !== 1n) throw new Error('Local Pi transcript changed during handover');
+  const identity = `${info.dev}:${info.ino}`;
+  return { path, identity, stamp: `${identity}:${info.size}:${info.mtimeNs}:${info.ctimeNs}` };
+}
+
+export function prepareHandoverTarget(saved: SavedHandover, dir: string, cwd: string, action: Exclude<TranscriptHandover, 'none'>,
+  comparedStamp: string, active: boolean) {
   if (FILE_NAME.exec(saved.name)?.[1] !== saved.id || realpathSync(dir) !== dir) throw new Error('Invalid Pi handover target');
-  const previous = localPath(dir, saved.id);
-  if ((action === 'replace-local') !== !!previous) throw new Error('Local Pi transcript changed before handover');
-  const path = previous ?? join(dir, saved.name);
-  const stamp = (file: string) => {
-    const info = lstatSync(file);
-    if (!info.isFile() || info.nlink !== 1) throw new Error('Local Pi transcript changed during handover');
-    return `${info.dev}:${info.ino}`;
-  };
-  const original = previous && stamp(previous);
-  const contents = buildImportedTranscript(saved, cwd);
-  return () => {
-    // Ordinary append/Abort keeps the inode. Never supersede a replacement made in the meantime.
-    if (localPath(dir, saved.id) !== previous || (previous && original !== stamp(previous))) {
+  const previous = snapshotHandoverTarget(dir, saved.id);
+  if (previous.stamp !== comparedStamp || (action === 'import') === !!previous.path) throw new Error('Local Pi transcript changed before handover');
+  const path = previous.path ?? join(dir, saved.name);
+  const contents = action === 'resume-local' ? undefined : buildImportedTranscript(saved, cwd);
+  const validate = (released = false) => {
+    const current = snapshotHandoverTarget(dir, saved.id);
+    // The fenced outgoing writer can append its Abort/branch entry, but not change file identity.
+    if (current.path !== previous.path || (released && active ? current.identity !== previous.identity : current.stamp !== previous.stamp)) {
       throw new Error('Local Pi transcript changed during handover');
     }
+  };
+  const install = () => {
+    validate(true);
+    if (contents === undefined) return { id: saved.id, path, cwd };
     const staged = join(dir, `.pi-handover-${randomUUID()}.tmp`);
     writeFileSync(staged, contents, { flag: 'wx', mode: 0o600 });
     try {
-      if (previous) renameSync(staged, path);
+      if (previous.path) renameSync(staged, path);
       else linkSync(staged, path);
     } finally {
       try { unlinkSync(staged); } catch (error) {
@@ -236,6 +261,7 @@ export function prepareImportedTranscript(saved: SavedHandover, dir: string, cwd
     }
     return { id: saved.id, path, cwd };
   };
+  return Object.assign(install, { validate: () => validate() });
 }
 
 // An imported transcript carries conversation, not extension or tool authority.
@@ -321,7 +347,7 @@ export default function registerHerdrHandover(pi: ExtensionAPI): void {
   const command = 'codeflare-resume-clone';
   let timer: ReturnType<typeof setInterval> | undefined;
   let offering = false;
-  let approved: { context: ExtensionContext; token: string; install: () => { path: string }; write: boolean } | undefined;
+  let approved: { context: ExtensionContext; token: string; install: ReturnType<typeof prepareHandoverTarget>; write: boolean } | undefined;
 
   pi.registerCommand(command, {
     description: 'Finish a manually authorized Git transcript handover',
@@ -330,6 +356,7 @@ export default function registerHerdrHandover(pi: ExtensionAPI): void {
       if (!intent || context.sessionManager !== intent.context.sessionManager || token.trim() !== intent.token || abort.signal.aborted) return;
       approved = undefined;
       try {
+        intent.install.validate();
         if (intent.write) await resumeAfterNativeTeardown(context, intent.install);
         else await context.switchSession(intent.install().path);
       } catch {
@@ -355,16 +382,16 @@ export default function registerHerdrHandover(pi: ExtensionAPI): void {
       const manager = context.sessionManager;
       const active = manager.getSessionId() === saved.id;
       const dir = manager.getSessionDir();
+      const leaf = manager.getLeafId();
+      const compared = snapshotHandoverTarget(dir, saved.id);
       const local = active ? { id: saved.id, branch: manager.getBranch(), openedOldest: baseline.get(saved.id) }
         : (await findLocalHandover(dir, saved.id))?.saved;
       const action = decideTranscriptHandover(saved, local && { ...local, active });
-      if (action === 'none' || !await confirmTranscriptHandover(context.ui, action, repo, abort.signal)) return;
-      const checked = readCloneHandover(repo);
-      if (!checked || checked.blob !== saved.blob || abort.signal.aborted) return;
-      const existing = action === 'resume-local' ? await findLocalHandover(dir, saved.id) : undefined;
-      if (action === 'resume-local' && !existing) return;
-      const install = action === 'resume-local' ? () => ({ path: existing!.path })
-        : prepareImportedTranscript(checked, dir, manager.getCwd(), action);
+      if (action === 'none') return;
+      const install = prepareHandoverTarget(saved, dir, manager.getCwd(), action, compared.stamp, active);
+      if (!await confirmTranscriptHandover(context.ui, action, repo, abort.signal)) return;
+      if (readCloneHandover(repo)?.blob !== saved.blob || abort.signal.aborted || (active && manager.getLeafId() !== leaf)) return;
+      install.validate();
       const token = randomUUID();
       approved = { context, token, install, write: action !== 'resume-local' };
       // Dispatch a native extension command, not a model turn; do not await it in the clone tool hook.

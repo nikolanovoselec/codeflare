@@ -807,16 +807,49 @@ const Layout: Component<LayoutProps> = (props) => {
     window.open(`/api/vault/${sid}/.codeflare-bootstrap`, '_blank', 'noopener');
   };
 
-  const publishReadyWorkspace = (id: string) => {
+  const graphNotifications = new Map<string, { generation: number; pending?: ReturnType<typeof setTimeout>; abort: AbortController }>();
+  const clearGraphNotification = (id: string) => {
+    const request = graphNotifications.get(id);
+    if (!request) return;
+    clearTimeout(request.pending);
+    request.abort.abort();
+    graphNotifications.delete(id);
+  };
+  onCleanup(() => { for (const id of graphNotifications.keys()) clearGraphNotification(id); });
+  const graphReady = (id: string, generation: number) => {
     const session = sessionStore.sessions.find(item => item.id === id);
-    const generation = session?.generation;
-    if (!SESSION_ID_RE.test(id) || !generation || !Number.isSafeInteger(generation) || generation < 1
-      || session?.status !== 'running' || isShutdownInProgress(session.shutdownPhase)) return;
-    // Readiness never waits for this notification, and auth failure must not navigate.
-    void fetch(`/api/sessions/${id}/workspace-ready?generation=${generation}`, {
-      method: 'POST', credentials: 'same-origin', redirect: 'manual', keepalive: true,
-      headers: { 'X-Requested-With': 'XMLHttpRequest' },
-    }).catch(() => {});
+    if (session?.generation !== generation || session.status !== 'running' || isShutdownInProgress(session.shutdownPhase)) return false;
+    if (session.workspace === 'vscode') return canOpenBrowserIde(session) && isSessionCardVisible(session);
+    // Dismissing an already-ready overlay (including via Open) is not lost readiness.
+    if (!sessionStore.isSessionInitializing(id)) return true;
+    if (sessionStore.getInitProgressForSession(id)?.stage !== 'ready') return false;
+    return piWebSid() !== id || !awaitingChatStart()
+      || (chatStartupReady() && piWebStatus()?.surface === 'chat' && !piWebStatus()?.startupQuestion);
+  };
+  createEffect(on(() => sessionStore.sessions, () => {
+    for (const [id, request] of graphNotifications) if (!graphReady(id, request.generation)) clearGraphNotification(id);
+  }));
+  const publishReadyWorkspace = (id: string) => {
+    const generation = sessionStore.sessions.find(item => item.id === id)?.generation;
+    if (!SESSION_ID_RE.test(id) || !generation || !Number.isSafeInteger(generation) || generation < 1 || !graphReady(id, generation)) return;
+    if (graphNotifications.get(id)?.generation === generation) return;
+    clearGraphNotification(id);
+    const request: { generation: number; pending?: ReturnType<typeof setTimeout>; abort: AbortController } = { generation, abort: new AbortController() };
+    graphNotifications.set(id, request);
+    const deliver = async (attempt: number) => {
+      if (request.abort.signal.aborted || !graphReady(id, generation)) return;
+      try {
+        const response = await fetch(`/api/sessions/${id}/workspace-ready?generation=${generation}`, {
+          method: 'POST', credentials: 'same-origin', redirect: 'manual', keepalive: true,
+          headers: { 'X-Requested-With': 'XMLHttpRequest' }, signal: request.abort.signal,
+        });
+        if (response.status !== 409 && response.status !== 429 && response.status < 500) return;
+      } catch { /* Retry a transient transport failure without involving Open. */ }
+      if (attempt < 3 && !request.abort.signal.aborted && graphReady(id, generation)) {
+        request.pending = setTimeout(() => { void deliver(attempt + 1); }, 1000 * (2 ** attempt));
+      }
+    };
+    void deliver(0);
   };
 
   const readyEditorGenerations = createMemo(() => sessionStore.sessions

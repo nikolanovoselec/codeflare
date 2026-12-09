@@ -88,7 +88,8 @@ app.get('/connect/callback', callbackRateLimiter, async (c) => {
         ? { outcome: 'token_exchange_failed', providerCode: err.providerCode, providerStatus: err.providerStatus }
         : { outcome: 'connection_failed' }),
     });
-    return c.redirect(`${appUrl}?cloudflare=error`);
+    const scopeRejected = err instanceof CloudflareTokenEndpointError && err.providerCode === 'invalid_scope';
+    return c.redirect(`${appUrl}?cloudflare=${scopeRejected ? 'invalid-scope' : 'error'}`);
   }
 });
 

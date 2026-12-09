@@ -112,7 +112,10 @@ describe('REQ-SETUP-031: live owner Cloudflare account policy', () => {
       expect((await invoke(personal)).status).toBe(403);
       expect(transport).not.toHaveBeenCalled();
       expect((await invoke(allowed)).status).toBe(200);
-      expect((transport.mock.calls.at(-1)?.[0] as Request).headers.get('cf-aig-authorization')).toBe('Bearer owner-oauth');
+      const forwarded = transport.mock.calls.at(-1)?.[0];
+      expect(forwarded).toBeInstanceOf(Request);
+      if (!(forwarded instanceof Request)) throw new Error('Expected upstream request');
+      expect(forwarded.headers.get('cf-aig-authorization')).toBe('Bearer owner-oauth');
     } finally { transport.mockRestore(); }
   });
   it('does not apply managed policy to explicitly supplied credentials', async () => {

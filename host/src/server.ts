@@ -316,6 +316,7 @@ catch { log('warn', 'Hermes shutdown merge storage configuration is unavailable'
 const initialPiSurface = process.env.CODEFLARE_PI_SURFACE;
 const piGeneration = Number(process.env.CODEFLARE_PI_GENERATION);
 const piSessionId = process.env.SESSION_ID ?? '';
+const primaryTerminal = () => [...sessionManager.sessions.values()].find(session => session.terminalId === '1');
 const piWebRuntime = !headlessHermesRetry && !process.env.CODEFLARE_OPERATOR_SESSION && SESSION_WORKSPACE === 'terminal' && TERMINAL_MODE === 'classic'
   && /^[a-z0-9]{8,24}$/.test(piSessionId) && Number.isSafeInteger(piGeneration) && piGeneration > 0
   && (initialPiSurface === 'chat' || initialPiSurface === 'terminal')
@@ -326,8 +327,8 @@ const piWebRuntime = !headlessHermesRetry && !process.env.CODEFLARE_OPERATOR_SES
     profileRestored: () => initFlagObserved,
     cloneRestored: () => !!process.env.CODEFLARE_CLONE_RESTORE_FLAG_FILE
       && fs.existsSync(process.env.CODEFLARE_CLONE_RESTORE_FLAG_FILE),
+    terminalPtyPid: () => primaryTerminal()?.toJSON().pid,
   }) : undefined;
-const primaryTerminal = () => [...sessionManager.sessions.values()].find(session => session.terminalId === '1');
 const piHandover = piWebRuntime && process.env.SESSION_MODE === 'advanced' ? createPiWebTranscriptHandover(piWebRuntime,
   prepareNativeHandover(`${process.env.HOME ?? '/home/user'}/.pi/agent/sessions/--${WORKSPACE_DEFAULT.slice(1).replace(/[/:]/g, '-')}--`,
     WORKSPACE_DEFAULT, '/opt/codeflare/pi-agent/extensions/session-handover.ts'),
@@ -356,15 +357,24 @@ async function publishReadyWorkspaceGraphs(): Promise<boolean> {
   const runtime = process.env.CODEFLARE_RUNTIME_ROOT ?? '/run/codeflare';
   const home = process.env.HOME ?? '/home/user';
   await fs.promises.writeFile(`${runtime}/services/workspace-ready`, '', { mode: 0o600 });
-  return new Promise(resolve => {
+  const cloneFlag = process.env.CODEFLARE_CLONE_RESTORE_FLAG_FILE;
+  const publish = () => new Promise<boolean>(resolve => {
     const child = spawn('nice', ['-n', '19', 'bash', '/opt/codeflare/scripts/publish-workspace-graphs.sh', home, WORKSPACE_DEFAULT], {
       stdio: 'ignore',
       env: { HOME: home, PATH: process.env.PATH, CODEFLARE_RUNTIME_ROOT: runtime,
-        CODEFLARE_CLONE_RESTORE_FLAG_FILE: process.env.CODEFLARE_CLONE_RESTORE_FLAG_FILE, GRAPHIFY_NO_AUTO_REFRESH: '1' },
+        CODEFLARE_CLONE_RESTORE_FLAG_FILE: cloneFlag,
+        GIT_CLONE_TOTAL_BUDGET_SECONDS: process.env.GIT_CLONE_TOTAL_BUDGET_SECONDS,
+        GIT_CLONE_PER_REPO_TIMEOUT_SECONDS: process.env.GIT_CLONE_PER_REPO_TIMEOUT_SECONDS, GRAPHIFY_NO_AUTO_REFRESH: '1' },
     });
     child.once('error', () => resolve(false));
     child.once('close', code => resolve(code === 0));
   });
+  if (await publish()) return true;
+  // The script already waits for restore. Don't spend another restore window
+  // if it never reported an outcome; retry once for a transient publish failure.
+  if (cloneFlag && !fs.existsSync(cloneFlag)) return false;
+  await new Promise<void>(resolve => setTimeout(resolve, 1000).unref());
+  return publish();
 }
 
 // Create HTTP server; all plain-HTTP branches live in request-router.ts.

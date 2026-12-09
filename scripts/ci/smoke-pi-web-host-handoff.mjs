@@ -194,7 +194,13 @@ async function reopenTerminal(cwd, owner, released, readSwitch, exercise, expect
     const terminal = json(terminalPath);
     assert.deepEqual(identity(terminal), owner.binding);
     assert.equal(terminal.ticket, owner.terminalTicket);
-    assert.equal(terminal.leaf, released.leaf);
+    if (released.messageId) {
+      const rows = new Map(readFileSync(terminal.path, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line))
+        .filter(row => row.type !== 'session').map(row => [row.id, row]));
+      let leaf = terminal.leaf;
+      for (let count = 0; leaf && leaf !== released.messageId && count < rows.size; count++) leaf = rows.get(leaf)?.parentId;
+      assert.equal(leaf, released.messageId, 'the received message belongs to the active native branch');
+    } else assert.equal(terminal.leaf, released.leaf);
     const result = await exercise(cli.stdin, terminal);
     assert.deepEqual(await Promise.race([done, delay(5000, undefined, { ref: false })]), [0, null], 'native TUI must quit normally');
     return result;
@@ -1778,7 +1784,7 @@ export default function (pi) {
           }, privateOutcomeMarker);
           assert.equal(nativeStream, 'closed');
           const next = json(join(dir, 'owner.json'));
-          await reopenTerminal(cwd, next, { leaf: receivedLeaf }, async () => resumed.status(), async (_stdin, native) => {
+          await reopenTerminal(cwd, next, { messageId: receivedLeaf }, async () => resumed.status(), async (_stdin, native) => {
             assert.deepEqual(identity(native), identity(selected));
             assert.equal((await done).phase, 'complete');
             await resumedProxy.close();

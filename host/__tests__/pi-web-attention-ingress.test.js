@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createConnection } from 'node:net';
@@ -46,7 +48,8 @@ test('Git handover offers only to a current writer and consumes consent before t
   await mkdir(repo, { recursive: true });
   const path = join(dir, 'attention.sock');
   let current = { generation: 1, id: 'pi-session', instance: '07c848ab-44f2-4e16-bc21-3a4b9b81a2bf' };
-  const verify = writer => {
+  const verify = (writer, peer = process.pid) => {
+    if (peer !== process.pid) throw new Error('not the dialog owner');
     if (JSON.stringify(writer) !== JSON.stringify(current)) throw new Error('writer changed');
     return 'terminal';
   };
@@ -61,7 +64,7 @@ test('Git handover offers only to a current writer and consumes consent before t
   };
   const handover = createPiWebTranscriptHandover(runtime, async value => {
     prepared = value;
-    return () => { installed = true; return { path: '/saved.jsonl', id: value.id, cwd }; };
+    return Object.assign(() => { installed = true; return { path: '/saved.jsonl', id: value.id, cwd }; }, { validate() {} });
   }, () => assert.fail('Unexpected handover failure'));
   handover.enqueue(repo);
   handover.enqueue(dir);
@@ -84,16 +87,31 @@ test('Git handover offers only to a current writer and consumes consent before t
     assert.equal(await request({ op: 'next-clone' }, { ...current, generation: 2 }), null);
     assert.deepEqual(await request({ op: 'next-clone', openedOldest: stamp }), { path: repo, oldest: stamp });
     assert.deepEqual(await request({ op: 'next-clone', openedOldest: lateStamp }), { oldest: stamp });
-    const approve = { op: 'resume-clone', action: 'replace-local', id: 'pi-session', repo, blob: 'f'.repeat(40) };
+    const candidate = { op: 'offer-clone', action: 'replace-local', id: 'pi-session', repo, blob: 'f'.repeat(40), comparedStamp: '1:2:3:4:5' };
+    assert.equal(await request({ ...candidate, op: 'resume-clone' }), null, 'an unsolicited replacement never stops the writer');
+    assert.equal(await request({ ...candidate, repo: dir }), null);
+    assert.equal(prepared, undefined);
+    const stale = await request(candidate);
     const previous = current;
     current = { ...current, instance: '22063fb2-5168-43b6-afa3-119e3a8179e9' };
-    assert.equal(await request(approve, previous), null);
-    assert.equal(await request({ ...approve, repo: dir }), null);
-    assert.equal(prepared, undefined);
-    assert.equal(await request(approve), true);
-    assert.deepEqual(prepared, { action: approve.action, id: approve.id, repo, blob: approve.blob });
+    assert.equal(await request({ op: 'resume-clone', token: stale }, previous), null);
+    assert.equal(await request({ op: 'resume-clone', token: stale }), null);
+    const declined = await request(candidate);
+    assert.equal(await request({ op: 'decline-clone', token: declined }), null);
+    assert.equal(await request({ op: 'resume-clone', token: declined }), null);
+    const token = await request(candidate);
+    assert.match(token, /^[a-f0-9-]{36}$/);
+    const { stdout } = await promisify(execFile)(process.execPath, ['-e', `
+      const client = require('node:net').createConnection(process.argv[1]);
+      client.on('connect', () => client.end(process.argv[2]));
+      client.on('data', chunk => process.stdout.write(chunk));
+    `, path, JSON.stringify({ op: 'resume-clone', token, writer: current })]);
+    assert.equal(stdout, 'null', 'another process cannot act as the native dialog owner');
+    assert.equal(await request({ op: 'resume-clone', token }), true);
+    assert.equal(await request({ op: 'resume-clone', token }), null, 'only one acceptance per offer');
+    assert.deepEqual(prepared, { action: candidate.action, id: candidate.id, repo, blob: candidate.blob, comparedStamp: candidate.comparedStamp });
     assert.equal(installed, false, 'no installation until the coordinator invokes the post-release callback');
-    assert.deepEqual(await installAfterRelease(), { path: '/saved.jsonl', id: approve.id, cwd });
+    assert.deepEqual(await installAfterRelease(), { path: '/saved.jsonl', id: candidate.id, cwd });
     assert.equal(installed, true);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });

@@ -491,7 +491,7 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
     cancel,
     markDue(ctx: TrimContext) {
       const owner = identity(ctx);
-      if (owner && !request && ![...receipts.values()].some(receipt => same(owner, receipt))) due = { ...owner, threshold: CAP };
+      if (owner && !same(owner, due) && !request && ![...receipts.values()].some(receipt => same(owner, receipt))) due = { ...owner, threshold: CAP };
     },
     collect(ctx: TrimContext & { signal?: AbortSignal }): Record<string, unknown> | undefined {
       if (ctx.signal?.aborted) { cancel(); return; }

@@ -7,7 +7,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { importPiExtension } from './fixtures/pi-extension-module.mjs';
 
-const { createHandoverBaseline, decideTranscriptHandover, confirmTranscriptHandover, readCloneHandover, buildImportedTranscript, findLocalHandover, prepareImportedTranscript, resumeAfterNativeTeardown } = await importPiExtension('session-handover');
+const { createHandoverBaseline, decideTranscriptHandover, confirmTranscriptHandover, readCloneHandover, buildImportedTranscript, findLocalHandover, prepareHandoverTarget, snapshotHandoverTarget, resumeAfterNativeTeardown } = await importPiExtension('session-handover');
+const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 const time = minute => new Date(Date.UTC(2026, 11, 9, 8, minute)).toISOString();
 const entry = (id, minute, role = 'user') => ({ id, timestamp: time(minute), type: 'message', message: { role } });
 const repo = { id: 'pi-shared', branch: [entry('begin', 0), entry('shared', 10, 'assistant')] };
@@ -37,9 +38,10 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
   const file = join(root, 'transcript', name);
   const header = { type: 'session', id: repo.id, version: 3, cwd: '/old/workspace', timestamp: time(0) };
   const rows = [header, { ...entry('begin', 0), parentId: 'trimmed-away', message: { role: 'user', content: 'Keep my question' } },
-    { ...entry('other-branch', 20), parentId: 'begin' },
+    { ...entry('other-branch', 20), parentId: 'begin', message: { role: 'user', content: 'Other branch' } },
     { id: 'foreign-workflow', parentId: 'begin', type: 'custom', customType: 'rpiv-todo-state', data: { active: true } },
     { ...entry('shared', 10, 'assistant'), parentId: 'foreign-workflow', message: { role: 'assistant',
+      api: 'anthropic-messages', provider: 'anthropic', model: 'synthetic', usage,
       content: [{ type: 'text', text: 'Keep my reply' }, { type: 'toolCall', id: 'foreign-tool', name: 'bash' }], stopReason: 'toolUse' } }];
   const commit = () => {
     git('add', '--', 'transcript');
@@ -59,8 +61,15 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
   assert.equal(imported[1].message.content, 'Keep my question');
   assert.deepEqual(imported[2].message.content, [{ type: 'text', text: 'Keep my reply' }]);
   assert.equal(imported[2].message.stopReason, 'stop');
+  writeFileSync(file, rows.map(row => JSON.stringify(row.type === 'message' && row.message.role === 'assistant'
+    ? { ...row, message: { ...row.message, usage: { cost: null } } } : row)).join('\n') + '\n');
+  commit();
+  assert.equal(readCloneHandover(root), undefined, 'malformed assistant statistics cannot reach the replacement question');
+  writeFileSync(file, [{ ...header, parentSession: '/old/private-parent.jsonl' }, ...rows.slice(1)].map(row => JSON.stringify(row)).join('\n') + '\n');
+  commit();
+  assert.equal(readCloneHandover(root), undefined, 'lineage-bearing history cannot be offered');
+  writeFileSync(file, rows.map(row => JSON.stringify(row)).join('\n') + '\n');
   writeFileSync(join(root, 'transcript', 'second.jsonl'), 'ambiguous');
-  git('checkout', '--', `transcript/${name}`);
   commit();
   assert.equal(readCloneHandover(root), undefined, 'a second committed JSONL is ambiguous');
   rmSync(file);
@@ -92,16 +101,19 @@ test('REQ-AGENT-330: replacement is deferred and refuses a different local file 
   const remote = { id: repo.id, name, header, branch: [{ ...entry('shared', 10), message: { role: 'user', content: 'remote history' } }] };
   const local = content => `${JSON.stringify({ ...header, cwd: dir })}\n${JSON.stringify({ ...entry('local', 5), message: { role: 'user', content } })}\n`;
   writeFileSync(path, local('current history'));
-  const superseded = prepareImportedTranscript(remote, dir, dir, 'replace-local');
+  const compared = snapshotHandoverTarget(dir, repo.id);
+  const superseded = prepareHandoverTarget(remote, dir, dir, 'replace-local', compared.stamp, true);
   assert.equal(readFileSync(path, 'utf8'), local('current history'), 'preparation is read-only');
   renameSync(path, join(dir, 'original.bak'));
   writeFileSync(path, local('unrelated replacement'));
+  assert.throws(() => prepareHandoverTarget(remote, dir, dir, 'replace-local', compared.stamp, true), /changed/, 'refuses a change while the dialog was open');
+  assert.throws(() => superseded.validate(), /changed/, "refuses before interrupting the writer");
   assert.throws(superseded, /changed/);
   assert.equal(readFileSync(path, 'utf8'), local('unrelated replacement'));
-  const install = prepareImportedTranscript(remote, dir, dir, 'replace-local');
+  const install = prepareHandoverTarget(remote, dir, dir, 'replace-local', snapshotHandoverTarget(dir, repo.id).stamp, true);
   assert.deepEqual(install(), { id: repo.id, path, cwd: dir });
   assert.match(readFileSync(path, 'utf8'), /remote history/);
-  assert.throws(() => prepareImportedTranscript(remote, dir, dir, 'import'), /changed/);
+  assert.throws(() => prepareHandoverTarget(remote, dir, dir, 'import', '', false), /changed/);
 });
 
 test('REQ-AGENT-330: native Code installs only in the replacement context and opens the same file', async () => {

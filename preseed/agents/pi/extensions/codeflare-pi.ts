@@ -8,7 +8,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { clearCloneTargetState, cloneTargetHadGit, cloneTargetPath, effectiveCwdForCommand, graphifyClonePromptDecision, isFailedToolExecution, isVaultRepository, rememberCloneTargetHadGit, renderGraphifyCloneDirective } from "./graphify-helpers";
+import { clearCloneTargetState, cloneTargetHadGit, cloneTargetPath, isNewCloneCheckout, effectiveCwdForCommand, graphifyClonePromptDecision, isFailedToolExecution, isVaultRepository, rememberCloneTargetHadGit, renderGraphifyCloneDirective } from "./graphify-helpers";
 import { activateRegisteredTools, type ToolActivationPi } from "./capability-helpers";
 import { sddCommandDecision, sddWorkflowExecutionText, sddWorkflowScopeText, type SddRepoState, SDD_HELP_TEXT } from "./sdd-helpers";
 import { recallActiveRepo, rememberActiveRepo } from "./active-repo-memory";
@@ -736,9 +736,8 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
     const cwd = ctx.sessionManager.getCwd();
     const id = toolEventId(event);
     const cloneTarget = cloneTargetPath(cloneCmd, cwd, resultText(event));
-    const targetWasAlreadyCloned = id && cloneTarget
-      ? cloneTargetHadGit(id, cloneTarget) === true
-      : false;
+    const hadGit = id && cloneTarget ? cloneTargetHadGit(id, cloneTarget) : undefined;
+    const targetWasAlreadyCloned = hadGit === true;
     // The interactive runtime is never a review lane, so clone prompts use lane depth 0.
     // The depth parameter remains part of the pure decision helper contract.
     const shouldHandleClone = shouldHandleClonePrompt(cloneCmd, targetWasAlreadyCloned, 0);
@@ -764,7 +763,8 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
     // so warning on each would be noise. `void` marks the discard as deliberate.
     if (repo) void reconcileGlobalGraph(repo);
 
-    if (decision && !completedClones.has(decision.repo)) {
+    if (decision && isNewCloneCheckout(cloneTarget, decision.repo, hadGit) && !completedClones.has(decision.repo)
+      && currentHead(decision.repo)) {
       completedClones.add(decision.repo);
       pi.events?.emit("codeflare:repository-cloned", decision.repo);
     }

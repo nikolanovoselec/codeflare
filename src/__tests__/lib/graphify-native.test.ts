@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pickGraphSource, cloneTargetPath } from '../../../preseed/agents/pi/extensions/graphify-helpers';
+import { pickGraphSource, cloneTargetPath, isNewCloneCheckout } from '../../../preseed/agents/pi/extensions/graphify-helpers';
 
 /**
  * pickGraphSource is the pure precedence behind graphify-native's graph resolution
@@ -41,4 +41,14 @@ describe('REQ-AGENT-025 AC1: clone target parser uses executable commands', () =
     'preserves quoted destination characters on an executable clone: %s', (command) => {
       expect(cloneTargetPath(command, '/repo')).toBe('/repo/dest; && | data');
     });
+});
+
+
+describe('REQ-AGENT-330 shell clone offer', () => {
+  it('does not offer a parent checkout when a later successful shell step masks a nested clone failure', () => {
+    const target = cloneTargetPath('git clone https://example.test/child.git child; true', '/workspace/parent');
+    expect(isNewCloneCheckout(target, '/workspace/parent', false)).toBe(false);
+    expect(isNewCloneCheckout(target, '/workspace/parent/child', true)).toBe(false);
+    expect(isNewCloneCheckout(target, '/workspace/parent/child', false)).toBe(true);
+  });
 });

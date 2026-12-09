@@ -227,12 +227,21 @@ export default function (pi: ExtensionAPI) {
 		if (!saved) return;
 		const manager = context.sessionManager;
 		const active = manager.getSessionId() === saved.id;
+		const leaf = manager.getLeafId();
+		const comparedStamp = helpers.snapshotHandoverTarget(manager.getSessionDir(), saved.id).stamp;
 		const local = active ? { id: saved.id, branch: manager.getBranch(), active: true, openedOldest: reply.oldest }
 			: (await helpers.findLocalHandover(manager.getSessionDir(), saved.id))?.saved;
 		const action = helpers.decideTranscriptHandover(saved, local && { ...local, active });
-		if (context !== ctx || !await helpers.confirmTranscriptHandover(context.ui, action, repo, offerAbort.signal) || context !== ctx) return;
+		if (action === "none" || context !== ctx) return;
+		const token = await helpers.requestHandoverMailbox<string>(runtime,
+			{ op: "offer-clone", repo, id: saved.id, blob: saved.blob, action, writer, comparedStamp });
+		if (!token || context !== ctx || offerAbort.signal.aborted) return;
+		const yes = await helpers.confirmTranscriptHandover(context.ui, action, repo, offerAbort.signal)
+			&& (!active || manager.getLeafId() === leaf);
+		if (context !== ctx) return;
 		const accepted = await helpers.requestHandoverMailbox<boolean>(runtime,
-			{ op: "resume-clone", repo, id: saved.id, blob: saved.blob, action, writer });
+			{ op: yes ? "resume-clone" : "decline-clone", token, writer });
+		if (!yes) return;
 		if (!accepted && context === ctx) context.ui.notify("Pi transcript could not be opened; the clone is unchanged.", "warning");
 	}
 
