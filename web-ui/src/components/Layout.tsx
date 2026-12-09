@@ -1,4 +1,4 @@
-import { Component, batch, createSignal, createMemo, createEffect, createRoot, mapArray, onMount, onCleanup, For, Show, untrack } from 'solid-js';
+import { Component, batch, createSignal, createMemo, createEffect, createRoot, mapArray, on, onMount, onCleanup, For, Show, untrack } from 'solid-js';
 import Header from './Header';
 import TerminalArea from './TerminalArea';
 import PiWebChat, { type ChatConversationAction, type ChatPanelSize } from './PiWebChat';
@@ -30,7 +30,7 @@ import VaultButton, { type VaultButtonStatus } from './VaultButton';
 import { requestBrowserStoragePersistence } from '../lib/browser-storage-persistence';
 import { dashboardPath, parseSessionPath, sessionPath } from '../lib/session-path';
 import { createBrowserIdeWindowOpener } from '../lib/browser-ide-window';
-import { isMountedLifecycle, isSessionCardVisible, isShutdownInProgress, sessionCardStatus } from '../lib/session-presentation';
+import { canOpenBrowserIde, isMountedLifecycle, isSessionCardVisible, isShutdownInProgress, sessionCardStatus } from '../lib/session-presentation';
 import { parseCloudflareReturn, type CloudflareReturnOutcome } from '../lib/cloudflare-oauth-return';
 
 type ViewState = 'dashboard' | 'expanding' | 'terminal' | 'collapsing';
@@ -806,6 +806,61 @@ const Layout: Component<LayoutProps> = (props) => {
     // flushed after prewarm) lost that race -> auth-error -> top-level /.auth 403 (#3).
     window.open(`/api/vault/${sid}/.codeflare-bootstrap`, '_blank', 'noopener');
   };
+
+  const graphNotifications = new Map<string, { generation: number; pending?: ReturnType<typeof setTimeout>; abort: AbortController }>();
+  const clearGraphNotification = (id: string) => {
+    const request = graphNotifications.get(id);
+    if (!request) return;
+    clearTimeout(request.pending);
+    request.abort.abort();
+    graphNotifications.delete(id);
+  };
+  onCleanup(() => { for (const id of graphNotifications.keys()) clearGraphNotification(id); });
+  const graphReady = (id: string, generation: number) => {
+    const session = sessionStore.sessions.find(item => item.id === id);
+    if (session?.generation !== generation || session.status !== 'running' || isShutdownInProgress(session.shutdownPhase)) return false;
+    if (session.workspace === 'vscode') return canOpenBrowserIde(session) && isSessionCardVisible(session);
+    // Dismissing an already-ready overlay (including via Open) is not lost readiness.
+    if (!sessionStore.isSessionInitializing(id)) return true;
+    if (sessionStore.getInitProgressForSession(id)?.stage !== 'ready') return false;
+    return piWebSid() !== id || !awaitingChatStart()
+      || (chatStartupReady() && piWebStatus()?.surface === 'chat' && !piWebStatus()?.startupQuestion);
+  };
+  createEffect(on(() => sessionStore.sessions, () => {
+    for (const [id, request] of graphNotifications) if (!graphReady(id, request.generation)) clearGraphNotification(id);
+  }));
+  const publishReadyWorkspace = (id: string) => {
+    const generation = sessionStore.sessions.find(item => item.id === id)?.generation;
+    if (!SESSION_ID_RE.test(id) || !generation || !Number.isSafeInteger(generation) || generation < 1 || !graphReady(id, generation)) return;
+    if (graphNotifications.get(id)?.generation === generation) return;
+    clearGraphNotification(id);
+    const request: { generation: number; pending?: ReturnType<typeof setTimeout>; abort: AbortController } = { generation, abort: new AbortController() };
+    graphNotifications.set(id, request);
+    const deliver = async (attempt: number) => {
+      if (request.abort.signal.aborted || !graphReady(id, generation)) return;
+      try {
+        const response = await fetch(`/api/sessions/${id}/workspace-ready?generation=${generation}`, {
+          method: 'POST', credentials: 'same-origin', redirect: 'manual', keepalive: true,
+          headers: { 'X-Requested-With': 'XMLHttpRequest' }, signal: request.abort.signal,
+        });
+        if (response.status !== 409 && response.status !== 429 && response.status < 500) return;
+      } catch { /* Retry a transient transport failure without involving Open. */ }
+      if (attempt < 3 && !request.abort.signal.aborted && graphReady(id, generation)) {
+        request.pending = setTimeout(() => { void deliver(attempt + 1); }, 1000 * (2 ** attempt));
+      }
+    };
+    void deliver(0);
+  };
+
+  const readyEditorGenerations = createMemo(() => sessionStore.sessions
+    .filter(session => canOpenBrowserIde(session) && isSessionCardVisible(session) && session.status === 'running')
+    .map(session => `${session.id}:${session.generation}`).sort().join(','));
+  createEffect(on(readyEditorGenerations, (ready, previous) => {
+    const alreadyReady = new Set(previous?.split(','));
+    for (const key of ready.split(',')) {
+      if (key && !alreadyReady.has(key)) publishReadyWorkspace(key.split(':', 1)[0]);
+    }
+  }));
 
   // Keep browser opening synchronous and isolated behind one explicit gesture
   // seam. Startup, selection, readiness, and routing never call this.
@@ -1641,6 +1696,7 @@ const Layout: Component<LayoutProps> = (props) => {
             onCloseTilingOverlay={handleCloseTilingOverlay}
             onTileClick={handleTileClick}
             onOpenSessionById={handleOpenSessionById}
+            onWorkspaceReady={publishReadyWorkspace}
             onOpenMultiView={handleOpenMultiView}
             onDashboardSessionSelect={handleSelectSession}
             onCreateSession={handleCreateSession}

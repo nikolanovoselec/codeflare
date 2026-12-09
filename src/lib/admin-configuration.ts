@@ -1,3 +1,4 @@
+import { normalizeCloudflareAccountIds, readCloudflareOAuthAccountIds, saveCloudflareOAuthAccountIds } from './cloudflare-oauth-account-policy';
 import { z } from 'zod';
 import { readSyncPolicyMode, syncPolicyModeSchema } from './sync-policy';
 import type { Env } from '../types';
@@ -211,6 +212,13 @@ const sectionSchemas: Record<ConfigurationSection, z.ZodType<ConfigurationValues
     clientId: z.string().trim().max(256),
     replacementSecret,
     customScopes: customScopesSchema('cloudflare'),
+    allowedAccountIds: z.string().max(4096).transform((value, ctx) => {
+      try { return normalizeCloudflareAccountIds(value); }
+      catch {
+        ctx.addIssue({ code: 'custom', message: 'Enter one 32-character Cloudflare account ID per line.' });
+        return z.NEVER;
+      }
+    }).nullable().optional(),
   }).strict(),
   usageReports: z.discriminatedUnion('enabled', [
     z.object({ enabled: z.literal(false) }).strict(),
@@ -596,6 +604,7 @@ async function readCurrentConfigurationValues(
       return {
         clientId: (await env.KV.get(SETUP_KEYS.CLOUDFLARE_OAUTH_CLIENT_ID)) ?? '',
         customScopes: await env.KV.get(SETUP_KEYS.CLOUDFLARE_OAUTH_CUSTOM_SCOPES),
+        allowedAccountIds: await readCloudflareOAuthAccountIds(env.USAGE_DB),
       };
     case 'usageReports':
       return parseJson(await env.KV.get(ADMIN_CONFIGURATION_KEYS.USAGE_REPORT_SETTINGS), { enabled: false }) as ConfigurationValues;
@@ -1169,6 +1178,9 @@ export async function executeConfigurationTask(
       }
       if (typeof values.customScopes === 'string') await env.KV.put(SETUP_KEYS.CLOUDFLARE_OAUTH_CUSTOM_SCOPES, values.customScopes);
       else if (values.customScopes === null) await env.KV.delete(SETUP_KEYS.CLOUDFLARE_OAUTH_CUSTOM_SCOPES);
+      if (typeof values.allowedAccountIds === 'string' || values.allowedAccountIds === null) {
+        await saveCloudflareOAuthAccountIds(env.USAGE_DB, values.allowedAccountIds);
+      }
       return;
     }
     case 'configure_usage_reports': {

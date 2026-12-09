@@ -28,7 +28,7 @@ import ScrambleText from './ScrambleText';
 import DashboardCard from './TipsRotator';
 import { sessionStore, isAtUsageQuota } from '../stores/session';
 import { terminalWorkspaceStore } from '../stores/terminal-workspace';
-import { isSessionCardVisible, isSessionCloneTarget, isShutdownInProgress, recoveryDeleteFence, sessionCardStatus } from '../lib/session-presentation';
+import { canOpenBrowserIde, isSessionCardVisible, isSessionCloneTarget, isShutdownInProgress, recoveryDeleteFence, sessionCardStatus } from '../lib/session-presentation';
 import { createTerminalViewportClass } from '../lib/mobile';
 import { measureHeaderActions, measureProfileMenu } from '../lib/header-fit';
 import { getCachedOwnedRepoCounts, githubStore, refreshOwnedRepoCounts } from '../stores/github';
@@ -518,7 +518,7 @@ const Dashboard: Component<DashboardProps> = (props) => {
     const status = sessionCardStatus(session);
     if (status === 'stopped' || status === 'error' || session.editorReadyError === true) {
       props.onStartSession(session.id);
-    } else if ((status === 'running' || status === 'unreachable') && session.editorReady === true) {
+    } else if (canOpenBrowserIde(session)) {
       props.onOpenVscodeSession(session.id);
     }
   };

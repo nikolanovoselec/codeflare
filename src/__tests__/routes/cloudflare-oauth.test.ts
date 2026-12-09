@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import type { Env, DeployKeys } from '../../types';
 import { withDeployCredentialOwner } from '../helpers/deploy-credential-owner';
+import { mockCloudflareOAuthAccountPolicy } from '../helpers/mock-cloudflare-oauth-account-policy';
 import { createMockKV } from '../helpers/mock-kv';
 import { AppError } from '../../lib/error-types';
 import { readCloudflareDeployKeys } from '../../lib/deploy-credentials';
@@ -281,6 +282,33 @@ describe('GET /auth/cloudflare/connect/callback', () => {
     return signOauthState(STATE_SECRET, 'test-bucket');
   }
 
+  it('REQ-SETUP-031: filters mixed grants, preserves a prior grant on rejection and enforces a changed account policy', async () => {
+    configureClient();
+    const allowed = { id: 'a'.repeat(32), name: 'Approved' };
+    const personal = { id: 'b'.repeat(32), name: 'Personal' };
+    const replacement = { id: 'c'.repeat(32), name: 'Replacement' };
+    const policy = mockCloudflareOAuthAccountPolicy(allowed.id);
+    const app = createTestApp({ ...BASE_ENV, USAGE_DB: policy.db });
+    const connect = async () => app.request(`/auth/cloudflare/connect/callback?code=received&state=${encodeURIComponent(await validState())}`);
+    const select = (accountId: string) => app.request('/api/cloudflare/account', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accountId }) });
+    mockFetch.mockResolvedValueOnce(ok({ access_token: 'approved-grant', expires_in: 3600 }))
+      .mockResolvedValueOnce(ok({ success: true, result: [allowed, personal] }));
+    expect((await connect()).headers.get('location')).toContain('cloudflare=connected');
+    expect(await readGrant()).toMatchObject({ cloudflareApiToken: 'approved-grant', cloudflareAccountId: allowed.id });
+    expect((await select(personal.id)).status).toBe(400);
+    mockFetch.mockResolvedValueOnce(ok({ access_token: 'personal-grant', expires_in: 3600 }))
+      .mockResolvedValueOnce(ok({ success: true, result: [personal] }))
+      .mockResolvedValueOnce(ok({}));
+    expect((await connect()).headers.get('location')).toContain('cloudflare=no-accounts');
+    expect(await readGrant()).toMatchObject({ cloudflareApiToken: 'approved-grant', cloudflareAccountId: allowed.id });
+    policy.set(replacement.id);
+    mockFetch.mockResolvedValueOnce(ok({ success: true, result: [allowed, personal, replacement] }));
+    const status = await (await app.request('/api/cloudflare/status')).json();
+    expect(status).toMatchObject({ connected: true, accounts: [replacement] });
+    expect(status).not.toHaveProperty('accountId');
+  });
+
   it('REQ-AGENT-018: an unconfirmed first grant does not report connected or disconnected', async () => {
     configureClient();
     const state = await validState();
@@ -446,6 +474,36 @@ describe('GET /auth/cloudflare/connect/callback', () => {
     );
     expect(res.headers.get('location')).toContain('cloudflare=expired');
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('REQ-AGENT-239: scope rejection returns only the safe outcome and leaves the saved grant intact', async () => {
+    configureClient();
+    const saved = { cloudflareApiToken: 'existing-token', cloudflareTokenSource: 'oauth', cloudflareAccountId: 'saved' } satisfies DeployKeys;
+    mockKV._set(KEY, saved);
+    const state = await validState();
+    const code = 'synthetic-private-code';
+    const detail = 'synthetic-untrusted-provider-description';
+    const query = new URLSearchParams({ error: 'invalid_scope', error_description: detail, code, state });
+    const response = await createTestApp(BASE_ENV).request(`/auth/cloudflare/connect/callback?${query}`);
+    expect(response.status).toBe(302);
+    expect(new URL(response.headers.get('location')!).search).toBe('?cloudflare=invalid-scope');
+    expect(await readGrant()).toMatchObject(saved);
+    expect(mockFetch).not.toHaveBeenCalled();
+    const logs = JSON.stringify(logError.mock.calls);
+    for (const privateValue of [state, code, detail, saved.cloudflareApiToken]) expect(logs).not.toContain(privateValue);
+  });
+
+  it('REQ-AGENT-239: token exchange scope rejection preserves the grant and returns only safe detail', async () => {
+    configureClient();
+    const saved = { cloudflareApiToken: 'existing-token', cloudflareTokenSource: 'oauth', cloudflareAccountId: 'saved' } satisfies DeployKeys;
+    mockKV._set(KEY, saved);
+    const state = await validState(), code = 'synthetic-exchange-code', detail = 'synthetic-provider-description';
+    mockFetch.mockResolvedValueOnce(Response.json({ error: 'invalid_scope', error_description: detail }, { status: 400 }));
+    const r = await createTestApp(BASE_ENV).request(`/auth/cloudflare/connect/callback?${new URLSearchParams({ code, state })}`);
+    expect(new URL(r.headers.get('location')!).search).toBe('?cloudflare=invalid-scope');
+    expect(await readGrant()).toMatchObject(saved);
+    expect(logError.mock.calls.flat()).toContainEqual(expect.objectContaining({ providerCode: 'invalid_scope' }));
+    for (const value of [state, code, detail, saved.cloudflareApiToken]) expect(JSON.stringify(logError.mock.calls)).not.toContain(value);
   });
 
   it('redirects denied when the user declines at Cloudflare', async () => {

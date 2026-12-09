@@ -1,3 +1,4 @@
+import { mockCloudflareOAuthAccountPolicy } from '../helpers/mock-cloudflare-oauth-account-policy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
@@ -96,7 +97,7 @@ async function reload(f: Fixture) {
 async function setup() {
   const kv = createMockKV();
   const encryptionKey = Buffer.alloc(32, 19).toString('base64');
-  const env = { KV: kv, ENTERPRISE_MODE: 'active', ENCRYPTION_KEY: encryptionKey } as unknown as Env;
+  const env = { KV: kv, USAGE_DB: mockCloudflareOAuthAccountPolicy().db, ENTERPRISE_MODE: 'active', ENCRYPTION_KEY: encryptionKey } as unknown as Env;
   kv._store.set(SETUP_KEYS.AIG_GATEWAY_URL, routingGatewayUrl);
   kv._store.set(SETUP_KEYS.AIG_TOKEN, await encryptForKV(JSON.stringify({ token }), await importEncryptionKey(encryptionKey), SETUP_KEYS.AIG_TOKEN));
   kv._store.set(ADMIN_CONFIGURATION_KEYS.REVISION, '7');

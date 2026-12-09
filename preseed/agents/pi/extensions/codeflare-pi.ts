@@ -8,7 +8,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { clearCloneTargetState, cloneTargetHadGit, cloneTargetPath, effectiveCwdForCommand, graphifyClonePromptDecision, isFailedToolExecution, isVaultRepository, rememberCloneTargetHadGit, renderGraphifyCloneDirective } from "./graphify-helpers";
+import { clearCloneTargetState, cloneTargetHadGit, cloneTargetPath, isNewCloneCheckout, effectiveCwdForCommand, graphifyClonePromptDecision, isFailedToolExecution, isVaultRepository, rememberCloneTargetHadGit, renderGraphifyCloneDirective } from "./graphify-helpers";
 import { activateRegisteredTools, type ToolActivationPi } from "./capability-helpers";
 import { sddCommandDecision, sddWorkflowExecutionText, sddWorkflowScopeText, type SddRepoState, SDD_HELP_TEXT } from "./sdd-helpers";
 import { recallActiveRepo, rememberActiveRepo } from "./active-repo-memory";
@@ -44,6 +44,7 @@ type ExtensionAPI = ToolActivationPi & {
     },
   ): void;
   on(event: string, handler: (event: any, ctx: ExtensionContext) => unknown): void;
+  events?: { emit(event: string, payload: unknown): void };
   sendUserMessage(message: string, options?: { deliverAs?: string }): void;
   sendMessage(message: { customType: string; content: string; display: boolean },
     options: { deliverAs: "followUp"; triggerTurn: boolean }): void;
@@ -569,6 +570,7 @@ function newestVaultMtime(): number | undefined {
 export default function registerCodeflarePi(pi: ExtensionAPI) {
   const toolStartArgs = new Map<string, any>();
   const gatedToolIds = new Set<string>();
+  const completedClones = new Set<string>();
 
 
   function toolEventId(event: any): string | undefined {
@@ -644,7 +646,7 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
 
   pi.on("session_start", (_event, ctx) => {
     const repo = activeRepo(ctx);
-    if (repo && !reconcileGlobalGraph(repo)) {
+    if (repo && process.env.CODEFLARE_GRAPH_PUBLICATION_ON_READY !== "1" && !reconcileGlobalGraph(repo)) {
       ctx.ui.notify(
         `Graphify global graph not reconciled for ${basename(repo)}; queries may miss this repo. Re-run /graphify or check the graphify CLI.`,
         "warning",
@@ -734,9 +736,8 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
     const cwd = ctx.sessionManager.getCwd();
     const id = toolEventId(event);
     const cloneTarget = cloneTargetPath(cloneCmd, cwd, resultText(event));
-    const targetWasAlreadyCloned = id && cloneTarget
-      ? cloneTargetHadGit(id, cloneTarget) === true
-      : false;
+    const hadGit = id && cloneTarget ? cloneTargetHadGit(id, cloneTarget) : undefined;
+    const targetWasAlreadyCloned = hadGit === true;
     // The interactive runtime is never a review lane, so clone prompts use lane depth 0.
     // The depth parameter remains part of the pure decision helper contract.
     const shouldHandleClone = shouldHandleClonePrompt(cloneCmd, targetWasAlreadyCloned, 0);
@@ -761,6 +762,12 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
     // can happen many times per session and the next one reconciles anyway,
     // so warning on each would be noise. `void` marks the discard as deliberate.
     if (repo) void reconcileGlobalGraph(repo);
+
+    if (decision && isNewCloneCheckout(cloneTarget, decision.repo, hadGit) && !completedClones.has(decision.repo)
+      && currentHead(decision.repo)) {
+      completedClones.add(decision.repo);
+      pi.events?.emit("codeflare:repository-cloned", decision.repo);
+    }
 
     if (decision && !existsSync(decision.marker)) {
       writeFileSync(decision.marker, "1", "utf8");
@@ -791,6 +798,7 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
 
   pi.on("agent_end", (_event, _ctx) => {
     gatedToolIds.clear();
+    completedClones.clear();
     clearCloneTargetState();
   });
 }

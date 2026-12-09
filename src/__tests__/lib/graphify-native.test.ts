@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pickGraphSource, cloneTargetPath } from '../../../preseed/agents/pi/extensions/graphify-helpers';
+import { pickGraphSource, cloneTargetPath, isNewCloneCheckout } from '../../../preseed/agents/pi/extensions/graphify-helpers';
 
 /**
  * pickGraphSource is the pure precedence behind graphify-native's graph resolution
@@ -41,4 +41,25 @@ describe('REQ-AGENT-025 AC1: clone target parser uses executable commands', () =
     'preserves quoted destination characters on an executable clone: %s', (command) => {
       expect(cloneTargetPath(command, '/repo')).toBe('/repo/dest; && | data');
     });
+});
+
+
+describe('REQ-AGENT-330 shell clone offer', () => {
+  it('resolves forwarded gh clone options to the same checkout before and after the command', () => {
+    for (const options of ['--depth 1', '--shallow-since 2025-01-01', '--shallow-exclude releases --server-option example']) {
+      const command = `gh repo clone OWNER/REPO -- ${options}`;
+      const target = cloneTargetPath(command, '/workspace');
+      const checkedOut = cloneTargetPath(command, '/workspace', "Cloning into 'REPO'...");
+      expect(target).toBe('/workspace/REPO');
+      expect(isNewCloneCheckout(target, checkedOut!, false)).toBe(true);
+    }
+    expect(cloneTargetPath('gh repo clone OWNER/REPO custom -- --branch develop', '/workspace')).toBe('/workspace/custom');
+    expect(cloneTargetPath('git clone -- https://example.test/a.git --literal', '/workspace')).toBe('/workspace/--literal');
+  });
+  it('does not offer a parent checkout when a later successful shell step masks a nested clone failure', () => {
+    const target = cloneTargetPath('git clone https://example.test/child.git child; true', '/workspace/parent');
+    expect(isNewCloneCheckout(target, '/workspace/parent', false)).toBe(false);
+    expect(isNewCloneCheckout(target, '/workspace/parent/child', true)).toBe(false);
+    expect(isNewCloneCheckout(target, '/workspace/parent/child', false)).toBe(true);
+  });
 });

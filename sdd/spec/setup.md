@@ -959,6 +959,30 @@ First-time setup wizard, deployment modes, custom domain configuration, bootstra
 
 ---
 
+### REQ-SETUP-031: Restrict managed Cloudflare OAuth accounts
+
+**Intent:** An administrator can limit Codeflare-managed Cloudflare OAuth to approved Cloudflare accounts independently of action scopes and sign-in.
+
+**Applies To:** System
+
+**Acceptance Criteria:**
+
+1. Administration offers an optional one-ID-per-line account list independently of custom scopes. Review is read-only. Apply alone validates and saves unique normalized IDs or clears the policy. Omission preserves it. <!-- @impl: web-ui/src/components/admin/EnvironmentAreaFields.tsx::EnvironmentAreaFields --> <!-- @impl: src/lib/admin-configuration.ts::executeConfigurationTask --> <!-- @test: src/__tests__/routes/admin-configuration-preview.test.ts (REQ-SETUP-031: reviews, saves, preserves and clears normalized Cloudflare account IDs) --> <!-- @test: web-ui/src/__tests__/components/EnvironmentAreaFields.test.tsx (REQ-SETUP-031: allowed account IDs are optional and independent of custom scopes) -->
+2. Cloudflare Connect rejects grants with no allowed account and keeps the saved grant. Account discovery and selection require both grant access and policy approval. Policy changes take effect for existing grants without a restart. <!-- @impl: src/lib/cloudflare-token.ts::connectCloudflare --> <!-- @impl: src/lib/cloudflare-token.ts::setCloudflareAccount --> <!-- @test: src/__tests__/routes/cloudflare-oauth.test.ts (REQ-SETUP-031: filters mixed grants, preserves a prior grant on rejection and enforces a changed account policy) -->
+3. For managed OAuth, pass credentials upstream only if the target is proven within the current policy. Never stamp a credential for disallowed or unresolved account targets. Unset preserves current behavior. Explicit caller credentials, Cloudflare Access login, and the separate admin Browser Run credential are unaffected. <!-- @impl: src/cloudflare-browser-interceptor.ts::managedOwnerToken --> <!-- @impl: src/lib/cloudflare-oauth-account-policy.ts::classifyCloudflareOAuthTarget --> <!-- @test: src/__tests__/cloudflare-browser-interceptor.test.ts (denies a disallowed account before forwarding and immediately respects changes) --> <!-- @test: src/__tests__/cloudflare-browser-interceptor.test.ts (filters managed account discovery and never stamps credentials for an unknown zone) --> <!-- @test: src/__tests__/cloudflare-browser-interceptor.test.ts (applies the same active policy to the non-Enterprise OAuth gateway path) --> <!-- @test: src/__tests__/cloudflare-browser-interceptor.test.ts (does not apply managed policy to explicitly supplied credentials) -->
+
+**Constraints:** The allowlist is not a custom scope list, a token grant, or an account hint. Missing proof under an enabled policy fails closed.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-SETUP-018](#req-setup-018-stateless-environment-preview-and-bounded-execution), [REQ-SETUP-030](#req-setup-030-custom-integration-oauth-scopes), [REQ-AGENT-064](agents.md#req-agent-064-connect-to-cloudflare-via-oauth), [REQ-AGENT-078](agents.md#req-agent-078-cloudflare-oauth-token-refreshed-at-the-apicloudflarecom-boundary)
+
+**Verification:** Automated: [Environment fields](../../web-ui/src/__tests__/components/EnvironmentAreaFields.test.tsx), [administration preview and apply](../../src/__tests__/routes/admin-configuration-preview.test.ts), [OAuth lifecycle](../../src/__tests__/routes/cloudflare-oauth.test.ts), [managed API forwarding](../../src/__tests__/cloudflare-browser-interceptor.test.ts), [D1 policy and target proof](../../host/__tests__/cloudflare-oauth-account-policy.test.js).
+
+**Status:** Implemented
+
+---
+
 ### REQ-SETUP-025: Responsive Administration scrolling
 
 **Intent:** Administrators can reach routine controls at every supported viewport size.

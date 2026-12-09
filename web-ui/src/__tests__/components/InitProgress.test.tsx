@@ -18,6 +18,21 @@ describe('InitProgress Component', () => {
     expect(screen.getByText('owner@example.com')).toBeVisible();
   });
 
+  it('notifies Code readiness when Open becomes available, without requiring a click', () => {
+    const [connecting, setConnecting] = createSignal<string | undefined>('Connecting Terminal');
+    const [publication, markReady] = createSignal(false);
+    render(() => <>
+      <InitProgressComponent sessionName="Pi" progress={{ stage: 'ready', progress: 100, message: 'Ready' }}
+        connectingTerminal={connecting()} onReady={() => markReady(true)} />
+      {publication() ? 'Graph publication queued' : null}
+    </>);
+    expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Graph publication queued')).not.toBeInTheDocument();
+    setConnecting(undefined);
+    expect(screen.getByRole('button', { name: 'Open' })).toBeVisible();
+    expect(screen.getByText('Graph publication queued')).toBeVisible();
+  });
+
   describe('Hero Icon', () => {
     it('should render hero icon with correct testid', () => {
       const progress: InitProgress = {

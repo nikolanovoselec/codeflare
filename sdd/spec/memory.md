@@ -347,22 +347,26 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 ---
 
-### REQ-MEM-034: Cumulative Vault Graph Boot Publication
+<a id="req-mem-034-cumulative-vault-graph-boot-publication"></a>
+### REQ-MEM-034: Background Graph Publication When Ready to Open
 
-**Intent:** Boot publishes the cumulative vault contribution without replacing it with an empty derived scaffold or failing before the first capture.
+**Intent:** Make restored graphs available without making the user wait to start working.
 
 **Applies To:** System
 
 **Acceptance Criteria:**
 
-1. The boot seed publishes the cumulative vault graph under the `user_vault` tag, never the derived sibling graph that is empty until the first extraction. <!-- @impl: entrypoint.sh::init_user_vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (publishes vault-graph.json under the user_vault tag, never the empty scaffold (REQ-MEM-009)) -->
-2. A first boot with no captures yet, and therefore no cumulative vault graph on disk, publishes nothing to the global graph and reports no failure. <!-- @impl: entrypoint.sh::init_user_vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (publishes nothing when no cumulative vault graph exists yet (REQ-MEM-009)) -->
+1. Once the workspace is ready to open, publish the cumulative Vault graph under `user_vault`, never its derived sibling. Resolve the active checkout after clone restore under the shared lock. <!-- @impl: scripts/publish-workspace-graphs.sh::vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (publishes vault-graph.json under the user_vault tag, never the empty scaffold (REQ-MEM-009)) --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (waits for clone restore and resolves a changed active checkout under the shared lock) -->
+2. A missing cumulative Vault graph is a silent no-op for the Vault contribution. <!-- @impl: scripts/publish-workspace-graphs.sh::vault --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (publishes nothing when no cumulative vault graph exists yet (REQ-MEM-009)) -->
+
+3. Queue automatic publication when **Open** becomes available in Vibe and Code or **Open VS Code** becomes available in Browser IDE. No click is needed. Startup and first-prompt bookkeeping do not publish; opening and input do not wait for the background job. <!-- @impl: web-ui/src/components/Layout.tsx::publishReadyWorkspace --> <!-- @impl: web-ui/src/components/InitProgress.tsx::InitProgressComponent --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (groups the existing header with the same Chat frame only after Open) --> <!-- @test: web-ui/src/__tests__/components/InitProgress.test.tsx (notifies Code readiness when Open becomes available, without requiring a click) --> <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (queues graph publication before opening a ready IDE (popup opens: %s)) --> <!-- @test: host/__tests__/entrypoint-vault-boot.test.js (does not publish the restored graph during Vault initialization) -->
+4. A same-origin notice for the current ready generation queues one job without starting a container. While ready, retry transient delivery and accepted Host setup, launch, or publication failures within bounds. Restore expiry is terminal for that generation, even after redelivery. No Open activity is required. <!-- @test: web-ui/src/__tests__/components/Layout.test.tsx (retries a transient ready notification without opening the IDE and stops on generation change) --> <!-- @impl: src/container/index.ts::publishWorkspaceGraphs --> <!-- @impl: host/src/request-router.ts::createRequestHandler --> <!-- @test: src/__tests__/routes/session-lifecycle.test.ts (only accepts readiness for a same-origin running generation (%s, %s, %s)) --> <!-- @test: host/__tests__/request-router.test.js (admits one background graph job and recovers from rejected setup without another readiness event) --> <!-- @test: host/__tests__/request-router.test.js (does not restart an expired clone-restore wait after redelivery) -->
 
 **Constraints:**
 
-- Vault is always-on in the global graph.
+- Retain the Vault contribution whenever it is available.
 - Missing or unreadable graph files retain the established fresh-graph recovery path.
-- Boot publication shares the capture-pipeline/global-graph lock with [REQ-MEM-001](#req-mem-001-conversation-context-automatically-captured-to-vault) publishers; its timeout bounds lock acquisition. <!-- @impl: entrypoint.sh::init_user_vault -->
+- Publication shares the capture-pipeline/global-graph lock with [REQ-MEM-001](#req-mem-001-conversation-context-automatically-captured-to-vault) publishers; its timeout bounds lock acquisition. <!-- @impl: scripts/publish-workspace-graphs.sh::flock -->
 - Each merge copies the cumulative `vault-graph.json` to the sibling `graph.json`; only `vault-graph.json` is read back and published, and an empty `graph.json` at boot is not evidence there is nothing to publish.
 - No HTML visualization is generated for the unified global graph; structural queries are the interface; only the curated vault subset receives a rendered visualization shipped to users.
 
@@ -370,7 +374,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 **Dependencies:** [REQ-MEM-001](#req-mem-001-conversation-context-automatically-captured-to-vault), [REQ-VAULT-002](vault.md#req-vault-002-conversation-captures-land-in-the-vault-as-markdown)
 
-**Verification:** Automated: [entrypoint-vault-boot.test.js](../../host/__tests__/entrypoint-vault-boot.test.js)
+**Verification:** Automated: [Vault publication](../../host/__tests__/entrypoint-vault-boot.test.js), [Host readiness admission](../../host/__tests__/request-router.test.js), [session readiness route](../../src/__tests__/routes/session-lifecycle.test.ts), [workspace opening](../../web-ui/src/__tests__/components/Layout.test.tsx)
 
 **Status:** Implemented
 ---
@@ -906,7 +910,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 
 **Acceptance Criteria:**
 
-1. The parent requests maintenance with `request` only and forwards the controller-issued public background request unchanged; scoped operations require its owner-bound worker. <!-- @impl: preseed/agents/pi/extensions/active-session-transcript-trimming.ts::registerTranscriptTrimTool --> <!-- @test: host/__tests__/pi-trim-request-budget.test.js (REQ-MEM-030 AC1: parent request uses shared launch before cadence and scoped trim immediately admits roughly twenty MB) -->
+1. The parent requests maintenance with `request` only and forwards the controller-issued public background request unchanged; scoped operations require its owner-bound worker. <!-- @impl: preseed/agents/pi/extensions/active-session-transcript-trimming.ts::registerTranscriptTrimTool --> <!-- @test: host/__tests__/pi-trim-request-budget.test.js (REQ-MEM-030 / REQ-AGENT-330: stock manual trim at) -->
 2. The scoped `trim` operation prepares, activates and verifies before return without native Done or parent handover. <!-- @impl: preseed/agents/pi/extensions/active-session-transcript-trimming.ts::registerTranscriptTrimTool --> <!-- @test: host/__tests__/pi-trim-byte-cut.test.js (REQ-MEM-028 AC3/4: one byte cutoff for ${size} MiB copies the exact header and suffix into the size window) --> <!-- @test: host/__tests__/pi-trim-worker-cancel.test.js (REQ-MEM-030 AC2: owner cancellation settles the CPU child before returning cancellation) -->
 3. The worker streams raw bytes in bounded chunks without parsing or classifying transcript records or asking a model to select reductions. <!-- @impl: preseed/agents/pi/extensions/transcript-trim/engine.mjs::copyRange --> <!-- @test: host/__tests__/pi-trim-byte-cut.test.js (REQ-MEM-028 AC3/4: one byte cutoff for ${size} MiB copies the exact header and suffix into the size window) -->
 4. Activation recalculates the cutoff using the latest admitted tail and preserves those append bytes exactly. <!-- @impl: preseed/agents/pi/extensions/transcript-trim/engine.mjs::workerJob --> <!-- @test: host/__tests__/pi-trim-byte-cut.test.js (REQ-MEM-030 AC4/7: activation includes appended tail and recalculates one cutoff before committing) --> <!-- @test: host/__tests__/pi-trim-byte-cut.test.js (REQ-MEM-030 AC4: activation preserves a notification appended after its branch snapshot) -->

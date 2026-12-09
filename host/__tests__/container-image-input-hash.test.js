@@ -110,6 +110,7 @@ describe('deployment container image input hash', () => {
       'entrypoint.sh',
       'transcript-retention.mjs',
       'scripts/compact-session-captures.mjs',
+      'scripts/publish-workspace-graphs.sh',
       'scripts/rclone-conflict-cleanup.sh',
       'scripts/browser-run-attach.mjs',
       'scripts/merge-pi-mcp-portals.mjs',
@@ -208,10 +209,15 @@ describe('deployment container image input hash', () => {
     const compactorTag = imageHashResult().tag;
     assert.notEqual(compactorTag, retentionTag);
 
+    write('scripts/publish-workspace-graphs.sh', 'publisher change\n');
+    commit('workspace publisher change');
+    const publisherTag = imageHashResult().tag;
+    assert.notEqual(publisherTag, compactorTag);
+
     write('scripts/materialize-operator-inputs.mjs', 'approved input mapping change\n');
     commit('approved input mapping change');
     const materializerTag = imageHashResult().tag;
-    assert.notEqual(materializerTag, compactorTag);
+    assert.notEqual(materializerTag, publisherTag);
 
     write('scripts/rclone-conflict-cleanup.sh', 'bounded cleanup change\n');
     commit('conflict cleanup change');

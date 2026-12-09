@@ -250,7 +250,7 @@ const OnboardingPage: Component = () => {
               onSelectAccount={(id) => { void conn.selectCloudflareAccount(id); }}
               customScopesEnabled={conn.cloudflare().customScopesEnabled}
               tierOptions={{ tiers: CLOUDFLARE_TIERS, selected: cfTier(), onSelect: (v) => setCfTier(v) }}
-              retryAuthorization={cloudflareReturn === 'error' || cloudflareReturn === 'no-accounts'}
+              retryAuthorization={cloudflareRetryMessage(cloudflareReturn) !== undefined}
               onRetryAccounts={cloudflareReturn === 'select-account'
                 ? () => conn.refreshCloudflare({ retryAccounts: true }) : undefined}
             />

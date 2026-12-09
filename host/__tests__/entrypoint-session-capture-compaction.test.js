@@ -201,7 +201,7 @@ describe('entrypoint session-capture compaction orchestration', () => {
     }
   });
 
-  it('runs at startup only after a genuinely successful baseline and before the daemon starts', () => {
+  it('starts normal sync after baseline without running optional graph compaction at boot', () => {
     for (const baselineResult of [0, 124, 1]) {
       const fx = fixture();
       const startup = extractFunction('complete_managed_curation_startup');
@@ -237,15 +237,13 @@ describe('entrypoint session-capture compaction orchestration', () => {
       assert.equal(result.status, 0, result.stderr);
       assert.deepEqual(
         calls(fx),
-        baselineResult === 0
-          ? ['BASELINE', 'VAULT_INIT', 'COMPACT', 'DAEMON']
-          : ['BASELINE', 'VAULT_INIT', 'DAEMON'],
+        ['BASELINE', 'VAULT_INIT', 'DAEMON'],
         `baseline exit ${baselineResult}`,
       );
     }
   });
 
-  it('runs after natural successful daemon cycles but not manual/final trigger kinds', () => {
+  it('only compacts on natural sync after the workspace is ready to open', () => {
     const fx = fixture();
     const body = [
       extractFunction('run_vault_session_compaction_after_sync'),
@@ -254,7 +252,7 @@ describe('entrypoint session-capture compaction orchestration', () => {
     const script = harness(
       fx,
       body,
-      'run_vault_session_compaction_after_sync natural\nrun_vault_session_compaction_after_sync manual\nrun_vault_session_compaction_after_sync final',
+      'run_vault_session_compaction_after_sync natural\nmkdir -p "$CODEFLARE_RUNTIME_ROOT/services"\ntouch "$CODEFLARE_RUNTIME_ROOT/services/workspace-ready"\nrun_vault_session_compaction_after_sync natural\nrun_vault_session_compaction_after_sync manual\nrun_vault_session_compaction_after_sync final',
     );
     const result = spawnSync('bash', ['-c', script], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);

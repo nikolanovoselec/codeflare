@@ -20,6 +20,7 @@ type Owner = {
 	requestId?: string;
 	binding?: Binding;
 	terminalTicket?: string;
+	rebindTerminal?: true;
 };
 
 const ticketPattern = /^[A-Za-z0-9_-]{1,128}$/;
@@ -39,6 +40,7 @@ function readOwner(generation: number): Owner | undefined | null {
 			(value.surface !== "terminal" && value.surface !== "chat" && value.surface !== null) ||
 			(value.target !== undefined && value.target !== "terminal" && value.target !== "chat") ||
 			(value.requestId !== undefined && (typeof value.requestId !== "string" || !value.requestId)) ||
+			(value.rebindTerminal !== undefined && (value.rebindTerminal !== true || value.target !== "terminal")) ||
 			(value.terminalTicket !== undefined && (typeof value.terminalTicket !== "string" || !ticketPattern.test(value.terminalTicket))) ||
 			(value.binding !== undefined && (!value.binding ||
 				![value.binding.id, value.binding.cwd, value.binding.path].every((part) => typeof part === "string" && part.length > 0)))) {
@@ -201,6 +203,48 @@ export default function (pi: ExtensionAPI) {
 	let stopRequested: string | undefined;
 	let release: { requestId: string; draft?: string } | undefined;
 
+	const advancedHandover = process.env.SESSION_MODE === "advanced";
+	const handover = advancedHandover ? import("/opt/codeflare/pi-agent/extensions/session-handover.ts").catch(() => undefined) : undefined;
+	const cloneOffers = new Set<string>();
+	const offerAbort = new AbortController();
+	let openedOldest: Promise<string | undefined> | undefined;
+	let offering = false;
+	let nextCloneCheck = 0;
+
+	async function offerNextClone(context: ExtensionContext): Promise<void> {
+		const helpers = await handover;
+		if (!helpers || context !== ctx || offerAbort.signal.aborted) return;
+		const writer = { generation, id: context.sessionManager.getSessionId(), instance };
+		const reply = await helpers.requestHandoverMailbox<{ path?: string; oldest?: string }>(runtime,
+			{ op: "next-clone", openedOldest: await openedOldest, writer });
+		if (!reply || context !== ctx || offerAbort.signal.aborted) return;
+		const direct = cloneOffers.values().next().value;
+		if (direct) cloneOffers.delete(direct);
+		if (reply.path && direct && direct !== reply.path) cloneOffers.add(reply.path);
+		const repo = direct ?? reply.path;
+		if (!repo) return;
+		const saved = helpers.readCloneHandover(repo);
+		if (!saved) return;
+		const manager = context.sessionManager;
+		const active = manager.getSessionId() === saved.id;
+		const leaf = manager.getLeafId();
+		const comparedStamp = helpers.snapshotHandoverTarget(manager.getSessionDir(), saved.id).stamp;
+		const local = active ? { id: saved.id, branch: manager.getBranch(), active: true, openedOldest: reply.oldest }
+			: (await helpers.findLocalHandover(manager.getSessionDir(), saved.id))?.saved;
+		const action = helpers.decideTranscriptHandover(saved, local && { ...local, active });
+		if (action === "none" || context !== ctx) return;
+		const token = await helpers.requestHandoverMailbox<string>(runtime,
+			{ op: "offer-clone", repo, id: saved.id, blob: saved.blob, action, writer, comparedStamp, leaf });
+		if (!token || context !== ctx || offerAbort.signal.aborted) return;
+		const yes = await helpers.confirmTranscriptHandover(context.ui, action, repo, offerAbort.signal)
+			&& (!active || manager.getLeafId() === leaf);
+		if (context !== ctx) return;
+		const accepted = await helpers.requestHandoverMailbox<boolean>(runtime,
+			{ op: yes ? "resume-clone" : "decline-clone", token, writer });
+		if (!yes) return;
+		if (!accepted && context === ctx) context.ui.notify("Pi transcript could not be opened; the clone is unchanged.", "warning");
+	}
+
 	function accepts(owner: Owner | undefined | null): boolean {
 		if (owner === undefined) return terminal && ticket === "initial" && process.env.CODEFLARE_PI_SURFACE === "terminal";
 		if (!owner || (terminal && owner.terminalTicket !== ticket)) return false;
@@ -268,7 +312,8 @@ export default function (pi: ExtensionAPI) {
 		const { binding, persisted } = evidence;
 		const bound = matchesBinding(owner?.binding, binding);
 		if (!terminal && owner?.binding && !bound) return;
-		const stopping = terminal && owner?.phase === "stopping" && owner.target === "chat" && bound ? owner.requestId : undefined;
+		const stopping = terminal && owner?.phase === "stopping" && bound
+			&& (owner.target === "chat" || owner.rebindTerminal) ? owner.requestId : undefined;
 		if (terminal && owner?.phase === "stopping" && !stopping) return;
 		const promptIdle = !uiPrompt && (!terminal || !promptPending() && (closing || editorIsIdle?.() === true));
 		if (!stopping || closing) stopRequested = undefined;
@@ -278,7 +323,8 @@ export default function (pi: ExtensionAPI) {
 			ctx.abort();
 			stopRequested = stopping;
 		}
-		const releasing = owner?.phase === "releasing" && owner.target !== undefined && (!terminal || owner.target !== surface) && !!owner.requestId;
+		const releasing = owner?.phase === "releasing" && owner.target !== undefined && !!owner.requestId
+			&& (!terminal || owner.target !== surface || owner.rebindTerminal === true);
 		let idle = ctx.isIdle() && !ctx.hasPendingMessages() && promptIdle;
 		let leaf = ctx.sessionManager.getLeafId();
 		if (!persisted) {
@@ -368,6 +414,9 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 	const stopObserving = terminal ? [] : [observeWorkflow("loop"), observeWorkflow("goal")];
+	if (advancedHandover) stopObserving.push(pi.events.on("codeflare:repository-cloned", repo => {
+		if (typeof repo === "string" && cloneOffers.size < 8) cloneOffers.add(repo);
+	}));
 	function updateTodo(context: ExtensionContext) {
 		if (terminal) return;
 		try {
@@ -479,6 +528,10 @@ export default function (pi: ExtensionAPI) {
 			chatInstances.set(context.sessionManager, instance);
 		}
 		ctx = context;
+		if (handover && event.reason !== "reload") {
+			const branch = context.sessionManager.getBranch();
+			openedOldest = handover.then(module => module?.oldestConversationTimestamp(branch));
+		}
 		const path = context.sessionManager.getSessionFile();
 		const initialPath = terminal ? process.env.CODEFLARE_PI_TERMINAL_SESSION_PATH : readOwner(generation)?.binding?.path;
 		everPersisted = event.reason === "resume" || (event.reason === "startup" && !!path && path === initialPath);
@@ -493,7 +546,13 @@ export default function (pi: ExtensionAPI) {
 		publish();
 		updateTodo(ctx);
 		publishWorkflow();
-		timer = setInterval(publish, 250);
+		timer = setInterval(() => {
+			publish();
+			if (!handover || offering || !ctx?.hasUI || Date.now() < nextCloneCheck) return;
+			nextCloneCheck = Date.now() + 1500;
+			offering = true;
+			void offerNextClone(ctx).catch(() => {}).finally(() => { offering = false; });
+		}, 250);
 		timer.unref();
 	});
 	// Startup questions allow interaction without asserting writer readiness.
@@ -551,6 +610,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_before_fork", () => ctx && (!terminal || frozen()) ? { cancel: true } : undefined);
 	pi.on("session_before_tree", () => ctx && terminal && frozen() ? { cancel: true } : undefined);
 	pi.on("session_shutdown", (event) => {
+		offerAbort.abort();
 		for (const unsubscribe of stopObserving) unsubscribe();
 		if (!ctx) return;
 		retractWorkflow();

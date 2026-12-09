@@ -11,6 +11,7 @@
  * props on ctx (browserAccountId, browserToken, strict).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mockCloudflareOAuthAccountPolicy } from './helpers/mock-cloudflare-oauth-account-policy';
 import type { Env } from '../types';
 import {
   CloudflareBrowserInterceptor,
@@ -18,11 +19,11 @@ import {
   INTERCEPTED_CF_BROWSER_HOSTS,
   INTERCEPTED_CF_OAUTH_HOSTS,
 } from '../cloudflare-browser-interceptor';
-import { getValidCloudflareToken } from '../lib/cloudflare-token';
+import { getValidCloudflareToken, fetchCloudflareAccounts } from '../lib/cloudflare-token';
 import type { JwtStampingAuthority, JwtStampingPolicy } from '../operators/jwt-stamping';
 import type { OperatorPolicy } from '../operators/policy';
 
-vi.mock('../lib/cloudflare-token', () => ({ getValidCloudflareToken: vi.fn() }));
+vi.mock('../lib/cloudflare-token', () => ({ getValidCloudflareToken: vi.fn(), fetchCloudflareAccounts: vi.fn() }));
 const mockGetValidToken = vi.mocked(getValidCloudflareToken);
 
 const PLACEHOLDER = 'codeflare-enterprise';
@@ -34,8 +35,8 @@ const jwtAuthority: JwtStampingAuthority = { human: { subject: 'human', email: '
   expiresAt: Math.floor(Date.now() / 1000) + 300 }, accessJwt: 'verified.jwt' };
 
 /** OAuth-mode construction: only the bound bucket in props (no enterprise browser token/account). */
-function makeOAuthInterceptor(bucket = 'session-bucket') {
-  const env = { ENTERPRISE_MODE: undefined } as unknown as Env;
+function makeOAuthInterceptor(bucket = 'session-bucket', policy = mockCloudflareOAuthAccountPolicy()) {
+  const env = { ENTERPRISE_MODE: undefined, USAGE_DB: policy.db } as unknown as Env;
   const ctx = { props: { bucket } } as unknown as ExecutionContext;
   return new CloudflareBrowserInterceptor(ctx, env);
 }
@@ -48,6 +49,7 @@ function makeInterceptor(
   const egressFetch = vi.fn(async (_req: Request) => new Response('gateway', { status: 200 }));
   const env = {
     ENTERPRISE_MODE: 'active',
+    USAGE_DB: mockCloudflareOAuthAccountPolicy().db,
     CONTAINER: { getByName: () => ({ getOwnedBrowser: async () => 'owned-browser' }) },
     EGRESS: { fetch: egressFetch },
     ...envOverrides,
@@ -59,6 +61,72 @@ function makeInterceptor(
   } as unknown as ExecutionContext;
   return { interceptor: new CloudflareBrowserInterceptor(ctx, env), egressFetch };
 }
+
+describe('REQ-SETUP-031: live owner Cloudflare account policy', () => {
+  it('denies a disallowed account before forwarding and immediately respects changes', async () => {
+    const allowed = 'a'.repeat(32);
+    const personal = 'b'.repeat(32);
+    const policy = mockCloudflareOAuthAccountPolicy(allowed);
+    const { interceptor, egressFetch } = makeInterceptor({ ownerBucket: 'workspace-owner' }, { USAGE_DB: policy.db });
+    mockGetValidToken.mockResolvedValue('owner-oauth');
+    const deploy = (account: string) => interceptor.fetch(new Request(`https://api.cloudflare.com/client/v4/accounts/${account}/workers/scripts/release`, { method: 'PUT' }));
+    expect((await deploy(personal)).status).toBe(403);
+    expect(egressFetch).not.toHaveBeenCalled();
+    expect((await deploy(allowed)).status).toBe(200);
+    expect(egressFetch.mock.calls.at(-1)?.[0].headers.get('authorization')).toBe('Bearer owner-oauth');
+    policy.set(personal);
+    egressFetch.mockClear();
+    expect((await deploy(allowed)).status).toBe(403);
+    expect(egressFetch).not.toHaveBeenCalled();
+    expect((await deploy(personal)).status).toBe(200);
+  });
+  it('filters managed account discovery and never stamps credentials for an unknown zone', async () => {
+    const allowed = 'a'.repeat(32);
+    const personal = 'b'.repeat(32);
+    const zone = 'c'.repeat(32);
+    const policy = mockCloudflareOAuthAccountPolicy(allowed);
+    const { interceptor, egressFetch } = makeInterceptor({ ownerBucket: 'workspace-owner' }, { USAGE_DB: policy.db });
+    mockGetValidToken.mockResolvedValue('owner-oauth');
+    vi.mocked(fetchCloudflareAccounts).mockResolvedValue([{ id: allowed, name: 'Approved' }, { id: personal, name: 'Personal' }]);
+    const response = await interceptor.fetch(new Request('https://api.cloudflare.com/client/v4/accounts'));
+    expect(await response.json()).toMatchObject({ success: true, result: [{ id: allowed, name: 'Approved' }] });
+    const list = Response.json({ success: true, result: [{ id: zone, account: { id: personal } }] });
+    egressFetch.mockResolvedValueOnce(list);
+    const zoneRequest = () => interceptor.fetch(new Request(`https://api.cloudflare.com/client/v4/zones/${zone}/dns_records`, { method: 'POST' }));
+    expect((await zoneRequest()).status).toBe(403);
+    expect(egressFetch.mock.calls.map(([r]) => new URL(r.url).pathname)).toEqual(['/client/v4/zones']);
+    egressFetch.mockClear();
+    egressFetch.mockResolvedValueOnce(Response.json({ success: true, result: [{ id: zone, account: { id: allowed } }] }));
+    expect((await zoneRequest()).status).toBe(200);
+    expect(egressFetch.mock.calls.map(([r]) => new URL(r.url).pathname)).toEqual(['/client/v4/zones', `/client/v4/zones/${zone}/dns_records`]);
+  });
+  it('applies the same active policy to the non-Enterprise OAuth gateway path', async () => {
+    const allowed = 'a'.repeat(32), personal = 'b'.repeat(32);
+    const policy = mockCloudflareOAuthAccountPolicy(allowed);
+    const interceptor = makeOAuthInterceptor('workspace-owner', policy);
+    mockGetValidToken.mockResolvedValue('owner-oauth');
+    const transport = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('approved'));
+    try {
+      const invoke = (account: string) => interceptor.fetch(new Request(`https://gateway.ai.cloudflare.com/v1/${account}/gateway/run`,
+        { method: 'POST', headers: { 'cf-aig-authorization': `Bearer ${OAUTH_PLACEHOLDER}` } }));
+      expect((await invoke(personal)).status).toBe(403);
+      expect(transport).not.toHaveBeenCalled();
+      expect((await invoke(allowed)).status).toBe(200);
+      const forwarded = transport.mock.calls.at(-1)?.[0];
+      expect(forwarded).toBeInstanceOf(Request);
+      if (!(forwarded instanceof Request)) throw new Error('Expected upstream request');
+      expect(forwarded.headers.get('cf-aig-authorization')).toBe('Bearer owner-oauth');
+    } finally { transport.mockRestore(); }
+  });
+  it('does not apply managed policy to explicitly supplied credentials', async () => {
+    const policy = mockCloudflareOAuthAccountPolicy('a'.repeat(32));
+    const { interceptor, egressFetch } = makeInterceptor({ ownerBucket: 'workspace-owner' }, { USAGE_DB: policy.db });
+    const response = await interceptor.fetch(new Request(`https://api.cloudflare.com/client/v4/accounts/${'b'.repeat(32)}/workers/scripts`,
+      { headers: { Authorization: 'Bearer explicit-caller' } }));
+    expect(response.status).toBe(200);
+    expect(egressFetch.mock.calls.at(-1)?.[0].headers.get('authorization')).toBe('Bearer explicit-caller');
+  });
+});
 
 describe('REQ-BROWSER-008: isBrowserRenderingPath (account-scoped trust)', () => {
   it('matches ONLY the configured account browser-rendering path; fail-secure otherwise', () => {

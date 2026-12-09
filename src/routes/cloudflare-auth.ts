@@ -40,8 +40,10 @@ app.get('/connect/callback', callbackRateLimiter, async (c) => {
   const appUrl = `${base}/app/`;
   const url = new URL(c.req.url);
 
-  if (url.searchParams.get('error')) {
-    return c.redirect(`${appUrl}?cloudflare=denied`);
+  const providerError = url.searchParams.get('error');
+  if (providerError) {
+    // Never reflect provider text, authorization codes, or state on this early return.
+    return c.redirect(`${appUrl}?cloudflare=${providerError === 'invalid_scope' ? 'invalid-scope' : 'denied'}`);
   }
 
   const secret = connectStateSecret(c.env);
@@ -86,7 +88,8 @@ app.get('/connect/callback', callbackRateLimiter, async (c) => {
         ? { outcome: 'token_exchange_failed', providerCode: err.providerCode, providerStatus: err.providerStatus }
         : { outcome: 'connection_failed' }),
     });
-    return c.redirect(`${appUrl}?cloudflare=error`);
+    const scopeRejected = err instanceof CloudflareTokenEndpointError && err.providerCode === 'invalid_scope';
+    return c.redirect(`${appUrl}?cloudflare=${scopeRejected ? 'invalid-scope' : 'error'}`);
   }
 });
 

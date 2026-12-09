@@ -452,6 +452,71 @@ test('REQ-AGENT-272/274: explicit Chat selection releases first and Stop joins t
   assert.equal(handoff.admit('chat', 'read'), undefined);
 });
 
+test('REQ-AGENT-330: same-ID Chat replacement stops the active turn before replacing and reopening', async () => {
+  let working = true;
+  let current = 'old transcript';
+  let owns = true;
+  const handoff = createPiWebHandoff({ generation, initialSurface: 'chat',
+    async stopWork() { working = false; },
+    async waitForIdle() { assert.equal(working, false, 'the active turn must be interrupted'); },
+    async release() { owns = false; return binding; },
+    async open(surface, next) {
+      assert.equal(surface, 'chat');
+      assert.deepEqual(next, binding);
+      assert.equal(owns, false);
+      assert.equal(current, 'cloned transcript');
+      owns = true;
+      return true;
+    },
+  });
+  const result = await handoff.rebindChat({ generation, requestId: 'approved-same-id-replacement' }, async () => {
+    assert.equal(owns, false, 'replacement cannot overwrite an open writer');
+    current = 'cloned transcript';
+    return binding;
+  });
+  assert.equal(result.phase, 'complete');
+  assert.equal(result.surface, 'chat');
+  assert.equal(owns, true);
+});
+
+test('REQ-AGENT-330: Terminal rebind fences work, stops the old writer and opens the same ID', async () => {
+  let writer = 'old';
+  let working = true;
+  const handoff = createPiWebHandoff({ generation, initialSurface: 'terminal',
+    async stopWork() { assert.equal(writer, 'old'); working = false; },
+    async waitForIdle() { assert.equal(working, false); },
+    async release() { writer = null; return binding; },
+    async open(surface, next) {
+      assert.equal(surface, 'terminal');
+      assert.deepEqual(next, binding);
+      assert.equal(writer, null);
+      writer = 'reopened';
+      return true;
+    },
+  });
+  const result = handoff.rebindTerminal({ generation, requestId: 'approved-same-terminal' }, async () => {
+    assert.equal(writer, null, 'the source must release before installing a same-ID transcript');
+    return binding;
+  });
+  assert.equal(handoff.permits('terminal', 'work'), false);
+  assert.equal((await result).phase, 'complete');
+  assert.equal(writer, 'reopened');
+  assert.equal(handoff.modeReceipt(), undefined);
+});
+
+test('REQ-AGENT-330: uncertain Terminal retirement never installs or opens the imported transcript', async () => {
+  const handoff = createPiWebHandoff({ generation, initialSurface: 'terminal',
+    async stopWork() {}, async waitForIdle() {},
+    async release() { throw new Error('writer exit not confirmed'); },
+    async open() { assert.fail('an unconfirmed writer must not be superseded'); },
+  });
+  const result = await handoff.rebindTerminal({ generation, requestId: 'unconfirmed-terminal' }, async () => {
+    assert.fail('the destination must not be materialized before release');
+  });
+  assert.equal(result.phase, 'uncertain');
+  assert.equal(handoff.permits('terminal', 'work'), false);
+});
+
 test('REQ-SESSION-011: ambiguous retirement does not certify transcript preparation', async () => {
   const handoff = createPiWebHandoff({ generation, initialSurface: 'chat',
     stopWork: async () => {}, waitForIdle: async () => {},

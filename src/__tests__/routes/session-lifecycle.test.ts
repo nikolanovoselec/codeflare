@@ -7,8 +7,10 @@ vi.mock('../../middleware/rate-limit', () => ({
   createRateLimiter: vi.fn(() => async (_c: unknown, next: () => Promise<void>) => next()),
 }));
 
+const dispatchReady = vi.hoisted(() => vi.fn(async () => new Response(null, { status: 204 })));
+
 vi.mock('@cloudflare/containers', () => ({
-  getContainer: vi.fn(() => ({ destroy: vi.fn(async () => undefined) })),
+  getContainer: vi.fn(() => ({ destroy: vi.fn(async () => undefined), publishWorkspaceGraphs: dispatchReady })),
 }));
 
 describe('REQ-SESSION-006: D1 session lifecycle routes', () => {
@@ -51,4 +53,20 @@ describe('REQ-SESSION-006: D1 session lifecycle routes', () => {
     const response = await app().request('/sessions/INVALID/status');
     expect(response.status).toBe(400);
   });
+
+  it.each([
+    ['2', 'http://localhost', 'running', 204],
+    ['1', 'http://localhost', 'running', 409],
+    ['2', 'https://other.invalid', 'running', 403],
+    ['2', 'http://localhost', 'stopped', 409],
+  ] as const)('only accepts readiness for a same-origin running generation (%s, %s, %s)', async (generation, origin, status, expected) => {
+    seed(status);
+    dispatchReady.mockClear();
+    const response = await app().request(`http://localhost/sessions/${id}/workspace-ready?generation=${generation}`, {
+      method: 'POST', headers: { Origin: origin },
+    });
+    expect(response.status).toBe(expected);
+    if (expected !== 204) expect(dispatchReady).not.toHaveBeenCalled();
+  });
+
 });

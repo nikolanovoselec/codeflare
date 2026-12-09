@@ -1717,6 +1717,16 @@ Read existing completed report/packet/launch evidence first. For an explicitly a
 | [REQ-AGENT-088](../../sdd/spec/agents.md#req-agent-088-user-invoked-review-ownership-and-triage) | In a separately authorized `/review --diff --deep` receipt with multiple findings, inspect child activity and root report retention. | Children return reports without writes; the root retains every returned report. |
 | [REQ-AGENT-268](../../sdd/spec/agents.md#req-agent-268-user-invoked-review-disposition) | In the same receipt, inspect the triage, approval and defer/ignore/debt history. Compare known, applicable-but-unknown and irrelevant debt metadata through history and approved issue bodies. | Root records exactly one disposition per finding, fixes only after approval and persists defer/ignore/debt history. Supplied debt metadata survives; applicable unknowns remain unknown and irrelevant fields are omitted, without invented thresholds or a parallel tracker. |
 
+### Verify Git session handover publication
+
+Use an authorized disposable repository and a synthetic Advanced Pi root transcript. With no `transcript/config.json`, confirm No appears first. Answer Yes and No in separate fixtures. Verify the choice is committed once, repeat pushes do not prompt, and a one-time inclusion leaves the disabled setting unchanged. A lineage-bearing child is refused by stock trim and is not published.
+
+Create an unauthorized transcript commit and delete it in a later commit. Confirm that disabled, enabled, and one-time pushes all refuse to send it, even when the final tree contains only the authorized file or no transcript diff. Repeat after a failed push. Use a disposable target whose tip predates the unauthorized commit, with a stale local tracking tip that already contains it. The wrong range would miss the blob. Confirm refusal leaves the actual target ref unchanged.
+
+For successful pushes, verify the original filename and staged size no greater than 25,000,000 bytes. After verified stock trim or an already-compliant result, compare the staged blob byte-for-byte with the authorized persisted root JSONL. Read the actual remote ref and verify it contains exactly one tracked transcript at the approved original name and exact staged blob ID. Run these checks both with publication enabled and with authorized one-time inclusion; confirm the latter leaves the remote setting disabled.
+
+From a different synthetic session, add its file and remove the previous one in the same commit. Publication after trimming does not modify either native file. Check the usual post-push review stop. [REQ-AGENT-330](../../sdd/spec/agents.md#req-agent-330-git-handover-for-advanced-pi-sessions) owns this behavior.
+
 ### Graphify workflow acceptance
 
 In the disposable stale-clone case for [REQ-AGENT-025 AC5](../../sdd/spec/agents.md#req-agent-025-post-clone-graph-triage), check that the visible question and all three option descriptions omit graph paths and commit IDs. Keep the existing graph and verify its files stay unchanged.

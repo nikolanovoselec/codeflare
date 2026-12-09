@@ -80,10 +80,13 @@ function atomicWrite(path: string, data: string): void {
   try { renameSync(temp, path); }
   finally { rmSync(temp, { force: true }); }
 }
+function processFields(pid: number): string[] {
+  const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+  return stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+}
 function processMatches(receipt: Pick<NativeReceipt, 'pid' | 'startTime'>): boolean {
   try {
-    const stat = readFileSync(`/proc/${receipt.pid}/stat`, 'utf8');
-    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    const fields = processFields(receipt.pid);
     return fields[0] !== 'Z' && fields[19] === receipt.startTime;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
@@ -94,6 +97,7 @@ function processMatches(receipt: Pick<NativeReceipt, 'pid' | 'startTime'>): bool
 export function createPiWebRuntime(options: {
   sessionId: string; generation: number; initialSurface: PiSurface; terminalMode: 'classic' | 'herdr';
   runtimeDir: string; cwd: string; home: string; profileRestored: () => boolean; cloneRestored: () => boolean;
+  terminalPtyPid?: () => number | null | undefined;
 }) {
   const { sessionId, generation, runtimeDir, cwd, home, initialSurface } = options;
   // Pi’s Chat SDK runs in the supervised daemon process. Revoke observed
@@ -123,6 +127,8 @@ export function createPiWebRuntime(options: {
   let bootPhase: 'opening' | 'failed' | undefined = 'opening';
   let legacyHerdr = false;
   let releaseReceipt: NativeReceipt | undefined;
+  let firstChatRequest: string | undefined;
+  let handoverChatRequest: string | undefined;
   let stopDeadline = 0;
   let webRequestUnconfirmed = false;
   let closing: Promise<void> | undefined;
@@ -550,7 +556,9 @@ export function createPiWebRuntime(options: {
       if (closed || surface !== 'terminal') return false;
       try {
         const next = receipt('terminal');
-        return !!next && next.id === ref.id && next.path === ref.path && !next.quit && !next.released && processMatches(next);
+        if (!next || next.id !== ref.id || next.path !== ref.path || next.quit || next.released || !processMatches(next)) return false;
+        if (handoff.status().rebindTerminal) save(ref);
+        return true;
       } catch { return false; }
     },
     async open(surface, ref) {
@@ -575,11 +583,21 @@ export function createPiWebRuntime(options: {
         terminalTicket = previousTicket;
         return true;
       }
-      publish(handoff.status());
+      const opening = handoff.status();
+      if (opening.rebindTerminal) {
+        // The retiring process is gone; grant the wrapper this exact path,
+        // without committing the durable binding before the new receipt.
+        validate(ref);
+        binding = ref;
+      }
+      publish(opening);
       try {
         return await until(() => {
           const next = receipt('terminal');
-          if (next?.id === ref.id && next.path === ref.path && !next.released && processMatches(next)) return true;
+          if (next?.id === ref.id && next.path === ref.path && !next.released && processMatches(next)) {
+            if (handoff.status().rebindTerminal) save(ref);
+            return true;
+          }
           if (wrapper && (retiring || !processMatches(wrapper)) && revokeUnclaimed()) return false;
         }, undefined, 20_000);
       } catch (error) {
@@ -621,6 +639,56 @@ export function createPiWebRuntime(options: {
     await Promise.resolve();
     if (rejected) throw new Error('Chat selection was not accepted');
     return 'switching';
+  }
+
+  function verifyNativeHandoverWriter(source: { generation: number; id: string; instance: string }, peer?: number): PiSurface {
+    const surface = handoff.status().surface;
+    if (retiring || closed || bootPhase || legacyHerdr || source.generation !== generation || !surface
+      || !handoff.permits(surface, 'work') || (surface === 'chat' && !chatReady)) {
+      throw new Error('Pi workspace is no longer active');
+    }
+    const current = receipt(surface);
+    if (!current || current.id !== source.id || current.instance !== source.instance
+      || current.quit || current.released || !processMatches(current)
+      || (surface === 'chat' && (!chatWriter || !sameNativeWriter(current, chatWriter)))) {
+      throw new Error('Pi writer changed before the handover');
+    }
+    if (peer !== undefined) {
+      if (current.pid !== peer) throw new Error('Pi handover peer is not the native dialog owner');
+      if (surface === 'terminal') {
+        const pty = options.terminalPtyPid?.();
+        const wrapper = loadJson<Pick<NativeReceipt, 'pid' | 'generation' | 'startTime'>>(join(runtimeDir, 'wrapper.json'));
+        // The socket peer must be the managed wrapper's foreground child in the Host's PTY.
+        if (!pty || !wrapper || wrapper.generation !== generation || !Number.isSafeInteger(wrapper.pid) || wrapper.pid <= 1
+          || !processMatches(wrapper) || Number(processFields(peer)[1]) !== wrapper.pid
+          || Number(processFields(wrapper.pid)[3]) !== pty
+          || readFileSync(join(runtimeDir, 'terminal-tickets', String(generation), terminalTicket!), 'utf8').trim() !== String(peer)) {
+          throw new Error('Pi handover peer is not the native dialog owner');
+        }
+      }
+    }
+    return surface;
+  }
+
+  function permitsHandoverBaseline(source: { generation: number; id: string; instance: string }): boolean {
+    const surface = verifyNativeHandoverWriter(source);
+    const state = handoff.status();
+    return (surface === 'terminal' && terminalTicket === 'initial')
+      || (surface === 'chat' && (state.requestId === firstChatRequest || state.requestId === handoverChatRequest))
+      || state.rebindTerminal === true;
+  }
+
+  /** Called by private Host composition only after a manual consent for this native writer. */
+  function rebindNativeTranscript(source: { generation: number; id: string; instance: string }, candidate: () => Promise<PiTranscript>) {
+    const surface = verifyNativeHandoverWriter(source);
+    const rebind = surface === 'chat' ? handoff.rebindChat : handoff.rebindTerminal;
+    const requestId = randomUUID();
+    if (surface === 'chat') handoverChatRequest = requestId;
+    return rebind({ generation, requestId }, async () => {
+      const target = await candidate();
+      if (exactSaved(target.id).path !== target.path || target.cwd !== cwd) throw new Error('Pi handover target is unavailable');
+      return target;
+    });
   }
 
   async function close(): Promise<void> {
@@ -742,6 +810,9 @@ export function createPiWebRuntime(options: {
     eligibleRow,
     hasSavedMember(id: string) { return !!savedMember(id); },
     chatIntent,
+    rebindNativeTranscript,
+    verifyNativeHandoverWriter,
+    permitsHandoverBaseline,
     get ready() { return chatReady && !closed; },
     get opening() { return chatUrl !== undefined && !chatReady && !closed; },
     get chatStartupSignal() { return chatStartup?.signal; },
@@ -810,7 +881,8 @@ export function createPiWebRuntime(options: {
           if (retiring || closed) return;
           save(ref);
           bootPhase = undefined;
-          await handoff.openInitialChat(randomUUID(), binding!);
+          firstChatRequest = randomUUID();
+          await handoff.openInitialChat(firstChatRequest, binding!);
         } else {
           publish(handoff.status());
           bootPhase = undefined;
