@@ -101,6 +101,17 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
     bytes.writeUInt32LE(bytes.length - 8, 4);
     return withImage(bytes.toString('base64'), 'image/webp');
   };
+  // Indexed PNG and lossy animated WebP with separate alpha, generated with Pillow.
+  const transparentPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABAQMAAAAl21bKAAAABlBMVEUAAAD///+l2Z/dAAAAAXRSTlMAQObYZgAAAApJREFUeJxjYAAAAAIAAUivpHEAAAAASUVORK5CYII=', 'base64');
+  const transparency = transparentPng.subarray(51, 64);
+  const alphaAnimation = Buffer.from('UklGRrAAAABXRUJQVlA4WAoAAAASAAAAAQAAAQAAQU5JTQYAAAAAAAAAAABBTk1GPgAAAAAAAAAAAAEAAAEAAGQAAAJBTFBIBQAAAACAgICAAFZQOCAYAAAAMAEAnQEqAgACAAFAJiWkAANwAP79NmgAQU5NRj4AAAAAAAAAAAABAAABAABkAAACQUxQSAUAAAAAQEBAQABWUDggGAAAADABAJ0BKgIAAgABQCYlpAADcAD+/PQAAA==', 'base64');
+  const alpha = alphaAnimation.subarray(68, 82);
+  const lossyFrame = alphaAnimation.subarray(82, 114);
+  const withAlphaFrameChunks = (...chunks) => {
+    const frame = Buffer.concat([alphaAnimation.subarray(44, 68), ...chunks]);
+    frame.writeUInt32LE(frame.length - 8, 4);
+    return withWebpChunks(alphaAnimation.subarray(12, 44), frame, alphaAnimation.subarray(114));
+  };
   const jpeg = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJ/AB//Z';
   const jpegBytes = Buffer.from(jpeg, 'base64');
   const gifBytes = Buffer.from(gif, 'base64');
@@ -109,6 +120,12 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
     ['invalid header date', [{ ...header, timestamp: 'invalid' }, ...rows.slice(1)]],
     ['PNG with a repeated header', withImage(Buffer.concat([pngBytes.subarray(0, 33), pngBytes.subarray(8)]).toString('base64'), 'image/png')],
     ['PNG with nonconsecutive image data', withImage(Buffer.concat([pngBytes.subarray(0, -12), pngTextChunk, pngImageData, pngBytes.subarray(-12)]).toString('base64'), 'image/png')],
+    ['PNG transparency after image data', withImage(Buffer.concat([transparentPng.subarray(0, 51), transparentPng.subarray(64, 86), transparency, transparentPng.subarray(86)]).toString('base64'), 'image/png')],
+    ['PNG transparency before palette', withImage(Buffer.concat([transparentPng.subarray(0, 33), transparency, transparentPng.subarray(33, 51), transparentPng.subarray(64)]).toString('base64'), 'image/png')],
+    ['PNG duplicate transparency', withImage(Buffer.concat([transparentPng.subarray(0, 64), transparency, transparentPng.subarray(64)]).toString('base64'), 'image/png')],
+    ['WebP frame with trailing alpha', withAlphaFrameChunks(lossyFrame, alpha)],
+    ['WebP frame with duplicate alpha', withAlphaFrameChunks(alpha, alpha, lossyFrame)],
+    ['WebP lossless frame with separate alpha', withAlphaFrameChunks(alpha, animation.subarray(68, 90))],
     ['WebP frame without its animation envelope', withWebpChunks(animationFrames)],
     ['WebP frame before animation control', withWebpChunks(extendedHeader, animationFrames, animationControl)],
     ['WebP with duplicate animation control', withWebpChunks(extendedHeader, animationControl, animationControl, animationFrames)],
@@ -134,7 +151,8 @@ test('REQ-AGENT-330: offers only one committed native transcript and reads the s
     { offered: [], retained: ['begin', 'foreign-workflow', 'shared'] }, 'reject bad retained records, not dates on discarded branches');
 
   for (const [mimeType, data] of [['image/png', png], ['image/gif', gif], ['image/webp', webp],
-    ['image/webp', animation.toString('base64')], ['image/jpeg', jpeg]]) {
+    ['image/webp', animation.toString('base64')], ['image/webp', alphaAnimation.toString('base64')],
+    ['image/png', transparentPng.toString('base64')], ['image/jpeg', jpeg]]) {
     commitRows([...withImage(data, mimeType), sessionName]);
     const valid = readCloneHandover(root);
     assert.ok(valid, `${mimeType} remains eligible`);

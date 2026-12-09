@@ -393,8 +393,9 @@ export async function applyCloudflareOAuthToken(
 /**
  * Exchange an authorization code, persist the connection, and resolve the
  * account. Eligibility requires grant access and compliance with the optional
- * allowlist. Retain an eligible prior selection or select the sole eligible
- * account; otherwise let the user choose.
+ * allowlist. Zero eligible accounts leave the saved grant unchanged. Keep an
+ * eligible prior selection or select the sole eligible account. If neither
+ * applies and multiple accounts are eligible, let the user choose.
  */
 export async function connectCloudflare(
   env: Env,

@@ -120,6 +120,7 @@ function hasPngData(bytes: Buffer): boolean {
     || !bytes.readUInt32BE(16) || !bytes.readUInt32BE(20)) return false;
   const colorType = bytes[25];
   let palette = false;
+  let transparency = false;
   let data = false;
   let dataStarted = false;
   let dataEnded = false;
@@ -130,8 +131,12 @@ function hasPngData(bytes: Buffer): boolean {
     const type = bytes.toString('latin1', at + 4, at + 8);
     if (type === 'IHDR') return false;
     if (type === 'PLTE') {
-      if (palette || dataStarted || colorType === 0 || colorType === 4 || !size || size > 768 || size % 3 !== 0) return false;
+      if (palette || transparency || dataStarted || colorType === 0 || colorType === 4 || !size || size > 768 || size % 3 !== 0) return false;
       palette = true;
+    }
+    if (type === 'tRNS') {
+      if (transparency || dataStarted || (colorType === 3 && !palette) || colorType === 4 || colorType === 6) return false;
+      transparency = true;
     }
     if (type === 'IDAT') {
       if (dataEnded || (colorType === 3 && !palette)) return false;
@@ -211,6 +216,7 @@ function hasWebpFrame(bytes: Buffer, start: number, end: number, topLevel: boole
   let frame = false;
   let animated = false;
   let animationControl = false;
+  let alpha = false;
   let at = start;
   for (; at + 8 <= end;) {
     const type = bytes.toString('latin1', at, at + 4);
@@ -228,9 +234,13 @@ function hasWebpFrame(bytes: Buffer, start: number, end: number, topLevel: boole
     } else if (type === 'ANMF') {
       if (!animationControl || size < 16 || !hasWebpFrame(bytes, data + 16, data + size, false)) return false;
       frame = true;
+    } else if (type === 'ALPH') {
+      // Separate alpha precedes the lossy bitstream, either in a still image or inside ANMF.
+      if (animated || alpha || frame) return false;
+      alpha = true;
     } else if (type === 'VP8 ' || type === 'VP8L') {
       // A still image, or the inside of a frame, has just one image bitstream.
-      if (animated || frame) return false;
+      if (animated || frame || (alpha && type === 'VP8L')) return false;
       if (type === 'VP8 ' ? size <= 10 || (bytes[data]! & 1) !== 0 || bytes.readUIntBE(data + 3, 3) !== 0x9d012a
         : size <= 5 || bytes[data] !== 0x2f) return false;
       frame = true;
