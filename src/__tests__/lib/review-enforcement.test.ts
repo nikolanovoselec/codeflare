@@ -1141,6 +1141,26 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(app.notices).toEqual([expect.stringContaining('PR verification unavailable')]);
   });
 
+  it.each(['fork/repo', 'other/repo', null])('recovers pinned push CI only with a matching PR head repository (%s)', async headRepository => {
+    const { PR_LOOKUP_FAILED } = await import('../../../preseed/agents/pi/extensions/review-enforcement');
+    const input = fixture();
+    let offline = true;
+    const app = await harness(input, ['Launch review'], {
+      queryPr: async () => offline ? PR_LOOKUP_FAILED : { ...input.pr,
+        headRepository: headRepository ? { nameWithOwner: headRepository } : null },
+    });
+    const branch = input.pr.headRefName;
+    const command = `git push --force-with-lease=refs/heads/${branch}: -- 'https://github.com/fork/repo.git' '${input.head}:refs/heads/${branch}'`;
+    await app.emit('tool_result', boundary(command, 'pinned-outage'));
+    expect(app.notices).toEqual([expect.stringContaining('PR verification unavailable')]);
+    expect(app.sent).toEqual([]);
+    offline = false;
+    await app.emit('session_start');
+    const matches = headRepository === 'fork/repo';
+    expect(app.prompts[0]?.options).toEqual(matches ? ['Launch review'] : ['Mark review complete', 'Launch review']);
+    expect(app.sent[0]?.details?.ciEvent).toBe(matches ? 'push' : undefined);
+  });
+
   it('keeps explicit other-repository reopens silent during a PR lookup outage', async () => {
     const { PR_LOOKUP_FAILED } = await import('../../../preseed/agents/pi/extensions/review-enforcement');
     const app = await harness(fixture(), [], { queryPr: async () => PR_LOOKUP_FAILED });

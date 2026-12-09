@@ -77,6 +77,14 @@ test('REQ-AGENT-330: a managed first push waits for a committed handover decisio
     'parent-traversing paths are outside the managed push contract');
   assert.equal((await check('git -C project/no-such-directory push origin HEAD:main'))?.block, true);
   assert.equal(git(remote, 'for-each-ref'), '');
+  const indirect = join(dir, 'indirect');
+  const metadata = join(dir, 'indirect.git');
+  git(dir, 'init', '--template=', `--separate-git-dir=${metadata}`, indirect);
+  git(repo, 'remote', 'set-url', 'origin', indirect);
+  assert.equal((await check('git -C project push origin HEAD:main'))?.block, true);
+  assert.equal(git(metadata, 'for-each-ref'), '');
+  assert.equal(git(remote, 'for-each-ref'), '');
+  git(repo, 'remote', 'set-url', 'origin', remote);
   const replaced = await admission('git -C project push origin HEAD:main');
   assert.equal(replaced.result?.block, undefined);
   renameSync(remote, remote + '.original');

@@ -528,6 +528,7 @@ export function githubRepository(value: string): string | undefined {
 export function exposureTargetsCheckedOutBranch(
   command: string,
   identity: { branch: string; head?: string; pr?: number; repository?: string; pinnedRepository?: string | null },
+  provisional = false,
 ): boolean {
   const relevant = executableShellCommands(command)
     .flatMap((words) => {
@@ -582,12 +583,14 @@ export function exposureTargetsCheckedOutBranch(
     const [source, destination] = refspec.replace(/^\+/, "").split(":", 2);
     const sourceMatches = source === branch || source === `refs/heads/${branch}` || source === "HEAD";
     const destinationMatches = !destination || destination === branch || destination === `refs/heads/${branch}`;
-    // Managed handover pins the source to the reviewed checkout OID.
+    // Managed handover pins the source to the checkout OID. Provisional
+    // matching only retains candidates for lookup; it cannot attribute delivery.
     const lease = relevant.args.find(arg => arg.startsWith('--force-with-lease=refs/heads/'));
     const pinned = !!lease && source === identity.head && destination === `refs/heads/${branch}`
       && lease.startsWith(`--force-with-lease=${destination}:`)
-      && typeof identity.pinnedRepository === 'string'
-      && githubRepository(positional[0] ?? '') === identity.pinnedRepository.toLowerCase();
+      && !!githubRepository(positional[0] ?? '')
+      && (provisional || (typeof identity.pinnedRepository === 'string'
+        && githubRepository(positional[0] ?? '') === identity.pinnedRepository.toLowerCase()));
     return (sourceMatches || pinned) && destinationMatches;
   });
 }

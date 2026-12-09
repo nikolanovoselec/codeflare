@@ -359,7 +359,7 @@ async function currentReview(
   }
   const unrelated = ciEvent && command && !exposureTargetsCheckedOutBranch(command, {
     branch, head, repository: repositoryIdentity?.repository,
-  });
+  }, true);
   if (!repositoryIdentity) return unrelated ? undefined : PR_LOOKUP_FAILED;
   if (createdPr && (repositoryIdentity.gitHost !== createdPr.gitHost
     || repositoryIdentity.repository !== createdPr.repository)) return undefined;
