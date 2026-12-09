@@ -87,6 +87,7 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
 
   it.each([
     ['error', 'Cloudflare authorization could not be completed. Try again.'],
+    ['invalid-scope', /ask your admin.*oauth client/i],
     ['no-accounts', 'No Cloudflare accounts were authorized. Choose a Cloudflare account you can access and try again.'],
   ])('offers retry beside Cloudflare Connect after an OAuth %s return', async (outcome, message) => {
     mockLocation.search = `?cloudflare=${outcome}`;
@@ -97,7 +98,7 @@ describe('OnboardingPage / REQ-AUTH-015 (onboarding-mode public landing page)', 
     expect(cloudflare.queryByRole('button', { name: 'Re-authorize' })).not.toBeInTheDocument();
   });
 
-  it.each(['error', 'no-accounts'])('retries OAuth %s with a saved Guided Setup grant only after explicit tier selection', async (outcome) => {
+  it.each(['error', 'no-accounts', 'invalid-scope'])('retries OAuth %s with a saved Guided Setup grant only after explicit tier selection', async (outcome) => {
     mockLocation.search = `?cloudflare=${outcome}`;
     mockGetCloudflareStatus.mockResolvedValue({ configured: true, connected: true, accountId: 'saved' });
     render(() => <OnboardingPage />);

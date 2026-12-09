@@ -2097,6 +2097,21 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     expect(window.location.search).toBe('');
   });
 
+  it('REQ-AGENT-239: a Cloudflare scope rejection opens Integrations with actionable feedback', async () => {
+    navigationRendering.realSettingsPanel = true;
+    appAuth.getUser.mockResolvedValue({ email: 'owner@example.com', role: 'user', authenticated: true, enterpriseMode: true });
+    cloudflare.getStatus.mockResolvedValue({ configured: true, connected: true, accountId: 'saved' });
+    window.history.replaceState(null, '', '/app/?cloudflare=invalid-scope');
+
+    render(() => <App />);
+    const panel = within(await screen.findByRole('dialog', { name: 'Settings' }));
+    const integrations = within(panel.getByRole('region', { name: 'Integrations' }));
+    expect(integrations.getByRole('alert')).toHaveTextContent(/ask your admin.*oauth client/i);
+    expect(await integrations.findByRole('button', { name: 'Re-authorize' })).toBeEnabled();
+    expect(integrations.getByText('saved', { exact: true })).toBeVisible();
+    expect(window.location.search).toBe('');
+  });
+
   it('REQ-AGENT-239 AC5: a no-accounts return explains how to retry without disconnecting', async () => {
     navigationRendering.realSettingsPanel = true;
     appAuth.getUser.mockResolvedValue({ email: 'owner@example.com', role: 'user', authenticated: true });

@@ -840,7 +840,7 @@ Per-user "Connect to Cloudflare" OAuth is available in every deployment mode whe
 
 GitHub and Cloudflare status include `customScopesEnabled: true` when [custom OAuth scopes](../../sdd/spec/setup.md#req-setup-030-custom-integration-oauth-scopes) apply. Connect then uses only the saved list, regardless of `tier`. The status response does not include the list.
 
-When the client is unconfigured, `/api/cloudflare/connect` returns `503 CLOUDFLARE_NOT_CONFIGURED`, and a callback with no provider redirects to `?cloudflare=unavailable` (provider-denial callbacks retain `?cloudflare=denied`). Client configuration enables availability, not owner authorization: callback state remains bound to the initiating user, and status, account selection and disconnection use that owner’s grant. Enterprise Browser Run credentials remain separate. The token is never returned to the browser ([REQ-AGENT-064](../../sdd/spec/agents.md#req-agent-064-connect-to-cloudflare-via-oauth)).
+When the client is unconfigured, `/api/cloudflare/connect` returns `503 CLOUDFLARE_NOT_CONFIGURED`, and a callback with no provider redirects to `?cloudflare=unavailable` (user-denial callbacks retain `?cloudflare=denied`; `invalid_scope` returns `?cloudflare=invalid-scope` without reflecting provider text). Client configuration enables availability, not owner authorization: callback state remains bound to the initiating user, and status, account selection and disconnection use that owner’s grant. Enterprise Browser Run credentials remain separate. The token is never returned to the browser ([REQ-AGENT-064](../../sdd/spec/agents.md#req-agent-064-connect-to-cloudflare-via-oauth)).
 
 | Method | Path | Auth | Implements | Description |
 |--------|----------|------|------------|-------------|
@@ -851,7 +851,7 @@ When the client is unconfigured, `/api/cloudflare/connect` returns `503 CLOUDFLA
 
 | Method | Path | Auth | Implements | Description |
 |--------|----------|------|------------|-------------|
-| GET | `/auth/cloudflare/connect/callback` | Session cookie | [REQ-AGENT-064](../../sdd/spec/agents.md#req-agent-064-connect-to-cloudflare-via-oauth) | Redirects to `/?error=session-expired` on failed live authentication; otherwise redirects with `?cloudflare=connected\|select-account\|no-accounts\|denied\|expired\|unavailable\|error`. |
+| GET | `/auth/cloudflare/connect/callback` | Session cookie | [REQ-AGENT-064](../../sdd/spec/agents.md#req-agent-064-connect-to-cloudflare-via-oauth) | Redirects to `/?error=session-expired` on failed live authentication; otherwise redirects with `?cloudflare=connected\|select-account\|no-accounts\|denied\|invalid-scope\|expired\|unavailable\|error`. |
 
 The callback re-derives session identity and verifies bucket-bound, single-use OAuth state before exchanging the code. After resolving accessible accounts, it saves the grant only if the owner accepts the write, then retains a valid prior selection or selects the sole accessible account ([REQ-AGENT-064](../../sdd/spec/agents.md#req-agent-064-connect-to-cloudflare-via-oauth)). An offboarding refusal redirects with `?cloudflare=error` ([REQ-AUTH-026](../../sdd/spec/authentication.md#req-auth-026-admin-user-offboarding)).
 
