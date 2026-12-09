@@ -280,6 +280,23 @@ export function createPiWebRuntime(options: {
     return row.runtime === 'idle' && idle(status);
   }
 
+  function ensureSessionDirectory(): void {
+    // Pi 1.8 creates its session directory on its first write. For Host-owned
+    // writes, create only the canonical path and never traverse restored links.
+    if (realpathSync(home) !== home) throw new Error('Native Pi home path changed');
+    let directory = home;
+    for (const part of relative(home, sessionDir).split('/')) {
+      directory = join(directory, part);
+      if (!lstatSync(directory, { throwIfNoEntry: false })) {
+        try { mkdirSync(directory, { mode: 0o700 }); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+      }
+      if (!lstatSync(directory).isDirectory() || realpathSync(directory) !== directory) {
+        throw new Error('Native Pi session directory changed');
+      }
+    }
+  }
+
   async function seedChat(): Promise<PiTranscript> {
     const sdk = await import(pathToFileURL(join(managedPiPackage(), 'dist/index.js')).href) as {
       SessionManager: { create(cwd: string, sessionDir: string): {
@@ -301,6 +318,7 @@ export function createPiWebRuntime(options: {
     if (existsSync(join(process.env.CODEFLARE_RUNTIME_ROOT ?? '/run/codeflare', 'enterprise-pi-startup.json'))) {
       manager.appendCustomEntry('codeflare:implicit-chat-start');
     }
+    ensureSessionDirectory();
     writeFileSync(path, `${[header, ...manager.getEntries()].map(entry => JSON.stringify(entry)).join('\n')}\n`, { mode: 0o600, flag: 'wx' });
     return ref;
   }
@@ -551,7 +569,7 @@ export function createPiWebRuntime(options: {
         if (persisted || source.header?.type !== 'session' || source.header.id !== source.id || source.header.cwd !== cwd) {
           throw new Error('Expected Pi transcript is unavailable');
         }
-        mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
+        ensureSessionDirectory();
         writeFileSync(source.path, `${JSON.stringify(source.header)}\n`, { mode: 0o600, flag: 'wx' });
       }
       save(source);

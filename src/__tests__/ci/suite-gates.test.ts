@@ -1297,22 +1297,35 @@ writeFileSync(join(root, 'prepared'), version);
     expect(upload.if).toBeUndefined();
     expect(upload.with?.path).toBe('${{ runner.temp }}/pi-extension-receipt/receipt.json');
     const candidateCondition = "steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true'";
+    const goalNoOp = "steps.ver.outputs.skip == 'true' || steps.branch.outputs.skip == 'true'";
     for (const step of qualificationSteps) {
       expect(step).not.toHaveProperty('continue-on-error');
-      expect(step.if).toBe(['Apply bump', 'Qualify candidate in isolated container'].includes(step.name ?? '')
-        ? candidateCondition : undefined);
+      const condition = step.name === 'Apply bump' ? candidateCondition
+        : step.name === 'Qualify candidate in isolated container'
+          ? `(${candidateCondition}) || (matrix.package == '@narumitw/pi-goal' && (${goalNoOp}))`
+          : undefined;
+      expect(step.if).toBe(condition);
+      if (step.name === 'Qualify candidate in isolated container') {
+        expect(step.env?.LAT).toBe(`\${{ (${goalNoOp}) && steps.ver.outputs.current || steps.ver.outputs.latest }}`);
+      }
+      if (step.name === 'Record qualification receipt') {
+        expect(step.env?.SKIP).toBe(`\${{ ${goalNoOp} || steps.plan-review.outputs.deferred == 'true' }}`);
+      }
     }
     for (const step of publicationSteps) {
       expect(step.if).toBe("steps.candidate.outputs.ready == 'true'");
       expect(step.env?.GH_TOKEN).toBe(publicationBinding);
       expect(step).not.toHaveProperty('continue-on-error');
     }
+    const selectVersion = job.steps.find(step => step.name?.startsWith('Diff '))!;
+    const deduplicate = job.steps.find(step => step.name === 'Skip if a branch for this bump already exists')!;
     const archiveName = 'narumitw-pi-plan-mode-0.62.0.tgz';
     const archive = readFileSync(join(REPO, 'host/__fixtures__', archiveName));
     const uploaded = new Map<string, Buffer>();
-    const scenarios = ['policy', 'load', 'plan success', 'none', 'missing', 'mismatch'];
+    const scenarios = ['policy', 'load', 'plan success', 'none', 'missing', 'mismatch', 'goal no candidate', 'goal branch exists'];
     const legs = scenarios.map((failure, index) => {
-      const pkg = failure === 'none' ? 'pi-web-access' : '@narumitw/pi-plan-mode';
+      const goalSkip = failure.startsWith('goal ');
+      const pkg = goalSkip ? '@narumitw/pi-goal' : failure === 'none' ? 'pi-web-access' : '@narumitw/pi-plan-mode';
       const cwd = mkdtempSync(join(work, 'plan-mode-publication-'));
       for (const dir of ['bin', 'preseed/agents/pi', 'preseed/npm-tools', 'host/__fixtures__', 'host/__tests__', 'scripts/ci', 'src/lib']) {
         mkdirSync(join(cwd, dir), { recursive: true });
@@ -1345,6 +1358,11 @@ case "\${1:-}" in
   --test) check=policy; [ "$PLAN_MODE_CANDIDATE" = "$LAT" ] ;;
   scripts/verify-pi-lockstep.mjs) check=load ;;
   scripts/patch-pi-plan-mode-tool-policy.mjs) exit 0 ;;
+  scripts/patch-pi-goal-review-control.mjs)
+    [ "$2" = "$CUR" ]
+    [ "$("$REAL_NODE" -p 'require("./preseed/agents/pi/package.json").dependencies["@narumitw/pi-goal"]')" = "$CUR" ]
+    echo goal >> "$EVIDENCE"
+    exit 0 ;;
   *) exec "$REAL_NODE" "$@" ;;
 esac
 printf '%s\\n' "$check" >> "$EVIDENCE"
@@ -1361,6 +1379,7 @@ bash scripts/ci/qualify-pi-extension.sh
       shim('npm', 'exit 0');
       shim('git', `case "$1" in
   push) test "$GH_TOKEN" = synthetic; echo push >> "$EVIDENCE" ;;
+  ls-remote) [ "$FAILURE" = 'goal branch exists' ] && [ "\${!#}" = 'bump/pi-ext-narumitw-pi-goal-0.62.0' ] ;;
   rev-parse) echo test-base ;;
 esac`);
       shim('gh', 'test "$GH_TOKEN" = synthetic; echo pr >> "$EVIDENCE"');
@@ -1368,26 +1387,46 @@ esac`);
       const env = { ...process.env, PATH: `${join(cwd, 'bin')}:${process.env.PATH ?? ''}`,
         REAL_NODE: process.execPath, EVIDENCE: evidence, FAILURE: failure, PKG: pkg, GITHUB_WORKSPACE: cwd,
         CUR: '0.61.0', LAT: '0.62.0', GITHUB_REPOSITORY: 'owner/repo', RUNNER_TEMP: cwd,
-        GITHUB_OUTPUT: output, SKIP: 'false', GH_TOKEN: '',
+        GITHUB_OUTPUT: output, SKIP: String(goalSkip), GH_TOKEN: '',
       };
       const run = (script: string, extra = {}) => spawnSync('bash', ['-e', '-c', script], {
         cwd, encoding: 'utf8', env: { ...env, ...extra },
       });
+      if (goalSkip) {
+        const candidate = failure === 'goal branch exists' ? env.LAT : '';
+        const selection = run(selectVersion.run!, { COOLDOWN_VERSION: candidate });
+        expect(selection.status, selection.stderr).toBe(0);
+        const outputs = readFileSync(output, 'utf8');
+        expect(outputs).toContain(`current=${env.CUR}\n`);
+        expect(outputs.includes('skip=true\n')).toBe(!candidate);
+        if (candidate) {
+          expect(outputs).toContain(`latest=${candidate}\n`);
+          const branch = run(deduplicate.run!, { LAT: candidate });
+          expect(branch.status, branch.stderr).toBe(0);
+          expect(readFileSync(output, 'utf8')).toContain('skip=true\n');
+        }
+        rmSync(output);
+      }
       const receipt = join(cwd, 'pi-extension-receipt/receipt.json');
       let succeeded = true;
       for (const step of qualificationSteps) {
         if (!succeeded) break; // Actual step list, with the verified default success() behavior.
+        if (goalSkip && step.name === 'Apply bump') continue;
         if (step === upload) {
           uploaded.set(artifactName(step, index), readFileSync(receipt));
         } else {
-          const result = run(step.run!);
+          const result = run(step.run!, goalSkip && step.name === 'Qualify candidate in isolated container' ? { LAT: env.CUR } : {});
           const failsGate = step.name === 'Qualify candidate in isolated container' && ['policy', 'load'].includes(failure);
           expect(result.status, result.stderr).toBe(failsGate ? 1 : 0);
           succeeded = result.status === 0;
         }
       }
       expect(uploaded.has(artifactName(upload, index))).toBe(succeeded);
-      return { cwd, receipt, failure, index, succeeded, run, manifests, originals, output, evidence };
+      if (goalSkip) {
+        expect(JSON.parse(readFileSync(receipt, 'utf8'))).toEqual({ package: pkg, base: 'test-base', skip: true });
+        expect(manifests.map(path => readFileSync(join(cwd, path)))).toEqual(originals);
+      }
+      return { cwd, receipt, failure, index, succeeded, run, manifests, originals, output, evidence, goalSkip };
     });
 
     const matrixResult = legs.every(leg => leg.succeeded) ? 'success' : 'failure';
@@ -1398,7 +1437,7 @@ esac`);
     const cancelled = false;
     const shouldPublish = publisher.if ? !cancelled && discoveryResult === 'success' : matrixResult === 'success';
     expect(shouldPublish).toBe(true);
-    for (const { cwd, receipt, failure, index, run, manifests, originals, output, evidence } of legs) {
+    for (const { cwd, receipt, failure, index, run, manifests, originals, output, evidence, goalSkip } of legs) {
       rmSync(receipt, { force: true }); // Model a fresh publisher with no local qualification files.
       const downloaded = shouldPublish && failure !== 'missing' ? uploaded.get(artifactName(download, index)) : undefined;
       if (downloaded) {
@@ -1413,8 +1452,8 @@ esac`);
       if (failure === 'mismatch') writeFileSync(join(cwd, 'preseed/npm-tools/package-lock.json'), '{"unexpected":true}');
       const prepared = run(reconstruct!.run!);
       const ready = failure === 'none' || failure === 'plan success';
-      expect(prepared.status, prepared.stderr).toBe(ready ? 0 : 1);
-      const readiness = readFileSync(output, 'utf8');
+      expect(prepared.status, prepared.stderr).toBe(ready || goalSkip ? 0 : 1);
+      const readiness = existsSync(output) ? readFileSync(output, 'utf8') : '';
       expect(readiness.includes('ready=true\n')).toBe(ready);
       if (readiness.includes('ready=true\n')) {
         const branch = readiness.match(/^branch=(.+)$/m)?.[1];
@@ -1425,7 +1464,7 @@ esac`);
           expect(result.status, result.stderr).toBe(0);
         }
       }
-      expect(readFileSync(evidence, 'utf8').trim().split('\n')).toEqual(failure === 'policy'
+      expect(readFileSync(evidence, 'utf8').trim().split('\n')).toEqual(goalSkip ? ['goal'] : failure === 'policy'
         ? ['policy'] : failure === 'none' ? ['push', 'pr']
           : failure === 'plan success' ? ['policy', 'load', 'push', 'pr'] : ['policy', 'load']);
     }

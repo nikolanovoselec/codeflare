@@ -1489,14 +1489,14 @@ jobs:
           node scripts/ci/pi-extension-receipt.mjs record "$RUNNER_TEMP/pi-extension-receipt/receipt.json"
 
       - name: Qualify candidate in isolated container
-        # When the Goal pin is already current, verify its locked transform too.
-        # The existing skip receipt still prevents publication on a no-op.
+        # Qualify the locked Goal when there is no newer candidate or its bump
+        # branch already exists. The no-op receipt still cannot publish.
         if: >-
           (steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true')
-          || (matrix.package == '@narumitw/pi-goal' && steps.ver.outputs.skip == 'true')
+          || (matrix.package == '@narumitw/pi-goal' && (steps.ver.outputs.skip == 'true' || steps.branch.outputs.skip == 'true'))
         env:
           PKG: ${{ matrix.package }}
-          LAT: ${{ steps.ver.outputs.skip == 'true' && steps.ver.outputs.current || steps.ver.outputs.latest }}
+          LAT: ${{ (steps.ver.outputs.skip == 'true' || steps.branch.outputs.skip == 'true') && steps.ver.outputs.current || steps.ver.outputs.latest }}
         run: |
           set -euo pipefail
           image=$(awk '$1 == "FROM" && NF == 2 && $2 ~ /^mirror[.]gcr[.]io\/library\/node:/ { print $2 }' Dockerfile)

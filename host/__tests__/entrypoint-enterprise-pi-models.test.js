@@ -506,6 +506,7 @@ describe('REQ-ENTERPRISE-089: authorized saved Pi defaults', () => {
     implicit.appendCustomEntry('codeflare:implicit-chat-start');
     const emptyFile = implicit.getSessionFile();
     boundPath = emptyFile;
+    mkdirSync(dirname(emptyFile), { recursive: true });
     writeFileSync(emptyFile, [implicit.getHeader(), ...implicit.getEntries()].map(entry => JSON.stringify(entry)).join('\n') + '\n');
     const options = { cwd: fixture.home, agentDir: fixture.agentDir, modelRuntime, settingsManager, tools: [] };
     const start = async extra => {

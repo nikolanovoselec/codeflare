@@ -32,11 +32,16 @@ try {
     await writeFile(path.join(folder, 'candidate.ts'), 'throw new Error("Unapproved extension executed");');
   }
   await writeFile(path.join(cwd, 'AGENTS.md'), 'UNAPPROVED_CONTEXT_MARKER');
+  const modelsPath = path.join(agentDir, 'models.json');
+  const provider = 'operator-fixture';
+  const modelId = 'offline-test-model';
+  await writeFile(modelsPath, JSON.stringify({ providers: { [provider]: {
+    api: 'openai-completions', baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'offline-fixture', models: [{ id: modelId }],
+  } } }));
   const modelRuntime = await ModelRuntime.create({
-    authPath: path.join(agentDir, 'auth.json'), modelsPath: path.join(agentDir, 'models.json'),
-    allowModelNetwork: false,
+    authPath: path.join(agentDir, 'auth.json'), modelsPath, allowModelNetwork: false,
   });
-  const model = modelRuntime.getModel('anthropic', 'claude-sonnet-4-5');
+  const model = modelRuntime.getModel(provider, modelId);
   assert.ok(model, 'Pinned SDK must supply the explicitly selected fixture model');
   const runtime = createExtensionRuntime();
   const resourceLoader = {

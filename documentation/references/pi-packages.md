@@ -47,7 +47,7 @@ Interactive/prewarm Pi and Worker dependencies have independent ownership. The [
 
 Interactive Pi 1.8.0 retains the upstream GPT-6.2 fix introduced in 1.6.0. Under [REQ-AGENT-238](../../sdd/spec/agents.md#req-agent-238-native-codex-prompt-prefix-compatibility), the system prompt travels in a leading developer input item rather than top-level instructions. CI verifies the pristine library and bundled CLI, including WebSocket continuation and reconnect. Cacheable placement does not establish a live cache hit or cost reduction.
 
-Pi’s pinned provider owns [full request construction](https://github.com/earendil-works/pi/blob/fb0fe823539f6d04850f6e34748c01f01f212e1f/packages/ai/src/api/openai-codex-responses.ts#L562) and [WebSocket continuation](https://github.com/earendil-works/pi/blob/fb0fe823539f6d04850f6e34748c01f01f212e1f/packages/ai/src/api/openai-codex-responses.ts#L1538), including in the bundled CLI. These external sources have no repository-local implementation anchors.
+Pi’s pinned provider owns [full request construction](https://github.com/earendil-works/pi/blob/867444aa64f64a5dd69efe74a620530fa5fd37ea/packages/ai/src/api/openai-codex-responses.ts#L562-L578) and [WebSocket continuation](https://github.com/earendil-works/pi/blob/867444aa64f64a5dd69efe74a620530fa5fd37ea/packages/ai/src/api/openai-codex-responses.ts#L1487-L1503), including in the bundled CLI. These external sources have no repository-local implementation anchors.
 
 ### Native terminal UI
 

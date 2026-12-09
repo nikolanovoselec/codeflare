@@ -270,7 +270,16 @@ export default function (pi: ExtensionAPI) {
 		const root = join(agentDir, "sessions", `--${workspace.slice(1).replace(/[/:]/g, "-")}--`);
 		if (!header || header.type !== "session" || !nativeIdPattern.test(id) || header.id !== id || header.cwd !== cwd ||
 			cwd !== workspace || !path || !path.endsWith(`_${id}.jsonl`) || resolve(path) !== path || !path.startsWith(root + sep) ||
-			dirname(path) !== root || realpathSync(root) !== root) return;
+			dirname(path) !== root) return;
+		// Pi 1.8 leaves a fresh terminal session directory absent until its
+		// first conversation write. Prove the existing prefix is canonical.
+		let directory = root;
+		let stat = lstatSync(directory, { throwIfNoEntry: false });
+		while (!stat && terminal && !everPersisted && directory !== home) {
+			directory = dirname(directory);
+			stat = lstatSync(directory, { throwIfNoEntry: false });
+		}
+		if (!stat?.isDirectory() || realpathSync(directory) !== directory) return;
 		return { id, cwd, path, header };
 	}
 
