@@ -53,6 +53,9 @@ export function patchPiWebReviewTriage(source) {
     'role:a===`pr-boundary-triage-report`||a===`pr-boundary-triage-correction`?`assistant`:`system`')]]);
 }
 
+const isEmbeddedDialog = 'location.pathname.startsWith(`/api/pi-web/`)';
+const isQuestionnaire = dialog => `(${dialog}.kind==='select'&&${dialog}.options?.at(-1)?.endsWith('. Type something.')||${dialog}.kind==='input'&&(${dialog}.title.endsWith('\\n\\nType your answer:')||${dialog}.placeholder==='1,3; custom answer'))`;
+
 function patchPiWebQuestionnaire(source) {
   // Project the already-persisted result in Vibe; don't create another transcript entry.
   const embedded = 'location.pathname.startsWith(`/api/pi-web/`)';
@@ -80,8 +83,10 @@ function patchPiWebQuestionnaire(source) {
       }
     }
     }`.replaceAll('\\`', '`');
-  const heading = '<h2 id="extension-dialog-heading" dir="auto">';
-  const questionnaire = "(e.kind==='select'&&e.options?.at(-1)?.endsWith('. Type something.')||e.kind==='input'&&(e.title.endsWith('\\n\\nType your answer:')||e.placeholder==='1,3; custom answer'))";
+  const heading = '<h2 id="extension-dialog-heading" dir="auto">${e.title}</h2>';
+  const questionnaire = isQuestionnaire('e');
+  const namedHeading = '<h2 id="extension-dialog-heading" dir="auto">${' + embedded + '&&' + questionnaire
+    + '?l`Questionnaire: <span class="codeflare-question-text">${e.title}</span>`:e.title}</h2>';
   const openDialog = 'class="open-dialog-card"';
   const live = ['Wp', 'gm'].map(name => {
     const start = `function ${name}(e,t){`;
@@ -90,7 +95,7 @@ function patchPiWebQuestionnaire(source) {
   const part = '.intentKey=${a} class="part" .contentRendering=${e.contentRendering}';
   return replaceReviewed(source, [['function Pd(e){', summary + 'function Pd(e){'],
     [projection, projection + 'const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];'],
-    ...live, [heading, heading + '${' + embedded + '&&' + questionnaire + '?"Questionnaire: ":""}'],
+    ...live, [heading, namedHeading],
     [openDialog, openDialog + '\n          ?data-codeflare-questionnaire-input=${' + embedded + '&&e.kind==="input"&&' + questionnaire + '}'],
     [part, part.replace('class="part"', 'class=${t.codeflareQuestionnaire?`part codeflare-questionnaire`:`part`}')]]);
 }
@@ -178,8 +183,29 @@ function patchPiWebFilesChevron(source) {
 }
 
 export function patchPiWebDialogDismissal(source) {
-  // Keep the stock countdown and manual controls. Collapse the card's layout
-  // space before the stock callback removes it, rather than fading it in place.
+  // Final, acknowledged questionnaire answers already have transcript history.
+  // Ordinary dialogs and the intermediate Type something step keep stock controls.
+  const acknowledged = 'codeflareQuestionnaireAnswered(e)';
+  const start = 'syncDismissTimer(){let e=this.outcome;';
+  const immediate = `
+    ${acknowledged} {
+      return ${isEmbeddedDialog} && e?.reason === 'answered' && ${isQuestionnaire('e.dialog')}
+        && !(e.dialog.kind === 'select' && e.answer === e.dialog.options.at(-1));
+    }
+    ${start}
+      if (this.${acknowledged}) {
+        this.stopDismissTimer();
+        if (this.isConnected && this.onDismiss && !this.autoDismissCancelled && !this.codeflareDialogCollapse) {
+          queueMicrotask(() => {
+            if (this.isConnected && this.outcome === e && this.onDismiss && !this.autoDismissCancelled && !this.codeflareDialogCollapse) {
+              void this.codeflareCollapseAnsweredDialog(e);
+            }
+          });
+        }
+        return;
+      }
+  `;
+  const countdown = '!this.autoDismissCancelled&&this.onDismiss!==void 0?l`';
   const tick = 'this.dismissSeconds<=0&&this.dismissClosed(e)';
   const collapse = `this.dismissSeconds<=0&&this.codeflareCollapseAnsweredDialog(e)`;
   const boundary = 'dismissClosed(e){this.keepVisible(),this.onDismiss?.(e.dialog.dialogId)}';
@@ -226,7 +252,7 @@ export function patchPiWebDialogDismissal(source) {
       }
     }`;
   return replaceReviewed(source, [[tick, collapse], [boundary, withCollapse], [keepVisible, cancelCollapse],
-    [closedActions, collapseStyles]]);
+    [start, immediate], [countdown, `!this.${acknowledged}&&${countdown}`], [closedActions, collapseStyles]]);
 }
 
 export function patchPiWebManualAnswerHandoff(source) {

@@ -199,9 +199,11 @@ try {
 
     for (const [row, alignment] of [[userRow, 'right'], [agentRow, 'left']]) {
       const paragraph = row.querySelector('formatted-text').shadowRoot.querySelector('.enhanced-content p').getBoundingClientRect();
-      const bounds = row.getBoundingClientRect();
-      if (Math.abs((paragraph.top + paragraph.bottom) - (bounds.top + bounds.bottom)) > 2) {
-        throw Error(alignment + '-aligned single-line history text must be vertically centered');
+      const body = row.querySelector('.message-frame-body');
+      const bounds = body.getBoundingClientRect();
+      const clearance = parseFloat(getComputedStyle(body).paddingBottom);
+      if (Math.abs((paragraph.top + paragraph.bottom) - (bounds.top + bounds.bottom - clearance)) > 2) {
+        throw Error(alignment + '-aligned single-line history text must be centered above its action corner');
       }
     }
 
@@ -336,11 +338,9 @@ try {
       const p = prompt.getBoundingClientRect(), a = activity.getBoundingClientRect(), r = reply.getBoundingClientRect();
       const menuBounds = row => row.querySelector('pi-message-actions-menu').getBoundingClientRect();
       const userMenu = menuBounds(prompt), agentMenu = menuBounds(reply);
-      if (userMenu.right > prompt.querySelector('formatted-text').getBoundingClientRect().left
-          || userMenu.left > p.left + 20 || agentMenu.right < r.right - 20
-          || agentMenu.left < reply.querySelector('formatted-text').getBoundingClientRect().right
+      if (userMenu.left > p.left + 20 || agentMenu.right < r.right - 20
           || Math.abs((p.bottom - userMenu.bottom) - (r.bottom - agentMenu.bottom)) > 1) {
-        throw Error('Message menus must share their bottom offset and leave the wrapped user text clear at ' + width + 'px');
+        throw Error('Message menus must stay at opposite corners and share their bottom offset at ' + width + 'px');
       }
       if (Math.abs(chat.getBoundingClientRect().width - width) > 1 || Math.abs(p.width - viewport.clientWidth) > 1
           || viewport.scrollWidth > viewport.clientWidth + 1 || Math.abs(r.width - p.width) > 1 || Math.abs(r.left - p.left) > 1
@@ -1324,19 +1324,22 @@ try {
     }
   }
   async function verifyQuestionnaireCollapse() {
+    const url = location.href;
+    history.replaceState(null, '', '/api/pi-web/questionnaire-fixture/');
     const flow = document.body.appendChild(document.createElement('div'));
     flow.style.cssText = 'height: 160px; overflow: auto; overflow-anchor: none';
-    const history = flow.appendChild(document.createElement('div'));
-    history.style.height = '320px';
+    const earlier = flow.appendChild(document.createElement('div'));
+    earlier.style.height = '320px';
     const card = flow.appendChild(document.createElement('extension-dialog-card'));
-    card.outcome = { dialog: { dialogId: 'answered-questionnaire', kind: 'input', title: 'Type your answer:' },
+    card.outcome = { dialog: { dialogId: 'answered-questionnaire', kind: 'input', title: 'Choose a name.\\n\\nType your answer:' },
       reason: 'answered', answer: 'Fixture answer' };
     card.onDismiss = () => card.remove();
     await card.updateComplete;
+    if (card.shadowRoot.querySelector('.auto-dismiss')) throw Error('Answered questionnaire must not render a countdown');
     flow.scrollTop = flow.scrollHeight;
     const expanded = flow.scrollHeight;
-    const collapsed = history.offsetHeight;
-    const deadline = performance.now() + 13_000;
+    const collapsed = earlier.offsetHeight;
+    const deadline = performance.now() + 3000;
     let intermediate = false;
     while (card.isConnected && performance.now() < deadline) {
       await new Promise(resolve => requestAnimationFrame(resolve));
@@ -1347,6 +1350,7 @@ try {
       throw Error('A questionnaire at the transcript tail must shrink the scroll extent before removal');
     }
     flow.remove();
+    history.replaceState(null, '', url);
   }
   await verifyQuestionnaireCollapse();
   result = 'pass';
@@ -2646,7 +2650,6 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             const button = ${trigger};
             if (!button?.checkVisibility({ visibilityProperty: true })) return null;
             const box = button.getBoundingClientRect();
-            if (${kind === 'reply'}) return { left: box.left, top: box.top, direction: getComputedStyle(button).direction };
             const row = ${row};
             const reply = (${view}).shadowRoot.querySelector(${JSON.stringify(replySelector)});
             const agent = reply?.querySelector('pi-message-actions-menu');
@@ -2657,17 +2660,26 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             range.selectNodeContents(paragraph);
             const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
             const frame = row.getBoundingClientRect();
-            return { left: box.left, top: box.top, wrapped: new Set(lines.map(rect => rect.top)).size > 1,
-              beforeText: box.right <= text.getBoundingClientRect().left && lines.every(rect => box.right <= rect.left),
+            const textBox = text.getBoundingClientRect();
+            const pixel = document.createElement('canvas').getContext('2d');
+            pixel.fillStyle = getComputedStyle(button).backgroundColor;
+            pixel.fillRect(0, 0, 1, 1);
+            return { left: box.left, top: box.top, direction: getComputedStyle(button).direction,
+              wrapped: new Set(lines.map(rect => rect.top)).size > 1,
+              fullWidth: textBox.width >= frame.width - 30,
+              clearText: lines.every(rect => rect.bottom <= box.top + 1 || rect.right <= box.left || rect.left >= box.right),
+              opaque: pixel.getImageData(0, 0, 1, 1).data[3] === 255,
               inset: box.left - frame.left, offsetDiff: frame.bottom - box.bottom - (reply.getBoundingClientRect().bottom - agent.getBoundingClientRect().bottom) };
           })()`);
           const before = await until(label + ' trigger is visible', placement,
             value => direction ? value?.ready === true : kind === 'reply' ? Boolean(value) : value?.wrapped === true);
+          if (!direction) assert.ok(before.fullWidth && before.clearText && before.opaque,
+            label + ' must use the row width and keep its opaque menu clear of text');
           if (kind === 'reply') {
             assert.equal(before.direction, expectedDirection, label + ' trigger must inherit the tested direction');
           } else {
-            assert.ok(before.inset >= -1 && before.inset <= 20 && before.beforeText && Math.abs(before.offsetDiff) <= 1,
-              label + ' trigger must stay in the lower-left gutter');
+            assert.ok(before.inset >= -1 && before.inset <= 20 && Math.abs(before.offsetDiff) <= 1,
+              label + ' trigger must stay on the lower left');
           }
           await press(trigger, { scrolled: Boolean(direction) });
           await until(label + ' opaque menu above its trigger and clear of the composer', () => page(`(() => {
@@ -2765,6 +2777,30 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             await until(label + ' menu closes at the transcript edge', () => page(`!(${popup})
               && (${trigger})?.getAttribute('aria-expanded') === 'false'`), Boolean);
           } else if (await page(`(${trigger})?.getAttribute('aria-expanded') === 'true'`)) await press(trigger);
+        }
+        if (width === 390) {
+          const longCell = 'LongIdentifier'.repeat(24);
+          const markdown = ['| Item | Before | After | Notes |', '| --- | --- | --- | --- |',
+            '| table row | ' + longCell + ' | ' + longCell + ' | Last cell |'].join('\n');
+          await page(`(async () => {
+            const mounted = ${mountedView};
+            (${scrolledView})?.remove();
+            mounted.messages = [{ role: 'assistant', parts: [{ type: 'text', text: ${JSON.stringify(markdown)} }] }];
+            await mounted.updateComplete;
+          })()`);
+          await until('wide table uses the reply width and keeps horizontal scrolling', () => page(`(() => {
+            const chat = ${mountedView};
+            const text = chat?.shadowRoot?.querySelector('article[data-speaker="assistant"] formatted-text');
+            const table = text?.shadowRoot?.querySelector('.enhanced-content table');
+            if (!table?.checkVisibility()) return false;
+            let scroll = table.parentElement;
+            while (scroll && !/auto|scroll/.test(getComputedStyle(scroll).overflowX)) scroll = scroll.parentElement;
+            if (!scroll || scroll.scrollWidth <= scroll.clientWidth
+                || scroll.getBoundingClientRect().width < text.closest('article').getBoundingClientRect().width - 30) return false;
+            scroll.scrollLeft = scroll.scrollWidth;
+            const last = table.rows[table.rows.length - 1].cells[3].getBoundingClientRect();
+            return scroll.scrollLeft > 0 && last.right <= scroll.getBoundingClientRect().right + 1;
+          })()`), Boolean);
         }
       }
     } finally {
@@ -3033,15 +3069,18 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       })()`);
       await until('the fresh Chat shows its initial snapshot before the report', tableVisible,
         view => view?.ready && view.reports === 0);
-      assert.equal(await page(`(async () => {
+      assert.deepEqual(await page(`(async () => {
         const card = document.body.appendChild(document.createElement('extension-dialog-card'));
         try {
           card.dialog = { dialogId: 'questionnaire-heading', kind: 'select', title: 'Choose a color?',
             options: ['1. Blue', '2. Green', '3. Type something.'] };
           await card.updateComplete;
-          return card.shadowRoot.querySelector('h2')?.textContent.trim();
+          const heading = card.shadowRoot.querySelector('h2');
+          const question = [...heading.children].find(element => element.textContent === 'Choose a color?');
+          return { text: heading.textContent.trim(), heading: getComputedStyle(heading).fontWeight,
+            question: question && getComputedStyle(question).fontWeight };
         } finally { card.remove(); }
-      })()`), 'Questionnaire: Choose a color?');
+      })()`), { text: 'Questionnaire: Choose a color?', heading: '650', question: '400' });
       openSocket();
       await until('the fresh Chat subscribes to live events', () => triageSockets.clients.size, size => size === 1);
       // The stock client catches up after socket open; don't publish into the

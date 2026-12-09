@@ -11,7 +11,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { clearCloneTargetState, cloneTargetHadGit, cloneTargetPath, isNewCloneCheckout, effectiveCwdForCommand, graphifyClonePromptDecision, isFailedToolExecution, isVaultRepository, rememberCloneTargetHadGit, renderGraphifyCloneDirective } from "./graphify-helpers";
 import { activateRegisteredTools, type ToolActivationPi } from "./capability-helpers";
 import { sddCommandDecision, sddWorkflowExecutionText, sddWorkflowScopeText, type SddRepoState, SDD_HELP_TEXT } from "./sdd-helpers";
-import { recallActiveRepo, rememberActiveRepo } from "./active-repo-memory";
+import { recallActiveRepo, rememberActiveRepo, resolveShellInvocationRepo, shellInvocations } from "./active-repo-memory";
 import { attributionBlockReason, localBuildBlockReason, executableShellCommands, shellCommandArguments, shellCommandExecutable } from "./guard-helpers";
 
 export { recallActiveRepo, rememberActiveRepo } from "./active-repo-memory";
@@ -351,8 +351,29 @@ export function shouldHandleClonePrompt(command: string, targetWasAlreadyCloned:
   return isGitClone(command) && !targetWasAlreadyCloned && reviewLaneDepth <= 0;
 }
 
-function isGitPush(command: string): boolean {
-  return /(^|[;&|\n]\s*)git\s+push\b/.test(command);
+function managedPushHandoverBlock(event: unknown, cwd: string): string | undefined {
+  for (const invocation of shellInvocations(event, cwd)) {
+    for (const words of executableShellCommands(invocation.command)) {
+      const executable = shellCommandExecutable(words);
+      if (executable !== "git" && executable !== "gh") continue;
+      const args = shellCommandArguments(words, executable);
+      if (executable === "gh" && args[0] === "repo" && args[1] === "create"
+          && args.some(arg => arg === "--push" || arg === "--push=true")) {
+        return "Create the GitHub repository without --push, then follow the pr-workflow handover preflight before pushing.";
+      }
+      if (executable !== "git" || args[0] !== "push" || args.includes("--dry-run") || args.includes("-n")) continue;
+      const repo = resolveShellInvocationRepo(invocation);
+      if (!repo) return "Run the managed push as a dedicated command from its repository after the pr-workflow handover preflight.";
+      try {
+        const source = execFileSync("git", ["show", "HEAD:transcript/config.json"], {
+          cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, maxBuffer: 4096,
+        });
+        if (typeof JSON.parse(source)?.enabled === "boolean") continue;
+      } catch { /* Missing or unreadable decisions must not authorize the first push. */ }
+      return "Read the session handover section in ~/.pi/agent/skills/pr-workflow/SKILL.md. Before retrying this push, use ask_user_question with No first and commit the repository's decision in transcript/config.json. Push consent does not include transcript consent.";
+    }
+  }
+  return undefined;
 }
 
 function sddRepoState(repo: string): SddRepoState {
@@ -718,6 +739,10 @@ export default function registerCodeflarePi(pi: ExtensionAPI) {
   // the two events. Monotonic: this only suppresses a redundant second pass, it never skips
   // gating an invocation.
   pi.on("tool_call", (event: any, ctx: any) => {
+    // This extension is installed only in Advanced Pi. `user_bash`/raw Git
+    // is not intercepted; the skill still owns consent and the outgoing audit.
+    const handoverReason = managedPushHandoverBlock(event, ctx.sessionManager.getCwd());
+    if (handoverReason) return { block: true, reason: handoverReason };
     const id = toolEventId(event);
     if (id) gatedToolIds.add(id);
     return onToolStart(event, ctx);

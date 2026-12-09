@@ -9,6 +9,49 @@ import { importPiExtension } from './fixtures/pi-extension-module.mjs';
 import { createPiWebHandoff } from '../src/pi-web-handoff.ts';
 
 const { createHandoverBaseline, decideTranscriptHandover, confirmTranscriptHandover, readCloneHandover, buildImportedTranscript, findLocalHandover, prepareHandoverTarget, snapshotHandoverTarget, resumeAfterNativeTeardown } = await importPiExtension('session-handover');
+const { default: registerCodeflarePi } = await importPiExtension('codeflare-pi');
+
+test('REQ-AGENT-330: a managed first push waits for a committed handover decision', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pi-handover-push-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const repo = join(dir, 'project');
+  const remote = join(dir, 'remote.git');
+  const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  git(dir, 'init', '--template=', '--bare', remote);
+  git(dir, 'init', '--template=', '-b', 'main', repo);
+  const commit = message => git(repo, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test',
+    '-c', 'commit.gpgsign=false', 'commit', '-m', message);
+  writeFileSync(join(repo, 'README.md'), 'Synthetic project');
+  git(repo, 'add', 'README.md');
+  commit('fixture');
+  git(repo, 'remote', 'add', 'origin', remote);
+  const callbacks = {};
+  registerCodeflarePi({ registerCommand() {}, on: (name, handler) => { callbacks[name] = handler; },
+    getAllTools: () => [], getActiveTools: () => [] });
+  const ctx = { cwd: dir, sessionManager: { getCwd: () => dir } };
+  const check = (command, cwd) => callbacks.tool_call({ toolName: 'bash', input: { command, cwd } }, ctx);
+  assert.match(check('git push origin HEAD:main', repo)?.reason ?? '', /pr-workflow.*ask_user_question/);
+  assert.match(check('git -C project push origin HEAD:main')?.reason ?? '', /pr-workflow/);
+  assert.match(check('cd project && git push origin HEAD:main')?.reason ?? '', /pr-workflow/);
+  assert.match(check('gh repo create owner/project --private --source=. --push', repo)?.reason ?? '', /without --push/);
+  assert.equal(git(remote, 'for-each-ref'), '');
+  mkdirSync(join(repo, 'transcript'));
+  const config = join(repo, 'transcript/config.json');
+  writeFileSync(config, '{"enabled":false}');
+  assert.equal(check('git push origin HEAD:main', repo)?.block, true, 'an uncommitted No is not saved');
+  writeFileSync(config, '{"enabled":"false"}');
+  git(repo, 'add', 'transcript/config.json');
+  commit('invalid decision');
+  assert.equal(check('git push origin HEAD:main', repo)?.block, true, 'a malformed decision is not saved');
+  writeFileSync(config, '{"enabled":false}');
+  git(repo, 'add', 'transcript/config.json');
+  commit('save No');
+  assert.equal(check('git push origin HEAD:main', repo)?.block, undefined);
+  git(repo, 'push', 'origin', 'HEAD:main');
+  assert.deepEqual(JSON.parse(git(remote, 'show', 'refs/heads/main:transcript/config.json')), { enabled: false });
+  assert.equal(git(remote, 'ls-tree', '-r', '--name-only', 'refs/heads/main', '--', 'transcript'), 'transcript/config.json\n');
+});
+
 const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 const time = minute => new Date(Date.UTC(2026, 11, 9, 8, minute)).toISOString();
 const entry = (id, minute, role = 'user') => ({ id, timestamp: time(minute), type: 'message', message: { role } });
