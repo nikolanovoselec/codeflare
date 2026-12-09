@@ -73,7 +73,7 @@ RUN curl -fsSL "https://codeload.github.com/cli/cli/tar.gz/9171e63e7e6028db976bd
     go mod edit -require=golang.org/x/net@v0.62.0 && go mod tidy && \
     GH_VERSION=2.106.1-codeflare-xnet1 SOURCE_DATE_EPOCH=1796342185 GO_LDFLAGS="-s -w" go run script/build.go bin/gh && \
     cp bin/gh /out/gh && \
-    go version -m /out/gh | grep -E '^/out/gh: go1\.27\.4$' && \
+    go version -m /out/gh | grep -E '^/out/gh: go1\.27\.5$' && \
     go version -m /out/gh | grep -E 'dep[[:space:]]+golang.org/x/net[[:space:]]+v0\.62\.0([[:space:]]|$)' && \
     /out/gh --version
 
@@ -89,7 +89,7 @@ RUN LAZYGIT_VERSION="0.67.0" && \
     go build -mod=vendor -trimpath \
       -ldflags "-s -w -X main.version=${LAZYGIT_VERSION} -X main.commit=${LAZYGIT_COMMIT} -X main.buildSource=codeflare" \
       -o /out/lazygit . && \
-    go version -m /out/lazygit | grep -E '^/out/lazygit: go1\.27\.4$' && \
+    go version -m /out/lazygit | grep -E '^/out/lazygit: go1\.27\.5$' && \
     /out/lazygit --version
 
 # ---- Image-owned Impeccable engine with configured question idle grace ----
@@ -348,7 +348,7 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
 # Drop each overlay after its upstream artifact contains at least the pinned
 # fixed version.
 RUN CODE_SERVER_VERSION="4.149.1" && \
-    CODE_SERVER_SHA256="NEEDS_UPDATE_SEE_PR_BODY" && \
+    CODE_SERVER_SHA256="28d330e82b77898d1340e8cc1cd9a811b5e6134e321120a93ae8f92e0241e2fe" && \
     CODE_SERVER_COMMIT="d649fa2ab3a2dc896ec4ebcb2084fd37b9214aff" && \
     CODE_SERVER_CODE_VERSION="1.149.1" && \
     CODE_SERVER_VSCODE_COMMIT="b26542a094470aaf60ce086474e7ff20588b3d0f" && \

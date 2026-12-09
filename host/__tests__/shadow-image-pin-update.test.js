@@ -41,6 +41,12 @@ test('REQ-OPS-020: release version/digest/date pairs change atomically without t
     assert.equal(currentImagePin(next, id), version);
     assert.equal(next[pinsPath], before[pinsPath]);
     assert.ok((id === 'k6' ? next[k6Path] : next.Dockerfile).includes(digest), `${id} carries authoritative candidate checksum`);
+    if (id === 'go') {
+      for (const binary of ['gh', 'lazygit']) {
+        assert.ok(next.Dockerfile.includes(`^/out/${binary}: go${version.replaceAll('.', '\\.')}$`));
+        assert.ok(!next.Dockerfile.includes(`^/out/${binary}: go${current.replaceAll('.', '\\.')}$`));
+      }
+    }
     assert.throws(() => updateShadowImagePins(before, id, current, { version, sha256: 'old-checksum' }), /SHA256/);
   }
   for (const [id, version] of [['grpc', '1.999.0'], ['compress', '1.999.0']]) {

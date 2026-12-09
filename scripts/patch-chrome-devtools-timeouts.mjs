@@ -20,8 +20,8 @@ const profiles = [
   },
   {
     file: 'BrowserManager.js',
-    original: '76d1e3544204a7a832051ac228a8c7d7f5bc59a46a2bd1fc1e0272e219364002',
-    prepared: 'fdbdb4efe3925121178c0aeae101d8741e592379efe325b6689a4c82443b3674',
+    original: '8667fa36062c40feac71c7e9db1c3969ee8f56dd159a3e7040c5d3a44c8aa8b0',
+    prepared: 'ab892764c509956a5fae58d74bacd82b8079f495dae652fa54e46dbdca250fb5',
     replacements: [[
       '        if (wsEndpoint) {\n            connectOptions.browserWSEndpoint = wsEndpoint;',
       '        if (wsEndpoint) {\n            connectOptions.protocolTimeout = 360_000;\n            connectOptions.browserWSEndpoint = wsEndpoint;',
@@ -37,7 +37,7 @@ export function prepareChromeTimeouts(directory) {
   const info = lstatSync(manifestPath);
   if (!info.isFile() || info.isSymbolicLink()) throw Error('Unsafe Chrome SDK file');
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-  if (manifest.name !== 'chrome-devtools-mcp' || manifest.version !== '1.14.0') throw Error('Unreviewed Chrome SDK version');
+  if (manifest.name !== 'chrome-devtools-mcp' || manifest.version !== '1.15.0') throw Error('Unreviewed Chrome SDK version');
   for (const profile of profiles) {
     const path = join(root, 'out/Default/gen/src', profile.file);
     const info = lstatSync(path);
