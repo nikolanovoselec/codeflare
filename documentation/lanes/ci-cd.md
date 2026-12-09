@@ -251,10 +251,10 @@ PR classification checks out depth2; push filtering keeps full history. When Git
 - **typecheck:** Wrangler types and backend/frontend `tsc --noEmit`.
 - **backend-tests:** eleven duration-weighted Workers shards. The selector runs the SQL capacity case on a separate shard and moves application execution off shard 8 when it would share that shard with the other capacity case. <!-- @impl: .github/workflows/test.yml::backend-tests --> <!-- @impl: scripts/ci/select-weighted-backend-tests.mjs::selectBackendGroup -->
 - **backend-node-tests:** separate `native`, `flue`, and `rest` Node legs through the shared suite action. <!-- @impl: .github/workflows/test.yml::backend-node-tests -->
-- **frontend-tests:** three duration-weighted groups, or two when Pi Web also runs. Coverage merge requires exactly the selected count. Measured weights guide assignment, not a runtime guarantee. <!-- @impl: .github/workflows/test.yml::frontend-tests --> [Capacity validation](../../web-ui/src/__tests__/operators/operator-capacity-validation.test.tsx) and [source-response controls](../../web-ui/src/__tests__/operators/operator-source-response.test.tsx) register separately.
+- **frontend-tests:** three duration-weighted groups. Coverage merge requires all three reports. Measured weights guide assignment, not a runtime guarantee. <!-- @impl: .github/workflows/test.yml::frontend-tests --> [Capacity validation](../../web-ui/src/__tests__/operators/operator-capacity-validation.test.tsx) and [source-response controls](../../web-ui/src/__tests__/operators/operator-source-response.test.tsx) register separately.
 - **frontend-build:** independent frontend production-build gate, separate from the test matrix. <!-- @impl: .github/workflows/test.yml::frontend-build -->
 - **landing-tests:** rendering/unit tests plus Astro production build.
-- **pi-web:** `services`, `handoff`, and `handoff-retry` run for Pi changes and full runs. Chromium runs once: in `services` without frontend tests, or in `chromium` using their transferred slot. Every lane feeds required `test`. <!-- @impl: .github/workflows/test.yml::pi-web --> <!-- @impl: .github/workflows/test.yml::summary -->
+- **pi-web:** `services`, `handoff`, and `handoff-retry` run for Pi changes and full runs. Chromium runs once in `services`. Every lane feeds required `test`. <!-- @impl: .github/workflows/test.yml::pi-web --> <!-- @impl: .github/workflows/test.yml::summary -->
   - See the [stock pin](#stock-pi-web-pin) and [browser acceptance](terminal-and-ide.md#pi-chat-handoff-acceptance).
 - **plan-mode-qualification:** full runs and Pi-affecting diffs qualify the locked Plan Mode release against its reviewed archive, managed-policy suite, and locked-Pi loader. A failure blocks the required `test` check; this lane does not publish bumps. <!-- @impl: .github/workflows/test.yml::plan-mode-qualification --> <!-- @impl: .github/workflows/test.yml::summary -->
 - **host-tests:** six nonempty Node-runner partitions; `6/6` runs the rclone filter test alone. Each partition requires a JUnit `<testcase>`, not a count of assertions. The selector honors `ci-excluded.txt`. <!-- @impl: .github/workflows/test.yml::host-tests --> <!-- @impl: scripts/ci/select-host-tests.mjs::selectHostGroup -->
@@ -391,7 +391,7 @@ Method for [REQ-OPS-045](../../sdd/spec/operations.md#req-ops-045-parallel-pr-ch
 
 For the slot-transfer experiment, use comparable successful full runs. Report the first-to-last finish spread across Workers, Node, frontend, Host, and Pi Web matrix jobs (target: at most 20 seconds). Separately report workflow start to required `test` completion (target: under 200 seconds). These do not replace the standing three-minute target. Label failed runs and baseline heads separately; neither verifies the candidate targets.
 
-Check the [routing fixture](../../host/__tests__/ci-workflow-hardening.test.js) for full, overlapping, and single-area routes. The transfer must preserve the slot budget, frontend shard coverage, and one Chromium smoke on each eligible Pi route.
+Any future slot transfer must preserve the runner budget, frontend shard coverage, and one Chromium smoke per eligible Pi route. Check full, overlapping, and single-area routes.
 
 ### Attached monitor artifact acceptance
 

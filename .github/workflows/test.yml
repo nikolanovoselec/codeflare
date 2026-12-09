@@ -99,16 +99,19 @@ jobs:
       contents: read
     outputs:
       docs_only: ${{ steps.docs_skip.outcome == 'success' }}
-      # The filter's outcome, not the event name, decides whether all lanes run.
-      full: &full ${{ steps.docs_skip.outcome != 'success' && steps.filter.outcome == 'skipped' }}
-      frontend_groups: ${{ steps.layout.outputs.frontend_groups }}
-      frontend_shards: ${{ steps.layout.outputs.frontend_shards }}
-      pi_web_lanes: ${{ steps.layout.outputs.pi_web_lanes }}
+      # Single source of truth for "the diff filter did not run, so every lane
+      # must run". Derived from the filter step's own outcome rather than a
+      # hand-listed set of event names: those two lists were duplicated and
+      # drifted, which is exactly how merge_group ended up skipping every lane
+      # while the required check still reported green. Any future trigger the
+      # filter does not handle defaults to running everything. A verified docs-only
+      # decision deliberately selects no lanes instead.
+      full: ${{ steps.docs_skip.outcome != 'success' && steps.filter.outcome == 'skipped' }}
       backend: ${{ steps.filter_fallback.outputs.backend || steps.filter.outputs.backend }}
-      webui: &webui ${{ steps.filter_fallback.outputs.webui || steps.filter.outputs.webui }}
+      webui: ${{ steps.filter_fallback.outputs.webui || steps.filter.outputs.webui }}
       landing: ${{ steps.filter_fallback.outputs.landing || steps.filter.outputs.landing }}
       host: ${{ steps.filter_fallback.outputs.host || steps.filter.outputs.host }}
-      pi: &pi ${{ steps.filter_fallback.outputs.pi || steps.filter.outputs.pi }}
+      pi: ${{ steps.filter_fallback.outputs.pi || steps.filter.outputs.pi }}
       ide: ${{ steps.filter_fallback.outputs.ide || steps.filter.outputs.ide }}
       workflows: ${{ steps.filter_fallback.outputs.workflows || steps.filter.outputs.workflows }}
       dependencies: ${{ steps.filter_fallback.outputs.dependencies || steps.filter.outputs.dependencies }}
@@ -350,29 +353,6 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           GH_TOKEN: ${{ github.token }}
         run: scripts/ci/path-filter-fallback.sh
-
-      - name: Allocate frontend and Pi Web slots
-        id: layout
-        env:
-          FULL: *full
-          WEBUI: *webui
-          PI: *pi
-        run: |
-          # Keep the existing slot count on single-area PRs as well as broad runs.
-          shards=3
-          lanes='["services","handoff","handoff-retry"]'
-          if [[ "$FULL" == true || ( "$WEBUI" == true && "$PI" == true ) ]]; then
-            shards=2
-            lanes='["services","handoff","handoff-retry","chromium"]'
-          fi
-          {
-            printf 'frontend_shards=%s\npi_web_lanes=%s\nfrontend_groups=[' "$shards" "$lanes"
-            for ((i=1; i<=shards; i++)); do
-              if ((i>1)); then printf ','; fi
-              printf '{"group":"%s/%s","slug":"shard-%s"}' "$i" "$shards" "$i"
-            done
-            printf ']\n'
-          } >> "$GITHUB_OUTPUT"
 
   quality:
     name: Quality (lint / knip / audit)
@@ -935,7 +915,7 @@ jobs:
       - uses: $/.github/actions/merge-coverage
         with:
           artifact-prefix: 'frontend-shard'
-          expected-shards: ${{ needs.changes.outputs.frontend_shards }}
+          expected-shards: '3'
           slug: frontend
           package-root: web-ui
           changed-base: ${{ github.event.pull_request.base.sha }}
@@ -992,8 +972,17 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 3
+      # Fresh per-file durations from all four artifacts of run 41877010056
+      # redistribute the complete frontend population across three runners;
+      # the released matrix slot goes to the Workers backend.
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.frontend_groups) }}
+        include:
+          - group: '1/3'
+            slug: shard-1
+          - group: '2/3'
+            slug: shard-2
+          - group: '3/3'
+            slug: shard-3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1174,7 +1163,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: ${{ fromJSON(needs.changes.outputs.pi_web_lanes) }}
+        lane: [services, handoff, handoff-retry]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1205,7 +1194,6 @@ jobs:
           PI_WEB_LANE: ${{ matrix.lane }}
 
       - name: Qualify the locked Pi Web artifacts
-        if: matrix.lane != 'chromium'
         env:
           PI_WEB_LANE: ${{ matrix.lane }}
         run: |
@@ -1252,7 +1240,7 @@ jobs:
             '
 
       - name: Verify SYSTEM rows and Vibe composer controls in Chromium
-        if: matrix.lane == 'chromium' || (matrix.lane == 'services' && needs.changes.outputs.frontend_shards == '3')
+        if: matrix.lane == 'services'
         run: |
           set -euo pipefail
           CI_CHROMIUM_EXECUTABLE="$(command -v google-chrome)" \

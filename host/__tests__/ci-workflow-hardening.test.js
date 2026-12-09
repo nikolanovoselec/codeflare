@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { runInNewContext } from 'node:vm';
 import { parse as parseYaml } from 'yaml';
 import { CHANGED_COVERAGE_LIMITS, evaluateChangedLineCoverage } from '../../scripts/ci/check-coverage-result.mjs';
 import { listFrontendTests, selectFrontendGroup } from '../../scripts/ci/select-weighted-frontend-tests.mjs';
@@ -109,66 +108,32 @@ describe('PR lane selection', () => {
     assert.ok(filters.landing.flat(Infinity).some(matchesSource));
   });
 
-  it('REQ-OPS-045 AC3: transfers a slot only when both matrices run and preserves frontend coverage', () => {
-    const { changes, 'frontend-tests': frontend, 'pi-web': piWeb, 'coverage-frontend': coverage } = prChecks.jobs;
-    const layout = step(changes, 'Allocate frontend and Pi Web slots');
-    assert.deepEqual(layout.env, { FULL: changes.outputs.full, WEBUI: changes.outputs.webui, PI: changes.outputs.pi });
-    assert.deepEqual(
-      ['frontend_groups', 'frontend_shards', 'pi_web_lanes'].map(key => changes.outputs[key]),
-      ['frontend_groups', 'frontend_shards', 'pi_web_lanes'].map(key => `\${{ steps.${layout.id}.outputs.${key} }}`),
-    );
-    assert.equal(frontend.strategy.matrix.include, '${{ fromJSON(needs.changes.outputs.frontend_groups) }}');
-    assert.equal(piWeb.strategy.matrix.lane, '${{ fromJSON(needs.changes.outputs.pi_web_lanes) }}');
-    const suite = step(frontend, 'Run suite (fail-closed gate)');
-    assert.equal(suite.with['balance-group'], '${{ matrix.group }}');
-    assert.equal(suite.with['balance-suite'], 'frontend');
-    const merge = coverage.steps.find((candidate) => candidate.uses === '$/.github/actions/merge-coverage');
-    assert.equal(merge.with['expected-shards'], '${{ needs.changes.outputs.frontend_shards }}');
-    const qualification = step(piWeb, 'Qualify the locked Pi Web artifacts');
-    const smokeInvocations = piWeb.steps.flatMap(candidate =>
-      [...(candidate.run ?? '').matchAll(/\bnode\s+(?:\.\/)?scripts\/ci\/smoke-pi-web-system-rows\.mjs(?=\s|$|[;&|])/g)]
-        .map(() => candidate));
-    assert.ok(qualification && smokeInvocations.length > 0);
-    assert.ok(smokeInvocations.every(candidate => piWeb.steps.indexOf(qualification) < piWeb.steps.indexOf(candidate)));
-    const selected = (condition, context) => condition === undefined
-      || runInNewContext(`(${condition})`, context, { timeout: 100 });
+  it('balances frontend coverage across three parallel measured groups', () => {
+    const frontend = prChecks.jobs['frontend-tests'];
+    assert.equal(frontend.strategy['max-parallel'], 3);
+    assert.deepEqual(frontend.strategy.matrix.include, [
+      { group: '1/3', slug: 'shard-1' },
+      { group: '2/3', slug: 'shard-2' },
+      { group: '3/3', slug: 'shard-3' },
+    ]);
+    const suiteStep = step(frontend, 'Run suite (fail-closed gate)');
+    assert.equal(suiteStep.with['balance-group'], '${{ matrix.group }}');
+    assert.equal(suiteStep.with['balance-suite'], 'frontend');
 
-    for (const [full, web, pi, transfer] of [
-      ['true', '', '', true], ['false', 'true', 'true', true],
-      ['false', 'true', 'false', false], ['false', 'false', 'true', false], ['false', '', '', false],
-    ]) {
-      const directory = mkdtempSync(join(tmpdir(), 'ci-matrix-layout-'));
-      try {
-        const output = join(directory, 'output');
-        const result = spawnSync('bash', ['-e', '-c', layout.run], {
-          env: { ...process.env, FULL: full, WEBUI: web, PI: pi, GITHUB_OUTPUT: output }, encoding: 'utf8',
-        });
-        assert.equal(result.status, 0, result.stderr);
-        const values = Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map(line => line.split(/=(.*)/s, 2)));
-        const groups = JSON.parse(values.frontend_groups);
-        const lanes = JSON.parse(values.pi_web_lanes);
-        assert.equal(values.frontend_shards, String(groups.length));
-        assert.ok(frontend.strategy['max-parallel'] >= groups.length, 'all resolved frontend legs can run concurrently');
-        assert.deepEqual(groups.map(leg => leg.slug), transfer ? ['shard-1', 'shard-2'] : ['shard-1', 'shard-2', 'shard-3']);
-        assert.deepEqual(lanes, transfer ? ['services', 'handoff', 'handoff-retry', 'chromium'] : ['services', 'handoff', 'handoff-retry']);
-        assert.equal(groups.length + lanes.length, 6);
-        const assigned = groups.flatMap(leg => selectFrontendGroup(leg.group));
-        assert.deepEqual([...assigned].sort(), listFrontendTests());
+    const assigned = Array.from({ length: 3 }, (_, index) => selectFrontendGroup(`${index + 1}/3`)).flat();
+    assert.deepEqual([...assigned].sort(), listFrontendTests());
+    assert.equal(new Set(assigned).size, assigned.length);
 
-        const context = { needs: { changes: { outputs: { ...values, full, webui: web, pi } } } };
-        const frontendActive = selected(frontend.if, context);
-        const piActive = selected(piWeb.if, context);
-        assert.equal(frontendActive, full === 'true' || web === 'true');
-        assert.equal(piActive, full === 'true' || pi === 'true');
-        assert.equal(groups.length === 2, frontendActive && piActive);
-        const activeLanes = piActive ? lanes : [];
-        const stepLanes = candidate => activeLanes.filter(lane => selected(candidate.if, { ...context, matrix: { lane } }));
-        assert.deepEqual(stepLanes(qualification), activeLanes.filter(lane => lane !== 'chromium'));
-        assert.deepEqual(smokeInvocations.flatMap(stepLanes), piActive ? [transfer ? 'chromium' : 'services'] : []);
-      } finally {
-        rmSync(directory, { recursive: true, force: true });
-      }
-    }
+    const merge = prChecks.jobs['coverage-frontend'].steps.find((candidate) => candidate.uses === '$/.github/actions/merge-coverage');
+    assert.equal(merge.with['expected-shards'], '3');
+  });
+
+  it('invokes the Chromium smoke once on the Pi Web services lane', () => {
+    const { steps } = prChecks.jobs['pi-web'];
+    const commands = steps.flatMap(candidate => (candidate.run ?? '').split('\n')
+      .filter(line => /^\s*node\s+scripts\/ci\/smoke-pi-web-system-rows\.mjs\s*$/.test(line))
+      .map(() => candidate));
+    assert.deepEqual(commands.map(candidate => candidate.if), ["matrix.lane == 'services'"]);
   });
 
   it('preserves failed artifacts and removes only duplicated coverage from a passed report', () => {
@@ -756,7 +721,7 @@ describe('REQ-OPS-022 AC6: bounded changed-production-line LCOV gate', () => {
       }],
       ['coverage-frontend', 'frontend-tests', {
         'artifact-prefix': 'frontend-shard',
-        'expected-shards': '${{ needs.changes.outputs.frontend_shards }}',
+        'expected-shards': '3',
         slug: 'frontend',
         'package-root': 'web-ui',
         'changed-base': '${{ github.event.pull_request.base.sha }}',
