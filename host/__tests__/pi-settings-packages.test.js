@@ -156,7 +156,7 @@ describe('Pi settings.json packages assembly (entrypoint.sh)', () => {
       const sources = settings.packages.map(sourceOf);
       assert.deepEqual(sources.filter(source => source.includes('pi-todo-loop')), ['npm:@dumbmice/pi-todo-loop@0.4.1']);
       assert.deepEqual(settings.packages.filter(entry => /^npm:@narumitw\/pi-goal(?:@|$)/.test(sourceOf(entry))),
-        ['npm:@narumitw/pi-goal@0.55.11']);
+        ['npm:@narumitw/pi-goal@0.55.13']);
       assert.ok(sources.includes('npm:user-addon@1.0.0'));
     }
   });
