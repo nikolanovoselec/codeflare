@@ -44,10 +44,10 @@ const NONRECURSIVE_GLOB_MATCH_1_1_0 = Object.freeze({
   license: "BlueOak-1.0.0"
 });
 
-const UNDICI_7_30_2 = Object.freeze({
-  version: "7.30.2",
-  resolved: "https://registry.npmjs.org/undici/-/undici-7.30.2.tgz",
-  integrity: "sha512-mLyPQnHwUxaM/rideoK/+KL8DaAJLRl4aBCfmX444aCSLnIaomqPLtNRe2jdCYcsk5wZzXrDIQC8ZeYNRAYyIA==",
+const UNDICI_7_30_3 = Object.freeze({
+  version: "7.30.3",
+  resolved: "https://registry.npmjs.org/undici/-/undici-7.30.3.tgz",
+  integrity: "sha512-Zlb+QdzEW3+j3Yt5GyAycC7nFHhrGQaZhK0C65WWslTvEh11sN3G5EkBkboFt+dcNZEGSFuK3XoDSq6YqmXo5Q==",
   license: "MIT",
   engines: {
     node: ">=20.18.1"
@@ -115,7 +115,7 @@ function main() {
     } else if (hasMinimatch11 && /(?:^|\/)node_modules\/@isaacs\/nonrecursive-glob-match$/.test(packagePath) && metadata.version.startsWith('1.')) {
       securityPin = NONRECURSIVE_GLOB_MATCH_1_1_0;
     } else if (packagePath === 'node_modules/undici' || packagePath.endsWith('/node_modules/undici')) {
-      if (metadata.version.startsWith('7.')) securityPin = UNDICI_7_30_2;
+      if (metadata.version.startsWith('7.')) securityPin = UNDICI_7_30_3;
       if (metadata.version.startsWith('8.')) securityPin = UNDICI_8_14_0;
     } else if (packagePath === 'node_modules/ip-address' || packagePath.endsWith('/node_modules/ip-address')) {
       if (metadata.version.startsWith('10.')) securityPin = IP_ADDRESS_10_7_7;

@@ -34,15 +34,15 @@ RUN if node /tmp/coding-agent-selection.mjs has "$CODEFLARE_CODING_AGENTS" pi; t
 # ---- Pinned rclone with verified per-side bisync bookkeeping ----
 FROM mirror.gcr.io/library/node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS rclone-builder
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl python3 && rm -rf /var/lib/apt/lists/*
-RUN curl -fsSL https://go.dev/dl/go1.27.4.linux-amd64.tar.gz -o /tmp/go.tar.gz \
-    && echo "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  /tmp/go.tar.gz" | sha256sum -c - \
+RUN curl -fsSL https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o /tmp/go.tar.gz \
+    && echo "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  /tmp/go.tar.gz" | sha256sum -c - \
     && tar -C /usr/local -xzf /tmp/go.tar.gz && rm /tmp/go.tar.gz
 ENV PATH="/usr/local/go/bin:${PATH}" CGO_ENABLED=0 GOTOOLCHAIN=local
 WORKDIR /src/rclone
 RUN curl -fsSL https://codeload.github.com/rclone/rclone/tar.gz/refs/tags/v1.76.0 -o /tmp/rclone.tar.gz \
     && echo "8cb7e5d576fe9a3aef8b1a0785e2ffc6c1953f8ed109f42000b0b86718f6628b  /tmp/rclone.tar.gz" | sha256sum -c - \
     && tar --strip-components=1 -xzf /tmp/rclone.tar.gz && rm /tmp/rclone.tar.gz \
-    && go mod edit -require=google.golang.org/grpc@v1.85.0 -require=github.com/klauspost/compress@v1.20.5 -require=golang.org/x/net@v0.62.0 \
+    && go mod edit -require=google.golang.org/grpc@v1.85.1 -require=github.com/klauspost/compress@v1.20.5 -require=golang.org/x/net@v0.62.0 \
     && go mod tidy
 COPY scripts/patch-rclone-bisync.py /tmp/patch-rclone-bisync.py
 COPY scripts/prepare-rclone-s3-fixture.py /tmp/prepare-rclone-s3-fixture.py
@@ -73,7 +73,7 @@ RUN curl -fsSL "https://codeload.github.com/cli/cli/tar.gz/9171e63e7e6028db976bd
     go mod edit -require=golang.org/x/net@v0.62.0 && go mod tidy && \
     GH_VERSION=2.106.1-codeflare-xnet1 SOURCE_DATE_EPOCH=1796342185 GO_LDFLAGS="-s -w" go run script/build.go bin/gh && \
     cp bin/gh /out/gh && \
-    go version -m /out/gh | grep -E '^/out/gh: go1\.27\.4$' && \
+    go version -m /out/gh | grep -E '^/out/gh: go1\.27\.5$' && \
     go version -m /out/gh | grep -E 'dep[[:space:]]+golang.org/x/net[[:space:]]+v0\.62\.0([[:space:]]|$)' && \
     /out/gh --version
 
@@ -89,7 +89,7 @@ RUN LAZYGIT_VERSION="0.67.0" && \
     go build -mod=vendor -trimpath \
       -ldflags "-s -w -X main.version=${LAZYGIT_VERSION} -X main.commit=${LAZYGIT_COMMIT} -X main.buildSource=codeflare" \
       -o /out/lazygit . && \
-    go version -m /out/lazygit | grep -E '^/out/lazygit: go1\.27\.4$' && \
+    go version -m /out/lazygit | grep -E '^/out/lazygit: go1\.27\.5$' && \
     /out/lazygit --version
 
 # ---- Image-owned Impeccable engine with configured question idle grace ----
@@ -275,6 +275,11 @@ RUN apt-get -o Acquire::Retries=0 update && apt-get -o Acquire::Retries=0 upgrad
     slirp4netns \
     iptables \
     # REQ-SEC-011: require fixed Debian security builds and invalidate stale apt layers.
+    # CVE-2026-53613: Bookworm security's fixed util-linux binaries (DLA-4976-1).
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' bsdutils)" ge '1:2.38.1-5+deb12u4' \
+    && for pkg in libblkid1 libmount1 libsmartcols1 libuuid1 mount util-linux util-linux-extra; do \
+         dpkg --compare-versions "$(dpkg-query -W -f='${Version}' "$pkg")" ge '2.38.1-5+deb12u4' || exit 1; \
+       done \
     # CVE-2025-6020: check all four installed binary packages from Debian's PAM source package.
     && for pkg in libpam-modules libpam-modules-bin libpam-runtime libpam0g; do \
          dpkg --compare-versions "$(dpkg-query -W -f='${Version}' "$pkg")" ge '1.5.2-6+deb12u3' || exit 1; \
@@ -342,11 +347,11 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
 # follow-redirects 1.16.2 fixes CVE-2026-111755/111756/116689 in its upstream 1.x API.
 # Drop each overlay after its upstream artifact contains at least the pinned
 # fixed version.
-RUN CODE_SERVER_VERSION="4.149.0" && \
-    CODE_SERVER_SHA256="2a6afc1696d11214b03ac6114e7a46e87d6454efb022f9d5bee4d1fd10e510c1" && \
-    CODE_SERVER_COMMIT="cac7a020a180dab915bf11ba65615bf1c29c18d3" && \
-    CODE_SERVER_CODE_VERSION="1.149.0" && \
-    CODE_SERVER_VSCODE_COMMIT="fd90a6deb021003d28f232fd2199a70348aa3d28" && \
+RUN CODE_SERVER_VERSION="4.149.1" && \
+    CODE_SERVER_SHA256="28d330e82b77898d1340e8cc1cd9a811b5e6134e321120a93ae8f92e0241e2fe" && \
+    CODE_SERVER_COMMIT="d649fa2ab3a2dc896ec4ebcb2084fd37b9214aff" && \
+    CODE_SERVER_CODE_VERSION="1.149.1" && \
+    CODE_SERVER_VSCODE_COMMIT="b26542a094470aaf60ce086474e7ff20588b3d0f" && \
     CODE_SERVER_JS_YAML_VERSION="5.5.0" && \
     CODE_SERVER_IDE_TAR_VERSION="7.5.22" && \
     NODE_TAR_VERSION="7.5.24" && \
@@ -359,8 +364,8 @@ RUN CODE_SERVER_VERSION="4.149.0" && \
     BRACE_EXPANSION_SHA512="10b858dc911eac805b8605beae1d3ff2096464068caa7d71dc102fa77c9350b4841a8ccc2bfe4f4fa59374182c76f26ac309afecc01034ec9d7d86ef2b55607f" && \
     UNDICI_NPM_VERSION="6.29.1" && \
     UNDICI_NPM_SHA512="12f46552dfd0a8012f5dd41e44c6147f0390b1fce90f3b7292b1b6a3018413fac1381a18bfdb85dfd673b0d0e1e254c51e14ebd973998ca91882e783d7666618" && \
-    UNDICI_IDE_VERSION="7.30.2" && \
-    UNDICI_IDE_SHA512="98bc8f4271f053168cfeb89d7a82bff8a2fc0da0092d197868109f997e38e1a0922e721aa26a8f2ed3517b68dd09872c939c19cd7ac32100bc65e60d44063220" && \
+    UNDICI_IDE_VERSION="7.30.3" && \
+    UNDICI_IDE_SHA512="6656fe41dcc45b7fa3dd8b791b2032702ee714786b19069984ad02eb9596b254ef121d75b0ddc6e4490191ba05b7e75c359106485b8add7a034aae98aa65e8e5" && \
     PACOTE_VERSION="21.5.3" && \
     PACOTE_SHA512="5c01e7c51cc444f5bf637b0b68281f51575f3f90e2d4ad308945ac0da2b8adea1dbb6d0a974a5565cc3c31d7762da2ec529a2de982d538482622a3042fd4e3a2" && \
     BASIC_FTP_VERSION="6.2.6" && \
@@ -642,9 +647,9 @@ RUN --mount=from=openvscode-official-claude-extension,source=/out,target=/codefl
 # only in bump-shadow-pins.yml; image builds consume this committed identity,
 # never the mutable manifest or installer. Verify before reading archive members.
 # The 512 MiB extraction ceiling is a resource bound, not a per-release size pin.
-ARG ANTIGRAVITY_VERSION=1.5.25
-ARG ANTIGRAVITY_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.25-4542227695927296/linux-x64/cli_linux_x64.tar.gz
-ARG ANTIGRAVITY_SHA512=b14aeb6be86ba4111ed327e18c6b7b624bb17d34dbf9d72b9e3abb77af7caf1108a45fe6f480764f1e95adeb684bc4112642bc0ce4d5a7637a6eef74edf85e0a
+ARG ANTIGRAVITY_VERSION=1.5.27
+ARG ANTIGRAVITY_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.27-6126849739325440/linux-x64/cli_linux_x64.tar.gz
+ARG ANTIGRAVITY_SHA512=10e4b681c388e020d56f25e07c1838d5dee2a23a57b2cd36bc354c02a58d212b6cbc3b0b7e713c8acd697ac1e74317abbd60aeebb6351ae21c3a158c7ecef8be
 RUN if node /opt/codeflare/scripts/coding-agent-selection.mjs has "$CODEFLARE_CODING_AGENTS" antigravity; then \
       curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 300 --max-filesize 268435456 "$ANTIGRAVITY_URL" -o /tmp/agy.tar.gz && \
       printf '%s  %s\n' "$ANTIGRAVITY_SHA512" /tmp/agy.tar.gz | sha512sum -c - && \
@@ -817,8 +822,8 @@ RUN node -e "import('/opt/codeflare/browser-run-mcp/index.mjs').then(() => conso
 # ---------------------------------------------------------------------------
 # Upstream 0.9.72+ auto-refresh must not replace signed managed skills.
 ENV GRAPHIFY_NO_AUTO_REFRESH=1
-ARG UV_VERSION=0.13.10
-ARG UV_X86_64_LINUX_SHA256=bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
+ARG UV_VERSION=0.13.12
+ARG UV_X86_64_LINUX_SHA256=0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee
 COPY preseed/agents/claude/plugins/graphify/.claude-plugin/plugin.json /tmp/graphify-plugin.json
 RUN <<'EOF'
 set -e

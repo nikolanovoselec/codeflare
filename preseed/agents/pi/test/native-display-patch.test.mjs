@@ -9,11 +9,11 @@ import { patchPiNativeModelDisplay } from '../../../../scripts/patch-pi-native-m
 const installed = process.env.CODEFLARE_PI_PACKAGE_ROOT || dirname(dirname(fileURLToPath(import.meta.resolve('@earendil-works/pi-coding-agent'))));
 const version = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8')).version;
 // Exact reviewed artifact names are the display admission contract, not an inferred glob.
-const chunks = { '1.5.0': 'chunk-44DLKSKE.js', '1.5.2': 'chunk-VEJDBY3O.js', '1.7.0': 'chunk-Q6QBNASS.js' };
+const chunks = { '1.5.0': 'chunk-44DLKSKE.js', '1.5.2': 'chunk-VEJDBY3O.js', '1.7.0': 'chunk-Q6QBNASS.js', '1.8.0': 'chunk-F5RK6SS3.js' };
 assert.ok(Object.hasOwn(chunks, version), `Unreviewed display fixture: ${version}`);
 const paths = ['package.json', 'dist/modes/interactive/components/model-selector.js',
   'dist/modes/interactive/components/settings-selector.js', `dist/bundle/chunks/${chunks[version]}`,
-  'dist/modes/interactive/interactive-mode.js', ...(version === '1.7.0' ? ['dist/core/agent-session.js'] : [])];
+  'dist/modes/interactive/interactive-mode.js', ...(['1.7.0', '1.8.0'].includes(version) ? ['dist/core/agent-session.js'] : [])];
 function copyPackage(t) {
   const root = mkdtempSync(join(tmpdir(), 'pi-display-patch-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

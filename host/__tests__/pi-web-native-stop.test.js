@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,7 +7,7 @@ import { test } from 'node:test';
 
 const extensionUrl = new URL('../../image/pi-web/handoff-extension.ts', import.meta.url);
 // Exercise the real extension against Pi's public extension boundary without a TUI or installed image.
-async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', branch: initialBranch = [] } = {}) {
+async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', branch: initialBranch = [], storage = 'saved' } = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 1_800_000_000_000 });
   const home = mkdtempSync(join(tmpdir(), 'native-pi-stop-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -18,9 +18,12 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
   const binding = { id, cwd, path };
   const header = { type: 'session', id, cwd, version: 3, timestamp: '2026-01-01T00:00:00.000Z' };
   const dir = join(home, 'pi-web');
-  for (const directory of [cwd, dir, dirname(path)]) mkdirSync(directory, { recursive: true });
+  for (const directory of [cwd, dir, agentDir]) mkdirSync(directory, { recursive: true });
   const transcript = JSON.stringify(header) + '\n';
-  writeFileSync(path, transcript);
+  if (storage === 'saved') {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, transcript);
+  } else if (storage === 'redirected') symlinkSync(join(home, 'missing'), join(agentDir, 'sessions'));
 
   const env = {
     HOME: home, PI_CODING_AGENT_DIR: agentDir, CODEFLARE_RUNTIME_ROOT: home, HERDR_ENV: '0',
@@ -73,7 +76,7 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
   const context = {
     mode: surface === 'chat' ? 'rpc' : 'tui',
     sessionManager: {
-      getHeader: () => header, getCwd: () => cwd, getSessionFile: () => path, getSessionId: () => id, getLeafId: () => null, getBranch: () => branch,
+      getHeader: () => header, getCwd: () => cwd, getSessionFile: () => path, getSessionId: () => id, getLeafId: () => null, getBranch: () => branch, getEntries: () => branch,
     },
     ui: {
       getEditorComponent: () => factory,
@@ -195,10 +198,13 @@ test('REQ-AGENT-297: nested questionnaire records only the final submitted answe
   } }]);
 });
 
-test('REQ-SESSION-015 AC7: the writer publishes a fresh prompt render immediately after a question', async t => {
-  const f = await fixture(t, { ticket: 'initial' });
+for (const storage of ['saved', 'lazy']) test(`REQ-SESSION-015 AC7: the writer publishes a fresh prompt render immediately after a question (${storage})`, async t => {
+  const f = await fixture(t, { ticket: 'initial', storage });
   f.render();
   assert.equal(f.receipt().promptRenderedAt, Date.now(), 'initial render is recorded without a periodic sample');
+  assert.equal(f.receipt().persisted, storage === 'saved');
+  assert.equal(existsSync(f.binding.path), storage === 'saved');
+  assert.equal(existsSync(dirname(f.binding.path)), storage === 'saved');
   t.mock.timers.tick(10);
   f.emit('ui_prompt_start', { kind: 'confirm' });
   // Pi can restore and render the editor before delivering ui_prompt_end.
@@ -210,6 +216,12 @@ test('REQ-SESSION-015 AC7: the writer publishes a fresh prompt render immediatel
   t.mock.timers.tick(10);
   f.flushFrame();
   assert.equal(f.receipt().promptRenderedAt, Date.now(), 'the idle editor renders again and publishes before the 250 ms sample');
+});
+
+test('REQ-SESSION-015 AC7: a redirected lazy session directory cannot certify readiness', async t => {
+  const f = await fixture(t, { ticket: 'initial', storage: 'redirected' });
+  f.render();
+  assert.throws(f.receipt, { code: 'ENOENT' });
 });
 
 test('REQ-SESSION-015 AC7: a second startup question keeps the first opening time', async t => {

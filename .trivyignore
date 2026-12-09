@@ -810,10 +810,10 @@ CVE-2026-56865
 # outer-extension memory amplification. The platform HTTP/TLS servers are Node/
 # Workers, not gh or lazygit. This accepts residual risk in session CLI processes,
 # not a claim that the vulnerable standard library has been patched.
-# Latest verified gh 2.102.0 and lazygit 0.66.0 artifacts still embed Go 1.27.1
-# and 1.25.14 respectively, so a release bump does not fix these findings.
-# rclone is rebuilt with fixed Go 1.27.2. These CVE-level entries apply across
-# scanner targets; reassess if a Go server is introduced. Remove when the pinned
-# CLI artifacts embed Go >=1.26.9 or >=1.27.2 on their respective release lines.
+# The older upstream gh and LazyGit binaries used affected Go releases.
+# The current build verifies Go 1.27.5 for their source-built replacements.
+# These CVE-level entries apply across scanner targets; before retiring either,
+# use a fresh candidate-image scan with these two IDs unmasked to check all
+# targets. Reassess if a Go server is introduced.
 CVE-2026-78667
 CVE-2026-97031

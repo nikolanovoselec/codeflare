@@ -15,7 +15,7 @@ const REVIEWED_FINDINGS = [118, 119, 229, 230, 231, 234, 235, 236, 238, 239, 240
   installedVersion: '7.5.24',
   fixedVersion: id === 240 ? '8.0.2' : '8.0.0',
   severity: 'HIGH',
-  expiresAt: '2026-12-09T00:00:00Z',
+  expiresAt: '2026-12-17T00:00:00Z',
 }));
 
 function isExpired({ expiresAt }, now) {

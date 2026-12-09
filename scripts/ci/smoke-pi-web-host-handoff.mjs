@@ -96,6 +96,7 @@ async function verifyInitialCodePrompt(restored) {
   const home = mkdtempSync('/tmp/pi-code-startup-');
   const cwd = join(home, 'workspace');
   const agentDir = join(home, '.pi/agent');
+  const sessionDir = join(agentDir, 'sessions', `--${cwd.slice(1).replaceAll('/', '-')}--`);
   const runtimeRoot = join(home, 'run');
   const runtimeDir = join(runtimeRoot, 'pi-web');
   const environment = { HOME: home, PI_CODING_AGENT_DIR: agentDir, CODEFLARE_RUNTIME_ROOT: runtimeRoot,
@@ -134,9 +135,8 @@ export default pi => {
     let transcript;
     if (restored) {
       const id = randomUUID();
-      const dir = join(agentDir, 'sessions', `--${cwd.slice(1).replaceAll('/', '-')}--`);
-      mkdirSync(dir, { recursive: true });
-      transcript = join(dir, `restored_${id}.jsonl`);
+      mkdirSync(sessionDir, { recursive: true });
+      transcript = join(sessionDir, `restored_${id}.jsonl`);
       writeFileSync(transcript, [
         { type: 'session', id, cwd, version: 3, timestamp: stamp },
         { type: 'message', id: 'a11', parentId: null, timestamp: stamp, message: { role: 'user', content: restoredText, timestamp: Date.now() } },
@@ -160,6 +160,10 @@ export default pi => {
     assert.equal(startup(), 'question', 'the question does not release Open');
     cli.stdin.write('\r');
     await until('native Code prompt is ready', () => startup() === 'ready');
+    if (!restored) {
+      const transcripts = existsSync(sessionDir) ? readdirSync(sessionDir).filter(name => name.endsWith('.jsonl')) : [];
+      assert.deepEqual(transcripts, [], 'fresh Host Ready must not create a placeholder transcript');
+    }
     cli.stdin.write(draft);
     await until('ready Code prompt receives a draft without inference', () => existsSync(draftReceipt));
     if (restored) assert.ok(output.includes(restoredText));

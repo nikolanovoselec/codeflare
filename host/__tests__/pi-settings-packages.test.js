@@ -156,7 +156,7 @@ describe('Pi settings.json packages assembly (entrypoint.sh)', () => {
       const sources = settings.packages.map(sourceOf);
       assert.deepEqual(sources.filter(source => source.includes('pi-todo-loop')), ['npm:@dumbmice/pi-todo-loop@0.4.1']);
       assert.deepEqual(settings.packages.filter(entry => /^npm:@narumitw\/pi-goal(?:@|$)/.test(sourceOf(entry))),
-        ['npm:@narumitw/pi-goal@0.55.11']);
+        ['npm:@narumitw/pi-goal@0.55.13']);
       assert.ok(sources.includes('npm:user-addon@1.0.0'));
     }
   });
@@ -388,7 +388,7 @@ describe('REQ-AGENT-056 / REQ-AGENT-209: Open TUI adoption and managed Usage ret
   });
 
   for (const stale of ['npm:pi-open-tui', 'npm:pi-open-tui@0.2.0',
-    { source: 'npm:pi-open-tui@0.4.7', extensions: ['extensions/open-tui/index.ts'], skills: [] }]) {
+    { source: 'npm:pi-open-tui@0.4.8', extensions: ['extensions/open-tui/index.ts'], skills: [] }]) {
     it(`REQ-AGENT-209 AC1/AC2 / REQ-AGENT-056: restored ${JSON.stringify(stale)} converges without deleting similarly named user packages`, () => {
       const user = { source: 'npm:user-extension@1.0.0', extensions: ['keep.ts'], userField: true };
       const initial = {

@@ -22,6 +22,8 @@ export const SUPPORTED_PI_GOAL_VERSIONS = Object.freeze([
   '0.55.1',
   '0.55.5',
   '0.55.11',
+  '0.55.12',
+  '0.55.13',
 ]);
 // 0.54.15 npm SHA-512 verified; all src bytes also matched authenticated
 // narumiruna/pi-extensions@980db40db9b1db3b8dc92b2b1837eb06841bfea2.
@@ -117,6 +119,25 @@ const REVIEWED_0555 = {
 const REVIEWED_05511 = {
   ...REVIEWED_0555,
   'src/persistence.ts': ['f943c4f9b702c145a11adbfaedf16f37c6b0a588a7a436b0eaffbf63036741a5', 'f8989e1e28c2755d88bbc76de8603ae4b4e9f403ea8d66e0c410f07acdf21feb'],
+};
+// Registry SHA-512 verified. 0.55.12 changes the legacy checkpoint lookup;
+// 0.55.13 adds a configurable default wait deadline to the native settings.
+const REVIEWED_05512 = {
+  ...REVIEWED_05511,
+  'src/persistence.ts': ['fb3289c2216b70e7cde4b080aa63dece49edf7349999b79747de23bf18d42888', '1b13f92b3bdd50ffbdb708334e20d8e3b4195674228d46a1943debdaf5c1b557'],
+};
+const REVIEWED_05513 = {
+  ...REVIEWED_05512,
+  'src/prompts.ts': ['43f75de31aab73730f1db0833f826927b4c9a90fb4f3da65a1327cd3c02034ab', REVIEWED_05512['src/prompts.ts'].at(-1)],
+  'src/settings.ts': ['29bcee4092816d94fdff35b33c7e9c98597b25dee78073229a86ba721c2d71b0', 'e87ee7a42fca90f0a872ce487d3a4d2d13412b0877d31d7b7185fb058082b9ce'],
+  'src/settings-ui.ts': ['05784eed423d5ef0b3c5f648d7751eaf74de6e3281873f4978e9f13ce23a743c'],
+  'src/tools.ts': ['aaff10b88d05b786c212ec0692fa1834792eaceafa454533676c2169536df151', '65e8ff49f1969e6b36638fc7f711cd713277641e5c356b33706805d6aaf49032'],
+};
+const WORKFLOW_REVIEWED_GOAL = {
+  '0.55.5': REVIEWED_0555,
+  '0.55.11': REVIEWED_05511,
+  '0.55.12': REVIEWED_05512,
+  '0.55.13': REVIEWED_05513,
 };
 function validateReviewedGoal(directory, profile) {
   for (const [path, reviewed] of Object.entries(profile)) {
@@ -511,7 +532,9 @@ export function patchPiGoalPromptsSource(source) {
       '\t\t"- Use goal_blocked only at a true impasse after the same blocker recurs for at least three consecutive goal turns, with concrete evidence that user or external action is required. Never use it merely because work is hard, slow, uncertain, incomplete, needs ordinary clarification, or hit a recoverable failure.",',
       '\t\t"- After a blocked goal is resumed, start a fresh three-turn blocker audit before using goal_blocked again.",',
       '\t\t"- When progress genuinely depends on a later external event, first arrange a non-goal wake message, then call goal_wait with the exact current goal_id to keep the goal active without automatic continuation. Use resume_after_ms only as a bounded safety wake-up, not as a polling interval.",',
-      '\t\t`- Prefer longer goal_wait deadlines measured in minutes to avoid busy polling. Requests below ${MIN_GOAL_WAIT_DELAY_MS}ms are clamped to ${MIN_GOAL_WAIT_DELAY_MS}ms, and omitting resume_after_ms keeps the goal quiet until external input or explicit resume.`,',
+      source.includes("omitting resume_after_ms uses the configured default wait deadline")
+        ? '\t\t`- Prefer longer goal_wait deadlines measured in minutes to avoid busy polling. Requests below ${MIN_GOAL_WAIT_DELAY_MS}ms are clamped to ${MIN_GOAL_WAIT_DELAY_MS}ms, and omitting resume_after_ms uses the configured default wait deadline (normally five minutes). If the default is Off, an omitted delay waits for external input or explicit resume.`,'
+        : '\t\t`- Prefer longer goal_wait deadlines measured in minutes to avoid busy polling. Requests below ${MIN_GOAL_WAIT_DELAY_MS}ms are clamped to ${MIN_GOAL_WAIT_DELAY_MS}ms, and omitting resume_after_ms keeps the goal quiet until external input or explicit resume.`,',
       '\t\t"- Call goal_wait alone because parallel sibling tools can prevent immediate turn termination. Do not use it for ordinary unfinished work, and do not use goal_blocked for a recoverable external wait.",',
       '\t\t"- If the goal is incomplete at the end of a turn and goal_wait was not accepted, expect automatic continuation and keep working from the current state.",',
       '\t].join("\\n");',
@@ -1614,8 +1637,9 @@ export function patchPiGoalDirectory(expectedVersion, directory) {
     throw new Error(`${directory}: pi-goal package layout is incomplete for ${expectedVersion}`);
   }
 
-  const workflowObservation = expectedVersion === '0.55.5' || expectedVersion === '0.55.11';
-  const reviewed = expectedVersion === '0.55.11' ? REVIEWED_05511 : expectedVersion === '0.55.5' ? REVIEWED_0555 : (expectedVersion === '0.55.0' || expectedVersion === '0.55.1') ? REVIEWED_0550 : expectedVersion === '0.54.15' ? REVIEWED_05415 : undefined;
+  const workflowProfile = WORKFLOW_REVIEWED_GOAL[expectedVersion];
+  const workflowObservation = workflowProfile !== undefined;
+  const reviewed = workflowProfile ?? ((expectedVersion === '0.55.0' || expectedVersion === '0.55.1') ? REVIEWED_0550 : expectedVersion === '0.54.15' ? REVIEWED_05415 : undefined);
   if (reviewed) {
     const info = lstatSync(paths.packageJson);
     if (!info.isFile() || info.isSymbolicLink()) throw new Error('Unsafe Goal package manifest');

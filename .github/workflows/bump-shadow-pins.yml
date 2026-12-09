@@ -1417,8 +1417,8 @@ jobs:
           set -euo pipefail
           CUR=$(node -e 'const p=require("./preseed/agents/pi/package.json");process.stdout.write(p.dependencies[process.env.PKG]||"")')
           LAT="$COOLDOWN_VERSION"
-          if [ -z "$LAT" ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; echo "Nothing past the cooldown."; exit 0; fi
           echo "current=$CUR" >> "$GITHUB_OUTPUT"
+          if [ -z "$LAT" ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; echo "Nothing past the cooldown."; exit 0; fi
           echo "latest=$LAT" >> "$GITHUB_OUTPUT"
           DECISION=$(node scripts/ci/semver-forward.mjs "$CUR" "$LAT")
           if [ "$DECISION" = upgrade ]; then
@@ -1489,10 +1489,14 @@ jobs:
           node scripts/ci/pi-extension-receipt.mjs record "$RUNNER_TEMP/pi-extension-receipt/receipt.json"
 
       - name: Qualify candidate in isolated container
-        if: steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true'
+        # Qualify the locked Goal when there is no newer candidate or its bump
+        # branch already exists. The no-op receipt still cannot publish.
+        if: >-
+          (steps.ver.outputs.skip != 'true' && steps.branch.outputs.skip != 'true' && steps.plan-review.outputs.deferred != 'true')
+          || (matrix.package == '@narumitw/pi-goal' && (steps.ver.outputs.skip == 'true' || steps.branch.outputs.skip == 'true'))
         env:
           PKG: ${{ matrix.package }}
-          LAT: ${{ steps.ver.outputs.latest }}
+          LAT: ${{ (steps.ver.outputs.skip == 'true' || steps.branch.outputs.skip == 'true') && steps.ver.outputs.current || steps.ver.outputs.latest }}
         run: |
           set -euo pipefail
           image=$(awk '$1 == "FROM" && NF == 2 && $2 ~ /^mirror[.]gcr[.]io\/library\/node:/ { print $2 }' Dockerfile)
