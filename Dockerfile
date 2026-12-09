@@ -275,6 +275,11 @@ RUN apt-get -o Acquire::Retries=0 update && apt-get -o Acquire::Retries=0 upgrad
     slirp4netns \
     iptables \
     # REQ-SEC-011: require fixed Debian security builds and invalidate stale apt layers.
+    # CVE-2026-53613: Bookworm security's fixed util-linux binaries (DLA-4976-1).
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' bsdutils)" ge '1:2.38.1-5+deb12u4' \
+    && for pkg in libblkid1 libmount1 libsmartcols1 libuuid1 mount util-linux util-linux-extra; do \
+         dpkg --compare-versions "$(dpkg-query -W -f='${Version}' "$pkg")" ge '2.38.1-5+deb12u4' || exit 1; \
+       done \
     # CVE-2025-6020: check all four installed binary packages from Debian's PAM source package.
     && for pkg in libpam-modules libpam-modules-bin libpam-runtime libpam0g; do \
          dpkg --compare-versions "$(dpkg-query -W -f='${Version}' "$pkg")" ge '1.5.2-6+deb12u3' || exit 1; \

@@ -80,7 +80,7 @@ function npmTarReport() {
 
 describe('REQ-SEC-011 + REQ-OPS-002: Trivy bounded exception gate', () => {
   it('accepts only the reviewed npm tar findings before expiry', () => {
-    const beforeExpiry = new Date('2026-12-08T23:59:59Z');
+    const beforeExpiry = new Date('2026-12-16T23:59:59Z');
     const scan = npmTarReport();
     const result = validateTrivyResult(scan, undefined, beforeExpiry);
     assert.equal(result.evidence.length, 21);
@@ -100,7 +100,7 @@ describe('REQ-SEC-011 + REQ-OPS-002: Trivy bounded exception gate', () => {
       Object.assign(drifted.Results[0].Vulnerabilities[0], change);
       assert.throws(() => validateTrivyResult(drifted, undefined, beforeExpiry), /unexpected HIGH\/CRITICAL finding/);
     }
-    assert.throws(() => validateTrivyResult(scan, undefined, new Date('2026-12-09T00:00:00Z')), /expired reviewed finding/);
+    assert.throws(() => validateTrivyResult(scan, undefined, new Date('2026-12-17T00:00:00Z')), /expired reviewed finding/);
     scan.Results[0].Vulnerabilities.pop();
     assert.throws(() => validateTrivyResult(scan, undefined, beforeExpiry), /missing reviewed finding/);
   });
@@ -111,7 +111,7 @@ describe('REQ-SEC-011 + REQ-OPS-002: Trivy bounded exception gate', () => {
       writeFileSync(join(directory, 'gh'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
       const selector = join(ROOT, 'scripts', 'ci', 'select-container-reuse.sh');
       const digest = `sha256:${'a'.repeat(64)}`;
-      for (const [index, time] of ['2026-12-08T23:59:59Z', '2026-12-09T00:00:00Z'].entries()) {
+      for (const [index, time] of ['2026-12-16T23:59:59Z', '2026-12-17T00:00:00Z'].entries()) {
         const output = join(directory, `output-${index}`);
         const clock = `globalThis.Date = class extends Date { constructor(...args) { super(...(args.length ? args : [${JSON.stringify(time)}])); }};`;
         const result = spawnSync('bash', [selector], { encoding: 'utf8', env: {
