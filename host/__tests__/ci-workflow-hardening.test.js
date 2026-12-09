@@ -108,24 +108,76 @@ describe('PR lane selection', () => {
     assert.ok(filters.landing.flat(Infinity).some(matchesSource));
   });
 
-  it('balances frontend coverage across three parallel measured groups', () => {
-    const frontend = prChecks.jobs['frontend-tests'];
-    assert.equal(frontend.strategy['max-parallel'], 3);
-    assert.deepEqual(frontend.strategy.matrix.include, [
-      { group: '1/3', slug: 'shard-1' },
-      { group: '2/3', slug: 'shard-2' },
-      { group: '3/3', slug: 'shard-3' },
-    ]);
-    const suiteStep = step(frontend, 'Run suite (fail-closed gate)');
-    assert.equal(suiteStep.with['balance-group'], '${{ matrix.group }}');
-    assert.equal(suiteStep.with['balance-suite'], 'frontend');
+  it('REQ-OPS-045 AC3: transfers a slot only when both matrices run and preserves frontend coverage', () => {
+    const { changes, 'frontend-tests': frontend, 'pi-web': piWeb, 'coverage-frontend': coverage } = prChecks.jobs;
+    const layout = step(changes, 'Allocate frontend and Pi Web slots');
+    assert.deepEqual(layout.env, { FULL: changes.outputs.full, WEBUI: changes.outputs.webui, PI: changes.outputs.pi });
+    assert.deepEqual(
+      ['frontend_groups', 'frontend_shards', 'pi_web_lanes'].map(key => changes.outputs[key]),
+      ['frontend_groups', 'frontend_shards', 'pi_web_lanes'].map(key => `\${{ steps.${layout.id}.outputs.${key} }}`),
+    );
+    assert.equal(frontend.strategy.matrix.include, '${{ fromJSON(needs.changes.outputs.frontend_groups) }}');
+    assert.equal(piWeb.strategy.matrix.lane, '${{ fromJSON(needs.changes.outputs.pi_web_lanes) }}');
+    const suite = step(frontend, 'Run suite (fail-closed gate)');
+    assert.equal(suite.with['balance-group'], '${{ matrix.group }}');
+    assert.equal(suite.with['balance-suite'], 'frontend');
+    const merge = coverage.steps.find((candidate) => candidate.uses === '$/.github/actions/merge-coverage');
+    assert.equal(merge.with['expected-shards'], '${{ needs.changes.outputs.frontend_shards }}');
+    const smoke = step(piWeb, 'Verify SYSTEM rows and Vibe composer controls in Chromium');
+    assert.equal(smoke.if, "matrix.lane == 'chromium' || (matrix.lane == 'services' && needs.changes.outputs.frontend_shards == '3')");
 
-    const assigned = Array.from({ length: 3 }, (_, index) => selectFrontendGroup(`${index + 1}/3`)).flat();
-    assert.deepEqual([...assigned].sort(), listFrontendTests());
-    assert.equal(new Set(assigned).size, assigned.length);
+    for (const [full, web, pi, transfer] of [
+      ['true', '', '', true], ['false', 'true', 'true', true],
+      ['false', 'true', 'false', false], ['false', 'false', 'true', false], ['false', '', '', false],
+    ]) {
+      const directory = mkdtempSync(join(tmpdir(), 'ci-matrix-layout-'));
+      try {
+        const output = join(directory, 'output');
+        const result = spawnSync('bash', ['-e', '-c', layout.run], {
+          env: { ...process.env, FULL: full, WEBUI: web, PI: pi, GITHUB_OUTPUT: output }, encoding: 'utf8',
+        });
+        assert.equal(result.status, 0, result.stderr);
+        const values = Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map(line => line.split(/=(.*)/s, 2)));
+        const groups = JSON.parse(values.frontend_groups);
+        const lanes = JSON.parse(values.pi_web_lanes);
+        assert.equal(values.frontend_shards, String(groups.length));
+        assert.deepEqual(groups.map(leg => leg.slug), transfer ? ['shard-1', 'shard-2'] : ['shard-1', 'shard-2', 'shard-3']);
+        assert.deepEqual(lanes, transfer ? ['services', 'handoff', 'handoff-retry', 'chromium'] : ['services', 'handoff', 'handoff-retry']);
+        assert.equal(groups.length + lanes.length, 6);
+        const assigned = groups.flatMap(leg => selectFrontendGroup(leg.group));
+        assert.deepEqual([...assigned].sort(), listFrontendTests());
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    }
+  });
 
-    const merge = prChecks.jobs['coverage-frontend'].steps.find((candidate) => candidate.uses === '$/.github/actions/merge-coverage');
-    assert.equal(merge.with['expected-shards'], '3');
+  it('preserves uploaded test outcomes and removes only coverage duplicated by the shard report', () => {
+    const suite = parseYaml(readFileSync(join(ROOT, '.github/actions/vitest-suite/action.yml'), 'utf8'));
+    const compact = suite.runs.steps.find(candidate => candidate.name === 'Remove duplicated coverage from the passed report');
+    const directory = mkdtempSync(join(tmpdir(), 'ci-suite-report-'));
+    try {
+      const name = 'frontend-shard-1';
+      const report = join(directory, `${name}.json`);
+      const coverageDir = join(directory, `${name}-coverage`);
+      mkdirSync(coverageDir);
+      const coverageFile = join(coverageDir, 'coverage-final.json');
+      const outcomes = { numTotalTests: 1, testResults: [{ name: 'tests/a.test.ts', assertionResults: [{ status: 'passed' }] }] };
+      const coverageMap = { '/src/a.ts': { s: { 0: 1 } } };
+      const original = { ...outcomes, coverageMap };
+      for (const stored of [null, { '/src/a.ts': { s: { 0: 2 } } }, coverageMap]) {
+        writeFileSync(report, JSON.stringify(original));
+        if (stored) writeFileSync(coverageFile, JSON.stringify(stored));
+        const result = spawnSync('bash', ['-e', '-c', compact.run], {
+          env: { ...process.env, NAME: name, RUNNER_TEMP: directory }, encoding: 'utf8',
+        });
+        assert.equal(result.status, 0, result.stderr);
+        assert.deepEqual(JSON.parse(readFileSync(report, 'utf8')), stored === coverageMap ? outcomes : original);
+        if (stored) assert.deepEqual(JSON.parse(readFileSync(coverageFile, 'utf8')), stored);
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
 
@@ -654,7 +706,7 @@ describe('REQ-OPS-022 AC6: bounded changed-production-line LCOV gate', () => {
       }],
       ['coverage-frontend', 'frontend-tests', {
         'artifact-prefix': 'frontend-shard',
-        'expected-shards': '3',
+        'expected-shards': '${{ needs.changes.outputs.frontend_shards }}',
         slug: 'frontend',
         'package-root': 'web-ui',
         'changed-base': '${{ github.event.pull_request.base.sha }}',

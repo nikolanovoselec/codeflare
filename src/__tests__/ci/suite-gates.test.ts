@@ -484,7 +484,7 @@ describe('REQ-OPS-003 AC6: Browser IDE extension suite ownership', () => {
     }
   });
 
-  it('balances backend files by measured weight and registers every Host and Pi Web leg', () => {
+  it('balances backend files by measured weight and registers every Host leg', () => {
     const weightedFiles = ['a.test.ts', 'b.test.ts', 'c.test.ts', 'd.test.ts'];
     const weights = { 'a.test.ts': 100, 'b.test.ts': 1, 'c.test.ts': 1, 'd.test.ts': 1 };
     expect(assignWeightedFiles(weightedFiles, weights, 2)).toEqual([
@@ -562,9 +562,6 @@ describe('REQ-OPS-003 AC6: Browser IDE extension suite ownership', () => {
     expect(host.strategy.matrix.include.map((leg) => leg.shards)).toEqual([
       '1/6', '2/6', '3/6', '4/6', '5/6', '6/6',
     ]);
-    const piWeb = testWorkflow.jobs['pi-web'] as { strategy: { matrix: { lane: string[] } } };
-    expect(piWeb.strategy.matrix.lane).toEqual(['services', 'handoff', 'handoff-retry']);
-
     const action = parseYaml(readFileSync(join(REPO, '.github/actions/vitest-suite/action.yml'), 'utf8')) as {
       runs: { steps: Array<{ name?: string; run?: string }> };
     };

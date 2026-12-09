@@ -163,6 +163,27 @@ runs:
         node "$GITHUB_WORKSPACE/scripts/ci/check-vitest-report.mjs" \
           "$status" "$RUNNER_TEMP/${NAME}.json" "$RUNNER_TEMP/${NAME}.log" "$TOLERATE"
 
+    - name: Remove duplicated coverage from the passed report
+      if: inputs.coverage == 'true'
+      shell: bash
+      env:
+        NAME: ${{ inputs.artifact-name }}
+      run: |
+        node --input-type=module - <<'NODE'
+        import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+        import { join } from 'node:path';
+        import { isDeepStrictEqual } from 'node:util';
+        const base = join(process.env.RUNNER_TEMP, process.env.NAME);
+        const coverageFile = `${base}-coverage/coverage-final.json`;
+        if (!existsSync(coverageFile)) process.exit(0);
+        const read = path => JSON.parse(readFileSync(path, 'utf8'));
+        const report = read(`${base}.json`);
+        if (!Object.hasOwn(report, 'coverageMap') || !isDeepStrictEqual(report.coverageMap, read(coverageFile))) process.exit(0);
+        delete report.coverageMap;
+        writeFileSync(`${base}.compact`, JSON.stringify(report));
+        renameSync(`${base}.compact`, `${base}.json`);
+        NODE
+
     - name: Upload report and log
       id: upload
       if: always()
