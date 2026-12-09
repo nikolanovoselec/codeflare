@@ -586,8 +586,8 @@ export function exposureTargetsCheckedOutBranch(
     const lease = relevant.args.find(arg => arg.startsWith('--force-with-lease=refs/heads/'));
     const pinned = !!lease && source === identity.head && destination === `refs/heads/${branch}`
       && lease.startsWith(`--force-with-lease=${destination}:`)
-      && (identity.pinnedRepository === undefined || (typeof identity.pinnedRepository === 'string'
-        && githubRepository(positional[0] ?? '') === identity.pinnedRepository.toLowerCase()));
+      && typeof identity.pinnedRepository === 'string'
+      && githubRepository(positional[0] ?? '') === identity.pinnedRepository.toLowerCase();
     return (sourceMatches || pinned) && destinationMatches;
   });
 }

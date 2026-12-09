@@ -390,7 +390,7 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
       // Audit only an attributable, single-ref push. Do not evaluate shell
       // expressions, git overrides, implicit push refspecs, or forced updates.
       if (!/^git(?:\s+-C\s+(?:"[\w ./-]+"|'[\w ./-]+'|[\w./-]+))?\s+push(?:[ \t]+[\w./:-]+)+[ \t]*$/.test(invocation.command)
-          || invocations.some(other => other !== invocation && !/^cd (?:-- )?[\w./-]+$/.test(other.command))) return dedicated;
+          || invocations.some(other => other !== invocation && !/^cd (?:-- )?(?:\/|\.\/)[\w./-]*$/.test(other.command))) return dedicated;
       const input = event.input ?? event.args;
       const field = /^(bash|Bash)$/.test(event.toolName) ? 'command' : event.toolName.endsWith('ctx_execute') ? 'code' : undefined;
       const original = field && input?.[field];
@@ -406,17 +406,21 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
       if (positional.length !== 2 || !remote || !/^[\w][\w.-]*$/.test(remote) || !refspec) return dedicated;
       const match = /^(HEAD|(?:refs\/heads\/)?[\w][\w./-]*)(?::((?:refs\/heads\/)?[\w][\w./-]*))?$/.exec(refspec);
       if (!match || !invocation.certain || event.toolName.toLowerCase() !== 'bash') return dedicated;
+      const gitEnv = { ...process.env };
+      for (const key of Object.keys(gitEnv)) if (key.startsWith('GIT_')) delete gitEnv[key];
+      Object.assign(gitEnv, { GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1',
+        GIT_GRAFT_FILE: '/dev/null', GIT_TERMINAL_PROMPT: '0' });
       let repo: string;
       try {
         const gitDir = words[1] === '-C' ? words[2] : undefined;
         const directory = realpathSync(gitDir?.startsWith('/') ? gitDir : `${invocation.cwd}/${gitDir ?? '.'}`);
-        repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: directory, encoding: 'utf8',
+        repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: directory, encoding: 'utf8', env: gitEnv,
           stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).replace(/\n$/, '');
       } catch { return dedicated; }
       if (!/^\/[\w./ -]+$/.test(repo)) return dedicated;
       const git = (...argv: string[]) => execFileSync("git", argv, {
         cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000,
-        maxBuffer: 2_000_000, env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' },
+        maxBuffer: 2_000_000, env: gitEnv,
       });
       const ref = (name: string) => name.startsWith('refs/heads/') ? name : `refs/heads/${name}`;
       try {
@@ -440,16 +444,27 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
         const endpoint = () => git('remote', 'get-url', '--push', '--all', remote).replace(/\n$/, '');
         const url = endpoint();
         if (!/^(?:https:\/\/github\.com\/[\w.-]+\/[\w.-]+|\/[\w./ -]+)$/.test(url)) return dedicated;
-        if (url.startsWith('/') && realpathSync(url) !== url) return dedicated;
+        const local = url.startsWith('/');
+        if (local && realpathSync(url) !== url) return dedicated;
+        let localIdentity: string | undefined;
+        const identity = (stat: { dev: bigint; ino: bigint }) => `${stat.dev}:${stat.ino}`;
         const transport = ['-c', 'http.followRedirects=false', '-c', 'credential.helper=!gh auth git-credential'];
-        const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
-        Object.assign(gitEnv, { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' });
-        const readRemote = (...args: string[]) => execFileSync('git', [...transport, ...args], { cwd: '/', env: gitEnv,
-          encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
+        const transportEnv = { ...gitEnv, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+        const conflictingTag = match[2] && !match[2].startsWith('refs/heads/') ? `refs/tags/${match[2]}` : undefined;
         const readTarget = () => {
-          const shortTarget = target.slice('refs/heads/'.length);
-          const rows = readRemote('ls-remote', '--refs', '--', url, target,
-            ...(match[2] && !match[2].startsWith('refs/heads/') ? [`refs/tags/${shortTarget}`] : [])).trim();
+          const fd = local ? openSync(url, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW) : undefined;
+          let rows: string;
+          try {
+            if (fd !== undefined) {
+              const actual = identity(fstatSync(fd, { bigint: true }));
+              if (localIdentity !== undefined && actual !== localIdentity) throw new Error('destination repository changed');
+              localIdentity = actual;
+            }
+            rows = execFileSync('git', [...transport, 'ls-remote', '--refs', '--',
+              fd === undefined ? url : `/proc/${process.pid}/fd/${fd}`, target,
+              ...(conflictingTag ? [conflictingTag] : [])], { cwd: '/', env: transportEnv,
+              encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim();
+          } finally { if (fd !== undefined) closeSync(fd); }
           if (!rows) return undefined;
           const [tip, remoteRef] = rows.split('\t');
           if (!tip || !gitOid.test(tip) || remoteRef !== target) throw new Error('ambiguous remote ref');
@@ -506,17 +521,25 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
         if (!['sha1', 'sha256'].includes(format)) return dedicated;
         // Run with an empty Git config and the audited object database, not the
         // mutable checkout transport settings. Review still sees the pinned push.
+        const gitCommand = ['git', '-C', `'${repo}'`, '--git-dir', '"$pushGitDir"', '-c', 'http.followRedirects=false',
+          '-c', "'credential.helper=!gh auth git-credential'"].join(' ');
+        const destination = local ? '"/proc/$$/fd/9"' : `'${url}'`;
         input[field] = [
-          'set -e', 'unset "${!GIT_@}"',
-          'export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0',
+          'set -eo pipefail', 'unset "${!GIT_@}"',
+          'export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_GRAFT_FILE=/dev/null GIT_NO_REPLACE_OBJECTS=1',
+          ...(local ? [`exec 9<'${url}'`,
+            `test "$(stat -Lc '%d:%i' ${destination})" = '${localIdentity}' || { echo 'Managed push refused: destination repository changed.' >&2; exit 1; }`] : []),
           'pushGitDir=$(mktemp -d /tmp/codeflare-push.XXXXXXXX)',
           `trap 'rm -rf -- "$pushGitDir"' EXIT`,
           `git init --quiet --bare --template= --object-format=${format} "$pushGitDir"`,
           `export GIT_OBJECT_DIRECTORY='${objects}'`,
-          ['git', '-C', `'${repo}'`, '--git-dir', '"$pushGitDir"', '-c', 'http.followRedirects=false',
-            '-c', "'credential.helper=!gh auth git-credential'", 'push', '--no-follow-tags', '--recurse-submodules=no',
-            `--force-with-lease=${target}:${tip ?? ''}`, ...args.filter(arg => displayOptions.includes(arg)),
-            '--', `'${url}'`, `'${head}:${target}'`].join(' '),
+          `pushBaseline=$(${gitCommand} ls-remote --refs -- ${destination} '${target}'${conflictingTag ? ` '${conflictingTag}'` : ''})`,
+          `test "$pushBaseline" = ${tip ? `$'${tip}\\t${target}'` : "''"} || { echo 'Managed push refused: destination ref changed.' >&2; exit 1; }`,
+          ...(tip === head ? ["printf '%s\\n' 'Destination already at audited commit; no push needed.'"] : [
+            `${gitCommand} push --porcelain --no-follow-tags --recurse-submodules=no --force-with-lease=${target}:${tip ?? ''}`
+              + ` ${args.filter(arg => displayOptions.includes(arg) && arg !== '--porcelain').join(' ')} -- ${destination} '${head}:${target}' | tee "$pushGitDir/result"`,
+            `if grep -q $'^=\\t' "$pushGitDir/result"; then echo 'Managed push refused: destination ref changed.' >&2; exit 1; fi`,
+          ]),
         ].join('\n');
         return undefined;
       } catch {

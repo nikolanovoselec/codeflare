@@ -3223,18 +3223,22 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       const collapse = await page(`(async () => {
         const transcript = (${dialogs}).querySelector('.chat');
         const fade = window.fixtureQuestionFade;
+        const card = ${closed('direct')};
         fade.currentTime = 0;
         const expanded = transcript.scrollHeight;
+        const startOpacity = Number(getComputedStyle(card).opacity);
         fade.currentTime = fade.effect.getComputedTiming().duration / 2;
         const intermediate = transcript.scrollHeight;
+        const intermediateOpacity = Number(getComputedStyle(card).opacity);
         fade.finish();
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const collapsed = transcript.scrollHeight;
         transcript.style.removeProperty('max-height');
         delete window.fixtureQuestionFade;
-        return { expanded, intermediate, collapsed, removed: !(${closed('direct')}) };
+        return { expanded, intermediate, collapsed, startOpacity, intermediateOpacity, removed: !(${closed('direct')}) };
       })()`);
-      assert.ok(collapse.removed && collapse.intermediate < collapse.expanded - 2 && collapse.intermediate > collapse.collapsed + 2,
+      assert.ok(collapse.startOpacity === 1 && collapse.intermediateOpacity > 0
+        && collapse.intermediateOpacity < collapse.startOpacity && collapse.removed && collapse.intermediate < collapse.expanded - 2 && collapse.intermediate > collapse.collapsed + 2,
         'A recorded questionnaire shrinks real Chat scroll extent before removal: ' + JSON.stringify(collapse));
       await until('direct questionnaire uses the user theme from message.end before replay', () => verifyQuestionnaireUserTheme(false), Boolean);
       const replay = messages.find(message => message.toolCallId === directQuestionnaire.toolCallId);

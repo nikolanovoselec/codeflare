@@ -451,7 +451,7 @@ export async function currentOperatorBoundary(event: any, ctx: any,
       || pr.headRefName !== branch || pr.headRefOid !== localHead
       || created && pr.number !== created.number
       || invocation && !exposureTargetsCheckedOutBranch(invocation.command,
-        { branch, head: localHead, pinnedRepository: pr.headRepository?.nameWithOwner ?? target.nameWithOwner, pr: pr.number, repository: target.nameWithOwner })) return;
+        { branch, head: localHead, pinnedRepository: pr.headRepository?.nameWithOwner ?? null, pr: pr.number, repository: target.nameWithOwner })) return;
     if (operation === 'pr-create' && !apiRepository) {
       const inline = args.find(arg => arg.startsWith('--head='))?.slice(7);
       const index = args.findIndex(arg => arg === '--head' || arg === '-H');

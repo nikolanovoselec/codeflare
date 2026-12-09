@@ -38,7 +38,8 @@ test('REQ-AGENT-330: a managed first push waits for a committed handover decisio
   const run = command => execFileSync('bash', ['-c', command], { cwd: dir, stdio: 'pipe' });
   assert.match((await check('git push origin HEAD:main', repo))?.reason ?? '', /pr-workflow.*ask_user_question/);
   assert.match((await check('git -C project push origin HEAD:main'))?.reason ?? '', /pr-workflow/);
-  assert.match((await check('cd project && git push origin HEAD:main'))?.reason ?? '', /pr-workflow/);
+  assert.equal((await check('cd project && git push origin HEAD:main'))?.block, true);
+  assert.match((await check('cd ./project && git push origin HEAD:main'))?.reason ?? '', /ask_user_question/);
   assert.match((await check('gh repo create owner/project --private --source=. --push', repo))?.reason ?? '', /without --push/);
   assert.equal(git(remote, 'for-each-ref'), '');
   git(repo, 'branch', 'before-policy');
@@ -70,10 +71,20 @@ test('REQ-AGENT-330: a managed first push waits for a committed handover decisio
   assert.equal(git(remote, 'for-each-ref'), '');
   assert.equal((await check('git push origin clean-policy:main', repo))?.block, undefined);
   git(repo, 'checkout', 'clean-policy');
+  assert.equal((await check('cd project && git push origin HEAD:main'))?.block, true,
+    'bare cd could be resolved by CDPATH even when the lexical checkout is eligible');
   assert.equal((await check('git -C project/../project push origin HEAD:main'))?.block, true,
     'parent-traversing paths are outside the managed push contract');
   assert.equal((await check('git -C project/no-such-directory push origin HEAD:main'))?.block, true);
   assert.equal(git(remote, 'for-each-ref'), '');
+  const replaced = await admission('git -C project push origin HEAD:main');
+  assert.equal(replaced.result?.block, undefined);
+  renameSync(remote, remote + '.original');
+  git(dir, 'init', '--template=', '--bare', remote);
+  assert.throws(() => run(replaced.command), /destination repository changed/);
+  assert.equal(git(remote, 'for-each-ref'), '');
+  renameSync(remote, remote + '.replacement');
+  renameSync(remote + '.original', remote);
   const initial = await admission('git -C project push origin HEAD:main');
   assert.equal(initial.result?.block, undefined);
   assert.match(initial.command, /--force-with-lease=refs\/heads\/main:/, 'an absent remote ref is an explicit precondition');
@@ -90,13 +101,20 @@ test('REQ-AGENT-330: a managed first push waits for a committed handover decisio
   function commitEmpty() {
     git(repo, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-m', 'advance fixture');
   }
+  const staleCreation = await admission('git -C project push origin HEAD:refs/heads/other');
+  assert.equal(staleCreation.result?.block, undefined);
+  git(repo, 'push', 'origin', 'HEAD:refs/heads/other');
+  assert.throws(() => run(staleCreation.command), /destination ref changed/);
+  const staleToSource = await admission('git -C project push origin HEAD:main');
+  assert.equal(staleToSource.result?.block, undefined);
   git(repo, 'push', 'origin', 'HEAD:main');
+  assert.throws(() => run(staleToSource.command), /destination ref changed/);
   // Use a different fast-forward source so Git cannot treat this as up to date.
   commitEmpty();
   const audited = await admission('git -C project push origin HEAD:main');
   assert.equal(audited.result?.block, undefined);
   git(remote, 'update-ref', 'refs/heads/main', source);
-  assert.throws(() => run(audited.command), /stale info/);
+  assert.throws(() => run(audited.command), /destination ref changed/);
   assert.equal(git(remote, 'rev-parse', 'refs/heads/main').trim(), source);
   assert.deepEqual(JSON.parse(git(remote, 'show', 'refs/heads/main:transcript/config.json')), { enabled: false });
   assert.equal(git(remote, 'ls-tree', '-r', '--name-only', 'refs/heads/main', '--', 'transcript'), 'transcript/config.json\n');
@@ -117,10 +135,11 @@ test('REQ-AGENT-330: a managed first push waits for a committed handover decisio
     assert.ok(prompt.includes(remote) && prompt.endsWith('refs/heads/main?'));
     return choice;
   } } });
+  const before = git(remote, 'rev-parse', 'refs/heads/main').trim();
   assert.match((await check('git push origin HEAD:refs/heads/main', repo))?.reason ?? '', /not authorized/);
+  assert.equal(git(remote, 'rev-parse', 'refs/heads/main').trim(), before);
   assert.equal(git(remote, 'ls-tree', '-r', '--name-only', 'refs/heads/main', '--', 'transcript'), 'transcript/config.json\n');
   choice = 'Yes';
-  const before = git(remote, 'rev-parse', 'refs/heads/main').trim();
   const approved = await admission('git push origin HEAD:refs/heads/main', repo);
   assert.equal(approved.result?.block, undefined);
   assert.ok(approved.command.includes('--force-with-lease=refs/heads/main:' + before));

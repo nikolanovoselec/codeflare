@@ -978,7 +978,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         if (!exact || exact === PR_LOOKUP_FAILED || exact.identity.head !== saved.head
           || exact.identity.branch !== saved.branch) continue;
         review = exact;
-      } else if (!review || !exposureTargetsCheckedOutBranch(saved.command, review.identity)) continue;
+      } else if (!review || !exposureTargetsCheckedOutBranch(saved.command, { ...review.identity,
+        pinnedRepository: review.pr.headRepository?.nameWithOwner ?? null })) continue;
       if (saved.pr !== undefined && (review.identity.pr !== saved.pr || review.identity.repository !== saved.repository)) continue;
       recovery = { event: saved.event, command: saved.command, createdPr: target };
       break;
