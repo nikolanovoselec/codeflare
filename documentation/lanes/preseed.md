@@ -195,7 +195,7 @@ In a repository containing `sdd/README.md`, a push qualifies only when the check
 
 <a id="pi-pinned-push-review"></a>
 
-Pinned delivery verifies the PR response’s host and base repository, then matches the destination to the authoritative head repository, including forks ([REQ-AGENT-036 AC7](../../sdd/spec/agents.md#req-agent-036-pr-boundary-review-trigger-conditions)). After recovery consent, verify the same PR identity and live checkout, then verify them again if the final `develop` CI-decision refresh applies. If only destination attribution is lost, the consented Review can proceed without recovered CI. Otherwise, a changed or unverified PR stops the recovery.
+Pinned delivery verifies the PR response’s host and base repository, then matches the destination to the authoritative head repository, including forks ([REQ-AGENT-036 AC7](../../sdd/spec/agents.md#req-agent-036-pr-boundary-review-trigger-conditions)). After recovery consent, verify the same PR identity and live checkout, then verify them again if the final `develop` CI-decision refresh applies. A changed or unverified PR or checkout stops recovery. If only destination attribution is lost, the consented launch can proceed as ordinary Review without delivery or CI credit.
 
 <a id="pi-rest-pr-creation"></a>
 
