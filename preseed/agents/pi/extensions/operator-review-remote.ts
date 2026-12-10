@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import type { ConsentedReview } from './review-enforcement';
 import { findGitRoot, recallActiveRepo, shellInvocations, resolveShellInvocationRepo } from './active-repo-memory';
-import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdPrTarget, createdRestPrTarget, exposureTargetsCheckedOutBranch, reviewApiPrCreationRepository, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
+import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdPrTarget, createdRestPrTarget, exposureTargetsCheckedOutBranch, githubRepository, verifiedPrRepositoryHost, reviewApiPrCreationRepository, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
 import { executableShellCommands, shellCommandArguments, shellCommandExecutable } from './guard-helpers';
 
 const execFile = promisify(execFileCallback);
@@ -379,18 +379,7 @@ export function registerOperatorReviewRemote(pi: ReviewPi, dependencies: Depende
   } };
 }
 
-export function githubRepository(value: string): string | undefined {
-  const ssh = /^git@github\.com:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?$/.exec(value);
-  if (ssh) return ssh[1]!.toLowerCase();
-  try {
-    const url = new URL(value);
-    if (url.hostname !== 'github.com' || url.password || url.port || url.search || url.hash
-      || !['https:', 'ssh:'].includes(url.protocol)
-      || url.username && !(url.protocol === 'ssh:' && url.username === 'git')) return;
-    const match = /^\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(url.pathname);
-    return match?.[1]?.toLowerCase();
-  } catch { return; }
-}
+export { githubRepository } from "./review-helpers";
 export async function currentOperatorBoundary(event: any, ctx: any,
   runner: typeof execFile = execFile): Promise<Boundary | undefined> {
   const candidates = shellInvocations(event, ctx.cwd).filter(item =>
@@ -451,7 +440,7 @@ export async function currentOperatorBoundary(event: any, ctx: any,
         || !/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/[1-9]\d*\/?$/.test(selector))) return;
     }
     const { stdout: prText } = await runner('gh', ['pr', 'view', selector, '--json',
-      'number,state,baseRefName,headRefName,headRefOid,headRepository'], options);
+      'number,state,baseRefName,headRefName,headRefOid,headRepository,url'], options);
     const pr = JSON.parse(String(prText));
     const repositoryId = Number(String(idText).trim());
     if (new URL(target.url).hostname !== 'github.com'
@@ -462,7 +451,7 @@ export async function currentOperatorBoundary(event: any, ctx: any,
       || pr.headRefName !== branch || pr.headRefOid !== localHead
       || created && pr.number !== created.number
       || invocation && !exposureTargetsCheckedOutBranch(invocation.command,
-        { branch, pr: pr.number, repository: target.nameWithOwner })) return;
+        { branch, head: localHead, gitHost: verifiedPrRepositoryHost(pr, new URL(target.url).hostname, target.nameWithOwner), pinnedRepository: pr.headRepository?.nameWithOwner ?? null, pr: pr.number, repository: target.nameWithOwner })) return;
     if (operation === 'pr-create' && !apiRepository) {
       const inline = args.find(arg => arg.startsWith('--head='))?.slice(7);
       const index = args.findIndex(arg => arg === '--head' || arg === '-H');

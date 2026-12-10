@@ -4,6 +4,7 @@ import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { withQuestionnaireDeadline } from '../../scripts/rpiv-question-timeout.mjs';
 
 const extensionUrl = new URL('../../image/pi-web/handoff-extension.ts', import.meta.url);
 // Exercise the real extension against Pi's public extension boundary without a TUI or installed image.
@@ -177,12 +178,30 @@ test('REQ-AGENT-317: publishes committed Todo state on tool results and resumes 
 
 test('REQ-AGENT-297: nested questionnaire records only the final submitted answers in the current Chat', async t => {
   const f = await fixture(t, { surface: 'chat' });
-  const details = { cancelled: false, answers: [
+  const ids = [];
+  const answers = [
     { kind: 'custom', question: 'Choose a name?', answer: 'Final name', notes: 'Do not echo this' },
     { kind: 'option', question: 'Choose a color?', answer: 'Blue', automatic: true },
     { kind: 'multi', question: 'Choose any extras?', answer: null, selected: [] },
-  ] };
-  const event = { toolName: 'ask_user_question', parentToolCallId: 'codemode', isError: false, details };
+  ];
+  const tagged = (title, raw) => {
+    const match = /^\[cf-question:([a-f0-9-]{36})\](.*)$/.exec(title);
+    assert.equal(match?.[2], raw);
+    ids.push(match[1]);
+  };
+  const { details } = await withQuestionnaireDeadline({}, undefined, async deadline => {
+    const ui = deadline.dialogs({
+      select: async (title, options) => { tagged(title, 'Choose a name?'); return options.at(-1); },
+      input: async title => { tagged(title, 'Type your answer:'); return 'Final name'; },
+    });
+    await ui.select('Choose a name?', ['1. Default', '2. Type something.']);
+    await ui.input('Type your answer:', '');
+    return { details: { cancelled: false, answers } };
+  });
+  assert.equal(new Set(ids).size, 2);
+  assert.deepEqual(details.codeflareDialogIds, [ids[1]], 'the intermediate choice is not a recorded answer');
+  const event = { toolName: 'ask_user_question', parentToolCallId: 'codemode', isError: false,
+    details: { ...details, codeflareDialogIds: [...details.codeflareDialogIds, 'invalid'] } };
   f.emit('tool_result', { ...event, parentToolCallId: undefined });
   f.emit('tool_result', { ...event, isError: true });
   f.emit('tool_result', { ...event, details: { ...details, cancelled: true } });
@@ -190,7 +209,7 @@ test('REQ-AGENT-297: nested questionnaire records only the final submitted answe
   assert.deepEqual(f.appendedEntries, []);
   f.emit('tool_result', event);
   assert.deepEqual(f.appendedEntries, [{ type: 'codeflare-questionnaire-result', data: {
-    cancelled: false, answers: [
+    cancelled: false, codeflareDialogIds: [ids[1]], answers: [
       { kind: 'custom', question: 'Choose a name?', answer: 'Final name' },
       { kind: 'option', question: 'Choose a color?', answer: 'Blue', automatic: true },
       { kind: 'multi', question: 'Choose any extras?', answer: null, selected: [] },

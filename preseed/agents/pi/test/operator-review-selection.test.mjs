@@ -25,8 +25,9 @@ const hooks = registerHooks({
     return nextResolve(target ? new URL(target, extensions).href : specifier, context);
   },
 });
-let registerOperatorReviewSelector, selectOperatorReviewApplicability, registerReviewEnforcement, PR_LOOKUP_FAILED;
+let registerOperatorReviewSelector, selectOperatorReviewApplicability, registerReviewEnforcement, PR_LOOKUP_FAILED, currentOperatorBoundary;
 try {
+  ({ currentOperatorBoundary } = await import(new URL('operator-review-remote.ts', extensions).href));
   ({ registerReviewEnforcement, PR_LOOKUP_FAILED } = await import(new URL('review-enforcement.ts', extensions).href));
   ({ registerOperatorReviewSelector, selectOperatorReviewApplicability } =
     await import(new URL('operator-review-selector.ts', extensions).href));
@@ -84,6 +85,7 @@ function fixture(t, enrollment = 'remote-candidate', target = 'owner/repo', loca
     if (response instanceof Error) throw response;
     if (args[0] === 'pr') return { stdout: JSON.stringify({ number: 42, state: local.prState ?? 'OPEN',
       baseRefName: local.prBase ?? 'main', headRefOid: local.graphqlHead ?? head,
+      headRepository: local.headRepository,
       headRefName: local.graphqlBranch ?? 'feature', url: `https://github.com/${local.prRepository ?? target}/pull/42` }) };
     if (args[0] === 'repo') return { stdout: JSON.stringify({ nameWithOwner: target,
       url: `https://github.com/${target}` }) };
@@ -130,7 +132,7 @@ function fixture(t, enrollment = 'remote-candidate', target = 'owner/repo', loca
     getBranch: () => [], getSessionFile: () => join(cwd, 'session.jsonl'), getHeader: () => ({}),
   } });
   return {
-    repo, messages, remoteActive: () => remoteActive,
+    repo, messages, boundary: (cwd, command) => currentOperatorBoundary({ type: 'tool_result', ...push, input: { command } }, context(cwd), runner), remoteActive: () => remoteActive,
     select: cwd => selectOperatorReviewApplicability(push, context(cwd), runner, readEnrollment),
     emit: (name, cwd, event = {}) => handlers.get(name)({ type: name, ...push, ...event }, context(cwd)),
   };
@@ -211,6 +213,43 @@ test('REQ-OPERATOR-053: confirmed active Action selects only remote Review handl
   await app.emit('session_shutdown', cwd);
   assert.equal(app.remoteActive(), false);
 });
+
+for (const [endpoint, qualifies] of [['owner/fork', true], ['owner/repo', false]]) {
+  test(`REQ-AGENT-036: pinned push to ${endpoint} matches only the PR head repository`, async t => {
+    const app = fixture(t, 'remote-candidate', 'owner/repo', {
+      context: { hasUI: true, ui: { select: async () => undefined, notify() {} } },
+      review: {
+        queryBranch: async () => 'feature', queryHead: async () => head,
+        queryRepository: async () => ({ gitHost: 'github.com', repository: 'owner/repo' }),
+        queryPr: async () => ({ number: 42, state: 'OPEN', headRefName: 'feature', headRefOid: head,
+          headRepository: { nameWithOwner: 'owner/fork' }, baseRefName: 'main', url: 'https://github.com/owner/repo/pull/42' }),
+        headRetryDelaysMs: [0],
+      },
+    });
+    delete process.env.ENTERPRISE_MODE;
+    const cwd = app.repo('audited-push', wire('remote'));
+    const command = `git -C '${cwd}' push --force-with-lease=refs/heads/feature: -- 'https://github.com/${endpoint}.git' '${head}:refs/heads/feature'`;
+    const event = { toolCallId: 'audited-push', input: { command } };
+    await app.emit('tool_call', cwd, event);
+    await app.emit('tool_result', cwd, event);
+    assert.deepEqual(app.messages.map(({ customType, details }) => [customType, details?.prNumber, details?.head]),
+      qualifies ? [['pr-boundary-launch-plan', 42, head]] : []);
+  });
+}
+
+for (const [headRepository, endpoint, expected] of [
+  [{ nameWithOwner: 'owner/fork' }, 'owner/fork', true],
+  [{ nameWithOwner: 'owner/fork' }, 'owner/repo', false],
+  [null, 'owner/repo', false],
+]) {
+  test(`REQ-AGENT-036: Enterprise pinned endpoint ${endpoint} with ${headRepository?.nameWithOwner ?? 'missing head identity'}`, async t => {
+    const app = fixture(t, 'remote-candidate', 'owner/repo', { headRepository });
+    const cwd = app.repo('enterprise-pinned', wire('remote'));
+    const command = `git -C '${cwd}' push --force-with-lease=refs/heads/feature: -- 'https://github.com/${endpoint}.git' '${head}:refs/heads/feature'`;
+    const result = await app.boundary(cwd, command);
+    assert.deepEqual(result && [result.pullRequest, result.head], expected ? [42, head] : undefined);
+  });
+}
 
 for (const [reason, response] of [
   ['unavailable verdict', wire('unavailable')],

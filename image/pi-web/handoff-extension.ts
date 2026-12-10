@@ -443,7 +443,7 @@ export default function (pi: ExtensionAPI) {
 		// Direct tool results already persist. Nested calls have no transcript result.
 		if (terminal || context.sessionManager !== ctx?.sessionManager || event.toolName !== "ask_user_question"
 			|| !event.parentToolCallId || event.isError !== false) return;
-		const details = event.details as { cancelled?: unknown; answers?: unknown } | undefined;
+		const details = event.details as { cancelled?: unknown; answers?: unknown; codeflareDialogIds?: unknown } | undefined;
 		if (details?.cancelled !== false || !Array.isArray(details.answers)) return;
 		const answers = (details.answers as { question?: string; kind: string; selected?: unknown; answer?: unknown; automatic?: unknown }[]).flatMap(row => {
 			if (typeof row?.question !== "string" || !["option", "custom", "multi"].includes(row.kind)) return [];
@@ -455,7 +455,10 @@ export default function (pi: ExtensionAPI) {
 				...((selected.length || empty) && { selected }), ...(row.automatic === true && { automatic: true }) }] : [];
 		});
 		if (!answers.length) return;
-		try { pi.appendEntry("codeflare-questionnaire-result", { cancelled: false, answers }); }
+		const codeflareDialogIds = Array.isArray(details.codeflareDialogIds)
+			? details.codeflareDialogIds.filter((id): id is string => typeof id === "string" && /^[a-f0-9-]{36}$/.test(id)) : [];
+		try { pi.appendEntry("codeflare-questionnaire-result", { cancelled: false, answers,
+			...(codeflareDialogIds.length && { codeflareDialogIds }) }); }
 		catch { /* Display history must not interrupt the tool result. */ }
 	});
 	pi.on("session_tree", (_event, context) => updateTodo(context));

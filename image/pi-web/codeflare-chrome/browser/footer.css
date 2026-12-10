@@ -33,18 +33,27 @@
   background-color: #222;
 }
 
-/* Preserve the stock bottom anchor and give the left-hand menu its own gutter. */
+/* Preserve the bottom anchor and mirror it for user-side rows. */
 :host(chat-view) article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire)) .message-frame--corner > .message-frame-header {
   inset-inline: auto;
   left: 0;
 }
 
-:host(chat-view) article:is([data-speaker="user"], :has(formatted-text.codeflare-questionnaire)) .message-frame--corner > .message-frame-body {
+/* Keep the full inline measure; clear only the bottom corner occupied by the trigger. */
+:host-context(html[data-codeflare-vibe-events]) article:is([data-speaker="user"], [data-speaker="assistant"], :has(formatted-text.codeflare-questionnaire)) .message-frame--corner:has(> .message-frame-header > pi-message-actions-menu) {
+  padding-block-end: 28px;
+}
+
+:host-context(html:not([data-codeflare-vibe-events])) article[data-speaker="user"] .message-frame--corner > .message-frame-body {
   padding-left: 32px;
 }
 
-:host-context(html[data-codeflare-vibe-events]) article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire)) .message-frame--corner > .message-frame-body {
-  padding-right: 32px;
+:host-context(html[data-codeflare-vibe-events]) .ui-popup-trigger[aria-controls="actions"] {
+  background-color: rgb(from var(--pi-bg) r g b / 1);
+}
+
+:host-context(html[data-codeflare-vibe-events]) .ui-popup-trigger[aria-controls="actions"]:hover:not(:disabled) {
+  background-color: rgb(from color-mix(in srgb, var(--pi-bg), var(--pi-text) 8%) r g b / 1);
 }
 
 :host(chat-view) article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire)) {
@@ -207,6 +216,10 @@
 :host(chat-view) article.msg.system,
 :host(chat-view) section.group-msg.system {
   display: none;
+}
+
+:host(extension-dialog-card) .codeflare-question-text {
+  font-weight: 400;
 }
 
 /* Size long input questions against the actual Chat viewport, including keyboard resize. */

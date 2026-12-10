@@ -261,6 +261,7 @@ jobs:
               - 'host/__fixtures__/enterprise-pi-startup.mjs'
               - '.github/workflows/test.yml'
               - '.github/actions/install-deps/**'
+              - '.github/actions/prepare-pi-web/**'
               - 'package.json'
               - 'package-lock.json'
               - 'preseed/agents/pi/**'
@@ -640,6 +641,18 @@ jobs:
           artifact-name: backend-node-${{ matrix.slug }}
           pre-run: npm run pretest
           human-reporter: ${{ matrix.group != 'rest' && 'verbose' || 'dot' }}
+
+      # Use the shortest Node leg's headroom when both matrices are selected.
+      - name: Prepare locked Pi Web artifacts for Chromium
+        if: matrix.group == 'rest' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.pi == 'true')
+        uses: $/.github/actions/prepare-pi-web
+
+      - name: Verify SYSTEM rows and Vibe composer controls in Chromium
+        if: matrix.group == 'rest' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.pi == 'true')
+        run: &pi-web-chromium |
+          set -euo pipefail
+          CI_CHROMIUM_EXECUTABLE="$(command -v google-chrome)" \
+            node scripts/ci/smoke-pi-web-system-rows.mjs
 
   workflow-audit:
     name: Workflow audit
@@ -1174,21 +1187,10 @@ jobs:
         with:
           key-prefix: root
 
-      - name: Install lock-matched Pi dependencies and prepare Advisor
-        working-directory: preseed/agents/pi
-        run: |
-          npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
-          node ../../../scripts/patch-rpiv-host-peers.mjs node_modules
-          node ../../../scripts/patch-rpiv-advisor-picker.mjs node_modules/@juicesharp/rpiv-advisor
-
-      - name: Prepare the locked pi-web artifact
-        working-directory: image/pi-web
-        run: |
-          npm ci --omit=dev --omit=peer --no-audit --no-fund
-          if [ "$PI_WEB_LANE" = services ]; then node ../../scripts/ci/smoke-pi-web-candidate.mjs; fi
-          node prepare-client.mjs
-        env:
-          PI_WEB_LANE: ${{ matrix.lane }}
+      - name: Prepare locked Pi Web artifacts
+        uses: $/.github/actions/prepare-pi-web
+        with:
+          qualify-candidate: ${{ matrix.lane == 'services' }}
 
       - name: Qualify the locked Pi Web artifacts
         env:
@@ -1212,36 +1214,49 @@ jobs:
           node_modules/.bin/esbuild host/src/activity-tracker.ts host/src/pi-web-handoff.ts host/src/pi-web-proxy.ts \
             host/src/pi-web-runtime.ts host/src/pi-web-services.ts host/src/pi-web-transcript-handover.ts host/src/pi-web-attention-ingress.ts \
             --format=esm --target=es2022 --outdir="$host_dist"
-          docker run --rm --init --network=none --cap-drop=ALL --security-opt=no-new-privileges \
-            --env PI_OFFLINE=1 --env PI_SKIP_VERSION_CHECK=1 --env PI_WEB_LANE \
-            --mount "type=bind,src=$GITHUB_WORKSPACE/image/pi-web,dst=/qualification/pi-web,readonly" \
-            --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/agents/pi/node_modules,dst=/opt/codeflare/npm-tools/node_modules,readonly" \
-            --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/npm-tools/package.json,dst=/opt/codeflare/npm-tools/package.json,readonly" \
-            --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/agents/pi/extensions,dst=/opt/codeflare/pi-agent/extensions,readonly" \
-            --mount "type=bind,src=$GITHUB_WORKSPACE/scripts/ci,dst=/qualification/scripts/ci,readonly" \
-            --mount "type=bind,src=$GITHUB_WORKSPACE/entrypoint.sh,dst=/qualification/entrypoint.sh,readonly" \
-            --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/agents/pi/extensions/00-mcp-adapter-config.ts,dst=/qualification/00-mcp-adapter-config.ts,readonly" \
-            --mount "type=bind,src=$GITHUB_WORKSPACE/host/__fixtures__/pi-mcp-extension-server.mjs,dst=/qualification/pi-mcp-extension-server.mjs,readonly" \
-            --mount "type=bind,src=$GITHUB_WORKSPACE/image/pi-web/node_modules/ws,dst=/qualification/host/node_modules/ws,readonly" \
-            --mount "type=bind,src=$host_dist,dst=/qualification/host/dist,readonly" \
-            "$qualification_image" sh -euc '
-              # Exercise file preservation on the disposable container filesystem.
-              mkdir -p /opt/codeflare/pi-web
-              cp -R /qualification/pi-web/. /opt/codeflare/pi-web/
-              ln -s "$(readlink -f /opt/codeflare/npm-tools/node_modules/.bin/pi)" /usr/local/bin/pi
-              case "$PI_WEB_LANE" in
-                services) exec node /qualification/scripts/ci/smoke-pi-web-services.mjs ;;
-                handoff|handoff-retry) exec node /qualification/scripts/ci/smoke-pi-web-host-handoff.mjs "$PI_WEB_LANE" ;;
-                *) exit 1 ;;
-              esac
-            '
+          qualify() {
+            docker run --rm --init --network=none --cap-drop=ALL --security-opt=no-new-privileges \
+              --env PI_OFFLINE=1 --env PI_SKIP_VERSION_CHECK=1 --env PI_WEB_LANE --env "PI_WEB_PHASE=$1" \
+              --mount "type=bind,src=$GITHUB_WORKSPACE/image/pi-web,dst=/qualification/pi-web,readonly" \
+              --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/agents/pi/node_modules,dst=/opt/codeflare/npm-tools/node_modules,readonly" \
+              --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/npm-tools/package.json,dst=/opt/codeflare/npm-tools/package.json,readonly" \
+              --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/agents/pi/extensions,dst=/opt/codeflare/pi-agent/extensions,readonly" \
+              --mount "type=bind,src=$GITHUB_WORKSPACE/scripts/ci,dst=/qualification/scripts/ci,readonly" \
+              --mount "type=bind,src=$GITHUB_WORKSPACE/entrypoint.sh,dst=/qualification/entrypoint.sh,readonly" \
+              --mount "type=bind,src=$GITHUB_WORKSPACE/preseed/agents/pi/extensions/00-mcp-adapter-config.ts,dst=/qualification/00-mcp-adapter-config.ts,readonly" \
+              --mount "type=bind,src=$GITHUB_WORKSPACE/host/__fixtures__/pi-mcp-extension-server.mjs,dst=/qualification/pi-mcp-extension-server.mjs,readonly" \
+              --mount "type=bind,src=$GITHUB_WORKSPACE/image/pi-web/node_modules/ws,dst=/qualification/host/node_modules/ws,readonly" \
+              --mount "type=bind,src=$host_dist,dst=/qualification/host/dist,readonly" \
+              "$qualification_image" sh -euc '
+                # Exercise file preservation on the disposable container filesystem.
+                mkdir -p /opt/codeflare/pi-web
+                cp -R /qualification/pi-web/. /opt/codeflare/pi-web/
+                ln -s "$(readlink -f /opt/codeflare/npm-tools/node_modules/.bin/pi)" /usr/local/bin/pi
+                case "$PI_WEB_LANE" in
+                  services) exec node /qualification/scripts/ci/smoke-pi-web-services.mjs ;;
+                  handoff|handoff-retry) exec node /qualification/scripts/ci/smoke-pi-web-host-handoff.mjs "$PI_WEB_LANE" ${PI_WEB_PHASE:+"$PI_WEB_PHASE"} ;;
+                  *) exit 1 ;;
+                esac
+              '
+          }
+          if [[ "$PI_WEB_LANE" == handoff ]]; then
+            # These existing phases have independent homes and writers. Keep
+            # each in its own offline container and collect both exit statuses.
+            qualify primary &
+            primary=$!
+            qualify secondary &
+            secondary=$!
+            status=0
+            wait "$primary" || status=$?
+            wait "$secondary" || status=$?
+            exit "$status"
+          else
+            qualify ''
+          fi
 
       - name: Verify SYSTEM rows and Vibe composer controls in Chromium
-        if: matrix.lane == 'services'
-        run: |
-          set -euo pipefail
-          CI_CHROMIUM_EXECUTABLE="$(command -v google-chrome)" \
-            node scripts/ci/smoke-pi-web-system-rows.mjs
+        if: matrix.lane == 'services' && needs.changes.outputs.full != 'true' && needs.changes.outputs.backend != 'true'
+        run: *pi-web-chromium
 
       - name: Qualify the real stock MCP extension and public client
         if: matrix.lane == 'handoff-retry'
@@ -1260,7 +1275,9 @@ jobs:
         run: node scripts/ci/smoke-pi-web-handoff.mjs
 
       - name: Qualify the shipped Classic Pi launcher
-        if: matrix.lane == 'handoff-retry'
+        if: >-
+          (matrix.lane == 'services' && (needs.changes.outputs.full == 'true' || needs.changes.outputs.backend == 'true')) ||
+          (matrix.lane == 'handoff-retry' && needs.changes.outputs.full != 'true' && needs.changes.outputs.backend != 'true')
         run: |
           set -euo pipefail
           node_image=$(awk '$1 == "FROM" && NF == 2 && $2 ~ /^mirror[.]gcr[.]io\/library\/node:/ { print $2 }' Dockerfile)

@@ -17,9 +17,10 @@ import { listenForPiWebAttention } from '../../host/dist/pi-web-attention-ingres
 import { createPiWebTranscriptHandover, prepareNativeHandover } from '../../host/dist/pi-web-transcript-handover.js';
 import { PI_WEB_PORT } from '../../host/dist/pi-web-services.js';
 
-const [, , mode, ...extraArgs] = process.argv;
-assert.ok(extraArgs.length === 0 && (mode === undefined || mode === 'handoff' || mode === 'handoff-retry'),
-  'Usage: node smoke-pi-web-host-handoff.mjs [handoff|handoff-retry]');
+const [, , mode, phase, ...extraArgs] = process.argv;
+assert.ok(extraArgs.length === 0 && (mode === undefined || mode === 'handoff' || mode === 'handoff-retry')
+  && (phase === undefined || (mode === 'handoff' && (phase === 'primary' || phase === 'secondary'))),
+  'Usage: node smoke-pi-web-host-handoff.mjs [handoff [primary|secondary] | handoff-retry]');
 const retryOnly = mode === 'handoff-retry';
 
 const WebSocket = createRequire(new URL('../../host/dist/pi-web-proxy.js', import.meta.url))('ws');
@@ -2024,12 +2025,12 @@ export default function (pi) {
   }
 }
 
-if (!retryOnly) {
+if (!retryOnly && phase !== 'primary') {
   await verifyInitialCodePrompt(false);
   await verifyInitialCodePrompt(true);
 }
-await qualify(false);
-if (!retryOnly) {
+if (phase !== 'secondary') await qualify(false);
+if (!retryOnly && phase !== 'primary') {
   await qualify(true);
   await qualify(false, true);
 }

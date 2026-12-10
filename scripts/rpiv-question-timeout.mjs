@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 // Image-owned policy for the reviewed RPIV questionnaire; no SDK or UI replacement.
 export const QUESTIONNAIRE_TIMEOUT_MS = 300_000;
 
@@ -32,24 +34,37 @@ export async function withQuestionnaireDeadline(params, signal, run) {
       expire();
     }, QUESTIONNAIRE_TIMEOUT_MS);
   };
+  const answeredDialogs = [];
   const dialogs = ui => {
-    const wait = (method, args) => {
+    const wait = async (method, title, input) => {
       if (controller.signal.aborted) return Promise.resolve(undefined);
       start();
-      return ui[method](...args, { signal: controller.signal, timeout: Math.max(1, deadlineAt - Date.now()) });
+      const token = process.env.CODEFLARE_PI_WEB_DAEMON === '1' ? randomUUID() : undefined;
+      const answer = await ui[method](token ? `[cf-question:${token}]${title}` : title, input,
+        { signal: controller.signal, timeout: Math.max(1, deadlineAt - Date.now()) });
+      if (token && typeof answer === 'string') {
+        const reply = answer.trim();
+        // The RPC select always appends its custom-answer choice last.
+        const customChoice = method === 'select' && (answer === input.at(-1)
+          || (/^\d+\.?$/.test(reply) && parseInt(reply, 10) === input.length));
+        if (!customChoice && (reply || (method === 'input' && input === '1,3; custom answer'))) answeredDialogs.push(token);
+      }
+      return answer;
     };
-    return { select: (title, options) => wait('select', [title, options]),
-      input: (title, placeholder) => wait('input', [title, placeholder]) };
+    return { select: (title, options) => wait('select', title, options),
+      input: (title, placeholder) => wait('input', title, placeholder) };
   };
   try {
     const result = await run({ start, dialogs });
-    if (!expired) return result;
+    if (!expired) return answeredDialogs.length && result.details?.cancelled === false
+      ? { ...result, details: { ...result.details, codeflareDialogIds: answeredDialogs } } : result;
     const answers = defaultQuestionnaireAnswers(params.questions, result.details.answers);
     return {
       content: [{ type: 'text', text: 'Automatic questionnaire timeout after five minutes, not a user response or authorization. '
         + 'Kept completed answers and selected option 1 for unanswered questions.\n' + JSON.stringify(answers)
         + (result.details.globalNote ? `\nGlobal note: ${result.details.globalNote}` : '') }],
-      details: { ...result.details, answers, cancelled: false, automatic: true },
+      details: { ...result.details, answers, cancelled: false, automatic: true,
+        ...(answeredDialogs.length && { codeflareDialogIds: answeredDialogs }) },
     };
   } finally {
     clearTimeout(timer);

@@ -3,9 +3,10 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, matchesGlob } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { parse as parseYaml } from 'yaml';
 import { CHANGED_COVERAGE_LIMITS, evaluateChangedLineCoverage } from '../../scripts/ci/check-coverage-result.mjs';
 import { listFrontendTests, selectFrontendGroup } from '../../scripts/ci/select-weighted-frontend-tests.mjs';
@@ -128,12 +129,48 @@ describe('PR lane selection', () => {
     assert.equal(merge.with['expected-shards'], '3');
   });
 
-  it('invokes the Chromium smoke once on the Pi Web services lane', () => {
-    const { steps } = prChecks.jobs['pi-web'];
-    const commands = steps.flatMap(candidate => (candidate.run ?? '').split('\n')
-      .filter(line => /^\s*node\s+scripts\/ci\/smoke-pi-web-system-rows\.mjs\s*$/.test(line))
-      .map(() => candidate));
-    assert.deepEqual(commands.map(candidate => candidate.if), ["matrix.lane == 'services'"]);
+  it('routes one Chromium smoke to Node-rest on overlap and services on Pi-only runs', () => {
+    const browserSmoke = /\bnode\s+scripts\/ci\/smoke-pi-web-system-rows\.mjs\b/;
+    const filterStep = prChecks.jobs.changes.steps.find(candidate => candidate.id === 'filter');
+    const filters = parseYaml(filterStep.with.filters);
+    const actionOnly = '.github/actions/prepare-pi-web/action.yml';
+    const selects = lane => filters[lane].flat(Infinity).some(pattern => matchesGlob(actionOnly, pattern));
+    for (const [full, backend, pi, expected, label] of [
+      [true, false, false, ['backend-node-tests/rest']],
+      [false, true, true, ['backend-node-tests/rest']],
+      [false, false, true, ['pi-web/services']],
+      [false, true, false, []],
+      [false, false, false, []],
+      [false, selects('backend'), selects('pi'), ['backend-node-tests/rest'], actionOnly],
+    ]) {
+      const needs = { changes: { outputs: { full: String(full), backend: String(backend), pi: String(pi) } } };
+      const selected = [];
+      for (const [id, job] of Object.entries(prChecks.jobs)) {
+        const commands = (job.steps ?? []).filter(candidate => browserSmoke.test(candidate.run ?? ''));
+        if (!commands.length || !runInNewContext(job.if, { needs }, { timeout: 100 })) continue;
+        const matrix = job.strategy.matrix;
+        const legs = matrix.include ?? matrix.lane.map(lane => ({ lane }));
+        for (const leg of legs) {
+          for (const command of commands) {
+            if (runInNewContext(command.if, { needs, matrix: leg }, { timeout: 100 })) {
+              selected.push(`${id}/${leg.slug ?? leg.lane}`);
+            }
+          }
+        }
+      }
+      assert.deepEqual(selected, expected, label ?? JSON.stringify({ full, backend, pi }));
+      if (label === actionOnly) {
+        const piWeb = prChecks.jobs['pi-web'];
+        assert.ok(runInNewContext(piWeb.if, { needs }, { timeout: 100 }));
+        const lane = piWeb.strategy.matrix.lane.find(value => value === 'services');
+        assert.ok(lane, 'Pi Web qualification includes services');
+        const prepare = step(piWeb, 'Prepare locked Pi Web artifacts');
+        const evaluate = expression => runInNewContext(
+          expression.trim().replace(/^\$\{\{\s*(.*?)\s*\}\}$/s, '$1'), { needs, matrix: { lane } }, { timeout: 100 });
+        assert.ok(evaluate(prepare.if ?? 'true'), 'services runs preparation');
+        assert.equal(String(evaluate(prepare.with['qualify-candidate'])), 'true', 'services qualifies the candidate');
+      }
+    }
   });
 
   it('preserves failed artifacts and removes only duplicated coverage from a passed report', () => {

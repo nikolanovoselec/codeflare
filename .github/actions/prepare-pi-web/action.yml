@@ -1,0 +1,26 @@
+name: Prepare locked Pi Web artifacts
+description: Install and patch the lock-matched Pi and stock Pi Web fixtures.
+inputs:
+  qualify-candidate:
+    description: Run the offline client patch compatibility and drift check before patching.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Install lock-matched Pi dependencies and prepare Advisor
+      shell: bash
+      working-directory: preseed/agents/pi
+      run: |
+        npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
+        node ../../../scripts/patch-rpiv-host-peers.mjs node_modules
+        node ../../../scripts/patch-rpiv-advisor-picker.mjs node_modules/@juicesharp/rpiv-advisor
+
+    - name: Prepare the locked Pi Web client
+      shell: bash
+      working-directory: image/pi-web
+      env:
+        QUALIFY_CANDIDATE: ${{ inputs.qualify-candidate }}
+      run: |
+        npm ci --omit=dev --omit=peer --no-audit --no-fund
+        if [[ "$QUALIFY_CANDIDATE" == true ]]; then node ../../scripts/ci/smoke-pi-web-candidate.mjs; fi
+        node prepare-client.mjs
