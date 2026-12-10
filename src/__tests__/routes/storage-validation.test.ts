@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { PROTECTED_PATHS } from '../../lib/constants';
 import { validateKey, MAX_KEY_LENGTH } from '../../routes/storage/validation';
 
 describe('validateKey', () => {
@@ -35,6 +36,17 @@ describe('validateKey', () => {
     expect(() => validateKey('.ssh/id_rsa')).not.toThrow();
     expect(() => validateKey('.anthropic/key')).not.toThrow();
     expect(() => validateKey('workspace/.config/test')).not.toThrow();
+  });
+
+  it('rejects configured protected paths at the root and in nested keys', () => {
+    const index = PROTECTED_PATHS.push('private/') - 1;
+    try {
+      expect(() => validateKey('private/file.txt')).toThrow('Cannot access protected path: private/');
+      expect(() => validateKey('workspace/private/file.txt')).toThrow('Cannot access protected path: private/');
+      expect(validateKey('workspace/public/file.txt')).toBe('workspace/public/file.txt');
+    } finally {
+      PROTECTED_PATHS.splice(index, 1);
+    }
   });
 
   it('accepts valid keys', () => {

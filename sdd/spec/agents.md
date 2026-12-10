@@ -4410,6 +4410,7 @@ None.
 - AC2 governs the user-only, consume-on-use bypass sentinel.
 - The tuned managed wrapper is the only permitted local-test route; its modes and bounds do not vary with deployment resources.
 - Vitest runs one worker with serial tests, no watch, coverage, runtime installs, or arbitrary runner flags. Prefer the owning package’s contained runner, allowing a contained hoist for declared Vitest dependencies; otherwise use the fixed image bundle. `--node-suite` is root-only. <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::checkVitest -->
+- Only the image runner can supply an absent Cloudflare Vitest plugin, and only if the project declares both exact bundled versions. An installed plugin takes precedence; a broken entry is not replaced. <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::checkVitest --> <!-- @test: host/__tests__/safe-local-check-image.test.js (runs the storage validator in Workers with a declared image-bundled Vitest plugin) -->
 - Test tailing preserves the exit status on normal completion and returns `124` if output drain exceeds the deadline. <!-- @test: host/__tests__/safe-local-check.test.js (tails bounded test output without hiding a failing exit status) --> <!-- @test: host/__tests__/safe-local-check.test.js (bounds tail drain when a detached helper still holds the output pipe) -->
 - Managed local checks are supplemental preflight evidence; package test scripts, broad integration suites, type checks, dependency-graph analysis, builds, installs, servers and authoritative verification remain CI-only.
 
@@ -8402,7 +8403,7 @@ None.
 **Acceptance Criteria:**
 
 1. Browser IDE dependency installation uses pinned Node 22.21.1. <!-- @impl: Dockerfile::openvscode-agent-sidebar-dependencies --> <!-- @manual: Build the image to execute the version guard before dependency installation. -->
-2. Browser IDE compiler and assembly tooling uses pinned Node 26.13.1. <!-- @impl: Dockerfile::openvscode-agent-sidebar-builder --> <!-- @impl: Dockerfile::openvscode-official-claude-extension --> <!-- @impl: Dockerfile::openvscode-agent-inventories --> <!-- @manual: Build the image to execute all three tooling-stage version guards. -->
+2. Browser IDE compiler and assembly tooling uses pinned Node 26.15.0. <!-- @impl: Dockerfile::openvscode-agent-sidebar-builder --> <!-- @impl: Dockerfile::openvscode-official-claude-extension --> <!-- @impl: Dockerfile::openvscode-agent-inventories --> <!-- @manual: Build the image to execute all three tooling-stage version guards. -->
 3. Emitted Codeflare editor bundles target Node 22. Image construction probes packaged native Pi Chat on Node 22; complete-image smoke repeats that probe on the image’s Node runtime. <!-- @impl: Dockerfile::openvscode-agent-sidebar-builder --> <!-- @impl: scripts/ci/smoke-openvscode-sidebar-image.mjs::verifyPackagedNativeChat --> <!-- @manual: Compare the Node 22 artifact-probe and complete-image smoke receipts for the same image. -->
 
 **Constraints:** Embedded IDE dependency and artifact compatibility remain separate from the tooling host.

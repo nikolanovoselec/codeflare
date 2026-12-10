@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 
 const WRAPPER = '/codeflare/preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs';
@@ -168,4 +168,80 @@ it('runs an exact file with image-bundled Vitest and no repo installation', {
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
     assert.equal(readFileSync(receipt, 'utf8'), 'selected');
   }
+});
+
+it('runs the storage validator in Workers with a declared image-bundled Vitest plugin', {
+  skip: process.env.CODEFLARE_IMAGE_TEST !== '1',
+}, () => {
+  const root = mkdtempSync(join(tmpdir(), 'safe-local-image-workers-'));
+  try {
+    mkdirSync(join(root, '.git'));
+    for (const directory of ['src/lib', 'src/routes/storage', 'src/__tests__/routes']) {
+      mkdirSync(join(root, directory), { recursive: true });
+    }
+    const test = 'src/__tests__/routes/storage-validation.test.ts';
+    for (const file of [test, 'src/routes/storage/validation.ts', 'src/lib/constants.ts', 'src/lib/error-types.ts']) {
+      copyFileSync(join('/codeflare', file), join(root, file));
+    }
+    writeFileSync(join(root, 'vitest.config.ts'), `
+      import { cloudflareTest } from '@cloudflare/vitest-plugin';
+      import { defineConfig } from 'vitest/config';
+      export default defineConfig({
+        plugins: [cloudflareTest({ miniflare: {
+          compatibilityDate: '2026-02-05', bindings: { SMOKE_RUNTIME: 'workers' },
+        } })],
+        test: { setupFiles: ['./workers-setup.mjs'] },
+      });
+    `);
+    writeFileSync(join(root, 'workers-setup.mjs'), `
+      import { env } from 'cloudflare:workers';
+      if (env.SMOKE_RUNTIME !== 'workers') throw new Error('expected the Workers smoke binding');
+    `);
+    const plugin = '@cloudflare/vitest-plugin';
+    const pins = { vitest: '5.1.2', [plugin]: '1.6.1' };
+    const declare = (devDependencies) => writeFileSync(join(root, 'package.json'), JSON.stringify({
+      type: 'module', devDependencies,
+    }));
+    const run = () => spawnSync(process.execPath, [WRAPPER, 'vitest', test], { cwd: root, encoding: 'utf8' });
+    declare(pins);
+    const before = readdirSync(root).sort();
+    const result = run();
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    assert.deepEqual(readdirSync(root).sort(), before, 'no dependency install or repository cache');
+    for (const declarations of [
+      { vitest: pins.vitest },
+      { ...pins, [plugin]: '0.0.0' },
+      { [plugin]: pins[plugin] },
+      { ...pins, vitest: '0.0.0' },
+      { vitest: pins.vitest, ['__proto__']: { [plugin]: pins[plugin] } },
+      { [plugin]: pins[plugin], ['__proto__']: { vitest: pins.vitest } },
+    ]) {
+      declare(declarations);
+      const refused = run();
+      assert.notEqual(refused.status, 0, JSON.stringify(declarations));
+      assert.match(refused.stderr, /Cannot find package '@cloudflare\/vitest-plugin'/);
+      assert.deepEqual(readdirSync(root).sort(), before);
+    }
+    declare(pins);
+    const localPlugin = join(root, 'node_modules', plugin);
+    mkdirSync(dirname(localPlugin), { recursive: true });
+    symlinkSync(join(root, 'removed-plugin'), localPlugin);
+    const dangling = run();
+    assert.notEqual(dangling.status, 0, `${dangling.stdout}\n${dangling.stderr}`);
+    assert.match(dangling.stderr, /Cannot find package '@cloudflare\/vitest-plugin'/);
+    rmSync(localPlugin);
+    mkdirSync(localPlugin);
+    const manifest = join(localPlugin, 'package.json');
+    writeFileSync(manifest, JSON.stringify({ exports: './missing.mjs' }));
+    const broken = run();
+    assert.notEqual(broken.status, 0);
+    assert.match(broken.stderr, /vitest-plugin\/missing\.mjs/);
+    writeFileSync(manifest, JSON.stringify({ exports: './index.mjs' }));
+    writeFileSync(join(localPlugin, 'index.mjs'), `
+      export function cloudflareTest() { throw new Error('repository plugin selected'); }
+    `);
+    const preferred = run();
+    assert.notEqual(preferred.status, 0);
+    assert.match(preferred.stderr, /repository plugin selected/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

@@ -403,20 +403,58 @@ async function checkVitest(args, tail) {
   const localApi = await resolveApi(createRequire(manifestPath), root, owner, declared);
   const api = localApi ?? await resolveApi(createRequire(join(image, 'package.json')), image, image, false);
   if (!api) throw new Error('no repository-local or image-bundled Vitest is installed; no runtime download');
+  const cloudflareName = '@cloudflare/vitest-plugin';
+  const deps = dependencyMaps(manifest);
+  let bundledCloudflare = false;
+  if (!localApi && Object.hasOwn(deps, cloudflareName) && Object.hasOwn(deps, 'vitest')) {
+    const installed = async (name) => {
+      const content = await readFile(join(image, 'node_modules', name, 'package.json'), 'utf8').catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      return content && JSON.parse(content).version;
+    };
+    bundledCloudflare = deps[cloudflareName] === await installed(cloudflareName)
+      && deps.vitest === await installed('vitest');
+  }
   // Vitest CLI filters are substring matches. Select one exact physical file
   // and refuse ambiguous multi-project matches instead of running more tests.
   return runBounded(process.execPath, ['--input-type=module', '-e', `
-    const [url, file, config, bundled] = process.argv.slice(1);
+    const [url, file, config, bundled, cloudflarePlugin] = process.argv.slice(1);
     const { realpath } = await import('node:fs/promises');
     const { createVitest } = await import(url);
     const vite = {};
     if (bundled === 'yes') {
       // Make the same bundled Vitest exports visible to native config loading
       // and to Vite's test transform without attaching node_modules to the repo.
-      const { registerHooks } = await import('node:module');
+      const { findPackageJSON, registerHooks } = await import('node:module');
+      const { lstatSync } = await import('node:fs');
+      const { dirname, join } = await import('node:path');
+      const { fileURLToPath } = await import('node:url');
+      const pluginIsAbsent = (specifier, parentURL) => {
+        if (!parentURL?.startsWith('file:')) return false;
+        try { findPackageJSON(specifier, parentURL); }
+        catch (error) {
+          if (error.code !== 'ERR_MODULE_NOT_FOUND') return false;
+          // Node follows directory links. A dangling install still counts as present.
+          try {
+            for (let dir = dirname(fileURLToPath(parentURL)); ; dir = dirname(dir)) {
+              if (lstatSync(join(dir, 'node_modules', specifier), { throwIfNoEntry: false })) return false;
+              if (dir === dirname(dir)) return true;
+            }
+          } catch { return false; }
+        }
+        return false;
+      };
       registerHooks({ resolve(specifier, context, next) {
         if (specifier === 'vitest' || specifier.startsWith('vitest/')) {
           return next(specifier, { ...context, parentURL: url });
+        }
+        if (cloudflarePlugin && specifier === cloudflarePlugin) {
+          try { return next(specifier, context); }
+          catch (error) {
+            if (error.code !== 'ERR_MODULE_NOT_FOUND' || !pluginIsAbsent(specifier, context.parentURL)) throw error;
+            return next(specifier, { ...context, parentURL: url });
+          }
         }
         return next(specifier, context);
       } });
@@ -438,7 +476,8 @@ async function checkVitest(args, tail) {
       if (unhandledErrors.length || testModules.length !== 1 || testModules[0].state() !== 'passed'
         || [...testModules[0].children.allTests()].length === 0) process.exitCode = 1;
     } finally { await ctx.close(); }
-  `, pathToFileURL(api).href, file, nodeSuite ? join(root, configName) : '', localApi ? 'no' : 'yes'], managedTimeout(), tail);
+  `, pathToFileURL(api).href, file, nodeSuite ? join(root, configName) : '', localApi ? 'no' : 'yes',
+    bundledCloudflare ? cloudflareName : ''], managedTimeout(), tail);
 }
 
 async function main() {

@@ -12,11 +12,11 @@ import tarfile
 import tempfile
 import urllib.request
 
-# GitHub-verified signed tag 7172b5fb648701ec1d6f8c257954e16d35750714
-# resolves to commit e982ff36668f5130d94b4f70409babb3d964df42.
-VERSION = "1.76.0"
+# GitHub-verified signed tag 3f37f040b8c8eb13ec633489cf3a44ab60dca308
+# resolves to commit 90b51bb9bccc1df9ab0edb9524b30345315ab00b.
+VERSION = "1.76.1"
 ARCHIVE_URL = f"https://codeload.github.com/rclone/rclone/tar.gz/refs/tags/v{VERSION}"
-ARCHIVE_SHA256 = "8cb7e5d576fe9a3aef8b1a0785e2ffc6c1953f8ed109f42000b0b86718f6628b"
+ARCHIVE_SHA256 = "5fc4291ed3323bf39ea073b030b02afecf0b016d9e465b66d59f03781877cdaf"
 MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
 SOURCE_PATHS = (
     "VERSION",
