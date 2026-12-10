@@ -413,7 +413,7 @@ const createBooleanOptions = new Set([
 function isLiteralNoPushCreate(command: string, words: string[], executable: string, args: string[]): boolean {
   // The shared tokenizer discards quoting. Admit only literal direct invocations
   // so its option boundaries cannot be changed by later shell expansion.
-  const literalWords = /^[ \t]*(?:[\w.%+/@,:=\-]|'[^'\r\n]+'|"[^"$`\\\r\n]+")+(?:[ \t]+(?:[\w.%+/@,:=\-]|'[^'\r\n]+'|"[^"$`\\\r\n]+")+)*[ \t]*$/;
+  const literalWords = /^[ \t]*(?:[\w.%+/@,:=\-]|'[^'\r\n]*'|"[^"$`\\\r\n]*")+(?:[ \t]+(?:[\w.%+/@,:=\-]|'[^'\r\n]*'|"[^"$`\\\r\n]*")+)*[ \t]*$/;
   if (words[0] !== executable || !literalWords.test(command)) return false;
   for (let i = 2; i < args.length; i++) {
     const arg = args[i]!;
@@ -436,7 +436,7 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
   const invocations = shellInvocations(event, ctx.sessionManager.getCwd());
   const dedicated = `${handoverWorkflow} Use a dedicated push of one branch to a named remote: git push origin HEAD:refs/heads/<branch>.`;
   for (const invocation of invocations) {
-    for (const words of executableShellCommands(invocation.command)) {
+    for (const words of executableShellCommands(invocation.command, true)) {
       const token = shellCommandExecutable(words);
       if (!token) continue;
       const executable = basename(token);

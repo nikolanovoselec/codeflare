@@ -1489,7 +1489,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(app.sent[0]?.details?.requiredLanes).toEqual([]);
     expect(app.sent[0]?.content).toContain('No reviewer launch is required; start CI now.');
     expect(app.sent[0]?.content).not.toContain('JOINT TRIAGE');
-    expect(app.sent[0]?.content).not.toContain('FIX');
+    expect(app.sent[0]?.content).not.toContain('REMEDIATION');
   });
 
   it.each([
@@ -1583,7 +1583,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     if (scenario === 'changed head') {
       const originalMessages = ['pr-boundary-launch-plan', 'pr-boundary-triage-report'];
       expect(app.sent.map(message => message.customType)).toEqual(originalMessages);
-      expect(app.notices.at(-1)).toMatch(/FIX.+unavailable/i);
+      expect(app.notices.at(-1)).toMatch(/Remediation not sent:.+unavailable/i);
       changedHeadObserved = true;
       await app.emit('agent_settled');
       expect(app.sent.at(-1)?.content).toMatch(/superseded.*round is closed/i);
@@ -1601,7 +1601,7 @@ describe('Pi marker-or-dialog review ingress', () => {
       await app.emit('agent_settled');
       expect(readCompletion(input.identity, { root }).status).not.toBe('complete');
       expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan', 'pr-boundary-triage-report']);
-      expect(app.notices).toEqual(['Codeflare Review System Launched: PR #42', expect.stringMatching(/FIX.+(?:unavailable|changed|save)/i)]);
+      expect(app.notices).toEqual(['Codeflare Review System Launched: PR #42', expect.stringMatching(/Remediation not sent:.+(?:unavailable|changed|save)/i)]);
       settling = false;
       if (scenario === 'unwritable marker') rmSync(markerDirectory);
       await app.emit('agent_settled');

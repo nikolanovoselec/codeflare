@@ -78,7 +78,7 @@ exec '${gitBin}' "\${args[@]}"
     assert.match((await check(`${createRepo} ${flag}`, repo))?.reason ?? '', /without --push/);
   }
   assert.match((await check(`${createRepo} $options`, repo))?.reason ?? '', /without --push/);
-  for (const flag of ['', '--push=false', "--description '--push=TRUE'", "-d '--push'", '--description="A & B"', '-- --push']) {
+  for (const flag of ['', '--push=false', "--description ''", '-d ""', "--description '--push=TRUE'", "-d '--push'", '--description="A & B"', '-- --push']) {
     assert.notEqual((await check(`${createRepo} ${flag}`, repo))?.block, true);
   }
   assert.equal(git(remote, 'for-each-ref'), '');

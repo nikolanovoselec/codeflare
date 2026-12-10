@@ -403,7 +403,7 @@ For [OPS-049 AC4](../../sdd/spec/operations.md), inspect an existing attached Cl
 
 ### PR Exact-Head Monitoring
 
-[Preseed — Review completion prompt or FIX is missing](preseed.md#review-completion-prompt-or-fix-is-missing) owns session boundary eligibility, exact-head resolution and recovery, not this workflow lane. Retired checkpoint files are not a recovery mechanism.
+[Preseed — Review completion prompt or Remediation is missing](preseed.md#review-completion-prompt-or-fix-is-missing) owns session boundary eligibility, exact-head resolution and recovery, not this workflow lane. Retired checkpoint files are not a recovery mechanism.
 
 <a id="security-probes"></a>
 <a id="scheduled-security-probes"></a>
