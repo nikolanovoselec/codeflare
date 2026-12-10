@@ -810,6 +810,7 @@ try {
   }
   await verifyQuestionnaireEntrance();
   async function verifyManualAnswerHandoff() {
+    const url = location.href;
     const view = document.body.appendChild(document.createElement('chat-view'));
     view.style.cssText = 'width: 360px; height: 380px';
     const previewLabel = 'Candidate\\nwith details';
@@ -903,8 +904,33 @@ try {
       view.closedDialogs = [summary];
       const settled = await sample(beforeDismiss, -1, 'Dismissing a summary during handoff', active);
       if (active.playState !== 'idle' || settled >= summarized - 8) throw Error('Handoff must settle without the dismissed summary');
+
+      window.history.replaceState(null, '', '/api/pi-web/questionnaire-fixture/');
+      const managed = ${JSON.stringify(questionnaireDialogs).replaceAll('<', '\\u003c')};
+      view.onDismissClosedDialog = id => { view.closedDialogs = view.closedDialogs.filter(row => row.dialog.dialogId !== id); };
+      view.closedDialogs = [];
+      view.pendingDialogs = [managed.select];
+      await view.updateComplete;
+      await open().updateComplete;
+      const managedExpanded = scroller.scrollHeight;
+      view.closedDialogs = [{ dialog: managed.select, reason: 'answered', answer: managed.select.options.at(-1) }];
+      view.pendingDialogs = [];
+      await view.updateComplete;
+      if (scroller.querySelector('.closed-dialog-card') || view.closedDialogs.length) {
+        throw Error('The localized choice must retire before the follow-up input arrives');
+      }
+      const managedCollapsed = await sample(managedExpanded, -1, 'Closing localized managed choices');
+      view.pendingDialogs = [managed.custom];
+      await view.updateComplete;
+      const managedInputCard = open();
+      await managedInputCard.updateComplete;
+      const managedInput = managedInputCard.shadowRoot.querySelector('input[name="dialog-answer"]');
+      managedInput.focus({ preventScroll: true });
+      if (managedInputCard.shadowRoot.activeElement !== managedInput) throw Error('Localized custom answer must accept focus during the handoff');
+      await sample(managedCollapsed, 1, 'Opening localized managed answer');
     } finally {
       view.remove();
+      history.replaceState(null, '', url);
     }
   }
   await verifyManualAnswerHandoff();
