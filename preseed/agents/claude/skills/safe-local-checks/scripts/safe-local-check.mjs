@@ -419,7 +419,14 @@ async function checkVitest(args, tail) {
   // Vitest CLI filters are substring matches. Select one exact physical file
   // and refuse ambiguous multi-project matches instead of running more tests.
   // Do not force an input type: Miniflare's CommonJS eval worker inherits Node flags.
-  return runBounded(process.execPath, ['-e', `(async () => {
+  return runBounded(process.execPath, ['-e', `
+  // Pending promises do not keep Node alive. Require the run and cleanup to settle.
+  const unfinished = () => {
+    console.error('managed Vitest exited before the run or teardown completed');
+    process.exitCode ||= 1;
+  };
+  process.once('beforeExit', unfinished);
+  (async () => {
     const [url, file, config, bundled, cloudflarePlugin] = process.argv.slice(1);
     const { realpath } = await import('node:fs/promises');
     const { createVitest } = await import(url);
@@ -477,7 +484,8 @@ async function checkVitest(args, tail) {
       if (unhandledErrors.length || testModules.length !== 1 || testModules[0].state() !== 'passed'
         || [...testModules[0].children.allTests()].length === 0) process.exitCode = 1;
     } finally { await ctx.close(); }
-  })().catch(error => { console.error(error); process.exitCode = 1; });`,
+  })().catch(error => { console.error(error); process.exitCode = 1; })
+    .finally(() => process.removeListener('beforeExit', unfinished));`,
     pathToFileURL(api).href, file, nodeSuite ? join(root, configName) : '', localApi ? 'no' : 'yes',
     bundledCloudflare ? cloudflareName : ''], managedTimeout(), tail);
 }

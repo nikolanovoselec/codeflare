@@ -164,6 +164,39 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
     assert.equal(hoisted.stdout, 'selected test ran\n');
   });
 
+  it('fails when Vitest stops making progress before completion or teardown', () => {
+    const root = fixture('unused');
+    try {
+      const pkg = join(root, 'node_modules', 'vitest');
+      mkdirSync(pkg);
+      writeFileSync(join(pkg, 'package.json'), JSON.stringify({ type: 'module', exports: { './node': './node.js' } }));
+      writeFileSync(join(pkg, 'node.js'), `
+        import { resolve } from 'node:path';
+        const pending = () => {
+          console.log('pending ' + process.env.PENDING_PHASE);
+          return new Promise(() => {});
+        };
+        export function createVitest() {
+          return {
+            standalone: process.env.PENDING_PHASE === 'startup' ? pending : async () => {},
+            async globTestSpecifications() { return [{ moduleId: resolve('selected.test.ts') }]; },
+            async runTestSpecifications() {
+              return { unhandledErrors: [], testModules: [{ state: () => 'passed', children: { allTests: () => [{}] } }] };
+            },
+            close: process.env.PENDING_PHASE === 'teardown' ? pending : async () => {},
+          };
+        }
+      `);
+      writeFileSync(join(root, 'selected.test.ts'), '');
+      const outcomes = ['startup', 'teardown'].map(phase => {
+        const { status, signal, stdout } = run(root, ['vitest', 'selected.test.ts'], { PENDING_PHASE: phase });
+        assert.match(stdout, new RegExp(`pending ${phase}`));
+        return { phase, failed: Number.isInteger(status) && status !== 0 && status !== 124 && signal === null };
+      });
+      assert.deepEqual(outcomes, [{ phase: 'startup', failed: true }, { phase: 'teardown', failed: true }]);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
   it('refuses escaped and nonregular manifests for Vitest discovery', () => {
     const outside = fixture('unused');
     writeFileSync(join(outside, 'package.json'), '{}');
