@@ -39,8 +39,8 @@ RUN curl -fsSL https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o /tmp/go.tar.gz \
     && tar -C /usr/local -xzf /tmp/go.tar.gz && rm /tmp/go.tar.gz
 ENV PATH="/usr/local/go/bin:${PATH}" CGO_ENABLED=0 GOTOOLCHAIN=local
 WORKDIR /src/rclone
-RUN curl -fsSL https://codeload.github.com/rclone/rclone/tar.gz/refs/tags/v1.76.0 -o /tmp/rclone.tar.gz \
-    && echo "8cb7e5d576fe9a3aef8b1a0785e2ffc6c1953f8ed109f42000b0b86718f6628b  /tmp/rclone.tar.gz" | sha256sum -c - \
+RUN curl -fsSL https://codeload.github.com/rclone/rclone/tar.gz/refs/tags/v1.76.1 -o /tmp/rclone.tar.gz \
+    && echo "NEEDS_UPDATE_SEE_PR_BODY  /tmp/rclone.tar.gz" | sha256sum -c - \
     && tar --strip-components=1 -xzf /tmp/rclone.tar.gz && rm /tmp/rclone.tar.gz \
     && go mod edit -require=google.golang.org/grpc@v1.85.1 -require=github.com/klauspost/compress@v1.20.5 -require=golang.org/x/net@v0.62.0 \
     && go mod tidy
@@ -51,15 +51,15 @@ COPY scripts/ci/rclone-hermes-empty_test.go /tmp/rclone-hermes-empty_test.go
 # Only the CI server binary receives S3-compatible lexical pagination.
 # Restore upstream server code before building the shipped client.
 RUN mkdir -p /out \
-    && python3 /tmp/prepare-rclone-s3-fixture.py prepare /src/rclone 1.76.0 /tmp/rclone-pager.go \
+    && python3 /tmp/prepare-rclone-s3-fixture.py prepare /src/rclone 1.76.1 /tmp/rclone-pager.go \
     && go build -trimpath -o /out/rclone-unpatched . \
-    && python3 /tmp/prepare-rclone-s3-fixture.py restore /src/rclone 1.76.0 /tmp/rclone-pager.go \
-    && python3 /tmp/patch-rclone-bisync.py /src/rclone 1.76.0 \
+    && python3 /tmp/prepare-rclone-s3-fixture.py restore /src/rclone 1.76.1 /tmp/rclone-pager.go \
+    && python3 /tmp/patch-rclone-bisync.py /src/rclone 1.76.1 \
     && cp /tmp/rclone-bookkeeping_test.go cmd/bisync/codeflare_bookkeeping_test.go \
     && cp /tmp/rclone-hermes-empty_test.go backend/s3/codeflare_hermes_empty_test.go \
     && gofmt -w cmd/bisync/codeflare_bookkeeping_test.go backend/s3/codeflare_hermes_empty_test.go \
     && go test ./cmd/bisync ./backend/s3 -run '^TestCodeflare' -count=1 \
-    && go build -trimpath -ldflags '-s -w -X github.com/rclone/rclone/fs.Version=v1.76.0-codeflare-bisync1' -o /out/rclone . \
+    && go build -trimpath -ldflags '-s -w -X github.com/rclone/rclone/fs.Version=v1.76.1-codeflare-bisync1' -o /out/rclone . \
     && for binary in /out/rclone-unpatched /out/rclone; do \
          go version -m "$binary" | grep -E 'dep[[:space:]]+golang.org/x/net[[:space:]]+v0\.62\.0([[:space:]]|$)' || exit 1; \
        done
