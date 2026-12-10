@@ -547,7 +547,7 @@ function sendLaunchMessage(pi: ReviewPi, ctx: ReviewContext, input: LaunchMessag
     "Do not poll or retrieve in-flight results. Let native task notifications drive subsequent turns.",
   ].join("\n");
   if (input.reviewers.length > 0) {
-    order.push("JOINT TRIAGE", "FIX");
+    order.push("JOINT TRIAGE", "REMEDIATION");
     sections.push([
       `### ${sections.length + 1}. Triage before fixing`, "",
       input.ciEvent
@@ -565,7 +565,7 @@ function sendLaunchMessage(pi: ReviewPi, ctx: ReviewContext, input: LaunchMessag
       "- make the cheapest independent check of evidence, scope, and impact; reviewer severity or a blocked verdict is not proof",
       "- accept the smallest useful fix for a material issue or required evidence gap; defer valid low-impact findings when another review cycle costs more than the fix delivers",
       "- give a brief reason for the decision. If a material risk remains unverified, report the gap without submitting triage.", "",
-      "Make no file or Git changes in the triage turn. After submitting, end with no further tool calls. Wait for the separate FIX directive.",
+      "Make no file or Git changes in the triage turn. After submitting, end with no further tool calls. Wait for the separate Remediation directive.",
     ].join("\n"));
   }
   pi.sendMessage({
@@ -648,7 +648,7 @@ function fixFollowUp(round: ActiveRound, submission: TriageSubmission) {
   return {
     customType: "pr-boundary-fix-follow-up",
     content: [
-      "## PR boundary — apply accepted fixes", "", "**Phase:** FIX", "",
+      "## PR boundary — remediation", "", "**Phase:** Remediation", "",
       `- Head: \`${round.identity.head}\``,
       `- Scope: ${scopeSummary(round.pr, round.range)}`,
       "- Review completion: saved", "",
@@ -919,7 +919,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       const facts = roundFacts(ctx, round);
       if (!triageReady(round, facts)) return message("The required reviewer and exact-head CI evidence is no longer available.", true);
       round.submission = { toolUseId, rows, ciResult: round.ciEvent ? facts.ciResult : undefined };
-      return message("Triage submitted. End without further tool calls. Do not apply fixes until the separate FIX directive.");
+      return message("Triage submitted. End without further tool calls. Do not apply fixes until the separate Remediation directive.");
     },
   });
 
@@ -1283,7 +1283,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
     if (!published) return;
     const correction = {
       customType: "pr-boundary-triage-correction", display: true,
-      content: "The previous triage report is superseded. It cannot authorize FIX. " + (closed
+      content: "The previous triage report is superseded. It cannot authorize Remediation. " + (closed
         ? "This review round is closed because its identity changed or is no longer eligible."
         : "Submit joint triage again on the verified clean checkout."),
     };
@@ -1319,7 +1319,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
             ...(round.createdPr && { createdPrRevision: round.createdPr.revision ?? null }) });
         }
         pi.sendMessage({ customType: "pr-boundary-triage-correction", display: true,
-          content: `PR #${round.pr.number} CI monitor ended without a verified verdict. Retrieve the completed monitor result first. If none is recoverable, stay in this round and use step 2 of the original plan to replace only that monitor for ${round.identity.head}. No review completion or FIX was recorded.` }, { deliverAs: "followUp", triggerTurn: false });
+          content: `PR #${round.pr.number} CI monitor ended without a verified verdict. Retrieve the completed monitor result first. If none is recoverable, stay in this round and use step 2 of the original plan to replace only that monitor for ${round.identity.head}. No review completion or Remediation was recorded.` }, { deliverAs: "followUp", triggerTurn: false });
       }
     }
     const unresolvedLaunchIssues = facts.launchIssues.filter((issue) => issue.target === "ci-monitor"
@@ -1359,7 +1359,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (round.fixBlockedReason === reason) return;
       round.fixBlockedReason = reason;
       pi.appendEntry("pr-boundary-fix-blocked", { head: round.identity.head, boundaryToolUseId: round.boundaryToolUseId, reason });
-      ctx.ui?.notify(`PR #${round.pr.number} FIX not sent: ${reason}.`, "warning");
+      ctx.ui?.notify(`PR #${round.pr.number} Remediation not sent: ${reason}.`, "warning");
     };
     let refreshed = await refreshRound(ctx, round);
     if (!ownsRound(ctx, round)) return;

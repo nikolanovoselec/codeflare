@@ -419,7 +419,7 @@ These compatibility anchors resolve dated changelog references to retired review
 **Acceptance Criteria:**
 
 1. Continuations tell the agent to block once when waiting on PR reviewers or exact-head CI, then await a completion notification or a human reply. They tell it not to poll, relaunch work, or repeat status. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) -->
-2. A successful standalone block shows `loop: waiting: <reason>` and ends the current turn without another model reply. The loop still waits for the person or already-started work. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-302: blocking displays a short Loop notice with the reason) --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) --> <!-- @manual: documentation/lanes/container.md#agent-packaged-runtime-acceptance -->
+2. A successful standalone block shows `loop: waiting: <reason>` and ends the current turn without another model reply. The loop still waits for the person or already-started work; normal wake behavior is unchanged. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-302: blocking displays a short Loop notice with the reason) --> <!-- @test: host/__tests__/pi-todo-loop-default-pause.test.js (REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed sessions) --> <!-- @manual: documentation/lanes/container.md#agent-packaged-runtime-acceptance -->
 
 **Constraints:** The prompt guides the agent; it does not orchestrate or poll background jobs.
 
@@ -427,7 +427,7 @@ These compatibility anchors resolve dated changelog references to retired review
 
 **Dependencies:** [REQ-AGENT-111](#req-agent-111-native-todo-loop-workflow-in-pi-sessions)
 
-**Verification:** Automated: [Todo Loop runtime](../../host/__tests__/pi-todo-loop-default-pause.test.js)
+**Verification:** Automated: [Todo Loop runtime](../../host/__tests__/pi-todo-loop-default-pause.test.js); Manual: [Packaged runtime acceptance](../../documentation/lanes/container.md#agent-packaged-runtime-acceptance)
 
 **Status:** Implemented
 
@@ -2177,13 +2177,15 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 4. If isolated managed delivery would skip an applicable pre-push hook, refuse the push and leave the target ref unchanged. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::managedPushHandoverBlock --> <!-- @test: host/__tests__/pi-session-handover.test.js (REQ-AGENT-330: a managed first push waits for a committed handover decision) -->
 
+5. Allow managed GitHub repository creation only when it is determinably non-pushing. Refuse enabled or ambiguous push requests. <!-- @impl: preseed/agents/pi/extensions/codeflare-pi.ts::managedPushHandoverBlock --> <!-- @test: host/__tests__/pi-session-handover.test.js (REQ-AGENT-330: a managed first push waits for a committed handover decision) -->
+
 **Constraints:** Advanced Vibe and Pi Code, including Classic and Herdr. Managed pushes require a named remote resolving to `github.com` HTTPS; local destinations are refused without changing refs. Automatic trim admission and raw Git are unchanged. Preserve unrelated files and history.
 
 **Priority:** P1
 
 **Dependencies:** [REQ-MEM-028](memory.md#req-mem-028-pi-active-transcript-size-retention), [REQ-MEM-029](memory.md#req-mem-029-active-transcript-replacement-safety), [REQ-MEM-030](memory.md#req-mem-030-visible-agent-owned-transcript-maintenance)
 
-**Verification:** Manual: [Live consent and published blob](../../documentation/lanes/preseed.md#verify-git-session-handover-publication)
+**Verification:** Automated: [Offline managed push and handover](../../host/__tests__/pi-session-handover.test.js); Manual: [Live consent and published blob](../../documentation/lanes/preseed.md#verify-git-session-handover-publication)
 
 **Status:** Implemented
 

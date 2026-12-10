@@ -1887,6 +1887,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(app.markerAtFix).toEqual(['complete']);
     const fix = app.sent.at(-1)!;
     expect(fix.customType).toBe('pr-boundary-fix-follow-up');
+    expect(fix.content).toContain('**Phase:** Remediation');
     expect(fix.content).toContain('Narrow accepted correction');
     for (const text of ['Rewrite everything', 'Deferred correction', 'Rejected correction', 'CI_RESULT failure']) {
       expect(fix.content).not.toContain(text);

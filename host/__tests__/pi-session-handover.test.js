@@ -77,7 +77,8 @@ exec '${gitBin}' "\${args[@]}"
   for (const flag of ['--push', '--push=TRUE', '--push=invalid']) {
     assert.match((await check(`${createRepo} ${flag}`, repo))?.reason ?? '', /without --push/);
   }
-  for (const flag of ['', '--push=false']) {
+  assert.match((await check(`${createRepo} $options`, repo))?.reason ?? '', /without --push/);
+  for (const flag of ['', '--push=false', "--description '--push=TRUE'", "-d '--push'", '--description="A & B"', '-- --push']) {
     assert.notEqual((await check(`${createRepo} ${flag}`, repo))?.block, true);
   }
   assert.equal(git(remote, 'for-each-ref'), '');
@@ -150,6 +151,12 @@ exec '${gitBin}' "\${args[@]}"
   assert.notEqual((await check(command))?.block, true);
   git(repo, 'config', '--unset', 'core.hooksPath');
   rmSync(defaultHook);
+  const configPath = join(repo, '.git/config');
+  const configBytes = readFileSync(configPath);
+  appendFileSync(configPath, Buffer.concat([Buffer.from('\n[core]\n\thooksPath = fixture-'), Buffer.from([0xff]), Buffer.from('\n')]));
+  assert.equal((await check(command))?.block, true, 'an undecodable hook path must fail closed');
+  assert.equal(git(remote, 'for-each-ref'), '');
+  writeFileSync(configPath, configBytes);
 
   installHook(lateHook);
   assert.match((await check(command))?.reason ?? '', /pre-push hook/);

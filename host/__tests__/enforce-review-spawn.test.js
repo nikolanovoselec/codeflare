@@ -237,14 +237,14 @@ describe('Claude current-round completion enforcement', () => {
     assert.equal(after.stdout, '', 'the shared exact marker suppresses the separate clone’s startup prompt');
   });
 
-  it('writes marker immediately before separate FIX reminder after terminal triage', () => {
+  it('writes marker immediately before separate Remediation reminder after terminal triage', () => {
     for (const ciTextBlocks of [false, true]) {
       const fx = setup();
       start(fx);
       round(fx, { ciTextBlocks });
       const result = stop(fx);
       assert.equal(result.status, 2);
-      assert.match(result.stderr, /Review complete for repo:feature\. FIX:/);
+      assert.match(result.stderr, /Review complete for repo:feature\. Remediation:/);
       assert.equal(markerStatus(fx), 'complete');
     }
   });
@@ -324,13 +324,13 @@ describe('Claude current-round completion enforcement', () => {
     append(fx, { type: 'message', message: { role: 'assistant', content: [gap] } });
     const paused = stop(fx);
     assert.equal(paused.status, 0);
-    assert.doesNotMatch(paused.stderr, /FIX:/);
+    assert.doesNotMatch(paused.stderr, /Remediation:/);
     assert.notEqual(markerStatus(fx), 'complete');
 
     append(fx, triage());
     const completed = stop(fx);
     assert.equal(completed.status, 2);
-    assert.match(completed.stderr, /Review complete for repo:feature\. FIX:/);
+    assert.match(completed.stderr, /Review complete for repo:feature\. Remediation:/);
     assert.equal(markerStatus(fx), 'complete');
   });
 
@@ -363,7 +363,7 @@ describe('Claude current-round completion enforcement', () => {
         round(fx, { ciResult, formattedCi });
         const accepted = stop(fx);
         assert.equal(accepted.status, 2);
-        assert.match(accepted.stderr, /Review complete for repo:feature\. FIX:/);
+        assert.match(accepted.stderr, /Review complete for repo:feature\. Remediation:/);
         assert.doesNotMatch(accepted.stderr, /publish the canonical triage table/);
         assert.equal(markerStatus(fx), 'complete');
       }

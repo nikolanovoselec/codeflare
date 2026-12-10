@@ -1,6 +1,6 @@
 ---
 name: git-review-pipeline
-description: Execute an automatic-delivery or user-selected SDD exact-head review round with headless parallel reviewers, exact-head CI when planned, canonical triage, and separate FIX.
+description: Execute an automatic-delivery or user-selected SDD exact-head review round with headless parallel reviewers, exact-head CI when planned, canonical triage, and separate Remediation.
 version: 2.0.0
 ---
 
@@ -24,7 +24,7 @@ Run every emitted `run-review-lane.sh` Bash command unchanged and in the backgro
 
 When the directive includes CI, launch its exact background `ci-monitor` Agent immediately after reviewer calls. Do not wait first. End the turn after the final launch. Never poll or duplicate in-flight work.
 
-## Joint triage and FIX
+## Joint triage and Remediation
 
 Wait for every required headless lane and required exact-head CI result. Publish one tool-free canonical table after terminal evidence:
 
@@ -35,7 +35,7 @@ CI failure or timeout requires FINDING `Exact-head CI` and PROPOSED FIX `CI_RESU
 
 Use the cheapest independent check of evidence, scope, and impact. Judge validity separately from usefulness: accept the smallest material correction and defer valid low-impact findings when another review cycle costs more than the fix delivers. Briefly explain the decision. A severity label or blocked verdict is not proof. If a material risk remains unverified, report the gap without publishing the final triage table. Start that reply with "Review evidence gap:" followed by the missing evidence.
 
-Make no mutation in the triage turn. The Stop hook inspects only transcript bytes after the current SessionStart offset, revalidates the exact identity, writes completion, and emits the separate FIX reminder. Root applies accepted changes only in FIX.
+Make no mutation in the triage turn. The Stop hook inspects only transcript bytes after the current SessionStart offset, revalidates the exact identity, writes completion, and emits the separate Remediation reminder. Root applies accepted changes only in Remediation.
 
 Stopped or failed work advances the ephemeral offset and emits no missing-work directive. Reload clears active coordination. The next delivery emits a fresh plan; the next non-delivery exposure asks again and replans. Never read, write, migrate, or delete legacy `.git/sdd-review-*` state.
 

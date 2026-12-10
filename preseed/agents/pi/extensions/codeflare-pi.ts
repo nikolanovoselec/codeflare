@@ -362,8 +362,12 @@ const gitOid = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 const prePushHookCheck = String.raw`
 const { execFileSync } = require("node:child_process");
 const { accessSync, constants, statSync } = require("node:fs");
-const git = (...args) => execFileSync("git", args,
-  { encoding: "utf8", timeout: 2500, stdio: ["ignore", "pipe", "ignore"] }).replace(/\n$/, "");
+const git = (...args) => {
+  const bytes = execFileSync("git", args, { timeout: 2500, stdio: ["ignore", "pipe", "ignore"] });
+  const text = bytes.toString("utf8");
+  if (!Buffer.from(text, "utf8").equals(bytes)) process.exit(2);
+  return text.replace(/\n$/, "");
+};
 let hooks;
 try { hooks = git("config", "--path", "--get", "core.hooksPath"); }
 catch (error) {
@@ -397,6 +401,37 @@ function matchesPersistedTranscript(repo: string, file: string, blob: string, si
   } finally { closeSync(fd); }
 }
 
+const createValueOptions = new Set([
+  '--description', '-d', '--gitignore', '-g', '--homepage', '-h', '--license', '-l',
+  '--remote', '-r', '--source', '-s', '--team', '-t', '--template', '-p',
+]);
+const createBooleanOptions = new Set([
+  '--add-readme', '--clone', '-c', '--disable-issues', '--disable-wiki', '--include-all-branches',
+  '--internal', '--private', '--public', '--help',
+]);
+
+function isLiteralNoPushCreate(command: string, words: string[], executable: string, args: string[]): boolean {
+  // The shared tokenizer discards quoting. Admit only literal direct invocations
+  // so its option boundaries cannot be changed by later shell expansion.
+  const literalWords = /^[ \t]*(?:[\w.%+/@,:=\-]|'[^'\r\n]+'|"[^"$`\\\r\n]+")+(?:[ \t]+(?:[\w.%+/@,:=\-]|'[^'\r\n]+'|"[^"$`\\\r\n]+")+)*[ \t]*$/;
+  if (words[0] !== executable || !literalWords.test(command)) return false;
+  for (let i = 2; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === '--') return true;
+    if (!arg.startsWith('-')) continue;
+    const equal = arg.indexOf('=');
+    const name = equal === -1 ? arg : arg.slice(0, equal);
+    if (name === '--push') {
+      if (!/^--push=(?:0|f|F|false|False|FALSE)$/.test(arg)) return false;
+    } else if (createValueOptions.has(name)) {
+      if (equal === -1 && ++i >= args.length) return false;
+    } else if (!createBooleanOptions.has(name)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Promise<string | undefined> {
   const invocations = shellInvocations(event, ctx.sessionManager.getCwd());
   const dedicated = `${handoverWorkflow} Use a dedicated push of one branch to a named remote: git push origin HEAD:refs/heads/<branch>.`;
@@ -410,7 +445,7 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
       argv[words.indexOf(token)] = executable;
       const args = shellCommandArguments(argv, executable);
       if (executable === "gh" && args[0] === "repo" && args[1] === "create"
-          && args.some(arg => arg === "--push" || (arg.startsWith("--push=") && !/^--push=(?:0|f|F|false|False|FALSE)$/.test(arg)))) {
+          && !isLiteralNoPushCreate(invocation.command, words, token, args)) {
         return `Create the GitHub repository without --push. ${handoverWorkflow}`;
       }
       if (executable !== "git" || args[0] !== "push") continue;

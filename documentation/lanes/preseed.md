@@ -1728,6 +1728,8 @@ Read existing completed report/packet/launch evidence first. For an explicitly a
 
 Managed pushes accept named remotes resolving to `github.com` HTTPS. Local paths are refused because managed transfer cannot bind their effective ref and object stores. The [disposable Git test](../../host/__tests__/pi-session-handover.test.js) checks that local refusal changes no refs. Raw terminal Git is unchanged; this test does not qualify live acceptance.
 
+Create the repository separately from the managed push. Managed GitHub creation must be clearly non-pushing; omit `--push`.
+
 Use authorized disposable repositories and synthetic Advanced Pi root transcripts. In Ship, use an authorized private GitHub destination and approved live delivery. Before the first push to the empty remote, verify `capability` finds `pr-workflow` for “session handover delegation” and Ship offers the No-first prompt without requiring a PR. Choose No; the first remote ref must contain the committed disabled decision and no transcript.
 
 In a separate fresh repository, explicitly ask the agent to make the managed direct push before a decision exists. Verify it is stopped and then follows the same No-first prompt, commits No, and only then sends the code. Verify a later push reuses No. Local admission and local Git tests do not qualify either live prompt.
@@ -1742,7 +1744,9 @@ For a separate Ship first-push refusal case, use an authorized disposable remote
 
 Create an unauthorized transcript commit and delete it in a later commit. Confirm that disabled, enabled, and one-time pushes all refuse to send it, even when the final tree contains only the authorized file or no transcript diff. Repeat after a failed push. Use a disposable target whose tip predates the unauthorized commit, with a stale local tracking tip that already contains it. The wrong range would miss the blob. Confirm refusal leaves the actual target ref unchanged.
 
-The [offline handover fixture](../../host/__tests__/pi-session-handover.test.js) verifies that source and remote changes do not redirect delivery, and that stale or non-fast-forward attempts leave the target unchanged. It also checks that managed delivery refuses rather than skips an applicable pre-push hook, leaving the target unchanged. For disposable live acceptance, record the audited commit and exact target ref before transfer and verify that ref resolves to the audited commit after success. Attempt a non-fast-forward update separately and confirm the exact target ref remains unchanged. Offline evidence does not substitute for these live checks.
+The [offline handover fixture](../../host/__tests__/pi-session-handover.test.js) verifies that source and remote changes do not redirect delivery, and that stale or non-fast-forward attempts leave the target unchanged. It also checks that an applicable hook at final admission or just before isolated transfer causes refusal and leaves the target unchanged.
+
+For disposable live acceptance, record the audited commit and exact target ref before transfer and verify that ref resolves to the audited commit after success. Attempt a non-fast-forward update separately and confirm the exact target ref remains unchanged. Offline evidence does not substitute for these live checks.
 
 For successful pushes, verify the original filename and staged size no greater than 25,000,000 bytes. After verified stock trim or an already-compliant result, compare the staged blob byte-for-byte with the authorized persisted root JSONL. Read the actual remote ref and verify it contains exactly one tracked transcript at the approved original name and exact staged blob ID. Run these checks both with publication enabled and with authorized one-time inclusion; confirm the latter leaves the remote setting disabled.
 

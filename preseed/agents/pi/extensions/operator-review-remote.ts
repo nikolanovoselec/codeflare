@@ -160,7 +160,7 @@ export function registerOperatorReviewRemote(pi: ReviewPi, dependencies: Depende
           + (result.omittedFindings ? `\n${result.omittedFindings} additional finding(s) omitted by the bounded projection; no clearance.` : '')
           + (active.ciRequired === false ? '\nTriage these findings, ' : '\nTriage these together with CI, ')
           + 'present accepted/rejected findings with reasons, '
-          + 'then enter a separate FIX phase for accepted work. Rejected findings remain unresolved '
+          + 'then enter a separate Remediation phase for accepted work. Rejected findings remain unresolved '
           + 'until independently reassessed in the next Review round.' }, { triggerTurn: true });
       if (timer) { clearTimeout(timer); timer = undefined; }
     } finally { checking = false; }
@@ -367,7 +367,7 @@ export function registerOperatorReviewRemote(pi: ReviewPi, dependencies: Depende
       artifactDigest: report.details.artifactDigest, round: report.details.round });
     pi.sendMessage({ customType: 'pr-boundary-fix-follow-up', display: true,
       content: (active.ciRequired === false ? 'Joint protected Review triage is recorded. '
-        : 'Joint protected Review and exact-head CI triage is recorded. ') + 'In a separate FIX phase, '
+        : 'Joint protected Review and exact-head CI triage is recorded. ') + 'In a separate Remediation phase, '
         + 'apply only accepted minimal corrections; do not mark this remote Review complete or '
         + 'resolve rejected findings without independent next-round reassessment.' },
     { triggerTurn: true, deliverAs: 'followUp' });

@@ -227,7 +227,7 @@ NODE
 ) || exit 0
 STATE=$(printf '%s' "$ANALYSIS" | jq -r '.state // "none"' 2>/dev/null)
 if [ "$STATE" = "awaiting-triage" ]; then
-  printf '%s\n' 'Review evidence is terminal. Before FIX, publish the canonical triage table with columns FINDING, VALIDITY, PROPOSED FIX, PROPORTIONALITY, and MINIMAL DECISION. Verify evidence and scope, judge each finding separately from its proposed fix, reject unsupported or overengineered proposals, prefer the smallest correction reusing existing machinery, make the cheapest independent check, defer valid low-impact findings when another review cycle costs more than the fix delivers. Briefly justify the decision. If a material risk remains unverified, report the gap without publishing the final triage table. Start that reply with "Review evidence gap:" followed by the missing evidence. Reviewer severity or a blocked verdict is not proof. Make no mutation and end the turn.' >&2
+  printf '%s\n' 'Review evidence is terminal. Before Remediation, publish the canonical triage table with columns FINDING, VALIDITY, PROPOSED FIX, PROPORTIONALITY, and MINIMAL DECISION. Verify evidence and scope, judge each finding separately from its proposed fix, reject unsupported or overengineered proposals, prefer the smallest correction reusing existing machinery, make the cheapest independent check, defer valid low-impact findings when another review cycle costs more than the fix delivers. Briefly justify the decision. If a material risk remains unverified, report the gap without publishing the final triage table. Start that reply with "Review evidence gap:" followed by the missing evidence. Reviewer severity or a blocked verdict is not proof. Make no mutation and end the turn.' >&2
   exit 2
 fi
 if [ "$STATE" = "failed" ]; then
@@ -240,5 +240,5 @@ node "$STATE_HELPER" mark --cwd "$REPO" >/dev/null 2>&1 || exit 0
 VERIFY=$(node "$STATE_HELPER" status --cwd "$REPO" 2>/dev/null) || exit 0
 [ "$(printf '%s' "$VERIFY" | jq -r '.completion.status // "missing"' 2>/dev/null)" = "complete" ] || exit 0
 
-printf '%s\n' "Review complete for ${REPOSITORY##*/}:$(printf '%s' "$STATUS" | jq -r '.identity.branch'). FIX: apply only accepted minimal decisions from canonical triage; do not relaunch completed review." >&2
+printf '%s\n' "Review complete for ${REPOSITORY##*/}:$(printf '%s' "$STATUS" | jq -r '.identity.branch'). Remediation: apply only accepted minimal decisions from canonical triage; do not relaunch completed review." >&2
 exit 2
