@@ -202,7 +202,8 @@ it('runs the storage validator in Workers with a declared image-bundled Vitest p
     const declare = (devDependencies) => writeFileSync(join(root, 'package.json'), JSON.stringify({
       type: 'module', devDependencies,
     }));
-    const run = () => spawnSync(process.execPath, [WRAPPER, 'vitest', test], { cwd: root, encoding: 'utf8' });
+    const bakedWrapper = '/opt/codeflare/agent-seed-bake/default/.claude/skills/safe-local-checks/scripts/safe-local-check.mjs';
+    const run = () => spawnSync(process.execPath, [bakedWrapper, 'vitest', test], { cwd: root, encoding: 'utf8' });
     declare(pins);
     const before = readdirSync(root).sort();
     const result = run();
