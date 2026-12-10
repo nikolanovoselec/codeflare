@@ -1711,7 +1711,7 @@ const server = createServer(async (req, res) => {
   }
   if (req.url === '/') {
     fixtureLoads++;
-    res.setHeader('content-type', 'text/html');
+    res.setHeader('content-type', 'text/html; charset=utf-8');
     res.end(fixture);
     return;
   }
@@ -3226,6 +3226,14 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     const firstRequest = startupEvents.length;
     let openSocket;
     allowTriageJoin = new Promise(resolve => { openSocket = resolve; });
+    const waitForSocketCatchUp = async (label, requestOffset, previousSocket) => {
+      await until(label + ' subscribes to live events', () => [...triageSockets.clients], sockets =>
+        sockets.length === 1 && sockets[0] !== previousSocket && sockets[0].readyState === sockets[0].OPEN);
+      // Do not publish into the race between the initial and socket-join snapshots.
+      await until(label + ' completes its socket-join snapshot', () => startupEvents.slice(requestOffset)
+        .filter(event => event.finished && event.pathname.endsWith(`/${bound}/transcript-snapshot`)).length,
+        count => count >= 2);
+    };
     try {
       await reload();
       const tableVisible = () => page(`(() => {
@@ -3254,12 +3262,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         } finally { card.remove(); }
       })()`), { text: '[Draft] Choose a color?', weight: '650', first: '1. Blue (Recommended)' });
       openSocket();
-      await until('the fresh Chat subscribes to live events', () => triageSockets.clients.size, size => size === 1);
-      // The stock client catches up after socket open; don't publish into the
-      // initial snapshot race. Wait for its post-open transcript refresh too.
-      await until('Chat completes its socket-join snapshot', () => startupEvents.slice(firstRequest)
-        .filter(event => event.finished && event.pathname.endsWith(`/${bound}/transcript-snapshot`)).length,
-        count => count >= 2);
+      await waitForSocketCatchUp('Fresh Chat', firstRequest);
       const load = (await state()).loadedAt;
       const frame = { type: 'message.append', message: triageReport, seq: 1 };
       reviewTriageSaved = true;
@@ -3391,6 +3394,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       }
       await until('direct replay stays singular and the nested summary uses the user theme live', verifyQuestionnaireUserTheme, Boolean);
       assert.equal(reportSnapshots, 0, 'the live result was not supplied by a snapshot');
+      const [previousSocket] = triageSockets.clients;
+      const reloadRequest = startupEvents.length;
       await reload();
       await applyFixtureGraphite(page);
       await until('questionnaires retain the user theme once each after reload', verifyQuestionnaireUserTheme, Boolean);
@@ -3419,6 +3424,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         });
       })()`), Boolean);
       await until('the committed triage report renders once after reconnect', tableVisible, view => view?.ready && view.reports === 1 && view.hasDecision);
+      await waitForSocketCatchUp('Reloaded Chat', reloadRequest, previousSocket);
       // Pass the producer/store records through the actual live event decoder.
       const openCard = `(${dialogs}).querySelector('.open-dialog-card')?.shadowRoot`;
       let seq = 10;
