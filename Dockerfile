@@ -984,13 +984,15 @@ COPY scripts/merge-pi-mcp-portals.mjs /opt/codeflare/merge-pi-mcp-portals.mjs
 #   misses (including dependencies) in a second fresh Pi process. Native JS uses
 #   Node's compile cache; require its native-import trace, not a JITI artifact.
 #   Verify exact local path hashes before deleting the temporary warm home.
+# - Context-mode is warmed explicitly. Leave its managed adapter disabled in
+#   this build-only profile so it does not register the same tools twice.
 # - An empty build-only store exercises the admitted Hermes import through its
 #   managed adapter, not as a second top-level extension.
 COPY --chmod=0444 image/pi-web/handoff-extension.ts image/pi-web/enterprise-pi-startup.ts image/pi-web/classic-session-state.mjs /opt/codeflare/pi-web/
 RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent && \
     ln -s /opt/codeflare/pi-agent/npm /home/user/.pi/agent/npm && \
     cp -r /opt/codeflare/pi-agent/extensions /home/user/.pi/agent/extensions && \
-    PI_WARM_PACKAGES="$(node -e 'const d=require("/opt/codeflare/pi-agent/npm/package.json").dependencies;process.stdout.write(JSON.stringify({packages:Object.entries(d).map(([n,v])=>n==="pi-open-tui"?{source:`npm:${n}@${v}`,extensions:[]}:`npm:${n}@${v}`)}))')" && \
+    PI_WARM_PACKAGES="$(node -e 'const d=require("/opt/codeflare/pi-agent/npm/package.json").dependencies;process.stdout.write(JSON.stringify({packages:Object.entries(d).map(([n,v])=>{const source=`npm:${n}@${v}`;if(n==="context-mode")return {source,extensions:[],skills:[]};if(n==="pi-open-tui")return {source,extensions:[]};return source;})}))')" && \
     printf '%s' "$PI_WARM_PACKAGES" > /home/user/.pi/agent/settings.json && \
     todo_loop_source="/opt/codeflare/pi-agent/npm/node_modules/@dumbmice/pi-todo-loop/src/index.ts" && \
     goal_source="/opt/codeflare/pi-agent/npm/node_modules/@narumitw/pi-goal/src/index.ts" && \
