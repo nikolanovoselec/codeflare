@@ -267,7 +267,7 @@ export function latestAncestorCompletion(identity, repo, options = {}) {
     .find((marker) => isAncestor(marker.head, normalized.head, repo));
 }
 
-function publish(path, contents, now) {
+function publish(path, contents, now, verifyIdentity) {
   if (!safeDirectory(dirname(path), true)) throw new Error("Unsafe review completion directory");
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   if (!safeDirectory(dirname(path))) throw new Error("Unsafe review completion directory");
@@ -275,6 +275,13 @@ function publish(path, contents, now) {
   const temporary = join(dirname(path), `.tmp-${process.pid}-${randomUUID()}`);
   try {
     writeFileSync(temporary, contents, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    // Bound Stop writes must pass verification before the canonical link exists.
+    if (verifyIdentity) {
+      verifyIdentity();
+      if (!safeDirectory(dirname(path)) || !regularFile(temporary) || readFileSync(temporary, 'utf8') !== contents) {
+        throw new Error('Could not verify staged review completion');
+      }
+    }
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         linkSync(temporary, path);
@@ -296,9 +303,16 @@ export function writeCompletion(identity, options = {}) {
   const normalized = normalizedIdentity(identity);
   if (!normalized) throw new Error('Invalid review identity');
   const now = (options.now ?? (() => new Date()))();
-  if (readCompletion(normalized, options).status === 'complete') return { written: false };
+  const path = completionPath(normalized, options.root);
+  const hasExactMarker = () => sameIdentity(markerFrom(path, now), normalized);
+  if (options.verifyIdentity ? hasExactMarker() : readCompletion(normalized, options).status === 'complete') {
+    options.verifyIdentity?.();
+    if (options.verifyIdentity && !hasExactMarker()) throw new Error('Could not verify existing review completion');
+    return { written: false };
+  }
   const marker = { version: VERSION, ...normalized, reviewedAt: now.toISOString() };
-  const written = publish(completionPath(normalized, options.root), `${JSON.stringify(marker)}\n`, now);
+  const written = publish(path, `${JSON.stringify(marker)}\n`, now, options.verifyIdentity);
+  if (options.verifyIdentity && !written && !hasExactMarker()) throw new Error('Could not verify existing review completion');
   pruneBranch(branchDirectory(normalized, options.root), now, stateRoot(options.root));
   return { written };
 }
@@ -374,7 +388,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         localHead: candidate.localHead,
       })}\n`);
     } else if (command === 'mark') {
-      const result = writeCompletion(candidate.identity);
+      const verifyIdentity = bound ? () => {
+        const live = resolveReviewCandidate(cwd);
+        if (!live?.eligible || !sameIdentity(live.identity, expected)) {
+          throw new Error('Review identity changed before acknowledgement');
+        }
+      } : undefined;
+      const result = writeCompletion(candidate.identity, { verifyIdentity });
       process.stdout.write(`${JSON.stringify({ eligible: true, identity: candidate.identity, ...result })}\n`);
     } else {
       const completion = readCompletion(candidate.identity);

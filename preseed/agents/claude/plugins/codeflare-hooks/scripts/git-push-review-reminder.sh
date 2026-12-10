@@ -220,7 +220,7 @@ else
 Do not reuse prior results:
 $LANE_COMMANDS
 $CI_DIRECTIVE
-Issue all required reviewer calls together. Each command is background. After final launch, end turn. Wait for all required reviewers and exact-head CI to reach terminal evidence, then publish exactly one canonical triage table:
+Issue all required reviewer calls together. Each command is background. After final launch, end turn. Wait for terminal evidence from all required reviewers and from exact-head CI when the plan requires it, then publish exactly one canonical triage table:
 | FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |
 |---|---|---|---|---|
 CI failure or timeout uses FINDING Exact-head CI and PROPOSED FIX CI_RESULT failure or CI_RESULT timeout.
@@ -233,7 +233,7 @@ For every finding:
 - make the cheapest independent check of evidence, scope, and impact; reviewer severity or a blocked verdict is not proof
 - accept the smallest useful fix for a material issue or required evidence gap; defer valid low-impact findings when another review cycle costs more than the fix delivers
 - give a brief reason for the decision. If a material risk remains unverified, report the gap without publishing the final triage table. Start that reply with "Review evidence gap:" followed by the missing evidence.
-Make no mutations in triage turn. Stop hook revalidates identity, writes completion, then emits separate Remediation reminder regardless of whether terminal CI succeeded, failed, or timed out.
+Make no mutations in triage turn. Stop hook revalidates identity, writes completion, then emits a separate Remediation reminder. When CI is required, success, failure, and timeout all count as terminal evidence.
 EOF
   )
 fi

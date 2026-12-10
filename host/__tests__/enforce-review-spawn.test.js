@@ -257,17 +257,19 @@ describe('Claude current-round completion enforcement', () => {
   });
 
   it('REQ-AGENT-244 AC2: does not acknowledge a different PR during Claude Stop', () => {
-    const fx = setup();
-    start(fx);
-    round(fx);
-    const counter = join(fx.home, 'pr-lookups');
-    writeFileSync(counter, '');
-    const result = stop({ ...fx, env: { ...fx.env, PR_IDENTITY_FIXTURE: counter, PR_CHANGE_AFTER: '1' } });
-    assert.equal(result.status, 0);
-    assert.doesNotMatch(result.stderr, /Remediation:/);
-    assert.equal(markerStatus(fx), 'missing');
-    writeFileSync(counter, '\n');
-    assert.equal(markerStatus({ ...fx, env: { ...fx.env, PR_IDENTITY_FIXTURE: counter, PR_CHANGE_AFTER: '1' } }), 'missing');
+    for (const changeAfter of ['1', '2']) {
+      const fx = setup();
+      start(fx);
+      round(fx);
+      const counter = join(fx.home, 'pr-lookups');
+      writeFileSync(counter, '');
+      const drifting = { ...fx, env: { ...fx.env, PR_IDENTITY_FIXTURE: counter, PR_CHANGE_AFTER: changeAfter } };
+      const result = stop(drifting);
+      assert.equal(result.status, 0);
+      assert.doesNotMatch(result.stderr, /Remediation:/);
+      assert.equal(markerStatus(fx), 'missing');
+      assert.equal(markerStatus(drifting), 'missing');
+    }
   });
 
   it('REQ-AGENT-170 AC1: requires structured successful background CI launch and its exact terminal identity', () => {
