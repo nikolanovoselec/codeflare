@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { withQuestionnaireDeadline } from '../../scripts/rpiv-question-timeout.mjs';
+import { questionnaireDisplay, withQuestionnaireDeadline } from '../../scripts/rpiv-question-timeout.mjs';
 
 const extensionUrl = new URL('../../image/pi-web/handoff-extension.ts', import.meta.url);
 // Exercise the real extension against Pi's public extension boundary without a TUI or installed image.
@@ -190,11 +190,22 @@ test('REQ-AGENT-297: nested questionnaire records only the final submitted answe
     ids.push(match[1]);
   };
   const { details } = await withQuestionnaireDeadline({}, undefined, async deadline => {
+    const option = '1. A — B (rEcOmMeNdEd) — Keep [draft] (private).';
     const ui = deadline.dialogs({
-      select: async (title, options) => { tagged(title, 'Choose a name?'); return options.at(-1); },
+      select: async (title, options) => {
+        const match = /^\[cf-question:([a-f0-9-]{36});(\d+),(\d+),(\d+),0\](.*)$/.exec(title);
+        assert.equal(match?.[5], '[Name] [Draft] Choose a name?');
+        assert.equal(match[5].slice(Number(match[2])), '[Draft] Choose a name?');
+        const start = Number(match[3]), end = start + Number(match[4]);
+        assert.equal(options[0], option);
+        assert.equal(option.slice(0, start) + option.slice(end), '1. A — B — Keep [draft] (private).');
+        ids.push(match[1]);
+        return options.at(-1);
+      },
       input: async title => { tagged(title, 'Type your answer:'); return 'Final name'; },
     });
-    await ui.select('Choose a name?', ['1. Default', '2. Type something.']);
+    await ui.select('[Name] [Draft] Choose a name?', [option, '2. Type something.'],
+      questionnaireDisplay(7, 'A — B (rEcOmMeNdEd)'));
     await ui.input('Type your answer:', '');
     return { details: { cancelled: false, answers } };
   });

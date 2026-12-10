@@ -120,7 +120,7 @@ const AppearanceSection: Component<AppearanceSectionProps> = (props) => {
       <Show when={props.splashCursorPreference} keyed>{preference => (
         <section class="settings-section">
           <div class="setting-row setting-row--clickable" onClick={(e) => {
-            if (!(e.target as HTMLElement).closest('.toggle')) preference.setEnabled(!preference.enabled());
+            if (!(e.target as HTMLElement).closest('.toggle, label')) preference.setEnabled(!preference.enabled());
           }}>
             <label class="type-label" for="settings-splash-cursor">Show pointer splash animation</label>
             <button

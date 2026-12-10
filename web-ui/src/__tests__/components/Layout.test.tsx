@@ -2404,7 +2404,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       const on = await open();
       expect(on).toHaveAttribute('aria-checked', 'true');
       expect(screen.getByTestId('splash-cursor')).toBeInTheDocument();
-      fireEvent.click(on);
+      screen.getByText('Show pointer splash animation').click();
       expect(on).toHaveAttribute('aria-checked', 'false');
       expect(screen.queryByTestId('splash-cursor')).not.toBeInTheDocument();
       expect(document.cookie).toContain('codeflare-splash-cursor=off');

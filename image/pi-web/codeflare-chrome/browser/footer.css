@@ -47,22 +47,24 @@
 :host-context(html[data-codeflare-vibe-events]) .ui-popup-trigger[aria-controls="actions"],
 :host-context(html[data-codeflare-vibe-events]) .ui-popup-trigger[aria-controls="actions"]:hover:not(:disabled) {
   position: relative;
+  isolation: isolate;
   background: transparent;
 }
 
-:host-context(html[data-codeflare-vibe-events]) .ui-popup-trigger[aria-controls="actions"] > span {
+:host-context(html[data-codeflare-vibe-events]) .ui-popup-trigger[aria-controls="actions"]::before {
+  content: "";
   position: absolute;
   inset-inline: 0;
-  inset-block-end: 0;
-  display: grid;
-  place-items: center;
+  inset-block-start: 50%;
+  translate: 0 -50%;
   inline-size: 100%;
   aspect-ratio: 2;
+  z-index: -1;
   background-color: rgb(from var(--pi-bg) r g b / .8);
   pointer-events: none;
 }
 
-:host-context(html[data-codeflare-vibe-events]) .ui-popup-trigger[aria-controls="actions"]:hover:not(:disabled) > span {
+:host-context(html[data-codeflare-vibe-events]) .ui-popup-trigger[aria-controls="actions"]:hover:not(:disabled)::before {
   background-color: rgb(from color-mix(in srgb, var(--pi-bg), var(--pi-text) 8%) r g b / .8);
 }
 
@@ -172,7 +174,8 @@
   width: calc(100% - 24px);
   min-height: 28px;
   box-sizing: border-box;
-  margin: 0 12px;
+  margin-block: 0;
+  margin-inline: 12px;
   padding: 3px 12px 3px 8px;
   border: 1px solid color-mix(in srgb, var(--pi-text-secondary) 55%, var(--pi-bg));
   border-radius: 6px;
@@ -182,7 +185,7 @@
 
 :host-context(html[data-codeflare-vibe-events]) details.event-group:not([open]) > summary {
   width: fit-content;
-  margin-inline-start: var(--codeflare-events-gap);
+  margin-inline: var(--codeflare-events-gap) 12px;
   max-width: calc(100% - var(--codeflare-events-gap) - 12px);
 }
 
@@ -285,7 +288,7 @@
   padding: 6px 10px;
   border: 1px solid var(--pi-border-muted);
   border-radius: 4px;
-  background: color-mix(in srgb, var(--pi-chat-user-bg, var(--pi-bg)), black 12%);
+  background: rgb(0 0 0 / .12);
   white-space: normal;
 }
 

@@ -11,6 +11,13 @@ export function defaultQuestionnaireAnswers(questions, completed) {
         preview: question.options[0].preview || undefined }));
 }
 
+// The pinned RPC fallback knows the exact header, first label and localized
+// input suffix boundaries. Carry offsets only, never different answer strings.
+export function questionnaireDisplay(headerLength, firstLabel, referenceOffset = 0, suffixLength = 0) {
+  const marker = /[ \t]*\(recommended\)$/i.exec(firstLabel);
+  return [headerLength, marker ? referenceOffset + 3 + marker.index : 0, marker?.[0].length ?? 0, suffixLength].join(',');
+}
+
 export async function withQuestionnaireDeadline(params, signal, run) {
   const cancelled = () => ({ content: [{ type: 'text', text: 'User declined to answer questions' }],
     details: { answers: [], cancelled: true } });
@@ -36,11 +43,12 @@ export async function withQuestionnaireDeadline(params, signal, run) {
   };
   const answeredDialogs = [];
   const dialogs = ui => {
-    const wait = async (method, title, input) => {
+    const wait = async (method, title, input, display) => {
       if (controller.signal.aborted) return Promise.resolve(undefined);
       start();
       const token = process.env.CODEFLARE_PI_WEB_DAEMON === '1' ? randomUUID() : undefined;
-      const answer = await ui[method](token ? `[cf-question:${token}]${title}` : title, input,
+      const tag = token ? `[cf-question:${token}${display ? `;${display}` : ''}]` : '';
+      const answer = await ui[method](tag + title, input,
         { signal: controller.signal, timeout: Math.max(1, deadlineAt - Date.now()) });
       if (token && typeof answer === 'string') {
         const reply = answer.trim();
@@ -51,8 +59,8 @@ export async function withQuestionnaireDeadline(params, signal, run) {
       }
       return answer;
     };
-    return { select: (title, options) => wait('select', title, options),
-      input: (title, placeholder) => wait('input', title, placeholder) };
+    return { select: (title, options, display) => wait('select', title, options, display),
+      input: (title, placeholder, display) => wait('input', title, placeholder, display) };
   };
   try {
     const result = await run({ start, dialogs });

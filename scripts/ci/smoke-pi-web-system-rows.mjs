@@ -369,9 +369,15 @@ try {
       await chat.updateComplete;
       const [first, saved, last] = root.querySelectorAll('article[data-speaker]');
       const [above, below] = root.querySelectorAll('details.event-group');
+      for (const events of [above, below]) {
+        if (events.open) events.querySelector('summary').click();
+      }
+      await new Promise(requestAnimationFrame);
+      await chat.updateComplete;
       chat.style.inlineSize = '390px';
       const bounds = node => node.getBoundingClientRect();
       for (const [before, events, after] of [[first, above, saved], [saved, below, last]]) {
+        if (events.open) throw Error('Expected collapsed Events before measuring gaps');
         const summary = bounds(events.querySelector('summary'));
         const top = summary.top - bounds(before).bottom;
         const bottom = bounds(after).top - summary.bottom;
@@ -605,10 +611,13 @@ try {
         }
       }
       const questionId = '10000000-0000-4000-8000-000000000001';
-      const choices = ['1. Weiter (Recommended) — Keep [draft] (private).', '2. Anders — Try another name.'];
-      view.style.setProperty('--pi-chat-user-bg', '#20453f');
-      view.pendingDialogs = [{ dialogId: 'localized-select', kind: 'select', title: '[Name] Wähle einen Namen.',
-        options: [...choices, '3. Eigene Antwort'], timeoutAt: Date.now() + 300_000, codeflareQuestionId: questionId }];
+      const label = 'Weiter — jetzt';
+      const marker = ' (recommended)';
+      const choices = ['1. ' + label + marker + ' — Keep [draft] (private).', '2. Anders — Try another name.'];
+      const display = (header, prefix = '', suffix = '') => [header.length, prefix.length + 3 + label.length, marker.length, suffix.length].join(',');
+      view.pendingDialogs = [{ dialogId: 'localized-select', kind: 'select', title: '[Name] [Draft] Wähle einen Namen.',
+        options: [...choices, '3. Eigene Antwort'], timeoutAt: Date.now() + 300_000, codeflareQuestionId: questionId,
+        codeflareQuestionDisplay: display('[Name] ') }];
       await view.updateComplete;
       const select = viewport.querySelector('extension-dialog-card.open-dialog-card');
       await select.updateComplete;
@@ -622,37 +631,51 @@ try {
         const style = getComputedStyle(element);
         return style.fontWeight === '400' && style.fontSize === '14px' && style.textAlign === 'right';
       };
-      if (heading.textContent.trim() !== 'Wähle einen Namen.' || !card.querySelector('.dialog-footer .countdown')
+      if (heading.textContent.trim() !== '[Draft] Wähle einen Namen.' || !card.querySelector('.dialog-footer .countdown')
           || ![heading, ...options].every(regularChatText)
-          || options.map(button => button.textContent.trim()).join('|') !== '1. Weiter — Keep [draft] (private).|2. Anders — Try another name.|3. Eigene Antwort') {
+          || options.map(button => button.textContent.trim()).join('|') !== '1. Weiter — jetzt — Keep [draft] (private).|2. Anders — Try another name.|3. Eigene Antwort') {
         throw Error('Vibe choices use common right-aligned chat type and hide only questionnaire metadata');
       }
       for (const [width, accent] of [[390, '#B8CC06'], [1280, '#00baff']]) {
         view.style.width = width + 'px';
         view.style.setProperty('--codeflare-prompt-focus', accent);
         await frame();
-        const fill = rgba(getComputedStyle(card).backgroundColor);
-        const shade = rgba(getComputedStyle(options[0]).backgroundColor);
-        if (fill !== rgba('#20453f') || shade === fill || Number(shade.split(',')[1]) >= Number(fill.split(',')[1])
+        const fill = getComputedStyle(card).backgroundColor;
+        const shade = getComputedStyle(options[0]).backgroundColor;
+        const paint = (...colors) => {
+          canvas.clearRect(0, 0, 1, 1);
+          for (const color of colors) { canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1); }
+          return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+        };
+        const cardPaint = paint('#181818', fill);
+        const choicePaint = paint('#181818', fill, shade);
+        if (rgba(fill) !== rgba('#00baff30') || choicePaint.some((value, i) => value >= cardPaint[i])
             || rgba(getComputedStyle(card).borderRightColor) !== rgba(accent)
             || options.some(button => button.scrollWidth > button.clientWidth + 1)) {
           throw Error('Vibe choices must fit at ' + width + 'px with the user tint, darker choices and current accent');
         }
       }
-      view.pendingDialogs = [{ ...dialog, dialogId: 'custom-answer-style', codeflareQuestionId: questionId, placeholder: '',
-        title: '[Name] Wähle einen Namen.\\n\\n' + choices.join('\\n') + '\\n\\nType your answer:' }];
-      await view.updateComplete;
-      const custom = viewport.querySelector('extension-dialog-card.open-dialog-card');
-      await custom.updateComplete;
-      if (!custom.shadowRoot.adoptedStyleSheets.includes(sheet)) custom.shadowRoot.adoptedStyleSheets = [...custom.shadowRoot.adoptedStyleSheets, sheet];
-      const customTitle = custom.shadowRoot.querySelector('#extension-dialog-heading');
-      const customField = custom.shadowRoot.querySelector('.dialog-input');
-      customField.focus();
-      if (customTitle.textContent.includes('[Name]') || customTitle.textContent.includes('(Recommended)')
-          || !customTitle.textContent.includes('1. Weiter — Keep [draft] (private).') || !regularChatText(customField)
-          || !custom.shadowRoot.querySelector('.dialog-footer .countdown')
-          || rgba(getComputedStyle(customField).borderRightColor) !== rgba('#00baff')) {
-        throw Error('Custom answer must retain reference choices and use the same chat type and accent');
+      const prefix = '[Draft] Wähle einen Namen.\\n\\n';
+      const customSuffix = '\\n\\nGib deine Antwort ein:';
+      const multiSuffix = '\\n\\nGib die Nummern ein.';
+      for (const [dialogId, placeholder, suffix, trim] of [
+        ['custom-answer-style', '', customSuffix, customSuffix], ['multi-answer-style', '1,3; custom answer', multiSuffix, ''],
+      ]) {
+        view.pendingDialogs = [{ ...dialog, dialogId, codeflareQuestionId: questionId, placeholder,
+          title: prefix + choices.join('\\n') + suffix, codeflareQuestionDisplay: display('', prefix, trim) }];
+        await view.updateComplete;
+        const custom = viewport.querySelector('extension-dialog-card.open-dialog-card');
+        await custom.updateComplete;
+        if (!custom.shadowRoot.adoptedStyleSheets.includes(sheet)) custom.shadowRoot.adoptedStyleSheets = [...custom.shadowRoot.adoptedStyleSheets, sheet];
+        const customTitle = custom.shadowRoot.querySelector('#extension-dialog-heading');
+        const customField = custom.shadowRoot.querySelector('.dialog-input');
+        customField.focus();
+        const expected = prefix + choices.join('\\n').replace(marker, '') + (trim ? '' : suffix);
+        if (customTitle.textContent !== expected || !regularChatText(customField)
+            || !custom.shadowRoot.querySelector('.dialog-footer .countdown')
+            || rgba(getComputedStyle(customField).borderRightColor) !== rgba('#00baff')) {
+          throw Error(dialogId + ' must preserve authored text and reference choices, and use the chat type and accent');
+        }
       }
     } finally {
       view.remove();
@@ -2711,20 +2734,22 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             const textBox = text.getBoundingClientRect();
             const pixel = document.createElement('canvas').getContext('2d');
             const glyph = button.querySelector('span');
-            const surface = glyph.getBoundingClientRect();
-            pixel.fillStyle = getComputedStyle(glyph).backgroundColor;
+            const glyphBox = glyph.getBoundingClientRect();
+            const surface = getComputedStyle(button, '::before');
+            pixel.fillStyle = surface.backgroundColor;
             pixel.fillRect(0, 0, 1, 1);
             return { left: box.left, top: box.top, direction: getComputedStyle(button).direction,
               wrapped: new Set(lines.map(rect => rect.top)).size > 1,
               fullWidth: textBox.width >= frame.width - 30,
               overlaid: textBox.bottom > box.top && textBox.right > box.left && textBox.left < box.right,
-              compactSurface: Math.abs(surface.width - 2 * surface.height) <= 1,
+              compactSurface: Math.abs(parseFloat(surface.width) - 2 * parseFloat(surface.height)) <= 1,
+              centeredGlyph: Math.abs(glyphBox.top + glyphBox.bottom - box.top - box.bottom) <= 2,
               transparentBackground: pixel.getImageData(0, 0, 1, 1).data[3] === 204 && getComputedStyle(glyph).opacity === '1',
               inset: box.left - frame.left, offsetDiff: frame.bottom - box.bottom - (reply.getBoundingClientRect().bottom - agent.getBoundingClientRect().bottom) };
           })()`);
           const before = await until(label + ' trigger is visible', placement,
             value => direction ? value?.ready === true : kind === 'reply' ? Boolean(value) : value?.wrapped === true);
-          if (!direction) assert.ok(before.fullWidth && before.overlaid && before.compactSurface && before.transparentBackground,
+          if (!direction) assert.ok(before.fullWidth && before.overlaid && before.compactSurface && before.centeredGlyph && before.transparentBackground,
             label + ' must keep full-width text beneath a short translucent trigger background');
           if (kind === 'reply') {
             assert.equal(before.direction, expectedDirection, label + ' trigger must inherit the tested direction');
@@ -3152,13 +3177,14 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       assert.deepEqual(await page(`(async () => {
         const card = document.body.appendChild(document.createElement('extension-dialog-card'));
         try {
-          card.dialog = { dialogId: 'questionnaire-heading', kind: 'select', title: 'Choose a color?',
-            options: ['1. Blue', '2. Green', '3. Type something.'] };
+          card.dialog = { dialogId: 'ordinary-lookalike', kind: 'select', title: '[Draft] Choose a color?',
+            options: ['1. Blue (Recommended)', '2. Green', '3. Type something.'] };
           await card.updateComplete;
           const heading = card.shadowRoot.querySelector('h2');
-          return { text: heading.textContent.trim(), weight: getComputedStyle(heading).fontWeight };
+          return { text: heading.textContent.trim(), weight: getComputedStyle(heading).fontWeight,
+            first: card.shadowRoot.querySelector('.option-button').textContent.trim() };
         } finally { card.remove(); }
-      })()`), { text: 'Choose a color?', weight: '400' });
+      })()`), { text: '[Draft] Choose a color?', weight: '650', first: '1. Blue (Recommended)' });
       openSocket();
       await until('the fresh Chat subscribes to live events', () => triageSockets.clients.size, size => size === 1);
       // The stock client catches up after socket open; don't publish into the

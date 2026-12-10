@@ -259,7 +259,8 @@ Check centering without an active [repository restore notice](#repository-restor
 - Open the upload confirmation without submitting, then cancel it. Its background should have alpha `0.8`, with fully opaque text and controls ([REQ-AGENT-297 AC3](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - At the end of a long Vibe chat on mobile, choose **Type something**. Check that the choices settle into the summary and the input opens without abrupt scroll jumps ([REQ-AGENT-297](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - Check that the question fades in over one second while the custom-answer field stays legible and usable from the moment it opens.
-- Check that the open card matches the right-aligned user-message tint and regular chat text. Choices are slightly darker; the edge follows the selected accent. The question and choices omit questionnaire metadata without removing ordinary punctuation. Custom answers retain the reference choices and use the accent on the focused field.
+- Check that the open card matches the right-aligned user-message tint and regular chat text. Choices are slightly darker; the edge follows the selected accent. Generated headers and recommendation markers are hidden. An authored leading phrase such as `[Draft]` stays visible, as does ordinary punctuation in choices.
+- Custom answers retain the reference choices and use the accent on the focused field.
 - Repeat with separate tagged localized select and input cases, as in [verifyQuestionnaireInputLayout](../../scripts/ci/smoke-pi-web-system-rows.mjs). Both keep regular question text; the localized input uses the questionnaire layout.
 - After answering a direct questionnaire and one from a nested tool call, verify each question and final answer appears once, live and after reload and resume ([REQ-AGENT-297 AC6](../../sdd/spec/agents.md#req-agent-297-readable-chat-overlays)).
 - Let an unanswered questionnaire reach the five-minute deadline. Verify the default is labeled **Automatic answer**, live and after reopening.
@@ -359,7 +360,9 @@ For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-th
 
 For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui), confirm the fresh-browser accent is `#00BAFF`. Save a custom accent and reload to verify it persists. Choose **Reset** in Appearance and confirm the accent returns to `#00BAFF`.
 
-Below **Show tips on dashboard**, turn **Show pointer splash animation** off. Pointer movement and clicks no longer animate the background. Reload to verify it stays off, then turn it back on and confirm the animation returns.
+In a clean browser profile, check that **Show pointer splash animation** starts on below **Show tips on dashboard**. Compare their switch and help text styling ([REQ-AGENT-019 AC5](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui)).
+
+Turn the splash off. Pointer movement and clicks no longer animate the background. Reload to verify it stays off, then turn it back on and confirm the animation returns.
 
 For [Vibe speaker presentation](../../sdd/spec/agents.md#req-agent-321-vibe-transcript-speaker-presentation), change the accent with a prompt and an ordinary agent reply visible. Without reopening Chat, verify that the prompt’s right edge matches the selected accent. The ordinary reply’s left edge stays neutral gray and its background stays transparent.
 
