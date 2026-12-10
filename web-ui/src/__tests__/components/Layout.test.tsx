@@ -2384,6 +2384,41 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
   // Structure Tests
   // =========================================================================
 
+  it('REQ-AGENT-019: Appearance controls pointer splash and remembers the choice after remount', async () => {
+    const clearCookie = () => { document.cookie = 'codeflare-splash-cursor=; Path=/; Max-Age=0'; };
+    clearCookie();
+    navigationRendering.realSettingsPanel = true;
+    const open = async () => {
+      render(() => <Layout />);
+      (window as any).__terminalAreaProps.onSettingsClick();
+      const panel = within(await screen.findByRole('dialog', { name: 'Settings' }));
+      const appearance = within(panel.getByRole('region', { name: 'Appearance' }));
+      const switches = appearance.getAllByRole('switch');
+      const tips = appearance.getByRole('switch', { name: 'Show tips on dashboard' });
+      const splash = appearance.getByRole('switch', { name: 'Show pointer splash animation' });
+      expect(switches[switches.indexOf(tips) + 1]).toBe(splash);
+      expect(tips).toHaveAttribute('aria-checked', 'true');
+      return splash;
+    };
+    try {
+      const on = await open();
+      expect(on).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByTestId('splash-cursor')).toBeInTheDocument();
+      fireEvent.click(on);
+      expect(on).toHaveAttribute('aria-checked', 'false');
+      expect(screen.queryByTestId('splash-cursor')).not.toBeInTheDocument();
+      expect(document.cookie).toContain('codeflare-splash-cursor=off');
+      cleanup();
+      const off = await open();
+      expect(off).toHaveAttribute('aria-checked', 'false');
+      expect(screen.queryByTestId('splash-cursor')).not.toBeInTheDocument();
+      fireEvent.click(off);
+      expect(screen.getByTestId('splash-cursor')).toBeInTheDocument();
+      cleanup();
+      expect(await open()).toHaveAttribute('aria-checked', 'true');
+    } finally { cleanup(); clearCookie(); }
+  });
+
   describe('Default Rendering', () => {
     it('renders the layout container', () => {
       render(() => <Layout />);

@@ -199,10 +199,9 @@ try {
 
     for (const [row, alignment] of [[userRow, 'right'], [agentRow, 'left']]) {
       const paragraph = row.querySelector('formatted-text').shadowRoot.querySelector('.enhanced-content p').getBoundingClientRect();
-      const body = row.querySelector('.message-frame-body');
-      const bounds = body.getBoundingClientRect();
+      const bounds = row.querySelector('.message-frame--corner').getBoundingClientRect();
       if (Math.abs((paragraph.top + paragraph.bottom) - (bounds.top + bounds.bottom)) > 2) {
-        throw Error(alignment + '-aligned single-line history text must be centered above its action corner');
+        throw Error(alignment + '-aligned single-line history text must be centered without reserving menu space');
       }
     }
 
@@ -372,10 +371,14 @@ try {
       const [above, below] = root.querySelectorAll('details.event-group');
       chat.style.inlineSize = '390px';
       const bounds = node => node.getBoundingClientRect();
-      const gaps = [bounds(above).top - bounds(first).bottom, bounds(saved).top - bounds(above).bottom,
-        bounds(below).top - bounds(saved).bottom, bounds(last).top - bounds(below).bottom];
-      if (gaps[0] <= 0 || !gaps.every(gap => Math.abs(gap - gaps[0]) <= 1)) {
-        throw Error('Events need equal outer spacing around user, questionnaire and assistant rows');
+      for (const [before, events, after] of [[first, above, saved], [saved, below, last]]) {
+        const summary = bounds(events.querySelector('summary'));
+        const top = summary.top - bounds(before).bottom;
+        const bottom = bounds(after).top - summary.bottom;
+        const left = summary.left - bounds(root.querySelector('.chat')).left;
+        if (top <= 0 || Math.abs(bottom - top) > 1 || Math.abs(left - top) > 1) {
+          throw Error('Collapsed Events need equal visible left, top and bottom gaps: ' + [left, top, bottom].join(', '));
+        }
       }
       document.documentElement.setAttribute('data-codeflare-events-hidden', '');
       const prompt = text => line('user', 'text', text);
@@ -601,8 +604,11 @@ try {
           }
         }
       }
-      view.pendingDialogs = [{ dialogId: 'localized-select', kind: 'select', title: 'Wähle einen Namen.',
-        options: ['1. Weiter', '2. Eigene Antwort'], codeflareQuestionId: '10000000-0000-4000-8000-000000000001' }];
+      const questionId = '10000000-0000-4000-8000-000000000001';
+      const choices = ['1. Weiter (Recommended) — Keep [draft] (private).', '2. Anders — Try another name.'];
+      view.style.setProperty('--pi-chat-user-bg', '#20453f');
+      view.pendingDialogs = [{ dialogId: 'localized-select', kind: 'select', title: '[Name] Wähle einen Namen.',
+        options: [...choices, '3. Eigene Antwort'], timeoutAt: Date.now() + 300_000, codeflareQuestionId: questionId }];
       await view.updateComplete;
       const select = viewport.querySelector('extension-dialog-card.open-dialog-card');
       await select.updateComplete;
@@ -610,10 +616,43 @@ try {
         select.shadowRoot.adoptedStyleSheets = [...select.shadowRoot.adoptedStyleSheets, sheet];
       }
       const heading = select.shadowRoot.querySelector('#extension-dialog-heading');
-      const questionText = heading.querySelector('.codeflare-question-text');
-      if (questionText?.textContent !== 'Wähle einen Namen.'
-          || Number(getComputedStyle(questionText).fontWeight) >= Number(getComputedStyle(heading).fontWeight)) {
-        throw Error('Tagged localized select must render regular question text under a bold heading');
+      const card = select.shadowRoot.querySelector('.open-card');
+      const options = [...select.shadowRoot.querySelectorAll('.option-button')];
+      const regularChatText = element => {
+        const style = getComputedStyle(element);
+        return style.fontWeight === '400' && style.fontSize === '14px' && style.textAlign === 'right';
+      };
+      if (heading.textContent.trim() !== 'Wähle einen Namen.' || !card.querySelector('.dialog-footer .countdown')
+          || ![heading, ...options].every(regularChatText)
+          || options.map(button => button.textContent.trim()).join('|') !== '1. Weiter — Keep [draft] (private).|2. Anders — Try another name.|3. Eigene Antwort') {
+        throw Error('Vibe choices use common right-aligned chat type and hide only questionnaire metadata');
+      }
+      for (const [width, accent] of [[390, '#B8CC06'], [1280, '#00baff']]) {
+        view.style.width = width + 'px';
+        view.style.setProperty('--codeflare-prompt-focus', accent);
+        await frame();
+        const fill = rgba(getComputedStyle(card).backgroundColor);
+        const shade = rgba(getComputedStyle(options[0]).backgroundColor);
+        if (fill !== rgba('#20453f') || shade === fill || Number(shade.split(',')[1]) >= Number(fill.split(',')[1])
+            || rgba(getComputedStyle(card).borderRightColor) !== rgba(accent)
+            || options.some(button => button.scrollWidth > button.clientWidth + 1)) {
+          throw Error('Vibe choices must fit at ' + width + 'px with the user tint, darker choices and current accent');
+        }
+      }
+      view.pendingDialogs = [{ ...dialog, dialogId: 'custom-answer-style', codeflareQuestionId: questionId, placeholder: '',
+        title: '[Name] Wähle einen Namen.\\n\\n' + choices.join('\\n') + '\\n\\nType your answer:' }];
+      await view.updateComplete;
+      const custom = viewport.querySelector('extension-dialog-card.open-dialog-card');
+      await custom.updateComplete;
+      if (!custom.shadowRoot.adoptedStyleSheets.includes(sheet)) custom.shadowRoot.adoptedStyleSheets = [...custom.shadowRoot.adoptedStyleSheets, sheet];
+      const customTitle = custom.shadowRoot.querySelector('#extension-dialog-heading');
+      const customField = custom.shadowRoot.querySelector('.dialog-input');
+      customField.focus();
+      if (customTitle.textContent.includes('[Name]') || customTitle.textContent.includes('(Recommended)')
+          || !customTitle.textContent.includes('1. Weiter — Keep [draft] (private).') || !regularChatText(customField)
+          || !custom.shadowRoot.querySelector('.dialog-footer .countdown')
+          || rgba(getComputedStyle(customField).borderRightColor) !== rgba('#00baff')) {
+        throw Error('Custom answer must retain reference choices and use the same chat type and accent');
       }
     } finally {
       view.remove();
@@ -2671,19 +2710,22 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             const frame = row.getBoundingClientRect();
             const textBox = text.getBoundingClientRect();
             const pixel = document.createElement('canvas').getContext('2d');
-            pixel.fillStyle = getComputedStyle(button).backgroundColor;
+            const glyph = button.querySelector('span');
+            const surface = glyph.getBoundingClientRect();
+            pixel.fillStyle = getComputedStyle(glyph).backgroundColor;
             pixel.fillRect(0, 0, 1, 1);
             return { left: box.left, top: box.top, direction: getComputedStyle(button).direction,
               wrapped: new Set(lines.map(rect => rect.top)).size > 1,
               fullWidth: textBox.width >= frame.width - 30,
-              clearText: lines.every(rect => rect.bottom <= box.top + 1 || rect.right <= box.left || rect.left >= box.right),
-              opaque: pixel.getImageData(0, 0, 1, 1).data[3] === 255,
+              overlaid: textBox.bottom > box.top && textBox.right > box.left && textBox.left < box.right,
+              compactSurface: Math.abs(surface.width - 2 * surface.height) <= 1,
+              transparentBackground: pixel.getImageData(0, 0, 1, 1).data[3] === 204 && getComputedStyle(glyph).opacity === '1',
               inset: box.left - frame.left, offsetDiff: frame.bottom - box.bottom - (reply.getBoundingClientRect().bottom - agent.getBoundingClientRect().bottom) };
           })()`);
           const before = await until(label + ' trigger is visible', placement,
             value => direction ? value?.ready === true : kind === 'reply' ? Boolean(value) : value?.wrapped === true);
-          if (!direction) assert.ok(before.fullWidth && before.clearText && before.opaque,
-            label + ' must use the row width and keep its opaque menu clear of text');
+          if (!direction) assert.ok(before.fullWidth && before.overlaid && before.compactSurface && before.transparentBackground,
+            label + ' must keep full-width text beneath a short translucent trigger background');
           if (kind === 'reply') {
             assert.equal(before.direction, expectedDirection, label + ' trigger must inherit the tested direction');
           } else {
@@ -2808,8 +2850,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             if (!scroll?.checkVisibility() || !menu?.checkVisibility() || scroll.scrollWidth <= scroll.clientWidth
                 || scroll.getBoundingClientRect().width < row.getBoundingClientRect().width - 30) return null;
             const box = scroll.getBoundingClientRect();
-            const x = box.right - 12, y = box.bottom - 8;
-            if (!scroll.contains(text.shadowRoot.elementFromPoint(x, y)) || menu.getBoundingClientRect().top < box.bottom - 1) return null;
+            const x = box.left + box.width / 2, y = box.bottom - 8;
+            if (!scroll.contains(text.shadowRoot.elementFromPoint(x, y)) || menu.getBoundingClientRect().top >= box.bottom) return null;
             return { x, y, deltaX: scroll.scrollWidth };
           })()`), Boolean);
           await send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...viewport, deltaY: 0 });
@@ -2840,23 +2882,39 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await verifyVibeNotificationsDefault();
   async function verifyVibeNotificationsDefault() {
     assert.deepEqual(await page(`(async () => {
-      const area = document.body.appendChild(document.createElement('notification-area'));
+      const filesToggle = ${expandFiles};
+      const main = ${appRoot}.querySelector('main.chat-view');
+      const area = main.appendChild(document.createElement('notification-area'));
       try {
         area.groups = [{ items: [{ id: 'notice-default', severity: 'info', source: 'browser', message: 'Fixture notice' }] }];
         await area.updateComplete;
         const toggle = area.shadowRoot.querySelector('.notification-toggle');
+        const compareChevron = () => {
+          const icon = toggle.querySelector('svg'), filesIcon = filesToggle.querySelector('svg');
+          const style = getComputedStyle(icon), reference = getComputedStyle(filesIcon);
+          const shape = icon.querySelector('path').getBBox(), filesShape = filesIcon.querySelector('path').getBBox();
+          const clear = area.shadowRoot.querySelector('.notification-clear');
+          return ['width', 'height', 'strokeWidth', 'strokeLinecap', 'strokeLinejoin'].every(key => style[key] === reference[key])
+            && shape.width === filesShape.width && shape.height === filesShape.height
+            && Math.abs(toggle.getBoundingClientRect().left - filesToggle.getBoundingClientRect().left) < 1
+            && parseFloat(getComputedStyle(toggle).borderInlineStartWidth) > 0
+            && [clear, clear.parentElement].every(node => getComputedStyle(node).borderInlineStartWidth === '0px');
+        };
         const initial = toggle.getAttribute('aria-expanded');
+        const collapsedStyle = compareChevron();
         toggle.click();
         await area.updateComplete;
         const opened = toggle.getAttribute('aria-expanded');
+        const expandedStyle = compareChevron();
         toggle.click();
         await area.updateComplete;
         const closed = toggle.getAttribute('aria-expanded');
         area.groups = [{ items: [{ id: 'notice-error', severity: 'error', source: 'browser', message: 'Fixture error' }] }];
         await area.updateComplete;
-        return [initial, opened, closed, toggle.getAttribute('aria-expanded')];
+        return [initial, opened, closed, toggle.getAttribute('aria-expanded'), collapsedStyle, expandedStyle];
       } finally { area.remove(); }
-    })()`), ['false', 'true', 'false', 'true'], 'Vibe Notifications retain manual disclosure and automatic error reveal');
+    })()`), ['false', 'true', 'false', 'true', true, true],
+    'Notifications retain disclosure and error reveal, match the Files chevron and divider, and leave Clear without a divider');
   }
   const { loadedAt, selected } = await state();
   await press(expandFiles);
@@ -3098,11 +3156,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             options: ['1. Blue', '2. Green', '3. Type something.'] };
           await card.updateComplete;
           const heading = card.shadowRoot.querySelector('h2');
-          const question = [...heading.children].find(element => element.textContent === 'Choose a color?');
-          return { text: heading.textContent.trim(), heading: getComputedStyle(heading).fontWeight,
-            question: question && getComputedStyle(question).fontWeight };
+          return { text: heading.textContent.trim(), weight: getComputedStyle(heading).fontWeight };
         } finally { card.remove(); }
-      })()`), { text: 'Questionnaire: Choose a color?', heading: '650', question: '400' });
+      })()`), { text: 'Choose a color?', weight: '400' });
       openSocket();
       await until('the fresh Chat subscribes to live events', () => triageSockets.clients.size, size => size === 1);
       // The stock client catches up after socket open; don't publish into the
@@ -3150,7 +3206,6 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             const row = getComputedStyle(article);
             return Math.abs((menuBounds.left - bounds.left) - (userMenuBounds.left - promptBounds.left)) <= 1
               && Math.abs((bounds.bottom - menuBounds.bottom) - (promptBounds.bottom - userMenuBounds.bottom)) <= 1
-              && rendered.getBoundingClientRect().bottom <= menuBounds.top + 1
               && getComputedStyle(rendered).textAlign === 'right'
               && row.backgroundColor === tint && row.borderRightColor === edge
               && row.borderRightWidth === '4px' && row.borderLeftWidth === '0px';

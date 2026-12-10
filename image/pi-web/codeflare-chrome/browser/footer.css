@@ -39,21 +39,31 @@
   left: 0;
 }
 
-/* Keep the full inline measure; clear only the bottom corner occupied by the trigger. */
-:host-context(html[data-codeflare-vibe-events]) article:is([data-speaker="user"], [data-speaker="assistant"], :has(formatted-text.codeflare-questionnaire)) .message-frame--corner:has(> .message-frame-header > pi-message-actions-menu) {
-  padding-block-end: 28px;
-}
-
 :host-context(html:not([data-codeflare-vibe-events])) article[data-speaker="user"] .message-frame--corner > .message-frame-body {
   padding-left: 32px;
 }
 
-:host-context(html[data-codeflare-vibe-events]) .ui-popup-trigger[aria-controls="actions"] {
-  background-color: rgb(from var(--pi-bg) r g b / 1);
+/* Paint the short surface inside the existing hit target, above the transcript. */
+:host-context(html[data-codeflare-vibe-events]) .ui-popup-trigger[aria-controls="actions"],
+:host-context(html[data-codeflare-vibe-events]) .ui-popup-trigger[aria-controls="actions"]:hover:not(:disabled) {
+  position: relative;
+  background: transparent;
 }
 
-:host-context(html[data-codeflare-vibe-events]) .ui-popup-trigger[aria-controls="actions"]:hover:not(:disabled) {
-  background-color: rgb(from color-mix(in srgb, var(--pi-bg), var(--pi-text) 8%) r g b / 1);
+:host-context(html[data-codeflare-vibe-events]) .ui-popup-trigger[aria-controls="actions"] > span {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  aspect-ratio: 2;
+  background-color: rgb(from var(--pi-bg) r g b / .8);
+  pointer-events: none;
+}
+
+:host-context(html[data-codeflare-vibe-events]) .ui-popup-trigger[aria-controls="actions"]:hover:not(:disabled) > span {
+  background-color: rgb(from color-mix(in srgb, var(--pi-bg), var(--pi-text) 8%) r g b / .8);
 }
 
 :host(chat-view) article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire)) {
@@ -77,7 +87,8 @@
 }
 
 :host-context(html[data-codeflare-vibe-events]) details.event-group {
-  margin-block: 8px;
+  --codeflare-events-gap: 8px;
+  margin-block: var(--codeflare-events-gap);
 }
 
 :host-context(html[data-codeflare-vibe-events]) details.event-group + article[data-speaker="user"] {
@@ -119,6 +130,25 @@
   font-weight: 400;
 }
 
+/* Align the tray disclosure with the stock 44 px Files control above it. */
+:host-context(html[data-codeflare-vibe-events]) .notification-header {
+  padding-inline-end: 0;
+}
+
+:host-context(html[data-codeflare-vibe-events]) .notification-header-actions > .ui-toolbar-group {
+  border-inline-start: 0;
+}
+
+:host-context(html[data-codeflare-vibe-events]) .notification-toggle {
+  width: 44px;
+  min-width: 44px;
+}
+
+:host-context(html[data-codeflare-vibe-events]) .notification-disclosure-icon {
+  width: 18px;
+  height: 18px;
+}
+
 :host(chat-view) details.event-group > summary > span:not(.label),
 :host(notification-area) .notification-count.info,
 :host(prompt-editor) .cm-content[data-empty]::before,
@@ -152,7 +182,8 @@
 
 :host-context(html[data-codeflare-vibe-events]) details.event-group:not([open]) > summary {
   width: fit-content;
-  max-width: calc(100% - 24px);
+  margin-inline-start: var(--codeflare-events-gap);
+  max-width: calc(100% - var(--codeflare-events-gap) - 12px);
 }
 
 :host-context(html[data-codeflare-vibe-events]) details.event-group[open] > summary {
@@ -218,8 +249,63 @@
   display: none;
 }
 
-:host(extension-dialog-card) .codeflare-question-text {
-  font-weight: 400;
+:host(extension-dialog-card) .open-card[data-codeflare-questionnaire] {
+  background: var(--pi-chat-user-bg, color-mix(in srgb, var(--pi-accent) 6%, var(--pi-bg)));
+  border: 0;
+  border-right: 4px solid var(--codeflare-prompt-focus, var(--pi-accent));
+  border-radius: 0;
+  color: var(--pi-text);
+  text-align: right;
+}
+
+:host(extension-dialog-card) [data-codeflare-questionnaire] .card-header {
+  background: none;
+  border: 0;
+}
+
+:host(extension-dialog-card) [data-codeflare-questionnaire] :is(h2, .option-button, .dialog-input, .dialog-footer button, .countdown) {
+  color: var(--pi-text);
+  font: inherit;
+  line-height: 1.4;
+  text-align: right;
+}
+
+:host(extension-dialog-card) [data-codeflare-questionnaire] h2 {
+  white-space: pre-wrap;
+}
+
+:host(extension-dialog-card) [data-codeflare-questionnaire] .dialog-options {
+  justify-items: end;
+  gap: 5px;
+  padding-block: 4px;
+}
+
+:host(extension-dialog-card) [data-codeflare-questionnaire] .option-button {
+  max-inline-size: 760px;
+  padding: 6px 10px;
+  border: 1px solid var(--pi-border-muted);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--pi-chat-user-bg, var(--pi-bg)), black 12%);
+  white-space: normal;
+}
+
+:host(extension-dialog-card) [data-codeflare-questionnaire] .option-button:hover:not(:disabled) {
+  border-color: var(--codeflare-prompt-focus, var(--pi-accent));
+}
+
+:host(extension-dialog-card) [data-codeflare-questionnaire] .dialog-input {
+  box-sizing: border-box;
+  width: min(760px, calc(100% - 32px));
+  justify-self: end;
+}
+
+:host(extension-dialog-card) [data-codeflare-questionnaire] :is(button:focus-visible, .dialog-input:focus) {
+  outline: 1px solid var(--codeflare-prompt-focus, var(--pi-accent));
+  outline-offset: -1px;
+}
+
+:host(extension-dialog-card) [data-codeflare-questionnaire] .dialog-input:focus {
+  border-color: var(--codeflare-prompt-focus, var(--pi-accent));
 }
 
 /* Size long input questions against the actual Chat viewport, including keyboard resize. */

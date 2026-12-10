@@ -8,7 +8,13 @@ import { isTouchDevice, isSamsungBrowser } from '../../lib/mobile';
 
 const DEFAULT_ACCENT_HEX = '#00BAFF';
 
+export interface SplashCursorPreference {
+  enabled: Accessor<boolean>;
+  setEnabled: (enabled: boolean) => void;
+}
+
 interface AppearanceSectionProps {
+  splashCursorPreference?: SplashCursorPreference;
   accentHexInput: Accessor<string>;
   setAccentHexInput: (value: string) => void;
   showTips: Accessor<boolean>;
@@ -110,6 +116,32 @@ const AppearanceSection: Component<AppearanceSectionProps> = (props) => {
           </span>
         </div>
       </section>
+
+      <Show when={props.splashCursorPreference} keyed>{preference => (
+        <section class="settings-section">
+          <div class="setting-row setting-row--clickable" onClick={(e) => {
+            if (!(e.target as HTMLElement).closest('.toggle')) preference.setEnabled(!preference.enabled());
+          }}>
+            <label class="type-label" for="settings-splash-cursor">Show pointer splash animation</label>
+            <button
+              type="button"
+              id="settings-splash-cursor"
+              class={`toggle ${preference.enabled() ? 'toggle-on' : ''}`}
+              onClick={() => preference.setEnabled(!preference.enabled())}
+              role="switch"
+              aria-checked={preference.enabled()}
+              aria-describedby="settings-splash-cursor-hint"
+            >
+              <span class="toggle-thumb" />
+            </button>
+          </div>
+          <div class="setting-row setting-row--column-gap">
+            <span class="settings-hint type-hint" id="settings-splash-cursor-hint">
+              Show the splash animation when you move or click the pointer. When disabled, the background stays still.
+            </span>
+          </div>
+        </section>
+      )}</Show>
 
       {/* Button Labels -- mobile only */}
       <Show when={isTouchDevice()}>

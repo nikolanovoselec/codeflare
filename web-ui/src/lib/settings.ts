@@ -98,6 +98,17 @@ export const defaultSettings: Settings = {
 };
 
 const STORAGE_KEY = 'codeflare-settings';
+const SPLASH_CURSOR_COOKIE = 'codeflare-splash-cursor';
+
+export function loadSplashCursorEnabled(): boolean {
+  return !document.cookie.split(';').some(cookie => cookie.trim() === `${SPLASH_CURSOR_COOKIE}=off`);
+}
+
+export function saveSplashCursorEnabled(enabled: boolean): void {
+  document.cookie = enabled
+    ? `${SPLASH_CURSOR_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`
+    : `${SPLASH_CURSOR_COOKIE}=off; Path=/; Max-Age=31536000; SameSite=Lax`;
+}
 
 export const loadSettings = (): Settings => {
   try {

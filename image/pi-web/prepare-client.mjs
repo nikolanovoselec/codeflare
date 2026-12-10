@@ -61,6 +61,19 @@ function patchPiWebQuestionnaire(source) {
   const embedded = 'location.pathname.startsWith(`/api/pi-web/`)';
   const projection = 'let t=F(e,`role`),n=Wd(t),r=of(e,`content`),i=Gd(r,e),a=F(e,`customType`);';
   const summary = String.raw`
+    function codeflareQuestionnaireChoice(text) {
+      return text.replace(/^(1\. (?:(?! — )[^\n])*?) \(Recommended\)(?= — |$)/, '$1');
+    }
+    function codeflareQuestionnaireTitle(dialog) {
+      const title = dialog.title.replace(/^\[[^\]\r\n]{1,16}\] /, '');
+      if (dialog.kind !== 'input' || !title.endsWith('\n\nType your answer:')) return title;
+      const body = title.slice(0, -'\n\nType your answer:'.length);
+      const boundary = body.lastIndexOf('\n\n1. ');
+      if (boundary === -1) return body;
+      const rows = body.slice(boundary + 2).split('\n');
+      rows[0] = codeflareQuestionnaireChoice(rows[0]);
+      return body.slice(0, boundary + 2) + rows.join('\n');
+    }
     function codeflareAcknowledgedOutcome(outcome, messages) {
       const token = ${embedded} && outcome.dialog.codeflareQuestionId;
       return token && outcome.reason === 'answered' && messages.some(row => row.codeflareDialogIds?.includes(token))
@@ -92,7 +105,15 @@ function patchPiWebQuestionnaire(source) {
   const heading = '<h2 id="extension-dialog-heading" dir="auto">${e.title}</h2>';
   const questionnaire = isQuestionnaire('e');
   const namedHeading = '<h2 id="extension-dialog-heading" dir="auto">${' + embedded + '&&' + questionnaire
-    + '?l`Questionnaire: <span class="codeflare-question-text">${e.title}</span>`:e.title}</h2>';
+    + '?l`<span class="codeflare-question-text">${codeflareQuestionnaireTitle(e)}</span>`:e.title}</h2>';
+  const card = 'class="ui-transcript-surface card open-card" aria-labelledby="extension-dialog-heading"';
+  const optionText = 'this.answerDialog(e,t)}}>${t}</button>';
+  const managed = embedded + '&&' + questionnaire;
+  const countdown = '<span class="ui-transcript-card-status header-status countdown">${t}</span>';
+  const body = 'renderOpenBody(e){return e.kind===`select`?this.renderSelectBody(e):e.kind===`input`?this.renderInputBody(e):this.renderConfirmBody(e)}';
+  const selectFooter = '        `)}\n      </div>\n      <footer class="dialog-footer">';
+  const inputFooter = '          @input=${e=>{this.changeInput(e)}}\n        />\n        <footer class="dialog-footer">';
+  const footerCountdown = ' ${t===void 0?null:l`' + countdown + '`}';
   const openDialog = 'class="open-dialog-card"';
   const live = ['Wp', 'gm'].map(name => {
     const start = `function ${name}(e,t){`;
@@ -102,6 +123,13 @@ function patchPiWebQuestionnaire(source) {
   return replaceReviewed(source, [['function Pd(e){', summary + 'function Pd(e){'],
     [projection, projection + 'const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];'],
     ...live, [heading, namedHeading],
+    [card, card + ' ?data-codeflare-questionnaire=${' + managed + '}'],
+    [optionText, optionText.replace('>${t}', '>${' + managed + '?codeflareQuestionnaireChoice(t):t}')],
+    ['${t===void 0?null:l`' + countdown + '`}', '${t===void 0||' + managed + '?null:l`' + countdown + '`}'],
+    ['${this.renderOpenBody(e)}', '${this.renderOpenBody(e,' + managed + '?t:void 0)}'],
+    [body, body.replace('renderOpenBody(e)', 'renderOpenBody(e,t)').replace('renderSelectBody(e)', 'renderSelectBody(e,t)').replace('renderInputBody(e)', 'renderInputBody(e,t)')],
+    ['renderSelectBody(e){', 'renderSelectBody(e,t){'], ['renderInputBody(e){', 'renderInputBody(e,t){'],
+    [selectFooter, selectFooter + footerCountdown], [inputFooter, inputFooter + footerCountdown],
     ['kind:n,title:$i(t,`title`,Tn),...A(`message`,ea(t,`message`,Tn)),',
       'kind:n,title:$i(t,`title`,Tn),...(typeof t.codeflareQuestionId===`string`&&/^[a-f0-9-]{36}$/.test(t.codeflareQuestionId)?{codeflareQuestionId:t.codeflareQuestionId}:{}),...A(`message`,ea(t,`message`,Tn)),'],
     ['.outcome=${e}\n            .onDismiss=${this.onDismissClosedDialog}',

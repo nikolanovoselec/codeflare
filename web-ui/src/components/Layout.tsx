@@ -20,7 +20,7 @@ import { terminalStore, reconnectDisconnectedTerminals, reconnectOnVisibilityRet
 import { terminalWorkspaceStore } from '../stores/terminal-workspace';
 import { forceResetKeyboardState, enableVirtualKeyboardOverlay, isSamsungBrowser, cleanupDebugOverlay } from '../lib/mobile';
 import { logger } from '../lib/logger';
-import { loadSettings, applyAccentColor } from '../lib/settings';
+import { loadSettings, applyAccentColor, loadSplashCursorEnabled, saveSplashCursorEnabled } from '../lib/settings';
 import { resolveTerminalMode, type TileLayout, type AgentType, type TabConfig, type SessionWithStatus, type PiSurface, type VisibleTerminalPane } from '../types';
 import { VIEW_TRANSITION_DURATION_MS, DASHBOARD_WS_DISCONNECT_DELAY_MS, SESSION_ID_RE } from '../lib/constants';
 import { startVaultReadinessProbe, probeVaultReady } from '../lib/vault-readiness';
@@ -96,6 +96,14 @@ const Layout: Component<LayoutProps> = (props) => {
   };
   const migrationRetry = createMigrationRetry();
   const [isSettingsOpen, setIsSettingsOpen] = createSignal(false);
+  const [splashCursorEnabled, setSplashCursorEnabled] = createSignal(loadSplashCursorEnabled());
+  const splashCursorPreference = {
+    enabled: splashCursorEnabled,
+    setEnabled(enabled: boolean) {
+      saveSplashCursorEnabled(enabled);
+      setSplashCursorEnabled(enabled);
+    },
+  };
   const [cloudflareReturn, setCloudflareReturn] = createSignal<CloudflareReturnOutcome>();
   const [isStoragePanelOpen, setIsStoragePanelOpen] = createSignal(false);
   const [showTilingOverlay, setShowTilingOverlay] = createSignal(false);
@@ -1597,7 +1605,7 @@ const Layout: Component<LayoutProps> = (props) => {
   return (
     <div class="layout">
       {/* SplashCursor - layout-level so it covers header + content */}
-      <SplashCursor />
+      <Show when={splashCursorEnabled()}><SplashCursor /></Show>
 
       {/* Auth expiry banner — shown when background polling detects expired session */}
       <Show when={sessionStore.authExpired}>
@@ -1808,7 +1816,7 @@ const Layout: Component<LayoutProps> = (props) => {
       </div>
 
       {/* Settings Panel - slides in from right */}
-      <SettingsPanel isOpen={isSettingsOpen()} onClose={handleSettingsClose} currentUserEmail={props.userName} currentUserRole={props.userRole} enterpriseMode={props.enterpriseMode} mcpReturnOutcome={props.mcpReturnOutcome} cloudflareReturn={cloudflareReturn()} />
+      <SettingsPanel isOpen={isSettingsOpen()} onClose={handleSettingsClose} currentUserEmail={props.userName} currentUserRole={props.userRole} enterpriseMode={props.enterpriseMode} mcpReturnOutcome={props.mcpReturnOutcome} cloudflareReturn={cloudflareReturn()} splashCursorPreference={splashCursorPreference} />
 
       {/* Storage Panel - slides in from right */}
       <StoragePanel isOpen={isStoragePanelOpen()} onClose={handleStoragePanelClose} onStorageEntry={props.onStorageEntry} />
