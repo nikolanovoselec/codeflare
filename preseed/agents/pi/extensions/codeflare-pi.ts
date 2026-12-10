@@ -6,7 +6,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { clearCloneTargetState, cloneTargetHadGit, cloneTargetPath, isNewCloneCheckout, effectiveCwdForCommand, graphifyClonePromptDecision, isFailedToolExecution, isVaultRepository, rememberCloneTargetHadGit, renderGraphifyCloneDirective } from "./graphify-helpers";
 import { activateRegisteredTools, type ToolActivationPi } from "./capability-helpers";
@@ -379,9 +379,13 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
   const dedicated = `${handoverWorkflow} Use a dedicated push of one branch to a named remote: git push origin HEAD:refs/heads/<branch>.`;
   for (const invocation of invocations) {
     for (const words of executableShellCommands(invocation.command)) {
-      const executable = shellCommandExecutable(words);
+      const token = shellCommandExecutable(words);
+      if (!token) continue;
+      const executable = basename(token);
       if (executable !== "git" && executable !== "gh") continue;
-      const args = shellCommandArguments(words, executable);
+      const argv = [...words];
+      argv[words.indexOf(token)] = executable;
+      const args = shellCommandArguments(argv, executable);
       if (executable === "gh" && args[0] === "repo" && args[1] === "create"
           && args.some(arg => arg === "--push" || arg === "--push=true")) {
         return `Create the GitHub repository without --push. ${handoverWorkflow}`;
@@ -460,6 +464,13 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
           if (!tip || !gitOid.test(tip) || remoteRef !== target) throw new Error('ambiguous remote ref');
           return tip;
         };
+        const hasPrePushHook = () => {
+          const path = git('rev-parse', '--path-format=absolute', '--git-path', 'hooks/pre-push').replace(/\n$/, '');
+          try { lstatSync(path); return true; }
+          catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
+        };
+        const hookRefusal = 'Managed push refused: isolated delivery would skip the repository pre-push hook.';
+        if (hasPrePushHook()) return hookRefusal;
         const tip = readTarget();
         if (tip) git('merge-base', '--is-ancestor', tip, head);
         const changes = git('log', '--root', '--full-history', '-m', '--raw', '--no-renames', '--no-abbrev',
@@ -503,6 +514,7 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
             return 'Managed push refused: transcript publication was not authorized or the audited source or destination changed.';
           }
         }
+        if (outgoing.size && hasPrePushHook()) return hookRefusal;
         // Rewrite the operation itself. The explicit lease protects the same
         // baseline used by the ancestry and history checks, including absence.
         const objects = realpathSync(resolve(repo, git('rev-parse', '--git-path', 'objects').replace(/\n$/, '')));

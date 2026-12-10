@@ -65,6 +65,8 @@ exec '${gitBin}' "\${args[@]}"
   assert.match((await check('git -C project push origin HEAD:main'))?.reason ?? '', /pr-workflow/);
   assert.equal((await check('cd project && git push origin HEAD:main'))?.block, true);
   assert.match((await check('cd ./project && git push origin HEAD:main'))?.reason ?? '', /ask_user_question/);
+  assert.equal((await check(`'${gitBin}' push origin HEAD:main`, repo))?.block, true);
+  assert.match((await check('/usr/bin/gh repo create owner/project --private --source=. --push', repo))?.reason ?? '', /without --push/);
   assert.match((await check('gh repo create owner/project --private --source=. --push', repo))?.reason ?? '', /without --push/);
   assert.equal(git(remote, 'for-each-ref'), '');
   git(repo, 'branch', 'before-policy');
@@ -113,6 +115,20 @@ exec '${gitBin}' "\${args[@]}"
     'parent-traversing paths are outside the managed push contract');
   assert.equal((await check('git -C project/no-such-directory push origin HEAD:main'))?.block, true);
   assert.equal(git(remote, 'for-each-ref'), '');
+  const installHook = path => writeFileSync(path, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const defaultHook = join(repo, '.git/hooks/pre-push');
+  mkdirSync(dirname(defaultHook), { recursive: true });
+  installHook(defaultHook);
+  assert.match((await check('git -C project push origin HEAD:main'))?.reason ?? '', /pre-push hook/);
+  assert.equal(git(remote, 'for-each-ref'), '');
+  rmSync(defaultHook);
+  const hooks = join(repo, 'fixture-hooks');
+  mkdirSync(hooks);
+  git(repo, 'config', 'core.hooksPath', 'fixture-hooks');
+  installHook(join(hooks, 'pre-push'));
+  assert.match((await check('git -C project push origin HEAD:main'))?.reason ?? '', /pre-push hook/);
+  assert.equal(git(remote, 'for-each-ref'), '');
+  git(repo, 'config', '--unset', 'core.hooksPath');
   const initial = await admission('git -C project push origin HEAD:main');
   assert.equal(initial.result?.block, undefined);
   assert.match(initial.command, /--force-with-lease=refs\/heads\/main:/, 'an absent remote ref is an explicit precondition');
@@ -137,6 +153,10 @@ exec '${gitBin}' "\${args[@]}"
   assert.equal(staleToSource.result?.block, undefined);
   git(repo, 'push', remote, 'HEAD:main');
   assert.throws(() => run(staleToSource.command), /destination ref changed/);
+  const advancedTip = git(remote, 'rev-parse', 'refs/heads/main').trim();
+  git(repo, 'branch', 'older-policy', source);
+  assert.equal((await check('git -C project push origin older-policy:main'))?.block, true);
+  assert.equal(git(remote, 'rev-parse', 'refs/heads/main').trim(), advancedTip);
   // Use a different fast-forward source so Git cannot treat this as up to date.
   commitEmpty();
   const audited = await admission('git -C project push origin HEAD:main');

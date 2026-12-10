@@ -28,6 +28,8 @@ const LOOP_HOOK = `
 	});
 `;
 
+const BLOCK_RESULT = '\n\t\t\treturn {\n\t\t\t\tcontent: [\n\t\t\t\t\t{\n\t\t\t\t\t\ttype: "text",\n\t\t\t\t\t\ttext: `The loop is stopped until a person replies';
+
 const REPLACEMENTS = [
   [PRISTINE, PAUSED],
   ['\n\t// The agent\'s own exit.', `${LOOP_HOOK}\n\t// The agent's own exit.`],
@@ -37,6 +39,7 @@ const REPLACEMENTS = [
   ['pi.on("turn_end", async (event: any, ctx: SessionContext) => {\n\t\tif (isDisabled(ctx) || state.paused)',
     'pi.on("turn_end", async (event: any, ctx: SessionContext) => {\n\t\tconst disabled = isDisabled(ctx);\n\t\treportWorkflowState(ctx, disabled);\n\t\tif (disabled || state.paused)'],
   [CONTINUE, CONTINUE_WITH_REVIEW_WAIT],
+  [BLOCK_RESULT, BLOCK_RESULT.replace('return {', 'return {\n\t\t\t\tterminate: true,')],
   ['`todo-loop: waiting \u2014 ${reason}`', '`loop: waiting: ${reason}`'],
   ['`todo-loop: ${waiting}`', '`loop: ${waiting}`'],
 ];

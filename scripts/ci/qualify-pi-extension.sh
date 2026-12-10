@@ -32,6 +32,7 @@ fi
 if [ "$PKG" = '@dumbmice/pi-todo-loop' ]; then
   (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)
   node scripts/patch-pi-todo-loop-default-pause.mjs preseed/agents/pi/node_modules/@dumbmice/pi-todo-loop
+  node --test host/__tests__/pi-todo-loop-default-pause.test.js
 fi
 if [ "$PKG" = '@gotgenes/pi-subagents' ]; then
   (cd preseed/agents/pi && npm ci --ignore-scripts --no-audit --no-fund)

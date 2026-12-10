@@ -577,11 +577,12 @@ try {
         if (rgba(paint) !== rgba(solid)) throw Error('Unexpected answer field paint at ' + width + 'px: ' + paint);
       }
       const titleOnly = 'What would you like?\\n\\nType your answer:';
-      for (const [id, title, placeholder, color, position] of [
+      for (const [id, title, placeholder, color, position, codeflareQuestionId] of [
         ['title-only', titleOnly, undefined, '#181818', 'static'],
+        ['localized-input', 'Wähle einen Namen.', 'Eigene Antwort', '#181818', 'static', '10000000-0000-4000-8000-000000000001'],
         ['ordinary', 'Name this workspace', 'Workspace name', 'rgba(24, 24, 24, 0.8)', 'sticky'],
       ]) {
-        view.pendingDialogs = [{ ...dialog, dialogId: id, title, placeholder }];
+        view.pendingDialogs = [{ ...dialog, dialogId: id, title, placeholder, codeflareQuestionId }];
         await view.updateComplete;
         const variant = viewport.querySelector('extension-dialog-card.open-dialog-card');
         await variant.updateComplete;
@@ -592,6 +593,27 @@ try {
             || getComputedStyle(shadow.querySelector('.card-header')).position !== position) {
           throw Error(id + ' input must have the expected surface and heading behavior');
         }
+        if (codeflareQuestionId) {
+          const heading = shadow.querySelector('#extension-dialog-heading');
+          const text = heading.querySelector('.codeflare-question-text');
+          if (text?.textContent !== title || Number(getComputedStyle(text).fontWeight) !== 400) {
+            throw Error('Tagged localized input must render regular question text');
+          }
+        }
+      }
+      view.pendingDialogs = [{ dialogId: 'localized-select', kind: 'select', title: 'Wähle einen Namen.',
+        options: ['1. Weiter', '2. Eigene Antwort'], codeflareQuestionId: '10000000-0000-4000-8000-000000000001' }];
+      await view.updateComplete;
+      const select = viewport.querySelector('extension-dialog-card.open-dialog-card');
+      await select.updateComplete;
+      if (!select.shadowRoot.adoptedStyleSheets.includes(sheet)) {
+        select.shadowRoot.adoptedStyleSheets = [...select.shadowRoot.adoptedStyleSheets, sheet];
+      }
+      const heading = select.shadowRoot.querySelector('#extension-dialog-heading');
+      const questionText = heading.querySelector('.codeflare-question-text');
+      if (questionText?.textContent !== 'Wähle einen Namen.'
+          || Number(getComputedStyle(questionText).fontWeight) >= Number(getComputedStyle(heading).fontWeight)) {
+        throw Error('Tagged localized select must render regular question text under a bold heading');
       }
     } finally {
       view.remove();
@@ -1334,6 +1356,7 @@ try {
       const answered = (dialogId, codeflareQuestionId) => ({ dialog: { dialogId, kind: 'input', title, codeflareQuestionId },
         reason: 'answered', answer: 'Fixture answer' });
       const ordinary = answered('ordinary');
+      ordinary.dialog.title = 'Name this workspace';
       const outcome = answered('questionnaire', token);
       view.onDismissClosedDialog = id => { view.closedDialogs = view.closedDialogs.filter(row => row.dialog.dialogId !== id); };
       view.closedDialogs = [ordinary, outcome];
@@ -1377,6 +1400,25 @@ try {
       await Promise.all(cards().map(element => element.updateComplete));
       await view.updateComplete;
       if (cards().length !== 1 || cards()[0] !== ordinaryCard) throw Error('Reduced motion must remove the matched outcome immediately');
+      window.matchMedia = originalMatchMedia;
+      const unmatched = answered('unmatched-expiry', 'different-token');
+      view.closedDialogs = [ordinary, unmatched, answered('keep-visible')];
+      await view.updateComplete;
+      const closed = cards();
+      await Promise.all(closed.map(element => element.updateComplete));
+      if (closed.length !== 3 || !closed.every(countdown)) throw Error('Stock countdowns must be visible');
+      const [ordinaryExpiry, unmatchedExpiry, retained] = closed;
+      const expiring = [ordinaryExpiry, unmatchedExpiry];
+      countdown(retained).querySelector('button').click();
+      await retained.updateComplete;
+      if (countdown(retained)) throw Error('Keep visible must cancel the stock countdown');
+      const deadline = performance.now() + 13_000;
+      while (expiring.some(element => element.isConnected) && performance.now() < deadline) {
+        if (expiring.some(element => element.getAnimations().length)) throw Error('Stock expiry must not start a collapse animation');
+        await new Promise(requestAnimationFrame);
+      }
+      if (expiring.some(element => element.isConnected)) throw Error('Stock expiry must remove ordinary and unmatched answers');
+      if (!retained.isConnected) throw Error('Keep visible must retain the answer after stock expiry');
     } finally {
       window.matchMedia = originalMatchMedia;
       view.remove();
@@ -1879,72 +1921,6 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     await send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await send('Emulation.clearDeviceMetricsOverride');
   }
-  async function verifyQuestionnaireCollapseCancellation() {
-    const point = await page(`(async () => {
-      const card = document.body.appendChild(document.createElement('extension-dialog-card'));
-      card.id = 'retained-questionnaire';
-      card.outcome = { dialog: { dialogId: card.id, kind: 'input', title: 'Type your answer:' },
-        reason: 'answered', answer: 'Fixture answer' };
-      card.onDismiss = () => card.remove();
-      await card.updateComplete;
-      const next = document.body.appendChild(document.createElement('extension-dialog-card'));
-      next.id = 'next-questionnaire';
-      next.dialog = { dialogId: next.id, kind: 'input', title: 'Next question' };
-      await next.updateComplete;
-      card.scrollIntoView({ block: 'center' });
-      const tailFlow = document.body.appendChild(document.createElement('div'));
-      tailFlow.id = 'questionnaire-tail';
-      tailFlow.style.cssText = 'position: fixed; top: 16px; right: 16px; width: 320px; height: 240px; overflow: auto; overflow-anchor: none; z-index: 10';
-      const history = tailFlow.appendChild(document.createElement('div'));
-      history.style.height = '320px';
-      const tail = tailFlow.appendChild(document.createElement('extension-dialog-card'));
-      tail.outcome = { ...card.outcome, dialog: { ...card.outcome.dialog, dialogId: 'tail-result' } };
-      tail.onDismiss = () => tail.remove();
-      await tail.updateComplete;
-      tailFlow.scrollTop = tailFlow.scrollHeight;
-      const expanded = tailFlow.scrollHeight;
-      const halfway = expanded - tail.getBoundingClientRect().height / 2;
-      const deadline = performance.now() + 13_000;
-      while (card.isConnected && tail.isConnected && (Number(getComputedStyle(card).opacity) > 0.35
-          || tailFlow.scrollHeight > halfway) && performance.now() < deadline) {
-        await new Promise(resolve => requestAnimationFrame(resolve));
-      }
-      const keep = card.shadowRoot.querySelector('.auto-dismiss button');
-      if (!card.isConnected || !keep || Number(getComputedStyle(card).opacity) > 0.35) return null;
-      const rect = keep.getBoundingClientRect();
-      const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
-      const input = next.shadowRoot.querySelector('input[name="dialog-answer"]');
-      const inputRect = input.getBoundingClientRect();
-      const nextX = inputRect.left + inputRect.width / 2, nextY = inputRect.top + 2;
-      const keepHit = keep.contains(card.shadowRoot.elementFromPoint(x, y));
-      const nextHit = document.elementFromPoint(nextX, nextY) === next
-        && next.shadowRoot.elementFromPoint(nextX, nextY) === input;
-      const tailKeep = tail.shadowRoot.querySelector('.auto-dismiss button');
-      if (!tail.isConnected || !tailKeep || tailFlow.scrollHeight > halfway) return null;
-      const tailRect = tailKeep.getBoundingClientRect();
-      const tailX = tailRect.left + tailRect.width / 2, tailY = tailRect.top + tailRect.height / 2;
-      const tailHit = document.elementFromPoint(tailX, tailY) === tail
-        && tailKeep.contains(tail.shadowRoot.elementFromPoint(tailX, tailY));
-      return { x, y, keepHit, nextHit, tailX, tailY, tailHit };
-    })()`);
-    assert.ok(point?.keepHit, 'Keep visible must be hit-testable during the collapse');
-    assert.ok(point.nextHit, 'The next questionnaire input must be hit-testable during the collapse');
-    assert.ok(point.tailHit, 'Keep visible must be hit-testable at the scrolled transcript tail');
-    for (const [x, y] of [[point.tailX, point.tailY], [point.x, point.y]]) {
-      await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, x, y });
-      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, x, y });
-    }
-    const retained = () => page(`['#retained-questionnaire', '#questionnaire-tail extension-dialog-card'].every(selector => {
-      const card = document.querySelector(selector);
-      return !!card?.checkVisibility() && getComputedStyle(card).opacity === '1'
-        && !card.shadowRoot.querySelector('.auto-dismiss');
-    })`);
-    assert.equal(await retained(), true, 'Keep visible stops each active collapse immediately');
-    await delay(1100);
-    assert.equal(await retained(), true, 'Both results remain after the collapse deadline');
-    await page("document.querySelectorAll('#retained-questionnaire, #next-questionnaire, #questionnaire-tail').forEach(element => element.remove())");
-  }
-  await verifyQuestionnaireCollapseCancellation();
   const until = async (label, read, accepts, timeoutMs = 6000) => {
     const expires = Date.now() + timeoutMs;
     let last;

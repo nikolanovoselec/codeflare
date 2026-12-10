@@ -54,7 +54,7 @@ export function patchPiWebReviewTriage(source) {
 }
 
 const isEmbeddedDialog = 'location.pathname.startsWith(`/api/pi-web/`)';
-const isQuestionnaire = dialog => `(${dialog}.kind==='select'&&${dialog}.options?.at(-1)?.endsWith('. Type something.')||${dialog}.kind==='input'&&(${dialog}.title.endsWith('\\n\\nType your answer:')||${dialog}.placeholder==='1,3; custom answer'))`;
+const isQuestionnaire = dialog => `(${dialog}.codeflareQuestionId&&(${dialog}.kind==='select'||${dialog}.kind==='input')||${dialog}.kind==='select'&&${dialog}.options?.at(-1)?.endsWith('. Type something.')||${dialog}.kind==='input'&&(${dialog}.title.endsWith('\\n\\nType your answer:')||${dialog}.placeholder==='1,3; custom answer'))`;
 
 function patchPiWebQuestionnaire(source) {
   // Project the already-persisted result in Vibe; don't create another transcript entry.
@@ -215,8 +215,6 @@ export function patchPiWebDialogDismissal(source) {
       }
   `;
   const countdown = '!this.autoDismissCancelled&&this.onDismiss!==void 0?l`';
-  const tick = 'this.dismissSeconds<=0&&this.dismissClosed(e)';
-  const collapse = `this.dismissSeconds<=0&&this.codeflareCollapseAnsweredDialog(e)`;
   const boundary = 'dismissClosed(e){this.keepVisible(),this.onDismiss?.(e.dialog.dialogId)}';
   const keepVisible = 'this.autoDismissCancelled=!0,this.stopDismissTimer()}syncDismissTimer()';
   const cancelCollapse = 'this.autoDismissCancelled=!0,this.stopDismissTimer(),this.codeflareDialogCollapse?.cancel()}syncDismissTimer()';
@@ -260,7 +258,7 @@ export function patchPiWebDialogDismissal(source) {
         animation.cancel();
       }
     }`;
-  return replaceReviewed(source, [[tick, collapse], [boundary, withCollapse], [keepVisible, cancelCollapse],
+  return replaceReviewed(source, [[boundary, withCollapse], [keepVisible, cancelCollapse],
     [start, immediate], [countdown, `!this.${acknowledged}&&${countdown}`], [closedActions, collapseStyles]]);
 }
 
