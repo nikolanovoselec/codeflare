@@ -427,6 +427,24 @@ async function checkVitest(args, tail) {
       // Make the same bundled Vitest exports visible to native config loading
       // and to Vite's test transform without attaching node_modules to the repo.
       const { findPackageJSON, registerHooks } = await import('node:module');
+      const { lstatSync } = await import('node:fs');
+      const { dirname, join } = await import('node:path');
+      const { fileURLToPath } = await import('node:url');
+      const pluginIsAbsent = (specifier, parentURL) => {
+        if (!parentURL?.startsWith('file:')) return false;
+        try { findPackageJSON(specifier, parentURL); }
+        catch (error) {
+          if (error.code !== 'ERR_MODULE_NOT_FOUND') return false;
+          // Node follows directory links. A dangling install still counts as present.
+          try {
+            for (let dir = dirname(fileURLToPath(parentURL)); ; dir = dirname(dir)) {
+              if (lstatSync(join(dir, 'node_modules', specifier), { throwIfNoEntry: false })) return false;
+              if (dir === dirname(dir)) return true;
+            }
+          } catch { return false; }
+        }
+        return false;
+      };
       registerHooks({ resolve(specifier, context, next) {
         if (specifier === 'vitest' || specifier.startsWith('vitest/')) {
           return next(specifier, { ...context, parentURL: url });
@@ -434,13 +452,8 @@ async function checkVitest(args, tail) {
         if (cloudflarePlugin && specifier === cloudflarePlugin) {
           try { return next(specifier, context); }
           catch (error) {
-            if (error.code !== 'ERR_MODULE_NOT_FOUND' || !context.parentURL) throw error;
-            // Look up the manifest without resolving its export target.
-            try { findPackageJSON(specifier, context.parentURL); }
-            catch (lookupError) {
-              if (lookupError.code === 'ERR_MODULE_NOT_FOUND') return next(specifier, { ...context, parentURL: url });
-            }
-            throw error;
+            if (error.code !== 'ERR_MODULE_NOT_FOUND' || !pluginIsAbsent(specifier, context.parentURL)) throw error;
+            return next(specifier, { ...context, parentURL: url });
           }
         }
         return next(specifier, context);

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 
 const WRAPPER = '/codeflare/preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs';
@@ -213,7 +213,8 @@ it('runs the storage validator in Workers with a declared image-bundled Vitest p
       { ...pins, [plugin]: '0.0.0' },
       { [plugin]: pins[plugin] },
       { ...pins, vitest: '0.0.0' },
-      { ['__proto__']: pins },
+      { vitest: pins.vitest, ['__proto__']: { [plugin]: pins[plugin] } },
+      { [plugin]: pins[plugin], ['__proto__']: { vitest: pins.vitest } },
     ]) {
       declare(declarations);
       const refused = run();
@@ -222,8 +223,14 @@ it('runs the storage validator in Workers with a declared image-bundled Vitest p
       assert.deepEqual(readdirSync(root).sort(), before);
     }
     declare(pins);
-    const localPlugin = join(root, 'node_modules', '@cloudflare', 'vitest-plugin');
-    mkdirSync(localPlugin, { recursive: true });
+    const localPlugin = join(root, 'node_modules', plugin);
+    mkdirSync(dirname(localPlugin), { recursive: true });
+    symlinkSync(join(root, 'removed-plugin'), localPlugin);
+    const dangling = run();
+    assert.notEqual(dangling.status, 0, `${dangling.stdout}\n${dangling.stderr}`);
+    assert.match(dangling.stderr, /Cannot find package '@cloudflare\/vitest-plugin'/);
+    rmSync(localPlugin);
+    mkdirSync(localPlugin);
     const manifest = join(localPlugin, 'package.json');
     writeFileSync(manifest, JSON.stringify({ exports: './missing.mjs' }));
     const broken = run();
