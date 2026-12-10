@@ -5262,6 +5262,8 @@ None.
 5. Report a live deployment only after verifying the authorized target and intended release at its actual URL. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 6: Verify and hand off --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
 6. For a Cloudflare website, offer the user's eligible connected domains and a recommended available subdomain through the questionnaire. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 2: Choose the website address --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
 7. Deploy automatically to the approved hostname through the connected Cloudflare deployment path without taking over an unrelated hostname or silently choosing another. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 5: Deploy the agreed release --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
+8. When a Cloudflare transport fails, check approved managed tools for the same operation before declaring it blocked. Respect confirmed authorization denials. <!-- @impl: preseed/agents/claude/skills/ship/references/wrangler-templates.md::Direct deployment recovery --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
+9. For a static-only Workers site, deliver the dedicated public directory through Workers Static Assets rather than writing a substitute Worker. <!-- @impl: preseed/agents/claude/skills/ship/SKILL.md::Phase 5: Deploy the agreed release --> <!-- @manual: documentation/lanes/preseed.md#beginner-ship-workflow -->
 
 **Constraints:**
 

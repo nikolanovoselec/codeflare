@@ -90,7 +90,9 @@ describe('REQ-SETUP-031: account selection policy does not constrain API executi
       const denied = await managed.interceptor.fetch(new Request(accountUrl));
       expect(denied.status).toBe(403);
       expect(await denied.json()).toEqual(rejected);
-      expect((transport.mock.calls.at(-1)?.[0] as Request).url).toBe(accountUrl);
+      const forwardedDenial = transport.mock.calls.at(-1)?.[0];
+      if (!(forwardedDenial instanceof Request)) throw new Error('Expected upstream request');
+      expect(forwardedDenial.url).toBe(accountUrl);
     } finally { if (!enterprise) transport.mockRestore(); }
   });
   it('keeps stored Enterprise PAT and administrator Browser Run outside the managed OAuth account policy', async () => {
@@ -466,15 +468,22 @@ describe('REQ-AGENT-078: CloudflareBrowserInterceptor OAuth mode (non-enterprise
   });
 
   it('resolves the token from the BOUND bucket only, never from the request (no cross-user spoof)', async () => {
-    mockCredential(FRESH_TOKEN);
+    mockGetValidCredential.mockImplementation(async (_env, bucket) => {
+      if (bucket === 'the-session-bucket') return FRESH_TOKEN;
+      if (bucket === 'attacker-bucket') return 'other-owner-token';
+      return null;
+    });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
-    const interceptor = makeOAuthInterceptor('the-session-bucket');
-    await interceptor.fetch(new Request('https://api.cloudflare.com/client/v4/user', {
-      headers: { 'x-bucket': 'attacker-bucket', authorization: `Bearer ${OAUTH_PLACEHOLDER}` },
-    }));
-    expect(mockGetValidCredential).toHaveBeenCalledWith(expect.anything(), 'the-session-bucket');
-    expect(mockGetValidCredential).not.toHaveBeenCalledWith(expect.anything(), 'attacker-bucket');
-    fetchSpy.mockRestore();
+    try {
+      const interceptor = makeOAuthInterceptor('the-session-bucket');
+      const response = await interceptor.fetch(new Request('https://api.cloudflare.com/client/v4/user', {
+        headers: { 'x-bucket': 'attacker-bucket', authorization: `Bearer ${OAUTH_PLACEHOLDER}` },
+      }));
+      expect(response.status).toBe(200);
+      const forwarded = fetchSpy.mock.calls.at(-1)?.[0];
+      if (!(forwarded instanceof Request)) throw new Error('Expected upstream request');
+      expect(forwarded.headers.get('authorization')).toBe(`Bearer ${FRESH_TOKEN}`);
+    } finally { fetchSpy.mockRestore(); }
   });
 
   it('fails closed 502 with NO upstream when the token lookup THROWS (not just null)', async () => {

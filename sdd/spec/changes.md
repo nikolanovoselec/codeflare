@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-10: Limit the Cloudflare account list to Connect and selection
+
+- The optional [account list](setup.md#req-setup-031-restrict-managed-cloudflare-oauth-accounts) limits connection, reauthorization, and account selection. Cloudflare API execution follows the OAuth grant, not the list. This supersedes the earlier request-time restriction.
+
 ## 2026-12-09: Cloudflare Connect feedback and mobile clone notices
 
 - [Cloudflare Connect](agents.md#req-agent-239-cloudflare-oauth-recovery-preserves-saved-authorization) explains failures to the returning user, with dismissible feedback and retry in the app and Guided Setup.
