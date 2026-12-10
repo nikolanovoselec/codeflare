@@ -164,36 +164,46 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
     assert.equal(hoisted.stdout, 'selected test ran\n');
   });
 
-  it('fails when Vitest stops making progress before completion or teardown', () => {
+  it('rejects premature Vitest exits during startup or teardown', () => {
     const root = fixture('unused');
     try {
       const pkg = join(root, 'node_modules', 'vitest');
       mkdirSync(pkg);
       writeFileSync(join(pkg, 'package.json'), JSON.stringify({ type: 'module', exports: { './node': './node.js' } }));
       writeFileSync(join(pkg, 'node.js'), `
+        import { writeSync } from 'node:fs';
         import { resolve } from 'node:path';
-        const pending = () => {
-          console.log('pending ' + process.env.PENDING_PHASE);
+        const interrupt = () => {
+          writeSync(1, process.env.EXIT_KIND + ' ' + process.env.PENDING_PHASE + '\\n');
+          if (process.env.EXIT_KIND === 'explicit') process.exit(0);
           return new Promise(() => {});
         };
         export function createVitest() {
           return {
-            standalone: process.env.PENDING_PHASE === 'startup' ? pending : async () => {},
+            standalone: process.env.PENDING_PHASE === 'startup' ? interrupt : async () => {},
             async globTestSpecifications() { return [{ moduleId: resolve('selected.test.ts') }]; },
             async runTestSpecifications() {
               return { unhandledErrors: [], testModules: [{ state: () => 'passed', children: { allTests: () => [{}] } }] };
             },
-            close: process.env.PENDING_PHASE === 'teardown' ? pending : async () => {},
+            close: process.env.PENDING_PHASE === 'teardown' ? interrupt : async () => {},
           };
         }
       `);
       writeFileSync(join(root, 'selected.test.ts'), '');
-      const outcomes = ['startup', 'teardown'].map(phase => {
-        const { status, signal, stdout } = run(root, ['vitest', 'selected.test.ts'], { PENDING_PHASE: phase });
-        assert.match(stdout, new RegExp(`pending ${phase}`));
-        return { phase, failed: Number.isInteger(status) && status !== 0 && status !== 124 && signal === null };
-      });
-      assert.deepEqual(outcomes, [{ phase: 'startup', failed: true }, { phase: 'teardown', failed: true }]);
+      const unexpected = [];
+      for (const kind of ['drain', 'explicit']) {
+        for (const phase of ['startup', 'teardown']) {
+          const { status, signal, stdout } = run(root, ['vitest', 'selected.test.ts'], {
+            EXIT_KIND: kind, PENDING_PHASE: phase,
+          });
+          const scenario = `${kind} ${phase}`;
+          assert.equal(stdout.trim(), scenario);
+          if (signal || !Number.isInteger(status) || status === 0 || status === 124) {
+            unexpected.push(`${scenario}: ${signal ?? `exit ${status}`}`);
+          }
+        }
+      }
+      assert.deepEqual(unexpected, []);
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
