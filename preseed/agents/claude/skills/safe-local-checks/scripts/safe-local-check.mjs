@@ -403,19 +403,6 @@ async function checkVitest(args, tail) {
   const localApi = await resolveApi(createRequire(manifestPath), root, owner, declared);
   const api = localApi ?? await resolveApi(createRequire(join(image, 'package.json')), image, image, false);
   if (!api) throw new Error('no repository-local or image-bundled Vitest is installed; no runtime download');
-  const cloudflareName = '@cloudflare/vitest-plugin';
-  const deps = dependencyMaps(manifest);
-  let bundledCloudflare = false;
-  if (!localApi && Object.hasOwn(deps, cloudflareName) && Object.hasOwn(deps, 'vitest')) {
-    const installed = async (name) => {
-      const content = await readFile(join(image, 'node_modules', name, 'package.json'), 'utf8').catch(error => {
-        if (error.code !== 'ENOENT') throw error;
-      });
-      return content && JSON.parse(content).version;
-    };
-    bundledCloudflare = deps[cloudflareName] === await installed(cloudflareName)
-      && deps.vitest === await installed('vitest');
-  }
   // Vitest CLI filters are substring matches. Select one exact physical file
   // and refuse ambiguous multi-project matches instead of running more tests.
   // Do not force an input type: Miniflare's CommonJS eval worker inherits Node flags.
@@ -427,54 +414,22 @@ async function checkVitest(args, tail) {
   };
   process.once('exit', unfinished);
   (async () => {
-    // Miniflare's implicit Request.cf fetch writes a metadata cache in the checkout.
-    process.env.CLOUDFLARE_CF_FETCH_ENABLED = 'false';
-    const [url, file, config, bundled, cloudflarePlugin] = process.argv.slice(1);
+    const [url, file, config, bundled] = process.argv.slice(1);
     const { realpath } = await import('node:fs/promises');
     const { createVitest } = await import(url);
     const vite = {};
     if (bundled === 'yes') {
       // Make the same bundled Vitest exports visible to native config loading
       // and to Vite's test transform without attaching node_modules to the repo.
-      const { createRequire, findPackageJSON, registerHooks } = await import('node:module');
-      const { lstatSync } = await import('node:fs');
-      const { dirname, join } = await import('node:path');
-      const { fileURLToPath } = await import('node:url');
-      const pluginIsAbsent = (specifier, parentURL) => {
-        if (!parentURL?.startsWith('file:')) return false;
-        try { findPackageJSON(specifier, parentURL); }
-        catch (error) {
-          if (error.code !== 'ERR_MODULE_NOT_FOUND') return false;
-          // Node follows directory links. A dangling install still counts as present.
-          try {
-            for (let dir = dirname(fileURLToPath(parentURL)); ; dir = dirname(dir)) {
-              if (lstatSync(join(dir, 'node_modules', specifier), { throwIfNoEntry: false })) return false;
-              if (dir === dirname(dir)) return true;
-            }
-          } catch { return false; }
-        }
-        return false;
-      };
+      const { registerHooks } = await import('node:module');
       registerHooks({ resolve(specifier, context, next) {
         if (specifier === 'vitest' || specifier.startsWith('vitest/')) {
           return next(specifier, { ...context, parentURL: url });
         }
-        if (cloudflarePlugin && specifier === cloudflarePlugin) {
-          try { return next(specifier, context); }
-          catch (error) {
-            if (error.code !== 'ERR_MODULE_NOT_FOUND' || !pluginIsAbsent(specifier, context.parentURL)) throw error;
-            return next(specifier, { ...context, parentURL: url });
-          }
-        }
         return next(specifier, context);
       } });
       vite.configLoader = 'native';
-      const alias = [{ find: /^vitest$/, replacement: new URL('./index.js', url).pathname }];
-      if (cloudflarePlugin) {
-        // Workerd asks Vite's SSR resolver for its bootstrap, not Node's resolve hook.
-        alias.push({ find: /^vitest\\/worker$/, replacement: createRequire(url).resolve('vitest/worker') });
-      }
-      vite.resolve = { alias };
+      vite.resolve = { alias: [{ find: /^vitest$/, replacement: new URL('./index.js', url).pathname }] };
     }
     const ctx = await createVitest('test', { root: process.cwd(), ...(config && { config }), watch: false, maxWorkers: 1,
       fileParallelism: false, maxConcurrency: 1, cache: false, fsModuleCache: false, coverage: { enabled: false } }, vite,
@@ -493,8 +448,7 @@ async function checkVitest(args, tail) {
     } finally { await ctx.close(); }
   })().catch(error => { console.error(error); process.exitCode = 1; })
     .finally(() => process.removeListener('exit', unfinished));`,
-    pathToFileURL(api).href, file, nodeSuite ? join(root, configName) : '', localApi ? 'no' : 'yes',
-    bundledCloudflare ? cloudflareName : ''], managedTimeout(), tail);
+    pathToFileURL(api).href, file, nodeSuite ? join(root, configName) : '', localApi ? 'no' : 'yes'], managedTimeout(), tail);
 }
 
 async function main() {

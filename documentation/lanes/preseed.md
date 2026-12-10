@@ -681,8 +681,6 @@ Full-project read-only checks have no file-count limit and run at low priority f
 at most three minutes. Node syntax checks and explicitly named Node test files use
 the same deadline. The [managed skill](../../preseed/agents/claude/skills/safe-local-checks/SKILL.md) also supports one exact file with one worker, serial tests, and no watch or coverage. It rejects invalid package manifests and prefers the config-owning package’s contained Vitest, including a contained hoist for a declared dependency. The pinned image runner is used only if no eligible local API is found; a selected runner’s failure is reported without retry. Run `--node-suite` from the repository root. Internal `--tail=N` avoids a shell pipe and returns `124` if output cannot drain by the deadline. Direct runners and broader suites remain CI-only under [REQ-AGENT-052](../../sdd/spec/agents.md#req-agent-052-pi-local-execution-guards-and-managed-checks).
 
-The image runner supplies `@cloudflare/vitest-plugin` only if the package is absent and the project directly declares both exact versions listed in the [image package manifest](../../preseed/npm-tools/package.json). A broken installed plugin keeps its original resolution error. Other project dependencies still need to resolve.
-
 TypeScript and YAML parsing retain repository-first resolution
 and use available approved image copies when project dependencies are absent. This parser
 selection follows [REQ-AGENT-192](../../sdd/spec/agents.md#req-agent-192-image-baked-typescript-syntax-parser). <!-- @impl: preseed/agents/claude/skills/safe-local-checks/scripts/safe-local-check.mjs::syntaxParserRequire -->
