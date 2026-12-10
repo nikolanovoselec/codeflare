@@ -129,7 +129,7 @@ reviewedLayouts.set('2.16.0', [
       ['const title = `${header}${q.question}${buildPreviewBlock(q)}`;',
         'const prompt = header + q.question;\n\tconst title = prompt + buildPreviewBlock(q);\n'
         + '\tconst firstPreviewLabel = q.options[0].preview ? prompt.length + "\\n\\n--- 1. ".length : 0;'],
-      ['await ui.select(title, options);', 'await ui.select(title, options, questionnaireDisplay(header.length, q.options[0].label, 0, 0, firstPreviewLabel));'],
+      ['await ui.select(title, options);', 'await ui.select(title, options, questionnaireDisplay(header.length, q.options[0].label, 0, 0, firstPreviewLabel, prompt.length));'],
       [[
         'const typed = await ui.input(',
         '\t\t\t`${header}${q.question}\\n\\n${q.options.map(formatOptionLine).join("\\n")}\\n\\n${t("rpc.custom_answer_title", CUSTOM_ANSWER_TITLE)}`,',
@@ -137,8 +137,9 @@ reviewedLayouts.set('2.16.0', [
         '\t\t);',
       ].join('\n'),
         '\t\tconst reference = header + q.question + "\\n\\n";\n\t\tconst suffix = "\\n\\n" + t("rpc.custom_answer_title", CUSTOM_ANSWER_TITLE);\n'
-        + '\t\tconst typed = await ui.input(reference + q.options.map(formatOptionLine).join("\\n") + suffix, "",\n'
-        + '\t\t\tquestionnaireDisplay(header.length, q.options[0].label, reference.length, suffix.length));'],
+        + '\t\tconst referenceChoices = q.options.map(formatOptionLine);\n'
+        + '\t\tconst typed = await ui.input(reference + referenceChoices.join("\\n") + suffix, "",\n'
+        + '\t\t\tquestionnaireDisplay(header.length, q.options[0].label, reference.length, suffix.length, 0, prompt.length, referenceChoices.map(choice => choice.length)));'],
       ['\t\tMULTI_SELECT_PLACEHOLDER,\n\t);', '\t\tMULTI_SELECT_PLACEHOLDER,\n\t\tquestionnaireDisplay(header.length, q.options[0].label, header.length + q.question.length + 2),\n\t);'],
     ],
   },

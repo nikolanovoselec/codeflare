@@ -13,11 +13,12 @@ export function defaultQuestionnaireAnswers(questions, completed) {
 
 // The pinned RPC fallback knows the exact header, first label and localized
 // input suffix boundaries. Carry offsets only, never different answer strings.
-export function questionnaireDisplay(headerLength, firstLabel, referenceOffset = 0, suffixLength = 0, previewLabelOffset = 0) {
+export function questionnaireDisplay(headerLength, firstLabel, referenceOffset = 0, suffixLength = 0, previewLabelOffset = 0,
+  questionEnd = referenceOffset ? referenceOffset - 2 : undefined, referenceLengths = []) {
   const marker = /[ \t]*\(recommended\)$/i.exec(firstLabel);
   return [headerLength, marker ? referenceOffset + 3 + marker.index : 0, marker?.[0].length ?? 0, suffixLength,
     marker && previewLabelOffset ? previewLabelOffset + marker.index : 0,
-    ...(suffixLength ? [referenceOffset - 2] : [])].join(',');
+    ...(questionEnd === undefined ? [] : [questionEnd, ...referenceLengths])].join(',');
 }
 
 export async function withQuestionnaireDeadline(params, signal, run) {

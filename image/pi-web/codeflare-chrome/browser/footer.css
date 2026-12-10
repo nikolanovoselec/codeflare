@@ -280,6 +280,10 @@
   font-weight: 700;
 }
 
+:host(extension-dialog-card) [data-codeflare-questionnaire] .codeflare-question-support {
+  font-weight: 400;
+}
+
 :host(extension-dialog-card) [data-codeflare-questionnaire] .dialog-footer .countdown {
   margin-inline-end: auto;
   text-align: start;
@@ -317,6 +321,7 @@
 :host(extension-dialog-card) [data-codeflare-questionnaire] .codeflare-question-references p {
   margin: 0;
   background: rgb(0 0 0 / .18);
+  white-space: pre-wrap;
 }
 
 :host(extension-dialog-card) [data-codeflare-questionnaire] .option-button:hover:not(:disabled) {

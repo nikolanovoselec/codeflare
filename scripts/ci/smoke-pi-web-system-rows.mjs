@@ -59,7 +59,7 @@ async function produceQuestionnaireDialogs() {
     const { withQuestionnaireDeadline } = await import(pathToFileURL(join(directory, 'codeflare-question-timeout.mjs')).href);
     const question = { question: '[Draft] Wähle einen Namen.', options: [
       { label: firstLabel, description: 'Keep [draft] (private).', preview: previewText },
-      { label: 'Anders', description: 'Try another name.' },
+      { label: 'Anders', description: 'Try another name.\n\nUse a short name.' },
     ] };
     const dialogs = {};
     const open = (id, kind, title, fields, { timeout }) => (dialogs[id] = questionnaireStore.open({
@@ -696,8 +696,13 @@ try {
       const expectedHeading = '[Draft] Wähle einen Namen.\\n\\n--- 1. Weiter — jetzt preview ---\\nAuthored [preview] (Recommended) stays.';
       if (heading.textContent.trim() !== expectedHeading) throw Error('Vibe select must hide only generated title metadata: ' + heading.textContent);
       if (!card.querySelector('.dialog-footer .countdown')) throw Error('Vibe select must show its deadline below the choices');
-      const question = heading.querySelector('.codeflare-question-text');
-      if (Number(getComputedStyle(question).fontWeight) < 700 || options.some(option => getComputedStyle(option).textAlign !== 'left')) {
+      const questionText = heading.querySelector('.codeflare-question-text');
+      const supportingText = heading.querySelector('.codeflare-question-support');
+      if (questionText?.textContent !== '[Draft] Wähle einen Namen.'
+          || Number(getComputedStyle(questionText).fontWeight) < 700
+          || !supportingText?.textContent.includes('Authored [preview] (Recommended) stays.')
+          || getComputedStyle(supportingText).fontWeight !== '400'
+          || options.some(option => getComputedStyle(option).textAlign !== 'left')) {
         throw Error('Vibe select must bold the actual question and left-align choice text');
       }
       const checkTimer = shadow => {
@@ -709,7 +714,7 @@ try {
         }
       };
       checkTimer(select.shadowRoot);
-      if (options.map(button => button.textContent.trim()).join('|') !== '1. Weiter — jetzt — Keep [draft] (private).|2. Anders — Try another name.|3. Eigene Antwort') {
+      if (options.map(button => button.textContent.trim()).join('|') !== '1. Weiter — jetzt — Keep [draft] (private).|2. Anders — Try another name.\\n\\nUse a short name.|3. Eigene Antwort') {
         throw Error('Vibe select must hide the marker without altering other choice text');
       }
       for (const [width, accent] of [[390, '#B8CC06'], [1280, '#00baff']]) {
@@ -731,7 +736,7 @@ try {
           throw Error('Vibe choices must fit at ' + width + 'px with the user tint, darker choices and current accent');
         }
       }
-      const reference = '[Draft] Wähle einen Namen.\\n\\n1. Weiter — jetzt — Keep [draft] (private).\\n2. Anders — Try another name.';
+      const reference = '[Draft] Wähle einen Namen.\\n\\n1. Weiter — jetzt — Keep [draft] (private).\\n2. Anders — Try another name.\\n\\nUse a short name.';
       for (const [kind, suffix] of [['custom', ''], ['multi', '\\n\\nGib die Nummern ein.']]) {
         view.pendingDialogs = [produced[kind]];
         await view.updateComplete;
@@ -747,12 +752,18 @@ try {
           if (questionText?.textContent !== '[Draft] Wähle einen Namen.'
               || Number(getComputedStyle(questionText).fontWeight) < 700
               || !choices?.textContent.includes('1. Weiter — jetzt — Keep [draft] (private).')
-              || !choices?.textContent.includes('2. Anders — Try another name.')
+              || choices?.children.length !== 2
+              || choices.lastElementChild.textContent !== '2. Anders — Try another name.\\n\\nUse a short name.'
               || choices.querySelector('button, a, input, [tabindex]')) {
             throw Error('Custom answer must preserve readable, non-interactive references below the bold question');
           }
-        } else if (customTitle.textContent !== reference + suffix) {
-          throw Error(kind + ' input lost authored or reference text: ' + customTitle.textContent);
+        } else {
+          const support = customTitle.querySelector('.codeflare-question-support');
+          if (customTitle.textContent !== reference + suffix
+              || customTitle.querySelector('.codeflare-question-text')?.textContent !== '[Draft] Wähle einen Namen.'
+              || !support?.textContent.includes('Gib die Nummern ein.') || getComputedStyle(support).fontWeight !== '400') {
+            throw Error('Multi-select must preserve regular-weight options and instructions below the question');
+          }
         }
         if (!custom.shadowRoot.querySelector('.dialog-footer .countdown')) throw Error(kind + ' input must show its deadline below the field');
         checkTimer(custom.shadowRoot);
@@ -1573,6 +1584,8 @@ try {
         if (cards().length !== index || cards().some(element => !element.classList.contains('open-dialog-card'))) {
           throw Error('An answered choice must not render a closed card while waiting for the transcript or custom input');
         }
+        await new Promise(requestAnimationFrame);
+        if (view.closedDialogs.length) throw Error('Hidden choices must retire through the dialog dismissal callback');
       }
     } finally {
       window.matchMedia = originalMatchMedia;
