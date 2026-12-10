@@ -406,7 +406,7 @@ async function checkVitest(args, tail) {
   const cloudflareName = '@cloudflare/vitest-plugin';
   const deps = dependencyMaps(manifest);
   let bundledCloudflare = false;
-  if (!localApi && deps[cloudflareName]) {
+  if (!localApi && Object.hasOwn(deps, cloudflareName) && Object.hasOwn(deps, 'vitest')) {
     const installed = async (name) => {
       const content = await readFile(join(image, 'node_modules', name, 'package.json'), 'utf8').catch(error => {
         if (error.code !== 'ENOENT') throw error;
@@ -426,7 +426,7 @@ async function checkVitest(args, tail) {
     if (bundled === 'yes') {
       // Make the same bundled Vitest exports visible to native config loading
       // and to Vite's test transform without attaching node_modules to the repo.
-      const { registerHooks } = await import('node:module');
+      const { findPackageJSON, registerHooks } = await import('node:module');
       registerHooks({ resolve(specifier, context, next) {
         if (specifier === 'vitest' || specifier.startsWith('vitest/')) {
           return next(specifier, { ...context, parentURL: url });
@@ -434,8 +434,13 @@ async function checkVitest(args, tail) {
         if (cloudflarePlugin && specifier === cloudflarePlugin) {
           try { return next(specifier, context); }
           catch (error) {
-            if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
-            return next(specifier, { ...context, parentURL: url });
+            if (error.code !== 'ERR_MODULE_NOT_FOUND' || !context.parentURL) throw error;
+            // Look up the manifest without resolving its export target.
+            try { findPackageJSON(specifier, context.parentURL); }
+            catch (lookupError) {
+              if (lookupError.code === 'ERR_MODULE_NOT_FOUND') return next(specifier, { ...context, parentURL: url });
+            }
+            throw error;
           }
         }
         return next(specifier, context);
