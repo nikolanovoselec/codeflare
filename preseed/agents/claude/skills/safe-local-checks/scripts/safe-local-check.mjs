@@ -427,6 +427,8 @@ async function checkVitest(args, tail) {
   };
   process.once('exit', unfinished);
   (async () => {
+    // Miniflare's implicit Request.cf fetch writes a metadata cache in the checkout.
+    process.env.CLOUDFLARE_CF_FETCH_ENABLED = 'false';
     const [url, file, config, bundled, cloudflarePlugin] = process.argv.slice(1);
     const { realpath } = await import('node:fs/promises');
     const { createVitest } = await import(url);
