@@ -1370,10 +1370,13 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 **Acceptance Criteria:**
 
-1. A fresh image build records the exact complete-image byte size. Reuse relies on retained evidence for the exact image, not a new measurement. <!-- @impl: .github/workflows/container-image.yml::image --> <!-- @manual: Inspect image_bytes in the producing image run and match the image identity. -->
+1. A fresh image build records the exact complete-image byte size and identity when both are available. An unavailable lookup warns without blocking deployment. Reuse relies on retained evidence for the exact image when available and never remeasures it. <!-- @impl: .github/workflows/container-image.yml::image --> <!-- @manual: Inspect image_bytes and image_id in the producing run, or verify the warning if either lookup is unavailable. -->
 2. Deployment does not reject an image against a fixed byte ceiling. <!-- @impl: .github/workflows/container-image.yml::image --> <!-- @manual: Inspect complete-image deployment policy for the absence of a fixed ceiling. -->
 
-**Constraints:** Size reporting does not replace the independent image acceptance gates.
+**Constraints:**
+
+- Optional fresh-image inventory has its own two-minute timeout and does not block deployment.
+- Size reporting does not replace or weaken the independent image acceptance gates.
 
 **Priority:** P1
 
