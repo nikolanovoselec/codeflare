@@ -475,7 +475,7 @@ async function checkVitest(args, tail) {
       vite.resolve = { alias };
     }
     const ctx = await createVitest('test', { root: process.cwd(), ...(config && { config }), watch: false, maxWorkers: 1,
-      fileParallelism: false, maxConcurrency: 1, cache: false, coverage: { enabled: false } }, vite,
+      fileParallelism: false, maxConcurrency: 1, cache: false, fsModuleCache: false, coverage: { enabled: false } }, vite,
       { packageInstaller: { ensureInstalled: async () => { throw new Error('managed Vitest does not install dependencies'); } } });
     try {
       if (typeof ctx.standalone === 'function') await ctx.standalone();
