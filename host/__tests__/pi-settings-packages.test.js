@@ -387,7 +387,7 @@ describe('REQ-AGENT-056 / REQ-AGENT-209: Open TUI adoption and managed Usage ret
     assert.equal(piPackage.dependencies['@narumitw/pi-usage'], undefined);
   });
 
-  for (const stale of ['npm:pi-open-tui', 'npm:pi-open-tui@0.2.0',
+  for (const stale of ['npm:pi-open-tui', 'npm:pi-open-tui@0.2.0', 'npm:pi-open-tui@0.4.8',
     { source: 'npm:pi-open-tui@0.4.9', extensions: ['extensions/open-tui/index.ts'], skills: [] }]) {
     it(`REQ-AGENT-209 AC1/AC2 / REQ-AGENT-056: restored ${JSON.stringify(stale)} converges without deleting similarly named user packages`, () => {
       const user = { source: 'npm:user-extension@1.0.0', extensions: ['keep.ts'], userField: true };

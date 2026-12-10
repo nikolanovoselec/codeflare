@@ -1064,10 +1064,10 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         if (!(frame instanceof HTMLIFrameElement) || !frame.contentDocument) throw new Error('Expected the stock Chat frame');
         const src = frame.src;
         const stockDocument = (doc: Document) => {
+          // Build the fixture DOM without starting a second parser-driven iframe load.
           if (!doc.body) {
-            doc.open();
-            doc.write('<!doctype html><html><body></body></html>');
-            doc.close();
+            const html = doc.documentElement ?? doc.appendChild(doc.createElement('html'));
+            html.appendChild(doc.createElement('body'));
           }
           Object.defineProperty(doc, 'URL', { value: src });
           const app = doc.body.appendChild(Object.assign(doc.createElement('pi-web-app'), {

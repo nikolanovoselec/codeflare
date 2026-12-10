@@ -40,7 +40,7 @@ RUN curl -fsSL https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o /tmp/go.tar.gz \
 ENV PATH="/usr/local/go/bin:${PATH}" CGO_ENABLED=0 GOTOOLCHAIN=local
 WORKDIR /src/rclone
 RUN curl -fsSL https://codeload.github.com/rclone/rclone/tar.gz/refs/tags/v1.76.1 -o /tmp/rclone.tar.gz \
-    && echo "NEEDS_UPDATE_SEE_PR_BODY  /tmp/rclone.tar.gz" | sha256sum -c - \
+    && echo "5fc4291ed3323bf39ea073b030b02afecf0b016d9e465b66d59f03781877cdaf  /tmp/rclone.tar.gz" | sha256sum -c - \
     && tar --strip-components=1 -xzf /tmp/rclone.tar.gz && rm /tmp/rclone.tar.gz \
     && go mod edit -require=google.golang.org/grpc@v1.85.1 -require=github.com/klauspost/compress@v1.20.5 -require=golang.org/x/net@v0.62.0 \
     && go mod tidy
@@ -131,7 +131,7 @@ done
 IMPECCABLE
 
 # ---- Extension dependency installation honors its exact Node 22 engine ----
-FROM mirror.gcr.io/library/node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS openvscode-agent-sidebar-dependencies
+FROM mirror.gcr.io/library/node:22.21.1-bookworm-slim@sha256:25b3eb23a00590b7499f2a2ce939322727fcce1b15fdd69754fcd09536a3ae2c AS openvscode-agent-sidebar-dependencies
 WORKDIR /app/openvscode/agent-sidebar
 COPY openvscode/agent-sidebar/package.json openvscode/agent-sidebar/package-lock.json ./
 RUN node -e 'require("node:assert/strict").equal(process.versions.node, "22.21.1")' && npm ci
@@ -145,7 +145,7 @@ COPY openvscode/agent-sidebar/tsconfig.json openvscode/agent-sidebar/esbuild.mjs
 COPY openvscode/extension-persistence-policy.json ../extension-persistence-policy.json
 COPY openvscode/claude/managed-settings.mjs openvscode/claude/managed-settings.d.mts ../claude/
 COPY openvscode/agent-sidebar/src/ ./src/
-RUN node -e 'require("node:assert/strict").equal(process.versions.node, "26.13.1", "Browser IDE artifact tooling requires Node 26.13.1")' && \
+RUN node -e 'require("node:assert/strict").equal(process.versions.node, "26.15.0", "Browser IDE artifact tooling requires Node 26.15.0")' && \
     npm run typecheck && NODE_ENV=production npm run build
 
 RUN mkdir -p /out/extension /out/welcome/dist && \
@@ -164,7 +164,7 @@ FROM mirror.gcr.io/library/node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c
 
 COPY openvscode/agent-sidebar/official-claude.json /tmp/official-claude.json
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip && rm -rf /var/lib/apt/lists/*
-RUN node -e 'require("node:assert/strict").equal(process.versions.node, "26.13.1", "Browser IDE artifact tooling requires Node 26.13.1")' && \
+RUN node -e 'require("node:assert/strict").equal(process.versions.node, "26.15.0", "Browser IDE artifact tooling requires Node 26.15.0")' && \
     CLAUDE_VSCODE_NAMESPACE="$(node -p 'require("/tmp/official-claude.json").namespace')" && \
     CLAUDE_VSCODE_NAME="$(node -p 'require("/tmp/official-claude.json").name')" && \
     CLAUDE_VSCODE_VERSION="$(node -p 'require("/tmp/official-claude.json").version')" && \
@@ -194,7 +194,7 @@ FROM mirror.gcr.io/library/node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c
 
 COPY --from=openvscode-agent-sidebar-builder /out/extension /tmp/codeflare-sidebar-extension
 COPY --from=openvscode-official-claude-extension /out /tmp/official-claude-extension
-RUN /usr/local/bin/node -e 'require("node:assert/strict").equal(process.versions.node, "26.13.1", "Browser IDE artifact tooling requires Node 26.13.1")' && \
+RUN /usr/local/bin/node -e 'require("node:assert/strict").equal(process.versions.node, "26.15.0", "Browser IDE artifact tooling requires Node 26.15.0")' && \
     /usr/local/bin/node --input-type=module -e \
       'const { stageSidebarExtension } = await import("file:///tmp/codeflare-sidebar-extension/dist/package-extension.mjs"); await stageSidebarExtension({ sourceDirectory: "/tmp/codeflare-sidebar-extension", claudeSourceDirectory: "/tmp/official-claude-extension", rootDirectory: "/out/openvscode" });' && \
     rm -rf /tmp/codeflare-sidebar-extension /tmp/official-claude-extension && \
@@ -348,7 +348,7 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
 # Drop each overlay after its upstream artifact contains at least the pinned
 # fixed version.
 RUN CODE_SERVER_VERSION="4.150.0" && \
-    CODE_SERVER_SHA256="NEEDS_UPDATE_SEE_PR_BODY" && \
+    CODE_SERVER_SHA256="d3f85e164e984c41c763fe15583a3c12644849fa353f10a04c48e96a5a4ff210" && \
     CODE_SERVER_COMMIT="1728082c60d40a36e4ded3a6f8e36432f4af3453" && \
     CODE_SERVER_CODE_VERSION="1.150.0" && \
     CODE_SERVER_VSCODE_COMMIT="c1c08d4bc39acf595a956a93846b9cd257d466af" && \

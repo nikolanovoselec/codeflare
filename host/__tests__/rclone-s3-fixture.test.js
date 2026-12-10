@@ -27,6 +27,7 @@ function extract(directory, version) {
     '1.73.5': 'e52541bc238dd434a0335f467697d7d9575529698a74aab534ad39b8649f8a49',
     '1.75.2': '68afd7f68c84bd978966feae2116339aa7bf454b39c573910c462e87c3774d5a',
     '1.76.0': '8cb7e5d576fe9a3aef8b1a0785e2ffc6c1953f8ed109f42000b0b86718f6628b',
+    '1.76.1': '5fc4291ed3323bf39ea073b030b02afecf0b016d9e465b66d59f03781877cdaf',
   }[version];
   assert.equal(digest(readFileSync(archive)), sha, 'release artifact identity contract');
   const paths = [...sources, version === '1.73.5' ? 'cmd/serve/s3/pager.go' : 'cmd/serve/s3/list.go'];
@@ -59,7 +60,7 @@ describe('rclone S3 fixture source identity and preparation', () => {
     }
   }));
 
-  for (const version of ['1.73.5', '1.75.2', '1.76.0']) {
+  for (const version of ['1.73.5', '1.75.2', '1.76.0', '1.76.1']) {
     it(`rejects unreviewed ${version} fixture bytes before any write`, () => temporary((directory, backup) => {
       writeFileSync(join(directory, 'VERSION'), `v${version}\n`);
       const path = join(directory, 'cmd/serve/s3', version === '1.73.5' ? 'pager.go' : 'list.go');
