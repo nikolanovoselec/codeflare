@@ -52,8 +52,7 @@ import { WorkerEntrypoint } from 'cloudflare:workers';
 import { forwardPersonalPi, type PersonalPiProps } from './lib/personal-pi-forwarding';
 import type { Env } from './types';
 import { createLogger } from './lib/logger';
-import { fetchCloudflareAccounts, getValidCloudflareCredential, type CloudflareTokenSource } from './lib/cloudflare-token';
-import { classifyCloudflareOAuthTarget, readCloudflareOAuthAccountAllowlist } from './lib/cloudflare-oauth-account-policy';
+import { getValidCloudflareToken } from './lib/cloudflare-token';
 import { classifyCloudflareCredentials } from './lib/cloudflare-credentials';
 import { CLOUDFLARE_OAUTH_TOKEN_PLACEHOLDER, ENTERPRISE_BROWSER_TOKEN_PLACEHOLDER } from './lib/constants';
 import { STRIPPED_REQUEST_HOP_BY_HOP, RESPONSE_HOP_BY_HOP } from './lib/controller-egress';
@@ -308,68 +307,12 @@ export class CloudflareBrowserInterceptor extends WorkerEntrypoint<Env> {
     return null;
   }
 
-  private async managedOwnerToken(request: Request, bucket: string, send: typeof fetch, enterpriseOwner = false): Promise<string | Response> {
-    const url = new URL(request.url);
-    const denied = () => jsonError(403, 'CF_ACCOUNT_BLOCKED', 'Cloudflare account is not permitted by this installation');
+  private async managedOwnerToken(bucket: string): Promise<string | Response> {
     try {
-      const policyApplies = (source: CloudflareTokenSource) => !enterpriseOwner || source === 'oauth';
-      const credential = await getValidCloudflareCredential(this.env, bucket, async source => {
-        if (!policyApplies(source)) return true;
-        const before = await readCloudflareOAuthAccountAllowlist(this.env.USAGE_DB);
-        return !before || classifyCloudflareOAuthTarget(url, request.method, before).kind !== 'deny';
-      });
-      if (credential === 'denied') return denied();
-      if (!credential) return jsonError(401, 'CF_NOT_CONNECTED', 'Cloudflare not connected');
-      const { token, source } = credential;
-      if (!policyApplies(source)) return token;
-      // A token exchange may have been in flight while an administrator applied a change.
-      const policy = await readCloudflareOAuthAccountAllowlist(this.env.USAGE_DB);
-      const target = policy ? classifyCloudflareOAuthTarget(url, request.method, policy) : undefined;
-      if (target?.kind === 'deny') return denied();
-      if (target?.kind === 'list-accounts' && policy) {
-        const accessible = await fetchCloudflareAccounts(token, send);
-        const live = await readCloudflareOAuthAccountAllowlist(this.env.USAGE_DB);
-        // If a concurrent policy change prevents a precise response, keep the
-        // stricter of the policy admitted for this request and the current one.
-        const accounts = accessible.filter(item => policy.has(item.id) && (!live || live.has(item.id)));
-        const integer = (name: string, fallback: number, max: number) => {
-          const parsed = Number(url.searchParams.get(name));
-          return Number.isSafeInteger(parsed) && parsed > 0 ? Math.min(parsed, max) : fallback;
-        };
-        const page = integer('page', 1, 1000);
-        const perPage = integer('per_page', 20, 50);
-        const result = accounts.slice((page - 1) * perPage, page * perPage);
-        return Response.json({ success: true, errors: [], messages: [], result,
-          result_info: { page, per_page: perPage, count: result.length, total_count: accounts.length,
-            total_pages: Math.ceil(accounts.length / perPage) } });
-      }
-      if (target?.kind === 'zone' && policy) {
-        // Prove zone ownership through account-scoped reads only. Never send a
-        // managed token straight to an unknown zone ID to resolve its owner.
-        const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
-        let owner: string | undefined;
-        for (const id of policy) {
-          for (let page = 1; page <= 100; page++) {
-            const zonesUrl = new URL('https://api.cloudflare.com/client/v4/zones');
-            zonesUrl.search = new URLSearchParams({ 'account.id': id, page: String(page), per_page: '50' }).toString();
-            const response = await send(zonesUrl, { signal, headers: { Authorization: `Bearer ${token}` }, redirect: 'manual' });
-            if (!response.ok) break;
-            const zones = await response.json<{ success?: boolean; result?: { id?: string; account?: { id?: string } }[];
-              result_info?: { total_pages?: number } }>();
-            if (!zones.success || !Array.isArray(zones.result)) break;
-            if (zones.result.some(zone => zone?.id === target.id && zone.account?.id === id)) { owner = id; break; }
-            const total = zones.result_info?.total_pages;
-            if (!Number.isSafeInteger(total) || page >= total!) break;
-          }
-          if (owner) break;
-        }
-        if (!owner) return denied();
-        const live = await readCloudflareOAuthAccountAllowlist(this.env.USAGE_DB);
-        if (live && !live.has(owner)) return denied();
-      }
-      return token;
+      return await getValidCloudflareToken(this.env, bucket)
+        ?? jsonError(401, 'CF_NOT_CONNECTED', 'Cloudflare not connected');
     } catch {
-      logger.warn('Managed Cloudflare account or credential lookup failed');
+      logger.warn('Managed Cloudflare credential lookup failed');
       return jsonError(502, 'CF_TOKEN_LOOKUP_FAILED', 'Cloudflare credential lookup failed');
     }
   }
@@ -403,14 +346,7 @@ export class CloudflareBrowserInterceptor extends WorkerEntrypoint<Env> {
     }
     if (ownerBucket) {
       // Authorize the complete transport before credential reads or refresh effects.
-      const send: typeof fetch = (input, init) => {
-        const metadata = new Headers(init?.headers);
-        const jwt = forward.headers.get('cf-access-jwt-assertion');
-        if (jwt) metadata.set('cf-access-jwt-assertion', jwt);
-        const discovery = new Request(input, { ...init, headers: metadata, redirect: 'manual' });
-        return props?.strict ? this.env.EGRESS!.fetch(discovery) : fetch(discovery);
-      };
-      const token = await this.managedOwnerToken(forward, ownerBucket, send, true);
+      const token = await this.managedOwnerToken(ownerBucket);
       if (typeof token !== 'string') return token;
       forward.headers.set('authorization', `Bearer ${token}`);
     }
@@ -436,7 +372,7 @@ export class CloudflareBrowserInterceptor extends WorkerEntrypoint<Env> {
   private async fetchOAuth(request: Request, url: URL, bucket: string): Promise<Response> {
     const invalid = this.forwardingError(url);
     if (invalid) return invalid;
-    const token = await this.managedOwnerToken(request, bucket, fetch);
+    const token = await this.managedOwnerToken(bucket);
     if (typeof token !== 'string') return token;
 
     // Recompute host/content-length, then stamp the fresh token. Own-account API ⇒ egress DIRECT.

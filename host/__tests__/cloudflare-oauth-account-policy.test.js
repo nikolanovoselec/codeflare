@@ -2,12 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { normalizeCloudflareAccountIds, classifyCloudflareOAuthTarget, readCloudflareOAuthAccountAllowlist, saveCloudflareOAuthAccountIds } from '../../src/lib/cloudflare-oauth-account-policy.ts';
+import { normalizeCloudflareAccountIds, readCloudflareOAuthAccountAllowlist, saveCloudflareOAuthAccountIds } from '../../src/lib/cloudflare-oauth-account-policy.ts';
 
 const allowed = 'a'.repeat(32);
 const denied = 'b'.repeat(32);
-const zone = 'c'.repeat(32);
-const accountPolicy = new Set([allowed]);
 
 test('Cloudflare account policy normalizes IDs without accepting an enabled empty or malformed list', () => {
   assert.equal(normalizeCloudflareAccountIds(` ${allowed.toUpperCase()}\r\n${denied}\n${allowed} `), `${allowed}\n${denied}`);
@@ -33,22 +31,4 @@ test('policy writes are immediately visible through the live D1 query and disabl
   assert.deepEqual(await readCloudflareOAuthAccountAllowlist(binding), new Set([allowed]));
   await saveCloudflareOAuthAccountIds(binding, null);
   assert.equal(await readCloudflareOAuthAccountAllowlist(binding), null);
-});
-
-test('Cloudflare OAuth credential admission denies unsupported, global and out-of-policy targets', () => {
-  const check = (path, method = 'GET', origin = 'https://api.cloudflare.com') =>
-    classifyCloudflareOAuthTarget(new URL(origin + path), method, accountPolicy);
-  assert.deepEqual(check(`/client/v4/accounts/${allowed}/workers/scripts/release`, 'PUT'), { kind: 'allow' });
-  assert.deepEqual(check(`/client/v4/accounts/${denied}/workers/scripts/release`, 'PUT'), { kind: 'deny' });
-  assert.deepEqual(check('/client/v4/accounts'), { kind: 'list-accounts' });
-  assert.deepEqual(check('/client/v4/accounts', 'POST'), { kind: 'deny' });
-  assert.deepEqual(check(`/client/v4/acc%6funts/${allowed}/workers`), { kind: 'deny' });
-  assert.deepEqual(check(`/client/v4/zones/${zone}/dns_records`, 'POST'), { kind: 'zone', id: zone });
-  assert.deepEqual(check(`/client/v4/zones?account.id=${allowed}`), { kind: 'allow' });
-  assert.deepEqual(check(`/client/v4/zones?account.id=${allowed}&account.id=${denied}`), { kind: 'deny' });
-  assert.deepEqual(check(`/client/v4/zones?account.id=${allowed}&name=other.example&match=any`), { kind: 'deny' });
-  assert.deepEqual(check('/client/v4/zones'), { kind: 'deny' });
-  assert.deepEqual(check('/client/v4/user/tokens/verify'), { kind: 'deny' });
-  assert.deepEqual(check(`/v1/${allowed}/gateway/run`, 'POST', 'https://gateway.ai.cloudflare.com'), { kind: 'allow' });
-  assert.deepEqual(check(`/v1/${denied}/gateway/run`, 'POST', 'https://gateway.ai.cloudflare.com'), { kind: 'deny' });
 });

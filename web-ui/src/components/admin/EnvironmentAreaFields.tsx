@@ -133,13 +133,13 @@ const EnvironmentAreaFields: Component<Props> = (props) => {
         <label class="admin-toggle-field">
           <input name="allowedAccountIdsEnabled" type="checkbox" checked={restrictCloudflareAccounts()}
             onChange={event => setRestrictCloudflareAccounts(event.currentTarget.checked)} />
-          <span>Restrict allowed account IDs</span>
+          <span>Restrict accounts selectable in Cloudflare Connect</span>
         </label>
         <Show when={restrictCloudflareAccounts()}>
           <label class="admin-form-field"><span>Cloudflare account IDs, one per line</span>
             <textarea name="allowedAccountIds" rows="4" required maxLength={4096}>{text(current().allowedAccountIds)}</textarea>
           </label>
-          <p class="admin-help-text">Limits Codeflare-managed Cloudflare connections, including existing connections.</p>
+          <p class="admin-help-text">Limits which accounts users can connect or select. API access still follows the permissions of the Cloudflare grant.</p>
         </Show>
       </div>
     </Match>

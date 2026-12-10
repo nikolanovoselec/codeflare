@@ -139,13 +139,13 @@ const accountsPageSchema = z.object({
 });
 
 /** List accounts without ever returning a partial paged result. */
-export async function fetchCloudflareAccounts(accessToken: string, fetcher: typeof fetch = fetch): Promise<CloudflareAccount[]> {
+export async function fetchCloudflareAccounts(accessToken: string): Promise<CloudflareAccount[]> {
   const accounts = new Map<string, CloudflareAccount>();
   let total: number | undefined;
   let pageSize: number | undefined;
   const signal = AbortSignal.timeout(8000);
   for (let page = 1; page <= 100; page++) {
-    const res = await fetcher(page === 1 ? ACCOUNTS_URL : `${ACCOUNTS_URL}?page=${page}`, {
+    const res = await fetch(page === 1 ? ACCOUNTS_URL : `${ACCOUNTS_URL}?page=${page}`, {
       headers: { Authorization: `Bearer ${accessToken}` }, signal,
     });
     if (!res.ok) throw new Error(`Cloudflare accounts endpoint returned ${res.status}`);
@@ -339,24 +339,15 @@ export { connectStateSecret } from './github-token';
  * token cannot be refreshed — fail closed: never returns a stale token.
  */
 export async function getValidCloudflareToken(env: Env, bucketName: string): Promise<string | null> {
-  const credential = await getValidCloudflareCredential(env, bucketName);
-  return credential && credential !== 'denied' ? credential.token : null;
-}
-
-/** Resolve source and token from the same credential revision, including refresh. */
-export async function getValidCloudflareCredential(env: Env, bucketName: string,
-  permits?: (source: CloudflareTokenSource) => Promise<boolean>,
-): Promise<{ source: CloudflareTokenSource; token: string } | 'denied' | null> {
   const { keys, revision } = await readCloudflareCredential(env, bucketName);
   const conn = readConnection(keys);
   if (!conn) return null;
-  if (permits && !await permits(conn.source)) return 'denied';
-  if (!needsCloudflareRefresh(conn)) return { source: conn.source, token: conn.accessToken };
+  if (!needsCloudflareRefresh(conn)) return conn.accessToken;
   if (!conn.refreshToken) return null;
   try {
     const token = await cloudflareCredentialOwner(env, bucketName).refreshOwnedCloudflareDeployKeys(bucketName, revision);
     // The owner refreshes only the expected OAuth revision or reuses its committed renewal.
-    return token ? { source: conn.source, token } : null;
+    return token;
   } catch { logger.warn('Cloudflare token refresh failed; failing closed'); return null; }
 }
 

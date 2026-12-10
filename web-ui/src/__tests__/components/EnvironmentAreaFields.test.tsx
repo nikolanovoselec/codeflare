@@ -196,7 +196,7 @@ it('REQ-SETUP-031: allowed account IDs are optional and independent of custom sc
   const { container } = render(() => <form><EnvironmentAreaFields section="cloudflareConnection" mode="enterprise"
     current={{ clientId: 'cf-client', customScopes: 'zone.read' }} /></form>);
   const read = () => environmentValues('cloudflareConnection', 'enterprise', new FormData(container.querySelector('form')!));
-  const toggle = screen.getByRole('checkbox', { name: 'Restrict allowed account IDs' });
+  const toggle = screen.getByRole('checkbox', { name: 'Restrict accounts selectable in Cloudflare Connect' });
   expect(screen.queryByLabelText('Cloudflare account IDs, one per line')).not.toBeInTheDocument();
   fireEvent.click(toggle);
   const allow = 'a'.repeat(32);

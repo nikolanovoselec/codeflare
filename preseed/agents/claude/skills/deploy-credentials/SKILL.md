@@ -30,7 +30,7 @@ CLOUDFLARE_ACCOUNT_ID="$CLOUDFLARE_OAUTH_ACCOUNT_ID" npx --yes wrangler deployme
 
 If the hint is absent or access is uncertain, use the supported managed credential path to read `/client/v4/accounts`; do not silently choose among multiple accounts or replace an explicit target. Use the configured credential/client, not an invented bearer literal. A missing raw token does not prove managed OAuth is unavailable. Test the required operation rather than token-verification endpoints.
 
-Connect, disconnect and account selection take effect in shell metadata after session restart. Existing shells can be stale; live discovery may be needed. Keep Browser Run's account and credential routing independent.
+Connect, disconnect and account selection take effect in shell metadata after session restart. Existing shells can be stale; live discovery may be needed. Keep Browser Run's account and credential routing independent. The Connect account list is for connection and selection; it does not narrow the Cloudflare grant. Use `GET /client/v4/zones` with `account.id` when discovery is for a known management account. Older deployments that enforce the Connect policy on API requests can require that filter. Treat `CF_ACCOUNT_BLOCKED` as a Codeflare policy response, not a missing OAuth scope. Do not use the Browser Run account as a substitute.
 
 ## What you can do with GH_TOKEN
 
@@ -101,7 +101,7 @@ echo "${GH_TOKEN:+set}"                # prints "set" if available
 echo "${CLOUDFLARE_API_TOKEN:+set}"    # prints "set" if available
 ```
 
-**Step 2a:** if set, use them directly. Do not ask the user to authenticate again.
+**Step 2a:** if set, use the configured credential or placeholder for the supported route. If that route fails, distinguish transport or request failure from a confirmed authorization denial. Check approved managed tool coverage for the same operation before asking the user to reconnect or calling it blocked. Do not route around a confirmed denial.
 
 **Step 2b:** if NOT set, first check whether the configured managed connection/tool already supports the operation. Missing raw credentials do not authorize bypassing Enterprise provider or identity restrictions. If access is genuinely unavailable, offer only supported options:
 1. **Settings (persistent):** use the deployment's GitHub/Cloudflare connection controls, then restart the session for fresh metadata. Direct Push & Deploy credentials are non-Enterprise only.

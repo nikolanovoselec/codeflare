@@ -21,14 +21,13 @@ import {
   INTERCEPTED_CF_BROWSER_HOSTS,
   INTERCEPTED_CF_OAUTH_HOSTS,
 } from '../cloudflare-browser-interceptor';
-import { getValidCloudflareCredential, fetchCloudflareAccounts } from '../lib/cloudflare-token';
+import { getValidCloudflareToken } from '../lib/cloudflare-token';
 import type { JwtStampingAuthority, JwtStampingPolicy } from '../operators/jwt-stamping';
 import type { OperatorPolicy } from '../operators/policy';
 
-vi.mock('../lib/cloudflare-token', () => ({ getValidCloudflareCredential: vi.fn(), fetchCloudflareAccounts: vi.fn() }));
-const mockGetValidCredential = vi.mocked(getValidCloudflareCredential);
-const mockCredential = (token: string) => mockGetValidCredential.mockImplementation(async (_env, _bucket, permits) =>
-  permits && !await permits('oauth') ? 'denied' : { source: 'oauth', token });
+vi.mock('../lib/cloudflare-token', () => ({ getValidCloudflareToken: vi.fn() }));
+const mockGetValidCredential = vi.mocked(getValidCloudflareToken);
+const mockCredential = (token: string) => mockGetValidCredential.mockResolvedValue(token);
 
 const PLACEHOLDER = 'codeflare-enterprise';
 const REAL_TOKEN = 'real-browser-rendering-token';
@@ -66,61 +65,33 @@ function makeInterceptor(
   return { interceptor: new CloudflareBrowserInterceptor(ctx, env), egressFetch };
 }
 
-describe('REQ-SETUP-031: live owner Cloudflare account policy', () => {
-  it('denies a disallowed account before forwarding and immediately respects changes', async () => {
-    const allowed = 'a'.repeat(32);
-    const personal = 'b'.repeat(32);
-    const policy = mockCloudflareOAuthAccountPolicy(allowed);
-    const { interceptor, egressFetch } = makeInterceptor({ ownerBucket: 'workspace-owner' }, { USAGE_DB: policy.db });
+describe('REQ-SETUP-031: account selection policy does not constrain API execution', () => {
+  it.each([false, true])('forwards global zone discovery and Cloudflare permissions (Enterprise: %s)', async enterprise => {
+    const policy = mockCloudflareOAuthAccountPolicy('a'.repeat(32));
+    const managed = enterprise
+      ? makeInterceptor({ ownerBucket: 'workspace-owner' }, { USAGE_DB: policy.db })
+      : { interceptor: makeOAuthInterceptor('workspace-owner', policy), egressFetch: undefined };
+    const transport = managed.egressFetch ?? vi.spyOn(globalThis, 'fetch');
     mockCredential('owner-oauth');
-    const deploy = (account: string) => interceptor.fetch(new Request(`https://api.cloudflare.com/client/v4/accounts/${account}/workers/scripts/release`, { method: 'PUT' }));
-    expect((await deploy(personal)).status).toBe(403);
-    expect(egressFetch).not.toHaveBeenCalled();
-    expect((await deploy(allowed)).status).toBe(200);
-    expect(egressFetch.mock.calls.at(-1)?.[0].headers.get('authorization')).toBe('Bearer owner-oauth');
-    policy.set(personal);
-    egressFetch.mockClear();
-    expect((await deploy(allowed)).status).toBe(403);
-    expect(egressFetch).not.toHaveBeenCalled();
-    expect((await deploy(personal)).status).toBe(200);
-  });
-  it('filters managed account discovery and never stamps credentials for an unknown zone', async () => {
-    const allowed = 'a'.repeat(32);
-    const personal = 'b'.repeat(32);
-    const zone = 'c'.repeat(32);
-    const policy = mockCloudflareOAuthAccountPolicy(allowed);
-    const { interceptor, egressFetch } = makeInterceptor({ ownerBucket: 'workspace-owner' }, { USAGE_DB: policy.db });
-    mockCredential('owner-oauth');
-    vi.mocked(fetchCloudflareAccounts).mockResolvedValue([{ id: allowed, name: 'Approved' }, { id: personal, name: 'Personal' }]);
-    const response = await interceptor.fetch(new Request('https://api.cloudflare.com/client/v4/accounts'));
-    expect(await response.json()).toMatchObject({ success: true, result: [{ id: allowed, name: 'Approved' }] });
-    const list = Response.json({ success: true, result: [{ id: zone, account: { id: personal } }] });
-    egressFetch.mockResolvedValueOnce(list);
-    const zoneRequest = () => interceptor.fetch(new Request(`https://api.cloudflare.com/client/v4/zones/${zone}/dns_records`, { method: 'POST' }));
-    expect((await zoneRequest()).status).toBe(403);
-    expect(egressFetch.mock.calls.map(([r]) => new URL(r.url).pathname)).toEqual(['/client/v4/zones']);
-    egressFetch.mockClear();
-    egressFetch.mockResolvedValueOnce(Response.json({ success: true, result: [{ id: zone, account: { id: allowed } }] }));
-    expect((await zoneRequest()).status).toBe(200);
-    expect(egressFetch.mock.calls.map(([r]) => new URL(r.url).pathname)).toEqual(['/client/v4/zones', `/client/v4/zones/${zone}/dns_records`]);
-  });
-  it('applies the same active policy to the non-Enterprise OAuth gateway path', async () => {
-    const allowed = 'a'.repeat(32), personal = 'b'.repeat(32);
-    const policy = mockCloudflareOAuthAccountPolicy(allowed);
-    const interceptor = makeOAuthInterceptor('workspace-owner', policy);
-    mockCredential('owner-oauth');
-    const transport = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('approved'));
+    const url = 'https://api.cloudflare.com/client/v4/zones?status=active';
+    const zones = { success: true, result: [{ name: 'site.example' }] };
+    const rejected = { success: false, errors: [{ code: 10000, message: 'Authentication error' }] };
     try {
-      const invoke = (account: string) => interceptor.fetch(new Request(`https://gateway.ai.cloudflare.com/v1/${account}/gateway/run`,
-        { method: 'POST', headers: { 'cf-aig-authorization': `Bearer ${OAUTH_PLACEHOLDER}` } }));
-      expect((await invoke(personal)).status).toBe(403);
-      expect(transport).not.toHaveBeenCalled();
-      expect((await invoke(allowed)).status).toBe(200);
-      const forwarded = transport.mock.calls.at(-1)?.[0];
-      expect(forwarded).toBeInstanceOf(Request);
-      if (!(forwarded instanceof Request)) throw new Error('Expected upstream request');
-      expect(forwarded.headers.get('cf-aig-authorization')).toBe('Bearer owner-oauth');
-    } finally { transport.mockRestore(); }
+      transport.mockResolvedValueOnce(Response.json(zones));
+      const response = await managed.interceptor.fetch(new Request(url));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(zones);
+      const forwarded = transport.mock.calls.at(-1)?.[0] as Request;
+      expect(forwarded.url).toBe(url);
+      expect(forwarded.headers.get('authorization')).toBe('Bearer owner-oauth');
+
+      transport.mockResolvedValueOnce(Response.json(rejected, { status: 403 }));
+      const accountUrl = `https://api.cloudflare.com/client/v4/accounts/${'b'.repeat(32)}/workers/scripts`;
+      const denied = await managed.interceptor.fetch(new Request(accountUrl));
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toEqual(rejected);
+      expect((transport.mock.calls.at(-1)?.[0] as Request).url).toBe(accountUrl);
+    } finally { if (!enterprise) transport.mockRestore(); }
   });
   it('keeps stored Enterprise PAT and administrator Browser Run outside the managed OAuth account policy', async () => {
     const policy = mockCloudflareOAuthAccountPolicy('a'.repeat(32));
@@ -130,7 +101,7 @@ describe('REQ-SETUP-031: live owner Cloudflare account policy', () => {
     const { interceptor, egressFetch } = makeInterceptor({ ownerBucket: 'workspace-owner' },
       { KV: env.KV, CONTAINER: env.CONTAINER, USAGE_DB: policy.db });
     const actual = await vi.importActual<typeof import('../lib/cloudflare-token')>('../lib/cloudflare-token');
-    mockGetValidCredential.mockImplementation(actual.getValidCloudflareCredential);
+    mockGetValidCredential.mockImplementation(actual.getValidCloudflareToken);
     const pat = await interceptor.fetch(new Request(`https://api.cloudflare.com/client/v4/accounts/${'b'.repeat(32)}/workers/scripts`));
     expect(await pat.text()).toBe('gateway');
     expect(egressFetch.mock.calls.at(-1)?.[0].headers.get('authorization')).toBe('Bearer stored-owner-pat');
@@ -464,7 +435,7 @@ describe('REQ-AGENT-078: CloudflareBrowserInterceptor OAuth mode (non-enterprise
     await interceptor.fetch(new Request('https://api.cloudflare.com/client/v4/accounts/x/workers/scripts', {
       method: 'GET', headers: { authorization: `Bearer ${OAUTH_PLACEHOLDER}` },
     }));
-    expect(mockGetValidCredential).toHaveBeenCalledWith(expect.anything(), 'session-bucket', expect.any(Function));
+    expect(mockGetValidCredential).toHaveBeenCalledWith(expect.anything(), 'session-bucket');
     const fwd = fetchSpy.mock.calls[0][0] as Request;
     // The forwarded credential is the REFRESHED token, not the placeholder — fails if a static
     // baked token were used instead of the managed credential resolver.
@@ -501,8 +472,8 @@ describe('REQ-AGENT-078: CloudflareBrowserInterceptor OAuth mode (non-enterprise
     await interceptor.fetch(new Request('https://api.cloudflare.com/client/v4/user', {
       headers: { 'x-bucket': 'attacker-bucket', authorization: `Bearer ${OAUTH_PLACEHOLDER}` },
     }));
-    expect(mockGetValidCredential).toHaveBeenCalledWith(expect.anything(), 'the-session-bucket', expect.any(Function));
-    expect(mockGetValidCredential).not.toHaveBeenCalledWith(expect.anything(), 'attacker-bucket', expect.any(Function));
+    expect(mockGetValidCredential).toHaveBeenCalledWith(expect.anything(), 'the-session-bucket');
+    expect(mockGetValidCredential).not.toHaveBeenCalledWith(expect.anything(), 'attacker-bucket');
     fetchSpy.mockRestore();
   });
 
@@ -539,7 +510,7 @@ describe('REQ-AGENT-078: OAuth mode — AI Gateway data-plane (gateway.ai.cloudf
       'https://gateway.ai.cloudflare.com/v1/acct/codeflare-enterprise/compat/chat/completions',
       { method: 'POST', headers: { authorization: 'Bearer provider-key' }, body: '{}' },
     ));
-    expect(mockGetValidCredential).toHaveBeenCalledWith(expect.anything(), 'session-bucket', expect.any(Function));
+    expect(mockGetValidCredential).toHaveBeenCalledWith(expect.anything(), 'session-bucket');
     const fwd = fetchSpy.mock.calls[0][0] as Request;
     // Gateway auth rides cf-aig-authorization with the refreshed token (the aig.run scope) — fails if
     // a static/placeholder token were used, or if it were stamped on Authorization instead.
