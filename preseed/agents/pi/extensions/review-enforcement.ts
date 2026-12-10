@@ -350,6 +350,7 @@ async function currentReview(
   command?: string,
   createdPr?: CreatedPrTarget,
   onCheckout?: (branch: string, head: string) => void,
+  recheckCheckout = false,
 ): Promise<CurrentReview | typeof PR_LOOKUP_FAILED | undefined> {
   const file = rootSessionFile(ctx);
   const root = findGitRoot(repo);
@@ -396,7 +397,7 @@ async function currentReview(
       continue;
     }
     if (createdPr && !matchesCreatedPr(createdPr, pr)) return undefined;
-    if (createdPr) {
+    if (createdPr || recheckCheckout) {
       const [currentBranch, currentHead] = await Promise.all([
         (dependencies.queryBranch ?? queryBranch)(root),
         (dependencies.queryHead ?? queryHead)(root, "HEAD"),
@@ -947,7 +948,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
           ...(createdPr && { createdPrRevision: createdPr.revision ?? null }) });
       }
       ctx.ui?.notify(recoverable
-        ? "PR review plan not sent: PR verification unavailable. When GitHub is reachable, reopen the same checkout and choose Launch review to recover review and CI."
+        ? "PR review plan not sent: PR verification unavailable. When GitHub is reachable, reopen the same checkout and choose Launch review to retry Review. CI is included only for verified delivery when required."
         : "PR review plan not sent: PR verification unavailable.", "warning");
     };
     const discovered = await currentReview(ctx, dependencies, repo, ciEvent, command, createdPr,
@@ -1015,7 +1016,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       }
       if (!current()) return;
       const refreshed = await currentReview(ctx, dependencies, review.repo, ciEvent,
-        recovery?.event === "push" ? undefined : recovery?.command ?? command, recovery?.createdPr ?? review.createdPr);
+        recovery?.event === "push" ? undefined : recovery?.command ?? command, recovery?.createdPr ?? review.createdPr,
+        undefined, pinnedRecovery);
       if (!current()) return;
       if (refreshed === PR_LOOKUP_FAILED) {
         if (recovery) ctx.ui?.notify("PR review plan not sent: PR verification unavailable. Try Launch review again once GitHub is reachable.", "warning");
@@ -1048,7 +1050,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       if (ciEvent === "push" && refreshed.identity.base === "develop" && dependencies.queryCiJson) {
         const skip = await verifiedDocsCiSkip(refreshed, dependencies, current);
         if (!current()) return;
-        const latest = await currentReview(ctx, dependencies, refreshed.repo);
+        const latest = await currentReview(ctx, dependencies, refreshed.repo, undefined, undefined, undefined,
+          undefined, pinnedRecovery);
         if (!current()) return;
         if (latest === PR_LOOKUP_FAILED) return reportLaunchBlocked();
         if (!latest || !sameIdentity(refreshed.identity, latest.identity)

@@ -1190,24 +1190,32 @@ describe('Pi marker-or-dialog review ingress', () => {
   });
 
   it.each((['after consent', 'final develop refresh'] as const).flatMap(point => [
-    [point, 'head attribution lost', 'https://github.com/owner/repo/pull/42', true],
-    [point, 'wrong PR host', 'https://github.example.test/owner/repo/pull/42', false],
-    [point, 'wrong PR base repository', 'https://github.com/other/repo/pull/42', false],
-    [point, 'wrong PR number in URL', 'https://github.com/owner/repo/pull/99', false],
-    [point, 'missing PR URL', undefined, false],
-  ] as const))('checks consented recovery %s: %s', async (lossPoint, _case, refreshedUrl, launches) => {
+    [point, 'head attribution lost', 'https://github.com/owner/repo/pull/42', true, undefined],
+    [point, 'wrong PR host', 'https://github.example.test/owner/repo/pull/42', false, undefined],
+    [point, 'wrong PR base repository', 'https://github.com/other/repo/pull/42', false, undefined],
+    [point, 'wrong PR number in URL', 'https://github.com/owner/repo/pull/99', false, undefined],
+    [point, 'missing PR URL', undefined, false, undefined],
+    [point, 'branch moves during lookup', 'https://github.com/owner/repo/pull/42', false, 'branch'],
+    [point, 'HEAD moves during lookup', 'https://github.com/owner/repo/pull/42', false, 'head'],
+  ] as const))('checks consented recovery %s: %s', async (lossPoint, _case, refreshedUrl, launches, drift) => {
     const { PR_LOOKUP_FAILED } = await import('../../../preseed/agents/pi/extensions/review-enforcement');
     const input = fixture();
     let offline = true;
     let onlineLookups = 0;
     let finalLookup = false;
+    let liveBranch = input.pr.headRefName;
+    let liveHead = input.head;
     const app = await harness(input, ['Launch review'], {
+      queryBranch: async () => liveBranch,
+      queryHead: async () => liveHead,
       queryPr: async () => {
         if (offline) return PR_LOOKUP_FAILED;
         onlineLookups += 1;
         const lost = lossPoint === 'after consent' ? onlineLookups > 1 : finalLookup;
+        if (lost && drift === 'branch') liveBranch = 'other-branch';
+        if (lost && drift === 'head') liveHead = input.base;
         return { ...input.pr, baseRefName: 'develop', url: lost ? refreshedUrl : 'https://github.com/owner/repo/pull/42',
-          headRepository: lost ? null : { nameWithOwner: 'fork/repo' } };
+          headRepository: lost && launches ? null : { nameWithOwner: 'fork/repo' } };
       },
       queryCiJson: async () => { finalLookup = true; return undefined; },
     });
