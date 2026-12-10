@@ -267,7 +267,7 @@ export function latestAncestorCompletion(identity, repo, options = {}) {
     .find((marker) => isAncestor(marker.head, normalized.head, repo));
 }
 
-function publish(path, contents, now, verifyIdentity) {
+function publish(path, contents, now, verifyStage) {
   if (!safeDirectory(dirname(path), true)) throw new Error("Unsafe review completion directory");
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   if (!safeDirectory(dirname(path))) throw new Error("Unsafe review completion directory");
@@ -275,12 +275,8 @@ function publish(path, contents, now, verifyIdentity) {
   const temporary = join(dirname(path), `.tmp-${process.pid}-${randomUUID()}`);
   try {
     writeFileSync(temporary, contents, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
-    // Bound Stop writes must pass verification before the canonical link exists.
-    if (verifyIdentity) {
-      verifyIdentity();
-      if (!safeDirectory(dirname(path)) || !regularFile(temporary) || readFileSync(temporary, 'utf8') !== contents) {
-        throw new Error('Could not verify staged review completion');
-      }
+    if (verifyStage && (!safeDirectory(dirname(path)) || !regularFile(temporary) || readFileSync(temporary, 'utf8') !== contents)) {
+      throw new Error('Could not verify staged review completion');
     }
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
@@ -305,15 +301,14 @@ export function writeCompletion(identity, options = {}) {
   const now = (options.now ?? (() => new Date()))();
   const path = completionPath(normalized, options.root);
   const hasExactMarker = () => sameIdentity(markerFrom(path, now), normalized);
-  if (options.verifyIdentity ? hasExactMarker() : readCompletion(normalized, options).status === 'complete') {
-    options.verifyIdentity?.();
-    if (options.verifyIdentity && !hasExactMarker()) throw new Error('Could not verify existing review completion');
-    return { written: false };
-  }
+  const bound = Boolean(options.verifyIdentity);
+  // Finish external lookups before creating a stage that normal retention can see.
+  options.verifyIdentity?.();
+  if (bound ? hasExactMarker() : readCompletion(normalized, options).status === 'complete') return { written: false };
   const marker = { version: VERSION, ...normalized, reviewedAt: now.toISOString() };
-  const written = publish(path, `${JSON.stringify(marker)}\n`, now, options.verifyIdentity);
-  if (options.verifyIdentity && !written && !hasExactMarker()) throw new Error('Could not verify existing review completion');
+  const written = publish(path, `${JSON.stringify(marker)}\n`, now, bound);
   pruneBranch(branchDirectory(normalized, options.root), now, stateRoot(options.root));
+  if (bound && !hasExactMarker()) throw new Error('Could not verify review completion after retention');
   return { written };
 }
 
