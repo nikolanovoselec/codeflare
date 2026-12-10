@@ -352,13 +352,18 @@ try {
                   - (heading.getBoundingClientRect().top + heading.getBoundingClientRect().bottom)) > 2) {
               throw Error(label + ' must center its label and fit its count with trailing space');
             }
+            const collapsedInset = summary.getBoundingClientRect().left - group.getBoundingClientRect().left;
             await setDisclosure(true);
             checkChevron(true);
+            const expandedInset = summary.getBoundingClientRect().left - group.getBoundingClientRect().left;
+            if (Math.abs(expandedInset - collapsedInset) > 1) {
+              throw Error(label + ' must keep its visible left inset when expanded');
+            }
             if (!color(getComputedStyle(summary).backgroundColor).endsWith(',255')) {
               throw Error(label + ' must hide scrolling content behind its expanded header');
             }
             if (headerPaint() !== collapsedPaint || getComputedStyle(group).borderLeftWidth !== '0px'
-                || Math.abs(group.getBoundingClientRect().width - summary.getBoundingClientRect().width - 24) > 1
+                || Math.abs(group.getBoundingClientRect().right - summary.getBoundingClientRect().right - 12) > 1
                 || !group.querySelector('.group-body')?.checkVisibility()) {
               throw Error(label + ' must retain header styling at full content width and reveal its details');
             }
@@ -668,8 +673,8 @@ try {
         if (codeflareQuestionId) {
           const heading = shadow.querySelector('#extension-dialog-heading');
           const text = heading.querySelector('.codeflare-question-text');
-          if (text?.textContent !== title || Number(getComputedStyle(text).fontWeight) !== 400) {
-            throw Error('Tagged localized input must render regular question text');
+          if (text?.textContent !== title || Number(getComputedStyle(text).fontWeight) < 700) {
+            throw Error('Tagged localized input must bold the actual question');
           }
         }
       }
@@ -691,7 +696,19 @@ try {
       const expectedHeading = '[Draft] Wähle einen Namen.\\n\\n--- 1. Weiter — jetzt preview ---\\nAuthored [preview] (Recommended) stays.';
       if (heading.textContent.trim() !== expectedHeading) throw Error('Vibe select must hide only generated title metadata: ' + heading.textContent);
       if (!card.querySelector('.dialog-footer .countdown')) throw Error('Vibe select must show its deadline below the choices');
-      if (![heading, ...options].every(regularChatText)) throw Error('Vibe select must use common right-aligned chat type');
+      const question = heading.querySelector('.codeflare-question-text');
+      if (Number(getComputedStyle(question).fontWeight) < 700 || options.some(option => getComputedStyle(option).textAlign !== 'left')) {
+        throw Error('Vibe select must bold the actual question and left-align choice text');
+      }
+      const checkTimer = shadow => {
+        const timer = shadow.querySelector('.dialog-footer .countdown');
+        const footer = timer.parentElement;
+        const actions = [...footer.querySelectorAll('button')];
+        if (!actions.length || actions.some(button => timer.getBoundingClientRect().right >= button.getBoundingClientRect().left)) {
+          throw Error('The active countdown must sit to the left of the questionnaire actions');
+        }
+      };
+      checkTimer(select.shadowRoot);
       if (options.map(button => button.textContent.trim()).join('|') !== '1. Weiter — jetzt — Keep [draft] (private).|2. Anders — Try another name.|3. Eigene Antwort') {
         throw Error('Vibe select must hide the marker without altering other choice text');
       }
@@ -724,8 +741,21 @@ try {
         const customTitle = custom.shadowRoot.querySelector('#extension-dialog-heading');
         const customField = custom.shadowRoot.querySelector('.dialog-input');
         customField.focus();
-        if (customTitle.textContent !== reference + suffix) throw Error(kind + ' input lost authored or reference text: ' + customTitle.textContent);
+        if (kind === 'custom') {
+          const questionText = customTitle.querySelector('.codeflare-question-text');
+          const choices = custom.shadowRoot.querySelector('.codeflare-question-references');
+          if (questionText?.textContent !== '[Draft] Wähle einen Namen.'
+              || Number(getComputedStyle(questionText).fontWeight) < 700
+              || !choices?.textContent.includes('1. Weiter — jetzt — Keep [draft] (private).')
+              || !choices?.textContent.includes('2. Anders — Try another name.')
+              || choices.querySelector('button, a, input, [tabindex]')) {
+            throw Error('Custom answer must preserve readable, non-interactive references below the bold question');
+          }
+        } else if (customTitle.textContent !== reference + suffix) {
+          throw Error(kind + ' input lost authored or reference text: ' + customTitle.textContent);
+        }
         if (!custom.shadowRoot.querySelector('.dialog-footer .countdown')) throw Error(kind + ' input must show its deadline below the field');
+        checkTimer(custom.shadowRoot);
         if (!regularChatText(customField) || rgba(getComputedStyle(customField).borderRightColor) !== rgba('#00baff')) {
           throw Error(kind + ' input must use the chat type and focused accent');
         }
@@ -1534,6 +1564,16 @@ try {
       }
       if (expiring.some(element => element.isConnected)) throw Error('Stock expiry must remove ordinary and unmatched answers');
       if (!retained.isConnected) throw Error('Keep visible must retain the answer after stock expiry');
+      const choices = ['1. A name', '2. Type something.'];
+      for (const [index, answer] of choices.entries()) {
+        const dialog = { dialogId: 'immediate-choice-' + index, kind: 'select', title: 'Choose a name.', options: choices, codeflareQuestionId: token };
+        view.closedDialogs = [{ dialog, reason: 'answered', answer }];
+        view.pendingDialogs = index ? [{ ...dialog, dialogId: 'custom-input', kind: 'input', title }] : [];
+        await view.updateComplete;
+        if (cards().length !== index || cards().some(element => !element.classList.contains('open-dialog-card'))) {
+          throw Error('An answered choice must not render a closed card while waiting for the transcript or custom input');
+        }
+      }
     } finally {
       window.matchMedia = originalMatchMedia;
       view.remove();
@@ -3433,7 +3473,9 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         sendFrame('dialog.opened', seq++, { dialog });
         await until('the managed event preserves ' + kind + ' reference text', () => page(`(() => {
           const heading = (${openCard})?.querySelector('#extension-dialog-heading')?.textContent;
-          return heading?.startsWith('[Draft]') && heading.includes('1. Weiter — jetzt — Keep [draft] (private).')
+          const references = (${openCard})?.querySelector('.codeflare-question-references')?.textContent;
+          return heading?.startsWith('[Draft]') && (${kind === 'multi'} ? !references : heading === '[Draft] Wähle einen Namen.')
+            && (${kind === 'multi'} ? heading : references)?.includes('1. Weiter — jetzt — Keep [draft] (private).')
             && heading.includes(${JSON.stringify(multiInstruction)}) === ${kind === 'multi'}
             && !heading.includes(${JSON.stringify(localizedSuffix)}) && Boolean((${openCard})?.querySelector('.dialog-footer .countdown'));
         })()`), Boolean);

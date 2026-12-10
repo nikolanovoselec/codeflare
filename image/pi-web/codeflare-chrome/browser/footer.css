@@ -171,11 +171,11 @@
 }
 
 :host-context(html[data-codeflare-vibe-events]) details.event-group > summary {
-  width: calc(100% - 24px);
+  width: calc(100% - var(--codeflare-events-gap) - 12px);
   min-height: 28px;
   box-sizing: border-box;
   margin-block: 0;
-  margin-inline: 12px;
+  margin-inline: var(--codeflare-events-gap) 12px;
   padding: 3px 12px 3px 8px;
   border: 1px solid color-mix(in srgb, var(--pi-text-secondary) 55%, var(--pi-bg));
   border-radius: 6px;
@@ -185,7 +185,6 @@
 
 :host-context(html[data-codeflare-vibe-events]) details.event-group:not([open]) > summary {
   width: fit-content;
-  margin-inline: var(--codeflare-events-gap) 12px;
   max-width: calc(100% - var(--codeflare-events-gap) - 12px);
 }
 
@@ -277,19 +276,47 @@
   white-space: pre-wrap;
 }
 
+:host(extension-dialog-card) [data-codeflare-questionnaire] .codeflare-question-text {
+  font-weight: 700;
+}
+
+:host(extension-dialog-card) [data-codeflare-questionnaire] .dialog-footer .countdown {
+  margin-inline-end: auto;
+  text-align: start;
+}
+
 :host(extension-dialog-card) [data-codeflare-questionnaire] .dialog-options {
   justify-items: end;
   gap: 5px;
   padding-block: 4px;
 }
 
-:host(extension-dialog-card) [data-codeflare-questionnaire] .option-button {
+:host(extension-dialog-card) [data-codeflare-questionnaire] .card-header:has(.codeflare-question-references) {
+  flex-direction: column;
+}
+
+:host(extension-dialog-card) [data-codeflare-questionnaire] .codeflare-question-references {
+  display: grid;
+  gap: 5px;
+  width: min(100%, 760px);
+  margin-inline-start: auto;
+}
+
+:host(extension-dialog-card) [data-codeflare-questionnaire] :is(.option-button, .codeflare-question-references p) {
+  box-sizing: border-box;
   max-inline-size: 760px;
-  padding: 6px 10px;
-  border: 1px solid var(--pi-border-muted);
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--pi-text) 40%, transparent);
   border-radius: 4px;
-  background: rgb(0 0 0 / .12);
+  background: rgb(0 0 0 / .30);
+  text-align: left;
   white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+:host(extension-dialog-card) [data-codeflare-questionnaire] .codeflare-question-references p {
+  margin: 0;
+  background: rgb(0 0 0 / .18);
 }
 
 :host(extension-dialog-card) [data-codeflare-questionnaire] .option-button:hover:not(:disabled) {

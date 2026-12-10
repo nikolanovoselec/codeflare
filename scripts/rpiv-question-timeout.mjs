@@ -16,7 +16,8 @@ export function defaultQuestionnaireAnswers(questions, completed) {
 export function questionnaireDisplay(headerLength, firstLabel, referenceOffset = 0, suffixLength = 0, previewLabelOffset = 0) {
   const marker = /[ \t]*\(recommended\)$/i.exec(firstLabel);
   return [headerLength, marker ? referenceOffset + 3 + marker.index : 0, marker?.[0].length ?? 0, suffixLength,
-    marker && previewLabelOffset ? previewLabelOffset + marker.index : 0].join(',');
+    marker && previewLabelOffset ? previewLabelOffset + marker.index : 0,
+    ...(suffixLength ? [referenceOffset - 2] : [])].join(',');
 }
 
 export async function withQuestionnaireDeadline(params, signal, run) {

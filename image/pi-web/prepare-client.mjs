@@ -70,6 +70,16 @@ function patchPiWebQuestionnaire(source) {
         ? text.slice(header, marker) + text.slice(marker + length, text.length - suffix)
         : text.slice(header, text.length - suffix);
     }
+    function codeflareCustomAnswerParts(dialog) {
+      if (dialog.kind !== 'input' || !dialog.codeflareQuestionDisplay) return;
+      const [header, offset, length, suffix, , questionEnd] = dialog.codeflareQuestionDisplay.split(',').map(Number);
+      const start = questionEnd + 2, end = dialog.title.length - suffix;
+      if (!suffix || !(header < questionEnd && start < end) || dialog.title.slice(questionEnd, start) !== '\n\n') return;
+      const references = (offset >= start && offset + length <= end
+        ? dialog.title.slice(start, offset) + dialog.title.slice(offset + length, end)
+        : dialog.title.slice(start, end)).split('\n');
+      return { question: dialog.title.slice(header, questionEnd), references };
+    }
     function codeflareAcknowledgedOutcome(outcome, messages) {
       const token = ${embedded} && outcome.dialog.codeflareQuestionId;
       return token && outcome.reason === 'answered' && messages.some(row => row.codeflareDialogIds?.includes(token))
@@ -102,7 +112,7 @@ function patchPiWebQuestionnaire(source) {
   const questionnaire = isQuestionnaire('e');
   const managed = embedded + '&&e.codeflareQuestionId&&(e.kind===`select`||e.kind===`input`)';
   const namedHeading = '<h2 id="extension-dialog-heading" dir="auto">${' + managed
-    + '?l`<span class="codeflare-question-text">${codeflareQuestionnaireText(e,e.title)}</span>`:e.title}</h2>';
+    + '?l`<span class="codeflare-question-text">${codeflareCustomAnswerParts(e)?.question??codeflareQuestionnaireText(e,e.title)}</span>`:e.title}</h2>';
   const card = 'class="ui-transcript-surface card open-card" aria-labelledby="extension-dialog-heading"';
   const optionText = 'this.answerDialog(e,t)}}>${t}</button>';
   const countdown = '<span class="ui-transcript-card-status header-status countdown">${t}</span>';
@@ -116,9 +126,10 @@ function patchPiWebQuestionnaire(source) {
     return [start, start + `const summary=codeflareQuestionnaireSummary(t);if(summary)return summary.entryId&&e.some(row=>row.entryId===summary.entryId)?e:[...e,summary];`];
   });
   const part = '.intentKey=${a} class="part" .contentRendering=${e.contentRendering}';
+  const references = '\n          ${' + managed + '&&codeflareCustomAnswerParts(e)?l`<div class="codeflare-question-references">${codeflareCustomAnswerParts(e).references.map(text=>l`<p dir="auto">${text}</p>`)}</div>`:null}';
   return replaceReviewed(source, [['function Pd(e){', summary + 'function Pd(e){'],
     [projection, projection + 'const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];'],
-    ...live, [heading, namedHeading],
+    ...live, [heading, namedHeading + references],
     [card, card + ' ?data-codeflare-questionnaire=${' + managed + '}'],
     ['(e.options??[]).map(t=>l`', '(e.options??[]).map((t,index)=>l`'],
     [optionText, optionText.replace('>${t}', '>${' + managed + '&&index===0?codeflareQuestionnaireText(e,t,true):t}')],
@@ -128,8 +139,9 @@ function patchPiWebQuestionnaire(source) {
     [body, body.replace('renderOpenBody(e)', 'renderOpenBody(e,t)').replace('renderSelectBody(e)', 'renderSelectBody(e,t)').replace('renderInputBody(e)', 'renderInputBody(e,t)')],
     ['renderSelectBody(e){', 'renderSelectBody(e,t){'], ['renderInputBody(e){', 'renderInputBody(e,t){'],
     [selectFooter, selectFooter + footerCountdown], [inputFooter, inputFooter + footerCountdown],
+    ['Xy(this.closedDialogs,e=>e.dialog.dialogId,e=>l`', 'Xy(' + embedded + '?this.closedDialogs.filter(outcome=>!(outcome.reason===`answered`&&outcome.dialog.kind===`select`&&outcome.dialog.codeflareQuestionId)):this.closedDialogs,e=>e.dialog.dialogId,e=>l`'],
     ['kind:n,title:$i(t,`title`,Tn),...A(`message`,ea(t,`message`,Tn)),',
-      'kind:n,title:$i(t,`title`,Tn),...(typeof t.codeflareQuestionId===`string`&&/^[a-f0-9-]{36}$/.test(t.codeflareQuestionId)?{codeflareQuestionId:t.codeflareQuestionId,...(typeof t.codeflareQuestionDisplay===`string`&&/^(?:[0-9]{1,4},){4}[0-9]{1,4}$/.test(t.codeflareQuestionDisplay)?{codeflareQuestionDisplay:t.codeflareQuestionDisplay}:{})}:{}),...A(`message`,ea(t,`message`,Tn)),'],
+      'kind:n,title:$i(t,`title`,Tn),...(typeof t.codeflareQuestionId===`string`&&/^[a-f0-9-]{36}$/.test(t.codeflareQuestionId)?{codeflareQuestionId:t.codeflareQuestionId,...(typeof t.codeflareQuestionDisplay===`string`&&/^(?:[0-9]{1,4},){4,5}[0-9]{1,4}$/.test(t.codeflareQuestionDisplay)?{codeflareQuestionDisplay:t.codeflareQuestionDisplay}:{})}:{}),...A(`message`,ea(t,`message`,Tn)),'],
     ['.outcome=${e}\n            .onDismiss=${this.onDismissClosedDialog}',
       '.outcome=${codeflareAcknowledgedOutcome(e,this.messages)}\n            .onDismiss=${this.onDismissClosedDialog}'],
     [openDialog, openDialog + '\n          ?data-codeflare-questionnaire-input=${' + embedded + '&&e.kind==="input"&&' + questionnaire + '}'],
@@ -516,7 +528,7 @@ const dialogsSource = readFileSync(dialogs, 'utf8');
 const dialogOpen = '    open(input) {\n        const sessionId';
 const dialogTitle = '            title: requireText(input.title, "dialog title"),';
 const dialogsPatched = replaceReviewed(dialogsSource, [[dialogOpen, String.raw`    open(input) {
-        const questionnaire = process.env.CODEFLARE_PI_WEB_DAEMON === '1' && /^\[cf-question:([a-f0-9-]{36})(?:;((?:[0-9]{1,4},){4}[0-9]{1,4}))?\]/.exec(input.title);
+        const questionnaire = process.env.CODEFLARE_PI_WEB_DAEMON === '1' && /^\[cf-question:([a-f0-9-]{36})(?:;((?:[0-9]{1,4},){4,5}[0-9]{1,4}))?\]/.exec(input.title);
         const sessionId`], [dialogTitle, `            title: requireText(questionnaire ? input.title.slice(questionnaire[0].length) : input.title, "dialog title"),
             ...(questionnaire ? { codeflareQuestionId: questionnaire[1], ...(questionnaire[2] ? { codeflareQuestionDisplay: questionnaire[2] } : {}) } : {}),`]]);
 
