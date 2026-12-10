@@ -79,7 +79,8 @@ jobs:
       packages: write # read and refresh the cross-ref GHCR BuildKit cache
       id-token: write # OIDC identity the provenance attestation is signed against
       attestations: write # store the attestation on this repository
-    timeout-minutes: 60
+    # Cold builds can take an hour through image export; leave time for smoke, scan and push.
+    timeout-minutes: 90
     env:
       # Registry credentials are deliberately NOT job-level. At job scope they
       # sit in process.env for every third-party action in this job —

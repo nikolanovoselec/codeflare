@@ -98,12 +98,15 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
   it('runs only the exact Vitest file with one worker and no concurrent tests', () => {
     const root = fixture('unused');
     const pkg = join(root, 'node_modules', 'vitest');
+    writeFileSync(join(root, 'package.json'), '{"type":"module"}');
     writeFileSync(join(root, 'vitest.node.config.ts'), '');
     mkdirSync(pkg);
     writeFileSync(join(pkg, 'package.json'), JSON.stringify({ type: 'module', exports: { './node': './node.js' } }));
     writeFileSync(join(pkg, 'node.js'), `
       import assert from 'node:assert/strict';
+      import { once } from 'node:events';
       import { resolve } from 'node:path';
+      import { Worker } from 'node:worker_threads';
       export function createVitest(mode, options) {
         assert.equal(mode, 'test');
         assert.equal(options.maxWorkers, 1);
@@ -119,7 +122,10 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
           },
           async runTestSpecifications(specifications) {
             assert.deepEqual(specifications.map(spec => spec.moduleId), [resolve('selected.test.ts')]);
-            console.log('selected test ran');
+            // Like Miniflare, a CommonJS eval worker inherits the runner's Node options.
+            const worker = new Worker(\"require('node:worker_threads').parentPort.postMessage('selected test ran')\", { eval: true });
+            const [message] = await once(worker, 'message');
+            console.log(message);
             return { unhandledErrors: [], testModules: [{ state: () => 'passed', children: { allTests: () => [{}] } }] };
           },
           async close() {},
@@ -127,8 +133,8 @@ describe('REQ-AGENT-052 AC6: managed safe local checks', () => {
       }
     `);
     for (const file of ['selected.test.ts', 'unselected.test.ts']) writeFileSync(join(root, file), '');
-    const result = run(root, ['vitest', '--tail=1', 'selected.test.ts']);
-    assert.equal(result.status, 0, result.stderr);
+    const result = run(root, ['vitest', '--tail=12', 'selected.test.ts']);
+    assert.equal(result.status, 0, result.stderr || result.stdout);
     assert.equal(result.stdout, 'selected test ran\n');
     const nodeSuite = run(root, ['vitest', '--node-suite', 'selected.test.ts'], { EXPECT_NODE_SUITE: '1' });
     assert.equal(nodeSuite.status, 0, nodeSuite.stderr);
