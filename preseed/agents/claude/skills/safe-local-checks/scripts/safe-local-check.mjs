@@ -434,7 +434,7 @@ async function checkVitest(args, tail) {
     if (bundled === 'yes') {
       // Make the same bundled Vitest exports visible to native config loading
       // and to Vite's test transform without attaching node_modules to the repo.
-      const { findPackageJSON, registerHooks } = await import('node:module');
+      const { createRequire, findPackageJSON, registerHooks } = await import('node:module');
       const { lstatSync } = await import('node:fs');
       const { dirname, join } = await import('node:path');
       const { fileURLToPath } = await import('node:url');
@@ -467,7 +467,12 @@ async function checkVitest(args, tail) {
         return next(specifier, context);
       } });
       vite.configLoader = 'native';
-      vite.resolve = { alias: [{ find: /^vitest$/, replacement: new URL('./index.js', url).pathname }] };
+      const alias = [{ find: /^vitest$/, replacement: new URL('./index.js', url).pathname }];
+      if (cloudflarePlugin) {
+        // Workerd asks Vite's SSR resolver for its bootstrap, not Node's resolve hook.
+        alias.push({ find: /^vitest\\/worker$/, replacement: createRequire(url).resolve('vitest/worker') });
+      }
+      vite.resolve = { alias };
     }
     const ctx = await createVitest('test', { root: process.cwd(), ...(config && { config }), watch: false, maxWorkers: 1,
       fileParallelism: false, maxConcurrency: 1, cache: false, coverage: { enabled: false } }, vite,
