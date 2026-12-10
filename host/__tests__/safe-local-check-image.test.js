@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
@@ -168,4 +168,51 @@ it('runs an exact file with image-bundled Vitest and no repo installation', {
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
     assert.equal(readFileSync(receipt, 'utf8'), 'selected');
   }
+});
+
+it('runs the storage validator in Workers with a declared image-bundled Vitest plugin', {
+  skip: process.env.CODEFLARE_IMAGE_TEST !== '1',
+}, () => {
+  const root = mkdtempSync(join(tmpdir(), 'safe-local-image-workers-'));
+  try {
+    mkdirSync(join(root, '.git'));
+    for (const directory of ['src/lib', 'src/routes/storage', 'src/__tests__/routes']) {
+      mkdirSync(join(root, directory), { recursive: true });
+    }
+    const test = 'src/__tests__/routes/storage-validation.test.ts';
+    for (const file of [test, 'src/routes/storage/validation.ts', 'src/lib/constants.ts', 'src/lib/error-types.ts']) {
+      copyFileSync(join('/codeflare', file), join(root, file));
+    }
+    writeFileSync(join(root, 'vitest.config.ts'), `
+      import { cloudflareTest } from '@cloudflare/vitest-plugin';
+      import { defineConfig } from 'vitest/config';
+      export default defineConfig({ plugins: [cloudflareTest({ miniflare: { compatibilityDate: '2026-02-05' } })] });
+    `);
+    const declare = (version) => writeFileSync(join(root, 'package.json'), JSON.stringify({
+      type: 'module', devDependencies: { vitest: '5.1.2', ...(version && { '@cloudflare/vitest-plugin': version }) },
+    }));
+    const run = () => spawnSync(process.execPath, [WRAPPER, 'vitest', test], { cwd: root, encoding: 'utf8' });
+    declare('1.6.1');
+    const before = readdirSync(root).sort();
+    const result = run();
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+    assert.deepEqual(readdirSync(root).sort(), before, 'no dependency install or repository cache');
+    for (const version of [undefined, '0.0.0']) {
+      declare(version);
+      const refused = run();
+      assert.notEqual(refused.status, 0);
+      assert.match(refused.stderr, /Cannot find package '@cloudflare\/vitest-plugin'/);
+      assert.deepEqual(readdirSync(root).sort(), before);
+    }
+    declare('1.6.1');
+    const localPlugin = join(root, 'node_modules', '@cloudflare', 'vitest-plugin');
+    mkdirSync(localPlugin, { recursive: true });
+    writeFileSync(join(localPlugin, 'package.json'), '{"exports":"./index.mjs"}');
+    writeFileSync(join(localPlugin, 'index.mjs'), `
+      export function cloudflareTest() { throw new Error('repository plugin selected'); }
+    `);
+    const preferred = run();
+    assert.notEqual(preferred.status, 0);
+    assert.match(preferred.stderr, /repository plugin selected/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

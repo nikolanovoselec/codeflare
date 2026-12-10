@@ -403,10 +403,23 @@ async function checkVitest(args, tail) {
   const localApi = await resolveApi(createRequire(manifestPath), root, owner, declared);
   const api = localApi ?? await resolveApi(createRequire(join(image, 'package.json')), image, image, false);
   if (!api) throw new Error('no repository-local or image-bundled Vitest is installed; no runtime download');
+  const cloudflareName = '@cloudflare/vitest-plugin';
+  const deps = dependencyMaps(manifest);
+  let bundledCloudflare = false;
+  if (!localApi && deps[cloudflareName]) {
+    const installed = async (name) => {
+      const content = await readFile(join(image, 'node_modules', name, 'package.json'), 'utf8').catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      return content && JSON.parse(content).version;
+    };
+    bundledCloudflare = deps[cloudflareName] === await installed(cloudflareName)
+      && deps.vitest === await installed('vitest');
+  }
   // Vitest CLI filters are substring matches. Select one exact physical file
   // and refuse ambiguous multi-project matches instead of running more tests.
   return runBounded(process.execPath, ['--input-type=module', '-e', `
-    const [url, file, config, bundled] = process.argv.slice(1);
+    const [url, file, config, bundled, cloudflarePlugin] = process.argv.slice(1);
     const { realpath } = await import('node:fs/promises');
     const { createVitest } = await import(url);
     const vite = {};
@@ -417,6 +430,13 @@ async function checkVitest(args, tail) {
       registerHooks({ resolve(specifier, context, next) {
         if (specifier === 'vitest' || specifier.startsWith('vitest/')) {
           return next(specifier, { ...context, parentURL: url });
+        }
+        if (cloudflarePlugin && specifier === cloudflarePlugin) {
+          try { return next(specifier, context); }
+          catch (error) {
+            if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
+            return next(specifier, { ...context, parentURL: url });
+          }
         }
         return next(specifier, context);
       } });
@@ -438,7 +458,8 @@ async function checkVitest(args, tail) {
       if (unhandledErrors.length || testModules.length !== 1 || testModules[0].state() !== 'passed'
         || [...testModules[0].children.allTests()].length === 0) process.exitCode = 1;
     } finally { await ctx.close(); }
-  `, pathToFileURL(api).href, file, nodeSuite ? join(root, configName) : '', localApi ? 'no' : 'yes'], managedTimeout(), tail);
+  `, pathToFileURL(api).href, file, nodeSuite ? join(root, configName) : '', localApi ? 'no' : 'yes',
+    bundledCloudflare ? cloudflareName : ''], managedTimeout(), tail);
 }
 
 async function main() {
