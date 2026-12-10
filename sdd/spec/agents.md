@@ -206,14 +206,14 @@ These compatibility anchors resolve dated changelog references to retired review
 
 ### REQ-AGENT-260: Questionnaire timeout delegation
 
-**Intent:** Only an exact verified recommended timeout answer carries the existing user-delegated authority, with all protected checks intact.
+**Intent:** Only an exact verified recommended timeout answer carries runtime delegation. Ordinary workflow decisions follow [REQ-AGENT-200](#req-agent-200-engineering-constitution-work-continuity).
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
-1. The managed public `tool_result` policy treats successful, non-cancelled `ask_user_question` timeout selections as standing user-delegated authorization without routine re-confirmation only when the actual automatic recommended selection matches the original question and options. <!-- @impl: preseed/agents/pi/extensions/questionnaire-timeout-authorization.ts::questionnaireTimeoutAuthorization --> <!-- @test: preseed/agents/pi/test/questionnaire-timeout-authorization.test.mjs (REQ-AGENT-218: automatic questionnaire authorization) -->
-2. Non-recommended defaults, cancellation, errors and invalid or unrecognized results gain no authorization. <!-- @impl: preseed/agents/pi/extensions/questionnaire-timeout-authorization.ts::questionnaireTimeoutAuthorization --> <!-- @test: preseed/agents/pi/test/questionnaire-timeout-authorization.test.mjs (REQ-AGENT-218: automatic questionnaire authorization) -->
+1. The managed public `tool_result` policy treats successful, non-cancelled `ask_user_question` timeout selections as standing user-delegated runtime authorization only when the actual automatic recommended selection matches the original question and options. <!-- @impl: preseed/agents/pi/extensions/questionnaire-timeout-authorization.ts::questionnaireTimeoutAuthorization --> <!-- @test: preseed/agents/pi/test/questionnaire-timeout-authorization.test.mjs (REQ-AGENT-218: automatic questionnaire authorization) -->
+2. Non-recommended defaults, cancellation, errors and invalid or unrecognized results gain no runtime delegation. <!-- @impl: preseed/agents/pi/extensions/questionnaire-timeout-authorization.ts::questionnaireTimeoutAuthorization --> <!-- @test: preseed/agents/pi/test/questionnaire-timeout-authorization.test.mjs (REQ-AGENT-218: automatic questionnaire authorization) -->
 
 **Constraints:**
 
@@ -5344,7 +5344,8 @@ None.
 
 **Constraints:**
 
-- Keep related corrections in the active task and resolve current conflicts once.
+- Keep related corrections in the active task and resolve current conflicts once. Reconcile stale trackers with newer authorized decisions without dropping other gates.
+- A successful automatic questionnaire answer settles the ordinary workflow decision without reconfirmation. Retain automatic provenance, honor later stops, and preserve manual-only gates, required checks and binding limits. Runtime delegation is separate ([REQ-AGENT-260](#req-agent-260-questionnaire-timeout-delegation)).
 - Overrides remain bounded by the named action, security, privacy, authentication, authorization, tenant isolation, least privilege, secret handling, and system or platform limits outside Codeflare's control.
 - In Pi, Advisor requires an explicit request in the current message.
 - Do not ask for decisions already made or information that can be verified or inferred.
@@ -7803,7 +7804,7 @@ None.
 **Constraints:**
 
 - Native SYSTEM/AGENTS instructions, progressive disclosure and invocation metadata; no custom skill executor/hand-maintained runtime registry, Pi fork/core patch, XML rewrite or staged-mode canary.
-- Discovery uses existing capability/generated policy under [REQ-AGENT-095](#req-agent-095-compact-pi-skill-catalog); Constitution, eager Git/review/startup/resume safeguards, local-execution gates, Vault guidance and package catalogs stay unchanged.
+- Discovery uses existing capability/generated policy under [REQ-AGENT-095](#req-agent-095-compact-pi-skill-catalog); the original migration preserved the Constitution, eager Git/review/startup/resume safeguards, local-execution gates, Vault guidance and package catalogs.
 - Cap excludes tool schemas/project context; includes owned system/global, winning visible catalog and isolated-working-directory text/framing.
 - Project context: additive, byte-unaltered, separately reported.
 - Policy retains original eligibility, false entries and skill files without descriptions; guards preserve replaced hard-policy boundaries.
