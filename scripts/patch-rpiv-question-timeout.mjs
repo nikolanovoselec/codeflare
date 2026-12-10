@@ -126,7 +126,10 @@ reviewedLayouts.set('2.16.0', [
       ['export type DialogUI = {', 'import { questionnaireDisplay } from "./codeflare-question-timeout.mjs";\n\nexport type DialogUI = {'],
       ['select: (title: string, options: string[])', 'select: (title: string, options: string[], display?: string)'],
       ['input: (title: string, placeholder?: string)', 'input: (title: string, placeholder?: string, display?: string)'],
-      ['await ui.select(title, options);', 'await ui.select(title, options, questionnaireDisplay(header.length, q.options[0].label));'],
+      ['const title = `${header}${q.question}${buildPreviewBlock(q)}`;',
+        'const prompt = header + q.question;\n\tconst title = prompt + buildPreviewBlock(q);\n'
+        + '\tconst firstPreviewLabel = q.options[0].preview ? prompt.length + "\\n\\n--- 1. ".length : 0;'],
+      ['await ui.select(title, options);', 'await ui.select(title, options, questionnaireDisplay(header.length, q.options[0].label, 0, 0, firstPreviewLabel));'],
       [[
         'const typed = await ui.input(',
         '\t\t\t`${header}${q.question}\\n\\n${q.options.map(formatOptionLine).join("\\n")}\\n\\n${t("rpc.custom_answer_title", CUSTOM_ANSWER_TITLE)}`,',

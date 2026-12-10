@@ -1,13 +1,15 @@
 // CI-only browser coverage of the pinned renderer; no real session or model.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Script } from 'node:vm';
+import { patchQuestionnaireTimeout } from '../patch-rpiv-question-timeout.mjs';
 
 const client = new URL('../../image/pi-web/node_modules/@jmfederico/pi-web/dist/client/', import.meta.url);
 const chromePlugin = new URL('../../image/pi-web/codeflare-chrome/browser/', import.meta.url);
@@ -28,6 +30,67 @@ const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-we
 const assets = await readdir(new URL('assets/', client));
 const mains = assets.filter(name => /^main-[\w-]+\.js$/.test(name));
 assert.equal(mains.length, 1, 'expected one pinned stock client entry');
+
+// Use the pinned extension plus the real patched daemon store so the browser
+// sees the same title, presentation metadata, options and ISO deadline as Vibe.
+const { PendingExtensionDialogStore } = await import(new URL('../server/sessions/pendingExtensionDialogStore.js', client));
+const questionnaireStore = new PendingExtensionDialogStore();
+const questionnaireSession = 'questionnaire-fixture';
+const firstLabel = 'Weiter — jetzt (recommended)';
+const previewText = 'Authored [preview] (Recommended) stays.';
+const localizedSuffix = 'Gib deine Antwort ein:';
+const multiInstruction = 'Gib die Nummern ein.';
+async function produceQuestionnaireDialogs() {
+  const directory = await mkdtemp(join(tmpdir(), 'pi-web-questionnaire-producer-'));
+  const previous = process.env.CODEFLARE_PI_WEB_DAEMON;
+  try {
+    await cp(new URL('../../preseed/agents/pi/node_modules/@juicesharp/rpiv-ask-user-question/', import.meta.url), directory, { recursive: true });
+    patchQuestionnaireTimeout(directory);
+    // Substitute translations, not the producer or its locale bridge.
+    const translations = join(directory, 'node_modules/@juicesharp/rpiv-i18n');
+    await mkdir(translations, { recursive: true });
+    await writeFile(join(translations, 'package.json'), '{"main":"index.mjs"}');
+    await writeFile(join(translations, 'index.mjs'), 'const translations = ' + JSON.stringify({
+      'rpc.custom_answer_title': localizedSuffix,
+      'rpc.multi_instructions': multiInstruction,
+      'sentinel.other': 'Eigene Antwort',
+    }) + '; export const scope = () => (key, fallback) => translations[key] ?? fallback;');
+    const { runRpcQuestionnaire } = await import(pathToFileURL(join(directory, 'rpc-fallback.ts')).href);
+    const { withQuestionnaireDeadline } = await import(pathToFileURL(join(directory, 'codeflare-question-timeout.mjs')).href);
+    const question = { question: '[Draft] Wähle einen Namen.', options: [
+      { label: firstLabel, description: 'Keep [draft] (private).', preview: previewText },
+      { label: 'Anders', description: 'Try another name.' },
+    ] };
+    const dialogs = {};
+    const open = (id, kind, title, fields, { timeout }) => (dialogs[id] = questionnaireStore.open({
+      sessionId: questionnaireSession, kind, title, ...fields, timeoutMs: timeout, runScoped: true,
+    }));
+    process.env.CODEFLARE_PI_WEB_DAEMON = '1';
+    const run = (question, ui) => withQuestionnaireDeadline({ questions: [question] }, undefined, async deadline => ({
+      details: await runRpcQuestionnaire(deadline.dialogs(ui), { questions: [question] }),
+    }));
+    const { details } = await run({ ...question, header: 'Name' }, {
+      select: (title, options, timeout) => open('select', 'select', title, { options }, timeout).options[0],
+    });
+    assert.equal(details.answers[0].answer, firstLabel);
+    assert.equal(details.answers[0].preview, previewText);
+    const input = id => (title, placeholder, timeout) => {
+      open(id, 'input', title, { placeholder }, timeout);
+      return id === 'multi' ? '1' : 'custom';
+    };
+    await run(question, { select: (_title, options) => options.at(-1), input: input('custom') });
+    assert.ok(dialogs.custom.title.endsWith(localizedSuffix));
+    const multi = await run({ ...question, multiSelect: true }, { input: input('multi') });
+    assert.ok(dialogs.multi.title.endsWith(multiInstruction));
+    assert.deepEqual(multi.details.answers[0].selected, [firstLabel]);
+    return dialogs;
+  } finally {
+    if (previous === undefined) delete process.env.CODEFLARE_PI_WEB_DAEMON;
+    else process.env.CODEFLARE_PI_WEB_DAEMON = previous;
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+const questionnaireDialogs = await produceQuestionnaireDialogs();
 
 const compactCloneFixture = '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">' +
   '<style>:root{--header-height:48px;--color-border-default:#3f3f46}' + workspaceCss.join('\n') + '</style>' +
@@ -514,7 +577,7 @@ try {
       view.messageTotal = view.messages.length;
       view.historyReady = true;
       const dialog = { dialogId: 'long-questionnaire', kind: 'input', placeholder: '1,3; custom answer',
-        timeoutAt: Date.now() + 300_000, title: 'What would you like to include? ' + 'Choose an option with a long explanation. '.repeat(60) };
+        timeoutAt: new Date(Date.now() + 300_000).toISOString(), title: 'What would you like to include? ' + 'Choose an option with a long explanation. '.repeat(60) };
       view.pendingDialogs = [dialog];
       await view.updateComplete;
       const viewport = view.shadowRoot.querySelector('.chat');
@@ -610,14 +673,8 @@ try {
           }
         }
       }
-      const questionId = '10000000-0000-4000-8000-000000000001';
-      const label = 'Weiter — jetzt';
-      const marker = ' (recommended)';
-      const choices = ['1. ' + label + marker + ' — Keep [draft] (private).', '2. Anders — Try another name.'];
-      const display = (header, prefix = '', suffix = '') => [header.length, prefix.length + 3 + label.length, marker.length, suffix.length].join(',');
-      view.pendingDialogs = [{ dialogId: 'localized-select', kind: 'select', title: '[Name] [Draft] Wähle einen Namen.',
-        options: [...choices, '3. Eigene Antwort'], timeoutAt: Date.now() + 300_000, codeflareQuestionId: questionId,
-        codeflareQuestionDisplay: display('[Name] ') }];
+      const produced = ${JSON.stringify(questionnaireDialogs).replaceAll('<', '\\u003c')};
+      view.pendingDialogs = [produced.select];
       await view.updateComplete;
       const select = viewport.querySelector('extension-dialog-card.open-dialog-card');
       await select.updateComplete;
@@ -631,10 +688,12 @@ try {
         const style = getComputedStyle(element);
         return style.fontWeight === '400' && style.fontSize === '14px' && style.textAlign === 'right';
       };
-      if (heading.textContent.trim() !== '[Draft] Wähle einen Namen.' || !card.querySelector('.dialog-footer .countdown')
-          || ![heading, ...options].every(regularChatText)
-          || options.map(button => button.textContent.trim()).join('|') !== '1. Weiter — jetzt — Keep [draft] (private).|2. Anders — Try another name.|3. Eigene Antwort') {
-        throw Error('Vibe choices use common right-aligned chat type and hide only questionnaire metadata');
+      const expectedHeading = '[Draft] Wähle einen Namen.\\n\\n--- 1. Weiter — jetzt preview ---\\nAuthored [preview] (Recommended) stays.';
+      if (heading.textContent.trim() !== expectedHeading) throw Error('Vibe select must hide only generated title metadata: ' + heading.textContent);
+      if (!card.querySelector('.dialog-footer .countdown')) throw Error('Vibe select must show its deadline below the choices');
+      if (![heading, ...options].every(regularChatText)) throw Error('Vibe select must use common right-aligned chat type');
+      if (options.map(button => button.textContent.trim()).join('|') !== '1. Weiter — jetzt — Keep [draft] (private).|2. Anders — Try another name.|3. Eigene Antwort') {
+        throw Error('Vibe select must hide the marker without altering other choice text');
       }
       for (const [width, accent] of [[390, '#B8CC06'], [1280, '#00baff']]) {
         view.style.width = width + 'px';
@@ -655,14 +714,9 @@ try {
           throw Error('Vibe choices must fit at ' + width + 'px with the user tint, darker choices and current accent');
         }
       }
-      const prefix = '[Draft] Wähle einen Namen.\\n\\n';
-      const customSuffix = '\\n\\nGib deine Antwort ein:';
-      const multiSuffix = '\\n\\nGib die Nummern ein.';
-      for (const [dialogId, placeholder, suffix, trim] of [
-        ['custom-answer-style', '', customSuffix, customSuffix], ['multi-answer-style', '1,3; custom answer', multiSuffix, ''],
-      ]) {
-        view.pendingDialogs = [{ ...dialog, dialogId, codeflareQuestionId: questionId, placeholder,
-          title: prefix + choices.join('\\n') + suffix, codeflareQuestionDisplay: display('', prefix, trim) }];
+      const reference = '[Draft] Wähle einen Namen.\\n\\n1. Weiter — jetzt — Keep [draft] (private).\\n2. Anders — Try another name.';
+      for (const [kind, suffix] of [['custom', ''], ['multi', '\\n\\nGib die Nummern ein.']]) {
+        view.pendingDialogs = [produced[kind]];
         await view.updateComplete;
         const custom = viewport.querySelector('extension-dialog-card.open-dialog-card');
         await custom.updateComplete;
@@ -670,11 +724,10 @@ try {
         const customTitle = custom.shadowRoot.querySelector('#extension-dialog-heading');
         const customField = custom.shadowRoot.querySelector('.dialog-input');
         customField.focus();
-        const expected = prefix + choices.join('\\n').replace(marker, '') + (trim ? '' : suffix);
-        if (customTitle.textContent !== expected || !regularChatText(customField)
-            || !custom.shadowRoot.querySelector('.dialog-footer .countdown')
-            || rgba(getComputedStyle(customField).borderRightColor) !== rgba('#00baff')) {
-          throw Error(dialogId + ' must preserve authored text and reference choices, and use the chat type and accent');
+        if (customTitle.textContent !== reference + suffix) throw Error(kind + ' input lost authored or reference text: ' + customTitle.textContent);
+        if (!custom.shadowRoot.querySelector('.dialog-footer .countdown')) throw Error(kind + ' input must show its deadline below the field');
+        if (!regularChatText(customField) || rgba(getComputedStyle(customField).borderRightColor) !== rgba('#00baff')) {
+          throw Error(kind + ' input must use the chat type and focused accent');
         }
       }
     } finally {
@@ -1589,6 +1642,7 @@ async function savedQuestionnaireFixture(directory) {
   };
 }
 const stopRequests = [];
+const questionnaireAnswers = [];
 const modelWrites = [];
 const workflowCommands = [];
 let rejectWorkflowCommand = false;
@@ -1792,6 +1846,20 @@ const server = createServer(async (req, res) => {
     const page = privateHistoryFixture && snapshot === bound && prefix === attachment ?
       { messages: tail, start: 1, total: tail.length + 1 } : { messages, start: 0, total: messages.length };
     res.end(JSON.stringify({ page, status, seq: includesReport ? 9 : 0, partial: null }));
+    return;
+  }
+  if (reviewTriageFixture && req.method === 'POST' && scoped === `api/machines/local/sessions/${bound}/dialogs/answer`) {
+    try {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const { dialogId, value } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const reply = questionnaireStore.answer(questionnaireSession, dialogId, value);
+      questionnaireAnswers.push({ dialogId, value: reply.outcome?.answer });
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ result: reply.status, outcome: reply.outcome,
+        sessionStatus: { sessionId: bound, persisted: true, isStreaming: false, isCompacting: false, isBashRunning: false,
+          pendingMessageCount: 0, tokens: { input: 100, output: 30, cacheRead: 0, cacheWrite: 0, total: 130 }, cost: 0, pendingDialogs: [] },
+      }));
+    } catch { res.writeHead(400).end(); }
     return;
   }
   if (req.method === 'POST' && prefix === attachment && scoped === `api/machines/local/sessions/${bound}/abort`) {
@@ -3351,6 +3419,32 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         });
       })()`), Boolean);
       await until('the committed triage report renders once after reconnect', tableVisible, view => view?.ready && view.reports === 1 && view.hasDecision);
+      // Pass the producer/store records through the actual live event decoder.
+      const openCard = `(${dialogs}).querySelector('.open-dialog-card')?.shadowRoot`;
+      let seq = 10;
+      for (const kind of ['custom', 'multi']) {
+        const dialog = questionnaireDialogs[kind];
+        sendFrame('dialog.opened', seq++, { dialog });
+        await until('the managed event preserves ' + kind + ' reference text', () => page(`(() => {
+          const heading = (${openCard})?.querySelector('#extension-dialog-heading')?.textContent;
+          return heading?.startsWith('[Draft]') && heading.includes('1. Weiter — jetzt — Keep [draft] (private).')
+            && heading.includes(${JSON.stringify(multiInstruction)}) === ${kind === 'multi'}
+            && !heading.includes(${JSON.stringify(localizedSuffix)}) && Boolean((${openCard})?.querySelector('.dialog-footer .countdown'));
+        })()`), Boolean);
+        sendFrame('dialog.closed', seq++, { dialogId: dialog.dialogId, reason: 'cancelled' });
+        await until('the managed ' + kind + ' dialog closes', () => page(`!(${openCard})`), Boolean);
+      }
+      const dialog = questionnaireDialogs.select;
+      sendFrame('dialog.opened', seq, { dialog });
+      const firstOption = `(${openCard})?.querySelector('.option-button')`;
+      await until('the managed event preserves preview content and cleans up the displayed option', () => page(`(() => {
+        const heading = (${openCard})?.querySelector('#extension-dialog-heading')?.textContent;
+        return heading?.includes('Weiter — jetzt preview') && heading.includes(${JSON.stringify(previewText)})
+          && (${firstOption})?.textContent.trim() === '1. Weiter — jetzt — Keep [draft] (private).';
+      })()`), Boolean);
+      await press(firstOption);
+      await until('the browser submits the unmodified offered option', () => questionnaireAnswers.length, count => count === 1);
+      assert.deepEqual(questionnaireAnswers, [{ dialogId: dialog.dialogId, value: dialog.options[0] }]);
     } finally {
       reviewTriageFixture = false;
       openSocket();

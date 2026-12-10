@@ -193,7 +193,7 @@ test('REQ-AGENT-297: nested questionnaire records only the final submitted answe
     const option = '1. A — B (rEcOmMeNdEd) — Keep [draft] (private).';
     const ui = deadline.dialogs({
       select: async (title, options) => {
-        const match = /^\[cf-question:([a-f0-9-]{36});(\d+),(\d+),(\d+),0\](.*)$/.exec(title);
+        const match = /^\[cf-question:([a-f0-9-]{36});(\d+),(\d+),(\d+),0,0\](.*)$/.exec(title);
         assert.equal(match?.[5], '[Name] [Draft] Choose a name?');
         assert.equal(match[5].slice(Number(match[2])), '[Draft] Choose a name?');
         const start = Number(match[3]), end = start + Number(match[4]);
