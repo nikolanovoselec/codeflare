@@ -42,16 +42,22 @@ test('REQ-AGENT-330: a managed first push waits for a committed handover decisio
   const bin = join(dir, 'bin');
   mkdirSync(bin);
   const gitBin = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  const defaultHook = join(repo, '.git/hooks/pre-push');
+  const lateHook = join(dir, 'install-hook-on-read');
   writeFileSync(join(bin, 'git'), `#!/bin/bash
 args=("$@")
 transport=0
 for arg in "\${args[@]}"; do
-  case "$arg" in ls-remote|push) transport=1; break ;; esac
+  case "$arg" in ls-remote|push) transport=$arg; break ;; esac
 done
-if [ "\${transport:-}" != 1 ]; then exec '${gitBin}' "$@"; fi
+if [ "$transport" = 0 ]; then exec '${gitBin}' "$@"; fi
 for i in "\${!args[@]}"; do
   case "\${args[i]}" in
-    '${endpoint}') args[i]='${remote}' ;;
+    '${endpoint}')
+      if [ "$transport" = ls-remote ] && [ -f '${lateHook}' ]; then
+        mv -- '${lateHook}' '${defaultHook}' || exit 1
+      fi
+      args[i]='${remote}' ;;
     https://*) exit 1 ;;
   esac
 done
@@ -67,7 +73,13 @@ exec '${gitBin}' "\${args[@]}"
   assert.match((await check('cd ./project && git push origin HEAD:main'))?.reason ?? '', /ask_user_question/);
   assert.equal((await check(`'${gitBin}' push origin HEAD:main`, repo))?.block, true);
   assert.match((await check('/usr/bin/gh repo create owner/project --private --source=. --push', repo))?.reason ?? '', /without --push/);
-  assert.match((await check('gh repo create owner/project --private --source=. --push', repo))?.reason ?? '', /without --push/);
+  const createRepo = 'gh repo create owner/project --private --source=.';
+  for (const flag of ['--push', '--push=TRUE', '--push=invalid']) {
+    assert.match((await check(`${createRepo} ${flag}`, repo))?.reason ?? '', /without --push/);
+  }
+  for (const flag of ['', '--push=false']) {
+    assert.notEqual((await check(`${createRepo} ${flag}`, repo))?.block, true);
+  }
   assert.equal(git(remote, 'for-each-ref'), '');
   git(repo, 'branch', 'before-policy');
   mkdirSync(join(repo, 'transcript'));
@@ -116,7 +128,6 @@ exec '${gitBin}' "\${args[@]}"
   assert.equal((await check('git -C project/no-such-directory push origin HEAD:main'))?.block, true);
   assert.equal(git(remote, 'for-each-ref'), '');
   const installHook = path => writeFileSync(path, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-  const defaultHook = join(repo, '.git/hooks/pre-push');
   mkdirSync(dirname(defaultHook), { recursive: true });
   installHook(defaultHook);
   assert.match((await check('git -C project push origin HEAD:main'))?.reason ?? '', /pre-push hook/);
@@ -129,6 +140,27 @@ exec '${gitBin}' "\${args[@]}"
   assert.match((await check('git -C project push origin HEAD:main'))?.reason ?? '', /pre-push hook/);
   assert.equal(git(remote, 'for-each-ref'), '');
   git(repo, 'config', '--unset', 'core.hooksPath');
+  const command = 'git -C project push origin HEAD:main';
+  writeFileSync(defaultHook, 'ignored', { mode: 0o644 });
+  assert.notEqual((await check(command))?.block, true);
+  rmSync(defaultHook);
+  symlinkSync(join(hooks, 'pre-push'), defaultHook);
+  assert.match((await check(command))?.reason ?? '', /pre-push hook/);
+  git(repo, 'config', 'core.hooksPath', '/dev/null');
+  assert.notEqual((await check(command))?.block, true);
+  git(repo, 'config', '--unset', 'core.hooksPath');
+  rmSync(defaultHook);
+
+  installHook(lateHook);
+  assert.match((await check(command))?.reason ?? '', /pre-push hook/);
+  assert.equal(git(remote, 'for-each-ref'), '');
+  rmSync(defaultHook);
+  const beforeTransfer = await admission(command);
+  assert.notEqual(beforeTransfer.result?.block, true);
+  installHook(lateHook);
+  assert.throws(() => run(beforeTransfer.command), /pre-push hook/);
+  assert.equal(git(remote, 'for-each-ref'), '');
+  rmSync(defaultHook);
   const initial = await admission('git -C project push origin HEAD:main');
   assert.equal(initial.result?.block, undefined);
   assert.match(initial.command, /--force-with-lease=refs\/heads\/main:/, 'an absent remote ref is an explicit precondition');

@@ -6,7 +6,7 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { clearCloneTargetState, cloneTargetHadGit, cloneTargetPath, isNewCloneCheckout, effectiveCwdForCommand, graphifyClonePromptDecision, isFailedToolExecution, isVaultRepository, rememberCloneTargetHadGit, renderGraphifyCloneDirective } from "./graphify-helpers";
 import { activateRegisteredTools, type ToolActivationPi } from "./capability-helpers";
@@ -357,6 +357,29 @@ export function shouldHandleClonePrompt(command: string, targetWasAlreadyCloned:
 const handoverWorkflow = "Read ~/.pi/agent/skills/pr-workflow/SKILL.md and complete its session handover preflight.";
 const gitOid = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 
+// Run the same read-only hook check at admission and in the delivery shell.
+// Exit 0: Git would ignore the path; 1: applicable hook; 2: uncertain.
+const prePushHookCheck = String.raw`
+const { execFileSync } = require("node:child_process");
+const { accessSync, constants, statSync } = require("node:fs");
+const git = (...args) => execFileSync("git", args,
+  { encoding: "utf8", timeout: 2500, stdio: ["ignore", "pipe", "ignore"] }).replace(/\n$/, "");
+let hooks;
+try { hooks = git("config", "--path", "--get", "core.hooksPath"); }
+catch (error) {
+  if (error.status !== 1) process.exit(2);
+  try { hooks = git("rev-parse", "--path-format=absolute", "--git-common-dir") + "/hooks"; }
+  catch { process.exit(2); }
+}
+// Do not use rev-parse --git-path here: canonicalizing a disabled path
+// such as /dev/null/pre-push errors before we can distinguish ENOTDIR.
+const path = hooks + "/pre-push";
+try { statSync(path); }
+catch (error) { process.exit(["ENOENT", "ENOTDIR"].includes(error.code) ? 0 : 2); }
+try { accessSync(path, constants.X_OK); }
+catch (error) { process.exit(["EACCES", "ENOENT", "ENOTDIR"].includes(error.code) ? 0 : 2); }
+process.exit(1);`;
+
 function matchesPersistedTranscript(repo: string, file: string, blob: string, size: number): boolean {
   if (!Number.isSafeInteger(size) || size < 1 || size > 25_000_000) return false;
   const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -387,7 +410,7 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
       argv[words.indexOf(token)] = executable;
       const args = shellCommandArguments(argv, executable);
       if (executable === "gh" && args[0] === "repo" && args[1] === "create"
-          && args.some(arg => arg === "--push" || arg === "--push=true")) {
+          && args.some(arg => arg === "--push" || (arg.startsWith("--push=") && !/^--push=(?:0|f|F|false|False|FALSE)$/.test(arg)))) {
         return `Create the GitHub repository without --push. ${handoverWorkflow}`;
       }
       if (executable !== "git" || args[0] !== "push") continue;
@@ -465,9 +488,13 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
           return tip;
         };
         const hasPrePushHook = () => {
-          const path = git('rev-parse', '--path-format=absolute', '--git-path', 'hooks/pre-push').replace(/\n$/, '');
-          try { lstatSync(path); return true; }
-          catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; throw error; }
+          try {
+            execFileSync('node', ['-e', prePushHookCheck], { cwd: repo, env: gitEnv, timeout: 6000, stdio: 'ignore' });
+            return false;
+          } catch (error) {
+            if ((error as { status?: number }).status === 1) return true;
+            throw error;
+          }
         };
         const hookRefusal = 'Managed push refused: isolated delivery would skip the repository pre-push hook.';
         if (hasPrePushHook()) return hookRefusal;
@@ -514,7 +541,6 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
             return 'Managed push refused: transcript publication was not authorized or the audited source or destination changed.';
           }
         }
-        if (outgoing.size && hasPrePushHook()) return hookRefusal;
         // Rewrite the operation itself. The explicit lease protects the same
         // baseline used by the ancestry and history checks, including absence.
         const objects = realpathSync(resolve(repo, git('rev-parse', '--git-path', 'objects').replace(/\n$/, '')));
@@ -523,19 +549,21 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
         if (!['sha1', 'sha256'].includes(format)) return dedicated;
         // Run with an empty Git config and the audited object database, not the
         // mutable checkout transport settings. Review still sees the pinned push.
-        const gitCommand = ['git', '-C', `'${repo}'`, '--git-dir', '"$pushGitDir"', '-c', 'http.followRedirects=false',
-          '-c', "'credential.helper=!gh auth git-credential'"].join(' ');
+        const isolatedConfig = 'GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null';
+        const gitCommand = [isolatedConfig, `GIT_OBJECT_DIRECTORY='${objects}'`, 'git', '-C', `'${repo}'`, '--git-dir', '"$pushGitDir"',
+          '-c', 'http.followRedirects=false', '-c', "'credential.helper=!gh auth git-credential'"].join(' ');
         const destination = `'${url}'`;
+        if (hasPrePushHook()) return hookRefusal;
         input[field] = [
           'set -eo pipefail', 'unset "${!GIT_@}"',
-          'export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_GRAFT_FILE=/dev/null GIT_NO_REPLACE_OBJECTS=1',
+          'export GIT_TERMINAL_PROMPT=0 GIT_GRAFT_FILE=/dev/null GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1',
           'pushGitDir=$(mktemp -d /tmp/codeflare-push.XXXXXXXX)',
           `trap 'rm -rf -- "$pushGitDir"' EXIT`,
-          `git init --quiet --bare --template= --object-format=${format} "$pushGitDir"`,
-          `export GIT_OBJECT_DIRECTORY='${objects}'`,
+          `${isolatedConfig} git init --quiet --bare --template= --object-format=${format} "$pushGitDir"`,
           `pushBaseline=$(${gitCommand} ls-remote --refs -- ${destination} '${target}'${conflictingTag ? ` '${conflictingTag}'` : ''})`,
           `test "$pushBaseline" = ${tip ? `$'${tip}\\t${target}'` : "''"} || { echo 'Managed push refused: destination ref changed.' >&2; exit 1; }`,
           ...(tip === head ? ["printf '%s\\n' 'Destination already at audited commit; no push needed.'"] : [
+            `if ! (cd -- '${repo}' && node -e '${prePushHookCheck}'); then echo 'Managed push refused: pre-push hook is applicable or could not be checked.' >&2; exit 1; fi`,
             `${gitCommand} push --porcelain --no-follow-tags --recurse-submodules=no --force-with-lease=${target}:${tip ?? ''}`
               + ` ${args.filter(arg => displayOptions.includes(arg) && arg !== '--porcelain').join(' ')} -- ${destination} '${head}:${target}' | tee "$pushGitDir/result"`,
             `if grep -q $'^=\\t' "$pushGitDir/result"; then echo 'Managed push refused: destination ref changed.' >&2; exit 1; fi`,
