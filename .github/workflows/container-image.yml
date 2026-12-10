@@ -323,6 +323,7 @@ jobs:
 
       - name: Inventory candidate image without running package code
         if: steps.reuse.outputs.reused != 'true'
+        timeout-minutes: 2
         continue-on-error: true
         env:
           IMAGE: ${{ steps.docker-build.outputs.local_ref }}
@@ -383,10 +384,13 @@ jobs:
           docker run --rm --entrypoint /usr/local/bin/node "$IMAGE" \
             /opt/codeflare/openvscode/smoke-openvscode-sidebar-image.mjs \
             | tee /tmp/browser-ide-image-evidence.txt
-          IMAGE_BYTES=$(docker image inspect "$IMAGE" --format '{{.Size}}')
-          IMAGE_ID=$(docker image inspect "$IMAGE" --format '{{.Id}}')
-          printf 'image_bytes=%s image_id=%s\n' "$IMAGE_BYTES" "$IMAGE_ID" \
-            | tee -a /tmp/browser-ide-image-evidence.txt
+          if IMAGE_BYTES=$(docker image inspect "$IMAGE" --format '{{.Size}}') &&
+             IMAGE_ID=$(docker image inspect "$IMAGE" --format '{{.Id}}'); then
+            printf 'image_bytes=%s image_id=%s\n' "$IMAGE_BYTES" "$IMAGE_ID" \
+              | tee -a /tmp/browser-ide-image-evidence.txt
+          else
+            echo '::warning::Fresh image size evidence unavailable'
+          fi
 
       - name: Verify packaged stock pi-web transcript interoperability
         if: steps.reuse.outputs.reused != 'true'
