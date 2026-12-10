@@ -1189,7 +1189,13 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(app.sent).toEqual([]);
   });
 
-  it.each(['after consent', 'final develop refresh'] as const)('launches ordinary Review if recovery attribution is lost %s', async lossPoint => {
+  it.each((['after consent', 'final develop refresh'] as const).flatMap(point => [
+    [point, 'head attribution lost', 'https://github.com/owner/repo/pull/42', true],
+    [point, 'wrong PR host', 'https://github.example.test/owner/repo/pull/42', false],
+    [point, 'wrong PR base repository', 'https://github.com/other/repo/pull/42', false],
+    [point, 'wrong PR number in URL', 'https://github.com/owner/repo/pull/99', false],
+    [point, 'missing PR URL', undefined, false],
+  ] as const))('checks consented recovery %s: %s', async (lossPoint, _case, refreshedUrl, launches) => {
     const { PR_LOOKUP_FAILED } = await import('../../../preseed/agents/pi/extensions/review-enforcement');
     const input = fixture();
     let offline = true;
@@ -1200,7 +1206,7 @@ describe('Pi marker-or-dialog review ingress', () => {
         if (offline) return PR_LOOKUP_FAILED;
         onlineLookups += 1;
         const lost = lossPoint === 'after consent' ? onlineLookups > 1 : finalLookup;
-        return { ...input.pr, baseRefName: 'develop', url: 'https://github.com/owner/repo/pull/42',
+        return { ...input.pr, baseRefName: 'develop', url: lost ? refreshedUrl : 'https://github.com/owner/repo/pull/42',
           headRepository: lost ? null : { nameWithOwner: 'fork/repo' } };
       },
       queryCiJson: async () => { finalLookup = true; return undefined; },
@@ -1211,11 +1217,15 @@ describe('Pi marker-or-dialog review ingress', () => {
     offline = false;
     await app.emit('session_start');
     expect(app.prompts[0]?.options).toEqual(['Launch review']);
+    expect(finalLookup).toBe(lossPoint === 'final develop refresh');
+    if (!launches) {
+      expect(app.sent).toEqual([]);
+      return;
+    }
     expect(app.sent).toHaveLength(1);
     expect(app.sent[0]).toMatchObject({ customType: 'pr-boundary-launch-plan', details: { head: input.head } });
     expect(app.sent[0]?.details?.ciEvent).toBeUndefined();
     expect(app.sent[0]?.details?.boundaryEvent).toBeUndefined();
-    expect(finalLookup).toBe(lossPoint === 'final develop refresh');
   });
 
   it('keeps explicit other-repository reopens silent during a PR lookup outage', async () => {

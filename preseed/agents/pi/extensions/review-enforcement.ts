@@ -995,6 +995,10 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       review.identity.branch, review.identity.base, review.identity.head]);
     if (!ciEvent && dialogsInFlight.has(key)) return;
     const consentRequired = !ciEvent;
+    // If attribution required a pinned destination to qualify, the PR response
+    // must independently identify the consented PR at each subsequent refresh.
+    const pinnedRecovery = recovery?.event === "push"
+      && !exposureTargetsCheckedOutBranch(recovery.command, review.identity);
     if (consentRequired) dialogsInFlight.add(key);
     try {
       let decision: string | undefined;
@@ -1018,7 +1022,8 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         else reportLaunchBlocked();
         return;
       }
-      if (!refreshed || !sameIdentity(refreshed.identity, review.identity)) return;
+      if (!refreshed || !sameIdentity(refreshed.identity, review.identity)
+        || (pinnedRecovery && !verifiedPrRepositoryHost(refreshed.pr, review.identity.gitHost, review.identity.repository))) return;
       if (readCompletion(refreshed.identity).status === "complete") return;
       if (decision === MARK_COMPLETE) {
         writeCompletion(refreshed.identity);
@@ -1047,6 +1052,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         if (!current()) return;
         if (latest === PR_LOOKUP_FAILED) return reportLaunchBlocked();
         if (!latest || !sameIdentity(refreshed.identity, latest.identity)
+          || (pinnedRecovery && !verifiedPrRepositoryHost(latest.pr, review.identity.gitHost, review.identity.repository))
           || (activeRound && sameIdentity(activeRound.identity, refreshed.identity))
           || readCompletion(refreshed.identity).status === "complete") return;
         const delivery = recovery?.command ?? command;

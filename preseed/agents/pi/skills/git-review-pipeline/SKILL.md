@@ -13,7 +13,7 @@ Use this skill for an extension-emitted automatic delivery plan or after the use
 
 Advanced SDD projects are eligible when the active normal checkout exactly matches an open PR targeting `main`, `master`, or `develop`. Startup, resume, clone, switch, branch checkout, PR checkout, pull, checked-out-branch push, checked-out-branch PR creation, and checked-out-branch PR reopen may expose that identity.
 
-A valid user-scoped exact-head marker stays silent. Successful checked-out-branch push, PR creation, and PR reopen automatically emit one review-and-CI plan. Other misses offer exactly `Mark review complete` and `Launch review`; never choose for the user. Cancellation writes nothing.
+A valid user-scoped exact-head marker stays silent. Successful checked-out-branch push, PR creation, and PR reopen automatically emit one plan with CI when required. A pinned push also needs authoritative PR host, base repository, and head destination verification (REQ-AGENT-036 AC7). Other misses offer exactly `Mark review complete` and `Launch review`; never choose for the user. Cancellation writes nothing.
 
 Fetch, inspection, local mutation, merge, detached or path checkout, tag, unrelated-ref push, failed commands, child sessions, GitHub lookup failure, and unsynchronized heads remain inert.
 
