@@ -356,8 +356,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.stdout.write(`${JSON.stringify({ changed })}\n`);
   } else if (command === 'status' || command === 'mark') {
     const cwd = argumentValue('--cwd');
+    const bound = process.argv.includes('--expected-identity');
+    let expected;
+    if (bound) {
+      try { expected = JSON.parse(argumentValue('--expected-identity')); } catch { /* Invalid identity fails closed. */ }
+    }
     const candidate = cwd ? resolveReviewCandidate(cwd) : undefined;
-    if (!candidate || (command === 'mark' && !candidate.eligible)) {
+    if (!candidate || (bound && (!candidate.eligible || !sameIdentity(candidate.identity, expected)))
+      || (command === 'mark' && !candidate.eligible)) {
       process.stdout.write(`${JSON.stringify({ eligible: false })}\n`);
     } else if (!candidate.eligible) {
       process.stdout.write(`${JSON.stringify({

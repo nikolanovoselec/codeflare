@@ -46,7 +46,14 @@ function setup() {
   writeFileSync(gh, `#!/usr/bin/env bash
 case "$1 $2" in
   "repo view") printf '%s\\n' '{"nameWithOwner":"owner/repo","url":"https://github.com/owner/repo"}' ;;
-  "pr view") printf '%s\\n' '{"state":"OPEN","isDraft":false,"baseRefName":"main","headRefName":"feature","headRefOid":"'"\${PR_HEAD}"'","number":42,"url":"https://github.com/owner/repo/pull/42"}' ;;
+  "pr view")
+    pr=42
+    if [ -n "$PR_IDENTITY_FIXTURE" ]; then
+      count=$(wc -l < "$PR_IDENTITY_FIXTURE")
+      printf '\\n' >> "$PR_IDENTITY_FIXTURE"
+      if [ "$count" -ge "$PR_CHANGE_AFTER" ]; then pr=43; fi
+    fi
+    printf '%s\\n' '{"state":"OPEN","isDraft":false,"baseRefName":"main","headRefName":"feature","headRefOid":"'"\${PR_HEAD}"'","number":'"$pr"',"url":"https://github.com/owner/repo/pull/'"$pr"'"}' ;;
   *) exit 1 ;;
 esac
 `);
@@ -247,6 +254,20 @@ describe('Claude current-round completion enforcement', () => {
       assert.match(result.stderr, /Review complete for repo:feature\. Remediation:/);
       assert.equal(markerStatus(fx), 'complete');
     }
+  });
+
+  it('REQ-AGENT-244 AC2: does not acknowledge a different PR during Claude Stop', () => {
+    const fx = setup();
+    start(fx);
+    round(fx);
+    const counter = join(fx.home, 'pr-lookups');
+    writeFileSync(counter, '');
+    const result = stop({ ...fx, env: { ...fx.env, PR_IDENTITY_FIXTURE: counter, PR_CHANGE_AFTER: '1' } });
+    assert.equal(result.status, 0);
+    assert.doesNotMatch(result.stderr, /Remediation:/);
+    assert.equal(markerStatus(fx), 'missing');
+    writeFileSync(counter, '\n');
+    assert.equal(markerStatus({ ...fx, env: { ...fx.env, PR_IDENTITY_FIXTURE: counter, PR_CHANGE_AFTER: '1' } }), 'missing');
   });
 
   it('REQ-AGENT-170 AC1: requires structured successful background CI launch and its exact terminal identity', () => {

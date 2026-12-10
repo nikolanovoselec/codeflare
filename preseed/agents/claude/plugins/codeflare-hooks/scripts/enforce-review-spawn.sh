@@ -236,8 +236,10 @@ if [ "$STATE" = "failed" ]; then
 fi
 [ "$STATE" = "triaged" ] || exit 0
 
-node "$STATE_HELPER" mark --cwd "$REPO" >/dev/null 2>&1 || exit 0
-VERIFY=$(node "$STATE_HELPER" status --cwd "$REPO" 2>/dev/null) || exit 0
+TRIAGED_IDENTITY=$(printf '%s' "$STATUS" | jq -ce '.identity | objects' 2>/dev/null) || exit 0
+MARKED=$(node "$STATE_HELPER" mark --cwd "$REPO" --expected-identity "$TRIAGED_IDENTITY" 2>/dev/null) || exit 0
+[ "$(printf '%s' "$MARKED" | jq -r '.eligible // false' 2>/dev/null)" = "true" ] || exit 0
+VERIFY=$(node "$STATE_HELPER" status --cwd "$REPO" --expected-identity "$TRIAGED_IDENTITY" 2>/dev/null) || exit 0
 [ "$(printf '%s' "$VERIFY" | jq -r '.completion.status // "missing"' 2>/dev/null)" = "complete" ] || exit 0
 
 printf '%s\n' "Review complete for ${REPOSITORY##*/}:$(printf '%s' "$STATUS" | jq -r '.identity.branch'). Remediation: apply only accepted minimal decisions from canonical triage; do not relaunch completed review." >&2
