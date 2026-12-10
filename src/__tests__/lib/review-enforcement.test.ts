@@ -521,6 +521,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     });
     expect(app.sent[0]).toMatchObject({ display: false });
     expect(app.notices).toEqual(hasUI ? ['Codeflare Review System Launched: PR #42'] : []);
+    expect(app.sent[0]?.content).toContain('**Order:** REVIEWERS → CI → JOINT TRIAGE → REMEDIATION\n');
     expect(app.sent[0]?.content).toContain('Do not poll or retrieve in-flight results.');
     expect(app.sent[0]?.content).toContain('If a finished reviewer’s full findings are missing, activate `get_subagent_result` with `capability` if needed. Before triage, call it with the agent ID from that exact finished launch.');
     expect(app.sent[0]?.content).toContain('verify that it is evidence-backed and in scope');
@@ -606,6 +607,7 @@ describe('Pi marker-or-dialog review ingress', () => {
       expect(plan?.details).toMatchObject({ boundaryToolUseId: 'docs-ci-boundary', boundaryEvent: 'push', prNumber: 42, head });
       expect(plan?.content).toContain('Start reviewers together');
       if (scenario === 'skip') {
+        expect(plan?.content).toContain('**Order:** REVIEWERS → JOINT TRIAGE → REMEDIATION\n');
         expect(plan?.content).not.toContain('ci-monitor');
         expect(plan?.content).not.toContain('terminal exact-head CI evidence');
         const assignments = plan?.content?.match(/scope=diff\nreview_(?:range|base)=[^\n]+\noutput_file=[^\n]+/g) ?? [];
