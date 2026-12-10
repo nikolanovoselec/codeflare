@@ -42,6 +42,7 @@ type PlannedReviewHelpers = {
   executableShellSegments(command: string): Array<{ command: string; separatorBefore?: string; separatorAfter?: string }>;
   classifyReviewBoundaryCommand(command: string): BoundarySurfaces;
   isReviewMergeCommand(command: string): boolean;
+  verifiedPrRepositoryHost(pr: { number: number; url?: string }, gitHost: string, repository: string): string | undefined;
   exposureTargetsCheckedOutBranch(command: string, identity: { branch: string; pr: number; repository: string;
     head?: string; gitHost?: string; pinnedRepository?: string }): boolean;
   isReviewTransitionSuspended(repo: string): boolean;
@@ -323,6 +324,18 @@ describe('Claude-equivalent review boundary helpers', () => {
     const fork = { ...current, head, pinnedRepository: 'fork/repo' };
     expect(exposureTargetsCheckedOutBranch(pinned, { ...fork, gitHost: 'github.com' })).toBe(true);
     expect(exposureTargetsCheckedOutBranch(pinned, { ...fork, gitHost: 'github.example.test' })).toBe(false);
+  });
+
+  it('REQ-AGENT-036: binds a pinned attribution host to the exact PR response', async () => {
+    const { verifiedPrRepositoryHost } = await plannedHelpers();
+    const verified = { number: 42, url: 'https://github.com/owner/repo/pull/42' };
+    expect(verifiedPrRepositoryHost(verified, 'github.com', 'owner/repo')).toBe('github.com');
+    for (const pr of [
+      { number: 42 },
+      { ...verified, number: 43 },
+      { ...verified, url: 'https://github.example.test/owner/repo/pull/42' },
+      { ...verified, url: 'https://github.com/fork/repo/pull/42' },
+    ]) expect(verifiedPrRepositoryHost(pr, 'github.com', 'owner/repo')).toBeUndefined();
   });
 
   it('REQ-AGENT-092/REQ-AGENT-047: suspends root and nested SDD layouts only during an open transition', async () => {

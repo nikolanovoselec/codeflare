@@ -303,6 +303,12 @@ export function createdPrTarget(event: unknown): CreatedPrTarget | undefined {
   }
 }
 
+export function verifiedPrRepositoryHost(pr: { number: number; url?: string }, gitHost: string, repository: string): string | undefined {
+  const target = typeof pr.url === 'string' ? createdPrTarget(pr.url) : undefined;
+  return target && target.number === pr.number && target.gitHost === gitHost.toLowerCase()
+    && target.repository === repository.toLowerCase() ? target.gitHost : undefined;
+}
+
 function successfulShellResult(event: any): boolean {
   return event?.isError !== true && event?.result?.isError !== true
     && (event?.exitCode == null || event.exitCode === 0)

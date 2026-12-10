@@ -35,6 +35,7 @@ import {
 import {
   classifyReviewBoundaryCommand,
   exposureTargetsCheckedOutBranch,
+  verifiedPrRepositoryHost,
   escapeReviewTriageCell,
   REVIEW_TRIAGE_DIVIDER,
   REVIEW_TRIAGE_HEADER,
@@ -67,6 +68,7 @@ type PrState = {
   baseRefName: "main" | "master" | "develop";
   headRefOid: string;
   headRefName: string;
+  url?: string;
   headRepository?: { nameWithOwner: string } | null;
   number: number;
   isDraft?: boolean;
@@ -332,6 +334,14 @@ async function verifiedDocsCiSkip(review: CurrentReview, deps: Dependencies, cur
   return false;
 }
 
+function matchesReviewDelivery(command: string, pr: PrState, head: string, repository: RepositoryIdentity): boolean {
+  return exposureTargetsCheckedOutBranch(command, {
+    branch: pr.headRefName, head, pr: pr.number, repository: repository.repository,
+    gitHost: verifiedPrRepositoryHost(pr, repository.gitHost, repository.repository),
+    pinnedRepository: pr.headRepository?.nameWithOwner ?? null,
+  });
+}
+
 async function currentReview(
   ctx: ReviewContext,
   dependencies: Dependencies,
@@ -380,11 +390,7 @@ async function currentReview(
     if (!isEnforcedPr(pr) || pr.headRefName !== branch) return undefined;
     if (createdPr && (pr.number !== createdPr.number
       || (createdPr.revision && pr.baseRefName !== createdPr.revision.base))) return undefined;
-    if (command && !exposureTargetsCheckedOutBranch(command, {
-      branch: pr.headRefName, head, gitHost: repositoryIdentity.gitHost, pinnedRepository: pr.headRepository?.nameWithOwner ?? null,
-      pr: pr.number,
-      repository: repositoryIdentity.repository,
-    })) return undefined;
+    if (command && !matchesReviewDelivery(command, pr, head, repositoryIdentity)) return undefined;
     if (pr.headRefOid !== head) {
       if (!ciEvent) return undefined;
       continue;
@@ -978,8 +984,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         if (!exact || exact === PR_LOOKUP_FAILED || exact.identity.head !== saved.head
           || exact.identity.branch !== saved.branch) continue;
         review = exact;
-      } else if (!review || !exposureTargetsCheckedOutBranch(saved.command, { ...review.identity,
-        pinnedRepository: review.pr.headRepository?.nameWithOwner ?? null })) continue;
+      } else if (!review || !matchesReviewDelivery(saved.command, review.pr, review.identity.head, review.identity)) continue;
       if (saved.pr !== undefined && (review.identity.pr !== saved.pr || review.identity.repository !== saved.repository)) continue;
       recovery = { event: saved.event, command: saved.command, createdPr: target };
       break;
@@ -1006,7 +1011,7 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
       }
       if (!current()) return;
       const refreshed = await currentReview(ctx, dependencies, review.repo, ciEvent,
-        recovery?.command ?? command, recovery?.createdPr ?? review.createdPr);
+        recovery?.event === "push" ? undefined : recovery?.command ?? command, recovery?.createdPr ?? review.createdPr);
       if (!current()) return;
       if (refreshed === PR_LOOKUP_FAILED) {
         if (recovery) ctx.ui?.notify("PR review plan not sent: PR verification unavailable. Try Launch review again once GitHub is reachable.", "warning");
@@ -1028,21 +1033,28 @@ export function registerReviewEnforcement(pi: ReviewPi, dependencies: Dependenci
         await consentedLaunch(refreshed, ctx);
         return;
       }
+      if (recovery?.event === "push" && !matchesReviewDelivery(recovery.command, refreshed.pr,
+        refreshed.identity.head, refreshed.identity)) recovery = undefined;
       if (recovery) {
         ciEvent = recovery.event;
         boundaryToolUseId = `recovery:${randomUUID()}`;
       }
-      const boundaryEvent = ciEvent;
+      let boundaryEvent = ciEvent;
       if (ciEvent === "push" && refreshed.identity.base === "develop" && dependencies.queryCiJson) {
         const skip = await verifiedDocsCiSkip(refreshed, dependencies, current);
         if (!current()) return;
-        const latest = await currentReview(ctx, dependencies, refreshed.repo, undefined, recovery?.command ?? command);
+        const latest = await currentReview(ctx, dependencies, refreshed.repo);
         if (!current()) return;
         if (latest === PR_LOOKUP_FAILED) return reportLaunchBlocked();
         if (!latest || !sameIdentity(refreshed.identity, latest.identity)
           || (activeRound && sameIdentity(activeRound.identity, refreshed.identity))
           || readCompletion(refreshed.identity).status === "complete") return;
-        if (skip) ciEvent = undefined;
+        const delivery = recovery?.command ?? command;
+        if (delivery && !matchesReviewDelivery(delivery, latest.pr, latest.identity.head, latest.identity)) {
+          if (!recovery) return;
+          boundaryEvent = undefined;
+          ciEvent = undefined;
+        } else if (skip) ciEvent = undefined;
       }
       const ancestor = latestAncestorCompletion(refreshed.identity, refreshed.repo);
       const ackHead = ancestor?.head;
@@ -1480,7 +1492,7 @@ export async function queryRepository(repo: string, runner: QueryRunner = execFi
 
 export async function queryPr(repo: string, runner: QueryRunner = execFileAsync, target?: string): Promise<PrLookup> {
   try {
-    const args = ["pr", "view", ...(target ? [target] : []), "--json", "state,baseRefName,headRefOid,headRefName,headRepository,number,isDraft,mergeCommit"];
+    const args = ["pr", "view", ...(target ? [target] : []), "--json", "state,baseRefName,headRefOid,headRefName,headRepository,number,isDraft,mergeCommit,url"];
     const { stdout } = await runner("gh", args, { cwd: repo, encoding: "utf8", timeout: 10_000 });
     const value = JSON.parse(String(stdout)) as PrState;
     // Only an explicit GitHub miss proves absence. Existing PRs against

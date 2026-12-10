@@ -12,7 +12,7 @@ Before an Advanced Pi managed push (including a retry or `/deploy`), follow `pr-
 
 Boundary review applies only when repository contains `sdd/README.md` and checked-out branch has an open PR targeting `develop`, `main`, or `master`. Without that SDD file, continue normal work. Startup, resume, clone, switch, checkout, and pull can expose an eligible PR.
 
-A push qualifies only when its branch heads such a PR. PR creation or reopen qualifies only when its base is protected. After any qualifying push, creation, or reopen, **end the turn immediately and invoke no more tools**. The boundary plan appears after the turn ends. Otherwise continue normal work.
+A push qualifies only when its branch heads such a PR. For a pinned managed push, the authoritative PR head repository host and slug must also match its destination, including for delivery recovery (REQ-AGENT-036 AC7). PR creation or reopen qualifies only when its base is protected. After any qualifying push, creation, or reopen, **end the turn immediately and invoke no more tools**. The boundary plan appears after the turn ends. Otherwise continue normal work.
 
 An exact completion marker stays silent. Other qualifying misses offer `Mark review complete` or `Launch review`; never choose. Fetch, inspection, local mutation, detached/path checkout, tags, unrelated pushes, failed transitions, and merges without a checkout or full-`HEAD` transition are inert.
 

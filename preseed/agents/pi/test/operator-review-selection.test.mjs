@@ -222,7 +222,7 @@ for (const [endpoint, qualifies] of [['owner/fork', true], ['owner/repo', false]
         queryBranch: async () => 'feature', queryHead: async () => head,
         queryRepository: async () => ({ gitHost: 'github.com', repository: 'owner/repo' }),
         queryPr: async () => ({ number: 42, state: 'OPEN', headRefName: 'feature', headRefOid: head,
-          headRepository: { nameWithOwner: 'owner/fork' }, baseRefName: 'main' }),
+          headRepository: { nameWithOwner: 'owner/fork' }, baseRefName: 'main', url: 'https://github.com/owner/repo/pull/42' }),
         headRetryDelaysMs: [0],
       },
     });

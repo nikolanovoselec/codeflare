@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import type { ConsentedReview } from './review-enforcement';
 import { findGitRoot, recallActiveRepo, shellInvocations, resolveShellInvocationRepo } from './active-repo-memory';
-import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdPrTarget, createdRestPrTarget, exposureTargetsCheckedOutBranch, githubRepository, reviewApiPrCreationRepository, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
+import { attributableReviewInvocation, classifyReviewBoundaryCommand, createdPrTarget, createdRestPrTarget, exposureTargetsCheckedOutBranch, githubRepository, verifiedPrRepositoryHost, reviewApiPrCreationRepository, REVIEW_TRIAGE_HEADER, REVIEW_TRIAGE_DIVIDER } from './review-helpers';
 import { executableShellCommands, shellCommandArguments, shellCommandExecutable } from './guard-helpers';
 
 const execFile = promisify(execFileCallback);
@@ -440,7 +440,7 @@ export async function currentOperatorBoundary(event: any, ctx: any,
         || !/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/[1-9]\d*\/?$/.test(selector))) return;
     }
     const { stdout: prText } = await runner('gh', ['pr', 'view', selector, '--json',
-      'number,state,baseRefName,headRefName,headRefOid,headRepository'], options);
+      'number,state,baseRefName,headRefName,headRefOid,headRepository,url'], options);
     const pr = JSON.parse(String(prText));
     const repositoryId = Number(String(idText).trim());
     if (new URL(target.url).hostname !== 'github.com'
@@ -451,7 +451,7 @@ export async function currentOperatorBoundary(event: any, ctx: any,
       || pr.headRefName !== branch || pr.headRefOid !== localHead
       || created && pr.number !== created.number
       || invocation && !exposureTargetsCheckedOutBranch(invocation.command,
-        { branch, head: localHead, gitHost: new URL(target.url).hostname, pinnedRepository: pr.headRepository?.nameWithOwner ?? null, pr: pr.number, repository: target.nameWithOwner })) return;
+        { branch, head: localHead, gitHost: verifiedPrRepositoryHost(pr, new URL(target.url).hostname, target.nameWithOwner), pinnedRepository: pr.headRepository?.nameWithOwner ?? null, pr: pr.number, repository: target.nameWithOwner })) return;
     if (operation === 'pr-create' && !apiRepository) {
       const inline = args.find(arg => arg.startsWith('--head='))?.slice(7);
       const index = args.findIndex(arg => arg === '--head' || arg === '-H');
