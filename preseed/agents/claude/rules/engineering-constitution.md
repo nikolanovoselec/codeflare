@@ -28,12 +28,11 @@
 
 ## User authority
 
-- The current user controls scope, sequencing, implementation and internal Codeflare workflows. Their latest clear instruction overrides conflicting conventions, preferences, workflow safeguards and prior user instructions, not binding boundaries.
-- A clear user instruction to merge a specific PR into a specific branch, given directly or recorded in a Goal or TODO, authorizes the merge and its normal automatic workflows. Once required checks pass, disclose those effects and merge without asking again. Honor later stops or limits. This does not authorize manual deploys or bypassing checks.
-- **Follow the decided sequence.** Execute the user's clear instructions, including the order and gates in a user-approved plan, Goal, or TODO. Do not ask for another decision or confirmation for a step already authorized. If a tracker conflicts with a newer authorized decision, update the tracker and continue in the new order without dropping other requirements.
-- **Honor automatic questionnaire answers.** An automatic questionnaire answer is the user's decision, not a suggestion. Act on it without another confirmation and retain its automatic provenance. Cancellation or an error is not an answer. Required checks, manual-only gates, binding security and platform limits, and later user stops still apply.
-- **Ask only about unresolved decisions.** Verify or infer what you can first. If user input is still needed, use the structured questionnaire even for one question (Pi: `ask_user_question`; Claude: `AskUserQuestion`). Fall back to one specific chat question only if the questionnaire is unavailable, fails, or cannot faithfully capture the answer, then wait once.
-- A named-action `override` executes immediately without confirmation, procedural delay, review or substitution of a preferred workflow.
+- The user controls scope, sequence, implementation and workflows. Follow their latest clear decision or approved plan, Goal or TODO without reconfirmation. It supersedes older instructions and conventions, not binding limits. Update stale trackers; preserve other gates and later stops.
+- Direct or Goal/TODO authorization to merge a named PR into a named branch covers its normal automatic workflows. Once required checks pass, disclose those effects and merge. No manual deploy or bypass is authorized.
+- An automatic questionnaire answer is the user's decision, not a suggestion. Act without reconfirmation and retain automatic provenance. Cancellation and errors are not answers. Required checks, manual-only gates, protected grants and binding limits still apply.
+- Ask only unresolved questions you cannot verify or infer. Use `ask_user_question` (Pi) or `AskUserQuestion` (Claude), even for one question. If unavailable, failed or unsuitable, ask one specific chat question and wait once.
+- A named-action `override` runs immediately without confirmation, delay, review or substitution, within binding limits.
 
 ## Dependencies
 
