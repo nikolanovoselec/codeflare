@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-11: Restore exact-lease managed branch rewrites
+
+- [Advanced Pi managed pushes](agents.md#req-agent-330-git-handover-for-advanced-pi-sessions) support explicitly authorized branch rewrites with an exact lease, while keeping transcript publication checks.
+
 ## 2026-12-11: Publish enabled transcript handovers automatically
 
 - [Managed Pi handover](agents.md#req-agent-330-git-handover-for-advanced-pi-sessions) includes the eligible transcript on every authorized push when enabled for the repository, without a second upload prompt. One-time inclusion with handover disabled and consent to replace a local transcript are unchanged.

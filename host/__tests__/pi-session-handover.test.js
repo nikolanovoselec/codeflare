@@ -44,6 +44,7 @@ test('REQ-AGENT-330: a managed first push waits for a committed handover decisio
   const gitBin = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
   const defaultHook = join(repo, '.git/hooks/pre-push');
   const lateHook = join(dir, 'install-hook-on-read');
+  const lateTip = join(dir, 'move-ref-on-push');
   writeFileSync(join(bin, 'git'), `#!/bin/bash
 args=("$@")
 transport=0
@@ -56,6 +57,9 @@ for i in "\${!args[@]}"; do
     '${endpoint}')
       if [ "$transport" = ls-remote ] && [ -f '${lateHook}' ]; then
         mv -- '${lateHook}' '${defaultHook}' || exit 1
+      fi
+      if [ "$transport" = push ] && [ -f '${lateTip}' ]; then
+        '${gitBin}' --git-dir='${remote}' update-ref refs/heads/main "$(cat '${lateTip}')" || exit 1
       fi
       args[i]='${remote}' ;;
     https://*) exit 1 ;;
@@ -116,6 +120,7 @@ exec '${gitBin}' "\${args[@]}"
   writeFileSync(join(repo, 'transcript/synthetic.jsonl'), 'synthetic transcript');
   git(repo, 'add', '--', 'transcript');
   commit('add unauthorized synthetic history');
+  git(repo, 'branch', 'removed-transcript');
   git(repo, 'rm', '--', 'transcript/synthetic.jsonl');
   commit('remove synthetic file from tip');
   assert.equal((await check('git push origin HEAD:main', repo))?.block, true);
@@ -208,6 +213,17 @@ exec '${gitBin}' "\${args[@]}"
   assert.notEqual(approvedRewrite.result?.block, true);
   git(remote, 'update-ref', 'refs/heads/main', source);
   assert.throws(() => run(approvedRewrite.command), /destination ref changed/);
+  git(remote, 'update-ref', 'refs/heads/main', advancedTip);
+  git(repo, 'push', remote, 'main:refs/heads/concurrent-writer');
+  const interveningTip = git(remote, 'rev-parse', 'refs/heads/concurrent-writer').trim();
+  writeFileSync(lateTip, interveningTip);
+  assert.throws(() => run(approvedRewrite.command), error => error.status !== 0 && /stale info/.test(String(error.stdout)));
+  rmSync(lateTip);
+  assert.equal(git(remote, 'rev-parse', 'refs/heads/main').trim(), interveningTip);
+  const restore = await admission(`git -C project push --force-with-lease=refs/heads/main:${interveningTip} origin removed-transcript:refs/heads/main`);
+  assert.equal(restore.result?.block, true, 'rewinding must not restore a removed transcript without authorization');
+  assert.equal(git(remote, 'rev-parse', 'refs/heads/main').trim(), interveningTip);
+  assert.equal(git(remote, 'ls-tree', '-r', '--name-only', 'refs/heads/main', '--', 'transcript'), 'transcript/config.json\n');
   git(remote, 'update-ref', 'refs/heads/main', advancedTip);
   run(approvedRewrite.command);
   assert.equal(git(remote, 'rev-parse', 'refs/heads/main').trim(), source);

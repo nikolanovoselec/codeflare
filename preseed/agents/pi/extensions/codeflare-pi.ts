@@ -548,8 +548,13 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
         const tip = readTarget();
         if (lease && lease[2] !== tip) return 'Managed push refused: the explicit lease does not match the destination ref.';
         if (tip && !lease) git('merge-base', '--is-ancestor', tip, head);
-        const changes = git('log', '--root', '--full-history', '-m', '--raw', '--no-renames', '--no-abbrev',
-          '--format=', '-z', head, ...(tip ? [`^${tip}`] : []), '--', 'transcript').split('\0').filter(Boolean);
+        const history = git('log', '--root', '--full-history', '-m', '--raw', '--no-renames', '--no-abbrev',
+          '--format=', '-z', head, ...(tip ? [`^${tip}`] : []), '--', 'transcript');
+        // A rewind can expose a transcript at the new tip without adding commits.
+        const tipChanges = lease && tip
+          ? git('diff-tree', '-r', '--no-commit-id', '--raw', '--no-renames', '--no-abbrev', '-z', tip, head, '--', 'transcript')
+          : '';
+        const changes = (history + tipChanges).split('\0').filter(Boolean);
         const outgoing = new Map<string, string>();
         for (let index = 0; index < changes.length; index += 2) {
           const row = /^:\d{6} (\d{6}) [a-f0-9]+ ([a-f0-9]+) ([ADMT])$/.exec(changes[index]!.trim());
