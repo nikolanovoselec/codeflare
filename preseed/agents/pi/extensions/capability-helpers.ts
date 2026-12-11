@@ -376,22 +376,22 @@ function readSkillPolicy(agentDir: string): Map<string, boolean> {
 }
 
 export function learnedSkillPath(agentDir: string, name: string): string | undefined {
-  if (name.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)) {
+  // Hermes trims edges before truncating; only a truncated slug may end in '-'.
+  if (name.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name.length === 64 ? name.replace(/-$/, "") : name)) {
     return resolve(agentDir, "pi-hermes-memory", "skills", name, "SKILL.md");
   }
 }
 
 export async function liveLearnedSkills(snapshot: readonly SkillCandidate[], loadedNames: ReadonlySet<string>,
-  created: ReadonlyMap<string, string>, agentDir = resolveAgentDir()): Promise<SkillCandidate[]> {
+  saved: ReadonlyMap<string, string>, agentDir = resolveAgentDir()): Promise<SkillCandidate[]> {
   const stable = snapshot.filter(skill => skill.filePath !== learnedSkillPath(agentDir, skill.name));
   const live = snapshot.filter(skill => skill.filePath === learnedSkillPath(agentDir, skill.name));
-  for (const [name, filePath] of created) {
+  for (const [name, filePath] of saved) {
     if (!loadedNames.has(name)) live.push({ name, filePath, description: "" });
   }
-  const canonical = live.filter(({ name, filePath }) => {
+  const canonical = live.filter(({ filePath }) => {
     try {
-      return !lstatSync(join(agentDir, "skills", name, "SKILL.md"), { throwIfNoEntry: false }) &&
-        realpathSync(filePath) === filePath && lstatSync(filePath).isFile();
+      return realpathSync(filePath) === filePath && lstatSync(filePath).isFile();
     } catch { return false; }
   });
   if (!canonical.length) return stable;

@@ -78,6 +78,8 @@ main = main.slice(0, start) + `    liveIndex.stop();
 // Skills belong to the bucket owner, not to the configured session fact store.
 main = change(main, 'globalSkillsDir: path.join(globalDir, "skills"),',
   'globalSkillsDir: path.join(agentRoot, "pi-hermes-memory", "skills"),');
+main = change(main, '    piGlobalSkillsDir: path.join(agentRoot, "skills"),', `    piGlobalSkillsDir: path.join(agentRoot, "skills"),
+    loadedSkillPath: (name) => pi.getCommands().find(command => command.source === "skill" && command.name === \`skill:\${name}\`)?.sourceInfo.path,`);
 main = change(main, 'import { detectProject, detectProjectSkills } from "./project.js";',
   'import { detectProject } from "./project.js";');
 main = change(main, `export function resolveProjectSkillDiscovery(
@@ -155,9 +157,15 @@ const shadowGuard = `    if (await this.findShadowingPiGlobalSkill(doc.name)) {
     }
 
 `;
-const skillStore = change(change(files['src/store/skill-store.ts'],
-  '    const sectionHeader = `## ${sectionName}`;', `${shadowGuard}    const sectionHeader = \`## \${sectionName}\`;`),
-  '    const newDescription = description || doc.description;', `${shadowGuard}    const newDescription = description || doc.description;`);
+let skillStore = change(files['src/store/skill-store.ts'], '  piGlobalSkillsDir?: string;',
+  '  piGlobalSkillsDir?: string;\n  loadedSkillPath?: (name: string) => string | undefined;');
+skillStore = change(skillStore, '  constructor(options: SkillStoreOptions = {}) {', '  constructor(private readonly options: SkillStoreOptions = {}) {');
+skillStore = change(skillStore, `    if (path.resolve(this.piGlobalSkillsDir) === path.resolve(this.globalSkillsDir)) return null;
+    const candidate = path.join(this.piGlobalSkillsDir, slug, "SKILL.md");
+    return await exists(candidate) ? candidate : null;`, `    const winner = this.options.loadedSkillPath?.(slug);
+    return winner && path.resolve(winner) !== path.resolve(this.globalSkillsDir, slug, "SKILL.md") ? winner : null;`);
+skillStore = change(skillStore, '    const sectionHeader = `## ${sectionName}`;', `${shadowGuard}    const sectionHeader = \`## \${sectionName}\`;`);
+skillStore = change(skillStore, '    const newDescription = description || doc.description;', `${shadowGuard}    const newDescription = description || doc.description;`);
 const parser = change(files['src/store/session-parser.ts'],
   "  const content = readUtf8WithoutBom(filePath);\n  const lines = content.split('\\n').filter(line => line.trim());",
   "  return parseSessionText(readUtf8WithoutBom(filePath));\n}\n\nexport function parseSessionText(content: string): ParsedSession | null {\n  const lines = stripLeadingBom(content).split('\\n').filter(line => line.trim());");

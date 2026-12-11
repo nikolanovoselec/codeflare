@@ -216,9 +216,11 @@ test('REQ-MEM-035: managed default adapter loads the prepared Hermes TypeScript 
 
 function seedSkillDiscovery(f) {
   const root = join(f.agent, 'pi-hermes-memory/skills');
-  put(join(f.agent, 'skills/governed-fixture/SKILL.md'), '---\nname: governed-fixture\ndescription: Governed procedure\n---\n# Governed\n');
+  put(join(f.agent, 'skills/alternate-governed-directory/SKILL.md'), '---\nname: governed-fixture\ndescription: Governed procedure\n---\n# Governed\n');
   put(join(f.agent, 'skills/reserved-governed/SKILL.md'), '---\nname: reserved-governed\ndescription: Reserved governed procedure\n---\n# Reserved\n');
   put(join(root, 'governed-fixture/SKILL.md'), '---\nname: governed-fixture\ndescription: Old learned procedure\n---\n# Duplicate\n');
+  put(join(f.agent, 'skills/excluded-governed/SKILL.md'), '---\nname: excluded-governed\ndescription: Disabled procedure\n---\n# Disabled\n');
+  put(join(root, 'excluded-governed/SKILL.md'), '---\nname: excluded-governed\ndescription: Active learned procedure\n---\n# Active\n');
   put(join(root, 'calibration-ledger/SKILL.md'), '---\nname: calibration-ledger\ndescription: Verify the calibration ledger.\n---\n## Procedure\nCheck the ledger.\n');
   return root;
 }
@@ -230,13 +232,17 @@ test('REQ-MEM-047: Classic and bound Pi Web discover and improve owner-wide skil
     const legacy = join(f.agent, 'memory/skills/legacy-pilot.md');
     put(legacy, '# Keep this pilot file local\n');
     assert.equal((await f.run('skills-classic')).verified, true);
+    // The Web scenario uses the same library; remove Classic's test-only late arrivals.
+    for (const name of ['late-patch', 'late-update', `${'a'.repeat(63)}-`]) {
+      await rm(join(root, name), { recursive: true });
+    }
     assert.match(readFileSync(join(root, 'calibration-ledger/SKILL.md'), 'utf8'), /Updated in Classic Pi/);
     assert.equal((await f.run('skills-web')).verified, true);
     assert.match(readFileSync(join(root, 'calibration-ledger/SKILL.md'), 'utf8'), /Updated in Pi Web/);
     assert.match(readFileSync(join(root, 'cobalt-notes/SKILL.md'), 'utf8'), /Updated in another repository/);
     assert.equal(readFileSync(legacy, 'utf8'), '# Keep this pilot file local\n');
     assert.equal(existsSync(join(root, 'legacy-pilot/SKILL.md')), false);
-    assert.match(readFileSync(join(f.agent, 'skills/governed-fixture/SKILL.md'), 'utf8'), /# Governed/);
+    assert.match(readFileSync(join(f.agent, 'skills/alternate-governed-directory/SKILL.md'), 'utf8'), /# Governed/);
   });
 
 for (const layout of ['v196', 'v197']) {

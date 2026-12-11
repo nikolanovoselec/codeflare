@@ -20,6 +20,7 @@ import {
 
 type ExtensionAPI = ToolActivationPi & {
   registerTool(tool: unknown): void;
+  getCommands?(): readonly { name: string; source: string }[];
   on(event: string, handler: (event: unknown, ctx: { isProjectTrusted?(): boolean }) => void): void;
 };
 
@@ -31,25 +32,31 @@ type CapabilityParams = {
 export function capabilityExtension(pi: ExtensionAPI): void {
   let skills: SkillCandidate[] | undefined;
   let loadedNames = new Set<string>();
-  const created = new Map<string, string>();
+  const saved = new Map<string, string>();
   pi.on("session_start", () => {
     skills = undefined;
     loadedNames = new Set();
-    created.clear();
+    saved.clear();
   });
   pi.on("tool_result", (event) => {
     const result = event as { toolName?: string; isError?: boolean; input?: { action?: string };
       details?: { success?: boolean; skillId?: string; path?: string } };
-    if (result.toolName !== "skill_manage" || result.isError || result.input?.action !== "create" || result.details?.success !== true) return;
+    const action = result.input?.action;
+    if (result.toolName !== "skill_manage" || result.isError || result.details?.success !== true
+      || (action !== "create" && action !== "patch" && action !== "update" && action !== "edit")) return;
     const id = result.details.skillId;
     if (typeof id !== "string" || !id.startsWith("global:")) return;
     const name = id.slice(7);
     const path = learnedSkillPath(resolveAgentDir(), name);
-    if (path && path === result.details.path) created.set(name, path);
+    if (path && path === result.details.path) saved.set(name, path);
   });
   pi.on("before_agent_start", (event, ctx) => {
     const loaded = (event as { systemPromptOptions?: { skills?: readonly LoadedSkill[] } }).systemPromptOptions?.skills;
-    loadedNames = new Set(loaded?.map(skill => skill.name));
+    // A name removed from this run's prompt is still reserved by Pi's inventory.
+    loadedNames = new Set([
+      ...(loaded?.map(skill => skill.name) ?? []),
+      ...(pi.getCommands?.().filter(command => command.source === "skill").map(command => command.name.slice("skill:".length)) ?? []),
+    ]);
     skills = loaded ? eligibleSkillSnapshot(loaded, ctx.isProjectTrusted?.() === true) : undefined;
   });
   pi.registerTool({
@@ -88,7 +95,7 @@ export function capabilityExtension(pi: ExtensionAPI): void {
       }
       const tools = pi.getAllTools();
       const candidates = skills && parseCapabilityQuery(query).kind !== "tool" && tools.some(tool => tool.name === "skill_manage")
-        ? await liveLearnedSkills(skills, loadedNames, created)
+        ? await liveLearnedSkills(skills, loadedNames, saved)
         : skills;
       const matches = searchCapabilities({ query, tools, skills: candidates });
       return {

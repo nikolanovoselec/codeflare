@@ -2,7 +2,7 @@
 // helper seam. Never import upstream's private stores/handlers or Pi's loader.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -168,6 +168,7 @@ async function start({ parentSession, context = false, managed = false, web = fa
       ...compact.pi.extensions.map(entry => join(compactRoot, entry)));
   }
   const settingsManager = sdk.SettingsManager.inMemory({ packages: [], cacheWarming: 'off',
+    ...(skills ? { skills: [`-${join(agentDir, "skills/excluded-governed/SKILL.md")}`] } : {}),
     compaction: { enabled: context, reserveTokens: 256, keepRecentTokens: 256 }, retry: { enabled: false } });
   loader = new sdk.DefaultResourceLoader({ cwd: sessionCwd, agentDir, settingsManager, noExtensions: true, noSkills: !skills,
     noPromptTemplates: true, noThemes: true, noContextFiles: true,
@@ -327,7 +328,8 @@ async function run() {
     const path = join(root, name, 'SKILL.md');
     const expected = new Map([
       [name, path],
-      ['governed-fixture', join(agentDir, 'skills/governed-fixture/SKILL.md')],
+      ['governed-fixture', join(agentDir, 'skills/alternate-governed-directory/SKILL.md')],
+      ['excluded-governed', join(root, 'excluded-governed/SKILL.md')],
     ]);
     if (scenario === 'skills-web') {
       expected.set('cobalt-notes', join(root, 'cobalt-notes/SKILL.md'));
@@ -372,6 +374,21 @@ async function run() {
       if (args.description) assert.ok(text(results[1]).includes(args.description), 'capability sees the current description');
       assert.ok(text(results[2]).includes(body), 'the next read uses the current skill body without a reload');
     };
+    await saveAndUse({ action: 'update', skill_id: 'global:excluded-governed', content: '# Edit eligible learned winner' },
+      'excluded-governed', '# Edit eligible learned winner');
+    const longSlug = `${'a'.repeat(63)}-`;
+    await saveAndUse({ action: 'create', scope: 'global', name: `${longSlug}tail`, description: 'Label fluorescent spectra.', content: '# Compare spectra' },
+      longSlug, '# Compare spectra');
+    expected.set(longSlug, join(root, longSlug, 'SKILL.md'));
+    for (const [action, slug] of [['patch', 'late-patch'], ['update', 'late-update']]) {
+      const directory = join(root, slug);
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(join(directory, 'SKILL.md'), `---\nname: ${slug}\ndescription: Inspect the newly available fixture.\n---\n# Before revision\n`);
+      assert.ok(!f.discoveredSkills().some(skill => skill.name === slug));
+      await saveAndUse({ action, skill_id: `global:${slug}`, ...(action === 'patch' ? { section: 'Procedure' } : {}),
+        content: 'Immediate revised procedure.' }, slug, 'Immediate revised procedure.');
+      expected.set(slug, join(directory, 'SKILL.md'));
+    }
     for (const [scope, slug, description] of web ? [
       ['global', 'cedar-inventory', 'Verify the cedar inventory.'],
       ['project', 'marble-survey', 'Review the marble survey.'],

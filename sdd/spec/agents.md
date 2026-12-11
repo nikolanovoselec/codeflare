@@ -6796,7 +6796,7 @@ None.
 - Ranking permits whole-token matches and prefixes of at least four characters, weighted by name, purpose, description and rarity. Admission requires score ≥6 plus a name/purpose hit, two matched terms or sufficient rarity; results below 40% of the overall best score are excluded.
 - Refresh metadata before agent start; clear on session start.
 - Without snapshots, skill-only lookup reports unavailable; tool search remains available.
-- Search preserves prompts/messages/active tools; no body reads, directory scans or server connections.
+- Search preserves prompts/messages/active tools and neither scans directories nor connects servers. For [managed learned skills](memory.md#req-mem-047-owner-wide-hermes-skills), it parses eligible canonical documents to refresh metadata but does not return or inject their bodies.
 - Versioned policy reads cap at 1 MiB, failing closed.
 - Matches retain kind/name/description and skill-only filePath; JSON-quote paths.
 - Purposes cap at 100 code points; identities/paths survive the 600-point target.
