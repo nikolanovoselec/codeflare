@@ -59,14 +59,6 @@ exit 2
 `);
   writeFileSync(join(bin, 'cosign'), `#!/bin/sh
 printf '%s password=%s\\n' "$*" "\${COSIGN_PASSWORD-unset}" >> "$FAKE_COMMAND_LOG"
-if [ "$1 $2" = 'signing-config create' ]; then
-  [ "\${FAKE_CONFIG_FAILURE:-false}" = false ] || exit 1
-  while [ "$#" -gt 0 ]; do
-    if [ "$1" = '--out' ]; then shift; printf 'rekor-v2\\n' > "$1"; exit 0; fi
-    shift
-  done
-  exit 2
-fi
 while [ "$#" -gt 0 ]; do
   if [ "$1" = '--bundle' ]; then shift; printf 'bundle\\n' > "$1"; exit 0; fi
   shift
@@ -115,7 +107,7 @@ describe('REQ-OPS-034/REQ-OPS-035: keyless GitHub release signing', () => {
     // `with:` input with no immutable digest behind it, so the version string is
     // the only thing identifying which Cosign gets installed. Dependabot does
     // not touch `with:` inputs, so it neither rots nor red-builds on a bump.
-    assert.equal(steps['Install Cosign'].with['cosign-release'], 'v3.1.6');
+    assert.equal(steps['Install Cosign'].with['cosign-release'], 'v3.1.2');
     assertPinnedAction(steps['Attest release assets'].uses, 'actions/attest-build-provenance');
     assert.equal(
       steps['Attest release assets'].with['subject-path'],
@@ -149,15 +141,6 @@ describe('REQ-OPS-034/REQ-OPS-035: keyless GitHub release signing', () => {
     assert.equal(execute(cwd, bin, 'validate', { ...base, FAKE_REACHABLE: 'false' }).status, 1);
   });
 
-  it('does not attempt signing when the Rekor v2 config cannot be loaded', () => {
-    const { cwd, bin, commandLog } = fixture();
-    const result = execute(cwd, bin, 'sign', {
-      RELEASE_TAG: 'v1.2.3', FAKE_COMMAND_LOG: commandLog, FAKE_CONFIG_FAILURE: 'true',
-    });
-    assert.notEqual(result.status, 0);
-    assert.doesNotMatch(readFileSync(commandLog, 'utf8'), /^sign-blob /m);
-  });
-
   it('builds deterministic assets, signs both, and uploads the owned set', () => {
     const { cwd, bin, commandLog } = fixture();
     const env = {
@@ -187,12 +170,9 @@ describe('REQ-OPS-034/REQ-OPS-035: keyless GitHub release signing', () => {
     const uploaded = execute(cwd, bin, 'upload', env);
     assert.equal(uploaded.status, 0, uploaded.stderr);
     const commands = readFileSync(commandLog, 'utf8').trim().split('\n');
-    const configPath = commands[0].match(/^signing-config create --with-default-rekor-v2 --out (\S+) password=unset$/)?.[1];
-    assert.ok(configPath, 'use the TUF-backed Rekor v2 config before signing');
     const signingCommands = commands.filter((line) => line.startsWith('sign-blob '));
     assert.equal(signingCommands.length, 2);
     for (const command of signingCommands) {
-      assert.ok(command.includes(` --signing-config ${configPath} `));
       assert.match(command, / password=unset$/);
       assert.doesNotMatch(command, /(?:^| )--key(?: |$)/);
     }

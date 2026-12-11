@@ -35,19 +35,14 @@ build_release_assets() {
   )
 }
 
-sign_release_assets() (
+sign_release_assets() {
   : "${RELEASE_TAG:?RELEASE_TAG is required}"
-  local asset signing_config
-  signing_config="$(mktemp)"
-  trap 'rm -f -- "$signing_config"' EXIT
-  unset COSIGN_PASSWORD
-  # Sigstore's TUF configuration prefers Rekor v2 and supplies its required TSA.
-  cosign signing-config create --with-default-rekor-v2 --out "$signing_config"
+  local asset
   for asset in "release-assets/codeflare-$RELEASE_TAG.tar.gz" release-assets/SHA256SUMS; do
     test -f "$asset"
-    cosign sign-blob --yes --signing-config "$signing_config" --bundle "$asset.sigstore.json" "$asset"
+    env -u COSIGN_PASSWORD cosign sign-blob --yes --bundle "$asset.sigstore.json" "$asset"
   done
-)
+}
 
 upload_release_assets() {
   : "${RELEASE_TAG:?RELEASE_TAG is required}"
