@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -191,6 +191,20 @@ test('REQ-MEM-035: managed default adapter loads the prepared Hermes TypeScript 
     assert.equal(result.providerRequests, 0);
     assert.equal(result.matches, 4);
     assert.equal(result.ownerRegistered, true);
+  });
+
+test('REQ-MEM-035: learned skills saved in Classic are discoverable and editable from bound Pi Web in another directory',
+  { timeout: 120000 }, async t => {
+    const f = await fixture(t);
+    put(join(f.agent, 'skills/governed-fixture/SKILL.md'), '---\nname: governed-fixture\ndescription: Governed procedure\n---\n# Governed\n');
+    const legacy = join(f.agent, 'memory/skills/legacy-pilot.md');
+    put(legacy, '# Keep this pilot file local\n');
+    assert.equal((await f.run('skills-classic')).verified, true);
+    assert.equal((await f.run('skills-web')).verified, true);
+    assert.equal(readFileSync(legacy, 'utf8'), '# Keep this pilot file local\n');
+    const root = join(f.agent, 'pi-hermes-memory/skills');
+    assert.equal(existsSync(join(root, 'legacy-pilot/SKILL.md')), false);
+    assert.match(readFileSync(join(f.agent, 'skills/governed-fixture/SKILL.md'), 'utf8'), /# Governed/);
   });
 
 test('REQ-MEM-046: the prepared foreground extension publishes transcript search during a session',

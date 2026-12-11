@@ -54,6 +54,7 @@ const { default: stock } = await import(pathToFileURL(join(home, 'stock.mjs')).h
 const { attachHermesMemoryToForeground } = await importPiExtension('hermes-memory-runtime');
 const registry = {}, errors = [], requests = [], sessions = [], primaryMemoryWrites = [], notifications = [];
 const liveIndex = scenario === 'live-index' || scenario === 'web-live-index';
+const skills = scenario === 'skills-classic' || scenario === 'skills-web';
 let sequence = 0, reviewSaved = false, correctionSaved = false;
 let contextPhase = 'ordinary', contextReply = 0;
 let childMode = false;
@@ -145,10 +146,11 @@ function assertNoSizeWarnings() {
   assert.deepEqual(sizeWarnings, [], 'valid large policy-only stores do not emit the former per-request size warning');
 }
 
-async function start({ parentSession, context = false, managed = false, web = false } = {}) {
+async function start({ parentSession, context = false, managed = false, web = false,
+  sessionCwd = managed ? join(cwd, 'unrelated-clone') : cwd } = {}) {
   let loader, queryResult;
-  const sessionCwd = managed ? join(cwd, 'unrelated-clone') : cwd;
   const additionalExtensionPaths = managed ? [join(repo, 'preseed/agents/pi/extensions/hermes-memory-runtime.ts')] : [];
+  if (skills) additionalExtensionPaths.push(join(repo, 'preseed/agents/pi/extensions/capability.ts'));
   if (context) {
     const compactRoot = join(deps, 'pi-smart-compact');
     const compact = JSON.parse(readFileSync(join(compactRoot, 'package.json'), 'utf8'));
@@ -174,8 +176,11 @@ async function start({ parentSession, context = false, managed = false, web = fa
         description: 'CI-only explicit invocation of a public stock memory tool',
         async handler(args, ctx) {
           const { name, params } = JSON.parse(args);
-          assert.ok(['memory_add', 'memory_replace', 'memory_remove'].includes(name));
-          assert.ok(liveIndex || ['large', 'web'].includes(scenario), 'automatic capture qualification never invokes primary writes');
+          if (skills) assert.ok(['skill_manage', 'capability'].includes(name));
+          else {
+            assert.ok(['memory_add', 'memory_replace', 'memory_remove'].includes(name));
+            assert.ok(liveIndex || ['large', 'web'].includes(scenario), 'automatic capture qualification never invokes primary writes');
+          }
           const definitions = loader.getExtensions().extensions.map(extension => extension.tools.get(name)).filter(Boolean);
           assert.equal(definitions.length, 1);
           queryResult = await definitions[0].definition.execute('hermes-native-tool', params, undefined, undefined, ctx);
@@ -226,12 +231,14 @@ async function start({ parentSession, context = false, managed = false, web = fa
     session,
     close: () => runtime?.dispose(),
     nextModel: modelRuntime.getModel('hermes-fixture', 'fixture-after-switch'),
-    async mutate(name, params) {
+    async mutate(name, params, expectSuccess = true) {
       queryResult = undefined;
       await session.prompt(`/hermes-native-tool ${JSON.stringify({ name, params })}`);
       assert.ok(queryResult, 'explicit command executed the public stock mutation');
       assert.equal(queryResult.isError ?? false, false);
-      assert.equal(queryResult.details.success, true, JSON.stringify(queryResult));
+      if (name !== 'capability') {
+        assert.equal(queryResult.details.success, expectSuccess, JSON.stringify(queryResult));
+      }
       return queryResult;
     },
     async search(params, name = 'memory_search') {
@@ -282,6 +289,36 @@ async function verifySearch(f, { corrected = false } = {}) {
 }
 
 async function run() {
+  if (skills) {
+    if (scenario === 'skills-web') {
+      process.env.CODEFLARE_PI_WEB_DAEMON = '1';
+      const helper = await start({ managed: true, web: true, parentSession: join(agentDir, 'sessions/root.jsonl') });
+      assert.ok(!helper.session.getActiveToolNames().includes('skill_manage'));
+    }
+    const web = scenario === 'skills-web';
+    const f = await start({ managed: true, web, ...(web ? { sessionCwd: cwd } : {}) });
+    assert.ok(f.session.getActiveToolNames().includes('skill_manage'), 'managed foreground exposes native skill management');
+    const root = join(agentDir, 'pi-hermes-memory/skills');
+    const name = 'calibration-ledger';
+    const id = `global:${name}`;
+    const path = join(root, name, 'SKILL.md');
+    if (!web) {
+      const args = { action: 'create', description: 'Verify the calibration ledger.', scope: 'project', content: '# Check the calibration ledger' };
+      await f.mutate('skill_manage', { ...args, name: 'governed-fixture' }, false);
+      assert.equal(existsSync(join(root, 'governed-fixture/SKILL.md')), false);
+      const created = await f.mutate('skill_manage', { ...args, name });
+      assert.equal(created.details.skillId, id);
+      assert.equal(created.details.scope, 'global');
+    } else {
+      await promptText(f, 'Readiness for the calibration ledger procedure.');
+      const found = await f.mutate('capability', { query: `skill:${name}` });
+      assert.equal(found.details.recommended?.filePath, path);
+      await f.mutate('skill_manage', { action: 'update', skill_id: id, content: '# Verify the updated calibration ledger' });
+    }
+    assert.match(readFileSync(path, 'utf8'), web ? /updated calibration ledger/ : /Check the calibration ledger/);
+    assert.equal(existsSync(join(workspaceMemoryDir, 'skills', name, 'SKILL.md')), false);
+    return { verified: true };
+  }
   if (liveIndex) {
     const web = scenario === 'web-live-index';
     if (web) process.env.CODEFLARE_PI_WEB_DAEMON = '1';

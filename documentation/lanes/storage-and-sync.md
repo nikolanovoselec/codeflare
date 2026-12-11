@@ -116,6 +116,8 @@ Governed roots are derived from universal inventory, not every directory under a
 
 The keep-set comprises selected managed keys, `.codeflare/managed-extensions.json`, `.codeflare/managed-paths.json`, active image context-mode companions when context mode is enabled, and Claude runtime-managed keys only when Claude is active. Directory keep-keys also preserve descendants. Root-level personal files and unrelated home paths stay outside this cleanup; keeping an object does not protect its edited bytes from a planned managed write. Enabling Exclusive is intentionally destructive inside governed roots and waits for authoritative workload ownership to clear.
 
+**Hermes learned skills** live outside governed cleanup roots. Both Include and Exclude restore and sync their canonical `SKILL.md` files under Mutable or Immutable. Exclusive excludes the learned root on the first restore and every upload; it does not delete existing copies from R2. Those copies are available again on a permitted restore. Concurrent edits use normal bisync conflict handling and may lose competing edits. See [REQ-STOR-031](../../sdd/spec/storage.md#req-stor-031-managed-resource-container-sync). <!-- @impl: entrypoint.sh::HERMES_SKILL_FILTER -->
+
 #### Release changes and retirement
 
 Each user carries an applied release and projection identity. Matching identities use the retained release for direct delta planning, so a user may skip several releases without replaying intermediate versions. A selection, schema, or policy change runs a full selected-target pass at the same universal release.

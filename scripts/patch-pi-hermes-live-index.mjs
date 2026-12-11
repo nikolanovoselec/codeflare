@@ -14,6 +14,7 @@ const reviewed = {
   'src/store/session-indexer.ts': '408a2733e1af6b479967ce61b15d7600db4572328fd80654cd088ac13232318b',
   'src/store/session-search.ts': 'd3ca27865a52ffbf287f48daa82a8d33fdb940458c12dd33211a3740f3e89f8b',
   'src/store/sqlite-memory-store.ts': 'bb8ebc23e6f415b9a9ab46c8efce13e7d259c95d664f5f95bef54d5ce2832476',
+  'src/tools/skill-tool.ts': '7c7fe5ca6ef9d1ee2d097a4e300bb1cea7f776e2330495d2dfd9bc91d1f36cf6',
 };
 const files = {};
 for (const [file, hash] of Object.entries(reviewed)) {
@@ -72,6 +73,66 @@ main = main.slice(0, start) + `    liveIndex.stop();
         catch { /* Best effort only. */ }
       }
     }` + main.slice(end);
+// Skills belong to the bucket owner, not to the configured session fact store.
+main = change(main, 'globalSkillsDir: path.join(globalDir, "skills"),',
+  'globalSkillsDir: path.join(agentRoot, "pi-hermes-memory", "skills"),');
+main = change(main, 'import { detectProject, detectProjectSkills } from "./project.js";',
+  'import { detectProject } from "./project.js";');
+main = change(main, `export function resolveProjectSkillDiscovery(
+  skillStore: SkillStore,
+  projectsMemoryDir: string | undefined,
+  cwd?: string,
+): { skillPaths: string[] } {
+  const detected = detectProjectSkills(projectsMemoryDir, cwd);
+  skillStore.setProjectContext(detected.name, detected.skillsDir);
+
+  // Pi auto-discovers its own \`~/.pi/agent/skills/\`, but this extension keeps
+  // its generated skills in a directory of its own so users can audit, wipe, or
+  // ignore them without touching skills they installed themselves (#126). Both
+  // of ours must therefore be contributed here.
+  const skillPaths = [skillStore.getGlobalSkillsDir()];
+  if (detected.skillsDir) skillPaths.push(detected.skillsDir);
+  return { skillPaths };
+}
+
+export function registerProjectSkillDiscoveryHandler(
+  pi: Pick<ExtensionAPI, "on">,
+  skillStore: SkillStore,
+  projectsMemoryDir: string | undefined,
+): void {
+  pi.on("resources_discover", async (event, _ctx) => {
+    return resolveProjectSkillDiscovery(skillStore, projectsMemoryDir, (event as { cwd?: string }).cwd);
+  });
+}
+
+`, '');
+main = change(main, `  const refreshSkillProjectContext = (cwd?: string) => {
+    const resource = resolveProjectSkillDiscovery(skillStore, config.projectsMemoryDir, cwd);
+    return {
+      name: skillStore.getProjectName(),
+      skillsDir: skillStore.getProjectSkillsDir(),
+      resource,
+    };
+  };
+
+`, '');
+main = change(main, `    refreshSkillProjectContext(ctx.cwd);
+    if (config.skillsEnabled) {
+      await skillStore.migrateLegacySkills();
+      await skillStore.ensureDiscoveredRoots();
+    }
+  });
+
+  if (config.skillsEnabled) registerProjectSkillDiscoveryHandler(pi, skillStore, config.projectsMemoryDir);`,
+  `    if (config.skillsEnabled) await skillStore.ensureDiscoveredRoots();
+  });
+
+  if (config.skillsEnabled) {
+    pi.on("resources_discover", () => ({ skillPaths: [skillStore.getGlobalSkillsDir()] }));
+  }`);
+const skillTool = change(files['src/tools/skill-tool.ts'],
+  'result = await store.create(name, description, createBodyResult.body, scope);',
+  'result = await store.create(name, description, createBodyResult.body, "global");');
 const parser = change(files['src/store/session-parser.ts'],
   "  const content = readUtf8WithoutBom(filePath);\n  const lines = content.split('\\n').filter(line => line.trim());",
   "  return parseSessionText(readUtf8WithoutBom(filePath));\n}\n\nexport function parseSessionText(content: string): ParsedSession | null {\n  const lines = stripLeadingBom(content).split('\\n').filter(line => line.trim());");
@@ -127,4 +188,5 @@ writeFileSync(join(pkg, 'src/store/session-parser.ts'), parser);
 writeFileSync(join(pkg, 'src/store/session-indexer.ts'), indexer);
 writeFileSync(join(pkg, 'src/store/session-search.ts'), search);
 writeFileSync(join(pkg, 'src/store/sqlite-memory-store.ts'), memoryStore);
-console.log('Prepared Hermes live transcript index worker (0.11.0)');
+writeFileSync(join(pkg, 'src/tools/skill-tool.ts'), skillTool);
+console.log('Prepared Hermes live transcript index worker and owner-wide skills (0.11.0)');

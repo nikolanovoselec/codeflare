@@ -766,6 +766,41 @@ restore_hermes() {
   return { home, remote, runtime, put, run, policyBytes };
 }
 
+describe('REQ-STOR-031: learned Hermes skills follow the managed resource policy', () => {
+  const root = '.pi/agent/pi-hermes-memory/skills';
+  const saved = `${root}/saved/SKILL.md`;
+  const learned = `${root}/learned/SKILL.md`;
+  const temp = `${root}/learned/.SKILL.md.tmp-123`;
+  const nested = `${root}/learned/nested/SKILL.md`;
+  const conflict = `${root}/learned/SKILL.conflict1.md`;
+  for (const syncPolicyMode of ['include', 'exclude']) {
+    for (const policy of ['mutable', 'immutable', 'exclusive']) {
+      it(`${policy} preserves remote learned skills and admits transfers only when allowed (${syncPolicyMode})`, t => {
+        const allowed = policy !== 'exclusive';
+        const fx = persistenceFixture(t, { policy, syncPolicyMode, syncMode: 'none' });
+        const remoteSkill = '---\nname: saved\ndescription: Saved procedure\n---\n# Original\n';
+        fx.put(fx.remote, saved, remoteSkill);
+        fx.put(fx.remote, '.pi/agent/sentinel', 'admitted baseline file');
+        if (policy !== 'mutable') fx.put(fx.remote, '.codeflare/managed-paths.json', fx.policyBytes);
+        fx.run('initial_sync_from_r2\nestablish_bisync_baseline');
+        assert.equal(existsSync(join(fx.home, saved)), allowed, 'bootstrap restore honors policy');
+        fx.put(fx.home, learned, '# New learned skill');
+        for (const path of [temp, nested, conflict]) fx.put(fx.home, path, '# Not a canonical skill');
+        fx.run('bisync_with_r2 ""');
+        assert.equal(existsSync(join(fx.remote, learned)), allowed, 'ordinary upload honors policy');
+        for (const path of [temp, nested, conflict]) assert.equal(existsSync(join(fx.remote, path)), false, path);
+        assert.equal(readFileSync(join(fx.remote, saved), 'utf8'), remoteSkill, 'ordinary sync did not change saved bytes');
+        if (!allowed) {
+          const reopened = persistenceFixture(t, { policy: 'mutable', syncPolicyMode, syncMode: 'none', remote: fx.remote });
+          reopened.run('initial_sync_from_r2');
+          assert.equal(readFileSync(join(reopened.home, saved), 'utf8'), remoteSkill);
+          assert.equal(existsSync(join(reopened.home, learned)), false);
+        }
+      });
+    }
+  }
+});
+
 describe('REQ-MEM-035 AC2 / REQ-MEM-041 AC2: session Markdown sync', () => {
   for (const syncPolicyMode of ['include', 'exclude']) {
     it(`REQ-MEM-035 AC2: ordinary sync keeps the generated Hermes config local (${syncPolicyMode})`, t => {
