@@ -24,7 +24,7 @@ The directory name is a retained private migration identifier. The selected IDE 
 | Tab 1 | Immutable inventory | IDE experience |
 |---|---|---|
 | Exact `pi` | `/opt/codeflare/openvscode/extensions/pi` | **Codeflare** is the default panel participant and produces host-owned native Inline Chat edits; panel Pi remains unrestricted |
-| Exact supported Claude command | `/opt/codeflare/openvscode/extensions/claude` | Anthropic's official Claude Code panel in the right sidebar |
+| Exact supported Claude command on a Claude-enabled image | `/opt/codeflare/openvscode/extensions/claude` | Anthropic's official Claude Code panel in the right sidebar |
 | Unsupported or invalid configuration | `/opt/codeflare/openvscode/extensions/none` | No agent extension |
 
 An absent `TAB_CONFIG` defaults to Claude only on a Claude-enabled image. A Claude selection on an image without Claude uses the empty base. Malformed JSON, duplicate tab IDs, missing tab 1, command suffixes, and unsupported agents select the empty base inventory. Classification never executes or rewrites the terminal command. At launch, entries from that immutable base are symlinked into `/run/codeflare/openvscode/data/extensions`; native user installs and lazy restores are real directories beside them. The unsupported base stays empty even when the writable layer contains user-managed extensions.

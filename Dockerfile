@@ -637,8 +637,8 @@ RUN --mount=from=openvscode-official-claude-extension,source=/out,target=/codefl
     chrome-devtools-mcp --help >/dev/null && \
     rm -f /tmp/.cache-bust && \
     npm cache clean --force && \
+    mkdir -p /opt/codeflare/openvscode/extensions/claude && \
     if node /opt/codeflare/scripts/coding-agent-selection.mjs has "$CODEFLARE_CODING_AGENTS" claude-code; then \
-      mkdir -p /opt/codeflare/openvscode/extensions/claude && \
       cp -a /codeflare-claude /opt/codeflare/openvscode/extensions/claude/anthropic.claude-code && \
       node /codeflare-share-claude.mjs /usr/local/bin/claude \
         /opt/codeflare/openvscode/extensions/claude/anthropic.claude-code/resources/native-binary/claude; \
