@@ -1770,15 +1770,13 @@ const mime = { '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+
 
 let reportResult;
 const browserResult = new Promise(resolve => { reportResult = resolve; });
-let fixtureLoads = 0;
-let requestedModules = 0;
+const fixtureStartup = { documentRequests: 0, moduleRequests: 0, resultReported: false };
 let servedModules = 0;
-let fixtureReported = false;
 let unchangedIntent = false;
 let startupDiscovery;
 const server = createServer(async (req, res) => {
   if (req.method === 'POST' && req.url === '/fixture-result') {
-    fixtureReported = true;
+    fixtureStartup.resultReported = true;
     const chunks = [];
     let size = 0;
     try {
@@ -1793,7 +1791,7 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (req.url === '/') {
-    fixtureLoads++;
+    fixtureStartup.documentRequests++;
     res.setHeader('content-type', 'text/html; charset=utf-8');
     res.end(fixture);
     return;
@@ -2019,7 +2017,7 @@ export default { ...plugin, activate(context) {
     : pluginAsset ? new URL(pluginAsset, chromePlugin)
       : name && assets.includes(name) ? new URL(assetPath, client) : browserModules.get(assetPath);
   if (req.method === 'GET' && file) {
-    requestedModules++;
+    fixtureStartup.moduleRequests++;
     try {
       const bytes = await readFile(file);
       servedModules++;
@@ -2544,16 +2542,39 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await until('stock refresh failure remains visible', notice, value => value?.visible && value.text.includes('Could not refresh messages.'));
 
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
-  assert.deepEqual(await page(`(() => {
-    const panel = (${workflowEditor}).shadowRoot.querySelector('#attach-source-panel');
-    panel.showPopover();
-    try {
+  const attachmentPanel = `(${workflowEditor}).shadowRoot.querySelector('#attach-source-panel')`;
+  const userAgent = await page('navigator.userAgent');
+  // Stock Pi Web offers the source popover on Android; desktop opens a file picker.
+  await send('Emulation.setUserAgentOverride', { userAgent: userAgent + ' Android' });
+  try {
+    await page(`(async () => {
+      const editor = ${workflowEditor};
+      editor.requestUpdate();
+      await editor.updateComplete;
+    })()`);
+    const point = await until('Attachment button is visible and receives pointer input', () => page(`(() => {
+      const root = (${workflowEditor}).shadowRoot;
+      const button = root.querySelector('[data-composer-action="attach"]');
+      if (!button?.checkVisibility() || button.disabled) return null;
+      const { left, top, width, height } = button.getBoundingClientRect();
+      const x = left + width / 2, y = top + height / 2;
+      return button.contains(root.elementFromPoint(x, y)) ? { x, y } : null;
+    })()`), Boolean);
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point });
+    await until('Attachment click opens the sources menu', () => page(`${attachmentPanel}?.matches(':popover-open')`), Boolean);
+    assert.deepEqual(await page(`(() => {
+      const panel = ${attachmentPanel};
       return ['photos', 'camera', 'files'].map(source => {
         const label = panel.querySelector('[data-composer-action="attach-' + source + '"] .attach-source-label');
         return label?.checkVisibility() ? getComputedStyle(label).fontSize : null;
       });
-    } finally { panel.hidePopover(); }
-  })()`), ['14px', '14px', '14px'], 'packaged embedded Attachment Sources label sizes');
+    })()`), ['14px', '14px', '14px'], 'packaged embedded Attachment Sources label sizes');
+  } finally {
+    await page(`(${attachmentPanel})?.hidePopover()`);
+    await send('Emulation.setUserAgentOverride', { userAgent });
+    await page(`(${workflowEditor}).requestUpdate()`);
+  }
   await until('copyright typography still matches at narrow width', matchingStatusTypography, Boolean);
   const clippedModel = await page(`(async () => {
     const editor = ${workflowEditor};
@@ -3909,7 +3930,7 @@ let browserClosed;
 let browserFailure;
 let stderr = '';
 const progress = { step: 'browser startup and initial navigation' };
-const diagnostics = () => `document loads=${fixtureLoads}, modules requested=${requestedModules}, modules served=${servedModules}; `
+const diagnostics = () => `document requests=${fixtureStartup.documentRequests}, modules requested=${fixtureStartup.moduleRequests}, modules served=${servedModules}; `
   + `interaction step=${progress.step}, pending wait=${progress.waitingFor ?? 'none'}, last wait=${progress.lastWait ?? 'none'}, `
   + `pending DevTools methods=${progress.pendingMethods?.().join(', ') || 'none'}; Chromium stderr: ${stderr.trim()}`;
 async function closeBrowser() {
@@ -3977,7 +3998,7 @@ try {
       new Promise((_, reject) => browser.once('error', reject)),
     ]);
     assert.equal(await runPhase('stock SYSTEM row fixture', () => browserResult), 'pass', 'stock SYSTEM row fixture');
-  }, closeBrowser, () => fixtureLoads === 1 && requestedModules === 0 && !fixtureReported);
+  }, closeBrowser, fixtureStartup);
   console.log('Stock Chat hides selected transcript, navigation and composer controls and keeps the remaining controls usable');
   await runPhase('stock browser interaction checks', runSeparately =>
     verifyStockTranscriptControls(browser, origin, progress, runSeparately));

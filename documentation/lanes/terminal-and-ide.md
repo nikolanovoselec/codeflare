@@ -358,7 +358,7 @@ Dismiss the keyboard and compare the frame bounds to the starting size. Check th
 
 #### Check accent preferences
 
-For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme), check that the Vibe prompt outline matches the active Codeflare accent before focusing the prompt, while focused, and after blurring it. Change the accent without reopening Chat and repeat. In chat and shell modes, the outline stays 2 CSS px in all three states; the editor surface indicates focus without resizing it. Confirm that the surface retains its shell tint before, during, and after focus. At the attachment button, the accent remains continuous along the shared bottom and right edges. Open the attachment menu to confirm the button still works.
+For [REQ-AGENT-288 AC6](../../sdd/spec/agents.md#req-agent-288-codeflare-chat-theme), check that the Vibe prompt outline matches the active Codeflare accent before focusing the prompt, while focused, and after blurring it. Change the accent without reopening Chat and repeat. In chat and shell modes, the outline stays 2 CSS px in all three states; the editor surface indicates focus without resizing it. Confirm that the surface retains its shell tint before, during, and after focus. Compare the attachment button bounds with the baseline at the same viewport and composer state. The bounds stay unchanged, and the accent stays continuous along the shared bottom and right edges. Open the attachment menu to confirm the button still works.
 
 For [REQ-AGENT-019 AC3](../../sdd/spec/agents.md#req-agent-019-branded-settings-ui), confirm the fresh-browser accent is `#00BAFF`. Save a custom accent and reload to verify it persists. Choose **Reset** in Appearance and confirm the accent returns to `#00BAFF`.
 
