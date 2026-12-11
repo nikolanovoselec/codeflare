@@ -39,6 +39,8 @@ test('REQ-AGENT-330: a managed first push waits for a committed handover decisio
   // Exercise the admitted command against real disposable refs with an offline
   // transport stand-in. Only the exact synthetic HTTPS endpoint is mapped.
   const endpoint = 'https://github.com/fixture/handover.git';
+  const otherEndpoint = 'https://github.com/fixture/other.git';
+  const otherDestination = join(dir, 'other.git');
   const bin = join(dir, 'bin');
   mkdirSync(bin);
   const gitBin = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
@@ -58,6 +60,7 @@ for i in "\${!args[@]}"; do
         mv -- '${lateHook}' '${defaultHook}' || exit 1
       fi
       args[i]='${remote}' ;;
+    '${otherEndpoint}') args[i]='${otherDestination}' ;;
     https://*) exit 1 ;;
   esac
 done
@@ -67,10 +70,10 @@ exec '${gitBin}' "\${args[@]}"
   t.after(() => { if (oldPath === undefined) delete process.env.PATH; else process.env.PATH = oldPath; });
   process.env.PATH = `${bin}:${oldPath}`;
   git(repo, 'remote', 'set-url', 'origin', endpoint);
-  assert.match((await check('git push origin HEAD:main', repo))?.reason ?? '', /pr-workflow.*ask_user_question/);
+  assert.match((await check('git push origin HEAD:main', repo))?.reason ?? '', /pr-workflow.*session handover decision/);
   assert.match((await check('git -C project push origin HEAD:main'))?.reason ?? '', /pr-workflow/);
   assert.equal((await check('cd project && git push origin HEAD:main'))?.block, true);
-  assert.match((await check('cd ./project && git push origin HEAD:main'))?.reason ?? '', /ask_user_question/);
+  assert.match((await check('cd ./project && git push origin HEAD:main'))?.reason ?? '', /session handover decision/);
   assert.equal((await check(`'${gitBin}' push origin HEAD:main`, repo))?.block, true);
   assert.match((await check('/usr/bin/gh repo create owner/project --private --source=. --push', repo))?.reason ?? '', /without --push/);
   const createRepo = 'gh repo create owner/project --private --source=.';
@@ -82,22 +85,34 @@ exec '${gitBin}' "\${args[@]}"
     assert.notEqual((await check(`${createRepo} ${flag}`, repo))?.block, true);
   }
   assert.equal(git(remote, 'for-each-ref'), '');
+  let firstQuestion = false;
+  ctx.ui = { select: async (prompt, options) => {
+    assert.match(prompt, /Enable session handover/);
+    assert.ok(prompt.includes(endpoint));
+    assert.deepEqual(options, ['No', 'Yes']);
+    firstQuestion = true;
+    return 'No';
+  } };
+  assert.match((await check('git push origin HEAD:main', repo))?.reason ?? '', /Commit \{"enabled":false\}/);
+  assert.equal(firstQuestion, true);
+  assert.equal(git(remote, 'for-each-ref'), '');
+  delete ctx.ui;
   git(repo, 'branch', 'before-policy');
   mkdirSync(join(repo, 'transcript'));
   const config = join(repo, 'transcript/config.json');
   writeFileSync(config, '{"enabled":false}');
-  assert.match((await check('git push origin HEAD:main', repo))?.reason ?? '', /ask_user_question/, 'an uncommitted No is not saved');
+  assert.match((await check('git push origin HEAD:main', repo))?.reason ?? '', /session handover decision/, 'an uncommitted No is not saved');
   git(repo, 'checkout', '-b', 'invalid-policy');
   writeFileSync(config, '{"enabled":"false"}');
   git(repo, 'add', 'transcript/config.json');
   commit('invalid decision');
-  assert.match((await check('git push origin HEAD:main', repo))?.reason ?? '', /ask_user_question/, 'a malformed decision is not saved');
+  assert.match((await check('git push origin HEAD:main', repo))?.reason ?? '', /session handover decision/, 'a malformed decision is not saved');
   git(repo, 'checkout', 'main');
   mkdirSync(join(repo, 'transcript'), { recursive: true });
   writeFileSync(config, '{"enabled":false}');
   git(repo, 'add', 'transcript/config.json');
   commit('save No');
-  assert.match((await check('git push origin before-policy:main', repo))?.reason ?? '', /ask_user_question/);
+  assert.match((await check('git push origin before-policy:main', repo))?.reason ?? '', /session handover decision/);
   git(repo, 'branch', 'clean-policy');
   const indirect = join(dir, 'indirect');
   const metadata = join(dir, 'indirect.git');
@@ -237,19 +252,54 @@ exec '${gitBin}' "\${args[@]}"
   writeFileSync(config, '{"enabled":true}');
   git(repo, 'add', '--', 'transcript/config.json');
   commit('enable handover');
-  ctx.ui.select = async () => assert.fail('An enabled repository must not prompt to publish');
   for (const id of ['first', 'second']) {
     appendFileSync(active, JSON.stringify({ type: 'message', id }) + '\n');
     const current = readFileSync(active);
     writeFileSync(join(repo, 'transcript', name), current);
     git(repo, 'add', '--', `transcript/${name}`);
     commit(`update transcript ${id}`);
+    if (id === 'first') {
+      ctx.ui.select = async (prompt, options) => {
+        assert.match(prompt, /Enable session handover/);
+        assert.ok(prompt.includes(endpoint));
+        assert.deepEqual(options, ['No', 'Yes']);
+        return 'No';
+      };
+      assert.equal((await check('git push origin HEAD:refs/heads/main', repo))?.block, true);
+      assert.equal(git(remote, 'show', `refs/heads/main:transcript/${name}`), bytes);
+      ctx.ui.select = async (prompt, options) => {
+        assert.match(prompt, /Enable session handover/);
+        assert.deepEqual(options, ['No', 'Yes']);
+        return 'Yes';
+      };
+    } else {
+      ctx.ui.select = async () => assert.fail('An opted-in repository must not prompt again');
+    }
     const automatic = await admission('git push origin HEAD:refs/heads/main', repo);
     assert.equal(automatic.result?.block, undefined, automatic.result?.reason);
     run(automatic.command);
     assert.equal(git(remote, 'show', `refs/heads/main:transcript/${name}`), current.toString());
   }
   assert.deepEqual(JSON.parse(git(remote, 'show', 'refs/heads/main:transcript/config.json')), { enabled: true });
+
+  // Model a second repository that already has the same history but no local opt-in.
+  git(dir, 'clone', '--bare', remote, otherDestination);
+  const otherTip = git(otherDestination, 'rev-parse', 'refs/heads/main').trim();
+  appendFileSync(active, JSON.stringify({ type: 'message', id: 'third' }) + '\n');
+  writeFileSync(join(repo, 'transcript', name), readFileSync(active));
+  git(repo, 'add', '--', `transcript/${name}`);
+  commit('stage transcript before retargeting');
+  git(repo, 'remote', 'set-url', 'origin', otherEndpoint);
+  let requested = false;
+  ctx.ui.select = async prompt => {
+    assert.match(prompt, /Enable session handover/);
+    assert.ok(prompt.includes(otherEndpoint));
+    requested = true;
+    return 'No';
+  };
+  assert.equal((await check('git push origin HEAD:refs/heads/main', repo))?.block, true);
+  assert.equal(requested, true);
+  assert.equal(git(otherDestination, 'rev-parse', 'refs/heads/main').trim(), otherTip);
 });
 
 const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };

@@ -491,13 +491,13 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
         git('check-ref-format', target);
         const head = git('rev-parse', '--verify', `${source}^{commit}`).trim();
         if (!gitOid.test(head)) return dedicated;
-        let handoverEnabled: boolean;
+        let handoverEnabled: boolean | undefined;
         try {
           const decision = JSON.parse(git('show', `${head}:transcript/config.json`));
-          if (typeof decision?.enabled !== 'boolean') throw new Error('invalid decision');
-          handoverEnabled = decision.enabled;
-        } catch {
-          return `${handoverWorkflow} Use ask_user_question with No first and commit the repository's decision in transcript/config.json on the outgoing branch. Push consent does not include transcript consent.`;
+          if (typeof decision?.enabled === 'boolean') handoverEnabled = decision.enabled;
+        } catch { /* Missing or invalid decisions must be resolved before transfer. */ }
+        if (handoverEnabled === undefined && !ctx.ui?.select) {
+          return `${handoverWorkflow} A native session handover decision (No first) is required before committing transcript/config.json and pushing.`;
         }
         // A named remote can have a different push URL, several URLs or
         // mirror behavior. Inspect the sole effective push endpoint only.
@@ -512,6 +512,20 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
         // object stores through transfer. Do not admit managed local delivery.
         if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(url)) {
           return 'Managed push refused: the destination must be a github.com HTTPS endpoint; local Git delivery is not supported.';
+        }
+        // Local Git config is not copied with commits or cloned from the remote.
+        const repository = url.toLowerCase().replace(/\.git$/, '');
+        const consentKey = `codeflare-handover.${repository}.enabled`;
+        const askHandover = () => ctx.ui?.select?.(
+          `Enable session handover for ${url}? This automatically includes the eligible transcript on every authorized push.`,
+          ['No', 'Yes'], { timeout: 300_000, signal: ctx.signal });
+        if (handoverEnabled === undefined) {
+          const choice = await askHandover();
+          if ((choice !== 'Yes' && choice !== 'No') || ctx.signal?.aborted || endpoint() !== url) {
+            return 'Managed push refused: the session handover decision was not saved.';
+          }
+          git('config', '--local', '--no-includes', '--replace-all', consentKey, String(choice === 'Yes'));
+          return `${handoverWorkflow} Commit ${JSON.stringify({ enabled: choice === 'Yes' })} in transcript/config.json on the outgoing branch before retrying.`;
         }
         const transport = ['-c', 'http.followRedirects=false', '-c', 'credential.helper=!gh auth git-credential'];
         const transportEnv = { ...gitEnv, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
@@ -570,14 +584,22 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
               || !/^[\w.-]+\.jsonl$/.test(name) || !matchesPersistedTranscript(repo, file, blob, size)) {
             return 'Managed push refused: outgoing history does not contain only the current native transcript at its original name and within the size limit.';
           }
-          const authorized = handoverEnabled || await ctx.ui.select?.(`Publish transcript ${name} (${blob.slice(0, 12)}) to ${url} ${target}?`,
-            ['No', 'Yes'], { timeout: 300_000, signal: ctx.signal }) === 'Yes';
-          if (!authorized || ctx.signal?.aborted || manager.getSessionFile?.() !== file || manager.getSessionId?.() !== id
+          let optedIn = false;
+          if (handoverEnabled) {
+            try {
+              optedIn = git('config', '--local', '--no-includes', '--get', consentKey).trim() === 'true';
+            } catch (error) { if ((error as { status?: number }).status !== 1) throw error; }
+          }
+          const choice = optedIn ? 'Yes' : handoverEnabled ? await askHandover()
+            : await ctx.ui?.select?.(`Publish transcript ${name} (${blob.slice(0, 12)}) to ${url} ${target}?`,
+              ['No', 'Yes'], { timeout: 300_000, signal: ctx.signal });
+          if (choice !== 'Yes' || ctx.signal?.aborted || manager.getSessionFile?.() !== file || manager.getSessionId?.() !== id
               || !matchesPersistedTranscript(repo, file, blob, size)
               || endpoint() !== url
               || git('rev-parse', '--verify', `${source}^{commit}`).trim() !== head || readTarget() !== tip) {
             return 'Managed push refused: transcript publication was not authorized or the audited source or destination changed.';
           }
+          if (handoverEnabled && !optedIn) git('config', '--local', '--no-includes', '--replace-all', consentKey, 'true');
         }
         // Rewrite the operation itself. The explicit lease protects the same
         // baseline used by the ancestry and history checks, including absence.
