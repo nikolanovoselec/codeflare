@@ -707,6 +707,29 @@ describe('REQ-AGENT-078/REQ-BROWSER-008: Enterprise caller credential precedence
   beforeEach(() => { mockGetValidCredential.mockRejectedValue(new Error('Owner grant unavailable')); });
   afterEach(() => vi.restoreAllMocks());
 
+  it('REQ-AGENT-078: forwards the asset upload body and bearer without relaying the client continue handshake', async () => {
+    const received: Request[] = [];
+    const { interceptor } = makeInterceptor({}, { EGRESS: { fetch: async (request: Request) => {
+      if (request.headers.has('expect')) throw new Error('Outbound transport does not support Expect');
+      received.push(request);
+      return new Response('asset upload complete', { status: 201 });
+    } } as Fetcher });
+    const url = `https://api.cloudflare.com/client/v4/accounts/${'a'.repeat(32)}/workers/assets/upload?base64=true`;
+    const body = new FormData();
+    body.append('asset-hash', new Blob(['c3ludGhldGlj'], { type: 'text/plain' }), 'asset-hash');
+    const response = await interceptor.fetch(new Request(url, {
+      method: 'POST', headers: { authorization: 'Bearer fixture-upload-token', expect: '100-continue' }, body,
+    }));
+    expect(response.status).toBe(201);
+    expect(await response.text()).toBe('asset upload complete');
+    expect(received.map(request => request.url)).toEqual([url]);
+    const request = received[0];
+    expect(request.headers.get('authorization')).toBe('Bearer fixture-upload-token');
+    const asset = (await request.formData()).get('asset-hash') as File;
+    expect(asset.type).toBe('text/plain');
+    expect(await asset.text()).toBe('c3ludGhldGlj');
+  });
+
   it.each([false, true])('preserves caller auth refusal without owner/admin replay with strict=%s', async strict => {
     const callerHeaders: Record<string, string>[] = [
       { authorization: 'Bearer caller-token' },

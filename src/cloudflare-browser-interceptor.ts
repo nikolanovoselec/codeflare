@@ -337,6 +337,8 @@ export class CloudflareBrowserInterceptor extends WorkerEntrypoint<Env> {
     const isWs = request.headers.get('upgrade')?.toLowerCase() === 'websocket';
     const headers = new Headers(request.headers);
     for (const name of [...STRIPPED_REQUEST_HOP_BY_HOP, 'host', 'content-length']) headers.delete(name);
+    // The incoming HTTP hop handles 100 Continue; do not repeat it on inspected fetch.
+    if (props?.strict && headers.get('expect')?.toLowerCase() === '100-continue') headers.delete('expect');
     if (keyEmail) headers.delete('authorization');
     if (isWs) { headers.set('upgrade', 'websocket'); headers.set('connection', 'Upgrade'); }
     let forward = new Request(request, { headers, redirect: 'manual' });

@@ -5151,6 +5151,7 @@ None.
 - Non-enterprise OAuth registration stays placeholder-guarded; Enterprise owner API integration coexists with separately scoped administrator Browser Run, without displacing LLM Gateway routing.
 - GitHub interception stays untouched; PAT/plain transport and non-enterprise direct GitHub remain unchanged; only `api.cloudflare.com` and `gateway.ai.cloudflare.com` gain OAuth-only interception.
 - Managed OAuth uses only the bound session bucket, never request identity; explicit caller credentials bypass managed lookup, refresh and fallback.
+- Inspected Cloudflare asset uploads forward the body and upload token without relaying the client's `100-continue` handshake. <!-- @impl: src/cloudflare-browser-interceptor.ts::forwardCaller --> <!-- @test: src/__tests__/cloudflare-browser-interceptor.test.ts (REQ-AGENT-078: forwards the asset upload body and bearer without relaying the client continue handshake) -->
 - Gateway provider `Authorization` is never Cloudflare authentication or rewritten as such.
 - AI Gateway belongs only to `INTERCEPTED_CF_OAUTH_HOSTS`, never the enterprise browser list; Enterprise cannot re-intercept `LlmInterceptor` rewrites.
 - `CLOUDFLARE_OAUTH_TOKEN_PLACEHOLDER` stays distinct from `ENTERPRISE_BROWSER_TOKEN_PLACEHOLDER`; the OAuth placeholder is the DO’s OAuth-mode wiring signal.
