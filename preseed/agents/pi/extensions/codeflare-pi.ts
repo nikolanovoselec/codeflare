@@ -458,9 +458,9 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
         return `Create the GitHub repository without --push. ${handoverWorkflow}`;
       }
       if (executable !== "git" || args[0] !== "push") continue;
-      // Audit only an attributable, single-ref push. Do not evaluate shell
-      // expressions, git overrides, implicit push refspecs, or forced updates.
-      if (!/^git(?:\s+-C\s+(?:"[\w ./-]+"|'[\w ./-]+'|[\w./-]+))?\s+push(?:[ \t]+[\w./:-]+)+[ \t]*$/.test(invocation.command)
+      // Admit only literal single-ref pushes, optionally with one exact lease.
+      const exactLease = /^--force-with-lease=(refs\/heads\/[\w./-]+):([a-f0-9]{40}|[a-f0-9]{64})$/;
+      if (!/^git(?:\s+-C\s+(?:"[\w ./-]+"|'[\w ./-]+'|[\w./-]+))?\s+push(?:[ \t]+(?:[\w./:-]+|--force-with-lease=refs\/heads\/[\w./-]+:[a-f0-9]+))+[ \t]*$/.test(invocation.command)
           || invocations.some(other => other !== invocation && !/^cd (?:-- )?(?:\/|\.\/)[\w./-]*$/.test(other.command))) return dedicated;
       const input = event.input ?? event.args;
       const field = /^(bash|Bash)$/.test(event.toolName) ? 'command' : event.toolName.endsWith('ctx_execute') ? 'code' : undefined;
@@ -471,7 +471,10 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
           || invocations.some(other => other !== invocation && hasParentSegment(other.command.replace(/^cd (?:-- )?/, '')))
           || original.trim() !== invocations.map(item => item.command).join(' && ')) return dedicated;
       const displayOptions = ['-q', '--quiet', '-v', '--verbose', '--porcelain'];
-      const positional = args.slice(1).filter(arg => !displayOptions.includes(arg));
+      const leases = args.slice(1).map(arg => exactLease.exec(arg)).filter(lease => lease !== null);
+      if (leases.length > 1) return dedicated;
+      const [lease] = leases;
+      const positional = args.slice(1).filter(arg => !displayOptions.includes(arg) && !exactLease.test(arg));
       if (positional.includes('--dry-run') || positional.includes('-n')) continue;
       const [remote, refspec] = positional;
       if (positional.length !== 2 || !remote || !/^[\w][\w.-]*$/.test(remote) || !refspec) return dedicated;
@@ -499,7 +502,7 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
         const target = ref(match[2] ?? (source === 'HEAD' ? git('symbolic-ref', 'HEAD').trim() : source));
         git('check-ref-format', target);
         const head = git('rev-parse', '--verify', `${source}^{commit}`).trim();
-        if (!gitOid.test(head)) return dedicated;
+        if (!gitOid.test(head) || (lease && (lease[1] !== target || lease[2]!.length !== head.length))) return dedicated;
         const [decisionMode = ''] = git('ls-tree', head, '--', 'transcript/config.json').split(' ', 1);
         const handoverEnabled = readHandoverDecision(decisionMode, () => git('show', `${head}:transcript/config.json`));
         if (handoverEnabled === undefined) {
@@ -543,7 +546,8 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
         const hookRefusal = 'Managed push refused: isolated delivery would skip the repository pre-push hook.';
         if (hasPrePushHook()) return hookRefusal;
         const tip = readTarget();
-        if (tip) git('merge-base', '--is-ancestor', tip, head);
+        if (lease && lease[2] !== tip) return 'Managed push refused: the explicit lease does not match the destination ref.';
+        if (tip && !lease) git('merge-base', '--is-ancestor', tip, head);
         const changes = git('log', '--root', '--full-history', '-m', '--raw', '--no-renames', '--no-abbrev',
           '--format=', '-z', head, ...(tip ? [`^${tip}`] : []), '--', 'transcript').split('\0').filter(Boolean);
         const outgoing = new Map<string, string>();

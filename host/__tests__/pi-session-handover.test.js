@@ -196,6 +196,22 @@ exec '${gitBin}' "\${args[@]}"
   git(repo, 'branch', 'older-policy', source);
   assert.equal((await check('git -C project push origin older-policy:main'))?.block, true);
   assert.equal(git(remote, 'rev-parse', 'refs/heads/main').trim(), advancedTip);
+  const rewrite = 'git -C project push origin older-policy:refs/heads/main';
+  const lease = `--force-with-lease=refs/heads/main:${advancedTip}`;
+  for (const option of ['--force', '--force-with-lease', `--force-with-lease=refs/heads/main:${source}`,
+    `--force-with-lease=refs/heads/other:${advancedTip}`, `${lease} ${lease}`]) {
+    assert.equal((await check(`${rewrite} ${option}`))?.block, true);
+  }
+  assert.equal((await check(`git -C project push ${lease} origin main:refs/heads/main`))?.block, true,
+    'an exact lease does not authorize an old transcript blob in rewritten history');
+  const approvedRewrite = await admission(`git -C project push ${lease} origin older-policy:refs/heads/main`);
+  assert.notEqual(approvedRewrite.result?.block, true);
+  git(remote, 'update-ref', 'refs/heads/main', source);
+  assert.throws(() => run(approvedRewrite.command), /destination ref changed/);
+  git(remote, 'update-ref', 'refs/heads/main', advancedTip);
+  run(approvedRewrite.command);
+  assert.equal(git(remote, 'rev-parse', 'refs/heads/main').trim(), source);
+  git(remote, 'update-ref', 'refs/heads/main', advancedTip);
   // Use a different fast-forward source so Git cannot treat this as up to date.
   commitEmpty();
   const audited = await admission('git -C project push origin HEAD:main');
