@@ -1064,7 +1064,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 4. After the first prompt, `capability` searches Pi's eligible skills. After a successful local create, patch or update in Classic Pi or bound Pi Web, the next lookup and file read in the same run see the eligible new skill or revision without a reload. <!-- @impl: preseed/agents/pi/extensions/capability.ts::capabilityExtension --> <!-- @impl: preseed/agents/pi/extensions/capability-helpers.ts::liveLearnedSkills --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-047: Classic and bound Pi Web discover and improve owner-wide skills across repositories) -->
 5. Hermes rejects saving or deleting a learned skill shadowed by Pi’s selected same-name governed skill, without changing either document. <!-- @impl: scripts/patch-pi-hermes-live-index.mjs::skillStore --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-047: Classic and bound Pi Web discover and improve owner-wide skills across repositories) -->
 
-**Constraints:** Keep signed adapters, governed seeding and session fact isolation unchanged. No implicit legacy skill import.
+**Constraints:** Keep signed adapters, governed seeding and session fact isolation unchanged. No implicit legacy skill import. Hermes owns skill revisions; lookup does not rewrite files or change invocation settings.
 
 **Priority:** P1
 

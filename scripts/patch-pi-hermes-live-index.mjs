@@ -17,7 +17,6 @@ const reviewed = {
   'src/tools/skill-tool.ts': '7c7fe5ca6ef9d1ee2d097a4e300bb1cea7f776e2330495d2dfd9bc91d1f36cf6',
   'src/constants.ts': '1eb169eedab4b0c5dec6729b85f3c6b02fe1d7fa441b3588849eca7ed83d07d1',
   'src/store/skill-store.ts': 'b2be395196a748f0ff058efc7ed358f2d4b5944dc175c9bfbf7f618814071232',
-  'src/store/skill-utils.ts': '8ed60d980ae0e4c9ef6f4be17c65dc69cc6756173b333e605ceefebeabcfe054',
 };
 const files = {};
 for (const [file, hash] of Object.entries(reviewed)) {
@@ -153,7 +152,7 @@ skillGuidance = change(skillGuidance, "When creating a skill, scope is required:
 skillGuidance = change(skillGuidance, `- 'global': transferable procedures that can be reused across repositories. Written to ~/.pi/agent/pi-hermes-memory/skills/<slug>/SKILL.md, this extension's own directory, kept separate from skills the user installed themselves. Pi also loads its own ~/.pi/agent/skills/ first, so a name already used there is rejected rather than silently shadowed.
 - 'project': procedures tied to this repo's paths, scripts, architecture, deploy flow, or conventions. Written to ~/.pi/agent/projects-memory/<project>/skills/<slug>/SKILL.md.`,
   `- 'global' and 'project': both write to ~/.pi/agent/pi-hermes-memory/skills/<slug>/SKILL.md, shared by the same bucket owner's sessions across repositories when policy permits. Pi's governed skills take precedence; a name already used there is rejected. Describe repository applicability in the skill's description.`);
-const shadowGuard = `    if (await this.findShadowingPiGlobalSkill(doc.name)) {
+const shadowGuard = `    if (await this.findShadowingPiGlobalSkill(doc.piName, doc.path)) {
       return { success: false, error: "A governed skill has this name; the learned copy was not changed." };
     }
 
@@ -161,31 +160,31 @@ const shadowGuard = `    if (await this.findShadowingPiGlobalSkill(doc.name)) {
 let skillStore = change(files['src/store/skill-store.ts'], '  piGlobalSkillsDir?: string;',
   '  piGlobalSkillsDir?: string;\n  loadedSkillPath?: (name: string) => string | undefined;');
 skillStore = change(skillStore, '  constructor(options: SkillStoreOptions = {}) {', '  constructor(private readonly options: SkillStoreOptions = {}) {');
+skillStore = change(skillStore, 'findShadowingPiGlobalSkill(slug: string)',
+  'findShadowingPiGlobalSkill(slug: string, destination = path.join(this.globalSkillsDir, slug, "SKILL.md"))');
 skillStore = change(skillStore, `    if (path.resolve(this.piGlobalSkillsDir) === path.resolve(this.globalSkillsDir)) return null;
     const candidate = path.join(this.piGlobalSkillsDir, slug, "SKILL.md");
     return await exists(candidate) ? candidate : null;`, `    const winner = this.options.loadedSkillPath?.(slug);
-    return winner && path.resolve(winner) !== path.resolve(this.globalSkillsDir, slug, "SKILL.md") ? winner : null;`);
+    return winner && path.resolve(winner) !== path.resolve(destination) ? winner : null;`);
 skillStore = change(skillStore, '    const sectionHeader = `## ${sectionName}`;', `${shadowGuard}    const sectionHeader = \`## \${sectionName}\`;`);
 skillStore = change(skillStore, '    const newDescription = description || doc.description;', `${shadowGuard}    const newDescription = description || doc.description;`);
 skillStore = change(skillStore, '\n    await fs.unlink(doc.path);', `\n${shadowGuard}    await fs.unlink(doc.path);`);
-// Hermes rewrites these documents. Carry forward Pi's explicit invocation opt-out.
+// Use Pi's identity for the shadow check, not for management or serialization.
 skillStore = change(skillStore, 'import * as fs from "node:fs/promises";',
   'import * as fs from "node:fs/promises";\nimport { parseFrontmatter as parsePiFrontmatter } from "@earendil-works/pi-coding-agent";');
 skillStore = change(skillStore, 'interface SkillStoreOptions {',
-  'type ManagedSkillDocument = SkillDocument & { disableModelInvocation: boolean };\n\ninterface SkillStoreOptions {');
+  'type ManagedSkillDocument = SkillDocument & { piName: string };\n\ninterface SkillStoreOptions {');
 skillStore = change(skillStore, 'async loadSkill(skillId: string): Promise<SkillDocument | null>',
   'async loadSkill(skillId: string): Promise<ManagedSkillDocument | null>');
 skillStore = change(skillStore, 'async readLocation(location: SkillLocation): Promise<SkillDocument | null>',
   'async readLocation(location: SkillLocation): Promise<ManagedSkillDocument | null>');
-skillStore = change(skillStore, '        version: Number.parseInt(meta.version || "1", 10) || 1,',
-  '        disableModelInvocation: parsePiFrontmatter(raw).frontmatter["disable-model-invocation"] === true,\n        version: Number.parseInt(meta.version || "1", 10) || 1,');
-for (const body of ['result.join("\\n").trim()', 'newBody']) {
-  skillStore = change(skillStore, `      body: ${body},\n    }));`, `      body: ${body},\n    }, doc.disableModelInvocation));`);
-}
-const skillUtils = change(change(files['src/store/skill-utils.ts'], '"created" | "updated" | "body">): string {',
-  '"created" | "updated" | "body">, disableModelInvocation = false): string {'),
-  '  lines.push("---", doc.body);',
-  '  if (disableModelInvocation) lines.push("disable-model-invocation: true");\n  lines.push("---", doc.body);');
+skillStore = change(skillStore, '      const skillName = meta.name?.trim() || location.slug;', `      const skillName = meta.name?.trim() || location.slug;
+      let piName = skillName;
+      try {
+        const name = parsePiFrontmatter(raw).frontmatter.name;
+        piName = typeof name === "string" && name ? name : path.basename(path.dirname(location.path));
+      } catch { /* Invalid Pi metadata does not make the Hermes document uneditable. */ }`);
+skillStore = change(skillStore, '        name: skillName,', '        name: skillName,\n        piName,');
 const parser = change(files['src/store/session-parser.ts'],
   "  const content = readUtf8WithoutBom(filePath);\n  const lines = content.split('\\n').filter(line => line.trim());",
   "  return parseSessionText(readUtf8WithoutBom(filePath));\n}\n\nexport function parseSessionText(content: string): ParsedSession | null {\n  const lines = stripLeadingBom(content).split('\\n').filter(line => line.trim());");
@@ -244,5 +243,4 @@ writeFileSync(join(pkg, 'src/store/sqlite-memory-store.ts'), memoryStore);
 writeFileSync(join(pkg, 'src/tools/skill-tool.ts'), skillTool);
 writeFileSync(join(pkg, 'src/constants.ts'), skillGuidance);
 writeFileSync(join(pkg, 'src/store/skill-store.ts'), skillStore);
-writeFileSync(join(pkg, 'src/store/skill-utils.ts'), skillUtils);
 console.log('Prepared Hermes live transcript index worker and owner-wide skills (0.11.0)');

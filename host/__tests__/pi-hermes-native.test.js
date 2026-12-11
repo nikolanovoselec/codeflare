@@ -87,9 +87,7 @@ async function fixture(t) {
   const managedPackage = join(managedDeps, 'pi-hermes-memory');
   renameSync(join(unpacked, 'package'), managedPackage);
   const packageRequire = createRequire(join(candidate, 'package.json'));
-  for (const name of ['better-sqlite3', 'ignore']) {
-    symlinkSync(dirname(packageRequire.resolve(`${name}/package.json`)), join(managedDeps, name), 'dir');
-  }
+  symlinkSync(dirname(packageRequire.resolve('better-sqlite3/package.json')), join(managedDeps, 'better-sqlite3'), 'dir');
   await child(process.execPath, [join(repo, 'scripts/patch-pi-hermes-live-index.mjs'), managedPackage]);
   mkdirSync(join(home, 'workspace/unrelated-clone'), { recursive: true });
   for (const name of ['USER.md', 'MEMORY.md', 'failures.md']) put(join(memory, name), '');
@@ -220,7 +218,7 @@ function seedSkillDiscovery(f) {
   const root = join(f.agent, 'pi-hermes-memory/skills');
   put(join(f.agent, 'skills/alternate-governed-directory/SKILL.md'), '---\nname: governed-fixture\ndescription: Governed procedure\n---\n# Governed\n');
   put(join(f.agent, 'skills/reserved-governed/SKILL.md'), '---\nname: reserved-governed\ndescription: Reserved governed procedure\n---\n# Reserved\n');
-  put(join(root, 'governed-fixture/SKILL.md'), '---\nname: governed-fixture\ndescription: Old learned procedure\n---\n# Duplicate\n');
+  put(join(root, 'governed-fixture/SKILL.md'), '---\nname: governed-fixture # owner note\ndescription: Old learned procedure\n---\n# Duplicate\n');
   put(join(f.agent, 'skills/excluded-governed/SKILL.md'), '---\nname: excluded-governed\ndescription: Disabled procedure\n---\n# Disabled\n');
   put(join(root, 'excluded-governed/SKILL.md'), '---\nname: excluded-governed\ndescription: Active learned procedure\n---\n# Active\n');
   put(join(root, 'calibration-ledger/SKILL.md'), '---\nname: calibration-ledger\ndescription: Verify the calibration ledger.\n---\n## Procedure\nCheck the ledger.\n');
@@ -235,7 +233,7 @@ test('REQ-MEM-047: Classic and bound Pi Web discover and improve owner-wide skil
     put(legacy, '# Keep this pilot file local\n');
     assert.equal((await f.run('skills-classic')).verified, true);
     // The Web scenario uses the same library; remove Classic's test-only late arrivals.
-    for (const name of ['late-patch', 'late-update', 'late-ignored-directory', 'late-ignored-document', 'late-disabled-patch', 'late-disabled-update', `${'a'.repeat(63)}-`]) {
+    for (const name of ['late-patch', 'late-update', 'repair-fixture', `${'a'.repeat(63)}-`]) {
       await rm(join(root, name), { recursive: true });
     }
     assert.match(readFileSync(join(root, 'calibration-ledger/SKILL.md'), 'utf8'), /Updated in Classic Pi/);
