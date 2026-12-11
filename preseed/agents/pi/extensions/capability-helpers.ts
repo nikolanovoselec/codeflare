@@ -1,4 +1,5 @@
 import { readFileSync, openSync, closeSync, readSync, fstatSync, lstatSync, realpathSync, constants } from "node:fs";
+import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -382,6 +383,29 @@ export function learnedSkillPath(agentDir: string, name: string): string | undef
   }
 }
 
+// Use the ignore matcher already installed with Pi. Read only the rules on
+// the two levels traversed for canonical <slug>/SKILL.md candidates.
+function learnedIgnoreRules(dir: string, prefix = ""): string[] {
+  const rules: string[] = [];
+  for (const name of [".gitignore", ".ignore", ".fdignore"]) {
+    const file = join(dir, name);
+    if (!lstatSync(file, { throwIfNoEntry: false })) continue;
+    const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+    try {
+      const stat = fstatSync(fd);
+      if (!stat.isFile() || stat.size > 1024 * 1024) throw new Error("Unsafe skill ignore file");
+      // Match Pi's root-relative ordering and prefix rules without walking the tree.
+      for (const line of readFileSync(fd, "utf8").split(/\r?\n/)) {
+        if (!line.trim() || line.trimStart().startsWith("#")) continue;
+        const negated = line.startsWith("!");
+        const pattern = (negated || line.startsWith("\\!")) ? line.slice(1) : line;
+        rules.push(`${negated ? "!" : ""}${prefix}${pattern.replace(/^\//, "")}`);
+      }
+    } finally { closeSync(fd); }
+  }
+  return rules;
+}
+
 export async function liveLearnedSkills(snapshot: readonly SkillCandidate[], loadedNames: ReadonlySet<string>,
   saved: ReadonlyMap<string, string>, agentDir = resolveAgentDir()): Promise<SkillCandidate[]> {
   const stable = snapshot.filter(skill => skill.filePath !== learnedSkillPath(agentDir, skill.name));
@@ -389,9 +413,22 @@ export async function liveLearnedSkills(snapshot: readonly SkillCandidate[], loa
   for (const [name, filePath] of saved) {
     if (!loadedNames.has(name)) live.push({ name, filePath, description: "" });
   }
-  const canonical = live.filter(({ filePath }) => {
+  if (!live.length) return stable;
+  const root = resolve(agentDir, "pi-hermes-memory", "skills");
+  let rootRules: string[];
+  try {
+    if (realpathSync(root) !== root) return stable;
+    rootRules = learnedIgnoreRules(root);
+  } catch { return stable; }
+  const requirePiDependency = createRequire(join(agentDir, "npm", "node_modules", "@earendil-works", "pi-coding-agent", "package.json"));
+  const canonical = live.filter(({ name, filePath }) => {
     try {
-      return realpathSync(filePath) === filePath && lstatSync(filePath).isFile();
+      if (realpathSync(filePath) !== filePath || !lstatSync(filePath).isFile()) return false;
+      const rules = learnedIgnoreRules(join(root, name), `${name}/`);
+      if (!rootRules.length && !rules.length) return true;
+      const ignore = requirePiDependency("ignore");
+      const matcher = ignore().add(rootRules);
+      return !matcher.ignores(`${name}/`) && !matcher.add(rules).ignores(`${name}/SKILL.md`);
     } catch { return false; }
   });
   if (!canonical.length) return stable;

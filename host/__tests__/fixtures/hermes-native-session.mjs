@@ -389,6 +389,34 @@ async function run() {
         content: 'Immediate revised procedure.' }, slug, 'Immediate revised procedure.');
       expected.set(slug, join(directory, 'SKILL.md'));
     }
+    for (const [action, slug, restriction, ignoreFile] of [
+      ['patch', 'late-ignored-directory', '', join(root, '.ignore')],
+      ['update', 'late-ignored-document', '', join(root, 'late-ignored-document/.fdignore')],
+      ['patch', 'late-disabled-patch', 'disable-model-invocation: true # Keep out of model lookup\n'],
+      ['update', 'late-disabled-update', 'disable-model-invocation: true\n'],
+    ]) {
+      const directory = join(root, slug);
+      const file = join(directory, 'SKILL.md');
+      mkdirSync(directory, { recursive: true });
+      if (ignoreFile) writeFileSync(ignoreFile, ignoreFile.endsWith('.fdignore') ? '/SKILL.md\n' : `/${slug}/\n`);
+      writeFileSync(file, `---\nname: ${slug}\ndescription: Check the late fixture.\n${restriction}---\nBefore revision.\n`);
+      assert.ok(!f.discoveredSkills().some(skill => skill.name === slug));
+      skillCalls = [
+        { name: 'skill_manage', args: { action, skill_id: `global:${slug}`, content: 'Save without exposing the skill.',
+          ...(action === 'patch' ? { section: 'Procedure' } : {}) } },
+        { name: 'capability', args: { query: `skill:${slug}` } },
+      ];
+      await promptText(f, 'Save the late skill without overriding its discovery restriction.');
+      const [saved, lookup] = requests.at(-1).messages.filter(message => message.role === 'tool').slice(-2).map(text);
+      assert.equal(JSON.parse(saved).success, true, saved);
+      assert.ok(!lookup.includes(file), `${slug} remains undiscoverable in the same model run`);
+      const revised = readFileSync(file, 'utf8');
+      assert.match(revised, /Save without exposing the skill/);
+      if (restriction) assert.match(revised, /^disable-model-invocation: true\b/m);
+    }
+    await f.mutate('skill_manage', { action: 'delete', skill_id: 'global:governed-fixture' }, false);
+    assert.equal(readFileSync(shadowed, 'utf8'), beforeShadowed);
+    assert.equal(readFileSync(governedFile, 'utf8'), beforeGoverned);
     for (const [scope, slug, description] of web ? [
       ['global', 'cedar-inventory', 'Verify the cedar inventory.'],
       ['project', 'marble-survey', 'Review the marble survey.'],

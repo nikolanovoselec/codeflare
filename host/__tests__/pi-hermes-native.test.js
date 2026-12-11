@@ -87,7 +87,9 @@ async function fixture(t) {
   const managedPackage = join(managedDeps, 'pi-hermes-memory');
   renameSync(join(unpacked, 'package'), managedPackage);
   const packageRequire = createRequire(join(candidate, 'package.json'));
-  symlinkSync(dirname(packageRequire.resolve('better-sqlite3/package.json')), join(managedDeps, 'better-sqlite3'), 'dir');
+  for (const name of ['better-sqlite3', 'ignore']) {
+    symlinkSync(dirname(packageRequire.resolve(`${name}/package.json`)), join(managedDeps, name), 'dir');
+  }
   await child(process.execPath, [join(repo, 'scripts/patch-pi-hermes-live-index.mjs'), managedPackage]);
   mkdirSync(join(home, 'workspace/unrelated-clone'), { recursive: true });
   for (const name of ['USER.md', 'MEMORY.md', 'failures.md']) put(join(memory, name), '');
@@ -233,7 +235,7 @@ test('REQ-MEM-047: Classic and bound Pi Web discover and improve owner-wide skil
     put(legacy, '# Keep this pilot file local\n');
     assert.equal((await f.run('skills-classic')).verified, true);
     // The Web scenario uses the same library; remove Classic's test-only late arrivals.
-    for (const name of ['late-patch', 'late-update', `${'a'.repeat(63)}-`]) {
+    for (const name of ['late-patch', 'late-update', 'late-ignored-directory', 'late-ignored-document', 'late-disabled-patch', 'late-disabled-update', `${'a'.repeat(63)}-`]) {
       await rm(join(root, name), { recursive: true });
     }
     assert.match(readFileSync(join(root, 'calibration-ledger/SKILL.md'), 'utf8'), /Updated in Classic Pi/);
