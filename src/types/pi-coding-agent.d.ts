@@ -15,6 +15,13 @@ declare module "@earendil-works/pi-coding-agent" {
 
   export type NotifyLevel = "info" | "warning" | "error";
 
+  export function loadSkills(options: {
+    cwd: string;
+    agentDir: string;
+    includeDefaults: boolean;
+    skillPaths: string[];
+  }): { skills: Array<{ name: string; description: string; filePath: string; disableModelInvocation: boolean }> };
+
   export interface ExtensionContext {
     cwd: string;
     hasUI: boolean;

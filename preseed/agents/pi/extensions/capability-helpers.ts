@@ -1,6 +1,6 @@
-import { readFileSync, openSync, closeSync, readSync, fstatSync, realpathSync, constants } from "node:fs";
+import { readFileSync, openSync, closeSync, readSync, fstatSync, lstatSync, realpathSync, constants } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 export type RegisteredTool = { name: string; description?: string };
 
@@ -373,6 +373,33 @@ function readSkillPolicy(agentDir: string): Map<string, boolean> {
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
+}
+
+export function learnedSkillPath(agentDir: string, name: string): string | undefined {
+  // Hermes trims edges before truncating; only a truncated slug may end in '-'.
+  if (name.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name.length === 64 ? name.replace(/-$/, "") : name)) {
+    return resolve(agentDir, "pi-hermes-memory", "skills", name, "SKILL.md");
+  }
+}
+
+export async function liveLearnedSkills(snapshot: readonly SkillCandidate[], loadedNames: ReadonlySet<string>,
+  saved: ReadonlyMap<string, string>, agentDir = resolveAgentDir()): Promise<SkillCandidate[]> {
+  const stable = snapshot.filter(skill => skill.filePath !== learnedSkillPath(agentDir, skill.name));
+  const live = snapshot.filter(skill => skill.filePath === learnedSkillPath(agentDir, skill.name));
+  for (const [name, filePath] of saved) {
+    if (!loadedNames.has(name)) live.push({ name, filePath, description: "" });
+  }
+  const canonical = live.filter(({ filePath }) => {
+    try {
+      return realpathSync(filePath) === filePath && lstatSync(filePath).isFile();
+    } catch { return false; }
+  });
+  if (!canonical.length) return stable;
+  const { loadSkills } = await import("@earendil-works/pi-coding-agent");
+  const expected = new Map(canonical.map(skill => [skill.filePath, skill.name]));
+  const refreshed = loadSkills({ cwd: agentDir, agentDir, includeDefaults: false, skillPaths: [...expected.keys()] }).skills;
+  return [...stable, ...refreshed.filter(skill => !skill.disableModelInvocation && expected.get(skill.filePath) === skill.name)
+    .map(({ name, description, filePath }) => ({ name, description, filePath }))];
 }
 
 export function eligibleSkillSnapshot(skills: readonly LoadedSkill[], trusted: boolean, agentDir = resolveAgentDir()): SkillCandidate[] {

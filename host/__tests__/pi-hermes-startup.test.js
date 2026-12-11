@@ -83,7 +83,8 @@ function run(fx, { mode = 'advanced', explicitHome = true, id = sessionId, phase
       XDG_CACHE_HOME: join(fx.home, '.cache'),
       CODEFLARE_RUNTIME_ROOT: fx.runtime,
       SESSION_MODE: mode, SESSION_ID: id, REMOTE_CURATION_ACTIVE: String(remote),
-      ENTERPRISE_MODE: enterprise ? 'active' : 'inactive', CODEFLARE_HERMES_MERGED_SNAPSHOT: mergedSnapshot,
+      ENTERPRISE_MODE: enterprise ? 'active' : 'inactive', CODEFLARE_HERMES_CONSOLIDATION: 'inactive',
+      CODEFLARE_HERMES_MERGED_SNAPSHOT: mergedSnapshot,
       PI_WARM_EXTENSIONS_DIR: imageAdapterDir, CODEFLARE_HERMES_PERSISTENCE: persistence,
       CODEFLARE_HERMES_GENERATION: generation, ...(faultHooks ? { PYTHONPATH: faultHooks } : {}),
     },
@@ -184,7 +185,7 @@ function assertDefaults(fx) {
     projectsMemoryDir: 'hermes-project-memory',
     memoryMode: 'policy-only',
     lazyInitialization: true,
-    skillsEnabled: false,
+    skillsEnabled: true,
     standingInstructionsEnabled: false,
     reviewEnabled: true,
     correctionDetection: true,
@@ -215,6 +216,7 @@ function transfer(fx, from, to) {
   const script = [
     'set -euo pipefail',
     'ENTERPRISE_MODE=inactive',
+    'CODEFLARE_HERMES_CONSOLIDATION=inactive',
     'SYNC_MODE=full',
     'SYNC_POLICY_MODE=include',
     'SESSION_ID=hermes-fixture',
@@ -261,6 +263,7 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
     const legacy = readFileSync(new URL('../__fixtures__/pi-hermes-curation-legacy.ts.txt', import.meta.url));
     put(adapter, legacy);
     succeeds(run(fx, { remote: true, persistence: 'legacy' }));
+    assertDefaults(fx);
     const global = join(fx.home, '.cache/pi-hermes-memory/global');
     assert.equal(config(fx).memoryDir, global);
     assert.equal(realpathSync(join(global, 'USER.md')), join(fx.home, canonicalFiles[0]));
@@ -470,6 +473,7 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
     const signed = readFileSync(adapter);
     const legacy = { remote: true, persistence: 'legacy' };
     succeeds(run(fx, legacy));
+    assertDefaults(fx);
     const worker = target => join(target.home, oldWorkingRoot, 'global/USER.md');
     const original = readFileSync(worker(fx), 'utf8');
     put(worker(fx), 'Updated v197 memory');
@@ -660,7 +664,7 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
     const result = spawnSync('bash', ['-c', script], { encoding: 'utf8', timeout: 20000,
       env: { ...process.env, USER_HOME: fx.home, HOME: fx.home, SESSION_MODE: 'advanced', SESSION_ID: sessionId,
         CODEFLARE_OPERATOR_SESSION: '', CODEFLARE_RUNTIME_ROOT: fx.runtime, ENTERPRISE_MODE: 'inactive',
-        CODEFLARE_HERMES_PERSISTENCE: 'new', PI_WARM_EXTENSIONS_DIR: imageAdapterDir } });
+        CODEFLARE_HERMES_CONSOLIDATION: 'inactive', CODEFLARE_HERMES_PERSISTENCE: 'new', PI_WARM_EXTENSIONS_DIR: imageAdapterDir } });
     succeeds(result);
     const atRelease = JSON.parse(readFileSync(join(fx.home, 'config-at-release.json'), 'utf8'));
     assert.equal(atRelease.memoryDir, join(fx.home, sessionRoot, 'global'));
@@ -772,6 +776,7 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
     'Vault', 'Vault/Memory', 'Vault/Memory/Projects', 'Vault/Memory/Projects/workspace',
     '.cache', '.cache/pi-hermes-memory', `${sessionRoot}/global`,
     '.cache/pi-hermes-memory/consolidation-locks', '.pi', '.pi/agent',
+    '.pi/agent/pi-hermes-memory/skills',
   ]) {
     it(`REQ-MEM-035: AC3 rejects escaping ancestor ${path} before writing outside home`, t => {
       const fx = fixture(t);

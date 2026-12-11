@@ -2,7 +2,7 @@
 // helper seam. Never import upstream's private stores/handlers or Pi's loader.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -48,7 +48,10 @@ const Database = requireStock('better-sqlite3');
 const native = new Database(':memory:');
 assert.equal(native.prepare('SELECT 6 * 7 AS answer').get().answer, 42);
 native.close();
-const sdk = await import(pathToFileURL(join(deps, '@earendil-works/pi-coding-agent/dist/index.js')).href);
+const legacySkills = scenario === 'skills-v196' || scenario === 'skills-v197';
+const skills = scenario.startsWith('skills-');
+const sdkRoot = join(deps, '@earendil-works/pi-coding-agent');
+const sdk = await import(pathToFileURL(join(sdkRoot, 'dist/index.js')).href);
 sdk.initTheme();
 const { default: stock } = await import(pathToFileURL(join(home, 'stock.mjs')).href);
 const { attachHermesMemoryToForeground } = await importPiExtension('hermes-memory-runtime');
@@ -57,12 +60,16 @@ const liveIndex = scenario === 'live-index' || scenario === 'web-live-index';
 let sequence = 0, reviewSaved = false, correctionSaved = false;
 let contextPhase = 'ordinary', contextReply = 0;
 let childMode = false;
+let skillCalls = [];
 let expectedModel = 'fixture';
 
-function completion(content) {
+function completion(content, toolCall) {
   const chunk = (delta, finish_reason) => ({ id: 'hermes-fixture-completion', object: 'chat.completion.chunk',
     created: 0, model: 'fixture', choices: [{ index: 0, delta, finish_reason }] });
-  return new Response([chunk({ role: 'assistant', content }, null), chunk({}, 'stop')]
+  const response = toolCall ? [chunk({ role: 'assistant', tool_calls: [{ index: 0, id: `skill-fixture-${requests.length}`, type: 'function',
+    function: { name: toolCall.name, arguments: JSON.stringify(toolCall.args) } }] }, null), chunk({}, 'tool_calls')]
+    : [chunk({ role: 'assistant', content }, null), chunk({}, 'stop')];
+  return new Response(response
     .map(value => `data: ${JSON.stringify(value)}\n\n`).join('') + 'data: [DONE]\n\n',
   { headers: { 'Content-Type': 'text/event-stream' } });
 }
@@ -119,6 +126,7 @@ globalThis.fetch = async (input, init) => {
     }
     // The foreground model only emits text. The stock reviewer parses its own
     // separate wire completion and performs all file/SQLite mutations itself.
+    if (skillCalls.length) return completion(null, skillCalls.shift());
     return completion(`Foreground fixture acknowledgement ${++sequence}.`);
   } catch (error) {
     providerFailures.push(error);
@@ -145,10 +153,14 @@ function assertNoSizeWarnings() {
   assert.deepEqual(sizeWarnings, [], 'valid large policy-only stores do not emit the former per-request size warning');
 }
 
-async function start({ parentSession, context = false, managed = false, web = false } = {}) {
+async function start({ parentSession, context = false, managed = false, web = false,
+  sessionCwd = managed ? join(cwd, 'unrelated-clone') : cwd } = {}) {
   let loader, queryResult;
-  const sessionCwd = managed ? join(cwd, 'unrelated-clone') : cwd;
-  const additionalExtensionPaths = managed ? [join(repo, 'preseed/agents/pi/extensions/hermes-memory-runtime.ts')] : [];
+  const additionalExtensionPaths = managed ? [legacySkills
+    ? join(repo, 'image/pi-web/hermes-legacy-foreground.ts')
+    : skills ? join(agentDir, 'extensions/hermes-memory-runtime.ts')
+    : join(repo, 'preseed/agents/pi/extensions/hermes-memory-runtime.ts')] : [];
+  if (skills) additionalExtensionPaths.push(join(agentDir, 'extensions/capability.ts'));
   if (context) {
     const compactRoot = join(deps, 'pi-smart-compact');
     const compact = JSON.parse(readFileSync(join(compactRoot, 'package.json'), 'utf8'));
@@ -156,8 +168,9 @@ async function start({ parentSession, context = false, managed = false, web = fa
       ...compact.pi.extensions.map(entry => join(compactRoot, entry)));
   }
   const settingsManager = sdk.SettingsManager.inMemory({ packages: [], cacheWarming: 'off',
+    ...(skills ? { skills: [`-${join(agentDir, "skills/excluded-governed/SKILL.md")}`] } : {}),
     compaction: { enabled: context, reserveTokens: 256, keepRecentTokens: 256 }, retry: { enabled: false } });
-  loader = new sdk.DefaultResourceLoader({ cwd: sessionCwd, agentDir, settingsManager, noExtensions: true, noSkills: true,
+  loader = new sdk.DefaultResourceLoader({ cwd: sessionCwd, agentDir, settingsManager, noExtensions: true, noSkills: !skills,
     noPromptTemplates: true, noThemes: true, noContextFiles: true,
     additionalExtensionPaths,
     extensionFactories: [...(managed ? [] : [async pi => {
@@ -174,8 +187,11 @@ async function start({ parentSession, context = false, managed = false, web = fa
         description: 'CI-only explicit invocation of a public stock memory tool',
         async handler(args, ctx) {
           const { name, params } = JSON.parse(args);
-          assert.ok(['memory_add', 'memory_replace', 'memory_remove'].includes(name));
-          assert.ok(liveIndex || ['large', 'web'].includes(scenario), 'automatic capture qualification never invokes primary writes');
+          if (skills) assert.ok(['skill_manage', 'capability'].includes(name));
+          else {
+            assert.ok(['memory_add', 'memory_replace', 'memory_remove'].includes(name));
+            assert.ok(liveIndex || ['large', 'web'].includes(scenario), 'automatic capture qualification never invokes primary writes');
+          }
           const definitions = loader.getExtensions().extensions.map(extension => extension.tools.get(name)).filter(Boolean);
           assert.equal(definitions.length, 1);
           queryResult = await definitions[0].definition.execute('hermes-native-tool', params, undefined, undefined, ctx);
@@ -210,7 +226,8 @@ async function start({ parentSession, context = false, managed = false, web = fa
   const sessionManager = liveIndex
     ? sdk.SessionManager.create(sessionCwd, join(agentDir, 'sessions/fixture'))
     : sdk.SessionManager.inMemory(sessionCwd, parentSession ? { parentSession } : undefined);
-  const create = async () => ({ ...await sdk.createAgentSessionFromServices({ services, model, sessionManager, noTools: 'builtin' }), services });
+  const create = async () => ({ ...await sdk.createAgentSessionFromServices({ services, model, sessionManager, noTools: 'builtin',
+    ...(skills ? { customTools: [sdk.createReadToolDefinition(sessionCwd)] } : {}) }), services });
   const runtime = web ? await sdk.createAgentSessionRuntime(create, { cwd: sessionCwd, agentDir, sessionManager }) : undefined;
   const session = runtime?.session ?? (await create()).session;
   sessions.push(session);
@@ -224,14 +241,17 @@ async function start({ parentSession, context = false, managed = false, web = fa
   assert.deepEqual(errors, []);
   return {
     session,
+    discoveredSkills: () => loader.getSkills().skills,
     close: () => runtime?.dispose(),
     nextModel: modelRuntime.getModel('hermes-fixture', 'fixture-after-switch'),
-    async mutate(name, params) {
+    async mutate(name, params, expectSuccess = true) {
       queryResult = undefined;
       await session.prompt(`/hermes-native-tool ${JSON.stringify({ name, params })}`);
       assert.ok(queryResult, 'explicit command executed the public stock mutation');
       assert.equal(queryResult.isError ?? false, false);
-      assert.equal(queryResult.details.success, true, JSON.stringify(queryResult));
+      if (name !== 'capability') {
+        assert.equal(queryResult.details.success, expectSuccess, JSON.stringify(queryResult));
+      }
       return queryResult;
     },
     async search(params, name = 'memory_search') {
@@ -282,6 +302,147 @@ async function verifySearch(f, { corrected = false } = {}) {
 }
 
 async function run() {
+  if (skills) {
+    const web = scenario !== 'skills-classic';
+    if (web) {
+      process.env.CODEFLARE_PI_WEB_DAEMON = '1';
+      const helper = await start({ managed: true, web: true, parentSession: join(agentDir, 'sessions/root.jsonl') });
+      assert.deepEqual(helper.session.getAllTools().map(tool => tool.name)
+        .filter(name => /^(?:skill_manage$|memory_|session_search$)/.test(name)), [], 'helpers have no Hermes skill or fact tools');
+    }
+    const f = await start({ managed: true, web, ...(!legacySkills ? { sessionCwd: join(cwd, web ? 'web-repo' : 'classic-repo') } : {}) });
+    assert.ok(f.session.getActiveToolNames().includes('skill_manage'), 'managed foreground exposes native skill management');
+    const tool = f.session.getAllTools().find(tool => tool.name === 'skill_manage');
+    assert.match(tool.parameters.properties.scope.description, /Both .*global.*project.*owner-wide library/);
+    assert.match(tool.description, /Both inputs save to the same owner-wide library/);
+    assert.ok(tool.promptGuidelines.some(line => line.includes('Both inputs save owner-wide')));
+    if (legacySkills) {
+      const workspace = await f.search({ target: 'project', query: facts.workspace.split(' ')[0] });
+      assert.ok(workspace.details.output.includes(facts.workspace), 'foreground retains the admitted workspace from another checkout');
+      const unrelated = await f.search({ query: facts.excluded.split(' ')[0] });
+      assert.equal(unrelated.details.count, 0, 'unrelated checkout facts stay out of the foreground workspace');
+    }
+    const root = join(agentDir, 'pi-hermes-memory/skills');
+    const name = 'calibration-ledger';
+    const id = `global:${name}`;
+    const path = join(root, name, 'SKILL.md');
+    const expected = new Map([
+      [name, path],
+      ['governed-fixture', join(agentDir, 'skills/alternate-governed-directory/SKILL.md')],
+      ['excluded-governed', join(root, 'excluded-governed/SKILL.md')],
+    ]);
+    if (scenario === 'skills-web') {
+      expected.set('cobalt-notes', join(root, 'cobalt-notes/SKILL.md'));
+      expected.set('amber-checklist', join(root, 'amber-checklist/SKILL.md'));
+    }
+    const verifyDiscovery = async phase => {
+      for (const [skill, file] of expected) {
+        assert.deepEqual(f.discoveredSkills().filter(item => item.name === skill).map(item => item.filePath), [file], phase);
+      }
+      await promptText(f, `Check skill discovery at ${phase}.`);
+      for (const [skill, file] of expected) {
+        const found = await f.mutate('capability', { query: `skill:${skill}` });
+        assert.equal(found.details.recommended?.filePath, file, phase);
+      }
+    };
+    await verifyDiscovery('startup');
+    const shadowed = join(root, 'governed-fixture/SKILL.md');
+    const beforeShadowed = readFileSync(shadowed, 'utf8');
+    const governedFile = expected.get('governed-fixture');
+    const beforeGoverned = readFileSync(governedFile, 'utf8');
+    const numberedLearned = join(root, 'numbered-learned/SKILL.md');
+    const numberedGoverned = join(agentDir, 'skills/numbered-governed/SKILL.md');
+    assert.equal(f.discoveredSkills().find(skill => skill.name === 'numbered-learned')?.filePath, numberedLearned);
+    assert.equal(f.discoveredSkills().find(skill => skill.name === '123')?.filePath, numberedGoverned);
+    const beforeNumberedLearned = readFileSync(numberedLearned, 'utf8');
+    const beforeNumberedGoverned = readFileSync(numberedGoverned, 'utf8');
+    for (const args of [{ action: 'patch', section: 'Procedure' }, { action: 'update' }]) {
+      const currentConflict = await f.mutate('skill_manage', { ...args, skill_id: 'global:governed-fixture', content: 'Use the revised procedure.' }, false);
+      assert.match(currentConflict.details.error, /A governed skill has this name/);
+      assert.equal(readFileSync(shadowed, 'utf8'), beforeShadowed);
+      assert.equal(readFileSync(governedFile, 'utf8'), beforeGoverned);
+      const savedConflict = await f.mutate('skill_manage', { ...args, skill_id: 'global:numbered-learned', content: 'Use the revised procedure.' }, false);
+      assert.match(savedConflict.details.error, /A governed skill has this name/);
+      assert.equal(readFileSync(numberedLearned, 'utf8'), beforeNumberedLearned);
+      assert.equal(readFileSync(numberedGoverned, 'utf8'), beforeNumberedGoverned);
+    }
+    if (scenario === 'skills-web') {
+      await f.mutate('skill_manage', { action: 'delete', skill_id: 'global:numbered-learned' });
+      assert.equal(existsSync(numberedLearned), false);
+      assert.equal(readFileSync(numberedGoverned, 'utf8'), beforeNumberedGoverned);
+    }
+    const saveAndUse = async (args, slug, body) => {
+      skillCalls = [
+        { name: 'skill_manage', args },
+        { name: 'capability', args: { query: `skill:${slug}` } },
+        { name: 'read', args: { path: join(root, slug, 'SKILL.md') } },
+      ];
+      await promptText(f, 'Save and find the procedure in this run.');
+      assert.deepEqual(skillCalls, []);
+      const file = join(root, slug, 'SKILL.md');
+      const results = requests.at(-1).messages.filter(message => message.role === 'tool').slice(-3);
+      const saved = JSON.parse(text(results[0]));
+      assert.equal(saved.success, true);
+      assert.equal(saved.path, file);
+      assert.equal(saved.skillId, `global:${slug}`);
+      assert.equal(saved.scope, 'global');
+      assert.ok(text(results[1]).includes(`Next: read(${JSON.stringify(file)})`), 'capability finds the saved skill in the same model run');
+      if (args.description) assert.ok(text(results[1]).includes(args.description), 'capability sees the current description');
+      assert.ok(text(results[2]).includes(body), 'the next read uses the current skill body without a reload');
+    };
+    await saveAndUse({ action: 'update', skill_id: 'global:excluded-governed', content: '# Edit eligible learned winner' },
+      'excluded-governed', '# Edit eligible learned winner');
+    const longSlug = `${'a'.repeat(63)}-`;
+    await saveAndUse({ action: 'create', scope: 'global', name: `${longSlug}tail`, description: 'Label fluorescent spectra.', content: '# Compare spectra' },
+      longSlug, '# Compare spectra');
+    expected.set(longSlug, join(root, longSlug, 'SKILL.md'));
+    for (const [action, slug] of [['patch', 'late-patch'], ['update', 'late-update']]) {
+      const directory = join(root, slug);
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(join(directory, 'SKILL.md'), `---\nname: ${slug}\ndescription: Inspect the newly available fixture.\n---\n# Before revision\n`);
+      assert.ok(!f.discoveredSkills().some(skill => skill.name === slug));
+      await saveAndUse({ action, skill_id: `global:${slug}`, ...(action === 'patch' ? { section: 'Procedure' } : {}),
+        content: 'Immediate revised procedure.' }, slug, 'Immediate revised procedure.');
+      expected.set(slug, join(directory, 'SKILL.md'));
+    }
+    const repair = join(root, 'repair-fixture/SKILL.md');
+    mkdirSync(join(root, 'repair-fixture'), { recursive: true });
+    writeFileSync(repair, '---\nname: repair-fixture\ndescription: Note: malformed YAML\n---\n# Keep this body\n');
+    await f.mutate('skill_manage', { action: 'update', skill_id: 'global:repair-fixture', description: 'Repair the metadata header.' });
+    const repaired = readFileSync(repair, 'utf8');
+    assert.equal(sdk.parseFrontmatter(repaired).frontmatter.description, 'Repair the metadata header.');
+    assert.match(repaired, /# Keep this body/);
+    await f.mutate('skill_manage', { action: 'delete', skill_id: 'global:governed-fixture' }, false);
+    assert.equal(readFileSync(shadowed, 'utf8'), beforeShadowed);
+    assert.equal(readFileSync(governedFile, 'utf8'), beforeGoverned);
+    for (const [scope, slug, description] of web ? [
+      ['global', 'cedar-inventory', 'Verify the cedar inventory.'],
+      ['project', 'marble-survey', 'Review the marble survey.'],
+    ] : [
+      ['global', 'cobalt-notes', 'Read the cobalt notes.'],
+      ['project', 'amber-checklist', 'Review the amber checklist.'],
+    ]) {
+      await f.mutate('skill_manage', { action: 'create', name: 'reserved-governed', description, scope, content: '# Must not save' }, false);
+      assert.equal(existsSync(join(root, 'reserved-governed/SKILL.md')), false);
+      await saveAndUse({ action: 'create', name: slug, description, scope, content: '# New procedure' }, slug, '# New procedure');
+      const file = join(root, slug, 'SKILL.md');
+      expected.set(slug, file);
+    }
+    if (scenario === 'skills-web') {
+      for (const slug of ['cobalt-notes', 'amber-checklist']) {
+        await f.mutate('skill_manage', { action: 'patch', skill_id: `global:${slug}`, section: 'Verification', content: 'Verified in another checkout.' });
+        assert.match(readFileSync(expected.get(slug), 'utf8'), /Verified in another checkout/);
+      }
+      await saveAndUse({ action: 'update', skill_id: 'global:cobalt-notes', content: '# Updated in another repository' }, 'cobalt-notes', '# Updated in another repository');
+    }
+    const surface = web ? 'Pi Web' : 'Classic Pi';
+    await saveAndUse({ action: 'patch', skill_id: id, section: 'Procedure', content: `Patched in ${surface}.` }, name, `Patched in ${surface}.`);
+    await saveAndUse({ action: 'update', skill_id: id, description: `Ledger procedure updated in ${surface}.`, content: `# Updated in ${surface}` }, name, `# Updated in ${surface}`);
+    await f.session.reload();
+    await verifyDiscovery('reload');
+    assert.equal(existsSync(join(workspaceMemoryDir, 'skills', name, 'SKILL.md')), false);
+    return { verified: true };
+  }
   if (liveIndex) {
     const web = scenario === 'web-live-index';
     if (web) process.env.CODEFLARE_PI_WEB_DAEMON = '1';

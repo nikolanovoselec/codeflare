@@ -421,6 +421,18 @@ else
     VAULT_FILTER=(--filter "- Vault/**")
 fi
 
+# Apply the Worker-provided policy even at bootstrap, before the signed
+# managed-resource document has been restored. Do not govern or delete this root.
+HERMES_SKILL_FILTER=()
+case "${MANAGED_RESOURCE_POLICY:-mutable}" in
+    mutable|immutable)
+        HERMES_SKILL_FILTER+=(--filter '+ /.pi/agent/pi-hermes-memory/skills/*/SKILL.md') ;;
+esac
+HERMES_SKILL_FILTER+=(
+    --filter '- /.pi/agent/pi-hermes-memory/skills'
+    --filter '- /.pi/agent/pi-hermes-memory/skills/**'
+)
+
 RCLONE_FILTERS_COMMON=(
     # Disposable agent checkouts/downloads must precede the positive Temporary tray rule.
     # Use /tmp for future scratch work; preserve ordinary user tray files and recovery notes.
@@ -684,6 +696,8 @@ RCLONE_FILTERS_COMMON=(
     --filter "- /.pi/agent/extensions/codeflare-web-handoff.ts.rclonelink"
     --filter "- /.pi/agent/extensions/codeflare-enterprise-startup.ts"
     --filter "- /.pi/agent/extensions/codeflare-enterprise-startup.ts.rclonelink"
+
+    "${HERMES_SKILL_FILTER[@]}"
 
     # Root-anchored durable namespaces. New SDK files and user package source
     # are intentionally admitted; known transients above still take precedence.
@@ -3702,7 +3716,7 @@ def write_config(global_dir):
         'memoryOverflowStrategy': 'reject', 'autoConsolidate': False,
         'consolidationChunking': True, 'sessionRetentionDays': 1}
     config.update({'memoryDir': str(global_dir), 'projectsMemoryDir': 'hermes-project-memory',
-        'memoryMode': 'policy-only', 'lazyInitialization': True, 'skillsEnabled': False,
+        'memoryMode': 'policy-only', 'lazyInitialization': True, 'skillsEnabled': True,
         'standingInstructionsEnabled': False, 'reviewRecentMessages': 20,
         'flushRecentMessages': 20, 'sessionIndexExclude': ['*']})
     atomic(config_path, config, agent)
@@ -4043,6 +4057,8 @@ try:
     if phase != 'prepare':
         raise ValueError('unsupported Hermes preparation phase')
     direct_directory(agent)
+    learned_skills = agent / 'pi-hermes-memory/skills'
+    direct_directory(learned_skills)
     if kind(config_path, stat.S_ISREG) and not isinstance(json.loads(read(config_path)), dict):
         raise ValueError('memory configuration must be an object')
     if layout == 'direct':
@@ -4188,13 +4204,16 @@ const nativeMcpPaths = new Set(['builtin:mcp', '+builtin:mcp', '-builtin:mcp']);
 // Advanced now needs its replacement lifecycle owner; never clear other selectors.
 const obsoleteHermesExclusion = process.env.SESSION_MODE === 'advanced'
   ? `-${require('path').join(reviewDir, 'hermes-memory-runtime.ts')}` : undefined;
+const legacyHermesBridge = '/opt/codeflare/pi-web/hermes-legacy-foreground.ts';
+const legacyHermes = obsoleteHermesExclusion && process.env.CODEFLARE_HERMES_PERSISTENCE === 'legacy'
+  ? [obsoleteHermesExclusion, legacyHermesBridge] : [];
 const extensions = Array.isArray(settings.extensions)
   ? settings.extensions.filter(item => !managedReviewPaths.includes(item) && !nativeMcpPaths.has(item)
-    && item !== obsoleteHermesExclusion
+    && item !== obsoleteHermesExclusion && item !== legacyHermesBridge
     && !(typeof item === 'string' && managedMcpIdentity(item.replace(/^[+!-]/, '')))) : [];
 try {
   fs.writeFileSync(path, JSON.stringify({ tuiMode: 'regular', ...settings, quietStartup: 'header', packages: [...byName.values()],
-    extensions: [...extensions, '-builtin:mcp', ...reviewExclusions] }, null, 2) + '\n', { flag: settingsMissing ? 'wx' : 'w' });
+    extensions: [...extensions, '-builtin:mcp', ...reviewExclusions, ...legacyHermes] }, null, 2) + '\n', { flag: settingsMissing ? 'wx' : 'w' });
 } catch { process.exit(1); }
 NODE
 }
