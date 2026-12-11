@@ -350,10 +350,19 @@ async function run() {
     const beforeShadowed = readFileSync(shadowed, 'utf8');
     const governedFile = expected.get('governed-fixture');
     const beforeGoverned = readFileSync(governedFile, 'utf8');
+    const numberedLearned = join(root, 'numbered-learned/SKILL.md');
+    const numberedGoverned = join(agentDir, 'skills/numbered-governed/SKILL.md');
+    assert.equal(f.discoveredSkills().find(skill => skill.name === 'numbered-learned')?.filePath, numberedLearned);
+    assert.equal(f.discoveredSkills().find(skill => skill.name === '123')?.filePath, numberedGoverned);
+    const beforeNumberedLearned = readFileSync(numberedLearned, 'utf8');
+    const beforeNumberedGoverned = readFileSync(numberedGoverned, 'utf8');
     for (const args of [{ action: 'patch', section: 'Procedure' }, { action: 'update' }]) {
       await f.mutate('skill_manage', { ...args, skill_id: 'global:governed-fixture', content: '# Must not write' }, false);
       assert.equal(readFileSync(shadowed, 'utf8'), beforeShadowed);
       assert.equal(readFileSync(governedFile, 'utf8'), beforeGoverned);
+      await f.mutate('skill_manage', { ...args, skill_id: 'global:numbered-learned', content: '# Must not write' }, false);
+      assert.equal(readFileSync(numberedLearned, 'utf8'), beforeNumberedLearned);
+      assert.equal(readFileSync(numberedGoverned, 'utf8'), beforeNumberedGoverned);
     }
     const saveAndUse = async (args, slug, body) => {
       skillCalls = [
@@ -393,7 +402,9 @@ async function run() {
     mkdirSync(join(root, 'repair-fixture'), { recursive: true });
     writeFileSync(repair, '---\nname: repair-fixture\ndescription: Note: malformed YAML\n---\n# Keep this body\n');
     await f.mutate('skill_manage', { action: 'update', skill_id: 'global:repair-fixture', description: 'Repair the metadata header.' });
-    assert.match(readFileSync(repair, 'utf8'), /# Keep this body/);
+    const repaired = readFileSync(repair, 'utf8');
+    assert.equal(sdk.parseFrontmatter(repaired).frontmatter.description, 'Repair the metadata header.');
+    assert.match(repaired, /# Keep this body/);
     await f.mutate('skill_manage', { action: 'delete', skill_id: 'global:governed-fixture' }, false);
     assert.equal(readFileSync(shadowed, 'utf8'), beforeShadowed);
     assert.equal(readFileSync(governedFile, 'utf8'), beforeGoverned);

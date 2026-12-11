@@ -219,6 +219,9 @@ function seedSkillDiscovery(f) {
   put(join(f.agent, 'skills/alternate-governed-directory/SKILL.md'), '---\nname: governed-fixture\ndescription: Governed procedure\n---\n# Governed\n');
   put(join(f.agent, 'skills/reserved-governed/SKILL.md'), '---\nname: reserved-governed\ndescription: Reserved governed procedure\n---\n# Reserved\n');
   put(join(root, 'governed-fixture/SKILL.md'), '---\nname: governed-fixture # owner note\ndescription: Old learned procedure\n---\n# Duplicate\n');
+  // Before a save Pi uses the directory fallback; Hermes would quote the number.
+  put(join(f.agent, 'skills/numbered-governed/SKILL.md'), '---\nname: "123"\ndescription: Governed numerical procedure\n---\n# Governed number\n');
+  put(join(root, 'numbered-learned/SKILL.md'), '---\nname: 123\ndescription: Learned numerical procedure\n---\n# Learned number\n');
   put(join(f.agent, 'skills/excluded-governed/SKILL.md'), '---\nname: excluded-governed\ndescription: Disabled procedure\n---\n# Disabled\n');
   put(join(root, 'excluded-governed/SKILL.md'), '---\nname: excluded-governed\ndescription: Active learned procedure\n---\n# Active\n');
   put(join(root, 'calibration-ledger/SKILL.md'), '---\nname: calibration-ledger\ndescription: Verify the calibration ledger.\n---\n## Procedure\nCheck the ledger.\n');

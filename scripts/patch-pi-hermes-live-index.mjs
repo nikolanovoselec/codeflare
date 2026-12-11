@@ -152,7 +152,9 @@ skillGuidance = change(skillGuidance, "When creating a skill, scope is required:
 skillGuidance = change(skillGuidance, `- 'global': transferable procedures that can be reused across repositories. Written to ~/.pi/agent/pi-hermes-memory/skills/<slug>/SKILL.md, this extension's own directory, kept separate from skills the user installed themselves. Pi also loads its own ~/.pi/agent/skills/ first, so a name already used there is rejected rather than silently shadowed.
 - 'project': procedures tied to this repo's paths, scripts, architecture, deploy flow, or conventions. Written to ~/.pi/agent/projects-memory/<project>/skills/<slug>/SKILL.md.`,
   `- 'global' and 'project': both write to ~/.pi/agent/pi-hermes-memory/skills/<slug>/SKILL.md, shared by the same bucket owner's sessions across repositories when policy permits. Pi's governed skills take precedence; a name already used there is rejected. Describe repository applicability in the skill's description.`);
-const shadowGuard = `    if (await this.findShadowingPiGlobalSkill(doc.piName, doc.path)) {
+// Hermes serializes doc.name on revision, which may differ from Pi's current name.
+const shadowGuard = (revising = false) => `    if (await this.findShadowingPiGlobalSkill(doc.piName, doc.path)${revising ? ` ||
+        (doc.name !== doc.piName && await this.findShadowingPiGlobalSkill(doc.name, doc.path))` : ''}) {
       return { success: false, error: "A governed skill has this name; the learned copy was not changed." };
     }
 
@@ -166,9 +168,9 @@ skillStore = change(skillStore, `    if (path.resolve(this.piGlobalSkillsDir) ==
     const candidate = path.join(this.piGlobalSkillsDir, slug, "SKILL.md");
     return await exists(candidate) ? candidate : null;`, `    const winner = this.options.loadedSkillPath?.(slug);
     return winner && path.resolve(winner) !== path.resolve(destination) ? winner : null;`);
-skillStore = change(skillStore, '    const sectionHeader = `## ${sectionName}`;', `${shadowGuard}    const sectionHeader = \`## \${sectionName}\`;`);
-skillStore = change(skillStore, '    const newDescription = description || doc.description;', `${shadowGuard}    const newDescription = description || doc.description;`);
-skillStore = change(skillStore, '\n    await fs.unlink(doc.path);', `\n${shadowGuard}    await fs.unlink(doc.path);`);
+skillStore = change(skillStore, '    const sectionHeader = `## ${sectionName}`;', `${shadowGuard(true)}    const sectionHeader = \`## \${sectionName}\`;`);
+skillStore = change(skillStore, '    const newDescription = description || doc.description;', `${shadowGuard(true)}    const newDescription = description || doc.description;`);
+skillStore = change(skillStore, '\n    await fs.unlink(doc.path);', `\n${shadowGuard()}    await fs.unlink(doc.path);`);
 // Use Pi's identity for the shadow check, not for management or serialization.
 skillStore = change(skillStore, 'import * as fs from "node:fs/promises";',
   'import * as fs from "node:fs/promises";\nimport { parseFrontmatter as parsePiFrontmatter } from "@earendil-works/pi-coding-agent";');
