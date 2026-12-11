@@ -7,6 +7,8 @@ import { describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
+import { FixtureTimeout, startStockFixture } from '../../scripts/ci/smoke-pi-web-startup.mjs';
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const BOUNDED_SUITE = join(ROOT, 'scripts/ci/run-bounded-suite.sh');
 const REPORT_GATE = join(ROOT, 'scripts/ci/check-vitest-report.mjs');
@@ -267,5 +269,53 @@ describe('CI suite deadline and report-gate behavior', () => {
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
+  });
+});
+
+
+describe('REQ-OPS-045: bounded Chromium fixture startup recovery', () => {
+  const startup = () => ({ documentRequests: 1, moduleRequests: 0, resultReported: false });
+  const timeout = () => new FixtureTimeout('Fixture deadline elapsed');
+
+  it('retries the pre-module stall only after the first browser closes', async () => {
+    let closed = false;
+    const result = await startStockFixture(async attempt => {
+      if (attempt === 1) throw timeout();
+      assert.ok(closed, 'never start a replacement alongside the stalled browser');
+      return 'pass';
+    }, async () => { closed = true; return true; }, startup());
+    assert.equal(result, 'pass');
+  });
+
+  it('reports the second startup stall without a third launch', async () => {
+    await assert.rejects(startStockFixture(async attempt => {
+      if (attempt <= 2) throw timeout();
+      return 'pass';
+    }, async () => true, startup()), FixtureTimeout);
+  });
+
+  it('does not retry non-startup failures or a browser that did not close', async () => {
+    for (const [error, counters, closed] of [
+      [new Error('UI assertion failed'), startup(), true],
+      [timeout(), { ...startup(), documentRequests: 0 }, true],
+      [timeout(), { ...startup(), documentRequests: 2 }, true],
+      [timeout(), { ...startup(), moduleRequests: 1 }, true],
+      [timeout(), { ...startup(), resultReported: true }, true],
+      [timeout(), startup(), false],
+    ]) {
+      await assert.rejects(startStockFixture(async attempt => {
+        if (attempt === 1) throw error;
+        return 'pass';
+      }, async () => closed, counters), actual => actual === error);
+    }
+  });
+
+  it('does not retry when a module request arrives during teardown', async () => {
+    const counters = startup();
+    const error = timeout();
+    await assert.rejects(startStockFixture(async attempt => {
+      if (attempt === 1) throw error;
+      return 'pass';
+    }, async () => { counters.moduleRequests++; return true; }, counters), actual => actual === error);
   });
 });

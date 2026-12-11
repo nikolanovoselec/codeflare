@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-11: Keep the Vibe composer outline continuous
+
+- The [Vibe prompt accent](agents.md#req-agent-288-codeflare-chat-theme) paints over the attachment button’s border without moving the button.
+
 ## 2026-12-11: Restore managed force pushes
 
 - [Advanced Pi managed pushes](agents.md#req-agent-330-git-handover-for-advanced-pi-sessions) support explicitly requested `--force` branch rewrites without a separate approval or caller-supplied lease. Transcript publication checks still apply.

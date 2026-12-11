@@ -9,6 +9,7 @@ import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Script } from 'node:vm';
+import { FixtureTimeout, startStockFixture } from './smoke-pi-web-startup.mjs';
 import { patchQuestionnaireTimeout } from '../patch-rpiv-question-timeout.mjs';
 
 const client = new URL('../../image/pi-web/node_modules/@jmfederico/pi-web/dist/client/', import.meta.url);
@@ -1066,9 +1067,9 @@ try {
   await verifyVibeComposerFocus();
   async function verifyVibeComposerFocus() {
     const checkOutline = (accent, focused) => {
-      const style = getComputedStyle(prompt);
+      const style = getComputedStyle(prompt.closest('.editor-input'), '::after');
       if (prompt.matches(':focus-within') !== focused || style.outlineColor !== accent || style.outlineWidth !== '2px'
-          || style.outlineStyle === 'none' || style.borderColor !== restingBorder) {
+          || style.outlineStyle === 'none' || getComputedStyle(prompt).borderColor !== restingBorder) {
         throw Error('Vibe composer must retain its 2px selected-accent outline and unchanged border with focus=' + focused);
       }
     };
@@ -1769,12 +1770,13 @@ const mime = { '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+
 
 let reportResult;
 const browserResult = new Promise(resolve => { reportResult = resolve; });
-let fixtureLoads = 0;
+const fixtureStartup = { documentRequests: 0, moduleRequests: 0, resultReported: false };
 let servedModules = 0;
 let unchangedIntent = false;
 let startupDiscovery;
 const server = createServer(async (req, res) => {
   if (req.method === 'POST' && req.url === '/fixture-result') {
+    fixtureStartup.resultReported = true;
     const chunks = [];
     let size = 0;
     try {
@@ -1789,7 +1791,7 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (req.url === '/') {
-    fixtureLoads++;
+    fixtureStartup.documentRequests++;
     res.setHeader('content-type', 'text/html; charset=utf-8');
     res.end(fixture);
     return;
@@ -2015,6 +2017,7 @@ export default { ...plugin, activate(context) {
     : pluginAsset ? new URL(pluginAsset, chromePlugin)
       : name && assets.includes(name) ? new URL(assetPath, client) : browserModules.get(assetPath);
   if (req.method === 'GET' && file) {
+    fixtureStartup.moduleRequests++;
     try {
       const bytes = await readFile(file);
       servedModules++;
@@ -2539,16 +2542,39 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await until('stock refresh failure remains visible', notice, value => value?.visible && value.text.includes('Could not refresh messages.'));
 
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
-  assert.deepEqual(await page(`(() => {
-    const panel = (${workflowEditor}).shadowRoot.querySelector('#attach-source-panel');
-    panel.showPopover();
-    try {
+  const attachmentPanel = `(${workflowEditor}).shadowRoot.querySelector('#attach-source-panel')`;
+  const userAgent = await page('navigator.userAgent');
+  // Stock Pi Web offers the source popover on Android; desktop opens a file picker.
+  await send('Emulation.setUserAgentOverride', { userAgent: userAgent + ' Android' });
+  try {
+    await page(`(async () => {
+      const editor = ${workflowEditor};
+      editor.requestUpdate();
+      await editor.updateComplete;
+    })()`);
+    const point = await until('Attachment button is visible and receives pointer input', () => page(`(() => {
+      const root = (${workflowEditor}).shadowRoot;
+      const button = root.querySelector('[data-composer-action="attach"]');
+      if (!button?.checkVisibility() || button.disabled) return null;
+      const { left, top, width, height } = button.getBoundingClientRect();
+      const x = left + width / 2, y = top + height / 2;
+      return button.contains(root.elementFromPoint(x, y)) ? { x, y } : null;
+    })()`), Boolean);
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point });
+    await until('Attachment click opens the sources menu', () => page(`${attachmentPanel}?.matches(':popover-open')`), Boolean);
+    assert.deepEqual(await page(`(() => {
+      const panel = ${attachmentPanel};
       return ['photos', 'camera', 'files'].map(source => {
         const label = panel.querySelector('[data-composer-action="attach-' + source + '"] .attach-source-label');
         return label?.checkVisibility() ? getComputedStyle(label).fontSize : null;
       });
-    } finally { panel.hidePopover(); }
-  })()`), ['14px', '14px', '14px'], 'packaged embedded Attachment Sources label sizes');
+    })()`), ['14px', '14px', '14px'], 'packaged embedded Attachment Sources label sizes');
+  } finally {
+    await page(`(${attachmentPanel})?.hidePopover()`);
+    await send('Emulation.setUserAgentOverride', { userAgent });
+    await page(`(${workflowEditor}).requestUpdate()`);
+  }
   await until('copyright typography still matches at narrow width', matchingStatusTypography, Boolean);
   const clippedModel = await page(`(async () => {
     const editor = ${workflowEditor};
@@ -3795,6 +3821,37 @@ async function verifyVibeComposerHint(page, send, until) {
       await send('Emulation.setFocusEmulationEnabled', { enabled: false });
     }
   }
+  // Computed outline styles alone cannot show whether the attachment button
+  // paints over the accent. Sample both shared edges in the rendered image.
+  async function checkAttachmentAccent() {
+    const sample = await until('Composer and attachment share the lower corner', () => page(`(() => {
+      const root = (${host})?.shadowRoot;
+      const prompt = root?.querySelector('.markdown-editor');
+      const attach = root?.querySelector('[data-composer-action="attach"]');
+      if (!prompt?.checkVisibility() || !attach?.checkVisibility()) return null;
+      const box = prompt.getBoundingClientRect(), button = attach.getBoundingClientRect();
+      if (Math.abs(box.right - button.right) > 0.25 || Math.abs(box.bottom - button.bottom) > 0.25) return null;
+      return { x: Math.round(box.right + scrollX) - 8, y: Math.round(box.bottom + scrollY) - 8 };
+    })()`), Boolean);
+    await page(`(${host}).style.setProperty('--codeflare-prompt-focus', '#00baff')`);
+    try {
+      const { data } = await send('Page.captureScreenshot', { format: 'png', clip: { ...sample, width: 8, height: 8, scale: 1 } });
+      const colors = await page(`(async () => {
+        const image = new Image();
+        image.src = 'data:image/png;base64,${data}';
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 8;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(image, 0, 0);
+        return [[7, 3], [3, 7]].map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data]);
+      })()`);
+      assert.deepEqual(colors, [[0, 186, 255, 255], [0, 186, 255, 255]],
+        'The composer accent must paint above the attachment border on both shared edges');
+    } finally {
+      await page(`(${host}).style.removeProperty('--codeflare-prompt-focus')`);
+    }
+  }
   await checkHint('Vibe composer');
   try {
     for (const width of [320, 361]) {
@@ -3804,6 +3861,7 @@ async function verifyVibeComposerHint(page, send, until) {
       assert.ok(result.paneWidth <= width);
     }
     await send('Emulation.setDeviceMetricsOverride', { width: 1080, height: 844, deviceScaleFactor: 1, mobile: false });
+    await checkAttachmentAccent();
     await page(narrowPane);
     const result = await checkHint('Narrow pane in a wide viewport');
     assert.equal(result.viewportWidth, 1080);
@@ -3869,33 +3927,46 @@ server.on('upgrade', (req, socket, head) => {
 const profile = await mkdtemp(join(tmpdir(), 'pi-web-system-rows-'));
 let browser;
 let browserClosed;
+let browserFailure;
 let stderr = '';
 const progress = { step: 'browser startup and initial navigation' };
-const diagnostics = () => `document loads=${fixtureLoads}, modules served=${servedModules}; `
+const diagnostics = () => `document requests=${fixtureStartup.documentRequests}, modules requested=${fixtureStartup.moduleRequests}, modules served=${servedModules}; `
   + `interaction step=${progress.step}, pending wait=${progress.waitingFor ?? 'none'}, last wait=${progress.lastWait ?? 'none'}, `
   + `pending DevTools methods=${progress.pendingMethods?.().join(', ') || 'none'}; Chromium stderr: ${stderr.trim()}`;
+async function closeBrowser() {
+  if (!browser?.pid) return false;
+  try { process.kill(-browser.pid, 'SIGKILL'); }
+  catch (error) {
+    if (error.code !== 'ESRCH') {
+      process.exitCode = 1;
+      console.error('Unable to terminate Chromium process group:', error.code);
+      return false;
+    }
+  }
+  let cleanupDeadline;
+  try {
+    const closed = await Promise.race([
+      browserClosed,
+      new Promise(resolve => { cleanupDeadline = setTimeout(resolve, 2000); }),
+    ]);
+    return Boolean(closed);
+  } finally {
+    clearTimeout(cleanupDeadline);
+    browser.stderr.destroy();
+    browser.unref();
+    browser = undefined;
+  }
+}
 try {
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${server.address().port}`;
-  browser = spawn(process.env.CI_CHROMIUM_EXECUTABLE, [
-    '--headless', '--no-sandbox', '--disable-background-networking', '--no-first-run',
-    '--window-size=1440,1000', '--remote-debugging-pipe', `--user-data-dir=${profile}`, `${origin}/`,
-  ], { detached: true, stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
-  browser.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-2400); });
-  browserClosed = new Promise(resolve => browser.once('close', (code, signal) => resolve({ code, signal })));
-  const browserFailure = Promise.race([
-    browserClosed.then(({ code, signal }) => {
-      throw Error(`Chromium exited before the fixtures completed (${code ?? signal}); ${diagnostics()}`);
-    }),
-    new Promise((_, reject) => browser.once('error', reject)),
-  ]);
   const runPhase = async (label, run, budgetMs = 40_000) => {
     let deadline, startedAt, arm;
     let remaining = budgetMs;
     const watchdog = new Promise((_, reject) => {
       arm = () => {
         startedAt = performance.now();
-        deadline = setTimeout(() => reject(Error(`Timed out waiting for ${label}; ${diagnostics()}`)), remaining);
+        deadline = setTimeout(() => reject(new FixtureTimeout(`Timed out waiting for ${label}; ${diagnostics()}`)), remaining);
       };
       arm();
     });
@@ -3912,32 +3983,28 @@ try {
       clearTimeout(deadline);
     }
   };
-  assert.equal(await runPhase('stock SYSTEM row fixture', () => browserResult), 'pass', 'stock SYSTEM row fixture');
+  await startStockFixture(async attempt => {
+    stderr = '';
+    browser = spawn(process.env.CI_CHROMIUM_EXECUTABLE, [
+      '--headless', '--no-sandbox', '--disable-background-networking', '--no-first-run',
+      '--window-size=1440,1000', '--remote-debugging-pipe', `--user-data-dir=${join(profile, String(attempt))}`, `${origin}/`,
+    ], { detached: true, stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
+    browser.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-2400); });
+    browserClosed = new Promise(resolve => browser.once('close', (code, signal) => resolve({ code, signal })));
+    browserFailure = Promise.race([
+      browserClosed.then(({ code, signal }) => {
+        throw Error(`Chromium exited before the fixtures completed (${code ?? signal}); ${diagnostics()}`);
+      }),
+      new Promise((_, reject) => browser.once('error', reject)),
+    ]);
+    assert.equal(await runPhase('stock SYSTEM row fixture', () => browserResult), 'pass', 'stock SYSTEM row fixture');
+  }, closeBrowser, fixtureStartup);
   console.log('Stock Chat hides selected transcript, navigation and composer controls and keeps the remaining controls usable');
   await runPhase('stock browser interaction checks', runSeparately =>
     verifyStockTranscriptControls(browser, origin, progress, runSeparately));
   console.log('Stock Chat sends scoped transcript intents for trusted + and history activation, never for passive navigation');
 } finally {
-  if (browser?.pid) {
-    try { process.kill(-browser.pid, 'SIGKILL'); }
-    catch (error) {
-      if (error.code !== 'ESRCH') {
-        process.exitCode = 1;
-        console.error('Unable to terminate Chromium process group:', error.code);
-      }
-    }
-    let cleanupDeadline;
-    try {
-      await Promise.race([
-        browserClosed,
-        new Promise(resolve => { cleanupDeadline = setTimeout(resolve, 2000); }),
-      ]);
-    } finally {
-      clearTimeout(cleanupDeadline);
-      browser.stderr.destroy();
-      browser.unref();
-    }
-  }
+  await closeBrowser();
   for (const socket of triageSockets.clients) socket.terminate();
   triageSockets.close();
   server.close();

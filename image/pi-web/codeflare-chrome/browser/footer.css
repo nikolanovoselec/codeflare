@@ -443,7 +443,17 @@
   display: none;
 }
 
-:host(prompt-editor) .markdown-editor {
+:host(prompt-editor) .markdown-editor:focus-within {
+  outline: none;
+}
+
+/* Paint above the attachment border without covering the button's hit area. */
+:host(prompt-editor) .editor-input::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
   outline: 2px solid var(--codeflare-prompt-focus, var(--pi-accent));
   outline-offset: -2px;
 }
