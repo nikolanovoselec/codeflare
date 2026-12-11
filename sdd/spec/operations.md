@@ -865,7 +865,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 **Dependencies:** [REQ-OPS-033](#req-ops-033-lock-backed-npm-bump-coherence)
 
-**Verification:** Automated: [dockerfile-dependency-integrity.test.js](../../host/__tests__/dockerfile-dependency-integrity.test.js), [npm-security-lock-pins.test.js](../../host/__tests__/npm-security-lock-pins.test.js)
+**Verification:** Automated: [dockerfile-dependency-integrity.test.js](../../host/__tests__/dockerfile-dependency-integrity.test.js), [npm-security-lock-pins.test.js](../../host/__tests__/npm-security-lock-pins.test.js), and [hosted Landing SVG and Pi HTML compatibility checks](../../documentation/lanes/ci-cd.md#test-workflow-detail). <!-- @test: host/__tests__/ci-workflow-hardening.test.js (REQ-OPS-054: routes Landing dependency inputs to the Host integrity guard) -->
 
 **Status:** Implemented
 

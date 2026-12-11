@@ -314,6 +314,8 @@ jobs:
               # is not a guard.
               - '.github/**'
               - 'host/**'
+              - 'landing/package.json'
+              - 'landing/package-lock.json'
               - 'preseed/**'
               - 'transcript-retention.mjs'
               - 'scripts/ci/resolve-kv-namespace.sh'
