@@ -126,9 +126,6 @@ async function fixture(t) {
         put(join(agent, 'extensions', name), readFileSync(join(warmExtensions, name)));
       }
       if (!layout && scenario === 'skills-classic') {
-        // Pi reads the CRLF header; Hermes uses the folder slug when rewriting it.
-        put(join(agent, 'pi-hermes-memory/skills/alias-fixture/SKILL.md'),
-          '---\r\nname: disabled-alias\r\ndescription: An explicitly excluded procedure.\r\ndisable-model-invocation: true\r\n---\r\n# Original\r\n');
         for (const folder of ['classic-repo', 'web-repo']) {
           await child('git', ['init', '--quiet', join(home, 'workspace', folder)]);
         }

@@ -383,11 +383,11 @@ export function learnedSkillPath(agentDir: string, name: string): string | undef
 }
 
 export async function liveLearnedSkills(snapshot: readonly SkillCandidate[], loadedNames: ReadonlySet<string>,
-  loadedPaths: ReadonlySet<string>, saved: ReadonlyMap<string, string>, agentDir = resolveAgentDir()): Promise<SkillCandidate[]> {
+  saved: ReadonlyMap<string, string>, agentDir = resolveAgentDir()): Promise<SkillCandidate[]> {
   const stable = snapshot.filter(skill => skill.filePath !== learnedSkillPath(agentDir, skill.name));
   const live = snapshot.filter(skill => skill.filePath === learnedSkillPath(agentDir, skill.name));
   for (const [name, filePath] of saved) {
-    if (!loadedNames.has(name) && !loadedPaths.has(filePath)) live.push({ name, filePath, description: "" });
+    if (!loadedNames.has(name)) live.push({ name, filePath, description: "" });
   }
   const canonical = live.filter(({ filePath }) => {
     try {

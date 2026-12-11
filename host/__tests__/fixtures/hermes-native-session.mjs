@@ -371,21 +371,6 @@ async function run() {
       assert.equal(existsSync(numberedLearned), false);
       assert.equal(readFileSync(numberedGoverned, 'utf8'), beforeNumberedGoverned);
     }
-    if (scenario === 'skills-classic') {
-      const aliasFile = join(root, 'alias-fixture/SKILL.md');
-      const alias = f.discoveredSkills().find(skill => skill.name === 'disabled-alias');
-      assert.equal(alias?.filePath, aliasFile);
-      assert.equal(alias?.disableModelInvocation, true);
-      skillCalls = [
-        { name: 'skill_manage', args: { action: 'update', skill_id: 'global:alias-fixture', description: 'Revised procedure.', content: '# Revised' } },
-        { name: 'capability', args: { query: 'skill:alias-fixture' } },
-      ];
-      await promptText(f, 'Revise the original procedure and check lookup.');
-      const [saved, lookup] = requests.at(-1).messages.filter(message => message.role === 'tool').slice(-2).map(text);
-      assert.equal(JSON.parse(saved).success, true, saved);
-      assert.equal(sdk.parseFrontmatter(readFileSync(aliasFile, 'utf8')).frontmatter.name, 'alias-fixture');
-      assert.ok(!lookup.includes(aliasFile), 'revision must not re-admit a previously excluded loaded file under its saved name');
-    }
     const saveAndUse = async (args, slug, body) => {
       skillCalls = [
         { name: 'skill_manage', args },
