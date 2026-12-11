@@ -1030,8 +1030,6 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 6. Authorized final sync drains registered Classic processes and retires the bound Chat writer in Classic handoff sessions before transfer. Unconfirmed release or timed-out drains do not certify ordinary final persistence or transcript readiness. Queued Hermes shutdown may consolidate a validated saved R2 snapshot without that confirmation. <!-- @impl: host/src/pi-web-runtime.ts::close --> <!-- @impl: host/src/pi-memory-shutdown.ts::shutdownPiMemoryOwners --> <!-- @impl: host/src/request-router.ts::createRequestHandler --> <!-- @test: host/__tests__/pi-memory-shutdown.test.js (REQ-MEM-035 AC6: bounded foreground owner shutdown) --> <!-- @test: host/__tests__/final-sync-endpoint.test.js (REQ-MEM-035 AC6: foreground shutdown before authoritative final sync) -->
 7. Advanced startup retires only the exact obsolete managed-adapter exclusion; default-mode behavior, other exclusions and unrelated packages and settings remain unchanged. <!-- @impl: entrypoint.sh::configure_pi_packages_and_review_inventory --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-MEM-035: Advanced startup removes the obsolete managed Hermes exclusion without changing user settings) --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-MEM-035: default startup preserves the managed Hermes exclusion and user settings) --> <!-- @test: host/__tests__/pi-settings-packages.test.js (REQ-MEM-035: Advanced startup removes only the exact managed absolute negative Hermes selector) -->
 
-8. Managed Hermes enables learned skills at foreground startup. Saved skills use one private library per bucket owner across repositories, discoverable through Pi and capability after startup or reload; they cannot shadow governed skills. Persistence follows [REQ-STOR-031](storage.md#req-stor-031-managed-resource-container-sync). <!-- @impl: entrypoint.sh::configure_pi_hermes_memory --> <!-- @impl: scripts/patch-pi-hermes-live-index.mjs::skillTool --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-035: learned skills saved in Classic are discoverable and editable from bound Pi Web in another directory) -->
-
 **Constraints:**
 - One stable workspace scope for facts, not one index per clone.
 - Missing or incompatible upstream code neither claims successful activation nor triggers runtime dependency installation.
@@ -1047,6 +1045,30 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 **Dependencies:** [REQ-MEM-004](#req-mem-004-vault-contents-synced-to-r2-across-sessions), [REQ-MEM-006](#req-mem-006-memory-available-only-in-pro-advanced-mode), [REQ-MEM-015](#req-mem-015-pi-extraction-transcript-visibility-and-child-session-guard), [REQ-STOR-005](storage.md#req-stor-005-graceful-shutdown-performs-final-sync)
 
 **Verification:** Automated: [pi-settings-packages.test.js](../../host/__tests__/pi-settings-packages.test.js), [pi-hermes-startup.test.js](../../host/__tests__/pi-hermes-startup.test.js), [pi-hermes-native.test.js](../../host/__tests__/pi-hermes-native.test.js), [pi-hermes-memory.test.js](../../host/__tests__/pi-hermes-memory.test.js), [pi-memory-shutdown.test.js](../../host/__tests__/pi-memory-shutdown.test.js), [final-sync-endpoint.test.js](../../host/__tests__/final-sync-endpoint.test.js), [agent-seed-core.test.js](../../host/__tests__/agent-seed-core.test.js)
+
+**Status:** Implemented
+
+---
+
+### REQ-MEM-047: Owner-wide Hermes skills
+
+**Intent:** Reuse learned procedures across the bucket owner's managed Pi sessions without exposing session facts or changing governed skills.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Managed Hermes enables skill management in admitted foreground sessions. Pi Web helpers do not claim it, including with admitted signed legacy adapters. <!-- @impl: entrypoint.sh::configure_pi_hermes_memory --> <!-- @impl: scripts/patch-pi-native-model-display.mjs::legacyHermesForeground --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-047: signed ${layout} leaves Pi Web helpers inert and enables foreground skill save and discovery) -->
+2. Both accepted create scopes save to the same private owner-wide library and return a global ID usable for updates from another repository. The tool discloses this sharing before a save. <!-- @impl: scripts/patch-pi-hermes-live-index.mjs::skillTool --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-047: learned skills saved in Classic are discoverable and editable from bound Pi Web in another directory) -->
+3. Pi and capability discover eligible learned skills on startup and reload. An existing same-name governed skill takes precedence. <!-- @impl: scripts/patch-pi-hermes-live-index.mjs::main --> <!-- @impl: preseed/agents/pi/extensions/capability.ts::capabilityExtension --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-047: learned skills saved in Classic are discoverable and editable from bound Pi Web in another directory) -->
+
+**Constraints:** Keep signed adapters, governed seeding and session fact isolation unchanged. No implicit legacy skill import.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-MEM-035](#req-mem-035-durable-pi-facts-with-disposable-local-search), [REQ-STOR-057](storage.md#req-stor-057-learned-skill-persistence)
+
+**Verification:** Automated: [pi-hermes-native.test.js](../../host/__tests__/pi-hermes-native.test.js), [pi-hermes-startup.test.js](../../host/__tests__/pi-hermes-startup.test.js)
 
 **Status:** Implemented
 
@@ -1090,7 +1112,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 2. Sync transfers the session’s Markdown unchanged, including a file cleared to empty. A verified default-encrypted empty object remains restorable in an SSE-C bucket. <!-- @impl: entrypoint.sh::transfer_pi_hermes_memory --> <!-- @impl: src/egress-controller.ts::EgressController --> <!-- @test: src/__tests__/egress-controller.test.ts (strict egress relays only verified zero-byte Hermes fallback reads) --> <!-- @impl: scripts/patch-rclone-bisync.py::patch --> <!-- @test: scripts/ci/rclone-hermes-empty_test.go (TestCodeflareHermesEmptyRead) --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (round-trips cleared Markdown without transferring Hermes transient files (${syncPolicyMode})) -->
 3. Failed or incomplete restore never creates replacement memory. An initialized store missing expected files is not treated as new. <!-- @impl: entrypoint.sh::prepare_pi_hermes_persistence --> <!-- @impl: entrypoint.sh::run_initial_r2_restore --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (REQ-MEM-041 AC3: refuses to reseed a partially restored initialized store) --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (REQ-MEM-041 AC3: failed restore (%s) blocks workspace startup) -->
 4. The new layout does not import, create, or rewrite legacy checkpoints. Checkpoint-only additions do not carry forward. <!-- @impl: entrypoint.sh::configure_pi_hermes_memory --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (REQ-MEM-041: uses real per-session Markdown and does not import or rewrite legacy checkpoints) -->
-5. Stock Hermes reads and writes only the owning session’s direct-layout Markdown. <!-- @impl: preseed/agents/pi/extensions/hermes-memory-runtime.ts::preparedLayout --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-035: AC1/AC5 real foreground review and correction persist facts without primary memory writes; helper stays read-isolated) -->
+5. Stock Hermes reads and writes only the owning session’s direct-layout fact Markdown; [learned skills](#req-mem-047-owner-wide-hermes-skills) have their own library. <!-- @impl: preseed/agents/pi/extensions/hermes-memory-runtime.ts::preparedLayout --> <!-- @test: host/__tests__/pi-hermes-native.test.js (REQ-MEM-035: AC1/AC5 real foreground review and correction persist facts without primary memory writes; helper stays read-isolated) -->
 6. A replacement container reopens a complete saved store directly once its previous writer is confirmed exited, even if that writer’s final sync failed. The only reseed of an existing store requires the exact merged-snapshot receipt in [REQ-MEM-044](#req-mem-044-consolidate-hermes-on-graceful-shutdown) AC5. <!-- @impl: entrypoint.sh::prepare_pi_hermes_persistence --> <!-- @impl: src/lib/hermes-retention.ts::HermesRetention --> <!-- @test: src/__tests__/lib/hermes-retention.test.ts (REQ-MEM-041 AC6: confirmed exit after failed final sync allows reopening) --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (round-trips cleared Markdown without transferring Hermes transient files (${syncPolicyMode})) --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-MEM-041 AC6: replacement preparation opens saved session Markdown without reseeding) -->
 7. A confirmed eviction permits reseeding the session from the masters when readmitted. Missing or failed restore is not eviction. <!-- @impl: src/lib/hermes-retention.ts::HermesRetention --> <!-- @impl: entrypoint.sh::configure_pi_hermes_memory --> <!-- @test: src/__tests__/lib/hermes-retention.test.ts (REQ-MEM-041 AC7: a confirmed evicted store can be admitted as new) --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-MEM-041 AC3: refused or incomplete existing restore never reads from masters or reuploads stale local files) --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (REQ-MEM-041 AC7: new admission on a warm home seeds current masters, not evicted memory) --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (REQ-MEM-041 AC7: interrupted warm retirement resumes without publishing old bytes) --> <!-- @test: host/__tests__/pi-hermes-startup.test.js (REQ-MEM-041 AC7: a later admission replaces an interrupted generation’s seed) -->
 
@@ -1284,7 +1306,7 @@ Persistence and derived-graph artifact identities are documented in [Vault](../.
 **Constraints:**
 - Recall is search-driven, not a promise of automatic recall or deterministic model obedience.
 - Do not enable historical backfill or standing instructions as a workaround.
-- Use public Pi lifecycle interfaces and retain Codeflare lifecycle qualification and shutdown receipts. The image patch changes live transcript indexing and its SQLite write coordination, not learning or durable memory behavior ([REQ-MEM-046](#req-mem-046-responsive-live-transcript-search)).
+- Use public Pi lifecycle interfaces and retain Codeflare lifecycle qualification and shutdown receipts. The image prepares [live transcript indexing](#req-mem-046-responsive-live-transcript-search) and [learned skills](#req-mem-047-owner-wide-hermes-skills) without changing fact recall or persistence.
 
 **Priority:** P1
 

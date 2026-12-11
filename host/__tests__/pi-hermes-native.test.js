@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -115,10 +115,20 @@ async function fixture(t) {
   const runtimeRoot = join(home, 'runtime');
   mkdirSync(join(runtimeRoot, 'sync'), { recursive: true });
   mkdirSync(join(home, 'tmp'));
-  const run = async scenario => {
+  const run = async (scenario, layout) => {
+    if (layout) {
+      const signed = layout === 'v196' ? 'legacy' : layout;
+      put(join(agent, 'extensions', adapter), readFileSync(join(repo, `host/__fixtures__/pi-hermes-curation-${signed}.ts.txt`)));
+      put(join(agent, 'extensions/memory-vault-helpers.ts'), readFileSync(join(warmExtensions, 'memory-vault-helpers.ts')));
+      const privateSdk = join(home, 'pi-sdk');
+      cpSync(join(deps, '@earendil-works/pi-coding-agent'), privateSdk, { recursive: true });
+      await child(process.execPath, [join(repo, 'scripts/patch-pi-native-model-display.mjs'), privateSdk]);
+    }
+    const persistence = layout ? 'legacy' : 'new';
     await child('bash', ['-c', `${prepare}\nconfigure_pi_hermes_memory`], { env: {
       PATH: process.env.PATH, USER_HOME: home, SESSION_MODE: 'advanced', SESSION_ID: sessionId,
-      CODEFLARE_RUNTIME_ROOT: runtimeRoot, CODEFLARE_HERMES_PERSISTENCE: 'new', PI_WARM_EXTENSIONS_DIR: warmExtensions,
+      CODEFLARE_RUNTIME_ROOT: runtimeRoot, CODEFLARE_HERMES_PERSISTENCE: persistence, PI_WARM_EXTENSIONS_DIR: warmExtensions,
+      ...(layout ? { REMOTE_CURATION_ACTIVE: 'true', CODEFLARE_HERMES_GENERATION: '1' } : {}),
     } });
     // Accelerate review and disable shutdown/compact flush in this fixture only.
     const configPath = join(agent, 'hermes-memory-config.json');
@@ -130,7 +140,7 @@ async function fixture(t) {
       // Direct-review qualification must not fall back to a live pi/npm binary.
       PATH: join(home, 'no-executables'), HOME: home, PI_CODING_AGENT_DIR: agent,
       XDG_CACHE_HOME: join(home, '.cache'), TMPDIR: join(home, 'tmp'), LANG: 'C.UTF-8',
-      SESSION_ID: sessionId, CODEFLARE_RUNTIME_ROOT: runtimeRoot, CODEFLARE_HERMES_PERSISTENCE: 'new',
+      SESSION_ID: sessionId, CODEFLARE_RUNTIME_ROOT: runtimeRoot, CODEFLARE_HERMES_PERSISTENCE: persistence,
     } });
     const report = stdout.split('\n').find(line => line.startsWith('HERMES_NATIVE_RESULT='));
     assert.ok(report, stdout);
@@ -193,19 +203,29 @@ test('REQ-MEM-035: managed default adapter loads the prepared Hermes TypeScript 
     assert.equal(result.ownerRegistered, true);
   });
 
-test('REQ-MEM-035: learned skills saved in Classic are discoverable and editable from bound Pi Web in another directory',
+test('REQ-MEM-047: learned skills saved in Classic are discoverable and editable from bound Pi Web in another directory',
   { timeout: 120000 }, async t => {
     const f = await fixture(t);
     put(join(f.agent, 'skills/governed-fixture/SKILL.md'), '---\nname: governed-fixture\ndescription: Governed procedure\n---\n# Governed\n');
     const legacy = join(f.agent, 'memory/skills/legacy-pilot.md');
     put(legacy, '# Keep this pilot file local\n');
     assert.equal((await f.run('skills-classic')).verified, true);
+    const root = join(f.agent, 'pi-hermes-memory/skills');
+    put(join(root, 'governed-fixture/SKILL.md'), '---\nname: governed-fixture\ndescription: Old learned procedure\n---\n# Duplicate\n');
     assert.equal((await f.run('skills-web')).verified, true);
     assert.equal(readFileSync(legacy, 'utf8'), '# Keep this pilot file local\n');
-    const root = join(f.agent, 'pi-hermes-memory/skills');
     assert.equal(existsSync(join(root, 'legacy-pilot/SKILL.md')), false);
     assert.match(readFileSync(join(f.agent, 'skills/governed-fixture/SKILL.md'), 'utf8'), /# Governed/);
   });
+
+for (const layout of ['v196', 'v197']) {
+  test(`REQ-MEM-047: signed ${layout} leaves Pi Web helpers inert and enables foreground skill save and discovery`,
+    { timeout: 120000 }, async t => {
+      const f = await fixture(t);
+      put(join(f.agent, 'skills/governed-fixture/SKILL.md'), '---\nname: governed-fixture\ndescription: Governed procedure\n---\n# Governed\n');
+      assert.equal((await f.run(`skills-${layout}`, layout)).verified, true);
+    });
+}
 
 test('REQ-MEM-046: the prepared foreground extension publishes transcript search during a session',
   { timeout: 120000 }, async t => {

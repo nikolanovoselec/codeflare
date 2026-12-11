@@ -766,7 +766,7 @@ restore_hermes() {
   return { home, remote, runtime, put, run, policyBytes };
 }
 
-describe('REQ-STOR-031: learned Hermes skills follow the managed resource policy', () => {
+describe('REQ-STOR-057: learned Hermes skills follow the managed resource policy', () => {
   const root = '.pi/agent/pi-hermes-memory/skills';
   const saved = `${root}/saved/SKILL.md`;
   const learned = `${root}/learned/SKILL.md`;
@@ -786,6 +786,9 @@ describe('REQ-STOR-031: learned Hermes skills follow the managed resource policy
         assert.equal(existsSync(join(fx.home, saved)), allowed, 'bootstrap restore honors policy');
         fx.put(fx.home, learned, '# New learned skill');
         for (const path of [temp, nested, conflict]) fx.put(fx.home, path, '# Not a canonical skill');
+        const listing = fx.run('compose_rclone_filters\nrclone lsf -R --files-only "${RCLONE_EFFECTIVE_FILTERS[@]}" "$USER_HOME"').stdout.split('\n');
+        assert.equal(listing.includes(learned), allowed);
+        assert.ok(!listing.includes(conflict), 'transfer filter rejects conflict files before cleanup');
         fx.run('bisync_with_r2 ""');
         assert.equal(existsSync(join(fx.remote, learned)), allowed, 'ordinary upload honors policy');
         for (const path of [temp, nested, conflict]) assert.equal(existsSync(join(fx.remote, path)), false, path);

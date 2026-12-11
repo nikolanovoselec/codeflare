@@ -48,13 +48,15 @@ const Database = requireStock('better-sqlite3');
 const native = new Database(':memory:');
 assert.equal(native.prepare('SELECT 6 * 7 AS answer').get().answer, 42);
 native.close();
-const sdk = await import(pathToFileURL(join(deps, '@earendil-works/pi-coding-agent/dist/index.js')).href);
+const legacySkills = scenario === 'skills-v196' || scenario === 'skills-v197';
+const sdkRoot = legacySkills ? join(home, 'pi-sdk') : join(deps, '@earendil-works/pi-coding-agent');
+const sdk = await import(pathToFileURL(join(sdkRoot, 'dist/index.js')).href);
 sdk.initTheme();
 const { default: stock } = await import(pathToFileURL(join(home, 'stock.mjs')).href);
 const { attachHermesMemoryToForeground } = await importPiExtension('hermes-memory-runtime');
 const registry = {}, errors = [], requests = [], sessions = [], primaryMemoryWrites = [], notifications = [];
 const liveIndex = scenario === 'live-index' || scenario === 'web-live-index';
-const skills = scenario === 'skills-classic' || scenario === 'skills-web';
+const skills = scenario.startsWith('skills-');
 let sequence = 0, reviewSaved = false, correctionSaved = false;
 let contextPhase = 'ordinary', contextReply = 0;
 let childMode = false;
@@ -149,7 +151,9 @@ function assertNoSizeWarnings() {
 async function start({ parentSession, context = false, managed = false, web = false,
   sessionCwd = managed ? join(cwd, 'unrelated-clone') : cwd } = {}) {
   let loader, queryResult;
-  const additionalExtensionPaths = managed ? [join(repo, 'preseed/agents/pi/extensions/hermes-memory-runtime.ts')] : [];
+  const additionalExtensionPaths = managed ? [legacySkills
+    ? join(agentDir, 'extensions/hermes-memory-runtime.ts')
+    : join(repo, 'preseed/agents/pi/extensions/hermes-memory-runtime.ts')] : [];
   if (skills) additionalExtensionPaths.push(join(repo, 'preseed/agents/pi/extensions/capability.ts'));
   if (context) {
     const compactRoot = join(deps, 'pi-smart-compact');
@@ -159,7 +163,7 @@ async function start({ parentSession, context = false, managed = false, web = fa
   }
   const settingsManager = sdk.SettingsManager.inMemory({ packages: [], cacheWarming: 'off',
     compaction: { enabled: context, reserveTokens: 256, keepRecentTokens: 256 }, retry: { enabled: false } });
-  loader = new sdk.DefaultResourceLoader({ cwd: sessionCwd, agentDir, settingsManager, noExtensions: true, noSkills: true,
+  loader = new sdk.DefaultResourceLoader({ cwd: sessionCwd, agentDir, settingsManager, noExtensions: true, noSkills: !skills,
     noPromptTemplates: true, noThemes: true, noContextFiles: true,
     additionalExtensionPaths,
     extensionFactories: [...(managed ? [] : [async pi => {
@@ -290,30 +294,39 @@ async function verifySearch(f, { corrected = false } = {}) {
 
 async function run() {
   if (skills) {
-    if (scenario === 'skills-web') {
+    const web = scenario !== 'skills-classic';
+    if (web) {
       process.env.CODEFLARE_PI_WEB_DAEMON = '1';
       const helper = await start({ managed: true, web: true, parentSession: join(agentDir, 'sessions/root.jsonl') });
       assert.ok(!helper.session.getActiveToolNames().includes('skill_manage'));
     }
-    const web = scenario === 'skills-web';
     const f = await start({ managed: true, web, ...(web ? { sessionCwd: cwd } : {}) });
     assert.ok(f.session.getActiveToolNames().includes('skill_manage'), 'managed foreground exposes native skill management');
     const root = join(agentDir, 'pi-hermes-memory/skills');
     const name = 'calibration-ledger';
     const id = `global:${name}`;
     const path = join(root, name, 'SKILL.md');
-    if (!web) {
+    if (!web || legacySkills) {
       const args = { action: 'create', description: 'Verify the calibration ledger.', scope: 'project', content: '# Check the calibration ledger' };
       await f.mutate('skill_manage', { ...args, name: 'governed-fixture' }, false);
       assert.equal(existsSync(join(root, 'governed-fixture/SKILL.md')), false);
       const created = await f.mutate('skill_manage', { ...args, name });
       assert.equal(created.details.skillId, id);
       assert.equal(created.details.scope, 'global');
-    } else {
+    }
+    if (web) {
+      if (legacySkills) await f.session.reload(); // Discover the just-saved file in the same foreground.
       await promptText(f, 'Readiness for the calibration ledger procedure.');
       const found = await f.mutate('capability', { query: `skill:${name}` });
       assert.equal(found.details.recommended?.filePath, path);
       await f.mutate('skill_manage', { action: 'update', skill_id: id, content: '# Verify the updated calibration ledger' });
+      if (!legacySkills) {
+        await f.session.reload();
+        await promptText(f, 'Check skill discovery after reload.');
+        const governed = await f.mutate('capability', { query: 'skill:governed-fixture' });
+        assert.equal(governed.details.recommended?.filePath, join(agentDir, 'skills/governed-fixture/SKILL.md'));
+        assert.equal((await f.mutate('capability', { query: `skill:${name}` })).details.recommended?.filePath, path);
+      }
     }
     assert.match(readFileSync(path, 'utf8'), web ? /updated calibration ledger/ : /Check the calibration ledger/);
     assert.equal(existsSync(join(workspaceMemoryDir, 'skills', name, 'SKILL.md')), false);

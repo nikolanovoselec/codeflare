@@ -15,6 +15,7 @@ const reviewed = {
   'src/store/session-search.ts': 'd3ca27865a52ffbf287f48daa82a8d33fdb940458c12dd33211a3740f3e89f8b',
   'src/store/sqlite-memory-store.ts': 'bb8ebc23e6f415b9a9ab46c8efce13e7d259c95d664f5f95bef54d5ce2832476',
   'src/tools/skill-tool.ts': '7c7fe5ca6ef9d1ee2d097a4e300bb1cea7f776e2330495d2dfd9bc91d1f36cf6',
+  'src/constants.ts': '1eb169eedab4b0c5dec6729b85f3c6b02fe1d7fa441b3588849eca7ed83d07d1',
 };
 const files = {};
 for (const [file, hash] of Object.entries(reviewed)) {
@@ -130,9 +131,24 @@ main = change(main, `    refreshSkillProjectContext(ctx.cwd);
   if (config.skillsEnabled) {
     pi.on("resources_discover", () => ({ skillPaths: [skillStore.getGlobalSkillsDir()] }));
   }`);
-const skillTool = change(files['src/tools/skill-tool.ts'],
+let skillTool = change(files['src/tools/skill-tool.ts'],
   'result = await store.create(name, description, createBodyResult.body, scope);',
   'result = await store.create(name, description, createBodyResult.body, "global");');
+skillTool = change(skillTool, "Required for create. Use 'global' for portable procedures and 'project' for repo-specific workflows.",
+  "Required for create. Both 'global' and 'project' save to the same owner-wide library.");
+skillTool = change(skillTool, "Scope is required on create: choose scope='global' for transferable procedures and scope='project' when the workflow depends on this repo's paths, scripts, conventions, or deploy steps.",
+  "Scope is required on create. Both inputs save owner-wide; describe repository applicability in the skill description.");
+skillTool = change(skillTool, " or 'project:my-repo:release-app'", '');
+let skillGuidance = change(files['src/constants.ts'],
+  `Always pass scope explicitly on create: scope="global" for portable procedures, scope="project" for workflows tied to this repo's paths, scripts, architecture, deploy steps, or conventions.`,
+  'Pass scope explicitly when creating a skill. Both inputs save to the same owner-wide library; use the description to identify relevant repositories.');
+skillGuidance = change(skillGuidance, 'On create, scope is required: global for transferable workflows, project for repo-specific ones.',
+  'On create, scope is required. Both inputs save to the same owner-wide library.');
+skillGuidance = change(skillGuidance, "When creating a skill, scope is required: use global for portable workflows and project for procedures tied to this repo's paths, scripts, architecture, deploy steps, or conventions.",
+  'When creating a skill, scope is required. Both inputs save to the same owner-wide library.');
+skillGuidance = change(skillGuidance, `- 'global': transferable procedures that can be reused across repositories. Written to ~/.pi/agent/pi-hermes-memory/skills/<slug>/SKILL.md, this extension's own directory, kept separate from skills the user installed themselves. Pi also loads its own ~/.pi/agent/skills/ first, so a name already used there is rejected rather than silently shadowed.
+- 'project': procedures tied to this repo's paths, scripts, architecture, deploy flow, or conventions. Written to ~/.pi/agent/projects-memory/<project>/skills/<slug>/SKILL.md.`,
+  `- 'global' and 'project': both write to ~/.pi/agent/pi-hermes-memory/skills/<slug>/SKILL.md, shared by the same bucket owner's sessions across repositories when policy permits. Pi's governed skills take precedence; a name already used there is rejected. Describe repository applicability in the skill's description.`);
 const parser = change(files['src/store/session-parser.ts'],
   "  const content = readUtf8WithoutBom(filePath);\n  const lines = content.split('\\n').filter(line => line.trim());",
   "  return parseSessionText(readUtf8WithoutBom(filePath));\n}\n\nexport function parseSessionText(content: string): ParsedSession | null {\n  const lines = stripLeadingBom(content).split('\\n').filter(line => line.trim());");
@@ -189,4 +205,5 @@ writeFileSync(join(pkg, 'src/store/session-indexer.ts'), indexer);
 writeFileSync(join(pkg, 'src/store/session-search.ts'), search);
 writeFileSync(join(pkg, 'src/store/sqlite-memory-store.ts'), memoryStore);
 writeFileSync(join(pkg, 'src/tools/skill-tool.ts'), skillTool);
+writeFileSync(join(pkg, 'src/constants.ts'), skillGuidance);
 console.log('Prepared Hermes live transcript index worker and owner-wide skills (0.11.0)');
