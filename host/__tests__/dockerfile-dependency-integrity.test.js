@@ -207,6 +207,21 @@ describe('REQ-OPS-033: build dependencies have committed integrity', () => {
       'the six reviewed devalue serialization advisories are fixed from 5.9.3');
   });
 
+  it('REQ-OPS-054: keeps every Landing and Pi css-what resolution above the advisory floor', () => {
+    for (const [name, manifest, lockfile] of [
+      ['Landing', readJson('landing/package.json'), landingLock],
+      ['Pi preseed', piPackage, piLock],
+    ]) {
+      const pin = manifest.overrides?.['css-what'];
+      assert.ok(/^\d+\.\d+\.\d+$/.test(pin) && atLeast(pin, '8.1.0'),
+        `${name} must pin css-what to a patched version: ${pin}`);
+      const versions = versionsOf(lockfile, 'css-what');
+      assert.ok(versions.length > 0, `${name} must retain its CSS selector parser`);
+      assert.ok(versions.every(version => version === pin),
+        `${name} must resolve css-what ${pin} in every path: ${versions.join(', ')}`);
+    }
+  });
+
   it('REQ-OPS-054: excludes the indexed source-map section-offset advisory range', () => {
     // Intentional committed-artifact security-floor contract, including dev dependencies.
     assert.ok(versionsOf(rootLock, 'source-map-js').length > 0);
