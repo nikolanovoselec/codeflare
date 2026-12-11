@@ -491,8 +491,11 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
         git('check-ref-format', target);
         const head = git('rev-parse', '--verify', `${source}^{commit}`).trim();
         if (!gitOid.test(head)) return dedicated;
+        let handoverEnabled: boolean;
         try {
-          if (typeof JSON.parse(git('show', `${head}:transcript/config.json`))?.enabled !== 'boolean') throw new Error('invalid decision');
+          const decision = JSON.parse(git('show', `${head}:transcript/config.json`));
+          if (typeof decision?.enabled !== 'boolean') throw new Error('invalid decision');
+          handoverEnabled = decision.enabled;
         } catch {
           return `${handoverWorkflow} Use ask_user_question with No first and commit the repository's decision in transcript/config.json on the outgoing branch. Push consent does not include transcript consent.`;
         }
@@ -567,9 +570,9 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
               || !/^[\w.-]+\.jsonl$/.test(name) || !matchesPersistedTranscript(repo, file, blob, size)) {
             return 'Managed push refused: outgoing history does not contain only the current native transcript at its original name and within the size limit.';
           }
-          const choice = await ctx.ui.select?.(`Publish transcript ${name} (${blob.slice(0, 12)}) to ${url} ${target}?`,
-            ['No', 'Yes'], { timeout: 300_000, signal: ctx.signal });
-          if (choice !== 'Yes' || ctx.signal?.aborted || manager.getSessionFile?.() !== file || manager.getSessionId?.() !== id
+          const authorized = handoverEnabled || await ctx.ui.select?.(`Publish transcript ${name} (${blob.slice(0, 12)}) to ${url} ${target}?`,
+            ['No', 'Yes'], { timeout: 300_000, signal: ctx.signal }) === 'Yes';
+          if (!authorized || ctx.signal?.aborted || manager.getSessionFile?.() !== file || manager.getSessionId?.() !== id
               || !matchesPersistedTranscript(repo, file, blob, size)
               || endpoint() !== url
               || git('rev-parse', '--verify', `${source}^{commit}`).trim() !== head || readTarget() !== tip) {

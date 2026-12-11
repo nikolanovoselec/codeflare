@@ -232,6 +232,24 @@ exec '${gitBin}' "\${args[@]}"
   assert.ok(approved.command.includes('--force-with-lease=refs/heads/main:' + before));
   run(approved.command);
   assert.equal(git(remote, 'show', `refs/heads/main:transcript/${name}`), bytes);
+  assert.deepEqual(JSON.parse(git(remote, 'show', 'refs/heads/main:transcript/config.json')), { enabled: false });
+
+  writeFileSync(config, '{"enabled":true}');
+  git(repo, 'add', '--', 'transcript/config.json');
+  commit('enable handover');
+  ctx.ui.select = async () => assert.fail('An enabled repository must not prompt to publish');
+  for (const id of ['first', 'second']) {
+    appendFileSync(active, JSON.stringify({ type: 'message', id }) + '\n');
+    const current = readFileSync(active);
+    writeFileSync(join(repo, 'transcript', name), current);
+    git(repo, 'add', '--', `transcript/${name}`);
+    commit(`update transcript ${id}`);
+    const automatic = await admission('git push origin HEAD:refs/heads/main', repo);
+    assert.equal(automatic.result?.block, undefined, automatic.result?.reason);
+    run(automatic.command);
+    assert.equal(git(remote, 'show', `refs/heads/main:transcript/${name}`), current.toString());
+  }
+  assert.deepEqual(JSON.parse(git(remote, 'show', 'refs/heads/main:transcript/config.json')), { enabled: true });
 });
 
 const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };

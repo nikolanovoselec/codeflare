@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-11: Publish enabled transcript handovers automatically
+
+- [Managed Pi handover](agents.md#req-agent-330-git-handover-for-advanced-pi-sessions) includes the eligible transcript on every authorized push when enabled for the repository, without a second upload prompt. One-time inclusion with handover disabled and consent to replace a local transcript are unchanged.
+
 ## 2026-12-10: Refine live Vibe questionnaires and Events
 
 - [Live questionnaires](agents.md#req-agent-327-vibe-active-questionnaire-input) emphasize the question, distinguish choices, and place the timer on the left. Custom answers retain read-only choices, and [answered choice cards](agents.md#req-agent-297-readable-chat-overlays) disappear immediately.
