@@ -134,7 +134,7 @@ Record each hosted outcome separately, including each Goal no-op reason, each ca
 
 [REQ-OPS-034](../../sdd/spec/operations.md#req-ops-034-github-release-signing-eligibility) and [REQ-OPS-035](../../sdd/spec/operations.md#req-ops-035-keyless-signed-release-artifacts) govern the four assets: deterministic `codeflare-vMAJOR.MINOR.PATCH.tar.gz`, `SHA256SUMS`, and one `.sigstore.json` bundle per file. `scripts/ci/sign-release.sh` validates source, builds, signs and uploads; drafts, malformed tags and commits not reachable from main fail. Recovery runs only from main and accepts an existing tag without creating/retargeting releases.
 
-GitHub OIDC supplies a short-lived Cosign certificate; no stored signing key/password is required. Independent artifact attestations bind archive/checksum to repository/workflow/source. Source signatures do not replace deployment image provenance. <!-- @impl: .github/workflows/sign-release.yml::sign -->
+GitHub OIDC supplies a short-lived Cosign certificate; no stored signing key/password is required. Cosign uses Sigstore’s TUF-backed Rekor v2 signing configuration with a timestamp authority. Independent artifact attestations bind archive/checksum to repository/workflow/source. Source signatures do not replace deployment image provenance. <!-- @impl: .github/workflows/sign-release.yml::sign -->
 
 After downloading all four assets, set `TAG` to the release's leading-v tag:
 
