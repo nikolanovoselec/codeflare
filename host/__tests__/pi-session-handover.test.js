@@ -10,6 +10,8 @@ import { createPiWebHandoff } from '../src/pi-web-handoff.ts';
 
 const { createHandoverBaseline, decideTranscriptHandover, confirmTranscriptHandover, readCloneHandover, buildImportedTranscript, findLocalHandover, prepareHandoverTarget, snapshotHandoverTarget, resumeAfterNativeTeardown } = await importPiExtension('session-handover');
 const { default: registerCodeflarePi } = await importPiExtension('codeflare-pi');
+const { shellInvocations, resolveShellInvocationRepo } = await importPiExtension('active-repo-memory');
+const { classifyReviewBoundaryCommand } = await importPiExtension('review-helpers');
 
 test('REQ-AGENT-330: a managed first push waits for a committed handover decision', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'pi-handover-push-'));
@@ -44,6 +46,7 @@ test('REQ-AGENT-330: a managed first push waits for a committed handover decisio
   const gitBin = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
   const defaultHook = join(repo, '.git/hooks/pre-push');
   const lateHook = join(dir, 'install-hook-on-read');
+  const lateTip = join(dir, 'move-ref-on-push');
   writeFileSync(join(bin, 'git'), `#!/bin/bash
 args=("$@")
 transport=0
@@ -56,6 +59,9 @@ for i in "\${!args[@]}"; do
     '${endpoint}')
       if [ "$transport" = ls-remote ] && [ -f '${lateHook}' ]; then
         mv -- '${lateHook}' '${defaultHook}' || exit 1
+      fi
+      if [ "$transport" = push ] && [ -f '${lateTip}' ]; then
+        '${gitBin}' --git-dir='${remote}' update-ref refs/heads/main "$(cat '${lateTip}')" || exit 1
       fi
       args[i]='${remote}' ;;
     https://*) exit 1 ;;
@@ -116,6 +122,7 @@ exec '${gitBin}' "\${args[@]}"
   writeFileSync(join(repo, 'transcript/synthetic.jsonl'), 'synthetic transcript');
   git(repo, 'add', '--', 'transcript');
   commit('add unauthorized synthetic history');
+  git(repo, 'branch', 'removed-transcript');
   git(repo, 'rm', '--', 'transcript/synthetic.jsonl');
   commit('remove synthetic file from tip');
   assert.equal((await check('git push origin HEAD:main', repo))?.block, true);
@@ -170,6 +177,14 @@ exec '${gitBin}' "\${args[@]}"
   rmSync(defaultHook);
   const initial = await admission('git -C project push origin HEAD:main');
   assert.equal(initial.result?.block, undefined);
+  const reviewPush = command => shellInvocations({ toolName: 'bash', input: { command } }, dir)
+    .find(invocation => classifyReviewBoundaryCommand(invocation.command).event === 'push');
+  const managedInvocation = reviewPush(initial.command);
+  assert.ok(managedInvocation);
+  assert.equal(resolveShellInvocationRepo(managedInvocation), repo, 'review resolves the checkout after managed push rewrites the command');
+  const arbitraryWrapper = reviewPush(`UNVERIFIED=1 git -C '${repo}' push origin HEAD:main`);
+  assert.ok(arbitraryWrapper);
+  assert.equal(resolveShellInvocationRepo(arbitraryWrapper), undefined);
   assert.match(initial.command, /--force-with-lease=refs\/heads\/main:/, 'an absent remote ref is an explicit precondition');
   assert.ok(initial.command.includes(git(repo, 'rev-parse', 'HEAD').trim() + ':refs/heads/main'));
   const source = git(repo, 'rev-parse', 'HEAD').trim();
@@ -196,6 +211,34 @@ exec '${gitBin}' "\${args[@]}"
   git(repo, 'branch', 'older-policy', source);
   assert.equal((await check('git -C project push origin older-policy:main'))?.block, true);
   assert.equal(git(remote, 'rev-parse', 'refs/heads/main').trim(), advancedTip);
+  const rewrite = 'git -C project push origin older-policy:refs/heads/main';
+  const lease = `--force-with-lease=refs/heads/main:${advancedTip}`;
+  for (const option of ['--force-with-lease', `--force-with-lease=refs/heads/main:${source}`,
+    `--force-with-lease=refs/heads/other:${advancedTip}`, `${lease} ${lease}`]) {
+    assert.equal((await check(`${rewrite} ${option}`))?.block, true);
+  }
+  assert.equal((await check(`git -C project push ${lease} origin main:refs/heads/main`))?.block, true,
+    'an exact lease does not authorize an old transcript blob in rewritten history');
+  assert.notEqual((await check(`${rewrite} ${lease}`))?.block, true);
+  const approvedRewrite = await admission(`${rewrite} --force`);
+  assert.notEqual(approvedRewrite.result?.block, true);
+  git(remote, 'update-ref', 'refs/heads/main', source);
+  assert.throws(() => run(approvedRewrite.command), /destination ref changed/);
+  git(remote, 'update-ref', 'refs/heads/main', advancedTip);
+  git(repo, 'push', remote, 'main:refs/heads/concurrent-writer');
+  const interveningTip = git(remote, 'rev-parse', 'refs/heads/concurrent-writer').trim();
+  writeFileSync(lateTip, interveningTip);
+  assert.throws(() => run(approvedRewrite.command), error => error.status !== 0 && /stale info/.test(String(error.stdout)));
+  rmSync(lateTip);
+  assert.equal(git(remote, 'rev-parse', 'refs/heads/main').trim(), interveningTip);
+  const restore = await admission('git -C project push --force origin removed-transcript:refs/heads/main');
+  assert.equal(restore.result?.block, true, 'rewinding must not restore a removed transcript without authorization');
+  assert.equal(git(remote, 'rev-parse', 'refs/heads/main').trim(), interveningTip);
+  assert.equal(git(remote, 'ls-tree', '-r', '--name-only', 'refs/heads/main', '--', 'transcript'), 'transcript/config.json\n');
+  git(remote, 'update-ref', 'refs/heads/main', advancedTip);
+  run(approvedRewrite.command);
+  assert.equal(git(remote, 'rev-parse', 'refs/heads/main').trim(), source);
+  git(remote, 'update-ref', 'refs/heads/main', advancedTip);
   // Use a different fast-forward source so Git cannot treat this as up to date.
   commitEmpty();
   const audited = await admission('git -C project push origin HEAD:main');
