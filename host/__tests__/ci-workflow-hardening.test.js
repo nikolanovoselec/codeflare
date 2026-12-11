@@ -3,9 +3,10 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, matchesGlob } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { parse as parseYaml } from 'yaml';
 import { CHANGED_COVERAGE_LIMITS, evaluateChangedLineCoverage } from '../../scripts/ci/check-coverage-result.mjs';
 import { listFrontendTests, selectFrontendGroup } from '../../scripts/ci/select-weighted-frontend-tests.mjs';
@@ -86,7 +87,7 @@ describe('deployment workflow safety', () => {
     ]);
     assert.deepEqual(setup.steps.map((candidate) => candidate.name ?? candidate.uses), [
       'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
-      'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
+      'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce',
       'Resolve target',
       'Smoke test',
     ]);
@@ -126,6 +127,109 @@ describe('PR lane selection', () => {
 
     const merge = prChecks.jobs['coverage-frontend'].steps.find((candidate) => candidate.uses === '$/.github/actions/merge-coverage');
     assert.equal(merge.with['expected-shards'], '3');
+  });
+
+  it('routes one Chromium smoke to Node-rest on overlap and services on Pi-only runs', () => {
+    const browserSmoke = /\bnode\s+scripts\/ci\/smoke-pi-web-system-rows\.mjs\b/;
+    const filterStep = prChecks.jobs.changes.steps.find(candidate => candidate.id === 'filter');
+    const filters = parseYaml(filterStep.with.filters);
+    const actionOnly = '.github/actions/prepare-pi-web/action.yml';
+    const selects = lane => filters[lane].flat(Infinity).some(pattern => matchesGlob(actionOnly, pattern));
+    for (const [full, backend, pi, expected, label] of [
+      [true, false, false, ['backend-node-tests/rest']],
+      [false, true, true, ['backend-node-tests/rest']],
+      [false, false, true, ['pi-web/services']],
+      [false, true, false, []],
+      [false, false, false, []],
+      [false, selects('backend'), selects('pi'), ['backend-node-tests/rest'], actionOnly],
+    ]) {
+      const needs = { changes: { outputs: { full: String(full), backend: String(backend), pi: String(pi) } } };
+      const selected = [];
+      for (const [id, job] of Object.entries(prChecks.jobs)) {
+        const commands = (job.steps ?? []).filter(candidate => browserSmoke.test(candidate.run ?? ''));
+        if (!commands.length || !runInNewContext(job.if, { needs }, { timeout: 100 })) continue;
+        const matrix = job.strategy.matrix;
+        const legs = matrix.include ?? matrix.lane.map(lane => ({ lane }));
+        for (const leg of legs) {
+          for (const command of commands) {
+            if (runInNewContext(command.if, { needs, matrix: leg }, { timeout: 100 })) {
+              selected.push(`${id}/${leg.slug ?? leg.lane}`);
+            }
+          }
+        }
+      }
+      assert.deepEqual(selected, expected, label ?? JSON.stringify({ full, backend, pi }));
+      if (label === actionOnly) {
+        const piWeb = prChecks.jobs['pi-web'];
+        assert.ok(runInNewContext(piWeb.if, { needs }, { timeout: 100 }));
+        const lane = piWeb.strategy.matrix.lane.find(value => value === 'services');
+        assert.ok(lane, 'Pi Web qualification includes services');
+        const prepare = step(piWeb, 'Prepare locked Pi Web artifacts');
+        const evaluate = expression => runInNewContext(
+          expression.trim().replace(/^\$\{\{\s*(.*?)\s*\}\}$/s, '$1'), { needs, matrix: { lane } }, { timeout: 100 });
+        assert.ok(evaluate(prepare.if ?? 'true'), 'services runs preparation');
+        assert.equal(String(evaluate(prepare.with['qualify-candidate'])), 'true', 'services qualifies the candidate');
+      }
+    }
+  });
+
+  it('preserves failed artifacts and removes only duplicated coverage from a passed report', () => {
+    const suite = parseYaml(readFileSync(join(ROOT, '.github/actions/vitest-suite/action.yml'), 'utf8'));
+    const { steps } = suite.runs;
+    const run = steps.find(candidate => candidate.name?.startsWith('Run suite ('));
+    const compact = steps.find(candidate => candidate.name === 'Remove duplicated coverage from the passed report');
+    const upload = steps.find(candidate => candidate.id === 'upload');
+    assert.ok(run && compact && upload && steps.indexOf(run) < steps.indexOf(compact) && steps.indexOf(compact) < steps.indexOf(upload));
+    // The suite step must return the gate result; a failed step still uploads diagnostics.
+    assert.ok(run['continue-on-error'] === undefined || run['continue-on-error'] === false);
+    assert.match(run.run.trimEnd(), /\nnode "\$GITHUB_WORKSPACE\/scripts\/ci\/check-vitest-report\.mjs" \\\n\s*"\$status" "\$RUNNER_TEMP\/\$\{NAME\}\.json" "\$RUNNER_TEMP\/\$\{NAME\}\.log" "\$TOLERATE"$/);
+    assert.equal(compact.if, "inputs.coverage == 'true'");
+    assert.equal(upload.if, 'always()');
+    assert.equal(upload.with.name, '${{ inputs.artifact-name }}');
+    const artifactBase = '${{ runner.temp }}/${{ inputs.artifact-name }}';
+    for (const suffix of ['.json', '.log', '-coverage']) {
+      assert.ok(upload.with.path.split('\n').includes(`${artifactBase}${suffix}`));
+    }
+
+    const directory = mkdtempSync(join(tmpdir(), 'ci-suite-report-'));
+    try {
+      const name = 'frontend-shard-1';
+      const report = join(directory, `${name}.json`);
+      const log = join(directory, `${name}.log`);
+      const coverageDir = join(directory, `${name}-coverage`);
+      mkdirSync(coverageDir);
+      const coverageFile = join(coverageDir, 'coverage-final.json');
+      const coverageMap = { '/src/a.ts': { s: { 0: 1 } } };
+      for (const [passed, stored] of [[true, null], [true, { '/src/a.ts': { s: { 0: 2 } } }], [true, coverageMap], [false, coverageMap]]) {
+        const status = passed ? 'passed' : 'failed';
+        const outcomes = {
+          numTotalTests: 1, numFailedTests: Number(!passed), numFailedTestSuites: Number(!passed),
+          numPendingTests: 0, numTodoTests: 0,
+          testResults: [{ name: 'tests/a.test.ts', status, assertionResults: [{ status }] }],
+        };
+        const original = JSON.stringify({ ...outcomes, coverageMap }, null, 2);
+        writeFileSync(report, original);
+        const diagnostics = `suite ${status}\n`;
+        writeFileSync(log, diagnostics);
+        if (stored) writeFileSync(coverageFile, JSON.stringify(stored));
+        const gate = spawnSync(process.execPath, [join(ROOT, 'scripts/ci/check-vitest-report.mjs'),
+          passed ? '0' : '1', report, log, 'false'], { encoding: 'utf8' });
+        assert.equal(gate.status, passed ? 0 : 1, gate.stderr);
+        if (gate.status === 0) {
+          const result = spawnSync('bash', ['-e', '-c', compact.run], {
+            env: { ...process.env, NAME: name, RUNNER_TEMP: directory }, encoding: 'utf8',
+          });
+          assert.equal(result.status, 0, result.stderr);
+        }
+        const uploadedReport = readFileSync(report, 'utf8');
+        if (passed && stored === coverageMap) assert.deepEqual(JSON.parse(uploadedReport), outcomes);
+        else assert.equal(uploadedReport, original);
+        assert.equal(readFileSync(log, 'utf8'), diagnostics);
+        if (stored) assert.equal(readFileSync(coverageFile, 'utf8'), JSON.stringify(stored));
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
 

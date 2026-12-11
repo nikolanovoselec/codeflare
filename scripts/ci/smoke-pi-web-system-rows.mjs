@@ -1,13 +1,15 @@
 // CI-only browser coverage of the pinned renderer; no real session or model.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Script } from 'node:vm';
+import { patchQuestionnaireTimeout } from '../patch-rpiv-question-timeout.mjs';
 
 const client = new URL('../../image/pi-web/node_modules/@jmfederico/pi-web/dist/client/', import.meta.url);
 const chromePlugin = new URL('../../image/pi-web/codeflare-chrome/browser/', import.meta.url);
@@ -28,6 +30,84 @@ const workspaceCss = await Promise.all(['layout', 'header', 'animations', 'pi-we
 const assets = await readdir(new URL('assets/', client));
 const mains = assets.filter(name => /^main-[\w-]+\.js$/.test(name));
 assert.equal(mains.length, 1, 'expected one pinned stock client entry');
+
+// Use the pinned extension plus the real patched daemon store so the browser
+// sees the same title, presentation metadata, options and ISO deadline as Vibe.
+const { PendingExtensionDialogStore } = await import(new URL('../server/sessions/pendingExtensionDialogStore.js', client));
+const questionnaireStore = new PendingExtensionDialogStore();
+const questionnaireSession = 'questionnaire-fixture';
+const firstLabel = 'Weiter — jetzt (recommended)';
+const previewText = 'Authored [preview] (Recommended) stays.';
+const localizedSuffix = 'Gib deine Antwort ein:';
+const multiInstruction = 'Gib die Nummern ein.';
+async function produceQuestionnaireDialogs() {
+  const directory = await mkdtemp(join(tmpdir(), 'pi-web-questionnaire-producer-'));
+  const previous = process.env.CODEFLARE_PI_WEB_DAEMON;
+  try {
+    await cp(new URL('../../preseed/agents/pi/node_modules/@juicesharp/rpiv-ask-user-question/', import.meta.url), directory, { recursive: true });
+    patchQuestionnaireTimeout(directory);
+    // Substitute translations, not the producer or its locale bridge.
+    const translations = join(directory, 'node_modules/@juicesharp/rpiv-i18n');
+    await mkdir(translations, { recursive: true });
+    await writeFile(join(translations, 'package.json'), '{"main":"index.mjs"}');
+    await writeFile(join(translations, 'index.mjs'), 'const translations = ' + JSON.stringify({
+      'rpc.custom_answer_title': localizedSuffix,
+      'rpc.multi_instructions': multiInstruction,
+      'sentinel.other': 'Eigene Antwort',
+    }) + '; export const scope = () => (key, fallback) => translations[key] ?? fallback;');
+    const { runRpcQuestionnaire } = await import(pathToFileURL(join(directory, 'rpc-fallback.ts')).href);
+    const { withQuestionnaireDeadline } = await import(pathToFileURL(join(directory, 'codeflare-question-timeout.mjs')).href);
+    const question = { question: '[Draft] Wähle einen Namen.', options: [
+      { label: firstLabel, description: 'Keep [draft] (private).', preview: previewText },
+      { label: 'Anders', description: 'Try another name.\n\nUse a short name.' },
+    ] };
+    const dialogs = {};
+    const open = (id, kind, title, fields, { timeout }) => (dialogs[id] = questionnaireStore.open({
+      sessionId: questionnaireSession, kind, title, ...fields, timeoutMs: timeout, runScoped: true,
+    }));
+    process.env.CODEFLARE_PI_WEB_DAEMON = '1';
+    const run = (question, ui) => withQuestionnaireDeadline({ questions: [question] }, undefined, async deadline => ({
+      details: await runRpcQuestionnaire(deadline.dialogs(ui), { questions: [question] }),
+    }));
+    const { details } = await run({ ...question, header: 'Name' }, {
+      select: (title, options, timeout) => open('select', 'select', title, { options }, timeout).options[0],
+    });
+    assert.equal(details.answers[0].answer, firstLabel);
+    assert.equal(details.answers[0].preview, previewText);
+    const input = id => (title, placeholder, timeout) => {
+      open(id, 'input', title, { placeholder }, timeout);
+      return id === 'multi' ? '1' : 'custom';
+    };
+    await run(question, { select: (_title, options) => options.at(-1), input: input('custom') });
+    assert.ok(dialogs.custom.title.endsWith(localizedSuffix));
+    const multi = await run({ ...question, multiSelect: true }, { input: input('multi') });
+    assert.ok(dialogs.multi.title.endsWith(multiInstruction));
+    assert.deepEqual(multi.details.answers[0].selected, [firstLabel]);
+    return dialogs;
+  } finally {
+    if (previous === undefined) delete process.env.CODEFLARE_PI_WEB_DAEMON;
+    else process.env.CODEFLARE_PI_WEB_DAEMON = previous;
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+const questionnaireDialogs = await produceQuestionnaireDialogs();
+
+const compactCloneFixture = '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">' +
+  '<style>:root{--header-height:48px;--color-border-default:#3f3f46}' + workspaceCss.join('\n') + '</style>' +
+  '<div class="layout"><div class="layout-workspace layout-workspace--chat" data-chat-compact style="--chat-compact-height:200px"><header class="header">Codeflare</header>' +
+  '<div class="repository-restore-anchor repository-restore-anchor--chat"><section class="repository-restore-notices"><div class="repository-restore-notice"><div>Cloning repository…<br>Pi #1<br>octocat/hello</div><button type="button">Dismiss</button></div></section></div>' +
+  '<div class="layout-middle"><iframe class="pi-web-chat__frame" title="Pi Chat"></iframe></div></div></div>';
+
+function checkShortCloneClearance(doc, width, height, keyboardInset = 0) {
+  const header = doc.querySelector('header').getBoundingClientRect();
+  const clone = doc.querySelector('.repository-restore-notice').getBoundingClientRect();
+  const frame = doc.querySelector('.pi-web-chat__frame').getBoundingClientRect();
+  if (clone.top - header.bottom !== 8 || clone.bottom >= frame.top || frame.height !== 200 || frame.bottom > height - keyboardInset) {
+    throw Error(width + '×' + height + ' (keyboard inset ' + keyboardInset + '): clone notice must clear compact Chat without shrinking it when it fits; ' +
+      JSON.stringify({ headerBottom: header.bottom, cloneTop: clone.top, cloneBottom: clone.bottom,
+        chatTop: frame.top, chatHeight: frame.height, chatBottom: frame.bottom }));
+  }
+}
 
 const fixture = `<!doctype html><title>Pi Web SYSTEM rows</title>${importMap}<body>
 <script type="module">
@@ -182,9 +262,9 @@ try {
 
     for (const [row, alignment] of [[userRow, 'right'], [agentRow, 'left']]) {
       const paragraph = row.querySelector('formatted-text').shadowRoot.querySelector('.enhanced-content p').getBoundingClientRect();
-      const bounds = row.getBoundingClientRect();
+      const bounds = row.querySelector('.message-frame--corner').getBoundingClientRect();
       if (Math.abs((paragraph.top + paragraph.bottom) - (bounds.top + bounds.bottom)) > 2) {
-        throw Error(alignment + '-aligned single-line history text must be vertically centered');
+        throw Error(alignment + '-aligned single-line history text must be centered without reserving menu space');
       }
     }
 
@@ -272,13 +352,18 @@ try {
                   - (heading.getBoundingClientRect().top + heading.getBoundingClientRect().bottom)) > 2) {
               throw Error(label + ' must center its label and fit its count with trailing space');
             }
+            const collapsedInset = summary.getBoundingClientRect().left - group.getBoundingClientRect().left;
             await setDisclosure(true);
             checkChevron(true);
+            const expandedInset = summary.getBoundingClientRect().left - group.getBoundingClientRect().left;
+            if (Math.abs(expandedInset - collapsedInset) > 1) {
+              throw Error(label + ' must keep its visible left inset when expanded');
+            }
             if (!color(getComputedStyle(summary).backgroundColor).endsWith(',255')) {
               throw Error(label + ' must hide scrolling content behind its expanded header');
             }
             if (headerPaint() !== collapsedPaint || getComputedStyle(group).borderLeftWidth !== '0px'
-                || Math.abs(group.getBoundingClientRect().width - summary.getBoundingClientRect().width - 24) > 1
+                || Math.abs(group.getBoundingClientRect().right - summary.getBoundingClientRect().right - 12) > 1
                 || !group.querySelector('.group-body')?.checkVisibility()) {
               throw Error(label + ' must retain header styling at full content width and reveal its details');
             }
@@ -319,11 +404,9 @@ try {
       const p = prompt.getBoundingClientRect(), a = activity.getBoundingClientRect(), r = reply.getBoundingClientRect();
       const menuBounds = row => row.querySelector('pi-message-actions-menu').getBoundingClientRect();
       const userMenu = menuBounds(prompt), agentMenu = menuBounds(reply);
-      if (userMenu.right > prompt.querySelector('formatted-text').getBoundingClientRect().left
-          || userMenu.left > p.left + 20 || agentMenu.right < r.right - 20
-          || agentMenu.left < reply.querySelector('formatted-text').getBoundingClientRect().right
+      if (userMenu.left > p.left + 20 || agentMenu.right < r.right - 20
           || Math.abs((p.bottom - userMenu.bottom) - (r.bottom - agentMenu.bottom)) > 1) {
-        throw Error('Message menus must share their bottom offset and leave the wrapped user text clear at ' + width + 'px');
+        throw Error('Message menus must stay at opposite corners and share their bottom offset at ' + width + 'px');
       }
       if (Math.abs(chat.getBoundingClientRect().width - width) > 1 || Math.abs(p.width - viewport.clientWidth) > 1
           || viewport.scrollWidth > viewport.clientWidth + 1 || Math.abs(r.width - p.width) > 1 || Math.abs(r.left - p.left) > 1
@@ -354,12 +437,22 @@ try {
       await chat.updateComplete;
       const [first, saved, last] = root.querySelectorAll('article[data-speaker]');
       const [above, below] = root.querySelectorAll('details.event-group');
+      for (const events of [above, below]) {
+        if (events.open) events.querySelector('summary').click();
+      }
+      await new Promise(requestAnimationFrame);
+      await chat.updateComplete;
       chat.style.inlineSize = '390px';
       const bounds = node => node.getBoundingClientRect();
-      const gaps = [bounds(above).top - bounds(first).bottom, bounds(saved).top - bounds(above).bottom,
-        bounds(below).top - bounds(saved).bottom, bounds(last).top - bounds(below).bottom];
-      if (gaps[0] <= 0 || !gaps.every(gap => Math.abs(gap - gaps[0]) <= 1)) {
-        throw Error('Events need equal outer spacing around user, questionnaire and assistant rows');
+      for (const [before, events, after] of [[first, above, saved], [saved, below, last]]) {
+        if (events.open) throw Error('Expected collapsed Events before measuring gaps');
+        const summary = bounds(events.querySelector('summary'));
+        const top = summary.top - bounds(before).bottom;
+        const bottom = bounds(after).top - summary.bottom;
+        const left = summary.left - bounds(root.querySelector('.chat')).left;
+        if (top <= 0 || Math.abs(bottom - top) > 1 || Math.abs(left - top) > 1) {
+          throw Error('Collapsed Events need equal visible left, top and bottom gaps: ' + [left, top, bottom].join(', '));
+        }
       }
       document.documentElement.setAttribute('data-codeflare-events-hidden', '');
       const prompt = text => line('user', 'text', text);
@@ -489,7 +582,7 @@ try {
       view.messageTotal = view.messages.length;
       view.historyReady = true;
       const dialog = { dialogId: 'long-questionnaire', kind: 'input', placeholder: '1,3; custom answer',
-        timeoutAt: Date.now() + 300_000, title: 'What would you like to include? ' + 'Choose an option with a long explanation. '.repeat(60) };
+        timeoutAt: new Date(Date.now() + 300_000).toISOString(), title: 'What would you like to include? ' + 'Choose an option with a long explanation. '.repeat(60) };
       view.pendingDialogs = [dialog];
       await view.updateComplete;
       const viewport = view.shadowRoot.querySelector('.chat');
@@ -561,11 +654,12 @@ try {
         if (rgba(paint) !== rgba(solid)) throw Error('Unexpected answer field paint at ' + width + 'px: ' + paint);
       }
       const titleOnly = 'What would you like?\\n\\nType your answer:';
-      for (const [id, title, placeholder, color, position] of [
+      for (const [id, title, placeholder, color, position, codeflareQuestionId] of [
         ['title-only', titleOnly, undefined, '#181818', 'static'],
+        ['localized-input', 'Wähle einen Namen.', 'Eigene Antwort', '#181818', 'static', '10000000-0000-4000-8000-000000000001'],
         ['ordinary', 'Name this workspace', 'Workspace name', 'rgba(24, 24, 24, 0.8)', 'sticky'],
       ]) {
-        view.pendingDialogs = [{ ...dialog, dialogId: id, title, placeholder }];
+        view.pendingDialogs = [{ ...dialog, dialogId: id, title, placeholder, codeflareQuestionId }];
         await view.updateComplete;
         const variant = viewport.querySelector('extension-dialog-card.open-dialog-card');
         await variant.updateComplete;
@@ -575,6 +669,106 @@ try {
         if (rgba(getComputedStyle(shadow.querySelector('.dialog-input')).backgroundColor) !== rgba(color)
             || getComputedStyle(shadow.querySelector('.card-header')).position !== position) {
           throw Error(id + ' input must have the expected surface and heading behavior');
+        }
+        if (codeflareQuestionId) {
+          const heading = shadow.querySelector('#extension-dialog-heading');
+          const text = heading.querySelector('.codeflare-question-text');
+          if (text?.textContent !== title || Number(getComputedStyle(text).fontWeight) < 700) {
+            throw Error('Tagged localized input must bold the actual question');
+          }
+        }
+      }
+      const produced = ${JSON.stringify(questionnaireDialogs).replaceAll('<', '\\u003c')};
+      view.pendingDialogs = [produced.select];
+      await view.updateComplete;
+      const select = viewport.querySelector('extension-dialog-card.open-dialog-card');
+      await select.updateComplete;
+      if (!select.shadowRoot.adoptedStyleSheets.includes(sheet)) {
+        select.shadowRoot.adoptedStyleSheets = [...select.shadowRoot.adoptedStyleSheets, sheet];
+      }
+      const heading = select.shadowRoot.querySelector('#extension-dialog-heading');
+      const card = select.shadowRoot.querySelector('.open-card');
+      const options = [...select.shadowRoot.querySelectorAll('.option-button')];
+      const regularChatText = element => {
+        const style = getComputedStyle(element);
+        return style.fontWeight === '400' && style.fontSize === '14px' && style.textAlign === 'right';
+      };
+      const expectedHeading = '[Draft] Wähle einen Namen.\\n\\n--- 1. Weiter — jetzt preview ---\\nAuthored [preview] (Recommended) stays.';
+      if (heading.textContent.trim() !== expectedHeading) throw Error('Vibe select must hide only generated title metadata: ' + heading.textContent);
+      if (!card.querySelector('.dialog-footer .countdown')) throw Error('Vibe select must show its deadline below the choices');
+      const questionText = heading.querySelector('.codeflare-question-text');
+      const supportingText = heading.querySelector('.codeflare-question-support');
+      if (questionText?.textContent !== '[Draft] Wähle einen Namen.'
+          || Number(getComputedStyle(questionText).fontWeight) < 700
+          || !supportingText?.textContent.includes('Authored [preview] (Recommended) stays.')
+          || getComputedStyle(supportingText).fontWeight !== '400'
+          || options.some(option => getComputedStyle(option).textAlign !== 'left')) {
+        throw Error('Vibe select must bold the actual question and left-align choice text');
+      }
+      const checkTimer = shadow => {
+        const timer = shadow.querySelector('.dialog-footer .countdown');
+        const footer = timer.parentElement;
+        const actions = [...footer.querySelectorAll('button')];
+        if (!actions.length || actions.some(button => timer.getBoundingClientRect().right >= button.getBoundingClientRect().left)) {
+          throw Error('The active countdown must sit to the left of the questionnaire actions');
+        }
+      };
+      checkTimer(select.shadowRoot);
+      if (options.map(button => button.textContent.trim()).join('|') !== '1. Weiter — jetzt — Keep [draft] (private).|2. Anders — Try another name.\\n\\nUse a short name.|3. Eigene Antwort') {
+        throw Error('Vibe select must hide the marker without altering other choice text');
+      }
+      for (const [width, accent] of [[390, '#B8CC06'], [1280, '#00baff']]) {
+        view.style.width = width + 'px';
+        view.style.setProperty('--codeflare-prompt-focus', accent);
+        await frame();
+        const fill = getComputedStyle(card).backgroundColor;
+        const shade = getComputedStyle(options[0]).backgroundColor;
+        const paint = (...colors) => {
+          canvas.clearRect(0, 0, 1, 1);
+          for (const color of colors) { canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1); }
+          return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+        };
+        const cardPaint = paint('#181818', fill);
+        const choicePaint = paint('#181818', fill, shade);
+        if (rgba(fill) !== rgba('#00baff30') || choicePaint.some((value, i) => value >= cardPaint[i])
+            || rgba(getComputedStyle(card).borderRightColor) !== rgba(accent)
+            || options.some(button => button.scrollWidth > button.clientWidth + 1)) {
+          throw Error('Vibe choices must fit at ' + width + 'px with the user tint, darker choices and current accent');
+        }
+      }
+      const reference = '[Draft] Wähle einen Namen.\\n\\n1. Weiter — jetzt — Keep [draft] (private).\\n2. Anders — Try another name.\\n\\nUse a short name.';
+      for (const [kind, suffix] of [['custom', ''], ['multi', '\\n\\nGib die Nummern ein.']]) {
+        view.pendingDialogs = [produced[kind]];
+        await view.updateComplete;
+        const custom = viewport.querySelector('extension-dialog-card.open-dialog-card');
+        await custom.updateComplete;
+        if (!custom.shadowRoot.adoptedStyleSheets.includes(sheet)) custom.shadowRoot.adoptedStyleSheets = [...custom.shadowRoot.adoptedStyleSheets, sheet];
+        const customTitle = custom.shadowRoot.querySelector('#extension-dialog-heading');
+        const customField = custom.shadowRoot.querySelector('.dialog-input');
+        customField.focus();
+        if (kind === 'custom') {
+          const questionText = customTitle.querySelector('.codeflare-question-text');
+          const choices = custom.shadowRoot.querySelector('.codeflare-question-references');
+          if (questionText?.textContent !== '[Draft] Wähle einen Namen.'
+              || Number(getComputedStyle(questionText).fontWeight) < 700
+              || !choices?.textContent.includes('1. Weiter — jetzt — Keep [draft] (private).')
+              || choices?.children.length !== 2
+              || choices.lastElementChild.textContent !== '2. Anders — Try another name.\\n\\nUse a short name.'
+              || choices.querySelector('button, a, input, [tabindex]')) {
+            throw Error('Custom answer must preserve readable, non-interactive references below the bold question');
+          }
+        } else {
+          const support = customTitle.querySelector('.codeflare-question-support');
+          if (customTitle.textContent !== reference + suffix
+              || customTitle.querySelector('.codeflare-question-text')?.textContent !== '[Draft] Wähle einen Namen.'
+              || !support?.textContent.includes('Gib die Nummern ein.') || getComputedStyle(support).fontWeight !== '400') {
+            throw Error('Multi-select must preserve regular-weight options and instructions below the question');
+          }
+        }
+        if (!custom.shadowRoot.querySelector('.dialog-footer .countdown')) throw Error(kind + ' input must show its deadline below the field');
+        checkTimer(custom.shadowRoot);
+        if (!regularChatText(customField) || rgba(getComputedStyle(customField).borderRightColor) !== rgba('#00baff')) {
+          throw Error(kind + ' input must use the chat type and focused accent');
         }
       }
     } finally {
@@ -616,6 +810,7 @@ try {
   }
   await verifyQuestionnaireEntrance();
   async function verifyManualAnswerHandoff() {
+    const url = location.href;
     const view = document.body.appendChild(document.createElement('chat-view'));
     view.style.cssText = 'width: 360px; height: 380px';
     const previewLabel = 'Candidate\\nwith details';
@@ -709,8 +904,33 @@ try {
       view.closedDialogs = [summary];
       const settled = await sample(beforeDismiss, -1, 'Dismissing a summary during handoff', active);
       if (active.playState !== 'idle' || settled >= summarized - 8) throw Error('Handoff must settle without the dismissed summary');
+
+      window.history.replaceState(null, '', '/api/pi-web/questionnaire-fixture/');
+      const managed = ${JSON.stringify(questionnaireDialogs).replaceAll('<', '\\u003c')};
+      view.onDismissClosedDialog = id => { view.closedDialogs = view.closedDialogs.filter(row => row.dialog.dialogId !== id); };
+      view.closedDialogs = [];
+      view.pendingDialogs = [managed.select];
+      await view.updateComplete;
+      await open().updateComplete;
+      const managedExpanded = scroller.scrollHeight;
+      view.closedDialogs = [{ dialog: managed.select, reason: 'answered', answer: managed.select.options.at(-1) }];
+      view.pendingDialogs = [];
+      await view.updateComplete;
+      if (scroller.querySelector('.closed-dialog-card') || view.closedDialogs.length) {
+        throw Error('The localized choice must retire before the follow-up input arrives');
+      }
+      const managedCollapsed = await sample(managedExpanded, -1, 'Closing localized managed choices');
+      view.pendingDialogs = [managed.custom];
+      await view.updateComplete;
+      const managedInputCard = open();
+      await managedInputCard.updateComplete;
+      const managedInput = managedInputCard.shadowRoot.querySelector('input[name="dialog-answer"]');
+      managedInput.focus({ preventScroll: true });
+      if (managedInputCard.shadowRoot.activeElement !== managedInput) throw Error('Localized custom answer must accept focus during the handoff');
+      await sample(managedCollapsed, 1, 'Opening localized managed answer');
     } finally {
       view.remove();
+      history.replaceState(null, '', url);
     }
   }
   await verifyManualAnswerHandoff();
@@ -960,13 +1180,10 @@ try {
     throw Error('the live SYSTEM entry did not render as a hidden row');
   }
   // Use the real workspace styles with the outer header and Chat shell boxes.
-  const layoutCss = ${JSON.stringify(workspaceCss.join('\n')).replaceAll('<', '\\u003c')};
   for (const width of [390, 640, 641, 660, 797, 1024, 1440]) {
     const viewport = document.createElement('iframe');
     viewport.style.cssText = 'position:fixed;left:-3000px;top:0;border:0;width:' + width + 'px;height:844px';
-    viewport.srcdoc = '<!doctype html><style>:root{--header-height:48px;--color-border-default:#3f3f46}' + layoutCss + '</style>' +
-      '<div class="layout"><div class="layout-workspace layout-workspace--chat" data-chat-compact style="--chat-compact-height:200px"><header class="header">Codeflare</header>' +
-      '<div class="layout-middle"><iframe class="pi-web-chat__frame" title="Pi Chat"></iframe></div></div></div>';
+    viewport.srcdoc = ${JSON.stringify(compactCloneFixture).replaceAll('<', '\\u003c')};
     await new Promise(resolve => {
       viewport.addEventListener('load', resolve, { once: true });
       document.body.appendChild(viewport);
@@ -979,6 +1196,15 @@ try {
     const compactHeader = header.getBoundingClientRect();
     const compactFrame = frame.getBoundingClientRect();
     const compactOutline = doc.defaultView.getComputedStyle(frame).outlineStyle;
+    if (width <= 600) {
+      const clone = doc.querySelector('.repository-restore-notice').getBoundingClientRect();
+      if (clone.top - compactHeader.bottom !== 8 || clone.height <= 0 || clone.bottom >= compactFrame.top || clone.width < width / 2) {
+        throw Error(width + ': clone progress must appear directly below the header, outside centered compact Chat');
+      }
+      viewport.style.height = '360px';
+      (${checkShortCloneClearance.toString()})(doc, width, 360);
+      viewport.style.height = '844px';
+    }
     workspace.style.removeProperty('--chat-compact-height');
     workspace.removeAttribute('data-chat-compact');
     const fullHeader = header.getBoundingClientRect();
@@ -1301,29 +1527,97 @@ try {
     }
   }
   async function verifyQuestionnaireCollapse() {
-    const flow = document.body.appendChild(document.createElement('div'));
-    flow.style.cssText = 'height: 160px; overflow: auto; overflow-anchor: none';
-    const history = flow.appendChild(document.createElement('div'));
-    history.style.height = '320px';
-    const card = flow.appendChild(document.createElement('extension-dialog-card'));
-    card.outcome = { dialog: { dialogId: 'answered-questionnaire', kind: 'input', title: 'Type your answer:' },
-      reason: 'answered', answer: 'Fixture answer' };
-    card.onDismiss = () => card.remove();
-    await card.updateComplete;
-    flow.scrollTop = flow.scrollHeight;
-    const expanded = flow.scrollHeight;
-    const collapsed = history.offsetHeight;
-    const deadline = performance.now() + 13_000;
-    let intermediate = false;
-    while (card.isConnected && performance.now() < deadline) {
-      await new Promise(resolve => requestAnimationFrame(resolve));
-      const extent = flow.scrollHeight;
-      if (card.isConnected && extent < expanded - 2 && extent > collapsed + 2) intermediate = true;
+    const url = location.href;
+    history.replaceState(null, '', '/api/pi-web/questionnaire-fixture/');
+    const view = document.body.appendChild(document.createElement('chat-view'));
+    view.style.cssText = 'height: 160px; width: 360px';
+    const originalMatchMedia = window.matchMedia;
+    try {
+      const token = '10000000-0000-4000-8000-000000000001';
+      const title = 'Choose a name.\\n\\nType your answer:';
+      const answered = (dialogId, codeflareQuestionId) => ({ dialog: { dialogId, kind: 'input', title, codeflareQuestionId },
+        reason: 'answered', answer: 'Fixture answer' });
+      const ordinary = answered('ordinary');
+      ordinary.dialog.title = 'Name this workspace';
+      const outcome = answered('questionnaire', token);
+      view.onDismissClosedDialog = id => { view.closedDialogs = view.closedDialogs.filter(row => row.dialog.dialogId !== id); };
+      view.closedDialogs = [ordinary, outcome];
+      await view.updateComplete;
+      const transcript = view.shadowRoot.querySelector('.chat');
+      transcript.style.overflowAnchor = 'none';
+      const history = document.createElement('div');
+      history.style.height = '320px';
+      transcript.prepend(history);
+      const cards = () => [...transcript.querySelectorAll('extension-dialog-card')];
+      const [ordinaryCard, card] = cards();
+      await Promise.all(cards().map(element => element.updateComplete));
+      const countdown = element => element.shadowRoot.querySelector('.auto-dismiss');
+      if (!countdown(ordinaryCard) || !countdown(card)) throw Error('Unconfirmed and ordinary outcomes keep stock controls');
+      // A different acknowledged token must not dismiss either outcome.
+      const summary = ids => ({ role: 'assistant', codeflareDialogIds: ids,
+        parts: [{ type: 'text', codeflareQuestionnaire: true, text: 'Questionnaire answer fixture' }] });
+      view.messages = [summary(['different-token'])];
+      await view.updateComplete;
+      await card.updateComplete;
+      if (!countdown(card) || card.getAnimations().length) throw Error('Unmatched result must not start dismissal');
+      view.messages = [summary([token])];
+      await view.updateComplete;
+      await card.updateComplete;
+      const [fade] = card.getAnimations();
+      if (!fade || countdown(card) || !countdown(ordinaryCard)) throw Error('Only the matched outcome fades immediately without a countdown');
+      fade.pause();
+      fade.currentTime = 0;
+      const expanded = transcript.scrollHeight;
+      fade.currentTime = 500;
+      const intermediate = transcript.scrollHeight;
+      fade.finish();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await view.updateComplete;
+      if (card.isConnected || intermediate >= expanded - 2 || intermediate <= transcript.scrollHeight + 2) {
+        throw Error('Questionnaire collapse: ' + JSON.stringify({ expanded, intermediate, collapsed: transcript.scrollHeight, removed: !card.isConnected }));
+      }
+      window.matchMedia = query => query === '(prefers-reduced-motion: reduce)' ? { matches: true } : originalMatchMedia.call(window, query);
+      view.closedDialogs = [ordinary, answered('reduced', token)];
+      await view.updateComplete;
+      await Promise.all(cards().map(element => element.updateComplete));
+      await view.updateComplete;
+      if (cards().length !== 1 || cards()[0] !== ordinaryCard) throw Error('Reduced motion must remove the matched outcome immediately');
+      window.matchMedia = originalMatchMedia;
+      const unmatched = answered('unmatched-expiry', 'different-token');
+      view.closedDialogs = [ordinary, unmatched, answered('keep-visible')];
+      await view.updateComplete;
+      const closed = cards();
+      await Promise.all(closed.map(element => element.updateComplete));
+      if (closed.length !== 3 || !closed.every(countdown)) throw Error('Stock countdowns must be visible');
+      const [ordinaryExpiry, unmatchedExpiry, retained] = closed;
+      const expiring = [ordinaryExpiry, unmatchedExpiry];
+      countdown(retained).querySelector('button').click();
+      await retained.updateComplete;
+      if (countdown(retained)) throw Error('Keep visible must cancel the stock countdown');
+      const deadline = performance.now() + 13_000;
+      while (expiring.some(element => element.isConnected) && performance.now() < deadline) {
+        if (expiring.some(element => element.getAnimations().length)) throw Error('Stock expiry must not start a collapse animation');
+        await new Promise(requestAnimationFrame);
+      }
+      if (expiring.some(element => element.isConnected)) throw Error('Stock expiry must remove ordinary and unmatched answers');
+      if (!retained.isConnected) throw Error('Keep visible must retain the answer after stock expiry');
+      const choices = ['1. A name', '2. Type something.'];
+      for (const [index, answer] of choices.entries()) {
+        const dialog = { dialogId: 'immediate-choice-' + index, kind: 'select', title: 'Choose a name.', options: choices, codeflareQuestionId: token };
+        view.closedDialogs = [{ dialog, reason: 'answered', answer }];
+        view.pendingDialogs = index ? [{ ...dialog, dialogId: 'custom-input', kind: 'input', title }] : [];
+        await view.updateComplete;
+        if (cards().length !== index || cards().some(element => !element.classList.contains('open-dialog-card'))) {
+          throw Error('An answered choice must not render a closed card while waiting for the transcript or custom input');
+        }
+        await new Promise(requestAnimationFrame);
+        if (view.closedDialogs.length) throw Error('Hidden choices must retire through the dialog dismissal callback');
+      }
+    } finally {
+      window.matchMedia = originalMatchMedia;
+      view.remove();
+      history.replaceState(null, '', url);
     }
-    if (card.isConnected || !intermediate || flow.scrollHeight !== collapsed) {
-      throw Error('A questionnaire at the transcript tail must shrink the scroll extent before removal');
-    }
-    flow.remove();
   }
   await verifyQuestionnaireCollapse();
   result = 'pass';
@@ -1387,13 +1681,15 @@ const triageSockets = new WebSocketServer({ noServer: true });
 const triageReport = { role: 'custom', customType: 'pr-boundary-triage-report', entryId: 'triage-report',
   content: '## PR boundary — joint triage\n\n| FINDING | VALIDITY | PROPOSED FIX | PROPORTIONALITY | MINIMAL DECISION |\n|---|---|---|---|---|\n| Stop diagnostics | Confirmed | Add request ID \\| stage | Narrow | fix: Diagnose admission |' };
 const { historyMessagesFromEntries } = await import(new URL('../server/sessions/transcriptMessages.js', client));
+const directDialogId = '10000000-0000-4000-8000-000000000001';
+const nestedDialogId = '10000000-0000-4000-8000-000000000002';
 const directQuestionnaire = { role: 'toolResult', toolName: 'ask_user_question', toolCallId: 'questionnaire-call',
   isError: false, timestamp: Date.parse(created), content: [{ type: 'text', text: 'Raw questionnaire tool output' }],
-  details: { cancelled: false, answers: [
+  details: { cancelled: false, codeflareDialogIds: [directDialogId], answers: [
     { question: '    Choose a color?', kind: 'option', answer: 'Blue', automatic: true },
     { question: 'Choose any extras?', kind: 'multi', answer: null, selected: [] },
   ] } };
-const nestedQuestionnaire = { cancelled: false, answers: [
+const nestedQuestionnaire = { cancelled: false, codeflareDialogIds: [nestedDialogId], answers: [
   { question: '    What should we call it?', kind: 'custom', answer: 'Actual custom answer' },
   { question: 'Choose any tags?', kind: 'multi', answer: null, selected: [] },
 ] };
@@ -1425,6 +1721,7 @@ async function savedQuestionnaireFixture(directory) {
   };
 }
 const stopRequests = [];
+const questionnaireAnswers = [];
 const modelWrites = [];
 const workflowCommands = [];
 let rejectWorkflowCommand = false;
@@ -1493,7 +1790,7 @@ const server = createServer(async (req, res) => {
   }
   if (req.url === '/') {
     fixtureLoads++;
-    res.setHeader('content-type', 'text/html');
+    res.setHeader('content-type', 'text/html; charset=utf-8');
     res.end(fixture);
     return;
   }
@@ -1627,7 +1924,21 @@ const server = createServer(async (req, res) => {
     const tail = privateSocketJoined ? privateCatchUpTail : privateTail;
     const page = privateHistoryFixture && snapshot === bound && prefix === attachment ?
       { messages: tail, start: 1, total: tail.length + 1 } : { messages, start: 0, total: messages.length };
-    res.end(JSON.stringify({ page, status, seq: includesReport ? 5 : 0, partial: null }));
+    res.end(JSON.stringify({ page, status, seq: includesReport ? 9 : 0, partial: null }));
+    return;
+  }
+  if (reviewTriageFixture && req.method === 'POST' && scoped === `api/machines/local/sessions/${bound}/dialogs/answer`) {
+    try {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const { dialogId, value } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      const reply = questionnaireStore.answer(questionnaireSession, dialogId, value);
+      questionnaireAnswers.push({ dialogId, value: reply.outcome?.answer });
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ result: reply.status, outcome: reply.outcome,
+        sessionStatus: { sessionId: bound, persisted: true, isStreaming: false, isCompacting: false, isBashRunning: false,
+          pendingMessageCount: 0, tokens: { input: 100, output: 30, cacheRead: 0, cacheWrite: 0, total: 130 }, cost: 0, pendingDialogs: [] },
+      }));
+    } catch { res.writeHead(400).end(); }
     return;
   }
   if (req.method === 'POST' && prefix === attachment && scoped === `api/machines/local/sessions/${bound}/abort`) {
@@ -1790,72 +2101,35 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     if (exceptionDetails) throw Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     return result.value;
   };
-  async function verifyQuestionnaireCollapseCancellation() {
-    const point = await page(`(async () => {
-      const card = document.body.appendChild(document.createElement('extension-dialog-card'));
-      card.id = 'retained-questionnaire';
-      card.outcome = { dialog: { dialogId: card.id, kind: 'input', title: 'Type your answer:' },
-        reason: 'answered', answer: 'Fixture answer' };
-      card.onDismiss = () => card.remove();
-      await card.updateComplete;
-      const next = document.body.appendChild(document.createElement('extension-dialog-card'));
-      next.id = 'next-questionnaire';
-      next.dialog = { dialogId: next.id, kind: 'input', title: 'Next question' };
-      await next.updateComplete;
-      card.scrollIntoView({ block: 'center' });
-      const tailFlow = document.body.appendChild(document.createElement('div'));
-      tailFlow.id = 'questionnaire-tail';
-      tailFlow.style.cssText = 'position: fixed; top: 16px; right: 16px; width: 320px; height: 240px; overflow: auto; overflow-anchor: none; z-index: 10';
-      const history = tailFlow.appendChild(document.createElement('div'));
-      history.style.height = '320px';
-      const tail = tailFlow.appendChild(document.createElement('extension-dialog-card'));
-      tail.outcome = { ...card.outcome, dialog: { ...card.outcome.dialog, dialogId: 'tail-result' } };
-      tail.onDismiss = () => tail.remove();
-      await tail.updateComplete;
-      tailFlow.scrollTop = tailFlow.scrollHeight;
-      const expanded = tailFlow.scrollHeight;
-      const halfway = expanded - tail.getBoundingClientRect().height / 2;
-      const deadline = performance.now() + 13_000;
-      while (card.isConnected && tail.isConnected && (Number(getComputedStyle(card).opacity) > 0.35
-          || tailFlow.scrollHeight > halfway) && performance.now() < deadline) {
-        await new Promise(resolve => requestAnimationFrame(resolve));
+  await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 360, deviceScaleFactor: 1, mobile: true });
+  try {
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await page(`(async () => {
+      const viewport = document.createElement('iframe');
+      viewport.style.cssText = 'position:fixed;left:-3000px;top:0;border:0;width:900px;height:360px';
+      viewport.srcdoc = ${JSON.stringify(compactCloneFixture)};
+      try {
+        await new Promise(resolve => {
+          viewport.addEventListener('load', resolve, { once: true });
+          document.body.appendChild(viewport);
+        });
+        if (!viewport.contentWindow.matchMedia('(pointer: coarse)').matches) throw Error('Expected a coarse-pointer tablet');
+        const doc = viewport.contentDocument;
+        const check = ${checkShortCloneClearance.toString()};
+        check(doc, 900, 360);
+        viewport.style.height = '400px';
+        const workspace = doc.querySelector('.layout-workspace--chat');
+        workspace.style.setProperty('--chat-keyboard-inset', '48px');
+        workspace.setAttribute('data-chat-keyboard', 'open');
+        check(doc, 900, 400, 48);
+      } finally {
+        viewport.remove();
       }
-      const keep = card.shadowRoot.querySelector('.auto-dismiss button');
-      if (!card.isConnected || !keep || Number(getComputedStyle(card).opacity) > 0.35) return null;
-      const rect = keep.getBoundingClientRect();
-      const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
-      const input = next.shadowRoot.querySelector('input[name="dialog-answer"]');
-      const inputRect = input.getBoundingClientRect();
-      const nextX = inputRect.left + inputRect.width / 2, nextY = inputRect.top + 2;
-      const keepHit = keep.contains(card.shadowRoot.elementFromPoint(x, y));
-      const nextHit = document.elementFromPoint(nextX, nextY) === next
-        && next.shadowRoot.elementFromPoint(nextX, nextY) === input;
-      const tailKeep = tail.shadowRoot.querySelector('.auto-dismiss button');
-      if (!tail.isConnected || !tailKeep || tailFlow.scrollHeight > halfway) return null;
-      const tailRect = tailKeep.getBoundingClientRect();
-      const tailX = tailRect.left + tailRect.width / 2, tailY = tailRect.top + tailRect.height / 2;
-      const tailHit = document.elementFromPoint(tailX, tailY) === tail
-        && tailKeep.contains(tail.shadowRoot.elementFromPoint(tailX, tailY));
-      return { x, y, keepHit, nextHit, tailX, tailY, tailHit };
     })()`);
-    assert.ok(point?.keepHit, 'Keep visible must be hit-testable during the collapse');
-    assert.ok(point.nextHit, 'The next questionnaire input must be hit-testable during the collapse');
-    assert.ok(point.tailHit, 'Keep visible must be hit-testable at the scrolled transcript tail');
-    for (const [x, y] of [[point.tailX, point.tailY], [point.x, point.y]]) {
-      await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, x, y });
-      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, x, y });
-    }
-    const retained = () => page(`['#retained-questionnaire', '#questionnaire-tail extension-dialog-card'].every(selector => {
-      const card = document.querySelector(selector);
-      return !!card?.checkVisibility() && getComputedStyle(card).opacity === '1'
-        && !card.shadowRoot.querySelector('.auto-dismiss');
-    })`);
-    assert.equal(await retained(), true, 'Keep visible stops each active collapse immediately');
-    await delay(1100);
-    assert.equal(await retained(), true, 'Both results remain after the collapse deadline');
-    await page("document.querySelectorAll('#retained-questionnaire, #next-questionnaire, #questionnaire-tail').forEach(element => element.remove())");
+  } finally {
+    await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await send('Emulation.clearDeviceMetricsOverride');
   }
-  await verifyQuestionnaireCollapseCancellation();
   const until = async (label, read, accepts, timeoutMs = 6000) => {
     const expires = Date.now() + timeoutMs;
     let last;
@@ -2594,7 +2868,6 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             const button = ${trigger};
             if (!button?.checkVisibility({ visibilityProperty: true })) return null;
             const box = button.getBoundingClientRect();
-            if (${kind === 'reply'}) return { left: box.left, top: box.top, direction: getComputedStyle(button).direction };
             const row = ${row};
             const reply = (${view}).shadowRoot.querySelector(${JSON.stringify(replySelector)});
             const agent = reply?.querySelector('pi-message-actions-menu');
@@ -2605,17 +2878,31 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             range.selectNodeContents(paragraph);
             const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
             const frame = row.getBoundingClientRect();
-            return { left: box.left, top: box.top, wrapped: new Set(lines.map(rect => rect.top)).size > 1,
-              beforeText: box.right <= text.getBoundingClientRect().left && lines.every(rect => box.right <= rect.left),
+            const textBox = text.getBoundingClientRect();
+            const pixel = document.createElement('canvas').getContext('2d');
+            const glyph = button.querySelector('span');
+            const glyphBox = glyph.getBoundingClientRect();
+            const surface = getComputedStyle(button, '::before');
+            pixel.fillStyle = surface.backgroundColor;
+            pixel.fillRect(0, 0, 1, 1);
+            return { left: box.left, top: box.top, direction: getComputedStyle(button).direction,
+              wrapped: new Set(lines.map(rect => rect.top)).size > 1,
+              fullWidth: textBox.width >= frame.width - 30,
+              overlaid: textBox.bottom > box.top && textBox.right > box.left && textBox.left < box.right,
+              compactSurface: Math.abs(parseFloat(surface.width) - 2 * parseFloat(surface.height)) <= 1,
+              centeredGlyph: Math.abs(glyphBox.top + glyphBox.bottom - box.top - box.bottom) <= 2,
+              transparentBackground: pixel.getImageData(0, 0, 1, 1).data[3] === 204 && getComputedStyle(glyph).opacity === '1',
               inset: box.left - frame.left, offsetDiff: frame.bottom - box.bottom - (reply.getBoundingClientRect().bottom - agent.getBoundingClientRect().bottom) };
           })()`);
           const before = await until(label + ' trigger is visible', placement,
             value => direction ? value?.ready === true : kind === 'reply' ? Boolean(value) : value?.wrapped === true);
+          if (!direction) assert.ok(before.fullWidth && before.overlaid && before.compactSurface && before.centeredGlyph && before.transparentBackground,
+            label + ' must keep full-width text beneath a short translucent trigger background');
           if (kind === 'reply') {
             assert.equal(before.direction, expectedDirection, label + ' trigger must inherit the tested direction');
           } else {
-            assert.ok(before.inset >= -1 && before.inset <= 20 && before.beforeText && Math.abs(before.offsetDiff) <= 1,
-              label + ' trigger must stay in the lower-left gutter');
+            assert.ok(before.inset >= -1 && before.inset <= 20 && Math.abs(before.offsetDiff) <= 1,
+              label + ' trigger must stay on the lower left');
           }
           await press(trigger, { scrolled: Boolean(direction) });
           await until(label + ' opaque menu above its trigger and clear of the composer', () => page(`(() => {
@@ -2714,6 +3001,43 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
               && (${trigger})?.getAttribute('aria-expanded') === 'false'`), Boolean);
           } else if (await page(`(${trigger})?.getAttribute('aria-expanded') === 'true'`)) await press(trigger);
         }
+        if (width === 390) {
+          const longCell = 'LongIdentifier'.repeat(24);
+          const markdown = ['| Item | Before | After | Notes |', '| --- | --- | --- | --- |',
+            '| table row | ' + longCell + ' | ' + longCell + ' | Last cell |'].join('\n');
+          await page(`(async () => {
+            const mounted = ${mountedView};
+            (${scrolledView})?.remove();
+            mounted.messages = [{ role: 'assistant', parts: [{ type: 'text', text: ${JSON.stringify(markdown)} }] }];
+            await mounted.updateComplete;
+            const transcript = mounted.shadowRoot.querySelector('.chat');
+            transcript.scrollTop = transcript.scrollHeight;
+          })()`);
+          const viewport = await until('wide table uses the reply width and has a reachable scroll surface', () => page(`(() => {
+            const chat = ${mountedView};
+            const row = chat?.shadowRoot?.querySelector(${JSON.stringify(replySelector)});
+            const text = row?.querySelector('formatted-text');
+            const scroll = text?.shadowRoot?.querySelector('.table-scroll');
+            const menu = row?.querySelector('pi-message-actions-menu');
+            if (!scroll?.checkVisibility() || !menu?.checkVisibility() || scroll.scrollWidth <= scroll.clientWidth
+                || scroll.getBoundingClientRect().width < row.getBoundingClientRect().width - 30) return null;
+            const box = scroll.getBoundingClientRect();
+            const x = box.left + box.width / 2, y = box.bottom - 8;
+            if (!scroll.contains(text.shadowRoot.elementFromPoint(x, y)) || menu.getBoundingClientRect().top >= box.bottom) return null;
+            return { x, y, deltaX: scroll.scrollWidth };
+          })()`), Boolean);
+          await send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...viewport, deltaY: 0 });
+          await until('horizontal wheel reaches the last table column', () => page(`(() => {
+            const row = (${mountedView}).shadowRoot.querySelector(${JSON.stringify(replySelector)});
+            const scroll = row.querySelector('formatted-text').shadowRoot.querySelector('.table-scroll');
+            const last = scroll.querySelector('tbody tr:last-child td:last-child');
+            return scroll.scrollLeft > 0 && last.getBoundingClientRect().right <= scroll.getBoundingClientRect().right + 1;
+          })()`), Boolean);
+          const tableMenu = `(${mountedView}).shadowRoot.querySelector(${JSON.stringify(replySelector)}).querySelector('pi-message-actions-menu')`;
+          await press(`(${tableMenu}).shadowRoot.querySelector('button[aria-controls="actions"]')`);
+          await until('wide table menu opens after scrolling', () => page(`Boolean((${tableMenu}).shadowRoot.querySelector('#actions:popover-open'))`), Boolean);
+          await press(`(${tableMenu}).shadowRoot.querySelector('button[aria-controls="actions"]')`);
+        }
       }
     } finally {
       await page(`(() => {
@@ -2730,23 +3054,39 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await verifyVibeNotificationsDefault();
   async function verifyVibeNotificationsDefault() {
     assert.deepEqual(await page(`(async () => {
-      const area = document.body.appendChild(document.createElement('notification-area'));
+      const filesToggle = ${expandFiles};
+      const main = ${appRoot}.querySelector('main.chat-view');
+      const area = main.appendChild(document.createElement('notification-area'));
       try {
         area.groups = [{ items: [{ id: 'notice-default', severity: 'info', source: 'browser', message: 'Fixture notice' }] }];
         await area.updateComplete;
         const toggle = area.shadowRoot.querySelector('.notification-toggle');
+        const compareChevron = () => {
+          const icon = toggle.querySelector('svg'), filesIcon = filesToggle.querySelector('svg');
+          const style = getComputedStyle(icon), reference = getComputedStyle(filesIcon);
+          const shape = icon.querySelector('path').getBBox(), filesShape = filesIcon.querySelector('path').getBBox();
+          const clear = area.shadowRoot.querySelector('.notification-clear');
+          return ['width', 'height', 'strokeWidth', 'strokeLinecap', 'strokeLinejoin'].every(key => style[key] === reference[key])
+            && shape.width === filesShape.width && shape.height === filesShape.height
+            && Math.abs(toggle.getBoundingClientRect().left - filesToggle.getBoundingClientRect().left) < 1
+            && parseFloat(getComputedStyle(toggle).borderInlineStartWidth) > 0
+            && [clear, clear.parentElement].every(node => getComputedStyle(node).borderInlineStartWidth === '0px');
+        };
         const initial = toggle.getAttribute('aria-expanded');
+        const collapsedStyle = compareChevron();
         toggle.click();
         await area.updateComplete;
         const opened = toggle.getAttribute('aria-expanded');
+        const expandedStyle = compareChevron();
         toggle.click();
         await area.updateComplete;
         const closed = toggle.getAttribute('aria-expanded');
         area.groups = [{ items: [{ id: 'notice-error', severity: 'error', source: 'browser', message: 'Fixture error' }] }];
         await area.updateComplete;
-        return [initial, opened, closed, toggle.getAttribute('aria-expanded')];
+        return [initial, opened, closed, toggle.getAttribute('aria-expanded'), collapsedStyle, expandedStyle];
       } finally { area.remove(); }
-    })()`), ['false', 'true', 'false', 'true'], 'Vibe Notifications retain manual disclosure and automatic error reveal');
+    })()`), ['false', 'true', 'false', 'true', true, true],
+    'Notifications retain disclosure and error reveal, match the Files chevron and divider, and leave Clear without a divider');
   }
   const { loadedAt, selected } = await state();
   await press(expandFiles);
@@ -2965,6 +3305,14 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     const firstRequest = startupEvents.length;
     let openSocket;
     allowTriageJoin = new Promise(resolve => { openSocket = resolve; });
+    const waitForSocketCatchUp = async (label, requestOffset, previousSocket) => {
+      await until(label + ' subscribes to live events', () => [...triageSockets.clients], sockets =>
+        sockets.length === 1 && sockets[0] !== previousSocket && sockets[0].readyState === sockets[0].OPEN);
+      // Do not publish into the race between the initial and socket-join snapshots.
+      await until(label + ' completes its socket-join snapshot', () => startupEvents.slice(requestOffset)
+        .filter(event => event.finished && event.pathname.endsWith(`/${bound}/transcript-snapshot`)).length,
+        count => count >= 2);
+    };
     try {
       await reload();
       const tableVisible = () => page(`(() => {
@@ -2981,22 +3329,19 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       })()`);
       await until('the fresh Chat shows its initial snapshot before the report', tableVisible,
         view => view?.ready && view.reports === 0);
-      assert.equal(await page(`(async () => {
+      assert.deepEqual(await page(`(async () => {
         const card = document.body.appendChild(document.createElement('extension-dialog-card'));
         try {
-          card.dialog = { dialogId: 'questionnaire-heading', kind: 'select', title: 'Choose a color?',
-            options: ['1. Blue', '2. Green', '3. Type something.'] };
+          card.dialog = { dialogId: 'ordinary-lookalike', kind: 'select', title: '[Draft] Choose a color?',
+            options: ['1. Blue (Recommended)', '2. Green', '3. Type something.'] };
           await card.updateComplete;
-          return card.shadowRoot.querySelector('h2')?.textContent.trim();
+          const heading = card.shadowRoot.querySelector('h2');
+          return { text: heading.textContent.trim(), weight: getComputedStyle(heading).fontWeight,
+            first: card.shadowRoot.querySelector('.option-button').textContent.trim() };
         } finally { card.remove(); }
-      })()`), 'Questionnaire: Choose a color?');
+      })()`), { text: '[Draft] Choose a color?', weight: '650', first: '1. Blue (Recommended)' });
       openSocket();
-      await until('the fresh Chat subscribes to live events', () => triageSockets.clients.size, size => size === 1);
-      // The stock client catches up after socket open; don't publish into the
-      // initial snapshot race. Wait for its post-open transcript refresh too.
-      await until('Chat completes its socket-join snapshot', () => startupEvents.slice(firstRequest)
-        .filter(event => event.finished && event.pathname.endsWith(`/${bound}/transcript-snapshot`)).length,
-        count => count >= 2);
+      await waitForSocketCatchUp('Fresh Chat', firstRequest);
       const load = (await state()).loadedAt;
       const frame = { type: 'message.append', message: triageReport, seq: 1 };
       reviewTriageSaved = true;
@@ -3037,7 +3382,6 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
             const row = getComputedStyle(article);
             return Math.abs((menuBounds.left - bounds.left) - (userMenuBounds.left - promptBounds.left)) <= 1
               && Math.abs((bounds.bottom - menuBounds.bottom) - (promptBounds.bottom - userMenuBounds.bottom)) <= 1
-              && menuBounds.right <= part.getBoundingClientRect().left
               && getComputedStyle(rendered).textAlign === 'right'
               && row.backgroundColor === tint && row.borderRightColor === edge
               && row.borderRightWidth === '4px' && row.borderLeftWidth === '0px';
@@ -3053,21 +3397,84 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       const messages = await questionnaireHistory();
       const nested = messages.find(message => message.customType === 'codeflare-questionnaire-result');
       assert.ok(nested, 'reopened transcript keeps the nested custom entry');
-      for (const socket of triageSockets.clients) {
-        socket.send(JSON.stringify({ type: 'message.end', message: directQuestionnaire, seq: 2 }));
-      }
+      const dialogs = `document.querySelector('pi-web-app').shadowRoot.querySelector('chat-view').shadowRoot`;
+      const sendFrame = (type, seq, fields) => {
+        for (const socket of triageSockets.clients) socket.send(JSON.stringify({ type, seq, ...fields }));
+      };
+      const closed = id => `[...(${dialogs}).querySelectorAll('extension-dialog-card')].find(card => card.outcome?.dialog.dialogId === ${JSON.stringify(id)})`;
+      const openAndAnswer = async (id, seq, codeflareQuestionId) => {
+        sendFrame('dialog.opened', seq, { dialog: { dialogId: id, kind: 'input', title: 'Choose a color?',
+          placeholder: '1,3; custom answer', askedAt: created, runScoped: true, codeflareQuestionId } });
+        await until('Chat opens ' + id, () => page(`Boolean((${dialogs}).querySelector('.open-dialog-card'))`), Boolean);
+        sendFrame('dialog.closed', seq + 1, { dialogId: id, reason: 'answered', answer: 'Blue' });
+        await until('Unconfirmed answer keeps its countdown: ' + id,
+          () => page(`Boolean((${closed(id)})?.shadowRoot.querySelector('.auto-dismiss'))`), Boolean);
+      };
+      await openAndAnswer('direct', 2, directDialogId);
+      await page(`void (() => {
+        const transcript = (${dialogs}).querySelector('.chat');
+        transcript.style.maxHeight = '100px';
+        const card = ${closed('direct')};
+        const observer = new MutationObserver(() => {
+          const fade = card.getAnimations().find(animation => animation.effect.getKeyframes().some(frame => frame.height));
+          if (!fade) return;
+          observer.disconnect();
+          fade.pause();
+          window.fixtureQuestionFade = fade;
+        });
+        observer.observe(card, { attributes: true });
+      })()`);
+      sendFrame('message.end', 4, { message: directQuestionnaire });
+      await until('Decoded and recorded result starts its fade', () => page(`Boolean(window.fixtureQuestionFade)
+        && !(${closed('direct')})?.shadowRoot.querySelector('.auto-dismiss')`), Boolean);
+      const collapse = await page(`(async () => {
+        const transcript = (${dialogs}).querySelector('.chat');
+        const fade = window.fixtureQuestionFade;
+        const card = ${closed('direct')};
+        fade.currentTime = 0;
+        const expanded = transcript.scrollHeight;
+        const startOpacity = Number(getComputedStyle(card).opacity);
+        fade.currentTime = fade.effect.getComputedTiming().duration / 2;
+        const intermediate = transcript.scrollHeight;
+        const intermediateOpacity = Number(getComputedStyle(card).opacity);
+        fade.finish();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const collapsed = transcript.scrollHeight;
+        transcript.style.removeProperty('max-height');
+        delete window.fixtureQuestionFade;
+        return { expanded, intermediate, collapsed, startOpacity, intermediateOpacity, removed: !(${closed('direct')}) };
+      })()`);
+      assert.ok(collapse.startOpacity === 1 && collapse.intermediateOpacity > 0
+        && collapse.intermediateOpacity < collapse.startOpacity && collapse.removed && collapse.intermediate < collapse.expanded - 2 && collapse.intermediate > collapse.collapsed + 2,
+        'A recorded questionnaire shrinks real Chat scroll extent before removal: ' + JSON.stringify(collapse));
       await until('direct questionnaire uses the user theme from message.end before replay', () => verifyQuestionnaireUserTheme(false), Boolean);
       const replay = messages.find(message => message.toolCallId === directQuestionnaire.toolCallId);
       assert.ok(replay, 'reopened transcript keeps the direct result');
       const cancelled = messages.find(message => message.toolCallId === 'cancelled-questionnaire');
       assert.ok(cancelled, 'the wire fixture includes a cancelled result');
-      for (const socket of triageSockets.clients) {
-        socket.send(JSON.stringify({ type: 'message.end', message: cancelled, seq: 3 }));
-        socket.send(JSON.stringify({ type: 'message.append', message: replay, seq: 4 }));
-        socket.send(JSON.stringify({ type: 'message.append', message: nested, seq: 5 }));
+      sendFrame('message.end', 5, { message: cancelled });
+      sendFrame('message.append', 6, { message: replay });
+      await openAndAnswer('nested', 7, nestedDialogId);
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      try {
+        await page(`void (() => {
+          const card = ${closed('nested')};
+          window.fixtureReducedDialog = card;
+          window.fixtureReducedFadeStarted = false;
+          const animate = card.animate.bind(card);
+          card.animate = (...args) => { window.fixtureReducedFadeStarted = true; return animate(...args); };
+        })()`);
+        sendFrame('message.append', 9, { message: nested });
+        await until('Decoded reduced-motion answer is removed without a fade', () => page(`!window.fixtureReducedDialog.isConnected
+          && !window.fixtureReducedFadeStarted`), Boolean);
+      } finally {
+        await send('Emulation.setEmulatedMedia', { features: [] });
+        await page('void (delete window.fixtureReducedDialog, delete window.fixtureReducedFadeStarted)');
       }
       await until('direct replay stays singular and the nested summary uses the user theme live', verifyQuestionnaireUserTheme, Boolean);
       assert.equal(reportSnapshots, 0, 'the live result was not supplied by a snapshot');
+      const [previousSocket] = triageSockets.clients;
+      const reloadRequest = startupEvents.length;
       await reload();
       await applyFixtureGraphite(page);
       await until('questionnaires retain the user theme once each after reload', verifyQuestionnaireUserTheme, Boolean);
@@ -3096,6 +3503,35 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         });
       })()`), Boolean);
       await until('the committed triage report renders once after reconnect', tableVisible, view => view?.ready && view.reports === 1 && view.hasDecision);
+      await waitForSocketCatchUp('Reloaded Chat', reloadRequest, previousSocket);
+      // Pass the producer/store records through the actual live event decoder.
+      const openCard = `(${dialogs}).querySelector('.open-dialog-card')?.shadowRoot`;
+      let seq = 10;
+      for (const kind of ['custom', 'multi']) {
+        const dialog = questionnaireDialogs[kind];
+        sendFrame('dialog.opened', seq++, { dialog });
+        await until('the managed event preserves ' + kind + ' reference text', () => page(`(() => {
+          const heading = (${openCard})?.querySelector('#extension-dialog-heading')?.textContent;
+          const references = (${openCard})?.querySelector('.codeflare-question-references')?.textContent;
+          return heading?.startsWith('[Draft]') && (${kind === 'multi'} ? !references : heading === '[Draft] Wähle einen Namen.')
+            && (${kind === 'multi'} ? heading : references)?.includes('1. Weiter — jetzt — Keep [draft] (private).')
+            && heading.includes(${JSON.stringify(multiInstruction)}) === ${kind === 'multi'}
+            && !heading.includes(${JSON.stringify(localizedSuffix)}) && Boolean((${openCard})?.querySelector('.dialog-footer .countdown'));
+        })()`), Boolean);
+        sendFrame('dialog.closed', seq++, { dialogId: dialog.dialogId, reason: 'cancelled' });
+        await until('the managed ' + kind + ' dialog closes', () => page(`!(${openCard})`), Boolean);
+      }
+      const dialog = questionnaireDialogs.select;
+      sendFrame('dialog.opened', seq, { dialog });
+      const firstOption = `(${openCard})?.querySelector('.option-button')`;
+      await until('the managed event preserves preview content and cleans up the displayed option', () => page(`(() => {
+        const heading = (${openCard})?.querySelector('#extension-dialog-heading')?.textContent;
+        return heading?.includes('Weiter — jetzt preview') && heading.includes(${JSON.stringify(previewText)})
+          && (${firstOption})?.textContent.trim() === '1. Weiter — jetzt — Keep [draft] (private).';
+      })()`), Boolean);
+      await press(firstOption);
+      await until('the browser submits the unmodified offered option', () => questionnaireAnswers.length, count => count === 1);
+      assert.deepEqual(questionnaireAnswers, [{ dialogId: dialog.dialogId, value: dialog.options[0] }]);
     } finally {
       reviewTriageFixture = false;
       openSocket();

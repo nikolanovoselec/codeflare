@@ -854,7 +854,7 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
     queuedLaunches.clear();
     const vaultExisted = existsSync(paths.vaultRoot);
     ensureDirs(paths);
-    bestEffortMergeGraphs(paths);
+    if (process.env.CODEFLARE_GRAPH_PUBLICATION_ON_READY !== "1") bestEffortMergeGraphs(paths);
     // Entrypoint owns production first initialization. The fallback below keeps
     // the extension independently usable in tests/development, while the durable
     // marker prevents a later missing or corrupt R2 restore from being rebaselined.
@@ -949,7 +949,7 @@ export function registerMemoryVault(pi: MemoryVaultPi, dependencies: MemoryVault
 
     if (!rebased && isFirstMessage(counterExists, currentCount) && progress.promptCount === 0) {
       writeFileSync(countFile, String(currentCount), "utf8");
-      bestEffortMergeGraphs(paths);
+      if (process.env.CODEFLARE_GRAPH_PUBLICATION_ON_READY !== "1") bestEffortMergeGraphs(paths);
       return;
     }
     if (!rebased && !resumed && !shouldCapture(currentCount - lastCount)) return;

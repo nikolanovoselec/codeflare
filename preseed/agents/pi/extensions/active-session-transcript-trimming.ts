@@ -186,11 +186,11 @@ function validateSessionHeader(file: string, sessionId: string): void {
   if(!header||header.type!=="session"||header.id!==sessionId||header.parentSession)throw new Error("foreign-or-child-session");
   if(header.version!==3)throw new Error("unsupported-session-version");
 }
-function createSimpleTrimRequest(ctx: TrimContext, feedback = ""): TranscriptTrimRequest | undefined {
+function createSimpleTrimRequest(ctx: TrimContext, threshold: number, feedback = ""): TranscriptTrimRequest | undefined {
   const owner=identity(ctx);if(!owner)throw new Error("missing-owner");
   const stamp=pathIdentity(owner.file,fs),stat=fs.lstatSync(owner.file);
   if(stat.uid!==process.getuid?.()||stat.nlink!==1)throw new Error("foreign-ownership");
-  if(stat.size<=CAP)return undefined;
+  if(stat.size<=threshold)return undefined;
   validateSessionHeader(owner.file,owner.sessionId);
   const sourceSha256=hashTranscriptPrefix(owner.file,stat.size);
   validateSessionHeader(owner.file,owner.sessionId);
@@ -298,7 +298,7 @@ function registerTranscriptTrimTool(pi: ExtensionAPI, requestMaintenance: (ctx: 
   pi.registerTool?.({
     name: "transcript_trim",
     label: "Trim authorized old transcript payloads",
-    description: "Parent/manual use: call operation request ONLY, then forward the controller-issued background subagent request unchanged. Scheduled is not launched or completed. All other operations require that scoped worker; never probe contract or trim from the parent or invent a launch payload. The scoped worker calls trim once: keep the header, calculate one byte cutoff aiming for 20 MB, align forward to a newline, require at least 15 MB, and stream/verify the suffix without history-record parsing.",
+    description: "Parent/manual use: call operation request ONLY, then forward the controller-issued background subagent request unchanged. Already-compliant means no cut was needed (at most 25 MB). Scheduled is not launched or completed. All other operations require that scoped worker; never probe contract or trim from the parent or invent a launch payload. The scoped worker calls trim once: keep the header, calculate one byte cutoff aiming for 20 MB, align forward to a newline, require at least 15 MB, and stream/verify the suffix without history-record parsing.",
     // Pi's public validator also accepts JSON Schema without TypeBox symbols.
     parameters: {
       type: "object", properties: { operation: { type: "string", enum: ["request", "trim", "contract", "prepare", "inspect", "activate"] } },
@@ -365,15 +365,23 @@ function registerTranscriptTrimTool(pi: ExtensionAPI, requestMaintenance: (ctx: 
 
 export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: typeof fs = fs,
   checkpoint?: (owner: TranscriptTrimIdentity, phase: "before" | "verified" | "refused", ctx?: TrimContext) => void) {
-  let due: Identity | undefined, request: TranscriptTrimRequest | undefined;
+  let due: (Identity & { threshold: number }) | undefined, request: TranscriptTrimRequest | undefined;
   const receipts = new Map<string, TranscriptTrimRequest>();
   const receiptWorkers = new Map<string, AbortController>();
   registerTranscriptTrimTool(pi, ctx => {
     const owner = identity(ctx), header = ctx.sessionManager.getHeader?.();
     if (!owner || !header || header.id !== owner.sessionId || header.parentSession) throw new Error("parent-owner-required");
-    if (due || request || [...receipts.values()].some(receipt => same(owner, receipt))) return { status: "already-pending", committed: false };
-    due = owner;
-    return { status: "scheduled", committed: false };
+    pathIdentity(owner.file, io);
+    const stat = io.lstatSync(owner.file);
+    if (stat.uid !== process.getuid?.() || stat.nlink !== 1) throw new Error("foreign-ownership");
+    validateSessionHeader(owner.file, owner.sessionId);
+    if (due || request || [...receipts.values()].some(receipt => same(owner, receipt))) {
+      if (due && same(due, owner)) due.threshold = MAXIMUM;
+      return { status: "already-pending", committed: false, ...owner };
+    }
+    if (stat.size <= MAXIMUM) return { status: "already-compliant", committed: false, currentBytes: stat.size, ...owner };
+    due = { ...owner, threshold: MAXIMUM };
+    return { status: "scheduled", committed: false, ...owner };
   });
   const cancel = () => {
     for(const worker of receiptWorkers.values())worker.abort();
@@ -483,7 +491,7 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
     cancel,
     markDue(ctx: TrimContext) {
       const owner = identity(ctx);
-      if (owner && !request && ![...receipts.values()].some(receipt => same(owner, receipt))) due = owner;
+      if (owner && !same(owner, due) && !request && ![...receipts.values()].some(receipt => same(owner, receipt))) due = { ...owner, threshold: CAP };
     },
     collect(ctx: TrimContext & { signal?: AbortSignal }): Record<string, unknown> | undefined {
       if (ctx.signal?.aborted) { cancel(); return; }
@@ -494,7 +502,7 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
       if (!due || !same(identity(ctx), due)) return;
       try {
         if (request?.committed) { recoverReceipt(ctx,request);return; }
-        if (!request) request = createSimpleTrimRequest(ctx);
+        if (!request) request = createSimpleTrimRequest(ctx, due.threshold);
         if (!request) { due = undefined; return; }
         if (trimActivations.get(request.requestId)?.busy) return;
         const entries = ctx.sessionManager.getEntries?.()
@@ -520,7 +528,7 @@ export function registerActiveSessionTranscriptTrimming(pi: ExtensionAPI, io: ty
           const previous=request;
           trimActivations.get(previous.requestId)?.controller?.abort();
           trimActivations.delete(previous.requestId);cleanupRequest(previous);
-          request=createSimpleTrimRequest(ctx,freshCoverage?"new-native-compaction-coverage":"source-or-branch-changed");
+          request=createSimpleTrimRequest(ctx,due.threshold,freshCoverage?"new-native-compaction-coverage":"source-or-branch-changed");
           if(!request){due=undefined;return;}
           request.attemptOffset=totalAttempts;
           io.writeFileSync(request.varsFile,JSON.stringify(request),{mode:0o600});

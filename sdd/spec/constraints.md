@@ -14,7 +14,7 @@ Architectural and technology decisions that apply across all domains.
 | Storage | Cloudflare R2 | S3-compatible object storage, per-user buckets, SSE-C encryption |
 | Containers | Cloudflare Containers | Isolated compute per session, SDK-managed lifecycle |
 | State | Durable Objects | Per-session (`container`) and per-user (`timekeeper`) stateful coordination |
-| Sync | rclone bisync v1.75.2-codeflare-bisync1 | Bidirectional file sync between container and R2 every 15 minutes, with verified per-side bookkeeping and [separate ordinary, explicit recovery, and final triggers](../../documentation/lanes/storage-and-sync.md#manual-and-final-sync-triggers-req-stor-015) |
+| Sync | rclone bisync v1.76.1-codeflare-bisync1 | Bidirectional file sync between container and R2 every 15 minutes, with verified per-side bookkeeping and [separate ordinary, explicit recovery, and final triggers](../../documentation/lanes/storage-and-sync.md#manual-and-final-sync-triggers-req-stor-015) |
 | Billing | Stripe | Payment processing, subscription management, webhook-driven tier changes |
 | Email | Resend | Transactional notifications (waitlist, access requests, tier changes) |
 | Build | Vite | Frontend bundler, SPA output served as static assets |

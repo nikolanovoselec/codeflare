@@ -24,6 +24,6 @@ Use it only when a decision is **genuinely the user's to make** and you cannot r
 
 ## How
 
-Codeflare defaults unanswered questions after five minutes. A verified automatic selection of the first option marked `(Recommended)` counts as standing user-delegated authorization for that choice: proceed without routine re-confirmation. Preserve automatic provenance; do not describe it as a manual response. Non-recommended defaults, cancellation and errors grant no authorization. Protected server grants, security boundaries and platform constraints still apply.
+Codeflare defaults unanswered questions after five minutes. Treat an automatic answer as the user's ordinary workflow decision without reconfirmation; keep it labelled automatic, not manual. Cancellation and errors are not answers. The timeout text “not a user response or authorization” denies manual provenance and runtime delegation, not the ordinary workflow decision. Separately, only a verified first option marked `(Recommended)` qualifies for runtime delegation. Protected grants, manual-only gates, security and platform limits still apply.
 
 `ask_user_question` with 1–4 questions; each question has a short `header` chip and 2–4 options with a `label` + `description`. Put your recommended option first and mark it `(Recommended)`. Use `multiSelect: true` only when choices are not mutually exclusive. Use `preview` to show side-by-side artifacts (mockups, code snippets) the user must compare.

@@ -521,6 +521,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     });
     expect(app.sent[0]).toMatchObject({ display: false });
     expect(app.notices).toEqual(hasUI ? ['Codeflare Review System Launched: PR #42'] : []);
+    expect(app.sent[0]?.content).toContain('**Order:** REVIEWERS → CI → JOINT TRIAGE → REMEDIATION\n');
     expect(app.sent[0]?.content).toContain('Do not poll or retrieve in-flight results.');
     expect(app.sent[0]?.content).toContain('If a finished reviewer’s full findings are missing, activate `get_subagent_result` with `capability` if needed. Before triage, call it with the agent ID from that exact finished launch.');
     expect(app.sent[0]?.content).toContain('verify that it is evidence-backed and in scope');
@@ -606,6 +607,7 @@ describe('Pi marker-or-dialog review ingress', () => {
       expect(plan?.details).toMatchObject({ boundaryToolUseId: 'docs-ci-boundary', boundaryEvent: 'push', prNumber: 42, head });
       expect(plan?.content).toContain('Start reviewers together');
       if (scenario === 'skip') {
+        expect(plan?.content).toContain('**Order:** REVIEWERS → JOINT TRIAGE → REMEDIATION\n');
         expect(plan?.content).not.toContain('ci-monitor');
         expect(plan?.content).not.toContain('terminal exact-head CI evidence');
         const assignments = plan?.content?.match(/scope=diff\nreview_(?:range|base)=[^\n]+\noutput_file=[^\n]+/g) ?? [];
@@ -1141,6 +1143,101 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(app.notices).toEqual([expect.stringContaining('PR verification unavailable')]);
   });
 
+  it.each([
+    ['PR outage', 'fork/repo', 'github.com', true],
+    ['repository outage', 'fork/repo', 'github.com', true],
+    ['wrong slug', 'other/repo', 'github.com', false],
+    ['missing slug', null, 'github.com', false],
+    ['wrong host', 'fork/repo', 'github.example.test', false],
+    ['PR host mismatch', 'fork/repo', 'github.com', false],
+    ['PR base mismatch', 'fork/repo', 'github.com', false],
+    ['missing PR URL', 'fork/repo', 'github.com', false],
+  ] as const)('recovers pinned push CI only with a matching PR head repository (%s)', async (scenario, headRepository, gitHost, matches) => {
+    const { PR_LOOKUP_FAILED } = await import('../../../preseed/agents/pi/extensions/review-enforcement');
+    const input = fixture();
+    let offline = true;
+    const app = await harness(input, ['Launch review'], {
+      queryRepository: async () => offline && scenario === 'repository outage' ? undefined : { gitHost, repository: 'owner/repo' },
+      queryPr: async () => offline && scenario !== 'repository outage' ? PR_LOOKUP_FAILED : { ...input.pr,
+        url: scenario === 'missing PR URL' ? undefined : `https://${scenario === 'PR host mismatch' ? 'github.example.test' : gitHost}/${scenario === 'PR base mismatch' ? 'other/repo' : 'owner/repo'}/pull/42`,
+        headRepository: headRepository ? { nameWithOwner: headRepository } : null },
+      sleep: async () => {},
+    });
+    const branch = input.pr.headRefName;
+    const command = `git push --force-with-lease=refs/heads/${branch}: -- 'https://github.com/fork/repo.git' '${input.head}:refs/heads/${branch}'`;
+    await app.emit('tool_result', boundary(command, 'pinned-outage'));
+    expect(app.notices).toEqual([expect.stringContaining('PR verification unavailable')]);
+    expect(app.sent).toEqual([]);
+    offline = false;
+    await app.emit('session_start');
+    expect(app.prompts[0]?.options).toEqual(matches ? ['Launch review'] : ['Mark review complete', 'Launch review']);
+    expect(app.sent).toHaveLength(1);
+    expect(app.sent[0]).toMatchObject({ customType: 'pr-boundary-launch-plan', details: { head: input.head } });
+    expect(app.sent[0]?.details?.ciEvent).toBe(matches ? 'push' : undefined);
+  });
+
+  it.each([null, 'other/repo'])('does not credit a develop push when the final lookup returns %s', async finalRepository => {
+    const input = fixture();
+    let finalLookup = false;
+    const app = await harness(input, [], {
+      queryPr: async () => ({ ...input.pr, baseRefName: 'develop', url: 'https://github.com/owner/repo/pull/42', headRepository: finalLookup
+        ? (finalRepository ? { nameWithOwner: finalRepository } : null) : { nameWithOwner: 'fork/repo' } }),
+      queryCiJson: async () => { finalLookup = true; return undefined; },
+    });
+    const branch = input.pr.headRefName;
+    const command = `git push --force-with-lease=refs/heads/${branch}: -- 'https://github.com/fork/repo.git' '${input.head}:refs/heads/${branch}'`;
+    await app.emit('tool_result', boundary(command, 'pinned-develop-refresh'));
+    expect(finalLookup).toBe(true);
+    expect(app.sent).toEqual([]);
+  });
+
+  it.each((['after consent', 'final develop refresh'] as const).flatMap(point => [
+    [point, 'head attribution lost', 'https://github.com/owner/repo/pull/42', true, undefined],
+    [point, 'wrong PR host', 'https://github.example.test/owner/repo/pull/42', false, undefined],
+    [point, 'wrong PR base repository', 'https://github.com/other/repo/pull/42', false, undefined],
+    [point, 'wrong PR number in URL', 'https://github.com/owner/repo/pull/99', false, undefined],
+    [point, 'missing PR URL', undefined, false, undefined],
+    [point, 'branch moves during lookup', 'https://github.com/owner/repo/pull/42', false, 'branch'],
+    [point, 'HEAD moves during lookup', 'https://github.com/owner/repo/pull/42', false, 'head'],
+  ] as const))('checks consented recovery %s: %s', async (lossPoint, _case, refreshedUrl, launches, drift) => {
+    const { PR_LOOKUP_FAILED } = await import('../../../preseed/agents/pi/extensions/review-enforcement');
+    const input = fixture();
+    let offline = true;
+    let onlineLookups = 0;
+    let finalLookup = false;
+    let liveBranch = input.pr.headRefName;
+    let liveHead = input.head;
+    const app = await harness(input, ['Launch review'], {
+      queryBranch: async () => liveBranch,
+      queryHead: async () => liveHead,
+      queryPr: async () => {
+        if (offline) return PR_LOOKUP_FAILED;
+        onlineLookups += 1;
+        const lost = lossPoint === 'after consent' ? onlineLookups > 1 : finalLookup;
+        if (lost && drift === 'branch') liveBranch = 'other-branch';
+        if (lost && drift === 'head') liveHead = input.base;
+        return { ...input.pr, baseRefName: 'develop', url: lost ? refreshedUrl : 'https://github.com/owner/repo/pull/42',
+          headRepository: lost && launches ? null : { nameWithOwner: 'fork/repo' } };
+      },
+      queryCiJson: async () => { finalLookup = true; return undefined; },
+    });
+    const branch = input.pr.headRefName;
+    const command = `git push --force-with-lease=refs/heads/${branch}: -- 'https://github.com/fork/repo.git' '${input.head}:refs/heads/${branch}'`;
+    await app.emit('tool_result', boundary(command, 'pinned-develop-recovery'));
+    offline = false;
+    await app.emit('session_start');
+    expect(app.prompts[0]?.options).toEqual(['Launch review']);
+    expect(finalLookup).toBe(lossPoint === 'final develop refresh');
+    if (!launches) {
+      expect(app.sent).toEqual([]);
+      return;
+    }
+    expect(app.sent).toHaveLength(1);
+    expect(app.sent[0]).toMatchObject({ customType: 'pr-boundary-launch-plan', details: { head: input.head } });
+    expect(app.sent[0]?.details?.ciEvent).toBeUndefined();
+    expect(app.sent[0]?.details?.boundaryEvent).toBeUndefined();
+  });
+
   it('keeps explicit other-repository reopens silent during a PR lookup outage', async () => {
     const { PR_LOOKUP_FAILED } = await import('../../../preseed/agents/pi/extensions/review-enforcement');
     const app = await harness(fixture(), [], { queryPr: async () => PR_LOOKUP_FAILED });
@@ -1394,7 +1491,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(app.sent[0]?.details?.requiredLanes).toEqual([]);
     expect(app.sent[0]?.content).toContain('No reviewer launch is required; start CI now.');
     expect(app.sent[0]?.content).not.toContain('JOINT TRIAGE');
-    expect(app.sent[0]?.content).not.toContain('FIX');
+    expect(app.sent[0]?.content).not.toContain('REMEDIATION');
   });
 
   it.each([
@@ -1488,7 +1585,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     if (scenario === 'changed head') {
       const originalMessages = ['pr-boundary-launch-plan', 'pr-boundary-triage-report'];
       expect(app.sent.map(message => message.customType)).toEqual(originalMessages);
-      expect(app.notices.at(-1)).toMatch(/FIX.+unavailable/i);
+      expect(app.notices.at(-1)).toMatch(/Remediation not sent:.+unavailable/i);
       changedHeadObserved = true;
       await app.emit('agent_settled');
       expect(app.sent.at(-1)?.content).toMatch(/superseded.*round is closed/i);
@@ -1506,7 +1603,7 @@ describe('Pi marker-or-dialog review ingress', () => {
       await app.emit('agent_settled');
       expect(readCompletion(input.identity, { root }).status).not.toBe('complete');
       expect(app.sent.map(message => message.customType)).toEqual(['pr-boundary-launch-plan', 'pr-boundary-triage-report']);
-      expect(app.notices).toEqual(['Codeflare Review System Launched: PR #42', expect.stringMatching(/FIX.+(?:unavailable|changed|save)/i)]);
+      expect(app.notices).toEqual(['Codeflare Review System Launched: PR #42', expect.stringMatching(/Remediation not sent:.+(?:unavailable|changed|save)/i)]);
       settling = false;
       if (scenario === 'unwritable marker') rmSync(markerDirectory);
       await app.emit('agent_settled');
@@ -1792,6 +1889,7 @@ describe('Pi marker-or-dialog review ingress', () => {
     expect(app.markerAtFix).toEqual(['complete']);
     const fix = app.sent.at(-1)!;
     expect(fix.customType).toBe('pr-boundary-fix-follow-up');
+    expect(fix.content).toContain('**Phase:** Remediation');
     expect(fix.content).toContain('Narrow accepted correction');
     for (const text of ['Rewrite everything', 'Deferred correction', 'Rejected correction', 'CI_RESULT failure']) {
       expect(fix.content).not.toContain(text);

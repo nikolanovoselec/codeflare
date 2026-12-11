@@ -192,6 +192,21 @@ it.each([
 });
 
 
+it('REQ-SETUP-031: allowed account IDs are optional and independent of custom scopes', () => {
+  const { container } = render(() => <form><EnvironmentAreaFields section="cloudflareConnection" mode="enterprise"
+    current={{ clientId: 'cf-client', customScopes: 'zone.read' }} /></form>);
+  const read = () => environmentValues('cloudflareConnection', 'enterprise', new FormData(container.querySelector('form')!));
+  const toggle = screen.getByRole('checkbox', { name: 'Restrict accounts selectable in Cloudflare Connect' });
+  expect(screen.queryByLabelText('Cloudflare account IDs, one per line')).not.toBeInTheDocument();
+  fireEvent.click(toggle);
+  const allow = 'a'.repeat(32);
+  fireEvent.input(screen.getByLabelText('Cloudflare account IDs, one per line'), { target: { value: allow } });
+  expect(read()).toMatchObject({ allowedAccountIds: allow, customScopes: 'zone.read' });
+  fireEvent.click(toggle);
+  expect(screen.queryByLabelText('Cloudflare account IDs, one per line')).not.toBeInTheDocument();
+  expect(read()).toMatchObject({ allowedAccountIds: null, customScopes: 'zone.read' });
+});
+
 it.each([true, null])('REQ-SETUP-030: displays and resets saved scopes with GitHub App selected and active state %s', customScopesActive => {
   const current = { providerType: 'app', customScopes: 'public_repo', customScopesActive };
   const { container } = render(() => <form><EnvironmentAreaFields section="github" mode="enterprise" current={current} /></form>);

@@ -13,7 +13,7 @@ import { recreateGettingStartedDocs, recreateAgentConfigs } from '../api/storage
 import { getUser } from '../api/client';
 import type { SessionMode, SessionWorkspace } from '../types';
 import { DEFAULT_IDLE_TIMEOUT } from '../lib/sleep-timer';
-import AppearanceSection from './settings/AppearanceSection';
+import AppearanceSection, { type SplashCursorPreference } from './settings/AppearanceSection';
 import SessionSection from './settings/SessionSection';
 import DeployKeysSection from './settings/DeployKeysSection';
 import McpPortalsSection from './settings/McpPortalsSection';
@@ -26,7 +26,7 @@ import {
   setAgentNotificationsEnabled,
 } from '../lib/agent-notifications';
 import type { AgentNotificationEnablement } from '../lib/agent-notifications';
-import { cloudflareRetryMessage, type CloudflareReturnOutcome } from '../lib/cloudflare-oauth-return';
+import type { CloudflareReturnOutcome } from '../lib/cloudflare-oauth-return';
 // SubscriptionManagement moved to standalone admin page at /admin/subscriptions
 import '../styles/settings-panel.css';
 
@@ -36,6 +36,7 @@ interface SettingsPanelProps {
   currentUserEmail?: string;
   mcpReturnOutcome?: import('../lib/mcp-portal-recovery').McpReturnOutcome;
   cloudflareReturn?: CloudflareReturnOutcome;
+  splashCursorPreference?: SplashCursorPreference;
   currentUserRole?: 'admin' | 'user';
   enterpriseMode?: boolean;
 }
@@ -384,6 +385,7 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
               accentHexInput={accentHexInput}
               setAccentHexInput={setAccentHexInput}
               showTips={showTips}
+              splashCursorPreference={props.splashCursorPreference}
               showButtonLabels={showButtonLabels}
               samsungAddressBarTop={samsungAddressBarTop}
               updateSetting={updateSetting}
@@ -443,9 +445,6 @@ const SettingsPanel: Component<SettingsPanelProps> = (props) => {
             isOpen={openGroup() === 'deploy'}
             onToggle={() => handleAccordionClick('deploy')}
           >
-            <Show when={cloudflareRetryMessage(props.cloudflareReturn)}>
-              {(message) => <p class="settings-hint type-hint" role="alert">{message()}</p>}
-            </Show>
             <DeployKeysSection accountSelectionReturn={props.cloudflareReturn === 'select-account'} />
           </AccordionSection>
 

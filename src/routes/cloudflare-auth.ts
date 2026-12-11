@@ -15,6 +15,7 @@ import { verifyOauthState, parseOauthState, claimOauthNonce } from '../lib/oauth
 import { createRateLimiter } from '../middleware/rate-limit';
 import { authenticateRequest } from '../lib/access';
 import {
+  CloudflareAccountPolicyError,
   CloudflareNoAccountsError,
   CloudflareTokenEndpointError,
   connectCloudflare,
@@ -24,6 +25,12 @@ import {
 } from '../lib/cloudflare-token';
 
 const logger = createLogger('cloudflare-auth');
+
+function providerFailureOutcome(code: string | undefined) {
+  if (code === 'invalid_scope') return 'invalid-scope';
+  if (code === 'temporarily_unavailable') return 'provider-unavailable';
+  return 'error';
+}
 
 const app = new Hono<{ Bindings: Env; Variables: { requestId?: string } }>();
 
@@ -40,8 +47,11 @@ app.get('/connect/callback', callbackRateLimiter, async (c) => {
   const appUrl = `${base}/app/`;
   const url = new URL(c.req.url);
 
-  if (url.searchParams.get('error')) {
-    return c.redirect(`${appUrl}?cloudflare=denied`);
+  const providerError = url.searchParams.get('error');
+  if (providerError) {
+    // Never reflect provider text, authorization codes, or state on this early return.
+    const outcome = providerError === 'access_denied' ? 'denied' : providerFailureOutcome(providerError);
+    return c.redirect(`${appUrl}?cloudflare=${outcome}`);
   }
 
   const secret = connectStateSecret(c.env);
@@ -78,6 +88,7 @@ app.get('/connect/callback', callbackRateLimiter, async (c) => {
     // A selected account is valid for the new grant; otherwise prompt for selection.
     return c.redirect(`${appUrl}?cloudflare=${accountId ? 'connected' : 'select-account'}`);
   } catch (err) {
+    if (err instanceof CloudflareAccountPolicyError) return c.redirect(`${appUrl}?cloudflare=account-not-allowed`);
     if (err instanceof CloudflareNoAccountsError) return c.redirect(`${appUrl}?cloudflare=no-accounts`);
     const requestId = c.get('requestId');
     logger.error('Cloudflare connect failed', undefined, {
@@ -86,7 +97,8 @@ app.get('/connect/callback', callbackRateLimiter, async (c) => {
         ? { outcome: 'token_exchange_failed', providerCode: err.providerCode, providerStatus: err.providerStatus }
         : { outcome: 'connection_failed' }),
     });
-    return c.redirect(`${appUrl}?cloudflare=error`);
+    const outcome = providerFailureOutcome(err instanceof CloudflareTokenEndpointError ? err.providerCode : undefined);
+    return c.redirect(`${appUrl}?cloudflare=${outcome}`);
   }
 });
 

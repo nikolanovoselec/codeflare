@@ -1,6 +1,6 @@
 ---
 name: git-review-pipeline
-description: "Execute an automatic-delivery or user-selected SDD exact-head review round with parallel reviewers, exact-head CI when planned, canonical triage, and separate FIX."
+description: "Execute an automatic-delivery or user-selected SDD exact-head review round with parallel reviewers, exact-head CI when planned, canonical triage, and separate Remediation."
 version: 4.0.0
 disable-model-invocation: true
 ---
@@ -13,7 +13,7 @@ Use this skill for an extension-emitted automatic delivery plan or after the use
 
 Advanced SDD projects are eligible when the active normal checkout exactly matches an open PR targeting `main`, `master`, or `develop`. Startup, resume, clone, switch, branch checkout, PR checkout, pull, checked-out-branch push, checked-out-branch PR creation, and checked-out-branch PR reopen may expose that identity.
 
-A valid user-scoped exact-head marker stays silent. Successful checked-out-branch push, PR creation, and PR reopen automatically emit one review-and-CI plan. Other misses offer exactly `Mark review complete` and `Launch review`; never choose for the user. Cancellation writes nothing.
+A valid user-scoped exact-head marker stays silent. Successful checked-out-branch push, PR creation, and PR reopen automatically emit one plan with CI when required. A pinned push also needs authoritative PR host, base repository, and head destination verification (REQ-AGENT-036 AC7). Ordinary misses offer `Mark review complete` and `Launch review`; matching blocked delivery offers only `Launch review`. If only destination attribution is lost, pinned recovery can proceed as ordinary Review on the same verified PR and checkout, without recovered CI (REQ-AGENT-171 AC4). Never choose for the user. Cancellation writes nothing.
 
 Fetch, inspection, local mutation, merge, detached or path checkout, tag, unrelated-ref push, failed commands, child sessions, GitHub lookup failure, and unsynchronized heads remain inert.
 
@@ -25,7 +25,7 @@ Call every listed reviewer together through public `subagent` with `run_in_backg
 
 When the plan includes CI, submit its unchanged `ci-monitoring` request immediately after reviewer calls. Do not wait for reviewers first. End the turn after the final launch. Do not poll, resume an in-flight agent, or duplicate any call.
 
-## Triage and FIX
+## Triage and Remediation
 
 Wait for every required reviewer and required exact-head CI result. CI success, failure, and timeout are terminal.
 
@@ -33,7 +33,7 @@ For **local Pi review**, call `submit_review_triage` with rows containing `findi
 
 Use the cheapest independent evidence check. Judge validity separately from usefulness: accept the smallest material correction and defer valid low-impact findings when another cycle costs more than the fix delivers. A severity label or blocked verdict is not proof. Report material evidence gaps without submitting triage.
 
-Make no file or Git change in the triage turn. End the turn. Agent-end handling revalidates the identity, writes completion, and emits a separate FIX reminder. Apply only accepted decisions in FIX. Root alone mutates, commits, and pushes. When accepted file changes exist, root commits and pushes without renewed consent; never merge or create an empty/no-op commit.
+Make no file or Git change in the triage turn. End the turn. Agent-end handling revalidates the identity, writes completion, and emits a separate Remediation reminder. Apply only accepted decisions in Remediation. Root alone mutates, commits, and pushes. When accepted file changes exist, root commits and pushes without renewed consent; never merge or create an empty/no-op commit.
 
 Stopped or interrupted work stores no progress and emits no missing-work demand. After live siblings settle, the next delivery creates a fresh plan and the next non-delivery exposure asks again. Never read, write, migrate, or delete legacy `.git/sdd-review-*` state.
 

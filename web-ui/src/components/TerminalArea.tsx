@@ -45,6 +45,7 @@ interface TerminalAreaProps {
   onCloseTilingOverlay: () => void;
   onTileClick: (tabId: string) => void;
   onOpenSessionById: (sessionId: string) => void;
+  onWorkspaceReady?: (sessionId: string) => void;
   onOpenMultiView?: () => void;
   onDashboardSessionSelect?: (sessionId: string, surface?: PiSurface) => void;
   onStartSession: (id: string, surface?: PiSurface) => void;
@@ -195,7 +196,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
         <TerminalTabs sessionId={activeTerminalSession()!.id} inert={props.switchShadeVisible} />
       </Show>
 
-      <div class="repository-restore-anchor">{props.repositoryRestoreNotices}</div>
+      {props.repositoryRestoreNotices}
 
       <Show when={(props.showTerminal && (props.showPiWebPanel || props.preparePiWebPanel)) || props.retainPiWebPanel}>
         <Show when={chatStartupOverlay()}>
@@ -205,6 +206,7 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
               userName={props.userName}
               progress={sessionStore.getInitProgressForSession(activeSessionId()!)}
               openReady={props.piWebOpenReady === true}
+              onReady={() => { const id = activeSessionId(); if (id) props.onWorkspaceReady?.(id); }}
               onOpen={event => {
                 const id = activeSessionId();
                 if (!id || !chatStartupOverlay() || !props.piWebOpenReady) return;
@@ -270,6 +272,8 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
                   userName={props.userName}
                   progress={sessionStore.getInitProgressForSession(activeSessionId()!)}
                   onOpen={() => props.onOpenSessionById(activeSessionId()!)}
+                  onReady={showNativeTerminal() && !showTiledStartupQuestion()
+                    ? () => { const id = activeSessionId(); if (id) props.onWorkspaceReady?.(id); } : undefined}
                 />
               </div>
             </Show>
@@ -347,7 +351,8 @@ const TerminalArea: Component<TerminalAreaProps> = (props) => {
               focused={nativeInteractive() && pane.id === focusedPaneId()} connect={nativeConnect(pane.terminalId)}
               preserveDomFocus={props.preserveDomFocus}
               onHandoffAttached={props.codeAttachment?.terminalId === pane.terminalId ? props.codeAttachment.onAttached : undefined}
-              onError={props.onTerminalError} onInitComplete={() => props.onOpenSessionById(pane.sessionId)} />
+              onError={props.onTerminalError} onInitComplete={() => props.onOpenSessionById(pane.sessionId)}
+              onOpenReady={() => props.onWorkspaceReady?.(pane.sessionId)} />
           );
         }}</For>
       </div>

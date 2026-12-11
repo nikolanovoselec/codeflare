@@ -27,7 +27,7 @@ export function extractPiCleanup(entrypoint) {
 
 export function extractEnterpriseBlock(entrypoint) {
   const caSetup = entrypoint.indexOf('\nCF_CA_SRC=');
-  const terminalLaunch = entrypoint.indexOf('\necho "[entrypoint] Starting terminal server', caSetup);
+  const terminalLaunch = entrypoint.indexOf('\nif [ "${CODEFLARE_OPERATOR_SESSION:-}" != true ]; then\n    export CODEFLARE_GRAPH_PUBLICATION_ON_READY=', caSetup);
   const section = entrypoint.indexOf('# Gated strictly on ENTERPRISE_MODE=active');
   const start = entrypoint.indexOf('if [ "${ENTERPRISE_MODE:-}" = "active" ]; then', section);
   const end = entrypoint.indexOf('\nfi\n\n# --- TLS: trust the Cloudflare containers CA for NON-ENTERPRISE OAuth sessions ---', start);

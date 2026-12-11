@@ -13,7 +13,7 @@ import { getBucketOwnerStub } from '../../lib/access';
 import { NotFoundError, ValidationError } from '../../lib/error-types';
 import { fanOutBisyncTrigger } from '../../lib/sync-fanout';
 import { D1SessionRepository } from '../../lib/session-repository';
-import { hasConfirmedRetrySnapshot, mergeNeedsRetry, shutdownProjection } from '../../lib/session-shutdown';
+import { hasConfirmedRetrySnapshot, mergeNeedsRetry, shutdownProjection, terminalFenced } from '../../lib/session-shutdown';
 import { maybeQueueShutdown } from './shutdown';
 import type { SessionStopRequest } from '../../container/container-lifecycle';
 import { getPreferencesKey, getTimekeeperKey, getUtcDateString, getUtcMonthString } from '../../lib/kv-keys';
@@ -259,6 +259,25 @@ app.post('/:id/stop', sessionStopRateLimiter, async (c) => {
   await container.stopSession({ bucket: bucketName, sessionId, generation: existing.lifecycleGeneration });
 
   return c.json({ success: true, stopped: true, id: sessionId });
+});
+
+/** Readiness only notifies the existing owner; it never starts a container. */
+app.post('/:id/workspace-ready', async (c) => {
+  const url = new URL(c.req.url);
+  if (c.req.header('Origin') !== url.origin) return c.body(null, 403);
+  const id = c.req.param('id');
+  const generation = Number(url.searchParams.get('generation'));
+  if (!SESSION_ID_PATTERN.test(id) || !Number.isSafeInteger(generation) || generation < 1
+    || url.search !== `?generation=${generation}`) return c.body(null, 400);
+  const bucket = c.get('bucketName');
+  const session = await new D1SessionRepository(c.env.USAGE_DB).getSession(bucket, id);
+  if (!session) return c.body(null, 404);
+  if (session.lifecycleGeneration !== generation || session.lifecycleState !== 'running'
+    || session.terminationIntentId || session.boundaryActivityId || terminalFenced(session.shutdown)) return c.body(null, 409);
+  const container = getContainer(c.env.CONTAINER, getContainerId(bucket, id)) as unknown as {
+    publishWorkspaceGraphs(ref: SessionStopRequest): Promise<Response>;
+  };
+  return container.publishWorkspaceGraphs({ bucket, sessionId: id, generation });
 });
 
 /** KILL is a separate DO-owned force-destroy lane, never a join of Stop. */

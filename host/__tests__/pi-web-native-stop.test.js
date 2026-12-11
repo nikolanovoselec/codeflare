@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { questionnaireDisplay, withQuestionnaireDeadline } from '../../scripts/rpiv-question-timeout.mjs';
 
 const extensionUrl = new URL('../../image/pi-web/handoff-extension.ts', import.meta.url);
 // Exercise the real extension against Pi's public extension boundary without a TUI or installed image.
-async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', branch: initialBranch = [] } = {}) {
+async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', branch: initialBranch = [], storage = 'saved' } = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 1_800_000_000_000 });
   const home = mkdtempSync(join(tmpdir(), 'native-pi-stop-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -18,9 +19,12 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
   const binding = { id, cwd, path };
   const header = { type: 'session', id, cwd, version: 3, timestamp: '2026-01-01T00:00:00.000Z' };
   const dir = join(home, 'pi-web');
-  for (const directory of [cwd, dir, dirname(path)]) mkdirSync(directory, { recursive: true });
+  for (const directory of [cwd, dir, agentDir]) mkdirSync(directory, { recursive: true });
   const transcript = JSON.stringify(header) + '\n';
-  writeFileSync(path, transcript);
+  if (storage === 'saved') {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, transcript);
+  } else if (storage === 'redirected') symlinkSync(join(home, 'missing'), join(agentDir, 'sessions'));
 
   const env = {
     HOME: home, PI_CODING_AGENT_DIR: agentDir, CODEFLARE_RUNTIME_ROOT: home, HERDR_ENV: '0',
@@ -73,7 +77,7 @@ async function fixture(t, { ticket = 'terminal-ticket', surface = 'terminal', br
   const context = {
     mode: surface === 'chat' ? 'rpc' : 'tui',
     sessionManager: {
-      getHeader: () => header, getCwd: () => cwd, getSessionFile: () => path, getSessionId: () => id, getLeafId: () => null, getBranch: () => branch,
+      getHeader: () => header, getCwd: () => cwd, getSessionFile: () => path, getSessionId: () => id, getLeafId: () => null, getBranch: () => branch, getEntries: () => branch,
     },
     ui: {
       getEditorComponent: () => factory,
@@ -174,12 +178,41 @@ test('REQ-AGENT-317: publishes committed Todo state on tool results and resumes 
 
 test('REQ-AGENT-297: nested questionnaire records only the final submitted answers in the current Chat', async t => {
   const f = await fixture(t, { surface: 'chat' });
-  const details = { cancelled: false, answers: [
+  const ids = [];
+  const answers = [
     { kind: 'custom', question: 'Choose a name?', answer: 'Final name', notes: 'Do not echo this' },
     { kind: 'option', question: 'Choose a color?', answer: 'Blue', automatic: true },
     { kind: 'multi', question: 'Choose any extras?', answer: null, selected: [] },
-  ] };
-  const event = { toolName: 'ask_user_question', parentToolCallId: 'codemode', isError: false, details };
+  ];
+  const tagged = (title, raw) => {
+    const match = /^\[cf-question:([a-f0-9-]{36})\](.*)$/.exec(title);
+    assert.equal(match?.[2], raw);
+    ids.push(match[1]);
+  };
+  const { details } = await withQuestionnaireDeadline({}, undefined, async deadline => {
+    const option = '1. A — B (rEcOmMeNdEd) — Keep [draft] (private).';
+    const ui = deadline.dialogs({
+      select: async (title, options) => {
+        const match = /^\[cf-question:([a-f0-9-]{36});(\d+),(\d+),(\d+),0,0\](.*)$/.exec(title);
+        assert.equal(match?.[5], '[Name] [Draft] Choose a name?');
+        assert.equal(match[5].slice(Number(match[2])), '[Draft] Choose a name?');
+        const start = Number(match[3]), end = start + Number(match[4]);
+        assert.equal(options[0], option);
+        assert.equal(option.slice(0, start) + option.slice(end), '1. A — B — Keep [draft] (private).');
+        ids.push(match[1]);
+        return options.at(-1);
+      },
+      input: async title => { tagged(title, 'Type your answer:'); return 'Final name'; },
+    });
+    await ui.select('[Name] [Draft] Choose a name?', [option, '2. Type something.'],
+      questionnaireDisplay(7, 'A — B (rEcOmMeNdEd)'));
+    await ui.input('Type your answer:', '');
+    return { details: { cancelled: false, answers } };
+  });
+  assert.equal(new Set(ids).size, 2);
+  assert.deepEqual(details.codeflareDialogIds, [ids[1]], 'the intermediate choice is not a recorded answer');
+  const event = { toolName: 'ask_user_question', parentToolCallId: 'codemode', isError: false,
+    details: { ...details, codeflareDialogIds: [...details.codeflareDialogIds, 'invalid'] } };
   f.emit('tool_result', { ...event, parentToolCallId: undefined });
   f.emit('tool_result', { ...event, isError: true });
   f.emit('tool_result', { ...event, details: { ...details, cancelled: true } });
@@ -187,7 +220,7 @@ test('REQ-AGENT-297: nested questionnaire records only the final submitted answe
   assert.deepEqual(f.appendedEntries, []);
   f.emit('tool_result', event);
   assert.deepEqual(f.appendedEntries, [{ type: 'codeflare-questionnaire-result', data: {
-    cancelled: false, answers: [
+    cancelled: false, codeflareDialogIds: [ids[1]], answers: [
       { kind: 'custom', question: 'Choose a name?', answer: 'Final name' },
       { kind: 'option', question: 'Choose a color?', answer: 'Blue', automatic: true },
       { kind: 'multi', question: 'Choose any extras?', answer: null, selected: [] },
@@ -195,10 +228,13 @@ test('REQ-AGENT-297: nested questionnaire records only the final submitted answe
   } }]);
 });
 
-test('REQ-SESSION-015 AC7: the writer publishes a fresh prompt render immediately after a question', async t => {
-  const f = await fixture(t, { ticket: 'initial' });
+for (const storage of ['saved', 'lazy']) test(`REQ-SESSION-015 AC7: the writer publishes a fresh prompt render immediately after a question (${storage})`, async t => {
+  const f = await fixture(t, { ticket: 'initial', storage });
   f.render();
   assert.equal(f.receipt().promptRenderedAt, Date.now(), 'initial render is recorded without a periodic sample');
+  assert.equal(f.receipt().persisted, storage === 'saved');
+  assert.equal(existsSync(f.binding.path), storage === 'saved');
+  assert.equal(existsSync(dirname(f.binding.path)), storage === 'saved');
   t.mock.timers.tick(10);
   f.emit('ui_prompt_start', { kind: 'confirm' });
   // Pi can restore and render the editor before delivering ui_prompt_end.
@@ -210,6 +246,12 @@ test('REQ-SESSION-015 AC7: the writer publishes a fresh prompt render immediatel
   t.mock.timers.tick(10);
   f.flushFrame();
   assert.equal(f.receipt().promptRenderedAt, Date.now(), 'the idle editor renders again and publishes before the 250 ms sample');
+});
+
+test('REQ-SESSION-015 AC7: a redirected lazy session directory cannot certify readiness', async t => {
+  const f = await fixture(t, { ticket: 'initial', storage: 'redirected' });
+  f.render();
+  assert.throws(f.receipt, { code: 'ENOENT' });
 });
 
 test('REQ-SESSION-015 AC7: a second startup question keeps the first opening time', async t => {

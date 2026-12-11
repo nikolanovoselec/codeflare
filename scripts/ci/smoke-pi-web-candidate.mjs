@@ -36,7 +36,7 @@ try {
   writeFileSync(join(installed, 'package.json'), JSON.stringify({ ...manifest, version: candidate }));
   const bundle = join(installed, assets, main);
   for (const file of ['dist/client/index.html', 'dist/server/sessions/sessionRoutes.js', 'dist/server/sessiond/sessionProxyRoutes.js',
-    'dist/server/sessions/transcriptMessages.js',
+    'dist/server/sessions/transcriptMessages.js', 'dist/server/sessions/pendingExtensionDialogStore.js',
     ...[entry, ...startupChunks.filter(name => name !== main)].map(name => `${assets}/${name}`)]) {
     mkdirSync(dirname(join(installed, file)), { recursive: true });
     copyFileSync(new URL(file, stock), join(installed, file));

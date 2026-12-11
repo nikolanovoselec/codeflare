@@ -4,6 +4,40 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-11: Publish enabled transcript handovers automatically
+
+- [Managed Pi handover](agents.md#req-agent-330-git-handover-for-advanced-pi-sessions) includes the eligible transcript on every authorized push when enabled for the repository, without a second upload prompt. One-time inclusion with handover disabled and consent to replace a local transcript are unchanged.
+
+## 2026-12-10: Refine live Vibe questionnaires and Events
+
+- [Live questionnaires](agents.md#req-agent-327-vibe-active-questionnaire-input) emphasize the question, distinguish choices, and place the timer on the left. Custom answers retain read-only choices, and [answered choice cards](agents.md#req-agent-297-readable-chat-overlays) disappear immediately.
+- [Events and Live Events](agents.md#req-agent-326-vibe-history-and-events-spacing) keep their left inset when expanded.
+
+## 2026-12-10: Limit the Cloudflare account list to Connect and selection
+
+- The optional [account list](setup.md#req-setup-031-restrict-managed-cloudflare-oauth-accounts) limits connection, reauthorization, and account selection. Cloudflare API execution follows the OAuth grant, not the list. This supersedes the earlier request-time restriction.
+
+## 2026-12-09: Cloudflare Connect feedback and mobile clone notices
+
+- [Cloudflare Connect](agents.md#req-agent-239-cloudflare-oauth-recovery-preserves-saved-authorization) explains failures to the returning user, with dismissible feedback and retry in the app and Guided Setup.
+- The [clone notice](github.md#req-github-320-nonblocking-terminal-repository-restore-notice) stays below the mobile Vibe Chat header and remains mounted when switching between Chat and Code. Compact Chat keeps its height when it and the active notice both fit.
+
+## 2026-12-09: Publish workspace graphs once ready to open
+
+- Vibe, Code, and Browser IDE [queue graph publication as soon as they can be opened](memory.md#req-mem-034-background-graph-publication-when-ready-to-open). No click is needed. The Host publishes existing graphs in the background without rebuilding them.
+
+## 2026-12-09: Explain rejected Cloudflare OAuth scopes
+
+- [Cloudflare Connect](agents.md#req-agent-239-cloudflare-oauth-recovery-preserves-saved-authorization) shows scope configuration guidance without clearing an existing connection or reflecting raw provider details.
+
+## 2026-12-09: Hand over the active Pi conversation with Git
+
+- Advanced Pi [session handover](agents.md#req-agent-330-git-handover-for-advanced-pi-sessions) saves a repository's publication preference and ships one stock-trimmed transcript. Ship asks on the first GitHub push without a saved decision, even without a PR. A successful new clone [offers the correct conversation](agents.md#req-agent-331-resume-a-shared-pi-transcript-after-clone) in Vibe and Code; only an explicit Yes can resume or replace local history.
+
+## 2026-12-09: Limit managed Cloudflare OAuth to approved accounts
+
+- An optional [account restriction](setup.md#req-setup-031-restrict-managed-cloudflare-oauth-accounts) filters Connect and account choice and enforces the active allowlist before managed API access, including for previously authorized grants.
+
 ## 2026-12-08: Vibe resume and scrolling menus
 
 - [Chat startup](agents.md#req-agent-283-initial-chat-service-recovery) tolerates transient cold health failures without prematurely restarting its services.

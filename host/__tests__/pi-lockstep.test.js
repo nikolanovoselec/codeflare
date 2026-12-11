@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -293,6 +293,12 @@ function runImageWarmFixture(omitPackage = '', wrongLocalPath = false, omitHando
       writeJson(join(npmRoot, 'node_modules', name, 'package.json'), { name, version: piPackage.dependencies[name] });
       return { source, name };
     });
+    const contextSource = sources.find(({ name }) => name === 'context-mode').source;
+    writeFileSync(contextSource, `export const name = 'context-mode';
+export default (pi) => pi.registerTool({ name: 'ctx_execute' });
+`);
+    const contextAdapter = join(dirname(localSource), 'context-mode-runtime.ts');
+    copyFileSync(new URL('../../preseed/agents/pi/extensions/context-mode-runtime.ts', import.meta.url), contextAdapter);
     const hermesSource = join(npmRoot, 'node_modules/pi-hermes-memory/src/index.ts');
     mkdirSync(dirname(hermesSource), { recursive: true });
     writeFileSync(hermesSource, 'export const name: string = "pi-hermes-memory";\n');
@@ -321,6 +327,7 @@ function runImageWarmFixture(omitPackage = '', wrongLocalPath = false, omitHando
     writeFileSync(pi, `#!/usr/bin/env node
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { stripTypeScriptTypes } from 'node:module';
 import { execFileSync } from 'node:child_process';
 const args = process.argv.slice(2);
@@ -340,6 +347,12 @@ if (process.env.CODEFLARE_HERMES_PERSISTENCE === 'new') {
   sources.push(hermes);
 }
 const retainedHelperUrl = ${JSON.stringify(pathToFileURL(helperSource).href)};
+const tools = new Set();
+const api = { on() {}, registerTool({ name }) {
+  if (tools.has(name)) throw new Error('Duplicate warmed tool: ' + name);
+  tools.add(name);
+} };
+process.env.PI_AGENT_DIR = process.env.PI_CODING_AGENT_DIR;
 for (let source of sources) {
   if (process.env.WRONG_LOCAL_PATH === '1' && source === process.env.FIXTURE_LOCAL_SOURCE) source = process.env.WRONG_LOCAL_SOURCE;
   if (process.env.OMIT_PACKAGE && source.includes('/node_modules/' + process.env.OMIT_PACKAGE + '/')) continue;
@@ -349,6 +362,10 @@ for (let source of sources) {
   // The cache execution assertion runs after the synthetic warm home is removed.
   const compiled = stripTypeScriptTypes(readFileSync(source, 'utf8')).replaceAll("'./transcript-trim/engine.mjs'", JSON.stringify(retainedHelperUrl));
   writeFileSync(artifact, compiled);
+  if (source === ${JSON.stringify(contextSource)} || source.endsWith('/extensions/context-mode-runtime.ts')) {
+    try { await (await import(pathToFileURL(source).href)).default(api); }
+    catch (error) { console.error('Error: Failed to load extension ' + source + ': ' + error.message); }
+  }
   if (source === process.env.FIXTURE_LOCAL_SOURCE) {
     const helper = join(dirname(source), 'transcript-trim/engine.mjs');
     await import((await import('node:url')).pathToFileURL(helper).href);

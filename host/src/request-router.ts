@@ -108,6 +108,8 @@ export interface RequestRouterDeps {
   /** Production composition and focused router tests can provide the queue owner directly. */
   drainAgentEvents?: AgentEventDrainer['drainAgentEvents'];
   enqueueAgentEvent?: (kind: AgentEventKind) => boolean;
+  workspaceReady?: () => Promise<boolean | 'restore-timeout'>;
+  onRepositoryCloned?: (path: string) => void | Promise<void>;
   /** Quiesce registered foreground memory writers before the authoritative final sync. */
   prepareTranscriptSync?: () => Promise<void>;
   prepareFinalSync?: (deadline: number) => Promise<PiMemoryShutdown>;
@@ -285,6 +287,7 @@ function safeJsonResponseBody(body: string): string {
 
 export function createRequestHandler(deps: RequestRouterDeps): (req: http.IncomingMessage, res: http.ServerResponse) => Promise<void> {
   const { sessionManager, log } = deps;
+  let graphPublication: 'idle' | 'pending' | 'complete' | 'restore-timeout' = 'idle';
 
   return async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
     const { pathname, search } = parseUrl(req.url ?? '');
@@ -309,6 +312,44 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
 
     if (deps.piWeb && pathname?.startsWith('/api/pi-web/')) {
       await deps.piWeb.handle(req, res);
+      return;
+    }
+
+    if (pathname === '/internal/workspace-ready') {
+      const publish = deps.workspaceReady;
+      if (!publish || method !== 'POST' || search) { res.writeHead(404).end(); return; }
+      const readyToPublish = () => {
+        const ready = deps.readiness();
+        return ready.initFlagObserved && !ready.startupPolicyError && (ready.terminalServiceReady || ready.editorReady);
+      };
+      if (!readyToPublish()) { res.writeHead(409).end(); return; }
+      if (graphPublication === 'idle') {
+        graphPublication = 'pending';
+        const attempt = () => Promise.resolve().then(publish).catch(() => false as const);
+        void (async () => {
+          let result = await attempt();
+          if (result === false) {
+            await new Promise<void>(resolve => setTimeout(resolve, 1000).unref());
+            // Retry the accepted job, including a failed marker write or spawn.
+            if (readyToPublish()) result = await attempt();
+          }
+          // Restore expiry is terminal for this Host even if readiness is redelivered.
+          graphPublication = result === true ? 'complete' : result || 'idle';
+          if (result !== true) log('warn', 'Workspace graph publication did not complete');
+        })();
+      }
+      res.writeHead(204).end();
+      return;
+    }
+
+    if (pathname === '/internal/startup-clone-complete') {
+      if (!deps.onRepositoryCloned || method !== 'POST' || search) { res.writeHead(404).end(); return; }
+      const path = req.headers['x-codeflare-clone-path'];
+      if (typeof path !== 'string' || path.length > 1024 || !path.startsWith('/')) { res.writeHead(400).end(); return; }
+      res.writeHead(204).end();
+      void Promise.resolve().then(() => deps.onRepositoryCloned?.(path)).catch(() => {
+        log('warn', 'Could not deliver startup clone completion');
+      });
       return;
     }
 
@@ -923,6 +964,12 @@ export function createRequestHandler(deps: RequestRouterDeps): (req: http.Incomi
           if (code === 0) {
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ status: 'cloned', path: resolution.dir }));
+            // Handover is optional and must not extend or change the clone response.
+            if (deps.onRepositoryCloned) {
+              void Promise.resolve().then(() => deps.onRepositoryCloned?.(resolution.dir)).catch(() => {
+                log('warn', 'Could not deliver repository clone completion');
+              });
+            }
           } else {
             res.writeHead(502, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ error: 'Clone failed', code: 'CLONE_FAILED' }));

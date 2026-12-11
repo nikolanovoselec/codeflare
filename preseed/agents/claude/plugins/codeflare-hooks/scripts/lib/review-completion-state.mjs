@@ -267,7 +267,7 @@ export function latestAncestorCompletion(identity, repo, options = {}) {
     .find((marker) => isAncestor(marker.head, normalized.head, repo));
 }
 
-function publish(path, contents, now) {
+function publish(path, contents, now, verifyStage) {
   if (!safeDirectory(dirname(path), true)) throw new Error("Unsafe review completion directory");
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   if (!safeDirectory(dirname(path))) throw new Error("Unsafe review completion directory");
@@ -275,6 +275,9 @@ function publish(path, contents, now) {
   const temporary = join(dirname(path), `.tmp-${process.pid}-${randomUUID()}`);
   try {
     writeFileSync(temporary, contents, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    if (verifyStage && (!safeDirectory(dirname(path)) || !regularFile(temporary) || readFileSync(temporary, 'utf8') !== contents)) {
+      throw new Error('Could not verify staged review completion');
+    }
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         linkSync(temporary, path);
@@ -296,10 +299,16 @@ export function writeCompletion(identity, options = {}) {
   const normalized = normalizedIdentity(identity);
   if (!normalized) throw new Error('Invalid review identity');
   const now = (options.now ?? (() => new Date()))();
-  if (readCompletion(normalized, options).status === 'complete') return { written: false };
+  const path = completionPath(normalized, options.root);
+  const hasExactMarker = () => sameIdentity(markerFrom(path, now), normalized);
+  const bound = Boolean(options.verifyIdentity);
+  // Finish external lookups before creating a stage that normal retention can see.
+  options.verifyIdentity?.();
+  if (bound ? hasExactMarker() : readCompletion(normalized, options).status === 'complete') return { written: false };
   const marker = { version: VERSION, ...normalized, reviewedAt: now.toISOString() };
-  const written = publish(completionPath(normalized, options.root), `${JSON.stringify(marker)}\n`, now);
+  const written = publish(path, `${JSON.stringify(marker)}\n`, now, bound);
   pruneBranch(branchDirectory(normalized, options.root), now, stateRoot(options.root));
+  if (bound && !hasExactMarker()) throw new Error('Could not verify review completion after retention');
   return { written };
 }
 
@@ -356,8 +365,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.stdout.write(`${JSON.stringify({ changed })}\n`);
   } else if (command === 'status' || command === 'mark') {
     const cwd = argumentValue('--cwd');
+    const bound = process.argv.includes('--expected-identity');
+    let expected;
+    if (bound) {
+      try { expected = JSON.parse(argumentValue('--expected-identity')); } catch { /* Invalid identity fails closed. */ }
+    }
     const candidate = cwd ? resolveReviewCandidate(cwd) : undefined;
-    if (!candidate || (command === 'mark' && !candidate.eligible)) {
+    if (!candidate || (bound && (!candidate.eligible || !sameIdentity(candidate.identity, expected)))
+      || (command === 'mark' && !candidate.eligible)) {
       process.stdout.write(`${JSON.stringify({ eligible: false })}\n`);
     } else if (!candidate.eligible) {
       process.stdout.write(`${JSON.stringify({
@@ -368,7 +383,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         localHead: candidate.localHead,
       })}\n`);
     } else if (command === 'mark') {
-      const result = writeCompletion(candidate.identity);
+      const verifyIdentity = bound ? () => {
+        const live = resolveReviewCandidate(cwd);
+        if (!live?.eligible || !sameIdentity(live.identity, expected)) {
+          throw new Error('Review identity changed before acknowledgement');
+        }
+      } : undefined;
+      const result = writeCompletion(candidate.identity, { verifyIdentity });
       process.stdout.write(`${JSON.stringify({ eligible: true, identity: candidate.identity, ...result })}\n`);
     } else {
       const completion = readCompletion(candidate.identity);

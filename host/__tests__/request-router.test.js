@@ -129,6 +129,63 @@ describe('request router seam (server.ts decomposition)', () => {
     rmSync(workspace, { recursive: true, force: true });
   });
 
+  it('admits one background graph job and recovers from rejected setup without another readiness event', { timeout: 5000 }, async () => {
+    const jobs = [];
+    const retried = Promise.withResolvers();
+    const { deps, readinessState: live } = makeDeps({ workspaceReady: () => {
+      const attempt = Promise.withResolvers();
+      jobs.push(attempt);
+      if (jobs.length === 2) retried.resolve();
+      return attempt.promise;
+    } });
+    const router = http.createServer(createRequestHandler(deps));
+    router.listen(0, '127.0.0.1');
+    await once(router, 'listening');
+    try {
+      const address = `http://127.0.0.1:${router.address().port}/internal/workspace-ready`;
+      const auth = { Authorization: 'Bearer seam-test-token' };
+      const notify = () => fetch(address, { method: 'POST', headers: auth });
+      assert.equal((await fetch(address, { method: 'POST' })).status, 401);
+      assert.equal((await notify()).status, 409);
+      assert.equal(jobs.length, 0);
+      live.initFlagObserved = live.terminalServiceReady = true;
+      assert.equal((await notify()).status, 204, 'does not await the held job');
+      assert.equal((await notify()).status, 204);
+      assert.equal(jobs.length, 1, 'coalesces while running');
+      jobs[0].reject(new Error('ready marker unavailable on first attempt'));
+      await retried.promise;
+      assert.equal(jobs.length, 2, 'retries the accepted job without another readiness event');
+      jobs[1].resolve(true);
+      assert.equal((await notify()).status, 204);
+      assert.equal(jobs.length, 2, 'does not duplicate a completed job');
+    } finally { router.close(); }
+  });
+
+  for (const expiresOn of ['first attempt', 'retry']) {
+    it(`does not restart an expired clone-restore wait after redelivery (${expiresOn})`, { timeout: 5000 }, async () => {
+      let launches = 0;
+      const expired = Promise.withResolvers();
+      const { deps, readinessState: live } = makeDeps({ workspaceReady: async () => {
+        launches++;
+        if (launches === 1 && expiresOn === 'retry') return false;
+        expired.resolve();
+        return 'restore-timeout';
+      } });
+      live.initFlagObserved = live.terminalServiceReady = true;
+      const router = http.createServer(createRequestHandler(deps));
+      router.listen(0, '127.0.0.1');
+      await once(router, 'listening');
+      try {
+        const address = `http://127.0.0.1:${router.address().port}/internal/workspace-ready`;
+        const notify = () => fetch(address, { method: 'POST', headers: { Authorization: 'Bearer seam-test-token' } });
+        assert.equal((await notify()).status, 204);
+        await expired.promise;
+        assert.equal((await notify()).status, 204);
+        assert.equal(launches, expiresOn === 'retry' ? 2 : 1, 'a new readiness notice must not start another wait');
+      } finally { router.close(); }
+    });
+  }
+
   it('routes protected paths through the REQ-SEC-022 auth gate (401 without the bearer token)', async () => {
     const { status, body } = await getJson(port, '/sessions');
     assert.equal(status, 401);

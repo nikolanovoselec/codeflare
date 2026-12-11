@@ -42,7 +42,7 @@ function extractStartupCloneBlock() {
   return entrypoint.slice(start, end);
 }
 
-function runStartupClone({ repo, ref, existing = false, gitStatus = 0 }) {
+function runStartupClone({ repo, ref, existing = false, gitStatus = 0, handoverGeneration }) {
   const root = mkdtempSync(join(tmpdir(), 'entrypoint-git-clone-'));
   const workspace = join(root, 'workspace');
   const fake = createFakeGit(root);
@@ -64,7 +64,9 @@ function runStartupClone({ repo, ref, existing = false, gitStatus = 0 }) {
     FAKE_GIT_LOG: fake.log,
     FAKE_EVENT_LOG: fake.events,
     FAKE_GIT_STATUS: String(gitStatus),
+    SESSION_MODE: 'advanced', CODEFLARE_PI_GENERATION: String(handoverGeneration ?? 0), CONTAINER_AUTH_TOKEN: 'startup-test-token',
   };
+  writeFileSync(join(fake.bin, 'curl'), '#!/bin/sh\nprintf "handover\\n" >> "$FAKE_EVENT_LOG"\n', { mode: 0o755 });
   const script = `${extractStartupCloneBlock()}\nprintf 'autostart\\n' >> "$FAKE_EVENT_LOG"\n`;
   const result = spawnSync('bash', ['-c', script], { encoding: 'utf8', env });
   return { root, workspace, fake, result, existingSentinel };
@@ -293,6 +295,33 @@ function postJson(port, path, body) {
 }
 
 describe('REQ-GITHUB-004: git-clone HTTP boundary (behavioral)', () => {
+  it('REQ-AGENT-330: only a successful new live clone emits its completed checkout for handover', async t => {
+    const root = mkdtempSync(join(tmpdir(), 'git-clone-handover-'));
+    const workspace = join(root, 'workspace');
+    const fake = createFakeGit(root);
+    mkdirSync(join(workspace, 'existing'), { recursive: true });
+    const env = { CONTAINER_AUTH_TOKEN: 'clone-test-token', USER_WORKSPACE: workspace,
+      PATH: `${fake.bin}:${process.env.PATH ?? ''}`, FAKE_GIT_LOG: fake.log, FAKE_GIT_STATUS: '7' };
+    const before = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+    Object.assign(process.env, env);
+    t.after(() => {
+      for (const [key, value] of Object.entries(before)) {
+        if (value === undefined) delete process.env[key]; else process.env[key] = value;
+      }
+      rmSync(root, { recursive: true, force: true });
+    });
+    const completed = [];
+    await withRouter({ onRepositoryCloned: path => completed.push(path) }, async port => {
+      const clone = repo => postJson(port, '/internal/git-clone', { repo: `octo/${repo}` });
+      assert.equal((await clone('failed')).status, 502);
+      assert.equal((await clone('existing')).status, 409);
+      assert.deepEqual(completed, []);
+      process.env.FAKE_GIT_STATUS = '0';
+      assert.equal((await clone('new')).status, 200);
+      assert.deepEqual(completed, [join(workspace, 'new')]);
+    });
+  });
+
   it('REQ-GITHUB-004: returns the cloned path and invokes git with safe argv, preserving a .git basename', async () => {
     const root = mkdtempSync(join(tmpdir(), 'git-clone-route-'));
     const workspace = join(root, 'workspace');
@@ -408,6 +437,20 @@ describe('REQ-GITHUB-004: git-clone HTTP boundary (behavioral)', () => {
 });
 
 describe('REQ-GITHUB-014: entrypoint startup clone path (real shell behavior)', () => {
+  it('REQ-AGENT-330: only a successful first-generation clone publishes a startup handover notification', () => {
+    for (const [options, expected] of [
+      [{ handoverGeneration: 1 }, ['git', 'handover', 'autostart']],
+      [{ handoverGeneration: 2 }, ['git', 'autostart']],
+      [{ handoverGeneration: 1, gitStatus: 7 }, ['git', 'autostart']],
+      [{ handoverGeneration: 1, existing: true }, ['autostart']],
+    ]) {
+      const { result, fake, root } = runStartupClone({ repo: 'octo/repo', ...options });
+      try {
+        assert.equal(result.status, 0, result.stderr);
+        assert.deepEqual(readFileSync(fake.events, 'utf8').trim().split('\n'), expected);
+      } finally { rmSync(root, { force: true, recursive: true }); }
+    }
+  });
   it('REQ-GITHUB-014 AC6+AC7: rejects option-leading refs and refuses an existing target without invoking git', () => {
     const invalid = runStartupClone({ repo: 'octo/repo', ref: '--upload-pack' });
     assert.equal(invalid.result.status, 0, invalid.result.stderr);

@@ -10,6 +10,7 @@ import { AppError, ForbiddenError, ValidationError } from '../lib/error-types';
 import { isEnterpriseMode } from '../lib/subscription';
 import { getOrImportKey } from '../lib/kv-crypto';
 import { CloudflareCredentialWriteRefused, readCloudflareCredential, readDeployCredentials, readGithubDeployKeys, writeCloudflareDeployKeys } from '../lib/deploy-credentials';
+import { readCloudflareOAuthAccountAllowlist } from '../lib/cloudflare-oauth-account-policy';
 import { clearGithubConnection, storeGithubConnection } from '../lib/github-token';
 import { maskSecret, parseJsonBody } from '../lib/request-helpers';
 import { createRateLimiter } from '../middleware/rate-limit';
@@ -169,6 +170,10 @@ app.put('/', mutationRateLimiter, async (c) => {
     const accounts = validatedCloudflareAccounts ?? await validateCloudflareToken(updated.cloudflareApiToken);
     if (!accounts.some((account) => account.id === body.cloudflareAccountId)) {
       throw new ValidationError('Cloudflare account ID is not accessible with the stored token');
+    }
+    if (accountOnly && updated.cloudflareTokenSource === 'oauth') {
+      const policy = await readCloudflareOAuthAccountAllowlist(c.env.USAGE_DB);
+      if (policy && !policy.has(body.cloudflareAccountId)) throw new ValidationError('Cloudflare account ID is not permitted by this installation');
     }
     updated.cloudflareAccountId = body.cloudflareAccountId;
   }

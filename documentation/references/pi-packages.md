@@ -45,9 +45,9 @@ Interactive/prewarm Pi and Worker dependencies have independent ownership. The [
 
 ### Native Codex prompt caching
 
-Pi 1.7.0 retains the upstream GPT-6.2 fix introduced in 1.6.0. Under [REQ-AGENT-238](../../sdd/spec/agents.md#req-agent-238-native-codex-prompt-prefix-compatibility), the system prompt travels in a leading developer input item rather than top-level instructions. CI verifies the pristine library and bundled CLI, including WebSocket continuation and reconnect. Cacheable placement does not establish a live cache hit or cost reduction.
+Interactive Pi 1.8.0 retains the upstream GPT-6.2 fix introduced in 1.6.0. Under [REQ-AGENT-238](../../sdd/spec/agents.md#req-agent-238-native-codex-prompt-prefix-compatibility), the system prompt travels in a leading developer input item rather than top-level instructions. CI verifies the pristine library and bundled CLI, including WebSocket continuation and reconnect. Cacheable placement does not establish a live cache hit or cost reduction.
 
-Pi’s pinned provider owns [full request construction](https://github.com/earendil-works/pi/blob/fb0fe823539f6d04850f6e34748c01f01f212e1f/packages/ai/src/api/openai-codex-responses.ts#L562) and [WebSocket continuation](https://github.com/earendil-works/pi/blob/fb0fe823539f6d04850f6e34748c01f01f212e1f/packages/ai/src/api/openai-codex-responses.ts#L1538), including in the bundled CLI. These external sources have no repository-local implementation anchors.
+Pi’s pinned provider owns [full request construction](https://github.com/earendil-works/pi/blob/867444aa64f64a5dd69efe74a620530fa5fd37ea/packages/ai/src/api/openai-codex-responses.ts#L562-L578) and [WebSocket continuation](https://github.com/earendil-works/pi/blob/867444aa64f64a5dd69efe74a620530fa5fd37ea/packages/ai/src/api/openai-codex-responses.ts#L1487-L1503), including in the bundled CLI. These external sources have no repository-local implementation anchors.
 
 ### Native terminal UI
 
@@ -165,6 +165,8 @@ Both Pi modes register the exact-pinned [`@dumbmice/pi-todo-loop` 0.4.1](https:/
 The image installs the integrity-locked package, sets the initial pause flag and adds review-wait guidance to continuation prompts, and then warms its declared `src/index.ts` at the installed path. The transform refuses any other version, entrypoint, or source revision. A future pin bump must review or retire the transform before building the image. <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause -->
 
 Todo Loop reads the current session branch's RPIV `todo` state. After explicit resume, the loop can request another turn following a completed, tool-free reply with open tasks. It neither edits tasks nor grants authority; saving a plan or staging tasks does not authorize execution. The agent updates tasks through `todo` and uses `todo_loop_block` with a reason when it needs the user or is waiting on work it already started. The wait clears on the next user message or when a later turn uses a tool again. These tools use ordinary optional-tool activation in Codeflare. See [`package/src/index.ts` (`turn_end` and block handling) in the pinned 0.4.1 archive](https://registry.npmjs.org/@dumbmice/pi-todo-loop/-/pi-todo-loop-0.4.1.tgz).
+
+Codeflare's [managed patch](../../scripts/patch-pi-todo-loop-default-pause.mjs) makes a successful standalone block show its reason and end the turn without another model reply.
 
 Codeflare's continuation prompts tell the agent to block once while waiting on PR reviewers or exact-head CI, then wait for a completion notification or human reply instead of polling, relaunching, or repeating status. See [REQ-AGENT-302](../../sdd/spec/agents.md#req-agent-302-todo-loop-review-waits). <!-- @impl: scripts/patch-pi-todo-loop-default-pause.mjs::patchTodoLoopDefaultPause -->
 

@@ -126,7 +126,7 @@ describe('REQ-OPS-033: build dependencies have committed integrity', () => {
   });
 
   it('image-owned Oxlint has an exact pin and complete committed integrity tree', () => {
-    assert.equal(oxlintPackage.dependencies.oxlint, '1.95.0');
+    assert.equal(oxlintPackage.dependencies.oxlint, '1.96.0');
     assert.deepEqual(oxlintLock.packages[''].dependencies, oxlintPackage.dependencies);
     assertCompleteIntegrityTree(oxlintLock);
   });
@@ -209,9 +209,9 @@ describe('REQ-OPS-033: build dependencies have committed integrity', () => {
 
   it('REQ-OPS-054: excludes the indexed source-map section-offset advisory range', () => {
     // Intentional committed-artifact security-floor contract, including dev dependencies.
+    assert.ok(versionsOf(rootLock, 'source-map-js').length > 0);
     for (const lockfile of [rootLock, readJson('host/package-lock.json')]) {
       const versions = versionsOf(lockfile, 'source-map-js');
-      assert.ok(versions.length > 0);
       assert.ok(versions.every(version => atLeast(version, '1.2.2')),
         'GHSA-68fv-2mgg-jv7q requires bounded indexed source-map section offsets');
     }

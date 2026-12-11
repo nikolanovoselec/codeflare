@@ -18,6 +18,7 @@ export interface PiSwitchStatus {
   requestId?: string;
   recovery?: 'reopen-session';
   resumedFromSavedBranch?: true;
+  rebindTerminal?: true;
 }
 interface RebindAttempt {
   requestId: string;
@@ -108,8 +109,10 @@ export function createPiWebHandoff(options: Options) {
       if (state.requestId !== requestId) throw new Error('The previous Pi writer is unconfirmed');
       return observe();
     }
-    if (candidate && (state.surface !== 'chat' || !permits('chat', 'work'))) throw new Error('Chat is not active');
-    // A failed drain still has a Chat source. Retrying its request is a
+    if (candidate && (state.surface !== target || !permits(target, 'work'))) {
+      throw new Error(target === 'chat' ? 'Chat is not active' : 'Terminal is not active');
+    }
+    // A failed drain still has its source. Retrying its request is a
     // rebind, not a request to stay in the already-selected surface.
     const retry = !retire && state.phase === 'failed' && state.requestId === requestId
       && rebindAttempt?.requestId === requestId ? rebindAttempt : undefined;
@@ -124,7 +127,7 @@ export function createPiWebHandoff(options: Options) {
       explicitRequest = explicit && source !== target ? requestId : undefined;
     }
     const abort = new AbortController();
-    const attempt = { requestId, target };
+    const attempt = { requestId, target, ...(rebind && target === 'terminal' && { rebindTerminal: true as const }) };
     if (source) set({ ...attempt, phase: 'waiting', surface: source });
     const result = Promise.resolve().then(async () => {
       if (source) {
@@ -238,6 +241,9 @@ export function createPiWebHandoff(options: Options) {
   function rebindChat(input: Omit<PiSwitchRequest, 'target'>, candidate: () => Promise<PiTranscript>) {
     return transition({ ...input, target: 'chat' }, false, candidate);
   }
+  function rebindTerminal(input: Omit<PiSwitchRequest, 'target'>, candidate: () => Promise<PiTranscript>) {
+    return transition({ ...input, target: 'terminal' }, false, candidate);
+  }
   function retire(requestId: string): Promise<void> {
     retiring = true;
     retirement ??= (async () => {
@@ -263,5 +269,5 @@ export function createPiWebHandoff(options: Options) {
     set({ phase: 'opening', surface: null, target: 'chat', requestId });
     return switchTo({ generation: options.generation, target: 'chat', requestId });
   }
-  return { status, observe, switchTo, switchWorkspace, modeReceipt: () => modeReceipt, rebindChat, retire, openInitialChat, cancel, permits, admit };
+  return { status, observe, switchTo, switchWorkspace, modeReceipt: () => modeReceipt, rebindChat, rebindTerminal, retire, openInitialChat, cancel, permits, admit };
 }

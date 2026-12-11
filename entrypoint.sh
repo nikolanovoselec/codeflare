@@ -1694,7 +1694,7 @@ run_daily_vault_session_compaction() {
 }
 
 run_vault_session_compaction_after_sync() {
-    [ "${1:-}" = "natural" ] || return 0
+    [ "${1:-}" = "natural" ] && [ -f "$CODEFLARE_RUNTIME_ROOT/services/workspace-ready" ] || return 0
     if ! run_daily_vault_session_compaction; then
         echo "[sync-daemon] Session-capture compaction deferred; normal sync remains available" \
             | tee -a "$CODEFLARE_RUNTIME_ROOT/sync/sync.log" >&2
@@ -3167,29 +3167,6 @@ init_user_vault() {
         echo "[entrypoint] Vault .graphifyignore synced from preseed"
     fi
 
-    # Seed the global graph with the vault. Hash-keyed idempotent - safe to
-    # re-run on every boot. Best-effort: if graphify global isn't available
-    # (e.g. graphify plugin disabled), continue.
-    #
-    # Source is vault-graph.json, the cumulative graph the capture and
-    # vault-extract pipelines read back and merge into (REQ-MEM-009); boot publication
-    # follows REQ-MEM-034. The
-    # sibling graph.json is a copy those merges refresh for the local
-    # visualization, and the scaffold created below leaves it empty until the
-    # first extraction runs. Seeding from it therefore republished user_vault
-    # with zero nodes on exactly the boots where the vault had been restored
-    # but not yet re-extracted, dropping accumulated memory out of the global
-    # graph until the next capture happened to run.
-    #
-    # The -f guard keeps a first-ever boot (no captures yet, no cumulative
-    # graph on disk) silent instead of emitting a deferred-add warning for a
-    # file that is not supposed to exist yet.
-    if command -v graphify >/dev/null 2>&1 && [ -f "$VAULT/graphify-out/vault-graph.json" ]; then
-        flock -w 5 $CODEFLARE_RUNTIME_ROOT/locks/graphify-global.lock graphify global add \
-            "$VAULT/graphify-out/vault-graph.json" --as user_vault 2>/dev/null \
-            || echo "[entrypoint] vault global-add deferred (graphify not ready or lock timeout)"
-    fi
-
     # vault-extract.last / vault-monitor.tick are ephemeral within-session
     # dedup + heartbeat markers (seed-if-absent so a mid-session restart doesn't
     # lose them). They are NO LONGER the change-detection source of truth — that
@@ -3296,6 +3273,10 @@ if { [ "${ENTERPRISE_MODE:-}" = active ] || [ "${CODEFLARE_HERMES_CONSOLIDATION:
     exec node dist/server.js
 fi
 
+if [ "${CODEFLARE_OPERATOR_SESSION:-}" != true ]; then
+    export CODEFLARE_GRAPH_PUBLICATION_ON_READY=1
+    rm -f -- "$CODEFLARE_RUNTIME_ROOT/services/workspace-ready"
+fi
 echo "[entrypoint] Starting terminal server on port 8080..."
 (
     cd /app/host || exit 1
@@ -4117,16 +4098,16 @@ const required = [
   'npm:pi-smart-compact@10.9.0',
   // The Advanced-only Codeflare adapter owns foreground initialization.
   { source: 'npm:pi-hermes-memory@0.11.0', extensions: [] },
-  'npm:@narumitw/pi-goal@0.55.11',
+  'npm:@narumitw/pi-goal@0.55.13',
   'npm:@narumitw/pi-plan-mode@0.62.0',
   // The managed terminal adapter initializes the native UI once.
-  { source: 'npm:pi-open-tui@0.4.7', extensions: [] },
+  { source: 'npm:pi-open-tui@0.4.9', extensions: [] },
 ];
 // Each container boot defaults context-mode off; `/ctx on` enables it until next boot.
 // Suppress package discovery; the managed foreground owner remains the only bridge owner.
 const defaultPackageIds = new Set(['npm:context-mode']);
 const defaultPackages = [
-  { source: 'npm:context-mode@2.2.4', extensions: [], skills: [] },
+  { source: 'npm:context-mode@2.2.5', extensions: [], skills: [] },
 ];
 // Migration: hard-remove retired managed packages from existing settings.
 // Retire managed registrations without deleting user files.
@@ -5337,7 +5318,7 @@ claude_context_mode_is_selected() {
 # A future contributor who adds a SessionStart-style ctx_* nudge for
 # commercial users would push us over the ELv2 line. Don't do that
 # without revisiting AD49 first.
-CONTEXT_MODE_VERSION="2.2.4"
+CONTEXT_MODE_VERSION="2.2.5"
 CONTEXT_MODE_MANIFEST="$USER_HOME/.claude/plugins/context-mode/.claude-plugin/plugin.json"
 if claude_context_mode_is_selected; then
 if [ -f "$CONTEXT_MODE_MANIFEST" ]; then
@@ -5345,7 +5326,7 @@ if [ -f "$CONTEXT_MODE_MANIFEST" ]; then
     # against the build-time-installed binary (= /usr/local/bin/context-mode
     # --version output) is visible. Bumping plugin.json without a Docker
     # rebuild is a deploy ordering issue caught by this log line.
-    CONTEXT_MODE_VERSION=$(jq -r '.version // "2.2.4"' "$CONTEXT_MODE_MANIFEST" 2>/dev/null || echo "2.2.4")
+    CONTEXT_MODE_VERSION=$(jq -r '.version // "2.2.5"' "$CONTEXT_MODE_MANIFEST" 2>/dev/null || echo "2.2.5")
 fi
 # MCP server registration: always register the context-mode MCP server in
 # ~/.claude.json (mirrors how codeflare-memory's `memory` MCP server is wired).
@@ -5928,6 +5909,14 @@ configure_tab_autostart
 
 restore_startup_repositories() (
 # REQ-GITHUB-014 / REQ-GITHUB-015: repository restore at container start.
+report_startup_handover() {
+    # Restoring a saved repository on a later generation is not a new handover.
+    [ "${SESSION_MODE:-}" = advanced ] && [ "${CODEFLARE_PI_GENERATION:-${CODEFLARE_HERMES_GENERATION:-}}" = 1 ] \
+        && [ "$clone_repo" = "${GIT_CLONE_REPO:-}" ] && [ -n "${CONTAINER_AUTH_TOKEN:-}" ] || return 0
+    printf 'Authorization: Bearer %s\nX-Codeflare-Clone-Path: %s\n' "$CONTAINER_AUTH_TOKEN" "$CLONE_DIR" \
+        | curl --silent --fail --max-time 2 --output /dev/null -X POST -H @- \
+            http://127.0.0.1:8080/internal/startup-clone-complete || true
+}
 clone_targets="${GIT_CLONE_TARGETS:-}"
 if [ -z "$clone_targets" ] && [ -n "${GIT_CLONE_REPO:-}" ]; then
     if [ -n "${GIT_CLONE_REF:-}" ]; then
@@ -6026,15 +6015,20 @@ if [ -n "$clone_targets" ]; then
             ' restore-ref "$clone_repo" "$clone_ref" "https://${GITHUB_HOST:-github.com}/${clone_remote}.git" "$clone_stage/checkout" \
                 && mv -nT -- "$clone_stage/checkout" "$CLONE_DIR" && [ ! -e "$clone_stage/checkout" ]; then
                 rmdir -- "$clone_stage" || true
+                report_startup_handover
             else
                 rm -rf -- "$clone_stage" || true
                 outcome=issues
                 echo "[entrypoint] clone failed for $clone_repo (ref $clone_ref); continuing startup"
             fi
         else
-            GIT_TERMINAL_PROMPT=0 timeout "$clone_per_repo_timeout" \
-                git clone -- "https://${GITHUB_HOST:-github.com}/${clone_remote}.git" "$CLONE_DIR" \
-                || { outcome=issues; echo "[entrypoint] clone failed for $clone_repo; continuing startup"; }
+            if GIT_TERMINAL_PROMPT=0 timeout "$clone_per_repo_timeout" \
+                git clone -- "https://${GITHUB_HOST:-github.com}/${clone_remote}.git" "$CLONE_DIR"; then
+                report_startup_handover
+            else
+                outcome=issues
+                echo "[entrypoint] clone failed for $clone_repo; continuing startup"
+            fi
         fi
     done
 fi
@@ -6112,9 +6106,7 @@ complete_managed_curation_startup() {
             renice -n 19 "$BASHPID" >/dev/null 2>&1 || true
             ionice -c 3 -p "$BASHPID" >/dev/null 2>&1 || true
             echo "[entrypoint] Establishing bisync baseline in background (deprioritized: nice 19 / ionice idle)..."
-            BASELINE_SUCCEEDED=0
             if establish_bisync_baseline; then
-                BASELINE_SUCCEEDED=1
                 echo "[entrypoint] Bisync baseline established, starting daemon..."
             else
                 case $? in
@@ -6124,18 +6116,12 @@ complete_managed_curation_startup() {
                 esac
             fi
             # ----------------------------------------------------------------------
-            # Vault skeleton + global graph seed (REQ-MEMORY-100, REQ-MEMORY-105)
+            # Vault skeleton (graph publication waits for workspace readiness).
             # Runs AFTER baseline so we never overwrite R2-restored vault content
             # with an empty skeleton on returning sessions.
             # Idempotent: skip if vault directory already present.
             # ----------------------------------------------------------------------
             (init_user_vault) || echo "[entrypoint] WARNING: vault init failed; continuing"
-            # Startup compaction is serial with the successful baseline and
-            # completes (or safely defers) before the sync daemon can start.
-            if [ "$BASELINE_SUCCEEDED" = "1" ]; then
-                run_daily_vault_session_compaction \
-                    || echo "[entrypoint] WARNING: session-capture compaction deferred; continuing startup"
-            fi
             # Always start daemons — even if baseline failed.
             # Each daemon has its own retry + recovery; a dead daemon means
             # zero sync (or zero vault ingestion) for the entire session.

@@ -182,9 +182,12 @@ test('REQ-AGENT-111: Pi registers Todo Loop paused for startup, new and resumed 
     await status(embedded.session, 'active');
     embedded.session.setActiveToolsByName([...new Set([...embedded.session.getActiveToolNames(), 'todo_loop_block'])]);
     blockNextTurn = true;
-    await prompt(embedded.session, 2);
+    notifications.length = 0;
+    await prompt(embedded.session, 1);
+    assert.ok(notifications.includes('loop: waiting: Waiting for an external check'));
     expectState(embedded.session, 'enabled');
     await status(embedded.session, 'waiting');
+    await prompt(embedded.session, 2);
     await embedded.session.prompt('/todoloop pause');
     expectState(embedded.session, 'paused');
     await status(embedded.session, 'PAUSED', '/loop status');
@@ -233,9 +236,12 @@ test('REQ-AGENT-302: blocking displays a short Loop notice with the reason', asy
   const resume = () => commands.get('todoloop').handler('resume', ctx);
   const settle = (toolResults = []) => handlers.get('turn_end')({ outcome: 'completed', entries, toolResults }, ctx);
   const waitNotice = [['loop: waiting: Waiting for exact-head CI.', 'info']];
+  const block = reason => tools.get('todo_loop_block').execute('fixture', { reason }, undefined, undefined, ctx);
+  assert.notEqual((await block('Waiting for exact-head CI.')).terminate, true, 'a paused loop must not end the turn');
   await resume();
   notices.length = 0;
-  await tools.get('todo_loop_block').execute('fixture', { reason: 'Waiting for exact-head CI.' }, undefined, undefined, ctx);
+  assert.notEqual((await block('')).terminate, true, 'an invalid reason must not end the turn');
+  await block('Waiting for exact-head CI.');
   assert.deepEqual(notices, waitNotice);
   assert.equal((await settle([{ toolName: 'todo_loop_block' }]))?.continue, undefined, 'blocking must not wake the loop');
   await resume();

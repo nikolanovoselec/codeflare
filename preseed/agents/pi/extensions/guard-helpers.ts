@@ -86,19 +86,24 @@ const CONTROL_WORDS = new Set(["if", "then", "elif", "else", "fi", "while", "unt
  * This is intentionally a boundary parser, not a shell evaluator: authoritative
  * repository and PR state still decide whether a parsed candidate matters.
  */
-export function executableShellCommands(command: string): string[][] {
+export function executableShellCommands(command: string, preserveEmptyOperands = false): string[][] {
   const commands: string[][] = [];
 
   const scan = (source: string): void => {
     let words: string[] = [];
     let word = "";
+    let quoted = false;
     let commandPosition = true;
     let prefix = false;
 
     const finishWord = () => {
-      if (!word) return;
+      if (!word && !(preserveEmptyOperands && quoted && !commandPosition)) {
+        quoted = false;
+        return;
+      }
       const value = word;
       word = "";
+      quoted = false;
       if (!commandPosition) {
         words.push(value);
         return;
@@ -145,10 +150,12 @@ export function executableShellCommands(command: string): string[][] {
     for (let index = 0; index < source.length; index += 1) {
       const char = source[index] ?? "";
       if (char === "'") {
+        quoted = true;
         for (index += 1; index < source.length && source[index] !== "'"; index += 1) word += source[index] ?? "";
         continue;
       }
       if (char === '"') {
+        quoted = true;
         for (index += 1; index < source.length && source[index] !== '"'; index += 1) {
           if (source[index] === "\\" && index + 1 < source.length) word += source[++index] ?? "";
           else if (source[index] === "$" && source[index + 1] === "(") index = substitution(index + 2);

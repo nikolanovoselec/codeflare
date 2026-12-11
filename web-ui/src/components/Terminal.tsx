@@ -25,6 +25,7 @@ interface TerminalProps {
   onActivate?: () => void;
   onError?: (error: string) => void;
   onInitComplete?: () => void;
+  onOpenReady?: () => void;
   onHandoffAttached?: () => void;
   preserveDomFocus?: () => boolean;
 }
@@ -89,6 +90,7 @@ const TerminalInstance: Component<TerminalProps> = (props) => {
             progress={initProgress()}
             connectingTerminal={connectingTerminal()}
             onOpen={props.onInitComplete}
+            onReady={isVisible() && !showStartupQuestion() ? props.onOpenReady : undefined}
           />
         </div>
       </Show>

@@ -1,6 +1,6 @@
 // CI only: use the locked stock services and managed CLI in the isolated Node image.
 import assert from 'node:assert/strict';
-import childProcess, { spawn } from 'node:child_process';
+import childProcess, { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -13,11 +13,14 @@ import { inspect } from 'node:util';
 import { createActivityTracker } from '../../host/dist/activity-tracker.js';
 import { createPiWebProxy } from '../../host/dist/pi-web-proxy.js';
 import { createPiWebRuntime } from '../../host/dist/pi-web-runtime.js';
+import { listenForPiWebAttention } from '../../host/dist/pi-web-attention-ingress.js';
+import { createPiWebTranscriptHandover, prepareNativeHandover } from '../../host/dist/pi-web-transcript-handover.js';
 import { PI_WEB_PORT } from '../../host/dist/pi-web-services.js';
 
-const [, , mode, ...extraArgs] = process.argv;
-assert.ok(extraArgs.length === 0 && (mode === undefined || mode === 'handoff' || mode === 'handoff-retry'),
-  'Usage: node smoke-pi-web-host-handoff.mjs [handoff|handoff-retry]');
+const [, , mode, phase, ...extraArgs] = process.argv;
+assert.ok(extraArgs.length === 0 && (mode === undefined || mode === 'handoff' || mode === 'handoff-retry')
+  && (phase === undefined || (mode === 'handoff' && (phase === 'primary' || phase === 'secondary'))),
+  'Usage: node smoke-pi-web-host-handoff.mjs [handoff [primary|secondary] | handoff-retry]');
 const retryOnly = mode === 'handoff-retry';
 
 const WebSocket = createRequire(new URL('../../host/dist/pi-web-proxy.js', import.meta.url))('ws');
@@ -94,6 +97,7 @@ async function verifyInitialCodePrompt(restored) {
   const home = mkdtempSync('/tmp/pi-code-startup-');
   const cwd = join(home, 'workspace');
   const agentDir = join(home, '.pi/agent');
+  const sessionDir = join(agentDir, 'sessions', `--${cwd.slice(1).replaceAll('/', '-')}--`);
   const runtimeRoot = join(home, 'run');
   const runtimeDir = join(runtimeRoot, 'pi-web');
   const environment = { HOME: home, PI_CODING_AGENT_DIR: agentDir, CODEFLARE_RUNTIME_ROOT: runtimeRoot,
@@ -132,9 +136,8 @@ export default pi => {
     let transcript;
     if (restored) {
       const id = randomUUID();
-      const dir = join(agentDir, 'sessions', `--${cwd.slice(1).replaceAll('/', '-')}--`);
-      mkdirSync(dir, { recursive: true });
-      transcript = join(dir, `restored_${id}.jsonl`);
+      mkdirSync(sessionDir, { recursive: true });
+      transcript = join(sessionDir, `restored_${id}.jsonl`);
       writeFileSync(transcript, [
         { type: 'session', id, cwd, version: 3, timestamp: stamp },
         { type: 'message', id: 'a11', parentId: null, timestamp: stamp, message: { role: 'user', content: restoredText, timestamp: Date.now() } },
@@ -158,6 +161,10 @@ export default pi => {
     assert.equal(startup(), 'question', 'the question does not release Open');
     cli.stdin.write('\r');
     await until('native Code prompt is ready', () => startup() === 'ready');
+    if (!restored) {
+      const transcripts = existsSync(sessionDir) ? readdirSync(sessionDir).filter(name => name.endsWith('.jsonl')) : [];
+      assert.deepEqual(transcripts, [], 'fresh Host Ready must not create a placeholder transcript');
+    }
     cli.stdin.write(draft);
     await until('ready Code prompt receives a draft without inference', () => existsSync(draftReceipt));
     if (restored) assert.ok(output.includes(restoredText));
@@ -194,7 +201,13 @@ async function reopenTerminal(cwd, owner, released, readSwitch, exercise, expect
     const terminal = json(terminalPath);
     assert.deepEqual(identity(terminal), owner.binding);
     assert.equal(terminal.ticket, owner.terminalTicket);
-    assert.equal(terminal.leaf, released.leaf);
+    if (released.messageId) {
+      const rows = new Map(readFileSync(terminal.path, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line))
+        .filter(row => row.type !== 'session').map(row => [row.id, row]));
+      let leaf = terminal.leaf;
+      for (let count = 0; leaf && leaf !== released.messageId && count < rows.size; count++) leaf = rows.get(leaf)?.parentId;
+      assert.equal(leaf, released.messageId, 'the received message belongs to the active native branch');
+    } else assert.equal(terminal.leaf, released.leaf);
     const result = await exercise(cli.stdin, terminal);
     assert.deepEqual(await Promise.race([done, delay(5000, undefined, { ref: false })]), [0, null], 'native TUI must quit normally');
     return result;
@@ -234,7 +247,8 @@ async function qualify(ambiguous, triageOnly = false) {
   const chat = () => json(join(runtimeDir, 'chat.json'));
   const terminal = () => json(join(runtimeDir, 'terminal.json'));
   Object.assign(process.env, { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), PI_CODING_AGENT_DIR: agentDir, CODEFLARE_RUNTIME_ROOT: runtimeRoot,
-    CODEFLARE_PI_GENERATION: String(generation), CODEFLARE_PI_SURFACE: 'chat', SESSION_ID: sessionId });
+    CODEFLARE_PI_GENERATION: String(generation), CODEFLARE_PI_SURFACE: 'chat', SESSION_ID: sessionId,
+    SESSION_MODE: mode === 'handoff' ? 'advanced' : 'standard' });
 
   const calls = [];
   let seedHadImage = false;
@@ -310,6 +324,9 @@ async function qualify(ambiguous, triageOnly = false) {
   });
   let startupEvents;
   let qualificationFailure;
+  let handoverSocket;
+  let handover;
+  let nativeBaseline;
   const occupiedGateway = createServer((_req, res) => res.writeHead(503).end());
   const startupLogs = [];
   const info = console.info;
@@ -348,6 +365,20 @@ async function qualify(ambiguous, triageOnly = false) {
     }
     mkdirSync(cwd);
     mkdirSync(extensions, { recursive: true });
+    if (mode === 'handoff') {
+      mkdirSync(runtimeRoot, { recursive: true, mode: 0o700 });
+      const modulePath = '/opt/codeflare/pi-agent/extensions/session-handover.ts';
+      const sessionDir = join(agentDir, 'sessions', `--${cwd.slice(1).replace(/[/:]/g, '-')}--`);
+      handover = createPiWebTranscriptHandover(runtime, prepareNativeHandover(sessionDir, cwd, modulePath),
+        () => assert.fail('the fixture declines all handover offers'));
+      handoverSocket = listenForPiWebAttention(join(runtimeRoot, 'pi-web-attention.sock'), () => undefined, () => {},
+        async (request, peer) => {
+          const response = await handover.request(request, peer);
+          if (peer && request.op === 'next-clone' && response) nativeBaseline = { instance: request.writer.instance, oldest: response.oldest };
+          return response;
+        });
+      await once(handoverSocket, 'listening');
+    }
     const modelOrigin = await listen(modelServer);
     const advisorPackage = '/opt/codeflare/npm-tools/node_modules/@juicesharp/rpiv-advisor';
     const advisorModels = Array.from({ length: 26 }, (_, index) => ({ id: `advisor-fixture-${index}`, name: 'Shared display name', reasoning: true }));
@@ -1433,6 +1464,45 @@ export default function (pi) {
       assert.ok(!readFileSync(path, 'utf8').includes(secret), 'the transcript must not contain the value');
     }
 
+    async function qualifySelectedChatHandover() {
+      const { instance: selectedInstance, leaf } = chat();
+      const saved = readFileSync(path, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line));
+      const entries = new Map(saved.slice(1).map(row => [row.id, row]));
+      let opening = Infinity;
+      for (let row = entries.get(leaf); row; row = entries.get(row.parentId)) {
+        if (row.type === 'message' && ['user', 'assistant'].includes(row.message.role)) {
+          opening = Math.min(opening, Date.parse(row.timestamp));
+        }
+      }
+      assert.ok(Number.isFinite(opening));
+      const observed = await until('selected native Chat writer checks the handover mailbox before input', () =>
+        nativeBaseline?.instance === selectedInstance ? nativeBaseline : undefined);
+      assert.equal(observed.oldest, new Date(opening).toISOString());
+      const addClone = (label, timestamp) => {
+        const repo = join(cwd, label);
+        mkdirSync(join(repo, 'transcript'), { recursive: true });
+        const iso = new Date(timestamp).toISOString();
+        const remote = [{ ...saved[0], timestamp: iso }, { type: 'message', timestamp: iso, id: randomUUID(), parentId: null,
+          message: { role: 'user', content: 'Synthetic Git handover candidate', timestamp } }];
+        writeFileSync(join(repo, 'transcript', basename(path)), remote.map(row => JSON.stringify(row)).join('\n') + '\n');
+        const git = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'pipe', timeout: 5000 });
+        git('init', '--template=');
+        git('add', '--', 'transcript');
+        git('-c', 'user.name=Handover Fixture', '-c', 'user.email=fixture@example.test', '-c', 'commit.gpgsign=false', 'commit', '-m', 'fixture');
+        handover.enqueue(repo);
+        return repo;
+      };
+      // Neither committed candidate shares a message ID. The older one must
+      // not open a dialog; the newer control proves that the mailbox was read.
+      addClone('older-handover', opening - 60_000);
+      const newer = addClone('newer-handover', opening + 60_000);
+      const dialog = await until('selected Chat only offers the newer shared history', async () =>
+        (await api(`${ref}/status?${query}`)).pendingDialogs?.find(item => item.title.startsWith('Replace the local transcript')));
+      assert.equal(dialog.title, `Replace the local transcript with the version from ${newer} and resume it?`);
+      assert.deepEqual(dialog.options, ['No', 'Yes']);
+      assert.equal((await api(`${ref}/dialogs/answer`, 200, { cwd, dialogId: dialog.dialogId, value: 'No' })).result, 'closed');
+    }
+
     async function qualifyHistory() {
       const original = activeApp;
       const staleEvents = connectEvents();
@@ -1548,6 +1618,7 @@ export default function (pi) {
       assert.equal(historical.status.sessionId, id);
       assert.ok(historical.page.messages.some(message => text(message.content) === reply));
       await until('selected history commits', () => runtime.ready);
+      await qualifySelectedChatHandover();
       assert.equal((await health()).activeSessions, 1);
       assert.equal(readFileSync(bindingFile, 'utf8'), `${id}\n`);
       assert.deepEqual(calls, expectedCalls, 'neither passive reads nor stale work replay a prompt');
@@ -1719,11 +1790,79 @@ export default function (pi) {
       // Isolate this case so malformed 2xx receipts cannot supply its fence.
       await restoredRuntime('chat', generation + 4, (resumed, call, boot) => verifyPrivateInputReceipts(resumed, call, boot, true),
         'Could not retire the Pi writer', invalidReceiptActivity.recordInput);
+      const originalTranscript = readFileSync(path, 'utf8');
+      const receivedMessage = 'Resume the transcript received from Git.';
+      const receivedLeaf = 'a0b1c2d3';
+      const makeReplacement = () => {
+        assert.equal(messages(readFileSync(path, 'utf8')).at(-1)?.stopReason, 'aborted',
+          'the native writer must finish persisting the interrupted turn before replacement');
+        const stamp = new Date().toISOString();
+        const stage = path + '.handover-fixture';
+        writeFileSync(stage, [JSON.parse(originalTranscript.split('\n')[0]), {
+          type: 'message', id: receivedLeaf, parentId: null, timestamp: stamp,
+          message: { role: 'user', content: receivedMessage, timestamp: Date.now() },
+        }].map(row => JSON.stringify(row)).join('\n') + '\n', { flag: 'wx' });
+        renameSync(stage, path);
+        return identity(selected);
+      };
+      try {
+        await restoredRuntime('chat', generation + 5, async (resumed, call, boot, dir) => {
+          const chatApp = () => new URL(resumed.status().chatUrl, origin).pathname.slice(0, -1);
+          const suffix = `${ref}/transcript-snapshot?${query}`;
+          await until('initial Chat attachment is available for Git handover', () => resumed.status().chatUrl);
+          const oldApp = chatApp();
+          await call(oldApp + suffix);
+          await boot;
+          assert.equal((await call(oldApp + `${ref}/prompt`, 200, { cwd, text: held })).accepted, true);
+          await until('Git handover has a held Chat turn to interrupt', async () => {
+            const status = await call(oldApp + `${ref}/status?${query}`);
+            return status.isStreaming && calls.at(-1) === held;
+          });
+          const source = json(join(dir, 'chat.json'));
+          assert.throws(() => resumed.rebindNativeTranscript({ ...source, instance: 'stale' }, makeReplacement), /writer changed/);
+          const done = resumed.rebindNativeTranscript(source, async () => makeReplacement());
+          await until('same-ID Git handover publishes the new Chat attachment', () => {
+            return resumed.status().phase === 'opening' && resumed.status().chatUrl && chatApp() !== oldApp;
+          });
+          await call(oldApp + suffix, 409);
+          const snapshot = await call(chatApp() + suffix);
+          assert.equal(snapshot.status.sessionId, id);
+          assert.ok(snapshot.page.messages.some(message => text(message.content) === receivedMessage));
+          assert.equal((await done).phase, 'complete');
+          assert.deepEqual(resumed.binding, identity(selected));
+          assert.equal(calls.at(-1), held, 'imported history did not submit another model prompt');
+        });
+        writeFileSync(path, originalTranscript);
+        await restoredRuntime('terminal', generation + 6, async (resumed, _get, boot, dir, resumedProxy) => {
+          await boot;
+          const ticket = json(join(dir, 'owner.json'));
+          let done;
+          await reopenTerminal(cwd, ticket, selected, async () => resumed.status(), async (stdin, native) => {
+            nativeStream = undefined;
+            stdin.write(`${nativePrompt}\r`);
+            await until('Git handover has a held Terminal turn to interrupt', () => nativeStream === 'parked');
+            done = resumed.rebindNativeTranscript(native, async () => makeReplacement());
+            await until('approved Terminal Git handover retired its writer', () => {
+              const next = json(join(dir, 'owner.json'));
+              return next.phase === 'opening' && next.terminalTicket !== ticket.terminalTicket;
+            });
+          }, privateOutcomeMarker);
+          assert.equal(nativeStream, 'closed');
+          const next = json(join(dir, 'owner.json'));
+          await reopenTerminal(cwd, next, { messageId: receivedLeaf }, async () => resumed.status(), async (_stdin, native) => {
+            assert.deepEqual(identity(native), identity(selected));
+            assert.equal((await done).phase, 'complete');
+            await resumedProxy.close();
+          }, receivedMessage);
+          assert.equal(calls.at(-1), nativePrompt, 'Terminal import did not trigger a replay');
+        });
+      } finally { writeFileSync(path, originalTranscript); }
+      console.log('PI_WEB_HOST_GIT_HANDOVER_WRITER_FENCE_OK');
       // Missing, ambiguous and mismatched exact bindings are unavailable on
       // either surface, even while the other history member is still on disk.
       const committed = readFileSync(path, 'utf8');
       const duplicate = join(dirname(path), `duplicate_${id}.jsonl`);
-      let failedGeneration = generation + 5;
+      let failedGeneration = generation + 7;
       async function verifyUnavailable() {
         const before = readdirSync(dirname(path));
         for (const surface of ['chat', 'terminal']) {
@@ -1873,7 +2012,8 @@ export default function (pi) {
     writeFileSync(nativeResume, '');
     const retire = proxy.close();
     try {
-      await Promise.all([retire, close(server), close(modelServer), close(occupiedGateway)]).catch(error => {
+      await Promise.all([retire, close(server), close(modelServer), close(occupiedGateway),
+        handoverSocket && new Promise(resolve => handoverSocket.close(resolve))]).catch(error => {
         if (qualificationFailure && qualificationFailure !== error) {
           throw new AggregateError([qualificationFailure, error], 'Host handoff and cleanup both failed');
         }
@@ -1885,12 +2025,12 @@ export default function (pi) {
   }
 }
 
-if (!retryOnly) {
+if (!retryOnly && phase !== 'primary') {
   await verifyInitialCodePrompt(false);
   await verifyInitialCodePrompt(true);
 }
-await qualify(false);
-if (!retryOnly) {
+if (phase !== 'secondary') await qualify(false);
+if (!retryOnly && phase !== 'primary') {
   await qualify(true);
   await qualify(false, true);
 }

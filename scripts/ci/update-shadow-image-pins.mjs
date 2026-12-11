@@ -76,6 +76,12 @@ export function updateShadowImagePins(files, id, current, candidate) {
     case 'go':
       docker = once(docker, /go\d+\.\d+\.\d+\.linux-amd64\.tar\.gz/, `go${version}.linux-amd64.tar.gz`, id);
       docker = once(docker, /[a-f0-9]{64}(?=  \/tmp\/go.tar.gz)/, sha256, `${id} checksum`);
+      for (const binary of ['gh', 'lazygit']) {
+        const guard = `^/out/${binary}: go${current.replaceAll('.', '\\.')}$`;
+        const index = docker.indexOf(guard);
+        if (index < 0 || docker.indexOf(guard, index + guard.length) !== -1) throw new Error(`missing or ambiguous ${binary} Go metadata guard`);
+        docker = docker.replace(guard, `^/out/${binary}: go${version.replaceAll('.', '\\.')}$`);
+      }
       break;
     case 'rust': {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date ?? '')) throw new Error('Rust publication date is required');

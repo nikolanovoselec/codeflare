@@ -26,7 +26,7 @@
 import http from 'node:http';
 import { WebSocketServer } from 'ws';
 import fs from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createActivityTracker } from './activity-tracker.js';
 import { isPrewarmTimeoutReady, resolveHostTerminalConfig } from './terminal-mode.js';
 import { getPrewarmConfig } from './prewarm-config.js';
@@ -36,6 +36,7 @@ import { shutdownPiMemoryOwners } from './pi-memory-shutdown.js';
 import { createPiWebProxy } from './pi-web-proxy.js';
 import { createPiWebRuntime } from './pi-web-runtime.js';
 import { listenForPiWebAttention } from './pi-web-attention-ingress.js';
+import { createCloneHandoverInbox, createPiWebTranscriptHandover, prepareNativeHandover } from './pi-web-transcript-handover.js';
 import { createHermesShutdownRuntime } from './hermes-shutdown-runtime.js';
 import { SYNC_RUNTIME_DIR } from './runtime-paths.js';
 import { createOperatorPiService } from './operator-pi-service.js';
@@ -315,6 +316,7 @@ catch { log('warn', 'Hermes shutdown merge storage configuration is unavailable'
 const initialPiSurface = process.env.CODEFLARE_PI_SURFACE;
 const piGeneration = Number(process.env.CODEFLARE_PI_GENERATION);
 const piSessionId = process.env.SESSION_ID ?? '';
+const primaryTerminal = () => [...sessionManager.sessions.values()].find(session => session.terminalId === '1');
 const piWebRuntime = !headlessHermesRetry && !process.env.CODEFLARE_OPERATOR_SESSION && SESSION_WORKSPACE === 'terminal' && TERMINAL_MODE === 'classic'
   && /^[a-z0-9]{8,24}$/.test(piSessionId) && Number.isSafeInteger(piGeneration) && piGeneration > 0
   && (initialPiSurface === 'chat' || initialPiSurface === 'terminal')
@@ -325,12 +327,24 @@ const piWebRuntime = !headlessHermesRetry && !process.env.CODEFLARE_OPERATOR_SES
     profileRestored: () => initFlagObserved,
     cloneRestored: () => !!process.env.CODEFLARE_CLONE_RESTORE_FLAG_FILE
       && fs.existsSync(process.env.CODEFLARE_CLONE_RESTORE_FLAG_FILE),
+    terminalPtyPid: () => primaryTerminal()?.toJSON().pid,
   }) : undefined;
-const primaryTerminal = () => [...sessionManager.sessions.values()].find(session => session.terminalId === '1');
-const piWebAttention = piWebRuntime && listenForPiWebAttention(
+const piHandover = piWebRuntime && process.env.SESSION_MODE === 'advanced' ? createPiWebTranscriptHandover(piWebRuntime,
+  prepareNativeHandover(`${process.env.HOME ?? '/home/user'}/.pi/agent/sessions/--${WORKSPACE_DEFAULT.slice(1).replace(/[/:]/g, '-')}--`,
+    WORKSPACE_DEFAULT, '/opt/codeflare/pi-agent/extensions/session-handover.ts'),
+  () => log('warn', 'Pi transcript handover did not complete')) : undefined;
+const nativeHandover = !piWebRuntime && !headlessHermesRetry && !process.env.CODEFLARE_OPERATOR_SESSION
+  && SESSION_WORKSPACE === 'terminal' && TERMINAL_MODE === 'herdr' && process.env.SESSION_MODE === 'advanced'
+  && /^[a-z0-9]{8,24}$/.test(piSessionId) ? createCloneHandoverInbox(WORKSPACE_DEFAULT) : undefined;
+const piWebAttention = (piWebRuntime || nativeHandover) && listenForPiWebAttention(
   `${process.env.CODEFLARE_RUNTIME_ROOT ?? '/run/codeflare'}/pi-web-attention.sock`,
-  () => piWebRuntime.ready && piWebRuntime.handoff.permits('chat', 'work') ? piWebRuntime.binding?.id : undefined,
+  () => piWebRuntime?.ready && piWebRuntime.handoff.permits('chat', 'work') ? piWebRuntime.binding?.id : undefined,
   kind => primaryTerminal()?.enqueueAgentEvent(kind),
+  piHandover?.request ?? (nativeHandover && (async (message: unknown) => {
+    // Legacy Herdr only receives the checkout path; its native Pi owns consent and writes.
+    const request = message as { op?: unknown; session?: unknown } | null;
+    if (request?.op === 'next-native-clone' && request.session === piSessionId) return nativeHandover.take();
+  })),
 );
 piWebAttention?.on('error', () => log('warn', 'Vibe attention ingress unavailable'));
 
@@ -338,6 +352,24 @@ const piWeb = piWebRuntime && createPiWebProxy({
   sessionId: piSessionId, runtime: piWebRuntime, attentionSession: primaryTerminal,
   recordInput: () => state.activityTracker.recordInput(),
 });
+
+async function publishReadyWorkspaceGraphs(): Promise<boolean | 'restore-timeout'> {
+  const runtime = process.env.CODEFLARE_RUNTIME_ROOT ?? '/run/codeflare';
+  const home = process.env.HOME ?? '/home/user';
+  await fs.promises.writeFile(`${runtime}/services/workspace-ready`, '', { mode: 0o600 });
+  const cloneFlag = process.env.CODEFLARE_CLONE_RESTORE_FLAG_FILE;
+  return new Promise(resolve => {
+    const child = spawn('nice', ['-n', '19', 'bash', '/opt/codeflare/scripts/publish-workspace-graphs.sh', home, WORKSPACE_DEFAULT], {
+      stdio: 'ignore',
+      env: { HOME: home, PATH: process.env.PATH, CODEFLARE_RUNTIME_ROOT: runtime,
+        CODEFLARE_CLONE_RESTORE_FLAG_FILE: cloneFlag,
+        GIT_CLONE_TOTAL_BUDGET_SECONDS: process.env.GIT_CLONE_TOTAL_BUDGET_SECONDS,
+        GIT_CLONE_PER_REPO_TIMEOUT_SECONDS: process.env.GIT_CLONE_PER_REPO_TIMEOUT_SECONDS, GRAPHIFY_NO_AUTO_REFRESH: '1' },
+    });
+    child.once('error', () => resolve(false));
+    child.once('close', code => resolve(code === 124 ? 'restore-timeout' : code === 0));
+  });
+}
 
 // Create HTTP server; all plain-HTTP branches live in request-router.ts.
 const server = http.createServer(createRequestHandler({
@@ -347,6 +379,8 @@ const server = http.createServer(createRequestHandler({
   ...(operatorPi ? { operatorPi } : {}),
   ...(operatorSync ? { operatorSync } : {}),
   hermesShutdown,
+  ...(!headlessHermesRetry && !process.env.CODEFLARE_OPERATOR_SESSION && { workspaceReady: publishReadyWorkspaceGraphs }),
+  onRepositoryCloned: piHandover?.enqueue ?? nativeHandover?.enqueue,
   sessionManager,
   wsEventLog: state.wsEventLog,
   activityTracker: state.activityTracker,

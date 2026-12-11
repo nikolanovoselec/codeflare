@@ -13,6 +13,7 @@
  * The configured client supports user connections in every deployment mode;
  * Enterprise admin Browser Run credentials remain separate from owner grants.
  */
+import { readCloudflareOAuthAccountAllowlist } from './cloudflare-oauth-account-policy';
 import { z } from 'zod';
 import type { DeployKeys, Env } from '../types';
 import { SETUP_KEYS } from './kv-keys';
@@ -119,7 +120,9 @@ export async function getCloudflareConnectionStatus(
   if (pending || awaitingVisibility) throw new CloudflareCredentialWriteRefused();
   const conn = readConnection(keys);
   if (!conn) return { connected: false };
-  return { connected: true, accountId: conn.accountId, source: conn.source };
+  const policy = conn.source === 'oauth' ? await readCloudflareOAuthAccountAllowlist(env.USAGE_DB) : null;
+  const accountId = conn.accountId && (!policy || policy.has(conn.accountId)) ? conn.accountId : undefined;
+  return { connected: true, accountId, source: conn.source };
 }
 
 // --- accounts --------------------------------------------------------------
@@ -341,8 +344,11 @@ export async function getValidCloudflareToken(env: Env, bucketName: string): Pro
   if (!conn) return null;
   if (!needsCloudflareRefresh(conn)) return conn.accessToken;
   if (!conn.refreshToken) return null;
-  try { return await cloudflareCredentialOwner(env, bucketName).refreshOwnedCloudflareDeployKeys(bucketName, revision); }
-  catch { logger.warn('Cloudflare token refresh failed; failing closed'); return null; }
+  try {
+    const token = await cloudflareCredentialOwner(env, bucketName).refreshOwnedCloudflareDeployKeys(bucketName, revision);
+    // The owner refreshes only the expected OAuth revision or reuses its committed renewal.
+    return token;
+  } catch { logger.warn('Cloudflare token refresh failed; failing closed'); return null; }
 }
 
 function needsCloudflareRefresh(conn: CloudflareConnection): boolean {
@@ -389,8 +395,10 @@ export async function applyCloudflareOAuthToken(
 
 /**
  * Exchange an authorization code, persist the connection, and resolve the
- * account. Auto-select the sole accessible account or retain a previous selection
- * that the new grant can still access; otherwise let the user choose.
+ * account. Eligibility requires grant access and compliance with the optional
+ * allowlist. Zero eligible accounts leave the saved grant unchanged. Keep an
+ * eligible prior selection or select the sole eligible account. If neither
+ * applies and multiple accounts are eligible, let the user choose.
  */
 export async function connectCloudflare(
   env: Env,
@@ -405,9 +413,16 @@ export async function connectCloudflare(
 
   let writeAttempted = false;
   try {
-    // Do not replace a saved grant unless the new grant exposes an account.
-    const accounts = await fetchCloudflareAccounts(conn.accessToken);
-    if (accounts.length === 0) throw new CloudflareNoAccountsError('Cloudflare authorization returned no accessible accounts');
+    // Do not replace a saved grant unless the new grant exposes an eligible account.
+    const accessible = await fetchCloudflareAccounts(conn.accessToken);
+    const policy = await readCloudflareOAuthAccountAllowlist(env.USAGE_DB);
+    const accounts = policy ? accessible.filter(account => policy.has(account.id)) : accessible;
+    if (accounts.length === 0) {
+      if (policy && accessible.length > 0) {
+        throw new CloudflareAccountPolicyError('No accessible Cloudflare account matched the allowlist');
+      }
+      throw new CloudflareNoAccountsError('Cloudflare authorization returned no accessible accounts');
+    }
     writeAttempted = true;
     const accountId = await storeCloudflareConnection(env, bucketName, conn, accounts, epoch);
     return { accounts, accountId };
@@ -423,6 +438,7 @@ export async function connectCloudflare(
 }
 
 export class CloudflareNoAccountsError extends Error {}
+export class CloudflareAccountPolicyError extends Error {}
 
 /**
  * Select the Cloudflare account for an already-connected token. Re-validates the
@@ -435,6 +451,11 @@ export async function setCloudflareAccount(
 ): Promise<boolean> {
   // Resolve a currently-valid token (refresh-on-expiry) and guard the API call so an
   // expired-but-refreshable token can still select an account instead of 500ing.
+  const initial = readConnection((await readCloudflareCredential(env, bucketName)).keys);
+  if (initial?.source === 'oauth') {
+    const policy = await readCloudflareOAuthAccountAllowlist(env.USAGE_DB);
+    if (policy && !policy.has(accountId)) return false;
+  }
   const token = await getValidCloudflareToken(env, bucketName);
   if (!token) return false;
   const accounts = await fetchCloudflareAccounts(token).catch(() => null);
@@ -443,6 +464,10 @@ export async function setCloudflareAccount(
   const { keys, revision } = await readCloudflareCredential(env, bucketName);
   const conn = readConnection(keys);
   if (!conn || conn.accessToken !== token) return false;
+  if (conn.source === 'oauth') {
+    const policy = await readCloudflareOAuthAccountAllowlist(env.USAGE_DB);
+    if (policy && !policy.has(accountId)) return false;
+  }
   await storeCloudflareConnection(env, bucketName, { ...conn, accountId }, undefined, undefined, revision);
   return true;
 }

@@ -123,7 +123,12 @@ function cloneTargetPathFromOutput(output: string | undefined, cwd: string): str
   return match?.[1] ? resolveMaybeRelative(match[1], cwd) : undefined;
 }
 
-const OPTIONS_WITH_VALUE = new Set(["-b", "--branch", "--depth", "--filter", "--origin", "-o", "--template", "--reference", "--reference-if-able", "--separate-git-dir", "--jobs", "-j", "--config", "-c"]);
+// Required arguments from git clone -h. Optional submodule pathspecs use =.
+const OPTIONS_WITH_VALUE = new Set([
+  "-b", "--branch", "--depth", "--shallow-since", "--shallow-exclude", "--filter", "--origin", "-o",
+  "--template", "--reference", "--reference-if-able", "--separate-git-dir", "--jobs", "-j", "--config", "-c",
+  "-u", "--upload-pack", "--server-option", "--bundle-uri",
+]);
 
 export function cloneTargetPath(command: string, cwd: string, output?: string): string | undefined {
   const outputTarget = cloneTargetPathFromOutput(output, cwd);
@@ -140,10 +145,12 @@ export function cloneTargetPath(command: string, cwd: string, output?: string): 
   const tokens = shellCommandArguments(clone, executable).slice(executable === "git" ? 1 : 2);
   const positional: string[] = [];
   let passthrough = false;
+  let forwarded = false;
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index];
     if (!passthrough && token === "--") {
-      passthrough = true;
+      if (executable === "gh" && !forwarded) forwarded = true;
+      else passthrough = true;
       continue;
     }
     if (!passthrough && token.startsWith("--") && token.includes("=")) continue;
@@ -160,6 +167,12 @@ export function cloneTargetPath(command: string, cwd: string, output?: string): 
   const dest = explicitDest ?? source.split("/").pop()?.replace(/\.git$/, "");
   if (!dest) return undefined;
   return resolveMaybeRelative(dest, effectiveCwd);
+}
+
+/** A parent's Git root is useful for graph triage, never for handover after clone. */
+export function isNewCloneCheckout(target: string | undefined, root: string, hadGit: boolean | undefined): boolean {
+  // Require a pre-tool observation of this exact destination; output alone cannot prove it was new.
+  return target !== undefined && hadGit === false && target === root;
 }
 
 export type GraphifyClonePromptDecision = {

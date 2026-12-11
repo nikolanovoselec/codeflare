@@ -307,6 +307,16 @@ export class CloudflareBrowserInterceptor extends WorkerEntrypoint<Env> {
     return null;
   }
 
+  private async managedOwnerToken(bucket: string): Promise<string | Response> {
+    try {
+      return await getValidCloudflareToken(this.env, bucket)
+        ?? jsonError(401, 'CF_NOT_CONNECTED', 'Cloudflare not connected');
+    } catch {
+      logger.warn('Managed Cloudflare credential lookup failed');
+      return jsonError(502, 'CF_TOKEN_LOOKUP_FAILED', 'Cloudflare credential lookup failed');
+    }
+  }
+
   /** Enterprise management uses the parent owner's live grant, never the admin Browser token. */
   private async fetchOwnerApi(request: Request, url: URL, props?: BrowserInterceptorProps): Promise<Response> {
     // Keep the API/account/resource namespace literal so encoded Browser paths cannot
@@ -322,11 +332,16 @@ export class CloudflareBrowserInterceptor extends WorkerEntrypoint<Env> {
 
   /** Caller credentials use ordinary egress, never the managed Browser backend exemption. */
   private async forwardCaller(request: Request, keyEmail: boolean, props?: BrowserInterceptorProps, ownerBucket?: string): Promise<Response> {
-    const invalid = this.forwardingError(new URL(request.url), props);
+    const url = new URL(request.url);
+    const invalid = this.forwardingError(url, props);
     if (invalid) return invalid;
     const isWs = request.headers.get('upgrade')?.toLowerCase() === 'websocket';
     const headers = new Headers(request.headers);
     for (const name of [...STRIPPED_REQUEST_HOP_BY_HOP, 'host', 'content-length']) headers.delete(name);
+    // The incoming HTTP hop handles 100 Continue; do not repeat it for inspected asset uploads.
+    if (props?.strict && request.method === 'POST' && url.hostname === 'api.cloudflare.com'
+      && /^\/client\/v4\/accounts\/[a-f0-9]{32}\/workers\/assets\/upload$/.test(url.pathname)
+      && headers.get('expect')?.toLowerCase() === '100-continue') headers.delete('expect');
     if (keyEmail) headers.delete('authorization');
     if (isWs) { headers.set('upgrade', 'websocket'); headers.set('connection', 'Upgrade'); }
     let forward = new Request(request, { headers, redirect: 'manual' });
@@ -336,13 +351,8 @@ export class CloudflareBrowserInterceptor extends WorkerEntrypoint<Env> {
     }
     if (ownerBucket) {
       // Authorize the complete transport before credential reads or refresh effects.
-      let token: string | null;
-      try { token = await getValidCloudflareToken(this.env, ownerBucket); }
-      catch {
-        logger.warn('owner Cloudflare credential lookup failed');
-        return jsonError(502, 'CF_TOKEN_LOOKUP_FAILED', 'Cloudflare credential lookup failed');
-      }
-      if (!token) return jsonError(401, 'CF_NOT_CONNECTED', 'Cloudflare not connected');
+      const token = await this.managedOwnerToken(ownerBucket);
+      if (typeof token !== 'string') return token;
       forward.headers.set('authorization', `Bearer ${token}`);
     }
     try {
@@ -359,25 +369,16 @@ export class CloudflareBrowserInterceptor extends WorkerEntrypoint<Env> {
 
   /**
    * OAuth mode (REQ-AGENT-078, non-enterprise): resolve a FRESH token for the bound bucket
-   * (`getValidCloudflareToken` refreshes via the stored refresh_token), stamp managed
+   * (refresh via the stored refresh token if needed), stamp managed
    * api.cloudflare.com requests/upgrades, and forward DIRECT. The container holds only the
    * placeholder. Fail closed 401 (no upstream) when no valid token can be minted. Identity is
    * the bound bucket ONLY — never read from the request (no cross-user spoofing).
    */
   private async fetchOAuth(request: Request, url: URL, bucket: string): Promise<Response> {
-    let token: string | null;
-    try {
-      token = await getValidCloudflareToken(this.env, bucket);
-    } catch (err) {
-      console.error('CloudflareBrowserInterceptor(oauth): token lookup failed', {
-        error: err instanceof Error ? err.message : String(err),
-      });
-      return jsonError(502, 'CF_TOKEN_LOOKUP_FAILED', 'Cloudflare credential lookup failed');
-    }
-    if (!token) {
-      console.warn('CloudflareBrowserInterceptor(oauth): no valid Cloudflare token; failing closed');
-      return jsonError(401, 'CF_NOT_CONNECTED', 'Cloudflare not connected');
-    }
+    const invalid = this.forwardingError(url);
+    if (invalid) return invalid;
+    const token = await this.managedOwnerToken(bucket);
+    if (typeof token !== 'string') return token;
 
     // Recompute host/content-length, then stamp the fresh token. Own-account API ⇒ egress DIRECT.
     // Two auth transports, mirroring the enterprise LlmInterceptor: the AI Gateway data-plane

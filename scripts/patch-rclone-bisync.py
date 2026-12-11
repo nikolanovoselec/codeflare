@@ -4,7 +4,7 @@ import hashlib
 import pathlib
 import sys
 
-VERSIONS = ("1.73.5", "1.75.2", "1.76.0")
+VERSIONS = ("1.73.5", "1.75.2", "1.76.0", "1.76.1")
 
 # Exact upstream bytes reviewed with the sequential anchors below.
 SOURCE_SHA256 = {
@@ -33,6 +33,11 @@ SOURCE_SHA256 = {
         "fs/operations/multithread.go": "e7d0cc08faae17c25861eca0c880e13fe5cc9dbad55115fa575270484a98e365",
     },
 }
+SOURCE_SHA256["1.76.1"] = {
+    **SOURCE_SHA256["1.76.0"],
+    "backend/s3/s3.go": "6e5f3f660673edc84e64ffc321f65971215135d205dd6a47fb37039703edd9e4",
+    "fs/operations/copy.go": "62c8148badb1b8e6b10834807d312a9cce9113bb0a60db3badfa5a54bb557323",
+}
 
 
 def patch(root, version):
@@ -40,7 +45,7 @@ def patch(root, version):
         raise ValueError(f"rclone {version} is not approved for the bisync bookkeeping patch; revalidate before bumping")
     if (root / "VERSION").read_text().strip() != f"v{version}":
         raise ValueError("Unreviewed upstream version; revalidate the bookkeeping patch before bumping")
-    copy_log = "fs.InfofCtx(ctx, c.src" if version == "1.76.0" else "fs.Infof(c.src"
+    copy_log = "fs.InfofCtx(ctx, c.src" if version in ("1.76.0", "1.76.1") else "fs.Infof(c.src"
     changes = [
         ("backend/s3/s3.go", "\to.setMetaData(head)\n\n\t// Check multipart upload ETag if required", "\to.setMetaData(head)\n\n\tif o.fs.ci.UseServerModTime && (o.fs.opt.NoHead || gotETag == \"\" || head.ETag == nil || strings.Trim(*head.ETag, \"\\\"\") != strings.Trim(gotETag, \"\\\"\")) {\n\t\treturn fmt.Errorf(\"object identity changed after upload; refusing to acknowledge destination metadata\")\n\t}\n\n\t// Check multipart upload ETag if required"),
         ("fs/operations/logger.go", "\tLoggerFn      LoggerFn      // function to use for logging", "\tCopyCompleted func(context.Context, fs.Object, fs.Object) // successful transfer metadata for bisync\n\tLoggerFn      LoggerFn      // function to use for logging"),
@@ -222,7 +227,7 @@ func (o *Object) completedObject('''),
         ("cmd/bisync/listing.go", "\t\t\t\tlist.put(queueFile, new.size, new.time, new.hash, new.id, new.flags)\n", "\t\t\t\tlist.put(queueFile, new.size, new.time, new.hash, new.id, new.flags)\n\t\t\t\tif verified { list.get(queueFile).time = new.time }\n"),
         ("cmd/bisync/listing.go", "\t\t\t\tdstList.put(srcNewName, completed.size, completed.time, completed.hash, completed.id, completed.flags)", "\t\t\t\tdstList.put(srcNewName, completed.size, completed.time, completed.hash, completed.id, completed.flags)\n\t\t\t\tif completedDst.has(srcNewName) { dstList.get(srcNewName).time = completed.time }"),
     ])
-    if version == "1.76.0":
+    if version in ("1.76.0", "1.76.1"):
         changes.extend([
             ("backend/s3/s3.go", '\t"net/url"\n', '\t"net/url"\n\t"os"\n'),
             ("backend/s3/s3.go", '\tmd5          string            // md5sum of the object\n', '\tetag         string            // exact observed server identity\n\tmd5          string            // md5sum of the object\n'),

@@ -46,6 +46,7 @@ const EnvironmentAreaFields: Component<Props> = (props) => {
   const jwtCurrent = () => record(current().jwtStamping);
   const [jwtMode, setJwtMode] = createSignal(text(jwtCurrent().mode) || 'off');
   const [githubProvider, setGithubProvider] = createSignal(text(current().providerType) || 'app');
+  const [restrictCloudflareAccounts, setRestrictCloudflareAccounts] = createSignal(Boolean(text(current().allowedAccountIds)));
   const [cloudflareClientId, setCloudflareClientId] = createSignal(text(current().clientId));
   const field = (name: string, label: string, type = 'text', value: unknown = current()[name]) => (
     <label class="admin-form-field"><span>{label}</span><input name={name} type={type} value={value === null || value === undefined ? '' : String(value)} /></label>
@@ -128,6 +129,19 @@ const EnvironmentAreaFields: Component<Props> = (props) => {
       </label>
       {field('replacementSecret', 'Replacement client secret', 'password', '')}
       <Show when={cloudflareClientId().trim()}><CustomScopeFields cloudflare saved={text(current().customScopes)} /></Show>
+      <div class="admin-form-wide">
+        <label class="admin-toggle-field">
+          <input name="allowedAccountIdsEnabled" type="checkbox" checked={restrictCloudflareAccounts()}
+            onChange={event => setRestrictCloudflareAccounts(event.currentTarget.checked)} />
+          <span>Restrict accounts selectable in Cloudflare Connect</span>
+        </label>
+        <Show when={restrictCloudflareAccounts()}>
+          <label class="admin-form-field"><span>Cloudflare account IDs, one per line</span>
+            <textarea name="allowedAccountIds" rows="4" required maxLength={4096}>{text(current().allowedAccountIds)}</textarea>
+          </label>
+          <p class="admin-help-text">Limits which accounts users can connect or select. API access still follows the permissions of the Cloudflare grant.</p>
+        </Show>
+      </div>
     </Match>
     <Match when={props.section === 'usageReports'}>
       {toggle('enabled', 'Enable monthly reports', current().enabled === true)}{textarea('recipients', 'Recipients, one email per line', lines(current().recipients))}{field('day', 'Local delivery day (1–31)', 'number', current().day ?? 1)}{field('hour', 'Local delivery hour (0–23)', 'number', current().hour ?? 9)}
@@ -189,7 +203,8 @@ export function environmentValues(section: ConfigurationSection, mode: Administr
         ? { customScopes: checked(data, 'customScopesEnabled') ? value(data, 'customScopes') : null }
         : checked(data, 'resetCustomScopes') ? { customScopes: null } : {}) };
     case 'cloudflareConnection': return { clientId: value(data, 'clientId'), replacementSecret: value(data, 'replacementSecret'),
-      customScopes: checked(data, 'customScopesEnabled') ? value(data, 'customScopes') : null };
+      customScopes: checked(data, 'customScopesEnabled') ? value(data, 'customScopes') : null,
+      allowedAccountIds: checked(data, 'allowedAccountIdsEnabled') ? value(data, 'allowedAccountIds') : null };
     case 'usageReports': return checked(data, 'enabled') ? { enabled: true, recipients: split(data.get('recipients')), day: Number(value(data, 'day')), hour: Number(value(data, 'hour')), timezone: value(data, 'timezone') } : { enabled: false };
   }
 }

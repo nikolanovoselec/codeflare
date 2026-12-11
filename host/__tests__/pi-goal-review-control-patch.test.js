@@ -16,8 +16,9 @@ const GOAL_FIXTURES = {
   '0.55.1': 'sha512-Bx+J9yk0gfb4+nis2FRvwYcMGBH10KN4HK9ebY/QhcU137LPGjrfqmy2lDse6Zm1qycTzZ4T+Jde/mzvPfH8EQ==',
   '0.55.5': 'sha512-rM3PzGFehFAF/6FD/JrN694G254uZqTaZIZwU8gtyPvBzoyTSGHwcBUKXfHbPGnoyBZ7BHdgD4LFlBJmzkd8nA==',
   '0.55.11': 'sha512-4AiswhBPxnEvozJypbanFBSlWORmemSXs9LVRiVBsEjZaCeUh/chDIdYbO1C3hmf2fpj00eXxQB7+TGLoxWibA==',
+  '0.55.13': 'sha512-kJYjfI8mw+tOICtf8SoyXc9WCAUUDXRkoytgkMeLvep6nnUJ6HBKORzkHHNegXZXNs9XR0HgzN0NvvB4qwL6OQ==',
 };
-const LATEST = '0.55.11';
+const LATEST = '0.55.13';
 
 function unpack(t, fixture, integrity) {
   const archive = fileURLToPath(new URL(`../__fixtures__/${fixture}`, import.meta.url));
@@ -945,7 +946,7 @@ for (const version of Object.keys(GOAL_FIXTURES)) {
 
     for (const resumeAfter of [undefined, 3_600_000]) {
       it(`REQ-AGENT-294 AC2: external wait (${resumeAfter ?? 'no safety wake'}) does not age into a stall`, async t => {
-        const s = await createStallScenario(t, version);
+        const s = await createStallScenario(t, version, {}, { defaultWaitDelayMs: null });
         await s.begin();
         await s.report('stalled');
         const result = await s.tool('goal_wait').execute('wait', { goal_id: s.state().id,
@@ -1325,6 +1326,7 @@ it('REQ-AGENT-129 AC6: defaults missing limits to bounded stalls and three-minut
   const normalized = normalizeGoalSettings({ continuationLimits: {} });
   assert.deepEqual(normalized, {
     retryUsageLimits: false,
+    defaultWaitDelayMs: 300_000,
     rpc: { enabled: false },
     continuationLimits: { automaticTurns: null, noProgressTurns: 5, minIntervalMs: 180_000 },
   });
@@ -1334,11 +1336,12 @@ it('REQ-AGENT-129 AC7: saves the delay without dropping unknown fields', async (
   const root = prepareGoal(t, LATEST);
   const { normalizeGoalSettings, saveGoalSettings, readGoalSettings } = await loadFixture(t, root, './src/settings.ts');
   const path = join(root, 'settings.json');
-  writeFileSync(path, JSON.stringify({ unknownRoot: 'keep', rpc: { unknownRpc: 'keep' }, continuationLimits: { unknownLimit: 'keep' } }));
-  saveGoalSettings({ continuationLimits: { automaticTurns: 10, noProgressTurns: null, minIntervalMs: 60_000 } }, path);
+  writeFileSync(path, JSON.stringify({ unknownRoot: 'keep', defaultWaitDelayMs: null, rpc: { unknownRpc: 'keep' }, continuationLimits: { unknownLimit: 'keep' } }));
+  saveGoalSettings({ defaultWaitDelayMs: null, continuationLimits: { automaticTurns: 10, noProgressTurns: null, minIntervalMs: 60_000 } }, path);
   assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), {
     unknownRoot: 'keep',
     retryUsageLimits: false,
+    defaultWaitDelayMs: null,
     rpc: { enabled: false, unknownRpc: 'keep' },
     continuationLimits: {
       unknownLimit: 'keep',

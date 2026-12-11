@@ -303,6 +303,12 @@ export function createdPrTarget(event: unknown): CreatedPrTarget | undefined {
   }
 }
 
+export function verifiedPrRepositoryHost(pr: { number: number; url?: string }, gitHost: string, repository: string): string | undefined {
+  const target = typeof pr.url === 'string' ? createdPrTarget(pr.url) : undefined;
+  return target && target.number === pr.number && target.gitHost === gitHost.toLowerCase()
+    && target.repository === repository.toLowerCase() ? target.gitHost : undefined;
+}
+
 function successfulShellResult(event: any): boolean {
   return event?.isError !== true && event?.result?.isError !== true
     && (event?.exitCode == null || event.exitCode === 0)
@@ -513,9 +519,22 @@ function ghRepository(words: string[]): string | undefined {
   return undefined;
 }
 
+export function githubRepository(value: string): string | undefined {
+  const ssh = /^git@github\.com:([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?$/.exec(value);
+  if (ssh) return ssh[1]!.toLowerCase();
+  try {
+    const url = new URL(value);
+    if (url.hostname !== 'github.com' || url.password || url.port || url.search || url.hash
+      || !['https:', 'ssh:'].includes(url.protocol)
+      || url.username && !(url.protocol === 'ssh:' && url.username === 'git')) return;
+    const match = /^\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(url.pathname);
+    return match?.[1]?.toLowerCase();
+  } catch { return; }
+}
 export function exposureTargetsCheckedOutBranch(
   command: string,
-  identity: { branch: string; pr?: number; repository?: string },
+  identity: { branch: string; head?: string; pr?: number; repository?: string; gitHost?: string; pinnedRepository?: string | null },
+  provisional = false,
 ): boolean {
   const relevant = executableShellCommands(command)
     .flatMap((words) => {
@@ -570,7 +589,15 @@ export function exposureTargetsCheckedOutBranch(
     const [source, destination] = refspec.replace(/^\+/, "").split(":", 2);
     const sourceMatches = source === branch || source === `refs/heads/${branch}` || source === "HEAD";
     const destinationMatches = !destination || destination === branch || destination === `refs/heads/${branch}`;
-    return sourceMatches && destinationMatches;
+    // Managed handover pins the source to the checkout OID. Provisional
+    // matching only retains candidates for lookup; it cannot attribute delivery.
+    const lease = relevant.args.find(arg => arg.startsWith('--force-with-lease=refs/heads/'));
+    const pinned = !!lease && source === identity.head && destination === `refs/heads/${branch}`
+      && lease.startsWith(`--force-with-lease=${destination}:`)
+      && !!githubRepository(positional[0] ?? '')
+      && (provisional || (identity.gitHost === 'github.com' && typeof identity.pinnedRepository === 'string'
+        && githubRepository(positional[0] ?? '') === identity.pinnedRepository.toLowerCase()));
+    return (sourceMatches || pinned) && destinationMatches;
   });
 }
 

@@ -4,7 +4,7 @@
 # ---- Stage 1: Builder (compile native addons + TypeScript) ----
 # Use the digest-verified Google mirror of Docker Hub. Public ECR throttled
 # both pinned Node bases on shared GitHub Actions runners (HTTP 429).
-FROM mirror.gcr.io/library/node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS builder
+FROM mirror.gcr.io/library/node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends make gcc g++ python3 && rm -rf /var/lib/apt/lists/*
 
@@ -32,17 +32,17 @@ RUN if node /tmp/coding-agent-selection.mjs has "$CODEFLARE_CODING_AGENTS" pi; t
     fi
 
 # ---- Pinned rclone with verified per-side bisync bookkeeping ----
-FROM mirror.gcr.io/library/node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS rclone-builder
+FROM mirror.gcr.io/library/node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS rclone-builder
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl python3 && rm -rf /var/lib/apt/lists/*
-RUN curl -fsSL https://go.dev/dl/go1.27.4.linux-amd64.tar.gz -o /tmp/go.tar.gz \
-    && echo "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  /tmp/go.tar.gz" | sha256sum -c - \
+RUN curl -fsSL https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -o /tmp/go.tar.gz \
+    && echo "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  /tmp/go.tar.gz" | sha256sum -c - \
     && tar -C /usr/local -xzf /tmp/go.tar.gz && rm /tmp/go.tar.gz
 ENV PATH="/usr/local/go/bin:${PATH}" CGO_ENABLED=0 GOTOOLCHAIN=local
 WORKDIR /src/rclone
-RUN curl -fsSL https://codeload.github.com/rclone/rclone/tar.gz/refs/tags/v1.76.0 -o /tmp/rclone.tar.gz \
-    && echo "8cb7e5d576fe9a3aef8b1a0785e2ffc6c1953f8ed109f42000b0b86718f6628b  /tmp/rclone.tar.gz" | sha256sum -c - \
+RUN curl -fsSL https://codeload.github.com/rclone/rclone/tar.gz/refs/tags/v1.76.1 -o /tmp/rclone.tar.gz \
+    && echo "5fc4291ed3323bf39ea073b030b02afecf0b016d9e465b66d59f03781877cdaf  /tmp/rclone.tar.gz" | sha256sum -c - \
     && tar --strip-components=1 -xzf /tmp/rclone.tar.gz && rm /tmp/rclone.tar.gz \
-    && go mod edit -require=google.golang.org/grpc@v1.85.0 -require=github.com/klauspost/compress@v1.20.5 -require=golang.org/x/net@v0.62.0 \
+    && go mod edit -require=google.golang.org/grpc@v1.85.1 -require=github.com/klauspost/compress@v1.20.5 -require=golang.org/x/net@v0.62.0 \
     && go mod tidy
 COPY scripts/patch-rclone-bisync.py /tmp/patch-rclone-bisync.py
 COPY scripts/prepare-rclone-s3-fixture.py /tmp/prepare-rclone-s3-fixture.py
@@ -51,15 +51,15 @@ COPY scripts/ci/rclone-hermes-empty_test.go /tmp/rclone-hermes-empty_test.go
 # Only the CI server binary receives S3-compatible lexical pagination.
 # Restore upstream server code before building the shipped client.
 RUN mkdir -p /out \
-    && python3 /tmp/prepare-rclone-s3-fixture.py prepare /src/rclone 1.76.0 /tmp/rclone-pager.go \
+    && python3 /tmp/prepare-rclone-s3-fixture.py prepare /src/rclone 1.76.1 /tmp/rclone-pager.go \
     && go build -trimpath -o /out/rclone-unpatched . \
-    && python3 /tmp/prepare-rclone-s3-fixture.py restore /src/rclone 1.76.0 /tmp/rclone-pager.go \
-    && python3 /tmp/patch-rclone-bisync.py /src/rclone 1.76.0 \
+    && python3 /tmp/prepare-rclone-s3-fixture.py restore /src/rclone 1.76.1 /tmp/rclone-pager.go \
+    && python3 /tmp/patch-rclone-bisync.py /src/rclone 1.76.1 \
     && cp /tmp/rclone-bookkeeping_test.go cmd/bisync/codeflare_bookkeeping_test.go \
     && cp /tmp/rclone-hermes-empty_test.go backend/s3/codeflare_hermes_empty_test.go \
     && gofmt -w cmd/bisync/codeflare_bookkeeping_test.go backend/s3/codeflare_hermes_empty_test.go \
     && go test ./cmd/bisync ./backend/s3 -run '^TestCodeflare' -count=1 \
-    && go build -trimpath -ldflags '-s -w -X github.com/rclone/rclone/fs.Version=v1.76.0-codeflare-bisync1' -o /out/rclone . \
+    && go build -trimpath -ldflags '-s -w -X github.com/rclone/rclone/fs.Version=v1.76.1-codeflare-bisync1' -o /out/rclone . \
     && for binary in /out/rclone-unpatched /out/rclone; do \
          go version -m "$binary" | grep -E 'dep[[:space:]]+golang.org/x/net[[:space:]]+v0\.62\.0([[:space:]]|$)' || exit 1; \
        done
@@ -73,7 +73,7 @@ RUN curl -fsSL "https://codeload.github.com/cli/cli/tar.gz/9171e63e7e6028db976bd
     go mod edit -require=golang.org/x/net@v0.62.0 && go mod tidy && \
     GH_VERSION=2.106.1-codeflare-xnet1 SOURCE_DATE_EPOCH=1796342185 GO_LDFLAGS="-s -w" go run script/build.go bin/gh && \
     cp bin/gh /out/gh && \
-    go version -m /out/gh | grep -E '^/out/gh: go1\.27\.4$' && \
+    go version -m /out/gh | grep -E '^/out/gh: go1\.27\.5$' && \
     go version -m /out/gh | grep -E 'dep[[:space:]]+golang.org/x/net[[:space:]]+v0\.62\.0([[:space:]]|$)' && \
     /out/gh --version
 
@@ -89,11 +89,11 @@ RUN LAZYGIT_VERSION="0.67.0" && \
     go build -mod=vendor -trimpath \
       -ldflags "-s -w -X main.version=${LAZYGIT_VERSION} -X main.commit=${LAZYGIT_COMMIT} -X main.buildSource=codeflare" \
       -o /out/lazygit . && \
-    go version -m /out/lazygit | grep -E '^/out/lazygit: go1\.27\.4$' && \
+    go version -m /out/lazygit | grep -E '^/out/lazygit: go1\.27\.5$' && \
     /out/lazygit --version
 
 # ---- Image-owned Impeccable engine with configured question idle grace ----
-FROM mirror.gcr.io/library/node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS impeccable-builder
+FROM mirror.gcr.io/library/node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS impeccable-builder
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils build-essential pkg-config libssl-dev python3 && rm -rf /var/lib/apt/lists/*
 RUN curl -fsSL https://static.rust-lang.org/dist/2026-11-27/rust-1.100.1-x86_64-unknown-linux-gnu.tar.xz -o /tmp/rust.tar.xz \
     && echo "cf0d1dc00dbccc0bc63ec0bdb3da8bafe3e969cb3fbfa36dc5e6205467a50fea  /tmp/rust.tar.xz" | sha256sum -c - \
@@ -138,14 +138,14 @@ RUN node -e 'require("node:assert/strict").equal(process.versions.node, "22.21.1
 
 # ---- Node 26 compiler host; emitted extensions still target Node 22 ----
 # Only build tools cross this boundary. No node_modules ship with the extension.
-FROM mirror.gcr.io/library/node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS openvscode-agent-sidebar-builder
+FROM mirror.gcr.io/library/node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS openvscode-agent-sidebar-builder
 WORKDIR /app/openvscode/agent-sidebar
 COPY --from=openvscode-agent-sidebar-dependencies /app/openvscode/agent-sidebar/ ./
 COPY openvscode/agent-sidebar/tsconfig.json openvscode/agent-sidebar/esbuild.mjs openvscode/agent-sidebar/official-claude.json openvscode/agent-sidebar/welcome-package.json ./
 COPY openvscode/extension-persistence-policy.json ../extension-persistence-policy.json
 COPY openvscode/claude/managed-settings.mjs openvscode/claude/managed-settings.d.mts ../claude/
 COPY openvscode/agent-sidebar/src/ ./src/
-RUN node -e 'require("node:assert/strict").equal(process.versions.node, "26.13.1", "Browser IDE artifact tooling requires Node 26.13.1")' && \
+RUN node -e 'require("node:assert/strict").equal(process.versions.node, "26.15.0", "Browser IDE artifact tooling requires Node 26.15.0")' && \
     npm run typecheck && NODE_ENV=production npm run build
 
 RUN mkdir -p /out/extension /out/welcome/dist && \
@@ -160,11 +160,11 @@ COPY openvscode/agent-sidebar/media/ /out/welcome/media/
 # ---- Official Claude Code Open VSX extension ----
 # Owner-accepted license risk: install Anthropic's exact unmodified linux-x64
 # package into the image, configured externally at runtime. Never serve the VSIX.
-FROM mirror.gcr.io/library/node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS openvscode-official-claude-extension
+FROM mirror.gcr.io/library/node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS openvscode-official-claude-extension
 
 COPY openvscode/agent-sidebar/official-claude.json /tmp/official-claude.json
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip && rm -rf /var/lib/apt/lists/*
-RUN node -e 'require("node:assert/strict").equal(process.versions.node, "26.13.1", "Browser IDE artifact tooling requires Node 26.13.1")' && \
+RUN node -e 'require("node:assert/strict").equal(process.versions.node, "26.15.0", "Browser IDE artifact tooling requires Node 26.15.0")' && \
     CLAUDE_VSCODE_NAMESPACE="$(node -p 'require("/tmp/official-claude.json").namespace')" && \
     CLAUDE_VSCODE_NAME="$(node -p 'require("/tmp/official-claude.json").name')" && \
     CLAUDE_VSCODE_VERSION="$(node -p 'require("/tmp/official-claude.json").version')" && \
@@ -190,11 +190,11 @@ RUN node -e 'require("node:assert/strict").equal(process.versions.node, "26.13.1
     find /out -type f ! -perm /111 -exec chmod 0444 {} +
 
 # ---- Assemble immutable agent inventories once, before the runtime image ----
-FROM mirror.gcr.io/library/node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS openvscode-agent-inventories
+FROM mirror.gcr.io/library/node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS openvscode-agent-inventories
 
 COPY --from=openvscode-agent-sidebar-builder /out/extension /tmp/codeflare-sidebar-extension
 COPY --from=openvscode-official-claude-extension /out /tmp/official-claude-extension
-RUN /usr/local/bin/node -e 'require("node:assert/strict").equal(process.versions.node, "26.13.1", "Browser IDE artifact tooling requires Node 26.13.1")' && \
+RUN /usr/local/bin/node -e 'require("node:assert/strict").equal(process.versions.node, "26.15.0", "Browser IDE artifact tooling requires Node 26.15.0")' && \
     /usr/local/bin/node --input-type=module -e \
       'const { stageSidebarExtension } = await import("file:///tmp/codeflare-sidebar-extension/dist/package-extension.mjs"); await stageSidebarExtension({ sourceDirectory: "/tmp/codeflare-sidebar-extension", claudeSourceDirectory: "/tmp/official-claude-extension", rootDirectory: "/out/openvscode" });' && \
     rm -rf /tmp/codeflare-sidebar-extension /tmp/official-claude-extension && \
@@ -206,7 +206,7 @@ RUN /usr/local/bin/node -e 'require("node:assert/strict").equal(process.versions
     rm -rf /out/openvscode/extensions/claude
 
 # ---- Stage 2: Runtime ----
-FROM mirror.gcr.io/library/node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
+FROM mirror.gcr.io/library/node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f
 
 # Suppress npm update nag; configure Claude Code for non-interactive container use
 ENV NPM_CONFIG_UPDATE_NOTIFIER=false
@@ -275,6 +275,11 @@ RUN apt-get -o Acquire::Retries=0 update && apt-get -o Acquire::Retries=0 upgrad
     slirp4netns \
     iptables \
     # REQ-SEC-011: require fixed Debian security builds and invalidate stale apt layers.
+    # CVE-2026-53613: Bookworm security's fixed util-linux binaries (DLA-4976-1).
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' bsdutils)" ge '1:2.38.1-5+deb12u4' \
+    && for pkg in libblkid1 libmount1 libsmartcols1 libuuid1 mount util-linux util-linux-extra; do \
+         dpkg --compare-versions "$(dpkg-query -W -f='${Version}' "$pkg")" ge '2.38.1-5+deb12u4' || exit 1; \
+       done \
     # CVE-2025-6020: check all four installed binary packages from Debian's PAM source package.
     && for pkg in libpam-modules libpam-modules-bin libpam-runtime libpam0g; do \
          dpkg --compare-versions "$(dpkg-query -W -f='${Version}' "$pkg")" ge '1.5.2-6+deb12u3' || exit 1; \
@@ -342,11 +347,11 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
 # follow-redirects 1.16.2 fixes CVE-2026-111755/111756/116689 in its upstream 1.x API.
 # Drop each overlay after its upstream artifact contains at least the pinned
 # fixed version.
-RUN CODE_SERVER_VERSION="4.149.0" && \
-    CODE_SERVER_SHA256="2a6afc1696d11214b03ac6114e7a46e87d6454efb022f9d5bee4d1fd10e510c1" && \
-    CODE_SERVER_COMMIT="cac7a020a180dab915bf11ba65615bf1c29c18d3" && \
-    CODE_SERVER_CODE_VERSION="1.149.0" && \
-    CODE_SERVER_VSCODE_COMMIT="fd90a6deb021003d28f232fd2199a70348aa3d28" && \
+RUN CODE_SERVER_VERSION="4.150.0" && \
+    CODE_SERVER_SHA256="d3f85e164e984c41c763fe15583a3c12644849fa353f10a04c48e96a5a4ff210" && \
+    CODE_SERVER_COMMIT="1728082c60d40a36e4ded3a6f8e36432f4af3453" && \
+    CODE_SERVER_CODE_VERSION="1.150.0" && \
+    CODE_SERVER_VSCODE_COMMIT="c1c08d4bc39acf595a956a93846b9cd257d466af" && \
     CODE_SERVER_JS_YAML_VERSION="5.5.0" && \
     CODE_SERVER_IDE_TAR_VERSION="7.5.22" && \
     NODE_TAR_VERSION="7.5.24" && \
@@ -359,8 +364,8 @@ RUN CODE_SERVER_VERSION="4.149.0" && \
     BRACE_EXPANSION_SHA512="10b858dc911eac805b8605beae1d3ff2096464068caa7d71dc102fa77c9350b4841a8ccc2bfe4f4fa59374182c76f26ac309afecc01034ec9d7d86ef2b55607f" && \
     UNDICI_NPM_VERSION="6.29.1" && \
     UNDICI_NPM_SHA512="12f46552dfd0a8012f5dd41e44c6147f0390b1fce90f3b7292b1b6a3018413fac1381a18bfdb85dfd673b0d0e1e254c51e14ebd973998ca91882e783d7666618" && \
-    UNDICI_IDE_VERSION="7.30.2" && \
-    UNDICI_IDE_SHA512="98bc8f4271f053168cfeb89d7a82bff8a2fc0da0092d197868109f997e38e1a0922e721aa26a8f2ed3517b68dd09872c939c19cd7ac32100bc65e60d44063220" && \
+    UNDICI_IDE_VERSION="7.30.3" && \
+    UNDICI_IDE_SHA512="6656fe41dcc45b7fa3dd8b791b2032702ee714786b19069984ad02eb9596b254ef121d75b0ddc6e4490191ba05b7e75c359106485b8add7a034aae98aa65e8e5" && \
     PACOTE_VERSION="21.5.3" && \
     PACOTE_SHA512="5c01e7c51cc444f5bf637b0b68281f51575f3f90e2d4ad308945ac0da2b8adea1dbb6d0a974a5565cc3c31d7762da2ec529a2de982d538482622a3042fd4e3a2" && \
     BASIC_FTP_VERSION="6.2.6" && \
@@ -642,9 +647,9 @@ RUN --mount=from=openvscode-official-claude-extension,source=/out,target=/codefl
 # only in bump-shadow-pins.yml; image builds consume this committed identity,
 # never the mutable manifest or installer. Verify before reading archive members.
 # The 512 MiB extraction ceiling is a resource bound, not a per-release size pin.
-ARG ANTIGRAVITY_VERSION=1.5.25
-ARG ANTIGRAVITY_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.25-4542227695927296/linux-x64/cli_linux_x64.tar.gz
-ARG ANTIGRAVITY_SHA512=b14aeb6be86ba4111ed327e18c6b7b624bb17d34dbf9d72b9e3abb77af7caf1108a45fe6f480764f1e95adeb684bc4112642bc0ce4d5a7637a6eef74edf85e0a
+ARG ANTIGRAVITY_VERSION=1.5.28
+ARG ANTIGRAVITY_URL=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.28-5974023193100288/linux-x64/cli_linux_x64.tar.gz
+ARG ANTIGRAVITY_SHA512=011437903a2f6ecd91e7ad84730a8601429ae143efdbd3ffe1878147674bd5d083a692d6af5324dd85bb81806d7e78deacf0b97b2cb24e5a75711699597ebc11
 RUN if node /opt/codeflare/scripts/coding-agent-selection.mjs has "$CODEFLARE_CODING_AGENTS" antigravity; then \
       curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 30 --max-time 300 --max-filesize 268435456 "$ANTIGRAVITY_URL" -o /tmp/agy.tar.gz && \
       printf '%s  %s\n' "$ANTIGRAVITY_SHA512" /tmp/agy.tar.gz | sha512sum -c - && \
@@ -817,8 +822,8 @@ RUN node -e "import('/opt/codeflare/browser-run-mcp/index.mjs').then(() => conso
 # ---------------------------------------------------------------------------
 # Upstream 0.9.72+ auto-refresh must not replace signed managed skills.
 ENV GRAPHIFY_NO_AUTO_REFRESH=1
-ARG UV_VERSION=0.13.10
-ARG UV_X86_64_LINUX_SHA256=bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
+ARG UV_VERSION=0.13.12
+ARG UV_X86_64_LINUX_SHA256=0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee
 COPY preseed/agents/claude/plugins/graphify/.claude-plugin/plugin.json /tmp/graphify-plugin.json
 RUN <<'EOF'
 set -e
@@ -979,13 +984,15 @@ COPY scripts/merge-pi-mcp-portals.mjs /opt/codeflare/merge-pi-mcp-portals.mjs
 #   misses (including dependencies) in a second fresh Pi process. Native JS uses
 #   Node's compile cache; require its native-import trace, not a JITI artifact.
 #   Verify exact local path hashes before deleting the temporary warm home.
+# - Context-mode is warmed explicitly. Leave its managed adapter disabled in
+#   this build-only profile so it does not register the same tools twice.
 # - An empty build-only store exercises the admitted Hermes import through its
 #   managed adapter, not as a second top-level extension.
 COPY --chmod=0444 image/pi-web/handoff-extension.ts image/pi-web/enterprise-pi-startup.ts image/pi-web/classic-session-state.mjs /opt/codeflare/pi-web/
 RUN --network=none mkdir -p /opt/codeflare/jiti-warm-tmp /home/user/.pi/agent && \
     ln -s /opt/codeflare/pi-agent/npm /home/user/.pi/agent/npm && \
     cp -r /opt/codeflare/pi-agent/extensions /home/user/.pi/agent/extensions && \
-    PI_WARM_PACKAGES="$(node -e 'const d=require("/opt/codeflare/pi-agent/npm/package.json").dependencies;process.stdout.write(JSON.stringify({packages:Object.entries(d).map(([n,v])=>n==="pi-open-tui"?{source:`npm:${n}@${v}`,extensions:[]}:`npm:${n}@${v}`)}))')" && \
+    PI_WARM_PACKAGES="$(node -e 'const d=require("/opt/codeflare/pi-agent/npm/package.json").dependencies;process.stdout.write(JSON.stringify({packages:Object.entries(d).map(([n,v])=>{const source=`npm:${n}@${v}`;if(n==="context-mode")return {source,extensions:[],skills:[]};if(n==="pi-open-tui")return {source,extensions:[]};return source;})}))')" && \
     printf '%s' "$PI_WARM_PACKAGES" > /home/user/.pi/agent/settings.json && \
     todo_loop_source="/opt/codeflare/pi-agent/npm/node_modules/@dumbmice/pi-todo-loop/src/index.ts" && \
     goal_source="/opt/codeflare/pi-agent/npm/node_modules/@narumitw/pi-goal/src/index.ts" && \
@@ -1152,6 +1159,7 @@ COPY --chmod=0555 scripts/restore-operator-attachments.mjs scripts/materialize-o
 # Host-only fixed packet script and its adjacent evidence module; never sourced from a candidate checkout.
 COPY --chmod=0555 preseed/agents/claude/skills/review-scope/scripts/build-review-packet.mjs preseed/agents/claude/skills/review-scope/scripts/lane-evidence.mjs /opt/codeflare/operator-approved-packet/
 COPY transcript-retention.mjs /transcript-retention.mjs
+COPY --chmod=0555 scripts/publish-workspace-graphs.sh /opt/codeflare/scripts/
 COPY --chmod=0755 scripts/compact-session-captures.mjs /opt/codeflare/scripts/compact-session-captures.mjs
 COPY --chmod=0555 preseed/agents/pi/scripts/merge-vault-graph.py /opt/codeflare/scripts/merge-vault-graph.py
 RUN chmod +x /entrypoint.sh /transcript-retention.mjs && echo "Build timestamp $(date)" > /build-timestamp.txt

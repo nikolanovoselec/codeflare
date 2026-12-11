@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 import type { Env, DeployKeys } from '../../types';
 import { withDeployCredentialOwner } from '../helpers/deploy-credential-owner';
+import { mockCloudflareOAuthAccountPolicy } from '../helpers/mock-cloudflare-oauth-account-policy';
 import { createMockKV } from '../helpers/mock-kv';
 import { AppError, AuthError } from '../../lib/error-types';
 import { getValidCloudflareToken } from '../../lib/cloudflare-token';
@@ -611,6 +612,18 @@ describe('Deploy Keys routes / REQ-AGENT-018 (deploy credential storage)', () =>
       expect(res.status).toBe(200);
       const body = await res.json() as Record<string, unknown>;
       expect(body.cloudflareAccountId).toBe('acct-selected');
+    });
+
+    it.each(['oauth', 'pat'] as const)('REQ-SETUP-031: applies account-only selection policy to %s credentials only when OAuth', async source => {
+      const approved = 'a'.repeat(32);
+      const other = 'b'.repeat(32);
+      const policy = mockCloudflareOAuthAccountPolicy(approved);
+      mockKV._set('deploy-keys:test-bucket', { cloudflareApiToken: 'synthetic-token', cloudflareTokenSource: source, cloudflareAccountId: approved });
+      mockGlobalFetch.mockResolvedValue(Response.json({ success: true, result: [{ id: other, name: 'Other' }] }));
+      const response = await createTestApp({ USAGE_DB: policy.db }).request('/api/deploy-keys', { method: 'PUT',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cloudflareAccountId: other }) });
+      expect(response.status).toBe(source === 'oauth' ? 400 : 200);
+      expect(await readCredentials()).toMatchObject({ cloudflareTokenSource: source, cloudflareAccountId: source === 'oauth' ? approved : other });
     });
 
     it('rejects a cloudflareAccountId not accessible with the stored token', async () => {

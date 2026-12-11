@@ -405,7 +405,17 @@ async function checkVitest(args, tail) {
   if (!api) throw new Error('no repository-local or image-bundled Vitest is installed; no runtime download');
   // Vitest CLI filters are substring matches. Select one exact physical file
   // and refuse ambiguous multi-project matches instead of running more tests.
-  return runBounded(process.execPath, ['--input-type=module', '-e', `
+  // Do not force an input type: Miniflare's CommonJS eval worker inherits Node flags.
+  return runBounded(process.execPath, ['-e', `
+  // Guard both event-loop drain with a pending promise and an explicit exit.
+  const unfinished = () => {
+    process.exitCode ||= 1;
+    console.error('managed Vitest exited before the run or teardown completed');
+  };
+  process.once('exit', unfinished);
+  (async () => {
+    // Miniflare's implicit Request.cf fetch writes a metadata cache in the checkout.
+    process.env.CLOUDFLARE_CF_FETCH_ENABLED = 'false';
     const [url, file, config, bundled] = process.argv.slice(1);
     const { realpath } = await import('node:fs/promises');
     const { createVitest } = await import(url);
@@ -424,7 +434,7 @@ async function checkVitest(args, tail) {
       vite.resolve = { alias: [{ find: /^vitest$/, replacement: new URL('./index.js', url).pathname }] };
     }
     const ctx = await createVitest('test', { root: process.cwd(), ...(config && { config }), watch: false, maxWorkers: 1,
-      fileParallelism: false, maxConcurrency: 1, cache: false, coverage: { enabled: false } }, vite,
+      fileParallelism: false, maxConcurrency: 1, cache: false, fsModuleCache: false, coverage: { enabled: false } }, vite,
       { packageInstaller: { ensureInstalled: async () => { throw new Error('managed Vitest does not install dependencies'); } } });
     try {
       if (typeof ctx.standalone === 'function') await ctx.standalone();
@@ -438,7 +448,9 @@ async function checkVitest(args, tail) {
       if (unhandledErrors.length || testModules.length !== 1 || testModules[0].state() !== 'passed'
         || [...testModules[0].children.allTests()].length === 0) process.exitCode = 1;
     } finally { await ctx.close(); }
-  `, pathToFileURL(api).href, file, nodeSuite ? join(root, configName) : '', localApi ? 'no' : 'yes'], managedTimeout(), tail);
+  })().catch(error => { console.error(error); process.exitCode = 1; })
+    .finally(() => process.removeListener('exit', unfinished));`,
+    pathToFileURL(api).href, file, nodeSuite ? join(root, configName) : '', localApi ? 'no' : 'yes'], managedTimeout(), tail);
 }
 
 async function main() {

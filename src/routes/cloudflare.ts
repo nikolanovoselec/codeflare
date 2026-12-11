@@ -13,6 +13,7 @@
  * The admin-configured OAuth client is available in every deployment mode;
  * each connection remains bound to the authenticated user's bucket.
  */
+import { readCloudflareOAuthAccountAllowlist } from '../lib/cloudflare-oauth-account-policy';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Env } from '../types';
@@ -52,7 +53,9 @@ app.get('/status', statusRateLimiter, async (c) => {
     const token = await getValidCloudflareToken(c.env, c.get('bucketName'));
     if (token) {
       try {
-        accounts = await fetchCloudflareAccounts(token);
+        const accessible = await fetchCloudflareAccounts(token);
+        const policy = status.source === 'oauth' ? await readCloudflareOAuthAccountAllowlist(c.env.USAGE_DB) : null;
+        accounts = policy ? accessible.filter(account => policy.has(account.id)) : accessible;
       } catch {
         /* leave accounts undefined; the picker simply won't populate */
       }

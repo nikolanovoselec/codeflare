@@ -1,4 +1,4 @@
-import { Component, batch, createSignal, createMemo, createEffect, createRoot, mapArray, onMount, onCleanup, For, Show, untrack } from 'solid-js';
+import { Component, batch, createSignal, createMemo, createEffect, createRoot, mapArray, on, onMount, onCleanup, For, Show, untrack } from 'solid-js';
 import Header from './Header';
 import TerminalArea from './TerminalArea';
 import PiWebChat, { type ChatConversationAction, type ChatPanelSize } from './PiWebChat';
@@ -20,7 +20,7 @@ import { terminalStore, reconnectDisconnectedTerminals, reconnectOnVisibilityRet
 import { terminalWorkspaceStore } from '../stores/terminal-workspace';
 import { forceResetKeyboardState, enableVirtualKeyboardOverlay, isSamsungBrowser, cleanupDebugOverlay } from '../lib/mobile';
 import { logger } from '../lib/logger';
-import { loadSettings, applyAccentColor } from '../lib/settings';
+import { loadSettings, applyAccentColor, loadSplashCursorEnabled, saveSplashCursorEnabled } from '../lib/settings';
 import { resolveTerminalMode, type TileLayout, type AgentType, type TabConfig, type SessionWithStatus, type PiSurface, type VisibleTerminalPane } from '../types';
 import { VIEW_TRANSITION_DURATION_MS, DASHBOARD_WS_DISCONNECT_DELAY_MS, SESSION_ID_RE } from '../lib/constants';
 import { startVaultReadinessProbe, probeVaultReady } from '../lib/vault-readiness';
@@ -30,8 +30,8 @@ import VaultButton, { type VaultButtonStatus } from './VaultButton';
 import { requestBrowserStoragePersistence } from '../lib/browser-storage-persistence';
 import { dashboardPath, parseSessionPath, sessionPath } from '../lib/session-path';
 import { createBrowserIdeWindowOpener } from '../lib/browser-ide-window';
-import { isMountedLifecycle, isSessionCardVisible, isShutdownInProgress, sessionCardStatus } from '../lib/session-presentation';
-import { parseCloudflareReturn, type CloudflareReturnOutcome } from '../lib/cloudflare-oauth-return';
+import { canOpenBrowserIde, isMountedLifecycle, isSessionCardVisible, isShutdownInProgress, sessionCardStatus } from '../lib/session-presentation';
+import { cloudflareRetryMessage, parseCloudflareReturn, type CloudflareReturnOutcome } from '../lib/cloudflare-oauth-return';
 
 type ViewState = 'dashboard' | 'expanding' | 'terminal' | 'collapsing';
 
@@ -96,6 +96,14 @@ const Layout: Component<LayoutProps> = (props) => {
   };
   const migrationRetry = createMigrationRetry();
   const [isSettingsOpen, setIsSettingsOpen] = createSignal(false);
+  const [splashCursorEnabled, setSplashCursorEnabled] = createSignal(loadSplashCursorEnabled());
+  const splashCursorPreference = {
+    enabled: splashCursorEnabled,
+    setEnabled(enabled: boolean) {
+      saveSplashCursorEnabled(enabled);
+      setSplashCursorEnabled(enabled);
+    },
+  };
   const [cloudflareReturn, setCloudflareReturn] = createSignal<CloudflareReturnOutcome>();
   const [isStoragePanelOpen, setIsStoragePanelOpen] = createSignal(false);
   const [showTilingOverlay, setShowTilingOverlay] = createSignal(false);
@@ -807,6 +815,118 @@ const Layout: Component<LayoutProps> = (props) => {
     window.open(`/api/vault/${sid}/.codeflare-bootstrap`, '_blank', 'noopener');
   };
 
+  type GraphNotification = { generation: number; pending?: ReturnType<typeof setTimeout>; abort: AbortController;
+    recover?: () => void; resume?: () => void };
+  const graphNotifications = new Map<string, GraphNotification>();
+  const clearGraphNotification = (id: string) => {
+    const request = graphNotifications.get(id);
+    if (!request) return;
+    clearTimeout(request.pending);
+    request.abort.abort();
+    graphNotifications.delete(id);
+  };
+  onCleanup(() => { for (const id of graphNotifications.keys()) clearGraphNotification(id); });
+  const editorOpenReady = (session: SessionWithStatus) => canOpenBrowserIde(session) && isSessionCardVisible(session);
+  const graphReady = (id: string, generation: number) => {
+    const session = sessionStore.sessions.find(item => item.id === id);
+    if (session?.generation !== generation || isShutdownInProgress(session.shutdownPhase)) return false;
+    if (session.workspace === 'vscode') return editorOpenReady(session);
+    if (session.status !== 'running') return false;
+    // Dismissing an already-ready overlay (including via Open) is not lost readiness.
+    if (!sessionStore.isSessionInitializing(id)) return true;
+    if (sessionStore.getInitProgressForSession(id)?.stage !== 'ready') return false;
+    return piWebSid() !== id || !awaitingChatStart()
+      || (chatStartupReady() && piWebStatus()?.surface === 'chat' && !piWebStatus()?.startupQuestion);
+  };
+  // Track nested store writes and snapshot values, not the live row proxies.
+  const readinessStates = () => new Map(sessionStore.sessions.map(session =>
+    [session.id, { generation: session.generation, status: session.status, workspace: session.workspace,
+      editorReady: editorOpenReady(session) }] as const));
+  createEffect(on(readinessStates, (sessions, previous) => {
+    for (const [id, request] of graphNotifications) {
+      const current = sessions.get(id);
+      if (!current || current.generation !== request.generation) { clearGraphNotification(id); continue; }
+      if (current.workspace !== 'vscode') {
+        if (!graphReady(id, request.generation)) clearGraphNotification(id);
+        continue;
+      }
+      const before = previous?.get(id);
+      if (current.status === 'running' && before?.status === 'unreachable' && before.generation === request.generation) {
+        request.recover?.();
+      }
+      if (current.editorReady) request.resume?.();
+      else {
+        // Pause only the scheduled retry. An in-flight response can still record admission.
+        clearTimeout(request.pending);
+        request.pending = undefined;
+      }
+    }
+  }));
+  const publishReadyWorkspace = (id: string) => {
+    const generation = sessionStore.sessions.find(item => item.id === id)?.generation;
+    if (!SESSION_ID_RE.test(id) || !generation || !Number.isSafeInteger(generation) || generation < 1 || !graphReady(id, generation)) return;
+    if (graphNotifications.get(id)?.generation === generation) return;
+    clearGraphNotification(id);
+    const request: GraphNotification = { generation, abort: new AbortController() };
+    graphNotifications.set(id, request);
+    let exhausted = false;
+    let recovered = false;
+    const activeAndReady = () => !request.abort.signal.aborted && graphReady(id, generation);
+    const queueAttempt = (attempt: number, delay: number) => {
+      request.resume = () => {
+        if (request.pending !== undefined || !activeAndReady()) return;
+        request.pending = setTimeout(() => {
+          request.pending = undefined;
+          if (!activeAndReady()) return;
+          request.resume = undefined;
+          void deliver(attempt);
+        }, delay);
+      };
+      request.resume();
+    };
+    const retryAfterRecovery = () => {
+      if (!exhausted || !recovered || request.abort.signal.aborted) return;
+      recovered = false;
+      exhausted = false;
+      queueAttempt(0, 0);
+    };
+    request.recover = () => {
+      request.recover = undefined; // Only one recovery window per readiness delivery.
+      recovered = true;
+      retryAfterRecovery();
+    };
+    const deliver = async (attempt: number) => {
+      if (!activeAndReady()) return;
+      try {
+        const response = await fetch(`/api/sessions/${id}/workspace-ready?generation=${generation}`, {
+          method: 'POST', credentials: 'same-origin', redirect: 'manual', keepalive: true,
+          headers: { 'X-Requested-With': 'XMLHttpRequest' }, signal: request.abort.signal,
+        });
+        if (response.status !== 409 && response.status !== 429 && response.status < 500) {
+          request.recover = undefined;
+          return;
+        }
+      } catch { /* Retry a transient transport failure without involving Open. */ }
+      if (request.abort.signal.aborted) return;
+      if (attempt < 3) queueAttempt(attempt + 1, 1000 * (2 ** attempt));
+      else {
+        exhausted = true;
+        retryAfterRecovery();
+      }
+    };
+    void deliver(0);
+  };
+
+  const readyEditorGenerations = createMemo(() => sessionStore.sessions
+    .filter(editorOpenReady)
+    .map(session => `${session.id}:${session.generation}`).sort().join(','));
+  createEffect(on(readyEditorGenerations, (ready, previous) => {
+    const alreadyReady = new Set(previous?.split(','));
+    for (const key of ready.split(',')) {
+      if (key && !alreadyReady.has(key)) publishReadyWorkspace(key.split(':', 1)[0]);
+    }
+  }));
+
   // Keep browser opening synchronous and isolated behind one explicit gesture
   // seam. Startup, selection, readiness, and routing never call this.
   const openVscodeSession = (sessionId: string) => {
@@ -918,7 +1038,7 @@ const Layout: Component<LayoutProps> = (props) => {
         const rest = query.toString();
         window.history.replaceState(window.history.state, '', `${dashboardPath()}${rest ? `?${rest}` : ''}${window.location.hash}`);
         setCloudflareReturn(outcome);
-        setIsSettingsOpen(true);
+        if (outcome === 'select-account') setIsSettingsOpen(true);
       }
     }
 
@@ -1437,10 +1557,55 @@ const Layout: Component<LayoutProps> = (props) => {
     setTerminalError(null);
   };
 
+  const [codeNoticeAnchor, setCodeNoticeAnchor] = createSignal<HTMLDivElement>();
+  const [chatNoticeAnchor, setChatNoticeAnchor] = createSignal<HTMLDivElement>();
+  const repositoryRestoreNotices = (
+    <section class="repository-restore-notices" aria-label="Activity notifications">
+      <MigrationRetryNotice retry={migrationRetry} />
+      <For each={Object.keys(sessionStore.repositoryRestoreNotices ?? {})}>{id => {
+        const notice = () => sessionStore.repositoryRestoreNotices[id];
+        const status = () => notice()?.status;
+        const name = () => sessionStore.sessions.find(session => session.id === id)?.name;
+        return (
+          <Show when={status() && name()}>
+            <div class="repository-restore-notice">
+              <div role="status" aria-atomic="true">
+                <strong>{notice()?.repo
+                  ? status() === 'restoring' ? 'Cloning repository…'
+                    : notice()?.outcome === 'exists' ? 'Repository folder already exists'
+                    : notice()?.outcome === 'tracking-unconfirmed' ? 'Repository cloned; automatic restore not confirmed'
+                    : status() === 'complete' ? 'Repository cloned' : 'Repository clone failed'
+                  : status() === 'restoring' ? 'Restoring repositories…'
+                    : status() === 'complete' ? 'Repositories restored' : 'Some repositories weren’t restored'}</strong>
+                <Show when={!notice()?.repo && notice()?.repos?.length} fallback={<div class="repository-restore-notice__session">{name()}</div>}>
+                  <ul class="repository-restore-notice__repos repository-restore-notice__session" role="list" aria-label="Repositories" tabIndex={0}>
+                    <For each={notice()?.repos}>{repo => <li>{repo}</li>}</For>
+                  </ul>
+                </Show>
+                <Show when={notice()?.repo}>{repo => <div class="repository-restore-notice__session">{repo()}</div>}</Show>
+              </div>
+              <button type="button" aria-label={notice()?.repo ? 'Dismiss repository clone notification' : 'Dismiss repository restore notification'}
+                onClick={() => sessionStore.dismissRepositoryRestore(id)}>
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="m6 6 12 12M18 6 6 18" />
+                </svg>
+              </button>
+            </div>
+          </Show>
+        );
+      }}</For>
+    </section>
+  ) as HTMLElement;
+  createEffect(() => {
+    const anchor = showOpenChatPanel() ? chatNoticeAnchor() : codeNoticeAnchor();
+    // Move the existing live region so a surface switch does not remount its notices.
+    if (anchor && repositoryRestoreNotices.parentNode !== anchor) anchor.appendChild(repositoryRestoreNotices);
+  });
+
   return (
     <div class="layout">
       {/* SplashCursor - layout-level so it covers header + content */}
-      <SplashCursor />
+      <Show when={splashCursorEnabled()}><SplashCursor /></Show>
 
       {/* Auth expiry banner — shown when background polling detects expired session */}
       <Show when={sessionStore.authExpired}>
@@ -1450,6 +1615,19 @@ const Layout: Component<LayoutProps> = (props) => {
             Refresh
           </button>
         </div>
+      </Show>
+
+      <Show when={!isSettingsOpen() && cloudflareRetryMessage(cloudflareReturn())}>
+        {message => (
+          <div class="layout-auth-banner layout-cloudflare-return">
+            <div role="alert"><strong>Cloudflare Connect failed.</strong> {message()}</div>
+            <div class="layout-cloudflare-return__actions">
+              <button type="button" onClick={handleSettingsClick}>Open Integrations</button>
+              <button type="button" aria-label="Dismiss Cloudflare connection failure"
+                onClick={() => setCloudflareReturn(undefined)}>Dismiss</button>
+            </div>
+          </div>
+        )}
       </Show>
 
       {/* Usage quota banners — dismissal persists per UTC month via localStorage. Implements REQ-SUB-018.
@@ -1518,6 +1696,10 @@ const Layout: Component<LayoutProps> = (props) => {
           />
         </Show>
 
+        <Show when={showOpenChatPanel()}>
+          <div class="repository-restore-anchor repository-restore-anchor--chat" ref={setChatNoticeAnchor} />
+        </Show>
+
         {/* Middle section - main content */}
         <div class="layout-middle" classList={{ 'layout-middle--chat-expanding': !!activeChatPanelSize()?.expanding }}>
           <p class="pi-web-conversation-announcement" role="status">{conversationChange()?.action === 'new'
@@ -1529,41 +1711,7 @@ const Layout: Component<LayoutProps> = (props) => {
             launchingVibe={launchingVibe()}
             migrationRetry={migrationRetry}
             repositoryRestoreNotices={
-              <section class="repository-restore-notices" aria-label="Activity notifications">
-                <MigrationRetryNotice retry={migrationRetry} />
-                <For each={Object.keys(sessionStore.repositoryRestoreNotices ?? {})}>{id => {
-                  const notice = () => sessionStore.repositoryRestoreNotices[id];
-                  const status = () => notice()?.status;
-                  const name = () => sessionStore.sessions.find(session => session.id === id)?.name;
-                  return (
-                    <Show when={status() && name()}>
-                      <div class="repository-restore-notice">
-                        <div role="status" aria-atomic="true">
-                          <strong>{notice()?.repo
-                            ? status() === 'restoring' ? 'Cloning repository…'
-                              : notice()?.outcome === 'exists' ? 'Repository folder already exists'
-                              : notice()?.outcome === 'tracking-unconfirmed' ? 'Repository cloned; automatic restore not confirmed'
-                              : status() === 'complete' ? 'Repository cloned' : 'Repository clone failed'
-                            : status() === 'restoring' ? 'Restoring repositories…'
-                              : status() === 'complete' ? 'Repositories restored' : 'Some repositories weren’t restored'}</strong>
-                          <Show when={!notice()?.repo && notice()?.repos?.length} fallback={<div class="repository-restore-notice__session">{name()}</div>}>
-                            <ul class="repository-restore-notice__repos repository-restore-notice__session" role="list" aria-label="Repositories" tabIndex={0}>
-                              <For each={notice()?.repos}>{repo => <li>{repo}</li>}</For>
-                            </ul>
-                          </Show>
-                          <Show when={notice()?.repo}>{repo => <div class="repository-restore-notice__session">{repo()}</div>}</Show>
-                        </div>
-                        <button type="button" aria-label={notice()?.repo ? 'Dismiss repository clone notification' : 'Dismiss repository restore notification'}
-                          onClick={() => sessionStore.dismissRepositoryRestore(id)}>
-                          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="m6 6 12 12M18 6 6 18" />
-                          </svg>
-                        </button>
-                      </div>
-                    </Show>
-                  );
-                }}</For>
-              </section>
+              <div class="repository-restore-anchor" ref={setCodeNoticeAnchor} />
             }
             showTerminal={showTerminal()}
             showPiWebPanel={showPiWebPanel()}
@@ -1641,6 +1789,7 @@ const Layout: Component<LayoutProps> = (props) => {
             onCloseTilingOverlay={handleCloseTilingOverlay}
             onTileClick={handleTileClick}
             onOpenSessionById={handleOpenSessionById}
+            onWorkspaceReady={publishReadyWorkspace}
             onOpenMultiView={handleOpenMultiView}
             onDashboardSessionSelect={handleSelectSession}
             onCreateSession={handleCreateSession}
@@ -1667,7 +1816,7 @@ const Layout: Component<LayoutProps> = (props) => {
       </div>
 
       {/* Settings Panel - slides in from right */}
-      <SettingsPanel isOpen={isSettingsOpen()} onClose={handleSettingsClose} currentUserEmail={props.userName} currentUserRole={props.userRole} enterpriseMode={props.enterpriseMode} mcpReturnOutcome={props.mcpReturnOutcome} cloudflareReturn={cloudflareReturn()} />
+      <SettingsPanel isOpen={isSettingsOpen()} onClose={handleSettingsClose} currentUserEmail={props.userName} currentUserRole={props.userRole} enterpriseMode={props.enterpriseMode} mcpReturnOutcome={props.mcpReturnOutcome} cloudflareReturn={cloudflareReturn()} splashCursorPreference={splashCursorPreference} />
 
       {/* Storage Panel - slides in from right */}
       <StoragePanel isOpen={isStoragePanelOpen()} onClose={handleStoragePanelClose} onStorageEntry={props.onStorageEntry} />

@@ -96,6 +96,8 @@ const CODING_AGENTS: CodingAgent[] = [
 const OnboardingPage: Component = () => {
   const [loading, setLoading] = createSignal(true);
   const cloudflareReturn = parseCloudflareReturn(new URLSearchParams(window.location.search).get('cloudflare'));
+  const cloudflareFailure = cloudflareRetryMessage(cloudflareReturn);
+  const [cloudflareFailureDismissed, setCloudflareFailureDismissed] = createSignal(false);
 
   // GitHub + Cloudflare OAuth connect state (shared hook; same as the Settings accordion).
   const conn = createConnections();
@@ -234,8 +236,14 @@ const OnboardingPage: Component = () => {
             <p class="onboarding-section-description">
               Deploy your creations directly to Cloudflare and access from anywhere.
             </p>
-            <Show when={cloudflareRetryMessage(cloudflareReturn)}>
-              {(message) => <p class="onboarding-section-description" role="alert">{message()}</p>}
+            <Show when={!cloudflareFailureDismissed() && cloudflareFailure}>
+              {message => (
+                <div class="layout-auth-banner layout-cloudflare-return">
+                  <div role="alert">{message()}</div>
+                  <button type="button" aria-label="Dismiss Cloudflare connection failure"
+                    onClick={() => setCloudflareFailureDismissed(true)}>Dismiss</button>
+                </div>
+              )}
             </Show>
             <OAuthConnectCard
               provider="cloudflare"
@@ -250,7 +258,7 @@ const OnboardingPage: Component = () => {
               onSelectAccount={(id) => { void conn.selectCloudflareAccount(id); }}
               customScopesEnabled={conn.cloudflare().customScopesEnabled}
               tierOptions={{ tiers: CLOUDFLARE_TIERS, selected: cfTier(), onSelect: (v) => setCfTier(v) }}
-              retryAuthorization={cloudflareReturn === 'error' || cloudflareReturn === 'no-accounts'}
+              retryAuthorization={cloudflareFailure !== undefined}
               onRetryAccounts={cloudflareReturn === 'select-account'
                 ? () => conn.refreshCloudflare({ retryAccounts: true }) : undefined}
             />

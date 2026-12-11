@@ -785,15 +785,15 @@ describe('entrypoint production helpers', () => {
       // Only name/version are admission prerequisites; omit upstream dependencies
       // so this minimal, real-byte repair fixture stays entirely offline.
       writeFileSync(join(aiSource, 'package.json'), JSON.stringify({ name: aiName, version: aiVersion }));
-      const displayChunks = { '1.5.0': 'chunk-44DLKSKE.js', '1.5.2': 'chunk-VEJDBY3O.js', '1.7.0': 'chunk-Q6QBNASS.js' };
+      const displayChunks = { '1.5.0': 'chunk-44DLKSKE.js', '1.5.2': 'chunk-VEJDBY3O.js', '1.7.0': 'chunk-Q6QBNASS.js', '1.8.0': 'chunk-F5RK6SS3.js' };
       assert.ok(Object.hasOwn(displayChunks, version), 'qualified display admission contract');
       writeFileSync(join(source, 'package.json'), JSON.stringify({ name: '@earendil-works/pi-coding-agent', version, type: 'module' }));
       const displayPaths = ['dist/modes/interactive/components/model-selector.js',
         'dist/modes/interactive/components/settings-selector.js', 'dist/modes/interactive/interactive-mode.js',
-        `dist/bundle/chunks/${displayChunks[version]}`, ...(version === '1.7.0' ? ['dist/core/agent-session.js'] : [])];
+        `dist/bundle/chunks/${displayChunks[version]}`, ...(['1.7.0', '1.8.0'].includes(version) ? ['dist/core/agent-session.js'] : [])];
       const codexArtifacts = [
         [aiSource, 'dist/api/openai-codex-responses.js'],
-        [source, 'dist/bundle/chunks/openai-codex-responses-B54DADY4.js'],
+        [source, `dist/bundle/chunks/openai-codex-responses-${version === '1.8.0' ? 'NM5HSETG' : 'B54DADY4'}.js`],
       ];
       for (const [from, to, paths] of [
         [qualifiedSdk, source, [...displayPaths, codexArtifacts[1][1]]],

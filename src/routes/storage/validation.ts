@@ -33,11 +33,9 @@ export function validateKey(key: string, label = 'key'): string {
   if (sanitized.startsWith('/')) {
     throw new ValidationError(`Invalid ${label}: must not start with /`);
   }
-  if (PROTECTED_PATHS.length > 0) {
-    for (const protected_ of PROTECTED_PATHS) {
-      if (decoded.startsWith(protected_) || decoded.includes(`/${protected_}`)) {
-        throw new ValidationError(`Cannot access protected path: ${protected_}`);
-      }
+  for (const protected_ of PROTECTED_PATHS) {
+    if (decoded.startsWith(protected_) || decoded.includes(`/${protected_}`)) {
+      throw new ValidationError(`Cannot access protected path: ${protected_}`);
     }
   }
   return decoded;

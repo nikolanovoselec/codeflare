@@ -1,9 +1,9 @@
 {
   "namespace": "Anthropic",
   "name": "claude-code",
-  "version": "2.1.332",
+  "version": "2.1.335",
   "targetPlatform": "linux-x64",
-  "sha256": "6ce5403fb2d4e38f0a2d0ce683e1585f701dd84d8dd050de56311d9bec5ada61",
+  "sha256": "a9a9022f348b4acb2f3287d4263c60ecad7c1c45c8cbf4e238ae7aee94df618a",
   "main": "./extension.js",
   "vscodeEngine": "^1.94.0"
 }

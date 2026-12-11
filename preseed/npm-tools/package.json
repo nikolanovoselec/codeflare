@@ -1,21 +1,21 @@
 {
   "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.332",
-    "@earendil-works/pi-coding-agent": "1.7.0",
-    "@github/copilot": "1.0.117",
-    "@openai/codex": "0.172.0",
+    "@anthropic-ai/claude-code": "2.1.335",
+    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@github/copilot": "1.0.119",
+    "@openai/codex": "0.173.0",
     "bun": "1.4.5",
-    "chrome-devtools-mcp": "1.14.0",
+    "chrome-devtools-mcp": "1.15.0",
     "consult-llm-mcp": "2.13.4",
-    "context-mode": "2.2.4",
+    "context-mode": "2.2.5",
     "esbuild": "0.28.2",
     "opencode-ai": "1.19.6",
     "vitest": "5.1.2"
   },
   "devDependencies": {
-    "@earendil-works/pi-agent-core": "1.7.0",
-    "@earendil-works/pi-ai": "1.7.0",
-    "@earendil-works/pi-tui": "1.7.0"
+    "@earendil-works/pi-agent-core": "1.8.0",
+    "@earendil-works/pi-ai": "1.8.0",
+    "@earendil-works/pi-tui": "1.8.0"
   },
   "name": "codeflare-image-npm-tools",
   "overrides": {

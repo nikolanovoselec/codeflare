@@ -115,9 +115,35 @@ reviewedLayouts.set('2.15.0', [
   { ...layouts[1], sha256: '0b452327088858ac04cd1c7000f45a9301ae48a6b4a3b18d147d8068804bcccd' },
 ]);
 // 2.16.0 adds terminal wait status; the timeout integration points are unchanged.
-reviewedLayouts.set('2.16.0', reviewedLayouts.get('2.15.0').map(layout => layout.path === 'ask-user-question.ts'
-  ? { ...layout, sha256: '0e36031c28193d6e137ddce1177af5356e81a4f76faf0232efabb4646d423f3b' }
-  : layout));
+reviewedLayouts.set('2.16.0', [
+  ...reviewedLayouts.get('2.15.0').map(layout => layout.path === 'ask-user-question.ts'
+    ? { ...layout, sha256: '0e36031c28193d6e137ddce1177af5356e81a4f76faf0232efabb4646d423f3b' }
+    : layout),
+  {
+    path: 'rpc-fallback.ts',
+    sha256: '11074c840bc13e94cb86817fd14b2d946bb33e46f52180ad456c3183fdb1d7f7',
+    replacements: [
+      ['export type DialogUI = {', 'import { questionnaireDisplay } from "./codeflare-question-timeout.mjs";\n\nexport type DialogUI = {'],
+      ['select: (title: string, options: string[])', 'select: (title: string, options: string[], display?: string)'],
+      ['input: (title: string, placeholder?: string)', 'input: (title: string, placeholder?: string, display?: string)'],
+      ['const title = `${header}${q.question}${buildPreviewBlock(q)}`;',
+        'const prompt = header + q.question;\n\tconst title = prompt + buildPreviewBlock(q);\n'
+        + '\tconst firstPreviewLabel = q.options[0].preview ? prompt.length + "\\n\\n--- 1. ".length : 0;'],
+      ['await ui.select(title, options);', 'await ui.select(title, options, questionnaireDisplay(header.length, q.options[0].label, 0, 0, firstPreviewLabel, prompt.length));'],
+      [[
+        'const typed = await ui.input(',
+        '\t\t\t`${header}${q.question}\\n\\n${q.options.map(formatOptionLine).join("\\n")}\\n\\n${t("rpc.custom_answer_title", CUSTOM_ANSWER_TITLE)}`,',
+        '\t\t\t"",',
+        '\t\t);',
+      ].join('\n'),
+        '\t\tconst reference = header + q.question + "\\n\\n";\n\t\tconst suffix = "\\n\\n" + t("rpc.custom_answer_title", CUSTOM_ANSWER_TITLE);\n'
+        + '\t\tconst referenceChoices = q.options.map(formatOptionLine);\n'
+        + '\t\tconst typed = await ui.input(reference + referenceChoices.join("\\n") + suffix, "",\n'
+        + '\t\t\tquestionnaireDisplay(header.length, q.options[0].label, reference.length, suffix.length, 0, prompt.length, referenceChoices.map(choice => choice.length)));'],
+      ['\t\tMULTI_SELECT_PLACEHOLDER,\n\t);', '\t\tMULTI_SELECT_PLACEHOLDER,\n\t\tquestionnaireDisplay(header.length, q.options[0].label, header.length + q.question.length + 2),\n\t);'],
+    ],
+  },
+]);
 const digest = source => createHash('sha256').update(source).digest('hex');
 function replaceOnce(source, before, after, path) {
   if (source.split(before).length !== 2) throw new Error(`Questionnaire source layout changed: ${path}`);

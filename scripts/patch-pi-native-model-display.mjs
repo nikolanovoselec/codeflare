@@ -97,6 +97,17 @@ const reviewedVersions = {
       'dist/bundle/chunks/chunk-Q6QBNASS.js': 'd4a719850db037494812e37ee19f73e61fd141a67d7e7e5149a4bf137a24a00e',
     },
   },
+  '1.8.0': {
+    bundle: 'dist/bundle/chunks/chunk-F5RK6SS3.js',
+    needsStartupAbort: true,
+    originalHashes: {
+      'dist/core/agent-session.js': '6ded6b225eaf0d9e4c33b8df2e7828f62cee45e13f6dee2ea370ef77fee64584',
+      'dist/modes/interactive/components/model-selector.js': '540e1aa66416ad2677977f061c4dc96fe6a42f0cdc364d559c0695080abaae56',
+      'dist/modes/interactive/components/settings-selector.js': '27691bbfaeef1c1d77d54a367f364f717040ef1efbf033845c6fd9f283374a64',
+      'dist/modes/interactive/interactive-mode.js': 'ae3f7116e661657cb001e8fd0c1428d8438ec627ecb92191d2f03686f46ac56d',
+      'dist/bundle/chunks/chunk-F5RK6SS3.js': '4120cb71e00fc51c29cadc41933984f8db9b524c87e21954d5d27c9d01f494b0',
+    },
+  },
 };
 
 export function patchPiNativeModelDisplay(root) {

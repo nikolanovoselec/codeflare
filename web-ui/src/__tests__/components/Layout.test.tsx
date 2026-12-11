@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@solidjs/testing-library';
 import { createSignal, For, Show } from 'solid-js';
+import { createStore } from 'solid-js/store';
 import type { SessionWithStatus } from '../../types';
 import PiWorkspaceMode from '../../components/PiWorkspaceMode';
 import CreateSessionDialog from '../../components/CreateSessionDialog';
@@ -513,6 +514,34 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     expect(tabs).toBeInTheDocument();
   });
 
+  it('REQ-GITHUB-320 AC4: puts running Vibe clone progress below the header outside the compact Chat body', async () => {
+    navigationRendering.realTerminalArea = true;
+    mockPhone = true;
+    const id = 'abcdef0123456789';
+    const prefix = `/api/pi-web/${id}/`;
+    mockPreferences = { defaultPiSurface: 'chat' };
+    mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7, piSurface: 'chat' })];
+    mockRepositoryNotices = { [id]: { status: 'restoring', repo: 'octocat/hello' } };
+    window.history.replaceState(null, '', `/app/session/${id}`);
+    vi.stubGlobal('fetch', async (url: string) => url === `${prefix}_switch?generation=7`
+      ? Response.json({ phase: 'active', surface: 'chat',
+        chatUrl: `${prefix}g/7/a/00000000-0000-4000-8000-000000000001/?session=saved-pi&view=chat` })
+      : Response.json({}));
+    try {
+      render(() => <Layout />);
+      await screen.findByTitle('Pi Chat');
+      const workspace = screen.getByRole('group', { name: 'Vibe Chat' });
+      const header = within(workspace).getByTestId('header');
+      const notice = within(workspace).getByRole('region', { name: 'Activity notifications' });
+      expect(header.nextElementSibling).toContainElement(notice);
+      expect(within(notice).getByText('Cloning repository…')).toBeVisible();
+      expect(within(notice).getByText('octocat/hello')).toBeVisible();
+      fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss repository clone notification' }));
+      expect(screen.queryByText('Cloning repository…')).not.toBeInTheDocument();
+      expect(screen.getByTitle('Pi Chat')).toBeInTheDocument();
+    } finally { cleanup(); vi.unstubAllGlobals(); }
+  });
+
   it.each([
     ['chat', 'terminal', {}, false],
     ['terminal', 'chat', {}, false],
@@ -827,7 +856,8 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     vi.mocked(sessionStore.dismissInitProgressForSession).mockImplementation(() => setInitializing(false));
     mockSessions = [createMockSession({ id, workspace: 'terminal', agentType: 'pi', generation: 7 })];
     window.history.replaceState(null, '', `/app/session/${id}`);
-    vi.stubGlobal('fetch', async (url: string) => Response.json(url.endsWith('/_switch?generation=7')
+    const graphOpen = vi.fn(() => new Promise<Response>(() => {}));
+    vi.stubGlobal('fetch', async (url: string) => url.endsWith('/workspace-ready?generation=7') ? graphOpen() : Response.json(url.endsWith('/_switch?generation=7')
       ? { phase: 'active', surface: 'chat', chatUrl: `/api/pi-web/${id}/g/7/a/00000000-0000-4000-8000-000000000001/?view=chat` } : {}));
     try {
       render(() => <Layout />);
@@ -836,6 +866,7 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       const header = screen.getByRole('banner');
       expect(frame).not.toBeVisible();
       expect(screen.queryByRole('group', { name: 'Vibe Chat' })).not.toBeInTheDocument();
+      expect(graphOpen).not.toHaveBeenCalled();
 
       vi.useFakeTimers();
       const doc = document.implementation.createHTMLDocument();
@@ -844,7 +875,9 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       Object.defineProperty(frame, 'contentDocument', { value: doc });
       fireEvent.load(frame);
       await vi.advanceTimersByTimeAsync(5000);
+      expect(graphOpen).toHaveBeenCalledOnce();
       fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+      expect(graphOpen).toHaveBeenCalledOnce();
 
       const panel = within(screen.getByRole('group', { name: 'Vibe Chat' }));
       expect(screen.getAllByRole('banner')).toEqual([header]);
@@ -1031,10 +1064,10 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
         if (!(frame instanceof HTMLIFrameElement) || !frame.contentDocument) throw new Error('Expected the stock Chat frame');
         const src = frame.src;
         const stockDocument = (doc: Document) => {
+          // Build the fixture DOM without starting a second parser-driven iframe load.
           if (!doc.body) {
-            doc.open();
-            doc.write('<!doctype html><html><body></body></html>');
-            doc.close();
+            const html = doc.documentElement ?? doc.appendChild(doc.createElement('html'));
+            html.appendChild(doc.createElement('body'));
           }
           Object.defineProperty(doc, 'URL', { value: src });
           const app = doc.body.appendChild(Object.assign(doc.createElement('pi-web-app'), {
@@ -2078,34 +2111,43 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
     expect(cloudflare.selectAccount).not.toHaveBeenCalled();
   });
 
-  it('REQ-AGENT-239 AC4: a failed Cloudflare return offers retry in Integrations without disconnecting', async () => {
+  it.each([
+    ['error', /could not be completed/i],
+    ['invalid-scope', /rejected a requested permission.*oauth client/i],
+    ['account-not-allowed', /none.*approved.*Allowed account IDs/i],
+    ['no-accounts', /choose a Cloudflare account.*try again/i],
+    ['denied', /didn’t grant access/i],
+    ['expired', /authorization.*expired/i],
+    ['unavailable', /Cloudflare Connect is unavailable/i],
+    ['provider-unavailable', /Cloudflare is temporarily unavailable.*try again later/i],
+  ] as const)('REQ-AGENT-239: tells the returning user why Cloudflare Connect failed (%s)', async (outcome, reason) => {
     navigationRendering.realSettingsPanel = true;
-    appAuth.getUser.mockResolvedValue({ email: 'owner@example.com', role: 'user', authenticated: true });
+    appAuth.getUser.mockResolvedValue({ email: 'owner@example.com', role: 'user', authenticated: true, enterpriseMode: true });
     cloudflare.getStatus.mockResolvedValue({ configured: true, connected: true, accountId: 'saved' });
-    window.history.replaceState(null, '', '/app/?cloudflare=error');
+    window.history.replaceState(null, '', `/app/?cloudflare=${outcome}`);
 
     render(() => <App />);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(reason);
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+    expect(window.location.search).toBe('');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Integrations' }));
     const panel = within(await screen.findByRole('dialog', { name: 'Settings' }));
     const integrations = within(panel.getByRole('region', { name: 'Integrations' }));
-    expect(integrations.getByRole('alert')).toHaveTextContent('Try again');
     expect(await integrations.findByRole('button', { name: 'Re-authorize' })).toBeEnabled();
     expect(integrations.getByText('saved', { exact: true })).toBeVisible();
-    expect(window.location.search).toBe('');
+    expect(integrations.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('REQ-AGENT-239 AC5: a no-accounts return explains how to retry without disconnecting', async () => {
+  it('dismisses the Cloudflare connection failure without opening Settings', async () => {
     navigationRendering.realSettingsPanel = true;
-    appAuth.getUser.mockResolvedValue({ email: 'owner@example.com', role: 'user', authenticated: true });
-    cloudflare.getStatus.mockResolvedValue({ configured: true, connected: true, accountId: 'saved' });
-    window.history.replaceState(null, '', '/app/?cloudflare=no-accounts');
-
+    appAuth.getUser.mockResolvedValue({ email: 'owner@example.com', role: 'user', authenticated: true, enterpriseMode: true });
+    window.history.replaceState(null, '', '/app/?cloudflare=account-not-allowed');
     render(() => <App />);
-    const panel = within(await screen.findByRole('dialog', { name: 'Settings' }));
-    const integrations = within(panel.getByRole('region', { name: 'Integrations' }));
-    expect(integrations.getByRole('alert')).toHaveTextContent(/choose a Cloudflare account.*try again/i);
-    expect(await integrations.findByRole('button', { name: 'Re-authorize' })).toBeEnabled();
-    expect(integrations.queryByRole('combobox')).not.toBeInTheDocument();
-    expect(window.location.search).toBe('');
+    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss Cloudflare connection failure' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
   });
 
   it('REQ-OPERATOR-033 AC5: real Layout never renders cached A sessions under B while B reload is pending', async () => {
@@ -2342,6 +2384,41 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
   // Structure Tests
   // =========================================================================
 
+  it('REQ-AGENT-019: Appearance controls pointer splash and remembers the choice after remount', async () => {
+    const clearCookie = () => { document.cookie = 'codeflare-splash-cursor=; Path=/; Max-Age=0'; };
+    clearCookie();
+    navigationRendering.realSettingsPanel = true;
+    const open = async () => {
+      render(() => <Layout />);
+      (window as any).__terminalAreaProps.onSettingsClick();
+      const panel = within(await screen.findByRole('dialog', { name: 'Settings' }));
+      const appearance = within(panel.getByRole('region', { name: 'Appearance' }));
+      const switches = appearance.getAllByRole('switch');
+      const tips = appearance.getByRole('switch', { name: 'Show tips on dashboard' });
+      const splash = appearance.getByRole('switch', { name: 'Show pointer splash animation' });
+      expect(switches[switches.indexOf(tips) + 1]).toBe(splash);
+      expect(tips).toHaveAttribute('aria-checked', 'true');
+      return splash;
+    };
+    try {
+      const on = await open();
+      expect(on).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByTestId('splash-cursor')).toBeInTheDocument();
+      screen.getByText('Show pointer splash animation').click();
+      expect(on).toHaveAttribute('aria-checked', 'false');
+      expect(screen.queryByTestId('splash-cursor')).not.toBeInTheDocument();
+      expect(document.cookie).toContain('codeflare-splash-cursor=off');
+      cleanup();
+      const off = await open();
+      expect(off).toHaveAttribute('aria-checked', 'false');
+      expect(screen.queryByTestId('splash-cursor')).not.toBeInTheDocument();
+      fireEvent.click(off);
+      expect(screen.getByTestId('splash-cursor')).toBeInTheDocument();
+      cleanup();
+      expect(await open()).toHaveAttribute('aria-checked', 'true');
+    } finally { cleanup(); clearCookie(); }
+  });
+
   describe('Default Rendering', () => {
     it('renders the layout container', () => {
       render(() => <Layout />);
@@ -2529,6 +2606,135 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
       } finally {
         openSpy.mockRestore();
       }
+    });
+
+    it.each([true, false])('queues graph publication before opening a ready IDE (popup opens: %s)', opened => {
+      const id = 'abcdef0123456789';
+      mockSessions = [createMockSession({ id, workspace: 'vscode', status: 'running', generation: 7, editorReady: true })];
+      mockActiveSessionId = id;
+      mockPreferences = { sessionMode: 'advanced' };
+      const focus = vi.fn();
+      const open = vi.spyOn(window, 'open').mockReturnValue(opened
+        ? { closed: false, location: new URL(`/api/vscode/${id}/`, window.location.origin), focus } as unknown as Window : null);
+      const graphOpen = vi.fn(() => new Promise<Response>(() => {}));
+      vi.stubGlobal('fetch', async (url: string) => url.endsWith('/workspace-ready?generation=7') ? graphOpen() : Response.json({}));
+      try {
+        render(() => <Layout />);
+        expect(graphOpen).toHaveBeenCalledOnce();
+        (window as any).__terminalAreaProps.onOpenVscodeSession(id);
+        expect(open).toHaveBeenCalledOnce();
+        if (opened) expect(focus).toHaveBeenCalledOnce();
+        expect(graphOpen).toHaveBeenCalledOnce();
+      } finally { open.mockRestore(); }
+    });
+
+    it.each([true, false])('rearms exhausted readiness delivery after a nested IDE status update (admitted: %s)', async admitted => {
+      vi.useFakeTimers();
+      const id = 'abcdef0123456789';
+      const [store, setStore] = createStore({ sessions: [createMockSession({
+        id, workspace: 'vscode', status: 'unreachable', generation: 7, editorReady: true,
+      })] });
+      mockSessions = store.sessions;
+      mockActiveSessionId = id;
+      mockPreferences = { sessionMode: 'advanced' };
+      const notify = vi.fn(async () => new Response(null, { status: admitted && store.sessions[0].status === 'running' ? 204 : 409 }));
+      vi.stubGlobal('fetch', async (url: string) => url.endsWith('/workspace-ready?generation=7') ? notify() : Response.json({}));
+      const open = vi.spyOn(window, 'open');
+      const status = (value: 'unreachable' | 'running' | 'stopping') => setStore('sessions', 0, 'status', value);
+      try {
+        render(() => <Layout />);
+        expect(notify).toHaveBeenCalledOnce();
+        await vi.advanceTimersByTimeAsync(8000);
+        expect(notify).toHaveBeenCalledTimes(4);
+        status('running');
+        await vi.advanceTimersByTimeAsync(8000);
+        const expected = admitted ? 5 : 8;
+        expect(notify).toHaveBeenCalledTimes(expected);
+        status('unreachable');
+        await vi.advanceTimersByTimeAsync(0);
+        status('running');
+        await vi.advanceTimersByTimeAsync(8000);
+        expect(notify).toHaveBeenCalledTimes(expected);
+        status('stopping');
+        await vi.advanceTimersByTimeAsync(8000);
+        status('running');
+        await vi.advanceTimersByTimeAsync(8000);
+        expect(notify).toHaveBeenCalledTimes(expected);
+        expect(open).not.toHaveBeenCalled();
+      } finally { open.mockRestore(); vi.useRealTimers(); }
+    });
+
+    it('keeps an IDE readiness admission received while paused', async () => {
+      vi.useFakeTimers();
+      const id = 'abcdef0123456789';
+      const [store, setStore] = createStore({ sessions: [createMockSession({
+        id, workspace: 'vscode', status: 'running', generation: 7, editorReady: true,
+      })] });
+      mockSessions = store.sessions;
+      mockActiveSessionId = id;
+      mockPreferences = { sessionMode: 'advanced' };
+      let admit!: (response: Response) => void;
+      const notify = vi.fn((signal?: AbortSignal | null) => new Promise<Response>((resolve, reject) => {
+        admit = resolve;
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }));
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
+        url.endsWith('/workspace-ready?generation=7') ? notify(init?.signal) : Response.json({}));
+      const open = vi.spyOn(window, 'open');
+      try {
+        render(() => <Layout />);
+        expect(notify).toHaveBeenCalledOnce();
+        setStore('sessions', 0, 'status', 'stopping');
+        await vi.advanceTimersByTimeAsync(8000);
+        expect(notify.mock.calls[0]?.[0]?.aborted).toBe(false);
+        admit(new Response(null, { status: 204 }));
+        await vi.advanceTimersByTimeAsync(0);
+        setStore('sessions', 0, 'status', 'running');
+        await vi.advanceTimersByTimeAsync(8000);
+        expect(notify).toHaveBeenCalledOnce();
+        expect(open).not.toHaveBeenCalled();
+      } finally { open.mockRestore(); vi.useRealTimers(); }
+    });
+
+    it('retries a transient ready notification without opening the IDE and stops on generation change', async () => {
+      vi.useFakeTimers();
+      const id = 'abcdef0123456789';
+      mockSessions = [createMockSession({ id, workspace: 'vscode', status: 'running', generation: 7, editorReady: true })];
+      mockActiveSessionId = id;
+      mockPreferences = { sessionMode: 'advanced' };
+      const notify = vi.fn<(url: string, signal?: AbortSignal | null) => Promise<Response>>()
+        .mockResolvedValueOnce(new Response(null, { status: 409 })).mockRejectedValue(new Error('offline'));
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
+        url.includes('/workspace-ready?') ? notify(url, init?.signal) : Response.json({}));
+      const open = vi.spyOn(window, 'open');
+      try {
+        render(() => <Layout />);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(notify.mock.calls.map(([url]) => url)).toEqual([`/api/sessions/${id}/workspace-ready?generation=7`]);
+        expect(open).not.toHaveBeenCalled();
+        const oldSignal = notify.mock.calls[0]?.[1];
+        expect(oldSignal?.aborted).toBe(false);
+        mockSessions = [{ ...mockSessions[0], generation: 8, editorReady: false }];
+        bumpSessionStoreVersion();
+        await vi.advanceTimersByTimeAsync(10000);
+        expect(oldSignal?.aborted).toBe(true);
+        expect(notify).toHaveBeenCalledOnce();
+        mockSessions = [{ ...mockSessions[0], editorReady: true }];
+        bumpSessionStoreVersion();
+        await vi.advanceTimersByTimeAsync(0);
+        mockSessions = [{ ...mockSessions[0], editorReady: false }];
+        bumpSessionStoreVersion();
+        await vi.advanceTimersByTimeAsync(10000);
+        expect(notify).toHaveBeenCalledTimes(2);
+        mockSessions = [{ ...mockSessions[0], editorReady: true }];
+        bumpSessionStoreVersion();
+        await vi.advanceTimersByTimeAsync(10000);
+        expect(notify.mock.calls.map(([url]) => url)).toEqual([
+          `/api/sessions/${id}/workspace-ready?generation=7`,
+          ...Array(4).fill(`/api/sessions/${id}/workspace-ready?generation=8`),
+        ]);
+        expect(open).not.toHaveBeenCalled();
+      } finally { open.mockRestore(); vi.useRealTimers(); }
     });
 
     it('does not close a retained Browser IDE window when its session stops or is deleted', async () => {
@@ -3273,19 +3479,23 @@ describe('Layout Component / REQ-AUTH-014 (session expiry handling on 401)', () 
   describe('Terminal workspace transitions / REQ-TERM-011 through REQ-TERM-013', () => {
     it('REQ-TERM-043 AC6: OPEN dismisses readiness without directly manipulating transport', async () => {
       const { sessionStore } = await import('../../stores/session');
-      mockSessions = [createMockSession({ id: 'sess1', status: 'running' })];
-      mockActiveSessionId = 'sess1';
-      mockActiveWorkspace = { kind: 'session', sessionId: 'sess1' };
-      mockVisiblePanes = [{ sessionId: 'sess1', terminalId: '1' }];
+      mockSessions = [createMockSession({ id: 'abcdef0123456789', status: 'running', generation: 7 })];
+      mockActiveSessionId = 'abcdef0123456789';
+      mockActiveWorkspace = { kind: 'session', sessionId: 'abcdef0123456789' };
+      mockVisiblePanes = [{ sessionId: 'abcdef0123456789', terminalId: '1' }];
 
+      const graphOpen = vi.fn(() => new Promise<Response>(() => {}));
+      vi.stubGlobal('fetch', async (url: string) => url.endsWith('/workspace-ready?generation=7') ? graphOpen() : Response.json({}));
       render(() => <Layout />);
       await waitFor(() => expect((window as any).__terminalAreaProps?.onOpenSessionById).toBeTypeOf('function'));
       vi.mocked(reconnectDisconnectedTerminals).mockClear();
       vi.mocked(reconnectOnVisibilityReturn).mockClear();
 
-      (window as any).__terminalAreaProps.onOpenSessionById('sess1');
+      expect(graphOpen).not.toHaveBeenCalled();
+      (window as any).__terminalAreaProps.onOpenSessionById('abcdef0123456789');
 
-      expect(sessionStore.dismissInitProgressForSession).toHaveBeenCalledWith('sess1');
+      expect(graphOpen).not.toHaveBeenCalled();
+      expect(sessionStore.dismissInitProgressForSession).toHaveBeenCalledWith('abcdef0123456789');
       expect(reconnectOnVisibilityReturn).not.toHaveBeenCalled();
       expect(reconnectDisconnectedTerminals).not.toHaveBeenCalled();
     });

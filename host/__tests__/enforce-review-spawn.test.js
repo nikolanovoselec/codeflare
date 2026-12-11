@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { completionPath } from '../../preseed/agents/claude/plugins/codeflare-hooks/scripts/lib/review-completion-state.mjs';
+import { completionPath, writeCompletion } from '../../preseed/agents/claude/plugins/codeflare-hooks/scripts/lib/review-completion-state.mjs';
 
 const ROOT = join(import.meta.dirname, '../..');
 const STOP = join(ROOT, 'preseed/agents/claude/plugins/codeflare-hooks/scripts/enforce-review-spawn.sh');
@@ -46,7 +46,17 @@ function setup() {
   writeFileSync(gh, `#!/usr/bin/env bash
 case "$1 $2" in
   "repo view") printf '%s\\n' '{"nameWithOwner":"owner/repo","url":"https://github.com/owner/repo"}' ;;
-  "pr view") printf '%s\\n' '{"state":"OPEN","isDraft":false,"baseRefName":"main","headRefName":"feature","headRefOid":"'"\${PR_HEAD}"'","number":42,"url":"https://github.com/owner/repo/pull/42"}' ;;
+  "pr view")
+    pr=42
+    if [ -n "$PR_IDENTITY_FIXTURE" ]; then
+      count=$(wc -l < "$PR_IDENTITY_FIXTURE")
+      printf '\\n' >> "$PR_IDENTITY_FIXTURE"
+      if [ "$count" -ge "$PR_CHANGE_AFTER" ]; then pr=43; fi
+      if [ "$count" = 2 ] && [ -n "$PR_PRUNE_FIXTURE" ]; then
+        PR_IDENTITY_FIXTURE= node "$PR_PRUNE_FIXTURE" status --cwd "$PWD" > "$PR_IDENTITY_FIXTURE.status" || exit 1
+      fi
+    fi
+    printf '%s\\n' '{"state":"OPEN","isDraft":false,"baseRefName":"main","headRefName":"feature","headRefOid":"'"\${PR_HEAD}"'","number":'"$pr"',"url":"https://github.com/owner/repo/pull/'"$pr"'"}' ;;
   *) exit 1 ;;
 esac
 `);
@@ -237,15 +247,60 @@ describe('Claude current-round completion enforcement', () => {
     assert.equal(after.stdout, '', 'the shared exact marker suppresses the separate clone’s startup prompt');
   });
 
-  it('writes marker immediately before separate FIX reminder after terminal triage', () => {
+  it('writes marker immediately before separate Remediation reminder after terminal triage', () => {
     for (const ciTextBlocks of [false, true]) {
       const fx = setup();
       start(fx);
       round(fx, { ciTextBlocks });
       const result = stop(fx);
       assert.equal(result.status, 2);
-      assert.match(result.stderr, /Review complete for repo:feature\. FIX:/);
+      assert.match(result.stderr, /Review complete for repo:feature\. Remediation:/);
       assert.equal(markerStatus(fx), 'complete');
+    }
+  });
+
+  it('REQ-AGENT-244 AC2: ordinary status cleanup during final verification preserves handoff', () => {
+    const fx = setup();
+    start(fx);
+    round(fx);
+    const counter = join(fx.home, 'pr-lookups');
+    writeFileSync(counter, '');
+    const result = stop({ ...fx, env: { ...fx.env, PR_IDENTITY_FIXTURE: counter, PR_CHANGE_AFTER: '99', PR_PRUNE_FIXTURE: STATE } });
+    assert.equal(JSON.parse(readFileSync(`${counter}.status`, 'utf8')).completion.status, 'missing');
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /Remediation:/);
+    assert.equal(markerStatus(fx), 'complete');
+  });
+
+  it('REQ-AGENT-244 AC2: does not release Remediation if retention removes the marker', () => {
+    const fx = setup();
+    start(fx);
+    round(fx);
+    const root = join(fx.home, '.codeflare/review-state/v1');
+    const now = new Date(Date.now() + 60_000);
+    for (let i = 0; i < 10; i++) {
+      writeCompletion({ gitHost: 'github.com', repository: 'owner/repo', pr: 43, branch: 'feature', base: 'main',
+        head: String(i).repeat(40) }, { root, now: () => now });
+    }
+    const result = stop(fx);
+    assert.equal(result.status, 0);
+    assert.doesNotMatch(result.stderr, /Remediation:/);
+    assert.equal(markerStatus(fx), 'changed');
+  });
+
+  it('REQ-AGENT-244 AC2: does not acknowledge a different PR during Claude Stop', () => {
+    for (const changeAfter of ['1', '2']) {
+      const fx = setup();
+      start(fx);
+      round(fx);
+      const counter = join(fx.home, 'pr-lookups');
+      writeFileSync(counter, '');
+      const drifting = { ...fx, env: { ...fx.env, PR_IDENTITY_FIXTURE: counter, PR_CHANGE_AFTER: changeAfter } };
+      const result = stop(drifting);
+      assert.equal(result.status, 0);
+      assert.doesNotMatch(result.stderr, /Remediation:/);
+      assert.equal(markerStatus(fx), 'missing');
+      assert.equal(markerStatus(drifting), 'missing');
     }
   });
 
@@ -324,13 +379,13 @@ describe('Claude current-round completion enforcement', () => {
     append(fx, { type: 'message', message: { role: 'assistant', content: [gap] } });
     const paused = stop(fx);
     assert.equal(paused.status, 0);
-    assert.doesNotMatch(paused.stderr, /FIX:/);
+    assert.doesNotMatch(paused.stderr, /Remediation:/);
     assert.notEqual(markerStatus(fx), 'complete');
 
     append(fx, triage());
     const completed = stop(fx);
     assert.equal(completed.status, 2);
-    assert.match(completed.stderr, /Review complete for repo:feature\. FIX:/);
+    assert.match(completed.stderr, /Review complete for repo:feature\. Remediation:/);
     assert.equal(markerStatus(fx), 'complete');
   });
 
@@ -363,7 +418,7 @@ describe('Claude current-round completion enforcement', () => {
         round(fx, { ciResult, formattedCi });
         const accepted = stop(fx);
         assert.equal(accepted.status, 2);
-        assert.match(accepted.stderr, /Review complete for repo:feature\. FIX:/);
+        assert.match(accepted.stderr, /Review complete for repo:feature\. Remediation:/);
         assert.doesNotMatch(accepted.stderr, /publish the canonical triage table/);
         assert.equal(markerStatus(fx), 'complete');
       }

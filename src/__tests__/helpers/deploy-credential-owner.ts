@@ -1,3 +1,4 @@
+import { mockCloudflareOAuthAccountPolicy } from './mock-cloudflare-oauth-account-policy';
 import type { Env } from '../../types';
 import { refreshCloudflareDeployKeys, revokeCloudflareConnection } from '../../lib/cloudflare-token';
 import { CloudflareCredentialStore, CloudflareCredentialWriteRefused, readCloudflareKeysForCleanup, type CloudflareDeployKeys } from '../../lib/deploy-credentials';
@@ -17,7 +18,7 @@ function queueWrite<T>(kv: Env['KV'], owner: string, operation: () => Promise<T>
 export function withDeployCredentialOwner(kv: Env['KV'], overrides: Partial<Env> = {}, onWrite?: () => void): Env {
   const states = statesByKv.get(kv) ?? new Map<string, unknown>();
   statesByKv.set(kv, states);
-  const env = { KV: kv, ...overrides } as Env;
+  const env = { KV: kv, USAGE_DB: mockCloudflareOAuthAccountPolicy().db, ...overrides } as Env;
   const storeFor = (owner: string) => new CloudflareCredentialStore(env, owner, {
     get: async (key: string) => states.get(`${owner}:${key}`),
     put: async (key: string, value: unknown) => { states.set(`${owner}:${key}`, value); },

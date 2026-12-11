@@ -252,6 +252,11 @@
       "advanced"
     ]
   },
+  "extensions/session-handover.ts": {
+    "modes": [
+      "advanced"
+    ]
+  },
   "extensions/sidebar-approval.ts": {
     "modes": [
       "advanced"
