@@ -130,6 +130,10 @@ async function fixture(t) {
       CODEFLARE_RUNTIME_ROOT: runtimeRoot, CODEFLARE_HERMES_PERSISTENCE: persistence, PI_WARM_EXTENSIONS_DIR: warmExtensions,
       ...(layout ? { REMOTE_CURATION_ACTIVE: 'true', CODEFLARE_HERMES_GENERATION: '1' } : {}),
     } });
+    if (layout) {
+      const projects = layout === 'v196' ? memory : join(home, '.cache/pi-hermes-memory/working');
+      put(join(projects, 'Projects/unrelated-clone/MEMORY.md'), facts.excluded);
+    }
     // Accelerate review and disable shutdown/compact flush in this fixture only.
     const configPath = join(agent, 'hermes-memory-config.json');
     const managed = JSON.parse(readFileSync(configPath, 'utf8'));
@@ -203,16 +207,24 @@ test('REQ-MEM-035: managed default adapter loads the prepared Hermes TypeScript 
     assert.equal(result.ownerRegistered, true);
   });
 
-test('REQ-MEM-047: learned skills saved in Classic are discoverable and editable from bound Pi Web in another directory',
+function seedSkillDiscovery(f) {
+  const root = join(f.agent, 'pi-hermes-memory/skills');
+  put(join(f.agent, 'skills/governed-fixture/SKILL.md'), '---\nname: governed-fixture\ndescription: Governed procedure\n---\n# Governed\n');
+  put(join(root, 'governed-fixture/SKILL.md'), '---\nname: governed-fixture\ndescription: Old learned procedure\n---\n# Duplicate\n');
+  put(join(root, 'calibration-ledger/SKILL.md'), '---\nname: calibration-ledger\ndescription: Verify the calibration ledger.\n---\n## Procedure\nCheck the ledger.\n');
+  return root;
+}
+
+test('REQ-MEM-047: Classic and bound Pi Web discover and improve owner-wide skills across directories',
   { timeout: 120000 }, async t => {
     const f = await fixture(t);
-    put(join(f.agent, 'skills/governed-fixture/SKILL.md'), '---\nname: governed-fixture\ndescription: Governed procedure\n---\n# Governed\n');
+    const root = seedSkillDiscovery(f);
     const legacy = join(f.agent, 'memory/skills/legacy-pilot.md');
     put(legacy, '# Keep this pilot file local\n');
     assert.equal((await f.run('skills-classic')).verified, true);
-    const root = join(f.agent, 'pi-hermes-memory/skills');
-    put(join(root, 'governed-fixture/SKILL.md'), '---\nname: governed-fixture\ndescription: Old learned procedure\n---\n# Duplicate\n');
+    assert.match(readFileSync(join(root, 'calibration-ledger/SKILL.md'), 'utf8'), /Updated in Classic Pi/);
     assert.equal((await f.run('skills-web')).verified, true);
+    assert.match(readFileSync(join(root, 'calibration-ledger/SKILL.md'), 'utf8'), /Updated in Pi Web/);
     assert.equal(readFileSync(legacy, 'utf8'), '# Keep this pilot file local\n');
     assert.equal(existsSync(join(root, 'legacy-pilot/SKILL.md')), false);
     assert.match(readFileSync(join(f.agent, 'skills/governed-fixture/SKILL.md'), 'utf8'), /# Governed/);
@@ -222,7 +234,8 @@ for (const layout of ['v196', 'v197']) {
   test(`REQ-MEM-047: signed ${layout} leaves Pi Web helpers inert and enables foreground skill save and discovery`,
     { timeout: 120000 }, async t => {
       const f = await fixture(t);
-      put(join(f.agent, 'skills/governed-fixture/SKILL.md'), '---\nname: governed-fixture\ndescription: Governed procedure\n---\n# Governed\n');
+      seedSkillDiscovery(f);
+      put(join(f.project, 'MEMORY.md'), f.facts.workspace);
       assert.equal((await f.run(`skills-${layout}`, layout)).verified, true);
     });
 }

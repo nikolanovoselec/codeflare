@@ -233,6 +233,7 @@ async function start({ parentSession, context = false, managed = false, web = fa
   assert.deepEqual(errors, []);
   return {
     session,
+    discoveredSkills: () => loader.getSkills().skills,
     close: () => runtime?.dispose(),
     nextModel: modelRuntime.getModel('hermes-fixture', 'fixture-after-switch'),
     async mutate(name, params, expectSuccess = true) {
@@ -298,37 +299,71 @@ async function run() {
     if (web) {
       process.env.CODEFLARE_PI_WEB_DAEMON = '1';
       const helper = await start({ managed: true, web: true, parentSession: join(agentDir, 'sessions/root.jsonl') });
-      assert.ok(!helper.session.getActiveToolNames().includes('skill_manage'));
+      assert.deepEqual(helper.session.getAllTools().map(tool => tool.name)
+        .filter(name => /^(?:skill_manage$|memory_|session_search$)/.test(name)), [], 'helpers have no Hermes skill or fact tools');
     }
-    const f = await start({ managed: true, web, ...(web ? { sessionCwd: cwd } : {}) });
+    const f = await start({ managed: true, web, ...(web && !legacySkills ? { sessionCwd: cwd } : {}) });
     assert.ok(f.session.getActiveToolNames().includes('skill_manage'), 'managed foreground exposes native skill management');
+    const tool = f.session.getAllTools().find(tool => tool.name === 'skill_manage');
+    assert.match(tool.parameters.properties.scope.description, /Both .*global.*project.*owner-wide library/);
+    assert.match(tool.description, /Both inputs save to the same owner-wide library/);
+    assert.ok(tool.promptGuidelines.some(line => line.includes('Both inputs save owner-wide')));
+    if (legacySkills) {
+      const workspace = await f.search({ target: 'project', query: facts.workspace.split(' ')[0] });
+      assert.ok(workspace.details.output.includes(facts.workspace), 'foreground retains the admitted workspace from another checkout');
+      const unrelated = await f.search({ target: 'project', query: facts.excluded.split(' ')[0] });
+      assert.equal(unrelated.details.count, 0, 'unrelated checkout facts stay out of the foreground workspace');
+    }
     const root = join(agentDir, 'pi-hermes-memory/skills');
     const name = 'calibration-ledger';
     const id = `global:${name}`;
     const path = join(root, name, 'SKILL.md');
-    if (!web || legacySkills) {
-      const args = { action: 'create', description: 'Verify the calibration ledger.', scope: 'project', content: '# Check the calibration ledger' };
-      await f.mutate('skill_manage', { ...args, name: 'governed-fixture' }, false);
-      assert.equal(existsSync(join(root, 'governed-fixture/SKILL.md')), false);
-      const created = await f.mutate('skill_manage', { ...args, name });
-      assert.equal(created.details.skillId, id);
-      assert.equal(created.details.scope, 'global');
+    const expected = new Map([
+      [name, path],
+      ['governed-fixture', join(agentDir, 'skills/governed-fixture/SKILL.md')],
+    ]);
+    if (scenario === 'skills-web') {
+      expected.set('cobalt-notes', join(root, 'cobalt-notes/SKILL.md'));
+      expected.set('amber-checklist', join(root, 'amber-checklist/SKILL.md'));
     }
-    if (web) {
-      if (legacySkills) await f.session.reload(); // Discover the just-saved file in the same foreground.
-      await promptText(f, 'Readiness for the calibration ledger procedure.');
-      const found = await f.mutate('capability', { query: `skill:${name}` });
-      assert.equal(found.details.recommended?.filePath, path);
-      await f.mutate('skill_manage', { action: 'update', skill_id: id, content: '# Verify the updated calibration ledger' });
-      if (!legacySkills) {
-        await f.session.reload();
-        await promptText(f, 'Check skill discovery after reload.');
-        const governed = await f.mutate('capability', { query: 'skill:governed-fixture' });
-        assert.equal(governed.details.recommended?.filePath, join(agentDir, 'skills/governed-fixture/SKILL.md'));
-        assert.equal((await f.mutate('capability', { query: `skill:${name}` })).details.recommended?.filePath, path);
+    const verifyDiscovery = async phase => {
+      for (const [skill, file] of expected) {
+        assert.deepEqual(f.discoveredSkills().filter(item => item.name === skill).map(item => item.filePath), [file], phase);
+      }
+      await promptText(f, `Check skill discovery at ${phase}.`);
+      for (const [skill, file] of expected) {
+        const found = await f.mutate('capability', { query: `skill:${skill}` });
+        assert.equal(found.details.recommended?.filePath, file, phase);
+      }
+    };
+    await verifyDiscovery('startup');
+    for (const [scope, slug, description] of web ? [
+      ['global', 'cedar-inventory', 'Verify the cedar inventory.'],
+      ['project', 'marble-survey', 'Review the marble survey.'],
+    ] : [
+      ['global', 'cobalt-notes', 'Read the cobalt notes.'],
+      ['project', 'amber-checklist', 'Review the amber checklist.'],
+    ]) {
+      const created = await f.mutate('skill_manage', { action: 'create', name: slug, description, scope, content: '# New procedure' });
+      const file = join(root, slug, 'SKILL.md');
+      assert.equal(created.details.skillId, `global:${slug}`);
+      assert.equal(created.details.scope, 'global');
+      assert.match(readFileSync(file, 'utf8'), /# New procedure/);
+      expected.set(slug, file);
+    }
+    if (scenario === 'skills-web') {
+      for (const slug of ['cobalt-notes', 'amber-checklist']) {
+        await f.mutate('skill_manage', { action: 'patch', skill_id: `global:${slug}`, section: 'Verification', content: 'Verified in another checkout.' });
+        assert.match(readFileSync(expected.get(slug), 'utf8'), /Verified in another checkout/);
       }
     }
-    assert.match(readFileSync(path, 'utf8'), web ? /updated calibration ledger/ : /Check the calibration ledger/);
+    const surface = web ? 'Pi Web' : 'Classic Pi';
+    await f.mutate('skill_manage', { action: 'patch', skill_id: id, section: 'Procedure', content: `Patched in ${surface}.` });
+    assert.ok(readFileSync(path, 'utf8').includes(`Patched in ${surface}.`));
+    await f.mutate('skill_manage', { action: 'update', skill_id: id, content: `# Updated in ${surface}` });
+    assert.ok(readFileSync(path, 'utf8').includes(`# Updated in ${surface}`));
+    await f.session.reload();
+    await verifyDiscovery('reload');
     assert.equal(existsSync(join(workspaceMemoryDir, 'skills', name, 'SKILL.md')), false);
     return { verified: true };
   }
