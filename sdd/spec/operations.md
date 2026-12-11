@@ -854,6 +854,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 - The root and workflow Wrangler locks resolve patched `ws` 8.x (8.23.0 or later). <!-- @impl: package.json::overrides --> <!-- @impl: .github/npm-tools/wrangler/package.json::overrides --> <!-- @test: host/__tests__/npm-security-lock-pins.test.js (keeps ws outside the advisory range in the root and workflow Wrangler locks) -->
 - The root, Pi agent, shared npm-tools, and Pi Web image locks resolve minimatch 11.0.10 or later within 11.x, excluding GHSA-3924-r96c-gp9w. <!-- @impl: scripts/apply-npm-security-lock-pins.mjs::main --> <!-- @impl: image/pi-web/package-lock.json::node_modules/minimatch --> <!-- @test: host/__tests__/npm-security-lock-pins.test.js (locks patched minimatch and its compatible matcher in all four affected trees) -->
+- Landing and Pi preseed resolve only `css-what` 8.1.0 or later, excluding GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, and GHSA-9j36-46c5-8qff. <!-- @impl: landing/package.json::overrides --> <!-- @impl: preseed/agents/pi/package.json::overrides --> <!-- @test: host/__tests__/dockerfile-dependency-integrity.test.js (REQ-OPS-054: keeps every Landing and Pi css-what resolution above the advisory floor) -->
 - Security floors: affected ip-address 10.x ≥10.5.1 for NAT64 local-use classification; Pi undici 8.x ≥8.10.2 for decompression error handling.
 - Host DOMPurify resolves 3.5.0 or later, excluding GHSA-p98j-92pf-mc4p, GHSA-qm7q-q8h9-jg8q, and GHSA-hrxw-jjj6-2g2j.
 - Landing devalue resolves 5.9.3 or later, excluding the reviewed serialization advisory ranges.
@@ -864,7 +865,7 @@ CI/CD pipeline, testing strategy, deployment workflow, container sizing, and cos
 
 **Dependencies:** [REQ-OPS-033](#req-ops-033-lock-backed-npm-bump-coherence)
 
-**Verification:** Automated: [dockerfile-dependency-integrity.test.js](../../host/__tests__/dockerfile-dependency-integrity.test.js), [npm-security-lock-pins.test.js](../../host/__tests__/npm-security-lock-pins.test.js)
+**Verification:** Automated: [dockerfile-dependency-integrity.test.js](../../host/__tests__/dockerfile-dependency-integrity.test.js), [npm-security-lock-pins.test.js](../../host/__tests__/npm-security-lock-pins.test.js), and [hosted Landing SVG and Pi HTML compatibility checks](../../documentation/lanes/ci-cd.md#test-workflow-detail). <!-- @test: host/__tests__/ci-workflow-hardening.test.js (REQ-OPS-054: routes Landing dependency inputs to the Host integrity guard) -->
 
 **Status:** Implemented
 

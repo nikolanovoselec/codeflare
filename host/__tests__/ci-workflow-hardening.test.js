@@ -129,6 +129,16 @@ describe('PR lane selection', () => {
     assert.equal(merge.with['expected-shards'], '3');
   });
 
+  it('REQ-OPS-054: routes Landing dependency inputs to the Host integrity guard', () => {
+    const filter = prChecks.jobs.changes.steps.find(candidate => candidate.id === 'filter');
+    const patterns = parseYaml(filter.with.filters).host.flat(Infinity);
+    const selectsHost = path => patterns.some(pattern => matchesGlob(path, pattern));
+    for (const path of ['landing/package.json', 'landing/package-lock.json']) {
+      assert.ok(selectsHost(path), `Host integrity checks must run for ${path}`);
+    }
+    assert.equal(selectsHost('landing/README.md'), false);
+  });
+
   it('routes one Chromium smoke to Node-rest on overlap and services on Pi-only runs', () => {
     const browserSmoke = /\bnode\s+scripts\/ci\/smoke-pi-web-system-rows\.mjs\b/;
     const filterStep = prChecks.jobs.changes.steps.find(candidate => candidate.id === 'filter');
