@@ -1052,6 +1052,20 @@ jobs:
         run: npm run build
         working-directory: landing
 
+      - name: Verify SVG selector optimization
+        working-directory: landing
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { optimize } from 'svgo';
+          const { data } = optimize('<svg xmlns="http://www.w3.org/2000/svg"><rect fill="red"/><circle fill="blue"/></svg>', {
+            plugins: [{ name: 'removeAttributesBySelector', params: { selector: 'rect[fill="red"]', attributes: 'fill' } }],
+          });
+          assert.doesNotMatch(data, /fill="red"/);
+          assert.match(data, /<rect\b/);
+          assert.match(data, /<circle\b[^>]*fill="blue"/);
+          JS
+
       - name: Run suite (fail-closed gate)
         # Container-API render tests + pure-logic unit tests (landing/README.md)
         uses: $/.github/actions/vitest-suite
@@ -1096,6 +1110,22 @@ jobs:
 
       - name: Verify installed Pi dependencies and image processing
         run: node scripts/verify-pi-lockstep.mjs --verify-runtime "$GITHUB_WORKSPACE/preseed/agents/pi/node_modules/@earendil-works/pi-coding-agent/package.json"
+
+      - name: Verify Pi HTML extraction
+        working-directory: preseed/agents/pi
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { Defuddle } from 'defuddle/node';
+          import { parseHTML } from 'linkedom';
+          const sentence = 'The community garden grows fresh herbs and vegetables for its neighbors.';
+          const paragraphs = `<p>${sentence} Volunteers water the beds every morning and share the harvest on weekends.</p>`.repeat(5);
+          const { document } = parseHTML(`<!doctype html><html><head><title>Garden report</title></head><body><nav>Site navigation</nav><main><article>${paragraphs}</article></main></body></html>`);
+          assert.match(document.querySelector('main > article p')?.textContent ?? '', /community garden/);
+          const result = await Defuddle(document, 'https://example.com/garden', { markdown: true, useAsync: false });
+          assert.ok(result.content.includes(sentence), 'The extraction must retain the article text');
+          assert.ok(!result.content.includes('Site navigation'), 'The extraction must omit navigation');
+          JS
 
       - name: Verify operator SDK resource and exact-session seam
         run: node scripts/verify-operator-pi-sdk.mjs preseed/agents/pi/node_modules/@earendil-works/pi-coding-agent

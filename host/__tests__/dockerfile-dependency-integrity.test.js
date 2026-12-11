@@ -208,11 +208,17 @@ describe('REQ-OPS-033: build dependencies have committed integrity', () => {
   });
 
   it('REQ-OPS-054: keeps every Landing and Pi css-what resolution above the advisory floor', () => {
-    for (const [name, lockfile] of [['Landing', landingLock], ['Pi preseed', piLock]]) {
+    for (const [name, manifest, lockfile] of [
+      ['Landing', readJson('landing/package.json'), landingLock],
+      ['Pi preseed', piPackage, piLock],
+    ]) {
+      const pin = manifest.overrides?.['css-what'];
+      assert.ok(/^\d+\.\d+\.\d+$/.test(pin) && atLeast(pin, '8.1.0'),
+        `${name} must pin css-what to a patched version: ${pin}`);
       const versions = versionsOf(lockfile, 'css-what');
       assert.ok(versions.length > 0, `${name} must retain its CSS selector parser`);
-      assert.ok(versions.every(version => /^\d+\.\d+\.\d+$/.test(version) && atLeast(version, '8.1.0')),
-        `${name} must resolve only patched css-what versions: ${versions.join(', ')}`);
+      assert.ok(versions.every(version => version === pin),
+        `${name} must resolve css-what ${pin} in every path: ${versions.join(', ')}`);
     }
   });
 
