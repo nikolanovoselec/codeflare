@@ -193,7 +193,7 @@ export function createPiWebServices(options: {
     const before = Array.isArray(settings.packages) ? settings.packages : [];
     const sourceOf = (item: unknown) => typeof item === 'object' && item !== null && 'source' in item ? item.source : item;
     // These exact companion exclusions do not disable either MCP client.
-    const managedExclusions = ['-builtin:mcp', ...['review-enforcement.ts', 'operator-review-remote.ts',
+    const managedExclusions = ['-builtin:mcp', '/opt/codeflare/pi-web/hermes-legacy-foreground.ts', ...['review-enforcement.ts', 'operator-review-remote.ts',
       'mcp-portal-oauth.ts', 'hermes-memory-runtime.ts'].flatMap(name => {
       const relative = `extensions/${name}`;
       return [`-${join(agentDir, relative)}`, `-${relative}`, `-./${relative}`];

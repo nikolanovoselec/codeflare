@@ -120,6 +120,17 @@ test('REQ-IDE-005 AC1: stages native Pi, official Claude, and empty unsupported 
   assert.equal(claudeManifest.version, officialClaude.version);
 });
 
+test('REQ-OPS-039 AC3: omitting Claude leaves native Pi and editor-only inventories intact', async () => {
+  const { source, target } = await fixture();
+  const staged = await stageSidebarExtension({ sourceDirectory: source, rootDirectory: target });
+
+  assert.deepEqual(await readdir(staged.inventories.pi), ['codeflare-agent-sidebar']);
+  assert.equal(await readFile(join(staged.inventories.pi, 'codeflare-agent-sidebar', 'dist', 'extension.cjs'), 'utf8'),
+    await readFile(join(source, 'dist', 'extension.cjs'), 'utf8'));
+  assert.deepEqual(await readdir(staged.inventories.claude), []);
+  assert.deepEqual(await readdir(staged.inventories.none), []);
+});
+
 test('staged Pi and Claude extension files are immutable', async () => {
   const { source, claudeSource, target } = await fixture();
   const staged = await stageFixture(source, claudeSource, target);

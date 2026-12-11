@@ -4,6 +4,14 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-11: Omit the official Claude IDE extension from non-Claude images
+
+- Images that omit `claude-code` no longer download or ship [the official Claude Browser IDE extension](operations.md#req-ops-039-reduced-image-capability-preservation). The Browser IDE and native Pi Chat remain packaged.
+
+## 2026-12-11: Share learned Hermes skills across sessions
+
+- Managed Pi saves [learned skills](memory.md#req-mem-047-owner-wide-hermes-skills) in one private library across a user's sessions and repositories. In the writing session, the agent can find and read new revisions through `capability` without a reload. [Existing resource policy](storage.md#req-stor-057-learned-skill-persistence) governs R2 sync; Exclusive pauses persistence without deleting saved copies.
+
 ## 2026-12-11: Keep the Vibe composer outline continuous
 
 - The [Vibe prompt accent](agents.md#req-agent-288-codeflare-chat-theme) paints over the attachment button’s border without moving the button.

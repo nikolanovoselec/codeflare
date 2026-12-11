@@ -61,7 +61,7 @@ function mkTmp(prefix) {
 function isolatedRuntimeEnv(env = {}) {
   const runtimeRoot = env.CODEFLARE_RUNTIME_ROOT ?? mkTmp('openvscode-runtime-');
   mkdirSync(join(runtimeRoot, 'openvscode'), { recursive: true });
-  const runtimeEnv = { ...process.env, CODEFLARE_RUNTIME_ROOT: runtimeRoot, ...env };
+  const runtimeEnv = { ...process.env, CODEFLARE_CODING_AGENTS: 'claude-code,pi', CODEFLARE_RUNTIME_ROOT: runtimeRoot, ...env };
   if (env.TAB_CONFIG === undefined) delete runtimeEnv.TAB_CONFIG;
   return runtimeEnv;
 }
@@ -87,6 +87,7 @@ function runBash(script, env = {}) {
 
 function openvscodeLaunchScript({ stubAgentPreparation = true, stubUiState = true } = {}) {
   const production = [
+    extractFn('coding_agent_is_selected'),
     extractOptionalFn('_openvscode_agent_kind'),
     extractOptionalFn('_openvscode_extensions_dir'),
     extractOptionalFn('_openvscode_seed_extension_layer'),
@@ -114,7 +115,7 @@ function openvscodeSupervisorScript() {
     '_openvscode_capture_extensions() { :; }',
     extractFn('_openvscode_supervise_loop'),
     'export -f walk_kill _process_start_time _process_generation _process_group _openvscode_generation_members _wait_then_kill_pid _wait_then_kill_generation kill_pidfile_subtree',
-    'export -f _openvscode_should_launch _openvscode_agent_kind _openvscode_extensions_dir _openvscode_seed_extension_layer _openvscode_prepare_agent _openvscode_restore_ui_state _openvscode_capture_ui_state _openvscode_capture_extensions _openvscode_launch_once _openvscode_supervise_loop',
+    'export -f coding_agent_is_selected _openvscode_should_launch _openvscode_agent_kind _openvscode_extensions_dir _openvscode_seed_extension_layer _openvscode_prepare_agent _openvscode_restore_ui_state _openvscode_capture_ui_state _openvscode_capture_extensions _openvscode_launch_once _openvscode_supervise_loop',
   ].join('\n');
 }
 
@@ -461,7 +462,10 @@ _openvscode_launch_once`;
   it('REQ-IDE-005 AC1+AC2: tab one selects only a fixed IDE agent inventory', () => {
     const cases = [
       { label: 'absent config keeps the legacy Claude default', config: undefined, expected: 'claude' },
-      { label: 'exact Pi', config: JSON.stringify([{ id: '1', command: 'pi', label: 'Terminal 1' }]), expected: 'pi' },
+      { label: 'exact Pi in a Pi-only image', config: JSON.stringify([{ id: '1', command: 'pi', label: 'Terminal 1' }]), selection: 'pi', expected: 'pi' },
+      { label: 'absent config in a Pi-only image', config: undefined, selection: 'pi', expected: 'none' },
+      { label: 'configured Claude in a Pi-only image', config: JSON.stringify([{ id: '1', command: 'claude' }]), selection: 'pi', expected: 'none' },
+      { label: 'exact legacy Claude in a Pi-only image', config: JSON.stringify([{ id: '1', command: 'claude --dangerously-skip-permissions' }]), selection: 'pi', expected: 'none' },
       { label: 'exact Claude', config: JSON.stringify([{ id: '1', command: 'claude', label: 'Terminal 1' }]), expected: 'claude' },
       { label: 'exact legacy Claude command', config: JSON.stringify([{ id: '1', command: 'claude --dangerously-skip-permissions', label: 'Terminal 1' }]), expected: 'claude' },
       { label: 'unsupported agent', config: JSON.stringify([{ id: '1', command: 'codex', label: 'Terminal 1' }]), expected: 'none' },
@@ -476,7 +480,7 @@ _openvscode_launch_once`;
 
     const helpers = openvscodeLaunchScript();
 
-    const actual = cases.map(({ label, config }) => {
+    const actual = cases.map(({ label, config, selection }) => {
       const caseDir = mkTmp('ovsc-selection-');
       const caseArgs = join(caseDir, 'args.log');
       const stub = writeSelectionStub(caseDir, caseArgs);
@@ -487,6 +491,7 @@ _openvscode_launch_once`;
         OPENVSCODE_WORKSPACE: workspace,
         OPENVSCODE_DATA_DIR: dataRoot,
         SESSION_ID: 'abcd1234',
+        ...(selection === undefined ? {} : { CODEFLARE_CODING_AGENTS: selection }),
         ...(config === undefined ? {} : { TAB_CONFIG: config }),
       };
       const r = runBash(`${helpers}\n${configSetup}\n_openvscode_launch_once`, env);

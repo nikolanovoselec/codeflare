@@ -148,14 +148,14 @@ These compatibility anchors resolve dated changelog references to retired review
 
 ### REQ-AGENT-233: Agent image bake exclusions and IDE inventory
 
-**Intent:** Agent image preparation preserves the Codex/Copilot bake exclusions and unconditional official Claude IDE inventory verification.
+**Intent:** Agent image preparation preserves the Codex/Copilot bake exclusions and verifies the selected Claude IDE inventory.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
 1. Codex and Copilot skip the V8 compile-cache bake. <!-- @impl: Dockerfile::NODE_COMPILE_CACHE --> <!-- @manual -->
-2. Official Claude IDE inventory verification remains unconditional. <!-- @impl: scripts/ci/smoke-openvscode-sidebar-image.mjs::main --> <!-- @manual: Build an image with and without Claude Code and inspect the packaged-image evidence. -->
+2. Images that select Claude Code verify the official IDE extension and bundled executable; images that omit Claude Code verify an empty Claude inventory. <!-- @impl: scripts/ci/smoke-openvscode-sidebar-image.mjs::main --> <!-- @manual: Build an image with and without Claude Code and inspect the packaged-image evidence. -->
 
 **Constraints:**
 
@@ -6796,7 +6796,7 @@ None.
 - Ranking permits whole-token matches and prefixes of at least four characters, weighted by name, purpose, description and rarity. Admission requires score ≥6 plus a name/purpose hit, two matched terms or sufficient rarity; results below 40% of the overall best score are excluded.
 - Refresh metadata before agent start; clear on session start.
 - Without snapshots, skill-only lookup reports unavailable; tool search remains available.
-- Search preserves prompts/messages/active tools; no body reads, directory scans or server connections.
+- Search preserves prompts/messages/active tools and neither scans directories nor connects servers. For [managed learned skills](memory.md#req-mem-047-owner-wide-hermes-skills), it parses eligible canonical documents to refresh metadata but does not return or inject their bodies.
 - Versioned policy reads cap at 1 MiB, failing closed.
 - Matches retain kind/name/description and skill-only filePath; JSON-quote paths.
 - Purposes cap at 100 code points; identities/paths survive the 600-point target.
@@ -8407,7 +8407,7 @@ None.
 **Acceptance Criteria:**
 
 1. Browser IDE dependency installation uses pinned Node 22.21.1. <!-- @impl: Dockerfile::openvscode-agent-sidebar-dependencies --> <!-- @manual: Build the image to execute the version guard before dependency installation. -->
-2. Browser IDE compiler and assembly tooling uses pinned Node 26.15.0. <!-- @impl: Dockerfile::openvscode-agent-sidebar-builder --> <!-- @impl: Dockerfile::openvscode-official-claude-extension --> <!-- @impl: Dockerfile::openvscode-agent-inventories --> <!-- @manual: Build the image to execute all three tooling-stage version guards. -->
+2. Browser IDE compiler and assembly tooling uses pinned Node 26.15.0. <!-- @impl: Dockerfile::openvscode-agent-sidebar-builder --> <!-- @impl: Dockerfile::openvscode-official-claude-extension --> <!-- @impl: Dockerfile::openvscode-agent-inventories --> <!-- @manual: Inspect the compiler and assembly tooling guards; inspect the official Claude tooling guard on an image that selects Claude Code. -->
 3. Emitted Codeflare editor bundles target Node 22. Image construction probes packaged native Pi Chat on Node 22; complete-image smoke repeats that probe on the image’s Node runtime. <!-- @impl: Dockerfile::openvscode-agent-sidebar-builder --> <!-- @impl: scripts/ci/smoke-openvscode-sidebar-image.mjs::verifyPackagedNativeChat --> <!-- @manual: Compare the Node 22 artifact-probe and complete-image smoke receipts for the same image. -->
 
 **Constraints:** Embedded IDE dependency and artifact compatibility remain separate from the tooling host.

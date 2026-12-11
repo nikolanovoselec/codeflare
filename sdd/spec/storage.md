@@ -1139,6 +1139,29 @@ R2 persistence, rclone bisync, quotas, and file browser.
 
 ---
 
+### REQ-STOR-057: Learned skill persistence
+
+**Intent:** Persist an owner's learned skill library under the existing managed-resource policy.
+
+**Applies To:** User
+
+**Acceptance Criteria:**
+
+1. Mutable and Immutable restore and sync canonical learned skill documents in Include and Exclude, independent of workspace synchronization. Transient files are excluded before cleanup. <!-- @impl: entrypoint.sh::HERMES_SKILL_FILTER --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-057: learned Hermes skills follow the managed resource policy) -->
+2. Exclusive skips the learned library on first restore and on upload without deleting remote copies. A later permitted start restores them. <!-- @impl: entrypoint.sh::HERMES_SKILL_FILTER --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (REQ-STOR-057: learned Hermes skills follow the managed resource policy) -->
+
+**Constraints:** Exclusive adds no local editing restriction. Existing bisync conflict handling is lossy for concurrent skill edits; no skill-specific merge or recovery. Governed-resource policy is unchanged.
+
+**Priority:** P1
+
+**Dependencies:** [REQ-STOR-031](#req-stor-031-managed-resource-container-sync)
+
+**Verification:** Automated: [entrypoint-rclone-filters.test.js](../../host/__tests__/entrypoint-rclone-filters.test.js)
+
+**Status:** Implemented
+
+---
+
 ### REQ-STOR-031: Managed-resource container sync
 
 **Intent:** Containers restore policy before generating non-authoritative filters that keep protected mutations out of ordinary bisync.
@@ -1154,7 +1177,6 @@ R2 persistence, rclone bisync, quotas, and file browser.
 5. Mutable transition removes stale local policy and filter state before baseline. <!-- @impl: entrypoint.sh::prepare_managed_resource_filter --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (mutable reset removes stale policy and filter before baseline) -->
 6. Baseline, periodic, manual, recovery, compaction and final bisync use one effective ordered filter policy: verified managed vetoes, applicable recovery vetoes, transient exclusions and mode-specific inclusions, then the selected Include deny or Exclude admission fallback. <!-- @impl: entrypoint.sh::compose_rclone_filters --> <!-- @impl: entrypoint.sh::RCLONE_FILTERS --> <!-- @test: host/__tests__/entrypoint-rclone-filters.test.js (validates canonical exclusive identity and excludes exact paths and roots while preserving adjacent paths) --> <!-- @test: host/__tests__/entrypoint-bisync-behavior.test.js (entrypoint.sh bisync daemon behavior (real) / REQ-STOR-002 (file persistence) / REQ-STOR-004 (initial sync) / REQ-STOR-005 (graceful shutdown final sync) / REQ-SESSION-003 AC3 (entrypoint initial rclone sync) + AC4 (bisync daemon + SIGUSR1) / REQ-SESSION-011 (graceful shutdown with final sync) / REQ-VAULT-006 (shutdown bisync vault writes) / REQ-OPS-010 (graceful container shutdown) / REQ-MEM-004 (memory dirs in bisync filter)) -->
 7. With remote curation active, startup restores declared image-owned runtime companions without replacing release-owned bytes.  <!-- @impl: entrypoint.sh::IMAGE_OWNED_MANAGED_EXTENSION_COMPANIONS --> <!-- @impl: entrypoint.sh::relay_managed_pi_extensions --> <!-- @test: host/__tests__/entrypoint-managed-curation.test.js (REQ-STOR-004 AC3/AC4 / REQ-STOR-031: baseline observes real post-restore Pi settings and managed content) -->
-
 
 **Constraints:**
 

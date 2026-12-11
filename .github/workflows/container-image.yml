@@ -492,9 +492,9 @@ jobs:
         if: steps.reuse.outputs.reused != 'true'
         env:
           IMAGE: ${{ steps.docker-build.outputs.local_ref }}
+          CODING_AGENTS: ${{ steps.hash.outputs.coding_agents }}
         run: |
           set -euo pipefail
-          claude_extension_version=$(jq -r '.version' openvscode/agent-sidebar/official-claude.json)
           pi_extensions=$(docker run --rm --entrypoint /usr/local/bin/code-server "$IMAGE" \
             --extensions-dir /opt/codeflare/openvscode/extensions/pi \
             --list-extensions --show-versions)
@@ -505,10 +505,17 @@ jobs:
             --extensions-dir /opt/codeflare/openvscode/extensions/none \
             --list-extensions --show-versions)
           printf '%s\n' "$pi_extensions" | grep -Fxi 'codeflare.codeflare-agent-sidebar@0.0.0'
-          printf '%s\n' "$claude_extensions" | grep -Fxi "anthropic.claude-code@${claude_extension_version}"
+          if node scripts/ci/coding-agent-selection.mjs has "$CODING_AGENTS" claude-code; then
+            claude_extension_version=$(jq -r '.version' openvscode/agent-sidebar/official-claude.json)
+            claude_inventory="anthropic.claude-code@${claude_extension_version}"
+            printf '%s\n' "$claude_extensions" | grep -Fxi "$claude_inventory"
+          else
+            [ -z "$claude_extensions" ] || { printf '%s\n' "$claude_extensions"; exit 1; }
+            claude_inventory=empty
+          fi
           [ -z "$none_extensions" ] || { printf '%s\n' "$none_extensions"; exit 1; }
           printf 'host_discovery=pi:%s claude:%s none:empty\n' \
-            'codeflare.codeflare-agent-sidebar@0.0.0' "anthropic.claude-code@${claude_extension_version}" \
+            'codeflare.codeflare-agent-sidebar@0.0.0' "$claude_inventory" \
             | tee -a /tmp/browser-ide-image-evidence.txt
 
           started_ms=$(date +%s%3N)
@@ -552,6 +559,7 @@ jobs:
             exit 1
           fi
 
+          if [ "$claude_inventory" = empty ]; then exit 0; fi
           docker rm -f "$container" >/dev/null
           container=$(docker run -d --entrypoint /bin/sh "$IMAGE" -c '
             /opt/codeflare/openvscode/claude/prepare-sidebar-config.sh /tmp/openvscode-claude-smoke-data claude &&
