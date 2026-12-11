@@ -357,12 +357,34 @@ async function run() {
     const beforeNumberedLearned = readFileSync(numberedLearned, 'utf8');
     const beforeNumberedGoverned = readFileSync(numberedGoverned, 'utf8');
     for (const args of [{ action: 'patch', section: 'Procedure' }, { action: 'update' }]) {
-      await f.mutate('skill_manage', { ...args, skill_id: 'global:governed-fixture', content: '# Must not write' }, false);
+      const currentConflict = await f.mutate('skill_manage', { ...args, skill_id: 'global:governed-fixture', content: 'Use the revised procedure.' }, false);
+      assert.match(currentConflict.details.error, /A governed skill has this name/);
       assert.equal(readFileSync(shadowed, 'utf8'), beforeShadowed);
       assert.equal(readFileSync(governedFile, 'utf8'), beforeGoverned);
-      await f.mutate('skill_manage', { ...args, skill_id: 'global:numbered-learned', content: '# Must not write' }, false);
+      const savedConflict = await f.mutate('skill_manage', { ...args, skill_id: 'global:numbered-learned', content: 'Use the revised procedure.' }, false);
+      assert.match(savedConflict.details.error, /A governed skill has this name/);
       assert.equal(readFileSync(numberedLearned, 'utf8'), beforeNumberedLearned);
       assert.equal(readFileSync(numberedGoverned, 'utf8'), beforeNumberedGoverned);
+    }
+    if (scenario === 'skills-web') {
+      await f.mutate('skill_manage', { action: 'delete', skill_id: 'global:numbered-learned' });
+      assert.equal(existsSync(numberedLearned), false);
+      assert.equal(readFileSync(numberedGoverned, 'utf8'), beforeNumberedGoverned);
+    }
+    if (scenario === 'skills-classic') {
+      const aliasFile = join(root, 'alias-fixture/SKILL.md');
+      const alias = f.discoveredSkills().find(skill => skill.name === 'disabled-alias');
+      assert.equal(alias?.filePath, aliasFile);
+      assert.equal(alias?.disableModelInvocation, true);
+      skillCalls = [
+        { name: 'skill_manage', args: { action: 'update', skill_id: 'global:alias-fixture', description: 'Revised procedure.', content: '# Revised' } },
+        { name: 'capability', args: { query: 'skill:alias-fixture' } },
+      ];
+      await promptText(f, 'Revise the original procedure and check lookup.');
+      const [saved, lookup] = requests.at(-1).messages.filter(message => message.role === 'tool').slice(-2).map(text);
+      assert.equal(JSON.parse(saved).success, true, saved);
+      assert.equal(sdk.parseFrontmatter(readFileSync(aliasFile, 'utf8')).frontmatter.name, 'alias-fixture');
+      assert.ok(!lookup.includes(aliasFile), 'revision must not re-admit a previously excluded loaded file under its saved name');
     }
     const saveAndUse = async (args, slug, body) => {
       skillCalls = [

@@ -20,7 +20,7 @@ import {
 
 type ExtensionAPI = ToolActivationPi & {
   registerTool(tool: unknown): void;
-  getCommands?(): readonly { name: string; source: string }[];
+  getCommands?(): readonly { name: string; source: string; sourceInfo?: { path: string } }[];
   on(event: string, handler: (event: unknown, ctx: { isProjectTrusted?(): boolean }) => void): void;
 };
 
@@ -32,10 +32,12 @@ type CapabilityParams = {
 export function capabilityExtension(pi: ExtensionAPI): void {
   let skills: SkillCandidate[] | undefined;
   let loadedNames = new Set<string>();
+  let loadedPaths = new Set<string>();
   const saved = new Map<string, string>();
   pi.on("session_start", () => {
     skills = undefined;
     loadedNames = new Set();
+    loadedPaths = new Set();
     saved.clear();
   });
   pi.on("tool_result", (event) => {
@@ -52,10 +54,16 @@ export function capabilityExtension(pi: ExtensionAPI): void {
   });
   pi.on("before_agent_start", (event, ctx) => {
     const loaded = (event as { systemPromptOptions?: { skills?: readonly LoadedSkill[] } }).systemPromptOptions?.skills;
-    // A name removed from this run's prompt is still reserved by Pi's inventory.
+    // Pi also lists skills excluded from the prompt. Reserve their paths even
+    // when Hermes saves the same file under a different name.
+    const skillCommands = pi.getCommands?.().filter(command => command.source === "skill") ?? [];
     loadedNames = new Set([
       ...(loaded?.map(skill => skill.name) ?? []),
-      ...(pi.getCommands?.().filter(command => command.source === "skill").map(command => command.name.slice("skill:".length)) ?? []),
+      ...skillCommands.map(command => command.name.slice("skill:".length)),
+    ]);
+    loadedPaths = new Set([
+      ...(loaded?.map(skill => skill.filePath) ?? []),
+      ...skillCommands.flatMap(command => command.sourceInfo ? [command.sourceInfo.path] : []),
     ]);
     skills = loaded ? eligibleSkillSnapshot(loaded, ctx.isProjectTrusted?.() === true) : undefined;
   });
@@ -95,7 +103,7 @@ export function capabilityExtension(pi: ExtensionAPI): void {
       }
       const tools = pi.getAllTools();
       const candidates = skills && parseCapabilityQuery(query).kind !== "tool" && tools.some(tool => tool.name === "skill_manage")
-        ? await liveLearnedSkills(skills, loadedNames, saved)
+        ? await liveLearnedSkills(skills, loadedNames, loadedPaths, saved)
         : skills;
       const matches = searchCapabilities({ query, tools, skills: candidates });
       return {
