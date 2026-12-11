@@ -148,14 +148,14 @@ These compatibility anchors resolve dated changelog references to retired review
 
 ### REQ-AGENT-233: Agent image bake exclusions and IDE inventory
 
-**Intent:** Agent image preparation preserves the Codex/Copilot bake exclusions and unconditional official Claude IDE inventory verification.
+**Intent:** Agent image preparation preserves the Codex/Copilot bake exclusions and verifies the selected Claude IDE inventory.
 
 **Applies To:** User
 
 **Acceptance Criteria:**
 
 1. Codex and Copilot skip the V8 compile-cache bake. <!-- @impl: Dockerfile::NODE_COMPILE_CACHE --> <!-- @manual -->
-2. Official Claude IDE inventory verification remains unconditional. <!-- @impl: scripts/ci/smoke-openvscode-sidebar-image.mjs::main --> <!-- @manual: Build an image with and without Claude Code and inspect the packaged-image evidence. -->
+2. Images that select Claude Code verify the official IDE extension and bundled executable; images that omit Claude Code verify an empty Claude inventory. <!-- @impl: scripts/ci/smoke-openvscode-sidebar-image.mjs::main --> <!-- @manual: Build an image with and without Claude Code and inspect the packaged-image evidence. -->
 
 **Constraints:**
 

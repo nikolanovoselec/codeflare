@@ -2271,11 +2271,13 @@ _openvscode_should_launch() {
 # Closed, non-executing IDE-agent classification. TAB_CONFIG continues to own
 # terminal autostart under AD15; this helper only maps an exact tab-1 command to
 # one of three fixed extension inventories. Malformed, duplicate, and ambiguous
-# values fail closed. Only a genuinely absent TAB_CONFIG keeps the legacy Claude
-# default. REQ-IDE-005 AC1.
+# values fail closed. The legacy Claude default requires a Claude-enabled image.
+# REQ-IDE-005 AC1.
 _openvscode_agent_kind() {
+    local claude_kind=none
+    if coding_agent_is_selected claude-code; then claude_kind=claude; fi
     if [ "${TAB_CONFIG+x}" != "x" ]; then
-        printf 'claude'
+        printf '%s' "$claude_kind"
         return 0
     fi
 
@@ -2294,7 +2296,7 @@ _openvscode_agent_kind() {
 
     case "$tab_one_command" in
         pi) printf 'pi' ;;
-        claude|claude\ --dangerously-skip-permissions) printf 'claude' ;;
+        claude|claude\ --dangerously-skip-permissions) printf '%s' "$claude_kind" ;;
         *) printf 'none' ;;
     esac
 }
@@ -2484,7 +2486,7 @@ start_openvscode_supervisor() {
     # helpers available inside the fresh non-interactive setsid bash.
     export OPENVSCODE_GENERATION_PIDFILE="${OPENVSCODE_GENERATION_PIDFILE:-$CODEFLARE_RUNTIME_ROOT/openvscode/generation.pid}"
     export -f walk_kill _process_start_time _process_generation _process_group _openvscode_generation_members _wait_then_kill_pid _wait_then_kill_generation kill_pidfile_subtree
-    export -f _openvscode_should_launch _openvscode_agent_kind _openvscode_extensions_dir _openvscode_seed_extension_layer _openvscode_prepare_agent _openvscode_restore_ui_state _openvscode_capture_ui_state _openvscode_capture_extensions _openvscode_launch_once _openvscode_supervise_loop
+    export -f coding_agent_is_selected _openvscode_should_launch _openvscode_agent_kind _openvscode_extensions_dir _openvscode_seed_extension_layer _openvscode_prepare_agent _openvscode_restore_ui_state _openvscode_capture_ui_state _openvscode_capture_extensions _openvscode_launch_once _openvscode_supervise_loop
     setsid bash -c '_openvscode_supervise_loop' openvscode-supervisor \
         >> $CODEFLARE_RUNTIME_ROOT/openvscode/openvscode.log 2>&1 &
 

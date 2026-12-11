@@ -537,16 +537,14 @@ async function main() {
   // unsupported inventory must still contain no extension or unknown entry.
   await verifyUnsupportedInventory(unsupportedInventory);
 
-  const officialPinPath = join(ROOT, 'official-claude.json');
-  const officialPin = JSON.parse(await readFile(officialPinPath, 'utf8'));
-  assert.equal((await stat(officialPinPath)).uid, 0);
-  assert.equal((await stat(officialPinPath)).mode & 0o222, 0);
+  const { CODING_AGENT_COMMANDS, hasCodingAgent } = await import('file:///opt/codeflare/scripts/coding-agent-selection.mjs');
+  const selection = process.env.CODEFLARE_CODING_AGENTS;
+  const claudeSelected = hasCodingAgent(selection, 'claude-code');
   const piInventory = join(inventoriesRoot, 'pi');
   const claudeInventory = join(inventoriesRoot, 'claude');
   assert.deepEqual(await readdir(piInventory), [EXTENSION_NAME]);
-  assert.deepEqual(await readdir(claudeInventory), ['anthropic.claude-code']);
+  assert.deepEqual(await readdir(claudeInventory), claudeSelected ? ['anthropic.claude-code'] : []);
   const piRoot = join(piInventory, EXTENSION_NAME);
-  const claudeRoot = join(claudeInventory, 'anthropic.claude-code');
   const piManifest = JSON.parse(await readFile(join(piRoot, 'package.json'), 'utf8'));
   assert.equal(piManifest.name, EXTENSION_NAME);
   assert.equal(piManifest.publisher, 'codeflare');
@@ -557,7 +555,6 @@ async function main() {
   assert.deepEqual(piManifest.extensionKind, ['workspace']);
   assert.equal(piManifest.capabilities.untrustedWorkspaces.supported, false);
   await assertImmutable(piRoot);
-  await assertImmutable(claudeRoot);
 
   const piMain = join(piRoot, 'dist', 'extension.cjs');
   const extensionHash = createHash('sha256').update(await readFile(piMain)).digest('hex');
@@ -570,7 +567,16 @@ async function main() {
   ], { encoding: 'utf8', timeout: 30_000 }));
   assert.equal(sidebarRuntime.result, 'SIDEBAR_RUNTIME_SMOKE_OK');
   assert.equal(sidebarRuntime.nativeChat, 'DEFAULT_NATIVE_PI_OK');
-  const officialClaude = verifyOfficialClaudeExtension(claudeRoot, officialPin);
+  let officialClaude = null;
+  if (claudeSelected) {
+    const officialPinPath = join(ROOT, 'official-claude.json');
+    const officialPin = JSON.parse(await readFile(officialPinPath, 'utf8'));
+    assert.equal((await stat(officialPinPath)).uid, 0);
+    assert.equal((await stat(officialPinPath)).mode & 0o222, 0);
+    const claudeRoot = join(claudeInventory, 'anthropic.claude-code');
+    await assertImmutable(claudeRoot);
+    officialClaude = verifyOfficialClaudeExtension(claudeRoot, officialPin);
+  }
 
   const managedModule = await import(pathToFileURL(join(ROOT, 'claude', 'managed-settings.mjs')).href);
   const managedSettings = managedModule.buildManagedSettings();
@@ -585,8 +591,6 @@ async function main() {
   await verifyOpenVscodeSettings();
   await verifyUiStateHelper();
   const userExtensionPersistence = await verifyUserExtensionPersistence(welcomeRoot, piRoot);
-  const { CODING_AGENT_COMMANDS, hasCodingAgent } = await import('file:///opt/codeflare/scripts/coding-agent-selection.mjs');
-  const selection = process.env.CODEFLARE_CODING_AGENTS;
   const agentPackages = await verifySelectedAgentPackages(selection, { hasCodingAgent });
   const agentVersions = await verifySelectedAgentLaunchers(selection, {
     commands: CODING_AGENT_COMMANDS,

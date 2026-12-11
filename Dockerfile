@@ -162,9 +162,13 @@ COPY openvscode/agent-sidebar/media/ /out/welcome/media/
 # package into the image, configured externally at runtime. Never serve the VSIX.
 FROM mirror.gcr.io/library/node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS openvscode-official-claude-extension
 
+ARG CODEFLARE_CODING_AGENTS=claude-code,codex,copilot,antigravity,opencode,pi
+COPY scripts/ci/coding-agent-selection-core.mjs scripts/ci/coding-agent-selection.mjs /tmp/
 COPY openvscode/agent-sidebar/official-claude.json /tmp/official-claude.json
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip && rm -rf /var/lib/apt/lists/*
-RUN node -e 'require("node:assert/strict").equal(process.versions.node, "26.15.0", "Browser IDE artifact tooling requires Node 26.15.0")' && \
+RUN selection="$(node /tmp/coding-agent-selection.mjs resolve "$CODEFLARE_CODING_AGENTS")" && \
+    if ! node /tmp/coding-agent-selection.mjs has "$selection" claude-code; then mkdir /out && exit 0; fi && \
+    apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip && rm -rf /var/lib/apt/lists/* && \
+    node -e 'require("node:assert/strict").equal(process.versions.node, "26.15.0", "Browser IDE artifact tooling requires Node 26.15.0")' && \
     CLAUDE_VSCODE_NAMESPACE="$(node -p 'require("/tmp/official-claude.json").namespace')" && \
     CLAUDE_VSCODE_NAME="$(node -p 'require("/tmp/official-claude.json").name')" && \
     CLAUDE_VSCODE_VERSION="$(node -p 'require("/tmp/official-claude.json").version')" && \
@@ -196,11 +200,9 @@ COPY --from=openvscode-agent-sidebar-builder /out/extension /tmp/codeflare-sideb
 COPY --from=openvscode-official-claude-extension /out /tmp/official-claude-extension
 RUN /usr/local/bin/node -e 'require("node:assert/strict").equal(process.versions.node, "26.15.0", "Browser IDE artifact tooling requires Node 26.15.0")' && \
     /usr/local/bin/node --input-type=module -e \
-      'const { stageSidebarExtension } = await import("file:///tmp/codeflare-sidebar-extension/dist/package-extension.mjs"); await stageSidebarExtension({ sourceDirectory: "/tmp/codeflare-sidebar-extension", claudeSourceDirectory: "/tmp/official-claude-extension", rootDirectory: "/out/openvscode" });' && \
+      'import { existsSync } from "node:fs"; const { stageSidebarExtension } = await import("file:///tmp/codeflare-sidebar-extension/dist/package-extension.mjs"); const claude = "/tmp/official-claude-extension"; await stageSidebarExtension({ sourceDirectory: "/tmp/codeflare-sidebar-extension", claudeSourceDirectory: existsSync(claude + "/package.json") ? claude : undefined, rootDirectory: "/out/openvscode" });' && \
     rm -rf /tmp/codeflare-sidebar-extension /tmp/official-claude-extension && \
     test -f /out/openvscode/extensions/pi/codeflare-agent-sidebar/dist/extension.cjs && \
-    test -f /out/openvscode/extensions/claude/anthropic.claude-code/extension.js && \
-    test -x /out/openvscode/extensions/claude/anthropic.claude-code/resources/native-binary/claude && \
     test -z "$(find /out/openvscode/extensions/none -mindepth 1 -print -quit)" && \
     test -z "$(find /out/openvscode -iname '*.vsix' -print -quit)" && \
     rm -rf /out/openvscode/extensions/claude
@@ -635,9 +637,9 @@ RUN --mount=from=openvscode-official-claude-extension,source=/out,target=/codefl
     chrome-devtools-mcp --help >/dev/null && \
     rm -f /tmp/.cache-bust && \
     npm cache clean --force && \
-    mkdir -p /opt/codeflare/openvscode/extensions/claude && \
-    cp -a /codeflare-claude /opt/codeflare/openvscode/extensions/claude/anthropic.claude-code && \
     if node /opt/codeflare/scripts/coding-agent-selection.mjs has "$CODEFLARE_CODING_AGENTS" claude-code; then \
+      mkdir -p /opt/codeflare/openvscode/extensions/claude && \
+      cp -a /codeflare-claude /opt/codeflare/openvscode/extensions/claude/anthropic.claude-code && \
       node /codeflare-share-claude.mjs /usr/local/bin/claude \
         /opt/codeflare/openvscode/extensions/claude/anthropic.claude-code/resources/native-binary/claude; \
     fi && \

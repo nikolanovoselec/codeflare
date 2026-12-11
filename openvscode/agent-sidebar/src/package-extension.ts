@@ -27,7 +27,7 @@ const OFFICIAL_CLAUDE_EXTENSION = Object.freeze({
 
 export interface StageSidebarExtensionOptions {
   readonly sourceDirectory: string;
-  readonly claudeSourceDirectory: string;
+  readonly claudeSourceDirectory?: string;
   readonly rootDirectory: string;
 }
 
@@ -44,17 +44,20 @@ export async function stageSidebarExtension(
   options: StageSidebarExtensionOptions,
 ): Promise<StagedSidebarExtension> {
   const sourceDirectory = absoluteDirectory(options.sourceDirectory, 'source');
-  const claudeSourceDirectory = absoluteDirectory(options.claudeSourceDirectory, 'official Claude source');
+  const claudeSourceDirectory = options.claudeSourceDirectory === undefined ? undefined
+    : absoluteDirectory(options.claudeSourceDirectory, 'official Claude source');
   const rootDirectory = absoluteDirectory(options.rootDirectory, 'root');
   if (
     !separatePaths(sourceDirectory, rootDirectory) ||
-    !separatePaths(claudeSourceDirectory, rootDirectory) ||
-    !separatePaths(sourceDirectory, claudeSourceDirectory)
+    (claudeSourceDirectory !== undefined && (
+      !separatePaths(claudeSourceDirectory, rootDirectory) ||
+      !separatePaths(sourceDirectory, claudeSourceDirectory)
+    ))
   ) {
     throw new Error('Extension sources and staging root must be separate');
   }
   await validateOwnedSource(sourceDirectory);
-  await validateOfficialClaudeSource(claudeSourceDirectory);
+  if (claudeSourceDirectory !== undefined) await validateOfficialClaudeSource(claudeSourceDirectory);
 
   const stageRoot = join(dirname(rootDirectory), `.${basename(rootDirectory)}.stage-${randomUUID()}`);
   const sharedExtension = join(stageRoot, 'extension');
@@ -76,10 +79,9 @@ export async function stageSidebarExtension(
     });
     await Promise.all(Object.values(inventories).map((directory) => mkdir(directory, { recursive: true, mode: 0o755 })));
     await hardlinkTree(sharedExtension, join(inventories.pi, 'codeflare-agent-sidebar'));
-    await hardlinkTree(
-      claudeSourceDirectory,
-      join(inventories.claude, OFFICIAL_CLAUDE_EXTENSION.directoryName),
-    );
+    if (claudeSourceDirectory !== undefined) {
+      await hardlinkTree(claudeSourceDirectory, join(inventories.claude, OFFICIAL_CLAUDE_EXTENSION.directoryName));
+    }
     await writeFile(
       join(stageRoot, 'official-claude.json'),
       `${JSON.stringify(officialClaude, null, 2)}\n`,
