@@ -230,8 +230,14 @@ export function compoundRestPrCandidate(event: any, sessionCwd: string) {
 }
 
 export function resolveShellInvocationRepo(invocation: ShellInvocation): string | undefined {
-  if (!invocation.certain || hasUnresolvedGitCExpression(invocation.command)) return undefined;
-  return findGitRoot(effectivePath(invocation.command, invocation.cwd));
+  if (!invocation.certain) return undefined;
+  // Handover's isolated push still names its original checkout with a literal -C.
+  const command = invocation.command.replace(
+    /^GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=\/dev\/null GIT_OBJECT_DIRECTORY='\/[\w./ -]+' (?=git -C '\/[\w./ -]+' --git-dir "\$pushGitDir" )/,
+    '',
+  );
+  if (hasUnresolvedGitCExpression(command)) return undefined;
+  return findGitRoot(effectivePath(command, invocation.cwd));
 }
 
 export function rememberActiveRepoFromToolResult(event: any, sessionCwd: string): string | undefined {

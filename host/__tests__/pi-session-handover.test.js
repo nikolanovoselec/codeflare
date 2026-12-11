@@ -10,6 +10,8 @@ import { createPiWebHandoff } from '../src/pi-web-handoff.ts';
 
 const { createHandoverBaseline, decideTranscriptHandover, confirmTranscriptHandover, readCloneHandover, buildImportedTranscript, findLocalHandover, prepareHandoverTarget, snapshotHandoverTarget, resumeAfterNativeTeardown } = await importPiExtension('session-handover');
 const { default: registerCodeflarePi } = await importPiExtension('codeflare-pi');
+const { shellInvocations, resolveShellInvocationRepo } = await importPiExtension('active-repo-memory');
+const { classifyReviewBoundaryCommand } = await importPiExtension('review-helpers');
 
 test('REQ-AGENT-330: a managed first push waits for a committed handover decision', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'pi-handover-push-'));
@@ -175,6 +177,14 @@ exec '${gitBin}' "\${args[@]}"
   rmSync(defaultHook);
   const initial = await admission('git -C project push origin HEAD:main');
   assert.equal(initial.result?.block, undefined);
+  const reviewPush = command => shellInvocations({ toolName: 'bash', input: { command } }, dir)
+    .find(invocation => classifyReviewBoundaryCommand(invocation.command).event === 'push');
+  const managedInvocation = reviewPush(initial.command);
+  assert.ok(managedInvocation);
+  assert.equal(resolveShellInvocationRepo(managedInvocation), repo, 'review resolves the checkout after managed push rewrites the command');
+  const arbitraryWrapper = reviewPush(`UNVERIFIED=1 git -C '${repo}' push origin HEAD:main`);
+  assert.ok(arbitraryWrapper);
+  assert.equal(resolveShellInvocationRepo(arbitraryWrapper), undefined);
   assert.match(initial.command, /--force-with-lease=refs\/heads\/main:/, 'an absent remote ref is an explicit precondition');
   assert.ok(initial.command.includes(git(repo, 'rev-parse', 'HEAD').trim() + ':refs/heads/main'));
   const source = git(repo, 'rev-parse', 'HEAD').trim();
