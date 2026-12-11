@@ -384,6 +384,15 @@ try { accessSync(path, constants.X_OK); }
 catch (error) { process.exit(["EACCES", "ENOENT", "ENOTDIR"].includes(error.code) ? 0 : 2); }
 process.exit(1);`;
 
+function readHandoverDecision(mode: string, readBlob: () => string): boolean | undefined {
+  if (mode !== '100644') return undefined;
+  try {
+    const decision = JSON.parse(readBlob());
+    if (typeof decision?.enabled === 'boolean' && Object.keys(decision).length === 1) return decision.enabled;
+  } catch { /* Invalid or unreadable decisions cannot authorize handover. */ }
+  return undefined;
+}
+
 function matchesPersistedTranscript(repo: string, file: string, blob: string, size: number): boolean {
   if (!Number.isSafeInteger(size) || size < 1 || size > 25_000_000) return false;
   const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -491,12 +500,9 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
         git('check-ref-format', target);
         const head = git('rev-parse', '--verify', `${source}^{commit}`).trim();
         if (!gitOid.test(head)) return dedicated;
-        let handoverEnabled: boolean;
-        try {
-          const decision = JSON.parse(git('show', `${head}:transcript/config.json`));
-          if (typeof decision?.enabled !== 'boolean') throw new Error('invalid decision');
-          handoverEnabled = decision.enabled;
-        } catch {
+        const [decisionMode = ''] = git('ls-tree', head, '--', 'transcript/config.json').split(' ', 1);
+        const handoverEnabled = readHandoverDecision(decisionMode, () => git('show', `${head}:transcript/config.json`));
+        if (handoverEnabled === undefined) {
           return `${handoverWorkflow} Use ask_user_question with No first and commit the repository's decision in transcript/config.json on the outgoing branch. Push consent does not include transcript consent.`;
         }
         // A named remote can have a different push URL, several URLs or
@@ -546,9 +552,8 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
           const path = changes[index + 1];
           if (!row || !path?.startsWith('transcript/') || !gitOid.test(row[2]!)) return dedicated;
           if (row[3] === 'D') continue;
-          if (path === 'transcript/config.json' && row[1] === '100644') {
-            const decision = JSON.parse(git('cat-file', 'blob', row[2]!));
-            if (typeof decision?.enabled === 'boolean' && Object.keys(decision).length === 1) continue;
+          if (path === 'transcript/config.json') {
+            if (readHandoverDecision(row[1]!, () => git('cat-file', 'blob', row[2]!)) !== undefined) continue;
             return 'Managed push refused: outgoing handover policy contains an invalid decision.';
           }
           if (row[1] !== '100644' || (outgoing.has(path) && outgoing.get(path) !== row[2])) {

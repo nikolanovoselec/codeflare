@@ -250,6 +250,25 @@ exec '${gitBin}' "\${args[@]}"
     assert.equal(git(remote, 'show', `refs/heads/main:transcript/${name}`), current.toString());
   }
   assert.deepEqual(JSON.parse(git(remote, 'show', 'refs/heads/main:transcript/config.json')), { enabled: true });
+
+  // Model an invalid decision already on the destination, outside the outgoing range.
+  for (const [branch, policy, mode] of [
+    ['extra-key', '{"enabled":true,"unknown":true}', '-x'],
+    ['wrong-mode', '{"enabled":true}', '+x'],
+  ]) {
+    git(repo, 'checkout', '-b', branch, 'main');
+    writeFileSync(config, policy);
+    git(repo, 'add', `--chmod=${mode}`, '--', 'transcript/config.json');
+    commit('save nonconforming decision');
+    git(repo, 'push', remote, `HEAD:refs/heads/${branch}`);
+    const baseline = git(remote, 'rev-parse', `refs/heads/${branch}`);
+    appendFileSync(active, JSON.stringify({ type: 'message', id: branch }) + '\n');
+    writeFileSync(join(repo, 'transcript', name), readFileSync(active));
+    git(repo, 'add', '--', `transcript/${name}`);
+    commit('stage owned transcript after invalid decision');
+    assert.match((await check(`git push origin HEAD:refs/heads/${branch}`, repo))?.reason ?? '', /ask_user_question/);
+    assert.equal(git(remote, 'rev-parse', `refs/heads/${branch}`), baseline);
+  }
 });
 
 const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
