@@ -458,7 +458,7 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
         return `Create the GitHub repository without --push. ${handoverWorkflow}`;
       }
       if (executable !== "git" || args[0] !== "push") continue;
-      // Admit only literal single-ref pushes, optionally with one exact lease.
+      // Admit only literal single-ref pushes.
       const exactLease = /^--force-with-lease=(refs\/heads\/[\w./-]+):([a-f0-9]{40}|[a-f0-9]{64})$/;
       if (!/^git(?:\s+-C\s+(?:"[\w ./-]+"|'[\w ./-]+'|[\w./-]+))?\s+push(?:[ \t]+(?:[\w./:-]+|--force-with-lease=refs\/heads\/[\w./-]+:[a-f0-9]+))+[ \t]*$/.test(invocation.command)
           || invocations.some(other => other !== invocation && !/^cd (?:-- )?(?:\/|\.\/)[\w./-]*$/.test(other.command))) return dedicated;
@@ -474,7 +474,9 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
       const leases = args.slice(1).map(arg => exactLease.exec(arg)).filter(lease => lease !== null);
       if (leases.length > 1) return dedicated;
       const [lease] = leases;
-      const positional = args.slice(1).filter(arg => !displayOptions.includes(arg) && !exactLease.test(arg));
+      const forceOptions = ['--force', '-f'];
+      const force = args.slice(1).some(arg => forceOptions.includes(arg));
+      const positional = args.slice(1).filter(arg => !displayOptions.includes(arg) && !forceOptions.includes(arg) && !exactLease.test(arg));
       if (positional.includes('--dry-run') || positional.includes('-n')) continue;
       const [remote, refspec] = positional;
       if (positional.length !== 2 || !remote || !/^[\w][\w.-]*$/.test(remote) || !refspec) return dedicated;
@@ -547,11 +549,11 @@ async function managedPushHandoverBlock(event: any, ctx: ExtensionContext): Prom
         if (hasPrePushHook()) return hookRefusal;
         const tip = readTarget();
         if (lease && lease[2] !== tip) return 'Managed push refused: the explicit lease does not match the destination ref.';
-        if (tip && !lease) git('merge-base', '--is-ancestor', tip, head);
+        if (tip && !force && !lease) git('merge-base', '--is-ancestor', tip, head);
         const history = git('log', '--root', '--full-history', '-m', '--raw', '--no-renames', '--no-abbrev',
           '--format=', '-z', head, ...(tip ? [`^${tip}`] : []), '--', 'transcript');
         // A rewind can expose a transcript at the new tip without adding commits.
-        const tipChanges = lease && tip
+        const tipChanges = (force || lease) && tip
           ? git('diff-tree', '-r', '--no-commit-id', '--raw', '--no-renames', '--no-abbrev', '-z', tip, head, '--', 'transcript')
           : '';
         const changes = (history + tipChanges).split('\0').filter(Boolean);

@@ -203,13 +203,14 @@ exec '${gitBin}' "\${args[@]}"
   assert.equal(git(remote, 'rev-parse', 'refs/heads/main').trim(), advancedTip);
   const rewrite = 'git -C project push origin older-policy:refs/heads/main';
   const lease = `--force-with-lease=refs/heads/main:${advancedTip}`;
-  for (const option of ['--force', '--force-with-lease', `--force-with-lease=refs/heads/main:${source}`,
+  for (const option of ['--force-with-lease', `--force-with-lease=refs/heads/main:${source}`,
     `--force-with-lease=refs/heads/other:${advancedTip}`, `${lease} ${lease}`]) {
     assert.equal((await check(`${rewrite} ${option}`))?.block, true);
   }
   assert.equal((await check(`git -C project push ${lease} origin main:refs/heads/main`))?.block, true,
     'an exact lease does not authorize an old transcript blob in rewritten history');
-  const approvedRewrite = await admission(`git -C project push ${lease} origin older-policy:refs/heads/main`);
+  assert.notEqual((await check(`${rewrite} ${lease}`))?.block, true);
+  const approvedRewrite = await admission(`${rewrite} --force`);
   assert.notEqual(approvedRewrite.result?.block, true);
   git(remote, 'update-ref', 'refs/heads/main', source);
   assert.throws(() => run(approvedRewrite.command), /destination ref changed/);
@@ -220,7 +221,7 @@ exec '${gitBin}' "\${args[@]}"
   assert.throws(() => run(approvedRewrite.command), error => error.status !== 0 && /stale info/.test(String(error.stdout)));
   rmSync(lateTip);
   assert.equal(git(remote, 'rev-parse', 'refs/heads/main').trim(), interveningTip);
-  const restore = await admission(`git -C project push --force-with-lease=refs/heads/main:${interveningTip} origin removed-transcript:refs/heads/main`);
+  const restore = await admission('git -C project push --force origin removed-transcript:refs/heads/main');
   assert.equal(restore.result?.block, true, 'rewinding must not restore a removed transcript without authorization');
   assert.equal(git(remote, 'rev-parse', 'refs/heads/main').trim(), interveningTip);
   assert.equal(git(remote, 'ls-tree', '-r', '--name-only', 'refs/heads/main', '--', 'transcript'), 'transcript/config.json\n');
