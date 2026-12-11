@@ -332,13 +332,16 @@ export class CloudflareBrowserInterceptor extends WorkerEntrypoint<Env> {
 
   /** Caller credentials use ordinary egress, never the managed Browser backend exemption. */
   private async forwardCaller(request: Request, keyEmail: boolean, props?: BrowserInterceptorProps, ownerBucket?: string): Promise<Response> {
-    const invalid = this.forwardingError(new URL(request.url), props);
+    const url = new URL(request.url);
+    const invalid = this.forwardingError(url, props);
     if (invalid) return invalid;
     const isWs = request.headers.get('upgrade')?.toLowerCase() === 'websocket';
     const headers = new Headers(request.headers);
     for (const name of [...STRIPPED_REQUEST_HOP_BY_HOP, 'host', 'content-length']) headers.delete(name);
-    // The incoming HTTP hop handles 100 Continue; do not repeat it on inspected fetch.
-    if (props?.strict && headers.get('expect')?.toLowerCase() === '100-continue') headers.delete('expect');
+    // The incoming HTTP hop handles 100 Continue; do not repeat it for inspected asset uploads.
+    if (props?.strict && request.method === 'POST' && url.hostname === 'api.cloudflare.com'
+      && /^\/client\/v4\/accounts\/[a-f0-9]{32}\/workers\/assets\/upload$/.test(url.pathname)
+      && headers.get('expect')?.toLowerCase() === '100-continue') headers.delete('expect');
     if (keyEmail) headers.delete('authorization');
     if (isWs) { headers.set('upgrade', 'websocket'); headers.set('connection', 'Upgrade'); }
     let forward = new Request(request, { headers, redirect: 'manual' });

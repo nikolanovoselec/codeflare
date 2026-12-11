@@ -717,22 +717,24 @@ describe('REQ-AGENT-078/REQ-BROWSER-008: Enterprise caller credential precedence
     const url = `https://api.cloudflare.com/client/v4/accounts/${'a'.repeat(32)}/workers/assets/upload?base64=true`;
     const body = new FormData();
     body.append('asset-hash', new Blob(['c3ludGhldGlj'], { type: 'text/plain' }), 'asset-hash');
-    const response = await interceptor.fetch(new Request(url, {
+    const incoming = new Request(url, {
       method: 'POST', headers: { authorization: 'Bearer fixture-upload-token', expect: '100-continue' }, body,
-    }));
+    });
+    const contentType = incoming.headers.get('content-type');
+    const multipartBytes = new Uint8Array(await incoming.clone().arrayBuffer());
+    const response = await interceptor.fetch(incoming);
     expect(response.status).toBe(201);
     expect(await response.text()).toBe('asset upload complete');
     expect(received.map(request => request.url)).toEqual([url]);
     const request = received[0];
     expect(request.headers.get('authorization')).toBe('Bearer fixture-upload-token');
-    const asset = (await request.formData()).get('asset-hash') as File;
-    expect(asset.type).toBe('text/plain');
-    expect(await asset.text()).toBe('c3ludGhldGlj');
+    expect(request.headers.get('content-type')).toBe(contentType);
+    expect(new Uint8Array(await request.arrayBuffer())).toEqual(multipartBytes);
   });
 
   it.each([false, true])('preserves caller auth refusal without owner/admin replay with strict=%s', async strict => {
     const callerHeaders: Record<string, string>[] = [
-      { authorization: 'Bearer caller-token' },
+      { authorization: 'Bearer caller-token', expect: '100-continue' },
       { 'x-auth-key': 'caller-key', 'x-auth-email': 'caller@example.test' },
     ];
     for (const headers of callerHeaders) {
