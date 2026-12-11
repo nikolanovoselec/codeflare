@@ -55,9 +55,55 @@ const legacyHermesForeground = [
             await factory(load.api /* ordinary extension */);
         }`,
 ];
+// Use Pi's resource loader after a committed managed skill write, without
+// running a second lifecycle or replaying unrelated before_agent_start hooks.
+const refreshHermesSkills = String.raw`
+        if (toolCall.name === "skill_manage" && !isError && result.details?.success === true &&
+            ["create", "patch", "update", "edit"].includes(args?.action)) {
+            const { resolve, join } = process.getBuiltinModule("node:path");
+            const agentDir = resolve(process.env.PI_CODING_AGENT_DIR || join(process.getBuiltinModule("node:os").homedir(), ".pi", "agent"));
+            const extensions = this._resourceLoader.getExtensions().extensions;
+            const owner = extensions.find(ext => ext.resolvedPath === join(agentDir, "extensions", "hermes-memory-runtime.ts") &&
+                ext.tools.get("skill_manage")?.definition === this.getToolDefinition("skill_manage"));
+            const id = result.details.skillId;
+            if (owner && typeof id === "string" && /^global:[a-z0-9][a-z0-9-]{0,63}$/.test(id)) {
+                const root = join(agentDir, "pi-hermes-memory", "skills");
+                const file = join(root, id.slice(7), "SKILL.md");
+                if (result.details.path === file) {
+                    this._resourceLoader.extendResources({ skillPaths: this.buildExtensionResourcePaths([{ path: root, extensionPath: owner.path }]) });
+                    this._rebuildSystemPrompt(this.getActiveToolNames());
+                    const options = this._baseSystemPromptOptions;
+                    const learned = options.skills.find(skill => skill.filePath === file);
+                    if (learned && this._runSystemPromptOptions) {
+                        const skills = this._runSystemPromptOptions.skills;
+                        const previous = skills.findIndex(skill => skill.filePath === file);
+                        if (previous >= 0) this._runSystemPromptOptions.skills = skills.map((skill, i) => i === previous ? learned : skill);
+                        else if (args.action === "create" && !skills.some(skill => skill.name === learned.name)) {
+                            this._runSystemPromptOptions.skills = [...skills, learned];
+                        }
+                    }
+                    // The signed capability extension caches Pi's eligible list in
+                    // this hook. Update only its snapshot, including within a run.
+                    const capability = extensions.find(ext => ext.resolvedPath === join(agentDir, "extensions", "capability.ts") &&
+                        ext.tools.get("capability")?.definition === this.getToolDefinition("capability"));
+                    for (const handler of capability?.handlers.get("before_agent_start") ?? []) {
+                        await handler({ systemPromptOptions: options }, this._extensionRunner.createContext());
+                    }
+                }
+            }
+        }`;
+const sdkSkillRefresh = [
+  'async _afterToolCall({ toolCall, args, result, isError }, parentToolCallId) {\n        const runner',
+  `async _afterToolCall({ toolCall, args, result, isError }, parentToolCallId) {${refreshHermesSkills}\n        const runner`,
+];
+const cliSkillRefresh = [
+  'async _afterToolCall({toolCall,args,result,isError},parentToolCallId){let runner=',
+  `async _afterToolCall({toolCall,args,result,isError},parentToolCallId){${refreshHermesSkills}\n        let runner=`,
+];
 const files = (bundle, needsStartupAbort, originalHashes) => [
   ...(originalHashes['dist/core/extensions/loader.js'] ? [['dist/core/extensions/loader.js', [legacyHermesForeground]]] : []),
-  ...(needsStartupAbort ? [['dist/core/agent-session.js', [abortBeforePrompt, prepareNextTurn]]] : []),
+  ...(needsStartupAbort ? [['dist/core/agent-session.js', [abortBeforePrompt, prepareNextTurn,
+    ...(originalHashes['dist/core/extensions/loader.js'] ? [sdkSkillRefresh] : [])]]] : []),
   ['dist/modes/interactive/components/model-selector.js', [
     [
     'const modelText = isSelected ? theme.fg("accent", item.id) : item.id;',
@@ -80,6 +126,7 @@ const files = (bundle, needsStartupAbort, originalHashes) => [
   ]],
   [bundle, [
     ...(needsStartupAbort ? [bundledAbortBeforePrompt, bundledPrepareNextTurn] : []),
+    ...(originalHashes['dist/core/extensions/loader.js'] ? [cliSkillRefresh] : []),
     ['name=getDistinctModelName({id:item.id,name:item.model.name})',
       'name=item.provider==="codeflare-gateway"?void 0:getDistinctModelName({id:item.id,name:item.model.name})'],
     ['modelText=isSelected?theme.fg("accent",item.id):item.id',

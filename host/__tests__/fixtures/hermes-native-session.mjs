@@ -49,23 +49,27 @@ const native = new Database(':memory:');
 assert.equal(native.prepare('SELECT 6 * 7 AS answer').get().answer, 42);
 native.close();
 const legacySkills = scenario === 'skills-v196' || scenario === 'skills-v197';
-const sdkRoot = legacySkills ? join(home, 'pi-sdk') : join(deps, '@earendil-works/pi-coding-agent');
+const skills = scenario.startsWith('skills-');
+const sdkRoot = skills ? join(home, 'pi-sdk') : join(deps, '@earendil-works/pi-coding-agent');
 const sdk = await import(pathToFileURL(join(sdkRoot, 'dist/index.js')).href);
 sdk.initTheme();
 const { default: stock } = await import(pathToFileURL(join(home, 'stock.mjs')).href);
 const { attachHermesMemoryToForeground } = await importPiExtension('hermes-memory-runtime');
 const registry = {}, errors = [], requests = [], sessions = [], primaryMemoryWrites = [], notifications = [];
 const liveIndex = scenario === 'live-index' || scenario === 'web-live-index';
-const skills = scenario.startsWith('skills-');
 let sequence = 0, reviewSaved = false, correctionSaved = false;
 let contextPhase = 'ordinary', contextReply = 0;
 let childMode = false;
+let skillCalls = [];
 let expectedModel = 'fixture';
 
-function completion(content) {
+function completion(content, toolCall) {
   const chunk = (delta, finish_reason) => ({ id: 'hermes-fixture-completion', object: 'chat.completion.chunk',
     created: 0, model: 'fixture', choices: [{ index: 0, delta, finish_reason }] });
-  return new Response([chunk({ role: 'assistant', content }, null), chunk({}, 'stop')]
+  const response = toolCall ? [chunk({ role: 'assistant', tool_calls: [{ index: 0, id: `skill-fixture-${requests.length}`, type: 'function',
+    function: { name: toolCall.name, arguments: JSON.stringify(toolCall.args) } }] }, null), chunk({}, 'tool_calls')]
+    : [chunk({ role: 'assistant', content }, null), chunk({}, 'stop')];
+  return new Response(response
     .map(value => `data: ${JSON.stringify(value)}\n\n`).join('') + 'data: [DONE]\n\n',
   { headers: { 'Content-Type': 'text/event-stream' } });
 }
@@ -122,6 +126,7 @@ globalThis.fetch = async (input, init) => {
     }
     // The foreground model only emits text. The stock reviewer parses its own
     // separate wire completion and performs all file/SQLite mutations itself.
+    if (skillCalls.length) return completion(null, skillCalls.shift());
     return completion(`Foreground fixture acknowledgement ${++sequence}.`);
   } catch (error) {
     providerFailures.push(error);
@@ -151,10 +156,10 @@ function assertNoSizeWarnings() {
 async function start({ parentSession, context = false, managed = false, web = false,
   sessionCwd = managed ? join(cwd, 'unrelated-clone') : cwd } = {}) {
   let loader, queryResult;
-  const additionalExtensionPaths = managed ? [legacySkills
+  const additionalExtensionPaths = managed ? [skills
     ? join(agentDir, 'extensions/hermes-memory-runtime.ts')
     : join(repo, 'preseed/agents/pi/extensions/hermes-memory-runtime.ts')] : [];
-  if (skills) additionalExtensionPaths.push(join(repo, 'preseed/agents/pi/extensions/capability.ts'));
+  if (skills) additionalExtensionPaths.push(join(agentDir, 'extensions/capability.ts'));
   if (context) {
     const compactRoot = join(deps, 'pi-smart-compact');
     const compact = JSON.parse(readFileSync(join(compactRoot, 'package.json'), 'utf8'));
@@ -302,7 +307,7 @@ async function run() {
       assert.deepEqual(helper.session.getAllTools().map(tool => tool.name)
         .filter(name => /^(?:skill_manage$|memory_|session_search$)/.test(name)), [], 'helpers have no Hermes skill or fact tools');
     }
-    const f = await start({ managed: true, web, ...(web && !legacySkills ? { sessionCwd: cwd } : {}) });
+    const f = await start({ managed: true, web, ...(!legacySkills ? { sessionCwd: join(cwd, web ? 'web-repo' : 'classic-repo') } : {}) });
     assert.ok(f.session.getActiveToolNames().includes('skill_manage'), 'managed foreground exposes native skill management');
     const tool = f.session.getAllTools().find(tool => tool.name === 'skill_manage');
     assert.match(tool.parameters.properties.scope.description, /Both .*global.*project.*owner-wide library/);
@@ -311,7 +316,7 @@ async function run() {
     if (legacySkills) {
       const workspace = await f.search({ target: 'project', query: facts.workspace.split(' ')[0] });
       assert.ok(workspace.details.output.includes(facts.workspace), 'foreground retains the admitted workspace from another checkout');
-      const unrelated = await f.search({ target: 'project', query: facts.excluded.split(' ')[0] });
+      const unrelated = await f.search({ query: facts.excluded.split(' ')[0] });
       assert.equal(unrelated.details.count, 0, 'unrelated checkout facts stay out of the foreground workspace');
     }
     const root = join(agentDir, 'pi-hermes-memory/skills');
@@ -337,6 +342,28 @@ async function run() {
       }
     };
     await verifyDiscovery('startup');
+    const saveAndUse = async (args, slug, body) => {
+      skillCalls = [
+        { name: 'skill_manage', args },
+        { name: 'capability', args: { query: `skill:${slug}` } },
+      ];
+      await promptText(f, 'Save and find the procedure in this run.');
+      assert.deepEqual(skillCalls, []);
+      const file = join(root, slug, 'SKILL.md');
+      const results = requests.at(-1).messages.filter(message => message.role === 'tool').slice(-2);
+      const saved = JSON.parse(text(results[0]));
+      assert.equal(saved.success, true);
+      assert.equal(saved.path, file);
+      assert.equal(saved.skillId, `global:${slug}`);
+      assert.equal(saved.scope, 'global');
+      assert.ok(text(results[1]).includes(`Next: read(${JSON.stringify(file)})`), 'capability finds the saved skill in the same model run');
+      if (args.description) assert.ok(text(results[1]).includes(args.description), 'capability sees the current description');
+      assert.deepEqual(f.discoveredSkills().filter(item => item.name === slug).map(item => item.filePath), [file]);
+      await promptText(f, `/skill:${slug}`);
+      const invoked = text(requests.at(-1).messages.findLast(message => message.role === 'user'));
+      assert.ok(invoked.includes(`<skill name="${slug}"`));
+      assert.ok(invoked.includes(body), 'native skill command uses the current body without a reload');
+    };
     for (const [scope, slug, description] of web ? [
       ['global', 'cedar-inventory', 'Verify the cedar inventory.'],
       ['project', 'marble-survey', 'Review the marble survey.'],
@@ -344,11 +371,10 @@ async function run() {
       ['global', 'cobalt-notes', 'Read the cobalt notes.'],
       ['project', 'amber-checklist', 'Review the amber checklist.'],
     ]) {
-      const created = await f.mutate('skill_manage', { action: 'create', name: slug, description, scope, content: '# New procedure' });
+      await f.mutate('skill_manage', { action: 'create', name: 'reserved-governed', description, scope, content: '# Must not save' }, false);
+      assert.equal(existsSync(join(root, 'reserved-governed/SKILL.md')), false);
+      await saveAndUse({ action: 'create', name: slug, description, scope, content: '# New procedure' }, slug, '# New procedure');
       const file = join(root, slug, 'SKILL.md');
-      assert.equal(created.details.skillId, `global:${slug}`);
-      assert.equal(created.details.scope, 'global');
-      assert.match(readFileSync(file, 'utf8'), /# New procedure/);
       expected.set(slug, file);
     }
     if (scenario === 'skills-web') {
@@ -356,12 +382,12 @@ async function run() {
         await f.mutate('skill_manage', { action: 'patch', skill_id: `global:${slug}`, section: 'Verification', content: 'Verified in another checkout.' });
         assert.match(readFileSync(expected.get(slug), 'utf8'), /Verified in another checkout/);
       }
+      await saveAndUse({ action: 'update', skill_id: 'global:cobalt-notes', content: '# Updated in another repository' }, 'cobalt-notes', '# Updated in another repository');
     }
     const surface = web ? 'Pi Web' : 'Classic Pi';
-    await f.mutate('skill_manage', { action: 'patch', skill_id: id, section: 'Procedure', content: `Patched in ${surface}.` });
-    assert.ok(readFileSync(path, 'utf8').includes(`Patched in ${surface}.`));
-    await f.mutate('skill_manage', { action: 'update', skill_id: id, content: `# Updated in ${surface}` });
-    assert.ok(readFileSync(path, 'utf8').includes(`# Updated in ${surface}`));
+    await saveAndUse({ action: 'patch', skill_id: id, section: 'Procedure', content: `Patched in ${surface}.` }, name, `Patched in ${surface}.`);
+    await saveAndUse({ action: 'update', skill_id: id, description: `Ledger procedure updated in ${surface}.`, content: `# Updated in ${surface}` }, name, `# Updated in ${surface}`);
+    assert.equal(f.discoveredSkills().find(skill => skill.name === name).description, `Ledger procedure updated in ${surface}.`);
     await f.session.reload();
     await verifyDiscovery('reload');
     assert.equal(existsSync(join(workspaceMemoryDir, 'skills', name, 'SKILL.md')), false);

@@ -119,10 +119,20 @@ async function fixture(t) {
     if (layout) {
       const signed = layout === 'v196' ? 'legacy' : layout;
       put(join(agent, 'extensions', adapter), readFileSync(join(repo, `host/__fixtures__/pi-hermes-curation-${signed}.ts.txt`)));
-      put(join(agent, 'extensions/memory-vault-helpers.ts'), readFileSync(join(warmExtensions, 'memory-vault-helpers.ts')));
+    }
+    const skills = scenario.startsWith('skills-');
+    if (skills) {
       const privateSdk = join(home, 'pi-sdk');
       cpSync(join(deps, '@earendil-works/pi-coding-agent'), privateSdk, { recursive: true });
       await child(process.execPath, [join(repo, 'scripts/patch-pi-native-model-display.mjs'), privateSdk]);
+      for (const name of ['memory-vault-helpers.ts', 'capability.ts', 'capability-helpers.ts']) {
+        put(join(agent, 'extensions', name), readFileSync(join(warmExtensions, name)));
+      }
+      if (!layout && scenario === 'skills-classic') {
+        for (const folder of ['classic-repo', 'web-repo']) {
+          await child('git', ['init', '--quiet', join(home, 'workspace', folder)]);
+        }
+      }
     }
     const persistence = layout ? 'legacy' : 'new';
     await child('bash', ['-c', `${prepare}\nconfigure_pi_hermes_memory`], { env: {
@@ -137,7 +147,7 @@ async function fixture(t) {
     // Accelerate review and disable shutdown/compact flush in this fixture only.
     const configPath = join(agent, 'hermes-memory-config.json');
     const managed = JSON.parse(readFileSync(configPath, 'utf8'));
-    put(configPath, JSON.stringify({ ...managed, nudgeInterval: 3, flushOnCompact: false, flushOnShutdown: false }));
+    put(configPath, JSON.stringify({ ...managed, nudgeInterval: 3, flushOnCompact: false, flushOnShutdown: false, ...(skills ? { reviewEnabled: false, correctionDetection: false } : {}) }));
     // An allowlisted child environment cannot inherit real provider credentials,
     // preload hooks, live Pi settings, or a production HOME.
     const stdout = await child(process.execPath, [worker, scenario, home, repo], { cwd: join(home, 'workspace'), env: {
@@ -210,12 +220,13 @@ test('REQ-MEM-035: managed default adapter loads the prepared Hermes TypeScript 
 function seedSkillDiscovery(f) {
   const root = join(f.agent, 'pi-hermes-memory/skills');
   put(join(f.agent, 'skills/governed-fixture/SKILL.md'), '---\nname: governed-fixture\ndescription: Governed procedure\n---\n# Governed\n');
+  put(join(f.agent, 'skills/reserved-governed/SKILL.md'), '---\nname: reserved-governed\ndescription: Reserved governed procedure\n---\n# Reserved\n');
   put(join(root, 'governed-fixture/SKILL.md'), '---\nname: governed-fixture\ndescription: Old learned procedure\n---\n# Duplicate\n');
   put(join(root, 'calibration-ledger/SKILL.md'), '---\nname: calibration-ledger\ndescription: Verify the calibration ledger.\n---\n## Procedure\nCheck the ledger.\n');
   return root;
 }
 
-test('REQ-MEM-047: Classic and bound Pi Web discover and improve owner-wide skills across directories',
+test('REQ-MEM-047: Classic and bound Pi Web discover and improve owner-wide skills across repositories',
   { timeout: 120000 }, async t => {
     const f = await fixture(t);
     const root = seedSkillDiscovery(f);
@@ -225,6 +236,7 @@ test('REQ-MEM-047: Classic and bound Pi Web discover and improve owner-wide skil
     assert.match(readFileSync(join(root, 'calibration-ledger/SKILL.md'), 'utf8'), /Updated in Classic Pi/);
     assert.equal((await f.run('skills-web')).verified, true);
     assert.match(readFileSync(join(root, 'calibration-ledger/SKILL.md'), 'utf8'), /Updated in Pi Web/);
+    assert.match(readFileSync(join(root, 'cobalt-notes/SKILL.md'), 'utf8'), /Updated in another repository/);
     assert.equal(readFileSync(legacy, 'utf8'), '# Keep this pilot file local\n');
     assert.equal(existsSync(join(root, 'legacy-pilot/SKILL.md')), false);
     assert.match(readFileSync(join(f.agent, 'skills/governed-fixture/SKILL.md'), 'utf8'), /# Governed/);
