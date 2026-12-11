@@ -1738,7 +1738,7 @@ Use authorized disposable repositories and synthetic Advanced Pi root transcript
 
 In a separate fresh repository, explicitly ask the agent to make the managed direct push before a decision exists. Verify it is stopped and then follows the same No-first prompt, commits No, and only then sends the code. Verify a later push reuses No. Local admission and local Git tests do not qualify either live prompt.
 
-Test the repository decision with Yes and No in separate fixtures. Verify the native first prompt names the GitHub repository and explains automatic inclusion on authorized pushes. A cloned or retargeted enabled Git file must not authorize upload without matching local opt-in. The decision is committed once, repeat pushes do not repeat the preference question, and one-time inclusion leaves the disabled setting unchanged. A lineage-bearing child is refused by stock trim and is not published.
+Test the repository decision with Yes and No in separate fixtures. Verify the first prompt explains automatic transcript inclusion on authorized pushes when enabled. The decision is committed once, repeat pushes do not repeat the preference question, and one-time inclusion leaves the disabled setting unchanged. A lineage-bearing child is refused by stock trim and is not published.
 
 With handover enabled and code already current, ask for a push of a changed native transcript. Verify a transcript-only commit is published without an upload prompt. Repeat with another update and compare each published blob with the staged original-name file.
 
