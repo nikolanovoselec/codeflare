@@ -35,7 +35,7 @@ function extractAdvisorGuidanceMerge() {
   return extractHeredoc(`node - "$advisor_config" <<'NODE'`, 'advisor guidance merge');
 }
 
-function runHeredoc(body, filename, initialJson, times = 1, reviewAssets = false, sessionMode = 'default') {
+function runHeredoc(body, filename, initialJson, times = 1, reviewAssets = false, sessionMode = 'default', hermesPersistence = '') {
   const dir = mkdtempSync(join(tmpdir(), 'pi-pkgs-'));
   const scriptPath = join(dir, 'script.cjs'); // .cjs: the program uses require()/argv
   const jsonPath = join(dir, filename);
@@ -52,7 +52,7 @@ function runHeredoc(body, filename, initialJson, times = 1, reviewAssets = false
       rmSync(join(dir, 'extensions', 'operator-review-remote.ts'));
     }
     const result = spawnSync('node', [scriptPath, jsonPath], {
-      encoding: 'utf-8', env: { ...process.env, SESSION_MODE: sessionMode },
+      encoding: 'utf-8', env: { ...process.env, SESSION_MODE: sessionMode, CODEFLARE_HERMES_PERSISTENCE: hermesPersistence },
     });
     if (result.status !== 0) throw new Error(`heredoc exited ${result.status}: ${result.stderr}`);
   }
@@ -223,6 +223,16 @@ describe('REQ-MEM-035 AC1: stock Hermes package delivery', () => {
     for (const key of Object.keys(original).filter(key => !['extensions', 'packages'].includes(key))) {
       assert.deepEqual(settings[key], original[key], key);
     }
+  });
+
+  it('REQ-MEM-047: selects only the managed foreground bridge in a legacy session', () => {
+    let adapter;
+    const settings = runHeredoc(extractAssembly(), 'settings.json', agentDir => {
+      adapter = join(agentDir, 'extensions/hermes-memory-runtime.ts');
+      return JSON.stringify({ extensions: ['owner-extension.ts'] });
+    }, 2, false, 'advanced', 'legacy');
+    assert.deepEqual(settings.extensions, ['owner-extension.ts', '-builtin:mcp', `-${adapter}`,
+      '/opt/codeflare/pi-web/hermes-legacy-foreground.ts']);
   });
 
   it('REQ-MEM-035: Advanced Hermes exclusion migration is idempotent across repeated startups', () => {

@@ -50,7 +50,7 @@ assert.equal(native.prepare('SELECT 6 * 7 AS answer').get().answer, 42);
 native.close();
 const legacySkills = scenario === 'skills-v196' || scenario === 'skills-v197';
 const skills = scenario.startsWith('skills-');
-const sdkRoot = skills ? join(home, 'pi-sdk') : join(deps, '@earendil-works/pi-coding-agent');
+const sdkRoot = join(deps, '@earendil-works/pi-coding-agent');
 const sdk = await import(pathToFileURL(join(sdkRoot, 'dist/index.js')).href);
 sdk.initTheme();
 const { default: stock } = await import(pathToFileURL(join(home, 'stock.mjs')).href);
@@ -156,8 +156,9 @@ function assertNoSizeWarnings() {
 async function start({ parentSession, context = false, managed = false, web = false,
   sessionCwd = managed ? join(cwd, 'unrelated-clone') : cwd } = {}) {
   let loader, queryResult;
-  const additionalExtensionPaths = managed ? [skills
-    ? join(agentDir, 'extensions/hermes-memory-runtime.ts')
+  const additionalExtensionPaths = managed ? [legacySkills
+    ? join(repo, 'image/pi-web/hermes-legacy-foreground.ts')
+    : skills ? join(agentDir, 'extensions/hermes-memory-runtime.ts')
     : join(repo, 'preseed/agents/pi/extensions/hermes-memory-runtime.ts')] : [];
   if (skills) additionalExtensionPaths.push(join(agentDir, 'extensions/capability.ts'));
   if (context) {
@@ -224,7 +225,8 @@ async function start({ parentSession, context = false, managed = false, web = fa
   const sessionManager = liveIndex
     ? sdk.SessionManager.create(sessionCwd, join(agentDir, 'sessions/fixture'))
     : sdk.SessionManager.inMemory(sessionCwd, parentSession ? { parentSession } : undefined);
-  const create = async () => ({ ...await sdk.createAgentSessionFromServices({ services, model, sessionManager, noTools: 'builtin' }), services });
+  const create = async () => ({ ...await sdk.createAgentSessionFromServices({ services, model, sessionManager, noTools: 'builtin',
+    ...(skills ? { customTools: [sdk.createReadToolDefinition(sessionCwd)] } : {}) }), services });
   const runtime = web ? await sdk.createAgentSessionRuntime(create, { cwd: sessionCwd, agentDir, sessionManager }) : undefined;
   const session = runtime?.session ?? (await create()).session;
   sessions.push(session);
@@ -342,15 +344,25 @@ async function run() {
       }
     };
     await verifyDiscovery('startup');
+    const shadowed = join(root, 'governed-fixture/SKILL.md');
+    const beforeShadowed = readFileSync(shadowed, 'utf8');
+    const governedFile = expected.get('governed-fixture');
+    const beforeGoverned = readFileSync(governedFile, 'utf8');
+    for (const args of [{ action: 'patch', section: 'Procedure' }, { action: 'update' }]) {
+      await f.mutate('skill_manage', { ...args, skill_id: 'global:governed-fixture', content: '# Must not write' }, false);
+      assert.equal(readFileSync(shadowed, 'utf8'), beforeShadowed);
+      assert.equal(readFileSync(governedFile, 'utf8'), beforeGoverned);
+    }
     const saveAndUse = async (args, slug, body) => {
       skillCalls = [
         { name: 'skill_manage', args },
         { name: 'capability', args: { query: `skill:${slug}` } },
+        { name: 'read', args: { path: join(root, slug, 'SKILL.md') } },
       ];
       await promptText(f, 'Save and find the procedure in this run.');
       assert.deepEqual(skillCalls, []);
       const file = join(root, slug, 'SKILL.md');
-      const results = requests.at(-1).messages.filter(message => message.role === 'tool').slice(-2);
+      const results = requests.at(-1).messages.filter(message => message.role === 'tool').slice(-3);
       const saved = JSON.parse(text(results[0]));
       assert.equal(saved.success, true);
       assert.equal(saved.path, file);
@@ -358,11 +370,7 @@ async function run() {
       assert.equal(saved.scope, 'global');
       assert.ok(text(results[1]).includes(`Next: read(${JSON.stringify(file)})`), 'capability finds the saved skill in the same model run');
       if (args.description) assert.ok(text(results[1]).includes(args.description), 'capability sees the current description');
-      assert.deepEqual(f.discoveredSkills().filter(item => item.name === slug).map(item => item.filePath), [file]);
-      await promptText(f, `/skill:${slug}`);
-      const invoked = text(requests.at(-1).messages.findLast(message => message.role === 'user'));
-      assert.ok(invoked.includes(`<skill name="${slug}"`));
-      assert.ok(invoked.includes(body), 'native skill command uses the current body without a reload');
+      assert.ok(text(results[2]).includes(body), 'the next read uses the current skill body without a reload');
     };
     for (const [scope, slug, description] of web ? [
       ['global', 'cedar-inventory', 'Verify the cedar inventory.'],
@@ -387,7 +395,6 @@ async function run() {
     const surface = web ? 'Pi Web' : 'Classic Pi';
     await saveAndUse({ action: 'patch', skill_id: id, section: 'Procedure', content: `Patched in ${surface}.` }, name, `Patched in ${surface}.`);
     await saveAndUse({ action: 'update', skill_id: id, description: `Ledger procedure updated in ${surface}.`, content: `# Updated in ${surface}` }, name, `# Updated in ${surface}`);
-    assert.equal(f.discoveredSkills().find(skill => skill.name === name).description, `Ledger procedure updated in ${surface}.`);
     await f.session.reload();
     await verifyDiscovery('reload');
     assert.equal(existsSync(join(workspaceMemoryDir, 'skills', name, 'SKILL.md')), false);

@@ -16,6 +16,7 @@ const reviewed = {
   'src/store/sqlite-memory-store.ts': 'bb8ebc23e6f415b9a9ab46c8efce13e7d259c95d664f5f95bef54d5ce2832476',
   'src/tools/skill-tool.ts': '7c7fe5ca6ef9d1ee2d097a4e300bb1cea7f776e2330495d2dfd9bc91d1f36cf6',
   'src/constants.ts': '1eb169eedab4b0c5dec6729b85f3c6b02fe1d7fa441b3588849eca7ed83d07d1',
+  'src/store/skill-store.ts': 'b2be395196a748f0ff058efc7ed358f2d4b5944dc175c9bfbf7f618814071232',
 };
 const files = {};
 for (const [file, hash] of Object.entries(reviewed)) {
@@ -149,6 +150,14 @@ skillGuidance = change(skillGuidance, "When creating a skill, scope is required:
 skillGuidance = change(skillGuidance, `- 'global': transferable procedures that can be reused across repositories. Written to ~/.pi/agent/pi-hermes-memory/skills/<slug>/SKILL.md, this extension's own directory, kept separate from skills the user installed themselves. Pi also loads its own ~/.pi/agent/skills/ first, so a name already used there is rejected rather than silently shadowed.
 - 'project': procedures tied to this repo's paths, scripts, architecture, deploy flow, or conventions. Written to ~/.pi/agent/projects-memory/<project>/skills/<slug>/SKILL.md.`,
   `- 'global' and 'project': both write to ~/.pi/agent/pi-hermes-memory/skills/<slug>/SKILL.md, shared by the same bucket owner's sessions across repositories when policy permits. Pi's governed skills take precedence; a name already used there is rejected. Describe repository applicability in the skill's description.`);
+const shadowGuard = `    if (await this.findShadowingPiGlobalSkill(doc.name)) {
+      return { success: false, error: "A governed skill has this name; the learned copy was not changed." };
+    }
+
+`;
+const skillStore = change(change(files['src/store/skill-store.ts'],
+  '    const sectionHeader = `## ${sectionName}`;', `${shadowGuard}    const sectionHeader = \`## \${sectionName}\`;`),
+  '    const newDescription = description || doc.description;', `${shadowGuard}    const newDescription = description || doc.description;`);
 const parser = change(files['src/store/session-parser.ts'],
   "  const content = readUtf8WithoutBom(filePath);\n  const lines = content.split('\\n').filter(line => line.trim());",
   "  return parseSessionText(readUtf8WithoutBom(filePath));\n}\n\nexport function parseSessionText(content: string): ParsedSession | null {\n  const lines = stripLeadingBom(content).split('\\n').filter(line => line.trim());");
@@ -206,4 +215,5 @@ writeFileSync(join(pkg, 'src/store/session-search.ts'), search);
 writeFileSync(join(pkg, 'src/store/sqlite-memory-store.ts'), memoryStore);
 writeFileSync(join(pkg, 'src/tools/skill-tool.ts'), skillTool);
 writeFileSync(join(pkg, 'src/constants.ts'), skillGuidance);
+writeFileSync(join(pkg, 'src/store/skill-store.ts'), skillStore);
 console.log('Prepared Hermes live transcript index worker and owner-wide skills (0.11.0)');

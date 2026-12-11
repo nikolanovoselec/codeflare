@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -122,9 +122,6 @@ async function fixture(t) {
     }
     const skills = scenario.startsWith('skills-');
     if (skills) {
-      const privateSdk = join(home, 'pi-sdk');
-      cpSync(join(deps, '@earendil-works/pi-coding-agent'), privateSdk, { recursive: true });
-      await child(process.execPath, [join(repo, 'scripts/patch-pi-native-model-display.mjs'), privateSdk]);
       for (const name of ['memory-vault-helpers.ts', 'capability.ts', 'capability-helpers.ts']) {
         put(join(agent, 'extensions', name), readFileSync(join(warmExtensions, name)));
       }

@@ -4204,13 +4204,16 @@ const nativeMcpPaths = new Set(['builtin:mcp', '+builtin:mcp', '-builtin:mcp']);
 // Advanced now needs its replacement lifecycle owner; never clear other selectors.
 const obsoleteHermesExclusion = process.env.SESSION_MODE === 'advanced'
   ? `-${require('path').join(reviewDir, 'hermes-memory-runtime.ts')}` : undefined;
+const legacyHermesBridge = '/opt/codeflare/pi-web/hermes-legacy-foreground.ts';
+const legacyHermes = obsoleteHermesExclusion && process.env.CODEFLARE_HERMES_PERSISTENCE === 'legacy'
+  ? [obsoleteHermesExclusion, legacyHermesBridge] : [];
 const extensions = Array.isArray(settings.extensions)
   ? settings.extensions.filter(item => !managedReviewPaths.includes(item) && !nativeMcpPaths.has(item)
-    && item !== obsoleteHermesExclusion
+    && item !== obsoleteHermesExclusion && item !== legacyHermesBridge
     && !(typeof item === 'string' && managedMcpIdentity(item.replace(/^[+!-]/, '')))) : [];
 try {
   fs.writeFileSync(path, JSON.stringify({ tuiMode: 'regular', ...settings, quietStartup: 'header', packages: [...byName.values()],
-    extensions: [...extensions, '-builtin:mcp', ...reviewExclusions] }, null, 2) + '\n', { flag: settingsMissing ? 'wx' : 'w' });
+    extensions: [...extensions, '-builtin:mcp', ...reviewExclusions, ...legacyHermes] }, null, 2) + '\n', { flag: settingsMissing ? 'wx' : 'w' });
 } catch { process.exit(1); }
 NODE
 }

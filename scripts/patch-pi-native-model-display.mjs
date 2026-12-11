@@ -26,84 +26,8 @@ const bundledPrepareNextTurn = [
   'messages.push(...this._pendingNextTurnMessages),this._pendingNextTurnMessages=[];',
   '/* queued nextTurn messages are consumed at accepted startup */',
 ];
-// The signed legacy Hermes adapters claim ownership in their factory. In Pi
-// Web, defer only those exact adapters until the foreground conversation binds.
-const legacyHermesForeground = [
-  '        await factory(load.api);',
-  `        const legacyHermes = process.env.CODEFLARE_PI_WEB_DAEMON === "1" &&
-            process.env.CODEFLARE_HERMES_PERSISTENCE === "legacy" &&
-            resolvedPath === path.join(getAgentDir(), "extensions", "hermes-memory-runtime.ts") &&
-            ["022e0ccae29f5235e4931829802e5656432111efe83f4c0c07b2cf22f1ca6a75",
-                "d6e0420a7a73120a48a457f38bce4a941a4c658fb7799ed89f8785f875735395"]
-                .includes(process.getBuiltinModule("node:crypto").createHash("sha256").update(fs.readFileSync(resolvedPath)).digest("hex"));
-        if (legacyHermes) {
-            const stop = load.api.on("session_start", async (event, ctx) => {
-                const parent = ctx.sessionManager?.getHeader?.()?.parentSession;
-                if (ctx.mode !== "rpc" || (typeof parent === "string" && parent.length > 0)) return;
-                stop();
-                const startHandlers = [];
-                let binding = true;
-                await factory({ ...load.api, on(name, handler) {
-                    if (binding && name === "session_start") startHandlers.push(handler);
-                    return load.api.on(name, handler);
-                } });
-                binding = false;
-                // The runner snapshots handlers at dispatch. Run the new startup handlers once.
-                for (const handler of startHandlers) await handler(event, ctx);
-            });
-        } else {
-            await factory(load.api /* ordinary extension */);
-        }`,
-];
-// Use Pi's resource loader after a committed managed skill write, without
-// running a second lifecycle or replaying unrelated before_agent_start hooks.
-const refreshHermesSkills = String.raw`
-        if (toolCall.name === "skill_manage" && !isError && result.details?.success === true &&
-            ["create", "patch", "update", "edit"].includes(args?.action)) {
-            const { resolve, join } = process.getBuiltinModule("node:path");
-            const agentDir = resolve(process.env.PI_CODING_AGENT_DIR || join(process.getBuiltinModule("node:os").homedir(), ".pi", "agent"));
-            const extensions = this._resourceLoader.getExtensions().extensions;
-            const owner = extensions.find(ext => ext.resolvedPath === join(agentDir, "extensions", "hermes-memory-runtime.ts") &&
-                ext.tools.get("skill_manage")?.definition === this.getToolDefinition("skill_manage"));
-            const id = result.details.skillId;
-            if (owner && typeof id === "string" && /^global:[a-z0-9][a-z0-9-]{0,63}$/.test(id)) {
-                const root = join(agentDir, "pi-hermes-memory", "skills");
-                const file = join(root, id.slice(7), "SKILL.md");
-                if (result.details.path === file) {
-                    this._resourceLoader.extendResources({ skillPaths: this.buildExtensionResourcePaths([{ path: root, extensionPath: owner.path }]) });
-                    this._rebuildSystemPrompt(this.getActiveToolNames());
-                    const options = this._baseSystemPromptOptions;
-                    const learned = options.skills.find(skill => skill.filePath === file);
-                    if (learned && this._runSystemPromptOptions) {
-                        const skills = this._runSystemPromptOptions.skills;
-                        const previous = skills.findIndex(skill => skill.filePath === file);
-                        if (previous >= 0) this._runSystemPromptOptions.skills = skills.map((skill, i) => i === previous ? learned : skill);
-                        else if (args.action === "create" && !skills.some(skill => skill.name === learned.name)) {
-                            this._runSystemPromptOptions.skills = [...skills, learned];
-                        }
-                    }
-                    // The signed capability extension caches Pi's eligible list in
-                    // this hook. Update only its snapshot, including within a run.
-                    const capability = extensions.find(ext => ext.resolvedPath === join(agentDir, "extensions", "capability.ts") &&
-                        ext.tools.get("capability")?.definition === this.getToolDefinition("capability"));
-                    for (const handler of capability?.handlers.get("before_agent_start") ?? []) {
-                        await handler({ systemPromptOptions: options }, this._extensionRunner.createContext());
-                    }
-                }
-            }
-        }`;
-const sdkSkillRefresh = [
-  'async _afterToolCall({ toolCall, args, result, isError }, parentToolCallId) {\n        const runner',
-  `async _afterToolCall({ toolCall, args, result, isError }, parentToolCallId) {${refreshHermesSkills}\n        const runner`,
-];
-const cliSkillRefresh = [
-  'async _afterToolCall({toolCall,args,result,isError},parentToolCallId){let runner=',
-  `async _afterToolCall({toolCall,args,result,isError},parentToolCallId){${refreshHermesSkills}\n        let runner=`,
-];
-const files = (bundle, needsStartupAbort, originalHashes) => [
-  ...(originalHashes['dist/core/extensions/loader.js'] ? [['dist/core/extensions/loader.js', [legacyHermesForeground]]] : []),
-  ...(needsStartupAbort ? [['dist/core/agent-session.js', [abortBeforePrompt, prepareNextTurn,
-    ...(originalHashes['dist/core/extensions/loader.js'] ? [sdkSkillRefresh] : [])]]] : []),
+const files = (bundle, needsStartupAbort) => [
+  ...(needsStartupAbort ? [['dist/core/agent-session.js', [abortBeforePrompt, prepareNextTurn]]] : []),
   ['dist/modes/interactive/components/model-selector.js', [
     [
     'const modelText = isSelected ? theme.fg("accent", item.id) : item.id;',
@@ -126,7 +50,6 @@ const files = (bundle, needsStartupAbort, originalHashes) => [
   ]],
   [bundle, [
     ...(needsStartupAbort ? [bundledAbortBeforePrompt, bundledPrepareNextTurn] : []),
-    ...(originalHashes['dist/core/extensions/loader.js'] ? [cliSkillRefresh] : []),
     ['name=getDistinctModelName({id:item.id,name:item.model.name})',
       'name=item.provider==="codeflare-gateway"?void 0:getDistinctModelName({id:item.id,name:item.model.name})'],
     ['modelText=isSelected?theme.fg("accent",item.id):item.id',
@@ -179,7 +102,6 @@ const reviewedVersions = {
     needsStartupAbort: true,
     originalHashes: {
       'dist/core/agent-session.js': '6ded6b225eaf0d9e4c33b8df2e7828f62cee45e13f6dee2ea370ef77fee64584',
-      'dist/core/extensions/loader.js': '5683c2a96a8eb6e311a10cf9dd11b82aaa5ddbffbf404bfca59906de7338e4e9',
       'dist/modes/interactive/components/model-selector.js': '540e1aa66416ad2677977f061c4dc96fe6a42f0cdc364d559c0695080abaae56',
       'dist/modes/interactive/components/settings-selector.js': '27691bbfaeef1c1d77d54a367f364f717040ef1efbf033845c6fd9f283374a64',
       'dist/modes/interactive/interactive-mode.js': 'ae3f7116e661657cb001e8fd0c1428d8438ec627ecb92191d2f03686f46ac56d',
@@ -195,7 +117,7 @@ export function patchPiNativeModelDisplay(root) {
   }
   const { bundle, originalHashes, needsStartupAbort } = reviewedVersions[manifest.version];
   const states = new Set();
-  const staged = files(bundle, needsStartupAbort, originalHashes).map(([relative, replacements]) => {
+  const staged = files(bundle, needsStartupAbort).map(([relative, replacements]) => {
     const path = join(root, relative);
     let source = readFileSync(path, 'utf8');
     for (const [before, after] of replacements) {

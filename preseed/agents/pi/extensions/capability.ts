@@ -5,6 +5,9 @@ import {
   isToolDisabledByPolicy,
   searchCapabilities,
   eligibleSkillSnapshot,
+  liveLearnedSkills,
+  learnedSkillPath,
+  resolveAgentDir,
   parseCapabilityQuery,
   formatCapabilityMatches,
   cleanCapabilityText,
@@ -27,9 +30,26 @@ type CapabilityParams = {
 
 export function capabilityExtension(pi: ExtensionAPI): void {
   let skills: SkillCandidate[] | undefined;
-  pi.on("session_start", () => { skills = undefined; });
+  let loadedNames = new Set<string>();
+  const created = new Map<string, string>();
+  pi.on("session_start", () => {
+    skills = undefined;
+    loadedNames = new Set();
+    created.clear();
+  });
+  pi.on("tool_result", (event) => {
+    const result = event as { toolName?: string; isError?: boolean; input?: { action?: string };
+      details?: { success?: boolean; skillId?: string; path?: string } };
+    if (result.toolName !== "skill_manage" || result.isError || result.input?.action !== "create" || result.details?.success !== true) return;
+    const id = result.details.skillId;
+    if (typeof id !== "string" || !id.startsWith("global:")) return;
+    const name = id.slice(7);
+    const path = learnedSkillPath(resolveAgentDir(), name);
+    if (path && path === result.details.path) created.set(name, path);
+  });
   pi.on("before_agent_start", (event, ctx) => {
     const loaded = (event as { systemPromptOptions?: { skills?: readonly LoadedSkill[] } }).systemPromptOptions?.skills;
+    loadedNames = new Set(loaded?.map(skill => skill.name));
     skills = loaded ? eligibleSkillSnapshot(loaded, ctx.isProjectTrusted?.() === true) : undefined;
   });
   pi.registerTool({
@@ -66,7 +86,11 @@ export function capabilityExtension(pi: ExtensionAPI): void {
       if (!skills && parseCapabilityQuery(query).kind === "skill") {
         return { content: [{ type: "text", text: "Skill metadata unavailable; submit a prompt before skill lookup." }], details: { matches: [] } };
       }
-      const matches = searchCapabilities({ query, tools: pi.getAllTools(), skills });
+      const tools = pi.getAllTools();
+      const candidates = skills && parseCapabilityQuery(query).kind !== "tool" && tools.some(tool => tool.name === "skill_manage")
+        ? await liveLearnedSkills(skills, loadedNames, created)
+        : skills;
+      const matches = searchCapabilities({ query, tools, skills: candidates });
       return {
         content: [{
           type: "text",
