@@ -25,7 +25,7 @@ For management without an explicit user target, prefer the selected OAuth hint w
 
 ```bash
 # Only when the hint is present and the user has not selected another target:
-CLOUDFLARE_ACCOUNT_ID="$CLOUDFLARE_OAUTH_ACCOUNT_ID" npx --yes wrangler deployments list
+CLOUDFLARE_ACCOUNT_ID="$CLOUDFLARE_OAUTH_ACCOUNT_ID" ./node_modules/.bin/wrangler deployments list
 ```
 
 If the hint is absent or access is uncertain, use the supported managed credential path to read `/client/v4/accounts`; do not silently choose among multiple accounts or replace an explicit target. Use the configured credential/client, not an invented bearer literal. A missing raw token does not prove managed OAuth is unavailable. Test the required operation rather than token-verification endpoints.
@@ -38,10 +38,10 @@ When `GH_TOKEN` is set, all of the following work without any manual auth:
 
 **Git operations:**
 - `git push`, `git pull`, `git clone` (HTTPS remotes, auto-authenticated via credential helper)
-- `git push -u origin HEAD` (set upstream and push)
+- Before an Advanced Pi managed push, follow `pr-workflow` handover and use its dedicated single-ref command. Use the user’s approved Git identity; do not copy the last commit author.
 
 **Repository management:**
-- `gh repo create <name> --public --source=. --remote=origin --push`
+- `gh repo create <name> --private --source=. --remote=origin` (create only; push separately after authorization)
 - `gh repo clone <owner>/<repo>`
 - `gh repo delete <owner>/<repo> --yes`
 - `gh repo list` (find user's repositories)
@@ -66,30 +66,32 @@ When `GH_TOKEN` is set, all of the following work without any manual auth:
 Use the configured credential and the appropriate account purpose above for authorized Wrangler operations. Variable presence is not proof of permission; provider/account restrictions still apply:
 
 **Deploy:**
-- `npx -y wrangler deploy` (deploy Worker to Cloudflare)
-- `npx -y wrangler pages deploy <dir>` (deploy Pages project)
+Use the existing required workflow when the project deploys through CI. The examples below assume the project's pinned Wrangler is already installed and direct deployment is both authorized and permitted for the exact target. A blocked local build belongs in approved CI. Do not install an unpinned CLI or change invocation to bypass a guard. For a build-free static Workers site, see Ship's approved [direct deployment recovery](../ship/references/wrangler-templates.md#direct-deployment-recovery).
+
+- `./node_modules/.bin/wrangler deploy` (deploy Worker to Cloudflare)
+- `./node_modules/.bin/wrangler pages deploy <dir>` (deploy Pages project)
 
 **D1 databases:**
-- `npx -y wrangler d1 create <name>` (create database, returns database_id for wrangler.toml)
-- `npx -y wrangler d1 execute <name> --remote --file=schema.sql` (apply schema)
-- `npx -y wrangler d1 execute <name> --remote --command="SELECT * FROM ..."` (run queries)
+- `./node_modules/.bin/wrangler d1 create <name>` (create database, returns database_id for wrangler.toml)
+- `./node_modules/.bin/wrangler d1 execute <name> --remote --file=schema.sql` (apply schema)
+- `./node_modules/.bin/wrangler d1 execute <name> --remote --command="SELECT * FROM ..."` (run queries)
 
 **R2 storage:**
-- `npx -y wrangler r2 bucket create <name>` (create bucket)
-- `npx -y wrangler r2 bucket list` (list existing buckets)
+- `./node_modules/.bin/wrangler r2 bucket create <name>` (create bucket)
+- `./node_modules/.bin/wrangler r2 bucket list` (list existing buckets)
 
 **KV namespaces:**
-- `npx -y wrangler kv namespace create <name>` (create namespace, returns id for wrangler.toml)
-- `npx -y wrangler kv namespace list` (list existing namespaces)
-- `npx -y wrangler kv key put --namespace-id=<id> <key> <value>` (set a key)
+- `./node_modules/.bin/wrangler kv namespace create <name>` (create namespace, returns id for wrangler.toml)
+- `./node_modules/.bin/wrangler kv namespace list` (list existing namespaces)
+- `./node_modules/.bin/wrangler kv key put --namespace-id=<id> <key> <value>` (set a key)
 
 **Secrets:**
-- `printf '%s' "value" | npx -y wrangler secret put <name>` (set Worker secret)
-- `npx -y wrangler secret list` (list secret names)
+- `printf '%s' "value" | ./node_modules/.bin/wrangler secret put <name>` (set Worker secret)
+- `./node_modules/.bin/wrangler secret list` (list secret names)
 
 **Other:**
-- `npx -y wrangler tail` (live-tail Worker logs)
-- `npx -y wrangler whoami` (verify token and account)
+- `./node_modules/.bin/wrangler tail` (live-tail Worker logs)
+- `./node_modules/.bin/wrangler whoami` (verify token and account)
 
 ## Check-then-fallback
 
@@ -134,4 +136,4 @@ Never assume tokens are present. Always check first.
   # CORRECT - reliable across all environments:
   TMP=$(mktemp) && echo -n "$SECRET" > "$TMP" && gh secret set SECRET_NAME < "$TMP" && rm "$TMP"
   ```
-- When running wrangler in CI, use `npx --yes wrangler deploy` (not `cloudflare/wrangler-action`) to always get the latest version and avoid interactive prompts.
+- In CI, reuse the repository’s approved workflow and pinned Wrangler version.

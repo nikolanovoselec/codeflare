@@ -43,28 +43,13 @@ export const DEBUG_WORKFLOW = [
 ].join("\n");
 
 export const DEPLOY_WORKFLOW = [
-  "Deploy. Push the current branch, monitor every CI workflow, and deploy to the target environment only after CI passes.",
+  "Deploy the requested target (default: integration). Use the repository's approved deployment workflow; do not build or deploy locally through this command.",
   "",
-  "Target argument: 'integration' (default) or 'production'. If no target is given, assume integration.",
-  "",
-  "Builds, tests, and type checks are CI-only. Supplemental read-only lint or syntax checks require the safe-local-checks skill and managed wrapper. Deploy strictly via push plus CI; never build locally.",
-  "",
-  "Step 1 - Pre-flight: run 'git status' and warn on uncommitted changes; run 'git log --oneline -3' to show what is about to ship; confirm with the user before proceeding.",
-  "",
-  "Step 2 - Cancel stale CI: cancel any still-running runs from previous pushes on this branch before pushing again:",
-  "  gh run list --branch <branch> --limit 5 --json databaseId,status --jq '.[] | select(.status != \"completed\") | .databaseId' | xargs -I{} gh run cancel {}",
-  "",
-  "Step 3 - Push: in Advanced Pi, follow the pr-workflow session handover preflight before each push, including retries. Then git push origin <branch>.",
-  "",
-  "Step 4 - Monitor CI with bounded per-iteration polling. Do NOT spawn a 'while true' loop and never use 'gh run watch' (it hangs). Run ONE 15-second-spaced check per iteration, read the table, decide, repeat. Cap at ~30 iterations (~7-8 min) before escalating to the user. Each iteration:",
-  "  sleep 15; gh run list --branch <branch> --limit 5 --json databaseId,name,status,conclusion --template '{{range .}}{{.databaseId}}{{\"\\t\"}}{{.name}}{{\"\\t\"}}{{.status}}{{\"\\t\"}}{{.conclusion}}{{\"\\n\"}}{{end}}'",
-  "Decide each iteration: every row completed + success means CI passed (go to Step 5). Every row completed with at least one non-success means failure: inspect 'gh run view <id> --log-failed', fix, commit, push, restart at iteration 1. Any row queued or in_progress means recheck 15s later. At the iteration cap, stop and escalate. Never claim CI is passing without seeing every row completed AND success in the SAME iteration.",
-  "",
-  "Step 5 - Evaluate: all rows completed + success means proceed to Step 6. Any failure means report failed run IDs and 'gh run view <id> --log-failed' to the user and do NOT deploy.",
-  "",
-  "Step 6 - Deploy. For integration: npx wrangler deploy --env integration. For production: first confirm with the user ('Deploying to PRODUCTION. All CI green. Proceed?') and deploy only after explicit confirmation with npx wrangler deploy --env production.",
-  "",
-  "Step 7 - Verify the live URL: after deploy, hit the deployed health endpoint to confirm the new version is live, e.g. curl -s https://<worker-url>/health | jq . - then report the deployed version and health status. CI green alone does not prove the site works; always verify the live URL.",
+  "1. Resolve the repository, exact commit and target. Inspect pending changes and any automatic deployment effects before writing. Production requires explicit authorization. Do not dispatch again if the push already started the intended deployment.",
+  "2. If a push is needed, follow the pr-workflow handover preflight, including on retries. Check PR eligibility before pushing. Use a dedicated foreground `git push origin HEAD:refs/heads/<branch>` with the literal branch and no pipes or redirects. After a qualifying push, report the result and end the turn immediately; resume only through the review boundary.",
+  "3. Use ci-monitoring and the required review workflow to qualify the exact head. Identify superseded CI runs by repository, workflow, branch and SHA; cancel only when authorized. Never replace exact-head evidence with the latest run on the branch or block the main session on CI.",
+  "4. After the required checks pass, use the existing approved workflow for the exact commit and target. Use deploy-credentials for account and credential routing. If no approved workflow exists, report the missing path; do not switch to a local build, another target, or a new credential.",
+  "5. Verify the workflow outcome and deployment identity, then read the approved hostname and check the intended content or health contract. Report workflow success separately from live verification.",
 ].join("\n");
 
 export const BRAINSTORM_WORKFLOW = [
