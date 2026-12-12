@@ -116,7 +116,8 @@ app.get('/health', async (c) => {
   try {
     const { containerId, container } = getContainerContext(c);
 
-    const healthResult = await safeCheckContainerHealth(container, containerId);
+    const healthResult = await safeCheckContainerHealth(container, containerId, c.req.query('inventory') === 'defer');
+    c.header('Cache-Control', 'no-store');
 
     if (!healthResult.healthy) {
       reqLogger.error('Container health check failed', new Error(healthResult.error || 'Unknown error'), { containerId });

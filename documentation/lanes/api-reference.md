@@ -1352,7 +1352,7 @@ Responses:
 | GET | `/api/container/health` | Session cookie | [REQ-SESSION-017](../../sdd/spec/session-lifecycle.md#req-session-017-container-health-and-startup-status-api) AC1 | Container status route | `{ success, containerId, container }`; `container` is the private host-health observation <!-- @impl: src/routes/container/status.ts::app --> |
 | GET | private host `/health` | Anonymous minimal response; lifecycle Bearer for rich health | [REQ-SEC-022](../../sdd/spec/security.md#req-sec-022-container-proxy-bearer-validation) AC3 | Host runtime | Rich host readiness, sync, prewarm, and metric observations; not a public Worker route <!-- @impl: host/src/request-router.ts::createRequestHandler --> |
 
-There is no public `/health` alias, and `/api/health` does not proxy the container. Use `/api/container/health` for an authenticated session-specific observation.
+There is no public `/health` alias, and `/api/health` does not proxy the container. Use `/api/container/health` for an authenticated session-specific observation. Pass `inventory=defer` to omit the workspace inventory scan when only live health or sync status is needed.
 
 Anonymous GET `/health` returns only `{ "status": "healthy" }` before protected reads; an invalid supplied bearer is denied. `/activity` requires the lifecycle bearer before heartbeat mutation. Current metrics collection uses authenticated `/internal/runtime-observation`, not `/activity` or `/health`. The authenticated private host `/health` body contains:
 

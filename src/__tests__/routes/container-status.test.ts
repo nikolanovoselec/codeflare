@@ -85,6 +85,16 @@ describe('Container Status Routes', () => {
       expect(body.container.cpu).toBe('15%');
     });
 
+    it('reports live sync health without requesting workspace inventory', async () => {
+      const app = createStatusApp();
+      testState.container!.fetch.mockImplementation(async (request: Request) => new URL(request.url).searchParams.get('inventory') === 'defer'
+        ? Response.json({ status: 'healthy', syncStatus: 'syncing' })
+        : new Response('Workspace inventory unavailable', { status: 503 }));
+      const response = await app.request(`/container/health${sessionQuery}&inventory=defer`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ success: true, container: { syncStatus: 'syncing' } });
+    });
+
     it('returns 500 when health check fails', async () => {
       const app = createStatusApp();
       testState.container!.fetch.mockResolvedValue(

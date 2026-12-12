@@ -1,5 +1,5 @@
-import { Component, Show, Accessor, createEffect, createSignal, onCleanup } from 'solid-js';
-import { getStartupStatus } from '../../api/client';
+import { Component, Show, Accessor, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { getContainerSyncStatus } from '../../api/client';
 import { storageStore } from '../../stores/storage';
 import { sessionStore } from '../../stores/session';
 import Icon from '../Icon';
@@ -34,61 +34,51 @@ interface StorageToolbarProps {
   onDownloadSelected: () => Promise<void>;
 }
 
-interface SyncCheck {
-  controller: AbortController;
-  active: boolean;
-  timer?: ReturnType<typeof setTimeout>;
-}
+const SYNC_STATUS_INTERVAL_MS = 2000;
+const SYNC_STATUS_TIMEOUT_MS = 5000;
 
 const StorageToolbar: Component<StorageToolbarProps> = (props) => {
   const [sessionSyncing, setSessionSyncing] = createSignal(false);
-  const checks = new Map<string, SyncCheck>();
-  const publish = () => setSessionSyncing(Array.from(checks.values()).some((check) => check.active));
-  const cancel = (check: SyncCheck) => {
-    check.controller.abort();
-    clearTimeout(check.timer);
-  };
-  onCleanup(() => { for (const check of checks.values()) cancel(check); });
+  const [tabVisible, setTabVisible] = createSignal(document.visibilityState !== 'hidden');
+  onMount(() => {
+    const updateVisibility = () => setTabVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', updateVisibility);
+    onCleanup(() => document.removeEventListener('visibilitychange', updateVisibility));
+  });
+  const workloads = createMemo(() => sessionStore.sessions.flatMap((session) =>
+    (session.lifecycle ?? session.status) === 'stopped' ? [] : [{ id: session.id, generation: session.generation }]), undefined, {
+    equals: (a, b) => a.length === b.length && a.every((session, index) =>
+      session.id === b[index].id && session.generation === b[index].generation),
+  });
+  const syncing = new Set<string>();
+  const publish = () => setSessionSyncing(syncing.size > 0);
 
   createEffect(() => {
-    // Batch metrics are sampled, not a live lock. Only confirm sync for
-    // workload owners, and never re-arm a settled check for the same sample.
-    const candidates = new Map<string, string>();
-    if (props.active) for (const session of sessionStore.sessions) {
-      if ((session.lifecycle ?? session.status) === 'stopped') continue;
-      const metrics = sessionStore.getMetricsForSession(session.id);
-      if (metrics?.syncStatus === 'syncing') {
-        candidates.set(JSON.stringify([session.id, session.generation, metrics.updatedAt]), session.id);
-      }
-    }
-    for (const [key, check] of checks) {
-      if (!candidates.has(key)) {
-        cancel(check);
-        checks.delete(key);
-      }
-    }
-    for (const [key, id] of candidates) {
-      if (checks.has(key)) continue;
-      const check: SyncCheck = {
-        controller: new AbortController(), active: true,
-      };
-      checks.set(key, check);
-      const probe = async () => {
-        const { signal } = check.controller;
-        let syncing = false;
-        try {
-          const status = await getStartupStatus(id, AbortSignal.any([signal, AbortSignal.timeout(5000)]));
-          syncing = status.details?.syncStatus === 'syncing';
-        } catch { /* An unavailable probe cannot confirm a live sync lock. */ }
-        if (signal.aborted) return;
-        check.active = syncing;
-        publish();
-        if (syncing) check.timer = setTimeout(() => { void probe(); }, 2000);
-      };
-      void probe();
-    }
+    const sessions = workloads().map(({ id, generation }) => ({ id, key: JSON.stringify([id, generation]) }));
+    const keys = new Set(sessions.map(({ key }) => key));
+    for (const key of syncing) if (!keys.has(key)) syncing.delete(key);
     publish();
+    if (!props.active || !tabVisible() || sessions.length === 0) return;
+
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    onCleanup(() => { controller.abort(); clearTimeout(timer); });
+    const poll = async () => {
+      await Promise.all(sessions.map(async ({ id, key }) => {
+        try {
+          const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(SYNC_STATUS_TIMEOUT_MS)]);
+          const status = await getContainerSyncStatus(id, signal);
+          if (signal.aborted) return;
+          if (status === 'syncing') syncing.add(key);
+          else if (status === 'success' || status === 'failed' || status === 'skipped') syncing.delete(key);
+          publish();
+        } catch { /* An unknown observation neither starts nor settles a confirmed sync. */ }
+      }));
+      if (!controller.signal.aborted) timer = setTimeout(() => { void poll(); }, SYNC_STATUS_INTERVAL_MS);
+    };
+    void poll();
   });
+
   const syncDisabled = () => storageStore.syncing || sessionSyncing();
 
   const syncTooltip = () => {
