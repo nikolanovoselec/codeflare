@@ -61,6 +61,14 @@ function patchPiWebQuestionnaire(source) {
   const embedded = 'location.pathname.startsWith(`/api/pi-web/`)';
   const projection = 'let t=F(e,`role`),n=Wd(t),r=of(e,`content`),i=Gd(r,e),a=F(e,`customType`);';
   const summary = String.raw`
+    function codeflareReviewConsentParts(dialog) {
+      if (dialog.kind !== 'select' || dialog.codeflareQuestionId) return null;
+      const options = dialog.options ?? [];
+      if (!(options.length === 1 && options[0] === 'Launch review' ||
+            options.length === 2 && options[0] === 'Mark review complete' && options[1] === 'Launch review')) return null;
+      const match = /^Review completion is missing for ([^\n]+)\.\n(Reason: [^\n]+)$/.exec(dialog.title);
+      return match ? { question: 'How should Pi handle the missing review?', support: '\n' + match[1] + '\n' + match[2] } : null;
+    }
     function codeflareQuestionnaireText(dialog, text, firstChoice = false) {
       if (!dialog.codeflareQuestionDisplay) return text;
       const [header, offset, length, suffix, previewOffset] = dialog.codeflareQuestionDisplay.split(',').map(Number);
@@ -125,7 +133,8 @@ function patchPiWebQuestionnaire(source) {
   const heading = '<h2 id="extension-dialog-heading" dir="auto">${e.title}</h2>';
   const questionnaire = isQuestionnaire('e');
   const managed = embedded + '&&e.codeflareQuestionId&&(e.kind===`select`||e.kind===`input`)';
-  const namedHeading = '<h2 id="extension-dialog-heading" dir="auto">${' + managed
+  const styled = 'codeflareQuestion!==null';
+  const namedHeading = '<h2 id="extension-dialog-heading" dir="auto">${' + styled
     + '?l`<span class="codeflare-question-text">${codeflareQuestion.question}</span>${codeflareQuestion.support?l`<span class="codeflare-question-support">${codeflareQuestion.support}</span>`:null}`:e.title}</h2>';
   const card = 'class="ui-transcript-surface card open-card" aria-labelledby="extension-dialog-heading"';
   const optionText = 'this.answerDialog(e,t)}}>${t}</button>';
@@ -143,14 +152,14 @@ function patchPiWebQuestionnaire(source) {
   const references = '\n          ${' + managed + '&&codeflareQuestion.references?l`<div class="codeflare-question-references">${codeflareQuestion.references.map(text=>l`<p dir="auto">${text}</p>`)}</div>`:null}';
   return replaceReviewed(source, [['function Pd(e){', summary + 'function Pd(e){'],
     [projection, projection + 'const questionnaire=codeflareQuestionnaireSummary(e);if(questionnaire)return [questionnaire];'],
-    ...live, ['renderOpen(e){let t=', 'renderOpen(e){const codeflareQuestion=' + managed + '?codeflareQuestionParts(e):null;let t='],
+    ...live, ['renderOpen(e){let t=', 'renderOpen(e){const codeflareQuestion=' + managed + '?codeflareQuestionParts(e):' + embedded + '?codeflareReviewConsentParts(e):null;let t='],
     [heading, namedHeading + references],
-    [card, card + ' ?data-codeflare-questionnaire=${' + managed + '}'],
+    [card, card + ' ?data-codeflare-questionnaire=${' + styled + '} ?data-codeflare-review-consent=${' + styled + '&&!(' + managed + ')}'],
     ['(e.options??[]).map(t=>l`', '(e.options??[]).map((t,index)=>l`'],
     [optionText, optionText.replace('>${t}', '>${' + managed + '&&index===0?codeflareQuestionnaireText(e,t,true):t}')],
     ['placeholder=${f5(e.placeholder)}', 'placeholder=${f5(' + managed + '&&!e.placeholder&&e.codeflareQuestionDisplay?.split(`,`)[3]>0?c9.t(`yourAnswer`):e.placeholder)}'],
-    ['${t===void 0?null:l`' + countdown + '`}', '${t===void 0||' + managed + '?null:l`' + countdown + '`}'],
-    ['${this.renderOpenBody(e)}', '${this.renderOpenBody(e,' + managed + '?t:void 0)}'],
+    ['${t===void 0?null:l`' + countdown + '`}', '${t===void 0||' + styled + '?null:l`' + countdown + '`}'],
+    ['${this.renderOpenBody(e)}', '${this.renderOpenBody(e,' + styled + '?t:void 0)}'],
     [body, body.replace('renderOpenBody(e)', 'renderOpenBody(e,t)').replace('renderSelectBody(e)', 'renderSelectBody(e,t)').replace('renderInputBody(e)', 'renderInputBody(e,t)')],
     ['renderSelectBody(e){', 'renderSelectBody(e,t){'], ['renderInputBody(e){', 'renderInputBody(e,t){'],
     [selectFooter, selectFooter + footerCountdown], [inputFooter, inputFooter + footerCountdown],

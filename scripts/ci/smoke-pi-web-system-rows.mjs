@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Script } from 'node:vm';
 import { FixtureTimeout, startStockFixture } from './smoke-pi-web-startup.mjs';
@@ -36,6 +36,45 @@ assert.equal(mains.length, 1, 'expected one pinned stock client entry');
 // sees the same title, presentation metadata, options and ISO deadline as Vibe.
 const { PendingExtensionDialogStore } = await import(new URL('../server/sessions/pendingExtensionDialogStore.js', client));
 const questionnaireStore = new PendingExtensionDialogStore();
+const reviewConsentTitle = 'Review completion is missing for codeflare-inference-mesh:dependabot/github_actions/develop/github/codeql-action/init-4.39.4.\nReason: no saved completion.';
+const reviewConsentChoices = [['Mark review complete', 'Launch review'], ['Launch review']];
+
+async function verifyReviewConsentExpiry() {
+  const previousSdk = process.env.PI_WEB_PI_PACKAGE_DIR;
+  const { PiSessionService } = await (async () => {
+    process.env.PI_WEB_PI_PACKAGE_DIR = fileURLToPath(new URL('../../preseed/agents/pi/node_modules/@earendil-works/pi-coding-agent/', import.meta.url));
+    try {
+      return await import(new URL('../server/sessions/piSessionService.js', client));
+    } finally {
+      if (previousSdk === undefined) delete process.env.PI_WEB_PI_PACKAGE_DIR;
+      else process.env.PI_WEB_PI_PACKAGE_DIR = previousSdk;
+    }
+  })();
+  const { ExtensionDialogWaiters } = await import(new URL('../server/sessions/extensionDialogWaiters.js', client));
+  const sessionId = 'review-consent-fixture';
+  for (const options of reviewConsentChoices) {
+    const events = [];
+    // Use the real daemon methods, store and timers without creating a Pi session.
+    const service = Object.assign(Object.create(PiSessionService.prototype), {
+      extensionDialogsTimeoutMs: 20,
+      pendingExtensionDialogStore: new PendingExtensionDialogStore(),
+      dialogWaiters: new ExtensionDialogWaiters(),
+      events: { publish: (id, event) => events.push({ id, event }) },
+      publishStatus() {},
+      publishStatusForSessionId() {},
+    });
+    const answer = await service.openExtensionDialog({ sessionId, isStreaming: true }, {
+      kind: 'select', title: reviewConsentTitle, options,
+    });
+    assert.equal(answer, undefined);
+    assert.deepEqual(service.pendingExtensionDialogStore.pendingDialogs(sessionId), []);
+    assert.deepEqual(events[1], { id: sessionId, event: {
+      type: 'dialog.closed', dialogId: events[0]?.event.dialog.dialogId, reason: 'timeout',
+    } });
+    assert.equal(events.length, 2);
+  }
+}
+await verifyReviewConsentExpiry();
 const questionnaireSession = 'questionnaire-fixture';
 const firstLabel = 'Weiter — jetzt (recommended)';
 const previewText = 'Authored [preview] (Recommended) stays.';
@@ -770,6 +809,51 @@ try {
         checkTimer(custom.shadowRoot);
         if (!regularChatText(customField) || rgba(getComputedStyle(customField).borderRightColor) !== rgba('#00baff')) {
           throw Error(kind + ' input must use the chat type and focused accent');
+        }
+      }
+      const target = 'codeflare-inference-mesh:dependabot/github_actions/develop/github/codeql-action/init-4.39.4';
+      const reviewTitle = ${JSON.stringify(reviewConsentTitle)};
+      for (const [id, path, title, labels, styled] of [
+        ['review-consent', '/api/pi-web/questionnaire-fixture/', reviewTitle, ['Mark review complete', 'Launch review'], true],
+        ['review-recovery', '/api/pi-web/questionnaire-fixture/', reviewTitle, ['Launch review'], true],
+        ['ordinary-select', '/api/pi-web/questionnaire-fixture/', 'Choose an action', ['Mark review complete', 'Launch review'], false],
+        ['standalone-review', '/', reviewTitle, ['Mark review complete', 'Launch review'], false],
+      ]) {
+        history.replaceState(null, '', path);
+        view.style.width = '390px';
+        view.pendingDialogs = [{ dialogId: id, kind: 'select', title, options: labels, timeoutAt: dialog.timeoutAt }];
+        await view.updateComplete;
+        const consent = viewport.querySelector('extension-dialog-card.open-dialog-card');
+        await consent.updateComplete;
+        applyTheme(consent);
+        const shadow = consent.shadowRoot;
+        if (!shadow.adoptedStyleSheets.includes(sheet)) shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
+        const surface = shadow.querySelector('.open-card');
+        const choices = [...shadow.querySelectorAll('.option-button')];
+        if (choices.map(button => button.textContent.trim()).join('|') !== labels.join('|')) {
+          throw Error(id + ' changed the available consent actions');
+        }
+        if (!styled) {
+          if (shadow.querySelector('.codeflare-question-text, .dialog-footer .countdown')) throw Error(id + ' must keep its stock presentation');
+          continue;
+        }
+        const prompt = shadow.querySelector('.codeflare-question-text');
+        const context = shadow.querySelector('.codeflare-question-support');
+        const style = getComputedStyle(surface);
+        if (prompt?.textContent !== 'How should Pi handle the missing review?' || !context?.textContent.includes(target)
+            || !context.textContent.includes('Reason: no saved completion.') || Number(getComputedStyle(prompt).fontWeight) < 700
+            || getComputedStyle(context).fontWeight !== '400' || style.textAlign !== 'right' || style.borderRightWidth !== '4px'
+            || choices.some(button => getComputedStyle(button).textAlign !== 'left') || surface.scrollWidth > surface.clientWidth) {
+          throw Error(id + ' must use the shared questionnaire styling and keep the exact review context readable');
+        }
+        checkTimer(shadow);
+        view.style.width = '1280px';
+        await frame();
+        const reviewHeading = prompt.parentElement;
+        const headingRight = reviewHeading.getBoundingClientRect().right;
+        const choiceRight = choices[0].getBoundingClientRect().right;
+        if (getComputedStyle(reviewHeading).textAlign !== 'right' || Math.abs(headingRight - choiceRight) > 2) {
+          throw Error(id + ' heading must reach the right-aligned choice column in a wide pane');
         }
       }
     } finally {
