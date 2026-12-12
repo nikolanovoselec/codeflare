@@ -135,7 +135,10 @@ function readTodoState(pi: ExtensionAPI, context: ExtensionContext): { state: To
 		const result = entry?.type === "message" && entry.message.role === "toolResult" && entry.message.toolName === "todo";
 		const snapshot = (native ? entry.data : result ? entry.message.details : undefined) as
 			{ nextId?: unknown; tasks?: unknown } | undefined;
-		if (!snapshot || !Number.isSafeInteger(snapshot.nextId) || !Array.isArray(snapshot.tasks)) continue;
+		if (!snapshot || !Number.isSafeInteger(snapshot.nextId) || !Array.isArray(snapshot.tasks)) {
+			if (native) return { state: "unavailable", tasks: null };
+			continue;
+		}
 		let open = false;
 		let valid = true;
 		const tasks: TodoTask[] = [];
@@ -148,7 +151,10 @@ function readTodoState(pi: ExtensionAPI, context: ExtensionContext): { state: To
 			if (task.status === "pending" || task.status === "in_progress") open = true;
 			if (task.status !== "deleted") tasks.push({ id: task.id, subject: task.subject, status: task.status, blockedBy: task.blockedBy ?? [] });
 		}
-		if (!valid) continue;
+		if (!valid) {
+			if (native) return { state: "unavailable", tasks: null };
+			continue;
+		}
 		const value = { state: open ? "active" as const : "none" as const,
 			tasks: Buffer.byteLength(JSON.stringify(tasks)) <= maxTodoViewBytes ? tasks : null };
 		if (native) return value;

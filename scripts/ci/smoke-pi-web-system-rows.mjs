@@ -2424,6 +2424,21 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       } }));
     });
   })()`);
+  // The fixture supplies the installed Graphite palette explicitly, as in the other surface checks.
+  await page(`(() => {
+    const root = (${workflowEditor}).shadowRoot;
+    const theme = new CSSStyleSheet();
+    theme.replaceSync(${JSON.stringify(palette)});
+    root.adoptedStyleSheets = [...root.adoptedStyleSheets, theme];
+  })()`);
+  // Public icon identities: unmodified MDI 7.4.47 paths (Apache-2.0).
+  const expectedTodoIcons = {
+    "Review <scope>": "M10,16.5V7.5L16,12M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z",
+    "Deploy": "M13,16V8H15V16H13M9,16V8H11V16H9M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2M12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4Z",
+    "Open PR": "M12 2C6.5 2 2 6.5 2 12S6.5 22 12 22 22 17.5 22 12 17.5 2 12 2M12 20C7.59 20 4 16.41 4 12S7.59 4 12 4 20 7.59 20 12 16.41 20 12 20M16.59 7.58L10 14.17L7.41 11.59L6 13L10 17L18 9L16.59 7.58Z",
+    "Update Tasks": "M21,10.12H14.22L16.96,7.3C14.23,4.6 9.81,4.5 7.08,7.2C4.35,9.91 4.35,14.28 7.08,17C9.81,19.7 14.23,19.7 16.96,17C18.32,15.65 19,14.08 19,12.1H21C21,14.08 20.12,16.65 18.36,18.39C14.85,21.87 9.15,21.87 5.64,18.39C2.14,14.92 2.11,9.28 5.62,5.81C9.13,2.34 14.76,2.34 18.27,5.81L21,3V10.12M12.5,8V12.25L16,14.33L15.28,15.54L11,13V8H12.5Z",
+    "+ New Task": "M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z"
+  };
   for (const [label, text] of [
     ['+ New Task', 'create a new todo task: '],
     ['Update Tasks', 'update, consolidate and list todo tasks'],
@@ -2441,6 +2456,22 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     assert.match(rendered, /Review <scope>/);
     assert.match(rendered, /Blocked/);
     assert.match(rendered, /Complete/);
+    const appearance = await page(`(() => {
+      const popup = ${todoPanel};
+      const rows = [...popup.querySelectorAll('div')].filter(row => row.firstElementChild?.matches('svg') && row.querySelector('span span'));
+      const icons = Object.fromEntries(rows.map(row => [row.querySelector('span span').textContent, row.querySelector('svg path')?.getAttribute('d')]));
+      for (const button of popup.querySelectorAll('button')) icons[button.getAttribute('aria-label')] = button.querySelector('svg path')?.getAttribute('d');
+      const title = rows[0].querySelector('span span');
+      const details = title.nextElementSibling;
+      return { icons, background: getComputedStyle(popup).backgroundColor, opacity: getComputedStyle(popup).opacity,
+        title: getComputedStyle(title).color, details: getComputedStyle(details).color, detailsOpacity: getComputedStyle(details).opacity };
+    })()`);
+    assert.deepEqual(appearance.icons, expectedTodoIcons);
+    assert.equal(appearance.background, 'rgba(34, 34, 34, 0.9)');
+    assert.equal(appearance.opacity, '1');
+    assert.equal(appearance.detailsOpacity, '1');
+    assert.equal(appearance.details, 'rgb(170, 170, 170)', 'secondary details use Graphite muted text');
+    assert.notEqual(appearance.details, appearance.title);
     await press(action);
     const draft = `Keep my task note\n${text}`;
     await until('Todo action appends, closes and focuses without sending', () => page(`(() => {

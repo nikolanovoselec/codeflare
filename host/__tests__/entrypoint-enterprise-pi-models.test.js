@@ -14,7 +14,7 @@
 // configured catalog shape. Revert the fix (def back) and this test fails.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readlinkSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, readlinkSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
@@ -236,6 +236,24 @@ describe('REQ-ENTERPRISE-058: complete enterprise Pi startup publication', () =>
     assert.equal(fixture.result.status, 0, fixture.result.stderr);
     assert.equal(readlinkSync(fixture.settingsPath), 'not-created.json');
     assert.equal(existsSync(join(fixture.agentDir, 'not-created.json')), false);
+    assert.doesNotMatch(fixture.result.stdout, /Pi configuration applied/);
+  });
+
+  it('rejects a settings directory that replaces the regular file after staging', t => {
+    const fixture = enterpriseStartup({ shellSetup: `
+      mv() {
+        if [[ "\${*: -2:1}" == "$USER_HOME/.pi/agent/models.json."* && "\${*: -1}" == "$USER_HOME/.pi/agent/models.json" && -f "$USER_HOME/.pi/agent/settings.json" ]]; then
+          command mv "$USER_HOME/.pi/agent/settings.json" "$USER_HOME/.pi/agent/settings.saved"
+          mkdir "$USER_HOME/.pi/agent/settings.json"
+        fi
+        command mv "$@"
+      }
+    ` });
+    t.after(fixture.cleanup);
+    assert.equal(fixture.result.status, 0, fixture.result.stderr);
+    assert.deepEqual(readdirSync(fixture.settingsPath), []);
+    assert.equal(JSON.parse(readFileSync(join(fixture.agentDir, 'settings.saved'), 'utf8')).theme, 'dark');
+    assert.deepEqual(fixture.readModels().providers, { 'unrelated-provider': siblingProvider });
     assert.doesNotMatch(fixture.result.stdout, /Pi configuration applied/);
   });
 

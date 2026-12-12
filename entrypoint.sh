@@ -5280,7 +5280,7 @@ COPILOT_BYOK_EOF
             # atomically without replacing a settings entry that appeared meanwhile.
             ln -T -- "$PI_SETTINGS_STAGE" "$PI_SETTINGS_JSON" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
         elif [ "$PI_PERSONAL_MANAGED_STARTUP" = 0 ] || ! cmp -s "$PI_SETTINGS_STAGE" "$PI_SETTINGS_JSON"; then
-            mv "$PI_SETTINGS_STAGE" "$PI_SETTINGS_JSON" || PI_GATEWAY_CONFIG_OK=0
+            mv -T -- "$PI_SETTINGS_STAGE" "$PI_SETTINGS_JSON" || PI_GATEWAY_CONFIG_OK=0
         fi
     fi
     rm -f "$PI_MODELS_STAGE" "$PI_SETTINGS_STAGE"

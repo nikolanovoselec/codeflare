@@ -134,9 +134,14 @@ describe('Vibe attention recovery', () => {
       expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ type: 'todo-close', requestId: 'first' }));
       socket.receive({ type: 'todo-list', requestId: 'first', revision: 'r1', tasks: [] });
       expect(old).not.toHaveBeenCalled();
+      intent(first, 'open', 'navigating');
+      expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ type: 'todo-open', requestId: 'navigating' }));
       const current = load();
       const observed = vi.fn();
       current.addEventListener('codeflare-todo-list', observed);
+      socket.receive({ type: 'todo-list', requestId: 'navigating', revision: 'r1', tasks: [] });
+      expect(old).not.toHaveBeenCalled();
+      expect(observed).not.toHaveBeenCalled();
       intent(current, 'open', 'second');
       socket.receive({ type: 'todo-list', requestId: 'first', revision: 'r1', tasks: [] });
       expect(observed).not.toHaveBeenCalled();

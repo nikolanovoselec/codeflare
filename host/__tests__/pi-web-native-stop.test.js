@@ -176,6 +176,24 @@ test('REQ-AGENT-317: publishes committed Todo state on tool results and resumes 
   assert.equal(f.workflow().todo, 'none', 'resume does not reactivate completed work');
 });
 
+test('Vibe Todo is unavailable when the newest native snapshot is invalid', async t => {
+  const entry = data => ({ type: 'custom', customType: 'rpiv-todo-state', data });
+  const f = await fixture(t, { surface: 'chat', branch: [entry({ nextId: 2,
+    tasks: [{ id: 1, subject: 'Stale task', status: 'pending' }] })] });
+  assert.equal(f.workflow().todo, 'active');
+  const previous = f.workflow().todoView.revision;
+  f.commitTodoEntry(entry({ nextId: 2, tasks: [{ id: 1, subject: 'Malformed', status: 'unknown' }] }));
+  f.emit('tool_result', { toolName: 'todo' });
+  assert.equal(f.workflow().todo, 'unavailable');
+  assert.equal(f.workflow().todoView.tasks, null);
+  assert.notEqual(f.workflow().todoView.revision, previous);
+  f.commitTodoEntry(entry({ tasks: [] }));
+  f.emit('tool_result', { toolName: 'todo' });
+  f.resume();
+  assert.equal(f.workflow().todo, 'unavailable');
+  assert.equal(f.workflow().todoView.tasks, null);
+});
+
 test('Vibe Todo private receipt projects only committed current-branch task fields', async t => {
   const entry = tasks => ({ type: 'custom', customType: 'rpiv-todo-state', data: { tasks, nextId: 4 } });
   const tasks = [{ id: 1, subject: 'Ship <review>', status: 'pending', blockedBy: [2], description: 'private description' },
