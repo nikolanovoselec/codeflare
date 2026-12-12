@@ -1184,11 +1184,14 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
       await vi.advanceTimersByTimeAsync(0);
       const button = screen.getByTestId('storage-sync-now-btn');
       expect(button).toBeDisabled();
+      mockReadSyncStatus.mockClear();
       setHidden(true);
       expect(screen.getByTestId('storage-browser')).not.toBeVisible();
-      await vi.advanceTimersByTimeAsync(2000);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(mockReadSyncStatus).not.toHaveBeenCalled();
       setHidden(false);
       await vi.advanceTimersByTimeAsync(0);
+      expect(mockReadSyncStatus).toHaveBeenCalledWith('running', expect.any(AbortSignal));
       expect(button).toBeDisabled(); // No settlement observed; the first read on return was unavailable.
       await vi.advanceTimersByTimeAsync(2000);
       expect(button).toBeEnabled();

@@ -125,10 +125,8 @@ async function checkContainerHealth(
 ): Promise<ContainerHealthResult> {
   try {
     const response = await getContainerHealthCB(containerId).execute(() =>
-      forwardExisting(container, deferInventory
-        // Finish the private-port read before the visible Storage client's deadline.
-        ? new Request('http://container/health?inventory=defer', { signal: AbortSignal.timeout(4_000) })
-        : new Request('http://container/health'))
+      // Pass only the observation selector over RPC. AbortSignal is DO-local.
+      forwardExisting(container, new Request(deferInventory ? 'http://container/health?inventory=defer&observe=sync' : 'http://container/health'))
     );
 
     if (!response.ok) {

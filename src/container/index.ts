@@ -1438,6 +1438,8 @@ export class container extends Container<Env> implements ContainerEnvState {
     const url = new URL(request.url);
     const stop = isPiWebStopRequest(url.pathname, request.method);
     const piWeb = isPiWebPath(url.pathname);
+    const syncObservation = request.method === 'GET' && url.pathname === '/health'
+      && url.search === '?inventory=defer&observe=sync';
     const logFailure = (stage: string, cause: string, status: number, error?: unknown) => {
       if (!piWeb || request.signal.aborted) return;
       const transport = piWebTransportEvidence(error);
@@ -1473,7 +1475,7 @@ export class container extends Container<Env> implements ContainerEnvState {
       }
       const privateUrl = new URL('http://container');
       privateUrl.pathname = url.pathname;
-      privateUrl.search = url.search;
+      privateUrl.search = syncObservation ? '?inventory=defer' : url.search;
       const forwarded = new Request(privateUrl, request);
       forwarded.headers.delete('x-codeflare-operator-logging');
       if (loggingContext && typeof loggingContext === 'object'
@@ -1494,7 +1496,17 @@ export class container extends Container<Env> implements ContainerEnvState {
       atPort = true;
       const port = this.ctx.container.getTcpPort(8080);
       onDispatch?.();
-      response = await port.fetch(forwarded);
+      if (syncObservation) {
+        // Bound both headers and body on the port side of Durable Object RPC.
+        const deadline = AbortSignal.timeout(4_000);
+        response = await raceAbort(deadline, () => port.fetch(new Request(forwarded, { signal: deadline })));
+        if (response.ok) {
+          const bytes = await readBoundedResponse(response, 64 * 1024, 'Sync health observation', deadline);
+          response = new Response(bytes, response);
+        }
+      } else {
+        response = await port.fetch(forwarded);
+      }
       atPort = false;
       if (piWeb && (!await this.admitsPiWeb(url, request.headers) || (stillOwned && !stillOwned()))) {
         if (response.webSocket) {
