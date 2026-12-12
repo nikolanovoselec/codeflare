@@ -4,6 +4,10 @@ Semantic changes to the specification. Git history captures diffs; this file cap
 
 Earlier history is retained in the [November archive](changes-archive-2026-11.md).
 
+## 2026-12-12: Match Vibe review consent to questionnaires
+
+- [Review consent](agents.md#req-agent-327-vibe-active-questionnaire-input) uses the questionnaire layout in Vibe. Its timeout still cancels without choosing either review action.
+
 ## 2026-12-11: Omit the official Claude IDE extension from non-Claude images
 
 - Images that omit `claude-code` no longer download or ship [the official Claude Browser IDE extension](operations.md#req-ops-039-reduced-image-capability-preservation). The Browser IDE and native Pi Chat remain packaged.
