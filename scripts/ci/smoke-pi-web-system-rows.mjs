@@ -2424,7 +2424,8 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       } }));
     });
   })()`);
-  // The fixture supplies the installed Graphite palette explicitly, as in the other surface checks.
+  // Restore document tokens lost on reload and install the shadow-scoped surface rule.
+  await applyFixtureGraphite(page);
   await page(`(() => {
     const root = (${workflowEditor}).shadowRoot;
     const theme = new CSSStyleSheet();
@@ -2463,13 +2464,20 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       for (const button of popup.querySelectorAll('button')) icons[button.getAttribute('aria-label')] = button.querySelector('svg path')?.getAttribute('d');
       const title = rows[0].querySelector('span span');
       const details = title.nextElementSibling;
+      const opaque = element => {
+        for (let node = element; node && node !== popup; node = node.parentElement) {
+          if (getComputedStyle(node).opacity !== '1') return false;
+        }
+        return true;
+      };
+      const foreground = [...popup.querySelectorAll('strong, span, svg, svg path')];
       return { icons, background: getComputedStyle(popup).backgroundColor, opacity: getComputedStyle(popup).opacity,
-        title: getComputedStyle(title).color, details: getComputedStyle(details).color, detailsOpacity: getComputedStyle(details).opacity };
+        title: getComputedStyle(title).color, details: getComputedStyle(details).color, foregroundOpaque: foreground.every(opaque) };
     })()`);
     assert.deepEqual(appearance.icons, expectedTodoIcons);
     assert.equal(appearance.background, 'rgba(34, 34, 34, 0.9)');
     assert.equal(appearance.opacity, '1');
-    assert.equal(appearance.detailsOpacity, '1');
+    assert.equal(appearance.foregroundOpaque, true, 'Todo text and glyphs are opaque through their wrappers');
     assert.equal(appearance.details, 'rgb(170, 170, 170)', 'secondary details use Graphite muted text');
     assert.notEqual(appearance.details, appearance.title);
     await press(action);

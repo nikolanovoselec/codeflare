@@ -111,13 +111,13 @@ describe('Vibe attention recovery', () => {
     }
     vi.stubGlobal('WebSocket', AttentionSocket);
     const view = render(() => <PiWebChat sessionId={SESSION_ID} generation={GENERATION} status={active} />);
-    const load = () => {
+    const load = (fireLoad = true) => {
       const frame = chatFrame();
       const doc = document.implementation.createHTMLDocument('Chat');
       Object.defineProperty(doc, 'URL', { value: new URL(CHAT_URL, location.origin).href });
       doc.body.append(doc.createElement('pi-web-app'));
       Object.defineProperty(frame, 'contentDocument', { configurable: true, value: doc });
-      fireEvent.load(frame);
+      if (fireLoad) fireEvent.load(frame);
       return doc;
     };
     const intent = (doc: Document, type: 'open' | 'close', requestId: string) =>
@@ -136,10 +136,16 @@ describe('Vibe attention recovery', () => {
       expect(old).not.toHaveBeenCalled();
       intent(first, 'open', 'navigating');
       expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ type: 'todo-open', requestId: 'navigating' }));
-      const current = load();
+      const current = load(false);
       const observed = vi.fn();
       current.addEventListener('codeflare-todo-list', observed);
-      socket.receive({ type: 'todo-list', requestId: 'navigating', revision: 'r1', tasks: [] });
+      const lateReply = { type: 'todo-list', requestId: 'navigating', revision: 'r1',
+        tasks: [{ id: 1, subject: 'Stale task', status: 'pending', blockedBy: [] }] };
+      socket.receive(lateReply);
+      expect(old).not.toHaveBeenCalled();
+      expect(observed).not.toHaveBeenCalled();
+      fireEvent.load(chatFrame());
+      socket.receive(lateReply);
       expect(old).not.toHaveBeenCalled();
       expect(observed).not.toHaveBeenCalled();
       intent(current, 'open', 'second');
