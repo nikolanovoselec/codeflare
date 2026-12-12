@@ -1060,12 +1060,12 @@ describe('Structured AI routing', () => {
     const researchInventory = { ...singleInventory('research'), verification: researchProof };
     const handle = `cf-native-${reviewNativeTarget.id}`;
     const view = mount({ ...saved, reasoningConfiguration: { ...saved.reasoningConfiguration, routeAssignments: {
-      ...saved.reasoningConfiguration.routeAssignments, research: { activeProfile: researchProof.profileRef, verification: researchProof },
+      ...saved.reasoningConfiguration.routeAssignments, planning: { activeProfile: glmRef, verification: proof('planning') }, research: { activeProfile: researchProof.profileRef, verification: researchProof },
     } }, nativeTargets: [{ ...reviewNativeTarget, enabled: true,
       verification: { method: 'administrator', checkedAt: '2026-09-09T12:00:00.000Z', current: true },
     }], groupRouting: [
       { ...saved.groupRouting[0], routes: [handle, 'development'], defaultRoute: handle, reasoning: 'high' },
-      { ...saved.groupRouting[1], routes: ['general_usage', 'gone', 'research', handle, 'development'], defaultRoute: 'general_usage' },
+      { ...saved.groupRouting[1], routes: ['general_usage', 'gone', 'research', handle, 'development', 'planning'], defaultRoute: 'general_usage' },
     ],
       fallbackRouting: { enabled: true, routes: [handle, 'development', 'general_usage'], defaultRoute: handle, reasoning: 'high' },
     });
@@ -1087,7 +1087,7 @@ describe('Structured AI routing', () => {
     const pending = new Promise<ReasoningRouteInventory>((resolve) => { release = resolve; });
     api.inventory.mockImplementation(async (route: string) => route === 'research' ? pending : { ...singleInventory(route), verification: proof(route) });
     api.inventory.mockClear();
-    api.catalog.mockResolvedValueOnce({ ...catalog, routes: ['development', 'research'], providers: [] });
+    api.catalog.mockResolvedValueOnce({ ...catalog, routes: ['development', 'planning', 'research'], providers: [] });
     await fireEvent.click(view.getByRole('button', { name: 'Check connection' }));
     await waitFor(() => expect(api.inventory).toHaveBeenLastCalledWith('research', expect.anything()));
     await openRoute(view, 'general_usage');
@@ -1095,9 +1095,15 @@ describe('Structured AI routing', () => {
     await fireEvent.click(view.getByRole('button', { name: 'Confirm remove general_usage' }));
     expect(formValues(view.container).groupRouting[0]).toMatchObject({ routes: [handle, 'development'], defaultRoute: handle, reasoning: 'high' });
     expect(formValues(view.container).fallbackRouting).toMatchObject({ routes: [handle, 'development'], defaultRoute: handle, reasoning: 'high' });
-    expect(formValues(view.container).groupRouting[1]).toMatchObject({ routes: ['research', handle, 'development'], defaultRoute: 'development' });
-    release(researchInventory);
+    const survivors = ['research', handle, 'development', 'planning'];
+    const supportPolicy = () => formValues(view.container).groupRouting[1];
+    expect(supportPolicy()).toMatchObject({ routes: survivors, defaultRoute: 'development' });
     await openGroup(view, 'support');
+    await fireEvent.change(view.getByLabelText('support default reasoning'), { target: { value: 'high' } });
+    expect(supportPolicy()).toMatchObject({ routes: survivors, defaultRoute: 'development', reasoning: 'high' });
+    await fireEvent.change(view.getByLabelText('support default route'), { target: { value: 'planning' } });
+    expect(supportPolicy()).toMatchObject({ routes: survivors, defaultRoute: 'planning' });
+    release(researchInventory);
     expect(await view.findByRole('checkbox', { name: 'support Dynamic Route - research route' })).toBeChecked();
     await section(view, 'Connection');
     await fireEvent.input(view.getByLabelText('AI Gateway URL'), { target: { value: current.gatewayUrl } });
@@ -1163,8 +1169,13 @@ describe('Structured AI routing', () => {
       const picker = view.getByLabelText(`${label} default route`);
       const submitted = () => label === 'developers' ? formValues(view.container).groupRouting[0] : formValues(view.container).fallbackRouting;
       expect(submitted()).toMatchObject({ routes: [handle], defaultRoute: '' });
+      const dynamic = await view.findByRole('checkbox', { name: `${label} Dynamic Route - development route` });
+      await fireEvent.click(dynamic);
+      expect(submitted()).toMatchObject({ routes: [handle, 'development'], defaultRoute: '', reasoning: 'off' });
       expect(picker).toHaveValue('');
       expect(view.getByLabelText(`${label} default reasoning`)).toBeDisabled();
+      await fireEvent.click(dynamic);
+      expect(submitted()).toMatchObject({ routes: [handle], defaultRoute: '', reasoning: 'off' });
       await fireEvent.change(picker, { target: { value: handle } });
       expect(submitted().defaultRoute).toBe(handle);
       expect(view.getByLabelText(`${label} default reasoning`)).toBeEnabled();
