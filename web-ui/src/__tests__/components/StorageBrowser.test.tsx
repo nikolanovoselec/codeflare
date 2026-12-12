@@ -21,6 +21,8 @@ let mockWorkspaceSyncEnabled = true;
 let mockActiveSessionId: string | null = 'test-session';
 let mockSessionSyncStatus: string | undefined;
 let mockSessionMetrics: (() => Record<string, string>) | undefined;
+let mockStoppedSessionIds: string[] = [];
+const mockReadSyncStatus = vi.fn();
 // REQ-STOR-015 AC6: Sync-now button disabled while a fan-out is in flight.
 // Default false; flip per test to assert disabled-state coupling.
 let mockSyncing = false;
@@ -134,7 +136,7 @@ vi.mock('../../stores/session', () => ({
       return mockActiveSessionId;
     },
     get sessions() {
-      if (mockSessionMetrics) return Object.keys(mockSessionMetrics()).map(id => ({ id, status: 'running' }));
+      if (mockSessionMetrics) return Object.keys(mockSessionMetrics()).map(id => ({ id, status: mockStoppedSessionIds.includes(id) ? 'stopped' : 'running' }));
       return mockActiveSessionId
         ? [{ id: mockActiveSessionId, status: 'running' }]
         : [];
@@ -142,6 +144,8 @@ vi.mock('../../stores/session', () => ({
     getMetricsForSession: (id: string) => ({ syncStatus: mockSessionMetrics ? mockSessionMetrics()[id] : mockSessionSyncStatus }),
   },
 }));
+
+vi.mock('../../api/client', () => ({ getContainerSyncStatus: (...args: unknown[]) => mockReadSyncStatus(...args) }));
 
 vi.mock('../../api/storage', () => ({
   getDownloadUrl: (key: string) => `https://mock.test/storage/download?key=${encodeURIComponent(key)}`,
@@ -212,6 +216,8 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
     mockWorkspaceSyncEnabled = true;
     mockActiveSessionId = 'test-session';
     mockSessionMetrics = undefined;
+    mockStoppedSessionIds = [];
+    mockReadSyncStatus.mockReset().mockResolvedValue('success');
     mockDownloadsDisabled = false;
   });
 
@@ -1072,12 +1078,6 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
     });
   });
 
-  // REQ-STOR-015 AC6 backfill: the Sync-now (fan-out) button is disabled
-  // while any of the user's sessions reports sync.status === 'syncing'.
-  // The toolbar binds `disabled={storageStore.syncing}` and `class={... ?
-  // 'storage-sync-breathing' : ''}` to the same flag, so we drive
-  // mockSyncing to verify both behaviors plus the click-suppression
-  // contract.
   describe('Sync-now fan-out button (REQ-STOR-015 AC6)', () => {
     beforeEach(() => {
       mockSyncing = false;
@@ -1106,25 +1106,100 @@ describe('StorageBrowser / REQ-STOR-016 AC1/AC2 (file browser drawer/bottom-shee
       expect(btn).toBeDisabled();
     });
 
-    it('is disabled while authoritative session metrics report syncing', () => {
-      mockSessionSyncStatus = 'syncing';
-      render(() => <StorageBrowser />);
-      expect(screen.getByTestId('storage-sync-now-btn')).toBeDisabled();
-    });
-
-    it('REQ-STOR-015 AC6: stays disabled after the first session settles and enables only after the last', () => {
-      const [metrics, setMetrics] = createSignal<Record<string, string>>({ first: 'success', last: 'success' });
-      mockSessionMetrics = metrics;
+    it('REQ-STOR-015 AC6: stays disabled after the first session settles and enables only after the last', async () => {
+      vi.useFakeTimers();
+      mockSessionMetrics = () => ({ first: 'success', last: 'success' });
+      const live: Record<string, string> = { first: 'syncing', last: 'syncing' };
+      mockReadSyncStatus.mockImplementation(async (id: string) => live[id]);
       render(() => <StorageBrowser />);
       const button = screen.getByTestId('storage-sync-now-btn');
-      expect(button).not.toBeDisabled();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(button).toBeDisabled();
+      live.first = 'success';
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(button).toBeDisabled();
+      live.last = 'failed';
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(button).toBeEnabled();
+    });
 
-      setMetrics({ first: 'syncing', last: 'syncing' });
+    it('REQ-STOR-015 AC6: a stopped session with stale syncing does not block a manual sync', async () => {
+      vi.useFakeTimers();
+      mockSessionMetrics = () => ({ stopped: 'syncing', running: 'success' });
+      mockStoppedSessionIds = ['stopped'];
+      mockReadSyncStatus.mockImplementation(async (id: string) => id === 'stopped' ? 'syncing' : 'success');
+      render(() => <StorageBrowser />);
+      await vi.advanceTimersByTimeAsync(0);
+      const button = screen.getByTestId('storage-sync-now-btn');
+      expect(button).toBeEnabled();
+      await fireEvent.click(button);
+      expect(mockSyncNow).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['success', 'failed', 'timeout'])('REQ-STOR-015 AC6: detects live sync despite idle metrics and unlocks on %s after an unavailable read', async (outcome) => {
+      vi.useFakeTimers();
+      mockSessionMetrics = () => ({ running: 'success' });
+      mockReadSyncStatus.mockResolvedValueOnce('success').mockResolvedValueOnce('syncing')
+        .mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce('pending').mockResolvedValue(outcome);
+      render(() => <StorageBrowser />);
+      const button = screen.getByTestId('storage-sync-now-btn');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(button).toBeEnabled();
+      await vi.advanceTimersByTimeAsync(2000);
       expect(button).toBeDisabled();
-      setMetrics({ first: 'success', last: 'syncing' });
+      button.click();
+      expect(mockSyncNow).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2000);
       expect(button).toBeDisabled();
-      setMetrics({ first: 'success', last: 'failed' });
-      expect(button).not.toBeDisabled();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(button).toBeDisabled();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(button).toBeEnabled();
+      await fireEvent.click(button);
+      expect(mockSyncNow).toHaveBeenCalledTimes(1);
+    });
+
+    it('REQ-STOR-015 AC6: releases a confirmed sync lock when its workload stops', async () => {
+      vi.useFakeTimers();
+      const [metrics, setMetrics] = createSignal<Record<string, string>>({ running: 'syncing' });
+      mockSessionMetrics = metrics;
+      mockReadSyncStatus.mockResolvedValue('syncing');
+      render(() => <StorageBrowser />);
+      await vi.advanceTimersByTimeAsync(0);
+      const button = screen.getByTestId('storage-sync-now-btn');
+      expect(button).toBeDisabled();
+      mockStoppedSessionIds = ['running'];
+      setMetrics({ running: 'syncing' });
+      expect(button).toBeEnabled();
+      button.click();
+      expect(mockSyncNow).toHaveBeenCalledTimes(1);
+    });
+
+    it('REQ-STOR-015 AC6: reopening Storage does not lock on a settled historical sync sample', async () => {
+      vi.useFakeTimers();
+      const [hidden, setHidden] = createSignal(false);
+      mockSessionMetrics = () => ({ running: 'syncing' });
+      mockReadSyncStatus.mockResolvedValueOnce('syncing').mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValue('success');
+      render(() => <StorageBrowser hidden={hidden()} />);
+      await vi.advanceTimersByTimeAsync(0);
+      const button = screen.getByTestId('storage-sync-now-btn');
+      expect(button).toBeDisabled();
+      mockReadSyncStatus.mockClear();
+      setHidden(true);
+      expect(screen.getByTestId('storage-browser')).not.toBeVisible();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(mockReadSyncStatus).not.toHaveBeenCalled();
+      setHidden(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mockReadSyncStatus).toHaveBeenCalledWith('running', expect.any(AbortSignal));
+      expect(button).toBeDisabled(); // No settlement observed; the first read on return was unavailable.
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(button).toBeEnabled();
+      setHidden(true);
+      setHidden(false);
+      expect(button).toBeEnabled();
+      button.click();
+      expect(mockSyncNow).toHaveBeenCalledTimes(1);
     });
 
     it('shows a recovery notice and leaves the cloud button usable after sync failure', () => {

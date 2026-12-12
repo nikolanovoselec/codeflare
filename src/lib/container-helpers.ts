@@ -120,11 +120,13 @@ interface ContainerHealthResult {
  */
 async function checkContainerHealth(
   container: DurableObjectStub,
-  containerId: string
+  containerId: string,
+  deferInventory = false,
 ): Promise<ContainerHealthResult> {
   try {
     const response = await getContainerHealthCB(containerId).execute(() =>
-      forwardExisting(container, new Request('http://container/health', { method: 'GET' }))
+      // Pass only the observation selector over RPC. AbortSignal is DO-local.
+      forwardExisting(container, new Request(deferInventory ? 'http://container/health?inventory=defer&observe=sync' : 'http://container/health'))
     );
 
     if (!response.ok) {
@@ -151,7 +153,8 @@ async function checkContainerHealth(
  */
 export async function safeCheckContainerHealth(
   container: DurableObjectStub,
-  containerId: string
+  containerId: string,
+  deferInventory = false,
 ): Promise<ContainerHealthResult> {
-  return checkContainerHealth(container, containerId);
+  return checkContainerHealth(container, containerId, deferInventory);
 }

@@ -2,6 +2,8 @@
 
 Always replace `my-project` with the actual project name (lowercase, hyphenated — use the repo name or directory name). Replace `YYYY-MM-01` with the first of the current month (e.g., `2026-04-01` if it is April 2026).
 
+Use the installed project-pinned Wrangler for the examples below, only where the operation is authorized and permitted. If it is unavailable, use the approved CI or managed route instead of fetching an unpinned CLI.
+
 ## Workers with TypeScript
 
 ```toml
@@ -53,7 +55,7 @@ id = "create-via-wrangler-kv-namespace-create"
 
 If the project needs KV and provisioning is authorized, create the namespace in the verified management account:
 ```bash
-npx -y wrangler kv namespace create MY_KV
+./node_modules/.bin/wrangler kv namespace create MY_KV
 ```
 Capture the namespace `id` from the output and replace the placeholder in wrangler.toml.
 
@@ -71,7 +73,7 @@ bucket_name = "my-bucket"
 
 If the project needs R2 and provisioning is authorized, create the bucket in the verified management account:
 ```bash
-npx -y wrangler r2 bucket create my-bucket
+./node_modules/.bin/wrangler r2 bucket create my-bucket
 ```
 
 ## Workers with D1 Database
@@ -89,7 +91,7 @@ database_id = "create-via-wrangler-d1-create"
 
 If the project needs D1 and provisioning is authorized, create the database in the verified management account:
 ```bash
-npx -y wrangler d1 create my-database
+./node_modules/.bin/wrangler d1 create my-database
 ```
 Capture the `database_id` from the output and replace the placeholder in wrangler.toml.
 
@@ -140,8 +142,8 @@ Non-sensitive config goes in `[vars]`:
 ENVIRONMENT = "production"
 ```
 
-Sensitive values go in GitHub Secrets and are accessed via `wrangler-action`. For Workers-specific secrets, use interactive mode (never echo values):
+Supply GitHub Actions secrets through the approved workflow’s environment for its lockfile-pinned Wrangler. For Workers-specific secrets, use interactive mode (never echo values):
 
 ```bash
-npx -y wrangler secret put SECRET_NAME
+./node_modules/.bin/wrangler secret put SECRET_NAME
 ```

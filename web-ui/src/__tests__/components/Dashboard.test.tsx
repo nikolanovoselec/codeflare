@@ -51,7 +51,7 @@ vi.mock('../../components/ScrambleText', () => ({
 }));
 
 vi.mock('../../components/StorageBrowser', () => ({
-  default: () => <div data-testid="storage-browser" />
+  default: (props: { hidden?: boolean }) => <div data-testid="storage-browser" hidden={props.hidden} />
 }));
 
 // Stub GitHubPanel so its onMount status load does not run; expose the flip
@@ -218,18 +218,20 @@ vi.mock('../../components/CreateSessionDialog', async (importOriginal) => {
 
 vi.mock('../../stores/storage', async () => {
   const { createSignal } = await vi.importActual<typeof import('solid-js')>('solid-js');
+  const [previewFile, setPreviewFile] = createSignal<{ key: string } | null>(null);
   const [stats, setStats] = createSignal<unknown>(null);
   return {
     storageStore: {
       get stats() { return stats(); },
-      get previewFile() { return null; },
+      get previewFile() { return previewFile(); },
       get downloadsDisabled() { return false; },
       get downloadsNoticeOpen() { return false; },
       showDownloadsNotice: vi.fn(),
       dismissDownloadsNotice: vi.fn(),
       fetchStats: vi.fn(),
       _setStats: setStats,
-      closePreview: vi.fn(),
+      _setPreviewFile: setPreviewFile,
+      closePreview: () => setPreviewFile(null),
       searchFiles: vi.fn((query: string) => {
         if (query === 'test-file') {
           return { objects: [{ key: 'workspace/test-file.ts', size: 100, lastModified: '2024-01-01' }], prefixes: [] };
@@ -1554,6 +1556,19 @@ describe('Dashboard / REQ-SUB-019 (session limit popup in frontend)', () => {
     render(() => <Dashboard {...defaultProps} />);
 
     expect(screen.getByTestId('storage-browser')).toBeInTheDocument();
+  });
+
+  it('REQ-STOR-015 AC6: returns from a dashboard file preview to the mounted Storage browser', () => {
+    render(() => <Dashboard {...defaultProps} />);
+    const browser = screen.getByTestId('storage-browser');
+    (storageStore as typeof storageStore & { _setPreviewFile(value: { key: string }): void })._setPreviewFile({ key: 'example.txt' });
+    try {
+      expect(screen.getByTestId('file-preview')).toBeVisible();
+      expect(browser).not.toBeVisible();
+      fireEvent.click(screen.getByTestId('fp-back'));
+      expect(browser).toBeVisible();
+      expect(screen.queryByTestId('file-preview')).not.toBeInTheDocument();
+    } finally { storageStore.closePreview(); }
   });
 
   it('renders StatCards in footer', () => {

@@ -1,4 +1,5 @@
-import { Component, Show, Accessor } from 'solid-js';
+import { Component, Show, Accessor, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { getContainerSyncStatus } from '../../api/client';
 import { storageStore } from '../../stores/storage';
 import { sessionStore } from '../../stores/session';
 import Icon from '../Icon';
@@ -22,6 +23,7 @@ import {
 } from '@mdi/js';
 
 interface StorageToolbarProps {
+  active: boolean;
   showHiddenItems: Accessor<boolean>;
   setShowHiddenItems: (v: boolean) => void;
   selectionModeEnabled: Accessor<boolean>;
@@ -32,11 +34,52 @@ interface StorageToolbarProps {
   onDownloadSelected: () => Promise<void>;
 }
 
+const SYNC_STATUS_INTERVAL_MS = 2000;
+const SYNC_STATUS_TIMEOUT_MS = 5000;
+
 const StorageToolbar: Component<StorageToolbarProps> = (props) => {
-  const authoritativeSessionSyncing = () => sessionStore.sessions.some(
-    (session) => sessionStore.getMetricsForSession(session.id)?.syncStatus === 'syncing',
-  );
-  const syncDisabled = () => storageStore.syncing || authoritativeSessionSyncing();
+  const [sessionSyncing, setSessionSyncing] = createSignal(false);
+  const [tabVisible, setTabVisible] = createSignal(document.visibilityState !== 'hidden');
+  onMount(() => {
+    const updateVisibility = () => setTabVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', updateVisibility);
+    onCleanup(() => document.removeEventListener('visibilitychange', updateVisibility));
+  });
+  const workloads = createMemo(() => sessionStore.sessions.flatMap((session) =>
+    (session.lifecycle ?? session.status) === 'stopped' ? [] : [{ id: session.id, generation: session.generation }]), undefined, {
+    equals: (a, b) => a.length === b.length && a.every((session, index) =>
+      session.id === b[index].id && session.generation === b[index].generation),
+  });
+  const syncing = new Set<string>();
+  const publish = () => setSessionSyncing(syncing.size > 0);
+
+  createEffect(() => {
+    const sessions = workloads().map(({ id, generation }) => ({ id, key: JSON.stringify([id, generation]) }));
+    const keys = new Set(sessions.map(({ key }) => key));
+    for (const key of syncing) if (!keys.has(key)) syncing.delete(key);
+    publish();
+    if (!props.active || !tabVisible() || sessions.length === 0) return;
+
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    onCleanup(() => { controller.abort(); clearTimeout(timer); });
+    const poll = async () => {
+      await Promise.all(sessions.map(async ({ id, key }) => {
+        try {
+          const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(SYNC_STATUS_TIMEOUT_MS)]);
+          const status = await getContainerSyncStatus(id, signal);
+          if (signal.aborted) return;
+          if (status === 'syncing') syncing.add(key);
+          else if (status === 'success' || status === 'failed' || status === 'skipped' || status === 'timeout') syncing.delete(key);
+          publish();
+        } catch { /* An unknown observation neither starts nor settles a confirmed sync. */ }
+      }));
+      if (!controller.signal.aborted) timer = setTimeout(() => { void poll(); }, SYNC_STATUS_INTERVAL_MS);
+    };
+    void poll();
+  });
+
+  const syncDisabled = () => storageStore.syncing || sessionSyncing();
 
   const syncTooltip = () => {
     if (storageStore.syncing) {
@@ -45,6 +88,7 @@ const StorageToolbar: Component<StorageToolbarProps> = (props) => {
         ? `Syncing ${r.triggered} of ${r.total} session${r.total === 1 ? '' : 's'}...`
         : 'Syncing all running sessions...';
     }
+    if (sessionSyncing()) return 'A session sync is in progress';
     const r = storageStore.syncResult;
     if (r) {
       if (r.failed > 0) return `Sync errors: ${r.lastError ?? `${r.failed} failed`}`;

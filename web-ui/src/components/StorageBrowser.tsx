@@ -11,7 +11,7 @@ import FileList from './storage/FileList';
 import UploadQueue from './storage/UploadQueue';
 import '../styles/storage-browser.css';
 
-const StorageBrowser: Component<{ active?: boolean; onEntry?: () => Promise<boolean>; verifyPolicy?: () => boolean | Promise<boolean> }> = (props) => {
+const StorageBrowser: Component<{ active?: boolean; hidden?: boolean; onEntry?: () => Promise<boolean>; verifyPolicy?: () => boolean | Promise<boolean> }> = (props) => {
   const [isDragOver, setIsDragOver] = createSignal(false);
   // SEARCH UI DISABLED 2026-05-18 (sync-v2): the setter is unused at
   // runtime because the toolbar button that flipped it was removed.
@@ -27,9 +27,10 @@ const StorageBrowser: Component<{ active?: boolean; onEntry?: () => Promise<bool
   let searchInputRef: HTMLInputElement | undefined;
   const storagePolicy = createStorageDownloadPolicy(() => props.onEntry?.());
 
-  createEffect(on(() => props.active !== false, (active) => {
-    storagePolicy.setActive(active);
-    if (!active) return;
+  const active = () => props.active !== false && !props.hidden;
+  createEffect(on(active, (visible) => {
+    storagePolicy.setActive(visible);
+    if (!visible) return;
     void storageStore.refreshListingOnReturn();
     void storageStore.fetchStats();
   }));
@@ -272,10 +273,11 @@ const StorageBrowser: Component<{ active?: boolean; onEntry?: () => Promise<bool
   let fileInputRef: HTMLInputElement | undefined;
 
   return (
-    <div class="storage-browser" data-testid="storage-browser">
+    <div class="storage-browser" data-testid="storage-browser" hidden={props.hidden}>
       <div class="storage-browser-header">
         <StorageBreadcrumbs currentPrefix={storageStore.currentPrefix} />
         <StorageToolbar
+          active={active()}
           // SEARCH UI DISABLED 2026-05-18 (REQ-STOR-015 + sync-v2 PR):
           // the search-toggle button was removed from StorageToolbar.
           // showSearch / setShowSearch / searchQuery / setSearchQuery /

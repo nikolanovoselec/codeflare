@@ -441,6 +441,16 @@ export function retryBucketMigration(haltedAt: string): Promise<{ success: true 
   return fetchApi('/sessions/migration/retry', { method: 'POST', body: JSON.stringify({ haltedAt }) }, z.object({ success: z.literal(true) }));
 }
 
+const ContainerSyncHealthSchema = z.object({
+  container: z.object({ syncStatus: z.enum(['pending', 'syncing', 'success', 'failed', 'skipped', 'timeout']).optional() }),
+});
+
+export async function getContainerSyncStatus(sessionId: string, signal: AbortSignal) {
+  if (!SESSION_ID_RE.test(sessionId)) throw new ApiError('Invalid session ID format', 400, 'Bad Request');
+  const health = await fetchApi(`/container/health?sessionId=${sessionId}&inventory=defer`, { signal }, ContainerSyncHealthSchema);
+  return health.container.syncStatus;
+}
+
 // Get container startup status (polling endpoint)
 export async function getStartupStatus(sessionId: string, signal?: AbortSignal): Promise<StartupStatusResponse> {
   if (!SESSION_ID_RE.test(sessionId)) {

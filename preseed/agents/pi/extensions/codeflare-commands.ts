@@ -44,7 +44,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerCommand("deploy", {
-    description: "Push, cancel stale CI, monitor CI, deploy, and verify the live URL",
+    description: "Qualify the exact head, deploy through the approved workflow, and verify the live URL",
     handler: (args, ctx) => dispatchDeploy(pi, args, ctx),
   });
 

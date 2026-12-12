@@ -83,7 +83,7 @@ jobs:
 
 ## CI & Deploy (Cloudflare Workers)
 
-Use this deployment template only when the user requests GitHub Actions deployment setup and has a suitable scoped Cloudflare API token for the repository's Actions secrets. Otherwise recommend direct deployment through their Cloudflare connection. Keep required checks, including any real test suite, ahead of deployment.
+Use this deployment template only when the user requests GitHub Actions deployment setup and has a suitable scoped Cloudflare API token for the repository's Actions secrets. Otherwise recommend direct deployment through their Cloudflare connection. Keep required checks, including any real test suite, ahead of deployment. Declare a pinned Wrangler version in the project and commit its lockfile before using the examples.
 
 ```yaml
 name: CI & Deploy
@@ -102,16 +102,11 @@ jobs:
         with:
           node-version: 'lts/*'
 
-      - name: Install dependencies
-        run: |
-          if [ -f package-lock.json ]; then
-            npm ci
-          elif [ -f package.json ]; then
-            npm install
-          fi
+      - name: Install locked dependencies
+        run: npm ci
 
       - name: Deploy to Cloudflare Workers
-        run: npx --yes wrangler deploy
+        run: ./node_modules/.bin/wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -119,11 +114,11 @@ jobs:
 
 ## Adding Deploy Step to Existing CI Workflow
 
-Only for a requested Actions deployment, add the deploy step after required checks in the appropriate job or gate a separate deploy job on them. Preserve the repository's intended triggers and environment:
+Only for a requested Actions deployment, add the deploy step after required checks in the appropriate job or gate a separate deploy job on them. Preserve the repository's intended triggers and environment. Install its locked dependencies before the deploy step:
 
 ```yaml
       - name: Deploy to Cloudflare Workers
-        run: npx --yes wrangler deploy
+        run: ./node_modules/.bin/wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

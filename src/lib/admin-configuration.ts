@@ -478,28 +478,26 @@ async function normalizeAiReasoningConfiguration(env: Env, values: Configuration
 export async function readNativeTargetViews(
   env: Env,
   reasoningConfiguration: ReasoningConfiguration,
+  inventory: 'live' | 'stored' = 'live',
 ): Promise<Array<Record<string, unknown>>> {
   const storedNativeTargets = await env.KV.get(SETUP_KEYS.NATIVE_AI_TARGETS);
   let nativeTargets;
   try { nativeTargets = parseNativeAiTargets(storedNativeTargets); }
   catch { return []; }
-  if (nativeTargets.targets.length === 0) return [];
+  if (nativeTargets.targets.length === 0 || inventory === 'stored') return nativeTargets.targets.map((target) => sanitizeNativeTarget(target));
   const gateway = await resolveGatewayConnection(env);
   let currentProviders: Awaited<ReturnType<typeof listNativeProviderConfigs>> = [];
   let customProviders = new Set<string>();
   let customProviderCatalogReady = false;
-  let providerCatalogReady = false;
   try {
     const coordinates = gatewayCoordinates(gateway);
     if (coordinates && gateway.token) {
       currentProviders = await listNativeProviderConfigs(coordinates.accountId, coordinates.gatewayId, gateway.token);
-      providerCatalogReady = true;
       try { customProviders = await listCustomProviderSlugs(coordinates.accountId, gateway.token); customProviderCatalogReady = true; }
       catch { /* Custom targets remain stale. */ }
     }
   } catch { /* Provider status is reported as stale without hiding saved targets. */ }
-  return nativeTargets.targets.filter((target) => !providerCatalogReady || currentProviders.some((provider) =>
-    provider.provider === target.provider && provider.id === target.providerConfigId)).map((target) => {
+  return nativeTargets.targets.map((target) => {
     let current = false;
     try {
       const selected = selectNativeProviderConfig(currentProviders, target.provider);
@@ -520,6 +518,7 @@ async function readCurrentConfigurationValues(
   env: Env,
   section: ConfigurationSection,
   mode: AdministrationMode,
+  nativeInventory: 'live' | 'stored' = 'live',
 ): Promise<ConfigurationValues> {
   switch (section) {
     case 'access': {
@@ -562,7 +561,7 @@ async function readCurrentConfigurationValues(
         gatewayUrl: (await env.KV.get(SETUP_KEYS.AIG_GATEWAY_URL)) || env.AIG_GATEWAY_URL || '',
         gatewayId: (await env.KV.get(SETUP_KEYS.AIG_GATEWAY_ID)) || env.AIG_GATEWAY_ID || '',
         dynamicRoutes: parseJson(await env.KV.get(SETUP_KEYS.DYNAMIC_ROUTES), []),
-        nativeTargets: await readNativeTargetViews(env, reasoningConfiguration),
+        nativeTargets: await readNativeTargetViews(env, reasoningConfiguration, nativeInventory),
         defaultRoute,
         routeContextWindows: routeSettings.contextWindows,
         routeReasoningProfiles: Object.fromEntries(Object.entries(reasoningConfiguration.routeAssignments).map(([route, assignment]) => [route, assignment.activeProfile.id])),
@@ -861,7 +860,9 @@ export async function buildConfigurationPreview(
   currentRevision: number,
   values: ConfigurationValues,
 ): Promise<ConfigurationPreview> {
-  const saved = await readCurrentConfigurationValues(env, section, mode);
+  const emptyNativeSubmission = section === 'aiRouting' && values.nativeTargets !== undefined
+    && parseNativeAiTargets(values.nativeTargets).targets.length === 0;
+  const saved = await readCurrentConfigurationValues(env, section, mode, emptyNativeSubmission ? 'stored' : 'live');
   const current = section === 'aiRouting' ? aiRoutingComparison(saved) : saved;
   const proposed = section === 'aiRouting' ? aiRoutingComparison(values) : values;
   const secretFields = new Set(SECRET_FIELDS[section] ?? []);
@@ -1029,27 +1030,29 @@ export async function executeConfigurationTask(
       let nativeTargetsJson: string | undefined;
       if (values.nativeTargets !== undefined) {
         const document = parseNativeAiTargets(values.nativeTargets);
-        const gateway = await resolveGatewayConnection(env);
-        const coordinates = gatewayCoordinates(gateway);
-        if (!coordinates || !gateway.token) throw new Error('Native targets require a connected account AI Gateway');
-        const [providerConfigs, customProviders] = await Promise.all([
-          listNativeProviderConfigs(coordinates.accountId, coordinates.gatewayId, gateway.token),
-          listCustomProviderSlugsForProviders(
-            coordinates.accountId,
-            gateway.token,
-            new Set(document.targets.map((target) => target.provider)),
-          ),
-        ]);
-        const reasoningConfiguration = values.reasoningConfiguration !== undefined
-          ? parseReasoningConfiguration(values.reasoningConfiguration) : await readReasoningConfiguration(env.KV);
-        for (const target of document.targets) if (target.enabled) {
-          const provider = selectNativeProviderConfig(providerConfigs, target.provider);
-          const alias = provider?.alias;
-          let profile;
-          try { profile = getProfileForRef(reasoningConfiguration, target.profileRef); } catch { throw new Error(`Native target ${target.label} profile is unavailable`); }
-          if (!provider || target.providerConfigId !== provider.id || target.providerConfigAlias !== alias
-            || customProviders.has(target.provider) !== Boolean(target.customProvider) || !nativeVerificationMatches(target, gateway, profile)) {
-            throw new Error(`Native target ${target.label} is no longer authorized`);
+        if (document.targets.length > 0) {
+          const gateway = await resolveGatewayConnection(env);
+          const coordinates = gatewayCoordinates(gateway);
+          if (!coordinates || !gateway.token) throw new Error('Native targets require a connected account AI Gateway');
+          const [providerConfigs, customProviders] = await Promise.all([
+            listNativeProviderConfigs(coordinates.accountId, coordinates.gatewayId, gateway.token),
+            listCustomProviderSlugsForProviders(
+              coordinates.accountId,
+              gateway.token,
+              new Set(document.targets.map((target) => target.provider)),
+            ),
+          ]);
+          const reasoningConfiguration = values.reasoningConfiguration !== undefined
+            ? parseReasoningConfiguration(values.reasoningConfiguration) : await readReasoningConfiguration(env.KV);
+          for (const target of document.targets) if (target.enabled) {
+            const provider = selectNativeProviderConfig(providerConfigs, target.provider);
+            const alias = provider?.alias;
+            let profile;
+            try { profile = getProfileForRef(reasoningConfiguration, target.profileRef); } catch { throw new Error(`Native target ${target.label} profile is unavailable`); }
+            if (!provider || target.providerConfigId !== provider.id || target.providerConfigAlias !== alias
+              || customProviders.has(target.provider) !== Boolean(target.customProvider) || !nativeVerificationMatches(target, gateway, profile)) {
+              throw new Error(`Native target ${target.label} is no longer authorized`);
+            }
           }
         }
         nativeTargetsJson = serializeNativeAiTargets(document);

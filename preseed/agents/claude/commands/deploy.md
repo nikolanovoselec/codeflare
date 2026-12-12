@@ -1,6 +1,6 @@
 # Deploy
 
-Push current branch to remote, monitor all CI workflows, and deploy to the target environment after CI passes.
+Qualify the exact commit, deploy through the repository’s approved workflow, and verify the live target.
 
 ## Arguments
 
@@ -27,84 +27,8 @@ no separate "context-mode version" of any command.
 
 ## Instructions
 
-### Step 1: Pre-flight
-
-1. Run `git status` — warn if there are uncommitted changes
-2. Run `git log --oneline -3` — show what's about to be deployed
-3. Confirm with user before proceeding
-
-### Step 2: Cancel Stale CI
-
-Cancel any still-running CI runs from previous pushes on this branch:
-
-```
-gh run list --branch <branch> --limit 5 --json databaseId,status \
-  --jq '.[] | select(.status != "completed") | .databaseId' \
-  | xargs -I{} gh run cancel {}
-```
-
-### Step 3: Push
-
-```
-git push origin <branch>
-```
-
-### Step 4: Monitor CI — bounded per-iteration polling
-
-**DO NOT** spawn a long-running `while true` loop. Long-running scripts hang on
-CI stalls, network blips, or shell quoting bugs — and the agent cannot
-intervene mid-flight. INSTEAD: run **one** 15-second-spaced check per
-iteration, read the table, decide, repeat. Cap at ~30 iterations
-(~7-8 min wall time) before escalating to the user.
-
-Each iteration is one shell call (via ctx_execute or Bash, per the routing note
-above):
-
-```
-sleep 15
-gh run list --branch <branch> --limit 5 --json databaseId,name,status,conclusion \
-  --template '{{range .}}{{.databaseId}}{{"\t"}}{{.name}}{{"\t"}}{{.status}}{{"\t"}}{{.conclusion}}{{"\n"}}{{end}}'
-```
-
-After every iteration, read the printed table and decide explicitly:
-
-1. **Every row `completed` + `success`** → CI passed. Proceed to Step 5.
-2. **Every row `completed` + at least one non-`success`** → failure. For each
-   failed run, inspect via `gh run view <id> --log-failed`. Fix, commit, push,
-   then restart at iteration 1.
-3. **Any row still `queued` or `in_progress`** → call the same one-shot snippet
-   again to recheck 15 seconds later.
-4. **Iteration cap (~30, ~7-8 min)** → stop polling, escalate to user. Don't
-   burn cycles forever; something is genuinely stuck.
-
-Never use `gh run watch` — it hangs. Never claim "CI is passing" without seeing
-every row `completed` AND `success` in the **same** iteration.
-
-### Step 5: Evaluate Results
-
-- All rows `completed` + `success` → proceed to Step 6.
-- Any row `completed` with non-`success` conclusion → identify failed run IDs,
-  run `gh run view $RUN_ID --log-failed`, report failures to user. Do NOT deploy.
-
-### Step 6: Deploy
-
-For **integration**:
-```
-npx wrangler deploy --env integration
-```
-
-For **production**:
-- Confirm with user: "Deploying to PRODUCTION. All CI green. Proceed?"
-- Only after explicit confirmation:
-```
-npx wrangler deploy --env production
-```
-
-### Step 7: Verify Deployment
-
-After deploy, hit the health endpoint to confirm the new version is live:
-```
-curl -s https://<worker-url>/health | jq .
-```
-
-Report the deployed version and health status.
+1. Resolve the repository, exact commit and target. Present pending changes and any automatic deployment effects. Confirm the release before the first write, and require explicit authorization for Production.
+2. Push the authorized branch only if needed. Honor the repository’s branch protection and review workflow. If the push starts the intended deployment, monitor that run rather than dispatching again.
+3. Qualify the exact commit through required review and CI. Match CI by repository, workflow, branch and SHA; branch-only results do not qualify. Cancel only specifically identified superseded CI runs when authorized. If there is no eligible PR, use the existing exact-commit check path, including fail-closed inline CI where supported. Use the approved background monitor; do not block the main session on CI.
+4. Use the existing approved deployment workflow for that commit and target, with `deploy-credentials` for account and credential routing. Required checks must pass before deployment steps run. Before dispatch with inline CI, verify that the approved workflow binds the run to the confirmed commit. If it cannot, stop without dispatching. Without an approved path, report what is missing; do not switch to a local build or unpinned Wrangler, another target, or a new credential.
+5. Verify the workflow outcome and deployment identity, then read the approved hostname and check the intended content or health contract. Report workflow success separately from live verification.

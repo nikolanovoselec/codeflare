@@ -90,6 +90,7 @@ interface PolicyFieldsProps {
   options: PolicyOption[];
   policy: Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning' | 'allowPersonalPiProviders' | 'piDefaultSource'>;
   levels: PiReasoningLevel[];
+  defaultPlaceholder?: string;
   onPersonalProviders: (enabled: boolean) => void;
   onSource: (source: PiDefaultSource) => void;
   onToggle: (route: string) => void;
@@ -116,13 +117,15 @@ const PolicyFields: Component<PolicyFieldsProps> = (props) => {
     </Show>
   </fieldset>
   <div class="admin-route-controls">
-    <label class="admin-form-field"><span>Default route</span><select aria-label={`${props.label} default route`} value={props.policy.defaultRoute} disabled={!props.policy.routes.length} onChange={(event) => props.onDefault(event.currentTarget.value)}>
-      <Show when={!props.policy.routes.length}><option value="">Select an available route</option></Show>
-      <For each={props.policy.routes}>{(route) => <option value={route} selected={route === props.policy.defaultRoute}>{optionLabel(route)}</option>}</For>
+    <label class="admin-form-field"><span>Default route</span><select aria-label={`${props.label} default route`} value={props.defaultPlaceholder ? '' : props.policy.defaultRoute} disabled={!props.policy.routes.length} onChange={(event) => props.onDefault(event.currentTarget.value)}>
+      <Show when={props.defaultPlaceholder} fallback={<Show when={!props.policy.routes.length}><option value="">Select an available route</option></Show>}>
+        <option value="" disabled selected>{props.defaultPlaceholder}</option>
+      </Show>
+      <For each={props.policy.routes}>{(route) => <option value={route} selected={!props.defaultPlaceholder && route === props.policy.defaultRoute}>{optionLabel(route)}</option>}</For>
     </select><small>The managed route default for this policy; unchanged by the Pi default source.</small></label>
-    <label class="admin-form-field"><span>Default reasoning</span><select aria-label={`${props.label} default reasoning`} aria-describedby={`${encodeURIComponent(props.label)}-reasoning-help`} value={props.policy.reasoning} disabled={!props.policy.defaultRoute || (props.levels.length === 1 && props.levels[0] !== 'off')} onChange={(event) => props.onReasoning(event.currentTarget.value as PiReasoningLevel)}>
+    <label class="admin-form-field"><span>Default reasoning</span><select aria-label={`${props.label} default reasoning`} aria-describedby={`${encodeURIComponent(props.label)}-reasoning-help`} value={props.policy.reasoning} disabled={Boolean(props.defaultPlaceholder) || !props.policy.defaultRoute || (props.levels.length === 1 && props.levels[0] !== 'off')} onChange={(event) => props.onReasoning(event.currentTarget.value as PiReasoningLevel)}>
       <For each={props.levels.length ? props.levels : props.policy.defaultRoute ? LEVELS : []}>{(level) => <option value={level} selected={level === props.policy.reasoning}>{level === 'off' && props.levels.length === 0 ? 'Off (preference)' : levelLabel(level)}</option>}</For>
-    </select><small id={`${encodeURIComponent(props.label)}-reasoning-help`}>{!props.policy.defaultRoute ? 'Choose an available route first.' : props.levels.length === 0 ? 'All seven preferences use Provider default: no explicit override is sent. Reasoning remains provider-controlled; Off is not guaranteed or verified.' : props.levels.length === 1 ? `This profile supports only ${levelLabel(props.levels[0])}.` : `Only options supported by this route's Pi compatibility profile are available.${props.levels.includes('off') ? '' : ' Off is not supported.'}`}</small></label>
+    </select><small id={`${encodeURIComponent(props.label)}-reasoning-help`}>{props.defaultPlaceholder ? 'Choose an available default route explicitly before changing reasoning.' : !props.policy.defaultRoute ? 'Choose an available route first.' : props.levels.length === 0 ? 'All seven preferences use Provider default: no explicit override is sent. Reasoning remains provider-controlled; Off is not guaranteed or verified.' : props.levels.length === 1 ? `This profile supports only ${levelLabel(props.levels[0])}.` : `Only options supported by this route's Pi compatibility profile are available.${props.levels.includes('off') ? '' : ' Off is not supported.'}`}</small></label>
   </div>
 </div>;
 };
@@ -249,7 +252,9 @@ const AiRoutingFields: Component<Props> = (props) => {
   const selectableProviders = createMemo(() => configuredProviders().filter((provider) => provider.supported));
   const providerLabel = (provider: string) => provider === 'aws-bedrock' ? 'AWS Bedrock'
     : configuredProviders().find((candidate) => candidate.provider === provider)?.label ?? provider;
-  const nativeReady = (target: NativeDraft) => target.enabled && target.verification?.current === true && Boolean(target.handle || target.id)
+  const nativeProviderMissing = (target: NativeDraft) => checkedConnection() === connectionKey() && catalog().providerCatalogStatus === 'ready'
+    && !configuredProviders().some((provider) => provider.provider === target.provider);
+  const nativeReady = (target: NativeDraft) => !nativeProviderMissing(target) && target.enabled && target.verification?.current === true && Boolean(target.handle || target.id)
     && Number.isSafeInteger(target.contextWindow) && target.contextWindow > 16384 && target.contextWindow <= NATIVE_CONTEXT_WINDOW_MAX;
   const preparedProfileId = (provider: string) => provider === 'aws-bedrock' ? 'bedrock-anthropic-compat'
     : provider === 'google-ai-studio' ? 'native-google-ai-studio-compat'
@@ -367,25 +372,27 @@ const AiRoutingFields: Component<Props> = (props) => {
       return undefined;
     }
   };
-  // REQ-ENTERPRISE-034/099/044/052: only server-applied removals change retained
-  // draft references. A missing route/provider in a read is not deletion proof.
+  const withoutRoutes = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T, removedNames: ReadonlySet<string>): T => {
+    const routes = policy.routes.filter((name) => !removedNames.has(name));
+    if (routes.length === policy.routes.length && !removedNames.has(policy.defaultRoute)) return policy;
+    const defaultRoute = routes.includes(policy.defaultRoute) ? policy.defaultRoute : routes[0] ?? '';
+    return { ...policy, routes, defaultRoute, reasoning: defaultRoute === policy.defaultRoute ? policy.reasoning : preferredLevel(defaultRoute) };
+  };
+  const withoutFallbackRoutes = (policy: FallbackRouting, removedNames: ReadonlySet<string>): FallbackRouting => {
+    if (!policy.enabled) return policy;
+    const next = withoutRoutes(policy, removedNames);
+    return policy.routes.length > 0 && next.routes.length === 0 && !personalPolicy(next) ? { enabled: false } : next;
+  };
+  // REQ-ENTERPRISE-034/099/044/052: only server-applied removals rebase the saved
+  // draft baseline. A missing route/provider in a read is not deletion proof.
   const reconcileSavedDraft = (result: ReasoningCatalogReconciliation) => {
     if (result.status !== 'applied') return;
     const removedRoutes = new Set(result.removedDynamicRoutes);
     const removedIds = new Set(result.removedNativeTargetIds);
     const removedNames = new Set([...removedRoutes, ...result.removedNativeTargetIds.map((id) => `cf-native-${id}`),
       ...nativeTargets().filter((target) => target.id && removedIds.has(target.id)).map(nativeHandle)]);
-    const prunePolicy = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T): T => {
-      const routes = policy.routes.filter((name) => !removedNames.has(name));
-      if (routes.length === policy.routes.length && !removedNames.has(policy.defaultRoute)) return policy;
-      const defaultRoute = routes.includes(policy.defaultRoute) ? policy.defaultRoute : routes[0] ?? '';
-      return { ...policy, routes, defaultRoute, reasoning: defaultRoute === policy.defaultRoute ? policy.reasoning : preferredLevel(defaultRoute) };
-    };
-    const pruneFallback = (policy: FallbackRouting): FallbackRouting => {
-      if (!policy.enabled) return policy;
-      const next = prunePolicy(policy);
-      return policy.routes.length > 0 && next.routes.length === 0 && !personalPolicy(next) ? { enabled: false } : next;
-    };
+    const prunePolicy = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T) => withoutRoutes(policy, removedNames);
+    const pruneFallback = (policy: FallbackRouting) => withoutFallbackRoutes(policy, removedNames);
     batch(() => {
       for (const name of removedRoutes) { removedSavedRoutes.add(name); initialRouteDraftKeys.delete(name); }
       storedRoutes = storedRoutes.filter((name) => !removedRoutes.has(name));
@@ -433,8 +440,9 @@ const AiRoutingFields: Component<Props> = (props) => {
       }
       if (key !== connectionKey()) return;
       setCatalog(loaded);
+      setCheckedConnection(key);
       if (loaded.routeCatalogStatus === 'ready') {
-        setCheckedConnection(key); setGatewayRoutes(loaded.routes);
+        setGatewayRoutes(loaded.routes);
         const providerNativeRefs = new Map(loaded.profiles.filter((profile) => profile.id.startsWith('bedrock-anthropic-native-')).map((profile) => [refKey(profile), profileDisplayName(profile)]));
         const unavailable: Record<string, string> = {};
         setRoutes((items) => {
@@ -447,7 +455,7 @@ const AiRoutingFields: Component<Props> = (props) => {
           return [...loadedRoutes, ...items.filter((route) => !loaded.routes.includes(route.name)).map((route) => ({ ...route }))];
         });
         setUnavailableRouteProfiles(unavailable);
-      } else setCheckedConnection(undefined);
+      }
     } catch (error) {
       if (!disposed) { setCheckedConnection(undefined); setCatalogError(apiErrorMessage(error, 'The connection could not be checked. Try again.')); }
     } finally { if (!disposed) setCatalogBusy(false); }
@@ -600,11 +608,30 @@ const AiRoutingFields: Component<Props> = (props) => {
     if (verifiedAssignment(route)) return !validContext(route) ? { label: 'Set context window', state: 'unclear' } : route.assignment.verification?.method === 'administrator' ? { label: 'Administrator-confirmed', state: 'passed' } : route.assignment.verification?.scope === 'observed-path' ? { label: 'Compatible · backup untested', state: 'passed' } : { label: 'Verified', state: 'passed' };
     return { label: 'Needs confirmation · inactive', state: 'unclear' };
   };
+  const defaultPlaceholder = (policy: Pick<GroupDraft, 'routes' | 'defaultRoute'>) => {
+    if (!connectionDraft()) return;
+    if (!policy.defaultRoute) return policy.routes.length ? 'Select an available route' : undefined;
+    if (!eligibleNames().includes(policy.defaultRoute)) {
+      return nativeTargets().some((target) => nativeHandle(target) === policy.defaultRoute)
+        ? 'Current Native default unavailable' : 'Current Dynamic default unavailable';
+    }
+  };
+  const policyForEdit = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T): T =>
+    connectionDraft() ? policy : normalizedPolicy(policy);
+  const editPolicyDefault = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T, name: string): T =>
+    ({ ...policyForEdit(policy), defaultRoute: name, reasoning: preferredLevel(name) });
+  const editPolicyReasoning = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T, reasoning: PiReasoningLevel): T =>
+    defaultPlaceholder(policy) ? policy : { ...policyForEdit(policy), reasoning };
+  const keepBlankDefault = (policy: Pick<GroupDraft, 'defaultRoute'>) => connectionDraft() && !policy.defaultRoute;
+  const withoutDraftRoutes = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T, removed: ReadonlySet<string>): T =>
+    keepBlankDefault(policy) ? { ...policy, routes: policy.routes.filter((name) => !removed.has(name)), reasoning: 'off' } : withoutRoutes(policy, removed);
   const togglePolicyRoute = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T, name: string): T => {
-    if (!eligibleNames().includes(name)) return policy;
-    const clean = normalizedPolicy(policy);
+    const eligible = eligibleNames();
+    if (!eligible.includes(name)) return policy;
+    const clean = policyForEdit(policy);
     const selected = clean.routes.includes(name) ? clean.routes.filter((route) => route !== name) : [...clean.routes, name];
-    const defaultRoute = selected.includes(clean.defaultRoute) ? clean.defaultRoute : selected[0] ?? '';
+    if (keepBlankDefault(clean)) return { ...clean, routes: selected, reasoning: 'off' };
+    const defaultRoute = selected.includes(clean.defaultRoute) ? clean.defaultRoute : selected.find((route) => eligible.includes(route)) ?? '';
     return { ...clean, routes: selected, defaultRoute, reasoning: defaultRoute === clean.defaultRoute ? clean.reasoning : preferredLevel(defaultRoute) };
   };
   const addGroupPolicy = () => {
@@ -621,9 +648,38 @@ const AiRoutingFields: Component<Props> = (props) => {
   };
   const confirmRemove = (name: string) => {
     setRoutes((items) => items.filter((route) => route.name !== name));
-    setGroups((items) => items.map((group) => normalizedPolicy({ ...group, routes: group.routes.filter((route) => route !== name) })));
-    setFallbackPolicy((policy) => normalizedPolicy({ ...policy, routes: policy.routes.filter((route) => route !== name) }));
+    const removed = new Set([name]);
+    const removeRoute = <T extends Pick<GroupDraft, 'routes' | 'defaultRoute' | 'reasoning'>>(policy: T): T => {
+      const remaining = { ...policy, routes: policy.routes.filter((route) => route !== name) };
+      if (!connectionDraft()) return normalizedPolicy(remaining);
+      if (policy.defaultRoute !== name) return withoutDraftRoutes(policy, removed);
+      const nativeHandles = new Set(nativeTargets().map(nativeHandle).filter(Boolean));
+      const routes = remaining.routes.filter((route) => !connectionReady() || gatewayRoutes().includes(route) || nativeHandles.has(route));
+      const eligible = eligibleNames();
+      const defaultRoute = routes.find((route) => eligible.includes(route)) ?? '';
+      return { ...remaining, routes, defaultRoute, reasoning: preferredLevel(defaultRoute) };
+    };
+    setGroups((items) => items.map(removeRoute));
+    setFallbackPolicy(removeRoute);
     setPendingRemoval(undefined);
+  };
+  const removeNativeTarget = (index: number) => {
+    const target = nativeTargets()[index];
+    if (!target || target.busy) return;
+    const handle = nativeHandle(target);
+    batch(() => {
+      if (target.id) setNativeChecks((checks) => Object.fromEntries(Object.entries(checks).filter(([id]) => id !== target.id)));
+      setNativeTargets((items) => items.filter((_, at) => at !== index));
+      if (handle) {
+        const removed = new Set([handle]);
+        setGroups((items) => items.map((policy) => withoutDraftRoutes(policy, removed)));
+        const nextFallback = withoutFallbackRoutes(fallbackEnabled() ? { enabled: true, ...fallbackPolicy() } : { enabled: false }, removed);
+        setFallbackPolicy((policy) => withoutDraftRoutes(policy, removed));
+        setFallbackEnabled(nextFallback.enabled);
+      }
+      setExpandedNative(undefined);
+      setNativeProfileEditor(undefined);
+    });
   };
   const serializedConfiguration = createMemo<ReasoningConfiguration>(() => ({ schemaVersion: 1, customProfileRevisions: customRevisions(), fallbackRouting: fallbackRouting(),
     routeAssignments: Object.fromEntries(routes().flatMap((route) => route.assignment.activeProfile ? [[route.name, { ...route.assignment, activeProfile: route.assignment.activeProfile,
@@ -633,6 +689,24 @@ const AiRoutingFields: Component<Props> = (props) => {
   const submittedFallback = (): FallbackRouting => connectionDraft()
     ? fallbackEnabled() ? { enabled: true, ...fallbackPolicy() } : { enabled: false }
     : fallbackRouting();
+  const omitUntouchedMissingNative = () => {
+    if (connectionDraft() || !nativeTargets().some(nativeProviderMissing) || Object.keys(nativeChecks()).length > 0
+      || JSON.stringify(nativeSubmission()) !== JSON.stringify(initialDraft().nativeTargets)) return false;
+    const handles = new Set(nativeTargets().map(nativeHandle).filter(Boolean));
+    const referencesNative = (policy: Pick<GroupDraft, 'routes' | 'defaultRoute'>) =>
+      handles.has(policy.defaultRoute) || policy.routes.some((name) => handles.has(name));
+    const saved = initialDraft();
+    const fallback = fallbackPolicy();
+    const policies = groups();
+    const groupPreferences = (items: GroupDraft[]) => items.filter(personalPolicy)
+      .map(({ accessGroup, piDefaultSource, allowPersonalPiProviders }) => [accessGroup, piDefaultSource, allowPersonalPiProviders === true]);
+    const fallbackPreferences = (policy: FallbackRouting) => policy.enabled && personalPolicy(policy)
+      ? [policy.piDefaultSource, policy.allowPersonalPiProviders === true] : [];
+    return !saved.groups.some(referencesNative) && !policies.some(referencesNative)
+      && !(saved.fallback.enabled && referencesNative(saved.fallback)) && !(fallbackEnabled() && referencesNative(fallback))
+      && JSON.stringify(groupPreferences(saved.groups)) === JSON.stringify(groupPreferences(policies))
+      && JSON.stringify(fallbackPreferences(saved.fallback)) === JSON.stringify(fallbackPreferences(submittedFallback()));
+  };
   const submittedNames = () => {
     if (!connectionDraft()) return activeNames().filter((name) => gatewayRoutes().includes(name));
     const nativeNames = new Set(nativeTargets().map(nativeHandle).filter(Boolean));
@@ -745,20 +819,18 @@ const AiRoutingFields: Component<Props> = (props) => {
           if (target().id) setNativeChecks((checks) => ({ ...checks, [target().id!]: null }));
           setNativeTargets((items) => items.map((item, at) => at === index ? { ...item, ...update, enabled: false, verification: undefined, discoveryResult: undefined, checkResult: undefined, error: undefined } : item));
         };
+        const providerMissing = () => nativeProviderMissing(target());
         const selectedProfile = () => findProfile(target().profileRef);
         const failedCheck = () => { const result = target().checkResult; return result?.assignable === false ? result : undefined; };
         const evidence = () => target().verification?.discovery ?? failedCheck()?.capabilitySummary;
         const title = () => `Native Route - ${providerLabel(target().provider)} - ${target().model || 'Add model'}`;
-        return <article class="admin-route-entry" aria-label={`${target().label || 'New'} native target`} hidden={catalog().providerCatalogStatus !== undefined && !configuredProviders().some((provider) => provider.provider === target().provider)}>
+        return <article class="admin-route-entry" aria-label={`${target().label || 'New'} native target`}>
           <div class="admin-native-target-heading">
             <button type="button" class="admin-route-toggle" aria-label={`Configure ${title()}`} aria-expanded={expandedNative() === index} aria-controls={`native-panel-${index}`} onClick={() => setExpandedNative(expandedNative() === index ? undefined : index)}>
               <span><strong>{title()}</strong><small>{target().label || 'New target'}</small></span>
-              <span class="admin-check-pill" data-state={nativeReady(target()) ? 'passed' : 'unclear'}>{nativeReady(target()) ? target().verification?.method === 'administrator' ? 'Administrator-confirmed' : 'Verified' : target().busy ? 'Checking…' : 'Not ready'}</span><span class="admin-route-chevron" aria-hidden="true">›</span>
+              <span class="admin-check-pill" data-state={nativeReady(target()) ? 'passed' : 'unclear'}>{nativeReady(target()) ? target().verification?.method === 'administrator' ? 'Administrator-confirmed' : 'Verified' : target().busy ? 'Checking…' : providerMissing() ? 'Provider not configured' : 'Not ready'}</span><span class="admin-route-chevron" aria-hidden="true">›</span>
             </button>
-            <button type="button" class="admin-link-button admin-danger-link" aria-label={`Remove ${target().label || title()}`} disabled={target().busy} onClick={() => {
-              if (target().id) setNativeChecks((checks) => Object.fromEntries(Object.entries(checks).filter(([id]) => id !== target().id)));
-              setNativeTargets((items) => items.filter((_, at) => at !== index)); setExpandedNative(undefined); setNativeProfileEditor(undefined);
-            }}>Remove</button>
+            <button type="button" class="admin-link-button admin-danger-link" aria-label={`Remove ${target().label || title()}`} disabled={target().busy} onClick={() => removeNativeTarget(index)}>Remove</button>
           </div>
           <div hidden={expandedNative() !== index} id={`native-panel-${index}`} class="admin-route-panel">
               <div class="admin-route-controls">
@@ -767,7 +839,7 @@ const AiRoutingFields: Component<Props> = (props) => {
                   if (provider === target().provider) return;
                   const next = newNativeIdentity(provider); const profile = nativePreparedProfileRef(next);
                   if (profile) clearProof({ ...next, profileRef: profile, rememberedRegion: undefined });
-                }}><For each={selectableProviders()}>{(provider) => <option value={provider.provider}>{provider.label}</option>}</For></select><small>Only uniquely selectable provider bindings are available.</small></label>
+                }}><Show when={!selectableProviders().some((provider) => provider.provider === target().provider)}><option value={target().provider} disabled>{providerLabel(target().provider)}</option></Show><For each={selectableProviders()}>{(provider) => <option value={provider.provider}>{provider.label}</option>}</For></select><small>Only uniquely selectable provider bindings are available.</small></label>
                 <Show when={target().transport && target().transport !== 'aig-legacy-compat'}><label class="admin-form-field"><span>AWS region</span><input aria-label={`Native target ${index + 1} region`} value={target().region ?? ''} disabled={target().busy} onInput={(event) => clearProof({ region: event.currentTarget.value })} /><small>Region used in the Bedrock Runtime path.</small></label></Show>
                 <label class="admin-form-field"><span>Label</span><input aria-label={`Native target ${index + 1} label`} value={target().label} disabled={target().busy} onInput={(event) => setNativeTargets((items) => items.map((item, at) => at === index ? { ...item, label: event.currentTarget.value } : item))} /></label>
                 <label class="admin-form-field"><span>Exact model identifier</span><input aria-label={`Native target ${index + 1} model`} list={`native-model-suggestions-${index}`} value={target().model} disabled={target().busy} onInput={(event) => {
@@ -784,7 +856,7 @@ const AiRoutingFields: Component<Props> = (props) => {
 
               </div>
               <Show when={!Number.isSafeInteger(target().contextWindow) || target().contextWindow <= 16384}><p class="admin-inline-error">Enter a whole-number context window greater than 16,384.</p></Show>
-              <Show when={target().provider === 'aws-bedrock'}><TargetCapabilityDiscovery label={`native target ${index + 1}`} disabled={!connectionReady() || checksBusy() || !target().model || !target().label || target().contextWindow <= 16384} busy={Boolean(target().verificationRequest && target().busy && discoveringTarget()?.startsWith('native-'))} onDiscover={() => void discoverNative(index)} /></Show>
+              <Show when={target().provider === 'aws-bedrock'}><TargetCapabilityDiscovery label={`native target ${index + 1}`} disabled={!connectionReady() || providerMissing() || checksBusy() || !target().model || !target().label || target().contextWindow <= 16384} busy={Boolean(target().verificationRequest && target().busy && discoveringTarget()?.startsWith('native-'))} onDiscover={() => void discoverNative(index)} /></Show>
               <TargetCheckResult ready={nativeReady(target())} busy={target().busy} failed={Boolean(target().error || target().checkResult?.assignable === false || target().discoveryResult?.assignable === false)}
                 title={target().busy ? 'Checking…' : nativeReady(target()) ? (target().verification?.method === 'administrator' ? 'Administrator-confirmed' : target().discoveryResult ? 'Ready for review' : 'Check passed · live-verified') : target().checkResult || target().discoveryResult ? 'Not ready for review' : 'Not verified'}>
                 <Show when={target().error}><p>{target().error}</p></Show>
@@ -795,7 +867,7 @@ const AiRoutingFields: Component<Props> = (props) => {
                   <Show when={result().diagnostics?.length}><ReasoningCheckDetails result={result()} /></Show>
                 </>}</Show>
                 <Show when={nativeReady(target())}><p>{target().verification?.method === 'administrator' ? 'Your administrator assessment, not an automated live check.' : 'Automated verification of this exact target and selected profile.'}</p></Show>
-                <Show when={!target().busy && !target().error && !target().discoveryResult && !target().checkResult && !nativeReady(target())}><p>{target().provider === 'aws-bedrock' ? 'Use Discover above. Results appear here.' : 'Choose a profile in Advanced below, then verify it. Results appear here.'}</p></Show>
+                <Show when={!target().busy && !target().error && !target().discoveryResult && !target().checkResult && !nativeReady(target()) && !providerMissing()}><p>{target().provider === 'aws-bedrock' ? 'Use Discover above. Results appear here.' : 'Choose a profile in Advanced below, then verify it. Results appear here.'}</p></Show>
               </TargetCheckResult>
               <details class="admin-route-reference" open={target().provider !== 'aws-bedrock'}><summary>Advanced: choose a profile</summary>
               <p class="admin-field-help">Choose a profile yourself instead of using automatic Discover. Verify Profile runs a live check; Mark as verified records your assessment without a live check. Results appear above.</p>
@@ -803,7 +875,7 @@ const AiRoutingFields: Component<Props> = (props) => {
                   const profile = assignableProfiles().find((candidate) => refKey(candidate) === event.currentTarget.value);
                   if (profile) clearProof({ profileRef: profileRefFromEntry(profile) });
                 }}><For each={profilesForTarget(target())}>{(profile) => <option value={refKey(profile)} selected={refKey(profile) === refKey(target().profileRef)}>{profileDisplayName(profile)}</option>}</For></select><small>{selectedProfile()?.supportedLevels.length ? `Pi levels: ${selectedProfile()!.supportedLevels.map(levelLabel).join(', ')}.` : 'All seven Pi preferences normalize to Provider default; no exact effort or Off state is claimed.'}</small></label>
-              <div class="admin-route-actions"><button type="button" class="admin-secondary-button" aria-label={`Discover Profile for native target ${index + 1}`} disabled={!connectionReady() || target().busy || !target().model || nativeProfileEditor() !== undefined} onClick={() => setNativeProfileEditor(index)}>Discover Profile</button><Show when={!target().transport || target().transport === 'aig-legacy-compat' || target().profileRef.id === BEDROCK_MESSAGES_DEFAULT_PROFILE || isGeneratedNativeProfileId(target().profileRef.id)}><button type="button" class="admin-secondary-button" disabled={!connectionReady() || target().busy || !target().label || !target().model || !selectedProfile() || target().contextWindow <= 16384} onClick={() => void verifyNativeTarget(index)}>{target().busy ? 'Verifying…' : 'Verify Profile'}</button></Show><Show when={selectedProfile()}><button type="button" class="admin-primary-button" disabled={!connectionReady() || target().busy || !target().label || !target().model || !selectedProfile() || target().contextWindow <= 16384} onClick={() => void verifyNativeTarget(index, true)}>Mark as verified</button></Show></div>
+              <div class="admin-route-actions"><button type="button" class="admin-secondary-button" aria-label={`Discover Profile for native target ${index + 1}`} disabled={!connectionReady() || providerMissing() || target().busy || !target().model || nativeProfileEditor() !== undefined} onClick={() => setNativeProfileEditor(index)}>Discover Profile</button><Show when={!target().transport || target().transport === 'aig-legacy-compat' || target().profileRef.id === BEDROCK_MESSAGES_DEFAULT_PROFILE || isGeneratedNativeProfileId(target().profileRef.id)}><button type="button" class="admin-secondary-button" disabled={!connectionReady() || providerMissing() || target().busy || !target().label || !target().model || !selectedProfile() || target().contextWindow <= 16384} onClick={() => void verifyNativeTarget(index)}>{target().busy ? 'Verifying…' : 'Verify Profile'}</button></Show><Show when={selectedProfile()}><button type="button" class="admin-primary-button" disabled={!connectionReady() || providerMissing() || target().busy || !target().label || !target().model || !selectedProfile() || target().contextWindow <= 16384} onClick={() => void verifyNativeTarget(index, true)}>Mark as verified</button></Show></div>
               <Show when={target().profileRef.id === BEDROCK_MESSAGES_DEFAULT_PROFILE}><p class="admin-field-help">Verify authorizes up to four billable requests on this exact model, at most 2,048 output tokens each and 90 seconds each. The two cache requests include a public prefix of approximately 60 KiB; cost depends on the configured provider. No retries or model substitutions. Tools and exact replay are required. Input-prefix caching and incremental streaming are reported separately; Gateway HIT is whole-response reuse only. Reasoning remains provider-controlled.</p></Show>
               <Show when={nativeProfileEditor() === index}><ReasoningProfileEditor route={`${target().provider}/${target().model}`} discoverCompatibility={() => discoverNativeCompatibility({ target: nativeSubmission()[index], ...(gatewayDraft() && { gateway: gatewayDraft()! }), maxCompletionTokens: DISCOVERY_COMPLETION_TOKENS })} onBusyChange={setProfileEditorBusy} existingRevisions={customRevisions()} onCancel={() => setNativeProfileEditor(undefined)} onSelectProfile={(ref) => { setNativeProfileEditor(undefined); clearProof({ profileRef: ref }); }} onSave={(revision) => { const ref = profileRef(revision); if (!ref) return; setNativeProfileEditor(undefined); setCustomRevisions((items) => [...items, revision]); clearProof({ profileRef: ref }); setPendingProfileName(String(revision.name ?? 'New profile')); }} /></Show>
               </details>
@@ -826,15 +898,15 @@ const AiRoutingFields: Component<Props> = (props) => {
       <For each={groups()}>{(group) => <section class="admin-access-policy">
         <div class="admin-policy-heading"><button type="button" class="admin-policy-toggle" aria-label={`${group.accessGroup} policy`} aria-expanded={expandedGroup() === group.accessGroup} onClick={() => setExpandedGroup(expandedGroup() === group.accessGroup ? undefined : group.accessGroup)}><strong>{group.accessGroup}</strong><span>{normalizedPolicy(group).routes.length} available routes</span></button><button type="button" class="admin-link-button admin-danger-link" aria-label={`Remove ${group.accessGroup} policy`} onClick={() => setGroups((items) => items.filter((item) => item.accessGroup !== group.accessGroup))}>Remove policy</button></div>
         <div hidden={expandedGroup() !== group.accessGroup}>
-          <Show when={group.routes.some((name) => !eligibleNames().includes(name))}><p class="admin-route-scope-warning">Unconfirmed or unavailable routes are inactive and will not be included when you Save.</p></Show>
-          <PolicyFields onSource={source => setGroups(items => items.map(item => item.accessGroup === group.accessGroup ? { ...item, piDefaultSource: source } : item))} onPersonalProviders={enabled => setGroups(items => items.map(item => item.accessGroup === group.accessGroup ? personalPermission(item, enabled) : item))} label={group.accessGroup} options={eligiblePolicyOptions()} policy={normalizedPolicy(group)} levels={supportedLevels(normalizedPolicy(group).defaultRoute)} onToggle={(name) => setGroups((items) => items.map((item) => item.accessGroup === group.accessGroup ? togglePolicyRoute(item, name) : item))} onDefault={(name) => setGroups((items) => items.map((item) => item.accessGroup === group.accessGroup ? { ...normalizedPolicy(item), defaultRoute: name, reasoning: preferredLevel(name) } : item))} onReasoning={(level) => setGroups((items) => items.map((item) => item.accessGroup === group.accessGroup ? { ...normalizedPolicy(item), reasoning: level } : item))} />
+          <Show when={group.routes.some((name) => !eligibleNames().includes(name))}><p class="admin-route-scope-warning">{connectionDraft() ? 'Unavailable routes cannot be selected. Retained references are still checked during Review.' : 'Unconfirmed or unavailable routes are inactive and will not be included when you Save.'}</p></Show>
+          <PolicyFields onSource={source => setGroups(items => items.map(item => item.accessGroup === group.accessGroup ? { ...item, piDefaultSource: source } : item))} onPersonalProviders={enabled => setGroups(items => items.map(item => item.accessGroup === group.accessGroup ? personalPermission(item, enabled) : item))} label={group.accessGroup} options={eligiblePolicyOptions()} policy={normalizedPolicy(group)} levels={supportedLevels(normalizedPolicy(group).defaultRoute)} defaultPlaceholder={defaultPlaceholder(group)} onToggle={(name) => setGroups((items) => items.map((item) => item.accessGroup === group.accessGroup ? togglePolicyRoute(item, name) : item))} onDefault={(name) => setGroups((items) => items.map((item) => item.accessGroup === group.accessGroup ? editPolicyDefault(item, name) : item))} onReasoning={(level) => setGroups((items) => items.map((item) => item.accessGroup === group.accessGroup ? editPolicyReasoning(item, level) : item))} />
         </div>
       </section>}</For>
       <Show when={groups().length > 1}><div class="admin-policy-copy"><label class="admin-form-field"><span>Copy from group</span><select aria-label="Policy source" value={applyGroupSource()} onChange={(event) => setApplyGroupSource(event.currentTarget.value)}><For each={groups()}>{(group) => <option value={group.accessGroup}>{group.accessGroup}</option>}</For></select></label><button type="button" class="admin-secondary-button" onClick={() => setApplyGroupsOpen(true)}>Apply to all groups</button></div></Show>
       <Show when={applyGroupsOpen()}><div class="admin-confirmation" role="alert"><strong>Copy one group policy</strong><p>{applyGroupSource()} will be copied to {groups().map((group) => group.accessGroup).join(', ')}.</p><button type="button" class="admin-secondary-button" onClick={() => setApplyGroupsOpen(false)}>Cancel</button><button type="button" class="admin-primary-button" onClick={copyGroupToAll}>Confirm group changes</button></div></Show>
       <section class="admin-fallback-policy" aria-labelledby="fallback-heading"><h3 id="fallback-heading">Users without a group policy</h3><p>Fallback access is for users without a matching configured group, including manually added users. When disabled, those users get no routes.</p>
         <label class="admin-toggle-field"><input type="checkbox" aria-label="Enable fallback access" checked={fallbackEnabled()} onChange={(event) => setFallbackEnabled(event.currentTarget.checked)} /><span>Enable fallback access</span></label>
-        <Show when={fallbackEnabled()} fallback={<p class="admin-status-text">No fallback access</p>}><PolicyFields onSource={source => setFallbackPolicy(policy => ({ ...policy, piDefaultSource: source }))} onPersonalProviders={enabled => setFallbackPolicy(policy => personalPermission(policy, enabled))} label="Fallback" options={eligiblePolicyOptions()} policy={normalizedFallback()} levels={supportedLevels(normalizedFallback().defaultRoute)} onToggle={(name) => setFallbackPolicy((policy) => togglePolicyRoute(policy, name))} onDefault={(name) => setFallbackPolicy((policy) => ({ ...normalizedPolicy(policy), defaultRoute: name, reasoning: preferredLevel(name) }))} onReasoning={(level) => setFallbackPolicy((policy) => ({ ...normalizedPolicy(policy), reasoning: level }))} /></Show>
+        <Show when={fallbackEnabled()} fallback={<p class="admin-status-text">No fallback access</p>}><PolicyFields onSource={source => setFallbackPolicy(policy => ({ ...policy, piDefaultSource: source }))} onPersonalProviders={enabled => setFallbackPolicy(policy => personalPermission(policy, enabled))} label="Fallback" options={eligiblePolicyOptions()} policy={normalizedFallback()} levels={supportedLevels(normalizedFallback().defaultRoute)} defaultPlaceholder={defaultPlaceholder(fallbackPolicy())} onToggle={(name) => setFallbackPolicy((policy) => togglePolicyRoute(policy, name))} onDefault={(name) => setFallbackPolicy((policy) => editPolicyDefault(policy, name))} onReasoning={(level) => setFallbackPolicy((policy) => editPolicyReasoning(policy, level))} /></Show>
       </section>
     </section>
     <Show when={pendingProfileName()}><div class="admin-unsaved-banner" role="status"><strong>{pendingProfileName()} is a draft</strong><span>Verify or confirm it, assign a group, then confirm Save to keep the profile and assignment.</span></div></Show>
@@ -844,8 +916,10 @@ const AiRoutingFields: Component<Props> = (props) => {
     <input type="hidden" name="defaultRoute" value={compatibilityDefault()?.defaultRoute ?? ''} /><input type="hidden" name="reasoning" value={compatibilityDefault()?.reasoning ?? 'off'} />
     <input type="hidden" name="groupRouting" value={JSON.stringify(submittedGroups())} /><input type="hidden" name="fallbackRouting" value={JSON.stringify(submittedFallback())} /><input type="hidden" name="routeChecks" value={JSON.stringify(routeChecks())} />
     <input type="hidden" name="reasoningConfiguration" value={JSON.stringify(serializedConfiguration())} />
-    <input type="hidden" name="nativeTargets" value={JSON.stringify(nativeSubmission())} />
-    <Show when={nativeDirty()}><input type="hidden" name="nativeChecks" value={JSON.stringify(nativeChecks())} /></Show>
+    <Show when={!omitUntouchedMissingNative()}>
+      <input type="hidden" name="nativeTargets" value={JSON.stringify(nativeSubmission())} />
+      <Show when={nativeDirty()}><input type="hidden" name="nativeChecks" value={JSON.stringify(nativeChecks())} /></Show>
+    </Show>
   </div>;
 };
 export default AiRoutingFields;
