@@ -1,7 +1,6 @@
 // Managed CI/image only. No live provider credentials, memory, or runtime installs.
 // The companion process uses public Pi SDK boundaries and the qualified image package.
 import { test } from 'node:test';
-import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -86,8 +85,6 @@ async function fixture(t) {
   mkdirSync(managedDeps, { recursive: true });
   const managedPackage = join(managedDeps, 'pi-hermes-memory');
   renameSync(join(unpacked, 'package'), managedPackage);
-  const packageRequire = createRequire(join(candidate, 'package.json'));
-  symlinkSync(dirname(packageRequire.resolve('better-sqlite3/package.json')), join(managedDeps, 'better-sqlite3'), 'dir');
   await child(process.execPath, [join(repo, 'scripts/patch-pi-hermes-live-index.mjs'), managedPackage]);
   mkdirSync(join(home, 'workspace/unrelated-clone'), { recursive: true });
   for (const name of ['USER.md', 'MEMORY.md', 'failures.md']) put(join(memory, name), '');
@@ -115,32 +112,23 @@ async function fixture(t) {
   const runtimeRoot = join(home, 'runtime');
   mkdirSync(join(runtimeRoot, 'sync'), { recursive: true });
   mkdirSync(join(home, 'tmp'));
-  const run = async (scenario, layout) => {
-    if (layout) {
-      const signed = layout === 'v196' ? 'legacy' : layout;
-      put(join(agent, 'extensions', adapter), readFileSync(join(repo, `host/__fixtures__/pi-hermes-curation-${signed}.ts.txt`)));
-    }
+  const run = async scenario => {
     const skills = scenario.startsWith('skills-');
     if (skills) {
       for (const name of ['memory-vault-helpers.ts', 'capability.ts', 'capability-helpers.ts']) {
         put(join(agent, 'extensions', name), readFileSync(join(warmExtensions, name)));
       }
-      if (!layout && scenario === 'skills-classic') {
+      if (scenario === 'skills-classic') {
         for (const folder of ['classic-repo', 'web-repo']) {
           await child('git', ['init', '--quiet', join(home, 'workspace', folder)]);
         }
       }
     }
-    const persistence = layout ? 'legacy' : 'new';
+    const persistence = 'new';
     await child('bash', ['-c', `${prepare}\nconfigure_pi_hermes_memory`], { env: {
       PATH: process.env.PATH, USER_HOME: home, SESSION_MODE: 'advanced', SESSION_ID: sessionId,
       CODEFLARE_RUNTIME_ROOT: runtimeRoot, CODEFLARE_HERMES_PERSISTENCE: persistence, PI_WARM_EXTENSIONS_DIR: warmExtensions,
-      ...(layout ? { REMOTE_CURATION_ACTIVE: 'true', CODEFLARE_HERMES_GENERATION: '1' } : {}),
     } });
-    if (layout) {
-      const projects = layout === 'v196' ? memory : join(home, '.cache/pi-hermes-memory/working');
-      put(join(projects, 'Projects/unrelated-clone/MEMORY.md'), facts.excluded);
-    }
     // Accelerate review and disable shutdown/compact flush in this fixture only.
     const configPath = join(agent, 'hermes-memory-config.json');
     const managed = JSON.parse(readFileSync(configPath, 'utf8'));
@@ -247,16 +235,6 @@ test('REQ-MEM-047: Classic and bound Pi Web discover and improve owner-wide skil
     assert.equal(existsSync(join(root, 'legacy-pilot/SKILL.md')), false);
     assert.match(readFileSync(join(f.agent, 'skills/alternate-governed-directory/SKILL.md'), 'utf8'), /# Governed/);
   });
-
-for (const layout of ['v196', 'v197']) {
-  test(`REQ-MEM-047: signed ${layout} leaves Pi Web helpers inert and enables foreground skill save and discovery`,
-    { timeout: 120000 }, async t => {
-      const f = await fixture(t);
-      seedSkillDiscovery(f);
-      put(join(f.project, 'MEMORY.md'), f.facts.workspace);
-      assert.equal((await f.run(`skills-${layout}`, layout)).verified, true);
-    });
-}
 
 test('REQ-MEM-046: the prepared foreground extension publishes transcript search during a session',
   { timeout: 120000 }, async t => {

@@ -1,7 +1,7 @@
 // Isolated CI worker. Import only public SDK entry points and the Codeflare
 // helper seam. Never import upstream's private stores/handlers or Pi's loader.
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import { DatabaseSync } from 'node:sqlite';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -40,15 +40,9 @@ async function until(predicate, description) {
   assert.fail(`Timed out waiting for ${description}`);
 }
 
-// Fail before invoking stock if CI ignored better-sqlite3's install script or
-// supplied the wrong ABI. This also prevents upstream's ABI-repair path from
-// trying a runtime npm rebuild. The real binding must execute a SQL query.
-const requireStock = createRequire(join(deps, 'pi-hermes-memory/package.json'));
-const Database = requireStock('better-sqlite3');
-const native = new Database(':memory:');
+const native = new DatabaseSync(':memory:');
 assert.equal(native.prepare('SELECT 6 * 7 AS answer').get().answer, 42);
 native.close();
-const legacySkills = scenario === 'skills-v196' || scenario === 'skills-v197';
 const skills = scenario.startsWith('skills-');
 const sdkRoot = join(deps, '@earendil-works/pi-coding-agent');
 const sdk = await import(pathToFileURL(join(sdkRoot, 'dist/index.js')).href);
@@ -156,9 +150,7 @@ function assertNoSizeWarnings() {
 async function start({ parentSession, context = false, managed = false, web = false,
   sessionCwd = managed ? join(cwd, 'unrelated-clone') : cwd } = {}) {
   let loader, queryResult;
-  const additionalExtensionPaths = managed ? [legacySkills
-    ? join(repo, 'image/pi-web/hermes-legacy-foreground.ts')
-    : skills ? join(agentDir, 'extensions/hermes-memory-runtime.ts')
+  const additionalExtensionPaths = managed ? [skills ? join(agentDir, 'extensions/hermes-memory-runtime.ts')
     : join(repo, 'preseed/agents/pi/extensions/hermes-memory-runtime.ts')] : [];
   if (skills) additionalExtensionPaths.push(join(agentDir, 'extensions/capability.ts'));
   if (context) {
@@ -267,8 +259,8 @@ async function start({ parentSession, context = false, managed = false, web = fa
 const databasePath = join(memoryDir, 'sessions.db');
 function openDatabase() {
   assert.ok(existsSync(databasePath), 'eager initialization produced the native database');
-  const db = new Database(databasePath, { fileMustExist: true });
-  assert.equal(db.pragma('quick_check', { simple: true }), 'ok');
+  const db = new DatabaseSync(databasePath, { timeout: 5000 });
+  assert.equal(db.prepare('PRAGMA quick_check').get().quick_check, 'ok');
   return db;
 }
 async function promptText(f, prompt) {
@@ -310,18 +302,12 @@ async function run() {
       assert.deepEqual(helper.session.getAllTools().map(tool => tool.name)
         .filter(name => /^(?:skill_manage$|memory_|session_search$)/.test(name)), [], 'helpers have no Hermes skill or fact tools');
     }
-    const f = await start({ managed: true, web, ...(!legacySkills ? { sessionCwd: join(cwd, web ? 'web-repo' : 'classic-repo') } : {}) });
+    const f = await start({ managed: true, web, sessionCwd: join(cwd, web ? 'web-repo' : 'classic-repo') });
     assert.ok(f.session.getActiveToolNames().includes('skill_manage'), 'managed foreground exposes native skill management');
     const tool = f.session.getAllTools().find(tool => tool.name === 'skill_manage');
     assert.match(tool.parameters.properties.scope.description, /Both .*global.*project.*owner-wide library/);
     assert.match(tool.description, /Both inputs save to the same owner-wide library/);
     assert.ok(tool.promptGuidelines.some(line => line.includes('Both inputs save owner-wide')));
-    if (legacySkills) {
-      const workspace = await f.search({ target: 'project', query: facts.workspace.split(' ')[0] });
-      assert.ok(workspace.details.output.includes(facts.workspace), 'foreground retains the admitted workspace from another checkout');
-      const unrelated = await f.search({ query: facts.excluded.split(' ')[0] });
-      assert.equal(unrelated.details.count, 0, 'unrelated checkout facts stay out of the foreground workspace');
-    }
     const root = join(agentDir, 'pi-hermes-memory/skills');
     const name = 'calibration-ledger';
     const id = `global:${name}`;
@@ -510,9 +496,10 @@ async function run() {
     void complete.catch(() => {});
     const overlap = openDatabase();
     try {
-      const count = overlap.prepare('SELECT COUNT(*) FROM messages WHERE session_id = ?').pluck();
+      const rows = overlap.prepare('SELECT COUNT(*) AS count FROM messages WHERE session_id = ?');
+      const count = () => rows.get(header.id).count;
       writer.postMessage({ input, database: databasePath, sessionId: header.id });
-      await until(() => count.get(header.id) > 0 && count.get(header.id) < 6000, 'a rebuild to publish its first batch');
+      await until(() => count() > 0 && count() < 6000, 'a rebuild to publish its first batch');
       for (let i = 0; i < 10; i++) {
         const token = `ForegroundQuartz${i}`;
         const fact = `${token} remains writable during transcript indexing.`;
@@ -521,10 +508,10 @@ async function run() {
         assert.equal(saved.details.warning, undefined, JSON.stringify(saved.details));
         assert.ok((await f.search({ query: token, target: 'project' })).details.output?.includes(fact),
           'the foreground save must be searchable, not just written to Markdown');
-        if (i === 0) assert.ok(count.get(header.id) < 6000, 'the first fact becomes searchable before the final batch');
+        if (i === 0) assert.ok(count() < 6000, 'the first fact becomes searchable before the final batch');
       }
       await complete;
-      assert.equal(count.get(header.id), 6000);
+      assert.equal(count(), 6000);
     } finally { overlap.close(); await writer.terminate(); }
     return { searchableBeforeShutdown: true };
   }

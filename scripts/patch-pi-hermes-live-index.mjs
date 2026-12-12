@@ -5,13 +5,13 @@ import { existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const pkg = process.argv[2];
-if (!pkg || JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).version !== '0.11.0') {
+if (!pkg || JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8')).version !== '0.13.0') {
   throw new Error('Unsupported Hermes version: review the live index patch before updating the pin');
 }
 const reviewed = {
-  'src/index.ts': 'e7d210d045c8b7eb78ec7d1cf08a21692ca39d00d73a2f2df6eb580a53eef1fa',
-  'src/store/session-parser.ts': 'd0c0888f3d26b11381aa4ace5411a0505e61ecc4b76ac7363aaaa80794c4b2fb',
-  'src/store/session-indexer.ts': '408a2733e1af6b479967ce61b15d7600db4572328fd80654cd088ac13232318b',
+  'src/index.ts': 'b684f8cc536f60fc2c77210ed6b837d750fd0da1de87b34629ad00acd554c2cd',
+  'src/store/session-parser.ts': 'e83f2894585f395b6e692f96bab97639e79a90015251dec2ed43af0b916e7c80',
+  'src/store/session-indexer.ts': '158a56fbb96218af1326c183a2f58d5ffb3875a7d830a899d7633afb9f7c64e7',
   'src/store/session-search.ts': 'd3ca27865a52ffbf287f48daa82a8d33fdb940458c12dd33211a3740f3e89f8b',
   'src/store/sqlite-memory-store.ts': 'bb8ebc23e6f415b9a9ab46c8efce13e7d259c95d664f5f95bef54d5ce2832476',
   'src/tools/skill-tool.ts': '7c7fe5ca6ef9d1ee2d097a4e300bb1cea7f776e2330495d2dfd9bc91d1f36cf6',
@@ -39,10 +39,9 @@ for (const file of ['hermes-live-index.mjs', 'hermes-live-index-worker.mjs']) {
   additions[target] = readFileSync(new URL(file, import.meta.url), 'utf8');
 }
 let main = files['src/index.ts'];
-main = change(main, 'indexSession, upsertSessionFileMetadata, pruneEphemeralReviewSessions', 'isLiveIndexIncomplete, pruneEphemeralReviewSessions');
+main = change(main, 'indexSessionFromFile, pruneEphemeralReviewSessions', 'isLiveIndexIncomplete, pruneEphemeralReviewSessions');
 main = change(main, main.split('\n').find(line => line.startsWith('import { scheduleLiveSessionIndex,')),
   'import { createLiveIndex } from "./handlers/codeflare-live-index.mjs";');
-main = change(main, 'import { parseSessionFile } from "./store/session-parser.js";\n', '');
 main = change(main, 'const liveIndexState: SessionLiveIndexState = { inProgress: false, promise: null };',
   'const liveIndex = createLiveIndex(path.join(globalDir, "sessions.db"), (error) => console.warn(`⚠️ Live session indexing failed: ${error}`));');
 main = change(main, `scheduleLiveSessionIndex(dbManager, ctx.sessionManager, {
@@ -189,36 +188,28 @@ skillStore = change(skillStore, '      const skillName = meta.name?.trim() || lo
 skillStore = change(skillStore, '        name: skillName,', '        name: skillName,\n        piName,');
 const parser = change(files['src/store/session-parser.ts'],
   "  const content = readUtf8WithoutBom(filePath);\n  const lines = content.split('\\n').filter(line => line.trim());",
-  "  return parseSessionText(readUtf8WithoutBom(filePath));\n}\n\nexport function parseSessionText(content: string): ParsedSession | null {\n  const lines = stripLeadingBom(content).split('\\n').filter(line => line.trim());");
-// A negative size is incompatible with ordinary file receipts and stays
-// durable across owner exit without changing the existing SQLite schema.
+  "  return parseSessionText(readUtf8WithoutBom(filePath), types);\n}\n\nexport function parseSessionText(content: string, types?: readonly string[]): ParsedSession | null {\n  const lines = stripLeadingBom(content).split('\\n').filter(line => line.trim());");
+// Backfill must not expose partial worker rows or publish a stale file receipt.
 let indexer = change(files['src/store/session-indexer.ts'], 'function storedSessionFileMatches(', `export function isLiveIndexIncomplete(dbManager: DatabaseManager, filePath: string): boolean {
   return getStoredSessionFileMetadata(dbManager, filePath)?.size === -1;
 }
 
 function storedSessionFileMatches(`);
-indexer = change(indexer, '  const session = parseSessionFile(file);', `  const snapshot = getSessionFileMetadata(file);
-  if (isLiveIndexIncomplete(dbManager, file)) {
+indexer = change(indexer, '  const indexResult = indexSessionFromFile(dbManager, file);', `  if (isLiveIndexIncomplete(dbManager, file)) {
     result.sessionsSkipped++;
     return;
   }
-  const session = parseSessionFile(file);`);
-indexer = change(indexer, `  const indexResult = indexSession(dbManager, session);
-  upsertSessionFileMetadata(dbManager, file, session.id);`, `  const indexResult = dbManager.withCorruptionRecovery(() => {
-    const db = dbManager.getDb();
-    const write = () => {
-      const current = getSessionFileMetadata(file);
-      if (isLiveIndexIncomplete(dbManager, file) || current.size !== snapshot.size || current.mtimeMs !== snapshot.mtimeMs) return null;
-      const indexed = indexSessionOnce(dbManager, session);
-      upsertSessionFileMetadata(dbManager, file, session.id, snapshot);
-      return indexed;
-    };
-    return db.transaction ? db.transaction(write)() : write();
-  });
-  if (!indexResult) {
-    result.sessionsSkipped++;
-    return;
-  }`);
+  const indexResult = indexSessionFromFile(dbManager, file);`);
+indexer = change(indexer, '  const writeSession = () => {', `  let stale = false;
+  const writeSession = () => {
+    if (metadata) {
+      const current = getSessionFileMetadata(metadata.path);
+      if (isLiveIndexIncomplete(dbManager, metadata.path) || current.size !== metadata.size || current.mtimeMs !== metadata.mtimeMs) {
+        stale = true;
+        return;
+      }
+    }`);
+indexer = change(indexer, 'skipped: Boolean(existingSession) && !added && !removed', 'skipped: stale || (Boolean(existingSession) && !added && !removed)');
 const search = change(files['src/store/session-search.ts'], '    const conditions: string[] = [];',
   '    const conditions = ["NOT EXISTS (SELECT 1 FROM session_files sf WHERE sf.session_id = m.session_id AND sf.size = -1)"];');
 // A deferred WAL read transaction cannot upgrade after the transcript worker
@@ -230,8 +221,15 @@ const memoryStore = change(files['src/store/sqlite-memory-store.ts'],
 
   try {
     // Corruption errors`,
-  `    const transactional = db.transaction?.(reconcile);
-    return transactional?.immediate ? transactional.immediate() : transactional ? transactional() : reconcile();
+  `    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = reconcile();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      try { db.exec('ROLLBACK'); } catch { /* Preserve the original failure. */ }
+      throw error;
+    }
   };
 
   try {
@@ -245,4 +243,4 @@ writeFileSync(join(pkg, 'src/store/sqlite-memory-store.ts'), memoryStore);
 writeFileSync(join(pkg, 'src/tools/skill-tool.ts'), skillTool);
 writeFileSync(join(pkg, 'src/constants.ts'), skillGuidance);
 writeFileSync(join(pkg, 'src/store/skill-store.ts'), skillStore);
-console.log('Prepared Hermes live transcript index worker and owner-wide skills (0.11.0)');
+console.log('Prepared Hermes live transcript index worker and owner-wide skills (0.13.0)');

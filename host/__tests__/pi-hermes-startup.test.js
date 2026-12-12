@@ -25,7 +25,6 @@ const sessionRoot = `Vault/Memory/Sessions/${sessionId}`;
 const oldWorkingRoot = '.cache/pi-hermes-memory/working';
 const adapterPath = '.pi/agent/extensions/hermes-memory-runtime.ts';
 const imageAdapterDir = resolve(dirname(entrypoint), 'preseed/agents/pi/extensions');
-const installV197 = fx => put(join(fx.home, adapterPath), readFileSync(new URL('../__fixtures__/pi-hermes-curation-v197.ts.txt', import.meta.url)));
 const checkpointFile = id => `Vault/Memory/Sessions/${id}/checkpoint.json`;
 const configFile = '.pi/agent/hermes-memory-config.json';
 
@@ -201,6 +200,7 @@ function assertDefaults(fx) {
   for (const [key, expected] of Object.entries(defaults)) {
     assert.deepEqual(written[key], expected, `upstream configuration contract: ${key}`);
   }
+  assert.deepEqual(config(fx).userMessageCustomTypes, []);
 }
 
 function filterResolution() {
@@ -254,32 +254,6 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
     succeeds(run(opened, { enterprise: true, generation: '7', phase: 'disable' }));
     assert.equal(existsSync(join(opened.runtime, 'sync/hermes-disabled-at-startup')), false,
       'an opened store cannot be reported as never opened');
-  });
-
-  it('REQ-MEM-035: a new image preserves the installed legacy signed adapter and activates isolation after seed upgrade', t => {
-    const fx = fixture(t);
-    const saved = restoredMarkdown(fx);
-    const adapter = join(fx.home, '.pi/agent/extensions/hermes-memory-runtime.ts');
-    const legacy = readFileSync(new URL('../__fixtures__/pi-hermes-curation-legacy.ts.txt', import.meta.url));
-    put(adapter, legacy);
-    succeeds(run(fx, { remote: true, persistence: 'legacy' }));
-    assertDefaults(fx);
-    const global = join(fx.home, '.cache/pi-hermes-memory/global');
-    assert.equal(config(fx).memoryDir, global);
-    assert.equal(realpathSync(join(global, 'USER.md')), join(fx.home, canonicalFiles[0]));
-    assert.equal(realpathSync(join(fx.home, '.pi/agent/hermes-project-memory')), join(fx.home, 'Vault/Memory/Projects'));
-    assert.deepEqual(readFileSync(adapter), legacy, 'the image must not rewrite the signed adapter');
-    assert.equal(lstatExists(join(fx.home, oldWorkingRoot)), false);
-    const updated = readFileSync(new URL('../../preseed/agents/pi/extensions/hermes-memory-runtime.ts', import.meta.url));
-    put(adapter, updated);
-    succeeds(run(fx, { remote: true }));
-    const session = join(fx.home, 'Vault/Memory/Sessions', sessionId);
-    const current = normalizedMemoryDir(fx, config(fx).memoryDir);
-    assert.equal(current, join(session, 'global'));
-    assert.equal(realpathSync(join(fx.home, '.pi/agent/hermes-project-memory')), join(session, 'Projects'));
-    assert.deepEqual(readFileSync(join(current, 'USER.md')), saved.get(join(fx.home, canonicalFiles[0])).bytes);
-    assert.deepEqual(readFileSync(adapter), updated, 'the signed update must also remain untouched');
-    assertSaved(saved);
   });
 
   it('REQ-MEM-041: uses real per-session Markdown and does not import or rewrite legacy checkpoints', t => {
@@ -464,46 +438,14 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
     assertSaved(masters);
   });
 
-  it('REQ-MEM-041 AC5: v197 retains its own checkpoint behavior without changing signed bytes', t => {
-    const fx = fixture(t), restored = fixture(t);
-    const saved = restoredMarkdown(fx);
-    installV197(fx);
-    installV197(restored);
-    const adapter = join(fx.home, adapterPath);
-    const signed = readFileSync(adapter);
-    const legacy = { remote: true, persistence: 'legacy' };
-    succeeds(run(fx, legacy));
-    assertDefaults(fx);
-    const worker = target => join(target.home, oldWorkingRoot, 'global/USER.md');
-    const original = readFileSync(worker(fx), 'utf8');
-    put(worker(fx), 'Updated v197 memory');
-    succeeds(run(fx, { ...legacy, checkpoint: true }));
-    const file = checkpointFile(sessionId);
-    const checkpoint = readFileSync(join(fx.home, file));
-    assert.equal(JSON.parse(checkpoint).base['USER.md'], original);
-    put(join(restored.home, file), checkpoint);
-    succeeds(run(restored, legacy));
-    assert.equal(readFileSync(worker(restored), 'utf8'), 'Updated v197 memory');
-    put(worker(fx), 'A change whose directory flush fails');
-    const faultHooks = join(fx.root, 'fault-hooks');
-    put(join(faultHooks, 'sitecustomize.py'), `import os\noriginal = os.fsync\ndef fail_once(fd):\n    if os.readlink('/proc/self/fd/' + str(fd)).endswith('/Vault/Memory/Sessions/${sessionId}'):\n        os.fsync = original\n        raise OSError('fixture directory flush failure')\n    original(fd)\nos.fsync = fail_once\n`);
-    fails(run(fx, { ...legacy, checkpoint: true, faultHooks }));
-    assert.deepEqual(readFileSync(join(fx.home, file)), checkpoint, 'the predecessor survives a late flush failure');
-    rmSync(join(fx.home, oldWorkingRoot, 'global/failures.md'));
-    fails(run(fx, { ...legacy, checkpoint: true }));
-    assert.deepEqual(readFileSync(join(fx.home, file)), checkpoint);
-    assert.deepEqual(readFileSync(adapter), signed);
-    assertSaved(saved);
-  });
-
-  it('REQ-MEM-041 AC6: direct admission or a local direct marker prevents fallback to signed legacy adapters', t => {
+  it('REQ-MEM-043: the current image refuses previous signed adapters without changing stored facts', t => {
     for (const name of ['pi-hermes-curation-legacy.ts.txt', 'pi-hermes-curation-v197.ts.txt']) {
       const fx = fixture(t);
       const saved = restoredMarkdown(fx);
       const signed = readFileSync(new URL(`../__fixtures__/${name}`, import.meta.url));
       const adapter = join(fx.home, adapterPath);
       put(adapter, signed);
-      for (const persistence of ['', 'deferred', 'new', 'existing']) {
+      for (const persistence of ['', 'deferred', 'new', 'existing', 'legacy']) {
         fails(run(fx, { remote: true, persistence }));
         assert.equal(lstatExists(join(fx.home, configFile)), false);
       }
@@ -601,46 +543,6 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
     assert.equal(readFileSync(checkpoint, 'utf8'), 'Untouched checkpoint');
   });
 
-  it('REQ-MEM-043 AC4: committed checkpoint survives staging cleanup failure', t => {
-    const fx = fixture(t);
-    installV197(fx);
-    const legacy = { remote: true, persistence: 'legacy' };
-    succeeds(run(fx, legacy));
-    const memory = join(fx.home, oldWorkingRoot, 'global/USER.md');
-    const checkpoint = join(fx.home, checkpointFile(sessionId));
-    put(memory, 'Predecessor');
-    succeeds(run(fx, { ...legacy, checkpoint: true }));
-    const hooks = join(fx.root, 'cleanup-fault');
-    put(join(hooks, 'sitecustomize.py'), `import os\nunlink = os.unlink\ndef refuse_backup_cleanup(path, *args, **kwargs):\n    if os.fsdecode(path).endswith('.prior'):\n        raise OSError('fixture cleanup failure')\n    return unlink(path, *args, **kwargs)\nos.unlink = refuse_backup_cleanup\n`);
-    put(memory, 'Committed successor');
-    const result = run(fx, { ...legacy, checkpoint: true, faultHooks: hooks });
-    succeeds(result);
-    assert.match(result.stderr, /checkpoint staging cleanup incomplete/);
-    assert.equal(JSON.parse(readFileSync(checkpoint, 'utf8')).current['USER.md'], 'Committed successor');
-  });
-
-  it('REQ-MEM-043 AC4: failed checkpoint rollback retains the predecessor and is reported separately', t => {
-    const fx = fixture(t);
-    installV197(fx);
-    const legacy = { remote: true, persistence: 'legacy' };
-    succeeds(run(fx, legacy));
-    const memory = join(fx.home, oldWorkingRoot, 'global/USER.md');
-    const checkpoint = join(fx.home, checkpointFile(sessionId));
-    put(memory, 'Predecessor');
-    succeeds(run(fx, { ...legacy, checkpoint: true }));
-    const predecessor = readFileSync(checkpoint);
-    const hooks = join(fx.root, 'rollback-fault');
-    put(join(hooks, 'sitecustomize.py'), `import os\nfsync, replace = os.fsync, os.replace\ndef fail_flush(fd):\n    if os.readlink('/proc/self/fd/' + str(fd)).endswith('/${sessionRoot}'):\n        raise OSError('fixture directory flush failure')\n    fsync(fd)\ndef fail_rollback(src, dst):\n    if os.fsdecode(src).endswith('.prior'):\n        raise OSError('fixture rollback failure')\n    replace(src, dst)\nos.fsync, os.replace = fail_flush, fail_rollback\n`);
-    put(memory, 'Unconfirmed successor');
-    const result = run(fx, { ...legacy, checkpoint: true, faultHooks: hooks });
-    fails(result);
-    assert.match(result.stderr, /checkpoint rollback incomplete/);
-    const cache = join(fx.home, '.cache/pi-hermes-memory');
-    const retained = readdirSync(cache).filter(name => name.endsWith('.prior'));
-    assert.equal(retained.length, 1);
-    assert.deepEqual(readFileSync(join(cache, retained[0])), predecessor);
-  });
-
   it('REQ-MEM-035 AC3 / REQ-MEM-040 AC2: restored facts and regenerated Hermes settings exist at foreground release', t => {
     const fx = fixture(t);
     const script = [
@@ -709,6 +611,7 @@ describe('Pi Hermes startup (actual entrypoint helper)', () => {
       autoConsolidate: true,
       consolidationChunking: false,
       futureUserOption: true,
+      userMessageCustomTypes: ['subagent-notification'],
     }));
     const settings = '{"theme":"personal","packages":["npm:personal-package"]}\n';
     put(join(fx.home, '.pi/agent/settings.json'), settings);

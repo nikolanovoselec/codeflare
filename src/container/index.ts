@@ -134,8 +134,6 @@ const HERMES_DIRECT_LAYOUT_KEY = 'hermes:direct-layout';
 const HERMES_PRE_BASELINE_STORE_KEY = 'hermes:pre-baseline-store';
 const HERMES_SETTLED_GENERATION_KEY = 'hermes:settled-generation';
 const HERMES_RETRY_GENERATION_KEY = 'hermes:retry-generation';
-const HERMES_MASTER_ADAPTER = '022e0ccae29f5235e4931829802e5656432111efe83f4c0c07b2cf22f1ca6a75'; // v196
-const HERMES_CHECKPOINT_ADAPTER = 'd6e0420a7a73120a48a457f38bce4a941a4c658fb7799ed89f8785f875735395'; // v197 and v198
 
 /**
  * container - Container Durable Object for user workspaces
@@ -1070,8 +1068,7 @@ export class container extends Container<Env> implements ContainerEnvState {
     } finally { queued.abort(); }
   }
 
-  async admitHermesStore(bucket: string, writer: HermesWriter, remoteCuration: boolean, deadline: number,
-    hadDirectLayout: boolean): Promise<HermesAdmission | 'legacy'> {
+  async admitHermesStore(bucket: string, writer: HermesWriter, remoteCuration: boolean, deadline: number): Promise<HermesAdmission> {
     if (!SESSION_ID_PATTERN.test(writer.sessionId) || !Number.isSafeInteger(writer.generation)) return 'deferred';
     await this.verifyMcpOwner(bucket);
     const remaining = Math.min(CONTAINER_POLL_BUDGET_MS, deadline - Date.now());
@@ -1091,12 +1088,6 @@ export class container extends Container<Env> implements ContainerEnvState {
     if (!await canAdmit()) return 'deferred';
     if (remoteCuration) {
       const installed = await r2.adapterDigest();
-      if (installed === HERMES_MASTER_ADAPTER || installed === HERMES_CHECKPOINT_ADAPTER) {
-        if (hadDirectLayout || await retention.hasStore(writer.sessionId, true)
-          || (installed === HERMES_MASTER_ADAPTER
-            && (writer.generation !== 1 || await r2.hasCheckpoint(writer.sessionId)))) return 'deferred';
-        return await canAdmit() ? 'legacy' : 'deferred';
-      }
       const baked = AGENTS_SEEDED_CONFIGS.find(file => file.key === HERMES_ADAPTER_KEY && file.modes.includes('advanced'));
       if (!baked || createHash('sha256').update(baked.content).digest('hex') !== installed) return 'deferred';
     }
@@ -1857,7 +1848,7 @@ export class container extends Container<Env> implements ContainerEnvState {
         const disposition = uploadReady ? await raceBudget((async () => {
           hadDirectLayout = (await this.ctx.storage.get<boolean>(HERMES_DIRECT_LAYOUT_KEY)) === true;
           return getBucketOwnerStub(this.env, bucket).admitHermesStore(bucket, { sessionId, generation },
-            this._remoteCurationActive, deadline, hadDirectLayout);
+            this._remoteCurationActive, deadline);
         })(), budget).catch(() => null) : null;
         const direct = disposition === 'new' || disposition === 'existing';
         let preBaselineStore = false;

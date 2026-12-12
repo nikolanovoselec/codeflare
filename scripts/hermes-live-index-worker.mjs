@@ -4,10 +4,10 @@ import { closeSync, constants, fstatSync, openSync, readSync, statSync } from 'n
 import { createRequire } from 'node:module';
 import { setTimeout as yieldToWriter } from 'node:timers/promises';
 import { parentPort, workerData } from 'node:worker_threads';
-import Database from 'better-sqlite3';
 
 const sdkRequire = createRequire(import.meta.resolve('@earendil-works/pi-coding-agent'));
 const jiti = sdkRequire('jiti').createJiti(import.meta.url);
+const { openSqliteDatabase } = await jiti.import('../store/sqlite/index.ts');
 const { parseSessionText } = await jiti.import('../store/session-parser.ts');
 const { truncateMessageContent, upsertSessionFileMetadata } = await jiti.import('../store/session-indexer.ts');
 let checkpoint;
@@ -80,18 +80,30 @@ async function index({ input, database, sessionId }) {
     }
     if (!header || offset === start) return { bytesRead };
     const edge = edgeAt(offset);
-    const db = new Database(database, { fileMustExist: true, timeout: 100 });
+    const db = openSqliteDatabase(database, { fileMustExist: true, timeout: 100 });
     let incomplete = false;
     try {
       db.pragma('foreign_keys = ON');
-      const manager = { getDb: () => db };
+      // Managed Hermes does not promote custom messages to user input.
+      const manager = { getDb: () => db, sessionProjectionKey: '[]' };
       const verifySnapshot = () => {
         const current = statSync(input);
         if (!sameFile(source, current) || current.size < source.size
           || (current.size === source.size && current.mtimeMs !== source.mtimeMs)
           || !sameFile(dbFile, statSync(database))) throw Object.assign(new Error('index inputs changed'), { code: 'INDEX_CHANGED' });
       };
-      const write = fn => db.transaction(() => { verifySnapshot(); return fn(); }).immediate();
+      const write = fn => {
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          verifySnapshot();
+          const result = fn();
+          db.exec('COMMIT');
+          return result;
+        } catch (error) {
+          try { db.exec('ROLLBACK'); } catch { /* Preserve the original failure. */ }
+          throw error;
+        }
+      };
       const { project, cwd, startedAt } = parseSessionText(header);
       if (!prior) checkpoint = undefined;
       const clearBatch = db.prepare(`DELETE FROM messages WHERE rowid IN

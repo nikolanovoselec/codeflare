@@ -3563,7 +3563,7 @@ NODE
 }
 
 # REQ-MEM-035/041: prepare the admitted native store after restore and before
-# foreground Pi. Only the exact published legacy adapters retain their old layouts.
+# foreground Pi. The current image opens only the direct layout.
 configure_pi_hermes_memory() {
     [ "${SESSION_MODE:-default}" = "advanced" ] || return 0
     local memory_home="${1:-$USER_HOME}"
@@ -3720,6 +3720,7 @@ def write_config(global_dir):
     config.update({'memoryDir': str(global_dir), 'projectsMemoryDir': 'hermes-project-memory',
         'memoryMode': 'policy-only', 'lazyInitialization': True, 'skillsEnabled': True,
         'standingInstructionsEnabled': False, 'reviewRecentMessages': 20,
+        'userMessageCustomTypes': [],
         'flushRecentMessages': 20, 'sessionIndexExclude': ['*']})
     atomic(config_path, config, agent)
 
@@ -3727,14 +3728,6 @@ def adapter_layout():
     adapter = agent / 'extensions/hermes-memory-runtime.ts'
     direct_directory(adapter.parent)
     data = read(adapter).encode()
-    if persistence == 'legacy' and remote == 'true':
-        published = {
-            '022e0ccae29f5235e4931829802e5656432111efe83f4c0c07b2cf22f1ca6a75': 'v196',
-            'd6e0420a7a73120a48a457f38bce4a941a4c658fb7799ed89f8785f875735395': 'v197',
-        }
-        layout = published.get(hashlib.sha256(data).hexdigest())
-        if layout:
-            return layout
     if persistence in ('new', 'existing') and data == read(image_adapter).encode():
         return 'direct'
     raise ValueError('Hermes adapter is not compatible with the admission')
@@ -4115,7 +4108,7 @@ const required = [
   'npm:pi-evaluate@0.1.5',
   'npm:pi-smart-compact@10.9.0',
   // The Advanced-only Codeflare adapter owns foreground initialization.
-  { source: 'npm:pi-hermes-memory@0.11.0', extensions: [] },
+  { source: 'npm:pi-hermes-memory@0.13.0', extensions: [] },
   'npm:@narumitw/pi-goal@0.55.13',
   'npm:@narumitw/pi-plan-mode@0.62.0',
   // The managed terminal adapter initializes the native UI once.
@@ -4207,15 +4200,15 @@ const nativeMcpPaths = new Set(['builtin:mcp', '+builtin:mcp', '-builtin:mcp']);
 const obsoleteHermesExclusion = process.env.SESSION_MODE === 'advanced'
   ? `-${require('path').join(reviewDir, 'hermes-memory-runtime.ts')}` : undefined;
 const legacyHermesBridge = '/opt/codeflare/pi-web/hermes-legacy-foreground.ts';
-const legacyHermes = obsoleteHermesExclusion && process.env.CODEFLARE_HERMES_PERSISTENCE === 'legacy'
-  ? [obsoleteHermesExclusion, legacyHermesBridge] : [];
+const hermesExclusions = obsoleteHermesExclusion && ['legacy', 'deferred'].includes(process.env.CODEFLARE_HERMES_PERSISTENCE)
+  ? [obsoleteHermesExclusion] : [];
 const extensions = Array.isArray(settings.extensions)
   ? settings.extensions.filter(item => !managedReviewPaths.includes(item) && !nativeMcpPaths.has(item)
     && item !== obsoleteHermesExclusion && item !== legacyHermesBridge
     && !(typeof item === 'string' && managedMcpIdentity(item.replace(/^[+!-]/, '')))) : [];
 try {
   fs.writeFileSync(path, JSON.stringify({ tuiMode: 'regular', ...settings, quietStartup: 'header', packages: [...byName.values()],
-    extensions: [...extensions, '-builtin:mcp', ...reviewExclusions, ...legacyHermes] }, null, 2) + '\n', { flag: settingsMissing ? 'wx' : 'w' });
+    extensions: [...extensions, '-builtin:mcp', ...reviewExclusions, ...hermesExclusions] }, null, 2) + '\n', { flag: settingsMissing ? 'wx' : 'w' });
 } catch { process.exit(1); }
 NODE
 }

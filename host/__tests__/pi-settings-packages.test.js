@@ -225,14 +225,15 @@ describe('REQ-MEM-035 AC1: stock Hermes package delivery', () => {
     }
   });
 
-  it('REQ-MEM-047: selects only the managed foreground bridge in a legacy session', () => {
-    let adapter;
-    const settings = runHeredoc(extractAssembly(), 'settings.json', agentDir => {
-      adapter = join(agentDir, 'extensions/hermes-memory-runtime.ts');
-      return JSON.stringify({ extensions: ['owner-extension.ts'] });
-    }, 2, false, 'advanced', 'legacy');
-    assert.deepEqual(settings.extensions, ['owner-extension.ts', '-builtin:mcp', `-${adapter}`,
-      '/opt/codeflare/pi-web/hermes-legacy-foreground.ts']);
+  it('REQ-MEM-043: never loads the old bridge for a refused Hermes admission', () => {
+    for (const disposition of ['legacy', 'deferred']) {
+      let adapter;
+      const settings = runHeredoc(extractAssembly(), 'settings.json', agentDir => {
+        adapter = join(agentDir, 'extensions/hermes-memory-runtime.ts');
+        return JSON.stringify({ extensions: ['owner-extension.ts', '/opt/codeflare/pi-web/hermes-legacy-foreground.ts'] });
+      }, 2, false, 'advanced', disposition);
+      assert.deepEqual(settings.extensions, ['owner-extension.ts', '-builtin:mcp', `-${adapter}`]);
+    }
   });
 
   it('REQ-MEM-035: Advanced Hermes exclusion migration is idempotent across repeated startups', () => {
