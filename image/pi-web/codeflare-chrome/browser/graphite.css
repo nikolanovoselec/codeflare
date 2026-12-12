@@ -62,7 +62,7 @@
 :host(pi-web-files-viewer) .viewer-header,
 :host(pi-web-files-panel) dialog.upload-dialog,
 :host(session-list) .selection-toolbar {
-  background-color: #181818cc;
+  background-color: rgb(24 24 24 / 90%);
 }
 
 /* Let the image stage show the preview's background rather than layering a second tint. */
@@ -72,7 +72,7 @@
 
 :host(autocomplete-menu) .menu,
 :host(prompt-editor) :is(.attach-source-panel, [data-ui-context="composer-todo"]) {
-  background-color: #222222cc;
+  background-color: rgb(34 34 34 / 90%);
 }
 
 /* The shell paints the translucent base once, over the parent gradient. */

@@ -581,7 +581,7 @@ try {
     const style = getComputedStyle(panel);
     if (!panel.checkVisibility() || style.backgroundColor !== expected || style.opacity !== '1'
         || getComputedStyle(foreground).opacity !== '1') {
-      throw Error(name + ': expected a visible 80%-opaque background with opaque content, got ' + style.backgroundColor);
+      throw Error(name + ': expected a visible 90%-opaque background with opaque content, got ' + style.backgroundColor);
     }
   };
   const applyTheme = element => {
@@ -594,11 +594,11 @@ try {
   applyTheme(autocomplete);
   const completions = autocomplete.shadowRoot.querySelector('.menu');
   if (!completions.matches(':popover-open')) completions.showPopover();
-  checkPopupSurface('Slash commands', completions, completions.querySelector('strong'), 'rgba(34, 34, 34, 0.8)');
+  checkPopupSurface('Slash commands', completions, completions.querySelector('strong'), 'rgba(34, 34, 34, 0.9)');
   completions.hidePopover();
   const attachments = editor.querySelector('#attach-source-panel');
   attachments.showPopover();
-  checkPopupSurface('Attachment sources', attachments, attachments.querySelector('button'), 'rgba(34, 34, 34, 0.8)');
+  checkPopupSurface('Attachment sources', attachments, attachments.querySelector('button'), 'rgba(34, 34, 34, 0.9)');
   attachments.hidePopover();
   for (const [tag, name] of [['model-picker', 'Model picker'], ['command-picker', 'Reasoning picker']]) {
     const picker = document.body.appendChild(document.createElement(tag));
@@ -608,7 +608,7 @@ try {
     const modal = picker.shadowRoot.querySelector('modal-surface');
     await modal.updateComplete;
     applyTheme(modal);
-    checkPopupSurface(name, modal.shadowRoot.querySelector('.surface'), picker.shadowRoot.querySelector('header'), 'rgba(24, 24, 24, 0.8)');
+    checkPopupSurface(name, modal.shadowRoot.querySelector('.surface'), picker.shadowRoot.querySelector('header'), 'rgba(24, 24, 24, 0.9)');
     picker.remove();
   }
   async function verifyQuestionnaireInputLayout() {
@@ -697,7 +697,7 @@ try {
       for (const [id, title, placeholder, color, position, codeflareQuestionId] of [
         ['title-only', titleOnly, undefined, '#181818', 'static'],
         ['localized-input', 'Wähle einen Namen.', 'Eigene Antwort', '#181818', 'static', '10000000-0000-4000-8000-000000000001'],
-        ['ordinary', 'Name this workspace', 'Workspace name', 'rgba(24, 24, 24, 0.8)', 'sticky'],
+        ['ordinary', 'Name this workspace', 'Workspace name', 'rgba(24, 24, 24, 0.9)', 'sticky'],
       ]) {
         view.pendingDialogs = [{ ...dialog, dialogId: id, title, placeholder, codeflareQuestionId }];
         await view.updateComplete;
@@ -1026,15 +1026,15 @@ try {
     gallery.show([{ src: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', alt: 'Preview fixture' }]);
     await gallery.updateComplete;
     const preview = gallery.shadowRoot.querySelector('dialog.image-zoom');
-    checkPopupSurface('Image preview', preview, preview.querySelector('img'), 'rgba(24, 24, 24, 0.8)');
+    checkPopupSurface('Image preview', preview, preview.querySelector('img'), 'rgba(24, 24, 24, 0.9)');
     gallery.remove();
     const { defineFilesCustomElements } = await import('/pi-web-plugins/files/pi-web-plugin.js');
     defineFilesCustomElements();
     const viewer = document.body.appendChild(document.createElement('pi-web-files-viewer'));
     await viewer.updateComplete;
     applyTheme(viewer);
-    if (getComputedStyle(viewer).backgroundColor !== 'rgba(24, 24, 24, 0.8)' || getComputedStyle(viewer).opacity !== '1') {
-      throw Error('File preview needs an 80%-opaque background without fading its contents');
+    if (getComputedStyle(viewer).backgroundColor !== 'rgba(24, 24, 24, 0.9)' || getComputedStyle(viewer).opacity !== '1') {
+      throw Error('File preview needs a 90%-opaque background without fading its contents');
     }
     viewer.remove();
   };
@@ -1088,8 +1088,8 @@ try {
     };
     for (const field of [single, textarea]) {
       const style = getComputedStyle(field);
-      if (alpha(style.backgroundColor) !== 204 || alpha(style.color) !== 255 || style.opacity !== '1') {
-        throw Error('Only the Secret field background may be 20% transparent');
+      if (Math.abs(alpha(style.backgroundColor) - 229.5) > 0.5 || alpha(style.color) !== 255 || style.opacity !== '1') {
+        throw Error('Only the Secret field background may be 10% transparent');
       }
     }
     if (getComputedStyle(formRoot.querySelector('button[aria-label="Show secret"]')).opacity !== '1') {
@@ -2424,12 +2424,11 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       } }));
     });
   })()`);
-  for (const [state, label, text] of [
-    ['active', '+ New Task', 'create a new todo task: '],
-    ['active', 'Update Tasks', 'update, consolidate and list todo tasks'],
-    ['none', '+ New Task', 'create todos from open work and unfinished tasks'],
+  for (const [label, text] of [
+    ['+ New Task', 'create a new todo task: '],
+    ['Update Tasks', 'update, consolidate and list todo tasks'],
   ]) {
-    await page(`document.documentElement.dataset.codeflareTodoState = ${JSON.stringify(state)};
+    await page(`document.documentElement.dataset.codeflareTodoState = 'active';
       (${workflowEditor}).replaceText('Keep my task note');`);
     await press(workflowButton('Todo'));
     await until('Todo opens a stock popup without editing the draft', () => page(`(() => {
@@ -2437,12 +2436,11 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       return popup?.matches(':popover-open') && !(${workflowEditor}).view.hasFocus
         && (${workflowEditor}).view.state.doc.toString() === 'Keep my task note';
     })()`), Boolean);
-    const action = `[...(${todoPanel}).querySelectorAll('button')].find(button => button.textContent.trim() === ${JSON.stringify(label)})`;
-    if (state === 'active') {
-      const rendered = await page(`(${todoPanel}).textContent`);
-      assert.match(rendered, /Review <scope>/);
-      assert.match(rendered, /Blocked/);
-    } else assert.equal(await page(`(${todoPanel}).textContent.includes('Update Tasks')`), false);
+    const action = `[...(${todoPanel}).querySelectorAll('button')].find(button => button.getAttribute('aria-label') === ${JSON.stringify(label)})`;
+    const rendered = await page(`(${todoPanel}).textContent`);
+    assert.match(rendered, /Review <scope>/);
+    assert.match(rendered, /Blocked/);
+    assert.match(rendered, /Complete/);
     await press(action);
     const draft = `Keep my task note\n${text}`;
     await until('Todo action appends, closes and focuses without sending', () => page(`(() => {
@@ -2451,6 +2449,15 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
         && view.state.selection.main.head === ${draft.length};
     })()`), Boolean);
   }
+  const idleDraft = 'Keep my task note\ncreate todos from open work and unfinished tasks, delete completed tasks';
+  await page(`document.documentElement.dataset.codeflareTodoState = 'none';
+    window.fixtureTodoRequest = undefined; (${workflowEditor}).replaceText('Keep my task note');`);
+  await press(workflowButton('Todo'));
+  await until('Inactive Todo appends the draft without opening or reading tasks', () => page(`(() => {
+    const view = (${workflowEditor}).view;
+    return !(${todoPanel}) && window.fixtureTodoRequest === undefined && view.hasFocus
+      && view.state.doc.toString() === ${JSON.stringify(idleDraft)} && view.state.selection.main.head === ${idleDraft.length};
+  })()`), Boolean);
   await page(`(${workflowEditor}).replaceText('');`);
   assert.deepEqual(sessionWrites.slice(inputOffset), [], 'Todo popover never submits a prompt');
   await page(`document.documentElement.dataset.codeflareTodoState = 'active';`);
@@ -2466,7 +2473,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
   await until('Invalidation clears old rows before refresh and ignores a delayed old reply', () => page(`(() => {
     const popup = ${todoPanel};
     return popup?.matches(':popover-open') && popup.textContent.includes('Loading tasks')
-      && !/Review <scope>|Late old row|Update Tasks/.test(popup.textContent);
+      && !/Review <scope>|Late old row/.test(popup.textContent) && !popup.querySelector('button');
   })()`), Boolean);
   await page(`(() => {
     document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: { requestId: window.fixtureTodoRequest,
@@ -2490,7 +2497,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
     const popup = ${todoPanel};
     const editor = ${workflowEditor};
     return popup?.matches(':popover-open') && popup.textContent.includes('Tasks unavailable')
-      && !/(Update Tasks|New Task)/.test(popup.textContent) && editor.view.state.doc.toString() === 'Keep this draft'
+      && !popup.querySelector('button') && editor.view.state.doc.toString() === 'Keep this draft'
       && !editor.view.hasFocus;
   })()`), Boolean);
   await dismissTodo();
@@ -2514,15 +2521,21 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
           && (${height} >= 650 || clearance < 260 && Math.abs(bounds.height - clearance) <= 1)
           && bounds.left >= 0 && bounds.right <= innerWidth && Math.abs(reference.top - bounds.bottom - 6) <= 1
           && getComputedStyle(popup).borderRadius === '6px' && style?.fontSize === '14px' && style.fontWeight === '400'
+          && [...popup.querySelectorAll('span')].every(label => getComputedStyle(label).fontSize === style.fontSize)
+          && !popup.querySelector('[aria-label="Close Tasks"]')
+          && [...popup.querySelectorAll('button')].every(button => button.querySelector('svg') && button.title === button.getAttribute('aria-label')
+            && button.getBoundingClientRect().top < title.getBoundingClientRect().top)
           && !editor.view.hasFocus && popup.scrollTop === 0 && popup.scrollHeight > popup.clientHeight)) return null;
         return { x: Math.round(bounds.left + bounds.width / 2), y: Math.round(bounds.top + bounds.height / 2), deltaY: popup.scrollHeight };
       })()`), Boolean);
       await send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: 0 });
-      await until('Real wheel input reaches both Todo actions', () => page(`(() => {
+      await until('Real wheel input scrolls the Todo list', () => page(`(${todoPanel}).scrollTop > 0`), Boolean);
+      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaY: -point.deltaY, deltaX: 0 });
+      await until('Returning to the top reaches both header actions', () => page(`(() => {
         const popup = ${todoPanel};
         const bounds = popup?.getBoundingClientRect();
-        const actions = [...popup.querySelectorAll('button')].filter(el => ['+ New Task','Update Tasks'].includes(el.textContent.trim()));
-        return popup.scrollTop > 0 && actions.length === 2 && actions.every(action => {
+        const actions = [...popup.querySelectorAll('button')].filter(el => ['+ New Task','Update Tasks'].includes(el.getAttribute('aria-label')));
+        return popup.scrollTop === 0 && actions.length === 2 && actions.every(action => {
           const box = action.getBoundingClientRect();
           const hit = popup.getRootNode().elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
           return box.height >= 44 && box.top >= bounds.top && box.bottom <= bounds.bottom && action.contains(hit);
@@ -3115,7 +3128,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
               overlaid: textBox.bottom > box.top && textBox.right > box.left && textBox.left < box.right,
               compactSurface: Math.abs(parseFloat(surface.width) - 2 * parseFloat(surface.height)) <= 1,
               centeredGlyph: Math.abs(glyphBox.top + glyphBox.bottom - box.top - box.bottom) <= 2,
-              transparentBackground: pixel.getImageData(0, 0, 1, 1).data[3] === 204 && getComputedStyle(glyph).opacity === '1',
+              transparentBackground: Math.abs(pixel.getImageData(0, 0, 1, 1).data[3] - 229.5) <= 0.5 && getComputedStyle(glyph).opacity === '1',
               inset: box.left - frame.left, offsetDiff: frame.bottom - box.bottom - (reply.getBoundingClientRect().bottom - agent.getBoundingClientRect().bottom) };
           })()`);
           const before = await until(label + ' trigger is visible', placement,

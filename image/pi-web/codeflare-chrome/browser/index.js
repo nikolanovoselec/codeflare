@@ -126,8 +126,34 @@ function brandComposer({ lifetimeSignal }) {
   lifetimeSignal.addEventListener('abort', () => { observer.disconnect(); shellObserver.disconnect(); }, { once: true });
 }
 
-// Material Design Icons 7.4.47: text-box-edit-outline, repeat and flag-checkered.
-// Unmodified Pictogrammers paths distributed under LICENSE.mdi (Apache-2.0).
+// Material Design Icons 7.4.47; unmodified Pictogrammers paths in LICENSE.mdi (Apache-2.0).
+const todoIcons = {
+  in_progress: 'M10,16.5V7.5L16,12M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z',
+  pending: 'M13,16V8H15V16H13M9,16V8H11V16H9M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2M12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4Z',
+  completed: 'M12 2C6.5 2 2 6.5 2 12S6.5 22 12 22 22 17.5 22 12 17.5 2 12 2M12 20C7.59 20 4 16.41 4 12S7.59 4 12 4 20 7.59 20 12 16.41 20 12 20M16.59 7.58L10 14.17L7.41 11.59L6 13L10 17L18 9L16.59 7.58Z',
+  update: 'M21,10.12H14.22L16.96,7.3C14.23,4.6 9.81,4.5 7.08,7.2C4.35,9.91 4.35,14.28 7.08,17C9.81,19.7 14.23,19.7 16.96,17C18.32,15.65 19,14.08 19,12.1H21C21,14.08 20.12,16.65 18.36,18.39C14.85,21.87 9.15,21.87 5.64,18.39C2.14,14.92 2.11,9.28 5.62,5.81C9.13,2.34 14.76,2.34 18.27,5.81L21,3V10.12M12.5,8V12.25L16,14.33L15.28,15.54L11,13V8H12.5Z',
+  plus: 'M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z',
+};
+
+function workflowIcon(d) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', d);
+  svg.append(path);
+  return svg;
+}
+
+const idleTodoDraft = 'create todos from open work and unfinished tasks, delete completed tasks';
+
+function appendTodoDraft(view, text) {
+  const end = view.state.doc.length;
+  const insert = end ? `\n${text}` : text;
+  view.dispatch({ changes: { from: end, insert }, selection: { anchor: end + insert.length } });
+  view.focus();
+}
+
 function mountTodoPopup({ anchor, editor, current, page, lifetimeSignal }) {
   const element = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -162,26 +188,33 @@ function mountTodoPopup({ anchor, editor, current, page, lifetimeSignal }) {
     const title = element('div', 'codeflare-todo-row');
     title.append(element('strong', 'codeflare-todo-title', 'Tasks'));
     if (tasks) title.append(element('span', 'codeflare-todo-detail', `${active.length} open · ${tasks.length - active.length} done`));
-    const dismiss = element('button', 'ui-button ui-button--icon codeflare-todo-dismiss', '×');
-    dismiss.type = 'button';
-    dismiss.setAttribute('aria-label', 'Close Tasks');
-    dismiss.addEventListener('click', () => { close(); anchor.focus(); });
-    title.append(dismiss);
+    if (active.length) {
+      const actions = element('div', 'ui-toolbar ui-toolbar--primary ui-toolbar--borderless codeflare-todo-actions');
+      const action = (label, icon, text) => {
+        const button = element('button', 'ui-button ui-button--icon icon-button codeflare-workflow-button');
+        button.type = 'button';
+        button.setAttribute('aria-label', label);
+        button.title = label;
+        button.append(workflowIcon(icon));
+        button.addEventListener('click', () => {
+          if (popup?.panel !== panel || !panel.contains(button) || !current() || !owner.view) return;
+          const view = owner.view;
+          close();
+          appendTodoDraft(view, text);
+        });
+        return button;
+      };
+      actions.append(action('Update Tasks', todoIcons.update, 'update, consolidate and list todo tasks'),
+        action('+ New Task', todoIcons.plus, 'create a new todo task: '));
+      title.append(actions);
+    }
     heading.append(title);
     const list = element('div', 'ui-menu-group');
     if (!tasks?.length) list.append(element('div', 'codeflare-todo-row', tasks === undefined ? 'Loading tasks…' : tasks === null ? 'Tasks unavailable' : 'No open tasks'));
     else for (const task of [...active, ...tasks.filter(task => task.status === 'completed')]) {
       const blockers = task.blockedBy.filter(id => activeIds.has(id));
       const row = element('div', 'codeflare-todo-row');
-      const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      icon.setAttribute('viewBox', '0 0 24 24');
-      icon.setAttribute('aria-hidden', 'true');
-      const path = document.createElementNS(icon.namespaceURI, 'path');
-      // MDI check/circle-outline (LICENSE.mdi); the active mark is the stock dot silhouette.
-      path.setAttribute('d', task.status === 'completed' ? 'M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z'
-        : task.status === 'in_progress' ? 'M12 8a4 4 0 1 1 0 8a4 4 0 0 1 0-8Z'
-          : 'M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z');
-      icon.append(path);
+      const icon = workflowIcon(todoIcons[task.status]);
       const text = element('span', 'codeflare-todo-text');
       text.append(element('span', '', task.subject), element('span', 'codeflare-todo-detail',
         `#${task.id}${blockers.length ? ` · Waiting for ${blockers.map(id => `#${id}`).join(', ')}` : ''}`));
@@ -190,26 +223,6 @@ function mountTodoPopup({ anchor, editor, current, page, lifetimeSignal }) {
       list.append(row);
     }
     panel.replaceChildren(heading, list);
-    if (tasks) {
-      const actions = element('div', 'ui-toolbar ui-toolbar--primary ui-toolbar--borderless codeflare-todo-actions');
-      const action = (label, text, primary = false) => {
-        const button = element('button', `ui-button ui-button--action${primary ? ' ui-button--primary' : ''}`, label);
-        button.type = 'button';
-        button.addEventListener('click', () => {
-          if (popup?.panel !== panel || !panel.contains(button) || !current() || !owner.view) return;
-          const view = owner.view;
-          const end = view.state.doc.length;
-          const insert = end ? `\n${text}` : text;
-          close();
-          view.dispatch({ changes: { from: end, insert }, selection: { anchor: end + insert.length } });
-          view.focus();
-        });
-        return button;
-      };
-      if (active.length) actions.append(action('Update Tasks', 'update, consolidate and list todo tasks'));
-      actions.append(action('+ New Task', active.length ? 'create a new todo task: ' : 'create todos from open work and unfinished tasks', true));
-      panel.append(actions);
-    }
   };
   const fit = () => {
     if (!popup || !page.hasAttribute('data-codeflare-chat-compact')) return;
@@ -293,7 +306,10 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
       const available = active || (!!control.empty && state === control.empty) || (!!control.resume && state === control.resume);
       control.button.disabled = blocked() || !available || (prefill && !editor?.view) || !!control.pending;
       control.button.setAttribute('aria-pressed', String(active));
-      if (control.label === 'Todo' && control.button.disabled) todoPopup?.close();
+      if (control.label === 'Todo') {
+        control.button.title = state === control.empty ? 'Draft a request to create and clean up tasks' : control.tooltip;
+        if (!active || control.button.disabled) todoPopup?.close();
+      }
     }
   };
   for (const control of controls) {
@@ -302,19 +318,18 @@ function activateWorkflowButtons({ lifetimeSignal, selection }) {
     button.className = 'ui-button ui-button--icon icon-button codeflare-workflow-button';
     button.setAttribute('aria-label', control.label);
     button.title = control.tooltip;
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('aria-hidden', 'true');
-    const path = document.createElementNS(svg.namespaceURI, 'path');
-    path.setAttribute('d', control.path);
-    svg.append(path);
-    button.append(svg);
+    button.append(workflowIcon(control.path));
     button.addEventListener('click', async () => {
       const session = current();
       if (!session || blocked() || button.disabled || !button.isConnected) return;
       error.textContent = '';
       const state = page.getAttribute(control.state);
       if (control.label === 'Todo') {
+        if (state === control.empty) {
+          if (editor?.view) appendTodoDraft(editor.view, idleTodoDraft);
+          return;
+        }
+        if (state !== control.active) return;
         todoPopup ??= mountTodoPopup({ anchor: button, editor: () => editor, current, page, lifetimeSignal });
         todoPopup.toggle();
         return;

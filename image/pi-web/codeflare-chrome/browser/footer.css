@@ -60,12 +60,12 @@
   inline-size: 100%;
   aspect-ratio: 2;
   z-index: -1;
-  background-color: rgb(from var(--pi-bg) r g b / .8);
+  background-color: rgb(from var(--pi-bg) r g b / .9);
   pointer-events: none;
 }
 
 :host-context(html[data-codeflare-vibe-events]) .ui-popup-trigger[aria-controls="actions"]:hover:not(:disabled)::before {
-  background-color: rgb(from color-mix(in srgb, var(--pi-bg), var(--pi-text) 8%) r g b / .8);
+  background-color: rgb(from color-mix(in srgb, var(--pi-bg), var(--pi-text) 8%) r g b / .9);
 }
 
 :host(chat-view) article[data-speaker="assistant"]:not(:has(formatted-text.codeflare-questionnaire)) {
@@ -522,23 +522,16 @@
 }
 
 :host(prompt-editor) .codeflare-todo-title { font-weight: 600; }
-:host(prompt-editor) .codeflare-todo-dismiss { margin-inline-start: auto; }
 :host(prompt-editor) .codeflare-todo-text { display: grid; flex: 1; min-inline-size: 0; }
-:host(prompt-editor) .codeflare-todo-detail { font-size: 12px; color: var(--pi-muted); }
+:host(prompt-editor) .codeflare-todo-detail { color: var(--pi-muted); }
 :host(prompt-editor) .codeflare-todo-row > svg { flex: 0 0 16px; height: 16px; fill: currentColor; align-self: center; }
 :host(prompt-editor) .codeflare-todo-actions {
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 4px 10px;
-  border-block-start: 1px solid var(--pi-border-muted);
+  margin-inline-start: auto;
+  align-self: center;
+  flex: none;
+  border-inline-start: 1px solid var(--pi-border-muted);
 }
-:host(prompt-editor) .codeflare-todo-actions > .ui-button { border-inline-start: 1px solid var(--pi-border); }
-:host(prompt-editor) .codeflare-todo-actions > .ui-button--primary {
-  color: var(--pi-text);
-  border-color: var(--codeflare-prompt-focus, var(--pi-accent));
-}
-:host(prompt-editor) :is(.codeflare-todo-actions > .ui-button, .codeflare-todo-dismiss):focus-visible {
+:host(prompt-editor) .codeflare-todo-actions > .ui-button:focus-visible {
   outline-color: var(--codeflare-prompt-focus, var(--pi-accent));
 }
 :host(prompt-editor) .codeflare-workflow-button[aria-expanded="true"] {
@@ -582,7 +575,7 @@
 
 /* Fade the Private input field background, never its text or controls. */
 :host(pi-web-private-input) .secret {
-  background-color: rgb(from var(--pi-bg) r g b / 0.8);
+  background-color: rgb(from var(--pi-bg) r g b / 0.9);
 }
 
 /* A taller attach control must not cover the stock compaction/shell label. */
