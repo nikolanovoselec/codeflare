@@ -168,6 +168,21 @@ describe('REQ-ENTERPRISE-058: complete enterprise Pi startup publication', () =>
     }
   });
 
+  it('does not normalize an invalid restored catalog or report successful empty cleanup', t => {
+    const saved = '{"providers":{},"personal":NaN}';
+    const settings = { enabledModels: ['codeflare-gateway/Development:high'] };
+    for (const empty of [false, true]) {
+      const fixture = enterpriseStartup({ settings, shellSetup: `printf '%s' '${saved}' > "$USER_HOME/.pi/agent/models.json"` +
+        (empty ? "\nENTERPRISE_ROUTE_CATALOG='[]'; ENTERPRISE_DEFAULT_ROUTE=''" : '') });
+      t.after(fixture.cleanup);
+      assert.equal(fixture.result.status, 0, fixture.result.stderr);
+      assert.equal(readFileSync(fixture.modelsPath, 'utf8'), saved);
+      assert.deepEqual(fixture.readSettings(), settings);
+      assert.doesNotMatch(fixture.result.stdout, /Pi configuration applied|authoritative empty model catalog applied/);
+      if (empty) assert.match(fixture.result.stdout, /WARNING: authoritative empty Pi catalog cleanup incomplete/);
+    }
+  });
+
   it('REQ-AGENT-223 AC6: Enterprise startup and fallback cleanup preserve malformed local settings', t => {
     for (const settingsBytes of ['{"defaultProvider":"codeflare-gateway"} {}', '  \n', '{"theme": NaN}', Buffer.from('{"theme":"\xff"}', 'latin1')]) {
       for (const options of [{}, { personalProviders: true, piDefaultSource: 'pi-native' }, { levels: { bedrock_opus: [] } }]) {

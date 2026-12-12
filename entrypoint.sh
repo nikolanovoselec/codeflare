@@ -4892,32 +4892,44 @@ try {
 } catch { process.exit(1); }
 NODE
     }
-    publish_enterprise_pi_catalog() {
-        # jq can emit several objects with exit zero. Pi reads one JSON file.
+    read_enterprise_pi_catalog() {
+        # jq accepts inputs that Pi cannot read (including streams and NaN).
         node -e 'try {
           const bytes = require("node:fs").readFileSync(process.argv[1]);
           const value = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes));
           if (!value || typeof value !== "object" || Array.isArray(value)) process.exit(1);
-        } catch { process.exit(1); }' "$1" && mv -T -- "$1" "$2"
+          process.stdout.write(bytes);
+        } catch { process.exit(1); }' "$1"
+    }
+    publish_enterprise_pi_catalog() {
+        read_enterprise_pi_catalog "$1" >/dev/null && mv -T -- "$1" "$2"
     }
     clear_enterprise_pi_configuration() {
-        local file tmp routes="${2:-null}"
+        local file tmp routes="${2:-null}" catalog_ok=0
         file="$USER_HOME/.pi/agent/models.json"
         if [ -f "$file" ]; then
             if ! { tmp=$(mktemp "${file}.XXXXXX") &&
-                jq 'del(.providers["codeflare-gateway"])' "$file" > "$tmp" 2>/dev/null && publish_enterprise_pi_catalog "$tmp" "$file"; }; then
+                read_enterprise_pi_catalog "$file" | jq 'del(.providers["codeflare-gateway"])' > "$tmp" 2>/dev/null && publish_enterprise_pi_catalog "$tmp" "$file"; }; then
                 [ -z "${tmp:-}" ] || rm -f "$tmp"
                 routes=null
+                catalog_ok=1
             fi
         elif [ -e "$file" ] || [ -L "$file" ]; then
             routes=null
+            catalog_ok=1
         fi
-        [ "${1:-0}" = 0 ] || return 0
+        [ "${1:-0}" = 0 ] || return "$catalog_ok"
         file="$USER_HOME/.pi/agent/settings.json"
         if [ -f "$file" ]; then
-            tmp=$(mktemp "${file}.XXXXXX") || return 0
-            transform_enterprise_pi_settings "$file" "$routes" 'if .defaultProvider == "codeflare-gateway" then del(.defaultProvider,.defaultModel,.defaultThinkingLevel) else . end' > "$tmp" 2>/dev/null && mv "$tmp" "$file" || rm -f "$tmp"
+            tmp=$(mktemp "${file}.XXXXXX") || return 1
+            if ! { transform_enterprise_pi_settings "$file" "$routes" 'if .defaultProvider == "codeflare-gateway" then del(.defaultProvider,.defaultModel,.defaultThinkingLevel) else . end' > "$tmp" 2>/dev/null && mv -T -- "$tmp" "$file"; }; then
+                rm -f "$tmp"
+                return 1
+            fi
+        elif [ -e "$file" ] || [ -L "$file" ]; then
+            return 1
         fi
+        return "$catalog_ok"
     }
     # End managed Pi cleanup.
 
@@ -4952,9 +4964,12 @@ NODE
         EMPTY_TMP=$(mktemp)
         sed '/^# enterprise-copilot-byok$/,/^# end-enterprise-copilot-byok$/d' "$BASHRC_FILE" > "$EMPTY_TMP"
         mv "$EMPTY_TMP" "$BASHRC_FILE"
-        clear_enterprise_pi_configuration 0 '[]'
+        if clear_enterprise_pi_configuration 0 '[]'; then
+            echo "[entrypoint] Enterprise Mode: authoritative empty model catalog applied"
+        else
+            echo "[entrypoint] WARNING: authoritative empty Pi catalog cleanup incomplete"
+        fi
         unset COPILOT_PROVIDER_BASE_URL COPILOT_PROVIDER_API_KEY COPILOT_MODEL COPILOT_PROVIDER_MAX_PROMPT_TOKENS COPILOT_PROVIDER_MAX_OUTPUT_TOKENS
-        echo "[entrypoint] Enterprise Mode: authoritative empty model catalog applied"
     elif [ "$ENTERPRISE_CATALOG_COUNT" -gt 0 ]; then
 
     # NOTE: Claude Code is intentionally NOT configured here. It speaks the
@@ -5220,7 +5235,7 @@ COPILOT_BYOK_EOF
     PI_SETTINGS_STAGE=$(mktemp "${PI_SETTINGS_JSON}.XXXXXX") || PI_GATEWAY_CONFIG_OK=0
     if [ "$PI_GATEWAY_CONFIG_OK" = "1" ]; then
         if [ -f "$PI_MODELS_JSON" ]; then
-            jq --argjson cfg "$PI_PROVIDER_CONFIG" '.providers = (.providers // {}) | .providers["codeflare-gateway"] = $cfg.providers["codeflare-gateway"]' "$PI_MODELS_JSON" > "$PI_MODELS_STAGE" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
+            read_enterprise_pi_catalog "$PI_MODELS_JSON" | jq --argjson cfg "$PI_PROVIDER_CONFIG" '.providers = (.providers // {}) | .providers["codeflare-gateway"] = $cfg.providers["codeflare-gateway"]' > "$PI_MODELS_STAGE" 2>/dev/null || PI_GATEWAY_CONFIG_OK=0
         else
             printf '%s\n' "$PI_PROVIDER_CONFIG" > "$PI_MODELS_STAGE" || PI_GATEWAY_CONFIG_OK=0
         fi
@@ -5276,12 +5291,12 @@ COPILOT_BYOK_EOF
             rm -f "$CODEFLARE_RUNTIME_ROOT/enterprise-pi-startup.json" || true
         fi
         # Never clean up settings when the initial check found no regular file.
-        clear_enterprise_pi_configuration "$PI_SETTINGS_CREATE"
+        clear_enterprise_pi_configuration "$PI_SETTINGS_CREATE" || true
         echo "[entrypoint] WARNING: could not apply Pi enterprise gateway config; managed Pi routes unavailable — container stays up"
     fi
     # --- Pi configuration end ---
     else
-        clear_enterprise_pi_configuration
+        clear_enterprise_pi_configuration || true
         echo "[entrypoint] WARNING: malformed enterprise model catalog; managed Pi routes unavailable"
     fi
 

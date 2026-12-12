@@ -327,7 +327,9 @@ Check centering without an active [repository restore notice](#repository-restor
 - **Update Tasks** appears only with open tasks and appends `update, consolidate and list todo tasks`. Both actions close the popup and focus the editor without sending.
 - On desktop and tablet, confirm the popup anchors above Todo and the uncovered draft stays clickable. Compare its theme, accent and typography with Attachment Sources.
 - On a phone, confirm expanded Chat anchors above the editor and compact Chat above Todo. While the popup fits, opening leaves the centered frame and keyboard unchanged.
-- On a physical phone, repeat with the keyboard already open and in a short viewport. Confirm actions stay reachable within the 260 CSS px cap and dismissal restores any temporarily expanded Chat.
+- On a physical phone, start with compact Chat and confirm Todo fits without moving the frame. Repeat with the keyboard already open.
+- Shorten the available space until Todo temporarily expands compact Chat, then verify the actions remain reachable within 260 CSS px. Dismiss and confirm the same compact layout returns. Mark expansion unexercised if it never occurs.
+- With a hardware keyboard or on desktop, press Escape with the popup open. Verify it closes and focus returns to Todo.
 - Hover over Todo, Loop, or Goal for an explanation.
 - On a narrow screen, verify that a long provider/model label truncates from the left.
 - Beside Reasoning, use **Loop** to pause or resume. An active **Goal** pauses; a paused or otherwise resumable goal resumes ([REQ-AGENT-316](../../sdd/spec/agents.md#req-agent-316-vibe-loop-and-goal-composer-controls)).

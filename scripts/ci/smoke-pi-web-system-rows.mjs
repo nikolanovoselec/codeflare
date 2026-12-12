@@ -2414,7 +2414,7 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       if (window.fixtureTodoDelay) return;
       document.dispatchEvent(new CustomEvent('codeflare-todo-list', { detail: {
         requestId: event.detail.requestId, revision: 'fixture',
-        tasks: document.documentElement.dataset.codeflareTodoState === 'active' ? [
+        tasks: window.fixtureTodoUnavailable ? null : document.documentElement.dataset.codeflareTodoState === 'active' ? [
           { id: 2, subject: 'Review <scope>', status: 'in_progress', blockedBy: [] },
           { id: 3, subject: 'Deploy', status: 'pending', blockedBy: [2] },
           { id: 1, subject: 'Open PR', status: 'completed', blockedBy: [] },
@@ -2484,29 +2484,49 @@ async function verifyStockTranscriptControls(child, origin, progress, runSeparat
       (${workflowEditor}).shadowRoot.activeElement === (${workflowButton('Todo')})`), Boolean);
   };
   await dismissTodo();
+  await page(`window.fixtureTodoUnavailable = true; (${workflowEditor}).replaceText('Keep this draft');`);
+  await press(workflowButton('Todo'));
+  await until('Unavailable Todo does not offer actions or alter draft', () => page(`(() => {
+    const popup = ${todoPanel};
+    const editor = ${workflowEditor};
+    return popup?.matches(':popover-open') && popup.textContent.includes('Tasks unavailable')
+      && !/(Update Tasks|New Task)/.test(popup.textContent) && editor.view.state.doc.toString() === 'Keep this draft'
+      && !editor.view.hasFocus;
+  })()`), Boolean);
+  await dismissTodo();
+  await page(`window.fixtureTodoUnavailable = false; (${workflowEditor}).replaceText('');`);
   try {
-    for (const [width, compact] of [[1198, false], [820, false], [390, false], [390, true]]) {
-      await send('Emulation.setDeviceMetricsOverride', { width, height: 650, deviceScaleFactor: 1, mobile: false });
+    for (const [width, height, compact] of [[1198, 650, false], [820, 650, false], [390, 650, false], [390, 650, true], [390, 330, true]]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       await page(`document.documentElement.toggleAttribute('data-codeflare-chat-compact', ${compact}); window.fixtureTodoLong = true;`);
       await press(workflowButton('Todo'));
-      await until(`Todo uses bounded scroll and the correct anchor at ${width}px, compact=${compact}`, () => page(`(() => {
+      const point = await until(`Todo uses bounded scroll and the correct anchor at ${width}×${height}, compact=${compact}`, () => page(`(() => {
         const popup = ${todoPanel};
-        if (!popup?.matches(':popover-open')) return false;
+        if (!popup?.matches(':popover-open')) return null;
         const bounds = popup.getBoundingClientRect();
         const editor = ${workflowEditor};
         const trigger = (${workflowButton('Todo')}).getBoundingClientRect();
         const reference = ${width <= 640 && !compact} ? editor.shadowRoot.querySelector('.editor-input').getBoundingClientRect() : trigger;
         const title = [...popup.querySelectorAll('span')].find(el => el.textContent === 'Review <scope>');
         const style = title && getComputedStyle(title);
-        const actions = [...popup.querySelectorAll('button')].filter(el => ['+ New Task','Update Tasks'].includes(el.textContent.trim()));
-        popup.scrollTop = popup.scrollHeight;
-        return bounds.width > 0 && bounds.height > 0 && bounds.height <= Math.min(260, reference.top - 6) + 1
+        const clearance = reference.top - 6 - 8;
+        if (!(bounds.width > 0 && bounds.height > 0 && bounds.height <= Math.min(260, clearance) + 1
+          && (${height} >= 650 || clearance < 260 && Math.abs(bounds.height - clearance) <= 1)
           && bounds.left >= 0 && bounds.right <= innerWidth && Math.abs(reference.top - bounds.bottom - 6) <= 1
           && getComputedStyle(popup).borderRadius === '6px' && style?.fontSize === '14px' && style.fontWeight === '400'
-          && !editor.view.hasFocus && popup.scrollTop > 0 && actions.length === 2 && actions.every(action => {
-            const box = action.getBoundingClientRect();
-            return box.height >= 44 && box.top >= bounds.top && box.bottom <= bounds.bottom;
-          });
+          && !editor.view.hasFocus && popup.scrollTop === 0 && popup.scrollHeight > popup.clientHeight)) return null;
+        return { x: Math.round(bounds.left + bounds.width / 2), y: Math.round(bounds.top + bounds.height / 2), deltaY: popup.scrollHeight };
+      })()`), Boolean);
+      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: 0 });
+      await until('Real wheel input reaches both Todo actions', () => page(`(() => {
+        const popup = ${todoPanel};
+        const bounds = popup?.getBoundingClientRect();
+        const actions = [...popup.querySelectorAll('button')].filter(el => ['+ New Task','Update Tasks'].includes(el.textContent.trim()));
+        return popup.scrollTop > 0 && actions.length === 2 && actions.every(action => {
+          const box = action.getBoundingClientRect();
+          const hit = popup.getRootNode().elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return box.height >= 44 && box.top >= bounds.top && box.bottom <= bounds.bottom && action.contains(hit);
+        });
       })()`), Boolean);
       await dismissTodo();
     }

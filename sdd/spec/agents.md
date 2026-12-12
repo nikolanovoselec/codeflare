@@ -1848,7 +1848,7 @@ Embedded startup request behavior is covered by [REQ-AGENT-289](#req-agent-289-e
 
 **Dependencies:** [REQ-AGENT-320](#req-agent-320-vibe-todo-access-and-composer-fit), [REQ-AGENT-317](#req-agent-317-native-workflow-state-for-vibe-chat), [REQ-AGENT-310](#req-agent-310-empty-vibe-picker-sizing)
 
-**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs). Manual: [Vibe Todo phone keyboard and compact layout](../../documentation/lanes/terminal-and-ide.md#vibe-todo-popup-acceptance).
+**Verification:** Automated: [Packaged Chat browser smoke](../../scripts/ci/smoke-pi-web-system-rows.mjs); Manual: [Vibe Todo phone keyboard and compact layout](../../documentation/lanes/terminal-and-ide.md#vibe-todo-popup-acceptance)
 
 **Status:** Planned
 

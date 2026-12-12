@@ -844,6 +844,11 @@ export default function (pi) {
         await assert.rejects(once(connect(activeApp.replace(/[^/]+$/, randomUUID())), 'open'), /409/);
         const client = connect();
         assert.deepEqual(await workflowFrame(client), { type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
+        const inactive = connect();
+        const peerFrames = [];
+        inactive.on('message', raw => peerFrames.push(JSON.parse(raw)));
+        const initialFlags = { type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' };
+        assert.deepEqual(await workflowFrame(inactive), initialFlags);
         const response = workflowFrame(client);
         client.send(JSON.stringify({ type: 'todo-open', requestId: 'fixture-open' }));
         const view = await response;
@@ -851,8 +856,6 @@ export default function (pi) {
         assert.equal(view.requestId, 'fixture-open');
         assert.ok(view.revision);
         assert.deepEqual(view.tasks, [{ id: 1, subject: 'private fixture task', status: 'pending', blockedBy: [] }]);
-        const inactive = connect();
-        assert.deepEqual(await workflowFrame(inactive), { type: 'workflow-state', loop: 'paused', goal: 'none', todo: 'active' });
         const invalidated = workflowFrame(client);
         const before = json(file);
         const nextTasks = [{ id: 2, subject: 'Different branch task', status: 'pending', blockedBy: [] }];
@@ -872,7 +875,8 @@ export default function (pi) {
         await api(`${ref}/commands/run`, 200, { cwd, text: '/codeflare-workflow-fixture' });
         const flags = { type: 'workflow-state', loop: 'paused', goal: 'active', todo: 'active' };
         assert.deepEqual(await changed, flags);
-        assert.deepEqual(await inactiveChanged, flags, 'the unopened socket receives only workflow flags');
+        assert.deepEqual(await inactiveChanged, flags);
+        assert.deepEqual(peerFrames, [initialFlags, flags], 'the unopened socket receives only workflow flags across the entire exchange');
         const report = json(file);
         for (const spoof of [{ instance: randomUUID() }, { id: 'foreign-transcript' }, { generation: generation - 1 }]) {
           const staleClient = connect();
